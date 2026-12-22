@@ -1,180 +1,68 @@
-import { maxItemTestItems } from "@grasp-os/shared/workflow-resources";
 import type {
   WorkflowItemTest,
   WorkflowItemTestItem,
 } from "@grasp-os/shared/workflow-resources";
-import { Button } from "@grasp-os/ui/components/button";
+import { Badge } from "@grasp-os/ui/components/badge";
 import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-} from "@grasp-os/ui/components/empty";
-import { Field, FieldLabel } from "@grasp-os/ui/components/field";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@grasp-os/ui/components/table";
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from "@grasp-os/ui/components/item";
 import { Text } from "@grasp-os/ui/components/text";
-import { Textarea } from "@grasp-os/ui/components/textarea";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
-import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
-import { changeFailureText } from "../core-dropped-error.ts";
-import { ErrorText } from "../error-text.tsx";
 import { codeText } from "../error-words.ts";
-import { formatDateTime } from "../format.ts";
+import { formatSince } from "../format.ts";
 import { useCore } from "../use-core.ts";
-import { RunReadFailed, RunStatusBadge } from "./run-detail.tsx";
+import { failureOf, RunStatusBadge } from "./run-detail.tsx";
 import { followRunReads } from "./run-reads.ts";
 import type { RunWatch } from "./run-reads.ts";
-import { runStatusLabels } from "./run-status.ts";
-import { SectionCard } from "./section-card.tsx";
+import { endedLabel, endsUnseen } from "./run-status.ts";
 
-// "Test on recent items" (GRA-513, prototype `builder-runs.tsx`): the
-// draft runs once, at its revision, on the input of each of the builder's most
-// recent real runs, each a test run whose calls are answered from what the
-// builder gives here, never made. The test is read again each time one of
-// its items' test runs changed (run-reads.ts), newest item first, as core
-// keeps them; an item that never started says why, in core's words.
+// A test of the draft on recent real runs (GRA-513), as its test window
+// shows it (test-draft.tsx): the draft runs once, at its revision, on what
+// each of the builder's most recent runs started with, each a test run
+// whose steps answer with the samples given, so nothing is sent. Read again
+// each time one of its runs changed (run-reads.ts), newest first, as core
+// keeps them; one that never started says why. A press on one opens how it
+// went, and shows its way on the canvas.
 
 const endedStatuses = new Set(["completed", "failed", "cancelled"]);
 
 /** Whether every item of `test` is done: ended, refused, or removed. */
-const itemTestSettled = (test: WorkflowItemTest): boolean =>
+export const itemTestSettled = (test: WorkflowItemTest): boolean =>
   test.items.every(({ run }) => run === null || endedStatuses.has(run.status));
 
-const styles = stylex.create({
-  // The answers, the button and how it went, in the card.
-  form: {
-    display: "grid",
-    rowGap: space["3"],
-    justifyItems: "start",
-    padding: space["4"],
-  },
-  answers: { justifySelf: "stretch" },
-  result: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-start",
-    gap: space["1"],
-  },
-});
-
-/** How one item went, in words. */
-const ItemResult = ({ item }: { item: WorkflowItemTestItem }) => {
-  const { t } = useLingui();
-  const { refusal } = item;
-  if (refusal !== null) {
-    return (
-      <Text as="span" color="muted" size="sm">
-        {t`Never started: ${refusal}`}
-      </Text>
-    );
-  }
-  const { run } = item;
-  if (run === null) {
-    return (
-      <Text as="span" color="muted" size="sm">
-        {t`Removed after a week`}
-      </Text>
-    );
-  }
-  return (
-    <span {...stylex.props(styles.result)}>
-      <RunStatusBadge status={run.status} />
-      {run.error === undefined ? null : (
-        <Text as="span" color="muted" size="sm">
-          {codeText(run.error.code, run.error.message)}
-        </Text>
-      )}
-    </span>
-  );
-};
-
-const ItemTestTable = ({ test }: { test: WorkflowItemTest }) => {
-  const { t } = useLingui();
-  const { draftRevision } = test;
-  const revision = draftRevision;
-  if (test.items.length === 0) {
-    return (
-      <Empty>
-        <EmptyHeader>
-          <EmptyDescription>
-            {t`You have no recent runs whose input is still kept, so there was nothing to test on.`}
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
-  }
-  return (
-    <Table aria-label={t`Test revision ${revision} on recent items`}>
-      <TableHeader>
-        <TableRow>
-          <TableHead>{t`Real run`}</TableHead>
-          <TableHead>{t`Its version`}</TableHead>
-          <TableHead>{t`How it went then`}</TableHead>
-          <TableHead>{t`Revision ${draftRevision} on it`}</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {test.items.map((item) => (
-          <TableRow key={item.sourceRunId}>
-            <TableCell rowHeader>
-              {formatDateTime(item.sourceCreatedAt)}
-            </TableCell>
-            <TableCell>{item.sourceVersion}</TableCell>
-            <TableCell>{t(runStatusLabels[item.sourceStatus])}</TableCell>
-            <TableCell wrap>
-              <ItemResult item={item} />
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
-  );
-};
-
-export const ItemTest = ({
-  workflow,
-  revision,
-}: {
-  workflow: string;
-  /** The draft's revision, which the test runs. */
-  revision: number;
-}) => {
+/**
+ * The test on recent runs `started`, as it stands: followed until every
+ * run of it ended, with why its last read failed and `retry`.
+ */
+export const useItemTest = (
+  workflow: string,
+  started: WorkflowItemTest | undefined
+) => {
   const core = useCore();
-  const { t } = useLingui();
-  const [answers, setAnswers] = useState("{}");
-  const [busy, setBusy] = useState(false);
+  const [read, setRead] = useState<WorkflowItemTest>();
   const [failure, setFailure] = useState<string>();
-  const [test, setTest] = useState<WorkflowItemTest>();
-  const testId = test?.id;
+  const retry = useRef<() => void>(undefined);
+  const id = started?.id;
+  const test = read !== undefined && read.id === id ? read : started;
   const settled = test === undefined || itemTestSettled(test);
-
-  // Its items' test runs that haven't ended, each followed while the
-  // panel shows, on one follow each until it ends: the test is read again
-  // whenever one of them changed, and no longer once every item is done.
-  const [readFailure, setReadFailure] = useState<string>();
-  const retry = useRef<() => void>(() => {
-    // Nothing read yet.
-  });
   useEffect(() => {
-    if (testId === undefined || settled) {
+    if (id === undefined || settled) {
       return () => {
-        // Nothing to follow.
+        retry.current = undefined;
       };
     }
     const following = followRunReads(
       core,
-      (read: WorkflowItemTest | undefined) =>
+      (last: WorkflowItemTest | undefined) =>
         new Map(
-          (read?.items ?? []).flatMap(({ run }): [string, RunWatch][] =>
+          (last?.items ?? []).flatMap(({ run }): [string, RunWatch][] =>
             run === null || endedStatuses.has(run.status)
               ? []
               : [
@@ -190,79 +78,101 @@ export const ItemTest = ({
                 ]
           )
         ),
-      async (session) =>
-        await session.workflowResources.itemTest(workflow, testId),
+      async (session) => await session.workflowResources.itemTest(workflow, id),
       itemTestSettled,
-      (read) => {
-        setTest(read);
-        setReadFailure(undefined);
+      (next) => {
+        setRead(next);
+        setFailure(undefined);
       },
-      setReadFailure
+      setFailure
     );
     retry.current = following.retry;
     return following.stop;
-  }, [core, settled, testId, workflow]);
-
-  const start = async (): Promise<void> => {
-    setFailure(undefined);
-    let fixtures: unknown;
-    try {
-      fixtures = JSON.parse(answers);
-    } catch {
-      setFailure(t`What the calls answer isn't JSON.`);
-      return;
-    }
-    setBusy(true);
-    try {
-      setTest(
-        await core.withSession(
-          async (session) =>
-            await session.workflowResources.startItemTest(workflow, {
-              revision,
-              fixtures,
-            })
-        )
-      );
-    } catch (error) {
-      setFailure(changeFailureText(error));
-    }
-    setBusy(false);
+  }, [core, id, settled, workflow]);
+  return {
+    test,
+    settled,
+    failure,
+    retry: () => {
+      retry.current?.();
+    },
   };
+};
 
-  const most = maxItemTestItems;
+/** One recent run, and how the draft did on what it started with. */
+const ItemRow = ({
+  item,
+  onOpen,
+}: {
+  item: WorkflowItemTestItem;
+  onOpen: (run: string) => void;
+}) => {
+  const { t, i18n } = useLingui();
+  const { run, refusal } = item;
+  const when = formatSince(item.sourceCreatedAt);
+  const why = refusal === null ? undefined : failureOf(refusal);
+  const title = t({
+    message: `With the input of ${when}`,
+    context: "a test on what a real run started with, by when it started",
+  });
+  if (run === null) {
+    return (
+      <Item size="sm">
+        <ItemContent>
+          <ItemTitle>{title}</ItemTitle>
+          <ItemDescription>
+            {why === undefined
+              ? t`Removed after a week`
+              : t`Not tested: ${why}`}
+          </ItemDescription>
+        </ItemContent>
+      </Item>
+    );
+  }
   return (
-    <SectionCard
-      flush
-      info={t`Runs the draft on the input of your ${most} most recent runs. Nothing is sent or changed: each call it makes is answered from what you give here, by the name of its binding.`}
-      title={t`Test revision ${revision} on recent items`}
+    <Item
+      onClick={() => {
+        onOpen(run.id);
+      }}
+      size="sm"
     >
-      <div {...stylex.props(styles.form)}>
-        <Field style={styles.answers}>
-          <FieldLabel>{t`What its calls answer`}</FieldLabel>
-          <Textarea
-            onValueChange={setAnswers}
-            spellCheck={false}
-            value={answers}
-          />
-        </Field>
-        <Button
-          disabled={busy || !settled}
-          variant="outline"
-          onClick={() => {
-            void start();
-          }}
-        >
-          {busy ? t`Starting…` : t`Test on recent items`}
-        </Button>
-        <ErrorText>{failure}</ErrorText>
-        <RunReadFailed
-          failure={readFailure}
-          retry={() => {
-            retry.current();
-          }}
-        />
-      </div>
-      {test === undefined ? null : <ItemTestTable test={test} />}
-    </SectionCard>
+      <ItemContent>
+        <ItemTitle>{title}</ItemTitle>
+        {run.error === undefined ? null : (
+          <ItemDescription>
+            {codeText(run.error.code, run.error.message)}
+          </ItemDescription>
+        )}
+      </ItemContent>
+      <ItemActions>
+        {endsUnseen(run) ? (
+          <Badge size="sm">{i18n._(endedLabel)}</Badge>
+        ) : (
+          <RunStatusBadge status={run.status} />
+        )}
+      </ItemActions>
+    </Item>
+  );
+};
+
+/** The recent runs `test` tried the draft on, each opened by `onOpen`. */
+export const ItemTestRuns = ({
+  test,
+  onOpen,
+}: {
+  test: WorkflowItemTest;
+  onOpen: (run: string) => void;
+}) => {
+  const { t } = useLingui();
+  return test.items.length === 0 ? (
+    <Text color="muted" size="sm">
+      {t`No recent run still keeps what it started with, so there was nothing to test on.`}
+    </Text>
+  ) : (
+    <ItemGroup aria-label={t`Recent runs tested`} separated>
+      {test.items.map((item) => (
+        <ItemRow item={item} key={item.sourceRunId} onOpen={onOpen} />
+      ))}
+    </ItemGroup>
   );
 };

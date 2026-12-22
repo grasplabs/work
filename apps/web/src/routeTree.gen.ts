@@ -54,6 +54,7 @@ import { Route as ShellSettingsTeamsRouteImport } from './routes/_shell.settings
 import { Route as ShellSettingsWorkspaceRouteImport } from './routes/_shell.settings.workspace'
 import { Route as ShellWorkflowsIndexRouteImport } from './routes/_shell.workflows.index'
 import { Route as ShellWorkflowsWorkflowRouteImport } from './routes/_shell.workflows.$workflow'
+import { Route as ShellWorkflowsNewRouteImport } from './routes/_shell.workflows.new'
 import { Route as ShellWorkflowsRunsRouteImport } from './routes/_shell.workflows.runs'
 import { Route as ShellWorkflowsWebhooksRouteImport } from './routes/_shell.workflows.webhooks'
 import { Route as AppsAppDraftRouteImport } from './routes/apps.$app.draft'
@@ -292,6 +293,11 @@ const ShellWorkflowsWorkflowRoute = ShellWorkflowsWorkflowRouteImport.update({
   path: '/workflows/$workflow',
   getParentRoute: () => ShellRoute,
 } as any)
+const ShellWorkflowsNewRoute = ShellWorkflowsNewRouteImport.update({
+  id: '/workflows/new',
+  path: '/workflows/new',
+  getParentRoute: () => ShellRoute,
+} as any)
 const ShellWorkflowsRunsRoute = ShellWorkflowsRunsRouteImport.update({
   id: '/workflows/runs',
   path: '/workflows/runs',
@@ -384,6 +390,7 @@ export interface FileRoutesByFullPath {
   '/settings/teams': typeof ShellSettingsTeamsRoute
   '/settings/workspace': typeof ShellSettingsWorkspaceRoute
   '/workflows/$workflow': typeof ShellWorkflowsWorkflowRoute
+  '/workflows/new': typeof ShellWorkflowsNewRoute
   '/workflows/runs': typeof ShellWorkflowsRunsRoute
   '/workflows/webhooks': typeof ShellWorkflowsWebhooksRoute
   '/apps/$app/draft': typeof AppsAppDraftRouteWithChildren
@@ -438,6 +445,7 @@ export interface FileRoutesByTo {
   '/settings/teams': typeof ShellSettingsTeamsRoute
   '/settings/workspace': typeof ShellSettingsWorkspaceRoute
   '/workflows/$workflow': typeof ShellWorkflowsWorkflowRoute
+  '/workflows/new': typeof ShellWorkflowsNewRoute
   '/workflows/runs': typeof ShellWorkflowsRunsRoute
   '/workflows/webhooks': typeof ShellWorkflowsWebhooksRoute
   '/apps/$app/draft': typeof AppsAppDraftRouteWithChildren
@@ -496,6 +504,7 @@ export interface FileRoutesById {
   '/_shell/settings/teams': typeof ShellSettingsTeamsRoute
   '/_shell/settings/workspace': typeof ShellSettingsWorkspaceRoute
   '/_shell/workflows/$workflow': typeof ShellWorkflowsWorkflowRoute
+  '/_shell/workflows/new': typeof ShellWorkflowsNewRoute
   '/_shell/workflows/runs': typeof ShellWorkflowsRunsRoute
   '/_shell/workflows/webhooks': typeof ShellWorkflowsWebhooksRoute
   '/apps/$app/draft': typeof AppsAppDraftRouteWithChildren
@@ -554,6 +563,7 @@ export interface FileRouteTypes {
     | '/settings/teams'
     | '/settings/workspace'
     | '/workflows/$workflow'
+    | '/workflows/new'
     | '/workflows/runs'
     | '/workflows/webhooks'
     | '/apps/$app/draft'
@@ -608,6 +618,7 @@ export interface FileRouteTypes {
     | '/settings/teams'
     | '/settings/workspace'
     | '/workflows/$workflow'
+    | '/workflows/new'
     | '/workflows/runs'
     | '/workflows/webhooks'
     | '/apps/$app/draft'
@@ -665,6 +676,7 @@ export interface FileRouteTypes {
     | '/_shell/settings/teams'
     | '/_shell/settings/workspace'
     | '/_shell/workflows/$workflow'
+    | '/_shell/workflows/new'
     | '/_shell/workflows/runs'
     | '/_shell/workflows/webhooks'
     | '/apps/$app/draft'
@@ -1013,6 +1025,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellWorkflowsWorkflowRouteImport
       parentRoute: typeof ShellRoute
     }
+    '/_shell/workflows/new': {
+      id: '/_shell/workflows/new'
+      path: '/workflows/new'
+      fullPath: '/workflows/new'
+      preLoaderRoute: typeof ShellWorkflowsNewRouteImport
+      parentRoute: typeof ShellRoute
+    }
     '/_shell/workflows/runs': {
       id: '/_shell/workflows/runs'
       path: '/workflows/runs'
@@ -1174,6 +1193,7 @@ interface ShellRouteChildren {
   ShellChatsChatIdRoute: typeof ShellChatsChatIdRoute
   ShellConnectorsIntegrationRoute: typeof ShellConnectorsIntegrationRoute
   ShellWorkflowsWorkflowRoute: typeof ShellWorkflowsWorkflowRoute
+  ShellWorkflowsNewRoute: typeof ShellWorkflowsNewRoute
   ShellWorkflowsRunsRoute: typeof ShellWorkflowsRunsRoute
   ShellWorkflowsWebhooksRoute: typeof ShellWorkflowsWebhooksRoute
   ShellAgentsIndexRoute: typeof ShellAgentsIndexRoute
@@ -1198,6 +1218,7 @@ const ShellRouteChildren: ShellRouteChildren = {
   ShellChatsChatIdRoute: ShellChatsChatIdRoute,
   ShellConnectorsIntegrationRoute: ShellConnectorsIntegrationRoute,
   ShellWorkflowsWorkflowRoute: ShellWorkflowsWorkflowRoute,
+  ShellWorkflowsNewRoute: ShellWorkflowsNewRoute,
   ShellWorkflowsRunsRoute: ShellWorkflowsRunsRoute,
   ShellWorkflowsWebhooksRoute: ShellWorkflowsWebhooksRoute,
   ShellAgentsIndexRoute: ShellAgentsIndexRoute,

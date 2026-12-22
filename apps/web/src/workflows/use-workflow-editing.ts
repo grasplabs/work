@@ -22,15 +22,49 @@ export type DraftChange = (source: string) => {
 };
 
 /**
- * Why the last change didn't go through: written meanwhile, refused, or
+ * What a change is of, where another of it takes its place: one made again
+ * by hand, or put right, leaves nothing of the first to try again.
+ */
+export interface ChangeOf {
+  /** A panel's place (autosave.tsx), or a name of its own. */
+  what: string;
+  /** Its panel keeps what was typed, to save again or throw away there. */
+  inPanel: boolean;
+}
+
+/**
+ * Why a change didn't go through: written meanwhile, refused, or
  * its target changed in the draft. `retry` says whether it can
  * be made again on the draft as it now is: never an undo or a redo, whose
  * text was the draft's before someone else wrote it.
  */
-export type EditFailure =
-  | { kind: "conflict"; change: DraftChange; retry: boolean }
-  | { kind: "failed"; text: string; change: DraftChange; retry: boolean }
-  | { kind: "changed"; change: DraftChange; retry: false };
+export type EditFailure = {
+  change: DraftChange;
+  of?: ChangeOf | undefined;
+} & (
+  | { kind: "conflict"; retry: boolean }
+  | { kind: "failed"; text: string; retry: boolean }
+  | { kind: "changed"; retry: false }
+);
+
+/** Whether `next` takes the place of the change `failure` is of: that one again, or another of the same. */
+const replaces = (
+  { change, of }: EditFailure,
+  next: Pick<EditFailure, "change" | "of">
+): boolean =>
+  change === next.change ||
+  (of !== undefined &&
+    of.what === next.of?.what &&
+    of.inPanel === next.of.inPanel);
+
+/** Whether `failure` still says something, with only the panels at `places` holding what was typed. */
+const isKept = (
+  { of, retry }: EditFailure,
+  places: ReadonlySet<string>
+): boolean => !retry || of?.inPanel !== true || places.has(of.what);
+
+/** An undo or a redo: the next takes its place. */
+const history: ChangeOf = { what: "history", inPanel: false };
 
 /**
  * Where the draft is kept: core's `workflowResources.edit` and `draft`
@@ -129,8 +163,13 @@ export const useWorkflowEditing = (
 ) => {
   const [saved, setSaved] = useState<WorkflowDraft>();
   const [saving, setSaving] = useState(false);
-  const [failure, setFailure] = useState<EditFailure | null>(null);
-  const [history, setHistory] = useState<History>(none);
+  // Every change that didn't go through, oldest first: another that does
+  // says nothing of them, so each stays until it is made again, put right,
+  // thrown away or dropped by Refresh.
+  const [failures, setFailures] = useState<readonly EditFailure[]>([]);
+  // The one said: first what can be made again, which Refresh would drop.
+  const failure = failures.find(({ retry }) => retry) ?? failures[0] ?? null;
+  const [steps, setSteps] = useState<History>(none);
   // Set as a save starts, before React draws it: a second press can't
   // start another from the same revision.
   const inFlight = useRef(false);
@@ -146,13 +185,25 @@ export const useWorkflowEditing = (
       : later(saved, draft);
   // Someone else wrote it since the page's own last change: its history
   // would undo theirs.
-  const own = history.at === current.revision;
+  const own = steps.at === current.revision;
+
+  /** `next` went through: nothing is left of it to try again. */
+  const went = (next: Pick<EditFailure, "change" | "of">): void => {
+    setFailures((before) => before.filter((each) => !replaces(each, next)));
+  };
+  /** `next` didn't go through: said in the place of the one it replaces, else after the others. */
+  const fail = (next: EditFailure): void => {
+    setFailures((before) => {
+      const at = before.findIndex((each) => replaces(each, next));
+      return at === -1 ? [...before, next] : before.with(at, next);
+    });
+  };
 
   /** Saves `source` over `from`; whether it went through. */
   const save = async (
     from: WorkflowDraft,
     source: string,
-    change: DraftChange,
+    made: Pick<EditFailure, "change" | "of">,
     retry = true
   ): Promise<WorkflowDraft | undefined> => {
     if (store === undefined) {
@@ -162,17 +213,17 @@ export const useWorkflowEditing = (
       async () => await store.edit({ revision: from.revision, source })
     );
     if (result.ok) {
-      setFailure(null);
+      went(made);
       setSaved((before) => later(before, result.value));
       return result.value;
     }
-    setFailure(
+    fail(
       isConflict(result.error)
-        ? { kind: "conflict", change, retry }
+        ? { ...made, kind: "conflict", retry }
         : {
+            ...made,
             kind: "failed",
             text: changeFailureText(result.error),
-            change,
             // A dropped connection may have saved it already: made again,
             // an insert or a duplicate would land twice. Refresh shows
             // whether it did.
@@ -185,23 +236,24 @@ export const useWorkflowEditing = (
   /** Makes `change` from `from`, the draft as it is: whether it went through, and the step it made, if one. */
   const make = async (
     from: WorkflowDraft,
-    change: DraftChange
+    change: DraftChange,
+    of?: ChangeOf
   ): Promise<Made> => {
     const next = attempt(change, from.source);
     if (next === undefined) {
       // A fresh edit is needed once the original target has changed.
-      setFailure({ kind: "changed", change, retry: false });
+      fail({ kind: "changed", change, of, retry: false });
       return { ok: false };
     }
     if (next.source === from.source) {
-      setFailure(null);
+      went({ change, of });
       return { ok: true };
     }
-    const written = await save(from, next.source, change);
+    const written = await save(from, next.source, { change, of });
     if (written === undefined) {
       return { ok: false };
     }
-    setHistory((before) => ({
+    setSteps((before) => ({
       at: written.revision,
       past: [
         ...(before.at === from.revision ? before.past : []),
@@ -219,16 +271,15 @@ export const useWorkflowEditing = (
     }
     const result = await settle(async () => await store.read());
     if (!result.ok) {
-      setFailure((before) =>
-        before === null
-          ? before
-          : {
-              kind: "failed",
-              text: changeFailureText(result.error),
-              change: before.change,
-              retry: before.retry,
-            }
-      );
+      if (failure !== null) {
+        fail({
+          kind: "failed",
+          text: changeFailureText(result.error),
+          change: failure.change,
+          of: failure.of,
+          retry: failure.retry,
+        });
+      }
       return undefined;
     }
     setSaved((before) => later(before, result.value));
@@ -238,16 +289,21 @@ export const useWorkflowEditing = (
   /** Steps through the page's own changes: back (`undo`) or on (`redo`). */
   const step = async (way: "undo" | "redo"): Promise<void> => {
     const from = current;
-    const target = way === "undo" ? history.past.at(-1) : history.future.at(-1);
+    const target = way === "undo" ? steps.past.at(-1) : steps.future.at(-1);
     if (!own || target === undefined) {
       return;
     }
     const back: DraftChange = () => ({ source: target });
-    const written = await save(from, target, back, false);
+    const written = await save(
+      from,
+      target,
+      { change: back, of: history },
+      false
+    );
     if (written === undefined) {
       return;
     }
-    setHistory((before) =>
+    setSteps((before) =>
       way === "undo"
         ? {
             at: written.revision,
@@ -267,11 +323,23 @@ export const useWorkflowEditing = (
     draft: current,
     saving,
     failure,
-    canUndo: own && history.past.length > 0,
-    canRedo: own && history.future.length > 0,
-    /** Makes `change` from the draft as it is: whether it went through, and the step it made. */
-    change: async (change: DraftChange): Promise<Made> =>
-      await only({ ok: false }, async () => await make(current, change)),
+    failures,
+    canUndo: own && steps.past.length > 0,
+    canRedo: own && steps.future.length > 0,
+    /** Makes `change`, one `of` something or not, from the draft as it is: whether it went through, and the step it made. */
+    change: async (change: DraftChange, of?: ChangeOf): Promise<Made> =>
+      await only({ ok: false }, async () => await make(current, change, of)),
+    /**
+     * Forgets what can be tried again of every panel but those at `places`,
+     * which still hold what was typed: the others' was thrown away.
+     */
+    keepPanels: (places: ReadonlySet<string>): void => {
+      setFailures((before) =>
+        before.every((each) => isKept(each, places))
+          ? before
+          : before.filter((each) => isKept(each, places))
+      );
+    },
     undo: async () => {
       await only(undefined, async () => {
         await step("undo");
@@ -292,7 +360,7 @@ export const useWorkflowEditing = (
         const fresh = await reread();
         return fresh === undefined
           ? { ok: false }
-          : await make(fresh, held.change);
+          : await make(fresh, held.change, held.of);
       });
     },
     /**
@@ -306,15 +374,17 @@ export const useWorkflowEditing = (
       });
     },
     /**
-     * Drops the change that didn't go through, and shows the draft as it
-     * now is: the page's undo and redo are stale on it.
+     * Drops what didn't go through, and shows the draft as it now is: the
+     * page's undo and redo are stale on it. `onFresh` drops, at once with
+     * it, what else was asked for on the draft as it was.
      */
-    refresh: async () => {
+    refresh: async (onFresh: () => void) => {
       await only(undefined, async () => {
         const fresh = await reread();
         if (fresh !== undefined) {
-          setFailure(null);
-          setHistory(none);
+          setFailures([]);
+          setSteps(none);
+          onFresh();
         }
       });
     },

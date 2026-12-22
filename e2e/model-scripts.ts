@@ -11,6 +11,7 @@
  * it from the request, as the model would: from what the chat said so
  * far, its system prompt among it.
  */
+import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { z } from "zod";
 
 import { withoutDefinition } from "../apps/core/test/app-definitions.ts";
@@ -130,6 +131,57 @@ export const contactsChanged = {
 /** What the agent says once it drew the approval (`drawsApproval`). */
 export const approvalDrawn =
   "Drew it: the approver you name decides on each invoice.";
+
+/** The order check the agent draws (`checksOrders`): its name. */
+export const orderCheckPlanned = "Order check";
+
+/** What the agent says once it drew the order check, and once it changed it (`checksOrders`). */
+export const orderCheckSaid = {
+  drawn: "Drew it: an order over 1,000 stops for a person to look at.",
+  changed:
+    "It now waits one more second, then says the order is ready to ship.",
+} as const;
+
+/** Lets an order settle, stops a large one, and says the others are accepted. */
+const orderCheck = {
+  $schema: workflowSchemaUrl,
+  args: {
+    kind: "object",
+    fields: { order: { kind: "string" }, amount: { kind: "number" } },
+  },
+  returns: {
+    kind: "object",
+    fields: { order: { kind: "string" }, status: { kind: "string" } },
+  },
+  result: { order: { $expr: "args.order" }, status: "accepted" },
+  steps: [
+    {
+      id: "settle",
+      title: "Let the order settle",
+      type: "wait",
+      for: "1 second",
+    },
+    {
+      id: "size",
+      title: "Is it a large order?",
+      type: "if",
+      condition: { $expr: "args.amount > 1000" },
+      // oxlint-disable-next-line unicorn/no-thenable -- the if step's list
+      then: [
+        {
+          id: "review",
+          title: "Stop for a review",
+          type: "raise",
+          error: {
+            code: "order.needs_review",
+            message: "A person looks at this order first.",
+          },
+        },
+      ],
+      else: [],
+    },
+  ],
+};
 
 /** `answersAcrossDays`'s first answer: a paragraph a budget line. */
 const budgetLines = [
@@ -586,6 +638,48 @@ const task = await tools.connectionsCall({ connection: "OFFICE", action: "me.tod
           source: invoiceApproval(),
         }),
       says(approvalDrawn),
+    ],
+  },
+  /**
+   * A workflow planned under New workflow and changed in its own chat: the
+   * agent asks, plans and draws an order check; asked for more later, it
+   * reads the draft as it is by then, adds a step to it and changes what it
+   * gives back, each over the revision it read, so whatever its person
+   * changed by hand meanwhile stays or the write is refused.
+   */
+  checksOrders: {
+    opener: "Help me check each new order before it ships.",
+    replies: [
+      says("From which amount should a person look at an order first?"),
+      calls("plansord1", "proposePlan", {
+        parts: [
+          {
+            kind: "workflow",
+            name: orderCheckPlanned,
+            does: "Stops an order over 1,000, and accepts the others.",
+          },
+        ],
+        who: "The sales team",
+      }),
+      (said) =>
+        calls("drawsord1", "editWorkflow", {
+          workflow: readIn(said, besideWorkflow),
+          revision: 0,
+          source: JSON.stringify(orderCheck),
+        }),
+      says(orderCheckSaid.drawn),
+      (said) =>
+        calls("changeord", "codemode", {
+          code: `// Adding another wait
+const workflow = ${JSON.stringify(readIn(said, besideWorkflow))};
+  const read = await tools.workflowBuildDraft({ workflow });
+  const added = await tools.workflowBuildEditStep({ workflow, revision: read.revision, operation: { kind: "insert", list: "/steps", index: 2, id: "waitAgain", step: { type: "wait", title: "Wait one more second", for: "1 second" } } });
+  const definition = JSON.parse(added.source);
+  definition.result.status = "ready to ship";
+  const saved = await tools.editWorkflow({ workflow, revision: added.revision, source: JSON.stringify(definition) });
+  return saved.problems;`,
+        }),
+      says(orderCheckSaid.changed),
     ],
   },
 } as const satisfies Record<string, ModelScript>;

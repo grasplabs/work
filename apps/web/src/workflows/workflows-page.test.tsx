@@ -21,9 +21,10 @@ import { CoreTimeoutError, timeoutMs } from "../core.ts";
 import { Route } from "../routes/_shell.workflows.index.tsx";
 import { untilShown } from "../test-dom.ts";
 
-// The Workflows page: its clean header (no Make something action), the
-// link to every run, an admin's link to the webhooks, the loading lines while core reads, the rows once
-// loaded, and the error state when the overview fails.
+// The Workflows page: in its header the creation action for builders, the
+// link to every run and an admin's link to the webhooks, whether the rows
+// are being read, there or none; the loading lines while core reads, the
+// rows once loaded, and the error state when the overview fails.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -43,9 +44,9 @@ const summary = (
   owner: { userId: "user-ada", name: "Ada Lovelace" },
   lastRun: null,
   waiting: 0,
-  unapproved: 0,
   failed: 0,
   handled: 3,
+  unapproved: 0,
   ...change,
 });
 
@@ -60,6 +61,7 @@ const shown = ({
     workflows: {
       overview: async () => await overview,
     },
+    organization: { get: async () => await Promise.resolve({ inbox: null }) },
     workflowResources: {
       list: async () => await Promise.resolve([]),
     },
@@ -132,6 +134,12 @@ const shown = ({
   return { router, loaded };
 };
 
+/** Where the page header's links lead, in order. */
+const headerLinks = (): (string | null)[] =>
+  [...document.querySelectorAll('[data-slot="page-header"] a[href]')].map(
+    (link) => link.getAttribute("href")
+  );
+
 describe("Workflows page", () => {
   afterEach(() => {
     act(() => {
@@ -173,7 +181,8 @@ describe("Workflows page", () => {
     });
 
     expect({
-      title: document.querySelector("h1")?.textContent,
+      header: headerLinks(),
+      create: document.querySelector('a[href="/workflows/new"]')?.textContent,
       runs: document.querySelector('a[href="/workflows/runs"]')?.textContent,
       webhooks: document.querySelector('a[href="/workflows/webhooks"]')
         ?.textContent,
@@ -181,10 +190,26 @@ describe("Workflows page", () => {
         .querySelector('a[data-workflow-row="wf-invoices"]')
         ?.getAttribute("href"),
     }).toStrictEqual({
-      title: "Workflows",
+      header: ["/workflows/runs", "/workflows/webhooks", "/workflows/new"],
+      create: "New workflow",
       runs: "Runs",
       webhooks: "Webhooks",
       row: "/workflows/wf-invoices",
+    });
+  });
+
+  it("keeps the workspace's links in the header without any workflows, with the way to a first one below", async () => {
+    const { loaded } = shown({ role: "admin" });
+    await act(async () => {
+      await loaded;
+    });
+
+    expect({
+      header: headerLinks(),
+      create: document.querySelectorAll('a[href="/workflows/new"]').length,
+    }).toStrictEqual({
+      header: ["/workflows/runs", "/workflows/webhooks"],
+      create: 1,
     });
   });
 

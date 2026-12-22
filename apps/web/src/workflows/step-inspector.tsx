@@ -1,5 +1,5 @@
 import { isAppErrorCode } from "@grasp-os/shared/function-limits";
-import { isRecord } from "@grasp-os/shared/json";
+import { canonicalJson, isRecord } from "@grasp-os/shared/json";
 import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
 import type { WorkflowDraft } from "@grasp-os/shared/workflow-resources";
 import type { TriggerKind } from "@grasp-os/shared/workflow-triggers";
@@ -9,144 +9,233 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
-import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@grasp-os/ui/components/collapsible";
-import { DropdownMenuMore } from "@grasp-os/ui/components/dropdown-menu";
-import type { DropdownMenuMoreItem } from "@grasp-os/ui/components/dropdown-menu";
 import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from "@grasp-os/ui/components/field";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuMore,
+  DropdownMenuTrigger,
+} from "@grasp-os/ui/components/dropdown-menu";
+import type { DropdownMenuMoreItem } from "@grasp-os/ui/components/dropdown-menu";
 import { InlineEdit } from "@grasp-os/ui/components/inline-edit";
-import { Input } from "@grasp-os/ui/components/input";
 import { KeyValueList } from "@grasp-os/ui/components/key-value";
 import type { KeyValueItem } from "@grasp-os/ui/components/key-value";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@grasp-os/ui/components/native-select";
-import {
-  SidePanel,
-  SidePanelContent,
-} from "@grasp-os/ui/components/side-panel";
+import { SidePanel } from "@grasp-os/ui/components/side-panel";
 import { Text } from "@grasp-os/ui/components/text";
-import { Textarea } from "@grasp-os/ui/components/textarea";
+import { toast } from "@grasp-os/ui/components/toast";
+import { useScrollEdges } from "@grasp-os/ui/hooks/use-scroll-edges";
 import {
-  ArrowRightIcon,
   CheckIcon,
-  CircleHelpIcon,
-  CircleMinusIcon,
-  ClockIcon,
+  CodeIcon,
   CopyIcon,
   Icon,
-  RepeatIcon,
-  ShieldAlertIcon,
-  SparklesIcon,
+  PlusIcon,
+  SettingsIcon,
+  SplitIcon,
   TrashIcon,
-  UsersIcon,
   XIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
+import { scrollbarHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   font,
+  media,
   radius,
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
-import { plural } from "@lingui/core/macro";
+import { msg, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRef, useState } from "react";
-import type { FocusEvent, KeyboardEvent, ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
+import { z } from "zod";
 
+import { copyText } from "../copy.ts";
 import { formatList } from "../format.ts";
-import { StepMark, stepAppOf } from "./canvas/step-app.tsx";
+import { Unsaved, stepPlace, useAutosave } from "./autosave.tsx";
+import type { Outcome } from "./autosave.tsx";
+import { useStepLine, useWayWords } from "./canvas/kind-words.ts";
+import { stepAppOf } from "./canvas/step-app.tsx";
 import type { StepApp, StepCatalog } from "./canvas/step-app.tsx";
-import { stepTones } from "./canvas/step-tones.styles.ts";
+import { kindIconOf, Mark, toneOf } from "./canvas/step-mark.tsx";
+import type { StepTone } from "./canvas/step-mark.tsx";
 import {
+  humanized,
+  recordName,
   stepName,
-  toneOf,
-  useScopeWords,
-  useStartWords,
-  useStepLine,
-} from "./canvas/workflow-canvas.tsx";
-import type { StepTone } from "./canvas/workflow-canvas.tsx";
-import { InsertData } from "./insert-data.tsx";
+  stepTitle,
+} from "./canvas/step-words.ts";
+import { useStartWords } from "./canvas/workflow-canvas.tsx";
+import { conditionIn } from "./conditions.ts";
+import { awaitedOf } from "./event-field.tsx";
+import { AddButton } from "./field-parts.tsx";
+import { DataPicker, useKindWords, useStepData } from "./insert-data.tsx";
+import type { ShownData } from "./insert-data.tsx";
 import {
   OutputFields,
   fieldsOfRows,
   outputRowsIn,
   outputRowsOf,
   outputText,
+  startKinds,
+  useRowWords,
 } from "./output-fields.tsx";
-import { insertAt, readablesAt, withEntry } from "./readable-data.ts";
-import type { Caret, Readable } from "./readable-data.ts";
+import { popup } from "./popup.styles.ts";
+import { insertAt, preparedNames, withEntry } from "./readable-data.ts";
+import type { Caret } from "./readable-data.ts";
+import { dataOf, givenType, replyAliases } from "./step-data.ts";
+import {
+  FieldEditor,
+  durationParts,
+  expressionOf,
+  hasText,
+  isDuration,
+  jsonOf,
+  jsonText,
+  recordOf,
+  textOf,
+  valueIn,
+} from "./step-fields.tsx";
+import type { FieldOf, StepRecord, Written } from "./step-fields.tsx";
+import type { Called } from "./test-calls.ts";
+import {
+  namedApart,
+  textsIn,
+  valueOfWords,
+  wordsOf,
+} from "./text-with-data.ts";
+import { numberText, unfinishedIn } from "./typed-number.ts";
+import { isDetails } from "./value-editor.tsx";
+import { callOf } from "./workflow-actions.ts";
+import {
+  answerWays,
+  expressionParserLoaded,
+  endsBefore,
+  followingSteps,
+  hasNextPath,
+  isLaterRule,
+  mayPartNoReply,
+  neverRuns,
+  pointerOf,
+  stepRecordsOf,
+  updateStep,
+  workflowResult,
+} from "./workflow-edit.ts";
+import type { Seen } from "./workflow-edit.ts";
 
 // The panels of the canvas, for a workflow's builders: a step's, what
-// starts it, and its End. Every one is built the same, calm at rest:
+// starts it, and its End. Every one is built the same, no larger than what
+// it holds:
 //
-// 1. Its head: what kind of thing it is (a quiet mark on a tile of its
-//    kind's tone, and its name), its actions and Close in one row; its
-//    title under them, renamed where it stands.
-// 2. What defines it, one or two fields up front with room round them:
-//    what the AI is told, who decides and what they're asked, a branch's
-//    rule. A field that reads data has a quiet `+ Insert data` that lists
-//    what it may read where the step stands (readable-data.ts) and writes
-//    it in the field's own form, so nobody has to know how a reference is
-//    written.
-// 3. The rest in quiet rows that open, each with what it holds at a
-//    glance at its end, all closed as the panel opens: the data it reads,
-//    the fields it answers in, when it runs and its limits, and Advanced,
-//    its ID and what core drew of it. One that holds a field that doesn't
-//    read opens by itself, so a problem never hides.
+// 1. Its head, one block as its card has it: its mark on a tile of its
+//    kind's tone, its title, renamed where it stands, and its kind under
+//    it (what it does in an app, by both names); its actions and Close at
+//    the end.
+// 2. The one or two fields a person decides it by (step-fields.tsx): what
+//    the AI is told, who is asked and what, a branch's rules.
+// 3. Rows that open, a line each, for the rest of what defines it (what the
+//    AI reads and answers) and then More options: when it runs, its limits.
+//    Closed, each says at its end what is set there; one that waits for its
+//    builder starts open, and one that holds a field that doesn't read opens
+//    by itself, so a problem never hides.
 //
-// Each change is kept as it is typed and saved as its field is left, on
-// Enter or with Save; one that didn't go through stays typed, and what the
-// draft holds anew (its next revision) shows afresh. A value keeps its
-// form: words stay words, an expression an expression, JSON JSON.
+// Each change saves by itself, as its field is left, on Enter, as a choice
+// is made or as the panel closes; one that didn't go through stays typed
+// and says so (autosave.tsx). A value keeps its form: words stay words, an expression an expression, JSON JSON.
+
+/** How far the end of a panel's body fades while there is more under it. */
+const BODY_FADE = space["8"];
+
+/** A trigger's form in it, whose buttons stay at its foot (trigger-add.tsx). */
+const HAS_FOOT = ":has([data-slot='trigger-foot'])";
 
 const styles = stylex.create({
-  top: {
+  // No taller than what it holds, and scrolling past the room it has. Its
+  // corner is a block's on the canvas; what stands in it takes that less the
+  // room between them, so the two run round one middle.
+  frame: {
+    "--damsko-radius-xl": radius["2xl"],
+    "--damsko-side-panel-pad": space["3"],
+    "--damsko-side-panel-gap": space["4"],
+    height: "auto",
+    maxHeight: "100%",
+  },
+  // What scrolls, with room inside its edges for a ring round what has focus.
+  // More under its end fades out there (`useScrollEdges`), as no scrollbar shows:
+  // not where a form's buttons stay there, which part themselves from it.
+  body: {
+    "--damsko-radius-xl": `calc(${radius["2xl"]} - ${space["3"]})`,
+    minWidth: 0,
+    flexShrink: 1,
+    minHeight: 0,
+    overflowX: "hidden",
+    overflowY: "auto",
+    scrollPaddingBlockStart: space["2"],
+    scrollPaddingBlockEnd: {
+      default: BODY_FADE,
+      // Clear of the buttons and the room round them.
+      [HAS_FOOT]: `calc(${size.controlDefault} + ${space["10"]})`,
+    },
+    maskImage: {
+      default: null,
+      ":is([data-under-end])": {
+        default: `linear-gradient(to bottom, black calc(100% - ${BODY_FADE}), transparent)`,
+        [media.forcedColors]: "none",
+      },
+      [HAS_FOOT]: "none",
+    },
+  },
+  content: {
+    display: "grid",
+    gap: space.sidePanelGap,
+    minWidth: 0,
+    alignContent: "start",
+    paddingBlockStart: space["2"],
+    paddingBlockEnd: space.sidePanelPad,
+    paddingInline: space.sidePanelPad,
+  },
+  // Its head over what scrolls, never in it: a field that takes focus is
+  // brought into the room under it, and nothing passes behind it. A line
+  // parts the two once something has scrolled up to it, as at a form's foot.
+  parts: {
     display: "flex",
     flexDirection: "column",
-    gap: space["2"],
+    flexShrink: 1,
     minWidth: 0,
+    minHeight: 0,
+  },
+  top: {
+    flexShrink: 0,
+    paddingBlockStart: space.sidePanelPad,
+    paddingBlockEnd: space["2"],
+    paddingInline: space.sidePanelPad,
+    boxShadow: {
+      default: null,
+      ":has(+ [data-under-start])": `inset 0 calc(-1 * ${size.hairline}) ${colors.border}`,
+    },
   },
   head: {
     display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space["2"],
+    alignItems: "flex-start",
+    gap: space["3"],
     minWidth: 0,
   },
-  kind: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space["2"],
+  // What it is called over what kind of thing it is, beside its mark.
+  called: {
+    display: "flex",
+    flexDirection: "column",
+    justifyContent: "center",
+    flexGrow: 1,
     minWidth: 0,
-  },
-  kindTile: {
-    [iconVars.size]: "14px",
-    display: "grid",
-    placeItems: "center",
-    flexShrink: 0,
-    width: "22px",
-    height: "22px",
-    boxSizing: "border-box",
-    borderWidth: size.hairline,
-    borderStyle: "solid",
-    borderColor: `color-mix(in oklab, ${colors.foreground} 7%, transparent)`,
-    borderRadius: radius.md,
-    cornerShape: radius.shape,
+    minHeight: size.avatarSm,
   },
   tools: {
     // The 28px faces share the gap so each still has a 32px target.
@@ -161,40 +250,33 @@ const styles = stylex.create({
   title: {
     margin: 0,
     minWidth: 0,
-    fontSize: font.textLg,
-    lineHeight: font.textLgLine,
+    fontSize: font.textBase,
+    lineHeight: font.textBaseTightLine,
     fontWeight: font.weightMedium,
     overflowWrap: "anywhere",
   },
-  // What defines it, and what a row holds: fields with room between them.
+  // The hover of a row that opens, round as its buttons are.
+  rowTrigger: { "--damsko-radius-lg": radius.full, minWidth: 0 },
+  // Fields with room between them.
   form: {
     display: "flex",
     flexDirection: "column",
     gap: space["4"],
     minWidth: 0,
   },
-  // A field with `+ Insert data` at the end of its label's line, beside
-  // the field rather than in it.
-  inserting: {
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr) auto",
-    alignItems: "start",
-    minWidth: 0,
-  },
-  insertField: { gridColumn: "1 / -1", gridRow: 1 },
-  insertAt: {
-    gridColumn: 2,
-    gridRow: 1,
-    marginBlockStart: `calc(-1 * ${space["1"]})`,
-  },
-  duration: {
-    display: "grid",
-    gridTemplateColumns: "6rem 1fr",
-    gap: space["2"],
-  },
   foot: { display: "flex", justifyContent: "flex-end", gap: space["2"] },
   stack: { display: "flex", flexDirection: "column", gap: space["3"] },
   section: { display: "flex", flexDirection: "column", gap: space["2"] },
+  // A field's name with what adds to it at the end, as words with data have
+  // it; under it where one line hasn't the room.
+  sectionHead: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    columnGap: space["4"],
+    rowGap: space["1"],
+  },
   shape: {
     display: "flex",
     flexDirection: "column",
@@ -216,36 +298,18 @@ const styles = stylex.create({
     paddingBlock: space["1"],
     minWidth: 0,
   },
-  name: {
-    minWidth: 0,
-    fontFamily: font.mono,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    overflowWrap: "anywhere",
-  },
-  chips: { display: "flex", flexWrap: "wrap", gap: space["1"] },
-  uses: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space["2"],
-    minWidth: 0,
-  },
-  // The quiet rows, one under the other, a hairline between them.
-  rows: {
-    display: "flex",
-    flexDirection: "column",
-    minWidth: 0,
+  name: { minWidth: 0, overflowWrap: "anywhere" },
+  // The rows that open: one quiet list, set off from what decides the step
+  // by a single hairline.
+  rows: { display: "flex", flexDirection: "column", minWidth: 0 },
+  later: {
+    paddingBlockStart: space["2"],
     borderBlockStartWidth: size.hairline,
     borderBlockStartStyle: "solid",
     borderBlockStartColor: colors.border,
   },
-  row: {
-    paddingBlock: space["1"],
-    borderBlockEndWidth: size.hairline,
-    borderBlockEndStyle: "solid",
-    borderBlockEndColor: colors.border,
-  },
-  // A row's trigger: what it holds at the start, at a glance at the end.
+  row: { paddingBlock: `calc(${space["1"]} / 2)` },
+  // Its trigger: its name at the start, what is set at its end.
   rowHead: {
     display: "flex",
     alignItems: "baseline",
@@ -253,72 +317,25 @@ const styles = stylex.create({
     gap: space["3"],
     minWidth: 0,
   },
-  rowSummary: { minWidth: 0, flexShrink: 1 },
+  // Its name whole; what is set gives way.
+  rowName: { flexShrink: 0, maxWidth: "70%" },
+  rowSummary: { minWidth: 0, flexShrink: 1, marginInlineEnd: space["1"] },
   rowBody: {
     display: "flex",
     flexDirection: "column",
     gap: space["4"],
     paddingBlockStart: space["2"],
-    paddingBlockEnd: space["4"],
+    paddingBlockEnd: space["3"],
   },
 });
+
+/** The workflow's document, as a record: empty while its text doesn't read. */
+const documentOf = (source: string): Record<string, unknown> =>
+  recordOf(jsonOf(source)?.value) ?? {};
 
 /** An unchecked draft can name a property inherited from Object. */
 const ownKind = <T,>(kinds: Record<string, T>, kind: string): T | undefined =>
   Object.hasOwn(kinds, kind) ? kinds[kind] : undefined;
-
-/** A step's mark: its kind's icon, where it acts in no app with a logo. */
-const panelMarks: Record<string, IconData> = {
-  generate: SparklesIcon,
-  decide: UsersIcon,
-  if: CircleHelpIcon,
-  forEach: RepeatIcon,
-  wait: ClockIcon,
-  waitForEvent: ClockIcon,
-  try: ShieldAlertIcon,
-  raise: CircleMinusIcon,
-};
-
-export const panelMarkOf = (kind: string): IconData =>
-  ownKind(panelMarks, kind) ?? ArrowRightIcon;
-
-/** A step as the draft holds it. */
-type StepRecord = Readonly<Record<string, unknown>>;
-
-/** `value` as a record, or none. */
-const recordOf = (value: unknown): Record<string, unknown> | undefined =>
-  isRecord(value) ? value : undefined;
-
-/** The words of an expression (`{"$expr": "…"}`), or none where `value` isn't one. */
-const expressionOf = (value: unknown): string | undefined => {
-  const record = recordOf(value);
-  return typeof record?.$expr === "string" ? record.$expr : undefined;
-};
-
-/** A value as its field shows it: an expression as written, text as it is, the rest as JSON. */
-const textOf = (value: unknown): string => {
-  if (value === undefined || value === null) {
-    return "";
-  }
-  if (typeof value === "string") {
-    return value;
-  }
-  return expressionOf(value) ?? JSON.stringify(value, null, 2);
-};
-
-/** A value as JSON, an expression too (`{"$expr": "…"}`): none for none. */
-const jsonText = (value: unknown): string =>
-  value === undefined ? "" : JSON.stringify(value, null, 2);
-
-/** `text` read as JSON, or none when it isn't. Outside the hooks, as the React Compiler can't compile `try`. */
-const jsonOf = (text: string): { value: unknown } | undefined => {
-  try {
-    const value: unknown = JSON.parse(text);
-    return { value };
-  } catch {
-    return undefined;
-  }
-};
 
 /** `record` with `patch` over it, less what `patch` sets to none. */
 const merged = (
@@ -334,92 +351,47 @@ const merged = (
   return next;
 };
 
-/** A list's words, one item after another (`"a, b"`), or the one value's. */
-const listText = (value: unknown): string =>
-  Array.isArray(value)
-    ? value.map((each) => textOf(each)).join(", ")
-    : textOf(value);
-
-/** The items of a list typed as words, comma between. */
-const listOf = (text: string): string[] =>
-  text
-    .split(",")
-    .map((each) => each.trim())
-    .filter((each) => each !== "");
-
-/** What a field writes from its text, or why it can't. */
-type Written = { fields: Record<string, unknown> } | { invalid: string };
-
-/**
- * How `+ Insert data` writes what it reads into a field: an expression's
- * words where the caret stood (`expression`); `{"$expr": …}` as a value of
- * JSON (`value`), or kept under a name of its own in a JSON object
- * (`entry`); or, for words a person reads (an Ask AI step's
- * instructions), kept under a name in the step's `input`, which is what
- * the AI is given, and that name put in the words (`input`).
- */
-type InsertForm = "expression" | "value" | "entry" | "input";
-
-/** One field a panel edits: how it reads, shows and writes. */
-interface FieldOf {
-  key: string;
-  label: string;
-  description?: string;
-  look: "line" | "text" | "code" | "duration" | "json" | "select" | "fields";
-  /** A select's choices. */
-  options?: readonly { value: string; label: string }[];
-  /** What it holds now, at a glance, over the field (who decides, as chips). */
-  preview?: ReactNode;
-  /** How `+ Insert data` writes into it: none where it takes no data. */
-  insert?: InsertForm;
-  read: (step: StepRecord) => string;
-  write: (text: string, step: StepRecord) => Written;
-}
-
 /** A row of what a value holds: a field's name and its kind. */
 interface ShapeRow {
   name: string;
   kind: string;
 }
 
-/** One part of a panel, in its order: facts, a field, what comes back, a quiet note, or a view of its own. */
+/** One part of a panel, in its order: facts, a field, what comes back, or a quiet note. */
 type Part =
   | { part: "facts"; id: string; items: KeyValueItem[] }
   | { part: "field"; field: FieldOf }
-  | { part: "shape"; id: string; label: string; rows: ShapeRow[] }
-  | { part: "note"; id: string; text: string }
-  | { part: "view"; id: string; node: ReactNode };
+  | { part: "shape"; id: string; label: string; rows: ShapeRow[]; fold: string }
+  /** What an answer changes, while no branch settles it. */
+  | { part: "answer"; id: string }
+  /** Where each answer goes, once a branch does: a row that opens. */
+  | { part: "ways"; id: string }
+  /** What runs after a branch whichever way it goes. */
+  | { part: "after"; id: string };
 
-/** One quiet row under what defines a step: its name, what it holds at a glance, and its parts. */
-interface Row {
-  id: string;
-  label: string;
-  summary: string;
-  parts: Part[];
-}
-
-/** A kind's panel: what defines it up front, its rows, and what its Advanced row holds first. */
+/** A kind's panel: what it is decided by, the rest of what defines it, each in a row that opens, and what More options holds before what every step has. */
 interface KindParts {
   essentials: Part[];
-  rows: Row[];
-  advanced?: Part[];
+  folds?: Part[];
+  more: Part[];
 }
 
-const units = ["second", "minute", "hour", "day", "week"] as const;
+const fieldPart = (field: FieldOf): Part => ({ part: "field", field });
 
-/** A duration's count and unit (`"2 hours"`), or the first unit for none. */
-const durationParts = (text: string): { count: string; unit: string } => {
-  const [count = "", unit = ""] = text.trim().split(/\s+/u);
-  const singular = unit.replace(/s$/u, "");
-  return {
-    count,
-    unit: units.some((each) => each === singular) ? singular : "hour",
-  };
+/** A few names in one line: the first and how many more past two, nothing for none. */
+const shortList = (labels: readonly string[]): string => {
+  const [first = "", ...others] = labels;
+  return others.length < 2
+    ? formatList([...labels])
+    : plural(others.length, {
+        one: `${first} and # more`,
+        other: `${first} and # more`,
+      });
 };
 
-/** `count` of `unit`, as the format writes it: plural past one. */
-const durationOf = (count: string, unit: string): string =>
-  `${count} ${unit}${count === "1" ? "" : "s"}`;
+/** The names of what a value holds, as its closed row and the End say them. */
+const namesIn = (names: readonly string[]): string =>
+  shortList(names.map(humanized));
 
 /** Reads `key` as the text its field shows. */
 const read = (key: string) => (step: StepRecord) => textOf(step[key]);
@@ -438,45 +410,15 @@ const expression =
     },
   });
 
-/** Writes `key` as it was: an expression stays one, words stay words. */
-const literalOrExpression =
-  (key: string) =>
-  (text: string, step: StepRecord): Written => ({
-    fields: {
-      [key]: expressionOf(step[key]) === undefined ? text : { $expr: text },
-    },
-  });
-
-/** Writes `key` as a duration; with "remove", none when it is empty. */
+/** Writes `key` as a duration, or why it isn't one (`invalid`); with "remove", none when it is empty. */
 const durationWrite =
-  (key: string, empty: "remove" | "keep") =>
-  (text: string): Written => ({
-    fields: { [key]: text === "" && empty === "remove" ? undefined : text },
-  });
-
-/** The kind's look for a value that is words, or an expression. */
-const wordsLook = (value: unknown): FieldOf["look"] =>
-  expressionOf(value) === undefined ? "text" : "code";
-
-/** Whether `value` is a JSON object of named values (or none yet): what an entry is kept in. */
-const holdsEntries = (value: unknown): boolean =>
-  value === undefined || (isRecord(value) && expressionOf(value) === undefined);
-
-/**
- * How Insert data writes into words a step's AI or person reads, by
- * where the step keeps what they're given (`input`): the words of an
- * expression at the caret, else a name in the words for what it keeps in
- * `input`; none where `input` is worked out whole by an expression.
- */
-const wordsInsert = (
-  words: unknown,
-  input: unknown
-): InsertForm | undefined => {
-  if (expressionOf(words) !== undefined) {
-    return "expression";
-  }
-  return holdsEntries(input) ? "input" : undefined;
-};
+  (key: string, empty: "remove" | "keep", invalid: string) =>
+  (text: string, step: StepRecord): Written => {
+    if (durationParts(text).count === "" && empty === "remove") {
+      return { fields: step[key] === undefined ? {} : { [key]: undefined } };
+    }
+    return isDuration(text) ? { fields: { [key]: text } } : { invalid };
+  };
 
 /** The fields of what a descriptor gives back (`returns`, `args`), each with its kind. */
 const shapeOf = (
@@ -497,25 +439,7 @@ const shapeOf = (
   });
 };
 
-/** The steps of `task`'s way of `kind`, or none. */
-const scopeTasks = (task: DiagramTask, kind: string): number =>
-  task.scopes
-    .filter((scope) => scope.kind === kind)
-    .reduce((sum, scope) => sum + scope.tasks.length, 0);
-
-/** How many steps, in words. */
-const stepCount = (count: number): string =>
-  plural(count, { one: "# step", other: "# steps" });
-
-/** How many ways a branch goes, in words. */
-const branchCount = (count: number): string =>
-  plural(count, { one: "# branch", other: "# branches" });
-
-/** How many fields, in words. */
-const fieldCount = (count: number): string =>
-  plural(count, { one: "# field", other: "# fields" });
-
-/** How often a failed try is made again, in words. */
+/** How often a failed try is made again, in words: `attempts` counts the first. */
 const retryWords = (count: number): string =>
   plural(count, { one: "Once more", other: "Up to # more times" });
 
@@ -526,101 +450,86 @@ const errorPart =
     fields: { error: merged(step.error, { [part]: text.trim() }) },
   });
 
-/** What a step reads, at a glance: the top fields of its `input`, or its expression. */
-const InputChips = ({ value }: { value: unknown }) => {
-  const record = recordOf(value);
-  const expressed = expressionOf(value);
-  const names =
-    expressed === undefined
-      ? Object.keys(record ?? {})
-      : [expressed.length > 40 ? `${expressed.slice(0, 40)}…` : expressed];
-  if (names.length === 0) {
-    return null;
-  }
-  return (
-    <span {...stylex.props(styles.chips)}>
-      {names.map((name) => (
-        <Badge key={name} size="sm" variant="secondary">
-          {name}
-        </Badge>
-      ))}
-    </span>
-  );
-};
-
-/** Who decides, at a glance: each person or group, or the expression that names them. */
-const RecipientChips = ({ value }: { value: unknown }) => {
-  const list = Array.isArray(value) ? value : [value];
-  const names = list.map((each) => textOf(each)).filter((each) => each !== "");
-  if (names.length === 0) {
-    return null;
-  }
-  return (
-    <span {...stylex.props(styles.chips)}>
-      {names.map((name) => (
-        <Badge icon={UsersIcon} key={name} size="sm" variant="secondary">
-          {name}
-        </Badge>
-      ))}
-    </span>
-  );
-};
-
-/** What a call step acts in: the kind of thing (a connected app, the Brain) and its name. */
-const CallUses = ({
-  step,
-  app,
-}: {
-  step: StepRecord;
-  app: StepApp | undefined;
-}) => {
+/** What a call step acts in and what it does there, in one line under its title; nothing for any other step. */
+const useCallWords = (): ((
+  step: StepRecord,
+  app: StepApp | undefined
+) => string) => {
   const { t } = useLingui();
-  let kind = t`Connected app`;
-  let name = app?.name ?? textOf(step.connection);
-  if (step.brain !== undefined) {
-    kind = t`Brain`;
-    name = textOf(step.brain);
-  } else if (step.app !== undefined) {
-    kind = t`Grasp App`;
-    name = app?.name ?? textOf(step.app);
-  } else if (step.files !== undefined) {
-    kind = t`Files`;
-    name = textOf(step.files);
-  }
-  return (
-    <span {...stylex.props(styles.uses)}>
-      <Badge size="sm" variant="outline">
-        {kind}
-      </Badge>
-      <Text as="span" size="sm" truncate>
-        {name}
-      </Text>
-    </span>
-  );
-};
-
-/** The words the panels say, in the reader's language. */
-const useWords = () => {
-  const { t } = useLingui();
-  const kinds: Record<string, string> = {
-    string: t({ message: "Text", context: "a kind of value" }),
-    number: t({ message: "Number", context: "a kind of value" }),
-    boolean: t({ message: "Yes or no", context: "a kind of value" }),
-    array: t({ message: "List", context: "a kind of value" }),
-    object: t({ message: "Fields", context: "a kind of value" }),
-    enum: t({ message: "One of a set", context: "a kind of value" }),
-    timestamp: t({ message: "Date and time", context: "a kind of value" }),
-    duration: t({ message: "Duration", context: "a kind of value" }),
-    file: t({ message: "File", context: "a kind of value" }),
-    person: t({ message: "Person", context: "a kind of value" }),
-    money: t({ message: "Money", context: "a kind of value" }),
-    json: t({ message: "Any value", context: "a kind of value" }),
+  return (step, app) => {
+    if (step.type !== "call") {
+      return "";
+    }
+    let name = app?.name ?? humanized(textOf(step.connection ?? step.app));
+    if (step.brain !== undefined) {
+      name = t`Brain`;
+    } else if (step.files !== undefined) {
+      name = t`This run's files`;
+    }
+    // A search of the Brain is known by the question it asks.
+    const searches = step.brain !== undefined && step.action === "recall";
+    const does = searches
+      ? ""
+      : humanized(textOf(step.action ?? step.function));
+    return [name, does].filter((each) => each !== "").join(" · ");
   };
-  return {
-    kindOf: (kind: string): string => ownKind(kinds, kind) ?? kind,
-    badJson: t`This isn't valid JSON.`,
-    noSteps: t`No steps`,
-    nothingYet: t`Nothing yet`,
+};
+
+/** What a panel is of: a step, a choice between named paths as a whole, or one of its paths, the first of which is the choice's own step. */
+type PanelOf = "step" | "choice" | "firstPath" | "laterPath";
+
+const panelOfStep = (
+  step: StepRecord,
+  document: Record<string, unknown>,
+  open: string
+): PanelOf => {
+  if (step.type !== "if" || typeof step.case !== "string") {
+    return "step";
+  }
+  if (isLaterRule(document, step.id)) {
+    return "laterPath";
+  }
+  return open === step.id ? "choice" : "firstPath";
+};
+
+/** Whether a panel is one path's alone. */
+const isOfPath = (of: PanelOf): boolean =>
+  of === "firstPath" || of === "laterPath";
+
+/** The kind under a step's name in its panel: none where that is its name, nor under a path of a choice. */
+const kindUnder = (
+  of: PanelOf,
+  called: string,
+  kind: string | undefined
+): string | undefined => (isOfPath(of) || kind === called ? undefined : kind);
+
+/** What a panel calls a step's title, its own rule and its actions: those of a whole choice say so, beside its paths'. */
+const usePanelWords = (): ((
+  of: PanelOf
+) => Record<"title" | "guard" | "duplicate" | "remove", string>) => {
+  const { t } = useLingui();
+  return (of) => {
+    if (of === "step") {
+      return {
+        title: t`Title`,
+        guard: t`Runs only when`,
+        duplicate: t`Duplicate`,
+        remove: t`Delete`,
+      };
+    }
+    const whole = {
+      title: t`Title of this choice`,
+      guard: t`Runs this choice only when`,
+      duplicate: t`Duplicate the whole choice`,
+      remove: t`Delete the whole choice`,
+    };
+    return of === "choice"
+      ? whole
+      : {
+          ...whole,
+          title: t`Name of this path`,
+          remove: t`Delete this path`,
+        };
   };
 };
 
@@ -641,547 +550,593 @@ const useDurationWords = (): ((text: string) => string) => {
   };
 };
 
-/** The rows and fields each kind of step has, up front and in its quiet rows. */
-const useKindParts = (): ((
+/** A JSON field as its look shows it: `empty` is written for none. */
+const jsonField = (
+  key: string,
+  empty: unknown,
+  invalid: string
+): Pick<FieldOf, "read" | "write"> => ({
+  read: (step) => jsonText(step[key]),
+  write: (text) => {
+    if (text.trim() === "") {
+      return { fields: { [key]: empty } };
+    }
+    const parsed = jsonOf(text);
+    return parsed === undefined
+      ? { invalid }
+      : { fields: { [key]: parsed.value } };
+  },
+});
+
+/** Words with data among them, kept as the format has them. */
+const wordsField = (
+  key: string,
+  data: readonly ShownData[]
+): Pick<FieldOf, "look" | "read" | "write"> => {
+  const shown = (step: StepRecord): boolean =>
+    wordsOf(step[key], data) !== undefined;
+  return {
+    look: "words",
+    read: (step) => wordsOf(step[key], data) ?? textOf(step[key]),
+    write: (text, step) => ({
+      fields: {
+        [key]: shown(step)
+          ? valueOfWords(text, data, step[key])
+          : { $expr: text },
+      },
+    }),
+  };
+};
+
+/** A time a step takes, as how many and of what. */
+const duration = (
+  key: string,
+  label: string,
+  empty: "remove" | "keep",
+  invalid: string,
+  description?: string
+): FieldOf => ({
+  key,
+  label,
+  description,
+  look: "duration",
+  read: read(key),
+  write: durationWrite(key, empty, invalid),
+});
+
+/** Words, or their formula where they hold more than words and data. */
+const formulaOrWords = (
   step: StepRecord,
-  task: DiagramTask,
-  context: { app: StepApp | undefined; model: string | undefined }
-) => KindParts) => {
-  const { t } = useLingui();
-  const words = useWords();
-  const scopeOf = useScopeWords();
-  const timeOf = useDurationWords();
-  const json = (
-    key: string,
-    label: string,
-    empty: "remove" | "object",
-    description?: string
-  ): FieldOf => ({
-    key,
-    label,
-    description,
-    look: "json",
-    read: (step) => jsonText(step[key]),
-    write: (text) => {
-      if (text.trim() === "") {
-        return { fields: { [key]: empty === "remove" ? undefined : {} } };
-      }
-      const parsed = jsonOf(text);
-      return parsed === undefined
-        ? { invalid: words.badJson }
-        : { fields: { [key]: parsed.value } };
+  key: string,
+  data: readonly ShownData[],
+  rest: Pick<FieldOf, "label"> & Partial<FieldOf>
+): FieldOf => ({
+  key,
+  // Put among words that have its name as text already, data goes by another.
+  data: namedApart(data, step[key]),
+  ...rest,
+  ...wordsField(key, data),
+  ...(wordsOf(step[key], data) === undefined
+    ? { look: "formula" as const }
+    : {}),
+});
+
+/** Writes one part of how a failed try is made again. */
+const retryPart =
+  (part: string) =>
+  (text: string, each: StepRecord): Written => ({
+    fields: {
+      catch: merged(each.catch, {
+        retry: merged(recordOf(each.catch)?.retry, { [part]: text }),
+      }),
     },
   });
-  const duration = (
-    key: string,
-    label: string,
-    empty: "remove" | "keep",
-    description?: string
-  ): FieldOf => ({
-    key,
-    label,
-    description,
-    look: "duration",
-    read: read(key),
-    write: durationWrite(key, empty),
-  });
-  /** A JSON object of named values a step passes on, as its row: how many, at a glance. */
-  const entriesWords = (value: unknown): string => {
-    if (expressionOf(value) !== undefined) {
-      return t`Worked out from the run`;
-    }
-    const record = recordOf(value);
-    if (record === undefined) {
-      return words.nothingYet;
-    }
-    const count = Object.keys(record).length;
-    return count === 0 ? words.nothingYet : fieldCount(count);
+
+/** The fields that show as text, by key, and what the head's menu offers to show so. */
+const useWritten = () => {
+  const { t } = useLingui();
+  const [keys, setKeys] = useState<ReadonlySet<string>>(new Set());
+  const show = (key: string, written: boolean) => {
+    setKeys((before) => {
+      const next = new Set(before);
+      if (written) {
+        next.add(key);
+      } else {
+        next.delete(key);
+      }
+      return next;
+    });
   };
-  /** The row of what a step passes on: its JSON field, under a name of its own. */
-  const dataRow = (field: FieldOf, value: unknown): Row => ({
-    id: "data",
-    label: t`Data and inputs`,
-    summary: entriesWords(value),
-    parts: [
-      {
-        part: "field",
-        field: {
-          ...field,
-          preview: <InputChips value={value} />,
-          insert: "entry",
+  const items = (fields: readonly FieldOf[]): DropdownMenuMoreItem[] =>
+    fields
+      .filter((field) => hasText(field) && !keys.has(field.key))
+      .map(({ key, label }) => ({
+        label: t`Edit “${label}” as a formula`,
+        icon: CodeIcon,
+        onSelect: () => {
+          show(key, true);
         },
-      },
-    ],
+      }));
+  return { keys, show, items };
+};
+
+/** `value` as JSON, its keys in one order, as core keeps a draft. */
+const sortedJson = (value: unknown): string =>
+  canonicalJson(z.json().parse(jsonOf(JSON.stringify(value))?.value));
+
+/** Whether two values of a draft are the same, whatever the order of their keys. */
+const sameValue = (one: unknown, other: unknown): boolean =>
+  one === undefined || other === undefined
+    ? one === other
+    : sortedJson(one) === sortedJson(other);
+
+/** The values `typed` holds where `now` holds others, its details one by one: itself where they aren't the same details. */
+const changesIn = (now: unknown, typed: unknown): unknown[] => {
+  if (sameValue(now, typed)) {
+    return [];
+  }
+  if (!isDetails(now) || !isDetails(typed)) {
+    return [typed];
+  }
+  const keys = Object.keys(typed);
+  return keys.length === Object.keys(now).length &&
+    keys.every((key) => Object.hasOwn(now, key))
+    ? keys.flatMap((key) => changesIn(now[key], typed[key]))
+    : [typed];
+};
+
+/** The same of two rules' texts: what each compares with, none (null) where more of it differs. */
+const ruleChangesIn = (
+  now: string,
+  typed: string,
+  data: readonly ShownData[]
+): unknown[] => {
+  const was = conditionIn(now, data);
+  const is = conditionIn(typed, data);
+  if (
+    was === undefined ||
+    is === undefined ||
+    was.join !== is.join ||
+    was.rules.length !== is.rules.length
+  ) {
+    return [];
+  }
+  return is.rules.flatMap(({ source, read: mine }, index) => {
+    const before = was.rules[index];
+    if (before?.source === source) {
+      return [];
+    }
+    const same =
+      mine?.op === before?.read?.op &&
+      mine?.item.expression === before?.read?.item.expression;
+    return [same ? (mine?.value ?? null) : null];
   });
-  const guard: FieldOf = {
-    key: "if",
-    label: t`Only run when…`,
-    description: t`An expression: the step runs only when it holds. Leave it empty to always run.`,
-    look: "code",
-    insert: "expression",
-    read: read("if"),
-    write: expression("if", "remove"),
-  };
+};
+
+/**
+ * What `typed` says in `field` in place of `now`, what it holds, as its
+ * control would show it: none unless that is all words, or one text, number
+ * or time, as anything less than all that differs would mislead.
+ */
+const typedInstead = (
+  { look, data: own }: FieldOf,
+  now: string,
+  typed: string,
+  data: readonly ShownData[],
+  locale: string
+): string | undefined => {
+  if (look === "duration" || look === "wait") {
+    const time =
+      look === "wait" ? textOf(recordOf(valueIn(typed))?.for) : typed;
+    const { count, unit } = durationParts(time);
+    return isDuration(time)
+      ? new Intl.NumberFormat(locale, {
+          style: "unit",
+          unit,
+          unitDisplay: "long",
+        }).format(Number(count))
+      : undefined;
+  }
+  let changes: unknown[] = [];
+  if (look === "words") {
+    changes = [typed];
+  } else if (look === "value" || look === "action" || look === "ending") {
+    changes = changesIn(valueIn(now), valueIn(typed));
+  } else if (look === "rules") {
+    changes = ruleChangesIn(now, typed, own ?? data);
+  }
+  const [one] = changes;
+  const words =
+    typeof one === "number"
+      ? numberText(one, locale)
+      : (unfinishedIn(one) ?? wordsOf(one, data));
+  return changes.length !== 1 || words?.trim() === "" ? undefined : words;
+};
+
+/** The error labels the steps of `document` stop with, each with what it says. */
+const raisedIn = (value: unknown): { code: string; message: string }[] => {
+  if (Array.isArray(value)) {
+    return value.flatMap(raisedIn);
+  }
+  if (!isRecord(value)) {
+    return [];
+  }
+  const error = value.type === "raise" ? recordOf(value.error) : undefined;
+  return typeof error?.code === "string"
+    ? [{ code: error.code, message: textOf(error.message) }]
+    : Object.values(value).flatMap(raisedIn);
+};
+
+/** The names later steps read a step's result by: those its AI answers in, or it prepares. */
+const givenNames = ({ returns, value }: StepRecord): string[] =>
+  outputRowsOf(returns)?.map(({ name }) => name) ?? preparedNames(value) ?? [];
+
+/** What a panel's fields are made from, besides the step. */
+interface KindContext {
+  of: PanelOf;
+  data: readonly ShownData[];
+  /** What a loop's own rule reads for each item. */
+  inside: readonly ShownData[];
+  document: Record<string, unknown>;
+}
+
+/** The fields each kind of step has: what defines it, and what More options holds. */
+const useKindParts = (): ((
+  step: StepRecord,
+  context: KindContext
+) => KindParts) => {
+  const { t } = useLingui();
+  const kindOf = useKindWords();
+  const rowWords = useRowWords();
+  const badJson = t`This isn't valid JSON.`;
+  const badTime = t`Write a whole number above 0, such as 3.`;
   const timeout = duration(
     "timeout",
     t`Gives up after`,
     "remove",
+    badTime,
     t`Leave it empty for the usual limit.`
   );
-  /**
-   * When it runs, and its limits: its guard, then `fields`; at a glance,
-   * whether it always runs, and `limit` where it has one.
-   */
-  const whenRow = (
-    step: StepRecord,
-    fields: readonly FieldOf[],
-    limit?: string
-  ): Row => {
-    const when =
-      step.if === undefined
-        ? t({ message: "Always", context: "when a workflow step runs" })
-        : t`Only if its condition holds`;
-    return {
-      id: "when",
-      label: t`When it runs`,
-      summary:
-        limit === undefined
-          ? when
-          : t({
-              message: `${when} · ${limit}`,
-              context:
-                "when a workflow step runs, then its limit, on a row of its panel",
-            }),
-      parts: fields.map((field): Part => ({ part: "field", field })),
-    };
-  };
-  /** A step's time limit at a glance, by its words for it: none where it has none. */
-  const limitOf = (
-    value: unknown,
-    say: (time: string) => string
-  ): string | undefined =>
-    typeof value === "string" && value.trim() !== ""
-      ? say(timeOf(value))
-      : undefined;
-  const givesUp = (time: string): string => t`Gives up after ${time}`;
   /** What an Ask AI step answers in: its fields to edit, or the shape it gives where it isn't fields. */
   const outputs = (step: StepRecord): Part => {
-    if (outputRowsOf(step.returns) === undefined) {
+    const answers = outputRowsOf(step.returns);
+    if (answers === undefined) {
+      const shape = shapeOf(step.returns, kindOf);
       return {
         part: "shape",
         id: "returns",
-        label: t`Returns`,
-        rows: shapeOf(step.returns, words.kindOf),
+        label: t`What it answers`,
+        rows: shape,
+        fold: formatList(
+          shape.map(({ name, kind }) => (name === "" ? kind : humanized(name)))
+        ),
       };
     }
-    return {
-      part: "field",
-      field: {
-        key: "returns",
-        label: t`Output fields`,
-        look: "fields",
-        read: (each) => outputText(outputRowsOf(each.returns) ?? []),
-        write: (text, each) => {
-          const made = fieldsOfRows(outputRowsIn(text) ?? []);
-          if ("unnamed" in made) {
-            return { invalid: t`Give each field a name.` };
-          }
-          if ("twice" in made) {
-            const name = made.twice;
-            return {
-              invalid: t`Two fields are named ${name}: give each a name of its own.`,
-            };
-          }
-          if ("unfit" in made) {
-            const name = made.unfit;
-            return {
-              invalid: t`${name} can't name a field: choose another, of 64 characters at most.`,
-            };
-          }
-          return {
-            fields: {
-              returns: merged(each.returns, {
-                kind: "object",
-                fields: made.fields,
-              }),
-            },
-          };
-        },
+    return fieldPart({
+      key: "returns",
+      label: t`What it answers`,
+      fold: namesIn(answers.map(({ name }) => name)),
+      opens: answers.length === 0,
+      look: "fields",
+      read: (each) => outputText(outputRowsOf(each.returns) ?? []),
+      write: (text, each) => {
+        const made = fieldsOfRows(outputRowsIn(text) ?? []);
+        if ("problem" in made) {
+          return { invalid: rowWords(made.problem) };
+        }
+        return {
+          fields: {
+            returns: merged(each.returns, {
+              kind: "object",
+              fields: made.fields,
+            }),
+          },
+        };
       },
+    });
+  };
+  /** What a step is given, as its closed row says it: each by its name, or where it comes from as a whole. */
+  const givenIn = (input: unknown, data: readonly ShownData[]): string => {
+    const formula = expressionOf(input);
+    return formula === undefined
+      ? namesIn(Object.keys(isDetails(input) ? input : {}))
+      : (dataOf(data, formula)?.label ?? t`Worked out by a formula`);
+  };
+  const generate = (step: StepRecord, { data }: KindContext): KindParts => {
+    const reads =
+      step.input !== undefined &&
+      !(isDetails(step.input) && Object.keys(step.input).length === 0);
+    return {
+      essentials: [
+        fieldPart(
+          formulaOrWords(step, "instructions", data, {
+            label: t`Instructions`,
+            example: t`Such as: read the message and write a short, friendly reply.`,
+            rows: 2,
+            // What the AI reads stays apart from what it is told: a pick is
+            // kept with what it is given, and named here.
+            keeps:
+              typeof step.instructions === "string" &&
+              (step.input === undefined || isDetails(step.input)),
+          })
+        ),
+      ],
+      folds: [
+        fieldPart({
+          key: "input",
+          label: t`What it reads`,
+          fold: reads ? givenIn(step.input, data) : t`Nothing yet`,
+          // With nothing to read it knows only what it is told: there is
+          // something to choose, unless what it is told holds data already.
+          opens:
+            !reads &&
+            data.length > 0 &&
+            expressionOf(step.instructions) === undefined,
+          look: "value",
+          add: t`Add information`,
+          empty:
+            data.length === 0
+              ? t`It has nothing to read yet. Add information to the trigger, or a step before this one.`
+              : t`Add what it should work on, such as the message that came in.`,
+          ...jsonField("input", {}, badJson),
+        }),
+        outputs(step),
+      ],
+      more: [fieldPart(timeout)],
     };
   };
-  /** What an Ask AI step answers in, at a glance. */
-  const outputWords = (returns: unknown): string => {
-    const rows = outputRowsOf(returns);
-    if (rows !== undefined) {
-      return rows.length === 0 ? words.nothingYet : fieldCount(rows.length);
-    }
-    const kind = recordOf(returns)?.kind;
-    return typeof kind === "string" ? words.kindOf(kind) : words.nothingYet;
-  };
-  const generate = (
-    step: StepRecord,
-    model: string | undefined
-  ): KindParts => ({
-    essentials: [
-      {
-        part: "field",
-        field: {
-          key: "instructions",
-          label: t`Instructions`,
-          description: t`What the AI does with what it reads, in plain words.`,
-          look: wordsLook(step.instructions),
-          insert: wordsInsert(step.instructions, step.input),
-          read: read("instructions"),
-          write: literalOrExpression("instructions"),
-        },
-      },
-    ],
-    rows: [
-      dataRow(
-        json(
-          "input",
-          t`Reads info from`,
-          "object",
-          t`As JSON: a value worked out from the run is {"$expr": "…"}.`
-        ),
-        step.input
-      ),
-      {
-        id: "output",
-        label: t`Output fields`,
-        summary: outputWords(step.returns),
-        parts: [outputs(step)],
-      },
-      whenRow(step, [guard, timeout], limitOf(step.timeout, givesUp)),
-    ],
-    advanced: [
-      {
-        part: "facts",
-        id: "model",
-        items: [
-          {
-            id: "model",
-            label: t`Model`,
-            value: model ?? t`Organization default`,
+  /** A search of the Brain: the question, and the rest it is given in More options. */
+  const recall = (step: StepRecord, { data }: KindContext): KindParts => {
+    const asked = recordOf(step.args) ?? {};
+    const held = { question: asked.question };
+    const {
+      read: readWords,
+      write: writeWords,
+      ...shown
+    } = formulaOrWords(held, "question", data, { label: t`What to look for` });
+    return {
+      essentials: [
+        fieldPart({
+          ...shown,
+          key: "args.question",
+          description: t`Asks what everyone in the company may read, in plain words.`,
+          blank: t`Add what to look for. Without a question, this step searches for nothing.`,
+          read: (each) =>
+            readWords({ question: recordOf(each.args)?.question }),
+          write: (text, each) => {
+            const args = recordOf(each.args) ?? {};
+            const written = writeWords(text, { question: args.question });
+            return "invalid" in written
+              ? written
+              : { fields: { args: { ...args, ...written.fields } } };
           },
-        ],
-      },
-      {
-        part: "note",
-        id: "model-note",
-        text: t`The model is set for the whole workflow, or by your organization.`,
-      },
-    ],
-  });
-  const call = (step: StepRecord, app: StepApp | undefined): KindParts => {
-    const facts: KeyValueItem[] = [
-      {
-        id: "uses",
-        label: t`Uses`,
-        value: <CallUses app={app} step={step} />,
-      },
-      {
-        id: "action",
-        label: t`Action`,
-        value: textOf(step.action ?? step.function),
-        mono: true,
-      },
-    ];
+        }),
+      ],
+      more: [
+        fieldPart({
+          key: "args",
+          label: t`Everything it's given`,
+          look: "value",
+          ...jsonField("args", undefined, badJson),
+        }),
+        fieldPart(timeout),
+      ],
+    };
+  };
+  const call = (step: StepRecord, context: KindContext): KindParts => {
+    // Worked out as a whole by a formula, what it's given has no question
+    // of its own to write: it shows as the value it is.
+    if (
+      step.brain !== undefined &&
+      step.action === "recall" &&
+      (step.args === undefined || isDetails(step.args))
+    ) {
+      return recall(step, context);
+    }
+    const facts: KeyValueItem[] = [];
     if (typeof step.into === "string") {
       facts.push({
         id: "into",
         label: t`Keeps the file in`,
-        value: step.into,
-        mono: true,
+        value: humanized(step.into),
       });
     }
     if (typeof step.from === "string") {
       facts.push({
         id: "from",
         label: t`Attaches files from`,
-        value: step.from,
-        mono: true,
+        value: humanized(step.from),
       });
     }
     return {
-      essentials: [{ part: "facts", id: "call", items: facts }],
-      rows: [
-        dataRow(
-          json(
-            "args",
-            t`Inputs`,
-            "remove",
-            t`What it passes, as JSON: a value worked out from the run is {"$expr": "…"}.`
-          ),
-          step.args
-        ),
-        whenRow(step, [guard, timeout], limitOf(step.timeout, givesUp)),
+      essentials: [
+        ...(facts.length === 0
+          ? []
+          : [{ part: "facts" as const, id: "call", items: facts }]),
+        fieldPart({
+          key: "args",
+          label: t`What it's given`,
+          // What the Brain takes is Grasp's own; any other says what it asks for.
+          ...(step.brain === undefined
+            ? { look: "action", call: callOf(step, context.document) }
+            : { look: "value", empty: t`Nothing yet.` }),
+          ...jsonField("args", undefined, badJson),
+        }),
       ],
+      more: [fieldPart(timeout)],
     };
   };
-  const recipients = (step: StepRecord): FieldOf => {
-    const value = step.recipients;
-    const label = t`Who decides`;
-    const preview = <RecipientChips value={value} />;
-    if (expressionOf(value) !== undefined) {
-      return {
+  const decide = (step: StepRecord, { data }: KindContext): KindParts => ({
+    essentials: [
+      fieldPart({
         key: "recipients",
-        label,
-        description: t`An expression for the people who decide.`,
-        look: "code",
-        insert: "expression",
-        preview,
-        read: read("recipients"),
-        write: expression("recipients"),
-      };
+        label: t`Who decides`,
+        look: "people",
+        ...jsonField("recipients", [], badJson),
+      }),
+      fieldPart(
+        formulaOrWords(step, "prompt", data, { label: t`Question`, rows: 1 })
+      ),
+      // Right under what they're asked: what their answer changes.
+      { part: "answer", id: "answer" },
+    ],
+    folds: [
+      { part: "ways", id: "ways" },
+      fieldPart({
+        key: "input",
+        label: t`Details they see`,
+        fold: givenIn(step.input, data) || t`Only the question`,
+        look: "value",
+        empty: t`Only the question so far.`,
+        ...jsonField("input", {}, badJson),
+      }),
+    ],
+    more: [
+      fieldPart(
+        duration(
+          "timeout",
+          t`Waits for an answer for`,
+          "remove",
+          badTime,
+          t`Leave it empty to wait until someone answers.`
+        )
+      ),
+    ],
+  });
+  // A later path's rule is asked only of a run no path before it took.
+  const pathRule = (of: PanelOf): string =>
+    of === "laterPath"
+      ? t`If no earlier path matches`
+      : t`Takes this path when`;
+  /** What comes of no rule: a new path is taken by no run till it has one. */
+  const withoutRule = (step: StepRecord): string => {
+    if (step.case === undefined) {
+      return t`No rule yet, so every run goes to Yes.`;
     }
-    if (
-      Array.isArray(value) &&
-      value.every((each) => typeof each === "string")
-    ) {
-      return {
-        key: "recipients",
-        label,
-        description: t`Email addresses or groups, comma between.`,
-        look: "line",
-        preview,
-        read: (each) => listText(each.recipients),
-        write: (text) => {
-          const list = listOf(text);
-          return list.length === 0
-            ? { invalid: t`Name at least one person.` }
-            : { fields: { recipients: list } };
-        },
-      };
-    }
-    return { ...json("recipients", label, "remove"), preview };
+    return textOf(step.condition) === "false"
+      ? t`No rule yet, so no run takes this path.`
+      : t`No rule yet, so every run that gets here takes this path.`;
   };
-  const decide = (step: StepRecord): KindParts => ({
+  const branch = (step: StepRecord, { of }: KindContext): KindParts => ({
     essentials: [
-      { part: "field", field: recipients(step) },
-      {
-        part: "field",
-        field: {
-          key: "prompt",
-          label: t`Question`,
-          look: wordsLook(step.prompt),
-          insert: wordsInsert(step.prompt, step.input),
-          read: read("prompt"),
-          write: literalOrExpression("prompt"),
+      fieldPart({
+        key: "condition",
+        label: step.case === undefined ? t`Goes to Yes when` : pathRule(of),
+        look: "rules",
+        always: withoutRule(step),
+        read: (each) => {
+          const text = textOf(each.condition);
+          return text === "true" ||
+            (each.case !== undefined && text === "false")
+            ? ""
+            : text;
         },
-      },
+        // A path left with no rule takes no run from those after it.
+        write: (text, each) => {
+          const none = each.case === undefined ? "true" : "false";
+          return {
+            fields: { condition: { $expr: text.trim() === "" ? none : text } },
+          };
+        },
+      }),
+      // Only while its Yes is empty: past that, what follows is for both.
+      ...(step.case === undefined &&
+      Array.isArray(step.then) &&
+      step.then.length === 0
+        ? [{ part: "after" as const, id: "after" }]
+        : []),
     ],
-    rows: [
-      dataRow(
-        json(
-          "input",
-          t`Details shown`,
-          "object",
-          t`What they see with the question, as JSON.`
-        ),
-        step.input
-      ),
-      whenRow(
-        step,
-        [
-          guard,
-          duration(
-            "timeout",
-            t`Expires after`,
-            "remove",
-            t`Leave it empty to wait until someone answers.`
+    more: [],
+  });
+  const loop = (_step: StepRecord, { inside }: KindContext): KindParts => ({
+    essentials: [
+      fieldPart({
+        key: "items",
+        label: t`Goes through`,
+        description: t`The steps inside run once for each item, one after another.`,
+        look: "list",
+        read: read("items"),
+        write: expression("items"),
+      }),
+    ],
+    more: [
+      fieldPart({
+        key: "while",
+        label: t`Goes on only while`,
+        look: "rules",
+        always: t`Goes through every item.`,
+        data: inside,
+        read: read("while"),
+        write: expression("while", "remove"),
+      }),
+    ],
+  });
+  const wait = (): KindParts => ({
+    essentials: [
+      fieldPart({
+        key: "wait",
+        label: t`Waits for`,
+        look: "wait",
+        read: (step) =>
+          jsonText(
+            step.until === undefined ? { for: step.for } : { until: step.until }
           ),
-        ],
-        limitOf(step.timeout, (time) => t`Expires after ${time}`)
-      ),
-    ],
-  });
-  const branch = (step: StepRecord, task: DiagramTask): KindParts => ({
-    essentials: [
-      {
-        part: "field",
-        field: {
-          key: "condition",
-          label: t`Rule`,
-          description: t`An expression: the Yes way runs when it holds, the No way when it doesn't.`,
-          look: "code",
-          insert: "expression",
-          read: read("condition"),
-          write: expression("condition"),
+        write: (text) => {
+          const value = recordOf(valueIn(text));
+          if (value?.until === undefined) {
+            return isDuration(textOf(value?.for))
+              ? { fields: { for: value?.for, until: undefined } }
+              : { invalid: badTime };
+          }
+          return textOf(value.until).trim() === ""
+            ? { invalid: t`Choose a date` }
+            : { fields: { for: undefined, until: value.until } };
         },
-      },
+      }),
     ],
-    rows: [
-      {
-        id: "ways",
-        label: t({
-          message: "Branches",
-          context: "the ways a workflow step goes on, on its canvas",
-        }),
-        summary: branchCount(task.scopes.length),
-        parts: [
-          {
-            part: "facts",
-            id: "ways",
-            items: task.scopes.map((scope, index) => ({
-              id: `${scope.kind} ${index}`,
-              label: scopeOf(scope),
-              value:
-                scope.tasks.length === 0
-                  ? words.noSteps
-                  : stepCount(scope.tasks.length),
-            })),
-          },
-        ],
-      },
-      whenRow(step, [guard]),
-    ],
+    more: [],
   });
-  const loop = (step: StepRecord, task: DiagramTask): KindParts => ({
-    essentials: [
-      {
-        part: "field",
-        field: {
-          key: "items",
-          label: t`List to loop over`,
-          description: t`An expression for the list: the steps inside run once for each item.`,
-          look: "code",
-          insert: "expression",
-          read: read("items"),
-          write: expression("items"),
-        },
-      },
-      {
-        part: "facts",
-        id: "inside",
-        items: [
-          {
-            id: "inside",
-            label: t`Steps inside`,
-            value: stepCount(scopeTasks(task, "each")),
-          },
-        ],
-      },
-    ],
-    rows: [
-      whenRow(step, [
-        guard,
-        {
-          key: "while",
-          label: t`While`,
-          description: t`Goes on to each next item only while this holds. Leave it empty for every item.`,
-          look: "code",
-          insert: "expression",
-          read: read("while"),
-          write: expression("while", "remove"),
-        },
-      ]),
-    ],
-  });
-  const wait = (step: StepRecord): KindParts => ({
-    essentials: [
-      {
-        part: "field",
-        field:
-          step.until === undefined
-            ? duration("for", t`Waits for`, "keep")
-            : {
-                key: "until",
-                label: t`Waits until`,
-                description: t`An expression for the moment it goes on.`,
-                look: "code",
-                insert: "expression",
-                read: read("until"),
-                write: expression("until"),
-              },
-      },
-    ],
-    rows: [whenRow(step, [guard])],
-  });
-  const event = (step: StepRecord): KindParts => {
-    const matched = recordOf(step.match)?.field;
+  const event = (step: StepRecord, { document }: KindContext): KindParts => {
+    const { events } = awaitedOf(step);
+    const reply = replyAliases(document).includes(events);
     return {
       essentials: [
-        {
-          part: "field",
-          field: {
-            key: "eventType",
-            label: t`Event type`,
-            description: t`Dotted words, like invoice.paid; more than one with a comma between.`,
-            look: "line",
-            read: (each) => listText(each.eventType),
-            write: (text) => {
-              const list = listOf(text);
-              if (list.length === 0) {
-                return { invalid: t`Name the event it waits for.` };
-              }
-              return {
-                fields: { eventType: list.length === 1 ? list[0] : list },
-              };
-            },
+        fieldPart({
+          key: "eventType",
+          label: t`Goes on when`,
+          look: "event",
+          step: String(step.id),
+          read: (each) => jsonText(awaitedOf(each)),
+          write: (text, each) => {
+            const next = recordOf(valueIn(text));
+            const types = Array.isArray(next?.types) ? next.types : [];
+            const alias = textOf(next?.events);
+            return {
+              fields: {
+                events: alias,
+                eventType: types.length === 1 ? types[0] : types,
+                // Another source's event has none of the details named for this one's.
+                ...(alias === awaitedOf(each).events
+                  ? {}
+                  : { match: undefined }),
+              },
+            };
           },
-        },
-        {
-          part: "field",
-          field: duration("timeout", t`Give up after`, "keep"),
-        },
+        }),
+        // A reply is this run's already: only an outside event says whose it is.
+        ...(reply && step.match === undefined
+          ? []
+          : [
+              fieldPart({
+                key: "match",
+                label: t`Only the event whose`,
+                look: "match",
+                ...jsonField("match", undefined, badJson),
+              }),
+            ]),
+        fieldPart(duration("timeout", t`Stops waiting after`, "keep", badTime)),
       ],
-      rows: [
-        {
-          id: "match",
-          label: t`Which event`,
-          summary:
-            typeof matched === "string" && matched !== ""
-              ? matched
-              : t`Any event of its type`,
-          parts: [
-            {
-              part: "field",
-              field: {
-                key: "match.field",
-                label: t`Match field`,
-                description: t`Where in the event's data to look, like /orderId. Leave it empty to take any.`,
-                look: "line",
-                read: readIn("match", "field"),
-                write: (text, each) => ({
-                  fields: {
-                    match:
-                      text.trim() === ""
-                        ? undefined
-                        : merged(each.match, { field: text.trim() }),
-                  },
-                }),
-              },
-            },
-            {
-              part: "field",
-              field: {
-                key: "match.equals",
-                label: t`Match value`,
-                description: t`What it must equal, as JSON: {"$expr": "…"} for a value from the run.`,
-                look: "json",
-                insert: "value",
-                read: (each) => jsonText(recordOf(each.match)?.equals),
-                write: (text, each) => {
-                  if (text.trim() === "") {
-                    return { fields: {} };
-                  }
-                  const parsed = jsonOf(text);
-                  return parsed === undefined
-                    ? { invalid: words.badJson }
-                    : {
-                        fields: {
-                          match: merged(each.match, { equals: parsed.value }),
-                        },
-                      };
-                },
-              },
-            },
-          ],
-        },
-        whenRow(step, [guard]),
-      ],
+      more: [],
     };
   };
   /** How often a failed try is made again: none, else how many times, how long between and how that grows. */
@@ -1189,13 +1144,17 @@ const useKindParts = (): ((
     const retry = recordOf(recordOf(step.catch)?.retry);
     const attempts: FieldOf = {
       key: "catch.retry.attempts",
-      label: t`Automatic retries`,
+      label: t`If a step fails`,
       look: "select",
+      // The format counts the first try among them.
       options: [
-        { value: "", label: t`Don't retry` },
-        ...[1, 2, 3, 4, 5].map((count) => ({
+        { value: "", label: t`Don't try again` },
+        ...(retry?.attempts === 1
+          ? [{ value: "1", label: t`Try only once` }]
+          : []),
+        ...[2, 3, 4, 5].map((count) => ({
           value: String(count),
-          label: retryWords(count),
+          label: retryWords(count - 1),
         })),
       ],
       read: (each) => {
@@ -1223,15 +1182,6 @@ const useKindParts = (): ((
     if (retry === undefined) {
       return [attempts];
     }
-    const retryPart =
-      (part: string) =>
-      (text: string, each: StepRecord): Written => ({
-        fields: {
-          catch: merged(each.catch, {
-            retry: merged(recordOf(each.catch)?.retry, { [part]: text }),
-          }),
-        },
-      });
     return [
       attempts,
       {
@@ -1239,7 +1189,10 @@ const useKindParts = (): ((
         label: t`Waits between tries`,
         look: "duration",
         read: (each) => textOf(recordOf(recordOf(each.catch)?.retry)?.delay),
-        write: retryPart("delay"),
+        write: (text, each) =>
+          isDuration(text)
+            ? retryPart("delay")(text, each)
+            : { invalid: badTime },
       },
       {
         key: "catch.retry.backoff",
@@ -1255,133 +1208,149 @@ const useKindParts = (): ((
       },
     ];
   };
-  const attempt = (step: StepRecord, task: DiagramTask): KindParts => {
-    const fallback = scopeTasks(task, "catch");
+  const attempt = (step: StepRecord, { document }: KindContext): KindParts => {
     const [attempts, ...pacing] = retries(step);
-    const code = recordOf(step.catch)?.code;
-    return {
-      essentials:
-        attempts === undefined ? [] : [{ part: "field", field: attempts }],
-      rows: [
-        {
-          id: "failure",
-          label: t`When it fails`,
-          summary:
-            typeof code === "string" && code !== "" ? code : t`Any failure`,
-          parts: [
-            ...pacing.map((field): Part => ({ part: "field", field })),
-            {
-              part: "field",
-              field: {
-                key: "catch.code",
-                label: t`Catches`,
-                description: t`A short error label, like invoice.rejected. Leave it empty to catch any failure.`,
-                look: "line",
-                read: readIn("catch", "code"),
-                write: (text, each) => {
-                  const typed = text.trim();
-                  if (typed !== "" && !isAppErrorCode(typed)) {
-                    return {
-                      invalid: t`Two or more dotted lower-case words, like invoice.rejected.`,
-                    };
-                  }
-                  return {
-                    fields: {
-                      catch: merged(each.catch, {
-                        code: typed === "" ? undefined : typed,
-                      }),
-                    },
-                  };
-                },
-              },
-            },
-            {
-              part: "facts",
-              id: "fallback",
-              items: [
-                {
-                  id: "tried",
-                  label: t`Steps it tries`,
-                  value: stepCount(scopeTasks(task, "try")),
-                },
-                {
-                  id: "fallback",
-                  label: t`Fallback`,
-                  value: fallback === 0 ? words.noSteps : stepCount(fallback),
-                },
-              ],
-            },
-          ],
-        },
-        whenRow(step, [guard]),
-      ],
-    };
-  };
-  const stop = (step: StepRecord): KindParts => {
-    const code = recordOf(step.error)?.code;
+    const held = textOf(recordOf(step.catch)?.code);
+    // The failures the draft knows by name: those its own steps stop with,
+    // and an app asking to be asked less.
+    const named = new Map([
+      ["connect.rate_limited", t`Only when an app is too busy`],
+      ...raisedIn(document.steps).map(({ code, message }) => {
+        const said = message === "" ? humanized(code) : message;
+        return [code, t`Only “${said}”`] as const;
+      }),
+    ]);
+    if (held !== "" && !named.has(held)) {
+      const said = humanized(held);
+      named.set(held, t`Only “${said}”`);
+    }
     return {
       essentials: [
-        {
-          part: "field",
-          field: {
-            key: "error.message",
-            label: t`Reason`,
-            description: t`Why the run stops, as people see it.`,
-            look: "text",
-            read: readIn("error", "message"),
-            write: (text, each) =>
-              text.trim() === ""
-                ? { invalid: t`Say why the run stops.` }
-                : errorPart("message")(text, each),
-          },
-        },
-      ],
-      rows: [
-        {
-          id: "label",
-          label: t`Short error label`,
-          summary: typeof code === "string" ? code : words.nothingYet,
-          parts: [
-            {
-              part: "field",
-              field: {
-                key: "error.code",
-                label: t`Short error label`,
-                description: t`Two or more dotted lower-case words, like invoice.rejected.`,
-                look: "line",
-                read: readIn("error", "code"),
-                write: (text, each) =>
-                  isAppErrorCode(text.trim())
-                    ? errorPart("code")(text, each)
-                    : {
-                        invalid: t`Two or more dotted lower-case words, like invoice.rejected.`,
-                      },
-              },
-            },
+        ...(attempts === undefined ? [] : [fieldPart(attempts)]),
+        fieldPart({
+          key: "catch.code",
+          label: t`Then takes the other path`,
+          look: "select",
+          options: [
+            { value: "", label: t`Whatever went wrong` },
+            ...[...named].map(([value, label]) => ({ value, label })),
           ],
-        },
-        whenRow(step, [guard]),
+          read: readIn("catch", "code"),
+          write: (text, each) => ({
+            fields: {
+              catch: merged(each.catch, {
+                code: text === "" ? undefined : text,
+              }),
+            },
+          }),
+        }),
       ],
+      more: pacing.map(fieldPart),
     };
   };
-  return (step, task, { app, model }) => {
-    const builders: Record<string, () => KindParts> = {
-      generate: () => generate(step, model),
-      call: () => call(step, app),
-      decide: () => decide(step),
-      if: () => branch(step, task),
-      forEach: () => loop(step, task),
-      wait: () => wait(step),
-      waitForEvent: () => event(step),
-      try: () => attempt(step, task),
-      raise: () => stop(step),
+  const stop = (): KindParts => ({
+    essentials: [
+      fieldPart({
+        key: "error.message",
+        label: t`Why it stops`,
+        description: t`The run fails here and says this. Inside a Try step, its other path takes over.`,
+        look: "words",
+        data: [],
+        read: readIn("error", "message"),
+        write: (text, each) =>
+          text.trim() === ""
+            ? { invalid: t`Say why the run stops.` }
+            : errorPart("message")(text, each),
+      }),
+    ],
+    more: [
+      fieldPart({
+        key: "error.code",
+        label: t`Error label`,
+        description: t`For Apps and steps that react to this stop. Two or more dotted lower-case words, like invoice.rejected.`,
+        look: "words",
+        data: [],
+        read: readIn("error", "code"),
+        write: (text, each) =>
+          isAppErrorCode(text.trim())
+            ? errorPart("code")(text, each)
+            : {
+                invalid: t`Two or more dotted lower-case words, like invoice.rejected.`,
+              },
+      }),
+    ],
+  });
+  /** What a step prepares: details later steps read by name, each picked, typed or worked out. */
+  const prepare = (): KindParts => ({
+    essentials: [
+      fieldPart({
+        key: "value",
+        label: t`What later steps can use`,
+        look: "value",
+        worksOut: true,
+        add: t`Add a value`,
+        empty: t`Add a calculation, text or anything else a later step needs.`,
+        ...jsonField("value", {}, badJson),
+      }),
+    ],
+    more: [],
+  });
+  const finish = (): KindParts => ({
+    essentials: [
+      fieldPart({
+        key: "result",
+        label: t`What it gives back`,
+        look: "ending",
+        ...jsonField("result", undefined, badJson),
+      }),
+    ],
+    more: [],
+  });
+  return (step, context) => {
+    const builders: Record<
+      string,
+      (step: StepRecord, context: KindContext) => KindParts
+    > = {
+      generate,
+      call,
+      decide,
+      if: branch,
+      forEach: loop,
+      wait,
+      waitForEvent: event,
+      try: attempt,
+      raise: stop,
+      end: finish,
+      value: prepare,
     };
     return (
-      ownKind(builders, task.kind)?.() ?? {
+      ownKind(builders, textOf(step.type))?.(step, context) ?? {
         essentials: [],
-        rows: [whenRow(step, [guard])],
+        more: [],
       }
     );
+  };
+};
+
+/** What More options says is set, at its end: nothing where all is as usual, but how long a person has to answer. */
+const useMoreSummary = (): ((step: StepRecord) => string) => {
+  const { t } = useLingui();
+  const timeOf = useDurationWords();
+  return (step) => {
+    const set: string[] = [];
+    const type = textOf(step.type);
+    const time = timeOf(textOf(step.timeout));
+    if (type === "decide") {
+      // Said for none too: without one, a run may wait for ever.
+      set.push(time === "" ? t`No time limit` : t`Waits up to ${time}`);
+    } else if (time !== "" && ["generate", "call"].includes(type)) {
+      // A wait's own time is up front.
+      set.push(t`Gives up after ${time}`);
+    }
+    if (step.if !== undefined) {
+      set.push(t`Not always run`);
+    }
+    return set.join(" · ");
   };
 };
 
@@ -1392,7 +1361,7 @@ const useKindParts = (): ((
 export const StepFacts = ({ task }: { task: DiagramTask }) => {
   const { t } = useLingui();
   const lineOf = useStepLine();
-  const scopeOf = useScopeWords();
+  const wayOf = useWayWords();
   const items: KeyValueItem[] = [
     {
       id: "does",
@@ -1410,7 +1379,7 @@ export const StepFacts = ({ task }: { task: DiagramTask }) => {
   for (const scope of task.scopes) {
     items.push({
       id: `${scope.kind} ${scope.name ?? ""}`,
-      label: scopeOf(scope),
+      label: wayOf(task, scope),
       value:
         scope.tasks.length === 0
           ? t`No steps`
@@ -1431,6 +1400,44 @@ export const problemsAt = (
   problems.filter(({ pointer }) =>
     pointers.some((at) => pointer === at || pointer.startsWith(`${at}/`))
   );
+
+/** That a step never runs, and why, where what comes before it always stops the run. */
+const NeverRuns = ({
+  step,
+  document,
+}: {
+  step: StepRecord;
+  document: Record<string, unknown>;
+}) => {
+  const { t } = useLingui();
+  const by = neverRuns(document).get(String(step.id));
+  if (by === undefined) {
+    return null;
+  }
+  const stop = recordName(by);
+  return (
+    <Alert variant="warning">
+      <AlertTitle>{t`This step never runs`}</AlertTitle>
+      <AlertDescription>
+        {t`“${stop}” comes before it and always ends the run. Move this step above it, or delete the one you don't need.`}
+      </AlertDescription>
+    </Alert>
+  );
+};
+
+/** How a choice goes by its paths. */
+const pathOrder = msg`Paths are checked from top to bottom. A run takes the first one that matches, or Otherwise if none does.`;
+
+/** That no run takes a path, as its row says too (`covered`), and what decides that. */
+const Covered = ({ covered }: { covered: string | undefined }) => {
+  const { i18n } = useLingui();
+  return covered === undefined ? null : (
+    <Alert variant="warning">
+      <AlertTitle>{covered}</AlertTitle>
+      <AlertDescription>{i18n._(pathOrder)}</AlertDescription>
+    </Alert>
+  );
+};
 
 /** What keeps it from passing, as core says it (its own words: not translated). */
 const Problems = ({ problems }: { problems: readonly Problem[] }) => {
@@ -1455,7 +1462,8 @@ const Problems = ({ problems }: { problems: readonly Problem[] }) => {
 /** What kind of thing a panel shows: a step's kind (or its app's name) with its mark, on a tile of its tone. */
 export interface PanelKind {
   icon: IconData;
-  label: string;
+  /** None where its title says as much. */
+  label: string | undefined;
   app?: StepApp;
   tone: StepTone;
 }
@@ -1482,27 +1490,35 @@ export const useStepKind = (): ((
       context: "a workflow step with a way when it fails",
     }),
     raise: t({ message: "Stop", context: "a workflow step that ends it" }),
+    end: t({
+      message: "Finish",
+      context: "a workflow step that ends it successfully",
+    }),
+    value: t({ message: "Prepare data", context: "a workflow step" }),
   };
   return (task, app) => ({
-    icon: panelMarkOf(task.kind),
+    icon: kindIconOf(task),
     label:
       app === undefined ? (ownKind(words, task.kind) ?? task.kind) : app.name,
     app,
-    tone: toneOf(task.kind, app),
+    tone: toneOf(task, app),
   });
 };
 
 /**
- * A panel's head, one row: what kind of thing it is, quietly, at the
- * start; its actions (a menu) and Close at the end.
+ * A panel's head: its mark, its title over what kind of thing it is,
+ * quietly, and its actions (a menu) and Close at the end.
  */
 export const PanelHead = ({
   kind,
+  title,
   actions,
   extra,
   onClose,
 }: {
   kind: PanelKind;
+  /** Its title (`PanelTitle`), over its kind; none where it stands under the head. */
+  title?: ReactNode;
   /** What its menu offers: none for a panel that is only read. */
   actions?: readonly DropdownMenuMoreItem[];
   /** Before the actions: a state, as a badge. */
@@ -1510,24 +1526,17 @@ export const PanelHead = ({
   onClose: () => void;
 }) => {
   const { t } = useLingui();
-  const logo = kind.app?.logo !== undefined;
   return (
     <div {...stylex.props(styles.head)}>
-      <span {...stylex.props(styles.kind)}>
-        {logo ? (
-          <StepMark app={kind.app} icon={kind.icon} tile="sm" />
-        ) : (
-          <span
-            aria-hidden="true"
-            {...stylex.props(styles.kindTile, stepTones[kind.tone])}
-          >
-            <Icon icon={kind.icon} />
-          </span>
+      <Mark app={kind.app} icon={kind.icon} tone={kind.tone} />
+      <div {...stylex.props(styles.called)}>
+        {title}
+        {kind.label === undefined ? null : (
+          <Text as="span" color="muted" size="sm" truncate>
+            {kind.label}
+          </Text>
         )}
-        <Text as="span" color="muted" size="sm" truncate weight="medium">
-          {kind.label}
-        </Text>
-      </span>
+      </div>
       <span {...stylex.props(styles.tools)}>
         {extra}
         {actions === undefined ? null : (
@@ -1550,7 +1559,7 @@ export const PanelHead = ({
   );
 };
 
-/** A panel's title, under its head: renamed where it stands, unless it is only read. */
+/** A panel's title: renamed where it stands, unless it is only read. */
 export const PanelTitle = ({
   title,
   label,
@@ -1573,39 +1582,97 @@ export const PanelTitle = ({
   </h2>
 );
 
+/** How long a row is followed as it opens: past its opening, which is over within it. */
+const OPENING_MS = 300;
+
 /**
- * A quiet row of a panel: its name, and what it holds at a glance at its
- * end; it opens to what it holds. Closed as the panel opens, unless it
- * holds what doesn't read (`flagged`), which it then shows.
+ * Keeps all of `row` in view in its panel as it opens, its name first where
+ * it has more than the panel shows. Only the panel's own body scrolls, never
+ * the canvas or the page, only as far as it takes and only as either changes
+ * its size.
+ */
+const followOpening = (row: HTMLElement): void => {
+  const scroller = row.closest('[data-slot="panel-body"]');
+  if (scroller === null) {
+    return;
+  }
+  const sizes = new ResizeObserver(() => {
+    const { top, bottom } = row.getBoundingClientRect();
+    const box = scroller.getBoundingClientRect();
+    const by = Math.min(bottom - box.bottom, top - box.top);
+    if (by > 0) {
+      scroller.scrollTop += by;
+    }
+  });
+  sizes.observe(row);
+  sizes.observe(scroller);
+  setTimeout(() => {
+    sizes.disconnect();
+  }, OPENING_MS);
+};
+
+/**
+ * A row of a panel that opens: its name, and what is set in it at its end.
+ * Closed as the panel opens, unless it waits for its builder (`opens`) or
+ * holds what doesn't read (`flagged`), which it then shows. It opens too as
+ * one more of its fields is to be seen (`shows`): asked for as its text, or
+ * changed by someone else while it was typed in. Opened by a press, what it
+ * holds comes into view; opened any other way, nothing moves.
  */
 const PanelRow = ({
   label,
   summary,
+  opens = false,
   flagged = false,
+  shows = 0,
   children,
 }: {
   label: string;
   summary: string;
+  opens?: boolean;
   flagged?: boolean;
+  shows?: number;
   children: ReactNode;
 }) => {
-  const [open, setOpen] = useState(false);
+  const row = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(opens || shows > 0);
+  const [shown, setShown] = useState(shows);
+  if (shows !== shown) {
+    setShown(shows);
+    if (shows > shown) {
+      setOpen(true);
+    }
+  }
   return (
-    <div data-slot="panel-row" {...stylex.props(styles.row)}>
-      <Collapsible onOpenChange={setOpen} open={open || flagged}>
-        <CollapsibleTrigger>
+    <div data-slot="panel-row" ref={row} {...stylex.props(styles.row)}>
+      <Collapsible
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (next && row.current !== null) {
+            followOpening(row.current);
+          }
+        }}
+        open={open || flagged}
+      >
+        <CollapsibleTrigger
+          style={styles.rowTrigger}
+          weight={open || flagged ? "medium" : "normal"}
+        >
           <span {...stylex.props(styles.rowHead)}>
-            <span>{label}</span>
-            <Text
-              as="span"
-              color="muted"
-              size="sm"
-              style={styles.rowSummary}
-              truncate
-              weight="normal"
-            >
-              {summary}
-            </Text>
+            <span {...stylex.props(styles.rowName)}>{label}</span>
+            {/* Open, what it holds says it. */}
+            {open || flagged ? null : (
+              <Text
+                as="span"
+                color="muted"
+                size="sm"
+                style={styles.rowSummary}
+                truncate
+                weight="normal"
+              >
+                {summary}
+              </Text>
+            )}
           </span>
         </CollapsibleTrigger>
         <CollapsibleContent asChild>
@@ -1619,385 +1686,77 @@ const PanelRow = ({
 };
 
 /**
- * A panel of the canvas, every one built alike: its head and title, what
- * keeps it from passing, what defines it, its quiet rows, then Save and
- * Discard while something is typed.
+ * A panel of the canvas, every one built alike: its head, what keeps it
+ * from passing, what it is decided by, then its rows that open.
  */
 const InspectorFrame = ({
   label,
   head,
   alerts,
-  essentials,
+  children,
   rows,
-  foot,
 }: {
   label: string;
   head: ReactNode;
   alerts?: ReactNode;
-  essentials?: ReactNode;
-  rows: readonly {
-    id: string;
-    label: string;
-    summary: string;
-    flagged?: boolean;
-    body: ReactNode;
-  }[];
-  foot?: ReactNode;
-}) => (
-  <SidePanel aria-label={label} framed>
-    <SidePanelContent>
-      <div {...stylex.props(styles.top)}>{head}</div>
-      {alerts}
-      {essentials}
-      {rows.length === 0 ? null : (
-        <div {...stylex.props(styles.rows)}>
-          {rows.map((row) => (
-            <PanelRow
-              flagged={row.flagged}
-              key={row.id}
-              label={row.label}
-              summary={row.summary}
-            >
-              {row.body}
-            </PanelRow>
-          ))}
+  children?: ReactNode;
+  rows?: ReactNode;
+}) => {
+  const edges = useScrollEdges({ axis: "block" });
+  return (
+    <SidePanel aria-label={label} framed style={styles.frame}>
+      <div {...stylex.props(styles.parts)}>
+        <div {...stylex.props(styles.top)}>{head}</div>
+        <div
+          data-slot="panel-body"
+          ref={edges}
+          {...stylex.props(styles.body, scrollbarHidden)}
+        >
+          <div {...stylex.props(styles.content)}>
+            {alerts}
+            {children}
+            {rows === undefined ? null : (
+              <div {...stylex.props(styles.rows, styles.later)}>{rows}</div>
+            )}
+          </div>
         </div>
-      )}
-      {foot}
-    </SidePanelContent>
-  </SidePanel>
+      </div>
+    </SidePanel>
+  );
+};
+
+/** Names, each with what is said of it at its end, a row each. */
+const NamedRows = ({
+  rows,
+}: {
+  rows: readonly { name: string; says: string }[];
+}) => (
+  <ul {...stylex.props(styles.shape)}>
+    {rows.map(({ name, says }) => (
+      <li key={name} {...stylex.props(styles.shapeRow)}>
+        <span {...stylex.props(styles.name)}>{name}</span>
+        <Text as="span" color="muted" size="sm">
+          {says}
+        </Text>
+      </li>
+    ))}
+  </ul>
 );
 
-/** Save and Discard, while something is typed. */
-const SaveBar = ({
-  locked,
-  onDiscard,
-  onSave,
-}: {
-  locked: boolean;
-  onDiscard: () => void;
-  onSave: () => void;
-}) => {
-  const { t } = useLingui();
-  return (
-    <div {...stylex.props(styles.foot)}>
-      <Button onClick={onDiscard} size="sm" variant="ghost">
-        {t`Discard`}
-      </Button>
-      <Button disabled={locked} onClick={onSave} size="sm">
-        {t`Save`}
-      </Button>
-    </div>
-  );
-};
-
-/** Enter in a one-line field saves, as a form of one field would: however many fields its form has. */
-const sendOnEnter = (onSave: () => void) => (event: KeyboardEvent) => {
-  if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
-    event.preventDefault();
-    onSave();
-  }
-};
-
-/** A field's control for a duration: how many, and of what. Left as a whole, it saves. */
-const DurationControl = ({
-  text,
-  locked,
-  onText,
-  onLeave,
-}: {
-  text: string;
-  locked: boolean;
-  onText: (text: string) => void;
-  onLeave: () => void;
-}) => {
-  const { t } = useLingui();
-  const unitWords: Record<(typeof units)[number], string> = {
-    second: t`Seconds`,
-    minute: t`Minutes`,
-    hour: t`Hours`,
-    day: t`Days`,
-    week: t`Weeks`,
-  };
-  const { count, unit } = durationParts(text);
-  // Moving between its two controls is not leaving it.
-  const leave = (event: FocusEvent<HTMLSpanElement>) => {
-    const next = event.relatedTarget;
-    if (next instanceof Node && event.currentTarget.contains(next)) {
-      return;
-    }
-    onLeave();
-  };
-  return (
-    <span onBlur={leave} {...stylex.props(styles.duration)}>
-      <Input
-        aria-label={t`How many`}
-        inputMode="numeric"
-        onKeyDown={sendOnEnter(onLeave)}
-        onValueChange={(value: string) => {
-          onText(value.trim() === "" ? "" : durationOf(value.trim(), unit));
-        }}
-        readOnly={locked}
-        value={count}
-      />
-      <NativeSelect
-        aria-label={t`Unit`}
-        disabled={locked}
-        onChange={(event) => {
-          onText(durationOf(count === "" ? "1" : count, event.target.value));
-        }}
-        value={unit}
-      >
-        {units.map((each) => (
-          <NativeSelectOption key={each} value={each}>
-            {unitWords[each]}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
-    </span>
-  );
-};
-
-/** A control that takes words, as Insert data reaches into it. */
-type TextControl = HTMLInputElement | HTMLTextAreaElement;
-
-/** Where the caret of `control` stood as it was left. */
-const caretOf = (control: TextControl): Caret | undefined =>
-  control.selectionStart === null
-    ? undefined
-    : {
-        start: control.selectionStart,
-        end: control.selectionEnd ?? control.selectionStart,
-      };
-
-/** A field's control, by its look. */
-const Control = ({
-  field,
-  text,
-  locked,
-  onText,
-  onLeave,
-  onCommit,
-  attach,
-  onCaret,
-}: {
-  field: FieldOf;
-  text: string;
-  locked: boolean;
-  onText: (text: string) => void;
-  onLeave: () => void;
-  /** Saves at once with this text: a choice made. */
-  onCommit: (text: string) => void;
-  /** Holds the control that takes words, for Insert data. */
-  attach: (control: TextControl | null) => void;
-  /** Where its caret stood as it was left. */
-  onCaret: (caret: Caret | undefined) => void;
-}) => {
-  if (field.look === "duration") {
-    return (
-      <DurationControl
-        locked={locked}
-        onLeave={onLeave}
-        onText={onText}
-        text={text}
-      />
-    );
-  }
-  if (field.look === "select") {
-    return (
-      <NativeSelect
-        disabled={locked}
-        onChange={(event) => {
-          onCommit(event.target.value);
-        }}
-        value={text}
-      >
-        {(field.options ?? []).map((option) => (
-          <NativeSelectOption key={option.value} value={option.value}>
-            {option.label}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
-    );
-  }
-  if (field.look === "line") {
-    return (
-      <Input
-        mono
-        onBlur={(event) => {
-          onCaret(caretOf(event.currentTarget));
-          onLeave();
-        }}
-        onKeyDown={sendOnEnter(onLeave)}
-        onValueChange={(value: string) => {
-          onText(value);
-        }}
-        readOnly={locked}
-        ref={attach}
-        value={text}
-      />
-    );
-  }
-  return (
-    <Textarea
-      mono={field.look !== "text"}
-      onBlur={(event) => {
-        onCaret(caretOf(event.currentTarget));
-        onLeave();
-      }}
-      onValueChange={(value: string) => {
-        onText(value);
-      }}
-      readOnly={locked}
-      ref={attach}
-      rows={field.look === "json" ? 4 : 2}
-      submitShortcut="mod+enter"
-      value={text}
-    />
-  );
-};
-
-/**
- * A field with its label, what it holds at a glance, its control and why
- * it doesn't read; where it takes data, `+ Insert data` at the end of its
- * label's line, which writes what is picked where its caret stood and
- * puts the caret back after it.
- */
-const FieldEditor = ({
-  field,
-  text,
-  invalid,
-  locked,
-  readables,
-  onText,
-  onLeave,
-  onCommit,
-  onInsert,
-}: {
-  field: FieldOf;
-  text: string;
-  invalid: string | undefined;
-  locked: boolean;
-  readables: readonly Readable[];
-  onText: (text: string) => void;
-  onLeave: () => void;
-  onCommit: (text: string) => void;
-  /** Writes what is picked into it: where its caret then stands, or none where it couldn't. */
-  onInsert: (
-    readable: Readable,
-    caret: Caret | undefined
-  ) => number | undefined;
-}) => {
-  const { t } = useLingui();
-  const words = useWords();
-  const control = useRef<TextControl | null>(null);
-  const caret = useRef<Caret | undefined>(undefined);
-  if (field.look === "fields") {
-    return (
-      <div {...stylex.props(styles.section)}>
-        <OutputFields
-          kindWords={words.kindOf}
-          locked={locked}
-          onCommit={onCommit}
-          onLeave={onLeave}
-          onText={onText}
-          text={text}
-        />
-        {invalid === undefined ? null : (
-          <Alert appearance="subtle" variant="destructive">
-            <AlertDescription>{invalid}</AlertDescription>
-          </Alert>
-        )}
-        <Text color="muted" size="sm">
-          {t`Later steps read each field by its name.`}
-        </Text>
-      </div>
-    );
-  }
-  const pick = (readable: Readable) => {
-    const at = onInsert(readable, caret.current);
-    if (at === undefined) {
-      return;
-    }
-    caret.current = { start: at, end: at };
-    // Once the words are in, the caret after them in the field, which
-    // focus went back to.
-    requestAnimationFrame(() => {
-      control.current?.focus();
-      control.current?.setSelectionRange(at, at);
-    });
-  };
-  const editor = (
-    <Field
-      data-invalid={invalid !== undefined}
-      style={field.insert === undefined ? undefined : styles.insertField}
-    >
-      <FieldLabel>{field.label}</FieldLabel>
-      {field.preview}
-      <Control
-        attach={(element) => {
-          control.current = element;
-        }}
-        field={field}
-        locked={locked}
-        onCaret={(at) => {
-          caret.current = at;
-        }}
-        onCommit={onCommit}
-        onLeave={onLeave}
-        onText={onText}
-        text={text}
-      />
-      {field.description === undefined ? null : (
-        <FieldDescription>{field.description}</FieldDescription>
-      )}
-      {invalid === undefined ? null : <FieldError match>{invalid}</FieldError>}
-    </Field>
-  );
-  if (field.insert === undefined || readables.length === 0) {
-    return editor;
-  }
-  return (
-    <div {...stylex.props(styles.inserting)}>
-      {editor}
-      <span {...stylex.props(styles.insertAt)}>
-        <InsertData
-          field={() => control.current}
-          label={field.label}
-          locked={locked}
-          onPick={pick}
-          readables={readables}
-        />
-      </span>
-    </div>
-  );
-};
-
 /** What a value holds: a field's name and its kind, a row each. */
-const Shape = ({ label, rows }: { label: string; rows: ShapeRow[] }) => {
+const Shape = ({ rows }: { rows: ShapeRow[] }) => {
   const { t } = useLingui();
-  return (
-    <div {...stylex.props(styles.section)}>
-      <Text as="div" size="sm" weight="medium">
-        {label}
-      </Text>
-      {rows.length === 0 ? (
-        <Text color="muted" size="sm">
-          {t`Nothing yet`}
-        </Text>
-      ) : (
-        <ul {...stylex.props(styles.shape)}>
-          {rows.map((row) => (
-            <li key={row.name} {...stylex.props(styles.shapeRow)}>
-              <span {...stylex.props(styles.name)}>{row.name}</span>
-              <Text as="span" color="muted" size="sm">
-                {row.kind}
-              </Text>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+  return rows.length === 0 ? (
+    <Text color="muted" size="sm">
+      {t`Nothing yet`}
+    </Text>
+  ) : (
+    <NamedRows
+      rows={rows.map(({ name, kind }) => ({
+        name: humanized(name),
+        says: kind,
+      }))}
+    />
   );
 };
 
@@ -2008,18 +1767,397 @@ interface FormState {
   invalid: Readonly<Record<string, string>>;
   locked: boolean;
   /** What its fields may read where the step stands. */
-  readables: readonly Readable[];
+  data: readonly ShownData[];
+  document: Record<string, unknown>;
+  workflow: string | undefined;
   onEdit: (key: string, text: string) => void;
+  /** Saves at once: a choice, or Enter. */
   onSave: (also?: Readonly<Record<string, string>>) => void;
-  /** Writes what is picked into `field`: where its caret then stands, or none where it couldn't. */
-  onInsert: (
+  /** Saves as a field is left. */
+  onLeave: () => void;
+  /** Whether steps read its result. */
+  isRead: boolean;
+  /** Adds a branch on its answer after it, no answer in time told from a refusal where asked (`apart`); none where nothing can. */
+  onBranch: ((apart: boolean) => void) | undefined;
+  /** Gives no answer in time a way of its own in the branch that is there; none where it has one, or none can come. */
+  onPartNoReply: (() => void) | undefined;
+  /** What follows it whichever way it goes. */
+  after: After;
+  /** The fields that show as text, by key. */
+  written: ReadonlySet<string>;
+  onWritten: (key: string, written: boolean) => void;
+  /** Whether a field's row opens to show it. */
+  isShown: (key: string) => boolean;
+  /** Keeps `item` with what the step is given, and names it in `field`. */
+  onKeep: (
     field: FieldOf,
-    readable: Readable,
+    item: ShownData,
     caret: Caret | undefined
   ) => number | undefined;
 }
 
-/** Parts, in a form that saves as a field is left or sent. */
+/** What follows a step whichever way it goes, in its panel's words. */
+interface After {
+  /** The steps right after it that run whatever a result says, by name. */
+  names: readonly string[];
+  /** Whether steps past the branches and loops it stands in run whatever its result says. */
+  goesOn: boolean;
+  /** Whether a branch on the result follows already: no second one is offered. */
+  branched: boolean;
+  /** What reads their results outside them, by name: they stay where they are. */
+  readers: readonly string[];
+  /** What each answer adds, once a branch on a yes stands right after it: none till then. */
+  ways: readonly { name: string; says: string }[];
+  /** Whether no answer in time may be told from a refusal in the branch on a yes that follows. */
+  partable: boolean;
+  /** Puts them under Yes; none where nothing can. */
+  onUnderYes: (() => void) | undefined;
+}
+
+/** The steps a way of a branch holds: none where it has no list yet. */
+const listOf = (value: unknown): readonly unknown[] =>
+  Array.isArray(value) ? value : [];
+
+/**
+ * What each answer adds: the steps of a branch's way for it, less those
+ * past one that ends the run there. What follows the branch for every
+ * answer is none of theirs, so a way with nothing of its own says no more
+ * than that.
+ */
+const useWays = (): ((
+  step: StepRecord,
+  branch: StepRecord | undefined
+) => After["ways"]) => {
+  const { t } = useLingui();
+  const way = (name: string, steps: readonly unknown[]) => {
+    const never = neverRuns({ steps });
+    const run = steps
+      .filter((each) => isRecord(each))
+      .filter(({ id }) => !never.has(String(id)));
+    return {
+      name,
+      says: shortList(run.map(recordName)) || t`No extra steps`,
+    };
+  };
+  return (step, branch) => {
+    if (branch === undefined) {
+      return [];
+    }
+    const yes = way(
+      t({ message: "Approved", context: "a person's answer" }),
+      listOf(branch.then)
+    );
+    const declined = t({ message: "Declined", context: "a person's answer" });
+    const no = listOf(branch.else);
+    const [first, ...rest] = no;
+    const inner = recordOf(first);
+    const asks = expressionOf(inner?.condition) ?? "";
+    // A branch on no reply first in its No: what follows that is for both.
+    const isApart =
+      inner?.type === "if" &&
+      inner.if === undefined &&
+      [".", "?."].some((link) =>
+        answerWays.unanswered(String(step.id), link).includes(asks)
+      );
+    if (isApart) {
+      return [
+        yes,
+        way(declined, [...listOf(inner.else), ...rest]),
+        way(t({ message: "No reply", context: "a person's answer" }), [
+          ...listOf(inner.then),
+          ...rest,
+        ]),
+      ];
+    }
+    return [
+      yes,
+      way(
+        step.timeout === undefined
+          ? declined
+          : t({
+              message: "Declined or no reply",
+              context: "a person's answer",
+            }),
+        no
+      ),
+    ];
+  };
+};
+
+/** What follows a step that asks for approval, or a branch that always runs, as its panel says it: nothing after any other. */
+const useAfter = (): ((
+  source: string,
+  step: StepRecord,
+  onUnderYes: () => void,
+  offered: boolean
+) => After) => {
+  const { t } = useLingui();
+  const waysOf = useWays();
+  return (source, step, onUnderYes, offered) => {
+    const follows =
+      step.type === "decide" || (step.type === "if" && step.if === undefined);
+    // Known once the format's parser is there, as who reads them is.
+    if (!follows || !expressionParserLoaded()) {
+      return {
+        names: [],
+        goesOn: follows,
+        branched: false,
+        readers: [],
+        ways: [],
+        partable: false,
+        onUnderYes: undefined,
+      };
+    }
+    const { steps, branched, goesOn, into, movable, readers } = followingSteps(
+      source,
+      String(step.id)
+    );
+    const records = stepRecordsOf(documentOf(source));
+    const titles = new Map(records.map((each) => [each.id, each.title]));
+    const loose = steps.filter(({ ruled }) => !ruled);
+    return {
+      names: loose.map((each) => stepTitle(each.id, each.title)),
+      goesOn,
+      branched,
+      readers: readers.map((reader) => {
+        const title = titles.get(reader);
+        return reader === workflowResult
+          ? t`the workflow's result`
+          : stepTitle(reader, typeof title === "string" ? title : undefined);
+      }),
+      ways: waysOf(
+        step,
+        into === undefined ? undefined : records.find(({ id }) => id === into)
+      ),
+      partable:
+        step.type === "decide" && mayPartNoReply(source, String(step.id)),
+      onUnderYes: offered && movable ? onUnderYes : undefined,
+    };
+  };
+};
+
+/**
+ * Adds a branch on an answer. Where there is a time after which none came,
+ * its builder says whether that goes with a refusal or a way of its own;
+ * else there is nothing to choose, and one press adds it.
+ */
+const BranchButton = ({
+  prominent = false,
+  timed,
+  locked,
+  onBranch,
+}: {
+  /** It mends what an alert says, in it. */
+  prominent?: boolean;
+  timed: boolean;
+  locked: boolean;
+  onBranch: (apart: boolean) => void;
+}) => {
+  const { t } = useLingui();
+  const words = t`Branch on the answer`;
+  const press = timed
+    ? {}
+    : {
+        onClick: () => {
+          onBranch(false);
+        },
+      };
+  const button = prominent ? (
+    <Button
+      {...press}
+      disabled={locked}
+      size="xs"
+      type="button"
+      variant="outline"
+    >
+      <Icon icon={SplitIcon} />
+      {words}
+    </Button>
+  ) : (
+    <AddButton {...press} disabled={locked} icon={SplitIcon} inline>
+      {words}
+    </AddButton>
+  );
+  return timed ? (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild disabled={locked}>
+        {button}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" style={popup.compact}>
+        <DropdownMenuItem
+          onSelect={() => {
+            onBranch(false);
+          }}
+        >
+          {t`Approved · Declined or no reply`}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => {
+            onBranch(true);
+          }}
+        >
+          {t`Approved · Declined · No reply`}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  ) : (
+    button
+  );
+};
+
+/**
+ * What a "no" changes, only where it matters: said in one line where steps
+ * run whatever people answer, with the one change that mends it. Those
+ * right after it go under Yes, as its builder asks and Undo takes back;
+ * where they can't, or only steps past the branch or loop it stands in
+ * follow, a branch says what comes of each answer. One there already is no
+ * safeguard for what follows it, unless one of its ways ends the run. With
+ * nothing after it and nothing reading it, it says that every answer goes on
+ * the same way and offers a branch; once one is there, `AnswerWays` says
+ * where each answer goes.
+ */
+const AfterAnswer = ({
+  isRead,
+  timed,
+  after: { names, goesOn, branched, readers: outside, onUnderYes },
+  locked,
+  onBranch,
+}: Pick<FormState, "isRead" | "after" | "locked" | "onBranch"> & {
+  /** Whether it waits for an answer no longer than a time. */
+  timed: boolean;
+}) => {
+  const { t } = useLingui();
+  if (names.length === 0 && !goesOn) {
+    // Something reads the answer: it matters already.
+    return isRead || branched || onBranch === undefined ? null : (
+      <div {...stylex.props(styles.section)}>
+        <div {...stylex.props(styles.sectionHead)}>
+          <Text as="div" size="sm" weight="medium">
+            {t({ message: "What happens next", context: "a person's answer" })}
+          </Text>
+          <BranchButton locked={locked} onBranch={onBranch} timed={timed} />
+        </div>
+        <Text color="muted" size="sm">
+          {timed
+            ? t`The workflow continues the same way whether it's approved, declined or not answered in time.`
+            : t`The workflow continues the same way whether it's approved or declined.`}
+        </Text>
+      </div>
+    );
+  }
+  const [name = ""] = names;
+  const count = names.length;
+  const others = formatList([...outside]);
+  const branch =
+    onBranch !== undefined && !branched ? (
+      <BranchButton
+        locked={locked}
+        onBranch={onBranch}
+        prominent
+        timed={timed}
+      />
+    ) : null;
+  const action =
+    onUnderYes === undefined ? (
+      branch
+    ) : (
+      <Button
+        disabled={locked}
+        onClick={onUnderYes}
+        size="xs"
+        type="button"
+        variant="outline"
+      >
+        {t`Run only after a yes`}
+      </Button>
+    );
+  return (
+    <Alert appearance="subtle" variant="warning">
+      <AlertDescription>
+        {count === 0
+          ? t`The workflow may continue without a yes.`
+          : plural(count, {
+              one: `“${name}” may run without a yes.`,
+              other: "# later steps may run without a yes.",
+            })}
+        {outside.length === 0 ? null : (
+          <div>{t`Running later steps only after a yes could leave ${others} without data.`}</div>
+        )}
+      </AlertDescription>
+      {action === null ? null : <AlertAction>{action}</AlertAction>}
+    </Alert>
+  );
+};
+
+/** Where each answer goes, a row that opens: settled, so out of the way; and a way of its own for no reply, which goes with a refusal till then. */
+const AnswerWays = ({
+  ways,
+  locked,
+  onPartNoReply,
+}: Pick<After, "ways"> & Pick<FormState, "locked" | "onPartNoReply">) => {
+  const { t } = useLingui();
+  const count = ways.length;
+  return count === 0 ? null : (
+    <PanelRow
+      label={t({ message: "What happens next", context: "a person's answer" })}
+      summary={plural(count, { one: "# path", other: "# paths" })}
+    >
+      <div {...stylex.props(styles.section)}>
+        <NamedRows rows={ways} />
+        {onPartNoReply === undefined ? null : (
+          <AddButton disabled={locked} icon={SplitIcon} onClick={onPartNoReply}>
+            {t`Separate no reply from declined`}
+          </AddButton>
+        )}
+      </div>
+    </PanelRow>
+  );
+};
+
+/** What runs after a branch whose Yes is still empty, whichever way it went; and the one change that makes it Yes's. */
+const AfterBranch = ({
+  after: { names, onUnderYes },
+  locked,
+}: {
+  after: After;
+  locked: boolean;
+}) => {
+  const { t } = useLingui();
+  const [name = ""] = names;
+  const count = names.length;
+  return onUnderYes === undefined ? null : (
+    <Alert appearance="subtle">
+      <AlertDescription>
+        {plural(count, {
+          one: `“${name}” runs after both Yes and No.`,
+          other: "# later steps run after both Yes and No.",
+        })}
+      </AlertDescription>
+      <AlertAction>
+        <Button
+          disabled={locked}
+          onClick={onUnderYes}
+          size="xs"
+          type="button"
+          variant="outline"
+        >
+          {t`Run only on Yes`}
+        </Button>
+      </AlertAction>
+    </Alert>
+  );
+};
+
+/** Whether `parts` are rows that open. */
+const foldsIn = (parts: readonly Part[]): boolean =>
+  parts.some(
+    (part) =>
+      part.part === "shape" ||
+      part.part === "ways" ||
+      (part.part === "field" && part.field.fold !== undefined)
+  );
+
+/** Parts, in a form that saves as a field is left or sent; those that fold, each in its row. */
 const PartsForm = ({
   parts,
   state,
@@ -2027,55 +2165,108 @@ const PartsForm = ({
   parts: readonly Part[];
   state: FormState;
 }) => {
-  const { step, edits, invalid, locked, readables, onEdit, onSave, onInsert } =
-    state;
-  const send = (event: { preventDefault: () => void }) => {
-    event.preventDefault();
-    onSave();
-  };
-  const save = () => {
-    onSave();
-  };
+  const {
+    step,
+    edits,
+    invalid,
+    written,
+    isShown,
+    onEdit,
+    onSave,
+    onLeave,
+    onKeep,
+    onWritten,
+    isRead,
+    onBranch,
+    onPartNoReply,
+    after,
+    ...shared
+  } = state;
+  const folded = foldsIn(parts);
   return (
-    <form onSubmit={send} {...stylex.props(styles.form)}>
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSave();
+      }}
+      {...stylex.props(folded ? styles.rows : styles.form)}
+    >
       {parts.map((part) => {
         switch (part.part) {
           case "facts": {
             return <KeyValueList items={part.items} key={part.id} />;
           }
-          case "note": {
+          case "answer": {
             return (
-              <Text color="muted" key={part.id} size="sm">
-                {part.text}
-              </Text>
+              <AfterAnswer
+                after={after}
+                key={part.id}
+                isRead={isRead}
+                locked={shared.locked}
+                onBranch={onBranch}
+                timed={typeof step.timeout === "string"}
+              />
             );
           }
-          case "view": {
-            return <div key={part.id}>{part.node}</div>;
+          case "ways": {
+            return (
+              <AnswerWays
+                key={part.id}
+                locked={shared.locked}
+                onPartNoReply={onPartNoReply}
+                ways={after.ways}
+              />
+            );
+          }
+          case "after": {
+            return (
+              <AfterBranch after={after} key={part.id} locked={shared.locked} />
+            );
           }
           case "shape": {
-            return <Shape key={part.id} label={part.label} rows={part.rows} />;
+            return (
+              <PanelRow key={part.id} label={part.label} summary={part.fold}>
+                <Shape rows={part.rows} />
+              </PanelRow>
+            );
           }
           case "field": {
             const { field } = part;
-            return (
+            const editor = (
               <FieldEditor
+                {...shared}
                 field={field}
                 invalid={invalid[field.key]}
                 key={field.key}
-                locked={locked}
                 onCommit={(text) => {
                   onEdit(field.key, text);
                   onSave({ [field.key]: text });
                 }}
-                onInsert={(readable, caret) => onInsert(field, readable, caret)}
-                onLeave={save}
+                onKeep={(item, caret) => onKeep(field, item, caret)}
+                onLeave={onLeave}
                 onText={(text) => {
                   onEdit(field.key, text);
                 }}
-                readables={readables}
+                onWritten={(asked) => {
+                  onWritten(field.key, asked);
+                }}
                 text={edits[field.key] ?? field.read(step)}
+                written={written.has(field.key)}
               />
+            );
+            return field.fold === undefined ? (
+              editor
+            ) : (
+              <PanelRow
+                flagged={invalid[field.key] !== undefined}
+                key={field.key}
+                label={field.label}
+                opens={field.opens}
+                shows={isShown(field.key) ? 1 : 0}
+                summary={field.fold}
+              >
+                {editor}
+              </PanelRow>
             );
           }
           default: {
@@ -2097,6 +2288,12 @@ export interface StepEdits {
   save: (fields: Record<string, unknown>) => Promise<boolean>;
   duplicate: () => void;
   remove: () => void;
+  /** Adds a branch called `title` after a step that asks for approval, on its answer, and in its No one called `noReply` where given (`branchOnAnswer`). */
+  branch?: (title: string, noReply?: string) => void;
+  /** Tells no answer from a refusal in the branch that is there, by one called `title` (`partNoReply`). */
+  partNoReply?: (title: string) => void;
+  /** Puts the steps that follow it, as `seen`, under Yes: its own, or that of a branch called `title` on its answer (`underYes`). */
+  underYes?: (seen: Seen, title: string) => void;
   /** The steps that read it, by name, which deleting it would break. */
   readers: readonly string[];
   locked: boolean;
@@ -2107,93 +2304,6 @@ export interface StepEdits {
   /** The steps that read its result's field `field` by name, which renaming or removing it would break. */
   fieldReaders: (field: string) => readonly string[];
 }
-
-/** The model the workflow's AI steps use, as its binding names it. */
-const modelOf = (source: string): string | undefined => {
-  const document = recordOf(jsonOf(source)?.value);
-  const model = recordOf(recordOf(document?.bindings)?.model);
-  return typeof model?.title === "string" ? model.title : undefined;
-};
-
-/**
- * What the panel keeps typed, by field. `held` is what each field holds
- * in the draft at `revision`, as text. At a new revision a field keeps
- * what was typed in it while what it holds is unchanged (someone wrote
- * another field), so a value not yet written (JSON still being typed)
- * stays; where it changed, the field shows the draft's again.
- */
-const useTyped = (revision: number, held: Readonly<Record<string, string>>) => {
-  const [edits, setEdits] = useState<Record<string, string>>({});
-  const [invalid, setInvalid] = useState<Record<string, string>>({});
-  const [seen, setSeen] = useState({ revision, held });
-  if (seen.revision !== revision) {
-    const unchanged = (typed: Record<string, string>) =>
-      Object.fromEntries(
-        Object.entries(typed).filter(([key]) => held[key] === seen.held[key])
-      );
-    setSeen({ revision, held });
-    setEdits(unchanged(edits));
-    setInvalid(unchanged(invalid));
-  }
-  return { edits, setEdits, invalid, setInvalid };
-};
-
-/**
- * What a field holds once `readable` is written into it (`text`, its
- * caret where it stood), by how it takes data: the texts typed anew, by
- * field, and where its caret then stands; none where it can't take it
- * (words whose step works out what it is given as a whole). `input` is
- * the step's `input` as typed, for words that name what it is given.
- */
-const insertion = (
-  field: FieldOf,
-  text: string,
-  readable: Readable,
-  caret: Caret | undefined,
-  input: string
-): { typed: Record<string, string>; caret: number } | undefined => {
-  const reads = readable.expression;
-  const asValue = JSON.stringify({ $expr: reads });
-  switch (field.insert) {
-    case "expression": {
-      const made = insertAt(text, reads, caret);
-      return { typed: { [field.key]: made.text }, caret: made.caret };
-    }
-    case "value": {
-      if (text.trim() === "") {
-        const whole = jsonText({ $expr: reads });
-        return { typed: { [field.key]: whole }, caret: whole.length };
-      }
-      const made = insertAt(text, asValue, caret);
-      return { typed: { [field.key]: made.text }, caret: made.caret };
-    }
-    case "entry": {
-      const kept = withEntry(text, reads);
-      if (kept !== undefined) {
-        return { typed: { [field.key]: kept.text }, caret: kept.text.length };
-      }
-      const made = insertAt(text, asValue, caret);
-      return { typed: { [field.key]: made.text }, caret: made.caret };
-    }
-    case "input": {
-      const kept = withEntry(input, reads);
-      if (kept === undefined) {
-        return undefined;
-      }
-      const made = insertAt(text, kept.key, caret);
-      return {
-        typed: { input: kept.text, [field.key]: made.text },
-        caret: made.caret,
-      };
-    }
-    case undefined: {
-      return undefined;
-    }
-    default: {
-      return field.insert satisfies never;
-    }
-  }
-};
 
 /** Asks for a yes before a step that others read is deleted. */
 const ConfirmDelete = ({ edits }: { edits: StepEdits }) => {
@@ -2237,9 +2347,8 @@ const ConfirmDelete = ({ edits }: { edits: StepEdits }) => {
   );
 };
 
-/** A save that renames or removes output fields other steps read: what it saves, the fields, and who reads them, by name. */
+/** A save that renames or removes output fields other steps read: the fields, and who reads them, by name. */
 interface Breaking {
-  readonly also: Readonly<Record<string, string>>;
   readonly fields: readonly string[];
   readonly readers: readonly string[];
 }
@@ -2257,7 +2366,7 @@ const ConfirmFields = ({
   onKeep: () => void;
 }) => {
   const { t } = useLingui();
-  const fields = formatList([...breaking.fields]);
+  const fields = formatList(breaking.fields.map(humanized));
   const readers = formatList([...breaking.readers]);
   const count = breaking.readers.length;
   return (
@@ -2279,7 +2388,7 @@ const ConfirmFields = ({
           {t`Save anyway`}
         </Button>
         <Button onClick={onKeep} size="xs" variant="outline">
-          {t`Keep editing`}
+          {t`Keep the old names`}
         </Button>
       </AlertAction>
     </Alert>
@@ -2289,183 +2398,297 @@ const ConfirmFields = ({
 /**
  * The panel of a step open on the canvas, for its builders: its kind,
  * menu and Close; its title to rename; its problems; what defines it; and
- * its quiet rows, Advanced last.
+ * More options.
  */
 export const StepInspector = ({
   task,
+  open,
   step,
   source,
   problems,
   catalog,
+  calls,
+  covered,
   revision,
+  workflow,
   edits: doing,
   onClose,
 }: {
   task: DiagramTask;
+  /** What it is opened by: the step's ID, or a choice's first path (`firstPathOf`). */
+  open: string;
   /** The step as the draft holds it, its ID included. */
   step: StepRecord;
-  /** The draft's text, for what the whole workflow sets (its model) and what the step may read. */
+  /** The draft's text, for what the step may read and what it declares. */
   source: string;
   problems: readonly Problem[];
   catalog: StepCatalog;
+  /** What the draft's calls answer, once read: later steps read it detail by detail. */
+  calls?: Called;
+  /** That no run takes this path, in its row's words (step-summaries.ts): none where one may. */
+  covered?: string | undefined;
   /** The draft's revision: at the next, a field whose value it changed shows the draft's again. */
   revision: number;
+  /** The workflow, for whom its builders may ask: none, and only roles are offered. */
+  workflow?: string;
   edits: StepEdits;
   onClose: () => void;
 }) => {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const kindOf = useStepKind();
+  const kind = kindOf(task, stepAppOf(task.app, catalog));
+  const callWords = useCallWords();
+  const wordsFor = usePanelWords();
+  const kindLabel = callWords(step, kind.app) || kind.label;
+  const document = documentOf(source);
+  const of = panelOfStep(step, document, open);
+  const isPath = isOfPath(of);
+  // A named path is called as its row is: the title is the whole choice's.
+  const called = isPath ? textOf(step.case) : stepName(task);
+  const words = wordsFor(of);
   const partsOf = useKindParts();
-  const app = stepAppOf(task.app, catalog);
+  const summaryOf = useMoreSummary();
+  const dataAt = useStepData();
+  const afterOf = useAfter();
   const id = String(step.id);
-  const parts = partsOf(step, task, { app, model: modelOf(source) });
-  const rows: Row[] = [
-    ...parts.rows,
-    {
-      id: "advanced",
-      label: t`Advanced`,
-      summary: id,
-      parts: [
-        ...(parts.advanced ?? []),
-        {
-          part: "facts",
-          id: "id",
-          items: [
-            {
-              id: "id",
-              label: t`Step ID`,
-              value: id,
-              mono: true,
-              copyable: true,
-            },
-          ],
-        },
-        { part: "view", id: "drawn", node: <StepFacts task={task} /> },
-      ],
-    },
-  ];
+  const data = dataAt(source, id, false, calls);
+  const parts = partsOf(step, {
+    of,
+    data,
+    inside: step.type === "forEach" ? dataAt(source, id, true, calls) : data,
+    document,
+  });
+  const guard: FieldOf = {
+    key: "if",
+    label: words.guard,
+    look: "rules",
+    always: t`Always runs.`,
+    read: read("if"),
+    write: expression("if", "remove"),
+  };
+  // A choice is decided by its paths' rules, each in a panel of its own.
+  const essentials = of === "choice" ? [] : parts.essentials;
+  // Its kind's own first: that is what the closed row speaks of. Whether a
+  // choice runs is the whole choice's, not a path's.
+  const more: Part[] = isPath ? [] : [...parts.more, fieldPart(guard)];
+  const folds = parts.folds ?? [];
+  const defines = [...fieldsIn(essentials), ...fieldsIn(folds)];
+  // Every field of the step, shown here or not: none kept from before is
+  // taken for saved without being written.
   const all = [
     ...fieldsIn(parts.essentials),
-    ...rows.flatMap((row) => fieldsIn(row.parts)),
+    ...fieldsIn(folds),
+    ...fieldsIn(parts.more),
+    guard,
   ];
-  const { edits, setEdits, invalid, setInvalid } = useTyped(
-    revision,
-    Object.fromEntries(all.map((field) => [field.key, field.read(step)]))
-  );
-  const dirty = Object.keys(edits).length > 0;
+  const asText = useWritten();
 
   // A save that would rename or remove output fields other steps read,
   // waiting for a yes as a delete does.
   const [breaking, setBreaking] = useState<Breaking | null>(null);
 
-  /**
-   * Saves every field changed (and `also`): none while one doesn't read,
-   * nor, unless `anyway`, while it renames or removes an output field
-   * other steps read.
-   */
-  const save = async (
-    also: Readonly<Record<string, string>> = {},
-    anyway = false
-  ): Promise<void> => {
-    const typed = { ...edits, ...also };
-    if (Object.keys(typed).length === 0 || doing.locked) {
-      return;
-    }
+  /** The fields `texts` write over the step, those the draft doesn't hold so yet; or why they can't. */
+  const patchOf = (
+    texts: Readonly<Record<string, string>>
+  ):
+    | { patch: Record<string, unknown> }
+    | { invalid: Record<string, string> } => {
     const next: Record<string, unknown> = { ...step };
     const patch: Record<string, unknown> = {};
     const wrong: Record<string, string> = {};
     for (const field of all) {
-      const text = typed[field.key];
-      if (text === undefined) {
+      const text = texts[field.key];
+      // Back as the draft has it, there is nothing to write.
+      if (text === undefined || text === field.read(step)) {
         continue;
       }
-      const written = field.write(text, next);
-      if ("invalid" in written) {
-        wrong[field.key] = written.invalid;
+      const made = field.write(text, next);
+      if ("invalid" in made) {
+        wrong[field.key] = made.invalid;
         continue;
       }
-      Object.assign(next, written.fields);
-      Object.assign(patch, written.fields);
+      Object.assign(next, made.fields);
+      Object.assign(patch, made.fields);
     }
-    setInvalid(wrong);
-    if (Object.keys(wrong).length > 0) {
-      return;
-    }
-    const kept = new Set(
-      "returns" in patch
-        ? (outputRowsOf(patch.returns) ?? []).map((row) => row.name)
-        : undefined
-    );
-    const gone =
-      "returns" in patch
-        ? (outputRowsOf(step.returns) ?? [])
-            .map((row) => row.name)
-            .filter((name) => !kept.has(name))
-        : [];
-    const readers = [...new Set(gone.flatMap(doing.fieldReaders))];
-    if (!anyway && readers.length > 0) {
-      setBreaking({ also, fields: gone, readers });
-      return;
-    }
-    setBreaking(null);
-    if (await doing.save(patch)) {
-      setEdits({});
-    }
+    return Object.keys(wrong).length > 0 ? { invalid: wrong } : { patch };
   };
+  const autosave = useAutosave({
+    at: revision,
+    held: Object.fromEntries(all.map((field) => [field.key, field.read(step)])),
+    locked: doing.locked,
+    place: stepPlace(step, open),
+    has: (key, text) => {
+      const made = patchOf({ [key]: text });
+      return (
+        "patch" in made &&
+        Object.entries(made.patch).every(([name, value]) =>
+          sameValue(value, step[name])
+        )
+      );
+    },
+    wordsIn: (key, text) => {
+      const look = all.find((field) => field.key === key)?.look;
+      if (look === "words") {
+        return [text];
+      }
+      return look === "value" || look === "action" || look === "ending"
+        ? textsIn(valueIn(text), data)
+        : [];
+    },
+    // None while a field doesn't read, nor, unless `anyway`, while it
+    // renames or removes an output field other steps read.
+    write: async (texts, anyway): Promise<Outcome> => {
+      const made = patchOf(texts);
+      if ("invalid" in made) {
+        return made;
+      }
+      const { patch } = made;
+      if (Object.keys(patch).length === 0) {
+        return "saved";
+      }
+      const after = { ...step, ...patch };
+      const kept = new Set(givenNames(after));
+      const gone = givenNames(step).filter((name) => !kept.has(name));
+      const readers = [...new Set(gone.flatMap(doing.fieldReaders))];
+      if (!anyway && readers.length > 0) {
+        setBreaking({ fields: gone, readers });
+        return "asking";
+      }
+      setBreaking(null);
+      return (await doing.save(patch)) ? "saved" : "failed";
+    },
+  });
+  const { edits, invalid } = autosave;
+  const after = afterOf(
+    source,
+    step,
+    () => {
+      // What is typed is saved first, so the draft to expect is this one
+      // with just that: anything else in it by then is someone else's.
+      const own = patchOf(autosave.edits);
+      const { seen } = followingSteps(
+        "patch" in own
+          ? updateStep(source, pointerOf(source, id), own.patch)
+          : source,
+        id
+      );
+      autosave.handleAfter(() => {
+        doing.underYes?.(seen, t`Is it approved?`);
+      });
+    },
+    doing.underYes !== undefined
+  );
   const state: FormState = {
     step,
     edits,
     invalid,
-    locked: doing.locked,
-    readables: readablesAt(source, id),
+    locked: autosave.held,
+    data,
+    document,
+    workflow,
+    isRead: doing.readers.length > 0,
+    after,
+    onBranch:
+      doing.branch === undefined
+        ? undefined
+        : (apart) => {
+            autosave.handleAfter(() => {
+              doing.branch?.(
+                t`Is it approved?`,
+                apart ? t`No reply in time?` : undefined
+              );
+            });
+          },
+    onPartNoReply:
+      doing.partNoReply === undefined || !after.partable
+        ? undefined
+        : () => {
+            autosave.handleAfter(() => {
+              doing.partNoReply?.(t`No reply in time?`);
+            });
+          },
+    written: asText.keys,
+    onWritten: asText.show,
+    isShown: (key) =>
+      asText.keys.has(key) || Object.hasOwn(autosave.overtaken, key),
     onEdit: (key, text) => {
-      setEdits((before) => ({ ...before, [key]: text }));
+      autosave.type({ [key]: text });
     },
     onSave: (also) => {
-      void save(also);
+      void autosave.save(also);
     },
-    onInsert: (field, readable, caret) => {
-      const made = insertion(
-        field,
-        edits[field.key] ?? field.read(step),
-        readable,
-        caret,
-        edits.input ?? jsonText(step.input)
+    onLeave: autosave.handleLeave,
+    onKeep: (field, item, caret) => {
+      const kept = withEntry(
+        edits.input ?? jsonText(step.input),
+        item.expression
       );
-      if (made !== undefined) {
-        setEdits((before) => ({ ...before, ...made.typed }));
+      const made =
+        kept === undefined
+          ? undefined
+          : insertAt(edits[field.key] ?? field.read(step), kept.key, caret);
+      if (kept !== undefined && made !== undefined) {
+        // A choice, so it saves at once: what is read, and its name.
+        const texts = { input: kept.text, [field.key]: made.text };
+        autosave.type(texts);
+        void autosave.save(texts);
       }
       return made?.caret;
     },
   };
+  const copyName = async (): Promise<void> => {
+    if (await copyText(id)) {
+      toast.success(t`Copied`);
+    } else {
+      toast.error(t`Copying didn't work`);
+    }
+  };
   const rename = async (next: string): Promise<void> => {
-    if (!(await doing.save({ title: next }))) {
+    if (!(await doing.save(isPath ? { case: next } : { title: next }))) {
       throw new Error(t`The new name wasn't saved.`);
     }
   };
-  const actions: DropdownMenuMoreItem[] = [
-    {
-      label: t`Duplicate`,
-      icon: CopyIcon,
-      disabled: doing.locked,
-      onSelect: () => {
-        doing.duplicate();
-      },
+  // What is set in More options too, where there is something to show.
+  const asWritten = asText.items([
+    ...defines,
+    ...fieldsIn(more).filter((field) => field.read(step) !== ""),
+  ]);
+  const duplicates: DropdownMenuMoreItem = {
+    label: words.duplicate,
+    icon: CopyIcon,
+    disabled: doing.locked,
+    onSelect: () => {
+      autosave.handleAfter(doing.duplicate);
     },
-    {
-      label: t`Delete`,
-      icon: TrashIcon,
-      variant: "destructive",
-      disabled: doing.locked,
-      onSelect: () => {
-        if (doing.readers.length === 0) {
-          doing.remove();
-        } else {
-          doing.onConfirming(true);
-        }
-      },
+  };
+  const copiesName: DropdownMenuMoreItem = {
+    label: t`Copy its name for formulas`,
+    icon: CopyIcon,
+    onSelect: () => {
+      void copyName();
     },
-  ];
+  };
+  const removes: DropdownMenuMoreItem = {
+    label: words.remove,
+    icon: TrashIcon,
+    variant: "destructive",
+    disabled: doing.locked,
+    onSelect: () => {
+      if (doing.readers.length === 0) {
+        doing.remove();
+      } else {
+        doing.onConfirming(true);
+      }
+    },
+  };
+  const actions = {
+    step: [duplicates, ...asWritten, copiesName, removes],
+    choice: [duplicates, ...asWritten, removes],
+    // A copy beside a path would run after it, not be another. A choice's
+    // only path goes with the choice.
+    firstPath: hasNextPath(step) ? [...asWritten, removes] : asWritten,
+    laterPath: [...asWritten, removes],
+  }[of];
   return (
     <InspectorFrame
       alerts={
@@ -2476,154 +2699,241 @@ export const StepInspector = ({
               breaking={breaking}
               locked={doing.locked}
               onAnyway={() => {
-                void save(breaking.also, true);
+                void autosave.save({}, true);
               }}
               onKeep={() => {
                 setBreaking(null);
+                autosave.discard(["returns", "value"]);
               }}
             />
           )}
+          <Unsaved
+            autosave={autosave}
+            locked={doing.locked}
+            nameOf={(key) =>
+              all.find((field) => field.key === key)?.label ?? key
+            }
+            typedIn={(key, text) => {
+              const field = all.find((each) => each.key === key);
+              return (
+                field &&
+                typedInstead(field, field.read(step), text, data, i18n.locale)
+              );
+            }}
+          />
+          {isPath ? null : <NeverRuns document={document} step={step} />}
+          <Covered covered={covered} />
           <Problems problems={problems} />
         </>
       }
-      essentials={
-        parts.essentials.length === 0 ? undefined : (
-          <PartsForm parts={parts.essentials} state={state} />
-        )
-      }
-      foot={
-        dirty ? (
-          <SaveBar
-            locked={doing.locked}
-            onDiscard={() => {
-              setEdits({});
-              setInvalid({});
-              setBreaking(null);
-            }}
-            onSave={() => {
-              void save();
-            }}
-          />
-        ) : undefined
-      }
       head={
-        <>
-          <PanelHead
-            actions={actions}
-            kind={kindOf(task, app)}
-            onClose={onClose}
-          />
-          <PanelTitle
-            label={t`Title`}
-            onRename={doing.locked ? undefined : rename}
-            title={stepName(task)}
-          />
-        </>
+        <PanelHead
+          actions={actions}
+          kind={{
+            ...kind,
+            label: kindUnder(of, called, kindLabel),
+          }}
+          onClose={onClose}
+          title={
+            <PanelTitle
+              label={words.title}
+              onRename={doing.locked ? undefined : rename}
+              title={called}
+            />
+          }
+        />
       }
       label={t`Step`}
-      rows={rows.map((row) => ({
-        id: row.id,
-        label: row.label,
-        summary: row.summary,
-        flagged: fieldsIn(row.parts).some(
-          (field) => invalid[field.key] !== undefined
-        ),
-        body: <PartsForm parts={row.parts} state={state} />,
-      }))}
-    />
+      rows={
+        folds.length === 0 && more.length === 0 ? undefined : (
+          <>
+            {folds.length === 0 ? null : (
+              <PartsForm parts={folds} state={state} />
+            )}
+            {more.length === 0 ? null : (
+              <PanelRow
+                flagged={fieldsIn(more).some(
+                  (field) => invalid[field.key] !== undefined
+                )}
+                label={t`More options`}
+                shows={
+                  fieldsIn(more).filter(({ key }) => state.isShown(key)).length
+                }
+                summary={summaryOf(step)}
+              >
+                <PartsForm parts={more} state={state} />
+              </PanelRow>
+            )}
+          </>
+        )
+      }
+    >
+      {of === "choice" ? (
+        <Text color="muted" size="sm">
+          {i18n._(pathOrder)}
+        </Text>
+      ) : null}
+      {essentials.length === 0 ? null : (
+        <PartsForm parts={essentials} state={state} />
+      )}
+    </InspectorFrame>
   );
 };
 
-/** The workflow's document, as a record: none while its text doesn't read. */
-const documentOf = (source: string): Record<string, unknown> | undefined =>
-  recordOf(jsonOf(source)?.value);
-
-/** The panel of what starts the workflow: its kind, what it takes in, and where its triggers are set. */
+/** The panel of the Start: how the workflow starts, and what it takes in. */
 export const TriggerInspector = ({
   trigger,
   source,
-  onTriggers,
+  locked = false,
+  renderStarts,
+  onSave,
   onClose,
 }: {
   trigger: TriggerKind | null | undefined;
   /** The draft's text, for what the workflow takes in (`args`). */
   source: string;
-  /** Opens its triggers, in its settings: none where the reader can't. */
-  onTriggers?: () => void;
+  locked?: boolean;
+  /** Draws what starts it, to set here (workflow-triggers.tsx), saying when one is being set up; none where the reader can't. */
+  renderStarts?: (
+    onSettingUp: (settingUp: boolean) => void
+  ) => ReactElement | null;
+  onSave?: (args: unknown) => Promise<boolean>;
   onClose: () => void;
 }) => {
   const { t } = useLingui();
-  const words = useWords();
+  const kindOf = useKindWords();
+  const rowWords = useRowWords();
   const startOf = useStartWords();
-  const starts = startOf(trigger);
-  const args = shapeOf(documentOf(source)?.args, words.kindOf);
-  const essentials =
-    starts.hint === undefined && onTriggers === undefined ? undefined : (
-      <div {...stylex.props(styles.stack)}>
-        {starts.hint === undefined ? null : (
-          <Text color="muted" size="sm">
-            {starts.hint}
-          </Text>
-        )}
-        {onTriggers === undefined ? null : (
-          <span>
-            <Button onClick={onTriggers} size="sm" variant="outline">
-              {t`Set its triggers`}
-            </Button>
-          </span>
-        )}
-      </div>
-    );
+  const words = startOf(trigger);
+  // One of its starts being set up has the panel: its fields wait, with what
+  // is typed in them kept.
+  const [settingUp, setSettingUp] = useState(false);
+  const descriptor = documentOf(source).args;
+  const args = shapeOf(descriptor, kindOf);
+  const rows = descriptor === undefined ? [] : outputRowsOf(descriptor);
+  const held = rows === undefined ? "" : outputText(rows);
+  /** What `text` says a run starts with, or why it doesn't. */
+  const argsOf = (text: string): { args: unknown } | { invalid: string } => {
+    const made = fieldsOfRows(outputRowsIn(text) ?? []);
+    if ("fields" in made) {
+      return {
+        args: merged(descriptor, { kind: "object", fields: made.fields }),
+      };
+    }
+    return { invalid: rowWords(made.problem) };
+  };
+  const autosave = useAutosave({
+    at: held,
+    held: { args: held },
+    locked,
+    place: "/args",
+    has: (_key, text) => {
+      const made = argsOf(text);
+      return "args" in made && sameValue(made.args, descriptor);
+    },
+    write: async (texts): Promise<Outcome> => {
+      const made = argsOf(texts.args ?? "");
+      if ("invalid" in made) {
+        return { invalid: { args: made.invalid } };
+      }
+      if (onSave === undefined || sameValue(made.args, descriptor)) {
+        return "saved";
+      }
+      return (await onSave(made.args)) ? "saved" : "failed";
+    },
+  });
+  const label = t`Information it starts with`;
+  const problem = autosave.invalid.args;
+  const editable = onSave !== undefined && rows !== undefined;
   return (
     <InspectorFrame
-      essentials={essentials}
+      alerts={
+        <Unsaved autosave={autosave} locked={locked} nameOf={() => label} />
+      }
       head={
-        <>
-          <PanelHead
-            kind={{
-              icon: starts.icon,
-              label: t({
-                message: "Trigger",
-                context:
-                  "what starts a workflow, the first stage on its canvas",
-              }),
-              tone: "start",
-            }}
-            onClose={onClose}
-          />
-          <PanelTitle title={starts.title} />
-        </>
+        <PanelHead
+          kind={{
+            icon: words.icon,
+            label:
+              renderStarts === undefined
+                ? undefined
+                : t`How should this start?`,
+            tone: "start",
+          }}
+          onClose={onClose}
+          title={
+            <PanelTitle
+              title={
+                renderStarts === undefined
+                  ? words.title
+                  : t({
+                      message: "Start",
+                      context: "where a workflow's run starts",
+                    })
+              }
+            />
+          }
+        />
       }
       label={t`What starts it`}
-      rows={
-        args.length === 0
-          ? []
-          : [
-              {
-                id: "args",
-                label: t`Data passed in`,
-                summary: fieldCount(args.length),
-                body: <Shape label={t`Input fields`} rows={args} />,
-              },
-            ]
-      }
-    />
+    >
+      {renderStarts === undefined && words.hint !== undefined ? (
+        <Text color="muted" size="sm">
+          {words.hint}
+        </Text>
+      ) : null}
+      {/* A row over the ways to start it, which fill a phone's panel. */}
+      {settingUp || (!editable && args.length === 0) ? null : (
+        <PanelRow
+          flagged={problem !== undefined}
+          label={label}
+          opens={renderStarts === undefined}
+          shows={autosave.overtaken.args === undefined ? 0 : 1}
+          summary={
+            namesIn((rows ?? args).map(({ name }) => name)) || t`Nothing yet`
+          }
+        >
+          {editable ? (
+            <OutputFields
+              empty={t`Add what a run needs to start, such as an amount or a message.`}
+              flagged={problem !== undefined}
+              kindWords={kindOf}
+              kinds={startKinds}
+              locked={locked}
+              onCommit={(text) => {
+                autosave.type({ args: text });
+                void autosave.save({ args: text });
+              }}
+              onLeave={autosave.handleLeave}
+              onText={(text) => {
+                autosave.type({ args: text });
+              }}
+              text={autosave.edits.args ?? held}
+            />
+          ) : (
+            <Shape rows={args} />
+          )}
+        </PanelRow>
+      )}
+      {renderStarts?.(setSettingUp)}
+    </InspectorFrame>
   );
 };
 
-/** What the workflow says it gives back (`returns`), if it does. */
-const returnsOf = (source: string): { kind: string } | undefined => {
-  const returns = recordOf(documentOf(source)?.returns);
-  return typeof returns?.kind === "string" ? { kind: returns.kind } : undefined;
-};
-
-/** What the End says it gives back, by its result's kind. */
+/** What the End says it gives back: its fields by name, else its result's kind. */
 export const useEndingWords = (): ((source: string) => string) => {
   const { t } = useLingui();
   return (source) => {
-    const returns = returnsOf(source);
-    if (returns === undefined) {
-      return t`Workflow finishes`;
+    const document = documentOf(source);
+    const returns = recordOf(document.returns);
+    if (typeof returns?.kind !== "string") {
+      return endsBefore(document) ? t`Nothing yet.` : t`Workflow finishes`;
+    }
+    if (returns.kind === "object") {
+      const names = namesIn(Object.keys(recordOf(returns.fields) ?? {}));
+      if (names !== "") {
+        return t`Gives back ${names}`;
+      }
     }
     const kinds: Record<string, string> = {
       string: t`Gives back text`,
@@ -2638,46 +2948,73 @@ export const useEndingWords = (): ((source: string) => string) => {
   };
 };
 
-/** How the result is written, so its field writes it back the same: an expression, words or JSON. */
-type ResultForm = "expression" | "words" | "json";
-
-const resultFormOf = (value: unknown): ResultForm => {
-  if (expressionOf(value) !== undefined) {
-    return "expression";
-  }
-  return typeof value === "string" ? "words" : "json";
-};
-
-/** The result as `form` writes `text`, or none where it doesn't read as JSON. */
-const resultValue = (
-  text: string,
-  form: ResultForm
-): { value: unknown } | undefined => {
-  if (form === "expression") {
-    return { value: { $expr: text } };
-  }
-  return form === "words" ? { value: text } : jsonOf(text);
-};
-
 /** What the End's panel saves: the result and what it says it gives back, together (none removes both). */
 export interface EndFields {
   result?: unknown;
   returns?: unknown;
 }
 
-/** How Insert data writes into the result, by its form: none into words. */
-const resultInserts: Record<ResultForm, InsertForm | undefined> = {
-  expression: "expression",
-  json: "value",
-  words: undefined,
+/** What `value` is, as the workflow says it gives it back. */
+const typeOfValue = (
+  value: unknown,
+  data: readonly ShownData[]
+): Record<string, unknown> => {
+  const source = expressionOf(value);
+  if (source !== undefined) {
+    return givenType(data.find((item) => item.expression === source));
+  }
+  const kind = typeof value;
+  return kind === "string" || kind === "number" || kind === "boolean"
+    ? { kind }
+    : { kind: "json" };
+};
+
+/** Whether two values are of one form, so what is said of one holds for the other. */
+const sameForm = (one: unknown, other: unknown): boolean =>
+  expressionOf(one) === undefined &&
+  expressionOf(other) === undefined &&
+  typeof one === typeof other &&
+  typeof one !== "object";
+
+/**
+ * What the workflow says it gives back once its result is `next`: what it
+ * said of each field stays while its value does, or changes to one of the
+ * same form.
+ */
+const returnsFor = (
+  next: unknown,
+  was: { result: unknown; returns: unknown },
+  data: readonly ShownData[]
+): Record<string, unknown> => {
+  if (!isDetails(next)) {
+    return typeOfValue(next, data);
+  }
+  const before = recordOf(was.returns);
+  const said = before?.kind === "object" ? (recordOf(before.fields) ?? {}) : {};
+  const held = isDetails(was.result) ? was.result : {};
+  return {
+    ...(before?.kind === "object" ? before : {}),
+    kind: "object",
+    fields: Object.fromEntries(
+      Object.entries(next).map(([name, value]) => {
+        const kept =
+          Object.hasOwn(said, name) &&
+          Object.hasOwn(held, name) &&
+          (JSON.stringify(held[name]) === JSON.stringify(value) ||
+            sameForm(held[name], value));
+        return [name, kept ? said[name] : typeOfValue(value, data)];
+      })
+    ),
+  };
 };
 
 /**
- * The panel of the End: what the workflow gives back, and the value that
- * makes it, to change where it gives something back, or to give nothing.
+ * The panel of the End: what the workflow gives back, picked from what its
+ * steps gave or filled in, each by its name; or that it gives nothing.
  */
 export const EndInspector = ({
   source,
+  calls,
   problems,
   locked,
   revision,
@@ -2685,6 +3022,8 @@ export const EndInspector = ({
   onClose,
 }: {
   source: string;
+  /** What the draft's calls answer, once read. */
+  calls?: Called;
   problems: readonly Problem[];
   locked: boolean;
   /** The draft's revision: at the next, a field whose value it changed shows the draft's again. */
@@ -2693,143 +3032,160 @@ export const EndInspector = ({
   onSave: (fields: EndFields) => Promise<boolean>;
   onClose: () => void;
 }) => {
-  const { t } = useLingui();
-  const words = useWords();
+  const { t, i18n } = useLingui();
   const endingOf = useEndingWords();
+  const dataAt = useStepData();
   const document = documentOf(source);
-  const { edits, setEdits, invalid, setInvalid } = useTyped(revision, {
-    result: textOf(document?.result),
-  });
-  const returns = shapeOf(document?.returns, words.kindOf);
-  const form = resultFormOf(document?.result);
-  const text = edits.result;
-  const save = async () => {
-    if (text === undefined || locked) {
-      return;
-    }
-    if (text.trim() === "") {
-      if (await onSave({ result: undefined, returns: undefined })) {
-        setEdits({});
+  const data = dataAt(source, null, false, calls).filter(
+    ({ only }) => only !== "rule"
+  );
+  const held = { result: document.result, returns: document.returns };
+  const gives = held.returns !== undefined;
+  const autosave = useAutosave({
+    at: revision,
+    held: { result: jsonText(held.result) },
+    locked,
+    place: "/result",
+    has: (_key, text) => {
+      const parsed = jsonOf(text);
+      return parsed !== undefined && sameValue(parsed.value, held.result);
+    },
+    write: async (texts): Promise<Outcome> => {
+      const parsed = jsonOf(texts.result ?? "");
+      if (parsed === undefined) {
+        return { invalid: { result: t`This isn't valid JSON.` } };
       }
-      return;
-    }
-    const value = resultValue(text, form);
-    if (value === undefined) {
-      setInvalid({ result: words.badJson });
-      return;
-    }
-    setInvalid({});
-    if (await onSave({ result: value.value })) {
-      setEdits({});
-    }
-  };
+      if (sameValue(parsed.value, held.result)) {
+        return "saved";
+      }
+      const next = { result: parsed.value };
+      const returns = returnsFor(parsed.value, held, data);
+      const saved = await onSave(
+        sameValue(returns, held.returns) ? next : { ...next, returns }
+      );
+      return saved ? "saved" : "failed";
+    },
+  });
+  const typed = autosave.edits.result;
+  const asText = useWritten();
+  // An answer nobody chose yet reads as one still to choose.
+  const empty = expressionOf(held.result)?.trim() === "";
   const result: FieldOf = {
     key: "result",
-    label: t`Result`,
-    description: t`What the run gives back, as Returns says. Empty it to give nothing back.`,
-    look: form === "words" ? "text" : "code",
-    insert: resultInserts[form],
-    read: () => textOf(document?.result),
+    label: t`What it gives back`,
+    add: t`Add information`,
+    empty: t`Nothing yet.`,
+    look: "value",
+    read: () => jsonText(empty ? null : held.result),
     write: () => ({ fields: {} }),
   };
-  const gives = document?.returns !== undefined;
+  // No run comes to it: only what the steps that finish one give back.
+  const isApart = endsBefore(document);
+  const title = isApart
+    ? t`What it gives back`
+    : t({ message: "End", context: "where a workflow's run ends" });
   return (
     <InspectorFrame
-      alerts={<Problems problems={problems} />}
-      essentials={
-        gives ? (
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void save();
-            }}
-            {...stylex.props(styles.form)}
-          >
-            <FieldEditor
-              field={result}
-              invalid={invalid.result}
-              locked={locked}
-              onCommit={(value) => {
-                setEdits({ result: value });
-              }}
-              onInsert={(readable, caret) => {
-                const made = insertion(
-                  result,
-                  text ?? result.read({}),
-                  readable,
-                  caret,
-                  ""
-                );
-                if (made !== undefined) {
-                  setEdits({ result: made.typed.result ?? "" });
-                }
-                return made?.caret;
-              }}
-              onLeave={() => {
-                void save();
-              }}
-              onText={(value) => {
-                setEdits({ result: value });
-              }}
-              readables={readablesAt(source, null)}
-              text={text ?? result.read({})}
-            />
-          </form>
-        ) : (
-          <div {...stylex.props(styles.stack)}>
-            <Text size="sm">{t`Finishes cleanly: the run ends here and gives nothing back.`}</Text>
-            <Text color="muted" size="sm">
-              {t`Ask Grasp in the chat to give back a result.`}
-            </Text>
-          </div>
-        )
-      }
-      foot={
-        text === undefined ? undefined : (
-          <SaveBar
-            locked={locked}
-            onDiscard={() => {
-              setEdits({});
-              setInvalid({});
-            }}
-            onSave={() => {
-              void save();
-            }}
-          />
-        )
-      }
-      head={
+      alerts={
         <>
-          <PanelHead
-            kind={{
-              icon: CheckIcon,
-              label: t({
-                message: "End",
-                context: "where a workflow's run ends",
-              }),
-              tone: "start",
-            }}
-            onClose={onClose}
+          <Unsaved
+            autosave={autosave}
+            locked={locked}
+            nameOf={() => result.label}
+            typedIn={(_key, text) =>
+              typedInstead(result, result.read({}), text, data, i18n.locale)
+            }
           />
-          <PanelTitle title={endingOf(source)} />
+          <Problems problems={problems} />
         </>
       }
-      label={t({ message: "End", context: "where a workflow's run ends" })}
-      rows={
-        gives
-          ? [
-              {
-                id: "returns",
-                label: t`Returned fields`,
-                summary:
-                  returns.length === 1 && returns[0]?.name === ""
-                    ? (returns[0]?.kind ?? "")
-                    : fieldCount(returns.length),
-                body: <Shape label={t`Returns`} rows={returns} />,
-              },
-            ]
-          : []
+      head={
+        <PanelHead
+          actions={
+            gives
+              ? [
+                  ...asText.items([result]),
+                  {
+                    label: t`Give nothing back`,
+                    icon: TrashIcon,
+                    disabled: locked,
+                    onSelect: () => {
+                      autosave.discard();
+                      void onSave({ result: undefined, returns: undefined });
+                    },
+                  },
+                ]
+              : undefined
+          }
+          kind={{
+            icon: isApart ? SettingsIcon : CheckIcon,
+            label: endingOf(source),
+            tone: isApart ? "skipped" : "start",
+          }}
+          onClose={onClose}
+          title={<PanelTitle title={title} />}
+        />
       }
-    />
+      label={title}
+    >
+      {gives ? (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void autosave.save();
+          }}
+          {...stylex.props(styles.form)}
+        >
+          <FieldEditor
+            data={data}
+            document={document}
+            field={result}
+            invalid={autosave.invalid.result}
+            locked={locked}
+            onCommit={(text) => {
+              autosave.type({ result: text });
+              void autosave.save({ result: text });
+            }}
+            onLeave={autosave.handleLeave}
+            onText={(text) => {
+              autosave.type({ result: text });
+            }}
+            onWritten={(asked) => {
+              asText.show(result.key, asked);
+            }}
+            text={typed ?? result.read({})}
+            workflow={undefined}
+            written={asText.keys.has(result.key)}
+          />
+        </form>
+      ) : (
+        <div {...stylex.props(styles.stack)}>
+          <Text size="sm">
+            {t`The workflow finishes here and gives nothing back.`}
+          </Text>
+          <span>
+            <DataPicker
+              align="start"
+              data={data}
+              locked={locked}
+              onPick={(item) => {
+                const name = item.name ?? item.known ?? "result";
+                const next = { [name]: { $expr: item.expression } };
+                void onSave({
+                  result: next,
+                  returns: returnsFor(next, held, data),
+                });
+              }}
+              trigger={
+                <Button disabled={locked} size="sm" variant="outline">
+                  <Icon icon={PlusIcon} />
+                  {t`Give something back`}
+                </Button>
+              }
+            />
+          </span>
+        </div>
+      )}
+    </InspectorFrame>
   );
 };

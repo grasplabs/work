@@ -294,27 +294,42 @@ const accessCodes: ReadonlySet<string | null> = new Set([
  */
 export const FixRun = ({
   run,
+  step,
+  tests,
 }: {
   run: WorkflowResourceRun;
   /** The step it stopped at, by ID, where that is known. */
-  step?: string | undefined;
+  step: string | undefined;
   /** Whether the draft can be tested on its input. */
-  tests?: boolean;
+  tests: boolean;
 }) => {
   const { t } = useLingui();
   const params = { workflow: run.workflowId };
   const access = accessCodes.has(run.error?.code ?? null);
+  const open =
+    step === undefined ? t`Fix it in the workflow` : t`Open this step`;
   return (
     <span {...stylex.props(styles.facts)}>
       <Button asChild size="sm">
         <Link
           params={params}
-          search={access ? { view: "settings", section: "files" } : {}}
+          search={access ? { view: "settings", section: "files" } : { step }}
           to="/workflows/$workflow"
         >
-          {access ? t`Open What it may use` : t`Fix it in the workflow`}
+          {access ? t`Open What it may use` : open}
         </Link>
       </Button>
+      {tests ? (
+        <Button asChild size="sm" variant="outline">
+          <Link
+            params={params}
+            search={{ testRun: run.id }}
+            to="/workflows/$workflow"
+          >
+            {t`Test this input in the draft`}
+          </Link>
+        </Button>
+      ) : null}
     </span>
   );
 };

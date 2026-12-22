@@ -34,6 +34,7 @@ import type { FileGroup } from "../apps/draft-changes.tsx";
 import { formatList } from "../format.ts";
 import { useCore } from "../use-core.ts";
 import { useNarrow } from "../use-narrow.ts";
+import type { PublishedWorkflow } from "../workflows/publish-facts.tsx";
 import { ConfirmChange, useDraftChange } from "./draft-history.tsx";
 import type { Asked } from "./draft-history.tsx";
 import { isConflict, publishFailureText } from "./publish-errors.ts";
@@ -288,6 +289,29 @@ const PublishButtons = ({
   );
 };
 
+/** `workflow` for Publish, which closes (`leave`) as it leads elsewhere on the page. */
+const leavingPublish = (
+  workflow: PublishedWorkflow | undefined,
+  leave: () => void
+): PublishedWorkflow | undefined =>
+  workflow === undefined
+    ? undefined
+    : {
+        ...workflow,
+        onOpen: (section) => {
+          leave();
+          workflow.onOpen(section);
+        },
+        onFill: () => {
+          leave();
+          workflow.onFill();
+        },
+        onStep: (id) => {
+          leave();
+          workflow.onStep(id);
+        },
+      };
+
 /**
  * The end of the bar of an App's workspace and of a workflow's page:
  * Share, then Publish, highlighted when there are changes. Each opens beside
@@ -308,6 +332,7 @@ export const ShareWithTeam = ({
   onShared,
   draftBlocked = false,
   worked,
+  workflow,
 }: {
   shared: Shared;
   /** The App, on an App's page: its address. */
@@ -324,6 +349,8 @@ export const ShareWithTeam = ({
   draftBlocked?: boolean;
   /** The draft on a workflow's canvas, where its builder changes it. */
   worked?: Worked;
+  /** The workflow, on a workflow's page: what Publish says of it. */
+  workflow?: PublishedWorkflow;
   /**
    * Told once it was shared or published from here, its check found a later
    * draft than `draft`, Publish or Share opened, or the person asked to read again
@@ -434,6 +461,9 @@ export const ShareWithTeam = ({
       </span>
       <PublishPopover
         app={app}
+        workflow={leavingPublish(workflow, () => {
+          setPublishing(false);
+        })}
         asIs={asIs}
         busy={status === "loading"}
         canPublish={canPublish}

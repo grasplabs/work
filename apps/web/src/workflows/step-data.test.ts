@@ -1,0 +1,154 @@
+import type { WorkflowActionInput } from "@grasp-os/shared/workflow-actions";
+import { beforeAll, describe, expect, it } from "vite-plus/test";
+
+import { dataOf, givenType, stepDataAt } from "./step-data.ts";
+import type { Called } from "./test-calls.ts";
+import { loadExpressionParser } from "./workflow-edit.ts";
+
+// What later steps read of an app's action or an App's function: the
+// details core says it answers, each by an expression that holds where one
+// may be missing, and no more than that.
+
+const answer = (output: Record<string, unknown> | null): Called => {
+  const input: WorkflowActionInput = { input: {}, output, readOnly: true };
+  return new Map([["find", input]]);
+};
+
+const text = { type: "string" };
+
+/** An order as an app answers it: one detail inside another, some of them optional. */
+const order = {
+  type: "object",
+  properties: {
+    id: text,
+    total: { type: "number" },
+    "due date": text,
+    buyer: {
+      type: "object",
+      properties: { email: text, "full name": text },
+      required: ["email"],
+    },
+    lines: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          sku: text,
+          price: { type: "object", properties: { net: { type: "number" } } },
+        },
+        required: ["sku", "price"],
+      },
+    },
+    note: { anyOf: [text, { type: "null" }] },
+    extra: {},
+  },
+  required: ["id", "total", "lines", "note", "extra"],
+};
+
+const draft = (find: Record<string, unknown> = {}): string =>
+  JSON.stringify({
+    steps: [
+      { id: "find", type: "call", connection: "shop", action: "get", ...find },
+      {
+        id: "each",
+        type: "forEach",
+        items: { $expr: "find.lines" },
+        do: [{ id: "inner", type: "wait", for: "1 day" }],
+      },
+      { id: "last", type: "wait", for: "1 day" },
+    ],
+  });
+
+/** What step `at` reads of `find`: each name, its expression, its kind and whether it may be missing. */
+const readsAt = (source: string, at: string | null, called?: Called) =>
+  stepDataAt(source, at, false, called).map(
+    ({ name, expression, kind, maybe }) => [name, expression, kind, maybe]
+  );
+
+describe("what a call answers, detail by detail", () => {
+  beforeAll(async () => {
+    await loadExpressionParser();
+  });
+
+  it("offers each detail its action says it answers, read past one that may be missing, then the whole", () => {
+    expect(readsAt(draft(), "last", answer(order))).toStrictEqual([
+      ["id", "find.id", "string", false],
+      ["total", "find.total", "number", false],
+      ["due date", 'find["due date"]', "string", true],
+      ["buyer.email", "find.buyer?.email", "string", true],
+      ["buyer.full name", 'find.buyer?.["full name"]', "string", true],
+      ["lines", "find.lines", "array", false],
+      ["note", "find.note", "string", true],
+      ["extra", "find.extra", undefined, false],
+      [undefined, "find", "object", false],
+    ]);
+  });
+
+  it("offers its whole result alone while what it answers isn't known, or says nothing", () => {
+    const whole = [[undefined, "find", undefined, false]];
+
+    expect(
+      [undefined, answer(null), answer({}), answer({ type: "object" })].map(
+        (called) => readsAt(draft(), "last", called)
+      )
+    ).toStrictEqual([whole, whole, whole, whole]);
+  });
+
+  it("reads one that a rule may skip past its absence, and shows what Grasp wrote plainly as the same", () => {
+    const data = stepDataAt(
+      draft({ if: { $expr: "true" } }),
+      "last",
+      false,
+      answer(order)
+    );
+
+    expect(
+      ["find?.id", "find.id", "find.buyer.email", "find.nobody"].map(
+        (expression) => dataOf(data, expression)?.expression
+      )
+    ).toStrictEqual(["find?.id", "find?.id", "find?.buyer?.email", undefined]);
+  });
+
+  it("reads a loop's item of the list it answers, with what is inside each detail", () => {
+    const names = readsAt(draft(), "inner", answer(order)).flatMap(
+      ([name, expression]) =>
+        String(expression).startsWith("item") ? [[name, expression]] : []
+    );
+
+    expect(names).toStrictEqual([
+      ["sku", "item.sku"],
+      ["price", "item.price"],
+      ["price.net", "item.price.net"],
+      [undefined, "item"],
+    ]);
+  });
+
+  it("offers of a read kept as a file nothing the file took, and still its whole", () => {
+    const file = {
+      type: "object",
+      properties: { name: text, content: text, encoding: text },
+      required: ["name", "content", "encoding"],
+    };
+
+    expect(
+      readsAt(draft({ into: "docs" }), "last", answer(file)).map(
+        ([, expression]) => expression
+      )
+    ).toStrictEqual(["find.name", "find"]);
+  });
+
+  it("never says a workflow gives back exactly what an app's details or lists may hold more of", () => {
+    const data = stepDataAt(draft(), "last", false, answer(order));
+
+    expect(
+      ["find", "find.lines", "find.total", "find.note"].map((expression) =>
+        givenType(dataOf(data, expression))
+      )
+    ).toStrictEqual([
+      { kind: "json" },
+      { kind: "array", item: { kind: "json" } },
+      { kind: "number" },
+      { kind: "string", nullable: true },
+    ]);
+  });
+});

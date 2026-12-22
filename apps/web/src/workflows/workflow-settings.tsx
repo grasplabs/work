@@ -10,6 +10,7 @@ import type {
 import type { WorkflowTrigger } from "@grasp-os/shared/workflow-triggers";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
+import { Card } from "@grasp-os/ui/components/card";
 import {
   Dialog,
   DialogBody,
@@ -20,7 +21,7 @@ import {
 import { FieldGroup } from "@grasp-os/ui/components/field";
 import { Text } from "@grasp-os/ui/components/text";
 import { ChevronRightIcon, Icon } from "@grasp-os/ui/lib/icons";
-import { font, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -47,11 +48,16 @@ import {
 import { DeleteWorkflow } from "./delete-workflow.tsx";
 import { FilesAndApps } from "./files-and-apps.tsx";
 import { KeptState } from "./kept-state.tsx";
+import { listedVersion } from "./live-version.ts";
+import { workflowBlock } from "./overview.ts";
+import type { StartsWith } from "./overview.ts";
+import type { WorkflowView } from "./page-search.ts";
 import { ResourceParams } from "./resource-params.tsx";
 import { SavedAgo } from "./saved-ago.tsx";
 import { sectionLabels } from "./settings-sections.ts";
 import type { WorkflowSettingsSection } from "./settings-sections.ts";
 import { StartInputs } from "./start-inputs.tsx";
+import { asksOf } from "./trigger-inputs.ts";
 import { VersionSourceItem, VersionSource } from "./version-source.tsx";
 import { WorkflowTriggers } from "./workflow-triggers.tsx";
 
@@ -64,7 +70,7 @@ import { WorkflowTriggers } from "./workflow-triggers.tsx";
 // may use (its connections, apps and files), Who can use it (sharing, its
 // builders') and History (its checkpoints and versions, each version's
 // source in its menu). The dialog open is the address's `?section=`, so a
-// link to a section opens it over the column.
+// link to a section opens it, over the column or over the Flow.
 
 const styles = stylex.create({
   scroll: { flexGrow: 1, minHeight: 0, minWidth: 0, overflowY: "auto" },
@@ -84,16 +90,27 @@ const styles = stylex.create({
     gridTemplateColumns: "minmax(0,1fr)",
     gap: space[6],
   },
-  // A row's value on its one line: status and Pause side by side.
+  // A row's value: status and Pause side by side, or one under the other
+  // where whom it is shared with takes the line.
   inline: {
     display: "flex",
+    flexWrap: "wrap",
     alignItems: "center",
+    justifyContent: "flex-end",
     gap: space[2],
     minWidth: 0,
-    whiteSpace: "nowrap",
   },
-  // A row's opener as wide as its words, up to the row's room.
-  opener: { minWidth: 0, maxWidth: "100%" },
+  // A row's opener as wide as its words, up to a little over half the row
+  // (the field's own width): a long value gives way before the row's name.
+  // On a phone it stands under the name, with the row to itself.
+  opener: {
+    minWidth: 0,
+    maxWidth: { default: "min(20rem, 55cqi)", [media.maxSm]: "100%" },
+  },
+  // On the row's end edge, under its name too, as on a phone.
+  end: { marginInlineStart: "auto" },
+  // With no actions under it, a dialog's body keeps clear of its edge.
+  dialog: { marginBlockEnd: space[6] },
   // A dialog's parts, a step apart.
   body: {
     display: "grid",
@@ -165,6 +182,8 @@ export interface WorkflowRead {
   state: Loaded<WorkflowState> | undefined;
   /** What starts it, where the reader manages its triggers. */
   triggers: Loaded<WorkflowTrigger[]> | undefined;
+  /** What its live version asks of them. */
+  startsWith: StartsWith;
   askable: Loaded<boolean>;
   names: Names;
   /** Whom it is shared with, by name, for its builders, once read. */
@@ -173,6 +192,8 @@ export interface WorkflowRead {
   identity: Pick<Identity, "userId" | "role">;
   /** Whether the reader is one of the organization's admins, who approve its bindings. */
   admin: boolean;
+  /** How many of the things it uses wait for an admin's approval; undefined while that isn't known. */
+  waitingAccess: number | undefined;
   /** Where it stands, in words (workflow-status.tsx). */
   status: ReactNode;
   /** Pause, or Resume while paused, for its builders; none for anyone else. */
@@ -250,50 +271,46 @@ const OpenRow = ({
   onOpen,
 }: {
   section: WorkflowSettingsSection;
-  /** What it holds, in a few words; none where it isn't known. */
+  /** What it holds, in a few words; where it isn't known, the row only says it opens. */
   summary: string | undefined;
   onOpen: (section: WorkflowSettingsSection) => void;
 }) => {
-  const { i18n } = useLingui();
+  const { t, i18n } = useLingui();
   const label = i18n._(sectionLabels[section]);
-  const press = (): void => {
-    onOpen(section);
-  };
+  const words = summary ?? t`Details`;
   return (
     <SettingRow label={label}>
-      {summary === undefined ? (
-        <Button
-          aria-label={label}
-          onClick={press}
-          size="icon-sm"
-          variant="ghost"
-        >
-          <Icon icon={ChevronRightIcon} />
-        </Button>
-      ) : (
-        <Button
-          aria-label={`${label}: ${summary}`}
-          onClick={press}
-          size="sm"
-          style={styles.opener}
-          truncate
-          variant="ghost"
-        >
-          {summary}
-          <Icon icon={ChevronRightIcon} />
-        </Button>
-      )}
+      <Button
+        aria-label={`${label}: ${words}`}
+        onClick={() => {
+          onOpen(section);
+        }}
+        size="sm"
+        style={[styles.opener, styles.end]}
+        truncate
+        variant="ghost"
+      >
+        {words}
+        <Icon icon={ChevronRightIcon} />
+      </Button>
     </SettingRow>
   );
 };
 
 /** What starts it, in a few words, where the reader manages its triggers. */
 const useTriggersSummary = (
-  triggers: Loaded<WorkflowTrigger[]> | undefined
+  triggers: Loaded<WorkflowTrigger[]> | undefined,
+  startsWith: StartsWith
 ): string | undefined => {
   const { t } = useLingui();
   if (triggers?.state !== "ready") {
     return undefined;
+  }
+  const blocked = workflowBlock(triggers.data, startsWith);
+  if (blocked !== null) {
+    return blocked.why === "waiting"
+      ? t`Waiting for approval`
+      : t`Needs attention`;
   }
   const on = triggers.data.filter(({ enabled }) => enabled).length;
   return on === 0
@@ -302,16 +319,57 @@ const useTriggersSummary = (
 };
 
 /**
- * How many parameters its builders set, from what the page read; none
- * where there is nothing to count. What a run asks for is read only once
- * its dialog opens (start-inputs.tsx).
+ * What a run of its live version is given as it starts, and apart from
+ * that how many parameters its builders set for every run, from what the
+ * page read; none where neither is known. Both are its live version's.
  */
-const useAsksSummary = (params: Loaded<WorkflowParams>): string | undefined => {
+const useAsksSummary = ({
+  resource,
+  startsWith: { args },
+  params,
+}: WorkflowRead): string | undefined => {
   const { t } = useLingui();
+  if (resource.currentVersion === null) {
+    return t`Shown once published`;
+  }
+  const said: string[] = [];
+  // Null where core couldn't read them, which isn't asking for nothing.
+  if (args !== undefined && args !== null) {
+    // Without named fields a run starts with one value (start-inputs.tsx).
+    const inputs = asksOf(args)?.length ?? 1;
+    said.push(
+      t`${plural(inputs, { 0: "No inputs", one: "# input", other: "# inputs" })}`
+    );
+  }
   const count = params.state === "ready" ? params.data.params.length : 0;
-  return count === 0
+  if (count > 0) {
+    said.push(
+      t`${plural(count, { one: "# parameter", other: "# parameters" })}`
+    );
+  }
+  return said.length === 0 ? undefined : formatList(said);
+};
+
+/**
+ * What its live version may use: that some of it waits for approval, else
+ * how many permissions its dialog lists; none where the page has neither.
+ */
+const useAccessSummary = ({
+  resource: { currentVersion },
+  versions,
+  waitingAccess = 0,
+}: WorkflowRead): string | undefined => {
+  const { t } = useLingui();
+  if (currentVersion === null) {
+    return t`Shown once published`;
+  }
+  if (waitingAccess > 0) {
+    return t`Waiting for approval`;
+  }
+  const permissions = listedVersion(versions, currentVersion)?.bindings.length;
+  return permissions === undefined
     ? undefined
-    : t`${plural(count, { one: "# parameter", other: "# parameters" })}`;
+    : t`${plural(permissions, { 0: "No approval needed", one: "# permission", other: "# permissions" })}`;
 };
 
 /** Its live version by label, or that none is. */
@@ -394,7 +452,7 @@ const DialogPart = ({
         live={resource.currentVersion}
         me={names.me}
         paused={resource.paused}
-        unapproved={undefined}
+        unapproved={read.waitingAccess}
         workflow={resource.id}
       />
     );
@@ -440,16 +498,39 @@ const DialogPart = ({
   return <History read={read} />;
 };
 
+/** The sections whose dialog holds a page's worth: what it may use and its versions. */
+const wideSections: ReadonlySet<WorkflowSettingsSection> = new Set([
+  "files",
+  "history",
+]);
+
+/** Shows a section's dialog over the view the page is on, or closes it. */
+const useShowSection = (workflow: string, view: WorkflowView | undefined) => {
+  const navigate = useNavigate();
+  return (section?: WorkflowSettingsSection): void => {
+    void navigate({
+      to: "/workflows/$workflow",
+      params: { workflow },
+      search: { view, section },
+      replace: true,
+    });
+  };
+};
+
 /**
- * A workflow's settings, one column, and the dialog its address names
- * (`section`) over it. Sharing is its builders' alone.
+ * The dialog of the section the address names, over whichever view shows:
+ * what starts a workflow is set from its Flow without leaving it. Sharing
+ * is its builders' alone.
  */
-export const WorkflowSettings = ({
+export const WorkflowSectionDialog = ({
   section: asked,
+  view,
   read,
   onSharingClosed,
 }: {
   section: WorkflowSettingsSection | undefined;
+  /** The view it opens over, which stays as it closes. */
+  view: WorkflowView | undefined;
   read: WorkflowRead;
   /**
    * Who can use it closed: whom it is shared with may have changed, which
@@ -458,17 +539,12 @@ export const WorkflowSettings = ({
    */
   onSharingClosed: () => void;
 }) => {
-  const { t, i18n } = useLingui();
-  const navigate = useNavigate();
+  const { i18n } = useLingui();
   const router = useRouter();
-  const { resource, names, savedAt, askable, status, pause } = read;
-  const builder = resource.role === "builder";
-  const triggers = useTriggersSummary(read.triggers);
-  const asks = useAsksSummary(read.params);
-  const history = useHistorySummary(resource);
-  const sharing = useSharingSummary(read.who);
+  const { resource } = read;
+  const show = useShowSection(resource.id, view);
   const open: WorkflowSettingsSection | undefined =
-    asked === undefined || (asked === "sharing" && !builder)
+    asked === undefined || (asked === "sharing" && resource.role !== "builder")
       ? undefined
       : asked;
   // Who can use it no longer open, however it went (Escape, its close
@@ -483,18 +559,50 @@ export const WorkflowSettings = ({
       }
     };
   }, [open]);
-  const show = (section?: WorkflowSettingsSection): void => {
-    void navigate({
-      to: "/workflows/$workflow",
-      params: { workflow: resource.id },
-      search: { view: "settings", section },
-      replace: true,
-    });
-    // Closed: what the rows say of it is read again, as it may have changed.
-    if (section === undefined) {
-      void router.invalidate();
-    }
-  };
+  return (
+    <Dialog
+      open={open !== undefined}
+      onOpenChange={(next) => {
+        if (!next) {
+          show();
+          // What the rows say of it is read again, as it may have changed.
+          void router.invalidate();
+        }
+      }}
+    >
+      <DialogContent
+        size={open !== undefined && wideSections.has(open) ? "full" : "default"}
+      >
+        <DialogHeader>
+          <DialogTitle>
+            {open === undefined ? null : i18n._(sectionLabels[open])}
+          </DialogTitle>
+        </DialogHeader>
+        <DialogBody style={styles.dialog}>
+          {open === undefined ? null : (
+            <DialogPart read={read} section={open} />
+          )}
+        </DialogBody>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+/** A workflow's settings, one column; a row's dialog is the page's (`WorkflowSectionDialog`). */
+export const WorkflowSettings = ({ read }: { read: WorkflowRead }) => {
+  const { t } = useLingui();
+  const { resource, names, savedAt, askable, status, pause } = read;
+  const show = useShowSection(resource.id, "settings");
+  const builder = resource.role === "builder";
+  const triggers = useTriggersSummary(read.triggers, read.startsWith);
+  const asks = useAsksSummary(read);
+  const access = useAccessSummary(read);
+  const history = useHistorySummary(resource);
+  const sharing = useSharingSummary(read.who);
+  const askableNow =
+    resource.owner === names.me && askable.state === "ready"
+      ? askable.data
+      : undefined;
   return (
     <div {...stylex.props(styles.scroll)}>
       <div {...stylex.props(styles.column)}>
@@ -527,42 +635,29 @@ export const WorkflowSettings = ({
         <SettingsGroup
           title={t({ message: "How it works", context: "a workflow" })}
         >
-          <FieldGroup>
+          {/* Each control its own width, so a switch leaves its row's name the room. */}
+          <FieldGroup controls="fit">
             <OpenRow onOpen={show} section="triggers" summary={triggers} />
             <OpenRow onOpen={show} section="parameters" summary={asks} />
-            <OpenRow onOpen={show} section="files" summary={undefined} />
+            <OpenRow onOpen={show} section="files" summary={access} />
             {builder ? (
               <OpenRow onOpen={show} section="sharing" summary={sharing} />
             ) : null}
             <OpenRow onOpen={show} section="history" summary={history} />
-            {resource.owner === names.me && askable.state === "ready" ? (
-              <AskStephen askable={askable.data} workflow={resource.id} />
-            ) : null}
-            <DeleteWorkflow admin={read.admin} resource={resource} />
+            {askableNow === undefined ? null : (
+              <AskStephen askable={askableNow} workflow={resource.id} />
+            )}
           </FieldGroup>
         </SettingsGroup>
+        {/* Apart from what is set day to day, as it can't be undone. */}
+        {builder ? (
+          <Card padding="none">
+            <FieldGroup controls="fit">
+              <DeleteWorkflow admin={read.admin} resource={resource} />
+            </FieldGroup>
+          </Card>
+        ) : null}
       </div>
-      <Dialog
-        open={open !== undefined}
-        onOpenChange={(next) => {
-          if (!next) {
-            show();
-          }
-        }}
-      >
-        <DialogContent size={open === "sharing" ? "default" : "full"}>
-          <DialogHeader>
-            <DialogTitle>
-              {open === undefined ? null : i18n._(sectionLabels[open])}
-            </DialogTitle>
-          </DialogHeader>
-          <DialogBody>
-            {open === undefined ? null : (
-              <DialogPart read={read} section={open} />
-            )}
-          </DialogBody>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 };

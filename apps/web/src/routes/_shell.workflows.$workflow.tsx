@@ -2,7 +2,10 @@ import type { DecisionView } from "@grasp-os/shared/decisions";
 import type { DraftRead } from "@grasp-os/shared/drafts";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { workflowLabel } from "@grasp-os/shared/workflow-resources";
+import {
+  workflowLabel,
+  workflowTitleMaxLength,
+} from "@grasp-os/shared/workflow-resources";
 import type {
   WorkflowActivity,
   WorkflowDraft,
@@ -17,7 +20,12 @@ import type {
   TriggerKind,
   WorkflowTrigger,
 } from "@grasp-os/shared/workflow-triggers";
-import { Icon, WorkflowIcon } from "@grasp-os/ui/lib/icons";
+import {
+  HistoryIcon,
+  SettingsIcon,
+  Icon,
+  WorkflowIcon,
+} from "@grasp-os/ui/lib/icons";
 import { duration, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -27,11 +35,16 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
-import type { PageStance } from "../chat/active-chat.ts";
+import {
+  crowdedQuery,
+  useCanvasFirst,
+  useStudioChat,
+} from "../chat/chat-layout.ts";
 import { chatPresence } from "../chat/chat-presence.ts";
 import { useChatAbout } from "../chat/global-chat.tsx";
+import type { Worked } from "../drafts/publish-review.ts";
 import {
   ShareWithTeam,
   showsUnpublishedChanges,
@@ -43,11 +56,12 @@ import {
   useMembersRead,
 } from "../drafts/sharing.tsx";
 import type { MembersRead } from "../drafts/sharing.tsx";
+import type { Unsaved } from "../drafts/unsaved-note.tsx";
 import { useDraft } from "../drafts/use-draft.ts";
-import { useSidebarAway } from "../frame/back-pill.tsx";
+import type { DraftUnread } from "../drafts/use-draft.ts";
 import { CanvasBar } from "../frame/canvas-bar.tsx";
 import type { LinkedCrumb } from "../frame/crumb.tsx";
-import { ItemShell } from "../frame/item-shell.tsx";
+import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
 import { OverPage } from "../frame/page-banner.tsx";
 import {
   NotLoadedState,
@@ -59,17 +73,27 @@ import {
   SettingUpBadge,
   ShareOnceReady,
 } from "../frame/setting-up.tsx";
+import { StudioShell } from "../frame/studio-frame.tsx";
+import { StudioTabs } from "../frame/studio-tabs.tsx";
+import { TitleEdit } from "../frame/title-edit.tsx";
 import { loadFromCore, notLoaded, nullIfRefused } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
+import { LeaveConfirmDialog } from "../pages/leave-confirm-dialog.tsx";
 import { useCore } from "../use-core.ts";
+import { useMediaQuery } from "../use-media-query.ts";
 import type { Names } from "../workflows/activity-words.ts";
 import { useStepCatalog } from "../workflows/canvas/step-app.tsx";
 import type { StepCatalog } from "../workflows/canvas/step-app.tsx";
 import { useLiveRuns } from "../workflows/live-runs.ts";
-import { workflowBlock } from "../workflows/overview.ts";
-import type { TriggerBlock } from "../workflows/overview.ts";
+import { rowTriggersOf, workflowBlock } from "../workflows/overview.ts";
+import type { StartsWith, TriggerBlock } from "../workflows/overview.ts";
 import { workflowSearchOf } from "../workflows/page-search.ts";
-import type { WorkflowView } from "../workflows/page-search.ts";
+import type {
+  CanvasAsk,
+  WorkflowSearch,
+  WorkflowView,
+} from "../workflows/page-search.ts";
+import type { PublishedWorkflow } from "../workflows/publish-facts.tsx";
 import { readWorkflowNames, workflowVersions } from "../workflows/reads.ts";
 import { WorkflowRunsPanel } from "../workflows/runs-panel.tsx";
 import type { WorkflowSettingsSection } from "../workflows/settings-sections.ts";
@@ -77,12 +101,29 @@ import { StartIndependentRun } from "../workflows/start-run.tsx";
 import type { RunFace } from "../workflows/start-run.tsx";
 import { Traces } from "../workflows/traces.tsx";
 import type { TracesPart } from "../workflows/traces.tsx";
-import { useWorkflowDraft } from "../workflows/use-workflow-draft.ts";
+import { useCanvasAsk } from "../workflows/use-canvas-ask.ts";
+import { useLeaveUnsaved } from "../workflows/use-leave-unsaved.ts";
+import { useCanvasDraft } from "../workflows/use-workflow-draft.ts";
 import type { DraftStore } from "../workflows/use-workflow-editing.ts";
-import { LiveFlow, WorkflowFlow } from "../workflows/workflow-flow.tsx";
+import {
+  useWaitingAccess,
+  WaitingAccessNotice,
+} from "../workflows/waiting-access.tsx";
+import { coreActions } from "../workflows/workflow-actions.ts";
+import { LiveFlow, DraftFlow } from "../workflows/workflow-flow.tsx";
+import type { StartAt } from "../workflows/workflow-flow.tsx";
 import { WorkflowMenu } from "../workflows/workflow-menu.tsx";
-import { WorkflowSettings } from "../workflows/workflow-settings.tsx";
-import { PauseControl, WorkflowStatus } from "../workflows/workflow-status.tsx";
+import {
+  WorkflowSectionDialog,
+  WorkflowSettings,
+} from "../workflows/workflow-settings.tsx";
+import type { WorkflowRead } from "../workflows/workflow-settings.tsx";
+import {
+  BarStatus,
+  PauseControl,
+  WorkflowStatus,
+} from "../workflows/workflow-status.tsx";
+import { WorkflowTriggers } from "../workflows/workflow-triggers.tsx";
 
 // One independent workflow (platform specification 13). It opens on its
 // canvas (`workflow-flow.tsx`), for anyone: for its builders its draft,
@@ -98,18 +139,15 @@ import { PauseControl, WorkflowStatus } from "../workflows/workflow-status.tsx";
 // is shared, a line over the page says it has changes only its builders
 // see, with Undo.
 //
-// - Runs and tests, for its builders: every run, a test of the draft on
-//   recent real items, and what happened to it lately (`traces.tsx`).
+// - Runs, for its builders: every run and what happened to it lately
+//   (`traces.tsx`).
 // - Settings (`workflow-settings.tsx`): everything else, in one column
 //   as an agent's are: where it stands and Pause, then a row each for
 //   when it runs, what it asks for, what it may use, who can use it and
-//   its History, each opening in a dialog (`?section=` names the open one).
+//   its History, each opening in a dialog (`?section=` names the open one)
+//   over whichever view asked for it: What starts it, over the canvas.
 //
-// For its builders these are the sidebar's rows (workflow-section.tsx),
-// its way back and its name too. No bar crosses the page: the menu and, for
-// its builders, Publish float over the canvas's top corner, and stand on a
-// line over the other views (frame/canvas-bar.tsx). Everyone can open
-// Settings from the menu.
+// Builders switch views in the same workspace bar as Apps.
 
 // The canvas comes in softly as it is shown again.
 const fadeIn = stylex.keyframes({
@@ -118,6 +156,34 @@ const fadeIn = stylex.keyframes({
 });
 
 const styles = stylex.create({
+  // Its name and where it stands, after its views: the name takes the room
+  // the bar has left, whatever its width, and gives way before anything else.
+  named: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["2"],
+    minWidth: 0,
+  },
+  // On a phone it would be a letter or two beside Publish: its menu has it,
+  // and Settings renames it.
+  name: {
+    display: { default: null, "@container bar (width < 26rem)": "none" },
+    fontWeight: font.weightMedium,
+    minWidth: 0,
+  },
+  // Settings says where it stands on a phone.
+  stands: {
+    display: { default: null, "@container bar (width < 28rem)": "none" },
+    flexShrink: 0,
+  },
+  // The field's ground runs a little past its words.
+  renaming: { marginInline: space["1"] },
+  words: {
+    display: "block",
+    whiteSpace: "nowrap",
+    textOverflow: "ellipsis",
+    overflow: "hidden",
+  },
   // A view kept while another shows: its state stays.
   away: { display: "none" },
   // The canvas fills the page's card edge to edge, as the concept canvas does.
@@ -159,38 +225,29 @@ const styles = stylex.create({
 });
 
 /**
- * Whether it is paused, as core answered the last change made on the
- * page until the page reads it again, and whether the reader may pause
- * and resume it (a builder of it); `onChange` takes a change.
+ * The workflow as core answered the last change made on the page (its
+ * name, Pause) until the page reads it again; `onChange` takes a change.
  */
-const usePaused = (resource: WorkflowResource) => {
+const useChanged = (read: WorkflowResource) => {
   const router = useRouter();
-  // As core answered the last change made here, until the next read.
   const [changed, setChanged] = useState<WorkflowResource>();
-  const [seen, setSeen] = useState(resource);
-  if (resource !== seen) {
-    setSeen(resource);
+  const [seen, setSeen] = useState(read);
+  if (read !== seen) {
+    setSeen(read);
     setChanged(undefined);
   }
-  const onChange = (next: WorkflowResource): void => {
-    setChanged(next);
-    void router.invalidate();
-  };
   return {
-    paused: (changed ?? resource).paused,
-    pauses: resource.role === "builder",
-    onChange,
+    resource: changed ?? read,
+    onChange: (next: WorkflowResource): void => {
+      setChanged(next);
+      void router.invalidate();
+    },
   };
 };
 
-/**
- * The revision a test on recent items runs: the draft's, while it passes
- * and has been written (revision 0 is the live version's definition).
- */
-const testableOf = (draft: WorkflowDraft | undefined): number | null =>
-  draft !== undefined && draft.revision > 0 && draft.diagram !== null
-    ? draft.revision
-    : null;
+/** Whether a draft was written and passes: revision 0 is the live version's definition. */
+const passes = (draft: WorkflowDraft | undefined): boolean =>
+  draft !== undefined && draft.revision > 0 && draft.diagram !== null;
 
 /**
  * Whether a new workflow is being set up, for its builders: while Grasp's
@@ -206,7 +263,7 @@ const useSettingUp = (
 ): { settingUp: boolean; waiting: boolean } => {
   // The workflow whose draft was seen passing on this page.
   const [passed, setPassed] = useState<string>();
-  if (testableOf(latest) !== null && passed !== resource.id) {
+  if (passes(latest) && passed !== resource.id) {
     setPassed(resource.id);
   }
   const settingUp =
@@ -214,7 +271,7 @@ const useSettingUp = (
     resource.role === "builder" &&
     resource.currentVersion === null &&
     passed !== resource.id &&
-    testableOf(latest) === null;
+    !passes(latest);
   return { settingUp, waiting: !busy && waiting };
 };
 
@@ -245,6 +302,8 @@ interface WorkflowPageRead {
   decisions: Loaded<DecisionView[]>;
   /** What starts it, where the reader manages its triggers. */
   triggers: Loaded<WorkflowTrigger[]> | undefined;
+  /** What its live version asks of them. */
+  startsWith: StartsWith;
   askable: Loaded<boolean>;
   activity: Loaded<WorkflowActivity[]>;
   /** Why its triggers start nothing, if they can't; null where they can or core didn't list them. */
@@ -280,10 +339,15 @@ const WorkflowBar = ({
   paused,
   builder,
   draft,
+  unread,
   members,
   running,
   waiting,
   latest,
+  worked,
+  unapproved,
+  publish,
+  onRenamed,
   onShared,
 }: {
   resource: WorkflowResource;
@@ -297,51 +361,140 @@ const WorkflowBar = ({
   builder: boolean;
   /** Its draft, for its builders, as read last. */
   draft: DraftRead | undefined;
-  /** Whom it is shared with, for its builders, once read. */
+  /** Why there is none, where it couldn't be read. */
+  unread: DraftUnread | undefined;
+  /** Whom it is shared with, for its builders, as read last. */
   members: MembersRead;
   /** Whether Grasp works on it, or checks it. */
   running: boolean;
   waiting: number;
   latest: WorkflowDraft | undefined;
+  /** The draft on its canvas, against the one Publish takes. */
+  worked: Worked;
+  /** How many of the things its live version uses no admin approved; undefined while that isn't known. */
+  unapproved: number | undefined;
+  /** What Publish says of it besides its check (publish-facts.tsx). */
+  publish: Omit<PublishedWorkflow, "draft">;
+  /** Takes the workflow as core has it once its builder renamed it. */
+  onRenamed: (changed: WorkflowResource) => void;
   onShared: () => void;
 }) => {
   const viewNames = useViewNames();
   const live = resource.currentVersion;
   const label = workflowLabel(resource);
-  return (
-    <CanvasBar
-      actions={
-        <>
-          <WorkflowMenu
-            admin={admin}
-            builder={builder}
-            blocked={live === null ? null : blocked}
-            name={label}
-            paused={paused}
-            view={view}
-            waiting={waiting}
-            workflow={resource.id}
-          />
-          {builder ? (
-            <ShareWithTeam
-              draft={draft}
-              members={members}
-              onShared={onShared}
-              draftBlocked={
-                latest?.revision === draft?.revision && latest?.diagram === null
-              }
-              running={running}
-              shared={{
-                subject: { kind: "workflow", id: resource.id },
-                name: label,
-                owner: resource.owner,
-                live,
-                liveLabel: resource.liveLabel,
+  const { t } = useLingui();
+  const navigate = useNavigate();
+  const core = useCore();
+  const [renaming, setRenaming] = useState(false);
+  const actions = (
+    <>
+      <WorkflowMenu
+        admin={admin}
+        builder={builder}
+        name={label}
+        blocked={live === null ? null : blocked}
+        paused={paused}
+        view={view}
+        waiting={waiting}
+        workflow={resource.id}
+      />
+      {builder ? (
+        <ShareWithTeam
+          workflow={{ ...publish, draft: latest }}
+          draft={draft}
+          unread={unread}
+          members={members}
+          onShared={onShared}
+          draftBlocked={
+            latest?.revision === draft?.revision &&
+            (latest?.problems.length ?? 0) > 0
+          }
+          running={running}
+          worked={worked}
+          shared={{
+            subject: { kind: "workflow", id: resource.id },
+            name: label,
+            owner: resource.owner,
+            live,
+            liveLabel: resource.liveLabel,
+          }}
+        />
+      ) : null}
+    </>
+  );
+  if (builder) {
+    return (
+      <ItemBar
+        seamless
+        name={label}
+        back={back}
+        actions={actions}
+        lead={
+          <>
+            <StudioTabs
+              order={["flow", "runs", "settings"] as const}
+              names={{
+                flow: t`Flow`,
+                runs: t`Runs`,
+                settings: viewNames.settings,
+              }}
+              icons={{
+                flow: WorkflowIcon,
+                runs: HistoryIcon,
+                settings: SettingsIcon,
+              }}
+              view={view ?? "flow"}
+              onPick={(next) => {
+                void navigate({
+                  to: "/workflows/$workflow",
+                  params: { workflow: resource.id },
+                  replace: true,
+                  search: next === "flow" ? {} : { view: next },
+                });
               }}
             />
-          ) : null}
-        </>
-      }
+            <span {...stylex.props(styles.named)}>
+              <span {...stylex.props(styles.name, renaming && styles.renaming)}>
+                <TitleEdit
+                  editing={renaming}
+                  maxLength={workflowTitleMaxLength}
+                  onEditingChange={setRenaming}
+                  onRename={async (title) => {
+                    onRenamed(
+                      await core.withSession(
+                        async (session) =>
+                          await session.workflowResources.setTitle(
+                            resource.id,
+                            title
+                          )
+                      )
+                    );
+                  }}
+                  value={label}
+                >
+                  <span title={label} {...stylex.props(styles.words)}>
+                    {label}
+                  </span>
+                </TitleEdit>
+              </span>
+              {/* Paused, its menu says so. */}
+              {paused ? null : (
+                <BarStatus
+                  blocked={blocked !== null}
+                  live={live}
+                  style={styles.stands}
+                  unapproved={unapproved}
+                />
+              )}
+            </span>
+          </>
+        }
+      />
+    );
+  }
+  return (
+    <CanvasBar
+      actions={actions}
       back={
         view === undefined
           ? back
@@ -359,13 +512,40 @@ const WorkflowBar = ({
   );
 };
 
-/** What starts it: its first trigger that is on, null when none is (by hand), unset while unread. */
-const firstTrigger = (
-  triggers: Loaded<WorkflowTrigger[]> | undefined
-): TriggerKind | null | undefined =>
-  triggers?.state === "ready"
-    ? (triggers.data.find(({ enabled }) => enabled)?.kind ?? null)
-    : undefined;
+/**
+ * What starts it, as its Start says: the kind of the first trigger that is
+ * on and can start it, else of the first that is on; null when none is (by
+ * hand), unset while unread. How many more are on, and whether a published
+ * workflow has some and none can start it.
+ */
+const startsOf = (
+  {
+    triggers,
+    startsWith,
+  }: {
+    triggers: Loaded<WorkflowTrigger[]> | undefined;
+    startsWith: StartsWith;
+  },
+  live: number | null
+): {
+  trigger: TriggerKind | null | undefined;
+  more: number;
+  blocked: boolean;
+} => {
+  if (triggers?.state !== "ready") {
+    return { trigger: undefined, more: 0, blocked: false };
+  }
+  const on = rowTriggersOf(triggers.data, startsWith);
+  const first = on.find((each) => each.blocked === null) ?? on[0];
+  return {
+    trigger: first?.kind ?? null,
+    more: Math.max(on.length - 1, 0),
+    blocked:
+      live !== null &&
+      on.length > 0 &&
+      on.every((each) => each.blocked !== null),
+  };
+};
 
 /**
  * Its builders' views: the canvas and Runs and tests, each kept while
@@ -374,10 +554,11 @@ const firstTrigger = (
  */
 const BuilderViews = ({
   view,
+  ask,
   draft,
   latest,
   live,
-  trigger,
+  starting,
   run,
   workflow,
   runs,
@@ -385,18 +566,22 @@ const BuilderViews = ({
   names,
   catalog,
   busy,
-  onTriggers,
+  onDraft,
+  onUnsaved,
+  renderStarts,
   labels,
   backOver,
 }: {
   view: WorkflowView | undefined;
+  /** What a link asked of its canvas. */
+  ask: CanvasAsk | undefined;
   draft: Loaded<WorkflowDraft> | undefined;
   /** Its draft as written last, on this page. */
   latest: WorkflowDraft | undefined;
   /** Its live version drawn, shown while the draft has no drawing. */
   live: Loaded<WorkflowPublishedDiagram | null> | undefined;
-  /** What starts it: its first trigger's kind, null by hand, unset while unread. */
-  trigger: TriggerKind | null | undefined;
+  /** What starts it, as its Start says. */
+  starting: ReturnType<typeof startsOf>;
   /** Run, on the canvas's toolbar, in the face asked for. */
   run: ((face: RunFace) => ReactNode) | undefined;
   workflow: string;
@@ -407,8 +592,12 @@ const BuilderViews = ({
   catalog: StepCatalog;
   /** Grasp's chat is changing the draft: the canvas changes nothing meanwhile. */
   busy: boolean;
-  /** Opens its triggers, in its settings. */
-  onTriggers: () => void;
+  /** Takes its draft as core has it, once saved or read again from the canvas. */
+  onDraft: (draft: WorkflowDraft) => void;
+  /** Hears what of its builder's on the canvas isn't in its draft yet. */
+  onUnsaved: (unsaved: Unsaved | undefined) => void;
+  /** What starts it, to set in its Start's panel. */
+  renderStarts: (at: StartAt) => ReactElement;
   /** Each version's label, as History names it, by its number. */
   labels: ReadonlyMap<number, string> | undefined;
   /** Whether the page's way back floats over the canvas's top left corner. */
@@ -416,38 +605,51 @@ const BuilderViews = ({
 }) => {
   const [part, setPart] = useState<TracesPart>("runs");
   const core = useCore();
+  const actions = coreActions(core);
   // Its builders' own changes on the canvas, saved to its draft.
+  // What core answers is the draft as it now is, which the page's bar and
+  // its line of unpublished changes hear of here, not only from the watch:
+  // a telling it lost would leave them saying nothing changed.
   const store: DraftStore = {
-    edit: async (input) =>
-      await core.withSession(
+    edit: async (input) => {
+      const saved = await core.withSession(
         async (session) => await session.workflowResources.edit(workflow, input)
-      ),
-    read: async () =>
-      await core.withSession(
+      );
+      onDraft(saved);
+      return saved;
+    },
+    read: async () => {
+      const found = await core.withSession(
         async (session) => await session.workflowResources.draft(workflow)
-      ),
+      );
+      onDraft(found);
+      return found;
+    },
   };
   return (
     <>
       {/* Kept while another view shows: its zoom and layout stay. */}
       {draft === undefined ? null : (
         <div {...stylex.props(view === undefined ? styles.flow : styles.away)}>
-          {draft.state === "ready" ? (
-            <WorkflowFlow
-              away={view !== undefined}
-              backOver={backOver}
-              busy={busy}
-              catalog={catalog}
-              draft={latest ?? draft.data}
-              live={live?.state === "ready" ? live.data : undefined}
-              onTriggers={onTriggers}
-              run={run}
-              store={store}
-              trigger={trigger}
-            />
-          ) : (
-            <NotLoadedState page={draft} />
-          )}
+          <DraftFlow
+            actions={actions}
+            ask={ask}
+            workflow={workflow}
+            away={view !== undefined}
+            backOver={backOver}
+            busy={busy}
+            catalog={catalog}
+            latest={latest}
+            loaded={draft}
+            live={live?.state === "ready" ? live.data : undefined}
+            onUnsaved={onUnsaved}
+            moreTriggers={starting.more}
+            startsBlocked={starting.blocked}
+            run={run}
+            renderStarts={renderStarts}
+            store={store}
+            trigger={starting.trigger}
+          />
         </div>
       )}
       {/* Kept while another view shows: a test going on stays followed. */}
@@ -461,7 +663,6 @@ const BuilderViews = ({
               onPartChange={setPart}
               part={part}
               runs={runs}
-              testable={testableOf(latest)}
               workflow={workflow}
             />
           </div>
@@ -471,15 +672,20 @@ const BuilderViews = ({
   );
 };
 
-/** How the person stands to the workflow on `view`: its builders draw it on its canvas. */
-const stanceOn = (
-  view: WorkflowView | undefined,
-  builder: boolean
-): PageStance => {
-  if (!builder) {
-    return "reading";
-  }
-  return view === undefined ? "building" : "live";
+/** The workflow's chat, beside all three builder views where both have room; else a press away. */
+const useWorkflowChat = (
+  id: string,
+  label: string,
+  builder: boolean,
+  handedOver: string | undefined
+) => {
+  const crowded = useMediaQuery(crowdedQuery);
+  useStudioChat(builder && !crowded);
+  useCanvasFirst(builder && crowded, handedOver !== undefined);
+  return useChatAbout({ kind: "workflow", id }, label, {
+    at: builder ? "building" : "reading",
+    handedOver,
+  });
 };
 
 /**
@@ -561,8 +767,11 @@ const WorkflowResourceView = ({
   view: asked,
   section,
   handedOver,
+  ask,
   ...read
 }: WorkflowPageRead & {
+  /** What a link asked of its canvas. */
+  ask: CanvasAsk | undefined;
   back: LinkedCrumb;
   /** The view the address asks for, if any. */
   view: WorkflowView | undefined;
@@ -570,7 +779,8 @@ const WorkflowResourceView = ({
   /** The chat the address names, to carry on beside it if it is about it. */
   handedOver: string | undefined;
 }) => {
-  const { resource, draft, activity, names } = read;
+  const { draft, activity, names } = read;
+  const { resource, onChange } = useChanged(read.resource);
   const navigate = useNavigate();
   const builder = resource.role === "builder";
   // What its builders build: none for anyone else.
@@ -579,23 +789,41 @@ const WorkflowResourceView = ({
     : undefined;
   const view = shownView(asked, builder);
   const label = workflowLabel(resource);
-  // Grasp's chat about it, docked beside its canvas for its builders, draws
-  // it; beside its other views, and for anyone else, the person's own stays.
-  const chat = useChatAbout({ kind: "workflow", id: resource.id }, label, {
-    at: stanceOn(view, builder),
-    handedOver,
-  });
+  const chat = useWorkflowChat(resource.id, label, builder, handedOver);
   // Read as the page loaded, so its draft shows from its first render.
-  const { draft: shared, reread } = useDraft(built, chat.worked, {
+  const {
+    draft: shared,
+    unread,
+    reread,
+    wrote,
+  } = useDraft(built, chat.worked, {
     seed: read.shared,
   });
-  const latest = useWorkflowDraft(resource.id, draft, shared?.revision);
+  // A section opens in its dialog over the view shown, which stays.
+  const open = (to: WorkflowSearch): void => {
+    void navigate({
+      to: "/workflows/$workflow",
+      params: { workflow: resource.id },
+      search: to,
+    });
+  };
+  const { latest, hold, readLatest, worked, handleUnsaved } = useCanvasDraft(
+    resource.id,
+    draft,
+    shared?.revision,
+    () => {
+      if (view !== undefined) {
+        open({});
+      }
+    }
+  );
+  const leave = useLeaveUnsaved(worked.unsaved);
   const [shares, setShares] = useState(0);
   // Whom it is shared with, for one who builds it; none for anyone else.
   const membersRead = useMembersRead(built, shares);
   const members = membersKnown(membersRead);
-  const { paused, pauses, onChange } = usePaused(resource);
-  const sidebarAway = useSidebarAway();
+  const { paused } = resource;
+
   // Its runs and what waits, as they go (live-runs.ts).
   const going = useLiveRuns(resource.id, read.runs, read.decisions);
   const openRun = (id: string): void => {
@@ -604,17 +832,15 @@ const WorkflowResourceView = ({
       params: { workflow: resource.id, run: id },
     });
   };
-  const open = (
-    to:
-      | { view: "runs" }
-      | { view: "settings"; section: WorkflowSettingsSection }
-  ): void => {
-    void navigate({
-      to: "/workflows/$workflow",
-      params: { workflow: resource.id },
-      search: to,
-    });
-  };
+  // What its live version waits for before it can run, for who can do
+  // something about it.
+  const access = useWaitingAccess({
+    resource,
+    versions: read.versions,
+    admin: read.admin,
+    view,
+    section,
+  });
   const setup = useSettingUp(resource, latest, chat);
   if (setup.settingUp) {
     return (
@@ -639,12 +865,14 @@ const WorkflowResourceView = ({
       </ItemShell>
     );
   }
+  const Shell = builder ? StudioShell : ItemShell;
   const live = resource.currentVersion;
+  const starting = startsOf(read, live);
   const unpublished =
     builder && showsUnpublishedChanges(live, shared, members ?? []);
   const run = runOf(resource.id, label, live, {
     onFiles: () => {
-      open({ view: "settings", section: "files" });
+      open({ view, section: "files" });
     },
     onOpenRun: openRun,
     onStarted: going.started,
@@ -656,12 +884,34 @@ const WorkflowResourceView = ({
       builder={builder}
       live={live}
       paused={paused}
-      unapproved={undefined}
+      unapproved={access.waiting}
       who={members === undefined ? undefined : memberNames(members)}
     />
   );
+  const settings: WorkflowRead = {
+    ...read,
+    resource,
+    who: members === undefined ? undefined : memberNames(members),
+    savedAt: shared?.updatedAt ?? null,
+    waitingAccess: access.waiting,
+    status,
+    pause: builder ? (
+      <PauseControl
+        live={live}
+        name={label}
+        onChange={onChange}
+        paused={paused}
+        workflow={resource.id}
+      />
+    ) : null,
+  };
+  const rereadShared = (): void => {
+    reread();
+    readLatest();
+    setShares((before) => before + 1);
+  };
   return (
-    <ItemShell
+    <Shell
       bar={
         <WorkflowBar
           admin={read.admin}
@@ -669,18 +919,34 @@ const WorkflowResourceView = ({
           blocked={read.blocked}
           builder={builder}
           draft={shared}
+          unread={unread}
           members={membersRead}
-          onShared={() => {
-            reread();
-            setShares((before) => before + 1);
-          }}
+          onRenamed={onChange}
+          onShared={rereadShared}
           resource={resource}
           waiting={
             going.decisions.state === "ready" ? going.decisions.data.length : 0
           }
           latest={latest}
+          worked={worked}
           running={chat.busy}
           paused={paused}
+          publish={{
+            id: resource.id,
+            triggers: read.triggers,
+            startsWith: read.startsWith,
+            catalog: read.catalog,
+            onOpen: (to) => {
+              open({ view, section: to });
+            },
+            onFill: () => {
+              open({});
+            },
+            onStep: (step) => {
+              open({ step });
+            },
+          }}
+          unapproved={access.waiting}
           view={view}
         />
       }
@@ -695,6 +961,17 @@ const WorkflowResourceView = ({
           />
         </OverPage>
       ) : null}
+      <WaitingAccessNotice
+        access={access}
+        admin={read.admin}
+        onFiles={() => {
+          open({ view, section: "files" });
+        }}
+        byHand={starting.trigger === null}
+        onStarts={() => {
+          open({ view, section: "triggers" });
+        }}
+      />
       {view === undefined ? (
         <WorkflowRunsPanel
           builder={builder}
@@ -714,7 +991,8 @@ const WorkflowResourceView = ({
       {builder ? (
         <BuilderViews
           activity={activity}
-          backOver={sidebarAway}
+          ask={ask}
+          backOver={false}
           busy={chat.busy}
           catalog={read.catalog}
           draft={draft}
@@ -722,12 +1000,26 @@ const WorkflowResourceView = ({
           latest={latest}
           live={read.published}
           names={names}
-          onTriggers={() => {
-            open({ view: "settings", section: "triggers" });
+          onDraft={(next) => {
+            hold(next);
+            wrote(next.revision);
           }}
+          onUnsaved={handleUnsaved}
           run={run}
           runs={going.runs}
-          trigger={firstTrigger(read.triggers)}
+          starting={starting}
+          renderStarts={(at) => (
+            <WorkflowTriggers
+              {...at}
+              admin={read.admin}
+              builder={builder}
+              live={live}
+              me={names.me}
+              paused={paused}
+              unapproved={access.waiting}
+              workflow={resource.id}
+            />
+          )}
           view={view}
           workflow={resource.id}
         />
@@ -740,31 +1032,15 @@ const WorkflowResourceView = ({
           run={run}
         />
       )}
-      {view === "settings" ? (
-        <WorkflowSettings
-          read={{
-            ...read,
-            who: members === undefined ? undefined : memberNames(members),
-            savedAt: shared?.updatedAt ?? null,
-            status,
-            pause: pauses ? (
-              <PauseControl
-                live={live}
-                name={label}
-                onChange={onChange}
-                paused={paused}
-                workflow={resource.id}
-              />
-            ) : null,
-          }}
-          onSharingClosed={() => {
-            reread();
-            setShares((before) => before + 1);
-          }}
-          section={section}
-        />
-      ) : null}
-    </ItemShell>
+      {view === "settings" ? <WorkflowSettings read={settings} /> : null}
+      <LeaveConfirmDialog {...leave} />
+      <WorkflowSectionDialog
+        onSharingClosed={rereadShared}
+        read={settings}
+        section={section}
+        view={view}
+      />
+    </Shell>
   );
 };
 
@@ -808,7 +1084,9 @@ const WorkflowResourcePage = () => {
   const people = usePeople(peopleRead);
   const catalog = useStepCatalog(catalogRead);
   const { identity } = Route.useRouteContext();
-  const { view, section, chat } = Route.useSearch();
+  const { workflow } = Route.useParams();
+  const { view, section, chat, step, testRun, start } = Route.useSearch();
+  const ask = useCanvasAsk({ workflow, step, testRun, start });
   const { t } = useLingui();
   const back: LinkedCrumb = { label: t`Workflows`, to: "/workflows" };
   if (resource.state !== "ready") {
@@ -829,13 +1107,11 @@ const WorkflowResourcePage = () => {
       key={resource.data.id}
       {...read}
       admin={isAdmin(identity.role)}
+      ask={ask}
       back={back}
       blocked={
         read.triggers?.state === "ready"
-          ? workflowBlock(read.triggers.data, {
-              args: undefined,
-              inbox: undefined,
-            })
+          ? workflowBlock(read.triggers.data, read.startsWith)
           : null
       }
       catalog={catalog}
@@ -903,6 +1179,8 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
       activity,
       triggersRead,
       waiting,
+      startForm,
+      organization,
     ] = await Promise.all([
       loadFromCore(
         core,
@@ -961,7 +1239,19 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
         core,
         async (session) => await session.decisions.waiting(workflow)
       ),
+      // What a run starts with, and whether email arrives at all: with its
+      // triggers, whether each can start it.
+      loadFromCore(
+        core,
+        async (session) => await session.workflowResources.startForm(workflow)
+      ),
+      loadFromCore(core, async (session) => await session.organization.get()),
     ]);
+    const startsWith: StartsWith = {
+      args: startForm.state === "ready" ? startForm.data.args : undefined,
+      inbox:
+        organization.state === "ready" ? organization.data.inbox : undefined,
+    };
     const role = resource.state === "ready" ? resource.data.role : undefined;
     const manages =
       role !== undefined && (role === "builder" || isAdmin(identity.role));
@@ -1002,6 +1292,7 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
       // the same as none waiting.
       decisions: waiting,
       triggers,
+      startsWith,
       people,
       catalog,
     };

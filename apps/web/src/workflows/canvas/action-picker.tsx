@@ -1,177 +1,1013 @@
+import type {
+  WorkflowAction,
+  WorkflowAppFunction,
+} from "@grasp-os/shared/workflow-actions";
 import {
   Command,
   CommandEmpty,
   CommandInput,
   CommandList,
 } from "@grasp-os/ui/components/command";
-import type { CommandItems } from "@grasp-os/ui/components/command";
+import type {
+  CommandGroupData,
+  CommandItemData,
+} from "@grasp-os/ui/components/command";
+import { Dialog, DialogContent } from "@grasp-os/ui/components/dialog";
 import {
+  InPopoverContext,
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@grasp-os/ui/components/popover";
 import {
-  BellIcon,
-  CircleMinusIcon,
-  HourglassIcon,
-  RepeatIcon,
-  ShieldAlertIcon,
-  SparklesIcon,
-  SplitIcon,
-  UsersIcon,
-  ZapIcon,
+  ToggleGroup,
+  ToggleGroupItem,
+} from "@grasp-os/ui/components/toggle-group";
+import {
+  AppWindowIcon,
+  ArrowUpRightIcon,
+  CableIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  Icon,
+  LoaderIcon,
+  MessageCircleIcon,
+  PencilIcon,
+  SearchIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
+import { scrollbarHidden } from "@grasp-os/ui/lib/styles";
+import {
+  colors,
+  font,
+  media,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactElement } from "react";
+import { flushSync } from "react-dom";
 
-import type { ActionChoice, CallableMember } from "../workflow-edit.ts";
+import { integrationKey } from "../../connections/integrations.ts";
+import { ErrorText } from "../../error-text.tsx";
+import { failureText } from "../../error-words.ts";
+import { belowPhone } from "../../use-narrow.ts";
+import {
+  actionName,
+  fileActions,
+  firstSentence,
+  found,
+  settled,
+  useActions,
+} from "../workflow-actions.ts";
+import type { ActionList, CallableApp, Searched } from "../workflow-actions.ts";
+import type {
+  ActionChoice,
+  CallableMember,
+  FileAction,
+} from "../workflow-edit.ts";
+import { stepAppOf } from "./step-app.tsx";
+import type { StepApp, StepCatalog } from "./step-app.tsx";
+import { groupOf, kindIconOf, Mark, toneOf } from "./step-mark.tsx";
+import type { StepGroup, StepTone } from "./step-mark.tsx";
+import { humanized } from "./step-words.ts";
 
 // What a builder adds where a `+` was pressed: a searchable list, its
 // field focused as it opens, the arrows, Enter and Escape as a command
-// list takes them. Three groups: what the workflow may call in its
-// connected apps, then AI and logic, then people and time. A choice makes
-// the step; its panel then fills it in.
+// list takes them. As it opens it names the apps the workflow may work in,
+// each opening its own actions, then the workflow's own steps, with one
+// group of them a press away however many apps come before it; a search
+// goes through every one of them at once. What a step may call is core's
+// one catalog (workflow-actions.ts), the same Grasp's chat reads. An app
+// that isn't connected says so and where to connect it, and what Grasp
+// can't check says that: neither adds a step that could never run. Each row
+// has the mark its step has on the canvas (step-mark.tsx), and one that
+// opens more says so at its end. A choice makes the step; its panel then
+// fills it in. On a phone it is a sheet along the bottom, as a test and
+// Publish are: beside its `+` there is no room for it.
+
+// Read as the list opens rather than followed: a workflow has several of
+// these for each step.
+
+// Tall enough to choose from at a glance, and never past the room there is.
+const ROOM = "var(--available-height, 28rem)";
+const TALL = `min(28rem, ${ROOM})`;
+// The sheet's search row, as tall as puts its middle level with Damsko's close
+// button, and what that button takes of its end.
+const HEAD = `calc(2 * ${space["6"]} + ${font.textBaseLine})`;
+const CLOSE = `calc(${space["6"]} + ${size.controlSm})`;
 
 const styles = stylex.create({
-  picker: { width: 340 },
+  picker: {
+    width: "min(360px, calc(100vw - 2rem))",
+    maxHeight: TALL,
+  },
+  // One height whatever it lists, so it stays put while someone searches.
+  // Damsko's own most keeps it within the window, and over a keyboard.
+  sheet: { height: "40rem" },
+  sheetBody: { flexGrow: 1, minHeight: 0 },
+  // Its line goes on under the close button; `overflow: hidden` clips the
+  // search row's own bottom hairline so the two borders never double-stack.
+  sheetHead: {
+    flexShrink: 0,
+    overflow: "hidden",
+    paddingInlineEnd: CLOSE,
+    borderBlockEndWidth: size.hairline,
+    borderBlockEndStyle: "solid",
+    borderBlockEndColor: colors.border,
+  },
+  sheetSearch: {
+    minHeight: HEAD,
+    marginBlockEnd: `calc(-1 * ${size.hairline})`,
+  },
+  // What the search above it leaves of that. It scrolls here, not in the list,
+  // to keep what the keys are on clear of the foot.
+  scroller: {
+    overflowY: "auto",
+    overscrollBehavior: "contain",
+    scrollPaddingBlockEnd: space["6"],
+  },
+  scrollerBeside: { maxHeight: `calc(${TALL} - 3rem)` },
+  // The groups above it take their room too.
+  scrollerBelowGroups: { maxHeight: `calc(${TALL} - 5.5rem)` },
+  // All the sheet has left, its last row clear of a phone's home bar.
+  scrollerSheet: {
+    flexGrow: 1,
+    minHeight: 0,
+    paddingBlockEnd: "env(safe-area-inset-bottom)",
+  },
+  groups: {
+    width: "auto",
+    marginInline: space["2"],
+    marginBlockStart: space["2"],
+  },
+  list: { maxHeight: "none" },
+  // Fades what goes on below, whatever the motion asked for. It has room of
+  // its own after the last row, so nothing is under it at the end.
+  foot: {
+    display: "block",
+    position: "sticky",
+    insetBlockEnd: 0,
+    height: space["6"],
+    marginBlockStart: `calc(-1 * ${space.popupPadding})`,
+    backgroundImage: {
+      default: `linear-gradient(to bottom, transparent, ${colors.popover} 80%)`,
+      [media.forcedColors]: "none",
+    },
+    pointerEvents: "none",
+  },
+  footSheet: {
+    backgroundImage: {
+      default: `linear-gradient(to bottom, transparent, ${colors.card} 80%)`,
+      [media.forcedColors]: "none",
+    },
+  },
+  onward: { display: "inline-flex", color: colors.mutedForeground },
+  failure: { paddingInline: space["3"], paddingBlock: space["2"] },
 });
 
 /** The built-in kinds, by the value the list gives them. */
-type Kind = Exclude<ActionChoice, { kind: "connection" | "app" }>["kind"];
-
-const kinds: readonly Kind[] = [
-  "generate",
-  "if",
-  "forEach",
-  "try",
-  "decide",
-  "wait",
-  "waitForEvent",
-  "raise",
-];
-
-const isKind = (value: string): value is Kind =>
-  kinds.some((kind) => kind === value);
+type Kind = Exclude<
+  ActionChoice,
+  { kind: "connection" | "app" | "files" | "action" | "function" }
+>["kind"];
 
 /** What the workflow lacks for a step of a kind to pass, if anything (`lackFor`). */
 export type LackOf = (
   choice: ActionChoice
 ) => "model" | "decisions" | "events" | null;
 
-/** The list's commands, in their groups. */
-const usePickerItems = (
-  members: readonly CallableMember[],
-  lackOf: LackOf
-): CommandItems => {
-  const { t } = useLingui();
-  const lacks = {
-    model: t`Ask Grasp in the chat to give this workflow AI first.`,
-    decisions: t`Ask Grasp in the chat to set up who decides first.`,
-    events: t`Ask Grasp in the chat to set up an event first.`,
-  };
-  /** A kind's command, out of use with why where the workflow lacks what it needs. */
-  const kind = (item: {
-    value: Kind;
-    label: string;
-    icon: IconData;
-    keywords?: string[];
-    description: string;
-  }) => {
-    const lack = lackOf({ kind: item.value });
-    return lack === null
-      ? item
-      : { ...item, disabled: true, description: lacks[lack] };
-  };
-  const connected = members.map(({ holder, member, contract }, index) => ({
-    value: `member:${String(index)}`,
-    label: t({
-      message: `${holder}: ${member}`,
-      context: "an action a connected app can take, after the app's name",
-    }),
-    icon: ZapIcon,
-    keywords: [contract, member],
-  }));
+/** An app the list is opened to, and what a row of it leads to. */
+type Shown =
+  | { kind: "connector"; key: string }
+  | { kind: "files" }
+  /** The apps that aren't connected yet. */
+  | { kind: "connect" }
+  | { kind: "app"; app: CallableApp };
+
+/** A row of the list: what it says, what finds it, and what choosing it does. */
+interface Row
+  extends Omit<CommandItemData, "icon" | "media" | "end">, Searched {
+  label: string;
+  /** Its mark, on a tile as the canvas's: an app's own, or an icon of a tone. */
+  icon: IconData;
+  tone?: StepTone;
+  app?: StepApp | undefined;
+  /** It opens more: here, or in another tab. */
+  opens?: "here" | "away";
+  /** Adds its step. The list closes once it is done, and says why where it can't. */
+  add?: () => void | Promise<void>;
+  /** Goes on in the list, or elsewhere. */
+  go?: () => void;
+  /** The group it stands in while nothing is searched. */
+  group: string;
+}
+
+/** An app of the catalog: its actions, or only its name while it isn't connected. */
+interface ListedApp {
+  key: string;
+  name: string;
+  source: WorkflowAction["source"];
+  id: string;
+  actions: WorkflowAction[];
+  /** Someone's account of it is there to act with. */
+  connected: boolean;
+}
+
+/** The apps `actions` belong to, those with an account first, then the catalog's others, by their names. */
+const appsOf = (
+  actions: readonly WorkflowAction[],
+  catalog: StepCatalog
+): ListedApp[] => {
+  const apps = new Map<string, ListedApp>();
+  for (const action of actions) {
+    const key = integrationKey(action.source, action.connector);
+    const app = apps.get(key) ?? {
+      key,
+      name: action.app,
+      source: action.source,
+      id: action.connector,
+      actions: [],
+      connected: false,
+    };
+    app.actions.push(action);
+    // Not by its status: one no workflow can use says only that.
+    app.connected ||= action.connections.length > 0;
+    apps.set(key, app);
+  }
+  for (const entry of catalog.values()) {
+    const key = integrationKey(entry.source, entry.id);
+    if (!apps.has(key) && entry.supersededBy === undefined) {
+      apps.set(key, {
+        key,
+        name: entry.name,
+        source: entry.source,
+        id: entry.id,
+        actions: [],
+        connected: false,
+      });
+    }
+  }
+  const all = [...apps.values()];
   return [
-    ...(connected.length === 0
+    ...all.filter(({ connected }) => connected),
+    ...all.filter(({ connected }) => !connected),
+  ];
+};
+
+/** What an action does, in words people search by, beside its app's own English: by the words its name or description has. */
+const useIntentWords = (): ((text: string) => string[]) => {
+  const { t } = useLingui();
+  const intents: [RegExp, string][] = [
+    [
+      /\b(?:sends?|posts?|repl(?:y|ies))/iu,
+      t({
+        message: "send reply notify",
+        context: "words an action is searched by, apart by spaces",
+      }),
+    ],
+    [
+      /\b(?:creates?|adds?|puts?|writes?)\b/iu,
+      t({
+        message: "create add new",
+        context: "words an action is searched by, apart by spaces",
+      }),
+    ],
+    [
+      /\b(?:updates?|changes?|modif(?:y|ies)|moves?)\b/iu,
+      t({
+        message: "update change edit",
+        context: "words an action is searched by, apart by spaces",
+      }),
+    ],
+    [
+      /\b(?:lists?|gets?|reads?|search(?:es)?|finds?)\b/iu,
+      t({
+        message: "find search read get",
+        context: "words an action is searched by, apart by spaces",
+      }),
+    ],
+    [
+      /mail/iu,
+      t({
+        message: "email mail message",
+        context: "words an action is searched by, apart by spaces",
+      }),
+    ],
+    [
+      /calendar|\bevents?\b/iu,
+      t({
+        message: "calendar event meeting appointment",
+        context: "words an action is searched by, apart by spaces",
+      }),
+    ],
+    [
+      /\bfiles?\b|attachment|document/iu,
+      t({
+        message: "file attachment document",
+        context: "words an action is searched by, apart by spaces",
+      }),
+    ],
+  ];
+  return (text) =>
+    intents.flatMap(([asked, words]) => (asked.test(text) ? [words] : []));
+};
+
+/** What the list calls each group of steps: a step's mark has its group's colour (step-mark.tsx). */
+const useGroupNames = (): Record<StepGroup, string> => {
+  const { t } = useLingui();
+  return {
+    apps: t({
+      message: "In your apps",
+      context: "what a workflow step does in an app",
+    }),
+    work: t({
+      message: "Get work done",
+      context: "steps of a workflow that do something",
+    }),
+    next: t({
+      message: "Decide what happens next",
+      context: "steps of a workflow that choose its way",
+    }),
+  };
+};
+
+/** The groups the list can be narrowed to, in the order they stand. */
+const GROUPS = ["apps", "work", "next"] as const satisfies StepGroup[];
+
+/** Narrows the list to one group of steps, or none: one choice always stands. */
+const GroupFilter = ({
+  only,
+  onOnly,
+}: {
+  only: StepGroup | undefined;
+  onOnly: (group: StepGroup | undefined) => void;
+}) => {
+  const { t } = useLingui();
+  const names: Record<StepGroup, string> = {
+    apps: t({ message: "Apps", context: "a filter of workflow steps" }),
+    work: t({ message: "Work", context: "a filter of workflow steps" }),
+    next: t({ message: "Logic", context: "a filter of workflow steps" }),
+  };
+  return (
+    <ToggleGroup
+      aria-label={t`Kind of step`}
+      deselectable={false}
+      fullWidth
+      // A press takes the keys: a mouse's gives them back to the search field,
+      // to type or go on by arrows. A finger's doesn't, which keeps a phone's
+      // keyboard down, nor does one by the keys, which are at work here.
+      onClick={({ currentTarget, nativeEvent }) => {
+        if (
+          nativeEvent instanceof PointerEvent &&
+          nativeEvent.pointerType === "mouse"
+        ) {
+          currentTarget.parentElement?.querySelector("input")?.focus();
+        }
+      }}
+      onValueChange={([picked]) => {
+        onOnly(GROUPS.find((group) => group === picked));
+      }}
+      size="sm"
+      style={styles.groups}
+      value={[only ?? "all"]}
+    >
+      <ToggleGroupItem value="all">
+        {t({ message: "All", context: "a filter of workflow steps" })}
+      </ToggleGroupItem>
+      {GROUPS.map((group) => (
+        <ToggleGroupItem key={group} value={group}>
+          {names[group]}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  );
+};
+
+/** The workflow's own kinds of step. */
+const useKindRows = (lackOf: LackOf, onPick: OnPick): Row[] => {
+  const { t } = useLingui();
+  const needsReply = lackOf({ kind: "waitForEvent" }) === "events";
+  const groups = useGroupNames();
+  const row = (
+    kind: Kind,
+    shown: Pick<Row, "label" | "description"> & { words?: string[] }
+  ): Row => ({
+    words: [],
+    icon: kindIconOf(kind),
+    tone: toneOf(kind),
+    ...shown,
+    value: kind,
+    group: groups[groupOf(kind)],
+    add: () => {
+      onPick({ kind });
+    },
+  });
+  return [
+    row("generate", {
+      label: t({ message: "Ask AI", context: "a workflow step" }),
+      description: t`Reads, writes or decides for you.`,
+      words: ["extract", "summarize", "classify"],
+    }),
+    row("decide", {
+      label: t({ message: "Ask a person", context: "a workflow step" }),
+      words: ["approve", "approval", "decide"],
+      description: t`Someone approves or answers first.`,
+    }),
+    row("recall", {
+      label: t`Search the Brain`,
+      description: t`Find company information for the next step.`,
+    }),
+    row("value", {
+      label: t({ message: "Prepare data", context: "a workflow step" }),
+      words: [
+        t({
+          message: "calculate add total combine text value",
+          context: "words a workflow step is searched by, apart by spaces",
+        }),
+        "formula",
+        "variable",
+      ],
+      description: t`Calculates or combines text for later steps.`,
+    }),
+    row("if", {
+      label: t({
+        message: "Branch",
+        context: "a workflow step that goes one way or another",
+      }),
+      words: ["if", "else", "condition", "rule", "path"],
+      description: t`Takes one path or another, by a rule.`,
+    }),
+    row("forEach", {
+      label: t({ message: "Loop", context: "a workflow step that repeats" }),
+      words: ["for each", "repeat", "list", "every"],
+      description: t`Repeats its steps for every item.`,
+    }),
+    row("try", {
+      label: t`Handle a failure`,
+      words: ["try", "catch", "fail", "error", "retry"],
+      description: t`Says what happens when steps fail.`,
+    }),
+    row("wait", {
+      label: t({ message: "Wait", context: "a workflow step" }),
+      words: ["delay", "pause"],
+      description: t`Waits for a set time.`,
+    }),
+    row("waitForEvent", {
+      label: needsReply ? t`Wait for an email reply` : t`Wait for an event`,
+      words: ["webhook", "event"],
+      description: t`Goes on once it happens.`,
+    }),
+    row("end", {
+      label: t`Finish successfully`,
+      words: ["end", "finish", "return", "done", "complete"],
+      description: t`Ends the run here as completed.`,
+    }),
+    row("raise", {
+      label: t`Stop with an error`,
+      words: ["raise", "error", "fail", "end"],
+      description: t`Ends the run as failed and says why.`,
+    }),
+  ];
+};
+
+type OnPick = (choice: ActionChoice) => void;
+
+/** What a step does with the run's own files. */
+const useFileRows = (onPick: OnPick): Row[] => {
+  const { t } = useLingui();
+  const group = t({
+    message: "Files",
+    context: "the files a workflow run has",
+  });
+  const shown: Record<FileAction, { label: string; description: string }> = {
+    read: {
+      label: t`Read a file`,
+      description: t`Gets the text of a PDF or text file.`,
+    },
+    write: {
+      label: t`Save text as a file`,
+      description: t`Makes a file later steps can send.`,
+    },
+    list: {
+      label: t`List the run's files`,
+      description: t`Every file this run has so far.`,
+    },
+    delete: {
+      label: t`Delete a file`,
+      description: t`Takes a file out of this run.`,
+    },
+  };
+  return fileActions.map((action): Row => ({
+    value: `files:${action}`,
+    ...shown[action],
+    icon: kindIconOf("files"),
+    tone: toneOf("files"),
+    words: ["attachment", "document", "pdf", "csv", group],
+    group,
+    add: () => {
+      onPick({ kind: "files", action, called: shown[action].label });
+    },
+  }));
+};
+
+/** The actions of one app, and the way to connect it while it isn't. */
+const useActionRows = (onPick: OnPick): ((app: ListedApp) => Row[]) => {
+  const { t } = useLingui();
+  const actions = useActions();
+  const intentsOf = useIntentWords();
+  return (app) => {
+    const connect: Row = {
+      value: `connect:${app.key}`,
+      label: t`Connect ${app.name}`,
+      description: t`Then its actions are ready to add here.`,
+      icon: CableIcon,
+      opens: "away",
+      words: [],
+      group: app.name,
+      go: () => {
+        window.open(
+          `/connectors/${encodeURIComponent(app.key)}`,
+          "_blank",
+          "noopener"
+        );
+      },
+    };
+    return [
+      ...(app.connected ? [] : [connect]),
+      ...app.actions.map((action): Row => {
+        const called = actionName(action);
+        const said = firstSentence(action.description);
+        // One of Grasp's own is called by it already.
+        const about = action.source === "native" ? "" : said;
+        return {
+          value: `action:${app.key}:${action.action}`,
+          label: called,
+          description:
+            action.status === "unsupported"
+              ? t`Workflows can't use this one yet.`
+              : about,
+          // What it does to the app: only looks, or changes something.
+          icon: action.readOnly ? SearchIcon : PencilIcon,
+          disabled: action.status !== "available",
+          words: [
+            action.app,
+            action.action,
+            said,
+            ...intentsOf(`${humanized(action.action)} ${said}`),
+          ],
+          group: app.name,
+          add: async () => {
+            if (actions === undefined) {
+              return;
+            }
+            const made = await actions.prepare(action);
+            onPick({
+              kind: "action",
+              ...made,
+              action: action.action,
+              called,
+              answersFile: action.answersFile === true,
+            });
+          },
+        };
+      }),
+    ];
+  };
+};
+
+/** What the draft already calls that the catalog doesn't have: an action an admin described by hand, or an App this person can't open. */
+const membersLeft = (
+  members: readonly CallableMember[],
+  { actions, apps }: ActionList
+): CallableMember[] =>
+  members.filter(({ choice, contract }) =>
+    choice.kind === "connection"
+      ? !actions.some(({ action }) => action === choice.action)
+      : !apps.some(({ id }) => id === contract)
+  );
+
+const nothing: ActionList = { actions: [], apps: [] };
+
+/** What is read of the catalog while the list is open. */
+interface Reading {
+  list: ActionList | undefined;
+  failed: boolean;
+  /** Each App's functions, by its ID, once it was opened or searched. */
+  functions: Readonly<
+    Record<string, readonly WorkflowAppFunction[] | "failed">
+  >;
+}
+
+/** The list's rows: `shown`'s own, else every one, with what is read now. */
+const useRows = ({
+  members,
+  lackOf,
+  catalog,
+  reading,
+  onPick,
+  onAsk,
+  onShow,
+  onRead,
+  onSearchApps,
+}: {
+  members: readonly CallableMember[];
+  lackOf: LackOf;
+  catalog: StepCatalog;
+  reading: Reading;
+  onPick: OnPick;
+  onAsk: (() => void) | undefined;
+  onShow: (shown: Shown) => void;
+  onRead: () => void;
+  /** Reads what every App not read yet offers. */
+  onSearchApps: () => void;
+}) => {
+  const { t } = useLingui();
+  const kinds = useKindRows(lackOf, onPick);
+  const files = useFileRows(onPick);
+  const rowsOf = useActionRows(onPick);
+  const known = useActions() !== undefined;
+  const list = reading.list ?? nothing;
+  // Until the catalog came, an app it lists can't be told from one with no actions.
+  const apps = reading.list === undefined ? [] : appsOf(list.actions, catalog);
+  const connected = apps.filter((app) => app.connected);
+  const others = apps.filter((app) => !app.connected);
+  const markOf = ({ source, id }: ListedApp) => {
+    const app = stepAppOf({ kind: "connection", source, id }, catalog);
+    return { app, icon: CableIcon, tone: toneOf("call", app) };
+  };
+  const groups = useGroupNames();
+  const inApps = groups.apps;
+  const unready = t({
+    message: "Not connected yet",
+    context: "apps a workflow could work in",
+  });
+  const doorTo = (app: ListedApp, description: string): Row => ({
+    value: `open:${app.key}`,
+    label: app.name,
+    description,
+    ...markOf(app),
+    opens: "here",
+    words: [],
+    group: inApps,
+    go: () => {
+      onShow({ kind: "connector", key: app.key });
+    },
+  });
+  const countOf = ({ actions: { length } }: ListedApp): string =>
+    t`${plural(length, { one: "# action", other: "# actions" })}`;
+  const ready: Row[] = [
+    ...connected.map((app) => doorTo(app, countOf(app))),
+    ...list.apps.map((app): Row => ({
+      value: `open:app:${app.id}`,
+      label: app.name,
+      icon: AppWindowIcon,
+      description: t`Your own App`,
+      opens: "here",
+      words: [],
+      group: inApps,
+      go: () => {
+        onShow({ kind: "app", app });
+      },
+    })),
+  ];
+  const connecting: Row[] =
+    others.length === 0
       ? []
       : [
           {
-            type: "group" as const,
-            label: t`Connected apps`,
-            items: connected,
+            value: "open:connect",
+            label: t`Connect an app`,
+            description: t`Send email, update records and more.`,
+            icon: CableIcon,
+            opens: "here",
+            words: [],
+            group: inApps,
+            go: () => {
+              onShow({ kind: "connect" });
+            },
           },
-        ]),
-    {
-      type: "group",
-      label: t`AI and logic`,
-      items: [
-        kind({
-          value: "generate",
-          label: t({ message: "Ask AI", context: "a workflow step" }),
-          icon: SparklesIcon,
-          description: t`Reads what came in and answers in the fields you name.`,
-        }),
-        kind({
-          value: "if",
-          label: t`Branch (If)`,
-          icon: SplitIcon,
-          keywords: ["if", "condition"],
-          description: t`Goes one way or the other on a rule.`,
-        }),
-        kind({
-          value: "forEach",
-          label: t`Loop (For each)`,
-          icon: RepeatIcon,
-          keywords: ["for each", "repeat"],
-          description: t`Does the steps inside once for every item.`,
-        }),
-        kind({
-          value: "try",
-          label: t`Try / Catch`,
-          icon: ShieldAlertIcon,
-          keywords: ["fail", "error", "retry"],
-          description: t`Runs steps, with a way for when they fail.`,
-        }),
-      ],
+        ];
+  const filesDoor: Row = {
+    value: "open:files",
+    label: files[0]?.group ?? "",
+    icon: kindIconOf("files"),
+    tone: toneOf("files"),
+    description: t`Read a PDF or text file, or save text.`,
+    opens: "here",
+    words: [],
+    group: groups[groupOf("files")],
+    go: () => {
+      onShow({ kind: "files" });
     },
-    {
-      type: "group",
-      label: t`People and timing`,
-      items: [
-        kind({
-          value: "decide",
-          label: t({ message: "Ask a person", context: "a workflow step" }),
-          icon: UsersIcon,
-          keywords: ["approve", "decide"],
-          description: t`Someone approves, chooses or fills something in before it goes on.`,
+  };
+  const own = membersLeft(members, list).map(
+    ({ holder, member, contract, choice }, index): Row => ({
+      value: `member:${String(index)}`,
+      label: t({
+        message: `${holder}: ${member}`,
+        context: "an action a connected app can take, after the app's name",
+      }),
+      icon: kindIconOf("call"),
+      words: [contract, member],
+      group: t`Already in this workflow`,
+      add: () => {
+        onPick(choice);
+      },
+    })
+  );
+  const states: Row[] = [];
+  if (known && reading.failed) {
+    states.push({
+      value: "retry",
+      label: t`Try again`,
+      description: t`Your apps couldn't be loaded.`,
+      icon: CableIcon,
+      words: [],
+      group: inApps,
+      go: onRead,
+    });
+  } else if (known && reading.list === undefined) {
+    states.push({
+      value: "loading",
+      label: t`Loading your apps…`,
+      icon: LoaderIcon,
+      disabled: true,
+      words: [],
+      group: inApps,
+    });
+  }
+  const ask: Row[] =
+    onAsk === undefined
+      ? []
+      : [
+          {
+            value: "ask",
+            label: t`Describe a step…`,
+            icon: MessageCircleIcon,
+            tone: "start",
+            words: ["chat", "grasp"],
+            description: t`Tell Grasp in chat what it should do.`,
+            group: t`With Grasp`,
+            add: onAsk,
+          },
+        ];
+  /** What an App's functions are, each as a row that calls it. */
+  const callsOf = (app: CallableApp): Row[] => {
+    const read = reading.functions[app.id];
+    return read === undefined || read === "failed"
+      ? []
+      : read.map(({ function: id, path, readOnly }): Row => {
+          const called = humanized(path);
+          return {
+            value: `function:${app.id}:${id}`,
+            label: called,
+            icon: readOnly ? SearchIcon : PencilIcon,
+            words: [app.name, path],
+            group: app.name,
+            add: () => {
+              onPick({
+                kind: "function",
+                app: app.id,
+                title: app.name,
+                function: id,
+                path,
+                called,
+              });
+            },
+          };
+        });
+  };
+  /** How far a search of every App is, said under what it found: none once each was read. */
+  const searching: Row[] = [];
+  if (list.apps.some(({ id }) => reading.functions[id] === undefined)) {
+    searching.push({
+      value: "searching",
+      label: t`Searching your Apps…`,
+      icon: LoaderIcon,
+      disabled: true,
+      words: [],
+      group: inApps,
+    });
+  } else if (list.apps.some(({ id }) => reading.functions[id] === "failed")) {
+    searching.push({
+      value: "search-again",
+      label: t`Search your Apps again`,
+      description: t`Some of them couldn't be searched.`,
+      icon: AppWindowIcon,
+      words: [],
+      group: inApps,
+      go: onSearchApps,
+    });
+  }
+  /** What of an App's functions is read, or why there are none to show. */
+  const functionsOf = (app: CallableApp): Row[] => {
+    const read = reading.functions[app.id];
+    const say = (label: string, more: Partial<Row> = {}): Row => ({
+      value: `state:${app.id}`,
+      label,
+      icon: AppWindowIcon,
+      disabled: true,
+      words: [],
+      group: app.name,
+      ...more,
+    });
+    if (read === undefined) {
+      return [say(t`Loading what it can do…`, { icon: LoaderIcon })];
+    }
+    if (read === "failed") {
+      return [
+        say(t`Try again`, {
+          description: t`What it can do couldn't be loaded.`,
+          disabled: false,
+          go: () => {
+            onShow({ kind: "app", app });
+          },
         }),
-        kind({
-          value: "wait",
-          label: t({ message: "Wait", context: "a workflow step" }),
-          icon: HourglassIcon,
-          keywords: ["delay", "pause"],
-          description: t`Waits for a set time.`,
-        }),
-        kind({
-          value: "waitForEvent",
-          label: t`Wait for an event`,
-          icon: BellIcon,
-          keywords: ["webhook", "event"],
-          description: t`Waits until something happens, at most so long.`,
-        }),
-        kind({
-          value: "raise",
-          label: t`Stop with an error`,
-          icon: CircleMinusIcon,
-          keywords: ["raise", "fail", "end"],
-          description: t`Ends the run and says why.`,
-        }),
-      ],
+      ];
+    }
+    return read.length === 0
+      ? [say(t`This App has nothing a workflow can use yet.`)]
+      : callsOf(app);
+  };
+  const inApp = [...states, ...ready, ...connecting];
+  const steps = [...kinds, filesDoor];
+  return {
+    /** As the list opens: what is ready first, so apps lead once one is there to act in. */
+    opening: [
+      ...own,
+      ...(ready.length > 0 ? [...inApp, ...steps] : [...steps, ...inApp]),
+      ...ask,
+    ],
+    /** One group of that; Grasp's chat can make a step of any. */
+    only: (group: StepGroup): Row[] => [
+      ...(group === "apps"
+        ? [...own, ...inApp]
+        : steps.filter((row) => row.group === groups[group])),
+      ...ask,
+    ],
+    /** Everything a search goes through: each app's actions rather than the app. */
+    searched: [
+      ...own,
+      ...connected.flatMap((app) =>
+        rowsOf(app).map((row): Row => ({
+          ...row,
+          ...markOf(app),
+          // Out of its app's own list, its app says more than its words.
+          description: row.disabled === true ? row.description : app.name,
+        }))
+      ),
+      ...files,
+      ...kinds,
+      ...ready.filter(({ value }) => value.startsWith("open:app:")),
+      ...list.apps.flatMap((app) =>
+        callsOf(app).map((row) => ({ ...row, description: app.name }))
+      ),
+      ...others.map((app): Row => ({
+        ...doorTo(app, t`Connect it to use it here.`),
+        // Found by what it could do, too, where that is known.
+        words: rowsOf(app).flatMap(({ label, words }) => [label, ...words]),
+      })),
+      ...ask,
+    ],
+    searching,
+    of: (shown: Shown): Row[] => {
+      if (shown.kind === "files") {
+        return files;
+      }
+      if (shown.kind === "app") {
+        return functionsOf(shown.app);
+      }
+      if (shown.kind === "connect") {
+        // Those Grasp knows the actions of; a search finds every other.
+        return [
+          ...others
+            .filter(({ actions }) => actions.length > 0)
+            .map((app) => ({ ...doorTo(app, countOf(app)), group: unready })),
+          {
+            value: "all-apps",
+            label: t`See all apps`,
+            description: t`Find and connect any other app.`,
+            icon: CableIcon,
+            opens: "away",
+            words: [],
+            group: unready,
+            go: () => {
+              window.open("/connectors", "_blank", "noopener");
+            },
+          },
+        ];
+      }
+      const app = apps.find(({ key }) => key === shown.key);
+      return app === undefined ? [] : rowsOf(app);
     },
-  ];
+  };
+};
+
+/** `row` as the list draws it: its mark on its tile, in the apps' colour unless it says another, and where it leads at its end. */
+const itemOf = ({
+  words: _words,
+  add: _add,
+  go: _go,
+  group: _group,
+  icon,
+  tone = "apps",
+  app,
+  opens,
+  ...item
+}: Row): CommandItemData => ({
+  ...item,
+  media: <Mark app={app} icon={icon} tone={tone} />,
+  end:
+    opens === undefined ? undefined : (
+      <span {...stylex.props(styles.onward)}>
+        <Icon icon={opens === "here" ? ChevronRightIcon : ArrowUpRightIcon} />
+      </span>
+    ),
+});
+
+/** `rows` in the groups they name, in the order those first stand. */
+const grouped = (rows: readonly Row[]): CommandGroupData[] => {
+  const groups = new Map<string, Row[]>();
+  for (const row of rows) {
+    const held = groups.get(row.group) ?? [];
+    held.push(row);
+    groups.set(row.group, held);
+  }
+  return [...groups].map(([label, items]) => ({
+    type: "group",
+    label,
+    items: items.map(itemOf),
+  }));
+};
+
+/** The list's search field: heading the sheet, its close button at the end. */
+const StepSearch = ({ sheet }: { sheet: boolean }) => {
+  const { t } = useLingui();
+  const field = (
+    <CommandInput
+      aria-label={t`Search steps`}
+      placeholder={t`Search steps…`}
+      style={sheet && styles.sheetSearch}
+    />
+  );
+  return sheet ? <div {...stylex.props(styles.sheetHead)}>{field}</div> : field;
+};
+
+type Side = "bottom" | "right" | "top" | "left";
+
+/**
+ * What the list stands in: beside `trigger`, or a sheet along the bottom of
+ * a phone. The trigger is the popover's either way, so it stays one element
+ * and focus has it to go back to.
+ */
+const Surface = ({
+  sheet,
+  open,
+  onOpenChange,
+  side,
+  trigger,
+  children,
+}: {
+  sheet: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  side: Side;
+  trigger: ReactElement;
+  children: ReactElement;
+}) => {
+  const { t } = useLingui();
+  const opener = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <Popover onOpenChange={onOpenChange} open={open && !sheet}>
+        <PopoverTrigger asChild ref={opener}>
+          {trigger}
+        </PopoverTrigger>
+        <PopoverContent align="start" side={side} style={styles.picker}>
+          {children}
+        </PopoverContent>
+      </Popover>
+      {sheet ? (
+        <Dialog onOpenChange={onOpenChange} open={open}>
+          {/* Focus starts on the sheet: in its search, it would bring up a
+              phone's keyboard over the list. */}
+          <DialogContent
+            aria-label={t`Add step`}
+            finalFocus={() => opener.current}
+            initialFocus="content"
+            style={styles.sheet}
+          >
+            {/* The sheet is a surface already: the Command draws none in it. */}
+            <InPopoverContext value>{children}</InPopoverContext>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+    </>
+  );
 };
 
 /**
@@ -182,47 +1018,249 @@ const usePickerItems = (
 export const ActionPicker = ({
   members,
   lackOf,
+  catalog,
   onPick,
+  onAsk,
   children,
   side = "bottom",
   locked = false,
 }: {
   members: readonly CallableMember[];
   lackOf: LackOf;
+  /** The apps' names and logos, as the canvas shows them. */
+  catalog: StepCatalog;
   /** The draft is being changed elsewhere: it closes, and stays closed. */
   locked?: boolean;
   onPick: (choice: ActionChoice) => void;
+  /** Starts a question to Grasp for a step here, in its chat; none where its chat isn't there. */
+  onAsk?: (() => void) | undefined;
   children: (open: boolean) => ReactElement;
-  side?: "bottom" | "right" | "top" | "left";
+  side?: Side;
 }) => {
   const { t } = useLingui();
+  const actions = useActions();
   const [wanted, setWanted] = useState(false);
+  // Whether it opened as a sheet: it stays one until it is closed.
+  const [sheet, setSheet] = useState(false);
+  const [query, setQuery] = useState("");
+  const [shown, setShown] = useState<Shown>();
+  // The one group the list shows while nothing is searched or opened.
+  const [only, setOnly] = useState<StepGroup>();
+  const scroller = useRef<HTMLDivElement>(null);
+  // Why the last choice added nothing.
+  const [failure, setFailure] = useState<string>();
+  const [reading, setReading] = useState<Reading>({
+    list: undefined,
+    failed: false,
+    functions: {},
+  });
   const open = wanted && !locked;
-  const items = usePickerItems(members, lackOf);
-  const pick = (value: string) => {
-    setWanted(false);
-    if (isKind(value)) {
-      onPick({ kind: value });
+  /** Reads the catalog again: an app connected since is there. */
+  const read = async (): Promise<void> => {
+    if (actions === undefined) {
       return;
     }
-    const member = members[Number(value.slice("member:".length))];
-    if (member !== undefined) {
-      onPick(member.choice);
+    setReading((now) => ({
+      ...now,
+      list: now.list ?? actions.seen() ?? undefined,
+      failed: false,
+    }));
+    const answer = await settled(actions.list);
+    setReading((now) =>
+      "error" in answer
+        ? { ...now, failed: now.list === undefined }
+        : { ...now, list: answer.value }
+    );
+  };
+  const readFunctions = async (app: CallableApp): Promise<void> => {
+    if (actions === undefined) {
+      return;
+    }
+    const answer = await settled(async () => await actions.functions(app.id));
+    const given = "error" in answer ? "failed" : answer.value;
+    setReading((now) => ({
+      ...now,
+      functions: { ...now.functions, [app.id]: given },
+    }));
+  };
+  /** Reads every App's functions not read yet, which a search goes through too. */
+  const searchApps = (): void => {
+    for (const app of reading.list?.apps ?? []) {
+      const known = reading.functions[app.id];
+      if (known === undefined || known === "failed") {
+        void readFunctions(app);
+      }
+    }
+  };
+  const searching = query.trim() !== "";
+  const { list } = reading;
+  const onSearching = useEffectEvent(searchApps);
+  useEffect(() => {
+    let left = false;
+    const look = async (): Promise<void> => {
+      await Promise.resolve();
+      // Once the apps are known too, where someone types before they are.
+      if (!left && searching && list !== undefined) {
+        onSearching();
+      }
+    };
+    void look();
+    return () => {
+      left = true;
+    };
+  }, [searching, list]);
+  /**
+   * Closes the sheet before what was chosen is done: the page under it takes
+   * no focus while it is open, and closing gives focus back to the `+`, which
+   * would take it from the new step's panel, or the chat.
+   */
+  const leaveSheet = () => {
+    if (sheet) {
+      flushSync(() => {
+        setWanted(false);
+      });
+    }
+  };
+  const show = (next?: Shown) => {
+    setShown(next);
+    setQuery("");
+    setFailure(undefined);
+    if (next?.kind === "app") {
+      void readFunctions(next.app);
+    }
+  };
+  const all = useRows({
+    members,
+    lackOf,
+    catalog,
+    reading,
+    onPick: (choice) => {
+      leaveSheet();
+      onPick(choice);
+    },
+    onAsk:
+      onAsk === undefined
+        ? undefined
+        : () => {
+            leaveSheet();
+            onAsk();
+          },
+    onShow: show,
+    onRead: () => {
+      void read();
+    },
+    onSearchApps: searchApps,
+  });
+  const groups = useGroupNames();
+  const back: Row = {
+    value: "back",
+    // Back to the group it was opened from, where one was chosen.
+    label:
+      only === undefined
+        ? t({ message: "All steps", context: "back to the whole list" })
+        : groups[only],
+    icon: ChevronLeftIcon,
+    words: [],
+    group: "",
+    go: () => {
+      show();
+    },
+  };
+  const browsing = shown === undefined && !searching;
+  let rows = only === undefined ? all.opening : all.only(only);
+  if (shown !== undefined) {
+    // Within an app, a search is of that app.
+    rows = searching ? found(all.of(shown), query) : all.of(shown);
+  } else if (searching) {
+    rows = [...found(all.searched, query), ...all.searching];
+  }
+  const pick = async (value: string): Promise<void> => {
+    const row = [back, ...rows].find((each) => each.value === value);
+    if (row?.go !== undefined) {
+      row.go();
+      return;
+    }
+    const added = await settled(async () => await row?.add?.());
+    if ("error" in added) {
+      setFailure(failureText(added.error));
+      return;
+    }
+    setWanted(false);
+  };
+  const items = [
+    ...(shown === undefined
+      ? []
+      : [{ value: back.value, label: back.label, icon: back.icon }]),
+    // Found, the best stands first, whatever group it is in.
+    ...(searching ? rows.map(itemOf) : grouped(rows)),
+  ];
+  const chooser = (
+    <>
+      <Command
+        // Ranked here (`found`): by whole words, an app's description too.
+        filter={false}
+        inputValue={query}
+        items={items}
+        onAction={pick}
+        onInputValueChange={(text) => {
+          setQuery(text);
+          setFailure(undefined);
+        }}
+        style={sheet && styles.sheetBody}
+      >
+        <StepSearch sheet={sheet} />
+        {browsing ? (
+          <GroupFilter
+            only={only}
+            onOnly={(group) => {
+              setOnly(group);
+              setFailure(undefined);
+              scroller.current?.scrollTo({ top: 0 });
+            }}
+          />
+        ) : null}
+        <CommandEmpty>{t`No step matches.`}</CommandEmpty>
+        <div
+          ref={scroller}
+          {...stylex.props(
+            styles.scroller,
+            sheet ? styles.scrollerSheet : styles.scrollerBeside,
+            !sheet && browsing && styles.scrollerBelowGroups,
+            scrollbarHidden
+          )}
+        >
+          <CommandList style={styles.list} />
+          <span
+            aria-hidden="true"
+            {...stylex.props(styles.foot, sheet && styles.footSheet)}
+          />
+        </div>
+      </Command>
+      {failure === undefined ? null : (
+        <div {...stylex.props(styles.failure)}>
+          <ErrorText>{failure}</ErrorText>
+        </div>
+      )}
+    </>
+  );
+  const change = (next: boolean) => {
+    setWanted(next);
+    if (next) {
+      setSheet(matchMedia(belowPhone).matches);
+      show();
+      setOnly(undefined);
+      void read();
     }
   };
   return (
-    <Popover onOpenChange={setWanted} open={open}>
-      <PopoverTrigger asChild>{children(open)}</PopoverTrigger>
-      <PopoverContent align="start" side={side} style={styles.picker}>
-        <Command items={items} onAction={pick}>
-          <CommandInput
-            aria-label={t`Search actions`}
-            placeholder={t`Search actions…`}
-          />
-          <CommandEmpty>{t`No action matches.`}</CommandEmpty>
-          <CommandList />
-        </Command>
-      </PopoverContent>
-    </Popover>
+    <Surface
+      onOpenChange={change}
+      open={open}
+      sheet={sheet}
+      side={side}
+      trigger={children(open)}
+    >
+      {chooser}
+    </Surface>
   );
 };

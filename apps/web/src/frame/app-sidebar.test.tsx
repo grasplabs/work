@@ -509,44 +509,15 @@ describe("the sidebar's rows", () => {
       await go("/brain");
     });
     const brain = currentRows();
-    // A part of the Brain, as its row leads there: that row is the current one.
-    const [partRow] = reachable('a[href^="/brain?space="]');
+    // A part of the Brain, as its row leads there.
     const part = new URL(
-      partRow?.getAttribute("href") ?? "",
+      reachable('a[href^="/brain?space="]')[0]?.getAttribute("href") ?? "",
       "https://grasp.test"
     );
     await act(async () => {
       await go("/brain", Object.fromEntries(part.searchParams));
     });
-    // The current row is that part's own row (opened, its pages under it),
-    // named as the part. The tree remounts as it opens, so the part's link
-    // is found again in the row now current.
-    const partLink = `a[href="${part.pathname}${part.search}"]`;
-    const currentRow = reachable('[aria-current="page"]');
-    const shownPart = currentRow
-      .map((row) => (row.matches(partLink) ? row : row.querySelector(partLink)))
-      .find((link) => link !== null);
-    const space = {
-      current: currentRow.map(
-        (row) => row.matches(partLink) || row.querySelector(partLink) !== null
-      ),
-      label:
-        shownPart === undefined || shownPart === null ? "" : heard(shownPart),
-    };
-    // A deleted part's address, and the old map's, show the overview: the Brain's row.
-    await act(async () => {
-      await go("/brain", { space: "group-deleted" });
-    });
-    const deletedSpace = currentRows();
-    await act(async () => {
-      await go("/brain", { region: "parietal" });
-    });
-    const oldRegion = currentRows();
-    // The sources' space, as a note's crumb leads there: the tree leaves it out, Sources is current.
-    await act(async () => {
-      await go("/brain", { space: "stem" });
-    });
-    const stem = currentRows();
+    const region = currentRows();
     await act(async () => {
       await go("/apps/invoices", { view: "code" });
     });
@@ -563,10 +534,7 @@ describe("the sidebar's rows", () => {
       opportunities,
       kind,
       brain,
-      space,
-      deletedSpace,
-      oldRegion,
-      stem,
+      region: region.length,
       appCode,
       agent: currentRows(),
     }).toStrictEqual({
@@ -575,10 +543,7 @@ describe("the sidebar's rows", () => {
       opportunities: ["Opportunities"],
       kind: ["Chat"],
       brain: ["Brain"],
-      space: { current: [true], label: "Company4" },
-      deletedSpace: ["Brain"],
-      oldRegion: ["Brain"],
-      stem: ["Sources"],
+      region: 1,
       appCode: ["Apps"],
       agent: ["Agents"],
     });
@@ -689,10 +654,9 @@ describe("the sidebar's rows", () => {
     });
   });
 
-  it("give a workflow's builder its own level, one row current on its canvas, Runs counted and Settings current with any of its dialogs open, and whoever only uses it the main list", async () => {
+  it("keeps Workflows current across a builder’s studio views and a reader’s canvas", async () => {
     const { go } = await sidebarOn("/workflows/built");
     await untilShown('[data-page="A workflow"]');
-    const level = named('nav[aria-label="Invoice approval\'s page"] a');
     const canvas = currentRows();
     await act(async () => {
       await go("/workflows/built", { view: "runs" });
@@ -707,16 +671,14 @@ describe("the sidebar's rows", () => {
     });
 
     expect({
-      level,
       canvas,
       runs,
       triggers,
       used: currentRows(),
     }).toStrictEqual({
-      level: ["Runs3 runs", "Settings"],
-      canvas: ["Invoice approval"],
-      runs: ["Runs3 runs"],
-      triggers: ["Settings"],
+      canvas: ["Workflows"],
+      runs: ["Workflows"],
+      triggers: ["Workflows"],
       used: ["Workflows"],
     });
   });

@@ -7,8 +7,7 @@ import type {
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { Icon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { tileEdge } from "@grasp-os/ui/lib/styles";
-import { colors, radius, size } from "@grasp-os/ui/lib/tokens.stylex";
+import { size } from "@grasp-os/ui/lib/tokens.stylex";
 import { className } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import {
@@ -111,43 +110,27 @@ export const useStepCatalog = (
 };
 
 const styles = stylex.create({
-  // The logo, half its tile, as BrandIcon's mark is.
-  logo: (tile: string) => ({
+  // A little larger than the kinds' icons (step-mark.tsx): it has no tile.
+  logo: {
     display: "grid",
     placeItems: "center",
-    width: `calc(${tile} / 2)`,
-    height: `calc(${tile} / 2)`,
-  }),
-  image: { width: "100%", height: "100%", objectFit: "contain" },
-  ink: { display: "inline-flex", color: colors.foreground },
-  // At the head of the step's panel: a served logo on BrandIcon's tile.
-  headTile: {
-    display: "inline-grid",
-    placeItems: "center",
-    flexShrink: 0,
-    boxSizing: "border-box",
-    width: size.avatarDefault,
-    height: size.avatarDefault,
-    borderRadius: `min(${radius.xl}, calc(${size.avatarDefault} / 2))`,
-    cornerShape: radius.shape,
-    backgroundColor: colors.card,
-    color: colors.mintDeep,
+    width: size.iconDefault,
+    height: size.iconDefault,
   },
+  image: { width: "100%", height: "100%", objectFit: "contain" },
 });
 
 /**
- * A step's logo on a tile of `tile`'s size (`sm` 32px, `default` 40px):
- * the app's own mark; an image core serves, shown once it has loaded,
- * the kind's `icon` until then and for good if it doesn't; or the icon.
+ * What a step's mark shows: the app's own mark; an image core serves, shown
+ * once it has loaded, the kind's `icon` until then and for good if it
+ * doesn't; or the icon.
  */
 export const StepMark = ({
   app,
   icon,
-  tile,
 }: {
   app: StepApp | undefined;
   icon: IconData;
-  tile: "sm" | "default";
 }) => {
   const logo = app?.logo;
   if (logo === undefined) {
@@ -155,21 +138,16 @@ export const StepMark = ({
   }
   if ("mark" in logo) {
     return (
-      // A mark's ink is the text's, not the kind icon's tone.
-      <span {...stylex.props(styles.ink)}>
-        <BrandIcon
-          decorative
-          logo={logo.mark}
-          name={app?.name ?? ""}
-          size={tile}
-          tile={false}
-        />
-      </span>
+      <BrandIcon
+        decorative
+        logo={logo.mark}
+        name={app?.name ?? ""}
+        tile={false}
+      />
     );
   }
-  const side = tile === "sm" ? size.avatarSm : size.avatarDefault;
   return (
-    <LogoFrame aria-hidden {...stylex.props(styles.logo(side))}>
+    <LogoFrame aria-hidden {...stylex.props(styles.logo)}>
       {/* The class only: the UI SDK hides the image with its own style until it has loaded. */}
       <LogoImage
         alt=""
@@ -183,20 +161,3 @@ export const StepMark = ({
     </LogoFrame>
   );
 };
-
-/** The app's logo at the head of its step's panel, on BrandIcon's tile. */
-export const HeadLogo = ({ app, icon }: { app: StepApp; icon: IconData }) =>
-  app.logo !== undefined && "mark" in app.logo ? (
-    <BrandIcon decorative logo={app.logo.mark} name={app.name} />
-  ) : (
-    <span
-      aria-hidden="true"
-      {...stylex.props(
-        styles.headTile,
-        tileEdge,
-        app.logo !== undefined && logoGround.tile
-      )}
-    >
-      <StepMark app={app} icon={icon} tile="default" />
-    </span>
-  );

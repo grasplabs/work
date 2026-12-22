@@ -11,6 +11,7 @@ import { approvalDrawn, modelScripts } from "./model-scripts.ts";
 import { peopleIn } from "./people.ts";
 import type { Person } from "./people.ts";
 import { toastSaying } from "./said.ts";
+import { dockedChat } from "./side-chat.ts";
 import { origin } from "./stack.ts";
 
 // An independent workflow, end to end, as its people make and use it: a
@@ -131,6 +132,7 @@ const drawnAndPublished = async (
   ).toBeVisible(pageRead);
 
   // Publish, in its bar, makes the draft its first version.
+  await dockedChat(page);
   await page
     .getByRole("button", { name: "Publish", exact: true })
     .filter({ visible: true })
@@ -368,5 +370,36 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
     asDecider
       .getByRole("article", { name: new RegExp(name, "u") })
       .getByRole("heading", { name: "Approve invoice INV-43" })
+  ).toBeVisible(pageRead);
+});
+
+test("New workflow carries its planning chat into the draft it builds", async ({
+  pageOf,
+}) => {
+  const page = await pageOf(peopleIn("workflowDrawnDecides").builder);
+  await page.goto("/workflows/new");
+  const ask = page.getByRole("textbox", { name: "New workflow", exact: true });
+  await ask.fill(modelScripts.drawsApproval.opener);
+  await ask.press("Enter");
+  await expect(
+    page.getByText("Which process do you want to automate?")
+  ).toBeVisible(agentTurn);
+  await expect(page).toHaveURL(/\/workflows\/new\?chat=.+/u);
+  await ask.fill("Approve each invoice: the approver I name decides on it.");
+  await ask.press("Enter");
+  await page
+    .getByRole("button", { name: "Build it", exact: true })
+    .click(agentTurn);
+  await expect(page).toHaveURL(/\/workflows\/[^/?]+$/u, pageRead);
+  await expect(
+    page.getByRole("heading", { level: 1, name: planned, exact: true })
+  ).toBeAttached(pageRead);
+  const dock = await dockedChat(page);
+  await expect(dock.getByText(approvalDrawn)).toBeVisible(agentTurn);
+  await expect(
+    page
+      .getByRole("region", { name: "Diagram", exact: true })
+      .getByRole("listitem", { name: /approve/iu })
+      .getByRole("button", { name: /^Approve /u })
   ).toBeVisible(pageRead);
 });

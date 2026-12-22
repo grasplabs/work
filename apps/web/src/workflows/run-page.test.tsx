@@ -348,11 +348,17 @@ describe("a run's page", () => {
     expect({ step, access: failure() }).toStrictEqual({
       step: {
         title: "It stopped at “Send reply”",
-        leads: ["/workflows/workflow-1"],
+        leads: [
+          "/workflows/workflow-1?step=sendReply",
+          "/workflows/workflow-1?testRun=run-1",
+        ],
       },
       access: {
         title: "It stopped before it finished",
-        leads: ["/workflows/workflow-1?view=settings&section=files"],
+        leads: [
+          "/workflows/workflow-1?view=settings&section=files",
+          "/workflows/workflow-1?testRun=run-1",
+        ],
       },
     });
     expect(steps[0]).toBe("Read the mail");

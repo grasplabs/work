@@ -23,7 +23,6 @@ import { orbIcon } from "../agents/orb/orb-icon.ts";
 import { useBrainSection } from "../brain/brain-section.tsx";
 import { leaveExpandedChat } from "../chat/chat-layout.ts";
 import { useChatsSearch } from "../chat/chat-switcher.tsx";
-import { offeredModels } from "../chat/global-chat.tsx";
 import { useRecentChats } from "../chat/sidebar-chats.tsx";
 import { useIntegrationsSection } from "../connections/integrations-sidebar.tsx";
 import type { CoreConnection } from "../core-connection.ts";
@@ -32,8 +31,6 @@ import { countOpenHomeItems, openWaitingItems } from "../home/home-items.ts";
 import { useWaitingFeed } from "../inbox/sidebar-inbox.tsx";
 import { groupedSectionsFor } from "../settings/sections.ts";
 import { workflowsWaitingIn } from "../workflows/nav-item.tsx";
-import { useWorkflowSection } from "../workflows/workflow-section.tsx";
-import { useKept } from "./frame-read.ts";
 import { HomeMark } from "./home-mark.tsx";
 import { PersonMenu } from "./person-menu.tsx";
 import { FrameLevels } from "./sidebar.tsx";
@@ -46,7 +43,7 @@ import type { Outside } from "./way-out.tsx";
 // grasp/frame/grasp-sidebar.tsx): Home and Chat first, then the
 // Workspace sections and the person's recent chats; while a page of an
 // area with a navigation of its own is open (Settings, the Brain,
-// Integrations, one workflow), that area's level in their place; the
+// Integrations), that area's level in their place; the
 // person at the foot. An App keeps the main list: its workspace's views
 // stand in its own bar (apps/studio-views.tsx).
 
@@ -188,13 +185,11 @@ const useGroups = ({
  * they may see, in their groups (settings/sections.ts).
  */
 const useSettingsSection = (
-  core: CoreConnection,
   identity: Identity,
   outside: Outside | undefined
 ): SidebarSection | undefined => {
   const { t, i18n } = useLingui();
   const { pathname } = useLocation();
-  const models = useKept(core, offeredModels);
   if (pathname !== "/settings" && !pathname.startsWith("/settings/")) {
     return undefined;
   }
@@ -209,11 +204,7 @@ const useSettingsSection = (
       </Link>
     ),
     back: { label: t`Back`, link: <WayOut outside={outside} /> },
-    groups: groupedSectionsFor({
-      role: identity.role,
-      personalAvailable:
-        models?.state === "ready" && models.data.personalAvailable === true,
-    }).map(({ group, sections }) => ({
+    groups: groupedSectionsFor(identity).map(({ group, sections }) => ({
       id: group.id,
       label: i18n._(group.title),
       rows: sections.map(({ label, href, icon }) => ({
@@ -253,12 +244,11 @@ export const AppSidebar = ({
   // Kept here, where it stays as the levels come and go.
   const outside = useWayOut();
   // Each area says whether one of its pages is open; at most one is.
-  const settingsSection = useSettingsSection(core, identity, outside);
+  const settingsSection = useSettingsSection(identity, outside);
   const brainSection = useBrainSection(identity, outside);
   const integrationsSection = useIntegrationsSection(outside);
-  const workflowSection = useWorkflowSection();
-  const section =
-    settingsSection ?? brainSection ?? workflowSection ?? integrationsSection;
+
+  const section = settingsSection ?? brainSection ?? integrationsSection;
   // On a phone the sidebar is a sheet over the page, and a full-screen chat
   // covers the page too: going anywhere from it closes both so the destination
   // page is in view.

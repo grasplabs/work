@@ -5,6 +5,7 @@ import type {
 } from "@grasp-os/shared/subject-members";
 import type {
   WorkflowResource,
+  WorkflowResourceVersion,
   WorkflowStartForm,
 } from "@grasp-os/shared/workflow-resources";
 import type { WorkflowTrigger } from "@grasp-os/shared/workflow-triggers";
@@ -30,7 +31,10 @@ import {
   useMembersRead,
 } from "../drafts/sharing.tsx";
 import { workflowSearchOf } from "./page-search.ts";
-import { WorkflowSettings } from "./workflow-settings.tsx";
+import {
+  WorkflowSectionDialog,
+  WorkflowSettings,
+} from "./workflow-settings.tsx";
 import type { WorkflowRead } from "./workflow-settings.tsx";
 
 // A workflow's Settings through its page's address, against core's
@@ -85,6 +89,28 @@ const form: WorkflowStartForm = {
   },
 };
 
+/** Its live version, using a connection under each of `aliases`. */
+const versionUsing = (...aliases: string[]): WorkflowResourceVersion => ({
+  kind: "workflow",
+  resourceId: "workflow-1",
+  version: 2,
+  contractVersion: "1.0.0",
+  label: "26.12.2",
+  definitionHash: "definition",
+  contractHash: "contract",
+  manifestHash: "manifest",
+  bindings: aliases.map((alias) => ({
+    alias,
+    kind: "connector",
+    contractId: `${alias}@1`,
+    fingerprint: alias,
+  })),
+  modelSteeredWrites: [],
+  build: null,
+  author: "ada",
+  createdAt: "2026-12-01T09:00:00.000Z",
+});
+
 /** What the page read of the workflow, for a reader in `role`. */
 const readFor = (role: MemberRole): WorkflowRead => {
   const resource: WorkflowResource = {
@@ -129,6 +155,7 @@ const readFor = (role: MemberRole): WorkflowRead => {
       },
     },
     state: undefined,
+    startsWith: { inbox: "in@acme.test", args: null },
     triggers:
       role === "builder" ? { state: "ready", data: [mailTrigger] } : undefined,
     askable: { state: "ready", data: false },
@@ -136,6 +163,7 @@ const readFor = (role: MemberRole): WorkflowRead => {
     who: role === "builder" ? ["Finance"] : undefined,
     identity: { userId: "bo", role: "builder" },
     admin: false,
+    waitingAccess: undefined,
     status: "Live",
     pause: null,
   };
@@ -154,20 +182,22 @@ const SettingsAt = ({ read }: { read: WorkflowRead }) => {
   const members = membersKnown(
     useMembersRead({ kind: "workflow", id: "workflow-1" }, shares)
   );
-  if (search.view !== "settings") {
-    return null;
-  }
+  const held = {
+    ...read,
+    who: members === undefined ? undefined : memberNames(members),
+  };
   return (
-    <WorkflowSettings
-      onSharingClosed={() => {
-        setShares((before) => before + 1);
-      }}
-      read={{
-        ...read,
-        who: members === undefined ? undefined : memberNames(members),
-      }}
-      section={search.section}
-    />
+    <>
+      {search.view === "settings" ? <WorkflowSettings read={held} /> : null}
+      <WorkflowSectionDialog
+        onSharingClosed={() => {
+          setShares((before) => before + 1);
+        }}
+        read={held}
+        section={search.section}
+        view={search.view}
+      />
+    </>
   );
 };
 
@@ -188,7 +218,10 @@ const team = (name: string): SubjectMember => ({
 const shown = async (
   role: MemberRole,
   address: string | string[],
-  { failsFirst = false }: { failsFirst?: boolean } = {}
+  {
+    failsFirst = false,
+    ...changed
+  }: { failsFirst?: boolean } & Partial<WorkflowRead> = {}
 ) => {
   const asked: string[] = [];
   /** Whom it is shared with, as core answers now, and how often it was read. */
@@ -228,7 +261,7 @@ const shown = async (
     getParentRoute: () => rootRoute,
     path: "/workflows/$workflow",
     validateSearch: workflowSearchOf,
-    component: () => <SettingsAt read={readFor(role)} />,
+    component: () => <SettingsAt read={{ ...readFor(role), ...changed }} />,
   });
   const router = createRouter({
     routeTree: rootRoute.addChildren([page]),
@@ -312,7 +345,7 @@ describe("a workflow's settings, through its page's address", () => {
       rows: [
         "When it runs: 1 trigger on",
         "What it asks for: 2 parameters",
-        "What it may use",
+        "What it may use: Details",
         "Who can use it: Finance",
         "History: 26.12.2 is live",
       ],
@@ -324,24 +357,114 @@ describe("a workflow's settings, through its page's address", () => {
     });
   });
 
-  it("opens the dialog its address names, and drops it from the address once closed", async () => {
-    const { section } = await shown(
-      "builder",
-      "/workflows/workflow-1?view=settings&section=parameters"
-    );
-    const title = dialogTitle();
-    await act(async () => {
-      document.activeElement?.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+  it.each([
+    ["Settings", "?view=settings&section=parameters", "settings"],
+    ["the Flow", "?section=parameters", undefined],
+  ])(
+    "opens the dialog its address names over %s, and leaves that view once closed",
+    async (_name, search, view) => {
+      const { section, router } = await shown(
+        "builder",
+        `/workflows/workflow-1${search}`
       );
-      await settled();
+      const title = dialogTitle();
+      await act(async () => {
+        document.activeElement?.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+        );
+        await settled();
+      });
+
+      expect({
+        title,
+        after: section(),
+        open: dialogTitle(),
+        view: router.state.location.search.view,
+      }).toStrictEqual({
+        title: "What it asks for",
+        after: undefined,
+        open: undefined,
+        view,
+      });
+    }
+  );
+
+  it("says on What it may use that something waits for approval, and nothing of it where none is known to", async () => {
+    await shown("builder", "/workflows/workflow-1?view=settings", {
+      waitingAccess: 2,
+    });
+    const waits = openers().find((row) => row.startsWith("What it may use"));
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    await shown("builder", "/workflows/workflow-1?view=settings", {
+      waitingAccess: undefined,
     });
 
-    expect({ title, after: section(), open: dialogTitle() }).toStrictEqual({
-      title: "What it asks for",
-      after: undefined,
-      open: undefined,
+    expect({
+      waits,
+      unknown: openers().find((row) => row.startsWith("What it may use")),
+    }).toStrictEqual({
+      waits: "What it may use: Waiting for approval",
+      unknown: "What it may use: Details",
     });
+  });
+
+  it.each<{
+    name: string;
+    read: Partial<WorkflowRead>;
+    asks: string;
+    uses: string;
+  }>([
+    {
+      name: "a live version's inputs apart from its parameters, and its permissions",
+      read: {
+        startsWith: { inbox: null, args: form.args },
+        versions: { state: "ready", data: [versionUsing("mail", "ledger")] },
+        waitingAccess: 0,
+      },
+      asks: "1 input and 2 parameters",
+      uses: "2 permissions",
+    },
+    {
+      name: "that a live version takes no inputs and needs no approval",
+      read: {
+        startsWith: { inbox: null, args: { type: "object", properties: {} } },
+        params: { state: "ready", data: { revision: 1, params: [] } },
+        versions: { state: "ready", data: [versionUsing()] },
+      },
+      asks: "No inputs",
+      uses: "No approval needed",
+    },
+    {
+      name: "only that there is more where neither could be read",
+      read: {
+        startsWith: { inbox: null, args: undefined },
+        params: { state: "offline" },
+        versions: { state: "offline" },
+      },
+      asks: "Details",
+      uses: "Details",
+    },
+    {
+      name: "that both show once it is published, before it is",
+      read: {
+        resource: {
+          ...readFor("builder").resource,
+          currentVersion: null,
+          liveLabel: null,
+        },
+      },
+      asks: "Shown once published",
+      uses: "Shown once published",
+    },
+  ])("says on its rows $name", async ({ read, asks, uses }) => {
+    await shown("builder", "/workflows/workflow-1?view=settings", read);
+
+    expect(
+      openers().filter((row) => /^What it (?:asks|may)/u.test(row))
+    ).toStrictEqual([`What it asks for: ${asks}`, `What it may use: ${uses}`]);
   });
 
   it("gives someone who only uses it no Sharing, even when the address asks for it", async () => {
@@ -350,9 +473,9 @@ describe("a workflow's settings, through its page's address", () => {
     expect({ open: dialogTitle(), rows: openers() }).toStrictEqual({
       open: undefined,
       rows: [
-        "When it runs",
+        "When it runs: Details",
         "What it asks for: 2 parameters",
-        "What it may use",
+        "What it may use: Details",
         "History: 26.12.2 is live",
       ],
     });
