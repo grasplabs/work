@@ -1622,6 +1622,12 @@ describe("a connector's definition", () => {
       ["notes.save", "POST /api/reactions.add"],
       ["notes.save", "POST /chats/{c}/pins"],
       ["notes.createDraft", "POST /v1.0/chats/{c}/MESSAGES"],
+      // A ".json" ending that names no item, or one in another case or
+      // twice, leaves the route a write to them.
+      ["notes.save", "POST /tickets/{t}/comments/.json"],
+      ["notes.save", "POST /tickets/{t}/comments/..json"],
+      ["notes.save", "PATCH /tickets/{t}/comments/{id}.JSON"],
+      ["notes.save", "PATCH /tickets/{t}/comments/{id}.json.json"],
     ] as const) {
       expect(
         connectorWithTool(name, declared({ ...write, routes: [route] }))
