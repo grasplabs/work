@@ -124,10 +124,11 @@ const styles = stylex.create({
     animationPlayState: v.play,
     willChange: "transform",
   },
-  // While it works the words are light and the band full ink, so the sweep is plain to see.
+  // While it works the words are light and the band full ink, so the sweep is plain to see: each
+  // as light as it goes and still reads at 4.5:1 on every ground of every theme.
   running: {
     color: {
-      default: `color-mix(in oklab, ${colors.foreground} 40%, transparent)`,
+      default: `light-dark(color-mix(in oklab, ${colors.foreground} 65%, transparent), color-mix(in oklab, ${colors.foreground} 55%, transparent))`,
       [media.reducedMotion]: colors.mutedForeground,
       [media.forcedColors]: "CanvasText",
     },
