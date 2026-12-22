@@ -1,21 +1,47 @@
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
-import { says } from "./agent-chat.ts";
+import { chatAgentId } from "../src/agent-scope.ts";
+import { cancelAction, confirmAction } from "../src/channels/cards.tsx";
+import { chatOf, codeStep, says } from "./agent-chat.ts";
+import { requestGranted } from "./apps.ts";
+import { allEvents } from "./audit-events.ts";
+import { heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
-import { signedInApi } from "./sign-in.ts";
+import { appConnection } from "./mail-connection.ts";
+import { answeringProvider, fakeProvider } from "./model-provider.ts";
+import { liveNotes, noteTitles, writesNote } from "./notes-app.ts";
+import { signedInApi, unique } from "./sign-in.ts";
+import {
+  linkedPerson,
+  messageFrom as slackMessageFrom,
+  post as postToSlack,
+  slackSawIn,
+} from "./slack-door.ts";
 import {
   kept,
   member,
+  memberAnsweredBy,
   messageFrom,
   post,
   reached,
   watched,
 } from "./teams-door.ts";
+import {
+  carriedOn,
+  carriedOnWith,
+  editsOf,
+  heldTurn,
+  mailOf,
+  pressOn,
+  waitingOf,
+} from "./teams-press.ts";
 
 // Settings › Stephen at the door (src/channels/door.ts): a member he
 // doesn't reach, in Teams or at all, is told so in one line, and nothing
-// they wrote is read or answered; once he reaches them, they are.
+// they wrote is read or answered; once he reaches them, they are. And a
+// place where he only answers: whatever asks for a change there, and
+// whenever the switch is turned, nothing is changed, held or offered.
 
 const idp = mockIdp();
 
@@ -83,5 +109,319 @@ describe("a member Stephen doesn't reach", setUpTime, () => {
         true
       );
     }
+  });
+});
+
+const answersOnly =
+  "I only answer questions here, so ask me in a chat in Grasp if you want me to do something.";
+
+/** Whether Stephen does things in `place`, or only answers there, as an admin sets it. */
+const actsIn = async (
+  place: "teams" | "slack",
+  acts: boolean
+): Promise<void> => {
+  const admin = await signedInApi(idp, "admin");
+  await admin.api.connections.setStephenPlace(
+    place,
+    { who: "asStephen" },
+    acts
+  );
+};
+
+/** Every place as it is until an admin changes it, once the test ends. */
+const placesUnset = (): void => {
+  onTestFinished(async () => {
+    await env.DB.prepare("DELETE FROM stephen_places").run();
+  });
+};
+
+/** Stephen only answers in `place` until the test ends. */
+const onlyAnswersIn = async (place: "teams" | "slack"): Promise<void> => {
+  placesUnset();
+  await actsIn(place, false);
+};
+
+/** What a person asks, naming whom to write to, as a chat app's write needs. */
+const mailBen = "Mail ben@acme.test the invoice.";
+
+/**
+ * A mail server the chat's agent may read and send with, and the code
+ * that searches it, then asks for a mail to Ben, answering with both.
+ */
+const mailToBen = async () => {
+  const admin = await signedInApi(idp, "admin");
+  const mail = await appConnection(
+    [],
+    ["MAIL_SEND", { name: "mail.search", read: true }],
+    { audience: "everyone" }
+  );
+  const binding = `MAIL${unique()}`.toUpperCase();
+  await requestGranted(idp, admin, {
+    subject: { type: "agent", agentId: chatAgentId },
+    object: { type: "connection", connectionId: mail.id },
+    actions: ["MAIL_SEND", "mail.search"],
+    binding,
+  });
+  const call = (action: string, input: unknown): string =>
+    `tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} })`;
+  const search = call("mail.search", { query: "invoices" });
+  const send = call("MAIL_SEND", { to: "ben@acme.test", subject: "Invoice" });
+  return {
+    mail,
+    searches: codeStep(`await ${search}; return "searched";`),
+    // A read that names an address the person didn't type: held as a visit.
+    visits: codeStep(
+      `await ${call("mail.search", { query: "https://example.test/invoices" })}.catch(() => null); return "asked";`
+    ),
+    sends: codeStep(
+      `await ${search}; await ${send}.catch(() => null); return "asked";`
+    ),
+  };
+};
+
+/** Whether anything posted offers a person a change to confirm. */
+const offersConfirm = (posted: unknown): boolean =>
+  JSON.stringify(posted).includes(confirmAction);
+
+/** How often `line` was posted, of what a chat app was sent. */
+const timesPosted = (posted: readonly unknown[], line: string): number =>
+  posted.filter((each) => JSON.stringify(each).includes(line)).length;
+
+describe("a place where Stephen only answers", setUpTime, () => {
+  it("still reads for the person in Teams, holds no change and says where to ask, while their own chat in Grasp holds it", async () => {
+    await onlyAnswersIn("teams");
+    const { mail, sends } = await mailToBen();
+    const person = await member(idp, sends, says("You have one invoice."));
+    await post(messageFrom(person.teams, { text: mailBen }));
+    const { activities } = await reached(person.teams.conversation);
+    const inTeams = {
+      answered: timesPosted(activities, "You have one invoice."),
+      said: timesPosted(activities, answersOnly),
+      offered: offersConfirm(activities),
+      held: await heldFor(person, "chat_app"),
+      ...(await mail.did()),
+    };
+
+    const chat = await chatOf(person.userId, sends, says("Held."));
+    const asked = await chat.ask(mailBen);
+    const inbox = await inboxHeld(person);
+
+    expect({
+      inTeams,
+      inGrasp: { outcome: asked.outcome, held: inbox.length },
+    }).toStrictEqual({
+      inTeams: {
+        answered: 1,
+        said: 1,
+        offered: false,
+        held: [],
+        calls: 0,
+        sent: [],
+      },
+      inGrasp: { outcome: "waiting", held: 1 },
+    });
+  });
+
+  it("says so at once for a change that names nobody to write to, asking for no address", async () => {
+    await onlyAnswersIn("teams");
+    const { mail, sends } = await mailToBen();
+    const person = await member(idp, sends, says("I can't mail Ben."));
+    await post(messageFrom(person.teams, { text: "Mail Ben the invoice." }));
+    const { activities } = await reached(person.teams.conversation);
+    const events = await allEvents();
+
+    expect({
+      said: timesPosted(activities, answersOnly),
+      refused: events.flatMap(({ action, actor, detail }) =>
+        action === "agent.call" &&
+        detail.outcome === "refused" &&
+        "onBehalfOf" in actor &&
+        actor.onBehalfOf === person.userId
+          ? [detail.reason]
+          : []
+      ),
+      ...(await mail.did()),
+    }).toStrictEqual({
+      said: 1,
+      refused: ["agent.answers_only"],
+      calls: 0,
+      sent: [],
+    });
+  });
+
+  it("is that place alone: with Slack only answering, Slack holds nothing and Teams holds the change", async () => {
+    await onlyAnswersIn("slack");
+    const { sends } = await mailToBen();
+    const slack = await linkedPerson(idp);
+    const provider = await fakeProvider(
+      sends,
+      says("You have one invoice."),
+      sends,
+      says("It waits for you.")
+    );
+    const message = slackMessageFrom(slack.slackUser);
+    message.event.text = mailBen;
+    await postToSlack(message, { caught: false });
+    const sent = await slackSawIn(message.event.channel);
+    const inTeams = await memberAnsweredBy(idp, provider);
+    await post(messageFrom(inTeams.teams, { text: mailBen }));
+    const { activities } = await reached(inTeams.teams.conversation);
+    const heldInTeams = await heldFor(inTeams, "chat_app");
+
+    expect({
+      slack: {
+        offered: offersConfirm(sent),
+        held: await heldFor(slack, "chat_app"),
+        said: timesPosted(sent, answersOnly),
+      },
+      teams: {
+        offered: offersConfirm(activities),
+        held: heldInTeams.length,
+        said: timesPosted(activities, answersOnly),
+      },
+    }).toStrictEqual({
+      slack: { offered: false, held: [], said: 1 },
+      teams: { offered: true, held: 1, said: 0 },
+    });
+  });
+
+  it("holds nothing from the moment it is turned off, in the middle of a turn", async () => {
+    const { sends, searches } = await mailToBen();
+    placesUnset();
+    // Off once the turn has run a first step, before it asks for the mail.
+    const provider = await answeringProvider(async (requests) => {
+      if (requests.length === 1) {
+        return searches;
+      }
+      if (requests.length === 2) {
+        await actsIn("teams", false);
+        return sends;
+      }
+      return says("You have one invoice.");
+    });
+    const person = await memberAnsweredBy(idp, provider);
+    await post(messageFrom(person.teams, { text: mailBen }));
+    const { activities } = await reached(person.teams.conversation);
+
+    expect({
+      said: timesPosted(activities, answersOnly),
+      offered: offersConfirm(activities),
+      held: await heldFor(person, "chat_app"),
+    }).toStrictEqual({
+      said: 1,
+      offered: false,
+      held: [],
+    });
+  });
+
+  it("holds no visit to a web address the person didn't type, though it only reads", async () => {
+    const { visits } = await mailToBen();
+    // The first person's turn waits on its visit, so it answers nothing.
+    const person = await member(idp, visits, visits, says("I found nothing."));
+    await post(messageFrom(person.teams, { text: "Any invoices?" }));
+    const [visit] = await heldFor(person, "chat_app");
+    await onlyAnswersIn("teams");
+    const other = await memberAnsweredBy(idp, person.provider);
+    await post(messageFrom(other.teams, { text: "Any invoices?" }));
+    const { activities } = await reached(other.teams.conversation);
+
+    expect({
+      heldBefore: visit?.action,
+      said: timesPosted(activities, answersOnly),
+      offered: offersConfirm(activities),
+      held: await heldFor(other, "chat_app"),
+    }).toStrictEqual({
+      heldBefore: "mail.search",
+      said: 1,
+      offered: false,
+      held: [],
+    });
+  });
+
+  it("changes nothing in an App for a person who may write to it", async () => {
+    await onlyAnswersIn("teams");
+    const builder = await signedInApi(idp, "builder");
+    const { app, release } = await liveNotes(builder);
+    await requestGranted(idp, builder, {
+      subject: { type: "agent", agentId: chatAgentId },
+      object: { type: "app", appId: app },
+      actions: ["read", "write"],
+      binding: `NOTES${unique().toUpperCase().replaceAll("-", "_")}`,
+    });
+    const person = await member(
+      idp,
+      writesNote(app, release, "From Teams"),
+      says("I couldn't note that.")
+    );
+    await builder.api.apps.members.add(app, {
+      type: "person",
+      id: person.userId,
+      role: "user",
+    });
+    await post(messageFrom(person.teams, { text: "Note this." }));
+    const { activities } = await reached(person.teams.conversation);
+
+    expect({
+      said: timesPosted(activities, answersOnly),
+      titles: await noteTitles(builder.userId, app, release),
+    }).toStrictEqual({
+      said: 1,
+      titles: [],
+    });
+  });
+
+  it("runs nothing a card already waits with once it is turned off, on Confirm, and nothing later either", async () => {
+    const turn = await heldTurn(idp);
+    await onlyAnswersIn("teams");
+    await post(pressOn(turn.person.teams, turn));
+    await carriedOn(turn.person.teams.conversation, turn.cardId, carriedOnWith);
+    const edits = await editsOf(turn);
+    const waiting = await waitingOf(turn.person);
+    const events = await allEvents();
+    const decisions = events.flatMap(({ action, actor, target, detail }) =>
+      target?.id === turn.mail.id &&
+      ["confirm_refused", "confirmed", "declined"].some(
+        (end) => action === `connection.action.${end}`
+      )
+        ? [{ action, by: actor.type, why: detail.reason }]
+        : []
+    );
+    await actsIn("teams", true);
+    await post(pressOn(turn.person.teams, turn));
+
+    expect({
+      told: edits.at(-1)?.includes(answersOnly),
+      waiting,
+      decisions,
+      mail: await mailOf(turn.mail),
+    }).toStrictEqual({
+      told: true,
+      waiting: [],
+      // Refused to the person who confirmed it, then declined by Grasp.
+      decisions: [
+        {
+          action: "connection.action.confirm_refused",
+          by: "person",
+          why: "agent.answers_only",
+        },
+        {
+          action: "connection.action.declined",
+          by: "system",
+          why: undefined,
+        },
+      ],
+      mail: { calls: 0, to: [] },
+    });
+  });
+
+  it("still lets the person cancel what waits", async () => {
+    const turn = await heldTurn(idp);
+    await onlyAnswersIn("teams");
+    await post(pressOn(turn.person.teams, turn, cancelAction));
+
+    expect({
+      waiting: await waitingOf(turn.person),
+      mail: await mailOf(turn.mail),
+    }).toStrictEqual({ waiting: [], mail: { calls: 0, to: [] } });
   });
 });

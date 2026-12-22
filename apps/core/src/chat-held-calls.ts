@@ -1,5 +1,6 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
+import type { ChatChannel } from "@grasp-os/shared/chat";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { and, asc, count, desc, eq, gt, lte, or } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
@@ -16,13 +17,15 @@ import { heldStartMs } from "./held-starts.ts";
 /**
  * How a write a chat's agent had held for its person ended: `edited` is
  * carried out with texts they changed on its card first; `skipped` is
- * declined unrun as an earlier write on its chat app card failed.
+ * declined unrun as an earlier write on its chat app card failed;
+ * `answersOnly` as Stephen only answers in the chat app it was confirmed in.
  */
 export type HeldOutcome =
   | "confirmed"
   | "edited"
   | "declined"
   | "skipped"
+  | "answersOnly"
   | "expired"
   | "unknown"
   | "failed";
@@ -68,9 +71,16 @@ export const heldOutcomes: Record<
     "The person declined it: it was not carried out and won't be. Don't ask for it again unless they say so.",
   skipped:
     "It was not carried out: an earlier change on its card didn't work, so nothing after it ran. Don't ask for it again unless the person says so.",
+  answersOnly:
+    "It was not carried out: in this chat app you only answer questions. Don't ask for it again here.",
   failed:
     "The person confirmed it, but carrying it out failed, so it may not have been done. It no longer waits for them; don't ask for it again unless they say so.",
 };
+
+/** A decision on a held App call (`ChatHeldCalls.decide`). */
+export type HeldAppCallDecision =
+  | { confirm: true; requestHash: string }
+  | { confirm: false; refused?: { reason: string; via: ChatChannel } };
 
 /** How a held App call that no longer waits ended. */
 export type HeldAppCallEnd = Exclude<
@@ -224,13 +234,14 @@ export class ChatHeldCalls {
   /**
    * Decides `person`'s hold `id` once, while it waits, and, to confirm
    * it, only for request `requestHash`: emptied in the same write, with
-   * the person's decision recorded through `record`. The hold as it was
-   * held; `undefined` for any other.
+   * the decision recorded through `record`: the person's, or, with
+   * `refused`, core's own decline of what they confirmed, with why and in
+   * which chat app. The hold as it was held; `undefined` for any other.
    */
   decide(
     person: { userId: string; staff: boolean },
     id: string,
-    decision: { confirm: true; requestHash: string } | { confirm: false },
+    decision: HeldAppCallDecision,
     record: (entry: AuditEntry) => void
   ): HeldAppCallRow | undefined {
     const row = this.#db
@@ -259,9 +270,10 @@ export class ChatHeldCalls {
       .where(eq(heldAppCalls.id, row.id))
       .run();
     const { workspaceId, chatId } = this.#chat();
-    // The person's decision, recorded before anything runs of it.
+    const refused = decision.confirm ? undefined : decision.refused;
+    // The decision, recorded before anything runs of it.
     record({
-      actor: actorOf(person),
+      actor: refused === undefined ? actorOf(person) : { type: "system" },
       action: decision.confirm
         ? "chat.app_call.confirmed"
         : "chat.app_call.declined",
@@ -271,6 +283,7 @@ export class ChatHeldCalls {
         chat: chatId,
         held: row.id,
         kind: row.kind,
+        ...refused,
       },
     });
     return rowOf(this.#chat(), row);

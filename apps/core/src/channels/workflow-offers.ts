@@ -9,7 +9,7 @@ import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { chatAuthority, chatContext } from "../agent-scope.ts";
+import { admitEffect, chatAuthority, chatContext } from "../agent-scope.ts";
 import type { AgentScope } from "../agent-scope.ts";
 import { readableWorkflows } from "../app-provenance.ts";
 import type { Member } from "../auth/identity.ts";
@@ -20,6 +20,7 @@ import { chatWorkflowOffers, workflowResources } from "../db/core/schema.ts";
 import { notNullFailed } from "../db/d1.ts";
 import { conversation } from "../durable-objects.ts";
 import { readableSources } from "../history-access.ts";
+import { actsAsItRuns, requireActs } from "../stephen-reach.ts";
 import { requireWorkContext } from "../work-contexts.ts";
 import { requireWorkflowRole } from "../workflow-resources.ts";
 import {
@@ -52,6 +53,11 @@ import type { ChannelLocale, LineName } from "./words.ts";
 //   theirs, admitted as any start of theirs is (workflow-starts.ts): their
 //   role in the workflow, read then, the live version's contract, its
 //   bindings.
+// - A chat app where Settings › Stephen has him only answer: nothing is
+//   offered there (`admitEffect`), no card is posted for an offer made just
+//   before (`postOffers`), and a press on a card from before is refused, as
+//   each start is decided (`requireActs`) and in the statement
+//   that admits it (`actsAsItRuns`).
 // - Someone else pressing the card (it was forwarded, or a group saw it):
 //   the press is the offer's person's only; anyone else gets a line and
 //   starts nothing. The door names who pressed by the platform's verified
@@ -197,6 +203,7 @@ export const offerStart = async (
       throw workflowResourceErrors.create("workflow.start_denied");
     }
   }
+  await admitEffect(env, scope);
   const now = Date.now();
   try {
     await drizzle(env.DB)
@@ -224,17 +231,22 @@ export const offerStart = async (
 
 /**
  * Posts in `thread` a card for each offer chat `chat`'s turns made that
- * none was posted for yet, each once.
+ * none was posted for yet, each once. Refused (`agent.answers_only`) when
+ * there are any and Stephen only answers `userId` there by now: taken
+ * first, so none of them is posted later either.
  */
 export const postOffers = async (
   env: Env,
   thread: Pick<Conversation, "post">,
   {
     chat,
+    userId,
     requestId,
     platform,
   }: {
     chat: ChatRef;
+    /** Whose turns made them. */
+    userId: string;
     requestId: string | null;
     /** Where it is posted, whose link and mention syntax is made inert. */
     platform: string;
@@ -254,6 +266,9 @@ export const postOffers = async (
       )
     )
     .returning();
+  if (offers.length > 0) {
+    await requireActs(env, userId, platform);
+  }
   // Kept with the request whose answer posts them, so a press is its.
   await keepCardsOf(
     env,
@@ -298,6 +313,7 @@ export type PressLine = Extract<
   | "startNotNow"
   | "notYours"
   | "alreadyAnswered"
+  | "answersOnly"
 >;
 
 /**
@@ -368,27 +384,27 @@ export const pressOffer = async (
     }
     // The version live as it is admitted, which the start checks the
     // input against; decided again while a decision goes stale.
-    const start = await decidedAgain(
-      async (lastDecision) =>
-        await startWorkflow(
-          env,
-          {
-            type: "person",
-            person: actingIn(person, press.platform),
-            offer: { ...chatRefOf(offer), id: offer.id },
-          },
-          offer.workflowId,
-          {
-            args: z.json().parse(JSON.parse(offer.input)),
-            key: `chat-offer-${offer.id}`,
-          },
-          stillAskable(offer.workflowId),
-          undefined,
-          undefined,
-          undefined,
-          lastDecision
-        )
-    );
+    const start = await decidedAgain(async (lastDecision) => {
+      await requireActs(env, person.userId, press.platform);
+      return await startWorkflow(
+        env,
+        {
+          type: "person",
+          person: actingIn(person, press.platform),
+          offer: { ...chatRefOf(offer), id: offer.id },
+        },
+        offer.workflowId,
+        {
+          args: z.json().parse(JSON.parse(offer.input)),
+          key: `chat-offer-${offer.id}`,
+        },
+        sql`${stillAskable(offer.workflowId)} AND ${actsAsItRuns(press.platform)}`,
+        undefined,
+        undefined,
+        undefined,
+        lastDecision
+      );
+    });
     await db
       .update(chatWorkflowOffers)
       .set({ startId: start.id, runId: start.runId })
@@ -433,6 +449,9 @@ export const pressOffer = async (
       workflowId: offer.workflowId,
       started: false,
     });
+    if (agentErrors.codeOf(error) === "agent.answers_only") {
+      return { line: "answersOnly" };
+    }
     return {
       line: "startRefused",
       workflow,

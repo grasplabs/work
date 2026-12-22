@@ -278,7 +278,9 @@ export class AppsApi extends RunApi {
                 if (!grantsAppAction(appId, action)(now)) {
                   throw readDenied(action);
                 }
-                await admitEffect(this.env, scope);
+                await admitEffect(this.env, scope, {
+                  reads: action === "read",
+                });
               },
               // On-prem, a child of the calling run's sandbox session: never
               // waiting for a process the run holds while it waits for it.

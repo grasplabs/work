@@ -1,7 +1,7 @@
 import { personalBrainOf } from "@grasp-os/brain/contract";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import {
   tagged,
@@ -29,7 +29,7 @@ import { mockIdp } from "./idp.ts";
 import { answeringProvider, connectModels } from "./model-provider.ts";
 import type { FakeProvider } from "./model-provider.ts";
 import { withRecallClock } from "./recall-clock.ts";
-import { unique } from "./sign-in.ts";
+import { signedInApi, unique } from "./sign-in.ts";
 import {
   failsOnce,
   handOver,
@@ -276,6 +276,32 @@ describe("the agent remembering in a person's Teams direct message", () => {
         recalledInDirect: true,
         recalledInGrasp: true,
       });
+    }
+  );
+
+  it(
+    "goes on where Stephen only answers: it is kept for them alone, with its notice",
+    slow,
+    async () => {
+      const admin = await signedInApi(idp, "admin");
+      onTestFinished(async () => {
+        await env.DB.prepare("DELETE FROM stephen_places").run();
+      });
+      await admin.api.connections.setStephenPlace(
+        "teams",
+        { who: "asStephen" },
+        false
+      );
+      const depot = `d${unique()}`;
+      const { said, statement, saves } = depotSaid(depot, marker());
+      const ann = await member(idp, saves, checked(true), says("Noted."));
+      await post(messageFrom(ann.teams, { text: said }));
+      const { card } = await noticeIn(ann.teams.conversation);
+
+      expect({
+        kept: await keptFor(ann.userId, `Depot ${depot}`),
+        notice: card.includes(statement),
+      }).toStrictEqual({ kept: [statement], notice: true });
     }
   );
 

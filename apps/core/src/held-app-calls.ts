@@ -27,6 +27,7 @@ import {
   channelWorkspaceId,
   personalWorkspaceId,
 } from "./personal-workspace.ts";
+import { requireActs } from "./stephen-reach.ts";
 import { requireWorkContext } from "./work-contexts.ts";
 
 // Writes to an App that a chat's agent asked for after its chat used
@@ -53,7 +54,9 @@ import { requireWorkContext } from "./work-contexts.ts";
 //   agent's grant and the person's role in the App as the call would, so a
 //   write that couldn't run is refused at once; confirming checks both
 //   again before the call, and the grant again before every protected
-//   step of it (`stillAllowed`).
+//   step of it (`stillAllowed`). So is, on a chat app's card, whether
+//   Stephen does things there (stephen-reach.ts `requireActs`), first
+//   before the hold is taken: refused then, it still waits.
 // - A hold waiting for ever, or keeping what it would send: it lapses
 //   after a day (`heldStartMs`, as a held start does), and whenever the
 //   chat's holds are next read its request is emptied, its end recorded
@@ -248,6 +251,10 @@ const runConfirmed = async (
   const app = appIdSchema.parse(row.appId);
   const authority = chatAuthority(scope);
   const requireGrant = async () => {
+    // Confirmed in a chat app: only while Stephen does things there.
+    if (via !== "web") {
+      await requireActs(env, person.userId, via);
+    }
     if (
       !grantsAppAction(app, "write")(await grantedPermissions(env, authority))
     ) {
@@ -296,7 +303,9 @@ const runConfirmed = async (
 /**
  * Confirms held App call `id` of `identity`'s chat `chatId`, through the
  * channel it came through (`via`), for exactly the request whose SHA-256
- * is `requestHash`, and runs it, once. Throws `agent.held_call_not_found`
+ * is `requestHash`, and runs it, once. Throws `agent.answers_only`, the
+ * call still waiting, in a chat app where Stephen only answers,
+ * `agent.held_call_not_found`
  * for one that doesn't wait for them so, and the call's refusal or failure
  * as it came; the chat's agent is told how it ended.
  */
@@ -308,6 +317,9 @@ export const confirmHeldAppCall = async (
   requestHash: string
 ): Promise<void> => {
   const person = await memberNow(env, identity);
+  if (via !== "web") {
+    await requireActs(env, person.userId, via);
+  }
   const chat = ownChat(env, person.userId, chatId, via);
   const row = await chat.decideHeldAppCall(
     { userId: person.userId, staff: person.staff },
@@ -345,7 +357,8 @@ export const confirmHeldAppCall = async (
  * Declines held App call `id` of `identity`'s chat `chatId`, through the
  * channel it came through (`via`): it never runs. Its agent is told it was
  * declined, or `skipped`, left unrun as an earlier write on its chat app
- * card failed. Throws `agent.held_call_not_found` for one that doesn't wait
+ * card failed, or `answersOnly`, as Stephen only answers there, recorded as
+ * the system's. Throws `agent.held_call_not_found` for one that doesn't wait
  * for them.
  */
 export const declineHeldAppCall = async (
@@ -353,14 +366,19 @@ export const declineHeldAppCall = async (
   identity: Pick<Identity, "userId" | "staff">,
   { chatId, via }: { chatId: string; via: ChatChannel },
   id: string,
-  outcome: "declined" | "skipped" = "declined"
+  outcome: "declined" | "skipped" | "answersOnly" = "declined"
 ): Promise<void> => {
   const chat = ownChat(env, identity.userId, chatId, via);
   const row = await chat.decideHeldAppCall(
     { userId: identity.userId, staff: identity.staff },
     via,
     id,
-    { confirm: false },
+    {
+      confirm: false,
+      ...(outcome === "answersOnly"
+        ? { refused: { reason: "agent.answers_only", via } }
+        : {}),
+    },
     Date.now()
   );
   await chat.heldAppCallDecided(identity.userId, row, outcome);

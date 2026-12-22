@@ -85,7 +85,7 @@ export interface StephenReach {
   teams: { teamId: string; name: string }[];
 }
 
-/** What Stephen does for one person in one place, as the door asks it. */
+/** What Stephen does for one person in one place, as Settings › Stephen has it now. */
 export interface StephenFor {
   /** Whether he answers them there at all. */
   reaches: boolean;

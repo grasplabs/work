@@ -80,6 +80,7 @@ import {
   maxHeldFunctionChars,
 } from "./chat-held-calls.ts";
 import type {
+  HeldAppCallDecision,
   HeldAppCallInput,
   HeldAppCallRow,
   HeldAppCallEnd,
@@ -933,7 +934,7 @@ export class AgentConversation {
     person: { userId: string; staff: boolean },
     via: ChatChannel,
     id: string,
-    decision: { confirm: true; requestHash: string } | { confirm: false },
+    decision: HeldAppCallDecision,
     now: number
   ): Promise<HeldAppCallRow> {
     await this.ownedBy(person.userId, via);

@@ -1,6 +1,6 @@
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
@@ -1175,6 +1175,54 @@ describe("a held write to an App in Teams", () => {
         waiting: [],
         ended: true,
         decisions: ["chat.app_call.confirmed", "chat.app_call.ended"],
+      });
+    }
+  );
+
+  it(
+    "is never written once Stephen only answers in Teams, and no longer waits after Confirm there",
+    slow,
+    async () => {
+      const held = await heldInTeams();
+      const admin = await signedInApi(idp, "admin");
+      onTestFinished(async () => {
+        await env.DB.prepare("DELETE FROM stephen_places").run();
+      });
+      await admin.api.connections.setStephenPlace(
+        "teams",
+        { who: "asStephen" },
+        false
+      );
+      await post(pressOn(held));
+      const edits = await editsOf(held);
+
+      const decisions = await decisionsOn(held.app, 1);
+      const logged = await allEvents();
+      const decided = logged.find(
+        ({ action, target }) =>
+          action === "chat.app_call.declined" && target?.id === held.app
+      );
+      expect({
+        titles: await held.titles(),
+        waiting: await held.waiting(),
+        told: edits
+          .at(-1)
+          ?.includes(
+            "I only answer questions here, so ask me in a chat in Grasp if you want me to do something."
+          ),
+        decisions,
+        // Grasp's own decline, not the person's: they had confirmed it.
+        by: decided?.actor.type,
+        why: decided?.detail.reason,
+        where: decided?.detail.via,
+      }).toStrictEqual({
+        titles: [],
+        waiting: [],
+        told: true,
+        decisions: ["chat.app_call.declined"],
+        by: "system",
+        why: "agent.answers_only",
+        where: "teams",
       });
     }
   );

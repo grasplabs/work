@@ -71,6 +71,17 @@ const lines = {
     fr: "Votre entreprise ne m’a pas encore activé pour vous. Si vous souhaitez m’utiliser, contactez votre administrateur.",
     es: "Tu empresa todavía no me ha activado para ti. Si quieres usarme, pregunta a tu administrador.",
   },
+  /**
+   * Someone who asked for something to be done, or pressed a card for it,
+   * where Settings › Stephen lets him only answer.
+   */
+  answersOnly: {
+    en: "I only answer questions here, so ask me in a chat in Grasp if you want me to do something.",
+    nl: "Ik beantwoord hier alleen vragen, dus vraag het me in een chat in Grasp als je wilt dat ik iets doe.",
+    de: "Ich beantworte hier nur Fragen: Wenn ich etwas für Sie tun soll, bitten Sie mich in einem Chat in Grasp darum.",
+    fr: "Ici, je réponds seulement aux questions : si vous voulez que je fasse quelque chose, demandez-le-moi dans un chat dans Grasp.",
+    es: "Aquí solo respondo preguntas, así que pídemelo en un chat de Grasp si quieres que haga algo.",
+  },
   /** Someone whose account the chat app doesn't say the address of, so no link can be sent. */
   cantLinkYet: {
     en: "I can't link your account to Grasp yet. Ask your admin for help.",

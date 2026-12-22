@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { memberOf } from "../src/auth/identity.ts";
@@ -377,6 +377,94 @@ describe("a workflow its owner lets people ask for", setUpTime, () => {
       said: `I couldn't start ${workflow.name}. It may have changed, or who can start it may have. Ask me again to try once more.`,
       runs: [],
     });
+  });
+
+  it("is not offered where Stephen only answers, and a card from before starts nothing there", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const ann = await member(
+      idp,
+      offersFirst,
+      says("There's a card for it."),
+      offersFirst,
+      says("I can't start that.")
+    );
+    const workflow = await sharedWorkflow(await owner(), ann.userId, true);
+    await post(messageFrom(ann.teams, { text: "Run the greeting for Ada" }));
+    const [offer = ""] = await offersIn(ann.teams.conversation);
+    onTestFinished(async () => {
+      await env.DB.prepare("DELETE FROM stephen_places").run();
+    });
+    await admin.api.connections.setStephenPlace(
+      "teams",
+      { who: "asStephen" },
+      false
+    );
+
+    await post(pressStart(ann.teams, offer));
+    const { lines: pressed } = await reached(ann.teams.conversation);
+    await post(messageFrom(ann.teams, { text: "Run the greeting for Ada" }));
+    const { lines: after } = await reached(ann.teams.conversation);
+
+    const answersOnly =
+      "I only answer questions here, so ask me in a chat in Grasp if you want me to do something.";
+    expect({
+      pressed: pressed.at(-1),
+      asked: after.filter((line) => line === answersOnly).length,
+      offers: await offersIn(ann.teams.conversation),
+      runs: await runsOf(workflow.id),
+    }).toStrictEqual({
+      pressed: answersOnly,
+      // Once on the press, once under the answer.
+      asked: 2,
+      offers: [offer],
+      runs: [],
+    });
+  });
+
+  it("posts no card for an offer made just before Stephen only answers there, then or later", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const acts = async (on: boolean) => {
+      await admin.api.connections.setStephenPlace(
+        "teams",
+        { who: "asStephen" },
+        on
+      );
+    };
+    onTestFinished(async () => {
+      await env.DB.prepare("DELETE FROM stephen_places").run();
+    });
+    // Off once the turn has made its offer, before it answers.
+    const provider = await answeringProvider(async (requests) => {
+      if (requests.length === 1) {
+        return offersFirst;
+      }
+      if (requests.length === 2) {
+        await acts(false);
+      }
+      return says("That's all.");
+    });
+    const ann = await memberAnsweredBy(idp, provider);
+    await sharedWorkflow(await owner(), ann.userId, true);
+    await post(messageFrom(ann.teams, { text: "Run the greeting for Ada" }));
+    const { lines } = await reached(ann.teams.conversation);
+    const [made] = await env.DB.prepare(
+      "SELECT count(*) AS offers FROM chat_workflow_offers WHERE user_id = ?"
+    )
+      .bind(ann.userId)
+      .all<{ offers: number }>()
+      .then(({ results }) => results);
+    await acts(true);
+    await post(messageFrom(ann.teams, { text: "Anything else?" }));
+
+    expect({
+      made,
+      said: lines.filter(
+        (line) =>
+          line ===
+          "I only answer questions here, so ask me in a chat in Grasp if you want me to do something."
+      ).length,
+      cards: await offersIn(ann.teams.conversation),
+    }).toStrictEqual({ made: { offers: 1 }, said: 1, cards: [] });
   });
 
   it("starts the version live as it is pressed, one published since it was offered too", async () => {

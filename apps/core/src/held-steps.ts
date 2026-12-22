@@ -62,16 +62,26 @@ const expired = (id: string, action: string): HeldAnswer => ({
     "it waited past the end of the company's day, so it ended: ask for it afresh, with today's values, if it is still wanted",
 });
 
+/** Why a call that connect says was declined was not run, by what it told the chat. */
+const declinedWords: Partial<Record<HeldOutcome, string>> = {
+  skipped: "not run: an earlier change on its card didn't work",
+  answersOnly: "not run: in this chat app you only answer questions",
+};
+
 /**
- * The answer of a call its person declined; or, `skipped`, one declined
- * unrun as an earlier change on its chat app card didn't work.
+ * The answer of a call its person declined; or, as connect `told` the
+ * chat, one its chat app card left unrun (`declinedWords`).
  */
-const declined = (id: string, action: string, skipped = false): HeldAnswer => ({
+const declined = (
+  id: string,
+  action: string,
+  told?: HeldOutcome
+): HeldAnswer => ({
   id,
   action,
-  notRun: skipped
-    ? "not run: an earlier change on its card didn't work"
-    : "the person declined it",
+  notRun:
+    (told === undefined ? undefined : declinedWords[told]) ??
+    "the person declined it",
 });
 
 /**
@@ -138,7 +148,7 @@ export interface HeldKept {
 const toldState = (
   told: HeldOutcome | undefined
 ): HeldCall["state"] | undefined => {
-  if (told === "declined" || told === "skipped") {
+  if (told === "declined" || told === "skipped" || told === "answersOnly") {
     return "declined";
   }
   if (told === "expired") {
@@ -196,7 +206,7 @@ const unreadAnswer = (
     return askAgain(now);
   }
   if (state === "declined") {
-    return { answer: declined(id, action, told === "skipped") };
+    return { answer: declined(id, action, told) };
   }
   // Dropped before it went out (its connection disconnected, its tool
   // taken away), as connect says why (pending.ts `declinedAs`): only one
@@ -308,7 +318,7 @@ export const connectionAnswer = async (
   }
   const answer =
     outcome.state === "declined"
-      ? declined(id, action, told === "skipped")
+      ? declined(id, action, told)
       : answerOf(id, action, outcome, told);
   // Only what the call itself answered rests on what it read.
   const answered =
@@ -325,6 +335,7 @@ const toldOutcomes = [
   "edited",
   "declined",
   "skipped",
+  "answersOnly",
   "expired",
   "unknown",
   "failed",

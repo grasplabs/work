@@ -31,6 +31,8 @@ import {
 import { permissions } from "./db/core/schema.ts";
 import { conversation } from "./durable-objects.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
+import { isChannelWorkspace } from "./personal-workspace.ts";
+import { requireActs } from "./stephen-reach.ts";
 
 // What every API of a chat's code (agent-apis.ts) knows of the call: who
 // the agent acts for and where, which code run made it, and whether that
@@ -579,6 +581,17 @@ export const requireOpenRun = async (
   throw refusal;
 };
 
+/**
+ * Whether the chat came through a chat platform, not Grasp's own app: by
+ * its channel, or by whose conversations it is kept with, should its
+ * channel be missing.
+ */
+export const fromChatApp = ({
+  via,
+  workspaceId,
+}: Pick<AgentScope, "via" | "workspaceId">): boolean =>
+  (via !== undefined && via !== "web") || isChannelWorkspace(workspaceId);
+
 /** How a call that threw ended, and why, as the audit log names it. */
 export const endedBy = (
   error: unknown
@@ -591,8 +604,10 @@ export const endedBy = (
  * Admits a write or side effect of a code run as it commits, after its
  * call was let in (`requireOpenRun`): refused once the run has closed,
  * whether it ended, was cancelled, ran out of time or lost a permission
- * meanwhile; and, in the build of an approved plan, once that approval was
- * paused or is over. Counts no call. The slow read of revocations comes
+ * meanwhile; in the build of an approved plan, once that approval was
+ * paused or is over; and, from a chat app, while Stephen only answers
+ * there (stephen-reach.ts `requireActs`), unless the call only `reads`
+ * and is admitted as a write is for its other checks. Counts no call. The slow read of revocations comes
  * first and the chat's own check last, of the lease and the approval at
  * once, right before the effect. A write into the chat's object checks the
  * lease once more in its own transaction.
@@ -608,22 +623,25 @@ export const admitEffect = async (
   scope: AgentScope,
   {
     method,
+    reads = false,
   }: {
     method?: string;
+    reads?: boolean;
   } = {}
 ): Promise<string[]> => {
-  // A turn in Plan mode changes nothing, whatever reached this far.
-  if (scope.plan === true) {
-    const refusal = agentErrors.create("agent.plan_mode_read_only");
-    if (method !== undefined) {
-      await auditToolCall(
-        env,
-        scope,
-        { method },
-        { outcome: "refused", reason: refusal.code }
-      );
+  try {
+    // A turn in Plan mode changes nothing, whatever reached this far.
+    if (scope.plan === true) {
+      throw agentErrors.create("agent.plan_mode_read_only");
     }
-    throw refusal;
+    if (!reads && fromChatApp(scope)) {
+      await requireActs(env, scope.personId, scope.via);
+    }
+  } catch (error) {
+    if (method !== undefined) {
+      await auditToolCall(env, scope, { method }, endedBy(error));
+    }
+    throw error;
   }
   const chat = conversation(env, scope);
   const admitted = async () =>
