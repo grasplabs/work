@@ -176,13 +176,18 @@ const styles = stylex.create({
   // the sidebar's round icon button as it is in the sidebar's head (no
   // ground of its own, the same fill under a pointer). It comes in as the
   // sidebar folds away and goes as it opens, on the fold's own time, so
-  // the hand-over has no pop (at once with reduced motion).
+  // the hand-over has no pop (at once with reduced motion). A finger's
+  // larger button grows evenly round its place, as the frame's does.
   trigger: {
     position: "absolute",
     insetBlockStart: `calc((${size.appShellBar} - ${size.sidebarIconButton}) / 2)`,
     insetInlineStart: `calc(${size.appShellPageInline} + (${size.sidebarIcon} - ${size.sidebarIconButton}) / 2)`,
     zIndex: 1,
     display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: size.sidebarIconButton,
+    height: size.sidebarIconButton,
     transitionProperty: "opacity, visibility",
     transitionDuration: motionVars.sidebarFold,
     transitionTimingFunction: duration.easeDrawer,

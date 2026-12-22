@@ -96,8 +96,14 @@ const styles = stylex.create({
   },
   // On a phone the menu's button is #2503's Menu button, a ghost Button:
   // in the chat button's ink, not the sidebar's greys (site-header.tsx).
+  // Its place is the icon button's as a pointer has it: a finger's larger
+  // one (a coarse pointer) grows evenly round it, so its icon stays level.
   menu: {
     display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: size.sidebarIconButton,
+    height: size.sidebarIconButton,
     "--damsko-sidebar-secondary-foreground": {
       default: null,
       [media.maxSm]: colors.foreground,
