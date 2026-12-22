@@ -1232,6 +1232,10 @@ const styles = stylex.create({
     gridTemplateColumns: "auto minmax(0, 1fr) auto",
     gridTemplateAreas: '"header header header" "start field end"',
     alignItems: "center",
+    // The row, under any header, takes the capsule's whole height but the room over and under it, so
+    // one shorter than that (a voice's, on a touch screen) stands in its middle. A least height on
+    // the card would not do it: a fieldset's grid is not stretched to it.
+    gridTemplateRows: `auto minmax(calc(2 * (${CAPSULE_CORNER} - var(${ROW_ROOM}))), auto)`,
     columnGap: space["2"],
     // A capsule: 32px controls 8px from its edge, 48px tall, as round as it is tall, its ends true
     // half circles (round arcs: a squircle's corner reads boxy at this size). On a touch screen the
@@ -1241,7 +1245,6 @@ const styles = stylex.create({
       default: space["2"],
       [COARSE]: `calc(${space["2"]} - (${size.tapTarget} - ${size.controlSm}) / 2)`,
     },
-    minHeight: `calc(2 * ${CAPSULE_CORNER})`,
     paddingInline: space["2"],
     paddingBlock: `var(${ROW_ROOM})`,
     borderRadius: CAPSULE_CORNER,
@@ -1264,6 +1267,7 @@ const styles = stylex.create({
   compactTall: {
     gridTemplateAreas:
       '"header header header" "field field field" "start . end"',
+    gridTemplateRows: "none",
     // The text a step above the row: each control's touch target reaches the middle between.
     "--tap-room-block": `calc(${space["2"]} / 2)`,
     [ROW_ROOM]: space["2"],

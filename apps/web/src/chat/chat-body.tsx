@@ -77,8 +77,8 @@ import { useWaitingForYou } from "./waiting-for-you.tsx";
 const PHONE = media.maxSm;
 // On a phone the box stands 12px from the window's sides and foot, or as
 // far as the phone keeps clear of its own corners and bar.
-const PHONE_START = `max(${space["3"]}, env(safe-area-inset-left))`;
-const PHONE_END = `max(${space["3"]}, env(safe-area-inset-right))`;
+const PHONE_LEFT = `max(${space["3"]}, env(safe-area-inset-left))`;
+const PHONE_RIGHT = `max(${space["3"]}, env(safe-area-inset-right))`;
 const PHONE_FOOT = `max(${space["3"]}, env(safe-area-inset-bottom))`;
 
 const styles = stylex.create({
@@ -149,8 +149,8 @@ const styles = stylex.create({
     flexDirection: "column",
     flexShrink: 0,
     gap: space["1"],
-    paddingInlineStart: { default: panelFoot.room, [PHONE]: PHONE_START },
-    paddingInlineEnd: { default: panelFoot.room, [PHONE]: PHONE_END },
+    paddingLeft: { default: panelFoot.room, [PHONE]: PHONE_LEFT },
+    paddingRight: { default: panelFoot.room, [PHONE]: PHONE_RIGHT },
     paddingBlockEnd: { default: panelFoot.room, [PHONE]: PHONE_FOOT },
   },
   // In the chat's column (`chatColumn`) the box stands in as far as the
@@ -158,8 +158,8 @@ const styles = stylex.create({
   // edges are the edges of the answers' words and of the person's
   // questions.
   footerInColumn: {
-    paddingInlineStart: { default: space["4"], [PHONE]: PHONE_START },
-    paddingInlineEnd: { default: space["4"], [PHONE]: PHONE_END },
+    paddingLeft: { default: space["4"], [PHONE]: PHONE_LEFT },
+    paddingRight: { default: space["4"], [PHONE]: PHONE_RIGHT },
   },
   // The box as wide as the foot it stands in, as #2503's: full screen and
   // on a chat's page, its column's width, never the box's own most.
@@ -191,7 +191,8 @@ export const chatColumn = stylex.create({
     maxWidth: reading.width,
     marginInline: "auto",
     paddingBlockStart: space["2"],
-    paddingInline: space["4"],
+    // On a phone what stands in it brings its own inset, as on a chat's page.
+    paddingInline: { default: space["4"], [PHONE]: 0 },
   },
 });
 
