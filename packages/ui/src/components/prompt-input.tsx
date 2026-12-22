@@ -480,8 +480,6 @@ export interface PromptInputMenuChipProps {
   children: ReactNode;
   /** Its name, when its words do not say all of it ("Model: Opus 5.5. Change model"). */
   "aria-label"?: string;
-  /** Its words whole, under a resting pointer and on keyboard focus: only while they are cut or folded. */
-  tooltip?: ReactNode;
   /** Layout only. */
   style?: LayoutStyle;
 }
@@ -4525,15 +4523,6 @@ export const PromptInputActionMenuTrigger = ({
   );
 };
 
-/** Whether some of a chip's words are folded away, or run past their room. */
-const isShortened = (chip: HTMLElement | null): boolean =>
-  [...(chip?.querySelectorAll<HTMLElement>("span") ?? [])].some(
-    (part) =>
-      part.textContent !== "" &&
-      (getComputedStyle(part).display === "none" ||
-        part.scrollWidth > part.clientWidth)
-  );
-
 /**
  * A quiet chip in the row that opens its DropdownMenu: what is chosen (the model) by its short name
  * and a small chevron, muted at rest and in ink under the pointer or while its menu is open, on a
@@ -4542,40 +4531,22 @@ const isShortened = (chip: HTMLElement | null): boolean =>
 export const PromptInputMenuChip = ({
   children,
   "aria-label": ariaLabel,
-  tooltip,
   style,
 }: PromptInputMenuChipProps) => {
   const off = usePromptInput()?.disabled ?? false;
-  const words = useRef<HTMLSpanElement>(null);
-  const trigger = (
-    <DropdownMenuTrigger asChild disabled={off} aria-label={ariaLabel}>
-      <Button variant="ghost" size="xs" disabled={off} style={style}>
-        <span ref={words} {...stylex.props(styles.chip)}>
-          {children}
-          <span aria-hidden="true" {...stylex.props(styles.chipChevron)}>
-            <Icon icon={ChevronDownIcon} />
-          </span>
-        </span>
-      </Button>
-    </DropdownMenuTrigger>
-  );
   return (
     // The chip draws the fill in its own round shape, so the Button draws none of its own.
     <span {...stylex.props(styles.chipRoom)}>
-      {tooltip === undefined ? (
-        trigger
-      ) : (
-        <Tooltip
-          onOpenChange={(open, details) => {
-            if (open && !isShortened(words.current)) {
-              details.cancel();
-            }
-          }}
-        >
-          <TooltipTrigger asChild>{trigger}</TooltipTrigger>
-          <TooltipContent>{tooltip}</TooltipContent>
-        </Tooltip>
-      )}
+      <DropdownMenuTrigger asChild disabled={off} aria-label={ariaLabel}>
+        <Button variant="ghost" size="xs" disabled={off} style={style}>
+          <span {...stylex.props(styles.chip)}>
+            {children}
+            <span aria-hidden="true" {...stylex.props(styles.chipChevron)}>
+              <Icon icon={ChevronDownIcon} />
+            </span>
+          </span>
+        </Button>
+      </DropdownMenuTrigger>
     </span>
   );
 };

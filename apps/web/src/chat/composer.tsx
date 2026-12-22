@@ -404,14 +404,13 @@ const ModelPicker = ({
   // which closes nothing itself.
   const [open, setOpen] = useState(false);
   const name = shownModelName(model, models);
-  const thinks = effort !== undefined && levelsOf(efforts, model).length > 0;
   const fold = foldOf(inFooter, crowded);
   return (
     <DropdownMenu onOpenChange={setOpen} open={open}>
       <PromptInputMenuChip
         style={inFooter ? styles.modelChip : undefined}
         aria-label={
-          thinks
+          effort !== undefined && levelsOf(efforts, model).length > 0
             ? t`Model: ${name}, thinking ${select(effort, {
                 low: "low",
                 medium: "medium",
@@ -421,7 +420,6 @@ const ModelPicker = ({
               })}. Change model or thinking`
             : t`Model: ${name}. Change model`
         }
-        tooltip={thinks ? `${name} · ${t(effortNames[effort])}` : name}
       >
         <span {...stylex.props(fold.mark)}>
           <Icon icon={makerMark(makerOf(model)) ?? SparklesIcon} />
