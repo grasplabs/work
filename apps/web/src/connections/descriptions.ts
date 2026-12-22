@@ -996,8 +996,8 @@ export const ownDescriptions: Readonly<
       "Look up market prices, indicators, and fundamentals"
     ),
     aircall: tagline(
-      msg`Look up calls, contacts, and call notes`,
-      "Look up calls, contacts, and call notes"
+      msg`Look up calls, contacts, and call insights`,
+      "Look up calls, contacts, and call insights"
     ),
     "constant-contact": tagline(
       msg`Work with email contacts and campaigns`,
@@ -1008,8 +1008,8 @@ export const ownDescriptions: Readonly<
       "Look up companies, funding, and people"
     ),
     deskbird: tagline(
-      msg`Book desks and see who is in the office`,
-      "Book desks and see who is in the office"
+      msg`Look up desk bookings and how offices are used`,
+      "Look up desk bookings and how offices are used"
     ),
     g2: tagline(
       msg`Read product reviews and buyer intent`,
@@ -1036,8 +1036,8 @@ export const ownDescriptions: Readonly<
       "Look up incidents, on-call schedules, and services"
     ),
     personio: tagline(
-      msg`Look up people, absences, and attendance`,
-      "Look up people, absences, and attendance"
+      msg`Look up people, absences, and teams`,
+      "Look up people, absences, and teams"
     ),
     plausible: tagline(
       msg`Read website traffic statistics`,

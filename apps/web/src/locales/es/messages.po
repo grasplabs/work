@@ -5086,10 +5086,6 @@ msgid "Board goals"
 msgstr "Objetivos del consejo"
 
 #: src/connections/descriptions.ts
-msgid "Book desks and see who is in the office"
-msgstr "Reserva puestos y mira quién está en la oficina"
-
-#: src/connections/descriptions.ts
 msgid "Book meetings and manage event types and availability"
 msgstr "Reserva reuniones y gestiona tipos de evento y disponibilidad"
 
@@ -14100,8 +14096,8 @@ msgid "Look up business metrics across your data sources"
 msgstr "Consulta métricas de negocio de todas tus fuentes de datos"
 
 #: src/connections/descriptions.ts
-msgid "Look up calls, contacts, and call notes"
-msgstr "Consulta llamadas, contactos y notas de llamadas"
+msgid "Look up calls, contacts, and call insights"
+msgstr "Consulta llamadas, contactos y análisis de llamadas"
 
 #: src/connections/descriptions.ts
 msgid "Look up calls, voicemail, and faxes, and send texts"
@@ -14152,6 +14148,10 @@ msgid "Look up current docs for code libraries"
 msgstr "Consulta documentación actualizada de bibliotecas de código"
 
 #: src/connections/descriptions.ts
+msgid "Look up desk bookings and how offices are used"
+msgstr "Consulta reservas de puestos y el uso de las oficinas"
+
+#: src/connections/descriptions.ts
 msgid "Look up goals, reviews, feedback, and absences"
 msgstr "Consulta objetivos, evaluaciones, comentarios y ausencias"
 
@@ -14176,8 +14176,8 @@ msgid "Look up meetings, notes, and call insights"
 msgstr "Consulta reuniones, notas y análisis de llamadas"
 
 #: src/connections/descriptions.ts
-msgid "Look up people, absences, and attendance"
-msgstr "Consulta personas, ausencias y asistencia"
+msgid "Look up people, absences, and teams"
+msgstr "Consulta personas, ausencias y equipos"
 
 #: src/connections/descriptions.ts
 msgid "Look up research studies, results, and transcripts"
