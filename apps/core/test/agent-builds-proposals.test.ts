@@ -232,7 +232,7 @@ export const titles = action({
     });
   });
 
-  it("keeps a members-only recall out of a shared preview’s call arguments", async () => {
+  it("reads members-only recall in builder and ordinary chats, marks privateRead, and allows preview calls without blocking", async () => {
     const topic = `Project ${uniqueWord()}`;
     const marker = uniqueWord();
     const { chat, person } = await setUp(
@@ -255,10 +255,9 @@ export const titles = action({
       readers: { kind: "members" },
     });
     const question = `Who leads ${topic}? Send it the answer.`;
-    // The builder chat never sees the restricted answer and can still use the preview.
     const next = chat.provider.requests.length;
     await chat.ask(question);
-    expect(JSON.stringify(chat.provider.requests[next]?.body)).not.toContain(
+    expect(JSON.stringify(chat.provider.requests[next]?.body)).toContain(
       marker
     );
     const [, allowed] = await codeResults(chat.stub, chat.chat.id);
@@ -267,18 +266,22 @@ export const titles = action({
       answer: "hi",
       testData: true,
     });
-    // An ordinary chat of the same person sees the answer but cannot pass it on.
+    // An ordinary chat of the same person also sees the answer and can run the preview.
     const ordinary = await chatOf(
       person.userId,
       previewEcho(marker),
-      says("That can't be shared.")
+      says("The preview works.")
     );
     await ordinary.ask(question);
     expect(JSON.stringify(ordinary.provider.requests[0]?.body)).toContain(
       marker
     );
-    const [refused] = await codeResults(ordinary.stub, ordinary.chat.id);
-    expect(returned(refused?.text)).toContain("Start a new chat");
+    const [ordinaryResult] = await codeResults(ordinary.stub, ordinary.chat.id);
+    expect(returned(ordinaryResult?.text)).toStrictEqual({
+      ok: true,
+      answer: marker,
+      testData: true,
+    });
   });
 
   it("marks every answer of a call that ran an older build than the draft's newest change, a function only that change adds among them", async () => {

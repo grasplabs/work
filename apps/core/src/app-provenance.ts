@@ -1223,6 +1223,36 @@ export const unreadableTeamsBy = (
     reader.teamIds.includes(team) ? [] : [sourceId("brain", team)]
   );
 
+/**
+ * Whether every App in `apps` has no team-restricted Brain grants and no
+ * unresolved provenance (used by history-access.ts `brainReadsAreCompanyWide`).
+ */
+export const appBrainReadsAreCompanyWide = async (
+  env: Env,
+  apps: readonly AppId[]
+): Promise<boolean> => {
+  if (apps.length === 0) {
+    return true;
+  }
+  const [{ granted, reach }, existing] = await Promise.all([
+    sourceGrantsOf(env, apps),
+    drizzle(env.DB)
+      .select({ id: appsTable.id })
+      .from(appsTable)
+      .where(inList(appsTable.id, apps)),
+  ]);
+  const present = new Set(existing.map(({ id }) => id));
+  return apps.every((app) => {
+    const held = granted.get(app);
+    return (
+      present.has(app) &&
+      held !== undefined &&
+      reach.get(app)?.unresolved.size === 0 &&
+      unreadableTeamsBy(held.teams, { teamIds: [] }).length === 0
+    );
+  });
+};
+
 /** Whether an App has read from anything at all. */
 export const hasSources = (sources: AppSources): boolean =>
   sources.connections.length > 0 ||

@@ -1,4 +1,6 @@
 import type { ConnectionOwner } from "@grasp-os/shared/connect";
+import { appIdSchema } from "@grasp-os/shared/ids";
+import type { AppId } from "@grasp-os/shared/ids";
 import type { Permission } from "@grasp-os/shared/permissions";
 import type { MemberRole } from "@grasp-os/shared/subject-members";
 import { sql } from "drizzle-orm";
@@ -8,6 +10,7 @@ import { z } from "zod";
 import { connectionGrants } from "./agent-connections.ts";
 import { chatAuthority, chatContext, connectionReadOf } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
+import { appBrainReadsAreCompanyWide } from "./app-provenance.ts";
 import { appFor } from "./apps.ts";
 import { memberOf } from "./auth/identity.ts";
 import { activeMember } from "./auth/membership-sql.ts";
@@ -642,17 +645,20 @@ export const readableSources = async (
 };
 
 /**
- * Whether every Brain read in `sources` is readable by the whole company
- * (no team-only or personal Brain items): used to decide whether a Brain
- * read should mark the chat as having read restricted content
- * (`markPrivateRead`), and whether an ungrounded web search after
- * untrusted input requires user confirmation.
+ * Whether every shared Brain read and App read in `sources` is readable by
+ * the whole company (no team-only shared Brain items, no Apps with team-only
+ * Brain grants or unresolved provenance, and no unknown/malformed pins).
+ * Own-store personal Brain reads are tracked separately via `fromOwn` for
+ * `markPrivateRead` and by query-value filtering (`readMatches`) for web
+ * search, so this guard holds ungrounded web searches specifically when
+ * shared team Brain knowledge could be exfiltrated via untrusted input.
  */
 export const brainReadsAreCompanyWide = async (
   env: Env,
   personId: string,
   sources: readonly string[]
 ): Promise<boolean> => {
+  const apps = new Set<AppId>();
   const versions = [];
   const memories = [];
   for (const source of sources) {
@@ -671,9 +677,24 @@ export const brainReadsAreCompanyWide = async (
           placement: { about: pin.basis.about, object: pin.basis.object },
         });
       }
+    } else {
+      const app = appReadOf(source);
+      if (app !== undefined) {
+        const parsed = appIdSchema.safeParse(app.appId);
+        if (!parsed.success) {
+          return false;
+        }
+        apps.add(parsed.data);
+      } else if (withheldKindOf(source) === "unknown") {
+        return false;
+      }
     }
   }
-  return await coversBrainReads(env, personId, [], versions, memories);
+  const [brainOk, appsOk] = await Promise.all([
+    coversBrainReads(env, personId, [], versions, memories),
+    apps.size === 0 ? true : appBrainReadsAreCompanyWide(env, [...apps]),
+  ]);
+  return brainOk && appsOk;
 };
 
 // A resting or standing memory is a dependency, not text shown to the model.

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { addSource, rememberAs } from "../src/brain/index.ts";
 import { chatMessageOf } from "../src/chat-messages.ts";
 import { workspace } from "../src/durable-objects.ts";
+import { appRead } from "../src/history-access.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
   chatOf,
@@ -34,7 +35,13 @@ import {
   mailWithSearch,
 } from "./mail-connection.ts";
 import { chooseOwnAi, fakeProvider, recallDecision } from "./model-provider.ts";
-import { outcome, routed, signedInApi, signedInWithRole } from "./sign-in.ts";
+import {
+  outcome,
+  routed,
+  signedInApi,
+  signedInWithRole,
+  unique,
+} from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 import { newTeam } from "./teams.ts";
 import { connectDb, testBinding } from "./test-env.ts";
@@ -918,6 +925,53 @@ describe("web search in a personal chat", () => {
       expect(JSON.stringify(chat.provider.requests)).not.toMatch(
         /favicon\.ico|"icon"/u
       );
+    } finally {
+      await restore();
+    }
+  });
+
+  it("holds an ungrounded search after untrusted web input and an App with a team Brain grant", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const teamId = await newTeam(admin.userId);
+    const app = await admin.api.apps.create({ name: `TeamApp ${unique()}` });
+    const asked = await admin.api.permissions.request({
+      subject: { type: "app", appId: app.id },
+      object: { type: "platform", teams: [teamId] },
+      actions: ["brain"],
+      binding: `BRAIN_${unique().replaceAll(/\W/gu, "_").toUpperCase()}`,
+    });
+    await admin.api.permissions.grant(asked.id, { version: null });
+
+    const chat = await chatOf(
+      admin.userId,
+      searchWeather(),
+      toolStep("webSearch", { queries: ["Mark Rutte news"] }),
+      says("Done.")
+    );
+    const object = chatObjectOf(chat.stub, chat.chat.id);
+    const runId = await object.openCodeRun(admin.userId, crypto.randomUUID(), {
+      toolCallId: `app_${crypto.randomUUID()}`,
+      sourceHash: "0",
+      sourceChars: 1,
+    });
+    await object.recordRunReads(admin.userId, runId, [
+      appRead("query", app.id),
+    ]);
+    await object.endTurnRun(admin.userId, runId, "completed");
+
+    const restore = await enableWebSearch(object);
+    try {
+      const page = await followedChat(object, admin.userId);
+      await chat.stub.send(chat.chat.id, admin.userId, {
+        text: "Check Amsterdam weather",
+        model,
+      });
+      const held = await nextSearch(page);
+      expect(held.queries).toStrictEqual(["Mark Rutte news"]);
+      await expect(searchCount()).resolves.toBe(1);
+      await admin.api.chats.decideWebSearch(chat.chat.id, held.id, false);
+      await expect(turnEnded(chat)).resolves.toBe("Done.");
+      await expect(searchCount()).resolves.toBe(1);
     } finally {
       await restore();
     }

@@ -39,6 +39,13 @@ export const chatFactsSchema = z.strictObject({
   /** Whether it handed over something only its person may read (private-reads.ts): for good. */
   privateRead: z.boolean(),
 });
+
+// Legacy chat DOs created under PR #4081 persisted `companyBrain: true`;
+// accept and strip it on read so wakeup preserves `privateRead`, while never
+// writing it again.
+const storedChatFactsSchema = chatFactsSchema.extend({
+  companyBrain: z.boolean().optional(),
+});
 export type ChatFacts = z.infer<typeof chatFactsSchema> & {
   via: ChatChannel;
 };
@@ -407,8 +414,12 @@ export class ChatTranscript {
 
   /** What the chat is; `undefined` before its person's object said (`keepFacts`). */
   get facts(): ChatFacts | undefined {
-    const kept = chatFactsSchema.safeParse(this.#kv.get(factsKey));
-    return kept.success ? kept.data : undefined;
+    const kept = storedChatFactsSchema.safeParse(this.#kv.get(factsKey));
+    if (!kept.success) {
+      return undefined;
+    }
+    const { companyBrain: _legacy, ...facts } = kept.data;
+    return facts;
   }
 
   /**

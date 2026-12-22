@@ -1314,10 +1314,13 @@ export class ConnectionsApi extends RunApi {
       grant.connection.connectionId,
       request.action
     );
+    let sources: string[];
     try {
       // Admitted as it goes to connect, not only as the call began; a
       // refusal here is recorded here, as nothing else records this call.
-      await admitEffect(this.env, scope, {
+      // Snapshot active sources before dispatch so parallel reads cannot be
+      // pinned to a call they could not have influenced.
+      sources = await admitEffect(this.env, scope, {
         method: "connections.call",
       });
     } catch (error) {
@@ -1364,7 +1367,8 @@ export class ConnectionsApi extends RunApi {
         kept = await conversation(this.env, scope).keepHeld(
           scope.personId,
           scope.runId,
-          id
+          id,
+          sources
         );
       } finally {
         if (kept !== "open") {

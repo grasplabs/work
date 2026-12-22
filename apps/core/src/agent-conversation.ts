@@ -55,7 +55,7 @@ import type { HeldWriteRefusal } from "./channels/stephen-rules.ts";
 import { typedOf } from "./chat-addresses.ts";
 import { audienceOf } from "./chat-audiences.ts";
 import { ChatBindingRecord, sameSubject } from "./chat-binding.ts";
-import { boundaryOf, ChatCodeRuns } from "./chat-code-runs.ts";
+import { ChatCodeRuns } from "./chat-code-runs.ts";
 import type { CodeRunOpening } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import {
@@ -343,7 +343,7 @@ export type TurnEnded = (
  */
 type GoesOn = "continue" | "again";
 
-/** What a turn may change, by which approval, and how it reads the Brain, as it was admitted. */
+/** What a turn may change, and by which approval, as it was admitted. */
 type TurnScope = Pick<AgentScope, "targets" | "approved">;
 
 /** What the conversation said after a message of its transcript (`said`), up to message `through`. */
@@ -837,7 +837,6 @@ export class AgentConversation {
     origin?: { runId: string; approved?: string }
   ): Promise<HeldAppCallRow> {
     const counted = await this.holdChecked(personId);
-    const boundary = await boundaryOf(this.runs.heldSources());
     await this.#lapseHeld(now);
     this.stillHere();
     const kept = this.#ctx.storage.transactionSync(() => {
@@ -857,7 +856,7 @@ export class AgentConversation {
         }
       }
       const row = this.#held.hold(personId, held, now);
-      this.runs.pinSources(`app:${row.id}`, boundary);
+      this.runs.pinSources(`app:${row.id}`, this.runs.activeSources());
       return row;
     });
     // Shown to confirm at once, mid-turn too: the page reads it again.
@@ -1155,11 +1154,11 @@ export class AgentConversation {
   async keepHeld(
     personId: string,
     runId: string,
-    id: string
+    id: string,
+    sources: readonly string[]
   ): Promise<CodeRunAdmission["call"]> {
     await this.ownedBy(personId);
-    const boundary = await boundaryOf(this.runs.heldSources());
-    return this.runs.keepHeld(runId, id, boundary);
+    return this.runs.keepHeld(runId, id, sources);
   }
 
   /**
@@ -1305,11 +1304,16 @@ export class AgentConversation {
   ): Promise<CodeRunAdmission | { call: "paused" }> {
     await this.ownedBy(personId);
     const admission = this.runs.admit(runId);
-    return admission.call === "open" &&
+    if (admission.call !== "open") {
+      return admission;
+    }
+    if (
       approval !== undefined &&
       this.binding.approval(approval) === undefined
-      ? { call: "paused" }
-      : admission;
+    ) {
+      return { call: "paused" };
+    }
+    return { ...admission, sources: this.runs.activeSources() };
   }
 
   /**
@@ -1573,8 +1577,10 @@ export class AgentConversation {
     return sources.every((source) => readable.has(source));
   }
 
-  /** A workflow run keeps these same pins, including withheld runs.
-   * Deleting the chat takes the evidence with it and refuses the start. */
+  /** A workflow run keeps these same pins: active sources for an interactive
+   * hold/offer, or all read sources including withheld runs for direct
+   * unconfirmed starts. Deleting the chat takes the evidence with it and
+   * refuses the start. */
   async heldSourcesOf(
     boundary?:
       | { hold: string }
@@ -1590,14 +1596,12 @@ export class AgentConversation {
     if (boundary && "release" in boundary) {
       return await this.runs.sourcesFor(`workflow:${boundary.release}`);
     }
-    const sources = this.runs.heldSources();
     if (boundary) {
-      this.runs.pinSources(
-        `workflow:${boundary.hold}`,
-        await boundaryOf(sources)
-      );
+      const sources = this.runs.activeSources();
+      this.runs.pinSources(`workflow:${boundary.hold}`, sources);
+      return sources;
     }
-    return sources;
+    return this.runs.heldSources();
   }
 
   /**

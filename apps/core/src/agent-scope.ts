@@ -214,7 +214,7 @@ export type CodeRunCall =
  * open, with when it opened, or closed, and why.
  */
 export type CodeRunAdmission =
-  | { call: "open"; openedAt: number }
+  | { call: "open"; openedAt: number; sources?: string[] }
   | { call: "waits" | "ended" | "revoked" };
 
 /** Why a call or write from a run that isn't open is refused. */
@@ -611,7 +611,7 @@ export const admitEffect = async (
   }: {
     method?: string;
   } = {}
-): Promise<void> => {
+): Promise<string[]> => {
   // A turn in Plan mode changes nothing, whatever reached this far.
   if (scope.plan === true) {
     const refusal = agentErrors.create("agent.plan_mode_read_only");
@@ -631,11 +631,16 @@ export const admitEffect = async (
   const opened = await admitted();
   let refused: "waits" | "ended" | "revoked" | "paused" | undefined;
   let record = false;
+  let sources: string[] = [];
   if (opened.call === "open") {
     const revocation = await revocationOf(env, scope, opened.openedAt);
     if (revocation === "open") {
       const now = await admitted();
-      refused = now.call === "open" ? undefined : now.call;
+      if (now.call === "open") {
+        sources = now.sources ?? [];
+      } else {
+        refused = now.call;
+      }
     } else {
       refused = "revoked";
       record = revocation === "closed";
@@ -644,7 +649,7 @@ export const admitEffect = async (
     refused = opened.call;
   }
   if (refused === undefined) {
-    return;
+    return sources;
   }
   const refusal = runRefusal(refused);
   if (

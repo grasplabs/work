@@ -352,6 +352,20 @@ export const pressOffer = async (
     if (person === undefined) {
       return { line: "startRefused", workflow };
     }
+    if (
+      !(await conversation(env, chatRefOf(offer)).holdReadable(
+        offer.userId,
+        `workflow:${offer.id}`
+      ))
+    ) {
+      await pressedStart(env, {
+        userId: offer.userId,
+        offerId: offer.id,
+        workflowId: offer.workflowId,
+        started: false,
+      });
+      return { line: "startRefused", workflow };
+    }
     // The version live as it is admitted, which the start checks the
     // input against; decided again while a decision goes stale.
     const start = await decidedAgain(

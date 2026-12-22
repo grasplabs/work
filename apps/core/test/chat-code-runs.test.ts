@@ -12,7 +12,9 @@ import { endedRunsKept } from "../src/chat-code-runs.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import {
   chatOf,
+  conversationIn,
   personalChatsOf,
+  restartObject,
   says,
   testRunOpening,
   transcriptIn,
@@ -394,10 +396,21 @@ describe("what a chat's own object shows of what it read from the Brain", () => 
       const unseen = await outcome(
         object.holdAppCall(userId, await heldWrite("Again"), now)
       );
-      // The next model check hides the erased result so later holds can proceed.
+      // The next model check hides the erased result so later holds can proceed
+      // and remain confirmable (`holdReadable` checks only active sources).
       await object.turnGuard(userId);
-      const after = await outcome(
-        object.holdAppCall(userId, await heldWrite("Afresh"), now)
+      const afterHold = await object.holdAppCall(
+        userId,
+        await heldWrite("Afresh"),
+        now
+      );
+      const beforeReadable = await object.holdReadable(
+        userId,
+        `app:${before.id}`
+      );
+      const afterReadable = await object.holdReadable(
+        userId,
+        `app:${afterHold.id}`
       );
       const withdrawn = await vi.waitFor(
         async () => {
@@ -419,17 +432,49 @@ describe("what a chat's own object shows of what it read from the Brain", () => 
         listed,
         stored,
         unseen,
-        after,
+        beforeReadable,
+        afterReadable,
         waiting: waiting.map(({ request }) => request),
         withdrawn: withdrawn.map(({ detail }) => detail?.held),
       }).toStrictEqual({
         listed: [],
         stored: { status: "withdrawn", request: null, function: "" },
         unseen: "agent.erasure_unchecked",
-        after: "ok",
+        beforeReadable: false,
+        afterReadable: true,
         waiting: ["Afresh"],
         withdrawn: [before.id],
       });
     }
   );
+
+  it("wakes legacy companyBrain chat DO facts cleanly without forcing privateRead", async () => {
+    const { object, ref, userId } = await chatFor();
+    await runInDurableObject(object, (_instance, state) => {
+      state.storage.kv.put("chat", {
+        personId: userId,
+        via: "web",
+        thread: null,
+        companyBrain: true,
+        privateRead: false,
+      });
+    });
+    await restartObject(object);
+    const reopened = await runInDurableObject(
+      chatSession(env, ref),
+      async (instance) => ({
+        facts: conversationIn(instance).transcript.facts,
+        privateRead: await conversationIn(instance).isPrivateRead(),
+      })
+    );
+    expect(reopened).toStrictEqual({
+      facts: {
+        personId: userId,
+        via: "web",
+        thread: null,
+        privateRead: false,
+      },
+      privateRead: false,
+    });
+  });
 });

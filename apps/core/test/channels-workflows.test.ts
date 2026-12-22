@@ -30,6 +30,7 @@ import {
   watched,
 } from "./teams-door.ts";
 import type { TeamsPerson } from "./teams-door.ts";
+import { leaveTeam } from "./teams.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // Workflows people start by asking Stephen in Teams
@@ -406,6 +407,38 @@ describe("a workflow its owner lets people ask for", setUpTime, () => {
       .bind(workflow.id)
       .all<{ version: number; status: string }>();
     expect(results).toStrictEqual([{ version: 2, status: "completed" }]);
+  });
+
+  it("refuses pressing an offer once a pinned team Brain source is revoked before press", async () => {
+    const ann = await member(idp, offersFirst, says("There's a card for it."));
+    const admin = await signedInApi(idp, "admin");
+    const teamId = await newTeam(admin, [{ userId: ann.userId }]);
+    const topic = `Project ${uniqueWord()}`;
+    await addSource(env, {
+      source: { producer: "upload", id: crypto.randomUUID() },
+      change: crypto.randomUUID(),
+      text: `${topic} owner is Ada.`,
+      readers: { kind: "team", teamId },
+    });
+    const workflow = await sharedWorkflow(await owner(), ann.userId, true);
+
+    await post(
+      messageFrom(ann.teams, { text: `Run the greeting for ${topic}` })
+    );
+    const [offer = ""] = await offersIn(ann.teams.conversation);
+    expect(offer).not.toBe("");
+
+    await leaveTeam(teamId, ann.userId);
+    await post(pressStart(ann.teams, offer));
+
+    const { lines } = await reached(ann.teams.conversation);
+    expect({
+      said: lines.at(-1),
+      runs: await runsOf(workflow.id),
+    }).toStrictEqual({
+      said: `I couldn't start ${workflow.name}. It may have changed, or who can start it may have. Ask me again to try once more.`,
+      runs: [],
+    });
   });
 });
 

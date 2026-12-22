@@ -7,6 +7,7 @@ import { chatAgentId } from "../src/agent-scope.ts";
 import { addSource } from "../src/brain/index.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
+  appRead,
   audienceCut,
   brainReadsAreCompanyWide,
   brainVersionRead,
@@ -19,7 +20,7 @@ import {
 import type { Pin } from "../src/history-access.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { mockIdp } from "./idp.ts";
-import { signedInWithRole } from "./sign-in.ts";
+import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import { newTeam, leaveTeam } from "./teams.ts";
 
 // Replaying a pin under a wider reader, reusing a verdict for another
@@ -243,5 +244,67 @@ describe("Brain history pins", () => {
       valid,
     ]);
     expect(checked.readable).toStrictEqual(new Set([valid, webRead]));
+    // Unknown or malformed pins fail closed in brainReadsAreCompanyWide too.
+    await expect(
+      Promise.all(
+        bad.map(
+          async (pin) => await brainReadsAreCompanyWide(env, userId, [pin])
+        )
+      )
+    ).resolves.toStrictEqual(bad.map(() => false));
+    await expect(
+      brainReadsAreCompanyWide(env, userId, [valid, webRead])
+    ).resolves.toBeTruthy();
+  });
+
+  it("treats team Brain reads and Apps with team Brain grants as non-company-wide", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const teamId = await newTeam(admin.userId);
+    const companyApp = await admin.api.apps.create({
+      name: `CompanyApp ${unique()}`,
+    });
+    const teamApp = await admin.api.apps.create({
+      name: `TeamApp ${unique()}`,
+    });
+    const asked = await admin.api.permissions.request({
+      subject: { type: "app", appId: teamApp.id },
+      object: { type: "platform", teams: [teamId] },
+      actions: ["brain"],
+      binding: `BRAIN_${unique().replaceAll(/\W/gu, "_").toUpperCase()}`,
+    });
+    await admin.api.permissions.grant(asked.id, { version: null });
+
+    const teamSource = {
+      producer: "upload" as const,
+      id: crypto.randomUUID(),
+    };
+    await addSource(env, {
+      source: teamSource,
+      change: crypto.randomUUID(),
+      text: "Finance team forecast",
+      readers: { kind: "team", teamId },
+    });
+    const teamPin = brainVersionRead(
+      { source: teamSource, version: 1 },
+      "teams"
+    );
+
+    expect({
+      companyApp: await brainReadsAreCompanyWide(env, admin.userId, [
+        appRead("query", companyApp.id),
+      ]),
+      teamApp: await brainReadsAreCompanyWide(env, admin.userId, [
+        appRead("query", teamApp.id),
+      ]),
+      teamDoc: await brainReadsAreCompanyWide(env, admin.userId, [teamPin]),
+      missingApp: await brainReadsAreCompanyWide(env, admin.userId, [
+        appRead("query", crypto.randomUUID()),
+      ]),
+    }).toStrictEqual({
+      companyApp: true,
+      teamApp: false,
+      teamDoc: false,
+      missingApp: false,
+    });
   });
 });

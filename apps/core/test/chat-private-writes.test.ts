@@ -76,7 +76,8 @@ import { leave } from "./runs.ts";
 import { callAuth, outcome, signedInApi, unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { conversationTurn } from "./teams-door.ts";
-import { testBinding } from "./test-env.ts";
+import { leaveTeam } from "./teams.ts";
+import { connectDb, testBinding } from "./test-env.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // What a chat writes for others once it used something only its person
@@ -2156,6 +2157,89 @@ describe("what a chat writes once its recall handed over what the Brain kept of 
         answers: ["held", "held"],
         waiting: [callOf(notes.release, "notes.create", { title: second })],
         after: [first],
+      });
+    }
+  );
+
+  it(
+    "confirms a write held after a prior connection was disconnected, while refusing one held before a team Brain source is revoked",
+    slow,
+    async () => {
+      const afterDisconnect = `after-${unique()}`;
+      const beforeRevoke = `revoked-${unique()}`;
+      const topic = word();
+      const notes = await notesChat(() => [
+        // Turn 1: placeholder replaced after mail is created below.
+        says("Read."),
+      ]);
+      const { person, admin, app, release, chat, ask, titles } = notes;
+      const mail = await appConnection([], mailWithSearch, {
+        owner: person.userId,
+      });
+      const teamId = await newTeam(admin, [person]);
+      await addSource(env, {
+        source: { producer: "upload", id: crypto.randomUUID() },
+        change: crypto.randomUUID(),
+        text: `Topic ${topic} belongs to Operations.`,
+        readers: { kind: "team", teamId },
+      });
+
+      // Turn 1: read personal mail connection.
+      await fakeProvider(
+        codeStep(
+          `return await tools.connectionsCall({connection:"${mail.id}",action:"mail.search",input:{query:"invoice"}});`
+        ),
+        says("Read mail.")
+      );
+      await ask("Check my invoice mail.");
+
+      // Disconnect the mail connection before Turn 2.
+      await connectDb()
+        .prepare("UPDATE connections SET status = 'disconnected' WHERE id = ?")
+        .bind(mail.id)
+        .run();
+
+      // Turn 2: turnGuard withholds the disconnected mail run; a new App write
+      // held in this turn must remain confirmable.
+      await fakeProvider(
+        writesNote(app, release, afterDisconnect),
+        says("Waiting for confirmation.")
+      );
+      await ask("Save an unrelated note.");
+      const [firstHeld] = await heldCallsOf(person.api.chats, chat.id);
+      const confirmedAfterDisconnect = await outcome(
+        person.api.chats.confirmHeldCall(
+          chat.id,
+          firstHeld?.id ?? "",
+          firstHeld?.requestHash ?? ""
+        )
+      );
+
+      // Turn 3: read a team Brain source and hold a write, then revoke team
+      // access before confirming -> confirm must refuse with permission.denied.
+      await fakeProvider(
+        writesNote(app, release, beforeRevoke),
+        says("Waiting for confirmation.")
+      );
+      await ask(`What does ${topic} belong to? Save it.`);
+      const [secondHeld] = await heldCallsOf(person.api.chats, chat.id);
+      await leaveTeam(teamId, person.userId);
+      const refusedAfterRevoke = await outcome(
+        person.api.chats.confirmHeldCall(
+          chat.id,
+          secondHeld?.id ?? "",
+          secondHeld?.requestHash ?? ""
+        )
+      );
+
+      expect({
+        confirmedAfterDisconnect,
+        refusedAfterRevoke,
+        written: await titles(),
+      }).toStrictEqual({
+        confirmedAfterDisconnect: "ok",
+        refusedAfterRevoke: "permission.denied",
+        written: [afterDisconnect],
       });
     }
   );

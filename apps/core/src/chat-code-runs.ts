@@ -136,6 +136,9 @@ export interface SourceBoundary {
   digest: string;
 }
 
+/** Stored hold evidence: explicit active sources, or a legacy prefix boundary. */
+export type PinnedSources = { sources: string[] } | SourceBoundary;
+
 export const boundaryOf = async (
   sources: readonly string[]
 ): Promise<SourceBoundary> => ({
@@ -331,7 +334,7 @@ export class ChatCodeRuns {
   keepHeld(
     runId: string,
     id: string,
-    boundary: SourceBoundary
+    sources: readonly string[]
   ): CodeRunAdmission["call"] {
     const lease = this.#leases.get(runId);
     if (lease === undefined || "closed" in lease) {
@@ -348,7 +351,7 @@ export class ChatCodeRuns {
         return false;
       }
       if (!again) {
-        this.pinSources(`connection:${id}`, boundary);
+        this.pinSources(`connection:${id}`, sources);
         this.#db
           .update(codeRuns)
           .set({ heldWrite: true })
@@ -822,27 +825,45 @@ export class ChatCodeRuns {
     return this.#sources;
   }
 
+  /**
+   * Sources from runs not currently withheld from the model, in first-read
+   * order. Used when creating new hold boundaries so already-withheld runs
+   * (disconnected connections, deleted Apps, departed colleagues, erased or
+   * previously revoked sources) never deadlock future writes in the chat.
+   */
+  activeSources(): string[] {
+    return this.#db
+      .select({ sourceId: runSources.sourceId })
+      .from(runSources)
+      .where(
+        sql`${runSources.runId} NOT IN (SELECT ${runSources.runId} FROM ${runSources} WHERE ${runSources.withheldAt} IS NOT NULL)`
+      )
+      .groupBy(runSources.sourceId)
+      .orderBy(sql`min(rowid)`)
+      .all()
+      .map(({ sourceId }) => sourceId);
+  }
+
   /** Repeating a request cannot replace its original evidence. */
-  pinSources(hold: string, boundary: SourceBoundary): void {
+  pinSources(hold: string, sources: readonly string[]): void {
     const key = `held-sources:${hold}`;
     if (this.#storage.kv.get(key) === undefined) {
-      this.#storage.kv.put(key, boundary);
+      this.#storage.kv.put(key, { sources: [...sources] });
     }
   }
 
   async sourcesFor(hold: string): Promise<string[] | null> {
-    const boundary = this.#storage.kv.get<SourceBoundary>(
-      `held-sources:${hold}`
-    );
-    if (boundary !== undefined) {
-      const prefix = this.heldSources().slice(0, boundary.count);
-      const current = await boundaryOf(prefix);
-      if (
-        current.count === boundary.count &&
-        current.digest === boundary.digest
-      ) {
-        return prefix;
-      }
+    const kept = this.#storage.kv.get<PinnedSources>(`held-sources:${hold}`);
+    if (kept === undefined) {
+      return null;
+    }
+    if ("sources" in kept) {
+      return Array.isArray(kept.sources) ? kept.sources : null;
+    }
+    const prefix = this.heldSources().slice(0, kept.count);
+    const current = await boundaryOf(prefix);
+    if (current.count === kept.count && current.digest === kept.digest) {
+      return prefix;
     }
     return null;
   }
