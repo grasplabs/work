@@ -169,8 +169,8 @@ const callKey = (callId: string) => `tool-call:${callId}`;
  */
 const namedKey = "named";
 
-/** Kept once the chat showed a plan its agent proposed (`ChatTranscript.planned`). */
-const plannedKey = "planned";
+/** Kept once the chat works on a draft nothing else of its own names (`ChatTranscript.onDraft`). */
+const onDraftKey = "onDraft";
 
 /** What the first plan `message` proposed (`proposePlan`) names the chat, if it is an answer that proposed one. */
 const namedBy = (message: ShownBody): string | undefined => {
@@ -627,12 +627,18 @@ export class ChatTranscript {
   }
 
   /**
-   * Whether the chat's agent proposed a plan of something new
+   * Whether the chat works on a draft its work (chat-work.ts) doesn't
+   * list, for good: its agent proposed a plan of something new
    * (`proposePlan`) that the tool took, which its person may still have
-   * built: for good.
+   * built, or set out to write a client connector's.
    */
-  planned(): boolean {
-    return this.#kv.get(plannedKey) === true;
+  onDraft(): boolean {
+    return this.#kv.get(onDraftKey) === true;
+  }
+
+  /** The chat works on such a draft (`onDraft`) from now on. */
+  keepOnDraft(): void {
+    this.#kv.put(onDraftKey, true);
   }
 
   /** Notes that the list was told the chat is named `named` (`listed`), unless a newer plan named it since. */
@@ -746,8 +752,8 @@ export class ChatTranscript {
   /**
    * Keeps what pi doesn't of the messages a sync shows now (chat-harness.ts
    * `#keep`): how long each response thought, what the newest plan
-   * among them names the chat, and that one was proposed. Synchronous, so the sync keeps it in the
-   * transaction that moves how far the chat shows.
+   * among them names the chat, and that one was proposed. Synchronous, so
+   * the sync keeps it in the transaction that moves how far the chat shows.
    */
   keep(shown: readonly ShownMessage[]): void {
     for (const each of shown) {
@@ -762,7 +768,7 @@ export class ChatTranscript {
         message.toolName === "proposePlan" &&
         !message.isError
       ) {
-        this.#kv.put(plannedKey, true);
+        this.keepOnDraft();
       }
       if (each.thinkingMs !== undefined && each.message.role === "assistant") {
         this.#db

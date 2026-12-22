@@ -432,8 +432,11 @@ describe("making an agent by talking", slow, () => {
     );
 
     const sent = JSON.stringify(requests);
-    expect(sent).not.toContain("<connected today=");
-    expect(sent).not.toContain("<profile>");
+    // Its note says how far the Brain reads, and lists no connection.
+    expect(sent).toContain("cover company-wide knowledge only");
+    expect(sent).not.toMatch(
+      /Current access in this chat|live connection list|<profile>/u
+    );
     expect(sent).not.toContain(statement);
     expect(results[0]?.returned).toStrictEqual({
       names: [

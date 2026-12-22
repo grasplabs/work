@@ -277,6 +277,8 @@ export interface ChatHost {
  * (pending-write.ts).
  */
 export interface ChatOwn {
+  /** Whether the chat has begun working on a draft since the turn started. */
+  worksOnDraft: () => boolean;
   keepEvent: (event: AuditEvent) => void;
   webReads: Pick<
     ChatCodeRuns,
@@ -4507,8 +4509,16 @@ export class ChatHarness {
   /** What the turn's scripts and the model's own calls run with. */
   #codeTurn(request: TurnRequest): CodeTurn {
     const env = this.#env;
-    const { scope } = request;
     const { own } = this.#host;
+    // A draft may first be written in an ordinary turn. Pi answers queued
+    // questions in that same turn. Narrow the scope that each tool copies
+    // as it opens or resumes, leaving the saved request and prior reads intact.
+    const scope = { ...request.scope };
+    const narrow = () => {
+      if (scope.companyBrain !== true && own.worksOnDraft()) {
+        scope.companyBrain = true;
+      }
+    };
     return {
       env,
       apis: apisFor({
@@ -4520,9 +4530,14 @@ export class ChatHarness {
       }),
       scope,
       runs: {
-        open: async (opening) =>
-          await Promise.resolve(own.openRun(request.turnId, opening)),
-        of: async (toolCallId) => await Promise.resolve(own.runOf(toolCallId)),
+        open: async (opening) => {
+          narrow();
+          return await Promise.resolve(own.openRun(request.turnId, opening));
+        },
+        of: async (toolCallId) => {
+          narrow();
+          return await Promise.resolve(own.runOf(toolCallId));
+        },
         close: async (runId, status) => await own.endRun(runId, status),
       },
       codeTimeoutMs: codeTimeoutMs(env),

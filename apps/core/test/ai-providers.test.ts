@@ -2758,6 +2758,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
     it("keeps on-prem clients on their own keys by default, even with no provider or when the key is refused", async () => {
       const { admin: by } = await admin();
       const before = await onGraspKey();
+      const { spentUsd } = await graspAiMonth(env, spendMonth(env));
 
       const listing = await by.api.aiProviders.list();
       const noProvider = await outcome(
@@ -2780,6 +2781,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
         noProvider,
         refusedKey,
         onGraspKey: (await onGraspKey()) - before,
+        after: await graspAiMonth(env, spendMonth(env)),
       }).toStrictEqual({
         source: "own",
         offered: {
@@ -2788,7 +2790,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
           small: { model: graspAi.small.model, name: "GPT-6 Luna" },
           whereItRuns: "Anthropic, United States",
           month: {
-            spentUsd: 0,
+            spentUsd,
             limitUsd: graspAi.monthlyLimitUsd,
             reached: false,
           },
@@ -2797,6 +2799,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
         noProvider: "model.no_provider",
         refusedKey: "model.provider_key_failed",
         onGraspKey: 0,
+        after: listing.grasp.month,
       });
     });
 

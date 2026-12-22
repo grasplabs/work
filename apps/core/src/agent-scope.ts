@@ -70,7 +70,7 @@ export interface AgentScope extends ChatRef {
    */
   ownChat?: boolean;
   /**
-   * The turn works on an App's or a workflow's draft
+   * The chat builds an App, workflow, agent or connector
    * (agent-conversation.ts `#turnScope`), whose readers no team bounds, or
    * its chat was started to read so (`ChatStart.companyBrain`): it
    * reads the Brain as the company alone, in its person's own chat too

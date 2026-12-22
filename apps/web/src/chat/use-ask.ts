@@ -328,11 +328,18 @@ const saidOf = (
 };
 
 /**
- * Whether a box's questions work on an App's or a workflow's draft: its
- * chat is about one, or starts to make one. Said of a chat core may not
- * have yet, or not as that; what core keeps of a chat it adds itself. One
- * that keeps to the company's Brain (`ChatStart.companyBrain`) is offered
- * the same skills.
+ * Whether a chat started from `source` keeps to the company's Brain, where
+ * the box's next one does (`next`, `useCompanyBrainNext`): what is typed
+ * there, never a starter or what a page asks.
+ */
+const keepsToCompany = (source: Source, next: boolean): boolean =>
+  source === "box" && next;
+
+/**
+ * Whether a box's questions read the Brain as the company alone: its chat
+ * is about an App or a workflow, was started to make something, or keeps to
+ * it (`ChatStart.companyBrain`). Said of a chat core may not have yet, or
+ * not as that; what core keeps of a chat it adds itself.
  */
 const buildsIn = (
   chatId: string | undefined,
@@ -341,12 +348,11 @@ const buildsIn = (
   companyBrain: boolean
 ): boolean => {
   const start = startOf(chatId);
-  const making = start?.make ?? make;
   return (
     companyBrain ||
     start?.companyBrain === true ||
     subject !== undefined ||
-    (making !== undefined && making.kind !== "agent")
+    (start?.make ?? make) !== undefined
   );
 };
 
@@ -468,7 +474,7 @@ export const useAsk = (
   const holdAlive = useHoldAlive();
   const [draft, changeDraft] = useDraft(identity.userId, chatId, slot);
   const { text, mentions } = draft;
-  // Whether a chat started here keeps to the company's Brain (`startAfresh`).
+  // Whether a chat started here keeps to the company's Brain (`startCompanyChat`).
   const companyBrain = useCompanyBrainNext(slot);
   // Why dictating into the text stopped on its own, kept with it: the box
   // it stopped in may have gone (dictation.ts).
@@ -663,6 +669,7 @@ export const useAsk = (
     const before = unsentAt(draftKey);
     const purpose = purposeFor(source, question, before, make);
     const named = chatMentionsOf(mentioned);
+    const keeps = keepsToCompany(source, companyBrain);
     /** All it is asked with, in chat `at`; none: a new one. */
     const askedAt = (at: string | undefined): string =>
       askedWith({
@@ -675,7 +682,7 @@ export const useAsk = (
         subject,
         viewing,
         ...purpose,
-        companyBrain: at === undefined && companyBrain,
+        companyBrain: at === undefined && keeps,
         ...(planned ? { planMode: true as const } : {}),
       });
     // The same question goes with the same key (`questionKeyFor`).
@@ -686,7 +693,7 @@ export const useAsk = (
     const { chatId: askedIn, start } = chatFor(chatId, before, key, {
       title,
       ...purpose,
-      companyBrain,
+      companyBrain: keeps,
     });
     if (start !== undefined) {
       starting(askedIn, start);

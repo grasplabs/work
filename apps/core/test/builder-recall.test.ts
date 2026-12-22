@@ -11,6 +11,7 @@ import {
   codeResults,
   codeStep,
   model,
+  pausedReply,
   personalChatsOf,
   restartObject,
   returnedOf,
@@ -30,9 +31,12 @@ import { startedChat } from "./started-chats.ts";
 //   what only the person or their team may, and the chat may then change no
 //   draft (`agent.brain_destination_denied`), whatever it writes.
 // - It does so in one way a chat comes to such work and not in another:
-//   about an App or a workflow, in Plan mode, started to make one, once its
-//   agent proposed a plan of one, or once Build it made one; or in a later
-//   turn, or one that goes on after a restart.
+//   about an App or a workflow, in Plan mode, started to make one or an
+//   agent, once its agent proposed a plan of one or wrote a connector's
+//   draft, or once Build it made one; or in a later turn, or one that goes
+//   on after a restart.
+// - Its agent isn't told that it reads no further, and says what only a
+//   team may read isn't there.
 // - A team's skill reaches it the same way; or the person's own skills,
 //   which keep nothing from being written, no longer steer it.
 // - An ordinary chat loses what its person may read, one whose agent
@@ -175,6 +179,15 @@ const readIn = async (
 const nothing = { own: false, team: false, company: false, colleague: false };
 const companyAlone = { ...nothing, company: true };
 
+/** Code that writes the connector's draft, over what it is now. */
+const writesConnector = (id: string) => {
+  const connector = JSON.stringify(id);
+  return codeStep(
+    `const { revision } = await tools.connectorBuildFiles({ connector: ${connector} });
+    return await tools.connectorBuildWrite({ connector: ${connector}, revision, changes: { "connector.ts": "export {};\\n" } });`
+  );
+};
+
 /** A file a harmless write adds to an App's draft. */
 const note = { "docs/note.md": "# Note\n" };
 
@@ -190,6 +203,10 @@ describe("a chat that works on a draft", { timeout: 120_000 }, () => {
     { name: "about an App, in Plan mode", about: "app", planMode: true },
     { name: "started to make an App", make: { kind: "app" } },
     { name: "started to make a workflow", make: { kind: "workflow" } },
+    {
+      name: "started to make an agent",
+      make: { kind: "agent", toolClasses: ["read-own"] },
+    },
   ])(
     "reads the Brain as the company alone from its first question: $name",
     async ({ about, make, planMode }) => {
@@ -226,9 +243,13 @@ describe("a chat that works on a draft", { timeout: 120_000 }, () => {
       await idle(builder, chat.id);
 
       expect({
+        told: JSON.stringify(chats.provider.requests[0]?.body).includes(
+          "cover company-wide knowledge only"
+        ),
         ...(await readIn(chats, chat.id, depot)),
         destination: await writeAccess(chats, chat.id, builder),
       }).toStrictEqual({
+        told: true,
         recalls: [companyAlone],
         searches: [companyAlone],
         codes: [companyAlone],
@@ -236,6 +257,38 @@ describe("a chat that works on a draft", { timeout: 120_000 }, () => {
       });
     }
   );
+
+  it("keeps a queued follow-up writable when an ordinary turn starts editing an App", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const depot = await depotOf(builder);
+    const app = await builder.api.apps.create({ name: `Depots ${unique()}` });
+    const chat = await startedChat(builder, "Notes");
+    const pause = pausedReply(says("Done."), 2);
+    const later = { "docs/hours.md": "# Hours\n" };
+    const chats = await personalChatsOf(
+      builder.userId,
+      toolStep("writeFile", { app: app.id, files: note }),
+      pause.reply,
+      toolStep("searchBrain", { question: `Depot ${depot.depot}?` }),
+      toolStep("writeFile", { app: app.id, files: later }),
+      says("Added.")
+    );
+    try {
+      await builder.api.chats.send(chat.id, { text: "Write a note.", model });
+      await pause.reached;
+      await builder.api.chats.send(chat.id, {
+        text: `Add hours for depot ${depot.depot}.`,
+        model,
+      });
+    } finally {
+      pause.release();
+    }
+    await idle(builder, chat.id);
+    const files = await builder.api.drafts.files({ kind: "app", id: app.id });
+    expect(files).toMatchObject({ ...note, ...later });
+    const { searches } = await readIn(chats, chat.id, depot);
+    expect(searches).toStrictEqual([companyAlone]);
+  });
 
   it("leaves an ordinary chat all its person may read, which then may change no draft", async () => {
     const builder = await signedInApi(idp, "builder");
@@ -478,6 +531,66 @@ describe("a chat that works on a draft", { timeout: 120_000 }, () => {
       writes: [false],
     });
   });
+
+  it.each(["creates", "writes"])(
+    "reads as the company alone once its agent %s a connector, so a later turn may still write it",
+    async (first) => {
+      const builder = await signedInApi(idp, "builder");
+      const depot = await depotOf(builder);
+      const title = `Depots ${unique()}`;
+      const before =
+        first === "writes"
+          ? await builder.api.clientConnectors.create(title)
+          : undefined;
+      const chats = await personalChatsOf(
+        builder.userId,
+        before === undefined
+          ? codeStep(
+              `return await tools.connectorBuildCreate({ title: ${JSON.stringify(title)} });`
+            )
+          : writesConnector(before.id),
+        says("Done.")
+      );
+      const chat = await startedChat(builder, "Connector");
+      await builder.api.chats.send(chat.id, {
+        text: `Work on it ${word()}.`,
+        model,
+      });
+      await idle(builder, chat.id);
+      const listed = await builder.api.clientConnectors.list();
+      const connector = listed.find((each) => each.title === title)?.id ?? "";
+
+      await restartObject(chatObjectOf(chats.stub, chat.id));
+      await personalChatsOf(
+        builder.userId,
+        ...readsOf(depot.depot).slice(0, -1),
+        writesConnector(connector),
+        says("Done.")
+      );
+      await builder.api.chats.send(chat.id, {
+        text: `Add when depot ${depot.depot} opens.`,
+        model,
+      });
+      await idle(builder, chat.id);
+
+      const { recalls, searches, codes } = await readIn(chats, chat.id, depot);
+      const steps = await codeResults(chats.stub, chat.id);
+      expect({
+        recalls: recalls.slice(-1),
+        searches,
+        code: codes[1],
+        // The first turn's change, the reads and the later write.
+        failed: steps.map(({ isError }) => isError),
+        destination: await writeAccess(chats, chat.id, builder),
+      }).toStrictEqual({
+        recalls: [companyAlone],
+        searches: [companyAlone],
+        code: companyAlone,
+        failed: [false, false, false],
+        destination: "ok",
+      });
+    }
+  );
 
   it("is steered by its person's own skills and by no team's, which an ordinary chat still finds and reads", async () => {
     const builder = await signedInApi(idp, "builder");

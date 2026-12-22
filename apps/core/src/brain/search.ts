@@ -312,7 +312,7 @@ export const searchBrainBudget = { tokens: 4000 } as const;
  * passages and memories alike, for the model's own words, read as the
  * turn reads (`readsAs`): in the person's own chat, a turn they started,
  * as them, their own store included; in a turn nobody started there, or
- * one that works on an App's or a workflow's draft, as the company alone.
+ * one restricted by `AgentScope.companyBrain`, as the company alone.
  * A chat others share has no search (agent-apis.ts
  * gives it no Brain). Handed over as the recall hands over (`handOver`),
  * in the same shape. One search in core, whoever asks for it (Nick on

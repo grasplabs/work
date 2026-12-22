@@ -596,21 +596,28 @@ const boundedConnectionLines = (entries: readonly string[]): string[] => {
   return lines;
 };
 
+/**
+ * What the turn has now besides the question: today's date, how far the
+ * Brain reads, and its connections, but in a chat that reaches none (no
+ * `lookup`), such as one that sets an agent up.
+ */
 const connectedNote = async (
   env: Env,
-  lookup: ReturnType<typeof turnConnections>,
+  lookup: ReturnType<typeof turnConnections> | undefined,
   companyBrain: boolean
 ): Promise<string> => {
   const [timeZone, found] = await Promise.all([companyDayZone(env.DB), lookup]);
   const today = new Intl.DateTimeFormat("sv-SE", { timeZone }).format(
     new Date()
   );
-  const lines =
-    found === null
-      ? [
-          "The live connection list could not be read right now. Check connectionsList before drawing conclusions.",
-        ]
-      : boundedConnectionLines(found.listed.map(connectionLine).toSorted());
+  let lines: string[] = [];
+  if (found === null) {
+    lines = [
+      "The live connection list could not be read right now. Check connectionsList before drawing conclusions.",
+    ];
+  } else if (found !== undefined) {
+    lines = boundedConnectionLines(found.listed.map(connectionLine).toSorted());
+  }
   return [
     `<connected today="${today}" tz=${quotedPromptText(timeZone)}>`,
     ...(companyBrain
@@ -720,7 +727,7 @@ export const turnContext = async (
       // A chat that came through a chat platform: how to answer there.
       via === "web" ? undefined : channelText(),
       namedPerson(env, scope.personId, personal),
-      lookup === undefined
+      lookup === undefined && scope.companyBrain !== true
         ? undefined
         : connectedNote(env, lookup, scope.companyBrain === true),
     ]);

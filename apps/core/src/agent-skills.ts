@@ -38,7 +38,7 @@ import { markPrivateRead } from "./private-reads.ts";
 // reading a skill is checked against the agent's own grants. How far it
 // reads (`SkillsReach`): the person's own skills only in their own chat,
 // where the answer reaches them alone; their teams' in their own
-// conversation, but not while it works on an App's or a workflow's draft
+// conversation unless it reads only company-wide knowledge
 // (`AgentScope.companyBrain`), where team skills would block writes.
 // A shared chat's API reads Grasp's and, only while the
 // whole audience is known to be members, the company's. A skill that

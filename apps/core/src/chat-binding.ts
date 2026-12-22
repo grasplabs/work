@@ -131,10 +131,12 @@ export class ChatBindingRecord {
   }
 
   /** Clear just the previous turn's offer. Its source restrictions still apply. */
-  forgetBrainRefused(): void {
-    if (this.#storage.kv.get(brainRefusedKey) === true) {
-      this.#storage.kv.delete(brainRefusedKey);
+  forgetBrainRefused(): boolean {
+    if (this.#storage.kv.get(brainRefusedKey) !== true) {
+      return false;
     }
+    this.#storage.kv.delete(brainRefusedKey);
+    return true;
   }
 
   /**

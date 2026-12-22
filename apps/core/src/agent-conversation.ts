@@ -680,6 +680,7 @@ export class AgentConversation {
           this.keepEvent(event);
         },
         webReads: this.runs,
+        worksOnDraft: () => this.worksOnDraft(),
         openRun: (turnId, opening) => this.#openRun(turnId, opening),
         runOf: (toolCallId) => this.runs.of(toolCallId),
         endRun: async (runId, status) => await this.#endRun(runId, status),
@@ -1430,8 +1431,8 @@ export class AgentConversation {
    * Only while the run is open, as its write is admitted only then: a run
    * its stopped turn left never moves a subject off a later turn that
    * wrote it. Without `subject`, for the draft of what no chat lists as
-   * its work (a client connector's), only the turn and step. Nulls for a
-   * run that isn't there.
+   * its work (a client connector's), only that the chat works on one
+   * (`ChatTranscript.onDraft`). Nulls for a run that isn't there.
    */
   async codeRunOf(
     personId: string,
@@ -1440,11 +1441,12 @@ export class AgentConversation {
   ): Promise<{ turnId: string | null; callId: string | null }> {
     await this.ownedBy(personId);
     const run = this.runs.codeRunOf(runId);
-    if (
-      subject !== undefined &&
-      this.runs.admit(runId).call === "open" &&
-      this.#worked.settingOut(subject, run)
-    ) {
+    if (this.runs.admit(runId).call !== "open") {
+      return run;
+    }
+    if (subject === undefined) {
+      this.transcript.keepOnDraft();
+    } else if (this.#worked.settingOut(subject, run)) {
       this.#shownWorked = undefined;
       this.#surface.changed();
     }
@@ -3346,17 +3348,22 @@ export class AgentConversation {
   /**
    * The chat's stored facts decide what it can recall. A fresh start
    * can opt into company-wide sources only. A chat about a draft, started
-   * to make one, or with a proposed plan or prior draft work keeps that
-   * same restriction, even when a later question changes the subject.
+   * to make something (an agent too), or with a proposed plan or prior
+   * draft work (a client connector's too) keeps that same restriction,
+   * even when a later question changes the subject.
    */
   #readsAsCompany(make: ChatMake | null): boolean {
     return (
       this.transcript.facts?.companyBrain === true ||
       (this.binding.about() ?? null) !== null ||
-      (make !== null && make.kind !== "agent") ||
-      this.transcript.planned() ||
-      this.workedNow().length > 0
+      make !== null ||
+      this.worksOnDraft()
     );
+  }
+
+  /** A plan or a draft write can start partway through an ordinary turn. */
+  worksOnDraft(): boolean {
+    return this.transcript.onDraft() || this.workedNow().length > 0;
   }
 
   /**
@@ -3768,7 +3775,6 @@ export class AgentConversation {
       live.underWay.resolve(true);
       // Kept before any of it runs: what it writes is its approval's.
       this.binding.continued(approval, turnId);
-      this.binding.forgetBrainRefused();
       void this.#surface.tellList?.();
       await this.#surface.turnStarted?.(
         withoutFileReferences(parsed.data.text, files.length),
@@ -3809,6 +3815,9 @@ export class AgentConversation {
           // What its person approved covers nothing more, unless this
           // builds it; and the chat is in Plan mode if this put it there.
           this.binding.turnTaken(turnId, approval);
+          if (this.binding.forgetBrainRefused()) {
+            this.#surface.changed();
+          }
           if (planMode) {
             this.#entersPlanMode();
           }

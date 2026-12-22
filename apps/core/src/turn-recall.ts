@@ -223,9 +223,9 @@ export interface TurnRecall {
  * later. In a chat others share, not even that while anyone Grasp can't
  * name as a member is in it (a guest, another company's people, a
  * meeting's anonymous attendees, an unread roster), nor without who is in
- * it kept for the turn: then nothing is recalled. A turn that works on an
- * App's or a workflow's draft recalls as the company alone too, in its
- * person's own chat (`AgentScope.companyBrain`).
+ * it kept for the turn: then nothing is recalled. A private chat can
+ * also be limited to company-wide sources, including when building an
+ * App, workflow, agent or connector (`AgentScope.companyBrain`).
  */
 const readsAs = ({
   conversation,

@@ -101,11 +101,13 @@ const show = (next: Shown): void => {
  */
 const afresh = "afresh";
 
-/** The same, for a chat that reads the Brain as the company alone (`ChatStart.companyBrain`). */
-const afreshForCompany = "afresh:company";
-
-const isAfresh = (held: string | undefined): boolean =>
-  held === afresh || held === afreshForCompany;
+/**
+ * The page the person's next chat waits on to be asked in, where it keeps
+ * to the company's Brain (`startCompanyChat`); none for any other. Only in
+ * memory, and only while that page is open (`leaveCompanyChat`): a chat
+ * started later is one like any other.
+ */
+let companyChatOn: string | undefined;
 
 const read = (slot: ChatSlot): string | undefined => {
   try {
@@ -126,7 +128,7 @@ const active = new Map<ChatSlot, string | undefined>();
  */
 const restored = new Set<ChatSlot>();
 
-/** What `slot` holds: a chat's ID, that it starts afresh (`isAfresh`), or nothing. */
+/** What `slot` holds: a chat's ID, `afresh`, or nothing. */
 const heldIn = (slot: ChatSlot): string | undefined => {
   if (!active.has(slot)) {
     const kept = read(slot);
@@ -140,7 +142,7 @@ const heldIn = (slot: ChatSlot): string | undefined => {
 
 const activeIn = (slot: ChatSlot): string | undefined => {
   const held = heldIn(slot);
-  return isAfresh(held) ? undefined : held;
+  return held === afresh ? undefined : held;
 };
 
 /**
@@ -152,8 +154,13 @@ export const setActiveChat = (
   chatId: string | undefined,
   slot: ChatSlot
 ): void => {
+  // Another chat takes the place of the one that waited (`companyChatOn`).
+  const waited = slot === "chat" && companyChatOn !== undefined;
+  if (waited) {
+    companyChatOn = undefined;
+  }
   if (chatId === heldIn(slot)) {
-    if (restored.delete(slot)) {
+    if (restored.delete(slot) || waited) {
       notify();
     }
     return;
@@ -227,23 +234,42 @@ export const activeChat = (slot: ChatSlot = shown.slot): string | undefined =>
 /**
  * Leaves `slot` with no chat and none to find (a subject's, which would
  * otherwise find the last one about it): its next question
- * starts one; with `companyBrain`, one that reads the Brain as the company
- * alone (`ChatStart.companyBrain`).
+ * starts one.
  */
-export const startAfresh = (
-  slot: ChatSlot,
-  { companyBrain = false }: { companyBrain?: boolean } = {}
-): void => {
-  setActiveChat(companyBrain ? afreshForCompany : afresh, slot);
+export const startAfresh = (slot: ChatSlot): void => {
+  setActiveChat(afresh, slot);
 };
 
 /** Whether `slot` was left to start afresh (`startAfresh`). */
 export const useAfresh = (slot: ChatSlot): boolean =>
-  useSyncExternalStore(subscribe, () => isAfresh(heldIn(slot)));
+  useSyncExternalStore(subscribe, () => heldIn(slot) === afresh);
 
-/** Whether the next chat of `slot` reads the Brain as the company alone (`startAfresh`). */
+/**
+ * Leaves the person's own slot with no chat, on the page at `pathname`: the
+ * one its box asks in next, there, reads the Brain as the company alone
+ * (`ChatStart.companyBrain`). A chat about an App or a workflow, or started
+ * to make something, reads it so without this.
+ */
+export const startCompanyChat = (pathname: string): void => {
+  setActiveChat(undefined, "chat");
+  companyChatOn = pathname;
+  notify();
+};
+
+/** The page at `pathname` is open: a chat that waited on another waits no more. */
+export const leaveCompanyChat = (pathname: string): void => {
+  if (companyChatOn !== undefined && companyChatOn !== pathname) {
+    companyChatOn = undefined;
+    notify();
+  }
+};
+
+/** Whether the next chat of `slot`'s box keeps to the company's Brain (`startCompanyChat`). */
 export const useCompanyBrainNext = (slot: ChatSlot): boolean =>
-  useSyncExternalStore(subscribe, () => heldIn(slot) === afreshForCompany);
+  useSyncExternalStore(
+    subscribe,
+    () => slot === "chat" && companyChatOn !== undefined
+  );
 
 /**
  * The open chat of `slot` in this tab, if there is one: by default, the

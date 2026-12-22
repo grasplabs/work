@@ -230,9 +230,9 @@ export interface SkillsApi {
   forConnector: (connectorId: string) => Promise<ConnectorSkill[]>;
   /**
    * Skills this chat can use. Omit the chat ID for a new conversation.
-   * A chat that works on an App's or a workflow's draft gets no team's: as
-   * core's record of it says, or `building`, for one core has no such
-   * record of yet. That only ever leaves skills out.
+   * Chats limited to company-wide knowledge exclude team skills. Core
+   * checks the chat's own record. Before it exists, `building` lets the
+   * picker apply the same restriction. It can only narrow the list.
    */
   forChat: (chatId?: string, building?: boolean) => Promise<ChatSkill[]>;
   /** Their own skills, the company's, their shares, and for admins the requests. */

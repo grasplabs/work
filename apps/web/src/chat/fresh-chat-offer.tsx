@@ -1,9 +1,9 @@
 import { Button } from "@grasp-os/ui/components/button";
 import { InfoIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
-import { useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 
-import { showPageChat, startAfresh } from "./active-chat.ts";
+import { showPageChat, startAfresh, startCompanyChat } from "./active-chat.ts";
 import { openChat } from "./chat-layout.ts";
 import { useGoToChat } from "./chat-link.ts";
 import { slotOf } from "./chat-subject.ts";
@@ -11,18 +11,27 @@ import type { GlobalChat } from "./global-chat.tsx";
 import { ChatNote } from "./note.tsx";
 
 /**
- * Leaves the chat for a new one that keeps to the company's Brain
- * (`startAfresh`), with nothing of this one in it: about the same App or
- * workflow, on its page, where this one is about one; else where this one
- * shows, or on Chat's start from its own page. This one stays as it is.
+ * Leaves the chat for a new one that keeps to the company's Brain, with
+ * nothing of this one in it: about the same App or workflow, on its page,
+ * where this one is about one; else where this one shows, or on Chat's
+ * start from its own page. Only an ordinary chat has to be told to
+ * (`startCompanyChat`). This one stays as it is.
  */
 const useFreshChat = ({ slot, available, view }: GlobalChat): (() => void) => {
   const navigate = useNavigate();
   const goToChat = useGoToChat();
+  const { pathname } = useLocation();
   const about = view.binding?.about ?? undefined;
   return () => {
+    if (about === undefined && slot === "chat") {
+      startCompanyChat(available ? pathname : "/");
+      if (!available) {
+        goToChat();
+      }
+      return;
+    }
     const next = about === undefined ? slot : slotOf(about);
-    startAfresh(next, { companyBrain: true });
+    startAfresh(next);
     if (about !== undefined && next !== slot) {
       // On its page already, the dock turns to it here.
       showPageChat(next);
@@ -38,8 +47,6 @@ const useFreshChat = ({ slot, available, view }: GlobalChat): (() => void) => {
             params: { workflow: about.id },
             search: {},
           }));
-    } else if (slot === "chat" && !available) {
-      goToChat();
     }
   };
 };

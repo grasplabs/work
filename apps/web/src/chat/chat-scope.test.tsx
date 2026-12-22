@@ -69,7 +69,9 @@ import { useNewChat } from "./use-new-chat.ts";
 // before core said what it is about; an App given a second chat while its
 // own is being found, as it is again on every visit; and a question pressed
 // or failed in one chat that is lost, goes to another, or goes twice; and
-// a skill offered for an App's chat that only the person's own can use.
+// a skill offered for an App's chat that only the person's own can use; and
+// a new chat after one the Brain kept from going on that reads the same
+// again, or a later one that reads less without the person asking for it.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -161,6 +163,16 @@ const firstOf = (id: string): ChatUpdate => ({
   },
 });
 
+/** The same, of a chat the Brain kept from going on. */
+const refusedFirstOf = async (id: string): Promise<ChatUpdate> => {
+  const first = firstOf(id);
+  return await Promise.resolve(
+    first.binding === undefined
+      ? first
+      : { ...first, binding: { ...first.binding, brainRefused: true } }
+  );
+};
+
 /** An App with no page yet: it asks what it should do (apps/app-start.tsx). */
 const pageless = "pageless";
 
@@ -234,8 +246,15 @@ const ChatsPage = () => {
 
 /** Chat's start, as its box asks in a new chat. */
 const StartPage = () => {
-  const { composer } = useNewChat("start");
-  return <Composer {...composer} placeholder="Ask anything" />;
+  const { composer, start } = useNewChat("start");
+  return (
+    <>
+      <Composer {...composer} placeholder="Ask anything" />
+      <button onClick={() => start.send?.("Plan my week")} type="button">
+        Plan my week
+      </button>
+    </>
+  );
 };
 
 /** How core answers, where a test says otherwise. */
@@ -599,31 +618,28 @@ describe("what Grasp's chat is about", () => {
       address: "/agents/invoices",
       lands: "/agents/invoices",
       about: undefined,
+      companyBrain: true,
     },
     {
       chat: "their own on its page, at Chat's start",
       address: `/chats/${own}`,
       lands: "/",
       about: undefined,
+      companyBrain: true,
     },
     {
       chat: "an App's, on that App's page",
       address: `/chats/${builder}`,
       lands: "/apps/invoices?env=draft",
       about: invoices,
+      // Core keeps a chat about an App to it whatever its start says.
+      companyBrain: undefined,
     },
   ])(
     "offers a new chat where the Brain kept one from going on, $chat, which sends nothing by itself and keeps to the company's Brain",
-    async ({ address, lands, about }) => {
+    async ({ address, lands, about, companyBrain }) => {
       const { at, sent } = await opened(address, {
-        following: async (chatId) => {
-          const first = firstOf(chatId);
-          return await Promise.resolve(
-            first.binding === undefined
-              ? first
-              : { ...first, binding: { ...first.binding, brainRefused: true } }
-          );
-        },
+        following: refusedFirstOf,
       });
       const left = seen.chat?.chatId;
       await press("New chat");
@@ -650,10 +666,54 @@ describe("what Grasp's chat is about", () => {
             another: true,
             text: "Show when it opens",
             about,
-            companyBrain: true,
+            companyBrain,
           },
         ],
       });
+    }
+  );
+
+  it.each<{ way: string; address: string; goes: string[]; presses?: string }>([
+    {
+      way: "leaves the page it opened beside and comes back",
+      address: "/agents/invoices",
+      goes: ["/agents/ledger", "/agents/invoices"],
+    },
+    {
+      way: "leaves Chat's start and comes back",
+      address: `/chats/${own}`,
+      goes: ["/agents/invoices", "/"],
+    },
+    {
+      way: "presses a starter there instead",
+      address: `/chats/${own}`,
+      goes: [],
+      presses: "Plan my week",
+    },
+  ])(
+    "starts an ordinary chat once the person $way, not the one offered",
+    async ({ address, goes, presses }) => {
+      const { go, sent } = await opened(address, { following: refusedFirstOf });
+      await press("New chat");
+      for (const to of goes) {
+        // oxlint-disable-next-line no-await-in-loop -- one page after the other
+        await go(to);
+      }
+      await (presses === undefined ? asked("What is new?") : press(presses));
+
+      expect(
+        sent.map(({ question }) => ({
+          text: question.text,
+          starts: question.start !== undefined,
+          companyBrain: question.start?.companyBrain,
+        }))
+      ).toStrictEqual([
+        {
+          text: presses ?? "What is new?",
+          starts: true,
+          companyBrain: undefined,
+        },
+      ]);
     }
   );
 
