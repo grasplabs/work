@@ -3389,9 +3389,15 @@ msgstr "IA"
 msgid "AI and logic"
 msgstr "IA et logique"
 
+#: src/routes/_shell.settings.ai-providers.tsx
+#: src/routes/_shell.settings.billing.tsx
+#: src/settings/sections.ts
+msgid "AI and spend"
+msgstr "IA et dépenses"
+
 #: src/error-words.ts
-msgid "AI isn't set up for your company yet. An admin can set it up in Settings › Organization AI."
-msgstr "L’IA n’est pas encore configurée pour votre entreprise. Un administrateur peut la configurer dans Paramètres › IA de l’organisation."
+msgid "AI isn't set up for your company yet. An admin can set it up in Settings › AI and spend."
+msgstr "L’IA n’est pas encore configurée pour votre entreprise. Un administrateur peut la configurer dans Paramètres › IA et dépenses."
 
 #: src/settings/ai-providers.tsx
 msgid "AI providers"
@@ -6050,8 +6056,8 @@ msgid "Check open source packages for security risks"
 msgstr "Vérifier les risques de sécurité des paquets open source"
 
 #: src/frame/ai-key-banner.tsx
-msgid "Check or replace it in Settings › Organization AI."
-msgstr "Vérifiez ou remplacez la clé dans Paramètres › IA de l’organisation."
+msgid "Check or replace it in Settings › AI and spend."
+msgstr "Vérifiez ou remplacez la clé dans Paramètres › IA et dépenses."
 
 #: src/connections/descriptions.ts
 msgid "Check pipeline runs, logs, and data assets"
@@ -11172,8 +11178,8 @@ msgid "Grasp AI is unavailable. Contact Grasp support."
 msgstr "Grasp AI est indisponible. Contactez le support Grasp."
 
 #: src/error-words.ts
-msgid "Grasp AI isn't set up here yet. Check Settings › Organization AI."
-msgstr "Grasp AI n’est pas encore configurée ici. Vérifiez la configuration dans Paramètres › IA de l’organisation."
+msgid "Grasp AI isn't set up here yet. Check Settings › AI and spend."
+msgstr "Grasp AI n’est pas encore configurée ici. Vérifiez la configuration dans Paramètres › IA et dépenses."
 
 #: src/connections/find-server.tsx
 msgid "Grasp already has a connector for this website: {name}."
@@ -17549,10 +17555,7 @@ msgid "Organization"
 msgstr "Organisation"
 
 #: src/onboarding/ai-choice.tsx
-#: src/routes/_shell.settings.ai-providers.tsx
-#: src/routes/_shell.settings.billing.tsx
 #: src/settings/ai-providers.tsx
-#: src/settings/sections.ts
 msgid "Organization AI"
 msgstr "IA de l’organisation"
 
@@ -26354,8 +26357,8 @@ msgid "This request changed since you opened it. Reload the page, then decide."
 msgstr "Cette demande a changé depuis que vous l’avez ouverte. Rechargez la page, puis décidez."
 
 #: src/error-words.ts
-msgid "This request could exceed your organization’s monthly Grasp AI limit. Try again later or check Settings › Organization AI."
-msgstr "Cette requête risque de dépasser la limite mensuelle de Grasp AI pour votre organisation. Réessayez plus tard ou consultez Paramètres › IA de l’organisation."
+msgid "This request could exceed your organization’s monthly Grasp AI limit. Try again later or check Settings › AI and spend."
+msgstr "Cette requête risque de dépasser la limite mensuelle de Grasp AI pour votre organisation. Réessayez plus tard ou consultez Paramètres › IA et dépenses."
 
 #: src/error-words.ts
 msgid "This request could exceed your organization’s monthly Grasp AI limit. Try again later."
@@ -30423,8 +30426,8 @@ msgid "Your AI provider is busy. Trying again in {time}."
 msgstr "Votre fournisseur d’IA est surchargé. Nouvel essai dans {time}."
 
 #: src/error-words.ts
-msgid "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › Organization AI."
-msgstr "Votre fournisseur d’IA refuse la clé de votre entreprise. Un administrateur peut la vérifier ou la remplacer dans Paramètres › IA de l’organisation."
+msgid "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › AI and spend."
+msgstr "Votre fournisseur d’IA refuse la clé de votre entreprise. Un administrateur peut la vérifier ou la remplacer dans Paramètres › IA et dépenses."
 
 #: src/error-words.ts
 msgid "Your AI settings changed since Grasp started this answer. Finish or stop it, then send your message again."

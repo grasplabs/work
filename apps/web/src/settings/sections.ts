@@ -153,7 +153,7 @@ const settingsSections: readonly SettingsSection[] = [
   },
   {
     id: "ai-providers",
-    label: msg`Organization AI`,
+    label: msg`AI and spend`,
     href: "/settings/ai-providers",
     group: "workspace",
     icon: CableIcon,

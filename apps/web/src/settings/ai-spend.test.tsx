@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import type { Loaded } from "../load-from-core.tsx";
 import { SpendCard } from "./ai-spend.tsx";
 
-// Settings › Organization AI › Spend, on what core's `models.spend()` and
+// Settings › AI and spend › Spend, on what core's `models.spend()` and
 // `models.settings()` answered: the month's total, and where it went,
 // with the Apps' part from the settings.
 
@@ -46,7 +46,7 @@ const shown = (
   return host.textContent ?? "";
 };
 
-describe("Settings › Organization AI › Spend", () => {
+describe("Settings › AI and spend › Spend", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();

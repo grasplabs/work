@@ -43,7 +43,7 @@ import { useMinute } from "../use-minute.ts";
 import { monthEnd } from "./money.ts";
 import { RowAlert, SettingsGroup } from "./section.tsx";
 
-// Settings › Organization AI, its last card: what the models cost this month
+// Settings › AI and spend, its last card: what the models cost this month
 // on the organization's keys (core's `models.spend()` and the Apps' model
 // bindings from `models.settings()`). The month's total as the key figure,
 // with where it ends at this pace; the month so far as one area, day by
