@@ -1185,7 +1185,13 @@ describe("AI providers in connect", () => {
           says(401, anthropicError("authentication_error")),
           "anthropic"
         ),
-        await answering(says(403, {}), "openai-compatible"),
+        // An endpoint of one's own that calls the key invalid.
+        await answering(
+          says(403, { error: { code: "invalid_api_key" } }),
+          "openai-compatible"
+        ),
+        // Unexplained at a built-in provider: nothing to go by.
+        await answering(says(403, {})),
       ];
 
       expect(answers).toStrictEqual([
@@ -1194,6 +1200,7 @@ describe("AI providers in connect", () => {
         false,
         false,
         "ai_key.check_unavailable",
+        "ai_key.refused",
         "ai_key.refused",
         "ai_key.check_unavailable",
       ]);
@@ -1247,7 +1254,7 @@ describe("AI providers in connect", () => {
       });
     });
 
-    it("says it couldn't check an endpoint of one's own that lists no models, and still refuses every other failure there", async () => {
+    it("says it couldn't check an endpoint of one's own that lists no models or won't say, and still refuses every other failure there", async () => {
       // A sign-in page at a mistyped address is no list.
       await expect(
         answering(
@@ -1257,13 +1264,14 @@ describe("AI providers in connect", () => {
       ).resolves.toBe("ai_key.check_unavailable");
 
       const answers: (boolean | string)[] = [];
-      for (const status of [404, 405, 401, 500]) {
+      for (const status of [404, 405, 403, 401, 500]) {
         nextAnswer = () => new Response(null, { status });
         // oxlint-disable-next-line no-await-in-loop -- one answer at a time
         answers.push(await checked("openai-compatible"));
       }
 
       expect(answers).toStrictEqual([
+        false,
         false,
         false,
         "ai_key.refused",

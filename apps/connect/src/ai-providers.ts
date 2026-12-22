@@ -101,10 +101,10 @@ type ProviderClaims = Exclude<
 //   the log keeps the provider, the outcome and the status. A key that
 //   starts as only another provider's do is refused before it is sent.
 //   Where the answer can't prove a key (a custom endpoint, whose list may
-//   be public or missing, or a key without permission to list models) it is
-//   saved, and said to be saved without a check. A save that follows a
-//   check writes only over the key the check found (`replaces`), so a slow
-//   check never overwrites a newer key or brings back a removed one.
+//   be public, missing or closed, or a key without permission to list
+//   models) it is saved, and said to be saved without a check. A save that
+//   follows a check writes only over the key the check found (`replaces`),
+//   so a slow check never overwrites a newer key or brings back a removed one.
 // - A key sent somewhere else: only to its provider's own host, or the
 //   organization's registered base URL for a custom endpoint (checked by
 //   src/ai-endpoint-guard.ts when it is saved and again on every request),
@@ -1106,6 +1106,9 @@ const openAiError = z.object({
 const anthropicError = z.object({
   error: z.object({ type: z.string() }),
 });
+const invalidKeyError = z.object({
+  error: z.object({ code: z.literal("invalid_api_key") }),
+});
 
 /**
  * Prefixes only one provider's keys start with, as its own documentation
@@ -1129,9 +1132,9 @@ const isAnothersKey = (provider: AiProviderId, key: string): boolean =>
   );
 
 /**
- * What a refusal says of the key. `forbidden`: the provider took the key
- * but won't let it list models, so it may still answer chats. `wrong`: it
- * said the key is bad. `unknown`: anything else, which proves nothing.
+ * What a refusal says of the key. `forbidden`: the list is closed to the
+ * key, which may still answer chats. `wrong`: the provider said the key is
+ * bad. `unknown`: anything else, which proves nothing.
  *
  * - OpenAI, and an endpoint speaking its API: a restricted key without the
  *   permission is told it misses the scope `api.model.read`.
@@ -1139,6 +1142,9 @@ const isAnothersKey = (provider: AiProviderId, key: string): boolean =>
  * - Google: a wrong key is a 400 whose reason is `API_KEY_INVALID`; its
  *   other 400s, such as a region it doesn't serve, prove nothing.
  * - Mistral and OpenRouter document no refusal that is only about listing.
+ * - An endpoint of one's own may answer 403 for a path it doesn't open,
+ *   while its completions work: closed, unless it says `invalid_api_key`,
+ *   OpenAI's code for a wrong key.
  *
  * A 401 is otherwise a wrong key; a 403 never is by itself.
  */
@@ -1178,7 +1184,13 @@ const refusalOf = async (
       return "forbidden";
     }
   }
-  return status === 401 ? "wrong" : "unknown";
+  if (status === 401) {
+    return "wrong";
+  }
+  if (provider !== "openai-compatible") {
+    return "unknown";
+  }
+  return invalidKeyError.safeParse(body).success ? "wrong" : "forbidden";
 };
 
 /**
@@ -1188,8 +1200,9 @@ const refusalOf = async (
  * Never follow a redirect or pass back the provider's body or error.
  *
  * `proven` is false where the key can't be proven without spending: an
- * endpoint of the organization's own, whose list may be public (200) or
- * missing (404 or 405), and a key its provider won't let list models.
+ * endpoint of the organization's own, whose list may be public (200),
+ * missing (404 or 405) or closed (403), and a key its provider won't let
+ * list models.
  * `replaces` is the save the key would take the place of, none where the
  * provider has no key, for `saveAiProviderKey`.
  */
