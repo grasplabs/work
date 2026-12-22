@@ -33,6 +33,7 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@grasp-os/ui/components/message-scroller";
+import { messageScrollerVars } from "@grasp-os/ui/components/message-scroller.stylex";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   Tooltip,
@@ -152,6 +153,8 @@ type Unanswered = Extract<ChatMessage, { role: "unanswered" }>;
 const styles = stylex.create({
   // The thread takes the room the chat gives it; the scroller is as tall as its box.
   room: {
+    // Its rows run up to the message box, whose edge alone ends them.
+    [messageScrollerVars.fadeBottom]: "black, black",
     containerType: "size",
     position: "relative",
     display: "flex",
@@ -2577,6 +2580,11 @@ export const ChatThread = ({
                 foot={footOf(items.slice(last), loaded)}
                 style={(!compact && readingStyles.column) satisfies LayoutStyle}
               >
+                <div
+                  data-aside=""
+                  key="top"
+                  {...stylex.props(readingStyles.topRoom)}
+                />
                 <QuestionRail key="questions" questions={questionsOf(rows)} />
                 <OlderRow
                   key="older"

@@ -175,6 +175,21 @@
     "since": "2026-12-13"
   },
   {
+    "path": "src/components/message-scroller.stylex.ts",
+    "reason": "How the log fades at its two edges, as variables a page can set: a bar that floats over the log's top needs a longer fade, and a log whose rows run up to a message box needs none at its foot.",
+    "since": "2026-12-22"
+  },
+  {
+    "path": "src/components/message-scroller.tsx",
+    "reason": "The fades at the log's edges come from messageScrollerVars.",
+    "since": "2026-12-22"
+  },
+  {
+    "path": "src/components/message-scroller.tsx",
+    "reason": "The jump button has one hairline and no lift: over the words of a chat the lift read as a halo.",
+    "since": "2026-12-22"
+  },
+  {
     "path": "src/components/message-scroller.tsx",
     "reason": "Keep vertical overscroll inside the transcript and ease its top fade over 16px so the first readable line stays clear. The bottom fade stays 24px and the peek above a sent turn stays 64px.",
     "since": "2026-12-18"

@@ -143,7 +143,6 @@ const styles = stylex.create({
     flexShrink: 0,
     gap: space["1"],
     paddingInline: panelFoot.room,
-    paddingBlockStart: space["2"],
     paddingBlockEnd: panelFoot.room,
   },
   // In the chat's column (`chatColumn`) the box stands in as far as the
@@ -165,7 +164,13 @@ export const chatColumn = stylex.create({
     flexGrow: 1,
     minHeight: 0,
   },
-  foot: { flexShrink: 0 },
+  // The thread's rows run up to the box; a suggestion over it stands clear.
+  foot: {
+    display: "flex",
+    flexDirection: "column",
+    flexShrink: 0,
+    gap: space["2"],
+  },
   column: {
     display: "flex",
     flexDirection: "column",
@@ -215,6 +220,7 @@ const Loading = ({ compact }: { compact: boolean }) => {
             <MessageScrollerContent
               style={(!compact && readingStyles.column) satisfies LayoutStyle}
             >
+              <div {...stylex.props(readingStyles.topRoom)} />
               <MessageScrollerItem>
                 <div {...stylex.props(styles.stack)}>
                   <MessageSkeleton align="end" />

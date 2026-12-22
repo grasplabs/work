@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { execute } from "./connections-seed.ts";
 import { test } from "./csp.ts";
@@ -728,7 +728,20 @@ test("a reader scrolls from either margin and the question rail while the chat c
   await expect(rail).toBeVisible();
   await expect(log).toHaveCSS("overscroll-behavior-y", "none");
   await expect(page.locator("html")).toHaveCSS("overscroll-behavior-y", "none");
-  await expect(log).toHaveCSS("mask-image", /4px.*8px.*12px.*16px/u);
+  // Rows dissolve under the bar, and only where some are past it. Over the
+  // box nothing fades: they run right up to it, and the last rests clear.
+  const underBar = /rgba\(0, 0, 0, 0\).* 64px, .*rgb\(0, 0, 0\)\)$/u;
+  const card = page.locator('[data-slot="chat-footer"] fieldset').first();
+  const overBox = async (row: Locator) =>
+    (await card.evaluate((el) => el.getBoundingClientRect().top)) -
+    (await row.evaluate((el) => el.getBoundingClientRect().bottom));
+  await expect(log).toHaveCSS("mask-image", underBar);
+  await expect.poll(async () => await overBox(log)).toBe(0);
+  await expect
+    .poll(
+      async () => await overBox(log.locator('[data-slot="message"]').last())
+    )
+    .toBe(16);
   const controls = async () => ({
     header: await page.locator('[data-slot="chat-page"] header').boundingBox(),
     rail: await rail.boundingBox(),
@@ -747,7 +760,7 @@ test("a reader scrolls from either margin and the question rail while the chat c
   );
   expect(
     (await log.evaluate((el) => el.getBoundingClientRect().top)) - view.y
-  ).toBe(24);
+  ).toBe(0);
   const top = async () => await log.evaluate((el) => el.scrollTop);
   const bottom = async () =>
     await log.evaluate(
@@ -756,6 +769,7 @@ test("a reader scrolls from either margin and the question rail while the chat c
   await page.mouse.move(view.x + 8, view.y + 200);
   await page.mouse.wheel(0, -10_000);
   await expect.poll(top).toBe(0);
+  await expect(log).not.toHaveCSS("mask-image", /rgba\(0, 0, 0, 0/u);
   expect(await controls()).toStrictEqual(start);
   await page.mouse.move(view.x + view.width - 8, view.y + 200);
   await page.mouse.wheel(0, 10_000);
@@ -764,9 +778,10 @@ test("a reader scrolls from either margin and the question rail while the chat c
   await rail.hover();
   await page.mouse.wheel(0, -200);
   await expect.poll(bottom).toBeGreaterThan(0);
+  await expect(log).toHaveCSS("mask-image", underBar);
   expect(await controls()).toStrictEqual(start);
 
-  // The chosen question lands below the fade. Its own row adds 16px
+  // The chosen question lands below the 64px fade. Its own row adds 16px
   // above the bubble.
   await rail.press("Home");
   await rail.press("ArrowDown");
@@ -784,19 +799,61 @@ test("a reader scrolls from either margin and the question rail while the chat c
             : undefined;
         })
     )
-    .toBe(16);
+    .toBe(64);
 
-  // Where a long title spans the column, the log begins below the bar.
-  await page.setViewportSize({ width: 390, height: 840 });
-  await expect(rail).toBeHidden();
-  const header = page.locator('[data-slot="chat-page"] header');
+  // Words picked up where the bar floats are asked about from under them,
+  // where the button can be pressed; gone behind the bar, not at all.
+  const said = log.getByText("The attachments are in the next message.").nth(1);
+  const about = page.getByRole("button", { name: "Ask about this" });
+  const fromTop = async (at: Locator, edge: "top" | "bottom") =>
+    (await at.evaluate((el, side) => el.getBoundingClientRect()[side], edge)) -
+    view.y;
+  await said.click({ clickCount: 3 });
+  await expect(about).toBeVisible();
+  await page.mouse.wheel(0, (await fromTop(said, "top")) - 56);
   await expect
     .poll(
       async () =>
-        (await log.evaluate((el) => el.getBoundingClientRect().top)) -
+        (await fromTop(about, "top")) - (await fromTop(said, "bottom"))
+    )
+    .toBeGreaterThan(0);
+  await page.mouse.wheel(0, 40);
+  await expect(about).toBeHidden();
+
+  // The rail's card for the first question keeps clear of the fade, in a
+  // window so low that its line stands right under it.
+  await page.setViewportSize({ width: 1440, height: 340 });
+  await rail.press("Home");
+  await expect
+    .poll(
+      async () =>
+        await fromTop(page.locator('[data-slot="question-rail-card"]'), "top")
+    )
+    .toBeGreaterThanOrEqual(64);
+
+  // The log runs under the bar at any width, and its first question
+  // starts clear of it, though a long title spans the column.
+  await page.setViewportSize({ width: 390, height: 840 });
+  await expect(rail).toBeHidden();
+  const header = page.locator('[data-slot="chat-page"] header');
+  await page.mouse.move(195, 400);
+  await page.mouse.wheel(0, -10_000);
+  await expect.poll(top).toBe(0);
+  const first = log.getByText("Question 1", { exact: true });
+  await expect
+    .poll(
+      async () =>
+        (await first.evaluate((el) => el.getBoundingClientRect().top)) -
         (await header.evaluate((el) => el.getBoundingClientRect().bottom))
     )
     .toBeGreaterThanOrEqual(0);
+  expect(await log.evaluate((el) => el.getBoundingClientRect().top)).toBe(
+    await header.evaluate((el) => el.getBoundingClientRect().top)
+  );
+  await expect.poll(async () => await overBox(log)).toBe(0);
+  // There the title stands over the column: rows are gone before they reach it.
+  await page.mouse.wheel(0, 10_000);
+  await expect(log).toHaveCSS("mask-image", /rgba\(0, 0, 0, 0\) 40px/u);
 });
 
 test("a person opens a chat begun on an earlier day whose new answer fits the window, lands at its end, and follows the next answer as it comes", async ({
@@ -906,6 +963,27 @@ test("the chat on every other page carries on the open chat, and Chat starts afr
   );
   // The page stayed where it was.
   expect(new URL(page.url()).pathname).toBe("/apps");
+
+  // Here too the thread ends right at the box, and with more of it below
+  // nothing fades there.
+  const full = page.viewportSize();
+  await page.setViewportSize({ width: 1440, height: 320 });
+  await messages.hover();
+  await page.mouse.wheel(0, -10_000);
+  await expect
+    .poll(
+      async () =>
+        await messages.evaluate(
+          (el) => el.scrollHeight - el.clientHeight - el.scrollTop
+        )
+    )
+    .toBeGreaterThan(0);
+  await expect(messages).not.toHaveCSS("mask-image", /rgba\(0, 0, 0, 0\)/u);
+  const edge = chat.locator('[data-slot="chat-footer"] fieldset').first();
+  expect(await edge.evaluate((el) => el.getBoundingClientRect().top)).toBe(
+    await messages.evaluate((el) => el.getBoundingClientRect().bottom)
+  );
+  await page.setViewportSize(full ?? { width: 1280, height: 720 });
 
   // What is typed and not sent stays as the chat closes, and is there
   // again as it opens, on the same chat.

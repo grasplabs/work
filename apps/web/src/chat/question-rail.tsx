@@ -44,10 +44,13 @@ const mostLines = 80;
 /** How much of an answer the card reads: it shows three lines. */
 const answerRead = 600;
 
-/** The thread's fade at its top, in pixels: a question gone to stands clear below it. */
-const topFade = 16;
+/** The thread's fade at its top (chat-page.tsx), in pixels: a question gone to stands clear below it. */
+const topFade = 64;
 
 const apart = space["2"];
+
+/** Half a card at its tallest: its padding, the question, and three lines of its answer. */
+const halfCard = `(2 * ${space["4"]} + ${space["1"]} + 4 * ${font.textSmLine}) / 2`;
 
 const styles = stylex.create({
   // Inside the log so wheeling over a tick still scrolls the messages.
@@ -154,6 +157,11 @@ const styles = stylex.create({
 const places = stylex.create({
   tall: (lines: number) => ({ height: `calc(${lines} * ${apart})` }),
   at: (share: string) => ({ top: share }),
+  // By its line, but never up in the thread's fade: the lines stand halfway
+  // up the view, so its top is half the view over their middle.
+  cardAt: (share: string) => ({
+    top: `max(${share}, 50% - 50cqh + ${space["16"]} + ${halfCard})`,
+  }),
 });
 
 interface Node {
@@ -290,7 +298,7 @@ const Rail = ({ questions }: { questions: readonly RailQuestion[] }) => {
               data-slot="question-rail-card"
               {...stylex.props(
                 styles.card,
-                places.at(shareOf(lineOf(at), lines))
+                places.cardAt(shareOf(lineOf(at), lines))
               )}
             >
               <span {...stylex.props(styles.question)}>{chosen.words}</span>

@@ -11,6 +11,8 @@ import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
+import { readingStyles } from "./reading.stylex.ts";
+
 // Words picked in an answer, with a mouse, a finger or the keys, can be
 // asked about: a small round button stands over them, as in ChatGPT and
 // T3 Code, and puts them over the question in the box (quote.ts). Only
@@ -23,6 +25,8 @@ const appear = stylex.keyframes({
 });
 
 const styles = stylex.create({
+  // As far down as a bar floats over the thread's top, if one does.
+  bar: { position: "absolute", insetBlockStart: 0 },
   // Over the middle of the first line picked, in the thread's own box.
   at: (left: number, top: number) => ({
     position: "absolute",
@@ -74,8 +78,16 @@ const cutWord = (node: Node, at: number): { before: string; after: string } => {
     : { before: "", after: "" };
 };
 
-/** What is picked in one answer of `log`, and where its button stands in `room`; none for anything else. */
-const pickedIn = (log: Element, room: Element): Picked | undefined => {
+/**
+ * What is picked in one answer of `log`, and where its button stands in
+ * `room`; none for anything else, nor for words that are out of sight: past
+ * the log's end, or up behind a bar that floats over it as far as `ceiling`.
+ */
+const pickedIn = (
+  log: Element,
+  room: Element,
+  ceiling: number
+): Picked | undefined => {
   const selection = getSelection();
   if (
     selection === null ||
@@ -105,7 +117,7 @@ const pickedIn = (log: Element, room: Element): Picked | undefined => {
   const view = log.getBoundingClientRect();
   const lines = [...range.getClientRects()].filter(
     ({ width, bottom, top }) =>
-      width > 0 && bottom > view.top && top < view.bottom
+      width > 0 && bottom > ceiling && top < view.bottom
   );
   const [first] = lines;
   const last = lines.at(-1);
@@ -115,8 +127,8 @@ const pickedIn = (log: Element, room: Element): Picked | undefined => {
   const around = room.getBoundingClientRect();
   // Over the first line; under the last where there is no room over it.
   const over = first.top - tall;
-  const top = over >= view.top ? over : last.bottom + tall / 5;
-  const line = over >= view.top ? first : last;
+  const top = over >= ceiling ? over : last.bottom + tall / 5;
+  const line = over >= ceiling ? first : last;
   const middle = line.left + line.width / 2;
   // Whole words, where the pick starts or ends inside one, and no mark
   // left at its start from the words before it.
@@ -144,8 +156,9 @@ export const QuoteSelection = ({
   const [picked, setPicked] = useState<Picked>();
   useEffect(() => {
     const log = document.querySelector(`#${CSS.escape(logId)}`);
-    const room = spot.current?.parentElement;
-    if (log === null || room === null || room === undefined) {
+    const bar = spot.current;
+    const room = bar?.parentElement;
+    if (log === null || bar === null || room === null || room === undefined) {
       return () => {
         // Nothing watched.
       };
@@ -155,7 +168,8 @@ export const QuoteSelection = ({
     const read = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        setPicked(pressing ? undefined : pickedIn(log, room));
+        const ceiling = bar.getBoundingClientRect().bottom;
+        setPicked(pressing ? undefined : pickedIn(log, room, ceiling));
       });
     };
     const inButton = (event: Event) =>
@@ -189,7 +203,7 @@ export const QuoteSelection = ({
   }, [logId]);
   return (
     <>
-      <span hidden ref={spot} />
+      <span ref={spot} {...stylex.props(readingStyles.topRoom, styles.bar)} />
       {picked === undefined || onQuote === undefined ? null : (
         <div
           data-slot="quote-selection"
