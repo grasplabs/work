@@ -186,6 +186,12 @@ export interface AttachmentDescriptionProps {
 export interface AttachmentActionsProps {
   /** Its AttachmentAction buttons. */
   children: ReactNode;
+  /**
+   * Always there, not only under a pointer. Over a picture they stand in its corner on solid dark
+   * discs, which read on any picture.
+   * @default false
+   */
+  standing?: boolean;
   /** Where it sits. */
   style?: LayoutStyle;
 }
@@ -441,6 +447,34 @@ const styles = stylex.create({
     transitionProperty: "opacity",
     transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
     transitionTimingFunction: duration.ease,
+  },
+  standing: { opacity: 1 },
+  standingVertical: {
+    top: space["1"],
+    insetInlineEnd: space["1"],
+    "--tap-reach": null,
+  },
+  disc: {
+    width: 24,
+    height: 24,
+    borderWidth: 1,
+    borderColor: "rgb(255 255 255 / 70%)",
+    backgroundColor: {
+      default: "rgb(0 0 0 / 68%)",
+      ":hover": { default: null, [HOVER]: "rgb(0 0 0 / 88%)" },
+      ":active": "#000",
+    },
+    color: "#fff",
+    boxShadow: "0 1px 3px rgb(0 0 0 / 35%)",
+  },
+  // A finger's room that stays inside the card, which clips what reaches past its corner: from
+  // the corner inwards, past the disc's own edge and the step it stands in from it.
+  discReach: {
+    position: "absolute",
+    top: -5,
+    insetInlineEnd: -5,
+    width: { default: null, [COARSE]: sizes.tapTarget },
+    height: { default: null, [COARSE]: sizes.tapTarget },
   },
   // On the card that opens: each action's target keeps to its own circle, so a press on the card
   // round it opens the card.
@@ -737,9 +771,13 @@ export const AttachmentDescription = ({
   );
 };
 
+/** Whether an action stands on a picture, so it draws its own dark disc. */
+const Standing = createContext(false);
+
 /** The file's actions, at the end of its card. */
 export const AttachmentActions = ({
   children,
+  standing = false,
   style,
 }: AttachmentActionsProps) => {
   const vertical = use(CardContext).orientation === "vertical";
@@ -749,11 +787,13 @@ export const AttachmentActions = ({
       {...stylex.props(
         styles.actions,
         vertical && styles.actionsVertical,
+        standing && styles.standing,
+        standing && vertical && styles.standingVertical,
         ringInsetMarker,
         style
       )}
     >
-      {children}
+      <Standing value={standing && vertical}>{children}</Standing>
     </span>
   );
 };
@@ -836,40 +876,46 @@ export const AttachmentAction = ({
   onClick,
   disabled = false,
   style,
-}: AttachmentActionProps) => (
-  <button
-    type="button"
-    data-slot="attachment-action"
-    aria-label={label}
-    disabled={disabled}
-    onClick={(event) => {
-      const button = event.currentTarget;
-      const neighbour =
-        button === document.activeElement ? neighbourOf(button) : null;
-      onClick?.(event);
-      if (neighbour === null) {
-        return;
-      }
-      // Once the press has drawn, a file taken off has taken its focused button with it: focus
-      // goes on to the neighbour, unless something else has taken it.
-      requestAnimationFrame(() => {
-        const place = neighbour();
-        if (
-          !button.isConnected &&
-          place?.isConnected === true &&
-          (document.activeElement === null ||
-            document.activeElement === document.body)
-        ) {
-          place.focus();
+}: AttachmentActionProps) => {
+  const disc = use(Standing);
+  return (
+    <button
+      type="button"
+      data-slot="attachment-action"
+      aria-label={label}
+      disabled={disabled}
+      onClick={(event) => {
+        const button = event.currentTarget;
+        const neighbour =
+          button === document.activeElement ? neighbourOf(button) : null;
+        onClick?.(event);
+        if (neighbour === null) {
+          return;
         }
-      });
-    }}
-    {...stylex.props(styles.action, focusRing, style)}
-  >
-    <span aria-hidden="true" {...stylex.props(tapTarget)} />
-    {children}
-  </button>
-);
+        // Once the press has drawn, a file taken off has taken its focused button with it: focus
+        // goes on to the neighbour, unless something else has taken it.
+        requestAnimationFrame(() => {
+          const place = neighbour();
+          if (
+            !button.isConnected &&
+            place?.isConnected === true &&
+            (document.activeElement === null ||
+              document.activeElement === document.body)
+          ) {
+            place.focus();
+          }
+        });
+      }}
+      {...stylex.props(styles.action, disc && styles.disc, focusRing, style)}
+    >
+      <span
+        aria-hidden="true"
+        {...stylex.props(disc ? styles.discReach : tapTarget)}
+      />
+      {children}
+    </button>
+  );
+};
 
 /** The whole card as one press, behind its actions: it opens the file, a link or a dialog. */
 export const AttachmentTrigger = ({

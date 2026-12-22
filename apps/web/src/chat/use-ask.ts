@@ -579,13 +579,18 @@ export const useAsk = (
       .map((file) => ({ id: crypto.randomUUID(), file }));
     const room = chatFilesPerQuestionMax - draftFilesAt(draftKey).length;
     const accepted = added.slice(0, Math.max(0, room));
-    if (insert === undefined) {
-      changeFiles((now) => [...now, ...accepted]);
-    } else {
-      // Only a committed editor change adds a file. The editor may reject
-      // or shorten the insertion at its character limit.
-      insert(accepted);
+    // A picture stands over the words, as itself; another file goes at the cursor.
+    const inWords =
+      insert === undefined
+        ? []
+        : accepted.filter(({ file }) => pictureType(file) === undefined);
+    const over = accepted.filter((each) => !inWords.includes(each));
+    if (over.length > 0) {
+      changeFiles((now) => [...now, ...over]);
     }
+    // Only a committed editor change adds a file to the words. The editor may
+    // reject or shorten the insertion at its character limit.
+    insert?.(inWords);
     setFileProblem(
       added.length > room
         ? failureText(agentErrors.create("agent.too_many_files"))
@@ -1003,6 +1008,7 @@ export const useAsk = (
           id,
           name: file.name,
           bytes: file.size,
+          file,
         })),
       onAttach: attach,
       inlineFiles: files.filter((each) => each.offset !== undefined),

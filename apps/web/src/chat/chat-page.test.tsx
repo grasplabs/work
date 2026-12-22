@@ -1296,7 +1296,7 @@ describe("a chat's own page", () => {
     await opened("chat-files");
     await act(async () => {
       const data = new DataTransfer();
-      data.items.add(new File(["image"], "shot.png", { type: "image/png" }));
+      data.items.add(new File(["a,b"], "shot.csv", { type: "text/csv" }));
       box()?.dispatchEvent(
         new ClipboardEvent("paste", {
           bubbles: true,
@@ -1323,7 +1323,7 @@ describe("a chat's own page", () => {
       before: "",
       offered: "Summarise this",
       after: "Summarise this",
-      files: ["shot.png"],
+      files: ["shot.csv"],
     });
   });
 

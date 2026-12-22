@@ -36,6 +36,11 @@
   },
   {
     "path": "src/components/attachment.tsx",
+    "reason": "AttachmentActions takes standing: always visible, and over a picture a solid dark disc in its corner with a finger's room round it, for the composer's tray.",
+    "since": "2026-12-22"
+  },
+  {
+    "path": "src/components/attachment.tsx",
     "reason": "Attachment actions fade on the UI duration and appear immediately with reduced motion, in a tray and inside a token.",
     "since": "2026-12-16"
   },
