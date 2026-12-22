@@ -2,7 +2,7 @@ import { installStatePrefix } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { graspClientOf } from "../src/connector-providers.ts";
+import { graspClientOf, prepareBuiltIn } from "../src/connector-providers.ts";
 import {
   installationsDeadlineMs,
   isInstalled,
@@ -879,19 +879,52 @@ const signInShared = async (server: LinearMcpFake, admin: Person) => {
   return await signIn(server, admin, withInstall(), { scope: "shared" });
 };
 
-/** Sample notes' row, now signing in with the company's client an admin entered. */
+/**
+ * Sample notes' row as it stands once the company's client took the place
+ * of Grasp's app and the connection was used with it, written as is: what
+ * a way back, or a page, meets after such a move.
+ */
 const toCompanys = async () =>
   await env.DB.prepare(
     "UPDATE connectors SET registration = 'preregistered', client_id = 'acme-notes' WHERE id = 'sample-notes'"
   ).run();
 
-/** Sample notes' row, signing in with Grasp's app again. */
-const backToGrasps = async () =>
-  await env.DB.prepare(
-    "UPDATE connectors SET registration = 'grasp', client_id = ? WHERE id = 'sample-notes'"
-  )
-    .bind(grasp.id)
-    .run();
+/**
+ * An admin enters the company's own client for Sample notes, as on its
+ * page: the row moves to it, its secret sealed, and every connection
+ * through Grasp's app is to be connected again.
+ */
+const entersCompanysClient = async () => {
+  await prepareBuiltIn(env, "sample-notes", hostedOrigin, {
+    person: someone("admin"),
+    client: { id: "acme-notes", secret: "acme-notes-secret" },
+  });
+};
+
+/** Sample notes' row as it is now, every column. */
+const notesRowNow = async () =>
+  (await env.DB.prepare(
+    "SELECT * FROM connectors WHERE id = 'sample-notes'"
+  ).first()) ?? {};
+
+/**
+ * Sample notes' row put back to `row`, signing in with Grasp's app, and
+ * connection `connectionId` active on it again.
+ */
+const backToGrasps = async (
+  row: Record<string, unknown>,
+  connectionId: string
+) => {
+  const columns = Object.keys(row);
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE connectors SET ${columns.map((column, at) => `"${column}" = ?${at + 1}`).join(", ")} WHERE id = 'sample-notes'`
+    ).bind(...Object.values(row)),
+    env.DB.prepare(
+      "UPDATE connections SET status = 'active' WHERE id = ?"
+    ).bind(connectionId),
+  ]);
+};
 
 describe("where Grasp's app is installed, on a connection's page", () => {
   beforeEach(async () => {
@@ -1319,19 +1352,21 @@ describe("where Grasp's app is installed, on a connection's page", () => {
           },
         })
       );
-    // Moved after its connection was checked, before its sign-in is read.
+    const grasps = await notesRowNow();
+    // Moved after its connection was checked, before its sign-in is read:
+    // the company's client, read whole, is no way to Grasp's app.
     const movedBeforeRead = await raced(
       /^select .* from "connectors"/iu,
-      toCompanys,
+      entersCompanysClient,
       1
     );
-    await backToGrasps();
+    await backToGrasps(grasps, connectionId);
     // Moved after both were read, as the flow is written.
     const movedAsWritten = await raced(
       /^insert into "oauth_flows"/iu,
-      toCompanys
+      entersCompanysClient
     );
-    await backToGrasps();
+    await backToGrasps(grasps, connectionId);
     // Disconnected as the flow is written.
     const disconnectedAsWritten = await raced(
       /^insert into "oauth_flows"/iu,
