@@ -4,12 +4,18 @@ import { valueTypeOf } from "@grasp-os/runtime/host";
 import { z } from "zod";
 
 import type { CheckedWorkflow } from "./check.ts";
-import { brainActions, eachStep, resultStepTypes } from "./format.ts";
+import {
+  brainActions,
+  eachStep,
+  isValueList,
+  resultStepTypes,
+} from "./format.ts";
 import type {
   BrainAction,
   ExpressionRoot,
   FilesAction,
   Step,
+  Value,
 } from "./format.ts";
 
 // What a checked document's expressions read, as TypeScript types, for
@@ -25,7 +31,9 @@ import type {
 //
 // What the document doesn't type is `any`: a decision's payload, an event
 // wait's data, a loop's `item` and a step's own `output`. The check passes
-// what reads it rather than refuse what it can't know.
+// what reads it rather than refuse what it can't know. A prepared value is
+// typed as far as it is written out: its fields by name, each part an
+// expression gives `any`.
 //
 // The SDK's types written here as text (`caughtErrorType` and the rest,
 // exported for it) are held to the SDK's own declarations by a test of
@@ -231,6 +239,27 @@ const typeOf = (descriptor: ValueDescriptor): string =>
 const objectType = (fields: readonly (readonly [string, string])[]): string =>
   `{ ${fields.map(([name, type]) => `readonly ${JSON.stringify(name)}: ${type};`).join(" ")} }`;
 
+/** What a prepared value reads as: what it writes out, and `any` for an expression. */
+const preparedType = (value: Value): string => {
+  if (value === null) {
+    return "null";
+  }
+  if (typeof value !== "object") {
+    return typeof value;
+  }
+  if (sourceOf(value) !== undefined) {
+    return untyped;
+  }
+  if (isValueList(value)) {
+    const items = new Set(value.map(preparedType));
+    return `readonly (${items.size === 0 ? untyped : [...items].join(" | ")})[]`;
+  }
+  const fields: Readonly<Record<string, Value>> = value;
+  return objectType(
+    Object.entries(fields).map(([name, field]) => [name, preparedType(field)])
+  );
+};
+
 /**
  * The type of each of the format's roots (`expressionRoots`) in
  * `checked`: a type of every one, so the compiler's check knows each root
@@ -338,6 +367,8 @@ export const expressionTypeRequest = (
         type = eventWaitType(
           typeof step.eventType === "string" ? [step.eventType] : step.eventType
         );
+      } else if (step.type === "value") {
+        type = preparedType(step.value);
       } else if (step.type === "call" && "files" in step) {
         type = filesTypes[step.action];
       } else if (step.type === "call" && "brain" in step) {

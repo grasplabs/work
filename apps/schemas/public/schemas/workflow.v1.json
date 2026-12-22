@@ -1127,6 +1127,9 @@
                 "type": "string",
                 "const": "if"
               },
+              "case": {
+                "type": "string"
+              },
               "condition": {
                 "type": "object",
                 "properties": {
@@ -1309,6 +1312,83 @@
               "id",
               "type",
               "error"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "if": {
+                "type": "object",
+                "properties": {
+                  "$expr": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "$expr"
+                ],
+                "additionalProperties": false
+              },
+              "state": {
+                "not": {}
+              },
+              "type": {
+                "type": "string",
+                "const": "end"
+              },
+              "result": {
+                "$ref": "#/$defs/__schema2"
+              }
+            },
+            "required": [
+              "id",
+              "type"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "if": {
+                "type": "object",
+                "properties": {
+                  "$expr": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "$expr"
+                ],
+                "additionalProperties": false
+              },
+              "state": {
+                "not": {}
+              },
+              "type": {
+                "type": "string",
+                "const": "value"
+              },
+              "value": {
+                "$ref": "#/$defs/__schema2"
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "value"
             ],
             "additionalProperties": false
           }

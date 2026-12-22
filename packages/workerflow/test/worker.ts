@@ -1677,6 +1677,11 @@ export class TestRuns extends WorkflowRun {
     await this.advanceClock(ms);
   }
 
+  /** The tests' way to `passWait`, which only a host's test calls. */
+  async passWaitNow(): Promise<void> {
+    await this.passWait();
+  }
+
   /** The tests' way to `restartActivation`, which only a host's test calls. */
   async restartNow(): Promise<void> {
     await this.restartActivation();

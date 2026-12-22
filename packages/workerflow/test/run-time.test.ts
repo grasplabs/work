@@ -81,6 +81,26 @@ describe("a run's clock", () => {
     await expect(alarmOf("napper", id)).resolves.toBe(purgeAlarm);
   });
 
+  it("passes what the run waits for, its deadline as journaled, and moves for nothing once it waits no more", async () => {
+    const id = newId();
+    await workflow("napper").create({ id });
+    const { deadline } = await suspendedOn("napper", id, "nap");
+
+    await runObject("napper", id).passWaitNow();
+    await ended("napper", id);
+    const { run } = await journalOf("napper", id);
+    await runObject("napper", id).passWaitNow();
+
+    await expect(journalOf("napper", id)).resolves.toMatchObject({
+      run: { status: "complete", purge_at: run.purge_at },
+      steps: [
+        { name: "before", state: "succeeded" },
+        { name: "nap", state: "succeeded", deadline },
+        { name: "after", state: "succeeded" },
+      ],
+    });
+  });
+
   it("moved on short of a sleep's deadline leaves it asleep", async () => {
     const id = newId();
     await workflow("napper").create({ id });

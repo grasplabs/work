@@ -17,6 +17,14 @@ A run uses only an approval granted for its own version. Publishing a new versio
 
 When upgrading an existing workflow to version-specific approvals, check the version listed for each connector binding. If the workflow previously reused an older version's approval, approve the published version before starting new runs. Existing runs relying on another version's approval fail at their next connector call, while approving the current version lets new runs start.
 
+## Set up and change triggers
+
+Builders can add triggers before a workflow is first published, and admins can approve them. Until then nothing starts: mail to an email trigger's address bounces, connected apps are not listened to, and a schedule's first run is the first one due after publishing.
+
+- **Changing a trigger.** Only its owner can change it, while they still build the workflow. The address, approvals and on or off state stay the same. A trigger keeps its connection and event, or its webhook source and event type. For another one, add a new trigger, which needs its own approval.
+- **Inputs.** Changes to a published workflow's trigger are checked against the live version, never the draft. Publishing a version that needs a new input stops triggers that do not fill it until their owner changes them.
+- **Recent emails.** People who build the workflow can see what became of an email trigger's latest 10 messages from the last seven days: started a run, waiting at the hourly limit, dropped after waiting a day, or refused and why. The list never shows the sender or content. Bounced mail is not recorded.
+
 ## Who can read a workflow's data
 
 Grasp tracks every source a workflow may have read, including triggers, other workflows and answers from App functions. A grant still counts after revocation because earlier runs and saved state can retain that data. A personal connection belongs to its owner, and a shared connection requires both a current audience and an active connection.
@@ -205,7 +213,7 @@ Under **Workflows › Webhooks**, admins inspect when each source last received 
 - **Retries.** Resending a `webhook-id` already in the list does not add a duplicate row. If a new trigger was added since the first delivery and starts on the retry, the listed count increases. Retries arriving after seven days or after leaving the newest 1,000 are listed again.
 - **Reused `webhook-id` with a different event.** If the first event is still kept for waiting workflows (within 24 hours, an approved `events` permission named the source when it arrived, and both payloads contain matchable values), Grasp refuses the conflicting delivery and starts no workflow. Otherwise Grasp accepts it as a new event, starts triggers for its type and keeps the first row showing the highest started count from any delivery of that ID.
 - **Refused deliveries.** Unaccepted deliveries are only counted by reason with nothing stored. Reasons cover revoked or rotating secrets, missing or stale signing headers (over five minutes old), bad signatures, bodies over 64 KiB, signed bodies that are not valid events, conflicting reused `webhook-id` values, and temporary backpressure asking the sender to retry later. Requests to unknown URLs are never counted.
-- **Test events.** Admins can send a test event with a type and data to preview matching triggers without starting any workflow.
+- **Test events.** Admins can send a test event with a type and data to preview matching triggers without starting any workflow. Triggers of a workflow that was never published do not match.
 
 To start a workflow from a webhook, add a webhook trigger under the workflow's **Settings › When it runs**, naming the source and event type. Each event's `data` becomes the run's `args` (validated against the workflow schema), and nothing starts until an admin approves the trigger. App code never handles raw webhook requests directly. Instead, a triggered workflow calls App mutations through an approved App binding.
 
@@ -266,8 +274,11 @@ A `workflow/1` document declares `$schema` as `https://joingrasp.app/schemas/wor
 
 - **Inputs and outputs.** Use [compact JSON value descriptors](/guides/project#the-definition) for `args`, `returns`, each parameter's `type` in `params` and each key in `state`. Parameters hold tunable values. State persists across runs.
 - **Bindings.** Declare resources by kind under `bindings` (`model`, `apps`, `connectors`, `decisions`, `events`, `files`, `brain`). Approval depends on the resource. An admin grants `call` for each App function. For [personal connection events](#waiting-for-a-connections-event), the owner must be an admin and approve the binding themselves. The default `brain` alias needs no binding or approval.
-- **Steps.** Supported step types are `call` (connection action, App function, run file operation or Brain read), `generate` (model call), `decide` (human decision), `waitForEvent`, `wait`, `forEach`, `if`, `try` and `raise`.
-- **Result validation.** Set `result` to a JSON value matching `returns`. Any part can be an expression such as `{ "$expr": "invoice.id" }`. Grasp checks a literal result before publication. When any part of `result` uses an expression, Grasp checks the computed value when the run finishes.
+- **Steps.** Supported step types are `call` (connection action, App function, run file operation or Brain read), `generate` (model call), `decide` (human decision), `waitForEvent`, `wait`, `forEach`, `if`, `try`, `raise`, `end` and `value`.
+- **Finishing early.** An `end` step completes the run where it stands, inside any branch, loop, `try` or `catch`, and no later step runs. Use it for an expected outcome such as a declined or duplicate request, and `raise` for an error. Give it a `result` of the shape `returns` declares, for example `{ "id": "declined", "type": "end", "result": { "status": "declined" } }`, or leave `result` out when the workflow declares no `returns`. The run's trace shows which `end` it reached.
+- **Choosing a path.** An `if` step with a `case` names the path its `then` takes. To choose between more than two paths, put one `if` with its own `case` alone in the `else`, without an `if` field: the builder shows them as one choice, with a named path for each `case` and the last `else` as "Otherwise". The first condition that holds decides. Give the first step a `title` that names the choice. A `case` is a label and doesn't change the run.
+- **Preparing a value.** A `value` step works out a value that later steps read by its ID, such as a total, joined text or a fallback. `{ "id": "total", "type": "value", "value": { "$expr": "args.net + args.tax" } }` is read as `total`. It calls nothing, doesn't count toward the step limit and never appears in a run's trace. A `value` skipped by its `if` is `null`.
+- **Result validation.** Set `result` to a JSON value matching `returns`. Any part can be an expression such as `{ "$expr": "invoice.id" }`. Grasp checks a literal result before publication. When any part of `result` uses an expression, Grasp checks the computed value when the run finishes, and one that doesn't match `returns` fails the run with `workflow.output_invalid`, which no `try` catches. The same checks apply to the `result` of an `end` step.
 - **Workflow state.** Only `call` and `generate` steps write `state`, using `output` for the step's result. Expressions read `state.<key>` from the snapshot taken at run start, returning `undefined` for unwritten keys or keys whose stored value no longer matches the current schema. Exceeding 64 KB fails the step with `workflow.state_too_large` and ends the run with `workflow.failed_after_effect`.
 
 From the validated JSON document, Grasp generates two outputs at build time. One is a sealed execution table that the host enforces on every step, and the other is readable TypeScript targeting `@grasp-os/sdk/workflow` (what runs and what exports produce). You inspect the generated TypeScript rather than editing it by hand.
@@ -337,7 +348,7 @@ Brain reads in workflows enforce strict visibility and provenance rules.
 
 A `call` step accesses a run's isolated files through a `files` binding (`ctx.files.<alias>.<action>`).
 
-- `read` reads a text, CSV, Markdown or JSON file of up to 512 KB whole.
+- `read` reads a text, CSV, Markdown or JSON file of up to 512 KB whole, or the text of a PDF of up to 10 MB.
 - `write` creates a text file from `name`, `type` and `text`.
 - `list` returns the run's finished file references, oldest first.
 - `delete` removes a finished file.
@@ -361,11 +372,31 @@ Files belong strictly to the run that created them. A file ID finds nothing in a
 
 When `into` is set, the step returns a file reference (`invoice.file`) instead of raw content. Later steps pass `{ "$expr": "invoice.file.file" }` to a `files` `read` step or attach it via `from`.
 
+Reading a PDF returns its text as Markdown, with a `## Page 1` heading for each page. Grasp extracts it inside your deployment, without a model. Tables arrive as lines of text, so use a `generate` step to pick out fields such as an invoice's total.
+
+These reads fail the step, and a `try` step can catch them by code.
+
+- `upload.no_text`: the PDF has no text, as a scan without text recognition (OCR) has none. Grasp never returns an empty read for it. In a PDF that mixes both, a scanned page has only its heading.
+- `upload.unreadable` or `upload.too_complex`: the PDF is damaged, protected with a password or too complex to read.
+- `file.not_readable`: the file is another type (such as an image, Word or Excel file), is too large, or holds more text than a step's 1 MB result.
+- `file.read_busy`: too many PDFs are being read at once. Grasp retries this automatically.
+
 When running a draft test, supply answers for every file action under `fixtures[alias].result` (for example `{ "runFiles": { "result": { "list": [], "delete": null } } }`). Grasp validates all file fixtures before starting, once for the whole run when testing recent items. Calling an unfixtured action fails the test run. Pass `"write": null` or `"delete": null` to allow those actions.
 
+Steps that share a binding share its answer. To answer one step differently, add its ID to the key: `ai/classify` answers the `generate` step `classify`, and `runFiles/invoice` the files step `invoice`. A step's own answer is used before the shared one, for every loop item and every retry of that step. Grasp refuses to start a test whose key names a step the draft doesn't have.
+
+A `decide` step's answer is `{ "answered": true, "approved": true, "by": "reviewer", "value": null }`, with `approved` false for a decline. To test nobody answering in time, give `{ "answered": false }`: the step's result is `{ timedOut: true }` at once, without waiting for its timeout.
+
+A draft test waits for real, and fails at a wait of over 15 minutes. Start it with `simulateWaits: true` to pass every `wait`, event wait and retry delay at once instead. The run's own clock moves on by each, so later deadlines still come in order, while the times its trace shows stay real. An event wait then needs an answer under its `events` alias, or under `<alias>/<step ID>` for one step:
+
+- **An event arrives.** Give `{ "timedOut": false, "event": { "type": "m365.mail.received", "data": { … } } }`. The step must wait for that `type`, and the binding's contract must accept `data`. Leave out the field `match` names and Grasp fills in the value the run waits for. A different value fails the test, as a real run wouldn't take that event.
+- **Nothing arrives.** Give `{ "timedOut": true }`.
+
+A test that reaches an event wait without an answer fails. Grasp refuses to start a test that answers an event wait without `simulateWaits: true`.
+
 - **File reference shape.** Every file reference has `file` (UUID), `name`, `type` (media type), `size` in bytes and `sha256` (64 lowercase hex digits). Word files require `.docx` and Excel files require `.xlsx`, while text files need no specific extension.
-- **Text validation.** Read fixtures and writes must be valid UTF-8 with no NUL character and no binary signature such as `%PDF-`.
-- **Per-action fixture rules.** For `read`, supply `{ file, text }` where `size` and `sha256` match the UTF-8 bytes of `text` (a leading BOM counts toward size and hash and is stripped from returned text, and omitting `file`'s UUID is allowed because the result always uses the requested ID, though an included UUID is validated). For `write`, Grasp generates a deterministic test UUID per call (stable across retries) using the call's name and type and computing `size` and `sha256` from the written text. For `list`, provide full references including UUIDs. Test runs persist no files, so `write` and `delete` do not alter `list` or `read` fixtures.
+- **Text validation.** Read fixtures of text files, and writes, must be valid UTF-8 with no NUL character and no binary signature such as `%PDF-`.
+- **Per-action fixture rules.** For `read`, supply `{ file, text }`. For a PDF, `text` is the extracted text and must not be empty, and `size` and `sha256` describe the PDF, so Grasp doesn't compare them with `text`. For any other type, `size` and `sha256` match the UTF-8 bytes of `text` (a leading BOM counts toward size and hash and is stripped from returned text, and omitting `file`'s UUID is allowed because the result always uses the requested ID, though an included UUID is validated). For `write`, Grasp generates a deterministic test UUID per call (stable across retries) using the call's name and type and computing `size` and `sha256` from the written text. For `list`, provide full references including UUIDs. Test runs persist no files, so `write` and `delete` do not alter `list` or `read` fixtures.
 
 ### Durability, retries and errors
 
@@ -408,4 +439,4 @@ Grasp generates `ctx.apps.notes.notes.create({ title: args.title }, { step: "mad
 - **Permissions and runtime behavior.** An admin must grant the workflow `call` on the exact function. The call executes as the run's person under the App's roles and row rules.
 - **Missing or denied functions.** Publishing refuses any function the App no longer offers. If a function is removed or its grant is revoked while runs exist, calling it fails that step with `workflow.app_function_unavailable` or `workflow.call_denied`.
 - **Team-scoped Brain restriction.** An App whose Brain read permission names specific teams cannot answer workflows. Both granting the workflow permission and calling the App fail with `permission.team_brain_workflow`.
-- **Draft test fixtures.** Test runs answer App calls from fixtures keyed by `<alias>/<function ID>` and never reach the live App.
+- **Draft test fixtures.** Test runs answer App calls from fixtures keyed by `<alias>/<function ID>` (or `<alias>/<function ID>/<step ID>` for one step) and never reach the live App.
