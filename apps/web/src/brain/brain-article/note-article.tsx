@@ -21,12 +21,6 @@ export interface ArticleView {
 }
 
 const styles = stylex.create({
-  // The page scrolls on its own, clear of the chat's box at the card's foot.
-  scroll: {
-    flexGrow: 1,
-    minHeight: 0,
-    overflowY: "auto",
-  },
   column: {
     display: "flex",
     flexDirection: "column",
@@ -79,7 +73,7 @@ export const NoteArticle = ({
     : views[0]?.value;
   const [only] = views;
   return (
-    <div {...stylex.props(styles.scroll)}>
+    <div {...stylex.props(brainStyles.pillsPane)}>
       <article {...stylex.props(brainStyles.noteColumn, styles.column)}>
         {header}
         {views.length < 2 ? (

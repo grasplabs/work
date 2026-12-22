@@ -2717,7 +2717,7 @@ export const SourcesPage = ({
   return (
     <div
       {...drop.handlers}
-      {...stylex.props(brainStyles.pane, styles.dropArea)}
+      {...stylex.props(brainStyles.pillsPane, styles.dropArea)}
     >
       <DropVeil shown={drop.over} />
       {/* The source open, in the frame's page panel: beside the page in its
