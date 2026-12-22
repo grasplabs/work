@@ -75,11 +75,6 @@ import { useWaitingForYou } from "./waiting-for-you.tsx";
 // in its place.
 
 const PHONE = media.maxSm;
-// On a phone the box stands 12px from the window's sides and foot, or as
-// far as the phone keeps clear of its own corners and bar.
-const PHONE_LEFT = `max(${space["3"]}, env(safe-area-inset-left))`;
-const PHONE_RIGHT = `max(${space["3"]}, env(safe-area-inset-right))`;
-const PHONE_FOOT = `max(${space["3"]}, env(safe-area-inset-bottom))`;
 
 const styles = stylex.create({
   grow: {
@@ -97,6 +92,8 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["3"],
     paddingBlock: space["8"],
+    // On a phone what it stands in has no sides of its own.
+    paddingInline: { default: null, [PHONE]: space["4"] },
   },
   ideas: {
     display: "flex",
@@ -143,23 +140,23 @@ const styles = stylex.create({
   // The box at the chat's foot, and what stands with it: as far in from
   // the panel's sides and foot as the page's words are (#2503's), or,
   // docked beside the page, as far from the gutter's seam as from the
-  // window's end and foot (the panels' `panelFoot`).
+  // window's end and foot (the panels' `panelFoot`). On a phone, 12px from
+  // the window's sides and foot.
   footer: {
     display: "flex",
     flexDirection: "column",
     flexShrink: 0,
     gap: space["1"],
-    paddingLeft: { default: panelFoot.room, [PHONE]: PHONE_LEFT },
-    paddingRight: { default: panelFoot.room, [PHONE]: PHONE_RIGHT },
-    paddingBlockEnd: { default: panelFoot.room, [PHONE]: PHONE_FOOT },
+    paddingInline: { default: panelFoot.room, [PHONE]: space["3"] },
+    paddingBlockEnd: { default: panelFoot.room, [PHONE]: space["3"] },
   },
   // In the chat's column (`chatColumn`) the box stands in as far as the
   // thread's rows put their words (MessageScrollerItem's own space4): its
   // edges are the edges of the answers' words and of the person's
-  // questions.
+  // questions. On a phone it stands 12px from the window's sides, a little
+  // wider than those words.
   footerInColumn: {
-    paddingLeft: { default: space["4"], [PHONE]: PHONE_LEFT },
-    paddingRight: { default: space["4"], [PHONE]: PHONE_RIGHT },
+    paddingInline: { default: space["4"], [PHONE]: space["3"] },
   },
   // The box as wide as the foot it stands in, as #2503's: full screen and
   // on a chat's page, its column's width, never the box's own most.
