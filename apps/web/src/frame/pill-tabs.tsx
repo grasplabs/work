@@ -112,9 +112,10 @@ const styles = stylex.create({
     flexShrink: 1,
   },
   // One horizontal row, scrolling sideways when pills exceed the column.
-  // Padding gives room for focus rings (4px) and coarse-pointer 44px targets (6px each side);
-  // matching negative margins keep the first pill flush with the page's left edge and the
-  // strip's outer height equal to the pill's 32px (`size.controlSm`).
+  // Padding gives room for focus rings (4px) and coarse-pointer 44px targets (6px each side).
+  // Negative margins keep the strip's outer height equal to the pill's 32px (`size.controlSm`)
+  // and line the first pill's words, not its edge, up with the page's title and content: a
+  // chosen first pill's fill stands out to the left of them.
   list: {
     display: "flex",
     flexWrap: "nowrap",
@@ -124,7 +125,8 @@ const styles = stylex.create({
     overflowX: "auto",
     scrollbarWidth: "none",
     paddingInline: space[1],
-    marginInline: `calc(-1 * ${space[1]})`,
+    marginInlineStart: `calc(-1 * (${space[1]} + ${space[3]}))`,
+    marginInlineEnd: `calc(-1 * ${space[1]})`,
     paddingBlock: {
       default: space[1],
       [COARSE]: `calc((${size.tapTarget} - ${size.controlSm}) / 2)`,
