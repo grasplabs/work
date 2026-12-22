@@ -191,6 +191,7 @@ const confirmHeld = async (
       person,
       id: held.id,
       reason: isExpectedError(error) ? error.code : "internal.unexpected",
+      ...(request.via === undefined ? {} : { via: request.via }),
     }).catch((auditError: unknown) => {
       log.error("audit.record_failed", errorFields(auditError));
     });
@@ -394,7 +395,9 @@ export const declinePendingAction = async (
     throw agentErrors.create("agent.held_call_not_found");
   }
   if (unrun === "answersOnly") {
-    if (!(await declineInConnect(env, identity.userId, id))) {
+    const refused =
+      via === undefined ? undefined : { reason: "agent.answers_only", via };
+    if (!(await declineInConnect(env, identity.userId, id, refused))) {
       // Decided meanwhile: whoever decided it told the chat.
       return;
     }

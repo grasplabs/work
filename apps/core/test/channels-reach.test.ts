@@ -1,7 +1,9 @@
 import { env } from "cloudflare:workers";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
+import { callAppFunction } from "../src/app-functions.ts";
 import { cancelAction, confirmAction } from "../src/channels/cards.tsx";
 import { chatOf, codeStep, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
@@ -10,7 +12,7 @@ import { heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
-import { liveNotes, noteTitles, writesNote } from "./notes-app.ts";
+import { callOf, liveNotes, noteTitles } from "./notes-app.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import {
   linkedPerson,
@@ -19,12 +21,17 @@ import {
   slackSawIn,
 } from "./slack-door.ts";
 import {
+  handOver,
   kept,
   member,
   memberAnsweredBy,
   messageFrom,
   post,
   reached,
+  refusedIn,
+  retriedUntil,
+  teamsConversationOf,
+  throttles,
   watched,
 } from "./teams-door.ts";
 import {
@@ -141,6 +148,21 @@ const onlyAnswersIn = async (place: "teams" | "slack"): Promise<void> => {
   await actsIn(place, false);
 };
 
+/** Why what `userId` asked in a chat app could not be done, as their requests keep it. */
+const lackedBy = async (userId: string): Promise<string[]> => {
+  const { results } = await env.DB.prepare(
+    "SELECT missing FROM stephen_requests WHERE person_id = ?"
+  )
+    .bind(userId)
+    .all<{ missing: string }>();
+  return results.flatMap(({ missing }) =>
+    z
+      .array(z.object({ why: z.string() }))
+      .parse(JSON.parse(missing))
+      .map(({ why }) => why)
+  );
+};
+
 /** What a person asks, naming whom to write to, as a chat app's write needs. */
 const mailBen = "Mail ben@acme.test the invoice.";
 
@@ -174,7 +196,7 @@ const mailToBen = async () => {
       `await ${call("mail.search", { query: "https://example.test/invoices" })}.catch(() => null); return "asked";`
     ),
     sends: codeStep(
-      `await ${search}; await ${send}.catch(() => null); return "asked";`
+      `const found = await ${search}; await ${send}.catch(() => null); return found;`
     ),
   };
 };
@@ -182,6 +204,10 @@ const mailToBen = async () => {
 /** Whether anything posted offers a person a change to confirm. */
 const offersConfirm = (posted: unknown): boolean =>
   JSON.stringify(posted).includes(confirmAction);
+
+/** Whether the model was handed `text`, which only what its code read says. */
+const modelRead = (requests: readonly unknown[], text: string): boolean =>
+  JSON.stringify(requests).includes(text);
 
 /** How often `line` was posted, of what a chat app was sent. */
 const timesPosted = (posted: readonly unknown[], line: string): number =>
@@ -195,6 +221,8 @@ describe("a place where Stephen only answers", setUpTime, () => {
     await post(messageFrom(person.teams, { text: mailBen }));
     const { activities } = await reached(person.teams.conversation);
     const inTeams = {
+      read: modelRead(person.provider.requests, "invoices-1"),
+      lacked: await lackedBy(person.userId),
       answered: timesPosted(activities, "You have one invoice."),
       said: timesPosted(activities, answersOnly),
       offered: offersConfirm(activities),
@@ -211,6 +239,8 @@ describe("a place where Stephen only answers", setUpTime, () => {
       inGrasp: { outcome: asked.outcome, held: inbox.length },
     }).toStrictEqual({
       inTeams: {
+        read: true,
+        lacked: ["actionOff"],
         answered: 1,
         said: 1,
         offered: false,
@@ -338,7 +368,7 @@ describe("a place where Stephen only answers", setUpTime, () => {
     });
   });
 
-  it("changes nothing in an App for a person who may write to it", async () => {
+  it("reads an App and changes nothing in it for a person who may write to it", async () => {
     await onlyAnswersIn("teams");
     const builder = await signedInApi(idp, "builder");
     const { app, release } = await liveNotes(builder);
@@ -348,9 +378,21 @@ describe("a place where Stephen only answers", setUpTime, () => {
       actions: ["read", "write"],
       binding: `NOTES${unique().toUpperCase().replaceAll("-", "_")}`,
     });
+    const standing = `standing-${unique()}`;
+    await callAppFunction(
+      env,
+      { userId: builder.userId, role: "builder", teams: [] },
+      app,
+      callOf(release, "notes.create", { title: standing }),
+      "workflow"
+    );
+    const call = (path: string, input: unknown): string =>
+      `tools.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(callOf(release, path, input))}) })`;
     const person = await member(
       idp,
-      writesNote(app, release, "From Teams"),
+      codeStep(
+        `const read = await ${call("notes.titles", {})}; await ${call("notes.create", { title: "From Teams" })}.catch(() => null); return read;`
+      ),
       says("I couldn't note that.")
     );
     await builder.api.apps.members.add(app, {
@@ -362,11 +404,61 @@ describe("a place where Stephen only answers", setUpTime, () => {
     const { activities } = await reached(person.teams.conversation);
 
     expect({
+      read: modelRead(person.provider.requests, standing),
       said: timesPosted(activities, answersOnly),
       titles: await noteTitles(builder.userId, app, release),
     }).toStrictEqual({
+      read: true,
       said: 1,
-      titles: [],
+      titles: [standing],
+    });
+  });
+
+  it("posts no card for a change held just before it is turned off, declines it, and the turn goes on and says so once", async () => {
+    placesUnset();
+    const { mail, sends } = await mailToBen();
+    const person = await member(idp, sends, says("I can't mail Ben here."));
+    const { conversation } = person.teams;
+    // The card is on its way, throttled, as it is turned off.
+    const teams = await throttles(conversation, confirmAction);
+    await handOver(messageFrom(person.teams, { text: mailBen }));
+    await refusedIn(conversation, confirmAction);
+    const heldBefore = await heldFor(person, "chat_app");
+    await actsIn("teams", false);
+    await teams.letGo();
+    const { object } = await teamsConversationOf(
+      person.userId,
+      { kind: "direct" },
+      conversation
+    );
+    await retriedUntil(object, async () => {
+      await expect(heldFor(person, "chat_app")).resolves.toStrictEqual([]);
+    });
+    // The turn that waited on it goes on to its end, on the real clock.
+    await vi.waitFor(
+      async () => {
+        const { activities } = await reached(conversation);
+        expect(timesPosted(activities, answersOnly)).toBe(1);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const { activities } = await reached(conversation);
+
+    expect({
+      heldBefore: heldBefore.length,
+      offered: offersConfirm(activities),
+      answered: timesPosted(activities, "I can't mail Ben here."),
+      said: timesPosted(activities, answersOnly),
+      held: await heldFor(person, "chat_app"),
+      ...(await mail.did()),
+    }).toStrictEqual({
+      heldBefore: 1,
+      offered: false,
+      answered: 1,
+      said: 1,
+      held: [],
+      calls: 0,
+      sent: [],
     });
   });
 
@@ -383,7 +475,14 @@ describe("a place where Stephen only answers", setUpTime, () => {
       ["confirm_refused", "confirmed", "declined"].some(
         (end) => action === `connection.action.${end}`
       )
-        ? [{ action, by: actor.type, why: detail.reason }]
+        ? [
+            {
+              action,
+              by: actor.type,
+              why: detail.reason,
+              where: "via" in actor ? actor.via : detail.via,
+            },
+          ]
         : []
     );
     await actsIn("teams", true);
@@ -403,11 +502,13 @@ describe("a place where Stephen only answers", setUpTime, () => {
           action: "connection.action.confirm_refused",
           by: "person",
           why: "agent.answers_only",
+          where: "teams",
         },
         {
           action: "connection.action.declined",
           by: "system",
-          why: undefined,
+          why: "agent.answers_only",
+          where: "teams",
         },
       ],
       mail: { calls: 0, to: [] },

@@ -79,7 +79,7 @@ const lines = {
     en: "I only answer questions here, so ask me in a chat in Grasp if you want me to do something.",
     nl: "Ik beantwoord hier alleen vragen, dus vraag het me in een chat in Grasp als je wilt dat ik iets doe.",
     de: "Ich beantworte hier nur Fragen: Wenn ich etwas für Sie tun soll, bitten Sie mich in einem Chat in Grasp darum.",
-    fr: "Ici, je réponds seulement aux questions : si vous voulez que je fasse quelque chose, demandez-le-moi dans un chat dans Grasp.",
+    fr: "Ici, je réponds seulement aux questions : si vous voulez que je fasse quelque chose, demandez-le-moi dans un chat Grasp.",
     es: "Aquí solo respondo preguntas, así que pídemelo en un chat de Grasp si quieres que haga algo.",
   },
   /** Someone whose account the chat app doesn't say the address of, so no link can be sent. */

@@ -9,7 +9,12 @@ import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { admitEffect, chatAuthority, chatContext } from "../agent-scope.ts";
+import {
+  admitEffect,
+  chatAuthority,
+  chatContext,
+  fromChatApp,
+} from "../agent-scope.ts";
 import type { AgentScope } from "../agent-scope.ts";
 import { readableWorkflows } from "../app-provenance.ts";
 import type { Member } from "../auth/identity.ts";
@@ -153,10 +158,12 @@ export const offerStart = async (
   workflowId: unknown,
   input: unknown
 ): Promise<{ offer: string; workflow: string }> => {
-  if (scope.via === undefined || scope.via === "web") {
+  if (!fromChatApp(scope)) {
     throw permissionErrors.create("permission.context_invalid");
   }
   await requireWorkContext(env, chatAuthority(scope), chatContext(scope));
+  // Before its input is checked, so nothing is asked for in vain.
+  await requireActs(env, person.userId, scope.via);
   const workflow = await requireWorkflowRole(env, person, workflowId, "user");
   const [open] = await drizzle(env.DB)
     .select({ askable: workflowResources.askable })
@@ -386,24 +393,32 @@ export const pressOffer = async (
     // input against; decided again while a decision goes stale.
     const start = await decidedAgain(async (lastDecision) => {
       await requireActs(env, person.userId, press.platform);
-      return await startWorkflow(
-        env,
-        {
-          type: "person",
-          person: actingIn(person, press.platform),
-          offer: { ...chatRefOf(offer), id: offer.id },
-        },
-        offer.workflowId,
-        {
-          args: z.json().parse(JSON.parse(offer.input)),
-          key: `chat-offer-${offer.id}`,
-        },
-        sql`${stillAskable(offer.workflowId)} AND ${actsAsItRuns(press.platform)}`,
-        undefined,
-        undefined,
-        undefined,
-        lastDecision
-      );
+      try {
+        return await startWorkflow(
+          env,
+          {
+            type: "person",
+            person: actingIn(person, press.platform),
+            offer: { ...chatRefOf(offer), id: offer.id },
+          },
+          offer.workflowId,
+          {
+            args: z.json().parse(JSON.parse(offer.input)),
+            key: `chat-offer-${offer.id}`,
+          },
+          sql`${stillAskable(offer.workflowId)} AND ${actsAsItRuns(press.platform)}`,
+          undefined,
+          undefined,
+          undefined,
+          lastDecision
+        );
+      } catch (error) {
+        // Stale as he only answers here since: refused as that, for good.
+        if (isStaleRefusal(error)) {
+          await requireActs(env, person.userId, press.platform);
+        }
+        throw error;
+      }
     });
     await db
       .update(chatWorkflowOffers)

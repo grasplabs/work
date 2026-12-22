@@ -310,8 +310,9 @@ export const stephenFor = async (
 /**
  * Refuses (`agent.answers_only`) a change for `userId` from `place`, a
  * chat app, unless Stephen does things for them there now.
- * Asked as each change begins and again as it is confirmed. A place that
- * isn't known to be a chat app is refused too.
+ * Asked as each change begins and again as it is confirmed. Refused too when
+ * `place` is missing or can't be a chat app's name; one no admin changed
+ * lets him act (`defaultPlace`).
  */
 export const requireActs = async (
   env: Env,

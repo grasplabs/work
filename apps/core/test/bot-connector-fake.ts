@@ -257,11 +257,9 @@ export const botConnectorFake = (bot: {
     }
     const edited = editPath.exec(url.pathname)?.groups;
     if (request.method === "PUT" && edited !== undefined) {
-      return edit(
-        decoded(edited.conversation),
-        decoded(edited.activity),
-        await request.json()
-      );
+      const body: unknown = await request.json();
+      await heldBack(decoded(edited.conversation), JSON.stringify(body));
+      return edit(decoded(edited.conversation), decoded(edited.activity), body);
     }
     return Response.json({ error: { code: "NotFound" } }, { status: 404 });
   };
@@ -276,7 +274,7 @@ export const botConnectorFake = (bot: {
         .filter(({ met, letGo }) => met && !letGo)
         .map(({ conversation, holding }) => ({ conversation, holding }));
     },
-    /** Teams holds back, until let go, the next post in `conversation` holding `holding`. */
+    /** Teams holds back, until let go, the next post or edit in `conversation` holding `holding`. */
     holdOnce: (conversation: string, holding: string) => {
       slow.push({ conversation, holding, met: false, letGo: false });
     },

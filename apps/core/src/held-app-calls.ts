@@ -55,8 +55,9 @@ import { requireWorkContext } from "./work-contexts.ts";
 //   write that couldn't run is refused at once; confirming checks both
 //   again before the call, and the grant again before every protected
 //   step of it (`stillAllowed`). So is, on a chat app's card, whether
-//   Stephen does things there (stephen-reach.ts `requireActs`), first
-//   before the hold is taken: refused then, it still waits.
+//   Stephen does things there (stephen-reach.ts `requireActs`): before the
+//   hold is taken, refused with it still waiting, and before every
+//   protected step.
 // - A hold waiting for ever, or keeping what it would send: it lapses
 //   after a day (`heldStartMs`, as a held start does), and whenever the
 //   chat's holds are next read its request is emptied, its end recorded
@@ -251,10 +252,6 @@ const runConfirmed = async (
   const app = appIdSchema.parse(row.appId);
   const authority = chatAuthority(scope);
   const requireGrant = async () => {
-    // Confirmed in a chat app: only while Stephen does things there.
-    if (via !== "web") {
-      await requireActs(env, person.userId, via);
-    }
     if (
       !grantsAppAction(app, "write")(await grantedPermissions(env, authority))
     ) {
@@ -262,6 +259,12 @@ const runConfirmed = async (
     }
   };
   const stillAllowed = async () => {
+    // Confirmed in a chat app: only while Stephen does things there. Asked
+    // here, not before the call: it was taken by then, so it ends as a call
+    // that failed, never as one still waiting.
+    if (via !== "web") {
+      await requireActs(env, person.userId, via);
+    }
     await requireGrant();
     if (
       !(await conversation(env, scope).holdReadable(

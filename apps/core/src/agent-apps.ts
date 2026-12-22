@@ -23,6 +23,7 @@ import { asPerson, readDenied } from "./agent-person.ts";
 import {
   admitEffect,
   chatAuthority,
+  fromChatApp,
   noteOutsideText,
   recordRunReads,
   RunApi,
@@ -243,9 +244,7 @@ export class AppsApi extends RunApi {
                 // chat app's thread others share is offered no Apps at
                 // all (agent-apis.ts); any other chat app's scope is
                 // refused, so nothing waits where nobody can decide it.
-                const inChatApp =
-                  scope.via !== undefined && scope.via !== "web";
-                if (inChatApp && scope.ownChat !== true) {
+                if (fromChatApp(scope) && scope.ownChat !== true) {
                   throw agentErrors.create("agent.held_call_in_chat_app");
                 }
                 await admitEffect(this.env, scope);

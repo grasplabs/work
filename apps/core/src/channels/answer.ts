@@ -492,7 +492,8 @@ export interface PostedAnswer {
  * in a direct message, the offer to connect their own
  * Microsoft 365, and how they ended counted. Then each question's request
  * settled with what its turn's code did (`calls`): heard, and, when it
- * was answered, sorted first.
+ * was answered, sorted first. `answersOnly`: whether a change was declined
+ * already as he only answers there.
  */
 export const afterAnswers = async (
   env: Env,
@@ -505,6 +506,7 @@ export const afterAnswers = async (
     locale,
     answers,
     calls,
+    answersOnly: declined,
     reached,
   }: {
     platform: ChatChannel;
@@ -514,6 +516,7 @@ export const afterAnswers = async (
     locale: ChannelLocale;
     answers: readonly PostedAnswer[];
     calls: readonly ToolCall[];
+    answersOnly: boolean;
     reached: boolean;
   }
 ): Promise<void> => {
@@ -523,9 +526,8 @@ export const afterAnswers = async (
   const [first] = answered;
   const lined = answers.find(({ line }) => line !== undefined)?.line;
   if (reached && first !== undefined) {
-    let answersOnly = calls.some(
-      ({ reason }) => reason === "agent.answers_only"
-    );
+    let answersOnly =
+      declined || calls.some(({ reason }) => reason === "agent.answers_only");
     await quietly("offers", async () => {
       try {
         await postOffers(

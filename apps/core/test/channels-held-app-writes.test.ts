@@ -4,6 +4,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
+import { callAppFunction } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import { cancelAction, confirmAction } from "../src/channels/cards.tsx";
 import { inTeams } from "../src/channels/inert.ts";
@@ -344,6 +345,45 @@ const decisionsOn = async (app: string, count: number): Promise<string[]> =>
     },
     { timeout: 10_000, interval: 100 }
   );
+
+const answersOnly = say("answersOnly", "en");
+
+/** Stephen only answers in Teams, as an admin sets it, until the test ends. */
+const answersOnlyInTeams = async (): Promise<void> => {
+  onTestFinished(async () => {
+    await env.DB.prepare("DELETE FROM stephen_places").run();
+  });
+  const admin = await signedInApi(idp, "admin");
+  await admin.api.connections.setStephenPlace(
+    "teams",
+    { who: "asStephen" },
+    false
+  );
+};
+
+/** Until Teams holds back what holds `holding` in `conversation` (`holdsBack`). */
+const heldBackIn = async (
+  conversation: string,
+  holding: string
+): Promise<void> => {
+  await vi.waitFor(
+    async () => {
+      const { held } = await reached(conversation);
+      expect(held).toStrictEqual([holding]);
+    },
+    { timeout: 30_000, interval: 50 }
+  );
+};
+
+/** Who declined each write to `app`, why and where, as recorded. */
+const declinedOn = async (app: string) => {
+  const logged = await allEvents();
+  return logged.flatMap(({ action, actor, detail, target }) =>
+    action === "chat.app_call.declined" && target?.id === app
+      ? [{ by: actor.type, why: detail.reason, where: detail.via }]
+      : []
+  );
+};
 
 describe("a press on a held write to an App in Teams that mustn't run anything", () => {
   it(
@@ -1184,45 +1224,134 @@ describe("a held write to an App in Teams", () => {
     slow,
     async () => {
       const held = await heldInTeams();
-      const admin = await signedInApi(idp, "admin");
-      onTestFinished(async () => {
-        await env.DB.prepare("DELETE FROM stephen_places").run();
-      });
-      await admin.api.connections.setStephenPlace(
-        "teams",
-        { who: "asStephen" },
-        false
-      );
+      await answersOnlyInTeams();
       await post(pressOn(held));
       const edits = await editsOf(held);
 
-      const decisions = await decisionsOn(held.app, 1);
-      const logged = await allEvents();
-      const decided = logged.find(
-        ({ action, target }) =>
-          action === "chat.app_call.declined" && target?.id === held.app
-      );
       expect({
         titles: await held.titles(),
         waiting: await held.waiting(),
-        told: edits
-          .at(-1)
-          ?.includes(
-            "I only answer questions here, so ask me in a chat in Grasp if you want me to do something."
-          ),
-        decisions,
+        told: edits.at(-1)?.includes(answersOnly),
+        decisions: await decisionsOn(held.app, 1),
         // Grasp's own decline, not the person's: they had confirmed it.
-        by: decided?.actor.type,
-        why: decided?.detail.reason,
-        where: decided?.detail.via,
+        declined: await declinedOn(held.app),
       }).toStrictEqual({
         titles: [],
         waiting: [],
         told: true,
         decisions: ["chat.app_call.declined"],
-        by: "system",
-        why: "agent.answers_only",
-        where: "teams",
+        declined: [{ by: "system", why: "agent.answers_only", where: "teams" }],
+      });
+    }
+  );
+
+  it(
+    "gets no new card once Stephen only answers in Teams: a later question declines it, and is told so once",
+    slow,
+    async () => {
+      const held = await heldInTeams(undefined, {
+        later: [() => says("Nothing new to note.")],
+      });
+      await answersOnlyInTeams();
+      const before = await linesAfterCard(held);
+      const again = await held.askAgain();
+      const lines = await linesAfterCard(held);
+
+      expect({
+        again,
+        said: lines.slice(before.length).filter((line) => line === answersOnly),
+        waiting: await held.waiting(),
+        titles: await held.titles(),
+        declined: await declinedOn(held.app),
+      }).toStrictEqual({
+        again: [],
+        said: [answersOnly],
+        waiting: [],
+        titles: [],
+        declined: [{ by: "system", why: "agent.answers_only", where: "teams" }],
+      });
+    }
+  );
+
+  it(
+    "keeps what ran before Stephen only answers in Teams, and declines the rest of its card",
+    slow,
+    async () => {
+      const [a, b, c] = ["a", "b", "c"].map((name) => `${name}-${unique()}`);
+      const held = await heldInTeams(undefined, {
+        first: writesNotes([a ?? "", b ?? "", c ?? ""]),
+      });
+      const { conversation } = held.person.teams;
+      // The card says the first is done: turned off before the second runs.
+      const teams = await holdsBack(conversation, say("stepDone", "en"));
+      const press = post(pressOn(held));
+      await heldBackIn(conversation, say("stepDone", "en"));
+      await answersOnlyInTeams();
+      await teams.letGo();
+      await press;
+      const edits = await editsOf(held);
+      const card = edits.at(-1) ?? "";
+      const times = (line: string) =>
+        card.split(JSON.stringify(line)).length - 1;
+
+      expect({
+        titles: await held.titles(),
+        waiting: await held.waiting(),
+        done: times(say("stepDone", "en")),
+        notDone: times(say("stepNotRun", "en")),
+        foot: card.includes(say("stoppedNotAllowed", "en")),
+        declined: await declinedOn(held.app),
+      }).toStrictEqual({
+        titles: [a],
+        waiting: [],
+        done: 1,
+        notDone: 2,
+        foot: true,
+        declined: [
+          { by: "system", why: "agent.answers_only", where: "teams" },
+          { by: "system", why: "agent.answers_only", where: "teams" },
+        ],
+      });
+    }
+  );
+
+  it(
+    "writes nothing more once Stephen only answers in Teams while it runs, and ends as failed, decided once",
+    slow,
+    async () => {
+      const title = `late-${unique()}`;
+      const held = await heldInTeams(title, {
+        first: (app, release) =>
+          writesNote(app, release, title, "notes.holdThenCreate"),
+      });
+      const press = post(pressOn(held));
+      await vi.waitFor(
+        async () => {
+          await expect(held.titles()).resolves.toStrictEqual(["started"]);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      await answersOnlyInTeams();
+      await callAppFunction(
+        env,
+        { userId: held.person.userId, role: "builder", teams: [] },
+        held.app,
+        callOf(held.release, "notes.create", { title: "go" }),
+        "workflow"
+      );
+      await press;
+      const edits = await editsOf(held);
+
+      expect({
+        titles: await held.titles(),
+        waiting: await held.waiting(),
+        foot: edits.at(-1)?.includes(say("stoppedApp", "en")),
+        decisions: await decisionsOn(held.app, 2),
+      }).toStrictEqual({
+        titles: ["started", "go"],
+        waiting: [],
+        foot: true,
+        decisions: ["chat.app_call.confirmed", "chat.app_call.ended"],
       });
     }
   );

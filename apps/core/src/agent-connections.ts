@@ -22,6 +22,7 @@ import type {
   HeldOutcome,
   PendingReference,
   ToolClass,
+  UnwaitedRequest,
 } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
@@ -889,14 +890,20 @@ export const heldReadOf = async (
  * out). Through `declineUnwaited`, never `declineAction`: one its person
  * decided meanwhile stays as they decided it, and connect records no
  * refusal nobody received. By their ID alone, so one no longer a member
- * is declined for too. Throws when connect can't be reached.
+ * is declined for too. `refused`: why, and in which chat app, when core
+ * won't carry it out. Throws when connect can't be reached.
  */
 export const declineInConnect = async (
   env: Env,
   personId: string,
-  id: string
+  id: string,
+  refused?: UnwaitedRequest["refused"]
 ): Promise<boolean> =>
-  await env.CONNECT.declineUnwaited({ userId: personId, id });
+  await env.CONNECT.declineUnwaited({
+    userId: personId,
+    id,
+    ...(refused === undefined ? {} : { refused }),
+  });
 
 /**
  * Declines in connect each held call of `ids` still waiting for

@@ -385,7 +385,11 @@ describe("a workflow its owner lets people ask for", setUpTime, () => {
       idp,
       offersFirst,
       says("There's a card for it."),
-      offersFirst,
+      // Without the value it takes, which he then doesn't ask for.
+      codeStep(
+        `const [first] = await tools.workflowsAskable();
+        return await tools.workflowsOffer({ workflow: first.id, args: {} });`
+      ),
       says("I can't start that.")
     );
     const workflow = await sharedWorkflow(await owner(), ann.userId, true);
@@ -417,6 +421,64 @@ describe("a workflow its owner lets people ask for", setUpTime, () => {
       // Once on the press, once under the answer.
       asked: 2,
       offers: [offer],
+      runs: [],
+    });
+  });
+
+  it("starts nothing, for good, when Stephen only answers from between its last try's decision and its admission", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const ann = await member(idp, offersFirst, says("There's a card for it."));
+    const by = await owner();
+    const workflow = await sharedWorkflow(by, ann.userId, true);
+    await post(messageFrom(ann.teams, { text: "Run the greeting for Ada" }));
+    const [offer = ""] = await offersIn(ann.teams.conversation);
+    onTestFinished(async () => {
+      await env.DB.prepare("DELETE FROM stephen_places").run();
+    });
+    // The first two decisions go stale as someone is given a role in it.
+    const added = await Promise.all(
+      [1, 2].map(async () => {
+        const { userId } = await signedInApi(idp, "user");
+        return userId;
+      })
+    );
+    const press = {
+      offerId: offer,
+      userId: ann.userId,
+      platform: "teams",
+      threadId: ann.teams.conversation,
+      locale: "en",
+    } as const;
+    const racing = racingDb(
+      async () => {
+        const next = added.shift();
+        await (next === undefined
+          ? admin.api.connections.setStephenPlace(
+              "teams",
+              { who: "asStephen" },
+              false
+            )
+          : shareWorkflowResource(env, by, workflow.id, {
+              type: "person",
+              id: next,
+              role: "user",
+            }));
+      },
+      /insert into "workflow_start_receipts"/iu,
+      3
+    );
+    const pressed = await pressOffer({ ...env, DB: racing }, press);
+    const again = await pressOffer(env, press);
+
+    expect({
+      pressed,
+      again: again.line,
+      edits: added.length,
+      runs: await runsOf(workflow.id),
+    }).toStrictEqual({
+      pressed: { line: "answersOnly" },
+      again: "alreadyAnswered",
+      edits: 0,
       runs: [],
     });
   });
