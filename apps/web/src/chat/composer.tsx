@@ -122,10 +122,28 @@ import { QuotedInBox } from "./quoted.tsx";
 // At the minimum width a translated mode name and a model name compete for the same space.
 // Keep the full accessible name, and show the maker's mark beside the menu chevron.
 const TIGHT_DOCK = "@container app-shell-panels (width < 23rem)";
+// In one row, a box too narrow for the model's name beside its words (on a phone, in the floating
+// chat): the name folds to its maker's mark, so the words keep their room. Damsko names the container.
+const NARROW_ROW = "@container prompt-input-row (width < 26rem)";
+// The same with the mode, or the way back to the questions, in the row too.
+const NARROW_FULL_ROW = "@container prompt-input-row (width < 32rem)";
 
 const styles = stylex.create({
-  narrowMark: { display: { default: "none", [TIGHT_DOCK]: "inline-flex" } },
-  narrowName: { display: { default: null, [TIGHT_DOCK]: "none" } },
+  unfoldedMark: { display: "none" },
+  dockMark: { display: { default: "none", [TIGHT_DOCK]: "inline-flex" } },
+  dockName: { display: { default: null, [TIGHT_DOCK]: "none" } },
+  rowMark: { display: { default: "none", [NARROW_ROW]: "inline-flex" } },
+  rowName: {
+    display: { default: null, [NARROW_ROW]: "none" },
+    maxWidth: "10rem",
+  },
+  fullRowMark: {
+    display: { default: "none", [NARROW_FULL_ROW]: "inline-flex" },
+  },
+  fullRowName: {
+    display: { default: null, [NARROW_FULL_ROW]: "none" },
+    maxWidth: "10rem",
+  },
   modeHint: {
     paddingInline: space["2"],
     paddingBlock: space["1"],
@@ -165,6 +183,22 @@ const styles = stylex.create({
     fontWeight: font.weightNormal,
   },
 });
+
+/**
+ * How the model's name folds to its mark: docked (`inFooter`) it has a row of
+ * its own, and gives way only where more stands beside it (`crowded`); in one
+ * row with the words always, and sooner beside more.
+ */
+const foldOf = (inFooter: boolean, crowded: boolean) => {
+  if (inFooter) {
+    return crowded
+      ? { mark: styles.dockMark, name: styles.dockName }
+      : { mark: styles.unfoldedMark, name: null };
+  }
+  return crowded
+    ? { mark: styles.fullRowMark, name: styles.fullRowName }
+    : { mark: styles.rowMark, name: styles.rowName };
+};
 
 /**
  * The longest question core takes (`questionSchema` in
@@ -347,7 +381,7 @@ const ThinkingModel = ({
  */
 const ModelPicker = ({
   inFooter,
-  withMode,
+  crowded,
   models,
   model,
   onModel,
@@ -356,7 +390,8 @@ const ModelPicker = ({
   onEffort,
 }: {
   inFooter: boolean;
-  withMode: boolean;
+  /** More stands beside it: the mode, or the way back to the questions. */
+  crowded: boolean;
   models: readonly string[];
   model: string;
   onModel: (model: string) => void;
@@ -369,6 +404,7 @@ const ModelPicker = ({
   // which closes nothing itself.
   const [open, setOpen] = useState(false);
   const name = shownModelName(model, models);
+  const fold = foldOf(inFooter, crowded);
   return (
     <DropdownMenu onOpenChange={setOpen} open={open}>
       <PromptInputMenuChip
@@ -385,19 +421,10 @@ const ModelPicker = ({
             : t`Model: ${name}. Change model`
         }
       >
-        {withMode && (
-          <span {...stylex.props(styles.narrowMark)}>
-            <Icon icon={makerMark(makerOf(model)) ?? SparklesIcon} />
-          </span>
-        )}
-        <span
-          {...stylex.props(
-            inFooter && styles.modelName,
-            withMode && styles.narrowName
-          )}
-        >
-          {name}
+        <span {...stylex.props(fold.mark)}>
+          <Icon icon={makerMark(makerOf(model)) ?? SparklesIcon} />
         </span>
+        <span {...stylex.props(styles.modelName, fold.name)}>{name}</span>
       </PromptInputMenuChip>
       <DropdownMenuContent align="end" side="top">
         <DropdownMenuRadioGroup
@@ -784,6 +811,7 @@ export const showsThinking = (shown: ModelShown): boolean =>
 const modelPicker = ({
   inFooter,
   plan,
+  before,
   models,
   model,
   onModel,
@@ -793,6 +821,8 @@ const modelPicker = ({
 }: {
   inFooter: boolean;
   plan: BoxPlan | undefined;
+  /** What the page puts in the row too. */
+  before: ReactNode;
   models: readonly string[];
   model: string | undefined;
   onModel: ((model: string) => void) | undefined;
@@ -805,7 +835,7 @@ const modelPicker = ({
   onModel !== undefined ? (
     <ModelPicker
       inFooter={inFooter}
-      withMode={inFooter && plan !== undefined}
+      crowded={plan !== undefined || before !== undefined}
       effort={effort}
       efforts={efforts}
       model={model}
@@ -1455,6 +1485,7 @@ export const Composer = ({
   const answerer = modelPicker({
     inFooter: !compact,
     plan,
+    before,
     effort,
     efforts,
     model,
