@@ -76,6 +76,7 @@ export interface HomeSuite {
   provider: "google" | "microsoft";
   /** The address of its mailbox. */
   mailbox: string;
+  primary?: boolean;
 }
 
 /** A tool a person's own connection offers them on Home. */
@@ -125,6 +126,7 @@ export const suiteOf = (
         connectionId: connectionIdSchema.parse(owner.id),
         provider,
         mailbox,
+        primary: mailbox === owner.accountEmail,
       }
     : null;
 };
@@ -250,6 +252,7 @@ export const homeCall = async (
     input,
     files,
     press,
+    beforeSend,
   }: {
     personId: string;
     connectionId: ConnectionId;
@@ -258,6 +261,7 @@ export const homeCall = async (
     files?: ReplyFiles | undefined;
     /** The key of what the person pressed; null for a lookup. */
     press: string | null;
+    beforeSend?: () => Promise<void>;
   }
 ): Promise<unknown> => {
   const call = press === null ? { action } : { action, idempotencyKey: press };
@@ -266,6 +270,7 @@ export const homeCall = async (
     { authority: homeAuthority(personId), connectionId, press: press !== null },
     call
   );
+  await beforeSend?.();
   const { output, pending } = await env.CONNECT.call({
     capability,
     connectionId,

@@ -113,6 +113,14 @@ const sendingOff: ReadonlySet<ConnectErrorCode> = new Set<ConnectErrorCode>([
   "connect.never",
 ]);
 
+export const sendFailure = (error: unknown) => {
+  const code = connectErrors.codeOf(error);
+  if (code === undefined || maybeSent.has(code)) {
+    return "unknown";
+  }
+  return sendingOff.has(code) ? "off" : "refused";
+};
+
 /** A signature explicitly shown as added must still be available before
  * sending. A lookup failure hasn't attempted a send or spent its key. */
 const signedBody = async (
@@ -304,12 +312,13 @@ export const sendReply = async (
   } catch (error) {
     const code = connectErrors.codeOf(error);
     log.warn("home.send_failed", { code: code ?? "unexpected" });
-    if (code === undefined || maybeSent.has(code)) {
+    const failure = sendFailure(error);
+    if (failure === "unknown") {
       throw homePreferencesErrors.create("home.send_unknown");
     }
     await own.failedHomeSend(userId, entry.key, attempt);
     throw homePreferencesErrors.create(
-      sendingOff.has(code) ? "home.sending_off" : "home.send_failed"
+      failure === "off" ? "home.sending_off" : "home.send_failed"
     );
   }
   // An uncertain outcome must keep the original files for the same key.
