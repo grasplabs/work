@@ -43,10 +43,11 @@ export interface AddConnectionProps {
   /** The providers, in groups under their headings ("API keys"), in order. */
   groups: readonly AddConnectionGroup[];
   /**
-   * Checks and adds the key. Resolve when it works; reject with an Error whose message is the
-   * provider's reason, or with nothing for "That key didn't work".
+   * Checks and adds the key. Resolve when it works, `quiet` where the host says how it went
+   * itself: the sheet then closes without saying it connected. Reject with an Error whose message
+   * is the provider's reason, or with nothing for "That key didn't work".
    */
-  onConnect: (choice: AddConnectionChoice) => Promise<void>;
+  onConnect: (choice: AddConnectionChoice) => Promise<{ quiet: boolean }>;
   /** A tile with `opens="host"` was chosen: the sheet closes, and the host opens its own way in. */
   onSelect?: (provider: string) => void;
   /** Open now. Pass it with `onOpenChange` to open and close the sheet yourself. */
@@ -84,17 +85,16 @@ const empty: KeyStepValues = {
   outputLimit: null,
 };
 
-/** Runs the host's connect: null when it worked, else what it threw. */
+/** Runs the host's connect: what it answered when it worked, else what it threw. */
 const attempt = async (
   onConnect: AddConnectionProps["onConnect"],
   choice: AddConnectionChoice
-): Promise<unknown> => {
+): Promise<{ quiet: boolean } | { refused: unknown }> => {
   try {
-    await onConnect(choice);
+    return await onConnect(choice);
   } catch (error) {
-    return error ?? false;
+    return { refused: error };
   }
-  return null;
 };
 
 /** A refusal's words: the provider's reason, or the component's own. */
@@ -199,30 +199,41 @@ export const AddConnection = ({
     setValues(empty);
     setStep({});
   };
+  // One send of a step at a time: a paste sends by itself a frame later, and an Enter or a press
+  // of Connect can come before it.
+  const sending = useRef<object | null>(null);
   const connect = async () => {
-    if (provider === undefined) {
+    if (provider === undefined || sending.current === step) {
       return;
     }
+    sending.current = step;
     setStatus("working");
-    const refused = await attempt(onConnect, {
+    const outcome = await attempt(onConnect, {
       provider: provider.id,
       key: values.key,
       name: values.name.trim(),
       ...(provider.address === true ? { address: values.address } : {}),
       outputLimit: values.outputLimit,
     });
+    if (sending.current === step) {
+      sending.current = null;
+    }
     if (live.current.step !== step) {
       return;
     }
-    if (refused === null) {
+    if ("quiet" in outcome) {
       setValues(empty);
+      if (outcome.quiet) {
+        setOpen(false);
+        return;
+      }
       setStatus("done");
       focusLater(box.current, "[data-done]");
       return;
     }
     // The reason under the key, and the key cleared and focused: a secret that did not work is not kept.
     focusLater(box.current, "[data-first]");
-    setRefusal(reasonOf(refused, words.refused));
+    setRefusal(reasonOf(outcome.refused, words.refused));
     setValues({ ...values, key: "" });
     setStatus("refused");
   };
@@ -235,6 +246,10 @@ export const AddConnection = ({
     if (clip !== null && clip.trim() !== "") {
       setValues({ ...values, key: clip.trim() });
       setStatus("idle");
+      // The paste is the press: connected and checked at once.
+      requestAnimationFrame(() => {
+        box.current?.querySelector("form")?.requestSubmit();
+      });
     }
     // The field takes the focus either way: a refused clipboard leaves the keys to paste.
     focusLater(box.current, "[data-first]");

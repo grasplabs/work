@@ -114,6 +114,7 @@ import {
   modelFetch,
   modelSocket,
   removeAiProviderKey,
+  checkAiProviderKey,
   saveAiProviderKey,
   personalAiProviderKey,
   savePersonalAiProviderKey,
@@ -801,6 +802,10 @@ export default class Connect
   // AI providers (src/ai-providers.ts): the organization's own keys,
   // sealed here and never answered back, and every model request core's
   // gateway decided, sent on with the credential its grant names.
+
+  async checkAiProviderKey(request: unknown): Promise<boolean> {
+    return await checkAiProviderKey(this.env, request);
+  }
 
   async saveAiProviderKey(
     request: unknown,

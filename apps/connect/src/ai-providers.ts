@@ -39,6 +39,7 @@ import {
   personalAiUpdateSchema,
 } from "@grasp-os/shared/personal-ai";
 import type { PersonalAiProviderKey } from "@grasp-os/shared/personal-ai";
+import { boundedText } from "@grasp-os/shared/request-body";
 import { and, eq, like, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -346,6 +347,17 @@ const outboxedWhere = (
     );
 };
 
+/** A check and a save must agree on exactly where this key can go. */
+const candidateOf = (env: Env, request: unknown) => {
+  const parsed = aiProviderKeySaveSchema.safeParse(request);
+  if (!parsed.success) {
+    throw aiKeyErrors.create("ai_key.invalid");
+  }
+  const { provider, key, maxOutputTokens = null } = parsed.data;
+  const baseUrl = checkedBaseUrl(env, parsed.data);
+  return { provider, key, baseUrl, maxOutputTokens };
+};
+
 /**
  * Seals and keeps the organization's key for a provider, replacing the one
  * it had; for an OpenAI-compatible endpoint, with the base URL it goes to.
@@ -357,13 +369,8 @@ export const saveAiProviderKey = async (
   request: unknown,
   by: unknown
 ): Promise<AiProviderKey> => {
-  const parsed = aiProviderKeySaveSchema.safeParse(request);
-  if (!parsed.success) {
-    throw aiKeyErrors.create("ai_key.invalid");
-  }
   const actor = changerOf(by);
-  const { provider, key, maxOutputTokens = null } = parsed.data;
-  const baseUrl = checkedBaseUrl(env, parsed.data);
+  const { provider, key, baseUrl, maxOutputTokens } = candidateOf(env, request);
   const vault = await vaultFor(env);
   if (vault === undefined) {
     throw aiKeyErrors.create("ai_key.vault_unavailable");
@@ -927,6 +934,18 @@ interface Destination {
   base: URL;
 }
 
+/** The same destination for an organization's candidate and its saved key. */
+const organizationBase = (
+  provider: AiProviderId,
+  baseUrl: string | null
+): URL | undefined => {
+  if (baseUrl !== null) {
+    return new URL(baseUrl);
+  }
+  const host = aiProviderHost(provider);
+  return host === undefined ? undefined : new URL(`https://${host}`);
+};
+
 /** The key and where it may go, for `claims`; none when there is no key. */
 const destinationOf = async (
   env: Env,
@@ -953,13 +972,8 @@ const destinationOf = async (
   if (found === undefined) {
     return undefined;
   }
-  if (found.baseUrl !== null) {
-    return { key: found.key, base: new URL(found.baseUrl) };
-  }
-  const host = aiProviderHost(provider);
-  return host === undefined
-    ? undefined
-    : { key: found.key, base: new URL(`https://${host}`) };
+  const base = organizationBase(provider, found.baseUrl);
+  return base === undefined ? undefined : { key: found.key, base };
 };
 
 /**
@@ -998,20 +1012,141 @@ const sendsToBase = (
 
 /** The request's headers for the provider, the key in its one header. */
 const headersFor = (
-  request: Request,
+  incoming: Headers,
   provider: AiProviderId,
-  key: string
+  key: string,
+  forwardedHost?: string
 ): Headers => {
   const headers = new Headers();
   for (const name of forwardedHeaders) {
-    const value = request.headers.get(name);
+    const value = incoming.get(name);
     if (value !== null) {
       headers.set(name, value);
     }
   }
   const { keyHeader } = aiProviders[provider];
   headers.set(keyHeader, keyHeader === "authorization" ? `Bearer ${key}` : key);
+  if (forwardedHost !== undefined) {
+    headers.set("x-forwarded-host", forwardedHost);
+  }
   return headers;
+};
+
+const modelList = z.object({ data: z.array(z.unknown()) });
+const geminiModelList = z.object({ models: z.array(z.unknown()) });
+const openRouterKey = z.object({ data: z.object({ label: z.string() }) });
+const geminiError = z.object({
+  error: z.object({
+    details: z.array(z.object({ reason: z.string().optional() })),
+  }),
+});
+
+/** The read that proves a key, and what its answer must look like. */
+const keyChecks = {
+  anthropic: { path: "/v1/models", answer: modelList },
+  openai: { path: "/v1/models", answer: modelList },
+  mistral: { path: "/v1/models", answer: modelList },
+  gemini: { path: "/v1beta/models", answer: geminiModelList },
+  openrouter: { path: "/api/v1/key", answer: openRouterKey },
+} as const;
+
+/** A reply's JSON, read only to tell what it is; none when it is too long. */
+const answeredJson = async (response: Response): Promise<unknown> => {
+  const body = await boundedText(response, 2 * 1024 * 1024);
+  if (body === undefined) {
+    return undefined;
+  }
+  const json: unknown = JSON.parse(body);
+  return json;
+};
+
+/**
+ * Whether the provider said the key is wrong. Google says so with a 400
+ * that names the reason; its other 400s, such as a region it doesn't serve,
+ * prove nothing of the key.
+ */
+const saysKeyIsWrong = async (
+  provider: AiProviderId,
+  response: Response
+): Promise<boolean> => {
+  if (provider === "gemini" && response.status === 400) {
+    const reply = geminiError.safeParse(await answeredJson(response));
+    return (
+      reply.success &&
+      reply.data.error.details.some(
+        ({ reason }) => reason === "API_KEY_INVALID"
+      )
+    );
+  }
+  await response.body?.cancel();
+  return response.status === 401 || response.status === 403;
+};
+
+/**
+ * A read without a prompt or tokens, over the same route as a saved key:
+ * the provider's model list (`keyChecks`). OpenRouter lists models
+ * publicly, so ask for the current key there.
+ * Never follow a redirect or pass back the provider's body or error.
+ *
+ * Whether the provider proved the key. False only for an endpoint of the
+ * organization's own that serves no list of models (404 or 405): chats
+ * ask it for completions alone, so it can't be asked without spending.
+ */
+export const checkAiProviderKey = async (
+  env: Env,
+  request: unknown
+): Promise<boolean> => {
+  const { provider, key, baseUrl } = candidateOf(env, request);
+  const url = organizationBase(provider, baseUrl);
+  if (url === undefined) {
+    throw aiKeyErrors.create("ai_key.endpoint_refused");
+  }
+  const check =
+    provider === "openai-compatible"
+      ? {
+          path: `${url.pathname.replace(/\/$/u, "")}/models`,
+          answer: modelList,
+        }
+      : keyChecks[provider];
+  url.pathname = check.path;
+  const sending = sendingOf(env, url, provider);
+  if (sending === "refused") {
+    throw aiKeyErrors.create("ai_key.check_unavailable");
+  }
+  const probe = new Headers();
+  if (provider === "anthropic") {
+    probe.set("anthropic-version", "2023-06-01");
+  }
+  const headers = headersFor(probe, provider, key, sending.forwardedHost);
+  let refusedKey = false;
+  try {
+    const response = await aiRoute(env).fetch(sending.to, {
+      method: "GET",
+      headers,
+      redirect: "manual",
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (response.status === 200) {
+      // A login page or an error wrapped in a 200 proves nothing.
+      if (check.answer.safeParse(await answeredJson(response)).success) {
+        return true;
+      }
+    } else {
+      refusedKey = await saysKeyIsWrong(provider, response);
+      if (
+        provider === "openai-compatible" &&
+        (response.status === 404 || response.status === 405)
+      ) {
+        return false;
+      }
+    }
+  } catch {
+    // An exception can quote the request or the response. Discard both.
+  }
+  throw aiKeyErrors.create(
+    refusedKey ? "ai_key.refused" : "ai_key.check_unavailable"
+  );
 };
 
 /** The provider's response as core may read it: its status, body and few headers. */
@@ -1255,10 +1390,12 @@ const sendProviderRequest = async (
   if (sending === "refused") {
     return refused("endpoint", claims);
   }
-  const headers = headersFor(request, claims.provider, key);
-  if (sending.forwardedHost !== undefined) {
-    headers.set("x-forwarded-host", sending.forwardedHost);
-  }
+  const headers = headersFor(
+    request.headers,
+    claims.provider,
+    key,
+    sending.forwardedHost
+  );
   const startedAt = Date.now();
   const asked = await request.arrayBuffer();
   if ((await sha256HexOfBytes(asked)) !== claims.body) {

@@ -258,17 +258,27 @@ export const providerHealthOf = async (
     .orderBy(asc(providerHealth.provider), asc(providerHealth.credential));
 
 /**
- * Notes that the organization replaced `provider`'s key: its run of
- * failures, which the old key's refusals made, is over until a request
- * with the new key fails. When the last one failed stays.
+ * Notes that the organization replaced `provider`'s key: what the old
+ * key's refusals left, its run of failures and the last one, says nothing
+ * of the new key, so it goes until a request with that one fails. A key
+ * saved without a check (`checked` false) takes the old one's last success
+ * with it: nothing says the new one works.
  */
 export const keyReplaced = async (
   env: Pick<Env, "DB">,
-  provider: string
+  provider: string,
+  checked: boolean
 ): Promise<void> => {
   await drizzle(env.DB)
     .update(providerHealth)
-    .set({ failingClass: null, failingSince: null })
+    .set({
+      failingClass: null,
+      failingSince: null,
+      lastFailedAt: null,
+      lastFailure: null,
+      lastStatus: null,
+      ...(checked ? {} : { lastOkAt: null }),
+    })
     .where(
       and(
         eq(providerHealth.provider, provider),

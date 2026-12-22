@@ -158,6 +158,25 @@ const plan = async (key: string, replies: PlannedReply[]): Promise<void> => {
   });
 };
 
+/** Plans how the provider answers the checks of `key`, in order. */
+const planChecks = async (
+  key: string,
+  checks: PlannedReply[]
+): Promise<void> => {
+  await internet().fetch(aiProvidersControlUrl, {
+    method: "POST",
+    body: JSON.stringify({ key, checks }),
+  });
+};
+
+/** Every key check a provider got that carries `text`. */
+const checksCarrying = async (text: string): Promise<ProviderRequest[]> => {
+  const response = await internet().fetch(
+    `${aiProvidersControlUrl}?anywhere=${encodeURIComponent(text)}&checks`
+  );
+  return await response.json();
+};
+
 /** Every request a provider got whose headers or body carry `text`. */
 const carrying = async (text: string): Promise<ProviderRequest[]> => {
   const response = await internet().fetch(
@@ -426,6 +445,16 @@ const providerCases: ProviderCase[] = [
   },
   compatibleCase,
 ];
+
+/**
+ * Takes the organization's models back to none chosen, as before its
+ * first key: a checked key starts them with its provider's own model.
+ */
+const forgetChoice = async (): Promise<void> => {
+  await env.DB.prepare(
+    "DELETE FROM org_settings WHERE kind = 'ai_models'"
+  ).run();
+};
 
 /** Connects `each`'s provider with `key`, as an admin adds it. */
 const added = async (each: ProviderCase, key: string): Promise<void> => {
@@ -1194,6 +1223,200 @@ describe("AI providers", { timeout: 60_000 }, () => {
       expect(everywhere).not.toContain(key);
     });
 
+    it("checks a key with its provider before keeping it: a refused one is kept nowhere, and its refusal quotes nothing", async () => {
+      const spies = [
+        vi.spyOn(console, "log"),
+        vi.spyOn(console, "warn"),
+        vi.spyOn(console, "error"),
+      ];
+      const { admin: by } = await admin();
+      const kept = newKey();
+      await by.api.aiProviders.add({ provider: "openai", key: kept });
+      const wrong = newKey();
+      const forbidden = newKey();
+      await planChecks(wrong, [{ status: 401 }]);
+      await planChecks(forbidden, [{ status: 403 }]);
+
+      const failures = await Promise.all(
+        [wrong, forbidden].map(async (key) => {
+          try {
+            await by.api.aiProviders.add({ provider: "openai", key });
+          } catch (error) {
+            return error;
+          }
+          return null;
+        })
+      );
+      const listing = await by.api.aiProviders.list();
+      const sealed = await connectDb()
+        .prepare("SELECT * FROM ai_provider_keys")
+        .all();
+      const sent = await Promise.all(
+        [wrong, forbidden].map(async (key) => [
+          ...(await checksCarrying(key)),
+          ...(await carrying(key)),
+        ])
+      );
+
+      expect({
+        refused: failures.map((failure) => aiProviderErrors.codeOf(failure)),
+        masks: listing.providers.map(({ mask }) => mask),
+        sent: sent.map((requests) =>
+          requests.map(({ host, method, path }) => `${method} ${host}${path}`)
+        ),
+      }).toStrictEqual({
+        refused: ["ai_provider.key_refused", "ai_provider.key_refused"],
+        masks: [`…${kept.slice(-4)}`],
+        // The check alone: no prompt, and nothing after it.
+        sent: [
+          ["GET api.openai.com/v1/models"],
+          ["GET api.openai.com/v1/models"],
+        ],
+      });
+      const everywhere = JSON.stringify([
+        failures.map(String),
+        failures.map((failure) =>
+          failure instanceof Error ? failure.message : null
+        ),
+        listing,
+        sealed.results,
+        await coreDatabaseText(),
+        await allEvents(),
+        spies.map((spy) => spy.mock.calls),
+      ]);
+      expect(everywhere).not.toContain(wrong);
+      expect(everywhere).not.toContain(forbidden);
+    });
+
+    it("calls a key it could not check unchecked, never wrong, keeps nothing of it and follows no redirect", async () => {
+      const { admin: by } = await admin();
+      const kept = newKey();
+      await by.api.aiProviders.add({ provider: "anthropic", key: kept });
+      const replies: PlannedReply[] = [
+        { status: 503 },
+        { status: 500 },
+        { status: 429 },
+        // A sign-in page or a proxy's answer: a 200 that lists no models.
+        { status: 200, body: { page: "Sign in" } },
+        // Followed, it would reach a host the fake serves, and be seen.
+        { redirect: "https://api.openai.com/v1/models" },
+      ];
+      const keys = replies.map(() => newKey());
+      await Promise.all(
+        keys.map(async (key, index) => {
+          const reply = replies[index];
+          if (reply !== undefined) {
+            await planChecks(key, [reply]);
+          }
+        })
+      );
+
+      const refused = await Promise.all(
+        keys.map(
+          async (key) =>
+            await outcome(
+              by.api.aiProviders.add({ provider: "anthropic", key })
+            )
+        )
+      );
+      const { providers } = await by.api.aiProviders.list();
+      const sent = await Promise.all(
+        keys.map(async (key) => [
+          ...(await checksCarrying(key)),
+          ...(await carrying(key)),
+        ])
+      );
+
+      expect({
+        refused,
+        masks: providers.map(({ mask }) => mask),
+        sent: sent.map((requests) => requests.map(({ host }) => host)),
+      }).toStrictEqual({
+        refused: keys.map(() => "ai_provider.check_unavailable"),
+        masks: [`…${kept.slice(-4)}`],
+        sent: keys.map(() => ["api.anthropic.com"]),
+      });
+    });
+
+    it("keeps the key where its model can't be set, and sets one when the key is saved again", async () => {
+      const { admin: by } = await admin();
+      await env.DB.prepare(
+        "CREATE TRIGGER ai_models_down BEFORE INSERT ON org_settings WHEN NEW.kind = 'ai_models' BEGIN SELECT RAISE(ABORT, 'down'); END"
+      ).run();
+
+      const failed = await outcome(
+        by.api.aiProviders.add({ provider: "openai", key: newKey() })
+      );
+      const kept = await by.api.aiProviders.list();
+      await env.DB.prepare("DROP TRIGGER ai_models_down").run();
+      const again = await by.api.aiProviders.add({
+        provider: "openai",
+        key: newKey(),
+      });
+
+      expect({
+        failed,
+        kept: kept.providers.map(({ provider }) => provider),
+        chosen: kept.choice?.defaultModel ?? null,
+        added: again.addedModel?.model,
+      }).toStrictEqual({
+        failed: "ai_provider.model_setup_failed",
+        kept: ["openai"],
+        chosen: null,
+        added: featuredModels.openai[0],
+      });
+    });
+
+    it("keeps a checked key once, and starts the organization's models with a new provider's first featured model, evicting none", async () => {
+      const { admin: by } = await admin();
+
+      const first = await by.api.aiProviders.add({
+        provider: "openai",
+        key: newKey(),
+      });
+      const afterFirst = await by.api.aiProviders.list();
+      const second = await by.api.aiProviders.add({
+        provider: "anthropic",
+        key: newKey(),
+      });
+      const afterSecond = await by.api.aiProviders.list();
+      // The admin takes the second provider's model out again: a new key
+      // for it leaves that so.
+      await by.api.aiProviders.setModels({
+        defaultModel: first.addedModel?.model ?? "",
+        fallbacks: [],
+      });
+      const replaced = await by.api.aiProviders.add({
+        provider: "anthropic",
+        key: newKey(),
+      });
+      const afterReplaced = await by.api.aiProviders.list();
+      const sealed = await connectDb()
+        .prepare("SELECT provider FROM ai_provider_keys ORDER BY provider")
+        .all<{ provider: string }>();
+
+      expect({
+        added: [first, second, replaced].map(
+          ({ addedModel }) => addedModel?.model ?? null
+        ),
+        choices: [afterFirst, afterSecond, afterReplaced].map(
+          ({ choice }) => choice
+        ),
+        sealed: sealed.results.map(({ provider }) => provider),
+      }).toStrictEqual({
+        added: [featuredModels.openai[0], featuredModels.anthropic[0], null],
+        choices: [
+          { defaultModel: featuredModels.openai[0], fallbacks: [] },
+          {
+            defaultModel: featuredModels.openai[0],
+            fallbacks: [featuredModels.anthropic[0]],
+          },
+          { defaultModel: featuredModels.openai[0], fallbacks: [] },
+        ],
+        sealed: ["anthropic", "openai"],
+      });
+    });
+
     it("refuses a custom endpoint on a private, internal, metadata or plain-HTTP address, and keeps nothing", async () => {
       const { admin: by } = await admin();
       const refused = await Promise.all(
@@ -1252,6 +1475,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
         models(env).call(await callOf(openaiCase.model))
       );
       await added(openaiCase, newKey());
+      await forgetChoice();
       const noModel = await outcome(
         models(env).call(await callOf(openaiCase.model))
       );
@@ -1296,7 +1520,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
       await by.api.aiProviders.remove("anthropic");
       const defaultGone = await choiceNow();
       // Connected again, neither comes back: the choice was changed, not
-      // only read without them.
+      // only read without them. Each starts on its own first model.
       await added(openaiCase, newKey());
       await added(anthropicCase, newKey());
       const reconnected = await choiceNow();
@@ -1308,44 +1532,10 @@ describe("AI providers", { timeout: 60_000 }, () => {
       expect({ fallbackGone, defaultGone, reconnected }).toStrictEqual({
         fallbackGone: { defaultModel: anthropicCase.model, fallbacks: [] },
         defaultGone: { defaultModel: null, fallbacks: [] },
-        reconnected: { defaultModel: null, fallbacks: [] },
-      });
-      await expect(choiceNow()).resolves.toStrictEqual({
-        defaultModel: openaiCase.model,
-        fallbacks: [],
-      });
-    });
-
-    it("starts on a default only while none is chosen: one another admin chose meanwhile stays", async () => {
-      await added(openaiCase, newKey());
-      await added(anthropicCase, newKey());
-      const { admin: by } = await admin();
-      const other = await signedInApi(idp, "admin");
-      const choiceNow = async () => {
-        const { choice } = await by.api.aiProviders.list();
-        return choice;
-      };
-      const start = async () => {
-        await by.api.aiProviders.setModels(
-          { defaultModel: openaiCase.model },
-          true
-        );
-      };
-      await start();
-      const started = await choiceNow();
-      // Another admin chooses after the start read there was none, before it wrote.
-      await other.api.aiProviders.setModels({
-        defaultModel: anthropicCase.model,
-      });
-      await start();
-      const kept = await choiceNow();
-      // Its provider removed, there is none again: the start lands.
-      await by.api.aiProviders.remove("anthropic");
-      await start();
-
-      expect({ started, kept }).toStrictEqual({
-        started: { defaultModel: openaiCase.model, fallbacks: [] },
-        kept: { defaultModel: anthropicCase.model, fallbacks: [] },
+        reconnected: {
+          defaultModel: featuredModels.openai[0],
+          fallbacks: [featuredModels.anthropic[0]],
+        },
       });
       await expect(choiceNow()).resolves.toStrictEqual({
         defaultModel: openaiCase.model,
@@ -1500,10 +1690,11 @@ describe("AI providers", { timeout: 60_000 }, () => {
       await by.api.aiProviders.add({ provider: "anthropic", key: newKey() });
       await by.api.aiProviders.remove("anthropic");
 
-      const events = await auditedFor(by.userId, 7);
+      const events = await auditedFor(by.userId, 8);
       // Connect records a key's changes in its own outbox, core the rest
       // in its: the log has them all, each in its own outbox's order. The
-      // removal took its model out of the choice too: a change of its own.
+      // first key started the choice on its model, and the removal took
+      // the model out of it: changes of their own.
       expect(
         events
           .filter(({ action }) => action.startsWith("ai_provider."))
@@ -1513,6 +1704,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
         "connect ai_provider.added",
         "connect ai_provider.removed",
         "connect ai_provider.replaced",
+        "core ai_provider.models_set",
         "core ai_provider.models_set",
         "core ai_provider.models_set",
         "core ai_provider.tested",
@@ -1598,6 +1790,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
     it("takes a model for small tasks from the organization's own admins only, one a connected provider still offers, or Automatic, on record in the admin's name", async () => {
       const { admin: by } = await admin();
       await added(openaiCase, newKey());
+      await forgetChoice();
       const member = await signedInApi(idp, "user");
 
       const refused = {
@@ -1648,15 +1841,22 @@ describe("AI providers", { timeout: 60_000 }, () => {
 
     it("lets only the organization's admins read its providers, and its own admins change them", async () => {
       const member = await signedInApi(idp, "user");
+      const key = newKey();
 
       const adding = await outcome(
-        member.api.aiProviders.add({ provider: "openai", key: newKey() })
+        member.api.aiProviders.add({ provider: "openai", key })
       );
       const listed = await outcome(member.api.aiProviders.list());
 
-      expect({ added: adding, listed }).toStrictEqual({
+      expect({
+        added: adding,
+        listed,
+        checked: [...(await checksCarrying(key)), ...(await carrying(key))],
+      }).toStrictEqual({
         added: "role.forbidden",
         listed: "role.forbidden",
+        // Refused before a check: the provider never saw it.
+        checked: [],
       });
     });
 
@@ -1668,21 +1868,68 @@ describe("AI providers", { timeout: 60_000 }, () => {
         .bind(by.userId)
         .run();
 
+      const refusedKey = newKey();
       const adding = await outcome(
-        by.api.aiProviders.add({ provider: "anthropic", key: newKey() })
+        by.api.aiProviders.add({ provider: "anthropic", key: refusedKey })
       );
       const removing = await outcome(by.api.aiProviders.remove("openai"));
       const kept = await connectDb()
         .prepare("SELECT provider FROM ai_provider_keys")
         .all<{ provider: string }>();
 
-      expect({ adding, removing }).toStrictEqual({
+      expect({
+        adding,
+        removing,
+        checked: [
+          ...(await checksCarrying(refusedKey)),
+          ...(await carrying(refusedKey)),
+        ],
+      }).toStrictEqual({
         adding: "role.forbidden",
         removing: "role.forbidden",
+        checked: [],
       });
       expect(kept.results.map(({ provider }) => provider)).toStrictEqual([
         "openai",
       ]);
+    });
+
+    it("keeps nothing for an admin demoted while their key was being checked", async () => {
+      const { admin: by } = await admin();
+      const key = newKey();
+      const name = `check-${crypto.randomUUID()}`;
+      await planChecks(key, [{ release: name }]);
+
+      const adding = watched(
+        by.api.aiProviders.add({ provider: "openai", key })
+      );
+      onTestFinished(async () => {
+        await release(name);
+        await adding.done;
+      });
+      await vi.waitFor(
+        async () => {
+          await expect(checksCarrying(key)).resolves.toHaveLength(1);
+        },
+        { timeout: 10_000, interval: 20 }
+      );
+      await env.DB.prepare("UPDATE members SET role = 'user' WHERE user_id = ?")
+        .bind(by.userId)
+        .run();
+      await release(name);
+      const refused = await adding.done;
+      const kept = await connectDb()
+        .prepare("SELECT provider FROM ai_provider_keys")
+        .all();
+      const choice = await env.DB.prepare(
+        "SELECT value FROM org_settings WHERE kind = 'ai_models'"
+      ).all();
+
+      expect({
+        refused,
+        kept: kept.results,
+        choice: choice.results,
+      }).toStrictEqual({ refused: "role.forbidden", kept: [], choice: [] });
     });
 
     it("answers a save the database refuses as a failure that quotes nothing of what was written", async () => {
@@ -2191,7 +2438,11 @@ describe("AI providers", { timeout: 60_000 }, () => {
         later: after(stillFailing.lastFailedAt, stillFailing.failingSince),
         how: stillFailing.lastFailure,
         shows: stillFailing.failingClass,
-        replaced: replaced.failingSince,
+        replaced: {
+          since: replaced.failingSince,
+          failedAt: replaced.lastFailedAt,
+          how: replaced.lastFailure,
+        },
         failingAgain: after(
           failingAgain.failingSince,
           stillFailing.lastFailedAt
@@ -2208,11 +2459,37 @@ describe("AI providers", { timeout: 60_000 }, () => {
         later: true,
         how: "auth",
         shows: "refused",
-        replaced: null,
+        replaced: { since: null, failedAt: null, how: null },
         failingAgain: true,
         down: { shows: "not_answering", since: true },
         workingAgain: null,
       });
+    });
+
+    it("says nothing of the old key's success once a key saved without a check replaces it", async () => {
+      await connected(compatibleCase);
+      const { admin: by } = await admin();
+      const statusNow = async () => {
+        const { providers } = await by.api.aiProviders.list();
+        return providers[0]?.status ?? null;
+      };
+      await models(env).call(await callOf(compatibleCase.model));
+      const worked = await statusNow();
+      const unlisted = newKey();
+      await planChecks(unlisted, [{ status: 404 }]);
+
+      const saved = await by.api.aiProviders.add({
+        provider: "openai-compatible",
+        key: unlisted,
+        baseUrl: compatibleCase.baseUrl ?? "",
+      });
+      const replaced = await statusNow();
+
+      expect({
+        worked: typeof worked?.lastOkAt,
+        checked: saved.checked,
+        lastOkAt: replaced?.lastOkAt ?? null,
+      }).toStrictEqual({ worked: "number", checked: false, lastOkAt: null });
     });
 
     it("reads as not answering once an answer breaks off or its deadline passes with it still out, whatever the request is charged", async () => {

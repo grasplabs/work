@@ -1062,9 +1062,9 @@ msgstr "{label} rechaza tu clave desde {since}."
 msgid "{label} isn't answering since {since}."
 msgstr "{label} no responde desde {since}."
 
-#: src/onboarding/ai-choice.tsx
-msgid "{label} refused that key. Check it in your provider’s console and paste it again."
-msgstr "{label} rechazó esa clave. Revísala en la consola de tu proveedor y vuelve a pegarla."
+#: src/settings/ai-providers.tsx
+msgid "{label} refused this key"
+msgstr "{label} rechazó esta clave"
 
 #: src/frame/ui-words.tsx
 msgid "{label}, {current}. Switch to {next}"
@@ -6025,6 +6025,7 @@ msgstr "Chats con Grasp"
 
 #: ../research/client/results.tsx
 #: src/brain/run-bookmark.tsx
+#: src/settings/ai-providers.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Check again"
 msgstr "Volver a comprobar"
@@ -6175,11 +6176,16 @@ msgstr "Consultando equipos y apps"
 msgid "Checking the app…"
 msgstr "Comprobando la app…"
 
+#: src/settings/paste-key.tsx
+msgid "Checking the key…"
+msgstr "Comprobando la clave…"
+
 #: src/frame/page-states.tsx
 msgid "Checking whether Grasp can be reached"
 msgstr "Comprobando si Grasp está disponible"
 
 #: src/home/home-corner.tsx
+#: src/settings/ai-providers.tsx
 msgid "Checking…"
 msgstr "Comprobando…"
 
@@ -7021,7 +7027,6 @@ msgstr "Conectando…"
 
 #: src/apps/app-access-requests.tsx
 #: src/home/home-item-text.ts
-#: src/settings/ai-providers.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Connection"
 msgstr "Conexión"
@@ -7453,6 +7458,10 @@ msgstr "No se pudo subir"
 #: src/frame/ui-words.tsx
 msgid "Could not upload {name}."
 msgstr "No se pudo subir {name}."
+
+#: src/error-words.ts
+msgid "Couldn't check the key just now. Try again."
+msgstr "No se ha podido comprobar la clave ahora mismo. Inténtalo de nuevo."
 
 #: src/agents/agent-page.tsx
 msgid "Couldn't delete"
@@ -7915,7 +7924,6 @@ msgstr "Definición"
 #: src/chat/chat-window.tsx
 #: src/chat/delete-chat-dialog.tsx
 #: src/chat/sidebar-chats.tsx
-#: src/settings/ai-providers.tsx
 #: src/settings/chat-accounts.tsx
 #: src/settings/event-sources.tsx
 #: src/settings/personal-ai.tsx
@@ -7972,7 +7980,6 @@ msgstr "Eliminar definitivamente"
 msgid "Delete it"
 msgstr "Eliminar"
 
-#: src/settings/ai-providers.tsx
 #: src/settings/personal-ai.tsx
 msgid "Delete key"
 msgstr "Eliminar clave"
@@ -7981,10 +7988,6 @@ msgstr "Eliminar clave"
 #: src/interview/closed.tsx
 msgid "Delete my interview"
 msgstr "Eliminar mi entrevista"
-
-#: src/settings/ai-providers.tsx
-msgid "Delete the {label} key?"
-msgstr "¿Eliminar la clave de {label}?"
 
 #: src/workflows/workflow-triggers.tsx
 msgid "Delete the trigger"
@@ -8030,10 +8033,6 @@ msgstr "¿Eliminar tu entrevista?"
 #: src/settings/personal-ai.tsx
 msgid "Delete your Personal AI key?"
 msgstr "¿Eliminar tu clave de IA personal?"
-
-#: src/settings/ai-providers.tsx
-msgid "Deleted"
-msgstr "Eliminada"
 
 #: src/frame/ui-words.tsx
 msgctxt "a file"
@@ -8114,7 +8113,6 @@ msgid "Deleted. What the Brain kept of it is being removed."
 msgstr "Eliminada. Lo que el Cerebro guardó de ella se está eliminando."
 
 #: src/apps/app-remove.tsx
-#: src/settings/ai-providers.tsx
 #: src/settings/chat-accounts.tsx
 #: src/settings/teams.tsx
 msgid "Deleting"
@@ -10086,7 +10084,6 @@ msgstr "fallido"
 
 #: src/activity/audit-event.tsx
 #: src/brain/opportunity-figures.tsx
-#: src/settings/ai-providers.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Failed"
 msgstr "Fallida"
@@ -10530,6 +10527,10 @@ msgstr "Cinco o más personas preguntaron a Stephen «{wording}» y no lo sabía
 #: src/workflows/run-panel.tsx
 msgid "Fix it in the workflow"
 msgstr "Corrígelo en el flujo de trabajo"
+
+#: src/settings/ai-providers.tsx
+msgid "Fix the output token limit first, then paste the key again."
+msgstr "Corrige primero el límite de tokens de salida y vuelve a pegar la clave."
 
 #: src/apps/app-workspace.tsx
 #: src/drafts/publish-popover.tsx
@@ -12116,10 +12117,13 @@ msgctxt "an app's settings section"
 msgid "History"
 msgstr "Historial"
 
-#: src/settings/ai-providers.tsx
 #: src/settings/personal-ai.tsx
 msgid "Hold to delete the key"
 msgstr "Mantén pulsado para eliminar la clave"
+
+#: src/settings/ai-providers.tsx
+msgid "Hold to remove the key"
+msgstr "Mantén pulsado para quitar la clave"
 
 #: src/activity/audit-log.tsx
 msgid "Holds up to {most} events. Grasp records each export in the audit trail."
@@ -13448,6 +13452,7 @@ msgstr "Conservado: {statement}"
 #: src/onboarding/ai-choice.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-providers.tsx
+#: src/settings/paste-key.tsx
 #: src/settings/personal-ai.tsx
 #: src/workflows/kept-state.tsx
 msgid "Key"
@@ -13462,6 +13467,10 @@ msgstr "Clave …{last}"
 #: src/settings/ai-providers.tsx
 msgid "Key …{last} · {region}"
 msgstr "Clave …{last} · {region}"
+
+#: src/settings/ai-providers.tsx
+msgid "Key ends in {last}"
+msgstr "La clave termina en {last}"
 
 #: src/activity/audit-event.tsx
 #: src/apps/resource-bindings.tsx
@@ -15100,8 +15109,8 @@ msgid "Name"
 msgstr "Nombre"
 
 #: src/settings/ai-providers.tsx
-msgid "Name a model it serves, under AI providers, to test it."
-msgstr "Indica en Proveedores de IA un modelo que ofrezca para probarlo."
+msgid "Name a model it serves, under AI providers, to check it."
+msgstr "Indica en Proveedores de IA un modelo que ofrezca para comprobarlo."
 
 #: src/agents/agent-orb-picker.tsx
 msgid "Name and look"
@@ -16197,7 +16206,6 @@ msgstr "Sin conectar"
 msgid "Not copied"
 msgstr "No copiado"
 
-#: src/settings/ai-providers.tsx
 #: src/settings/teams.tsx
 #: src/workflows/delete-workflow.tsx
 #: src/workflows/workflow-triggers.tsx
@@ -16309,6 +16317,7 @@ msgid "Not read: no connection"
 msgstr "Sin leer: sin conexión"
 
 #: src/routes/_shell.settings.members.tsx
+#: src/settings/ai-providers.tsx
 #: src/settings/guests.tsx
 msgid "Not removed"
 msgstr "No eliminado"
@@ -16335,7 +16344,6 @@ msgstr "Ahora mismo no"
 
 #: src/apps/blueprints.tsx
 #: src/brain/goals-editor.tsx
-#: src/settings/ai-providers.tsx
 #: src/settings/billing-card.tsx
 #: src/settings/team-members-dialog.tsx
 #: src/settings/workspace-name.tsx
@@ -16438,6 +16446,10 @@ msgstr "No verificado"
 #: src/settings/ai-providers.tsx
 msgid "Not working"
 msgstr "No funciona"
+
+#: src/settings/ai-providers.tsx
+msgid "Not working · {reason}"
+msgstr "No funciona · {reason}"
 
 #: src/frame/ui-words.tsx
 msgctxt "a badge's dot"
@@ -17908,10 +17920,6 @@ msgstr "Pega varias a la vez, separadas por comas o líneas."
 #: src/settings/ai-providers.tsx
 msgid "Paste the key."
 msgstr "Pega la clave."
-
-#: src/settings/ai-providers.tsx
-msgid "Paste the new key."
-msgstr "Pega la nueva clave."
 
 #: src/onboarding/people-add.tsx
 msgid "Paste their work email addresses, as many as you like."
@@ -19557,6 +19565,7 @@ msgstr "Recordado hoy"
 #: src/interview/transcript-looks.tsx
 #: src/interview/transcript.tsx
 #: src/routes/_shell.settings.members.tsx
+#: src/settings/ai-providers.tsx
 #: src/settings/guests.tsx
 msgid "Remove"
 msgstr "Quitar"
@@ -19668,6 +19677,10 @@ msgstr "Quita el acceso de Grasp en los ajustes de {app}, en las aplicaciones co
 msgid "Remove it"
 msgstr "Eliminar"
 
+#: src/settings/ai-providers.tsx
+msgid "Remove key"
+msgstr "Quitar clave"
+
 #: src/apps/app-own-link.tsx
 msgid "Remove link"
 msgstr "Quitar enlace"
@@ -19687,6 +19700,10 @@ msgstr "Quitar los espacios del principio y del final"
 #: src/apps/app-data-model.tsx
 msgid "Remove table"
 msgstr "Quitar tabla"
+
+#: src/settings/ai-providers.tsx
+msgid "Remove the {label} key?"
+msgstr "¿Quitar la clave de {label}?"
 
 #: src/connections/remove-connector.tsx
 msgid "Remove the {name} connector?"
@@ -19734,6 +19751,7 @@ msgid "removed"
 msgstr "quitado"
 
 #: src/routes/_shell.settings.members.tsx
+#: src/settings/ai-providers.tsx
 msgid "Removed"
 msgstr "Eliminado"
 
@@ -19816,6 +19834,7 @@ msgid "Removed."
 msgstr "Eliminada."
 
 #: src/routes/_shell.settings.members.tsx
+#: src/settings/ai-providers.tsx
 msgid "Removing"
 msgstr "Eliminando"
 
@@ -19878,10 +19897,6 @@ msgstr "Reemplazar"
 #: src/settings/ai-providers.tsx
 msgid "Replace key"
 msgstr "Sustituir clave"
-
-#: src/settings/ai-providers.tsx
-msgid "Replace the key for {label}"
-msgstr "Sustituir la clave de {label}"
 
 #: src/activity/audit-words.ts
 msgid "Replaced a Personal AI key"
@@ -20852,7 +20867,6 @@ msgstr "Guardar los lugares"
 
 #: src/apps/blueprints.tsx
 #: src/frame/ui-words.tsx
-#: src/settings/ai-providers.tsx
 msgid "Saved"
 msgstr "Guardado"
 
@@ -20933,7 +20947,6 @@ msgstr "Guardado en la memoria"
 #: src/apps/blueprints.tsx
 #: src/brain/goals-editor.tsx
 #: src/frame/ui-words.tsx
-#: src/settings/ai-providers.tsx
 #: src/settings/billing-card.tsx
 #: src/settings/team-members-dialog.tsx
 msgid "Saving"
@@ -23817,7 +23830,6 @@ msgctxt "what the Brain remembers about something"
 msgid "Terms"
 msgstr "Condiciones"
 
-#: src/settings/ai-providers.tsx
 #: src/settings/event-source-activity.tsx
 msgid "Test"
 msgstr "Probar"
@@ -23825,10 +23837,6 @@ msgstr "Probar"
 #: src/apps/test-data.tsx
 msgid "Test data emptied"
 msgstr "Datos de prueba vaciados"
-
-#: src/settings/ai-providers.tsx
-msgid "Test failed: {testFailure}"
-msgstr "La prueba falló: {testFailure}"
 
 #: src/interview/sound-check.tsx
 msgid "Test microphone"
@@ -23849,10 +23857,6 @@ msgstr "Prueba sitios web y redes desde ubicaciones de todo el mundo"
 #: src/activity/audit-words.ts
 msgid "Tested an AI provider's key"
 msgstr "Probó la clave de un proveedor de IA"
-
-#: src/settings/ai-providers.tsx
-msgid "Testing"
-msgstr "Probando"
 
 #: src/brain/brain.ts
 msgctxt "workflow status"
@@ -24007,6 +24011,10 @@ msgstr "Ese no es su nombre tal como figura ahora. Comprueba a quién vas a borr
 #: src/settings/add-connection/words.ts
 msgid "That key didn't work."
 msgstr "Esa clave no ha funcionado."
+
+#: src/error-words.ts
+msgid "That key didn't work. Paste another one."
+msgstr "Esa clave no ha funcionado. Pega otra."
 
 #: src/error-words.ts
 msgid "That may not have worked. Check in the app itself, and do it there if it's missing."
@@ -24703,6 +24711,18 @@ msgstr "El elemento"
 msgid "The key its server takes. Grasp keeps it sealed and never shows it again."
 msgstr "La clave que acepta su servidor. Grasp la guarda sellada y no vuelve a mostrarla."
 
+#: src/settings/ai-providers.tsx
+msgid "The key was saved without a check: the endpoint has no list of models."
+msgstr "La clave se ha guardado sin comprobarla: el endpoint no tiene una lista de modelos."
+
+#: src/onboarding/ai-choice.tsx
+msgid "The key was saved, but no model was set. Paste it again to finish."
+msgstr "La clave se ha guardado, pero no se ha elegido ningún modelo. Pégala otra vez para terminar."
+
+#: src/error-words.ts
+msgid "The key was saved. Choose a model in Settings."
+msgstr "La clave se ha guardado. Elige un modelo en Ajustes."
+
 #: src/routes/_shell.settings.profile.tsx
 msgid "The language Grasp speaks to you"
 msgstr "El idioma en que Grasp te habla"
@@ -24843,6 +24863,10 @@ msgstr "La vista previa no se inició"
 #: src/pages/frame-status.tsx
 msgid "The preview started again to stay fast after many changes."
 msgstr "La vista previa se reinició para seguir siendo rápida tras muchos cambios."
+
+#: src/settings/paste-key.tsx
+msgid "The provider gave no reason."
+msgstr "El proveedor no dio ningún motivo."
 
 #: src/home/home-item-details.ts
 msgid "The provider refused access, so nothing new from there reaches the Brain. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day."
@@ -26320,10 +26344,6 @@ msgstr "Este plan ya no está, o ya se construyó."
 #: src/error-words.ts
 msgid "This plan needs a connection that isn't set up yet. Connect it, then choose Build it."
 msgstr "Este plan necesita una conexión que todavía no está configurada. Conéctala y luego pulsa Constrúyelo."
-
-#: src/onboarding/ai-choice.tsx
-msgid "This provider has no model to offer yet."
-msgstr "Este proveedor aún no tiene ningún modelo que ofrecer."
 
 #: src/error-words.ts
 msgid "This question is already closed."
@@ -29814,6 +29834,10 @@ msgctxt "a step's state"
 msgid "Working"
 msgstr "En curso"
 
+#: src/settings/ai-providers.tsx
+msgid "Working · key ends in {last}"
+msgstr "Funciona · la clave termina en {last}"
+
 #. One of several words for thinking that follow each other while Grasp works on an answer. Any short, calm word or phrase for thinking will do, different from the others.
 #: src/chat/working-words.tsx
 msgid "Working it out"
@@ -29842,13 +29866,17 @@ msgstr "Trabajando en {topic}"
 msgid "Working with others"
 msgstr "Trabajar con otros"
 
-#: src/settings/ai-providers.tsx
-msgid "Works"
-msgstr "Funciona"
-
 #: src/brain/brain-article/team-work.tsx
 msgid "Works in"
 msgstr "Trabaja en"
+
+#: src/settings/ai-providers.tsx
+msgid "Works. Saved."
+msgstr "Funciona. Guardada."
+
+#: src/settings/ai-providers.tsx
+msgid "Works. Saved. {model} is now in your chats."
+msgstr "Funciona. Guardada. {model} ya está en tus chats."
 
 #: src/workflows/run-page.tsx
 msgctxt "a workflow's builder tools"

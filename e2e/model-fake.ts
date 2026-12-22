@@ -196,6 +196,26 @@ const serve = (): void => {
         response.end(JSON.stringify(agent.body));
         return;
       }
+      // A key check (connect's `checkAiProviderKey`): the stack's key lists
+      // a model, as a provider answers a key it knows.
+      // OpenRouter lists models publicly, so it is asked for the key itself.
+      const currentKey = path === "/api/v1/key";
+      if (
+        request.method === "GET" &&
+        (currentKey || path.endsWith("/models"))
+      ) {
+        const known =
+          request.headers["x-api-key"] === e2eModelKey ||
+          request.headers.authorization === `Bearer ${e2eModelKey}`;
+        response.writeHead(known ? 200 : 401, {
+          "content-type": "application/json",
+        });
+        const proof = currentKey
+          ? { data: { label: "e2e-key" } }
+          : { object: "list", data: [{ id: "e2e-model", object: "model" }] };
+        response.end(JSON.stringify(known ? proof : refusalOf(path)));
+        return;
+      }
       const api = apiOf(path);
       const body = parsed(Buffer.concat(chunks).toString("utf-8"));
       const scripted =

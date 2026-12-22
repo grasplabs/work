@@ -1,6 +1,5 @@
-import { featuredModels } from "@grasp-os/shared/ai-providers";
 import type {
-  AiProviderModel,
+  AiProviderAdded,
   AiProvidersListing,
   OrganizationProviderId,
 } from "@grasp-os/shared/ai-providers";
@@ -29,9 +28,10 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { failureMessage } from "../chat/failure.ts";
 import { aiProviderLogos } from "../connections/brands.ts";
+import { codeOf } from "../error-words.ts";
 import { TopError } from "../frame/top-error.tsx";
+import { submitOnPaste } from "../settings/paste-key.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import type { AiReadiness } from "./setup.ts";
 
@@ -45,6 +45,8 @@ import type { AiReadiness } from "./setup.ts";
 // featured one: choosing another is for Settings › AI providers.
 
 const styles = stylex.create({
+  // Takes no box of its own: it only hears a paste.
+  contents: { display: "contents" },
   stack: { display: "grid", width: "100%" },
   // The key's providers open under the rows by their height while they fade in, and close the
   // same way back: the page moves with them, never jumps. Still, with reduced motion.
@@ -99,20 +101,6 @@ const styles = stylex.create({
   },
 });
 
-type Offered = AiProvidersListing["offered"][number];
-
-/** The model to start on: the provider's first featured one, else its first. */
-const firstModel = (
-  offered: Pick<Offered, "provider" | "models">
-): AiProviderModel | undefined => {
-  const featured = featuredModels[offered.provider].find((model) =>
-    offered.models.some((each) => each.model === model)
-  );
-  return (
-    offered.models.find((each) => each.model === featured) ?? offered.models[0]
-  );
-};
-
 /** An endpoint of the organization's own names its model, which the block does not ask for. */
 const keyed = (provider: OrganizationProviderId) =>
   provider !== "openai-compatible";
@@ -123,7 +111,7 @@ const regionOf = (whereItRuns: string): string | undefined => {
   return region;
 };
 
-/** The key goes to core, the model answers one tiny question, and is chosen once it has. */
+/** Core checks the key and selects the starting model in one call. */
 const useConnect = (listing: AiProvidersListing | undefined) => {
   const { t } = useLingui();
   const { run } = useCoreAction();
@@ -138,36 +126,33 @@ const useConnect = (listing: AiProvidersListing | undefined) => {
     if (offered === undefined || !keyed(offered.provider)) {
       throw new Error(t`Choose a provider.`);
     }
-    const { provider, label } = offered;
-    const model = firstModel(offered)?.model;
-    if (model === undefined) {
-      throw new Error(t`This provider has no model to offer yet.`);
-    }
+    const { provider } = offered;
     let failure: string | undefined;
-    const tested = await run(
+    // The key is in, only its model isn't: saved again, it sets one.
+    let unfinished = false;
+    const saved = await run(
       async (session) => {
-        await session.aiProviders.add({ provider, key });
-        const answer = await session.aiProviders.test(provider, model);
-        await (answer.ok
-          ? session.aiProviders.setModels({ defaultModel: model })
-          : session.aiProviders.remove(provider));
-        if (answer.ok && listing?.source === "grasp") {
+        let added: AiProviderAdded;
+        try {
+          added = await session.aiProviders.add({ provider, key });
+        } catch (error) {
+          unfinished = codeOf(error) === "ai_provider.model_setup_failed";
+          throw error;
+        }
+        if (listing?.source === "grasp") {
           await session.aiProviders.setSource("own");
         }
-        return answer;
+        return added;
       },
       (reason) => {
         failure = reason;
       }
     );
-    if (tested === undefined) {
-      throw new Error(failure ?? t`That didn’t go through. Try again.`);
-    }
-    if (!tested.ok) {
+    if (saved === undefined) {
       throw new Error(
-        tested.code === "model.provider_key_failed"
-          ? t`${label} refused that key. Check it in your provider’s console and paste it again.`
-          : failureMessage(tested.code)
+        unfinished
+          ? t`The key was saved, but no model was set. Paste it again to finish.`
+          : (failure ?? t`That didn’t go through. Try again.`)
       );
     }
   };
@@ -267,70 +252,73 @@ export const AiChoice = ({
   const keyBlock = (
     <>
       <TopError>{refusal}</TopError>
-      {/* On the page, no card: the step's own title and line already say what a card's would. */}
-      <ConnectApiKey
-        aria-label={t`Your own key`}
-        columns={2}
-        connected={connected}
-        // Sent by the step's own Continue in the foot, not a Connect of the block's.
-        formId={aiKeyForm}
-        labels={{
-          change: t({ context: "button", message: "Change" }),
-          connect: t({ context: "setup", message: "Connect" }),
-          connectName: (name) => t`Connect ${name}`,
-          connected: t({ context: "setup", message: "Connected" }),
-          connecting: t({ context: "setup", message: "Connecting…" }),
-          disconnect: t`Disconnect`,
-          disconnectTitle: (name) => t`Disconnect ${name}?`,
-          disconnecting: t`Disconnecting`,
-          keep: t`Keep it`,
-          key: t`Key`,
-          keyLine: (last, region) =>
-            region === undefined
-              ? t`Key …${last}`
-              : t`Key …${last} · ${region}`,
-          keyMissing: t`Paste the key.`,
-          keyNote: t`Stored encrypted. Only the last four characters remain visible.`,
-          notConnected: t({ context: "setup", message: "Not connected" }),
-          notDisconnected: t`Couldn’t disconnect`,
-          replaceKey: t`Replace key`,
-        }}
-        disconnectDetail={t`Grasp stops using it and its key is removed. You can choose another way right after.`}
-        onConnect={async (choice) => {
-          setRefusal(null);
-          onConnecting(true);
-          // The block says a refusal in the provider's words: thrown on, once Continue is free again.
-          const failed = await connect(choice)
-            .then(() => null)
-            .catch((error: unknown) =>
-              error instanceof Error ? error : new Error(String(error))
-            );
-          if (failed === null) {
+      {/* On the page, no card: the step's own title and line already say what a card's would. A pasted key connects at once. */}
+      <div onPaste={submitOnPaste} {...stylex.props(styles.contents)}>
+        <ConnectApiKey
+          aria-label={t`Your own key`}
+          // Two and two: the four providers stand as a square, not three and one.
+          columns={2}
+          connected={connected}
+          // Sent by the step's own Continue in the foot, not a Connect of the block's.
+          formId={aiKeyForm}
+          labels={{
+            change: t({ context: "button", message: "Change" }),
+            connect: t({ context: "setup", message: "Connect" }),
+            connectName: (name) => t`Connect ${name}`,
+            connected: t({ context: "setup", message: "Connected" }),
+            connecting: t({ context: "setup", message: "Connecting…" }),
+            disconnect: t`Disconnect`,
+            disconnectTitle: (name) => t`Disconnect ${name}?`,
+            disconnecting: t`Disconnecting`,
+            keep: t`Keep it`,
+            key: t`Key`,
+            keyLine: (last, region) =>
+              region === undefined
+                ? t`Key …${last}`
+                : t`Key …${last} · ${region}`,
+            keyMissing: t`Paste the key.`,
+            keyNote: t`Stored encrypted. Only the last four characters remain visible.`,
+            notConnected: t({ context: "setup", message: "Not connected" }),
+            notDisconnected: t`Couldn’t disconnect`,
+            replaceKey: t`Replace key`,
+          }}
+          disconnectDetail={t`Grasp stops using it and its key is removed. You can choose another way right after.`}
+          onConnect={async (choice) => {
+            setRefusal(null);
+            onConnecting(true);
+            // The block says a refusal in the provider's words: thrown on, once Continue is free again.
+            const failed = await connect(choice)
+              .then(() => null)
+              .catch((error: unknown) =>
+                error instanceof Error ? error : new Error(String(error))
+              );
+            if (failed === null) {
+              await router.invalidate({ sync: true });
+            }
+            onConnecting(false);
+            if (failed !== null) {
+              throw failed;
+            }
+            onReady();
+          }}
+          // Removed, they choose again: another provider, or our own system above.
+          onDisconnect={async () => {
+            if (own === undefined) {
+              return;
+            }
+            const removed = await run(async (session) => {
+              await session.aiProviders.remove(own.provider);
+              return true;
+            });
+            if (removed !== true) {
+              throw new Error(t`Couldn’t disconnect`);
+            }
             await router.invalidate({ sync: true });
-          }
-          onConnecting(false);
-          if (failed !== null) {
-            throw failed;
-          }
-          onReady();
-        }}
-        // Removed, they choose again: another provider, or our own system above.
-        onDisconnect={async () => {
-          if (own === undefined) {
-            return;
-          }
-          const removed = await run(async (session) => {
-            await session.aiProviders.remove(own.provider);
-            return true;
-          });
-          if (removed !== true) {
-            throw new Error(t`Couldn’t disconnect`);
-          }
-          await router.invalidate({ sync: true });
-        }}
-        onRefused={setRefusal}
-        providers={providers}
-      />
+          }}
+          onRefused={setRefusal}
+          providers={providers}
+        />
+      </div>
     </>
   );
   // Without ours on this deployment, a key is the one way: no choice to make.
