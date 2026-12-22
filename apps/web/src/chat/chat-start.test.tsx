@@ -2699,7 +2699,7 @@ describe("Chat's start", () => {
       attached: ["plan.md"],
       named: [["file-1"]],
       asked: [
-        "create Read [Attachment 1] first null",
+        "create Read first null",
         "send chat-1 Read [Attachment 1] first",
       ],
       after: [],
