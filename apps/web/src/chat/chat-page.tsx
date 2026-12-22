@@ -1,13 +1,6 @@
 import type { ChatSummary } from "@grasp-os/shared/chat";
 import { messageScrollerVars } from "@grasp-os/ui/components/message-scroller.stylex";
-import { useSidebar } from "@grasp-os/ui/components/sidebar";
-import {
-  colors,
-  font,
-  media,
-  size,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useNavigate, useRouteContext } from "@tanstack/react-router";
@@ -21,9 +14,11 @@ import {
   PageNotLoaded,
 } from "../frame/page-states.tsx";
 import { TitleEdit } from "../frame/title-edit.tsx";
+import { underButtons } from "../frame/under-buttons.stylex.ts";
 import { useAnswered } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { setActiveChat } from "./active-chat.ts";
+import { ChatBar } from "./chat-bar.tsx";
 import {
   boxOf,
   ChatConversation,
@@ -36,12 +31,12 @@ import { ChatTitleComing, useTitleStage } from "./chat-title.tsx";
 import { useFollowedChat } from "./chat-watch.ts";
 import { useGlobalChat } from "./global-chat.tsx";
 import { useNotSent, useQuestions } from "./pending-question.ts";
-import { reading, readingStyles, threadTop } from "./reading.stylex.ts";
+import { chatPage, readingStyles, threadTop } from "./reading.stylex.ts";
 
 // A chat as its own page (routes/_shell.chats.$chatId.tsx): its title in
-// a borderless top row, renamed where it stands or from the chat's menu
-// beside it, the conversation in one reading column down the card, and
-// the box to ask in at its foot. The chat is the address's, which the
+// the bar over it (chat-bar.tsx), renamed where it stands or from the
+// chat's menu beside it, the conversation in one reading column down the
+// card, and the box to ask in at its foot. The chat is the address's, which the
 // page makes the person's open chat (active-chat.ts), so it is
 // Grasp's one chat of the frame (global-chat.tsx): the dock on another
 // page, opened there, goes on with it, from the same watch. Only that
@@ -50,19 +45,12 @@ import { reading, readingStyles, threadTop } from "./reading.stylex.ts";
 // paints, and until then the page shows no conversation and no box. A
 // chat core no longer has is not found, and not selected again.
 
-// Once the title fits in the left margin, it keeps out of the reading
-// column. The bar lets wheel gestures and message links through.
-const wide = "@container chat-page (width >= 68rem)";
-
 // Rows dissolve under the bar: nearly gone where its title stands, and at
 // full strength where the first one starts, so nothing dims as it scrolls.
 const fadeTop = `transparent, rgb(0 0 0 / 4%) ${space["4"]}, rgb(0 0 0 / 12%) ${space["6"]}, rgb(0 0 0 / 22%) ${space["8"]}, rgb(0 0 0 / 40%) ${space["10"]}, rgb(0 0 0 / 65%) ${space["12"]}, black ${space["16"]}`;
-// Where the title stands over the reading column, as on a phone, they are gone
-// before they reach it: no words run through its own.
-const fadeUnderTitle = `transparent ${space["10"]}, rgb(0 0 0 / 30%) ${space["12"]}, black ${space["16"]}`;
 
 const styles = stylex.create({
-  // The page down the card: borderless header row over the reading column.
+  // The page down the card: the bar floating over the reading column.
   // Its width is what the thread's rail of questions asks (question-rail.tsx).
   page: {
     containerName: "chat-page",
@@ -73,48 +61,17 @@ const styles = stylex.create({
     overflow: "clip",
     minHeight: 0,
     position: "relative",
-    [threadTop.room]: size.appShellBar,
   },
+  // The room at its top leaves its first row clear of the fade.
   thread: {
+    [threadTop.room]: {
+      default: space["16"],
+      [chatPage.wide]: size.appShellBar,
+    },
     [messageScrollerVars.fadeTop]: {
-      default: fadeUnderTitle,
-      [wide]: fadeTop,
+      default: underButtons.fade,
+      [chatPage.wide]: fadeTop,
     },
-  },
-  header: {
-    boxSizing: "border-box",
-    display: "flex",
-    flexShrink: 0,
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space["3"],
-    height: size.appShellBar,
-    paddingInlineEnd: space["4"],
-    // It floats over the thread, which runs up to the page's top edge.
-    position: "absolute",
-    insetBlockStart: 0,
-    insetInline: 0,
-    zIndex: 1,
-    pointerEvents: "none",
-  },
-  titleWithTrigger: {
-    paddingInlineStart: `calc(${size.appShellPageInline} + (${size.sidebarIcon} + ${size.sidebarIconButton}) / 2 + ${space["3"]})`,
-  },
-  title: {
-    paddingInlineStart: space["4"],
-    pointerEvents: "auto",
-    maxWidth: {
-      default: null,
-      [wide]: `calc((100cqi - ${reading.width}) / 2)`,
-    },
-    display: "flex",
-    alignItems: "center",
-    minWidth: 0,
-    fontFamily: font.sans,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    fontWeight: font.weightMedium,
-    color: colors.foreground,
   },
   titleText: {
     display: "block",
@@ -122,16 +79,9 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  actions: {
-    pointerEvents: "auto",
-    display: "flex",
-    flexShrink: 0,
-    alignItems: "center",
-    gap: space["2"],
-  },
   // On a phone its column is the window's width (`readingStyles.column`).
   loading: {
-    paddingBlockStart: size.appShellBar,
+    paddingBlockStart: threadTop.room,
     paddingInline: { default: 0, [media.maxSm]: space["4"] },
   },
 });
@@ -186,8 +136,6 @@ export const ChatPage = ({
   const titled = useTitleStage(chatId, [summary?.title, title, listed?.title]);
   const { stage } = titled;
   const name = titled.name ?? words.title;
-  const { state, isMobile } = useSidebar();
-  const away = isMobile || state === "collapsed";
   const {
     onRename: handleRename,
     errorText,
@@ -206,25 +154,9 @@ export const ChatPage = ({
       ref={page}
       {...stylex.props(styles.page)}
     >
-      <header {...stylex.props(styles.header)}>
-        <div {...stylex.props(styles.title, away && styles.titleWithTrigger)}>
-          {stage === "named" ? (
-            <TitleEdit
-              editing={renaming}
-              errorText={errorText}
-              maxLength={maxLength}
-              onEditingChange={setRenaming}
-              onRename={handleRename}
-              value={name}
-            >
-              <span {...stylex.props(styles.titleText)}>{name}</span>
-            </TitleEdit>
-          ) : (
-            <ChatTitleComing name={name} stage={stage} />
-          )}
-        </div>
-        {summary === undefined ? null : (
-          <div {...stylex.props(styles.actions)}>
+      <ChatBar
+        menu={
+          summary === undefined ? undefined : (
             <ChatMoreMenu
               chat={summary}
               key={summary.id}
@@ -239,9 +171,24 @@ export const ChatPage = ({
               }}
               sourceNames={sourceNames}
             />
-          </div>
+          )
+        }
+      >
+        {stage === "named" ? (
+          <TitleEdit
+            editing={renaming}
+            errorText={errorText}
+            maxLength={maxLength}
+            onEditingChange={setRenaming}
+            onRename={handleRename}
+            value={name}
+          >
+            <span {...stylex.props(styles.titleText)}>{name}</span>
+          </TitleEdit>
+        ) : (
+          <ChatTitleComing name={name} stage={stage} />
         )}
-      </header>
+      </ChatBar>
       <section
         aria-label={name}
         {...stylex.props(chatColumn.canvas, styles.thread)}

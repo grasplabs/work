@@ -32,6 +32,7 @@ import {
 } from "../chat/global-chat.tsx";
 import type { CoreConnection } from "../core-connection.ts";
 import { frameSidebar } from "../outline/outline.tsx";
+import { useNarrow } from "../use-narrow.ts";
 import { AiKeyBanner } from "./ai-key-banner.tsx";
 import { AppSidebar } from "./app-sidebar.tsx";
 import {
@@ -47,6 +48,7 @@ import {
   useChatCover,
 } from "./panels/chat-panels-beside.tsx";
 import { sidebarTriggerPlace } from "./sidebar-trigger-place.ts";
+import { goesUnderButtons } from "./under-buttons.ts";
 
 /**
  * How far in from the card's end its corner buttons stand (the chat's):
@@ -167,6 +169,20 @@ const styles = stylex.create({
   },
 });
 
+/**
+ * The page's scroller. On a phone a page with no bar of its own runs under
+ * the frame's two buttons, which have nothing painted behind them.
+ */
+const PageScroller = ({ children }: { children: ReactNode }) => {
+  const phone = useNarrow();
+  const ownBar = useHasOwnSidebarTrigger();
+  return (
+    <AppShellContent ref={phone && !ownBar ? goesUnderButtons : null}>
+      {children}
+    </AppShellContent>
+  );
+};
+
 /** Floating sidebar toggle for pages without a bar (when collapsed or mobile). */
 export const FloatingSidebarTrigger = ({
   force,
@@ -268,9 +284,9 @@ export const AppFrame = ({
     >
       <PageBannerProvider slot={bannerSlot}>
         <PageWithPanel chatButtonRoom={chatBeside} chatToggle={corner}>
-          <AppShellContent>
+          <PageScroller>
             <InFrame value>{children}</InFrame>
-          </AppShellContent>
+          </PageScroller>
         </PageWithPanel>
       </PageBannerProvider>
     </AppShellCard>

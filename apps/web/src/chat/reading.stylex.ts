@@ -10,6 +10,14 @@ export const reading = stylex.defineConsts({
 });
 
 /**
+ * From this on, a chat's page has room for the chat's name beside the
+ * reading column (chat-bar.tsx); under it, the name stands over the column.
+ */
+export const chatPage = stylex.defineConsts({
+  wide: "@container chat-page (width >= 68rem)",
+});
+
+/**
  * The room the thread's first row starts under, for a bar that floats over
  * its top: none, but on a chat's own page (chat-page.tsx).
  */

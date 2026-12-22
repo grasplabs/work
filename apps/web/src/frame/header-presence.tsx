@@ -11,7 +11,7 @@ const SetPageAwayContext = createContext<
 
 /**
  * Tracks whether the current page mounts its own bar or corner trigger
- * (`SiteHeader` or `ChatStart`), so `AppFrame` knows when to render a
+ * (`SiteHeader`, `ChatBar` or `ChatStart`), so `AppFrame` knows when to render a
  * floating `SidebarTrigger` for collapsed-desktop and mobile viewports.
  * A page out of sight under its own panel (`usePageAway`) owns none: its
  * bar is hidden with it.
