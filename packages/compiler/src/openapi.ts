@@ -116,6 +116,16 @@ interface SpecPage {
    * whether it is a number: `next` is then one, to be given as it.
    */
   readonly counted?: { readonly name: string; readonly number: boolean };
+  /**
+   * The query parameters that skip a number of items and ask for at most
+   * a number, where the list is read so, and the most a page may ask for:
+   * `next` is then the offset after the page, a number to be given as it.
+   */
+  readonly offset?: {
+    readonly offset: string;
+    readonly limit: string;
+    readonly most: number;
+  };
 }
 
 /** One operation, as the tool it becomes. */
@@ -520,6 +530,8 @@ const parametersOf = (
   parameters: SpecParameter[];
   /** What the spec says of each, by name. */
   notes: string[];
+  /** Every parameter it declares, typed or not, and where. */
+  named: readonly { readonly name: string; readonly where: string }[];
 } => {
   const byKey = new Map<string, Declared>();
   for (const node of declared) {
@@ -569,7 +581,11 @@ const parametersOf = (
       notes.push(`${entry.name}: ${note}`);
     }
   }
-  return { fields, parameters, notes };
+  const named = [...byKey.values()].map(({ name, where }) => ({
+    name,
+    where,
+  }));
+  return { fields, parameters, notes, named };
 };
 
 const jsonMedia = /^application\/(?:[\w.-]+(?:\+[\w.-]+)*\+)?json(?:\s*;.*)?$/u;
@@ -667,9 +683,14 @@ const pageOf = (answer: ValueDescriptor): SpecPage | undefined => {
 
 /**
  * `{ items, next }`: what every list answers, as `page(item)` declares it,
- * or `countedPage(item)` where its pages are counted in a number.
+ * or `countedPage(item)` where its next page is asked for with a number:
+ * its pages counted in one, or its items by offset.
  */
-const pageDescriptor = ({ item, counted }: SpecPage): ValueDescriptor => ({
+const pageDescriptor = ({
+  item,
+  counted,
+  offset,
+}: SpecPage): ValueDescriptor => ({
   descriptorVersion: 1,
   nullable: false,
   presence: "required",
@@ -682,7 +703,7 @@ const pageDescriptor = ({ item, counted }: SpecPage): ValueDescriptor => ({
       kind: "array",
       item,
     },
-    next: (counted?.number === true
+    next: (counted?.number === true || offset !== undefined
       ? v.number().integer()
       : v.string()
     ).nullable().descriptor,
@@ -752,16 +773,63 @@ const takesCount = (argument: ValueDescriptor): boolean =>
     argument.url === undefined);
 
 /**
+ * Whether a list is read by offset as `listing` says: where its operation
+ * declares both the offset and the limit, each only as one query value of
+ * text or a number, or, where the API takes them on every list, where it
+ * declares neither name anywhere, nor takes either in its body.
+ */
+const readByOffset = (
+  { offset, limit, everyList }: Extract<SpecList, { offset: string }>,
+  {
+    named,
+    parameters,
+    fields,
+  }: Pick<ReturnType<typeof parametersOf>, "named" | "parameters" | "fields">
+): boolean => {
+  const names = [offset, limit];
+  if (
+    everyList === true &&
+    names.every(
+      (name) =>
+        !named.some((declared) => declared.name === name) &&
+        !Object.hasOwn(fields, name)
+    )
+  ) {
+    return true;
+  }
+  // Declared, each is a query parameter only, typed as a count: one in a
+  // header, of another type, or that only one of the two names, is the
+  // operation's own, never the list's.
+  return names.every((name) => {
+    const field = Object.hasOwn(fields, name) ? fields[name] : undefined;
+    return (
+      named.every(
+        (declared) => declared.name !== name || declared.where === "query"
+      ) &&
+      parameters.some(
+        (parameter) => parameter.name === name && parameter.in === "query"
+      ) &&
+      field !== undefined &&
+      takesCount(field.descriptor)
+    );
+  });
+};
+
+/**
  * The page in an answer the spec doesn't say is one, where the connector
  * says how the API answers its lists: the answer as the list's handler
  * reads it, its items as typed, or free-form where the answer is.
  */
 const listedIn = (
   answer: ValueDescriptor,
-  { items, page }: SpecList,
-  parameters: readonly SpecParameter[],
-  fields: Readonly<Record<string, Schema>>
+  listing: SpecList,
+  declared: Pick<
+    ReturnType<typeof parametersOf>,
+    "named" | "parameters" | "fields"
+  >
 ): { answer: ValueDescriptor; page: SpecPage } | undefined => {
+  const { parameters, fields } = declared;
+  const { items } = listing;
   const typed = isOpen(answer)
     ? built(() => v.object({ [items]: v.array(v.json()) }))?.descriptor
     : answer;
@@ -774,6 +842,17 @@ const listedIn = (
   if (typed === undefined || held?.kind !== "array") {
     return undefined;
   }
+  const listed = { item: held.item, items: [items], next: undefined };
+  if ("offset" in listing) {
+    const { offset, limit, most } = listing;
+    return {
+      answer: typed,
+      page: readByOffset(listing, declared)
+        ? { ...listed, offset: { offset, limit, most } }
+        : listed,
+    };
+  }
+  const { page } = listing;
   const counter = parameters.some(
     ({ name, in: where }) => where === "query" && name === page
   )
@@ -782,9 +861,7 @@ const listedIn = (
   return {
     answer: typed,
     page: {
-      item: held.item,
-      items: [items],
-      next: undefined,
+      ...listed,
       ...(page !== undefined &&
         counter !== undefined &&
         takesCount(counter) && {
@@ -801,10 +878,10 @@ const listedIn = (
 const answeredBy = (
   operation: Node,
   collection: boolean,
-  {
-    parameters,
-    fields,
-  }: Pick<ReturnType<typeof parametersOf>, "parameters" | "fields">,
+  declared: Pick<
+    ReturnType<typeof parametersOf>,
+    "named" | "parameters" | "fields"
+  >,
   listing: SpecList | undefined,
   reading: Reading
 ): Pick<SpecOperation, "answer" | "page" | "returns" | "wrapped"> => {
@@ -820,7 +897,7 @@ const answeredBy = (
   }
   const listed =
     collection && listing !== undefined
-      ? listedIn(answer, listing, parameters, fields)
+      ? listedIn(answer, listing, declared)
       : undefined;
   if (listed !== undefined) {
     return { ...listed, returns: pageDescriptor(listed.page), wrapped };
@@ -839,6 +916,72 @@ const answeredBy = (
     throw new OperationError("Its answer isn't an object.");
   }
   return { answer, page, returns: answer, wrapped };
+};
+
+/**
+ * What an operation takes, as the page in its answer is asked for: its
+ * arguments, the parameters it sends and the notes on them, and the
+ * argument its `next` is given as, if one is. A list read by offset takes
+ * the offset, from 0, and the limit, from 1 to the most a page may ask
+ * for, each a whole number the caller may leave out, in place of what the
+ * operation declares of them or beside what it declares, with a note on
+ * each it doesn't declare.
+ */
+const takenBy = (
+  page: SpecPage | undefined,
+  declared: ValueDescriptor,
+  {
+    fields,
+    parameters,
+    notes,
+  }: {
+    fields: Readonly<Record<string, Schema>>;
+    parameters: readonly SpecParameter[];
+    notes: readonly string[];
+  }
+): {
+  args: ValueDescriptor;
+  parameters: readonly SpecParameter[];
+  notes: readonly string[];
+  nextAs: string | undefined;
+} => {
+  if (page?.offset === undefined) {
+    return { args: declared, parameters, notes, nextAs: page?.counted?.name };
+  }
+  const { offset, limit, most } = page.offset;
+  const taken: readonly (readonly [string, Schema, string])[] = [
+    [offset, v.number().integer().min(0).optional(), "how many items to skip"],
+    [
+      limit,
+      v.number().integer().min(1).max(most).optional(),
+      `how many items a page holds, at most ${most}, and ${most} unless given`,
+    ],
+  ];
+  const own = new Map(taken.map(([name, field]) => [name, field]));
+  const added = taken.filter(([name]) => !Object.hasOwn(fields, name));
+  const args = built(() =>
+    v.object(
+      Object.fromEntries([
+        ...Object.entries(fields).map(([name, field]) => [
+          name,
+          own.get(name) ?? field,
+        ]),
+        ...added.map(([name, field]) => [name, field]),
+      ])
+    )
+  );
+  if (args === undefined) {
+    throw new OperationError("Its arguments are too large.");
+  }
+  return {
+    args: args.descriptor,
+    parameters: [
+      ...parameters,
+      ...added.map(([name]): SpecParameter => ({ name, in: "query" })),
+    ],
+    notes: [...notes, ...added.map(([name, , note]) => `${name}: ${note}`)],
+    nextAs: offset,
+  };
 };
 
 /** Why an operation on a server of its own makes no tool, nor any route. */
@@ -861,7 +1004,7 @@ const candidateOf = (from: Source): Candidate => {
     open: new Set(),
     read: { nodes: 0 },
   };
-  const { fields, parameters, notes } = parametersOf(
+  const { fields, parameters, notes, named } = parametersOf(
     [...list(item.parameters), ...list(operation.parameters)],
     path,
     request
@@ -887,10 +1030,15 @@ const candidateOf = (from: Source): Candidate => {
   const answered = answeredBy(
     operation,
     method === "GET" && segments.at(-1)?.kind === "literal",
-    { parameters, fields },
+    { named, parameters, fields },
     from.list,
     { ...request, mode: "response" }
   );
+  const taken = takenBy(answered.page, args.descriptor, {
+    fields,
+    parameters,
+    notes,
+  });
   const operationId = text(operation.operationId);
   const naming = routeName(
     { method, path, segments },
@@ -917,14 +1065,14 @@ const candidateOf = (from: Source): Candidate => {
       description: descriptionOf(
         operation,
         `${method} ${from.key}`,
-        answered.page?.counted?.name,
-        notes
+        taken.nextAs,
+        taken.notes
       ),
       readOnly: method === "GET" || method === "HEAD",
       scopes: scopesOf(from.security, from.scheme),
-      parameters,
+      parameters: taken.parameters,
       body: Object.keys(body),
-      args: args.descriptor,
+      args: taken.args,
       ...answered,
     },
     // A vendor's name that is a standard action would name the route as

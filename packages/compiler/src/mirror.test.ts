@@ -435,6 +435,164 @@ describe("a tool held to the vendor's spec", () => {
     });
   });
 
+  it("takes a list's offset and limit only as the reading of its spec gives them, within its bounds", async () => {
+    const rows = {
+      responses: {
+        "200": {
+          description: "ok",
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  rows: { type: "array", items: { type: "object" } },
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+    const text = JSON.stringify({
+      openapi: "3.1.0",
+      info: { title: "Ledger", version: "1" },
+      servers: [{ url: "https://api.example.test/api/v2" }],
+      paths: {
+        "/entries": { get: rows },
+        "/totals": {
+          get: {
+            operationId: "getTotals",
+            responses: {
+              "200": {
+                description: "ok",
+                content: {
+                  "application/json": {
+                    schema: {
+                      type: "object",
+                      properties: { total: { type: "integer" } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    const list = { items: "rows", offset: "offset", limit: "limit", most: 100 };
+    const [everyList, declaredOnly] = await Promise.all([
+      readSpec(text, "https://developers.example.test/ledger.json", {
+        list: { ...list, everyList: true },
+      }),
+      readSpec(text, "https://developers.example.test/ledger.json", { list }),
+    ]);
+    const counted = v.object({
+      items: v.array(v.json()),
+      next: v.number().integer().nullable(),
+    }).descriptor;
+    const tool = (
+      name: string,
+      route: string,
+      args: Record<string, { descriptor: ValueDescriptor }>,
+      returns: ValueDescriptor = counted
+    ): MirrorTool => ({
+      name,
+      routes: [route],
+      args: shape(args),
+      returns,
+      input: noInput,
+      ruled: unruled,
+    });
+    const entries = (
+      limit: { descriptor: ValueDescriptor },
+      returns?: ValueDescriptor,
+      offset: { descriptor: ValueDescriptor } = v
+        .number()
+        .integer()
+        .min(0)
+        .optional()
+    ) => tool("entries.list", "GET /entries", { offset, limit }, returns);
+    const found = (
+      each: Record<string, MirrorTool>,
+      read: typeof everyList = everyList
+    ) =>
+      Object.fromEntries(
+        Object.entries(each).map(([name, held]) => [
+          name,
+          checkMirror([held], read).map(({ message }) => message),
+        ])
+      );
+    const bounded = v.number().integer().min(1).max(100).optional();
+    expect(
+      found({
+        asRead: entries(bounded),
+        narrower: entries(v.number().integer().min(1).max(10).optional()),
+        larger: entries(v.number().integer().min(1).max(1000).optional()),
+        unbounded: entries(v.number().integer().optional()),
+        fromNothing: entries(v.number().integer().min(0).max(100).optional()),
+        offsetBelowNothing: entries(
+          bounded,
+          undefined,
+          v.number().integer().min(-1).optional()
+        ),
+        offsetUnbounded: entries(
+          bounded,
+          undefined,
+          v.number().integer().optional()
+        ),
+        offsetFraction: entries(
+          bounded,
+          undefined,
+          v.number().min(0).optional()
+        ),
+        offsetFromLater: entries(
+          bounded,
+          undefined,
+          v.number().integer().min(10).optional()
+        ),
+        textNext: entries(
+          bounded,
+          v.object({ items: v.array(v.json()), next: v.string().nullable() })
+            .descriptor
+        ),
+        notAList: tool(
+          "totals.getTotals",
+          "GET /totals",
+          {
+            offset: v.number().integer().min(0).optional(),
+          },
+          v.object({ total: v.number().integer().optional() }).descriptor
+        ),
+      })
+    ).toStrictEqual({
+      asRead: [],
+      narrower: [],
+      larger: ["args.limit doesn't keep the vendor's type."],
+      unbounded: ["args.limit doesn't keep the vendor's type."],
+      fromNothing: ["args.limit doesn't keep the vendor's type."],
+      offsetBelowNothing: ["args.offset doesn't keep the vendor's type."],
+      offsetUnbounded: ["args.offset doesn't keep the vendor's type."],
+      offsetFraction: ["args.offset doesn't keep the vendor's type."],
+      offsetFromLater: [],
+      textNext: [
+        "Its next page is asked for with a number: it answers countedPage(item), whose next is one.",
+      ],
+      notAList: [
+        "args.offset isn't a field of the vendor's: keep the vendor's names and shapes.",
+      ],
+    });
+    // Where the API doesn't take them on every list, a list that declares
+    // neither takes neither.
+    expect(
+      found({ declaredOnly: entries(bounded) }, declaredOnly)
+    ).toStrictEqual({
+      declaredOnly: [
+        "args.offset isn't a field of the vendor's: keep the vendor's names and shapes.",
+        "Its next page isn't asked for with a number: it answers page(item), whose next is text.",
+      ],
+    });
+  });
+
   it("is refused a name or a path parameter that doesn't follow from its route", () => {
     expect(
       messages([

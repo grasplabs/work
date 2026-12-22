@@ -282,7 +282,9 @@ Reject calls that fail domain or permission checks by throwing `new ToolError(me
 
 ### Pagination
 
-List tools return `page(Item)` (`{ items: Item[], next: string | null }`), where `next` is the cursor for the next page or `null` after the last page. When a vendor paginates by integer page number, return `countedPage(Item)` (`{ items: Item[], next: number | null }`).
+List tools return `page(Item)` (`{ items: Item[], next: string | null }`), where `next` is the cursor for the next page or `null` after the last page. When a vendor paginates by integer page number, or by an offset, return `countedPage(Item)` (`{ items: Item[], next: number | null }`).
+
+For an offset, `next` is the offset after the page: the offset asked for plus the number of items the page holds. Always send the offset (0 for the first page) and a limit, and end the list (`next: null`) at a page that holds fewer items than the limit, or more, since a vendor that answers more than it was asked for didn't page as asked. The offset then only grows, so a walk of the pages never asks for one twice; a vendor that ignores the offset and answers full pages has a walk that doesn't end on its own, as a list counted by page number has. Bound the limit argument to the most the vendor documents (`v.number().integer().min(1).max(most)`) and the offset to whole numbers from 0.
 
 ### Classification and safety rules
 
@@ -1024,10 +1026,12 @@ node scripts/connector-openapi.ts packages/connectors/acme-billing/src \
 | `--file <path>` | Read a local downloaded spec without fetching (query, fragment and credentials are stripped from the recorded source URL) |
 | `--server <URL>` | Override the spec's server URL (supports `{name}.<host>` templates, refuses bare `{host}`) |
 | `--list <property>` and `--page <parameter>` | Map untyped or cursorless list endpoints to `page` or `countedPage` |
+| `--offset <parameter> --limit <parameter> --most <number>` | With `--list`, in place of `--page`: read lists by an offset and a limit of at most `--most` items, as `countedPage`, on each list whose operation declares both, each only as a query parameter of a number or text |
+| `--every-list` | With `--offset`: also give both to every list whose operation declares neither name anywhere, nor takes either in its body, where the spec documents its paging once for all lists |
 
 The generator saves the spec (`openapi.yaml` or `openapi.json`) and writes `tools.gen.ts` exporting `openapi`, `hosts`, `base` and `tools` (a lazy getter map). It also exports `signIn` for supported authentication schemes. Never hand-edit `tools.gen.ts`. Re-run the generator instead. Your entry module passes those exports into `defineConnector`, adding `id`, `name`, `auth` (with `account`), optional `events` and (for built-in connectors only) `catalog`, without adding extra tools outside the spec.
 
-For release connectors, Connect's build verifies the spec SHA-256 against `openapi.sha256`, checks `base` and host alignment, and checks every tool against its spec operation field by field. Skipped operations (`DELETE`, payments, untypeable or unnameable routes) are printed with reasons. Untyped fields become `v.json()`, and untyped whole responses become `{ answer }`. Chat generation takes no `server` or `list` options. When reviewing a client proposal, compare the code with the vendor spec yourself. The proposal checks do not repeat the release build’s mirror check.
+For release connectors, Connect's build verifies the spec SHA-256 against `openapi.sha256`, checks `base` and host alignment, and checks every tool against its spec operation field by field. Skipped operations (`DELETE`, payments, untypeable or unnameable routes) are printed with reasons. Untyped fields become `v.json()`, and untyped whole responses become `{ answer }`. A list read by an offset takes the offset and the limit as optional whole numbers, the limit at most `--most` and `--most` unless given, whether the spec types them as numbers or as text, always sends the offset, 0 for the first page, and says in its description to give `next` as the offset. Only a `GET` on a collection whose answer holds the `--list` array is read so: one record, an answer with no such array, or a list that names its own cursor never takes them, nor does one that declares only one of the two, or either in a header, a cookie, its path or its body, and the mirror check refuses a tool that adds them anywhere else or widens their bounds. Chat generation takes no `server` or `list` options. When reviewing a client proposal, compare the code with the vendor spec yourself. The proposal checks do not repeat the release build’s mirror check.
 
 ## Recorded fixtures
 

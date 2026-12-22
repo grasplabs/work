@@ -25,6 +25,7 @@ describe("the catalog", () => {
       ["native", "sample-places", "Sample places"],
       ["native", "sample-relay", "Sample relay"],
       ["native", "sample-key", "Sample key app"],
+      ["native", "sample-tally", "Sample tally"],
       ["native", "sample-erp", "Sample ERP"],
       ["native", "sample-hire", "Sample hire"],
       ["native", "sample-host", "Sample host app"],
@@ -92,6 +93,7 @@ describe("the catalog", () => {
       ["sample-places", undefined, "Other"],
       ["sample-relay", undefined, "Other"],
       ["sample-key", undefined, "Other"],
+      ["sample-tally", undefined, "Other"],
       ["sample-erp", undefined, "Other"],
       ["sample-hire", undefined, "Other"],
       ["sample-host", undefined, "Other"],
@@ -141,6 +143,7 @@ describe("the catalog", () => {
       ["sample-places", undefined],
       ["sample-relay", undefined],
       ["sample-key", undefined],
+      ["sample-tally", undefined],
       ["sample-erp", undefined],
       ["sample-hire", undefined],
       ["sample-host", undefined],
@@ -255,7 +258,7 @@ describe("the catalog", () => {
           return (toolCount ?? 0) > 0 && tools.length === toolCount;
         })
     );
-    expect(counts).toHaveLength(18);
+    expect(counts).toHaveLength(19);
     expect(counts.every(Boolean)).toBeTruthy();
   });
 });

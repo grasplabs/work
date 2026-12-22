@@ -37,7 +37,11 @@ const scalarOf = (descriptor: ValueDescriptor): string | undefined => {
     return format === undefined ? "v.string()" : `v.string().${format}()`;
   }
   if (descriptor.kind === "number") {
-    return descriptor.integer ? "v.number().integer()" : "v.number()";
+    const bounds = [
+      ...(descriptor.min === undefined ? [] : [`.min(${descriptor.min})`]),
+      ...(descriptor.max === undefined ? [] : [`.max(${descriptor.max})`]),
+    ].join("");
+    return `v.number()${descriptor.integer ? ".integer()" : ""}${bounds}`;
   }
   if (
     descriptor.kind === "boolean" ||
@@ -112,10 +116,21 @@ const writer = (named: ReadonlyMap<ValueDescriptor, string>) => {
 
 const plain = writer(new Map());
 
-/** The request a handler sends: its path, query and body, from its args. */
-const requestOf = (operation: SpecOperation, returns: string): string => {
+/** Whether a list's next page is asked for with a number. */
+const numbered = (page: NonNullable<SpecOperation["page"]>): boolean =>
+  page.counted?.number === true || page.offset !== undefined;
+
+/**
+ * The request a handler sends: its path, query and body, from its args,
+ * each as the caller gave it but those `given` writes otherwise.
+ */
+const requestOf = (
+  operation: SpecOperation,
+  returns: string,
+  given: ReadonlyMap<string, string> = new Map()
+): string => {
   const argument = (name: string, separator?: string): string => {
-    const value = `args${read(name, false)}`;
+    const value = given.get(name) ?? `args${read(name, false)}`;
     const sent =
       separator === undefined ? value : `${value}?.join(${json(separator)})`;
     return `${keyOf(name)}: ${sent}`;
@@ -145,10 +160,32 @@ const requestOf = (operation: SpecOperation, returns: string): string => {
 };
 
 const handlerOf = (operation: SpecOperation, indent: string): string => {
-  const call = requestOf(operation, "schema");
   const takes =
     operation.parameters.length + operation.body.length > 0 ? "args" : "_args";
   const { page } = operation;
+  if (page?.offset !== undefined) {
+    // Always asks for a number of items, so a page that holds fewer, or
+    // more, than it asked for is the last it reads. It always sends the
+    // offset too, 0 for the first page: an API that requires it refuses a
+    // first page without it, and to one that doesn't, 0 is what leaving it
+    // out means.
+    const { offset, limit, most } = page.offset;
+    const from = `args${read(offset, false)} ?? 0`;
+    const asked = `args${read(limit, false)} ?? ${most}`;
+    const items = page.items.map((name) => read(name, false)).join("");
+    const given = new Map([
+      [offset, from],
+      [limit, asked],
+    ]);
+    return [
+      `async ({ api }, args) => {`,
+      `${indent}  const answer = await ${requestOf(operation, "schema", given)};`,
+      `${indent}  const listed = answer${items} ?? [];`,
+      `${indent}  return { items: listed, next: offsetAfter(${from}, ${asked}, listed.length) };`,
+      `${indent}}`,
+    ].join("\n");
+  }
+  const call = requestOf(operation, "schema");
   if (page !== undefined) {
     const items = page.items.map((name) => read(name, false)).join("");
     let next = "null";
@@ -233,8 +270,7 @@ const toolOf = (operation: SpecOperation, reach: ToolReach, base: string) => {
   const name = json(operation.name);
   let returns = "schema";
   if (operation.page !== undefined) {
-    const counted = operation.page.counted?.number === true;
-    returns = `${counted ? "countedPage" : "page"}(items[${name}])`;
+    returns = `${numbered(operation.page) ? "countedPage" : "page"}(items[${name}])`;
   } else if (operation.answer === undefined) {
     returns = "v.object({})";
   } else if (operation.wrapped) {
@@ -292,6 +328,23 @@ export interface GenerateOptions extends SpecReading {
   readonly reach?: ToolReach;
 }
 
+/**
+ * What a generated file says of the offset after a page, where lists are
+ * read by offset: none after a page that holds fewer items than it asked
+ * for, the last, or more, which the API didn't page as asked; nor past the
+ * numbers it can count. It only grows, so no page is asked for twice; an
+ * API that ignores the offset and answers full pages has a walk that
+ * doesn't end on its own, as a list counted by pages has.
+ */
+const offsetAfter = [
+  "/** The offset after `count` items from `offset`, `limit` asked for; none after a page that wasn't full or held more. */",
+  "const offsetAfter = (offset: number, limit: number, count: number): number | null => {",
+  "  const at = offset + count;",
+  "  return count === limit && Number.isSafeInteger(at) ? at : null;",
+  "};",
+  "",
+];
+
 /** What a generated file says of the page after one, where lists count theirs. */
 const pageAfter = [
   "/** The page after `page`, counted from 1, the first unless given; none after what isn't a page. */",
@@ -325,14 +378,14 @@ const sourceOf = (
       ])
     )
   );
-  const numbered = pages.filter(({ page }) => page.counted?.number === true);
+  const counted = pages.filter(({ page }) => numbered(page));
   const tools = spec.operations.map((operation) =>
     toolOf(operation, reach, spec.base)
   );
   const imports = [
-    ...(numbered.length > 0 ? ["countedPage"] : []),
+    ...(counted.length > 0 ? ["countedPage"] : []),
     ...(tools.some(({ usesHttp }) => usesHttp) ? ["http"] : []),
-    ...(pages.length > numbered.length ? ["page"] : []),
+    ...(pages.length > counted.length ? ["page"] : []),
     "tool",
     "v",
   ];
@@ -370,6 +423,7 @@ const sourceOf = (
       ? []
       : [`export const signIn = ${json(signInOf(spec.auth))} as const;`, ""]),
     ...(pages.some(({ page }) => page.counted !== undefined) ? pageAfter : []),
+    ...(pages.some(({ page }) => page.offset !== undefined) ? offsetAfter : []),
     "const items = {",
     ...entries(
       pages.map(({ operation, page }) => ({

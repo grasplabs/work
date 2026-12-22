@@ -85,18 +85,123 @@ describe("the connector generator's script", () => {
     ]);
   });
 
-  it("makes nothing of a method no connector calls, or of pages of lists it isn't told of", async () => {
+  it("records lists read by an offset and a limit, as it is told to read them", async () => {
+    const { folder, file } = folderOf();
+    const { code } = await run([
+      folder,
+      "https://docs.hire.invalid/spec.yml",
+      "--file",
+      file,
+      "--list",
+      "entries",
+      "--offset",
+      "skip",
+      "--limit",
+      "size",
+      "--most",
+      "100",
+      "--every-list",
+    ]);
+    const source = readFileSync(path.join(folder, "tools.gen.ts"), "utf-8");
+    expect(code).toBe(0);
+    expect(source).toContain(
+      'list: {"items":"entries","offset":"skip","limit":"size","most":100,"everyList":true} } as const;'
+    );
+    expect(source).toContain(
+      "next: offsetAfter(args.skip ?? 0, args.size ?? 100, listed.length)"
+    );
+  });
+
+  it("makes again, byte for byte, the connectors it made of specs whose lists it is told how to read", async () => {
+    const fixtures = path.join(
+      import.meta.dirname,
+      "../apps/connect/test/fixtures"
+    );
+    // As each connector's own file says it was made.
+    const made: [string, string[]][] = [
+      [
+        "sample-hire",
+        [
+          "--scheme",
+          "hireKey",
+          "--server",
+          "https://{company}.sample-hire.test/v2",
+          "--list",
+          "entries",
+          "--page",
+          "sheet",
+        ],
+      ],
+      [
+        "sample-tally",
+        [
+          "--list",
+          "objects",
+          "--offset",
+          "offset",
+          "--limit",
+          "limit",
+          "--most",
+          "3",
+          "--every-list",
+        ],
+      ],
+    ];
+    const again = await Promise.all(
+      made.map(async ([name, flags]) => {
+        const { folder } = folderOf();
+        const { code } = await run([
+          folder,
+          `https://docs.${name}.test/openapi.yaml`,
+          "--file",
+          path.join(fixtures, name, "openapi.yaml"),
+          "--reach",
+          "company",
+          "--methods",
+          "GET",
+          ...flags,
+        ]);
+        return [
+          code,
+          readFileSync(path.join(folder, "tools.gen.ts"), "utf-8") ===
+            readFileSync(path.join(fixtures, name, "tools.gen.ts"), "utf-8"),
+        ];
+      })
+    );
+    expect(again).toStrictEqual(made.map(() => [0, true]));
+  });
+
+  it("makes nothing of a method no connector calls, or of pages of lists it isn't told of, or told of in two ways", async () => {
     const { folder, file } = folderOf();
     const given = [folder, "https://docs.hire.invalid/s", "--file", file];
-    const ends = [
-      await run([...given, "--methods", "GET,DELETE"]),
-      await run([...given, "--page", "sheet"]),
-    ];
-    expect(ends.map(({ code }) => code)).toStrictEqual([1, 1]);
-    expect(ends[0]?.stderr).toContain("No connector calls DELETE.");
-    expect(ends[1]?.stderr).toContain(
-      "--page counts the pages of the lists --list names."
+    const listed = [...given, "--list", "entries"];
+    const byOffset = ["--offset", "skip", "--limit", "size"];
+    // Each refuses before it writes anything, so they run side by side in
+    // one folder, which the last check reads.
+    const ends = await Promise.all(
+      [
+        [...given, "--methods", "GET,DELETE"],
+        [...given, "--page", "sheet"],
+        [...given, ...byOffset, "--most", "100"],
+        [...listed, "--page", "sheet", ...byOffset, "--most", "100"],
+        [...listed, ...byOffset],
+        [...listed, ...byOffset, "--most", "100000"],
+        [...listed, "--offset", "at", "--limit", "at", "--most", "9"],
+        [...given, "--every-list"],
+        [...listed, "--every-list"],
+        [...listed, "--limit", "size", "--most", "9", "--every-list"],
+        [...listed, ...byOffset, "--most", "2.5"],
+        [...listed, ...byOffset, "--most", "ten"],
+      ].map(async (args) => await run(args))
     );
+    expect(ends.map(({ code }) => code)).toStrictEqual(ends.map(() => 1));
+    expect(ends[0]?.stderr).toContain("No connector calls DELETE.");
+    const unlisted = "--page and --offset page the lists --list names.";
+    expect(
+      [ends[1]?.stderr, ends[2]?.stderr, ends[7]?.stderr].map((said) =>
+        said?.includes(unlisted)
+      )
+    ).toStrictEqual([true, true, true]);
     expect(readdirSync(folder)).toStrictEqual(["downloaded.yml"]);
   });
 });

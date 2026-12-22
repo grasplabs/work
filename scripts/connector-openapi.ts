@@ -20,6 +20,11 @@
  *                      its host may be a template (https://{company}.…)
  *   --list <property>  where an answer holds its list, if the spec doesn't say
  *   --page <parameter> the query parameter that counts a list's pages from 1
+ *   --offset <parameter> --limit <parameter> --most <number>
+ *                      or the query parameters that skip a number of a list's
+ *                      items and ask for at most a number, at most --most
+ *   --every-list       the API takes --offset and --limit on every list,
+ *                      where the spec doesn't declare them on each
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -45,12 +50,16 @@ const { positionals, values } = parseArgs({
     server: option,
     list: option,
     page: option,
+    offset: option,
+    limit: option,
+    most: option,
+    "every-list": { type: "boolean" },
   },
 });
 const [folder, given] = positionals;
 if (folder === undefined || given === undefined) {
   throw new Error(
-    "Usage: node scripts/connector-openapi.ts <folder> <spec URL> [--file <path>] [--scheme <name>] [--reach own|company|others] [--methods <GET,POST,…>] [--server <URL>] [--list <property> [--page <parameter>]]"
+    "Usage: node scripts/connector-openapi.ts <folder> <spec URL> [--file <path>] [--scheme <name>] [--reach own|company|others] [--methods <GET,POST,…>] [--server <URL>] [--list <property> [--page <parameter> | --offset <parameter> --limit <parameter> --most <number> [--every-list]]]"
   );
 }
 
@@ -60,9 +69,28 @@ const methods = values.methods?.split(",").map((method) => {
   }
   return method;
 });
-if (values.page !== undefined && values.list === undefined) {
-  throw new Error("--page counts the pages of the lists --list names.");
+const paging = [
+  values.page,
+  values.offset,
+  values.limit,
+  values.most,
+  values["every-list"],
+];
+if (values.list === undefined && paging.some((value) => value !== undefined)) {
+  throw new Error("--page and --offset page the lists --list names.");
 }
+const byOffset =
+  values.offset === undefined &&
+  values.limit === undefined &&
+  values.most === undefined &&
+  values["every-list"] === undefined
+    ? {}
+    : {
+        offset: values.offset,
+        limit: values.limit,
+        most: Number(values.most),
+        ...(values["every-list"] === true && { everyList: true }),
+      };
 
 const address = new URL(given);
 address.username = "";
@@ -89,7 +117,11 @@ const { source, spec } = await generateConnector(text, url, {
   list:
     values.list === undefined
       ? undefined
-      : specListSchema.parse({ items: values.list, page: values.page }),
+      : specListSchema.parse({
+          items: values.list,
+          ...(values.page === undefined ? {} : { page: values.page }),
+          ...byOffset,
+        }),
   methods,
   reach:
     values.reach === undefined

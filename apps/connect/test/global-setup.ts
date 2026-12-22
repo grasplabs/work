@@ -58,7 +58,9 @@ declare module "vite-plus/test" {
  * key, `sample-books`, the company's name under the vendor's, given with
  * the key, and `sample-company`, named by the token response), one
  * generated from a spec that says little (`sample-hire`: several fields
- * sent in headers, at the company's name under the vendor's domain), `sample-unreached`
+ * sent in headers, at the company's name under the vendor's domain), one
+ * whose lists are read by an offset its spec documents once
+ * (`sample-tally`), `sample-unreached`
  * (`withUnreachedTool`), an app that declares events (`sample-deals`),
  * `sample-relay` (`withRelayConnector`), the same app's connector run on
  * Microsoft's connections (`sample-suite-deals`, `withSuiteDeals`), one
@@ -524,6 +526,7 @@ const buildTestConnectors = async (): Promise<void> => {
     path.join(import.meta.dirname, "fixtures/sample-host-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-books-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-hire/connector.ts"),
+    path.join(import.meta.dirname, "fixtures/sample-tally/connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-company-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-login-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-login-host-connector.ts"),

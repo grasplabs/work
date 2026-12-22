@@ -1,0 +1,85 @@
+# A made-up vendor's spec that documents its paging once, for all of its
+# lists, and declares it on only one of them: an offset and a limit, of at
+# most three items a page.
+openapi: 3.0.3
+info:
+  title: Sample tally
+  version: "1"
+servers:
+  - url: https://api.sample-tally.test/v1
+security:
+  - tallyKey: []
+components:
+  securitySchemes:
+    tallyKey:
+      type: apiKey
+      in: header
+      name: x-tally-key
+  schemas:
+    Rows:
+      type: object
+      properties:
+        objects:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+paths:
+  /entries:
+    get:
+      summary: Lists the entries
+      parameters:
+        - name: booked
+          in: query
+          description: Only entries booked on this day (yyyy-mm-dd)
+          schema: { type: string }
+      responses:
+        "200":
+          description: The entries
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Rows" }
+  /entries/{id}:
+    get:
+      summary: Reads one entry
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: The entry, as a list of one
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Rows" }
+  /accounts:
+    get:
+      summary: Lists the accounts
+      parameters:
+        - name: offset
+          in: query
+          schema: { type: integer }
+        - name: limit
+          in: query
+          schema: { type: integer }
+      responses:
+        "200":
+          description: The accounts
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Rows" }
+  /totals:
+    get:
+      operationId: getTotals
+      summary: Reads the totals
+      responses:
+        "200":
+          description: The totals
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer }

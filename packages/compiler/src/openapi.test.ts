@@ -1,4 +1,5 @@
 import { v } from "@grasp-os/runtime/app";
+import { specListSchema } from "@grasp-os/shared/connect";
 import { parseSync } from "oxc-parser";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -220,6 +221,17 @@ const free = (schema: unknown) => ({
 /** A page's `next`, in a number or text. */
 const nextAs = (number: boolean) =>
   (number ? v.number().integer() : v.string()).nullable().descriptor;
+
+/** Lists of `rows`, read by an offset and a limit of at most 500 items. */
+const offsetReading = (everyList?: true) => ({
+  list: {
+    items: "rows",
+    offset: "offset",
+    limit: "limit",
+    most: 500,
+    ...(everyList && { everyList }),
+  },
+});
 
 const queryParameter = (name: string, description?: string) => ({
   name,
@@ -660,6 +672,269 @@ describe("a spec as tools", () => {
     expect(source).toContain(
       'import { countedPage, page, tool, v } from "@grasp-os/sdk/connector";'
     );
+  });
+
+  it("reads a list by offset where its operation declares the offset and the limit, or where the API takes them on every list, and nothing else", async () => {
+    const rows = ok({
+      type: "object",
+      properties: { rows: { type: "array", items: Deal } },
+    });
+    const declared = (offset: unknown, limit: unknown) => ({
+      get: {
+        parameters: [
+          { name: "offset", in: "query", schema: offset },
+          { name: "limit", in: "query", schema: limit },
+          queryParameter("status"),
+        ],
+        responses: rows,
+      },
+    });
+    const text = specText({
+      // Declares neither: paged only where the API takes them on every list.
+      "/deals": { get: { responses: rows } },
+      // Declares both, as a number and as text.
+      "/stages": declared({ type: "integer" }, { type: "string" }),
+      // Declares one as what counts nothing.
+      "/flags": declared({ type: "boolean" }, { type: "integer" }),
+      // One record, a list's answer though it holds: no list.
+      "/deals/{id}": { parameters: [idParameter], get: { responses: rows } },
+      // A list that names its cursor: paged by it.
+      "/notes": {
+        get: {
+          responses: ok({
+            type: "object",
+            properties: {
+              rows: { type: "array", items: Deal },
+              next_cursor: { type: "string" },
+            },
+          }),
+        },
+      },
+      // An answer that holds no list.
+      "/totals": {
+        get: {
+          operationId: "getTotals",
+          responses: ok({
+            type: "object",
+            properties: { total: { type: "integer" } },
+          }),
+        },
+      },
+    });
+    const pagedBy = async (everyList?: true) => {
+      const read = await readSpec(text, url, offsetReading(everyList));
+      return read.operations.map(
+        ({ name, page, args, parameters, description }) => ({
+          name,
+          offset: page?.offset,
+          args:
+            args.kind === "object"
+              ? [args.fields.offset, args.fields.limit]
+              : undefined,
+          sent: parameters.map((parameter) => parameter.name),
+          described: description,
+        })
+      );
+    };
+    const bounded = [
+      v.number().integer().min(0).optional().descriptor,
+      v.number().integer().min(1).max(500).optional().descriptor,
+    ];
+    const asOffset = { offset: "offset", limit: "limit", most: 500 };
+    const nextAsOffset = "For the next page, give `next` as `offset`.";
+    const unpaged = [undefined, undefined];
+    await expect(pagedBy(true)).resolves.toStrictEqual([
+      {
+        name: "deals.list",
+        offset: asOffset,
+        args: bounded,
+        sent: ["offset", "limit"],
+        described: `GET /deals\n${nextAsOffset}\nArguments: offset: how many items to skip; limit: how many items a page holds, at most 500, and 500 unless given`,
+      },
+      {
+        name: "stages.list",
+        offset: asOffset,
+        args: bounded,
+        sent: ["offset", "limit", "status"],
+        described: `GET /stages\n${nextAsOffset}`,
+      },
+      {
+        name: "flags.list",
+        offset: undefined,
+        args: [
+          v.boolean().optional().descriptor,
+          v.number().integer().optional().descriptor,
+        ],
+        sent: ["offset", "limit", "status"],
+        described: "GET /flags",
+      },
+      {
+        name: "deals.get",
+        offset: undefined,
+        args: unpaged,
+        sent: ["id"],
+        described: "GET /deals/{id}",
+      },
+      {
+        name: "notes.list",
+        offset: undefined,
+        args: unpaged,
+        sent: [],
+        described: "GET /notes",
+      },
+      {
+        name: "totals.getTotals",
+        offset: undefined,
+        args: unpaged,
+        sent: [],
+        described: "GET /totals",
+      },
+    ]);
+    // Without it, a list that declares neither is one page as it comes.
+    const [deals, stages] = await pagedBy();
+    expect([deals?.offset, deals?.sent, stages?.offset]).toStrictEqual([
+      undefined,
+      [],
+      asOffset,
+    ]);
+    const { source } = await generateConnector(text, url, offsetReading(true));
+    expect(statements(source)).toStrictEqual(
+      sourceStatements.toSpliced(5, 0, "VariableDeclaration")
+    );
+    expect([
+      source.includes(
+        'import { countedPage, http, page, tool, v } from "@grasp-os/sdk/connector";'
+      ),
+      source.includes(
+        "offset: v.number().integer().min(0).optional(),\n        limit: v.number().integer().min(1).max(500).optional(),"
+      ),
+      source.includes(
+        "query: { offset: args.offset ?? 0, limit: args.limit ?? 500 }"
+      ),
+      source.includes(
+        "next: offsetAfter(args.offset ?? 0, args.limit ?? 500, listed.length)"
+      ),
+    ]).toStrictEqual([true, true, true, true]);
+  });
+
+  it("gives no list the offset and the limit where its operation declares either otherwise than as a count in its query, or declares only one", async () => {
+    const rows = ok({
+      type: "object",
+      properties: { rows: { type: "array", items: Deal } },
+    });
+    const declaring = (...parameters: unknown[]) => ({
+      get: { parameters, responses: rows },
+    });
+    const count = { type: "integer" };
+    const text = specText({
+      "/boards/{offset}/items": declaring({
+        name: "offset",
+        in: "path",
+        required: true,
+        schema: count,
+      }),
+      "/headers": declaring({ name: "limit", in: "header", schema: count }),
+      "/cookies": declaring({ name: "offset", in: "cookie", schema: count }),
+      "/objects": declaring({
+        name: "offset",
+        in: "query",
+        schema: { type: "object" },
+      }),
+      "/anything": declaring({ name: "limit", in: "query", schema: {} }),
+      "/contents": declaring({
+        name: "limit",
+        in: "query",
+        content: { "application/json": { schema: count } },
+      }),
+      // A query count of one name, and the other in a header.
+      "/mixed": declaring(
+        { name: "offset", in: "query", schema: count },
+        { name: "limit", in: "header", schema: count }
+      ),
+      // Both in the query, one also in a header.
+      "/twice": declaring(
+        { name: "offset", in: "query", schema: count },
+        { name: "limit", in: "query", schema: count },
+        { name: "limit", in: "header", schema: count }
+      ),
+      "/halves": declaring({ name: "limit", in: "query", schema: count }),
+      "/bodies": {
+        get: {
+          requestBody: {
+            content: {
+              "application/json": {
+                schema: { type: "object", properties: { offset: count } },
+              },
+            },
+          },
+          responses: rows,
+        },
+      },
+      // A write whose answer holds the list: no list.
+      "/searches": { post: { responses: rows } },
+    });
+    const everyList = await readSpec(text, url, offsetReading(true));
+    const declaredOnly = await readSpec(text, url, offsetReading());
+    // Each reads as it does where the API takes them on no list it doesn't
+    // declare them on: nothing added, nothing paged by offset.
+    expect(everyList).toStrictEqual(declaredOnly);
+    expect(
+      everyList.operations.map(({ name, page, parameters }) => [
+        name,
+        page !== undefined,
+        page?.offset,
+        parameters.map((parameter) => `${parameter.in} ${parameter.name}`),
+      ])
+    ).toStrictEqual([
+      ["boards.items.list", true, undefined, ["path offset"]],
+      ["headers.list", true, undefined, []],
+      ["cookies.list", true, undefined, []],
+      ["objects.list", true, undefined, []],
+      ["anything.list", true, undefined, []],
+      ["contents.list", true, undefined, []],
+      ["mixed.list", true, undefined, ["query offset"]],
+      ["twice.list", true, undefined, ["query offset", "query limit"]],
+      ["halves.list", true, undefined, ["query limit"]],
+      ["bodies.list", true, undefined, []],
+      ["searches.create", false, undefined, []],
+    ]);
+  });
+
+  it("refuses to read lists by an offset and a limit that are one parameter, or by both a page and an offset", async () => {
+    const text = specText(pipedrivePaths);
+    const refused = [
+      { items: "data", offset: "at", limit: "at", most: 10 },
+      { items: "data", page: "page", offset: "at", limit: "size", most: 10 },
+      { items: "data", offset: "at", limit: "size", most: 0 },
+      { items: "data", offset: "at", limit: "size", most: 10_001 },
+      { items: "data", offset: "at", limit: "size" },
+      ...[
+        "toString",
+        "valueOf",
+        "constructor",
+        "__proto__",
+        "prototype",
+        "hasOwnProperty",
+      ].flatMap((name) => [
+        { items: "data", offset: name, limit: "size", most: 10 },
+        { items: "data", offset: "at", limit: name, most: 10 },
+        { items: name, offset: "at", limit: "size", most: 10 },
+        { items: "data", page: name },
+      ]),
+    ];
+    expect(
+      refused.map((list) => specListSchema.safeParse(list).success)
+    ).toStrictEqual(refused.map(() => false));
+    // What the schema takes, the generator reads.
+    const taken = specListSchema.parse({
+      items: "data",
+      offset: "at",
+      limit: "size",
+      most: 10_000,
+      everyList: true,
+    });
+    const read = await readSpec(text, url, { list: taken });
+    expect(read.operations.length).toBeGreaterThan(0);
   });
 
   it("refuses an API's address no connector may call, whoever gives it", async () => {
@@ -1373,6 +1648,21 @@ describe("a hostile spec", () => {
     ).toStrictEqual([[[items], page]]);
     // One more than any source's: the page after one, where they are counted.
     expect(statements(source)).toStrictEqual(
+      sourceStatements.toSpliced(5, 0, "VariableDeclaration")
+    );
+    // Nor through the offset and the limit it is told, which no list declares.
+    const offset = `o${breakout}`.slice(0, 64);
+    const limit = `l${breakout}`.slice(0, 64);
+    const byOffset = await generateConnector(text, url, {
+      list: { items, offset, limit, most: 10, everyList: true },
+    });
+    const [listed] = byOffset.spec.operations;
+    expect([
+      listed?.page?.offset,
+      listed?.args.kind === "object" && Object.keys(listed.args.fields),
+    ]).toStrictEqual([{ offset, limit, most: 10 }, [page, offset, limit]]);
+    // One more than any source's: the offset after a page.
+    expect(statements(byOffset.source)).toStrictEqual(
       sourceStatements.toSpliced(5, 0, "VariableDeclaration")
     );
   });
