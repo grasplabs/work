@@ -6463,6 +6463,7 @@ msgstr "Clock in, request time off, and look up colleagues"
 #: src/brain/forget.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/mention-panel.tsx
+#: src/chat/picture-view.tsx
 #: src/connections/app/skills.tsx
 #: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
@@ -17243,6 +17244,7 @@ msgid "Open {app}"
 msgstr "Open {app}"
 
 #: src/chat/connector-proposal-card.tsx
+#: src/chat/picture-view.tsx
 #: src/connections/connector-form.tsx
 #: src/frame/ui-words.tsx
 msgid "Open {name}"

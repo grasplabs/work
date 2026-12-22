@@ -210,7 +210,11 @@ const styles = stylex.create({
     paddingInlineEnd: space["4"],
   },
   // The files a question came with, over its words, at its end.
-  files: { width: "100%", maxWidth: size.messageBubbleWidth },
+  files: {
+    alignSelf: "flex-end",
+    width: "100%",
+    maxWidth: size.messageBubbleWidth,
+  },
   // A loading pair: the person's question over Grasp's answer.
   pair: { display: "grid", gap: space["6"] },
   // The questions a stop withdrew, as far apart as rows of their own are
@@ -1170,10 +1174,16 @@ const AnsweredOnceDecided = () => (
   </Text>
 );
 
-const QuestionFiles = ({ files }: { files: readonly CardFile[] | undefined }) =>
+const QuestionFiles = ({
+  chatId,
+  files,
+}: {
+  chatId: string;
+  files: readonly CardFile[] | undefined;
+}) =>
   files === undefined || files.length === 0 ? null : (
     <div {...stylex.props(styles.files)}>
-      <FileCards files={files} />
+      <FileCards chatId={chatId} files={files} />
     </div>
   );
 
@@ -1185,11 +1195,13 @@ const QuestionFiles = ({ files }: { files: readonly CardFile[] | undefined }) =>
  * while Grasp worked that a stop withdrew before it was asked (`unanswered`) says it wasn't answered.
  */
 const Question = ({
+  chatId,
   message,
   asked,
   waits = false,
   unanswered = false,
 }: {
+  chatId: string;
   message: {
     text: string;
     mentions?: readonly ShownMention[];
@@ -1207,7 +1219,7 @@ const Question = ({
   return (
     <Message align="end">
       <MessageContent>
-        <QuestionFiles files={message.files} />
+        <QuestionFiles chatId={chatId} files={message.files} />
         {quote === undefined ? null : <QuotedOver quote={quote} />}
         {visible === "" ? (
           <SentAt at={message.at} />
@@ -1251,6 +1263,7 @@ const Question = ({
 
 /** Like a timestamp, Queued shows beside the bubble. The action or decision stays in view. */
 const QueuedQuestion = ({
+  chatId,
   row: {
     message: { text, mentions, files },
     onSendNow,
@@ -1258,6 +1271,7 @@ const QueuedQuestion = ({
   },
   style,
 }: {
+  chatId: string;
   row: Extract<Row, { kind: "queued" }>;
   style: LayoutStyle;
 }) => {
@@ -1265,7 +1279,7 @@ const QueuedQuestion = ({
   return (
     <Message align="end" style={style}>
       <MessageContent>
-        <QuestionFiles files={files} />
+        <QuestionFiles chatId={chatId} files={files} />
         <div {...stylex.props(styles.queuedLine)}>
           {words !== "" && (
             <Bubble align="end" variant="outline">
@@ -2060,6 +2074,7 @@ const pendingMessage = ({ text, files, at, mentions }: PendingQuestion) => ({
     id,
     name: file.name,
     bytes: file.size,
+    file,
   })),
 });
 
@@ -2144,7 +2159,7 @@ const withLast = (
 /** What a question's row draws, on its way or core's copy of it. */
 const questionOf = (
   row: Extract<Row, { kind: "question" | "pending" }>
-): ComponentProps<typeof Question> =>
+): Omit<ComponentProps<typeof Question>, "chatId"> =>
   row.kind === "question"
     ? { asked: row.asked, message: row.message, waits: row.waits }
     : { asked: row.asked, message: pendingMessage(row.question) };
@@ -2556,7 +2571,7 @@ export const ChatThread = ({
                           place of the question on its way and nothing of it
                           is drawn anew. */}
                         {row.kind === "question" || row.kind === "pending" ? (
-                          <Question {...questionOf(row)} />
+                          <Question chatId={chatId} {...questionOf(row)} />
                         ) : null}
                         {row.kind === "answer" ? (
                           <AnswerRow context={contextOf(row)} turn={row} />
@@ -2566,6 +2581,7 @@ export const ChatThread = ({
                             {row.messages.map((message) => (
                               <Question
                                 asked={undefined}
+                                chatId={chatId}
                                 key={message.id}
                                 message={message}
                                 unanswered
@@ -2575,6 +2591,7 @@ export const ChatThread = ({
                         ) : null}
                         {row.kind === "queued" ? (
                           <QueuedQuestion
+                            chatId={chatId}
                             row={row}
                             style={[
                               items[index - 1]?.kind === "queued" &&

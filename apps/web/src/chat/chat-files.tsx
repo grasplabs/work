@@ -1,4 +1,5 @@
 import {
+  chatFilePath,
   chatFileTypes,
   chatFileTypeOf,
   chatPictureTypes,
@@ -19,15 +20,18 @@ import { fileMark, Icon, XIcon } from "@grasp-os/ui/lib/icons";
 import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { useEffect, useState } from "react";
 
 import { formatBytes } from "../format.ts";
+import { PictureTile } from "./picture-view.tsx";
 
 const styles = stylex.create({
   tray: { width: "100%" },
+  // One under another at the column's end, each flush with the bubble under them.
   sent: {
     display: "flex",
-    flexWrap: "wrap",
-    justifyContent: "flex-end",
+    flexDirection: "column",
+    alignItems: "flex-end",
     gap: space["2"],
     width: "100%",
     containerType: "inline-size",
@@ -94,24 +98,93 @@ export interface CardFile {
   id: string;
   name: string;
   bytes: number;
+  /** Its type, as core keeps it (`ChatFile.type`). */
+  type?: string;
+  /** The file itself, while its question is on its way: core has no copy to show yet. */
+  file?: File;
 }
 
-/** Sent files wrap above the bubble, with room for the size beside a shortened name. */
-export const FileCards = ({ files }: { files: readonly CardFile[] }) => {
+const isPicture = ({ type, file }: CardFile): boolean =>
+  file === undefined
+    ? type !== undefined && isChatPictureType(type)
+    : pictureType(file) !== undefined;
+
+/**
+ * Reads a picture on its way into a `data:` address: the page's policy shows
+ * images of its own origin and `data:` alone, never `blob:`.
+ */
+const useOwnPicture = (file: File | undefined, onError: () => void) => {
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    const reader = new FileReader();
+    if (file !== undefined) {
+      reader.addEventListener("load", () => {
+        if (typeof reader.result === "string") {
+          setUrl(reader.result);
+        }
+      });
+      reader.addEventListener("error", onError);
+      reader.readAsDataURL(file.slice(0, file.size, pictureType(file)));
+    }
+    return () => {
+      reader.abort();
+    };
+  }, [file, onError]);
+  return url;
+};
+
+/** A sent file as a chip: its mark, its name and its size. */
+const FileChip = ({ name, bytes }: CardFile) => (
+  <Attachment size="xs">
+    <Icon icon={fileMark(fileMediaType(name))} style={styles.mark} />
+    <AttachmentTitle>{name}</AttachmentTitle>
+    <AttachmentDescription style={styles.bytes}>
+      {formatBytes(bytes)}
+    </AttachmentDescription>
+  </Attachment>
+);
+
+/** A sent picture as itself; as any file's chip where it can't be shown. */
+const SentPicture = ({ chatId, file }: { chatId: string; file: CardFile }) => {
+  const [failed, setFailed] = useState(false);
+  const fail = () => {
+    setFailed(true);
+  };
+  // Kept once core has its copy, so the picture isn't read again over the network.
+  const own = useOwnPicture(file.file, fail);
+  const kept =
+    file.file === undefined ? chatFilePath(chatId, file.id) : undefined;
+  return failed ? (
+    <FileChip {...file} />
+  ) : (
+    <PictureTile name={file.name} onError={fail} src={own ?? kept} />
+  );
+};
+
+/** What a question was sent with, over its bubble: its pictures as themselves, then its other files. */
+export const FileCards = ({
+  chatId,
+  files,
+}: {
+  chatId: string;
+  files: readonly CardFile[];
+}) => {
   const { t } = useLingui();
   return (
     <ul aria-label={t`Files`} {...stylex.props(styles.sent)}>
-      {files.map(({ id, name, bytes }) => (
-        <li key={id} {...stylex.props(styles.file)}>
-          <Attachment size="xs">
-            <Icon icon={fileMark(fileMediaType(name))} style={styles.mark} />
-            <AttachmentTitle>{name}</AttachmentTitle>
-            <AttachmentDescription style={styles.bytes}>
-              {formatBytes(bytes)}
-            </AttachmentDescription>
-          </Attachment>
-        </li>
-      ))}
+      {files
+        .toSorted((a, b) => Number(isPicture(b)) - Number(isPicture(a)))
+        .map((file, index) => (
+          // By place: core's copy of a file has an ID of its own, and takes the
+          // place of the one on its way with nothing drawn anew.
+          <li key={index} {...stylex.props(styles.file)}>
+            {isPicture(file) ? (
+              <SentPicture chatId={chatId} file={file} />
+            ) : (
+              <FileChip {...file} />
+            )}
+          </li>
+        ))}
     </ul>
   );
 };

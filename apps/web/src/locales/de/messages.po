@@ -6463,6 +6463,7 @@ msgstr "Einstempeln, Urlaub beantragen und Kollegen nachschlagen"
 #: src/brain/forget.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/mention-panel.tsx
+#: src/chat/picture-view.tsx
 #: src/connections/app/skills.tsx
 #: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
@@ -17243,6 +17244,7 @@ msgid "Open {app}"
 msgstr "{app} öffnen"
 
 #: src/chat/connector-proposal-card.tsx
+#: src/chat/picture-view.tsx
 #: src/connections/connector-form.tsx
 #: src/frame/ui-words.tsx
 msgid "Open {name}"
