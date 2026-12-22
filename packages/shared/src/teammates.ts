@@ -3,7 +3,12 @@ import { z } from "zod";
 import { chatFileMaxBytes, chatFilesPerQuestionMax } from "./chat.ts";
 import { soulSchemaUrl } from "./definition-formats.ts";
 import { defineErrorFamily } from "./errors.ts";
-import { connectionIdSchema, identifierSchema } from "./ids.ts";
+import {
+  blueprintIdSchema,
+  connectionIdSchema,
+  identifierSchema,
+} from "./ids.ts";
+import type { BlueprintId } from "./ids.ts";
 
 export const teammateErrors = defineErrorFamily({
   "teammate.copied_by_other":
@@ -130,7 +135,14 @@ const files = z
       referenceBytes
   );
 const person = identifierSchema;
+const blueprint = z.strictObject({ blueprint: blueprintIdSchema });
 export const teammateInputs = {
+  listBlueprints: page,
+  markBlueprint: key.extend(
+    soulDefinitionSchema.pick({ description: true, playbook: true }).shape
+  ),
+  unmarkBlueprint: blueprint,
+  createFromBlueprint: blueprint.extend({ key: z.uuidv4() }),
   list: page.extend({
     view: z.enum(["directory", "mine"]),
     query: z.string().max(255).optional(),
@@ -354,7 +366,23 @@ export interface List<T> {
 export interface Receipt {
   id: string;
 }
+/** Only the edition the owner explicitly shared. No desk or access settings. */
+export interface TeammateBlueprint {
+  id: BlueprintId;
+  teammateId: Key["teammateId"];
+  definition: SoulDefinition;
+  markedBy: string;
+  makerName: string;
+}
+export interface TeammateBlueprintsApi {
+  list: (input: Input<"listBlueprints">) => Promise<List<TeammateBlueprint>>;
+  /** Replaces any previous edition. The owner reviews and supplies the public text. */
+  mark: (input: Input<"markBlueprint">) => Promise<{ id: BlueprintId }>;
+  unmark: (input: Input<"unmarkBlueprint">) => Promise<void>;
+  create: (input: Input<"createFromBlueprint">) => Promise<Profile>;
+}
 export interface TeammatesApi {
+  readonly blueprints: TeammateBlueprintsApi;
   calendarOptions: (input: Input<"calendarOptions">) => Promise<
     List<{
       connectionId: string;

@@ -1,14 +1,19 @@
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { toHex } from "@grasp-os/shared/encoding";
+import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { teammateErrors, teammateIdSchema } from "@grasp-os/shared/teammates";
+import {
+  soulDefinitionSchema,
+  teammateErrors,
+  teammateIdSchema,
+} from "@grasp-os/shared/teammates";
 import type {
   Card,
   Input,
   Key,
   Profile,
   Public,
+  Setup,
 } from "@grasp-os/shared/teammates";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -30,6 +35,7 @@ import { insertWhere } from "./db/insert-where.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
 import { teammateObject } from "./durable-objects.ts";
 import { emailHashOf, emailKeyVersion } from "./erased-people.ts";
+import { outdated } from "./versions.ts";
 
 export const refuse = (
   code:
@@ -145,12 +151,15 @@ export const profileOf = (
   const rights: Profile["rights"] = [];
   if (row.state === "active") {
     rights.push("assign");
+    if (owner) {
+      rights.push("markBlueprint");
+    }
   }
   if (row.starter === "demos") {
     rights.push("calendar", "calendarOptions");
   }
   if (owner || row.admin) {
-    rights.push("update", "erase");
+    rights.push("update", "erase", "unmarkBlueprint");
   }
   if (owner) {
     rights.push("playbook", "savePlaybook", "eraseContact", "rehearse");
@@ -342,13 +351,52 @@ export const touch = (env: Env, id: string, edges: Edge[], guard: SQL) =>
       guard
     ).onConflictDoNothing()
   );
+// The edition ID changes on every publication. Check the same edition at
+// the insert, after the new desk has prepared its own first playbook.
+export const publishedTeammate = sql`b.teammate_id is not null and ${eligible(sql`b.marked_by`)}
+  and exists(select 1 from teammates t where t.id=b.teammate_id and t.owner_id=b.marked_by and t.state='active')`;
+const edition = (id: string) =>
+  sql`from blueprints b where b.id=${id} and ${publishedTeammate}`;
+
+export interface StoredSoul {
+  definition: string;
+  definitionHash: string;
+}
+export const readSoul = async ({ definition, definitionHash }: StoredSoul) => {
+  if ((await sha256Hex(definition)) !== definitionHash) {
+    throw new Error("A stored Soul definition doesn't match its hash");
+  }
+  try {
+    return soulDefinitionSchema.parse(JSON.parse(definition));
+  } catch {
+    throw outdated();
+  }
+};
+
+const setupFromBlueprint = async (
+  env: Env,
+  id: string
+): Promise<Setup> => {
+  const stored = await drizzle(env.DB).get<StoredSoul>(
+    sql`select b.definition,b.definition_hash definitionHash ${edition(id)}`
+  );
+  if (stored === undefined) {
+    return refuse("not_found");
+  }
+  const {
+    $schema: _format,
+    description: _description,
+    ...setup
+  } = await readSoul(stored);
+  return { ...setup, outsideMail: "off" };
+};
 export const createProfile = async (
   env: Env,
   by: Identity,
-  input: Input<"create">
+  input: Input<"create"> | Input<"createFromBlueprint">
 ) => {
-  const owner = input.ownerId ?? by.userId;
-  const backup = input.backupId ?? null;
+  const { ownerId: owner = by.userId, backupId: backup = null } =
+    "blueprint" in input ? {} : input;
   if (backup !== null && (backup === owner || owner !== by.userId)) {
     return refuse("forbidden");
   }
@@ -367,6 +415,14 @@ export const createProfile = async (
     if (owner === by.userId ? !canCreate : !admin) {
       return refuse("forbidden");
     }
+    const setup =
+      "blueprint" in input
+        ? await setupFromBlueprint(env, input.blueprint)
+        : input;
+    const available =
+      "blueprint" in input
+        ? sql`exists(select 1 ${edition(input.blueprint)})`
+        : sql`1`;
     const id = teammateIdSchema.parse(`tm_${crypto.randomUUID()}`);
     const edges = [
       ...(await personEdges(env, owner)),
@@ -378,12 +434,13 @@ export const createProfile = async (
       { teammateId: id, generation: 1 },
       "created",
       {
-        starter: input.starter,
+        starter: setup.starter,
+        ...("blueprint" in input ? { blueprint: input.blueprint } : {}),
         ...(owner === by.userId ? {} : { ownerId: owner }),
         ...(backup === null ? {} : { backupId: backup }),
       }
     );
-    await teammateObject(env, id).prepare(id, input.playbook, until);
+    await teammateObject(env, id).prepare(id, setup.playbook, until);
     const now = Date.now();
     await auditedBatch(env, db, [
       insertWhere(
@@ -397,18 +454,18 @@ export const createProfile = async (
           generation: 1,
           ownerId: owner,
           backupId: backup,
-          name: input.name,
-          role: input.role,
-          hue: input.hue,
-          shape: input.shape,
-          starter: input.starter,
-          outsideMail: input.outsideMail,
+          name: setup.name,
+          role: setup.role,
+          hue: setup.hue,
+          shape: setup.shape,
+          starter: setup.starter,
+          outsideMail: setup.outsideMail,
           erasureFloor: 0,
           handoverAt: null,
           createdAt: now,
           updatedAt: now,
         },
-        sql`${owner === by.userId ? creation(by.userId) : eligible(by.userId, true)} and ${permitted(id, edges)} and unixepoch()*1000<${until}`
+        sql`${available} and ${owner === by.userId ? creation(by.userId) : eligible(by.userId, true)} and ${permitted(id, edges)} and unixepoch()*1000<${until}`
       ).onConflictDoNothing({ target: teammates.createKey }),
       outboxedEventWhere(db, event, sql`changes()>0`),
       ...touch(env, id, edges, storedEvent(event.id)),
@@ -416,6 +473,9 @@ export const createProfile = async (
     row = await existing();
   }
   if (row === undefined) {
+    if ("blueprint" in input) {
+      await setupFromBlueprint(env, input.blueprint);
+    }
     return refuse("forbidden");
   }
   if (row.create_hash !== hash) {
