@@ -995,6 +995,82 @@ export const ownDescriptions: Readonly<
       msg`Look up market prices, indicators, and fundamentals`,
       "Look up market prices, indicators, and fundamentals"
     ),
+    aircall: tagline(
+      msg`Look up calls, contacts, and call notes`,
+      "Look up calls, contacts, and call notes"
+    ),
+    "constant-contact": tagline(
+      msg`Work with email contacts and campaigns`,
+      "Work with email contacts and campaigns"
+    ),
+    crunchbase: tagline(
+      msg`Look up companies, funding, and people`,
+      "Look up companies, funding, and people"
+    ),
+    deskbird: tagline(
+      msg`Book desks and see who is in the office`,
+      "Book desks and see who is in the office"
+    ),
+    g2: tagline(
+      msg`Read product reviews and buyer intent`,
+      "Read product reviews and buyer intent"
+    ),
+    hubstaff: tagline(
+      msg`Read tracked time and team activity`,
+      "Read tracked time and team activity"
+    ),
+    luma: tagline(
+      msg`Manage events and guest lists`,
+      "Manage events and guest lists"
+    ),
+    "monday-com": tagline(
+      msg`Work with boards, items, and updates`,
+      "Work with boards, items, and updates"
+    ),
+    moneybird: tagline(
+      msg`Look up contacts, ledger accounts, and bookkeeping`,
+      "Look up contacts, ledger accounts, and bookkeeping"
+    ),
+    pagerduty: tagline(
+      msg`Look up incidents, on-call schedules, and services`,
+      "Look up incidents, on-call schedules, and services"
+    ),
+    personio: tagline(
+      msg`Look up people, absences, and attendance`,
+      "Look up people, absences, and attendance"
+    ),
+    plausible: tagline(
+      msg`Read website traffic statistics`,
+      "Read website traffic statistics"
+    ),
+    prodpad: tagline(
+      msg`Work with product ideas, feedback, and roadmaps`,
+      "Work with product ideas, feedback, and roadmaps"
+    ),
+    "simple-analytics": tagline(
+      msg`Read privacy-friendly website statistics`,
+      "Read privacy-friendly website statistics"
+    ),
+    softr: tagline(
+      msg`Work with no-code apps and their data`,
+      "Work with no-code apps and their data"
+    ),
+    timely: tagline(
+      msg`Read and log tracked time`,
+      "Read and log tracked time"
+    ),
+    "toggl-track": tagline(
+      msg`Track time and report on projects`,
+      "Track time and report on projects"
+    ),
+    "zoho-crm": tagline(
+      msg`Work with leads, contacts, and deals`,
+      "Work with leads, contacts, and deals"
+    ),
+    "zoho-projects": tagline(
+      msg`Work with projects, tasks, and time logs`,
+      "Work with projects, tasks, and time logs"
+    ),
   },
 };
 

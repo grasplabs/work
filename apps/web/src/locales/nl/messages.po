@@ -5086,6 +5086,10 @@ msgid "Board goals"
 msgstr "Doelen van de directie"
 
 #: src/connections/descriptions.ts
+msgid "Book desks and see who is in the office"
+msgstr "Werkplekken boeken en zien wie er op kantoor is"
+
+#: src/connections/descriptions.ts
 msgid "Book meetings and manage event types and availability"
 msgstr "Vergaderingen boeken en afspraaktypen en beschikbaarheid beheren"
 
@@ -14096,6 +14100,10 @@ msgid "Look up business metrics across your data sources"
 msgstr "Bedrijfscijfers uit al je databronnen opzoeken"
 
 #: src/connections/descriptions.ts
+msgid "Look up calls, contacts, and call notes"
+msgstr "Gesprekken, contacten en gespreksnotities opzoeken"
+
+#: src/connections/descriptions.ts
 msgid "Look up calls, voicemail, and faxes, and send texts"
 msgstr "Gesprekken, voicemails en faxen opzoeken en sms-berichten versturen"
 
@@ -14108,6 +14116,10 @@ msgid "Look up companies and contacts, billed per record"
 msgstr "Bedrijven en contacten opzoeken, betaald per record"
 
 #: src/connections/descriptions.ts
+msgid "Look up companies, funding, and people"
+msgstr "Bedrijven, financiering en personen opzoeken"
+
+#: src/connections/descriptions.ts
 msgid "Look up company financials, earnings calls, and deals"
 msgstr "Bedrijfscijfers, earnings calls en overnames opzoeken"
 
@@ -14118,6 +14130,10 @@ msgstr "Bedrijfscijfers, prognoses en eigendomsgegevens opzoeken"
 #: src/connections/descriptions.ts
 msgid "Look up construction projects, invoices, and orders"
 msgstr "Bouwprojecten, facturen en bestellingen opzoeken"
+
+#: src/connections/descriptions.ts
+msgid "Look up contacts, ledger accounts, and bookkeeping"
+msgstr "Contacten, grootboekrekeningen en boekhouding opzoeken"
 
 #: src/connections/descriptions.ts
 msgid "Look up contracts, bills, and journal entries"
@@ -14140,6 +14156,10 @@ msgid "Look up goals, reviews, feedback, and absences"
 msgstr "Doelen, beoordelingen, feedback en afwezigheid opzoeken"
 
 #: src/connections/descriptions.ts
+msgid "Look up incidents, on-call schedules, and services"
+msgstr "Incidenten, wachtroosters en services opzoeken"
+
+#: src/connections/descriptions.ts
 msgid "Look up market prices, indicators, and fundamentals"
 msgstr "Marktprijzen, indicatoren en fundamentele cijfers opzoeken"
 
@@ -14154,6 +14174,10 @@ msgstr "Vergaderingen opzoeken en in projecten bundelen"
 #: src/connections/descriptions.ts
 msgid "Look up meetings, notes, and call insights"
 msgstr "Vergaderingen, notities en gespreksinzichten opzoeken"
+
+#: src/connections/descriptions.ts
+msgid "Look up people, absences, and attendance"
+msgstr "Medewerkers, afwezigheid en aanwezigheid opzoeken"
 
 #: src/connections/descriptions.ts
 msgid "Look up research studies, results, and transcripts"
@@ -14411,6 +14435,10 @@ msgstr "Deals en pipelines vanuit Gmail beheren"
 #: src/connections/descriptions.ts
 msgid "Manage employee records, time off, and documents"
 msgstr "Personeelsgegevens, verlof en documenten beheren"
+
+#: src/connections/descriptions.ts
+msgid "Manage events and guest lists"
+msgstr "Evenementen en gastenlijsten beheren"
 
 #: src/connections/descriptions.ts
 msgid "Manage feature flags, rollouts, and experiments"
@@ -18814,6 +18842,10 @@ msgid "Read a snapshot of the workspace"
 msgstr "Een momentopname van de werkruimte gelezen"
 
 #: src/connections/descriptions.ts
+msgid "Read and log tracked time"
+msgstr "Geregistreerde tijd lezen en vastleggen"
+
+#: src/connections/descriptions.ts
 msgid "Read and post team messages, notes, and tasks"
 msgstr "Teamberichten, notities en taken lezen en plaatsen"
 
@@ -18901,6 +18933,14 @@ msgstr "Alleen lezen"
 msgid "Read others' words"
 msgstr "Woorden van anderen lezen"
 
+#: src/connections/descriptions.ts
+msgid "Read privacy-friendly website statistics"
+msgstr "Privacyvriendelijke websitestatistieken lezen"
+
+#: src/connections/descriptions.ts
+msgid "Read product reviews and buyer intent"
+msgstr "Productreviews en koopintenties lezen"
+
 #: src/activity/audit-words.ts
 msgid "Read records of a sensitive table"
 msgstr "Records van een gevoelige tabel gelezen"
@@ -18958,8 +18998,16 @@ msgid "Read their own"
 msgstr "Hun eigen lezen"
 
 #: src/connections/descriptions.ts
+msgid "Read tracked time and team activity"
+msgstr "Geregistreerde tijd en teamactiviteit lezen"
+
+#: src/connections/descriptions.ts
 msgid "Read web pages and search results with plan requests"
 msgstr "Webpagina's en zoekresultaten lezen, met verzoeken van je abonnement"
+
+#: src/connections/descriptions.ts
+msgid "Read website traffic statistics"
+msgstr "Bezoekersstatistieken van je website lezen"
 
 #: src/activity/audit-words.ts
 msgid "Read what changed at a connection"
@@ -27027,6 +27075,10 @@ msgid "Track support tickets from Slack and Teams"
 msgstr "Supporttickets uit Slack en Teams volgen"
 
 #: src/connections/descriptions.ts
+msgid "Track time and report on projects"
+msgstr "Tijd bijhouden en rapporteren over projecten"
+
+#: src/connections/descriptions.ts
 msgid "Track time, tasks, and timesheets"
 msgstr "Tijd, taken en urenstaten bijhouden"
 
@@ -29508,12 +29560,36 @@ msgid "Work through customer support threads"
 msgstr "Supportthreads van klanten afhandelen"
 
 #: src/connections/descriptions.ts
+msgid "Work with boards, items, and updates"
+msgstr "Werken met borden, items en updates"
+
+#: src/connections/descriptions.ts
 msgid "Work with code, issues, and pull requests"
 msgstr "Code, issues en pull requests bekijken en bijwerken"
 
 #: src/connections/descriptions.ts
+msgid "Work with email contacts and campaigns"
+msgstr "Werken met e-mailcontacten en campagnes"
+
+#: src/connections/descriptions.ts
 msgid "Work with issues, merge requests, and pipelines"
 msgstr "Issues, merge requests en pipelines bekijken en bijwerken"
+
+#: src/connections/descriptions.ts
+msgid "Work with leads, contacts, and deals"
+msgstr "Werken met leads, contacten en deals"
+
+#: src/connections/descriptions.ts
+msgid "Work with no-code apps and their data"
+msgstr "Werken met no-code-apps en hun gegevens"
+
+#: src/connections/descriptions.ts
+msgid "Work with product ideas, feedback, and roadmaps"
+msgstr "Werken met productideeën, feedback en roadmaps"
+
+#: src/connections/descriptions.ts
+msgid "Work with projects, tasks, and time logs"
+msgstr "Werken met projecten, taken en tijdregistraties"
 
 #: src/connections/descriptions.ts
 msgid "Work with records, tables, and automations"
