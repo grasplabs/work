@@ -2162,7 +2162,15 @@ export const specSchemeSchema = z
 /** The most items a page read by offset may ask for: a page a model reads. */
 export const specPageMost = 10_000;
 
-const specNameSchema = z.string().min(1).max(64);
+// A name an object has of its own (`toString`) reads as it where an
+// argument or a property is left out: none names a parameter or a list.
+const specNameSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .refine((name) => !(name in Object.prototype), {
+    message: "A name every object has can't name a parameter or a property.",
+  });
 
 /**
  * How an API whose spec doesn't say it answers its lists: the property of

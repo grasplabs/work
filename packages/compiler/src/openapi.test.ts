@@ -809,12 +809,95 @@ describe("a spec as tools", () => {
         "offset: v.number().integer().min(0).optional(),\n        limit: v.number().integer().min(1).max(500).optional(),"
       ),
       source.includes(
-        "query: { offset: args.offset, limit: args.limit ?? 500 }"
+        "query: { offset: args.offset ?? 0, limit: args.limit ?? 500 }"
       ),
       source.includes(
-        "next: offsetAfter(args.offset, args.limit ?? 500, listed.length)"
+        "next: offsetAfter(args.offset ?? 0, args.limit ?? 500, listed.length)"
       ),
     ]).toStrictEqual([true, true, true, true]);
+  });
+
+  it("gives no list the offset and the limit where its operation declares either otherwise than as a count in its query, or declares only one", async () => {
+    const rows = ok({
+      type: "object",
+      properties: { rows: { type: "array", items: Deal } },
+    });
+    const declaring = (...parameters: unknown[]) => ({
+      get: { parameters, responses: rows },
+    });
+    const count = { type: "integer" };
+    const text = specText({
+      "/boards/{offset}/items": declaring({
+        name: "offset",
+        in: "path",
+        required: true,
+        schema: count,
+      }),
+      "/headers": declaring({ name: "limit", in: "header", schema: count }),
+      "/cookies": declaring({ name: "offset", in: "cookie", schema: count }),
+      "/objects": declaring({
+        name: "offset",
+        in: "query",
+        schema: { type: "object" },
+      }),
+      "/anything": declaring({ name: "limit", in: "query", schema: {} }),
+      "/contents": declaring({
+        name: "limit",
+        in: "query",
+        content: { "application/json": { schema: count } },
+      }),
+      // A query count of one name, and the other in a header.
+      "/mixed": declaring(
+        { name: "offset", in: "query", schema: count },
+        { name: "limit", in: "header", schema: count }
+      ),
+      // Both in the query, one also in a header.
+      "/twice": declaring(
+        { name: "offset", in: "query", schema: count },
+        { name: "limit", in: "query", schema: count },
+        { name: "limit", in: "header", schema: count }
+      ),
+      "/halves": declaring({ name: "limit", in: "query", schema: count }),
+      "/bodies": {
+        get: {
+          requestBody: {
+            content: {
+              "application/json": {
+                schema: { type: "object", properties: { offset: count } },
+              },
+            },
+          },
+          responses: rows,
+        },
+      },
+      // A write whose answer holds the list: no list.
+      "/searches": { post: { responses: rows } },
+    });
+    const everyList = await readSpec(text, url, offsetReading(true));
+    const declaredOnly = await readSpec(text, url, offsetReading());
+    // Each reads as it does where the API takes them on no list it doesn't
+    // declare them on: nothing added, nothing paged by offset.
+    expect(everyList).toStrictEqual(declaredOnly);
+    expect(
+      everyList.operations.map(({ name, page, parameters }) => [
+        name,
+        page !== undefined,
+        page?.offset,
+        parameters.map((parameter) => `${parameter.in} ${parameter.name}`),
+      ])
+    ).toStrictEqual([
+      ["boards.items.list", true, undefined, ["path offset"]],
+      ["headers.list", true, undefined, []],
+      ["cookies.list", true, undefined, []],
+      ["objects.list", true, undefined, []],
+      ["anything.list", true, undefined, []],
+      ["contents.list", true, undefined, []],
+      ["mixed.list", true, undefined, ["query offset"]],
+      ["twice.list", true, undefined, ["query offset", "query limit"]],
+      ["halves.list", true, undefined, ["query limit"]],
+      ["bodies.list", true, undefined, []],
+      ["searches.create", false, undefined, []],
+    ]);
   });
 
   it("refuses to read lists by an offset and a limit that are one parameter, or by both a page and an offset", async () => {
@@ -825,6 +908,18 @@ describe("a spec as tools", () => {
       { items: "data", offset: "at", limit: "size", most: 0 },
       { items: "data", offset: "at", limit: "size", most: 10_001 },
       { items: "data", offset: "at", limit: "size" },
+      ...[
+        "toString",
+        "valueOf",
+        "constructor",
+        "__proto__",
+        "hasOwnProperty",
+      ].flatMap((name) => [
+        { items: "data", offset: name, limit: "size", most: 10 },
+        { items: "data", offset: "at", limit: name, most: 10 },
+        { items: name, offset: "at", limit: "size", most: 10 },
+        { items: "data", page: name },
+      ]),
     ];
     expect(
       refused.map((list) => specListSchema.safeParse(list).success)

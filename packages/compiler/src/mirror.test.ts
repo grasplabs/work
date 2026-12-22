@@ -505,14 +505,13 @@ describe("a tool held to the vendor's spec", () => {
     });
     const entries = (
       limit: { descriptor: ValueDescriptor },
-      returns?: ValueDescriptor
-    ) =>
-      tool(
-        "entries.list",
-        "GET /entries",
-        { offset: v.number().integer().min(0).optional(), limit },
-        returns
-      );
+      returns?: ValueDescriptor,
+      offset: { descriptor: ValueDescriptor } = v
+        .number()
+        .integer()
+        .min(0)
+        .optional()
+    ) => tool("entries.list", "GET /entries", { offset, limit }, returns);
     const found = (
       each: Record<string, MirrorTool>,
       read: typeof everyList = everyList
@@ -531,6 +530,26 @@ describe("a tool held to the vendor's spec", () => {
         larger: entries(v.number().integer().min(1).max(1000).optional()),
         unbounded: entries(v.number().integer().optional()),
         fromNothing: entries(v.number().integer().min(0).max(100).optional()),
+        offsetBelowNothing: entries(
+          bounded,
+          undefined,
+          v.number().integer().min(-1).optional()
+        ),
+        offsetUnbounded: entries(
+          bounded,
+          undefined,
+          v.number().integer().optional()
+        ),
+        offsetFraction: entries(
+          bounded,
+          undefined,
+          v.number().min(0).optional()
+        ),
+        offsetFromLater: entries(
+          bounded,
+          undefined,
+          v.number().integer().min(10).optional()
+        ),
         textNext: entries(
           bounded,
           v.object({ items: v.array(v.json()), next: v.string().nullable() })
@@ -551,6 +570,10 @@ describe("a tool held to the vendor's spec", () => {
       larger: ["args.limit doesn't keep the vendor's type."],
       unbounded: ["args.limit doesn't keep the vendor's type."],
       fromNothing: ["args.limit doesn't keep the vendor's type."],
+      offsetBelowNothing: ["args.offset doesn't keep the vendor's type."],
+      offsetUnbounded: ["args.offset doesn't keep the vendor's type."],
+      offsetFraction: ["args.offset doesn't keep the vendor's type."],
+      offsetFromLater: [],
       textNext: [
         "Its next page is asked for with a number: it answers countedPage(item), whose next is one.",
       ],

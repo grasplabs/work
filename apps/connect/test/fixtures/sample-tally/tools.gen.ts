@@ -13,8 +13,8 @@ export const base = "/v1";
 export const signIn = {"header":"x-tally-key"} as const;
 
 /** The offset after `count` items from `offset`, `limit` asked for; none after a page that wasn't full or held more. */
-const offsetAfter = (offset: number | undefined, limit: number, count: number): number | null => {
-  const at = (offset ?? 0) + count;
+const offsetAfter = (offset: number, limit: number, count: number): number | null => {
+  const at = offset + count;
   return count === limit && Number.isSafeInteger(at) ? at : null;
 };
 
@@ -71,9 +71,9 @@ export const tools = {
       },
       returns: countedPage(items["entries.list"]),
       handler: async ({ api }, args) => {
-        const answer = await api.get("/entries", { query: { booked: args.booked, offset: args.offset, limit: args.limit ?? 3 }, returns: schema });
+        const answer = await api.get("/entries", { query: { booked: args.booked, offset: args.offset ?? 0, limit: args.limit ?? 3 }, returns: schema });
         const listed = answer.objects ?? [];
-        return { items: listed, next: offsetAfter(args.offset, args.limit ?? 3, listed.length) };
+        return { items: listed, next: offsetAfter(args.offset ?? 0, args.limit ?? 3, listed.length) };
       },
     });
   },
@@ -103,9 +103,9 @@ export const tools = {
       },
       returns: countedPage(items["accounts.list"]),
       handler: async ({ api }, args) => {
-        const answer = await api.get("/accounts", { query: { offset: args.offset, limit: args.limit ?? 3 }, returns: schema });
+        const answer = await api.get("/accounts", { query: { offset: args.offset ?? 0, limit: args.limit ?? 3 }, returns: schema });
         const listed = answer.objects ?? [];
-        return { items: listed, next: offsetAfter(args.offset, args.limit ?? 3, listed.length) };
+        return { items: listed, next: offsetAfter(args.offset ?? 0, args.limit ?? 3, listed.length) };
       },
     });
   },

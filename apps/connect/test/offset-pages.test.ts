@@ -126,10 +126,49 @@ describe("a list read by offset", () => {
     expect({ walked, sent: sent() }).toStrictEqual({
       walked: { entries: pages, accounts: pages },
       sent: ["entries", "accounts"].flatMap((list) => [
-        `GET /v1/${list}?limit=3`,
+        `GET /v1/${list}?offset=0&limit=3`,
         `GET /v1/${list}?offset=3&limit=3`,
         `GET /v1/${list}?offset=6&limit=3`,
       ]),
+    });
+  });
+
+  it("walks a list whose last page is full to the empty page after it", async () => {
+    const connection = await connect();
+    const six = entries.slice(0, 6);
+    const walked = await answering(
+      (url) => {
+        const offset = count(url.searchParams.get("offset"), 0);
+        const limit = count(url.searchParams.get("limit"), 3);
+        return json({ objects: six.slice(offset, offset + limit) });
+      },
+      async () => {
+        const pages: z.infer<typeof page>[] = [];
+        let offset: number | null = 0;
+        for (const _page of [1, 2, 3, 4]) {
+          if (offset === null) {
+            break;
+          }
+          // oxlint-disable-next-line no-await-in-loop -- each page needs the one before
+          const output = await outputOf(
+            callTool(connection, "entries.list", { offset })
+          );
+          const answered = page.parse(output);
+          pages.push(answered);
+          offset = answered.next;
+        }
+        return pages;
+      }
+    );
+    expect({ walked, sent: sent() }).toStrictEqual({
+      walked: [
+        { items: six.slice(0, 3), next: 3 },
+        { items: six.slice(3), next: 6 },
+        { items: [], next: null },
+      ],
+      sent: [0, 3, 6].map(
+        (offset) => `GET /v1/entries?offset=${offset}&limit=3`
+      ),
     });
   });
 

@@ -530,6 +530,8 @@ const parametersOf = (
   parameters: SpecParameter[];
   /** What the spec says of each, by name. */
   notes: string[];
+  /** Every parameter it declares, typed or not, and where. */
+  named: readonly { readonly name: string; readonly where: string }[];
 } => {
   const byKey = new Map<string, Declared>();
   for (const node of declared) {
@@ -579,7 +581,11 @@ const parametersOf = (
       notes.push(`${entry.name}: ${note}`);
     }
   }
-  return { fields, parameters, notes };
+  const named = [...byKey.values()].map(({ name, where }) => ({
+    name,
+    where,
+  }));
+  return { fields, parameters, notes, named };
 };
 
 const jsonMedia = /^application\/(?:[\w.-]+(?:\+[\w.-]+)*\+)?json(?:\s*;.*)?$/u;
@@ -767,29 +773,48 @@ const takesCount = (argument: ValueDescriptor): boolean =>
     argument.url === undefined);
 
 /**
- * Whether a list is read by offset as `listing` says: it takes the offset
- * and the limit each as one query value of text or a number, either as
- * its operation declares them, or, where the API takes them on every list,
- * as it is given them, where it declares nothing else of their names.
+ * Whether a list is read by offset as `listing` says: where its operation
+ * declares both the offset and the limit, each only as one query value of
+ * text or a number, or, where the API takes them on every list, where it
+ * declares neither name anywhere, nor takes either in its body.
  */
 const readByOffset = (
   { offset, limit, everyList }: Extract<SpecList, { offset: string }>,
-  parameters: readonly SpecParameter[],
-  fields: Readonly<Record<string, Schema>>
-): boolean =>
-  [offset, limit].every((name) => {
-    const declared = parameters.find((parameter) => parameter.name === name);
+  {
+    named,
+    parameters,
+    fields,
+  }: Pick<ReturnType<typeof parametersOf>, "named" | "parameters" | "fields">
+): boolean => {
+  const names = [offset, limit];
+  if (
+    everyList === true &&
+    names.every(
+      (name) =>
+        !named.some((declared) => declared.name === name) &&
+        !Object.hasOwn(fields, name)
+    )
+  ) {
+    return true;
+  }
+  // Declared, each is a query parameter only, typed as a count: one in a
+  // header, of another type, or that only one of the two names, is the
+  // operation's own, never the list's.
+  return names.every((name) => {
     const field = Object.hasOwn(fields, name) ? fields[name] : undefined;
-    if (declared === undefined) {
-      return everyList === true && field === undefined;
-    }
     return (
-      declared.in === "query" &&
-      declared.separator === undefined &&
+      named.some((declared) => declared.name === name) &&
+      named.every(
+        (declared) => declared.name !== name || declared.where === "query"
+      ) &&
+      parameters.some(
+        (parameter) => parameter.name === name && parameter.in === "query"
+      ) &&
       field !== undefined &&
       takesCount(field.descriptor)
     );
   });
+};
 
 /**
  * The page in an answer the spec doesn't say is one, where the connector
@@ -799,9 +824,12 @@ const readByOffset = (
 const listedIn = (
   answer: ValueDescriptor,
   listing: SpecList,
-  parameters: readonly SpecParameter[],
-  fields: Readonly<Record<string, Schema>>
+  declared: Pick<
+    ReturnType<typeof parametersOf>,
+    "named" | "parameters" | "fields"
+  >
 ): { answer: ValueDescriptor; page: SpecPage } | undefined => {
+  const { parameters, fields } = declared;
   const { items } = listing;
   const typed = isOpen(answer)
     ? built(() => v.object({ [items]: v.array(v.json()) }))?.descriptor
@@ -820,7 +848,7 @@ const listedIn = (
     const { offset, limit, most } = listing;
     return {
       answer: typed,
-      page: readByOffset(listing, parameters, fields)
+      page: readByOffset(listing, declared)
         ? { ...listed, offset: { offset, limit, most } }
         : listed,
     };
@@ -851,10 +879,10 @@ const listedIn = (
 const answeredBy = (
   operation: Node,
   collection: boolean,
-  {
-    parameters,
-    fields,
-  }: Pick<ReturnType<typeof parametersOf>, "parameters" | "fields">,
+  declared: Pick<
+    ReturnType<typeof parametersOf>,
+    "named" | "parameters" | "fields"
+  >,
   listing: SpecList | undefined,
   reading: Reading
 ): Pick<SpecOperation, "answer" | "page" | "returns" | "wrapped"> => {
@@ -870,7 +898,7 @@ const answeredBy = (
   }
   const listed =
     collection && listing !== undefined
-      ? listedIn(answer, listing, parameters, fields)
+      ? listedIn(answer, listing, declared)
       : undefined;
   if (listed !== undefined) {
     return { ...listed, returns: pageDescriptor(listed.page), wrapped };
@@ -977,7 +1005,7 @@ const candidateOf = (from: Source): Candidate => {
     open: new Set(),
     read: { nodes: 0 },
   };
-  const { fields, parameters, notes } = parametersOf(
+  const { fields, parameters, notes, named } = parametersOf(
     [...list(item.parameters), ...list(operation.parameters)],
     path,
     request
@@ -1003,7 +1031,7 @@ const candidateOf = (from: Source): Candidate => {
   const answered = answeredBy(
     operation,
     method === "GET" && segments.at(-1)?.kind === "literal",
-    { parameters, fields },
+    { named, parameters, fields },
     from.list,
     { ...request, mode: "response" }
   );
