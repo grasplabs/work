@@ -181,6 +181,11 @@
   },
   {
     "path": "src/components/message-scroller.tsx",
+    "reason": "MessageScrollerContent takes a foot: what stands under the last row and is none itself, so a message sent after it is still the newest row and the log goes to it, also when the reader had scrolled up.",
+    "since": "2026-12-22"
+  },
+  {
+    "path": "src/components/message-scroller.tsx",
     "reason": "Keep a reading position through history loads, support jumping to a question and offer a compact return to the latest message.",
     "since": "2026-12-15"
   },

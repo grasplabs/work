@@ -144,6 +144,11 @@ export interface MessageScrollerViewportProps {
 export interface MessageScrollerContentProps {
   /** The rows, oldest first: each a MessageScrollerItem with a `key`, or what stands in their place (an empty state). */
   children: ReactNode;
+  /**
+   * What stands under the last row and is none itself, such as why a turn stopped: a row that
+   * comes after the last one is still the newest.
+   */
+  foot?: ReactNode;
   /** The log is busy, as while a turn streams. */
   "aria-busy"?: boolean;
   /** Where it sits. */
@@ -893,6 +898,7 @@ export const MessageScrollerViewport = ({
 /** The rows, in order: it fades new ones in, says them, and keeps room under a sent turn. */
 export const MessageScrollerContent = ({
   children,
+  foot,
   "aria-busy": ariaBusy = false,
   style,
 }: MessageScrollerContentProps) => {
@@ -1091,6 +1097,7 @@ export const MessageScrollerContent = ({
           </RowContext>
         );
       })}
+      {foot}
     </div>
   );
 };
