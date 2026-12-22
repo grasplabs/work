@@ -1607,7 +1607,8 @@ describe("AI providers", { timeout: 60_000 }, () => {
       await by.api.aiProviders.remove("anthropic");
       const defaultGone = await choiceNow();
       // Connected again, neither comes back: the choice was changed, not
-      // only read without them. Each starts on its own first model.
+      // only read without them. The first added starts it on its first
+      // model; the second adds nothing.
       await added(openaiCase, newKey());
       await added(anthropicCase, newKey());
       const reconnected = await choiceNow();
@@ -1621,7 +1622,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
         defaultGone: { defaultModel: null, fallbacks: [] },
         reconnected: {
           defaultModel: featuredModels.openai[0],
-          fallbacks: [featuredModels.anthropic[0]],
+          fallbacks: [],
         },
       });
       await expect(choiceNow()).resolves.toStrictEqual({

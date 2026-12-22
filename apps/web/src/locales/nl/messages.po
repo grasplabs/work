@@ -24020,6 +24020,10 @@ msgstr "Dat kan een interview niet aannemen."
 msgid "That isn't their name as it stands now. Check who you're erasing, and type their name exactly."
 msgstr "Dat is niet hun naam zoals die nu luidt. Controleer wie je wist, en typ de naam precies over."
 
+#: src/onboarding/ai-choice.tsx
+msgid "That key can’t answer yet, so it wasn’t kept. {reason}"
+msgstr "Die sleutel kan nog niet antwoorden en is daarom niet bewaard. {reason}"
+
 #: src/settings/add-connection/words.ts
 msgid "That key didn't work."
 msgstr "Die sleutel werkte niet."

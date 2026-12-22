@@ -1263,7 +1263,13 @@ describe("AI providers in connect", () => {
         )
       ).resolves.toBe("ai_key.check_unavailable");
 
-      const answers: (boolean | string)[] = [];
+      // A bare array is a list too, as Together AI's is.
+      const answers: (boolean | string)[] = [
+        await answering(
+          () => Response.json([{ id: "a-model" }]),
+          "openai-compatible"
+        ),
+      ];
       for (const status of [404, 405, 403, 401, 500]) {
         nextAnswer = () => new Response(null, { status });
         // oxlint-disable-next-line no-await-in-loop -- one answer at a time
@@ -1274,9 +1280,35 @@ describe("AI providers in connect", () => {
         false,
         false,
         false,
+        false,
         "ai_key.refused",
         "ai_key.check_unavailable",
       ]);
+    });
+
+    it("writes and records nothing where another key was saved since the check", async () => {
+      nextAnswer = () => Response.json({ data: [] });
+      const slow = { provider: "openai", key: newKey() } as const;
+      const { replaces } = await connect().checkAiProviderKey(slow);
+      const newer = newKey();
+      await connect().saveAiProviderKey(
+        { provider: "openai", key: newer },
+        byAdmin
+      );
+
+      await expect(
+        outcome(connect().saveAiProviderKey(slow, byAdmin, replaces))
+      ).resolves.toBe("ai_key.changed");
+
+      const kept = await connect().aiProviderKeys();
+      const events = await outboxed();
+      expect({
+        masks: kept.map(({ mask }) => mask),
+        actions: events.map(({ action }) => action),
+      }).toStrictEqual({
+        masks: [`…${newer.slice(-4)}`],
+        actions: ["ai_provider.added"],
+      });
     });
   });
 

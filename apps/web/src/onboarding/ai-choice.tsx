@@ -126,7 +126,9 @@ const regionOf = (whereItRuns: string): string | undefined => {
  * Core checks the key and keeps it in one call. The setup then asks it one
  * tiny question before anything runs on it: a key without credit passes the
  * check. A model that answers is the one chosen here, as the admin picked
- * this provider to think with.
+ * this provider to think with. Where none answers, a key this save created
+ * is taken back: kept, it would let them through setup after a reload. A
+ * key that was there before is never removed.
  */
 const useConnect = (listing: AiProvidersListing | undefined) => {
   const { t } = useLingui();
@@ -146,6 +148,7 @@ const useConnect = (listing: AiProvidersListing | undefined) => {
     let failure: string | undefined;
     // The key is in, only its model isn't: saved again, it sets one.
     let unfinished = false;
+    let takenBack = false;
     const tested = await run(
       async (session): Promise<AiProviderTest> => {
         let added: AiProviderAdded;
@@ -156,8 +159,27 @@ const useConnect = (listing: AiProvidersListing | undefined) => {
           throw error;
         }
         const model = added.addedModel?.model ?? firstModel(offered);
-        const answer = await session.aiProviders.test(provider, model);
+        const takeBack = async (): Promise<void> => {
+          // Equal times: this save created the key, so none was there before.
+          if (added.addedAt !== added.updatedAt) {
+            return;
+          }
+          try {
+            await session.aiProviders.remove(provider, added.updatedAt);
+            takenBack = true;
+          } catch {
+            // Still saved, and said to be.
+          }
+        };
+        let answer: AiProviderTest;
+        try {
+          answer = await session.aiProviders.test(provider, model);
+        } catch (error) {
+          await takeBack();
+          throw error;
+        }
         if (!answer.ok) {
+          await takeBack();
           return answer;
         }
         // Core chose it already where nothing was chosen.
@@ -190,7 +212,11 @@ const useConnect = (listing: AiProvidersListing | undefined) => {
         tested.code === "model.provider_key_failed"
           ? t`${label} refused that key. Check it in your provider’s console and paste it again.`
           : failureMessage(tested.code);
-      throw new Error(t`The key was saved, but it can’t answer yet. ${reason}`);
+      throw new Error(
+        takenBack
+          ? t`That key can’t answer yet, so it wasn’t kept. ${reason}`
+          : t`The key was saved, but it can’t answer yet. ${reason}`
+      );
     }
   };
 };

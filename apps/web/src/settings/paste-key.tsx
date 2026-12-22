@@ -60,7 +60,7 @@ type Phase =
 /**
  * One key field that checks and saves what is pasted in it, or typed and
  * sent with Enter: `check` checks and saves it and resolves with what to
- * say (Works. Saved.), or throws with what to do next, said whole. Under
+ * say (Key accepted and saved.), or throws with what to do next, said whole. Under
  * the field, how it goes, on one line kept at all times so nothing under
  * it moves; a key that didn't work is cleared and the field keeps the
  * focus for the next. `onWorked` runs a beat after it worked, with the

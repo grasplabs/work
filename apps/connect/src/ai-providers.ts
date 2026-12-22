@@ -1073,6 +1073,8 @@ const headersFor = (
 };
 
 const modelList = z.object({ data: z.array(z.unknown()) });
+/** An endpoint of one's own may list its models bare, as Together AI does. */
+const compatibleModelList = z.union([modelList, z.array(z.unknown())]);
 const geminiModelList = z.object({ models: z.array(z.unknown()) });
 const openRouterKey = z.object({ data: z.object({ label: z.string() }) });
 const geminiError = z.object({
@@ -1222,7 +1224,7 @@ export const checkAiProviderKey = async (
   const check = custom
     ? {
         path: `${url.pathname.replace(/\/$/u, "")}/models`,
-        answer: modelList,
+        answer: compatibleModelList,
       }
     : keyChecks[provider];
   url.pathname = check.path;

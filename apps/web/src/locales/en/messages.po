@@ -24020,6 +24020,10 @@ msgstr "That isn't something an interview takes."
 msgid "That isn't their name as it stands now. Check who you're erasing, and type their name exactly."
 msgstr "That isn't their name as it stands now. Check who you're erasing, and type their name exactly."
 
+#: src/onboarding/ai-choice.tsx
+msgid "That key can’t answer yet, so it wasn’t kept. {reason}"
+msgstr "That key can’t answer yet, so it wasn’t kept. {reason}"
+
 #: src/settings/add-connection/words.ts
 msgid "That key didn't work."
 msgstr "That key didn't work."

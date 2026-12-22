@@ -670,8 +670,9 @@ export interface AiProviderListed extends AiProviderKey {
 export interface AiProviderAdded extends AiProviderListed {
   addedModel: AiProviderModel | null;
   /**
-   * False where the key was saved without a check: a custom endpoint that
-   * serves no list of models.
+   * False where the key was saved without a check: a custom endpoint, whose
+   * list of models may be public, missing or closed to the key, or a key its
+   * provider won't let list models.
    */
   checked: boolean;
 }
