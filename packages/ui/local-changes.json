@@ -241,7 +241,7 @@
   },
   {
     "path": "src/components/prompt-input.tsx",
-    "reason": "PromptInput can hand files to the caller with a selection-aware token inserter. Inline attachment tokens use the same keyboard-accessible remove action as the tray.",
+    "reason": "PromptInput can hand files to the caller with a selection-aware token inserter. Inline attachment tokens use the same keyboard-accessible remove action as the tray. With wordless, a message whose files the caller keeps can be sent without words.",
     "since": "2026-12-16"
   },
   {

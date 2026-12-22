@@ -1525,6 +1525,8 @@ export const Composer = ({
             insert(added.map((each) => fileToken(each, description)));
           });
         }}
+        // A picture over the words is a question of its own.
+        wordless={files.length > 0}
         voiceField={loadVoiceHill}
         maxLength={maxQuestionLength - (whole.length - text.length)}
         onSubmit={() => {
