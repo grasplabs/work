@@ -826,8 +826,9 @@ const readByOffset = (
  * The page in an answer the spec doesn't say is one, where the connector
  * says how the API answers its lists: the answer as the list's handler
  * reads it, its items as typed, or free-form where the answer is. The list
- * is required in it whatever the spec says: an answer without it (an error
- * the vendor answers with 200, `{}`) is no list, not an empty one.
+ * is required in it, and not null, whatever the spec says: an answer
+ * without it (an error the vendor answers with 200, `{}`, `{ items: null }`)
+ * is no list, not an empty one.
  */
 const listedIn = (
   answer: ValueDescriptor,
@@ -854,7 +855,10 @@ const listedIn = (
   const { defaultValue: _, ...array } = held;
   const required: ValueDescriptor = {
     ...typed,
-    fields: { ...typed.fields, [items]: { ...array, presence: "required" } },
+    fields: {
+      ...typed.fields,
+      [items]: { ...array, presence: "required", nullable: false },
+    },
   };
   const listed = { item: held.item, items: [items], next: undefined };
   if ("offset" in listing) {

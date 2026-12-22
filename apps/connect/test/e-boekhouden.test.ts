@@ -39,8 +39,9 @@ import { callTool, outputOf, toolError } from "./tool-calls.ts";
 //      word on what to do.
 // EB7  A hostile or broken answer: fields the spec doesn't name (text
 //      written to steer the model), a value of the wrong kind, a list's
-//      answer without its list (an error answered with 200, read as "no
-//      ledgers"), or a page larger than any read may take.
+//      answer without its list or with null for it (an error answered
+//      with 200, read as "no ledgers"), or a page larger than any read
+//      may take.
 // EB8  A tool writes, deletes or sends: an invoice made, a relation
 //      changed, a session ended.
 // EB9  A read by ID is given another path than its record's: a sibling
@@ -345,12 +346,16 @@ describe("e-Boekhouden.nl", () => {
     const wrong = JSON.stringify(
       await toolError(callTool(connection, "ledger.list", {}))
     ).includes("isn't what the connector expects");
-    const listless = await Promise.all(
-      [{}, { error: "maintenance" }].map(async (answer) => {
-        vendor.reads = () => json(answer);
-        return await toolError(callTool(connection, "ledger.list", {}));
-      })
-    );
+    // One after the other: each sets how the vendor answers.
+    const refusedFor = async (answer: object) => {
+      vendor.reads = () => json(answer);
+      return await toolError(callTool(connection, "ledger.list", {}));
+    };
+    const listless = [
+      await refusedFor({}),
+      await refusedFor({ error: "maintenance" }),
+      await refusedFor({ items: null, count: 0 }),
+    ];
     vendor.reads = () =>
       new Response(flood(), {
         headers: { "content-type": "application/json" },
@@ -359,7 +364,7 @@ describe("e-Boekhouden.nl", () => {
     expect({ dropped, wrong, listless, flooded }).toStrictEqual({
       dropped: { items: [ledger], next: null },
       wrong: true,
-      listless: Array.from({ length: 2 }, () => ({
+      listless: Array.from({ length: 3 }, () => ({
         error: {
           code: "failed",
           message: "e-Boekhouden.nl's answer isn't what the connector expects",

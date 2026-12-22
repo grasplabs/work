@@ -578,7 +578,7 @@ describe("a spec as tools", () => {
     });
   });
 
-  it("reads a number-or-string parameter the same in each form a spec may write it, by the formats its members take, and keeps the string's", async () => {
+  it("reads a number-or-string parameter the same however the reader reaches its members, by the format its number is read with, and keeps the string's", async () => {
     const int32 = { type: "integer", format: "int32" };
     const text = specText(
       operation("Things", "/things/{id}", {
@@ -595,9 +595,21 @@ describe("a spec as tools", () => {
           typedQuery("allOf", {
             allOf: [{ type: ["integer", "string"] }, { format: "int32" }],
           }),
-          typedQuery("outer", {
-            format: "int32",
-            oneOf: [{ type: "integer" }, { type: "string" }],
+          // A description hung on the integer, as a `$ref` would be.
+          typedQuery("described", {
+            oneOf: [
+              { allOf: [int32], description: "The record's number." },
+              { type: "string" },
+            ],
+          }),
+          typedQuery("wrapped", {
+            oneOf: [{ anyOf: [int32] }, { type: "string" }],
+          }),
+          typedQuery("wrappedUnion", {
+            anyOf: [{ type: ["integer", "string"], format: "int64" }],
+          }),
+          typedQuery("referred", {
+            oneOf: [{ $ref: "#/components/schemas/Id" }, { type: "string" }],
           }),
           typedQuery("dated", {
             oneOf: [{ type: "integer" }, { type: "string", format: "date" }],
@@ -614,7 +626,16 @@ describe("a spec as tools", () => {
           }),
         ],
         responses: ok({ type: "object", properties: {} }),
-      })
+      }),
+      {
+        components: {
+          schemas: { Id: int32 },
+          securitySchemes: {
+            api_key: { type: "apiKey", name: "x-api-token", in: "header" },
+          },
+        },
+        security: [{ api_key: [] }],
+      }
     );
     const spec = await readSpec(text, url);
     const args = spec.operations[0]?.args;
@@ -627,7 +648,10 @@ describe("a spec as tools", () => {
         id: v.number().integer().descriptor,
         anyOf: whole,
         allOf: whole,
-        outer: whole,
+        described: whole,
+        wrapped: whole,
+        wrappedUnion: whole,
+        referred: whole,
         dated: v.string().date().optional().descriptor,
         fraction: v.string().optional().descriptor,
       },
@@ -797,7 +821,7 @@ describe("a spec as tools", () => {
     );
   });
 
-  it("requires the list in an answer it reads as one, whatever the spec marks required, for pages counted and read by offset alike", async () => {
+  it("requires the list in an answer it reads as one, and not null, whatever the spec says, for pages counted and read by offset alike, and reads it as it is", async () => {
     const text = specText({
       "/deals": {
         get: {
@@ -809,45 +833,59 @@ describe("a spec as tools", () => {
           responses: ok({
             type: "object",
             properties: {
-              entries: { type: "array", items: Deal },
+              entries: { type: ["array", "null"], items: Deal },
               total: { type: "integer" },
             },
           }),
         },
       },
+      // Paged by its own cursor, not by what the connector says of its
+      // lists: a list it may leave out is read as none.
+      "/notes": {
+        get: {
+          responses: ok({
+            type: "object",
+            properties: {
+              notes: { type: "array", items: { type: "string" } },
+              next_cursor: { type: "string" },
+            },
+          }),
+        },
+      },
     });
-    const presences = async (list: SpecList) => {
+    const read = async (list: SpecList) => {
       const { spec, source } = await generateConnector(text, url, { list });
       const answer = spec.operations[0]?.answer;
       return {
         fields:
           answer?.kind === "object"
-            ? Object.entries(answer.fields).map(([name, { presence }]) => [
-                name,
-                presence,
-              ])
+            ? Object.entries(answer.fields).map(
+                ([name, { presence, nullable }]) => [name, presence, nullable]
+              )
             : undefined,
-        written: source.includes('entries: v.array(items["deals.list"]),'),
+        written: [
+          'entries: v.array(items["deals.list"]),',
+          "items: answer.notes ?? [],",
+        ].map((line) => source.includes(line)),
+        fallbacks: source.split("?? []").length - 1,
       };
     };
     const expected = {
       fields: [
-        ["entries", "required"],
-        ["total", "optional"],
+        ["entries", "required", false],
+        ["total", "optional", false],
       ],
-      written: true,
+      written: [true, true],
+      fallbacks: 1,
     };
-    await expect(
-      Promise.all([
-        presences({ items: "entries", page: "sheet" }),
-        presences({
-          items: "entries",
-          offset: "offset",
-          limit: "limit",
-          most: 50,
-        }),
-      ])
-    ).resolves.toStrictEqual([expected, expected]);
+    const [pages, offsets] = await Promise.all([
+      read({ items: "entries", page: "sheet" }),
+      read({ items: "entries", offset: "offset", limit: "limit", most: 50 }),
+    ]);
+    expect({ pages, offsets }).toStrictEqual({
+      pages: expected,
+      offsets: expected,
+    });
   });
 
   it("counts pages in text or a number, and in nothing that only names one or turns one on", async () => {

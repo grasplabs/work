@@ -159,6 +159,34 @@ const requestOf = (
   return `api.${operation.method.toLowerCase()}(${json(operation.path)}${options})`;
 };
 
+/**
+ * Whether an answer surely holds its list at `items`: the answer itself,
+ * or a field each step requires and none may be null, as a list read by
+ * `--list` always is. Elsewhere the handler reads a list left out as none.
+ */
+const holdsList = (
+  answer: ValueDescriptor | undefined,
+  items: readonly string[]
+): boolean => {
+  let at = answer;
+  for (const name of items) {
+    if (at?.kind !== "object" || at.nullable) {
+      return false;
+    }
+    at = Object.hasOwn(at.fields, name) ? at.fields[name] : undefined;
+    if (at?.presence !== "required") {
+      return false;
+    }
+  }
+  return at !== undefined && !at.nullable;
+};
+
+/** The list at `items` in an answer, or none where it may be left out. */
+const listIn = (operation: SpecOperation, items: readonly string[]): string => {
+  const at = `answer${items.map((name) => read(name, false)).join("")}`;
+  return holdsList(operation.answer, items) ? at : `${at} ?? []`;
+};
+
 const handlerOf = (operation: SpecOperation, indent: string): string => {
   const takes =
     operation.parameters.length + operation.body.length > 0 ? "args" : "_args";
@@ -172,7 +200,6 @@ const handlerOf = (operation: SpecOperation, indent: string): string => {
     const { offset, limit, most } = page.offset;
     const from = `args${read(offset, false)} ?? 0`;
     const asked = `args${read(limit, false)} ?? ${most}`;
-    const items = page.items.map((name) => read(name, false)).join("");
     const given = new Map([
       [offset, from],
       [limit, asked],
@@ -180,14 +207,14 @@ const handlerOf = (operation: SpecOperation, indent: string): string => {
     return [
       `async ({ api }, args) => {`,
       `${indent}  const answer = await ${requestOf(operation, "schema", given)};`,
-      `${indent}  const listed = answer${items} ?? [];`,
+      `${indent}  const listed = ${listIn(operation, page.items)};`,
       `${indent}  return { items: listed, next: offsetAfter(${from}, ${asked}, listed.length) };`,
       `${indent}}`,
     ].join("\n");
   }
   const call = requestOf(operation, "schema");
   if (page !== undefined) {
-    const items = page.items.map((name) => read(name, false)).join("");
+    const listed = listIn(operation, page.items);
     let next = "null";
     if (page.next !== undefined) {
       next = `answer${page.next.map((name, index) => read(name, index > 0)).join("")} ?? null`;
@@ -195,12 +222,15 @@ const handlerOf = (operation: SpecOperation, indent: string): string => {
       // The last page is the one that holds nothing: how many items a full
       // one holds is the vendor's to change, so a short one says nothing.
       const after = `pageAfter(args${read(page.counted.name, false)})`;
-      next = `(answer${items} ?? []).length === 0 ? null : ${page.counted.number ? after : `${after}?.toString() ?? null`}`;
+      const count = holdsList(operation.answer, page.items)
+        ? `${listed}.length`
+        : `(${listed}).length`;
+      next = `${count} === 0 ? null : ${page.counted.number ? after : `${after}?.toString() ?? null`}`;
     }
     return [
       `async ({ api }, ${takes}) => {`,
       `${indent}  const answer = await ${call};`,
-      `${indent}  return { items: answer${items} ?? [], next: ${next} };`,
+      `${indent}  return { items: ${listed}, next: ${next} };`,
       `${indent}}`,
     ].join("\n");
   }

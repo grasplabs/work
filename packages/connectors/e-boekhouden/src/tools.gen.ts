@@ -364,7 +364,7 @@ export const tools = {
       returns: countedPage(items["administration.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/v1/administration", { query: { limit: args.limit ?? 2000, offset: args.offset ?? 0 }, returns: schema });
-        const listed = answer.items ?? [];
+        const listed = answer.items;
         return { items: listed, next: offsetAfter(args.offset ?? 0, args.limit ?? 2000, listed.length) };
       },
     });
@@ -383,7 +383,7 @@ export const tools = {
       returns: countedPage(items["administration.linked.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/v1/administration/linked", { query: { limit: args.limit ?? 2000, offset: args.offset ?? 0 }, returns: schema });
-        const listed = answer.items ?? [];
+        const listed = answer.items;
         return { items: listed, next: offsetAfter(args.offset ?? 0, args.limit ?? 2000, listed.length) };
       },
     });
@@ -404,7 +404,7 @@ export const tools = {
       returns: countedPage(items["costcenter.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/v1/costcenter", { query: { limit: args.limit ?? 2000, offset: args.offset ?? 0, parentId: args.parentId, description: args.description }, returns: schema });
-        const listed = answer.items ?? [];
+        const listed = answer.items;
         return { items: listed, next: offsetAfter(args.offset ?? 0, args.limit ?? 2000, listed.length) };
       },
     });
@@ -436,7 +436,7 @@ export const tools = {
       returns: countedPage(items["emailtemplate.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/v1/emailtemplate", { query: { limit: args.limit ?? 2000, offset: args.offset ?? 0 }, returns: schema });
-        const listed = answer.items ?? [];
+        const listed = answer.items;
         return { items: listed, next: offsetAfter(args.offset ?? 0, args.limit ?? 2000, listed.length) };
       },
     });
@@ -457,7 +457,7 @@ export const tools = {
       returns: countedPage(items["ledger.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/v1/ledger", { query: { limit: args.limit ?? 2000, offset: args.offset ?? 0, code: args.code, category: args.category }, returns: schema });
-        const listed = answer.items ?? [];
+        const listed = answer.items;
         return { items: listed, next: offsetAfter(args.offset ?? 0, args.limit ?? 2000, listed.length) };
       },
     });
@@ -506,7 +506,7 @@ export const tools = {
       returns: page(items["ledger.balances.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/v1/ledger/balances", { query: { costCenterId: args.costCenterId, from: args.from, to: args.to }, returns: schema });
-        return { items: answer.items ?? [], next: null };
+        return { items: answer.items, next: null };
       },
     });
   },
@@ -541,7 +541,7 @@ export const tools = {
       returns: countedPage(items["member.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/v1/member", { query: { limit: args.limit ?? 2000, offset: args.offset ?? 0, memberNumber: args.memberNumber, name: args.name, email: args.email, city: args.city }, returns: schema });
-        const listed = answer.items ?? [];
+        const listed = answer.items;
         return { items: listed, next: offsetAfter(args.offset ?? 0, args.limit ?? 2000, listed.length) };
       },
     });
@@ -565,7 +565,7 @@ export const tools = {
       returns: countedPage(items["mutation.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/v1/mutation", { query: { limit: args.limit ?? 2000, offset: args.offset ?? 0, type: args.type, id: args.id, description: args.description, invoiceNumber: args.invoiceNumber, date: args.date }, returns: schema });
-        const listed = answer.items ?? [];
+        const listed = answer.items;
         return { items: listed, next: offsetAfter(args.offset ?? 0, args.limit ?? 2000, listed.length) };
       },
     });
@@ -599,7 +599,7 @@ export const tools = {
       returns: countedPage(items["product.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/v1/product", { query: { limit: args.limit ?? 2000, offset: args.offset ?? 0, code: args.code, groupCode: args.groupCode }, returns: schema });
-        const listed = answer.items ?? [];
+        const listed = answer.items;
         return { items: listed, next: offsetAfter(args.offset ?? 0, args.limit ?? 2000, listed.length) };
       },
     });
@@ -615,7 +615,7 @@ export const tools = {
       returns: page(items["product.groups.list"]),
       handler: async ({ api }, _args) => {
         const answer = await api.get("/v1/product/groups", { returns: schema });
-        return { items: answer.items ?? [], next: null };
+        return { items: answer.items, next: null };
       },
     });
   },
@@ -665,7 +665,7 @@ export const tools = {
       returns: countedPage(items["relation.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/v1/relation", { query: { limit: args.limit ?? 2000, offset: args.offset ?? 0, code: args.code, type: args.type, email: args.email, name: args.name, contact: args.contact, city: args.city }, returns: schema });
-        const listed = answer.items ?? [];
+        const listed = answer.items;
         return { items: listed, next: offsetAfter(args.offset ?? 0, args.limit ?? 2000, listed.length) };
       },
     });
@@ -686,7 +686,7 @@ export const tools = {
       returns: countedPage(items["unit.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/v1/unit", { query: { limit: args.limit ?? 2000, offset: args.offset ?? 0, singular: args.singular, plural: args.plural }, returns: schema });
-        const listed = answer.items ?? [];
+        const listed = answer.items;
         return { items: listed, next: offsetAfter(args.offset ?? 0, args.limit ?? 2000, listed.length) };
       },
     });
