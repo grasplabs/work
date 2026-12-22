@@ -12,7 +12,7 @@
 // person's erasure deletes exactly theirs. That nothing reads one back is
 // the leak harness's (brain-leaks.test.ts plants one).
 import { eventsKeptMs, retiredTeamsPerPage } from "@grasp-os/brain/contract";
-import { createAuditEvent } from "@grasp-os/shared/audit";
+import { auditActorSchema, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { minTeamShown } from "@grasp-os/shared/onboarding";
@@ -273,6 +273,15 @@ describe("the Brain's events", setUpTime, () => {
       call(member, { action: "held.call", outcome: "held" }),
       call(member, { action: "repeated.call", outcome: "replayed" }),
       call(member, { action: "replayed.call", replayed: true }),
+      {
+        ...call(member, { action: "teammate.actor" }),
+        actor: auditActorSchema.parse({
+          type: "teammate",
+          teammateId: "tm_00000000-0000-4000-8000-000000000001",
+          ownerId: member,
+          generation: 1,
+        }),
+      },
       call(member, { action: "workflow.call", subjectType: "workflow" }),
       {
         ...call(member, { action: "system.call" }),

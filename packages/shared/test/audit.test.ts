@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { ZodError } from "zod";
 
 import {
+  auditActorSchema,
   auditDetailMaxKeys,
   auditEventMaxBytes,
   auditEventSchema,
@@ -10,6 +11,30 @@ import {
   createAuditEvent,
 } from "../src/audit.ts";
 
+describe("audit actors", () => {
+  it("reads only the complete teammate identity for a positive safe generation", () => {
+    const actor = {
+      type: "teammate",
+      teammateId: "tm_00000000-0000-4000-8000-000000000001",
+      ownerId: "user-1",
+      generation: 1,
+    };
+    expect(auditActorSchema.parse(actor)).toStrictEqual(actor);
+    for (const invalid of [
+      { type: "other" },
+      { via: "teams" },
+      { ownerId: "" },
+      { teammateId: "tm_00000000-0000-1000-8000-000000000001" },
+      { generation: 0 },
+      { generation: 1.5 },
+      { generation: Number.MAX_SAFE_INTEGER + 1 },
+    ]) {
+      expect(
+        auditActorSchema.safeParse({ ...actor, ...invalid }).success
+      ).toBeFalsy();
+    }
+  });
+});
 describe("creating an audit event", () => {
   it("stamps a valid event with a new ID, the time and its own Worker", () => {
     const first = createAuditEvent(

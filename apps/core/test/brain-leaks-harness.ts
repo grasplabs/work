@@ -402,6 +402,7 @@ export const readingSurfaces = new Set([
   "store changeVersion",
   "core recallPassagesAs",
   "recall whoKnowsFor",
+  "core companyEvidenceAs",
   "core readableVersionsAs",
   "core readableMemoriesAs",
 ]);

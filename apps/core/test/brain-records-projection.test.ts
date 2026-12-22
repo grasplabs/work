@@ -22,6 +22,10 @@ import { recordSource, uploadSource } from "../src/brain/origins.ts";
 import { recordAccess } from "../src/brain/record-access.ts";
 import { forModel } from "../src/brain/search.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import {
+  checkCompanyEvidence,
+  readCompanyEvidence,
+} from "../src/company-evidence.ts";
 import { brainRecords, teamMembers } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
@@ -30,7 +34,7 @@ import {
   brainVersionRead,
 } from "../src/history-access.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
-import { answering } from "./chat-env-faults.ts";
+import { answering, withEnv } from "./chat-env-faults.ts";
 import { conversationSearch } from "./conversation-search.ts";
 import { mockIdp } from "./idp.ts";
 import { runClockTask } from "./maintenance.ts";
@@ -270,6 +274,119 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
     await expect(
       Promise.all([...statements, ...tools].map(recordState))
     ).resolves.toStrictEqual(["erased", "erased", "erased", "erased"]);
+  });
+
+  it("distinguishes a failed standing check from an erasure before record erasure finishes", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const source = document("Pricing");
+    const statement = fact(source.id, "Sapphire costs 25.");
+    await admin.api.brain.addRecords([source, statement]);
+    const query = "Sapphire";
+    const evidence = await readCompanyEvidence(env, admin.userId, query);
+    expect(evidence).toHaveLength(1);
+    const input = evidence.map(({ pin }) => pin);
+    const offline = {
+      ...env,
+      DB: steppedDb([
+        [
+          /brain_records/u,
+          async () => await Promise.reject(new Error("D1 unavailable")),
+        ],
+      ]),
+    };
+    await expect(
+      checkCompanyEvidence(offline, admin.userId, input)
+    ).resolves.toStrictEqual({ state: "unavailable", evidence: [] });
+    // Keep Core's D1 binding live while the shared store fails closed.
+    const core = { ...env };
+    const stub = inJurisdiction(env, env.BRAIN_STORE).getByName("brain");
+    await withEnv({ stub }, { DB: offline.DB }, async () => {
+      await expect(
+        checkCompanyEvidence(core, admin.userId, input)
+      ).resolves.toStrictEqual({ state: "unavailable", evidence: [] });
+      await expect(
+        checkCompanyEvidence(offline, admin.userId, input)
+      ).resolves.toStrictEqual({ state: "unavailable", evidence: [] });
+    });
+    await expect(
+      checkCompanyEvidence(env, admin.userId, input)
+    ).resolves.toStrictEqual({
+      state: "current",
+      evidence,
+    });
+    const unavailable = await failingBrain(admin.session, "eraseSource");
+    await unavailable.forget({ statements: [statement.id] });
+    await expect(
+      readCompanyEvidence(env, admin.userId, query)
+    ).resolves.toStrictEqual([]);
+    await expect(
+      checkCompanyEvidence(env, admin.userId, input)
+    ).resolves.toStrictEqual({ state: "erased", evidence: [] });
+  });
+
+  it("settles a record's outcome after its file is read", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const source = document("Pricing");
+    const statement = fact(source.id, "Morganite costs 25.");
+    await admin.api.brain.addRecords([source, statement]);
+    const evidence = await readCompanyEvidence(env, admin.userId, "Morganite");
+    expect(evidence).toHaveLength(1);
+    // Holds the file's answer until the record is forgotten.
+    const read = Promise.withResolvers<true>();
+    const forgotten = Promise.withResolvers<true>();
+    const checking = checkCompanyEvidence(
+      {
+        ...env,
+        BRAIN_STORE: answering(
+          env.BRAIN_STORE,
+          "readCurrent",
+          async (own, ...args) => {
+            const files = await own(...args);
+            read.resolve(true);
+            await forgotten.promise;
+            return files;
+          }
+        ),
+      },
+      admin.userId,
+      evidence.map(({ pin }) => pin)
+    );
+    await read.promise;
+    try {
+      const failing = await failingBrain(admin.session, "eraseSource");
+      await failing.forget({ statements: [statement.id] });
+    } finally {
+      forgotten.resolve(true);
+    }
+    await expect(checking).resolves.toStrictEqual({
+      state: "erased",
+      evidence: [],
+    });
+  });
+
+  it("never takes a record that waits for the store again as erased evidence", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const source = document("Pricing");
+    const statement = fact(source.id, "Kunzite costs 25.");
+    await admin.api.brain.addRecords([source, statement]);
+    const evidence = await readCompanyEvidence(env, admin.userId, "Kunzite");
+    expect(evidence).toHaveLength(1);
+    await drizzle(env.DB)
+      .update(brainRecords)
+      .set({ projection: "add" })
+      .where(eq(brainRecords.id, statement.id));
+    await expect(
+      checkCompanyEvidence(
+        env,
+        admin.userId,
+        evidence.map(({ pin }) => pin)
+      )
+    ).resolves.toStrictEqual({ state: "unavailable", evidence: [] });
+    // Once the store has it again, the same evidence stands.
+    await runClockTask("brain.record_forgets");
+    await expect(
+      readCompanyEvidence(env, admin.userId, "Kunzite")
+    ).resolves.toStrictEqual(evidence);
   });
 
   it("withholds only records on a failed access check and lets exports retry", async () => {
