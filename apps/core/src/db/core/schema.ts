@@ -6,6 +6,7 @@ import type { AgentProposer } from "@grasp-os/shared/apps";
 import { auditRejectReasons } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import type { ChatFileType } from "@grasp-os/shared/chat";
+import { soulSchemaUrl } from "@grasp-os/shared/definition-formats";
 import { modelRoles } from "@grasp-os/shared/deployment-config";
 import type {
   DirectoryDeletedFailure,
@@ -1359,8 +1360,53 @@ export const pagePolicies = sqliteTable("screen_policies", {
   generation: integer().notNull(),
 });
 
+export const teammates = sqliteTable(
+  "teammates",
+  {
+    id: text("id").primaryKey(),
+    createKey: text("create_key").notNull().unique(),
+    createHash: text("create_hash").notNull(),
+    state: text("state").notNull(),
+    generation: integer("generation").notNull(),
+    ownerId: text("owner_id"),
+    backupId: text("backup_id"),
+    name: text("name"),
+    role: text("role"),
+    hue: text("hue"),
+    shape: text("shape"),
+    starter: text("starter"),
+    outsideMail: text("outside_mail"),
+    erasureFloor: integer("erasure_floor").notNull().default(0),
+    handoverAt: integer("handover_at"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [
+    index("teammates_owner_id_state_id_idx").on(t.ownerId, t.state, t.id),
+    index("teammates_backup_id_state_id_idx").on(t.backupId, t.state, t.id),
+    index("teammates_state_name_id_idx").on(t.state, t.name, t.id),
+    check(
+      "teammates_valid_0",
+      sql`state in ('active','paused','erased') and generation>0 and erasure_floor>=0`
+    ),
+    check("teammates_valid_1", sql`state!='active' or owner_id is not null`),
+    check(
+      "teammates_valid_2",
+      sql`backup_id is null or (owner_id is not null and backup_id!=owner_id)`
+    ),
+    check(
+      "teammates_valid_3",
+      sql`(state='erased' and owner_id is null and backup_id is null and name is null and role is null and starter is null and shape is null and hue is null and outside_mail is null) or (state!='erased' and name is not null and role is not null and starter is not null and shape is not null and hue is not null and outside_mail is not null)`
+    ),
+    check(
+      "teammates_valid_4",
+      sql`starter in ('answers','quotes','demos') and shape in ('orb','oval','squircle','pill','triangle','hex','cloud','drop') and hue in ('espresso','coral','tangerine','amber','leaf','mint','cobalt','violet','rose','slate') and outside_mail in ('review','off')`
+    ),
+  ]
+);
+
 /**
- * Blueprints (src/app-blueprints.ts), to create Apps from: code (`tree`,
+ * An App blueprint (src/app-blueprints.ts) holds code (`tree`,
  * a marked one's its version's, a built-in's stored as a version's files
  * are), and what each App created
  * from it asks for. One is a version of an App a builder marked (`app_id`
@@ -1368,37 +1414,35 @@ export const pagePolicies = sqliteTable("screen_policies", {
  * (`blueprints/` in core), which has neither and is changed only by the
  * install, which deletes it once a release no longer ships it. Unmarking
  * deletes the row; who marked, unmarked, installed or removed which is in
- * the audit log.
+ * the audit log. A teammate's owner publishes one snapshot at a time,
+ * with an explicitly shared playbook, independent of the private desk.
  */
 export const blueprints = sqliteTable(
   "blueprints",
   {
-    /** Random for a marked version; a built-in's folder name. */
+    /** Random for each publication; a built-in's folder name. */
     id: text().primaryKey(),
-    name: text().notNull(),
-    description: text().notNull(),
-    tree: text().notNull(),
-    /**
-     * Its App definition (`app_versions.definition`): a marked one's
-     * version's, a built-in's from the release.
-     */
+    /** App metadata. A Soul carries these once, in its definition. */
+    name: text(),
+    description: text(),
+    tree: text(),
+    /** A canonical document with its own $schema. */
     definition: text().notNull(),
+    definitionHash: text("definition_hash"),
     appId: text("app_id").references(() => apps.id),
     version: integer(),
     /**
      * What each App created from it asks for (JSON, `DeclaredPermission[]`),
      * each waiting for an admin there.
      */
-    permissions: text({ mode: "json" }).$type<DeclaredPermission[]>().notNull(),
+    permissions: text({ mode: "json" }).$type<DeclaredPermission[]>(),
     /**
      * The independent workflows each App created from it gets (JSON,
      * `BlueprintWorkflow[]`): a built-in's, from the release; a marked
      * version ships none.
      */
-    workflows: text({ mode: "json" })
-      .$type<BlueprintWorkflow[]>()
-      .notNull()
-      .default([]),
+    workflows: text({ mode: "json" }).$type<BlueprintWorkflow[]>(),
+    teammateId: text("teammate_id").references(() => teammates.id),
     /** Who marked it; null for a built-in. */
     markedBy: text("marked_by"),
     /** When it was marked, or last installed changed. */
@@ -1406,6 +1450,16 @@ export const blueprints = sqliteTable(
   },
   (table) => [
     uniqueIndex("blueprints_app_version_idx").on(table.appId, table.version),
+    uniqueIndex("blueprints_teammate_idx").on(table.teammateId),
+    check(
+      "blueprints_kind",
+      sql`(teammate_id is null and definition_hash is null and name is not null and description is not null
+        and tree is not null and permissions is not null and workflows is not null)
+        or (teammate_id is not null and definition_hash is not null and marked_by is not null
+        and json_extract(definition, '$.$schema') is ${soulSchemaUrl}
+        and name is null and description is null and app_id is null and version is null
+        and tree is null and permissions is null and workflows is null)`.inlineParams()
+    ),
   ]
 );
 
@@ -5922,50 +5976,6 @@ export const opportunityRunAssessments = sqliteTable(
   ]
 );
 
-export const teammates = sqliteTable(
-  "teammates",
-  {
-    id: text("id").primaryKey(),
-    createKey: text("create_key").notNull().unique(),
-    createHash: text("create_hash").notNull(),
-    state: text("state").notNull(),
-    generation: integer("generation").notNull(),
-    ownerId: text("owner_id"),
-    backupId: text("backup_id"),
-    name: text("name"),
-    role: text("role"),
-    hue: text("hue"),
-    shape: text("shape"),
-    starter: text("starter"),
-    outsideMail: text("outside_mail"),
-    erasureFloor: integer("erasure_floor").notNull().default(0),
-    handoverAt: integer("handover_at"),
-    createdAt: integer("created_at").notNull(),
-    updatedAt: integer("updated_at").notNull(),
-  },
-  (t) => [
-    index("teammates_owner_id_state_id_idx").on(t.ownerId, t.state, t.id),
-    index("teammates_backup_id_state_id_idx").on(t.backupId, t.state, t.id),
-    index("teammates_state_name_id_idx").on(t.state, t.name, t.id),
-    check(
-      "teammates_valid_0",
-      sql`state in ('active','paused','erased') and generation>0 and erasure_floor>=0`
-    ),
-    check("teammates_valid_1", sql`state!='active' or owner_id is not null`),
-    check(
-      "teammates_valid_2",
-      sql`backup_id is null or (owner_id is not null and backup_id!=owner_id)`
-    ),
-    check(
-      "teammates_valid_3",
-      sql`(state='erased' and owner_id is null and backup_id is null and name is null and role is null and starter is null and shape is null and hue is null and outside_mail is null) or (state!='erased' and name is not null and role is not null and starter is not null and shape is not null and hue is not null and outside_mail is not null)`
-    ),
-    check(
-      "teammates_valid_4",
-      sql`starter in ('answers','quotes','demos') and shape in ('orb','oval','squircle','pill','triangle','hex','cloud','drop') and hue in ('espresso','coral','tangerine','amber','leaf','mint','cobalt','violet','rose','slate') and outside_mail in ('review','off')`
-    ),
-  ]
-);
 export const teammateDrafts = sqliteTable(
   "teammate_drafts",
   {

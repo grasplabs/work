@@ -136,7 +136,26 @@ import {
 // Marking, unmarking, installing, creating and removing are audited, each
 // in the same batch as its change.
 
-type Row = typeof blueprints.$inferSelect;
+// A teammate also has no app_id. Only an App can be a built-in.
+const appKind = isNull(blueprints.teammateId);
+const builtinKind = and(appKind, isNull(blueprints.appId));
+
+// Narrow the nullable columns guaranteed by the blueprints_kind check.
+const appData = (row: typeof blueprints.$inferSelect) => {
+  const { name, description, tree, permissions: declared, workflows } = row;
+  if (
+    row.teammateId !== null ||
+    name === null ||
+    description === null ||
+    tree === null ||
+    declared === null ||
+    workflows === null
+  ) {
+    throw appErrors.create("app.blueprint_not_found");
+  }
+  return { ...row, name, description, tree, permissions: declared, workflows };
+};
+type Row = ReturnType<typeof appData>;
 
 /** Random hex characters a shipped workflow's name ends with. */
 const workflowSuffixLength = 8;
@@ -279,12 +298,14 @@ const toBlueprint = (row: Row): Blueprint => ({
 const blueprintRow = async (
   env: Env,
   id: BlueprintId
-): Promise<Row | undefined> =>
-  await drizzle(env.DB)
+): Promise<Row | undefined> => {
+  const row = await drizzle(env.DB)
     .select()
     .from(blueprints)
-    .where(eq(blueprints.id, id))
+    .where(and(appKind, eq(blueprints.id, id)))
     .get();
+  return row && appData(row);
+};
 
 /**
  * The blueprints `by` may see, newest first: those of the Apps they have
@@ -299,13 +320,16 @@ export const listBlueprints = async (
     .from(blueprints)
     .leftJoin(apps, eq(apps.id, blueprints.appId))
     .where(
-      or(
-        canBuild(by.role) ? isNull(blueprints.appId) : undefined,
-        and(isNotNull(blueprints.appId), appsFoundBy(env, by))
+      and(
+        appKind,
+        or(
+          canBuild(by.role) ? isNull(blueprints.appId) : undefined,
+          and(isNotNull(blueprints.appId), appsFoundBy(env, by))
+        )
       )
     )
     .orderBy(desc(blueprints.markedAt), asc(blueprints.id));
-  return rows.map(({ blueprint }) => toBlueprint(blueprint));
+  return rows.map(({ blueprint }) => toBlueprint(appData(blueprint)));
 };
 
 /**
@@ -352,12 +376,16 @@ export const markBlueprint = async (
       .select()
       .from(blueprints)
       .where(
-        and(eq(blueprints.appId, found.id), eq(blueprints.version, row.version))
+        and(
+          appKind,
+          eq(blueprints.appId, found.id),
+          eq(blueprints.version, row.version)
+        )
       )
       .get();
   const already = await marked();
   if (already) {
-    return toBlueprint(already);
+    return toBlueprint(appData(already));
   }
   const id = blueprintIdSchema.parse(crypto.randomUUID());
   // Its code is the version's tree, already stored under the App and never
@@ -375,6 +403,7 @@ export const markBlueprint = async (
         appId: found.id,
         version: row.version,
         permissions: await declarableOf(env, found.id),
+        workflows: [],
         markedBy: by.userId,
         markedAt: new Date(),
       })
@@ -392,7 +421,7 @@ export const markBlueprint = async (
   if (!stored) {
     throw appErrors.create("app.conflict");
   }
-  return toBlueprint(stored);
+  return toBlueprint(appData(stored));
 };
 
 /**
@@ -416,7 +445,7 @@ export const unmarkBlueprint = async (
   const found = await editableApp(env, by, row.appId);
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [
-    db.delete(blueprints).where(eq(blueprints.id, row.id)),
+    db.delete(blueprints).where(and(appKind, eq(blueprints.id, row.id))),
     outboxedIfChanged(
       db,
       changeEntry(by, "app.blueprint.unmarked", found.id, {
@@ -490,7 +519,7 @@ export const createFromBlueprint = async (
     fromBlueprintSchema,
     input
   );
-  const { definition } = await readStored(blueprint);
+  const { definition } = await readStored({ definition: blueprint.definition });
   const files = await readBlueprintCode(env, blueprint, source?.id ?? null);
   // Its code as its definition generates it, as every version's is: what
   // the blueprint holds already (its version's, or a built-in's, which
@@ -633,6 +662,7 @@ export const createFromBlueprint = async (
     .from(blueprints)
     .where(
       and(
+        appKind,
         eq(blueprints.id, blueprint.id),
         source ? stillOpenTo(by, source.id) : undefined
       )
@@ -840,6 +870,7 @@ export const installBuiltinBlueprint = async (
           })
           .where(
             and(
+              builtinKind,
               eq(blueprints.id, id),
               sql`(${blueprints.name} IS NOT ${name} OR ${blueprints.description} IS NOT ${description} OR ${blueprints.tree} IS NOT ${tree.tree} OR ${blueprints.definition} IS NOT ${definition.text} OR ${blueprints.permissions} IS NOT ${JSON.stringify(declared)} OR ${blueprints.workflows} IS NOT ${JSON.stringify(shipped)})`
             )
@@ -885,7 +916,7 @@ export const unshippedBuiltins = async (
   const rows = await drizzle(env.DB)
     .select({ id: blueprints.id })
     .from(blueprints)
-    .where(isNull(blueprints.appId))
+    .where(builtinKind)
     .orderBy(asc(blueprints.id));
   return rows
     .filter(({ id }) => !shipped.includes(id))
@@ -915,9 +946,7 @@ export const removeBuiltinBlueprint = async (
 ): Promise<void> => {
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [
-    db
-      .delete(blueprints)
-      .where(and(eq(blueprints.id, id), isNull(blueprints.appId))),
+    db.delete(blueprints).where(and(builtinKind, eq(blueprints.id, id))),
     outboxedIfChanged(
       db,
       installEntry("blueprint.removed", id, { release: compilerVersion })
