@@ -2520,7 +2520,7 @@ describe("Chat's start", () => {
     await pasteFile("roof.png", "image/png");
     await pasteFile("costs.csv");
     const inWords = [
-      ...box().querySelectorAll('[data-token-type="attachment"]'),
+      ...box().querySelectorAll('[data-slot="token-input-host"]'),
     ].map((token) => token.textContent);
     const over = cards();
     await press(buttonNamed("Remove costs.csv"));

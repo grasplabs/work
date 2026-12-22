@@ -2153,17 +2153,18 @@ describe("a chat's own page", () => {
       }
     );
     await settled();
-    // A file alone is no question: Stop still stands in Send's place.
-    await act(async () => {
-      seen.chat?.composer.onAttach?.([new File(["a,b"], "rows.csv")]);
-      await Promise.resolve();
-    });
-    await settled();
     const stoppable = offered();
     act(() => {
       buttonLabelled("Stop")?.click();
     });
     await settled();
+    // A file over the box is a question without words: Send takes Stop's place.
+    await act(async () => {
+      seen.chat?.composer.onAttach?.([new File(["a,b"], "rows.csv")]);
+      await Promise.resolve();
+    });
+    await settled();
+    const withFile = offered();
     // Core stops the answer and keeps what was queued, not answered.
     await act(async () => {
       update?.({
@@ -2198,12 +2199,14 @@ describe("a chat's own page", () => {
 
     expect({
       stoppable,
+      withFile,
       asked,
       kept: kept?.textContent.endsWith("Not answered"),
       box: box()?.textContent,
       files: seen.chat?.composer.files.map(({ name }) => name),
     }).toStrictEqual({
       stoppable: { stop: true, send: false, working: true },
+      withFile: { stop: false, send: true, working: false },
       asked: ["cancel chat-a"],
       kept: true,
       box: "",
