@@ -5621,7 +5621,7 @@ msgstr "Etwas ändern"
 msgid "Change something about the plan"
 msgstr "Etwas am Plan ändern"
 
-#: src/settings/stephen-settings.tsx
+#: src/settings/stephen-audience.tsx
 msgid "Change the company's"
 msgstr "Das des Unternehmens ändern"
 
@@ -5634,7 +5634,7 @@ msgstr "Den Link /{link} ändern"
 msgid "Change the logo"
 msgstr "Logo ändern"
 
-#: src/settings/stephen-settings.tsx
+#: src/settings/stephen-audience.tsx
 msgid "Change their own"
 msgstr "Das Eigene ändern"
 
@@ -11713,7 +11713,7 @@ msgstr "Zugriff des Grasp-Supports"
 msgid "Grasp tries again every 15 minutes. If it keeps failing, contact Grasp support."
 msgstr "Grasp versucht es alle 15 Minuten erneut. Wenn es weiter fehlschlägt, wenden Sie sich an den Grasp-Support."
 
-#: src/agents/agents-off.tsx
+#: src/settings/stephen-settings.tsx
 msgid "Grasp uses these in every chat and Teams."
 msgstr "Grasp nutzt dies in jedem Chat und Teams."
 
@@ -18786,7 +18786,7 @@ msgstr "Lieber schreiben? Hier klicken."
 msgid "Raw score"
 msgstr "Rohpunktzahl"
 
-#: src/settings/stephen-settings.tsx
+#: src/settings/stephen-audience.tsx
 msgid "Reach others"
 msgstr "Andere erreichen"
 
@@ -18912,7 +18912,7 @@ msgctxt "what Grasp may do"
 msgid "Read only"
 msgstr "Nur lesen"
 
-#: src/settings/stephen-settings.tsx
+#: src/settings/stephen-audience.tsx
 msgid "Read others' words"
 msgstr "Worte anderer lesen"
 
@@ -18940,7 +18940,7 @@ msgstr "Team-Boards lesen und darauf Diagramme und Dokumente erstellen"
 msgid "Read the Brain's report"
 msgstr "Den Bericht des Brain gelesen"
 
-#: src/settings/stephen-settings.tsx
+#: src/settings/stephen-audience.tsx
 msgid "Read the company's"
 msgstr "Das des Unternehmens lesen"
 
@@ -18976,7 +18976,7 @@ msgstr "Die Personen der Organisation für das Startformular eines Workflows gel
 msgid "Read the payload of a webhook event"
 msgstr "Hat die Nutzdaten eines Webhook-Ereignisses gelesen"
 
-#: src/settings/stephen-settings.tsx
+#: src/settings/stephen-audience.tsx
 msgid "Read their own"
 msgstr "Das Eigene lesen"
 
@@ -22983,6 +22983,10 @@ msgstr "Schritt für Schritt"
 #: src/workflows/step-inspector.tsx
 msgid "Step ID"
 msgstr "Schritt-ID"
+
+#: src/settings/sections.ts
+msgid "Stephen"
+msgstr "Stephen"
 
 #: src/workflows/ask-stephen.tsx
 msgid "Stephen can offer it in Microsoft Teams to anyone who may start it. It starts only when they press Start, and runs as them."
@@ -30444,12 +30448,12 @@ msgid "Your company hasn't turned on sending mail from Grasp."
 msgstr "Ihr Unternehmen hat das Senden von Mails aus Grasp nicht eingeschaltet."
 
 #: src/error-words.ts
-msgid "Your company hasn't turned on the kind of access this tool needs, so it can't be allowed yet. An admin can turn it on under Agents, on the company's first agent's page, under Access."
-msgstr "Ihr Unternehmen hat die Art von Zugriff, die dieses Tool braucht, nicht eingeschaltet, deshalb kann es noch nicht erlaubt werden. Ein Admin kann sie unter Agenten einschalten, auf der Seite des ersten Agenten des Unternehmens, unter Zugriff."
+msgid "Your company hasn't turned on the kind of access this tool needs, so it can't be allowed yet. An admin can turn it on in Settings › Stephen."
+msgstr "Ihr Unternehmen hat den Zugriff, den dieses Tool benötigt, nicht aktiviert. Deshalb kann das Tool noch nicht zugelassen werden. Ein Admin kann den Zugriff unter Einstellungen › Stephen aktivieren."
 
 #: src/error-words.ts
-msgid "Your company hasn't turned on this kind of action, so it wasn't done. An admin can turn it on under Agents, on the company's first agent's page, under Access."
-msgstr "Ihr Unternehmen hat diese Art von Aktion nicht eingeschaltet, deshalb wurde sie nicht ausgeführt. Ein Admin kann sie unter Agenten einschalten, auf der Seite des ersten Agenten des Unternehmens, unter Zugriff."
+msgid "Your company hasn't turned on this kind of action, so it wasn't done. An admin can turn it on in Settings › Stephen."
+msgstr "Ihr Unternehmen hat diese Art von Aktion nicht aktiviert. Die Aktion wurde daher nicht ausgeführt. Ein Admin kann sie unter Einstellungen › Stephen aktivieren."
 
 #: src/error-words.ts
 msgid "Your company needs at least one admin. Make someone else an admin first."

@@ -8,6 +8,7 @@ import type {
   ToolClassAudience,
   ToolClassSetting,
 } from "@grasp-os/shared/connect";
+import { roleErrors } from "@grasp-os/shared/roles";
 import type {
   PlaceAudience,
   StephenReach,
@@ -18,6 +19,7 @@ import { I18nProvider } from "@lingui/react";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
@@ -26,8 +28,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { useAgentChange } from "../agents/use-agent-change.ts";
-import { StephenSettings } from "./stephen-settings.tsx";
+import { Route } from "../routes/_shell.settings.stephen.tsx";
 
 // Settings › Stephen against core's connections API as the page reaches it
 // over RPC (the boundary from the web app), faked: it keeps what an admin
@@ -112,50 +113,55 @@ const fakeConnections = () => {
 
 let root: Root | undefined;
 
-/** The page on the settings its route read, and his week where it could be read. */
-const Page = ({
-  data,
-  week,
-}: {
-  data: { reach: StephenReach; classes: ToolClassSetting[] };
-  week: StephenWeek | null;
-}) => {
-  const { busy, change } = useAgentChange();
-  return (
-    <StephenSettings
-      can={!busy}
-      change={change}
-      classes={data.classes}
-      reach={data.reach}
-      week={week}
-    />
-  );
-};
-
-/** The page on what `connections` holds, and on `week`: null where it couldn't be read. */
+/** Read through the admin route. Either optional read can fail on its own. */
 const shown = async (
   connections: ReturnType<typeof fakeConnections>["connections"],
-  week: StephenWeek | null = null
+  week: StephenWeek | null = null,
+  workflows: { id: string; name: string }[] | null = []
 ): Promise<void> => {
+  const session = {
+    connections,
+    stephenRequests: {
+      week: async () => {
+        await Promise.resolve();
+        if (week === null) {
+          throw new Error("Usage unavailable.");
+        }
+        return week;
+      },
+    },
+    workflowResources: {
+      askableWorkflows: async () => {
+        await Promise.resolve();
+        if (workflows === null) {
+          throw new Error("Workflows unavailable.");
+        }
+        return workflows;
+      },
+    },
+  };
   const core = {
     withSession: async <T,>(
-      action: (session: { connections: typeof connections }) => Promise<T>
-    ): Promise<T> => await action({ connections }),
+      action: (api: typeof session) => Promise<T>
+    ): Promise<T> => await action(session),
   };
-  const load = async (): Promise<{
-    reach: StephenReach;
-    classes: ToolClassSetting[];
-  }> => ({
-    reach: await connections.stephenReach(),
-    classes: await connections.toolClasses(),
+  const top = createRootRoute();
+  const shell = createRoute({
+    getParentRoute: () => top,
+    id: "_shell",
+    beforeLoad: () => ({ identity: { role: "admin" } }),
   });
-  const rootRoute = createRootRoute({
-    loader: load,
-    component: () => <Page data={rootRoute.useLoaderData()} week={week} />,
-  });
+  const pageAt = {
+    id: "/settings/stephen",
+    path: "/settings/stephen",
+    getParentRoute: () => shell,
+  };
+  // SAFETY: a place in the tree, as routeTree.gen.ts gives each route.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const page = Route.update(pageAt as Parameters<typeof Route.update>[0]);
   const router = createRouter({
-    routeTree: rootRoute,
-    history: createMemoryHistory(),
+    routeTree: top.addChildren([shell.addChildren([page])]),
+    history: createMemoryHistory({ initialEntries: ["/settings/stephen"] }),
     context: { core },
   });
   const host = document.createElement("div");
@@ -290,7 +296,7 @@ const weekOf = (packs: StephenWeek["packs"]): StephenWeek => ({
 
 /** What the Apps list says on `week`, the page then taken down. */
 const appsSaid = async (week: StephenWeek | null): Promise<string> => {
-  await shown(fakeConnections().connections, week);
+  await shown(fakeConnections().connections, week, null);
   const apps = document.querySelector('[aria-label="Apps"]');
   const said = apps === null ? "" : wordsOf(apps);
   act(() => {
@@ -308,6 +314,70 @@ describe("Settings › Stephen", () => {
     });
     root = undefined;
     document.body.innerHTML = "";
+  });
+
+  it("shows the refusal when core no longer allows the admin to read his settings", async () => {
+    const { connections } = fakeConnections();
+    connections.stephenReach = async () => {
+      await Promise.resolve();
+      throw roleErrors.create("role.forbidden");
+    };
+    await shown(connections);
+    expect(document.body.textContent).toContain(
+      "You don't have permission to do this."
+    );
+  });
+
+  it("shows his places and links to workflows even when usage is unavailable", async () => {
+    await shown(fakeConnections().connections, null, [
+      { id: "invoices", name: "Check invoices" },
+    ]);
+    expect(document.querySelector("[role=note]")?.textContent).toBe(
+      "Grasp uses these in every chat and Teams."
+    );
+    expect(document.body.textContent).toContain("Where people reach him");
+    expect(document.body.textContent).toContain("Grasp's chat");
+    expect(
+      document.querySelector('a[href="/workflows/invoices"]')?.textContent
+    ).toBe("Check invoices");
+  });
+
+  it("shows a refused Teams change only inside the open sheet", async () => {
+    const { connections } = fakeConnections();
+    connections.setStephenPlace = async () => {
+      await Promise.resolve();
+      throw new Error("Cannot change Teams.");
+    };
+    await shown(connections);
+    await press(button("Microsoft Teams"));
+    await choose(choice("Who reaches him in Microsoft Teams"), "Nobody yet");
+    expect(
+      document.querySelector("[data-slot=sheet-body]")?.textContent
+    ).toContain("Cannot change Teams.");
+    expect(
+      document.body.textContent.split("Cannot change Teams.")
+    ).toHaveLength(2);
+  });
+
+  it("disables changes while saving and shows a refusal on the page", async () => {
+    const { connections } = fakeConnections();
+    const save = Promise.withResolvers<never>();
+    connections.setStephenReach = async () => {
+      await save.promise;
+    };
+    await shown(connections);
+    await choose(choice("Who can talk to him"), "Nobody yet");
+    const disabled = ":disabled, [aria-disabled=true]";
+    const pending = toggle("Stephen outside Grasp").matches(disabled);
+    await act(async () => {
+      save.reject(new Error("Could not change access."));
+      await Promise.resolve();
+    });
+    expect(pending).toBeTruthy();
+    expect(document.querySelector("[role=alert]")?.textContent).toContain(
+      "Could not change access."
+    );
+    expect(toggle("Stephen outside Grasp").matches(disabled)).toBeFalsy();
   });
 
   it("lets an admin say who can talk to him, pause him after asking, and narrow who reaches him in Teams and whether he acts there", async () => {

@@ -2223,7 +2223,6 @@ describe("the Connectors pages, back from a sign-in", () => {
       lines,
       member,
       admin,
-      // The first agent's Access, which every company has from the start.
       to,
       nothingToAllow: notes(),
     }).toStrictEqual({
@@ -2238,7 +2237,7 @@ describe("the Connectors pages, back from a sign-in", () => {
         "Some tools aren't available yet: your company hasn't turned on the kind of access they need.",
       admin:
         "Some tools aren't available yet: your company hasn't turned on the kind of access they need.Turn on access",
-      to: "/agents/organization?tab=access",
+      to: "/settings/stephen",
       nothingToAllow: [
         "Some tools aren't available yet: your company hasn't turned on the kind of access they need.",
       ],
