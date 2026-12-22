@@ -12,6 +12,7 @@ import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { signedInApi } from "./sign-in.ts";
+import { setup } from "./teammate-review.ts";
 
 // `tools.buildBlueprints` in a chat's code: the blueprints a plan's App may
 // start from (`proposePlan`), as its person may start from them. The
@@ -53,6 +54,17 @@ const setUp = async (
     signedInApi(idp, "builder"),
   ]);
   const person = await signedInApi(idp, "builder");
+  // Visible to this builder in Company, never an App their agent can build.
+  const { teammateId, generation } = await owner.api.teammates.create({
+    ...setup,
+    key: crypto.randomUUID(),
+  });
+  await owner.api.teammates.blueprints.mark({
+    teammateId,
+    generation,
+    description: "Writes answers to customer questions.",
+    playbook: "Ask before replying.",
+  });
   const { id: ledger } = await owner.api.apps.create({ name: "Ledger" });
   const version = await release(owner, ledger, {
     "src/routes/index.tsx":
