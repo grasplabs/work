@@ -10,7 +10,7 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useRouteContext } from "@tanstack/react-router";
+import { useNavigate, useRouteContext } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -35,7 +35,7 @@ import { ChatMoreMenu, useRenameChat } from "./chat-more.tsx";
 import { ChatTitleComing, useTitleStage } from "./chat-title.tsx";
 import { useFollowedChat } from "./chat-watch.ts";
 import { useGlobalChat } from "./global-chat.tsx";
-import { usePending } from "./pending-question.ts";
+import { useNotSent, useQuestions } from "./pending-question.ts";
 import { reading, readingStyles, threadTop } from "./reading.stylex.ts";
 
 // A chat as its own page (routes/_shell.chats.$chatId.tsx): its title in
@@ -145,6 +145,7 @@ export const ChatPage = ({
   title: string | undefined;
 }) => {
   const { identity } = useRouteContext({ from: "/_shell" });
+  const navigate = useNavigate();
   const page = useRef<HTMLDivElement>(null);
   const chat = useGlobalChat();
   const { words, sourceNames, retitle } = chat;
@@ -153,6 +154,7 @@ export const ChatPage = ({
   // Core has none of it any more (deleted since the page loaded, here or
   // elsewhere): not found, and never selected again.
   const { gone } = useFollowedChat(chatId);
+  const unsent = useNotSent(chatId).length > 0;
   useLayoutEffect(() => {
     setActiveChat(chatId, "chat");
   }, [chatId]);
@@ -167,7 +169,7 @@ export const ChatPage = ({
   // Opened by a question Chat's start sent, whose box went with that page:
   // the cursor goes on in this one, as T3 Code focuses a thread's box as
   // it opens. Never taken from where the person put it.
-  const arriving = usePending(chatId) !== undefined;
+  const arriving = useQuestions(chatId).length > 0;
   useEffect(() => {
     const focused = document.activeElement;
     if (ours && arriving && (focused === null || focused === document.body)) {
@@ -193,7 +195,8 @@ export const ChatPage = ({
   } = useRenameChat(chatId, retitle);
   // The rename where the name stands, opened by its own keys or the menu's Rename.
   const [renaming, setRenaming] = useState(false);
-  if (gone === true) {
+  // What wasn't sent in it can still be taken back, into a new chat.
+  if (gone === true && !unsent) {
     return <NotFound />;
   }
   return (
@@ -246,7 +249,20 @@ export const ChatPage = ({
         {ours ? (
           <>
             <ChatConversation
-              chat={chat}
+              chat={
+                gone === true
+                  ? {
+                      ...chat,
+                      notSent: {
+                        ...chat.notSent,
+                        onEdit: (question) => {
+                          chat.notSent.onEdit(question);
+                          void navigate({ to: "/", search: {} });
+                        },
+                      },
+                    }
+                  : chat
+              }
               compact={false}
               focusBox={() => {
                 boxOf(page.current)?.focus();
@@ -303,9 +319,12 @@ export const LoadedChatPage = ({
 }) => {
   const { t } = useLingui();
   const read = useAnswered(page);
-  if (read !== undefined && read.state !== "ready") {
+  // What wasn't sent in it shows whatever became of the chat.
+  const unsent = useNotSent(chatId).length > 0;
+  const title = read?.state === "ready" ? read.data.title : undefined;
+  if (read !== undefined && read.state !== "ready" && !unsent) {
     return <PageNotLoaded crumbs={[{ label: t`Chat` }]} page={read} />;
   }
   // Another chat is another page: nothing typed in one stays for the next.
-  return <ChatPage chatId={chatId} key={chatId} title={read?.data.title} />;
+  return <ChatPage chatId={chatId} key={chatId} title={title} />;
 };

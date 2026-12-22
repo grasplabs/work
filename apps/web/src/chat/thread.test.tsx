@@ -598,9 +598,11 @@ describe(ChatThread, () => {
         at: asked.at,
         queues: true,
         key: "key",
+        chatId: "chat",
+        userId: "ada",
+        told: { model: "openai/gpt-5" },
         asked: "",
         owner: "box",
-        restoreInBox: true,
         state: "sending",
       }
     );
@@ -1574,9 +1576,11 @@ describe(ChatThread, () => {
         at,
         queues: false,
         key: "key-1",
+        chatId: "chat",
+        userId: "ada",
+        told: { model: "openai/gpt-5" },
         asked: "",
         owner: "box",
-        restoreInBox: true,
         state: "sending",
       }
     );
@@ -1703,9 +1707,11 @@ describe(ChatThread, () => {
         at,
         queues: false,
         key: "key-1",
+        chatId: "chat",
+        userId: "ada",
+        told: { model: "openai/gpt-5" },
         asked: "",
         owner: "box",
-        restoreInBox: false,
         state: "sending",
       }
     );

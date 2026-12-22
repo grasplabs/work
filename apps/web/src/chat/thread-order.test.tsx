@@ -13,7 +13,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import type { PendingQuestion } from "./pending-question.ts";
+import type { PendingQuestion, UnsentQuestion } from "./pending-question.ts";
 import { ChatThread } from "./thread.tsx";
 
 // The thread's rows as a question is sent and answered: the question drawn
@@ -48,6 +48,9 @@ const answer = (id: number): ChatMessage => ({
 const key = "6f1c1f0e-1c2b-4b4e-9d6e-0a7c4d3e2b1a";
 
 const sent: PendingQuestion = {
+  chatId: "chat",
+  userId: "ada",
+  told: { model: "openai/gpt-5" },
   text: "Question 3",
   mentions: [],
   files: [],
@@ -56,9 +59,13 @@ const sent: PendingQuestion = {
   key,
   asked: "",
   owner: "box",
-  restoreInBox: true,
   state: "sent",
 };
+
+const notSent = (asked: PendingQuestion): UnsentQuestion => ({
+  ...asked,
+  state: { why: "Refused.", mayPass: true },
+});
 
 const writing: ChatPartial = {
   text: "Ans",
@@ -72,6 +79,9 @@ interface Shown {
   pending: PendingQuestion | undefined;
   partial: ChatPartial | null;
   running: boolean;
+  unsent?: readonly UnsentQuestion[];
+  /** How many of `unsent` stand before `pending`, one of them sent again. */
+  before?: number;
 }
 
 let shown: Shown = {
@@ -100,6 +110,17 @@ const Page = () => {
       messages={now.messages}
       onRetry={() => {
         // Not asked again here.
+      }}
+      notSent={{
+        questions: now.unsent ?? [],
+        before: now.before ?? 0,
+        busy: undefined,
+        onRetry: () => {
+          // Not sent again here.
+        },
+        onEdit: () => {
+          // Nor taken back.
+        },
       }}
       partial={now.partial}
       pending={now.pending}
@@ -144,6 +165,12 @@ const rows = (): HTMLElement[] => [
   ...document.querySelectorAll<HTMLElement>('[role="log"] [data-message-id]'),
 ];
 
+/** The questions a person's turn has left without an answer, by their first word, in order. */
+const words = () =>
+  rows()
+    .map((row) => /First|Second|Withdrawn/u.exec(row.textContent)?.[0])
+    .filter((each) => each !== undefined);
+
 describe("the thread's rows as a question is sent and answered", () => {
   afterEach(() => {
     act(() => {
@@ -185,6 +212,50 @@ describe("the thread's rows as a question is sent and answered", () => {
       sameQuestion: true,
       sameAnswer: true,
       answer: true,
+    });
+  });
+
+  it("keeps a question queued as it was sent in the same row once core didn't take it", async () => {
+    const queued = { ...sent, queues: true };
+    await opened({
+      messages: [question(1)],
+      pending: queued,
+      partial: writing,
+      running: true,
+    });
+    const onItsWay = rows().at(-1)?.dataset.messageId;
+    await show({ pending: undefined, unsent: [notSent(queued)] });
+
+    expect(rows().at(-1)?.dataset.messageId).toBe(onItsWay);
+  });
+
+  it("keeps the questions core didn't take last, in the order they were sent, one of them sent again in its own place", async () => {
+    const first = notSent({ ...sent, key: "first", text: "First" });
+    const second = notSent({ ...sent, key: "second", text: "Second" });
+    const withdrawn: ChatMessage = {
+      id: 3,
+      role: "unanswered",
+      text: "Withdrawn",
+      at,
+    };
+    const messages = [question(1), answer(2), withdrawn];
+    await opened({
+      messages,
+      pending: undefined,
+      partial: null,
+      running: false,
+      unsent: [first, second],
+    });
+    const failed = words();
+    await show({
+      pending: { ...second, again: true, state: "sending" },
+      unsent: [first],
+      before: 1,
+    });
+
+    expect({ failed, again: words() }).toStrictEqual({
+      failed: ["Withdrawn", "First", "Second"],
+      again: ["Withdrawn", "First", "Second"],
     });
   });
 

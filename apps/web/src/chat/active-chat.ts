@@ -7,6 +7,7 @@ import { forgetPlans } from "./app-plan.ts";
 import { resetChatLayout } from "./chat-layout.ts";
 import { forgetKeptViews } from "./chat-watch.ts";
 import { forgetChatDraft } from "./drafts.ts";
+import { forgetChatQuestions } from "./pending-question.ts";
 
 // The person's open chats in this tab: `chat`, the one Grasp's chat
 // carries on from page to page (global-chat.tsx), so what is asked there
@@ -170,10 +171,11 @@ export const setActiveChat = (
  * Forgets chat `chatId` wherever the tab holds it open: in the person's
  * slot or a subject's, as after it was deleted, so the next question
  * there starts afresh (a subject's slot asks core for its chat again),
- * and what was typed and picked for it (drafts.ts).
+ * and what was typed and picked for it (drafts.ts) or not sent in it.
  */
 export const forgetChat = (chatId: string): void => {
   forgetChatDraft(chatId);
+  forgetChatQuestions(chatId);
   for (const slot of new Set<ChatSlot>([
     "chat",
     ...active.keys(),

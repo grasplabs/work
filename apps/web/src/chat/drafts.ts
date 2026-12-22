@@ -36,7 +36,8 @@ export const draftKeyOf = (
   slot: string
 ) => `${prefix}${userId}.${chatId ?? `new.${slot}`}`;
 
-const isMention = (value: unknown): value is BoxMention =>
+/** Whether `value`, read from storage, is something a question names. */
+export const isMention = (value: unknown): value is BoxMention =>
   typeof value === "object" &&
   value !== null &&
   ["kind", "id", "label", "trigger"].every(

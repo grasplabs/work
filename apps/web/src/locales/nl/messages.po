@@ -2155,6 +2155,10 @@ msgstr "**Jij:**"
 msgid "<0>{label}</0>: {held}"
 msgstr "<0>{label}</0>: {held}"
 
+#: src/chat/thread.tsx
+msgid "<0>Not sent.</0> {why}"
+msgstr "<0>Niet verstuurd.</0> {why}"
+
 #: src/brain/opportunities-page.tsx
 msgctxt "short weekly time saving on an opportunity row"
 msgid "<1 hr/wk"
@@ -9091,6 +9095,7 @@ msgstr "Eerdere berichten zijn niet geladen. Probeer het opnieuw"
 #: src/apps/app-tiles.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
+#: src/chat/thread.tsx
 msgid "Edit"
 msgstr "Bewerken"
 
@@ -11234,6 +11239,10 @@ msgstr "Grasp kan zoeken en lezen, maar nooit iets versturen, aanmaken of bewerk
 msgid "Grasp can search and read, never send, create, or edit anything."
 msgstr "Grasp kan zoeken en lezen, maar nooit iets versturen, aanmaken of bewerken."
 
+#: src/chat/why-not-sent.ts
+msgid "Grasp can't be reached right now."
+msgstr "Grasp is nu niet bereikbaar."
+
 #: src/core-dropped-error.ts
 #: src/core.ts
 #: src/home/use-home-rewrite.ts
@@ -11381,6 +11390,10 @@ msgstr "Grasp kon deze codepakketten net niet controleren op schadelijke code. P
 msgid "Grasp couldn't check this account just now, so nothing changed. Try again in a moment."
 msgstr "Grasp kon dit account nu niet controleren, dus er is niets gewijzigd. Probeer het zo opnieuw."
 
+#: src/chat/why-not-sent.ts
+msgid "Grasp couldn't check this chat just now."
+msgstr "Grasp kon deze chat nu niet controleren."
+
 #: src/error-words.ts
 msgid "Grasp couldn't check this chat just now. Try again in a moment."
 msgstr "Grasp kon deze chat nu niet controleren. Probeer het zo opnieuw."
@@ -11404,6 +11417,10 @@ msgstr "Grasp kon je wijzigingen niet helemaal controleren. Probeer het zo opnie
 #: src/sign-in-errors.ts
 msgid "Grasp couldn't finish signing you in with your company's account. Sign in again, and contact Grasp support if it keeps happening."
 msgstr "Grasp kon het inloggen met het account van je bedrijf niet afronden. Log opnieuw in, en neem contact op met Grasp-support als het blijft gebeuren."
+
+#: src/chat/why-not-sent.ts
+msgid "Grasp couldn't get an answer from the AI model."
+msgstr "Grasp kon geen antwoord van het AI-model krijgen."
 
 #: src/error-words.ts
 msgid "Grasp couldn't get an answer from the AI model. Try again."
@@ -11526,6 +11543,10 @@ msgstr "Grasp is het aan het bouwen. Dit duurt een minuut of twee."
 msgid "Grasp is busy for a moment. Your interview opens by itself shortly."
 msgstr "Grasp heeft het even druk. Je interview opent zo vanzelf."
 
+#: src/chat/why-not-sent.ts
+msgid "Grasp is getting too many requests."
+msgstr "Grasp krijgt te veel verzoeken."
+
 #: src/onboarding/waiting-for-go.tsx
 msgid "Grasp is now processing your team’s interviews as they come in. Grasp will let you know when you can start using it."
 msgstr "Grasp verwerkt nu de interviews van je team zodra ze binnenkomen. Grasp laat je weten wanneer je ermee aan de slag kunt."
@@ -11557,6 +11578,10 @@ msgstr "Grasp werkt er nog aan."
 #: src/drafts/publish-popover.tsx
 msgid "Grasp is still working on it…"
 msgstr "Grasp is er nog mee bezig…"
+
+#: src/chat/why-not-sent.ts
+msgid "Grasp is taking longer than usual."
+msgstr "Grasp doet er langer over dan normaal."
 
 #: src/core.ts
 #: src/load-from-core.tsx
@@ -16383,6 +16408,10 @@ msgstr "Niet verstuurd"
 #: src/home/home-page.tsx
 msgid "Not sent: {title}"
 msgstr "Niet verstuurd: {title}"
+
+#: src/chat/use-ask.ts
+msgid "Not sent. {why}"
+msgstr "Niet verstuurd. {why}"
 
 #: src/apps/resource-bindings.tsx
 msgid "Not served"
@@ -21664,6 +21693,7 @@ msgstr "Stuur je team eerst dit bericht. Het team van Grasp kiest met jou de int
 msgid "Sending"
 msgstr "Bezig met sturen"
 
+#: src/chat/chat-body.tsx
 #: src/chat/starter-tip.tsx
 msgid "Sending a message…"
 msgstr "Bericht wordt verzonden…"
@@ -22732,6 +22762,7 @@ msgstr "Eerst iets oplossen"
 msgid "Something went wrong, so the answer stopped."
 msgstr "Er ging iets mis, dus het antwoord is gestopt."
 
+#: src/chat/why-not-sent.ts
 #: src/frame/page-states.tsx
 #: src/pages/frame-failure.tsx
 #: src/route-error-reason.ts
@@ -23177,6 +23208,10 @@ msgstr "Stephen"
 #: src/workflows/ask-stephen.tsx
 msgid "Stephen can offer it in Microsoft Teams to anyone who may start it. It starts only when they press Start, and runs as them."
 msgstr "Stephen kan hem in Microsoft Teams aanbieden aan iedereen die hem mag starten. Hij start pas als ze op Starten drukken, en draait namens hen."
+
+#: src/chat/why-not-sent.ts
+msgid "Stephen is still answering one of your conversations."
+msgstr "Stephen is nog bezig een van je gesprekken te beantwoorden."
 
 #: src/error-words.ts
 msgid "Stephen is still answering one of your conversations. Try again in a moment."
@@ -24198,6 +24233,10 @@ msgstr "Het AI-model gaf een antwoord dat Grasp niet kon gebruiken. Probeer het 
 msgid "The AI model is busy right now. Try again in a few minutes, or ask an admin to check the spending limit if it keeps happening."
 msgstr "Het AI-model is nu even druk. Probeer het over een paar minuten opnieuw, of vraag een beheerder de uitgavenlimiet te controleren als het blijft gebeuren."
 
+#: src/chat/why-not-sent.ts
+msgid "The AI model is busy."
+msgstr "Het AI-model heeft het druk."
+
 #: src/error-words.ts
 msgid "The AI model is busy. Try again in a few minutes."
 msgstr "Het AI-model heeft het druk. Probeer het over een paar minuten opnieuw."
@@ -24206,6 +24245,10 @@ msgstr "Het AI-model heeft het druk. Probeer het over een paar minuten opnieuw."
 msgid "The AI model isn't responding, probably because of an outage. Try again later."
 msgstr "Het AI-model reageert niet, waarschijnlijk door een storing. Probeer het later opnieuw."
 
+#: src/chat/why-not-sent.ts
+msgid "The AI model isn't responding."
+msgstr "Het AI-model reageert niet."
+
 #: src/error-words.ts
 msgid "The AI model isn't responding. Try again in a moment."
 msgstr "Het AI-model reageert niet. Probeer het zo nog eens."
@@ -24213,6 +24256,10 @@ msgstr "Het AI-model reageert niet. Probeer het zo nog eens."
 #: src/error-words.ts
 msgid "The AI model refused this request. Change what's asked, or tell an admin if it keeps happening."
 msgstr "Het AI-model heeft dit verzoek geweigerd. Pas aan wat er gevraagd wordt, of laat het een beheerder weten als het blijft gebeuren."
+
+#: src/chat/why-not-sent.ts
+msgid "The AI model took too long to answer."
+msgstr "Het AI-model deed er te lang over om te antwoorden."
 
 #: src/error-words.ts
 msgid "The AI model took too long to answer. Try again."
@@ -24660,6 +24707,10 @@ msgstr "het veld zonder naam"
 #: src/pages/page-saves.ts
 msgid "The file wasn't saved. Try again."
 msgstr "Het bestand is niet opgeslagen. Probeer het opnieuw."
+
+#: src/chat/why-not-sent.ts
+msgid "The file's text couldn't be read just now."
+msgstr "De tekst van het bestand kon nu niet worden gelezen."
 
 #: src/error-words.ts
 msgid "The file's text couldn't be read just now. Attach it again in a moment."
@@ -26688,6 +26739,10 @@ msgstr "Deze tekst is te lang voor het Brain. Splits hem op in kleinere delen."
 #: src/error-words.ts
 msgid "This took too long and was stopped. Some changes may already be saved."
 msgstr "Dit duurde te lang en is gestopt. Sommige wijzigingen zijn misschien al opgeslagen."
+
+#: src/chat/why-not-sent.ts
+msgid "This took too long to reach Grasp."
+msgstr "Dit deed er te lang over om Grasp te bereiken."
 
 #: src/error-words.ts
 msgid "This took too long to reach Grasp. Check your internet connection and try again."
@@ -30402,6 +30457,10 @@ msgstr "Je hebt over je eigen werk gepraat."
 msgid "You talked with Stephen already. There is nothing to remind you of."
 msgstr "Je hebt al met Stephen gepraat. Er is niets om je aan te herinneren."
 
+#: src/chat/why-not-sent.ts
+msgid "You were signed out."
+msgstr "Je was uitgelogd."
+
 #: src/error-words.ts
 msgid "You withdrew from this interview. Nothing more is taken from it."
 msgstr "Je hebt je teruggetrokken uit dit interview. Er wordt niets meer uit gebruikt."
@@ -30718,6 +30777,10 @@ msgstr "De aanmelding van je bedrijf legt dit vast, zoals elke aanmelding."
 #: src/agents/new-agent-steps.tsx
 msgid "Your connections"
 msgstr "Je koppelingen"
+
+#: src/chat/why-not-sent.ts
+msgid "Your conversations are being deleted."
+msgstr "Je gesprekken worden verwijderd."
 
 #: src/error-words.ts
 msgid "Your conversations are being deleted. If any remain, try again in a moment."

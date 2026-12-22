@@ -48,7 +48,7 @@ import { closeChat } from "./chat-layout.ts";
 import { useChatScope } from "./chat-scope.ts";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
 import { newAppSlot, slotOf } from "./chat-subject.ts";
-import { useOlder } from "./chat-watch.ts";
+import { useFollowedChat, useOlder } from "./chat-watch.ts";
 import { boxOff, showsThinking } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
 import type { ChatView } from "./follow-chat.ts";
@@ -56,7 +56,8 @@ import { askOfferOf } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
 import { pendingCard } from "./make-card.tsx";
 import { unavailableText } from "./models-unavailable.tsx";
-import { shownPending, usePending } from "./pending-question.ts";
+import { isUnsent, taken, useQuestions } from "./pending-question.ts";
+import type { UnsentQuestion } from "./pending-question.ts";
 import { quoteOf, withQuote } from "./quote.ts";
 import { reading, readingStyles } from "./reading.stylex.ts";
 import { ChatSources } from "./sources.tsx";
@@ -447,6 +448,57 @@ const useThreadPlan = ({
 };
 
 /**
+ * What the person asked here that core has no copy of yet, drawn at once:
+ * the question on its way, and those core didn't take, with what each can
+ * do; and one of them, if there is any (`asked`). One whose answer was lost
+ * may have reached core all the same, whose copy then stands in its place.
+ */
+const useOwnAsked = (
+  { chatId, view, composer, asked, notSent: can }: GlobalChat,
+  focusBox: () => void
+) => {
+  const { t } = useLingui();
+  const { gone } = useFollowedChat(chatId);
+  const own = useQuestions(chatId).filter(
+    (question) => !taken(question, view.messages, view.queued)
+  );
+  const pending = own.findLast((question) => !isUnsent(question));
+  // The line goes as it is pressed: the person is taken to the box, over
+  // questions that wait for them too.
+  const toBox = (): void => {
+    asked();
+    requestAnimationFrame(focusBox);
+  };
+  return {
+    pending,
+    notSent: {
+      questions: own.filter(isUnsent),
+      // One sent again keeps its place among them; a new one goes before
+      // them, where core's copy of it will stand.
+      before:
+        pending?.again === true
+          ? own.slice(0, own.indexOf(pending)).filter(isUnsent).length
+          : 0,
+      busy: composer.busy ? t`Sending a message…` : undefined,
+      // Nothing goes to a chat core has no more.
+      onRetry:
+        gone === true
+          ? undefined
+          : (question: UnsentQuestion) => {
+              if (can.onRetry(question)) {
+                toBox();
+              }
+            },
+      onEdit: (question: UnsentQuestion) => {
+        can.onEdit(question);
+        toBox();
+      },
+    },
+    asked: own[0],
+  };
+};
+
+/**
  * The conversation, or what to ask before there is one; `focusBox` takes
  * the person to the box. One chat a mount: its caller keys it by chat, so
  * each chat opens afresh.
@@ -487,8 +539,7 @@ export const ChatConversation = ({
   const opening = useMarkRead(chatId, view, seen);
   // Its earlier messages, read as the person scrolls back to them.
   const older = useOlder(chatId);
-  // The question on its way here, drawn at once.
-  const pending = shownPending(usePending(chatId), view.messages, view.queued);
+  const { pending, notSent, asked } = useOwnAsked(chat, focusBox);
   // What waits for the person: its state here, whichever row of the thread
   // draws it (its last answer, or after it), so a move keeps every press.
   const forYou = useForYou(chat);
@@ -514,7 +565,7 @@ export const ChatConversation = ({
       </div>
     );
   }
-  if (chatId === undefined || (empty && pending === undefined)) {
+  if (chatId === undefined || (empty && asked === undefined)) {
     // Before anything is asked the chat is empty: the box at its foot is
     // enough, under the page's greeting, if it has one.
     return (
@@ -535,12 +586,13 @@ export const ChatConversation = ({
       <ChatThread
         chatId={chatId}
         compact={compact}
-        loaded={view.loaded || failure !== undefined || pending !== undefined}
+        loaded={view.loaded || failure !== undefined || asked !== undefined}
         messages={view.messages}
         openedUnread={opening.unread}
         unreadOpen={opening.unreadOpen}
         older={older}
         pending={pending}
+        notSent={notSent}
         // Ask again goes as its answer is drawn anew: the person is taken
         // to the box, not left on the page. Not while a change waits.
         onRetry={whileAsked(view, () => {
