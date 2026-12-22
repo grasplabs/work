@@ -359,7 +359,7 @@ export const tools = {
       readOnly: true,
       reach: "company",
       args: {
-        id: v.string().segment(),
+        id: v.number().integer(),
       },
       returns: schema,
       handler: http.get("/v1/costcenter/{id}"),
@@ -402,7 +402,7 @@ export const tools = {
       readOnly: true,
       reach: "company",
       args: {
-        id: v.string().segment(),
+        id: v.number().integer(),
       },
       returns: schema,
       handler: http.get("/v1/ledger/{id}"),
@@ -418,7 +418,7 @@ export const tools = {
         costCenterId: v.number().integer().optional(),
         from: v.string().date().optional(),
         to: v.string().date().optional(),
-        id: v.string().segment(),
+        id: v.number().integer(),
       },
       returns: schema,
       handler: http.get("/v1/ledger/{id}/balance", { query: ["costCenterId","from","to"] }),
@@ -446,7 +446,7 @@ export const tools = {
       readOnly: true,
       reach: "company",
       args: {
-        id: v.string().segment(),
+        id: v.number().integer(),
       },
       returns: schema,
       handler: http.get("/v1/member/{id}"),
@@ -496,7 +496,7 @@ export const tools = {
       readOnly: true,
       reach: "company",
       args: {
-        id: v.string().segment(),
+        id: v.number().integer(),
       },
       returns: schema,
       handler: http.get("/v1/mutation/{id}"),
@@ -536,7 +536,7 @@ export const tools = {
       readOnly: true,
       reach: "company",
       args: {
-        id: v.string().segment(),
+        id: v.number().integer(),
       },
       returns: schema,
       handler: http.get("/v1/product/{id}"),
@@ -549,7 +549,7 @@ export const tools = {
       readOnly: true,
       reach: "company",
       args: {
-        id: v.string().segment(),
+        id: v.number().integer(),
       },
       returns: schema,
       handler: http.get("/v1/relation/{id}"),

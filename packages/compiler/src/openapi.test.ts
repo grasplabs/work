@@ -258,6 +258,16 @@ const schemeSigningIn = async (scheme: unknown, scopes: string[] = []) => {
   return spec.auth;
 };
 
+/** How many tools a one-operation spec makes under `security`, and what it skips. */
+const skippedFor = async (security: unknown[], scheme: string) => {
+  const spec = await readSpec(
+    specText(operation("List things", "/things", { security })),
+    url,
+    { scheme }
+  );
+  return { tools: spec.operations.length, skipped: spec.skipped };
+};
+
 describe("a spec as tools", () => {
   it("makes one tool per operation, named from its route", async () => {
     const spec = await readSpec(specText(pipedrivePaths), url);
@@ -509,8 +519,8 @@ describe("a spec as tools", () => {
     );
   });
 
-  it("takes a parameter that may be a number or text as text, in a path or a query", async () => {
-    const numberOrText = {
+  it("takes a number-or-string parameter as the whole number its integer format makes it, else as text, and leaves any other union as it is", async () => {
+    const wholeOrText = {
       type: ["integer", "string"],
       pattern: "^-?(?:0|[1-9]\\d*)$",
       format: "int32",
@@ -518,28 +528,45 @@ describe("a spec as tools", () => {
     const text = specText(
       operation("Things", "/things/{id}", {
         parameters: [
-          { name: "id", in: "path", required: true, schema: numberOrText },
-          { name: "parentId", in: "query", schema: numberOrText },
+          { name: "id", in: "path", required: true, schema: wholeOrText },
+          { name: "parentId", in: "query", schema: wholeOrText },
+          { name: "code", in: "query", schema: { type: ["number", "string"] } },
           {
-            name: "either",
+            name: "nullable",
             in: "query",
-            schema: { type: ["integer", "string", "null"] },
+            schema: { type: ["integer", "string", "null"], format: "int64" },
+          },
+          {
+            name: "amount",
+            in: "query",
+            schema: { type: ["integer", "number"] },
+          },
+          {
+            name: "size",
+            in: "query",
+            schema: { oneOf: [{ type: "integer" }, { type: "number" }] },
           },
         ],
         responses: ok({ type: "object", properties: {} }),
       })
     );
-    const spec = await readSpec(text, url);
+    const [spec, { source }] = await Promise.all([
+      readSpec(text, url),
+      generateConnector(text, url),
+    ]);
     const args = spec.operations[0]?.args;
     expect({
       fields: args?.kind === "object" ? args.fields : undefined,
       skipped: spec.skipped,
+      written: source.includes("id: v.number().integer(),"),
     }).toStrictEqual({
       fields: {
-        id: v.string().segment().descriptor,
-        parentId: v.string().optional().descriptor,
+        id: v.number().integer().descriptor,
+        parentId: v.number().integer().optional().descriptor,
+        code: v.string().optional().descriptor,
       },
       skipped: [],
+      written: true,
     });
   });
 
@@ -562,6 +589,34 @@ describe("a spec as tools", () => {
       skipped: [],
       auth: { kind: "apiKey", header: "x-api-token" },
     });
+  });
+
+  it("still skips an operation that needs an OAuth 2.0 scope its sign-in doesn't declare, or two sign-ins at once", async () => {
+    expect([
+      await skippedFor([{ oauth2: ["things:everything"] }], "oauth2"),
+      await skippedFor([{ api_key: [], oauth2: [] }], "api_key"),
+    ]).toStrictEqual([
+      {
+        tools: 0,
+        skipped: [
+          {
+            method: "GET",
+            path: "/things",
+            reason: "It needs a scope its sign-in doesn't declare.",
+          },
+        ],
+      },
+      {
+        tools: 0,
+        skipped: [
+          {
+            method: "GET",
+            path: "/things",
+            reason: "It needs a sign-in the connector doesn't use.",
+          },
+        ],
+      },
+    ]);
   });
 
   it("signs in with the scheme the connector picks, and refuses one it can't", async () => {

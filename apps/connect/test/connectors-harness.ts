@@ -111,8 +111,10 @@ const loginConnectionOf = async (
     person,
     provider,
     scope: "shared",
+    // Letters and underscores alone, as a vendor's own pattern for a
+    // field (e-Boekhouden's `source`) may ask.
     fields: Object.fromEntries(
-      signIn.fields.map((field) => [field, `a-${field}`])
+      signIn.fields.map((field) => [field, `a_${field}`])
     ),
   });
   // Each tool its class makes no read (one the rules find reaching

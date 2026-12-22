@@ -10,9 +10,15 @@
 // Connect posts it to `/v1/session` for a session token that lasts as long
 // as the answer's `expiresIn` says, sent as a bearer token, and posts it
 // again once the session runs out. The vendor asks each session for a
-// `source` too, up to ten letters, digits, spaces or underscores, that
+// `source` too, 1 to 10 letters, digits, spaces or underscores, that
 // names the integration to its support: the name the person gives this
-// account, which is shown where the token never is.
+// account, which is shown where the token never is. It is the account's
+// ID too, so each administration needs a label of its own: a second
+// connection given the same label is that account, and its token
+// replaces the first's. A label outside the vendor's pattern is refused
+// at the vendor, as a sign-in it refused. A login field has no help text
+// in the connect form yet (its label is its name), so the form can't say
+// this before the person types it.
 //
 // The spec's server is the API's root, so the connector has no base path
 // (the generated `base` is empty). Lists page by `limit` (up to 2000, 100

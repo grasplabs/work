@@ -478,25 +478,33 @@ const holdsSegment = (descriptor: ValueDescriptor): boolean => {
   return ["string", "number", "enum"].includes(descriptor.kind);
 };
 
+/** The OpenAPI formats that make a number a whole one (Format Registry). */
+const integerFormats: ReadonlySet<string> = new Set(["int32", "int64"]);
+
 /**
- * A parameter that may be a number or a string (`type: [integer, string]`,
- * an integer also read from its text) as text: a path or a query carries
- * text either way, and text takes every value of both.
+ * A parameter that may be a number or a string (`type: [integer, string]`):
+ * the whole number it is where its `format` is an integer's (`int32`, as
+ * .NET writes an integer it also reads from its text), so no other text
+ * passes; otherwise text, which a path or a query carries either way and
+ * which takes every value of both. Any other union is left as it is.
  */
-const numberAsText = (
+const numberOrText = (
+  node: unknown,
   schema: Modifiable | undefined
 ): Modifiable | undefined => {
   const descriptor = schema?.descriptor;
-  return descriptor?.kind === "union" &&
-    !descriptor.nullable &&
-    descriptor.members.some((member) => member.kind === "number") &&
-    descriptor.members.every(
-      (member) =>
-        !member.nullable &&
-        (member.kind === "number" || member.kind === "string")
-    )
-    ? v.string()
-    : schema;
+  if (descriptor?.kind !== "union" || descriptor.nullable) {
+    return schema;
+  }
+  const kinds = new Set(
+    descriptor.members.map(({ kind, nullable }) => (nullable ? "" : kind))
+  );
+  if (kinds.size !== 2 || !kinds.has("number") || !kinds.has("string")) {
+    return schema;
+  }
+  return integerFormats.has(text(record(node).format) ?? "")
+    ? v.number().integer()
+    : v.string();
 };
 
 /**
@@ -523,7 +531,7 @@ const parameterOf = (
   if (where !== "path" && where !== "query") {
     return undefined;
   }
-  const read = numberAsText(schemaOf(node.schema, reading, 1));
+  const read = numberOrText(node.schema, schemaOf(node.schema, reading, 1));
   const schema = where === "path" ? pathTyped(read) : read;
   const descriptor = schema?.descriptor;
   if (schema === undefined || descriptor === undefined) {

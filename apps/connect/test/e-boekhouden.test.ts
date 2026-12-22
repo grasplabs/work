@@ -8,7 +8,14 @@ import { z } from "zod";
 import { connectionTokens } from "../src/db/schema.ts";
 import { maxEgressResponseBytes } from "../src/egress.ts";
 import { connectorCredentialFor } from "../src/tokens.ts";
-import { classesNow, outcome, someone } from "./connect.ts";
+import {
+  agentFor,
+  callAsIs,
+  choose,
+  classesNow,
+  outcome,
+  someone,
+} from "./connect.ts";
 import { egressProps } from "./connectors-harness.ts";
 import { fakeInternet, json } from "./internet.ts";
 import { callTool, outputOf, toolError } from "./tool-calls.ts";
@@ -35,6 +42,10 @@ import { callTool, outputOf, toolError } from "./tool-calls.ts";
 //      page larger than any read may take.
 // EB8  A tool writes, deletes or sends: an invoice made, a relation
 //      changed, a session ended.
+// EB9  A read by ID is given another path than its record's: a sibling
+//      route (`/v1/ledger/balances`), a dot segment, or an encoded slash.
+// EB10 A read the rules find reaching others (a filter by address)
+//      starts allowed, or runs as a Read.
 
 const apiHost = "api.e-boekhouden.nl";
 const sessionUrl = `https://${apiHost}/v1/session`;
@@ -124,9 +135,14 @@ const internet = fakeInternet(async (request, url) => {
 const connect = async ({
   person = someone("admin"),
   token = apiToken,
-}: { person?: ConnectionPerson; token?: string } = {}) => {
+  classes = classesNow.classes,
+}: {
+  person?: ConnectionPerson;
+  token?: string;
+  classes?: typeof classesNow.classes;
+} = {}) => {
   const { connectionId } = await exports.default.connectWithKey({
-    classes: classesNow.classes,
+    classes,
     person,
     provider: "e-boekhouden",
     scope: "shared",
@@ -170,10 +186,10 @@ describe("e-Boekhouden.nl", () => {
         category: "FIN",
       })
     );
-    const one = await outputOf(callTool(connection, "ledger.get", { id: "7" }));
+    const one = await outputOf(callTool(connection, "ledger.get", { id: 7 }));
     const balance = await outputOf(
       callTool(connection, "ledger.balance.GetBalance", {
-        id: "7",
+        id: 7,
         to: "2026-11-30",
       })
     );
@@ -390,6 +406,48 @@ describe("e-Boekhouden.nl", () => {
         "session.EndSession": "connect.action_not_found",
       },
       sent: [],
+    });
+  });
+
+  it("EB9: refuses a read by ID given anything but a whole number, and sends nothing for it", async () => {
+    const connection = await connect();
+    internet.sent.length = 0;
+    const ends = await Promise.all(
+      ["balances", "..", "7%2f..%2finvoice", "7"].map(
+        async (id) => await outcome(callTool(connection, "ledger.get", { id }))
+      )
+    );
+    expect({ ends: new Set(ends), sent: internet.sent }).toStrictEqual({
+      ends: new Set(["connect.action_failed"]),
+      sent: [],
+    });
+  });
+
+  it("EB10: starts the reads that filter by address off while the other reads start allowed, and refuses them as a Read", async () => {
+    const reachingOthers = ["member.GetMembers", "relation.GetRelations"];
+    const connection = await connect({
+      classes: ["read-own", "read-company", "reach-others"],
+    });
+    const asAgent = async (action: string) =>
+      await outcome(
+        callAsIs(agentFor(connection.person.userId), {
+          connectionId: connection.id,
+          action,
+          input: {},
+        })
+      );
+    const atFirst = await Promise.all(
+      [...reachingOthers, "ledger.GetLedgers"].map(asAgent)
+    );
+    await Promise.all(
+      reachingOthers.map(async (action) => {
+        await choose(connection.id, action, "read");
+      })
+    );
+    const asRead = await Promise.all(reachingOthers.map(asAgent));
+    expect({ atFirst, asRead }).toStrictEqual({
+      atFirst: ["connect.tool_off", "connect.tool_off", "ok"],
+      asRead: ["connect.tool_not_read_only", "connect.tool_not_read_only"],
     });
   });
 });
