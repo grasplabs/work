@@ -18,6 +18,7 @@ import type {
   ChatToolEvent,
   ChatWork,
 } from "@grasp-os/shared/chat";
+import { withoutFileReferences } from "@grasp-os/shared/chat";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { internalErrors } from "@grasp-os/shared/errors";
@@ -411,7 +412,10 @@ export interface ConversationSurface {
    * them as they read (chat-session.ts `#flush`).
    */
   replaced?: (ids: readonly number[]) => void;
-  /** The turn is under way, its asker told, as it starts, before pi has its question. */
+  /**
+   * The turn is under way, its asker told, as it starts, before pi has its
+   * question: `text`, without its references to files.
+   */
   turnStarted?: (
     text: string,
     listed: TurnListed,
@@ -3718,7 +3722,11 @@ export class AgentConversation {
       // Keep the seed title on a personal key. The automatic title goes
       // to the organization's small model and would disclose the question.
       if (asked.key.credential !== "personal") {
-        await this.#surface.turnStarted?.(parsed.data.text, listed, scope);
+        await this.#surface.turnStarted?.(
+          withoutFileReferences(parsed.data.text, files.length),
+          listed,
+          scope
+        );
       }
       const end = await this.run(
         {

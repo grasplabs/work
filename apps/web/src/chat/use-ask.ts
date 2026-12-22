@@ -5,6 +5,7 @@ import {
   chatFileTypeOf,
   chatPictureMaxBytes,
   seedTitleOf,
+  withoutFileReferences,
 } from "@grasp-os/shared/chat";
 import type {
   ChatMake,
@@ -114,6 +115,14 @@ const attachedFiles = new Map<
 
 /** Where each of the box's files went, by its ID in the box. */
 type Attached = typeof attachedFiles;
+
+/** What a new chat is first called: after its question's words, or of files alone the first one's name. */
+const firstTitleOf = (
+  question: string,
+  files: readonly PendingFile[]
+): string =>
+  seedTitleOf(withoutFileReferences(question, files.length)) ||
+  seedTitleOf(files[0]?.file.name ?? question);
 
 /**
  * Attaches the box's files `carried` to `chatId`, one at a time in the
@@ -622,7 +631,7 @@ export const useAsk = (
     keepRepair(source, key);
     const draftText = fromBox ? text : question;
     const { chatId: askedIn, start } = chatFor(chatId, before, key, {
-      title: seedTitleOf(question),
+      title: firstTitleOf(question, carried),
       ...purpose,
     });
     if (start !== undefined) {

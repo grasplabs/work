@@ -4,7 +4,6 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import type { AppOverview } from "@grasp-os/shared/apps";
 import { defaultBackdrop } from "@grasp-os/shared/backdrop";
 import type { BackdropKind } from "@grasp-os/shared/backdrop";
-import { seedTitleOf } from "@grasp-os/shared/chat";
 import type {
   ChatFile,
   ChatListUpdate,
@@ -958,7 +957,7 @@ describe("Chat's start", () => {
       person: bubble?.querySelector('[title="@Ruben"]')?.textContent,
     }).toStrictEqual({
       attached: [name],
-      title: seedTitleOf(question.text),
+      title: "Compare @Ruben please",
       person: "@Ruben",
     });
     expect(bubble?.textContent).toMatch(/^Compare .*Ruben please$/u);
@@ -2552,8 +2551,8 @@ describe("Chat's start", () => {
     if (sent === undefined) {
       throw new Error("Missing question");
     }
-    // Core starts auto-naming only when the title matches this exact seed.
-    expect(sent.start?.title).toBe(seedTitleOf(sent.text));
+    // Core starts auto-naming only when the title matches its own seed of these words.
+    expect(sent.start?.title).toBe("Compare with");
     expect({
       kept,
       inline,
@@ -2567,6 +2566,19 @@ describe("Chat's start", () => {
       attached: ["before.png", "after.png"],
       text: "Compare [Attachment 1] with [Attachment 2]",
     });
+  });
+
+  it("names a new chat of files alone after the first one", async () => {
+    const { questions } = await shown();
+    box().focus();
+    await pickFiles(
+      new File(["# Plan"], "plan.md", { type: "text/markdown" }),
+      new File(["Notes"], "notes.txt", { type: "text/plain" })
+    );
+    await press(submit());
+    await settled();
+
+    expect(questions[0]?.question.start?.title).toBe("plan.md");
   });
 
   it("appends dropped files to a blurred draft and deletes just the selected namesake", async () => {

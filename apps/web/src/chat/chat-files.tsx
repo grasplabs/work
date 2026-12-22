@@ -2,7 +2,7 @@ import {
   chatFileTypes,
   chatFileTypeOf,
   chatPictureTypes,
-  fileReference,
+  withoutFileReferences,
   isChatPictureType,
 } from "@grasp-os/shared/chat";
 import {
@@ -62,32 +62,11 @@ export const fileMediaType = (name: string): string | undefined => {
   return type === undefined ? pictureByName(name) : chatFileTypes[type];
 };
 
-/** Removing an inline chip must not join words or turn a mention into an email. */
-export const needsFileSpace = (before: string, after: string): boolean =>
-  /\S$/u.test(before) && /^\S/u.test(after);
-
-/** Strip one numbered reference per actual card. Leave unrelated bracketed text alone. */
+/** What a question's bubble says: its cards show its files. */
 export const bubbleText = (
   text: string,
   files: readonly CardFile[] = []
-): string => {
-  let words = text;
-  for (const index of files.keys()) {
-    const marker = fileReference(index);
-    const at = words.indexOf(marker);
-    if (at === -1) {
-      continue;
-    }
-    const before = words.slice(0, at);
-    const after = words.slice(at + marker.length);
-    const separator = needsFileSpace(before, after) ? " " : "";
-    words =
-      before.endsWith(" ") && after.startsWith(" ")
-        ? before + after.slice(1)
-        : before + separator + after;
-  }
-  return words === text ? text : words.trim();
-};
+): string => withoutFileReferences(text, files.length);
 
 /** A file as its card shows it. */
 export interface CardFile {

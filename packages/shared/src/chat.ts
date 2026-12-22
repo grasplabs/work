@@ -149,8 +149,10 @@ export const chatTitleSchema = z.string().trim().min(1).max(chatTitleMaxLength);
 const seedMaxLength = 80;
 
 /**
- * A new chat's first title, its seed: the start of its first question,
- * which the page names the chat with as it makes it. Core names it anew
+ * A new chat's first title, its seed: the start of its first question
+ * without its references to files (`withoutFileReferences`), which the page
+ * names the chat with as it makes it; of files alone, the first one's name,
+ * which core leaves as it is. Core names it anew
  * from that question in the background, only while it is still this
  * (core's chat-titles.ts), so the page and core must make the same seed,
  * and it must be the title the chat keeps of it:
@@ -420,6 +422,32 @@ export const chatFilePath = (chatId: string, fileId: string): string =>
 /** Number by position in the question, before core separates pictures from text files. */
 export const fileReference = (index: number): string =>
   `[Attachment ${index + 1}]`;
+
+/** Taking a file out of the words must not join them or turn a mention into an email. */
+export const needsFileSpace = (before: string, after: string): boolean =>
+  /\S$/u.test(before) && /^\S/u.test(after);
+
+/**
+ * A question's words without the reference to each of its `files` files, one
+ * for each: other bracketed text stays as it was written.
+ */
+export const withoutFileReferences = (text: string, files: number): string => {
+  let words = text;
+  for (let index = 0; index < files; index += 1) {
+    const marker = fileReference(index);
+    const at = words.indexOf(marker);
+    if (at !== -1) {
+      const before = words.slice(0, at);
+      const after = words.slice(at + marker.length);
+      const separator = needsFileSpace(before, after) ? " " : "";
+      words =
+        before.endsWith(" ") && after.startsWith(" ")
+          ? before + after.slice(1)
+          : before + separator + after;
+    }
+  }
+  return words === text ? text : words.trim();
+};
 
 /** A file attached to a chat, as its person sees it. */
 export interface ChatFile {
