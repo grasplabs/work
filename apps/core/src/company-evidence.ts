@@ -21,6 +21,8 @@ export const readCompanyEvidence = async (
   return results.filter((result) => typeof result !== "string");
 };
 
+/** `pins` come only from core's own storage, never from a model or a client,
+ * because "erased" answers for any key named, whoever may read it. */
 export const checkCompanyEvidence = async (
   env: Env,
   readerId: string,

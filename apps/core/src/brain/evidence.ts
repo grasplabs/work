@@ -41,6 +41,9 @@ interface Passage {
   contested: false;
 }
 
+/** Personal data: it can hold the user ID of whoever said it, and card IDs.
+ * It is deleted with its draft, and whoever stores drafts deletes both when
+ * the draft's owner is erased or leaves. */
 interface MemoryPin {
   kind: "memory";
   source: SourceVersionRef | null;
@@ -66,11 +69,12 @@ export interface Evidence {
  * What a pin still stands for, to this reader now:
  * - "current": it says the same, and its text comes with it.
  * - "changed": they can read it, but it no longer says the same.
- * - "withdrawn": they can't read it now, which may pass.
- * - "erased": the erasure ledger names it, for good.
+ * - "withdrawn": they can't read it now, for a while or for good.
+ * - "erased": the erasure ledger names it, for good. That includes a
+ *   file that moved between two picked places and came back under a new key.
  * - "unavailable": it couldn't be told; ask again.
- * What was made from it may be deleted on "erased" alone. On any other but
- * "current" it is kept, and not used.
+ * What was made from it may be deleted on "erased" alone, and only where it
+ * can be made again. On any other but "current" it is kept, and not used.
  */
 export type Check =
   | "current"
@@ -323,12 +327,17 @@ const settledAccessOf = async (
 ): Promise<(pin: Candidate) => Failure | undefined> => {
   const { denied } = await pinAccessOf(env, readerId, reader, pins);
   const refused = pins.filter((pin) => denied(pin) !== undefined);
-  const ledger = await erasedForGoodAs(env, readerId, {
-    sources: refused.flatMap(({ source }) => source?.source ?? []),
-    memories: refused.flatMap((pin) =>
-      pin.kind === "memory" ? [ledgerPinOf(pin)] : []
-    ),
-  }).catch(unavailable);
+  const ledger = await erasedForGoodAs(
+    env,
+    readerId,
+    {
+      sources: refused.flatMap(({ source }) => source?.source ?? []),
+      memories: refused.flatMap((pin) =>
+        pin.kind === "memory" ? [ledgerPinOf(pin)] : []
+      ),
+    },
+    { reach: "company" }
+  ).catch(unavailable);
   const sources = new Set(ledger?.sources.map(sourceKeyOf));
   const memories = new Set(
     ledger?.memories.map((place) => pinnedPlacementKey(place, place))

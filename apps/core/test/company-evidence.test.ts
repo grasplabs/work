@@ -13,6 +13,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   addSource,
   changeSourceReaders,
+  erasePersonShared,
   eraseSource,
   eraseWriter,
   sourceKeyOf,
@@ -24,7 +25,12 @@ import {
 } from "../src/company-evidence.ts";
 import type { Evidence } from "../src/company-evidence.ts";
 import { namespaceFailing, storeCallHeld } from "./brain-erasures-failing.ts";
-import { newSource, newTeam, sharedStore } from "./brain-leaks-harness.ts";
+import {
+  newSource,
+  newTeam,
+  ownStoreOf,
+  sharedStore,
+} from "./brain-leaks-harness.ts";
 import { killStore } from "./brain-store-copy.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
@@ -387,6 +393,11 @@ describe("company evidence", () => {
       await Promise.all(
         evidence.map(async (item) => await stateOf(userId, [item]))
       );
+    // What this member's own store erased says nothing of the company's.
+    await ownStoreOf(userId).eraseSource({
+      source: sourceKeyOf(source),
+      reason: "deleted",
+    });
     await changeSourceReaders(env, {
       source,
       change: crypto.randomUUID(),
@@ -398,6 +409,75 @@ describe("company evidence", () => {
       narrowed: ["withdrawn", "withdrawn"],
       erased: ["erased", "erased"],
     });
+  });
+
+  it("calls a memory erased once who said it, or who its card is about, is erased", async () => {
+    const [{ userId }, said] = await Promise.all([
+      signedInWithRole(idp, "user"),
+      signedInWithRole(idp, "user"),
+    ]);
+    const email = "anna@example.test";
+    await sharedStore().addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group: "company" },
+      entities: [
+        { key: "c", kind: "customer", names: ["Axinite"] },
+        {
+          key: "p",
+          kind: "person",
+          names: ["Anna Bixbite"],
+          identifiers: [{ type: "email", value: email }],
+        },
+      ],
+      memories: [
+        {
+          about: "c",
+          type: "fact",
+          statement: "Axinite is Renewing",
+          speaker: { kind: "internal", person: said.userId },
+          basis: { kind: "writer", writer: "crm" },
+        },
+        {
+          about: "p",
+          type: "fact",
+          statement: "Anna Bixbite leads marketing",
+          speaker: { kind: "system" },
+          basis: { kind: "writer", writer: "crm" },
+        },
+      ],
+    });
+    const evidence = [
+      ...(await read(userId, "Axinite")),
+      ...(await read(userId, "Bixbite")),
+    ];
+    expect(evidence.map(({ text }) => text)).toStrictEqual([
+      "Axinite is Renewing",
+      "Anna Bixbite leads marketing",
+    ]);
+    await erasePersonShared(env, { personId: said.userId, email });
+    await expect(
+      Promise.all(evidence.map(async (item) => await stateOf(userId, [item])))
+    ).resolves.toStrictEqual(["erased", "erased"]);
+  });
+
+  it("answers erased for evidence of which the rest couldn't be told", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    await add("Vauxite costs €90.");
+    const { source } = await add("Sinhalite costs €95.");
+    const kept = await read(userId, "Vauxite");
+    const gone = await read(userId, "Sinhalite");
+    expect([kept.length, gone.length]).toStrictEqual([1, 1]);
+    await eraseSource(env, { source, readers: everyone, reason: "deleted" });
+    const failing = {
+      ...env,
+      BRAIN_STORE: namespaceFailing(env.BRAIN_STORE, "readCurrent", () => true),
+    };
+    await expect(check(userId, kept, failing)).resolves.toMatchObject({
+      state: "unavailable",
+    });
+    await expect(
+      check(userId, [...kept, ...gone], failing)
+    ).resolves.toStrictEqual({ state: "erased", evidence: [] });
   });
 
   it("only withdraws evidence from a member who left, though its source is erased", async () => {

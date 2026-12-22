@@ -3061,9 +3061,10 @@ export const coreProbes = {
   companyEvidenceAs: async (probing) => {
     const { personId, hiddenVersions, markers } = probing;
     const fixture = await recallFixture(probing);
-    // What an erasure took is told to core, as `erasedForGoodAs` tells it,
-    // and held to the markers. Every other hidden source is held to the
-    // answer for one no one added.
+    // Pins come only from core's own storage, never from a model or a
+    // client, because "erased" answers for any key named, whoever may read
+    // it. So a source the ledger names is held to that answer exactly, and
+    // every other hidden one to the answer for one no one added.
     const { sources: erased } = await store().erasedOf({
       sources: hiddenVersions.map(({ source }) =>
         coreBrain.sourceKeyOf(source)
@@ -3102,30 +3103,27 @@ export const coreProbes = {
         about,
         "memory"
       );
+    const stateOf = async (source: coreBrain.SourceVersionRef) =>
+      await coreBrain.companyEvidenceAs(env, personId, {
+        pins: [
+          {
+            kind: "passage",
+            source,
+            position: 0,
+            memoryId: null,
+            offset: 0,
+            length: 1,
+            digest: "0".repeat(64),
+            contested: false,
+          },
+        ],
+      });
     const check = async (
       name: string,
       source: coreBrain.SourceVersionRef,
-      about?: "nothing" | "hidden"
-    ) =>
-      await answer(
-        name,
-        async () =>
-          await coreBrain.companyEvidenceAs(env, personId, {
-            pins: [
-              {
-                kind: "passage",
-                source,
-                position: 0,
-                memoryId: null,
-                offset: 0,
-                length: 1,
-                digest: "0".repeat(64),
-                contested: false,
-              },
-            ],
-          }),
-        about
-      );
+      about: "nothing" | "hidden",
+      like?: "erased"
+    ) => await answer(name, async () => await stateOf(source), about, like);
     return [
       await answer(
         "company recall",
@@ -3139,15 +3137,26 @@ export const coreProbes = {
         { source: missingSource(), version: 1 },
         "nothing"
       ),
+      await answer(
+        "erased version",
+        async () => {
+          // Refused, as every read is, for someone who isn't a member.
+          await stateOf({ source: missingSource(), version: 1 });
+          return ["erased"];
+        },
+        "nothing",
+        "erased"
+      ),
       ...(await Promise.all(
         hiddenVersions.map(
           async (version, index) =>
             await check(
               `hidden version ${index}`,
               version,
+              "hidden",
               erased.includes(coreBrain.sourceKeyOf(version.source))
-                ? undefined
-                : "hidden"
+                ? "erased"
+                : undefined
             )
         )
       )),
