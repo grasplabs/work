@@ -970,11 +970,7 @@ export class AgentConversation {
   ): Promise<void> {
     await this.ownedBy(personId);
     const { id } = z.strictObject({ id: z.uuid() }).parse({ id: held.id });
-    const name = z
-      .string()
-      .min(1)
-      .max(maxHeldFunctionChars)
-      .parse(held.function);
+    z.string().min(1).max(maxHeldFunctionChars).parse(held.function);
     if (outcome === "confirmed" || outcome === "failed") {
       const { workspaceId, chatId } = this.ref();
       this.#outboxEntry({
@@ -993,7 +989,7 @@ export class AgentConversation {
       this.deliverAudit();
     }
     await this.note(
-      `The write to an App you asked for, "${name}" (held ID ${id}), was decided. ${heldOutcomes[outcome]}`,
+      `The write to an App you asked for (held ID ${id}) was decided. ${heldOutcomes[outcome]}`,
       `decided:${id}`
     );
   }
@@ -1013,11 +1009,11 @@ export class AgentConversation {
     }
     this.deliverAudit();
     this.#bump("held");
-    for (const { id, function: name } of lapsed) {
+    for (const { id } of lapsed) {
       try {
         // oxlint-disable-next-line no-await-in-loop -- one note each, in order
         await this.note(
-          `The write to an App you asked for, "${name}" (held ID ${id}), waited a day without the person confirming it, so it ended and was not carried out. If they still want it, ask for it afresh.`,
+          `The write to an App you asked for (held ID ${id}) waited a day without the person confirming it, so it ended and was not carried out. If they still want it, ask for it afresh.`,
           `lapsed:${id}`
         );
       } catch (error) {
@@ -1979,11 +1975,11 @@ export class AgentConversation {
   /**
    * Refuses (`agent.erasure_unchecked`) holding a write while the chat's
    * model may still have what an erasure took, or while that can't be
-   * asked: a run resting on an erased source that no check before a model
-   * request withheld yet (`#withheldRuns` marks it, as an erased source is
-   * never readable again), whose result the request may quote. Held after
-   * the next request, as the model no longer has it. A write held before
-   * the erasure is withdrawn once it is found (`#dropErasedCopies`).
+   * asked: a run resting on an erased source that `withhold()` has not yet
+   * committed as withheld (`contextWithheld`), whose result the request may
+   * quote. Held after the next turn commits `withhold()`, as the model no
+   * longer has it. A write held before the erasure is withdrawn once it is
+   * found (`#dropErasedCopies`).
    */
   async #erasedUnseen(): Promise<void> {
     const withheld = this.runs.contextWithheld();
@@ -2022,7 +2018,7 @@ export class AgentConversation {
   /**
    * Whether the chat's model may still have what an erasure found since
    * took: a run's read of a source counted erased (`#erasedCounted`) that
-   * no check before a model request withheld yet (`#withheldRuns`).
+   * `withhold()` has not yet committed as withheld (`contextWithheld`).
    */
   #erasedUnwithheld(): boolean {
     const erased = new Set(this.#erasedCounted());

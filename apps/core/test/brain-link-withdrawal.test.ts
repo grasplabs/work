@@ -666,9 +666,8 @@ describe("a link withdrawn once its evidence is erased", () => {
       object: await pinned(reports.entities.s ?? "", relation),
       kept: await pinned(known.entity, known.memory),
     };
-    const canaries = ["subject", "object", "kept", "now"].map(
-      (run) => `CANARY-${run}-${crypto.randomUUID()}`
-    );
+    const order = ["kept", "now", "subject", "object"] as const;
+    const canaries = order.map((run) => `CANARY-${run}-${crypto.randomUUID()}`);
     const { stub, chat, provider, ask } = await chatOf(
       member.userId,
       ...canaries.flatMap((word) => [
@@ -691,18 +690,7 @@ describe("a link withdrawn once its evidence is erased", () => {
         kind: "memory",
         reach: "person",
         role: "cited",
-        ref: before.subject,
-      })
-    );
-    await pinRun(
-      stub,
-      chat.id,
-      1,
-      encodeBrainPin({
-        kind: "memory",
-        reach: "person",
-        role: "resting",
-        ref: before.object,
+        ref: before.kept,
       })
     );
     await pinRun(
@@ -713,7 +701,18 @@ describe("a link withdrawn once its evidence is erased", () => {
         kind: "memory",
         reach: "person",
         role: "cited",
-        ref: before.kept,
+        ref: before.subject,
+      })
+    );
+    await pinRun(
+      stub,
+      chat.id,
+      3,
+      encodeBrainPin({
+        kind: "memory",
+        reach: "person",
+        role: "resting",
+        ref: before.object,
       })
     );
     await ask("And before?");
@@ -725,7 +724,7 @@ describe("a link withdrawn once its evidence is erased", () => {
     await pinRun(
       stub,
       chat.id,
-      3,
+      1,
       encodeBrainPin({
         kind: "memory",
         reach: "person",
@@ -738,10 +737,7 @@ describe("a link withdrawn once its evidence is erased", () => {
 
     const shownIn = (body: string) =>
       Object.fromEntries(
-        ["subject", "object", "kept", "now"].map((run, at) => [
-          run,
-          body.includes(canaries[at] ?? ""),
-        ])
+        order.map((run, at) => [run, body.includes(canaries[at] ?? "")])
       );
     expect({
       moved: { object: before.object.basis?.object, now: now.basis?.object },
@@ -759,7 +755,7 @@ describe("a link withdrawn once its evidence is erased", () => {
     await pinRun(
       stub,
       chat.id,
-      1,
+      3,
       encodeBrainPin({
         kind: "memory",
         reach: "person",

@@ -614,11 +614,14 @@ export class ChatCodeRuns {
    * own (`decidedRunOf`), as no run has more than one entry in the chat's
    * context: its source with the chat, for good; and as what that run
    * rests on, all the run that held it read (`held.runId`, closed by then,
-   * its reads never pruned) and what the answer read (`answered.read`), so
-   * the answer is withheld once anything either read is; and the call, as
-   * the chat shows it, once under its step, however often it is kept. That
-   * run, which the answer's note names (chat-agent.ts `runPart`), and what
-   * it hands on as read from outside.
+   * its reads never pruned), the active sources pinned when the write was
+   * held (`held-sources:connection:<id>`), and what the answer read
+   * (`answered.read`), so the answer is withheld once anything that could
+   * have influenced it is; while `readFrom` reports only what `held.runId`
+   * and `answered.read` themselves read. And the call, as the chat shows it,
+   * once under its step, however often it is kept. That run, which the
+   * answer's note names (chat-agent.ts `runPart`), and what it hands on as
+   * read from outside.
    */
   keepHeldAnswer(
     held: PendingWriteRow,
@@ -695,9 +698,22 @@ export class ChatCodeRuns {
               reason: null,
             })
           : undefined;
+      const answerOutside = outsideReadOf(answered.read);
+      const stepReads = this.#readsOf(held.runId);
+      const stepHasAnswer =
+        answerOutside !== undefined &&
+        stepReads.some(
+          (each) => JSON.stringify(each) === JSON.stringify(answerOutside)
+        );
       return {
         runId,
-        readFrom: [...this.#readsOf(runId), ...this.#toldOf(held.runId)],
+        readFrom: [
+          ...stepReads,
+          ...(answerOutside !== undefined && !stepHasAnswer
+            ? [answerOutside]
+            : []),
+          ...this.#toldOf(held.runId),
+        ],
         ...(event === undefined ? {} : { event }),
       };
     });

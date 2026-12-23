@@ -293,7 +293,7 @@ export interface ChatOwn {
   /** The turn's agent wrote a plan, in call `callId`, over revision `over` of the chat's App's draft (chat-binding.ts). */
   planWritten: (callId: string, over: number) => void;
   /** Records runs committed as withheld in pi's context (`WithheldDoc`). */
-  contextWithheld?: (runs: readonly string[]) => void;
+  contextWithheld: (runs: readonly string[]) => void;
   /** The write the chat waits on (pending-write.ts). */
   write: PendingWrite;
   /**
@@ -2291,8 +2291,6 @@ export class ChatHarness {
     return await this.#follow(request, taken, admitted);
   }
 
-  /** Records runs committed as withheld in pi's context (`WithheldDoc`). */
-  contextWithheld?: (runs: readonly string[]) => void;
   /** The write the chat waits on (pending-write.ts). */
   get #write(): PendingWrite {
     return this.#host.own.write;
@@ -3175,7 +3173,7 @@ export class ChatHarness {
    */
   async #withholdNow(withheld: readonly string[]): Promise<void> {
     if (!(await this.#withholds(withheld))) {
-      this.#host.own.contextWithheld?.(withheld);
+      this.#host.own.contextWithheld(withheld);
       return;
     }
     // Whatever write is still held, whichever turn held it: none may wait
@@ -3190,7 +3188,7 @@ export class ChatHarness {
       new Set(withheld),
       context
     );
-    this.#host.own.contextWithheld?.(withheld);
+    this.#host.own.contextWithheld(withheld);
   }
 
   /**

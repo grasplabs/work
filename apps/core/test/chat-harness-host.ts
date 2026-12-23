@@ -254,6 +254,9 @@ export const withHostedHarness = async <T>(
           return await conversation.turnGuard(person);
         },
         write: conversation.write,
+        contextWithheld: (runs) => {
+          conversation.runs.markContextWithheld(runs);
+        },
         planWritten: (callId, over) => {
           conversation.planWritten(callId, over);
         },

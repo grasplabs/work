@@ -5,6 +5,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { connectionRead } from "../src/agent-scope.ts";
 import { withheldResult } from "../src/agent.ts";
 import { addSource, eraseSource } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
@@ -488,6 +489,50 @@ describe("what a chat's own object shows of what it read from the Brain", () => 
         privateRead: false,
       },
       privateRead: false,
+    });
+  });
+
+  it("pins earlier active sources onto a decided write run for withholding without polluting its readFrom", async () => {
+    const { object, userId, open } = await chatFor();
+    const connA = crypto.randomUUID();
+    const connB = crypto.randomUUID();
+    const readA = connectionRead(connA, "mail.search", null);
+    const readB = connectionRead(connB, "mail.send", null);
+    const run1 = await open();
+    await object.recordSources(userId, run1, [connA], [readA]);
+    await object.endTurnRun(userId, run1, "completed");
+
+    const run2 = await open();
+    const holdId = crypto.randomUUID();
+    await expect(object.keepHeld(userId, run2, holdId, [readA])).resolves.toBe(
+      "open"
+    );
+
+    const { readFrom, pinnedOnDecided } = await runInDurableObject(
+      object,
+      (instance) => {
+        const { runs } = conversationIn(instance);
+        const kept = runs.keepHeldAnswer(
+          {
+            id: holdId,
+            turnId: crypto.randomUUID(),
+            step: testRunOpening.toolCallId,
+            runId: run2,
+          },
+          { connectionId: connB, action: "mail.send", read: readB }
+        );
+        const rows = runs
+          .runSourceRows()
+          .filter(({ runId }) => runId === kept.runId)
+          .map(({ sourceId }) => sourceId)
+          .toSorted();
+        return { readFrom: kept.readFrom, pinnedOnDecided: rows };
+      }
+    );
+
+    expect({ readFrom, pinnedOnDecided }).toStrictEqual({
+      readFrom: [{ connectionId: connB, action: "mail.send" }],
+      pinnedOnDecided: [readA, readB].toSorted(),
     });
   });
 });

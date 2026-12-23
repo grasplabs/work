@@ -708,14 +708,6 @@ const editMessage = (
   state: EditState
 ): Message => {
   if (message.role === "user") {
-    if (
-      isNote &&
-      state.after &&
-      typeof message.content === "string" &&
-      message.content.startsWith("<decided>")
-    ) {
-      return { ...message, content: withheldResult };
-    }
     const noted = withRunPartsNoted(message, withheld, isNote && state.after);
     const runs = runsIn(message);
     if (runs.some((id) => withheld.has(id))) {
