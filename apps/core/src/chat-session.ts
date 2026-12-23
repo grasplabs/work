@@ -1227,8 +1227,8 @@ export class ChatSession extends ConversationObject {
   }
 
   /**
-   * Keeps what `personId` thought of answer `messageId` of their own chat
-   * (`null`: none), audited as `by`'s: anything but an answer of the chat
+   * Keeps how `personId` reacted to answer `messageId` of their own chat
+   * (`null`: not), audited as `by`'s: anything but an answer of the chat
    * is refused.
    */
   async rate(

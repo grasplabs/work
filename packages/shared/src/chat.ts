@@ -824,25 +824,51 @@ const notInAskLine = new RegExp(`[${unseenClass}\\p{Zl}\\p{Zp}]`, "u");
  *
  * `RGI_Emoji` needs the `v` flag, which not every browser the web build
  * targets has (Chrome 111, Firefox 114 and 115, Safari 16.4 to 16.6 lack
- * it), so the pattern is built the first time an ask line is read, never
- * as this module loads. Where it can't be built, it is `null` and no emoji
+ * it), so each pattern is built the first time it is asked for, never as
+ * this module loads. Where it can't be built, it is `null` and no emoji
  * is taken out: an ask line holding one is refused, the stricter rule.
  */
 let standardEmoji: RegExp | null | undefined;
 
+/** One standard emoji and nothing else; `null` as `standardEmoji` is. */
+let oneEmoji: RegExp | null | undefined;
+
+/**
+ * `source` with the `v` flag, from a string: the flag is newer than the
+ * language level the App compiler type-checks this file at.
+ */
+const emojiPattern = (source: string, flags: string): RegExp | null => {
+  try {
+    return new RegExp(source, flags);
+  } catch {
+    return null;
+  }
+};
+
 /** `line` with every standard emoji taken out, where the runtime can find them. */
 const withoutStandardEmoji = (line: string): string => {
   if (standardEmoji === undefined) {
-    try {
-      // From a string: the `v` flag is newer than the language level the
-      // App compiler type-checks this file at.
-      // oxlint-disable-next-line prefer-regex-literals -- see above
-      standardEmoji = new RegExp(String.raw`\p{RGI_Emoji}`, "gv");
-    } catch {
-      standardEmoji = null;
-    }
+    standardEmoji = emojiPattern(String.raw`\p{RGI_Emoji}`, "gv");
   }
   return standardEmoji === null ? line : line.replaceAll(standardEmoji, "");
+};
+
+/** The most characters a reaction takes: over four times the longest standard emoji. */
+export const chatReactionMax = 64;
+
+/**
+ * Whether `value` is one standard emoji and nothing else, as a reaction
+ * is. Its length is checked first, here: a caller's own check may not
+ * stop a text of megabytes from being matched.
+ */
+export const isOneEmoji = (value: string): boolean => {
+  if (value.length === 0 || value.length > chatReactionMax) {
+    return false;
+  }
+  if (oneEmoji === undefined) {
+    oneEmoji = emojiPattern(String.raw`^\p{RGI_Emoji}$`, "v");
+  }
+  return oneEmoji?.test(value) ?? false;
 };
 
 /**
@@ -1289,13 +1315,13 @@ export interface ChatReasoning {
   ms: number | null;
 }
 
-/** The longest reason a rating takes. */
-export const chatRatingReasonMax = 2000;
+/** The reactions at hand under an answer; any other emoji comes from the full grid. */
+export const chatReactions = ["👍", "❤️", "😂", "😮", "🙏", "👀"] as const;
 
-/** What a person thought of an answer in their own chat, and why if they said. */
+/** How a person reacted to an answer in their own chat. */
 export interface ChatRating {
-  value: "up" | "down";
-  reason?: string;
+  /** One emoji (`isOneEmoji`). */
+  value: string;
 }
 
 /**
@@ -1356,7 +1382,7 @@ export type ChatMessage =
       tools: ChatToolCall[];
       /** What the model thought before it, when it thought. */
       reasoning?: ChatReasoning;
-      /** What the person thought of it, if they rated it (`ChatsApi.rate`). */
+      /** How the person reacted to it, if they did (`ChatsApi.rate`). */
       rating?: ChatRating;
       /**
        * The questions it asked the person, with choices, if it ended its
@@ -2209,10 +2235,12 @@ export interface ChatsApi {
     decisions: ChatHeldDecision[]
   ) => Promise<ChatHeldAnswer>;
   /**
-   * Rates an answer of the person's own chat, by its message's `id`, or
-   * takes the rating back (`null`). Kept with the chat, where only its
-   * person reads it: nobody else sees a rating, and nothing learns from
-   * one. Audited without the rating or its reason. Anything but an answer of that chat is `agent.invalid_request`.
+   * Reacts to an answer of the person's own chat, by its message's `id`,
+   * with one emoji, which replaces the one before, or takes it back
+   * (`null`). Kept with the chat, where only its person reads it: nobody
+   * else sees a reaction, and nothing learns from one. Audited without the
+   * emoji. Any other message, and anything but one emoji, is
+   * `agent.invalid_request`.
    */
   rate: (
     chatId: string,

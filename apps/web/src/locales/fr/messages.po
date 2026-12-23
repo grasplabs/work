@@ -10058,6 +10058,10 @@ msgctxt "an accent colour"
 msgid "Emerald"
 msgstr "Émeraude"
 
+#: src/chat/emoji-grid.tsx
+msgid "Emoji"
+msgstr "Emoji"
+
 #: src/brain/brain.ts
 msgid "Employee interviews"
 msgstr "Entretiens avec les employés"
@@ -13012,6 +13016,10 @@ msgstr "Les invités se connectent avec un code reçu par e-mail, et Grasp n’e
 msgid "Had the Brain forget a record"
 msgstr "A fait oublier un enregistrement au Brain"
 
+#: src/chat/reactions.tsx
+msgid "Haha"
+msgstr "Haha"
+
 #: src/activity/audit-words.ts
 msgid "Handed a file to a run"
 msgstr "A transmis un fichier à une exécution"
@@ -15111,6 +15119,10 @@ msgstr "Lever la conservation légale {hold} de la version {label} ?"
 msgid "Light"
 msgstr "Clair"
 
+#: src/chat/reactions.tsx
+msgid "Like"
+msgstr "J’aime"
+
 #: src/frame/ui-words.tsx
 msgctxt "a change's lines"
 msgid "line {start}"
@@ -15631,6 +15643,10 @@ msgstr "Le cerveau consulté"
 msgid "Looked up whether something was erased from the Brain"
 msgstr "A vérifié si quelque chose a été effacé du Brain"
 
+#: src/chat/reactions.tsx
+msgid "Looking"
+msgstr "Regarde"
+
 #: src/frame/ui-words.tsx
 msgctxt "searching for suggestions"
 msgid "Looking"
@@ -15659,6 +15675,10 @@ msgstr "Ce message semble courant et ne demande aucune action."
 msgctxt "a workflow step that repeats"
 msgid "Loop"
 msgstr "Boucle"
+
+#: src/chat/reactions.tsx
+msgid "Love"
+msgstr "J’adore"
 
 #: src/chat/package-requests.tsx
 msgctxt "an advisory's severity"
@@ -16282,6 +16302,10 @@ msgstr "Plus de connecteurs"
 #: src/home/home-rewrite-strip.tsx
 msgid "More direct"
 msgstr "Plus direct"
+
+#: src/chat/reactions.tsx
+msgid "More emoji"
+msgstr "Plus d’emojis"
 
 #: src/frame/ui-words.tsx
 msgid "More for {label}"
@@ -17039,6 +17063,10 @@ msgstr "Aucun e-mail n’a échoué. Une adresse qui ne fonctionne pas apparaît
 #: src/error-words.ts
 msgid "No email to this person failed."
 msgstr "Aucun e-mail à cette personne n’a échoué."
+
+#: src/chat/emoji-grid.tsx
+msgid "No emoji found."
+msgstr "Aucun emoji trouvé."
 
 #: src/settings/event-source-activity.tsx
 msgid "No event accepted in the last seven days."
@@ -20628,10 +20656,6 @@ msgstr "Exécuté selon son horaire"
 msgid "Ranking"
 msgstr "Classement"
 
-#: src/activity/audit-words.ts
-msgid "Rated an answer"
-msgstr "A évalué une réponse"
-
 #: src/interview/guide.tsx
 msgid "Rather type? Click the button marked at the bottom of your screen, and you can write your answers instead. Both work just as well."
 msgstr "Vous préférez écrire ? Appuyez sur le bouton mis en évidence en bas de votre écran, et vous pourrez écrire vos réponses. Les deux marchent tout aussi bien."
@@ -20651,6 +20675,14 @@ msgstr "Contacter d'autres personnes"
 #: src/connections/app-page.tsx
 msgid "Reached through your company network at {address}."
 msgstr "Accessible via le réseau de votre entreprise à {address}."
+
+#: src/chat/reactions.tsx
+msgid "React"
+msgstr "Réagir"
+
+#: src/activity/audit-words.ts
+msgid "Reacted to an answer"
+msgstr "A réagi à une réponse"
 
 #: src/activity/type-labels.ts
 msgid "Read"
@@ -21524,6 +21556,10 @@ msgstr "Retirer cette règle"
 #: src/interview/transcript-looks.tsx
 msgid "Remove your message: {words}"
 msgstr "Retirer votre message : {words}"
+
+#: src/chat/reactions.tsx
+msgid "Remove your reaction, {name}"
+msgstr "Retirer votre réaction, {name}"
 
 #: src/frame/ui-words.tsx
 msgctxt "a table row's state"
@@ -23023,6 +23059,10 @@ msgstr "La recherche ne couvre pas vos messages les plus récents. Supprimez les
 #: src/connections/descriptions.ts
 msgid "Search email, draft replies, and see inbox statistics"
 msgstr "Rechercher des e-mails, préparer des brouillons et voir les statistiques de la boîte de réception"
+
+#: src/chat/emoji-grid.tsx
+msgid "Search emoji"
+msgstr "Rechercher un emoji"
 
 #: src/activity/audit-log.tsx
 msgid "Search events by person or ID"
@@ -26053,6 +26093,10 @@ msgstr "Merci, {name}."
 #: src/interview/rating.tsx
 msgid "Thank you. Want to say why?"
 msgstr "Merci. Vous voulez dire pourquoi ?"
+
+#: src/chat/reactions.tsx
+msgid "Thanks"
+msgstr "Merci"
 
 #: src/onboarding/documents-step.tsx
 msgid "Thanks for the document. I’ll review it before talking to anyone."
@@ -32515,6 +32559,10 @@ msgstr "S’exécuterait en production. Non appelé dans ce test."
 msgid "Would run live. Not called in this test. Sample answer: {answer}"
 msgstr "S’exécuterait en production. Non appelé dans ce test. Réponse d’exemple : {answer}"
 
+#: src/chat/reactions.tsx
+msgid "Wow"
+msgstr "Waouh"
+
 #: src/connections/app/words.ts
 msgctxt "what a tool may do"
 msgid "Write"
@@ -33528,6 +33576,10 @@ msgstr "Votre question"
 #: src/onboarding/document-visitors.tsx
 msgid "Your quote template, perhaps?"
 msgstr "Votre modèle de devis, peut-être ?"
+
+#: src/chat/reactions.tsx
+msgid "Your reaction wasn't saved. Try again."
+msgstr "Votre réaction n’a pas été enregistrée. Réessayez."
 
 #: src/home/home-reply-editor.tsx
 msgid "Your reply"

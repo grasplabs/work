@@ -248,7 +248,9 @@ const titleOf = (line: Element | null | undefined) =>
 
 /** The first step that folds open: its line, whether it is open, and what it shows. */
 const firstStep = () => {
-  const line = document.querySelector("button[aria-expanded]");
+  const line = document.querySelector(
+    "button[aria-expanded]:not([aria-haspopup])"
+  );
   const shows = line?.getAttribute("aria-controls");
   const open = line?.getAttribute("aria-expanded") === "true";
   return {
@@ -1179,7 +1181,9 @@ describe(ChatThread, () => {
     ]);
 
     expect(answer()?.textContent).toContain("Thought for 6s");
-    expect(answer()?.querySelector("button[aria-expanded]")).toBeNull();
+    expect(
+      answer()?.querySelector("button[aria-expanded]:not([aria-haspopup])")
+    ).toBeNull();
   });
 
   it.each([

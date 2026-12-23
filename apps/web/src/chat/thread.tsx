@@ -113,6 +113,7 @@ import type { RailQuestion } from "./question-rail.tsx";
 import { QuoteSelection } from "./quote-selection.tsx";
 import { quoteOf } from "./quote.ts";
 import { QuotedOver } from "./quoted.tsx";
+import { OwnReaction, ReactionPicker, useReaction } from "./reactions.tsx";
 import { KeepReadingPlace, openingPosition } from "./reading-place.ts";
 import { readingStyles } from "./reading.stylex.ts";
 import { recoveredSteps } from "./recovered.ts";
@@ -1898,19 +1899,33 @@ const AnswerFoot = ({
   at,
   copyText,
   retry,
+  live,
+  reaction: { answer, value, react },
   children,
 }: {
   at: string | undefined;
   copyText: string;
   retry: (() => void) | undefined;
+  /** Whether it is still written: none of it can be pressed yet. */
+  live: boolean;
+  /** The person's own, picked among the actions. */
+  reaction: ReturnType<typeof useReaction>;
   /** What stands beside its actions: the web pages it stands on. */
   children: ReactNode;
 }) => {
   const { t } = useLingui();
+  const picker = useRef<HTMLButtonElement>(null);
   return copyText === "" ? null : (
     <div {...stylex.props(styles.foot)}>
       <MessageActions aria-label={t`Answer actions`}>
         <CopyButton aria-label={t`Copy the answer`} value={copyText} />
+        <ReactionPicker
+          onPick={(reaction) => {
+            void react(reaction);
+          }}
+          ref={picker}
+          value={value}
+        />
         {retry === undefined ? null : (
           <MessageAction aria-label={t`Ask again`} onClick={retry}>
             <Icon icon={RefreshCwIcon} />
@@ -1918,6 +1933,17 @@ const AnswerFoot = ({
         )}
       </MessageActions>
       {children}
+      {/* After what can be pressed, which it never moves as it comes. */}
+      {live ? null : (
+        <OwnReaction
+          key={answer}
+          onRemove={() => {
+            picker.current?.focus();
+            void react(null);
+          }}
+          value={value}
+        />
+      )}
       {/* Level with the actions, in the middle of their line. */}
       {at === undefined ? null : <SentAt at={at} style={styles.beside} />}
     </div>
@@ -2005,6 +2031,7 @@ const AnswerRow = ({
       stepsByReply.some((steps) => steps.length > 0),
     admin
   );
+  const reaction = useReaction(context.chatId, last);
   const retry = context.onRetry;
   const { onContinue } = context;
   const thinking = status === "thinking";
@@ -2053,6 +2080,8 @@ const AnswerRow = ({
           copyText={
             status === "error" ? "" : withAddresses(copyText, found.ids)
           }
+          live={turn.live}
+          reaction={reaction}
           retry={retry}
         >
           {turn.live ? null : (

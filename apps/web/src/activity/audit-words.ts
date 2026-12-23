@@ -987,7 +987,7 @@ export const actionWordList: readonly ActionWords[] = [
   { action: "chat.archived", text: msg`Archived a chat` },
   { action: "chat.unarchived", text: msg`Brought back an archived chat` },
   { action: "chat.deleted", text: msg`Deleted a chat` },
-  { action: "chat.answer_rated", text: msg`Rated an answer` },
+  { action: "chat.answer_rated", text: msg`Reacted to an answer` },
   {
     action: "chat.plan_approved",
     text: msg`Approved a plan to change an app`,

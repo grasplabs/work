@@ -1001,15 +1001,12 @@ export class ChatTranscript {
   }
 
   /**
-   * Keeps what the chat's person thought of answer `id` (`null`: none),
-   * and why if they said, for an answer `isAnswer` found: synchronous, so
-   * the caller keeps it in one transaction with its audit.
+   * Keeps how the chat's person reacted to answer `id` (`null`: not), for
+   * an answer `isAnswer` found: synchronous, so the caller keeps it in one
+   * transaction with its audit.
    */
   rate(id: number, rating: ChatRating | null): void {
-    const set = {
-      rating: rating?.value ?? null,
-      ratingReason: rating?.reason ?? null,
-    };
+    const set = { rating: rating?.value ?? null };
     this.#db
       .insert(answers)
       .values({ messageId: id, ...set })
@@ -1167,18 +1164,7 @@ export class ChatTranscript {
       }
       const rating = note?.rating ?? null;
       return message.role === "assistant" && rating !== null
-        ? [
-            {
-              ...message,
-              rating: {
-                value: rating,
-                ...(note?.ratingReason === null ||
-                note?.ratingReason === undefined
-                  ? {}
-                  : { reason: note.ratingReason }),
-              },
-            },
-          ]
+        ? [{ ...message, rating: { value: rating } }]
         : [message];
     });
   }
