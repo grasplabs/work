@@ -183,8 +183,8 @@ const underKey = (key: UnknownOutcomeKey) =>
 const theirs = (person: ConnectionPerson, key?: UnknownOutcomeKey) =>
   and(
     eq(idempotentCalls.onBehalfOf, person.userId),
-    // The Desk owns these outcomes, including the refusal evidence needed
-    // to reopen one. Never offer the generic "free this key" decision.
+    // The teammate's page settles these, with the refusal kept here as what
+    // lets one be sent again. Never offer the generic "free this key" decision.
     sql`not (${idempotentCalls.idempotencyKey} glob ${`${teammateMailPrefix}*`} and json_extract(${idempotentCalls.origin}, '$.context.type') is 'home')`,
     key === undefined ? undefined : underKey(key)
   );

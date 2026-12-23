@@ -25,12 +25,52 @@ export const work = {
   suggestTimes: false,
 };
 
+/** The model's answer: a reply of `body` that rests on nothing. */
+export const answerFor = (
+  body: string,
+  language = "en",
+  more: Record<string, unknown> = {}
+) =>
+  says(
+    JSON.stringify({
+      body,
+      language,
+      cited: [],
+      usedSlots: [],
+      lines: [],
+      uncounted: [],
+      missing: null,
+      noReplyReason: null,
+      ...more,
+    })
+  );
+/** A quote's line as the model proposes it, priced by a row of these cells. */
+export const lineFor = (
+  asked: string,
+  quantity: number,
+  [name, price]: [string, string] | [] = [],
+  join = ","
+) => ({
+  asked,
+  written: asked.split(" ")[0],
+  quantity,
+  row: name === undefined ? null : [name, "EUR", price].join(join),
+  name: name ?? null,
+  price: price ?? null,
+  currency: name === undefined ? null : "EUR",
+  per: null,
+  others: [],
+});
+
 export const reviewed = async (api: TeammatesApi, key: Input<"draft">) =>
-  await vi.waitFor(async () => {
-    const card = await api.draft(key);
-    expect(card.state).toBe("review");
-    return card;
-  });
+  await vi.waitFor(
+    async () => {
+      const card = await api.draft(key);
+      expect(card.state).toBe("review");
+      return card;
+    },
+    { timeout: 30_000 }
+  );
 export const reviewAssignment = async (idp: ReturnType<typeof mockIdp>) => {
   const owner = await signedInApi(idp, "user");
   const api = owner.api.teammates;

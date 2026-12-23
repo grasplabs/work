@@ -432,6 +432,16 @@ export const ownOutlook = async (person: Person, mail: Mail) => {
   };
 };
 
+export const outlookSends = async (mailbox: string) => {
+  const response = await mailboxWorld(stephenGraphUrl);
+  const { writes } = sentSchema.parse(await response.json());
+  return writes
+    .filter(({ path }) =>
+      decodeURIComponent(path).endsWith(`/users/${mailbox}/sendMail`)
+    )
+    .map(({ body }): unknown => JSON.parse(body));
+};
+
 /** The mail cards of `person`'s Home, as their feed lists them. */
 export const cardsOf = async (person: Person): Promise<BriefItem[]> => {
   const { items } = await person.api.waiting.list();

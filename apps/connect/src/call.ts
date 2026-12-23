@@ -1152,8 +1152,8 @@ const recordMailbox = (
   mailbox: CallMailbox | undefined,
   progress: CallProgress
 ) => {
-  // A Soul's approval names only the primary address. Check it on the
-  // connection used for this call too. Its audit names the connection alone.
+  // Approving a teammate's reply offers only the primary address. Check it on
+  // the connection used for this call too. Its audit names the connection alone.
   if (
     onHome(claims) &&
     claims.idempotencyKey?.startsWith(teammateMailPrefix) === true

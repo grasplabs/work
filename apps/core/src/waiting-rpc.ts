@@ -593,13 +593,21 @@ const parts: Parts = {
         kind: "teammateDraft",
         id: `teammateDraft:${draft.draftId}`,
         at,
-        urgent: draft.failure !== null,
+        urgent:
+          draft.failure !== null ||
+          draft.delivery?.state === "unknown" ||
+          draft.delivery?.state === "refused",
         waitsOn: forMe,
         verdicts: [],
         draft,
       })),
       teammateDrafts: {
-        toCheck: drafts.filter(({ draft }) => draft.state === "review").length,
+        toCheck: drafts.filter(
+          ({ draft }) =>
+            draft.state === "review" &&
+            draft.delivery?.state !== "queued" &&
+            draft.delivery?.state !== "sending"
+        ).length,
         whole: !more && code === undefined,
       },
       ...(code === undefined ? {} : { partial: { part: "teammates", code } }),

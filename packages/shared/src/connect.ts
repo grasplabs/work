@@ -4713,7 +4713,7 @@ export const wasTaken = (error: unknown): boolean => {
   );
 };
 
-/** Home presses whose delivery and resolution belong to the Desk. */
+/** Home presses that send a teammate's approved reply, which its own page follows and settles. */
 export const teammateMailPrefix = "teammate-mail:";
 
 /** A private Home read, signed and audited as itself. It takes the same

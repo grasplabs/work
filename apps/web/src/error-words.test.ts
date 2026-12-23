@@ -390,6 +390,9 @@ const settingsCodes: [string, string][] = [
   ...personCodes(teammateErrors, {
     // Sharing a Soul currently returns its own message.
     "teammate.credential_found": false,
+    "teammate.mailbox_unavailable": true,
+    "teammate.send_refused": true,
+    "teammate.send_unknown": true,
     "teammate.copied_by_other": true,
     "teammate.not_copied": true,
     "teammate.file_limit": true,

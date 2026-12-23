@@ -14317,6 +14317,10 @@ msgstr "It is published"
 msgid "It isn’t clear how many to quote: {items}. Name each product once, with the number right before it."
 msgstr "It isn’t clear how many to quote: {items}. Name each product once, with the number right before it."
 
+#: src/error-words.ts
+msgid "It isn’t clear whether this reply was sent. Check your sent mail first."
+msgstr "It isn’t clear whether this reply was sent. Check your sent mail first."
+
 #: src/connections/integration-facts.ts
 msgid "It isn't offered to your company yet: offer it before connecting it."
 msgstr "It isn't offered to your company yet: offer it before connecting it."
@@ -28959,6 +28963,10 @@ msgid "This reply was copied again. Check which copy to send before continuing."
 msgstr "This reply was copied again. Check which copy to send before continuing."
 
 #: src/error-words.ts
+msgid "This reply wasn’t sent. Check your mailbox and approve it again."
+msgstr "This reply wasn’t sent. Check your mailbox and approve it again."
+
+#: src/error-words.ts
 msgid "This request changed since you opened it. Reload the page, then decide."
 msgstr "This request changed since you opened it. Reload the page, then decide."
 
@@ -33288,6 +33296,10 @@ msgstr "You can't remove yourself or end your own sessions here. Ask another adm
 #: src/workflows/test-draft.tsx
 msgid "You can't see its result"
 msgstr "You can't see its result"
+
+#: src/error-words.ts
+msgid "You can’t send from this mailbox now. Choose another, or copy the reply."
+msgstr "You can’t send from this mailbox now. Choose another, or copy the reply."
 
 #: src/error-words.ts
 msgid "You can't start this workflow. Check your access to the workflow, its teams and its connected accounts."

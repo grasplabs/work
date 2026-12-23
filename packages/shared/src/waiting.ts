@@ -274,7 +274,10 @@ export interface TeammateDraftItem extends ItemBase {
       Public,
       "name" | "hue" | "starter" | "shape" | "ownerId" | "ownerName"
     > &
-    Pick<Card, "requester" | "copied" | "subject"> & {
+    Pick<
+      Card,
+      "requester" | "copied" | "subject" | "delivery" | "approvedBy"
+    > & {
       state: "writing" | "review";
       reviewerRole: "owner" | "backup";
       contact: string | null;

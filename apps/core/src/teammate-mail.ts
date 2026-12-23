@@ -1,0 +1,157 @@
+import { teammateMailPrefix } from "@grasp-os/shared/connect";
+import type { Identity } from "@grasp-os/shared/rpc";
+import type { Card, Mailbox, Slot } from "@grasp-os/shared/teammates";
+
+import { signedHomeCall } from "./bindings.ts";
+import {
+  homeAuthority,
+  homeCall,
+  homeReachOf,
+  readableSlots,
+  sendActionOf,
+} from "./home-calls.ts";
+import { timingOf } from "./home-mail-facts.ts";
+import { refuse } from "./teammate-access.ts";
+import type { Receipt } from "./teammate-delivery.ts";
+import { localeOf } from "./teammate-writing.ts";
+
+/** A new message: Home's own action for Outlook only answers one. */
+const mailAction = (mailbox: Pick<Mailbox, "provider">) =>
+  mailbox.provider === "google" ? sendActionOf(mailbox) : "users.sendMail";
+
+/** The mailboxes `person` may send a teammate's reply from: their own, each at its primary address. */
+export const mailboxesOf = async (
+  env: Env,
+  person: Identity
+): Promise<Mailbox[]> => {
+  const { suites, tools } = await homeReachOf(env, person);
+  return suites
+    .filter(
+      (suite) =>
+        suite.primary === true &&
+        tools.some(
+          (tool) =>
+            tool.connectionId === suite.connectionId &&
+            tool.action === mailAction(suite)
+        )
+    )
+    .map(({ connectionId, provider, mailbox }) => ({
+      connectionId,
+      provider,
+      from: mailbox,
+    }));
+};
+
+/** The mailbox `person` chose, if they may still send from it. */
+export const mailboxOf = async (
+  env: Env,
+  person: Identity,
+  { connectionId, from }: Pick<Mailbox, "connectionId" | "from">
+): Promise<Mailbox> => {
+  const mailboxes = await mailboxesOf(env, person);
+  return (
+    mailboxes.find(
+      (mailbox) =>
+        mailbox.connectionId === connectionId && mailbox.from === from
+    ) ?? refuse("mailbox_unavailable")
+  );
+};
+
+/** The message a card's reply is, as its reviewer reads it. */
+export const messageOf = ({
+  subject,
+  body,
+  block,
+}: Pick<Card, "subject" | "body" | "block">) => ({
+  subject,
+  text: [body, block].filter(Boolean).join("\n\n"),
+});
+
+/**
+ * Of the times a reply offered, those `text` still names, however it lays
+ * them out and in any language a reply is written in. Another time its
+ * reviewer typed is theirs to keep: no calendar vouches for it.
+ */
+export const slotsKept = (slots: Slot[], text: string): Slot[] => {
+  const said = new Set(timingOf(text));
+  return slots.filter((slot) =>
+    Object.values(localeOf).some((locale) =>
+      readableSlots([slot], slot.zone, locale).every(({ local }) =>
+        timingOf(local).every((word) => said.has(word))
+      )
+    )
+  );
+};
+
+/** One key for each approval: a repeat never sends again. */
+export const receiptOf = (
+  { provider, connectionId }: Mailbox,
+  draftId: string,
+  revision: number
+): Receipt => ({
+  provider,
+  connectionId,
+  press: `${teammateMailPrefix}${draftId}:${revision}`,
+});
+
+export const sendMail = async (
+  env: Env,
+  personId: string,
+  mailbox: Mailbox,
+  {
+    to,
+    subject,
+    text,
+    press,
+    beforeSend,
+  }: {
+    to: string;
+    subject: string;
+    text: string;
+    press: string;
+    beforeSend: () => Promise<void>;
+  }
+) => {
+  const { from, connectionId, provider } = mailbox;
+  await homeCall(env, {
+    personId,
+    connectionId,
+    action: mailAction(mailbox),
+    press,
+    beforeSend,
+    input:
+      provider === "google"
+        ? { userId: from, to: [to], subject, body: text }
+        : {
+            mailbox: from,
+            message: {
+              subject,
+              body: { contentType: "text", content: text },
+              toRecipients: [{ emailAddress: { address: to } }],
+            },
+          },
+  });
+};
+
+/**
+ * Whether connect kept a refusal of the very send `receipt` names. One that
+ * is missing, expired or still under way is never evidence of a refusal.
+ */
+export const wasRefused = async (
+  env: Env,
+  personId: string | null,
+  receipt: Receipt | null
+): Promise<boolean> => {
+  if (personId === null || receipt === null) {
+    return false;
+  }
+  const { connectionId, press: idempotencyKey } = receipt;
+  const call = { connectionId, action: mailAction(receipt), idempotencyKey };
+  const { capability } = await signedHomeCall(
+    env,
+    { authority: homeAuthority(personId), connectionId, press: true },
+    call
+  );
+  const result = await env.CONNECT.heldOutcome({ ...call, capability });
+  return result.state === "failed" && result.reason === "connect.action_failed";
+};

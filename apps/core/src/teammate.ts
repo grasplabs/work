@@ -10,6 +10,7 @@ import type {
   Decision,
   Input,
   Key,
+  Mailbox,
   Profile,
   Reason,
   Receipt,
@@ -43,6 +44,8 @@ import {
   touch,
 } from "./teammate-access.ts";
 import type { Parties, People, Row } from "./teammate-access.ts";
+import { deliveryOf, isLocked, mailOf } from "./teammate-delivery.ts";
+import type { Mail, MailRow, Outcome } from "./teammate-delivery.ts";
 import { targetOf, pageOf } from "./teammate-input.ts";
 import type { previews, Proof, Reference } from "./teammate-writing.ts";
 
@@ -84,7 +87,9 @@ const leaseMs = 120_000;
  * slow answer doesn't hold up the rest.
  */
 const writingMost = 2;
-interface Draft extends Record<string, SqlStorageValue> {
+/** How long an approved reply waits before it is sent, for its reviewer to undo it. */
+const undoMs = 5000;
+interface Draft extends Record<string, SqlStorageValue>, MailRow {
   id: string;
   thread_id: string;
   revision: number;
@@ -95,7 +100,6 @@ interface Draft extends Record<string, SqlStorageValue> {
   copied_at: number | null;
   copied_edited: number | null;
   settled_at: number | null;
-  decided_by: string | null;
   created_at: number;
   message_id: string;
   body: string | null;
@@ -134,6 +138,8 @@ interface Around {
   /** What it was written from still holds. */
   fresh: boolean;
   people: People;
+  /** Who it is shown to. */
+  user: string;
 }
 /** What a card says of a draft nothing was written for. */
 const unwritten = {
@@ -186,9 +192,10 @@ const actor = (row: Row) =>
 const joined =
   "t.contact,t.contact_hash,t.subject,t.audience,t.person_id participant,m.person_id author from drafts d join threads t on d.thread_id=t.id join messages m on m.id=d.message_id";
 const fields = `select d.*,m.files,m.suggest_times,m.body task,${joined}`;
-const summary = `select d.id,d.thread_id,d.message_id,d.state,d.revision,d.failure,d.body is not null written,d.sync_version,d.updated_at,d.copied_at,d.copied_by,d.copied_edited,${joined}`;
+const summary = `select d.id,d.thread_id,d.message_id,d.state,d.revision,d.failure,d.body is not null written,d.sync_version,d.updated_at,d.copied_at,d.copied_by,d.copied_edited,json_remove(d.mail,'$.edit') mail,d.mail_due,d.decided_by,${joined}`;
 /** A draft as a list of them has it. */
 export type Summary = Parties &
+  MailRow &
   Pick<
     Draft,
     | "contact"
@@ -225,7 +232,7 @@ export class Teammate extends CoreObject {
       this.#wake();
     });
   }
-  async #serial<T>(run: () => Promise<T>): Promise<T> {
+  async #serial<T>(run: () => Promise<T> | T): Promise<T> {
     const before = this.#tail;
     const { promise, resolve } = Promise.withResolvers<boolean>();
     this.#tail = promise;
@@ -243,7 +250,7 @@ export class Teammate extends CoreObject {
         this.#sql
           .exec<{ at: number | null }>(
             // One that waits has no time of its own: this only starts it where a restart left nobody to.
-            "select min(at) at from (select min(sync_due) at from drafts union all select min(coalesce(lease_until,?)) from drafts where state='writing' union all select prepare_until from meta)",
+            "select min(at) at from (select min(sync_due) at from drafts union all select min(mail_due) from drafts union all select min(coalesce(lease_until,?)) from drafts where state='writing' union all select prepare_until from meta)",
             Date.now() + leaseMs
           )
           .one().at,
@@ -784,7 +791,7 @@ export class Teammate extends CoreObject {
       this.env,
       user,
       items.map((row) => ({ ...row, teammateId: key.teammateId })),
-      items.flatMap((row) => [row.author, row.copied_by])
+      items.flatMap((row) => [row.author, row.copied_by, row.decided_by])
     );
     await live(this.env, user, key, "review");
     return {
@@ -796,6 +803,7 @@ export class Teammate extends CoreObject {
           failure: row.failure,
           requester: personIn(people, row.author),
           copied: copyOf(row, people),
+          ...deliveryOf(row, people),
           threadId: row.thread_id,
           subject: row.subject,
           contact: row.contact,
@@ -824,13 +832,14 @@ export class Teammate extends CoreObject {
   }
   /**
    * Removes what a teammate wrote, with the pins it rests on, and nothing a
-   * person made: the request stays, to write it again from, and so do who
-   * copied or settled it, and when. Runs in the caller's transaction.
+   * person made but their edit of it: the request stays, to write it again
+   * from, and so do who copied or settled it, and when. Runs in the caller's
+   * transaction.
    */
   #removeText(draft: Pick<Draft, "id" | "audience">, why: Reason) {
     const now = Date.now();
     this.#sql.exec(
-      "update drafts set body=null,proof=null,failure=null,failure_code=null,state=case when state='writing' then 'review' else state end,job=null,lease_until=null,revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",
+      "update drafts set body=null,proof=null,failure=null,failure_code=null,mail=json_remove(mail,'$.edit'),state=case when state='writing' then 'review' else state end,job=null,lease_until=null,revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",
       this.#version(),
       now,
       now,
@@ -919,7 +928,7 @@ export class Teammate extends CoreObject {
       await this.#erased(user, key, draft);
       return await this.#read(user, key);
     }
-    const around = await this.#around(key, row, draft);
+    const around = await this.#around(key, row, draft, user);
     await this.#allowed(key, draft);
     await live(this.env, user, key, "review");
     if (this.#draft(draft.id).revision !== draft.revision) {
@@ -947,7 +956,7 @@ export class Teammate extends CoreObject {
     key: Key,
     row: Row,
     draft: Draft,
-    by: string | null = null,
+    user: string,
     closed = isClosed(draft)
   ): Promise<Around> {
     const writing = await import("./teammate-writing.ts");
@@ -963,8 +972,9 @@ export class Teammate extends CoreObject {
         draft.author,
         draft.copied_by,
         draft.decided_by,
-        by,
+        user,
       ]),
+      user,
     };
   }
   /**
@@ -989,9 +999,20 @@ export class Teammate extends CoreObject {
     row: Row,
     draft: Draft,
     usable: boolean,
-    copied: Card["copied"]
+    copied: Card["copied"],
+    user: string
   ) {
     const actions: Card["actions"] = [];
+    if (isLocked(draft)) {
+      const state = mailOf(draft)?.state;
+      if (state === "queued") {
+        actions.push("undoSend");
+      }
+      if (state === "unknown" && row.owner_id === user) {
+        actions.push("resolveSend");
+      }
+      return actions;
+    }
     if (draft.state === "review") {
       actions.push("dismissDraft");
       if (copied) {
@@ -1006,6 +1027,9 @@ export class Teammate extends CoreObject {
         actions.push("redraft");
         if (usable) {
           actions.push("copyDraft");
+          if (draft.failure === null) {
+            actions.push("approveSend");
+          }
         }
       }
     }
@@ -1045,11 +1069,12 @@ export class Teammate extends CoreObject {
   static #card(
     row: Row,
     draft: Draft,
-    { previews, people, ...around }: Around,
+    { previews, people, user, ...around }: Around,
     evidence: Evidence[] = []
   ): Card {
     const proof = draft.proof === null ? null : around.proof;
     const copied = copyOf(draft, people);
+    const edit = draft.body === null ? undefined : mailOf(draft)?.edit;
     const usable =
       around.fresh && draft.body !== null && proof?.noReplyReason === null;
     const reasons = stored<Reason[]>(draft.reasons, "array");
@@ -1067,6 +1092,8 @@ export class Teammate extends CoreObject {
       subject: draft.subject,
       task: draft.task,
       body: draft.body,
+      ...(edit === undefined ? {} : { edit }),
+      ...deliveryOf(draft, people),
       ...Teammate.#written(proof),
       reviewReason: reasons[0] ?? "missing",
       reasons,
@@ -1088,7 +1115,7 @@ export class Teammate extends CoreObject {
         proof?.cited ?? [],
         proof?.pins.length
       ),
-      actions: Teammate.#actions(row, draft, usable, copied),
+      actions: Teammate.#actions(row, draft, usable, copied, user),
       updatedAt: iso(draft.updated_at),
     };
   }
@@ -1098,7 +1125,8 @@ export class Teammate extends CoreObject {
     if (
       current.revision !== key.revision ||
       current.state !== "review" ||
-      current.body === null
+      current.body === null ||
+      isLocked(current)
     ) {
       refuse("conflict");
     }
@@ -1213,6 +1241,7 @@ export class Teammate extends CoreObject {
       if (
         draft.revision !== key.revision ||
         draft.state === "writing" ||
+        isLocked(draft) ||
         isClosed(draft) !== (action === "undo")
       ) {
         return refuse("conflict");
@@ -1302,7 +1331,7 @@ export class Teammate extends CoreObject {
             );
           }
           this.#sql.exec(
-            "update drafts set state=?,revision=revision+1,job=?,decided_by=?,settled_at=?,sync_version=?,sync_due=?,updated_at=? where id=? and revision=?",
+            "update drafts set mail=null,state=?,revision=revision+1,job=?,decided_by=?,settled_at=?,sync_version=?,sync_due=?,updated_at=? where id=? and revision=?",
             state,
             redraft ? JSON.stringify(job) : null,
             settled ? by.userId : null,
@@ -1322,6 +1351,350 @@ export class Teammate extends CoreObject {
     }
     await this.#project(key.draftId);
     return card;
+  }
+  /**
+   * Moves the mail of a draft on, which takes a revision: whoever acts on
+   * the one before finds it changed. A claimed send stays due, so that the
+   * first alarm after a restart that cut it off finds it.
+   */
+  #recordMail(
+    draft: Draft,
+    next: Mail,
+    event: AuditEvent,
+    decidedBy: string | null
+  ) {
+    const now = Date.now();
+    const { edited, edit } = mailOf(draft) ?? {};
+    // An approval says itself what was edited; what follows only keeps it.
+    const mail: Mail =
+      next.state === "queued"
+        ? next
+        : {
+            ...next,
+            ...(edited ? { edited } : {}),
+            ...(edit ? { edit } : {}),
+          };
+    const due: Partial<Record<Mail["state"], number>> = {
+      queued: now + undoMs,
+      sending: now,
+    };
+    const sent = mail.state === "sent";
+    this.#commit(event, () => {
+      const { rowsWritten } = this.#sql.exec(
+        "update drafts set mail=?,mail_due=?,decided_by=?,state=?,settled_at=?,revision=revision+1,sync_version=?,sync_due=?,updated_at=? where id=? and revision=? and state='review'",
+        JSON.stringify(mail),
+        due[mail.state] ?? null,
+        decidedBy,
+        sent ? "done" : "review",
+        sent ? now : null,
+        this.#version(),
+        now,
+        now,
+        draft.id,
+        draft.revision
+      );
+      if (rowsWritten === 0) {
+        refuse("conflict");
+      }
+    });
+  }
+  /** The mailbox `by` chose, where the reply may still go from it to its contact and the times `text` names are free. */
+  async #mailable(
+    by: Identity,
+    key: Key,
+    draft: Draft,
+    chosen: Pick<Mailbox, "connectionId" | "from">,
+    text: string
+  ): Promise<Mailbox> {
+    const check = async () =>
+      await live(this.env, by.userId, key, "review", true);
+    const row = await check();
+    const { mailboxOf, slotsKept } = await import("./teammate-mail.ts");
+    const mailbox = await mailboxOf(this.env, by, chosen);
+    const { person } = await targetOf(
+      this.env,
+      by,
+      draft.contact ?? refuse("changed"),
+      row.outside_mail
+    );
+    if (person !== draft.participant) {
+      return refuse("changed");
+    }
+    const { requireFree } = await import("./teammate-calendar.ts");
+    await requireFree(
+      this.env,
+      actor(row),
+      slotsKept(proofOf(draft)?.slots ?? [], text),
+      async () => {
+        await check();
+      }
+    );
+    return mailbox;
+  }
+  async approveSend(by: Identity, key: Input<"approveSend">): Promise<Card> {
+    const { userId } = by;
+    const { subject, text } = key;
+    const { card } = await this.#read(userId, key);
+    if (
+      card.revision !== key.revision ||
+      !card.actions.includes("approveSend")
+    ) {
+      return refuse("conflict");
+    }
+    if (card.to !== key.to) {
+      return refuse("changed");
+    }
+    const mailbox = await this.#mailable(
+      by,
+      key,
+      this.#draft(key.draftId),
+      key,
+      text
+    );
+    const { messageOf } = await import("./teammate-mail.ts");
+    const written = messageOf(card);
+    const edited = subject !== written.subject || text !== written.text;
+    return await this.#serial(async () => {
+      const draft = this.#draft(key.draftId);
+      await this.#allowed(key, draft, true);
+      const row = await live(this.env, userId, key, "review", true);
+      const around = await this.#around(key, row, draft, userId);
+      this.#inReview(key);
+      if (!around.fresh) {
+        return refuse("changed");
+      }
+      // Your own copy counts too: it may have been sent from another tab.
+      if ((copyOf(draft, around.people)?.at ?? null) !== key.seenCopy) {
+        return refuse("copied_by_other");
+      }
+      this.#recordMail(
+        draft,
+        {
+          state: "queued",
+          generation: key.generation,
+          revision: draft.revision + 1,
+          mailbox,
+          ...(edited ? { edited, edit: { subject, text } } : {}),
+        },
+        eventFor(actorOf(by), key, "mail.approved", {
+          draftId: draft.id,
+          revision: draft.revision,
+          connectionId: mailbox.connectionId,
+          edited,
+        }),
+        userId
+      );
+      return this.#answered(userId, row, draft, around);
+    });
+  }
+  /** Takes back a reply that waits to be sent, or settles one nobody knows was. */
+  async reviewSend(
+    by: Identity,
+    key: Decision | Input<"resolveSend">
+  ): Promise<Card> {
+    const outcome = "outcome" in key ? key.outcome : "undone";
+    const undo = outcome === "undone";
+    return await this.#serial(async () => {
+      const draft = this.#draft(key.draftId);
+      await this.#allowed(key, draft);
+      const row = await live(
+        this.env,
+        by.userId,
+        key,
+        undo ? "review" : "owner"
+      );
+      const mail = mailOf(draft);
+      if (
+        draft.revision !== key.revision ||
+        mail?.state !== (undo ? "queued" : "unknown")
+      ) {
+        return refuse("conflict");
+      }
+      if (outcome === "not_sent") {
+        const { wasRefused } = await import("./teammate-mail.ts");
+        const receipt = mail.state === "unknown" ? mail.receipt : null;
+        if (
+          !(await wasRefused(this.env, draft.decided_by, receipt).catch(
+            () => false
+          ))
+        ) {
+          return refuse("send_unknown");
+        }
+      }
+      const around = await this.#around(key, row, draft, by.userId);
+      const next = {
+        undone: { state: "draft" },
+        sent: { state: "sent" },
+        not_sent: { state: "refused", code: "teammate.send_refused" },
+      } as const;
+      this.#recordMail(
+        draft,
+        next[outcome],
+        eventFor(actorOf(by), key, undo ? "mail.undone" : "mail.resolved", {
+          draftId: draft.id,
+          revision: draft.revision,
+          outcome,
+        }),
+        draft.decided_by
+      );
+      return this.#answered(by.userId, row, draft, around);
+    });
+  }
+  /**
+   * Sends a reply whose time to undo it is over, with all that let it be
+   * approved checked again. Throws while it surely wasn't sent; once claimed
+   * it is never sent again, and only connect's own refusal says it wasn't.
+   */
+  async #dispatch(
+    draft: Draft,
+    {
+      generation,
+      revision,
+      mailbox: chosen,
+      edit,
+    }: Extract<Mail, { state: "queued" }>
+  ): Promise<Outcome> {
+    const user = draft.decided_by ?? refuse("forbidden");
+    const { memberOf } = await import("./connections.ts");
+    const member = await memberOf(this.env, user);
+    if (!member || member.identity.staff || member.identity.guest) {
+      return refuse("forbidden");
+    }
+    const { messageOf, receiptOf, sendMail } =
+      await import("./teammate-mail.ts");
+    const { sendFailure } = await import("./home-send.ts");
+    const key = { teammateId: this.#id(), generation, draftId: draft.id };
+    const block = proofOf(draft)?.block ?? "";
+    const { subject, text } = edit ?? messageOf({ ...draft, block });
+    const mailbox = await this.#mailable(
+      member.identity,
+      key,
+      draft,
+      chosen,
+      text
+    );
+    // Last of all that takes time, so that nothing it rests on is older.
+    const { card, fresh } = await this.#read(user, key);
+    if (!fresh || card.revision !== revision || card.to === null) {
+      return refuse("changed");
+    }
+    const receipt = receiptOf(mailbox, draft.id, revision);
+    let claimed = false;
+    try {
+      await sendMail(this.env, user, mailbox, {
+        to: card.to,
+        subject,
+        text,
+        press: receipt.press,
+        beforeSend: async () => {
+          await this.#serial(async () => {
+            await this.#allowed(key, draft, true);
+            await live(this.env, user, key, "review", true);
+            const current = this.#draft(draft.id);
+            if (
+              current.revision !== revision ||
+              current.decided_by !== user ||
+              proofOf(current)?.bookVersion !== this.#book().version
+            ) {
+              refuse("changed");
+            }
+            this.#recordMail(
+              current,
+              { state: "sending", generation, receipt },
+              eventFor({ type: "system" }, key, "mail.claimed", {
+                draftId: draft.id,
+                revision,
+              }),
+              user
+            );
+            claimed = true;
+          });
+        },
+      });
+      return { state: "sent" };
+    } catch (error) {
+      if (!claimed) {
+        throw error;
+      }
+      log.warn("teammate.send_failed", {
+        draftId: draft.id,
+        ...errorFields(error),
+      });
+      const failure = sendFailure(error);
+      return failure === "unknown"
+        ? { state: "unknown" }
+        : {
+            state: "refused",
+            code:
+              failure === "off"
+                ? "teammate.mailbox_unavailable"
+                : "teammate.send_refused",
+          };
+    }
+  }
+  /**
+   * Sends the first reply that is due and keeps how that went. One that is
+   * claimed already was cut off by a restart: nobody knows whether it went.
+   */
+  async #deliver(now: number) {
+    const [due] = this.#sql
+      .exec<{ id: string }>(
+        "select id from drafts where mail_due<=? order by mail_due,id limit 1",
+        now
+      )
+      .toArray();
+    if (!due) {
+      return;
+    }
+    const draft = this.#draft(due.id);
+    const mail = mailOf(draft);
+    const outcome: Outcome =
+      mail?.state === "queued"
+        ? await this.#dispatch(draft, mail).catch((error: unknown) => {
+            log.warn("teammate.send_refused", {
+              draftId: draft.id,
+              ...errorFields(error),
+            });
+            return {
+              state: "refused" as const,
+              code: teammateErrors.codeOf(error) ?? "teammate.unavailable",
+            };
+          })
+        : { state: "unknown" };
+    await this.#serial(() => {
+      const [current] = this.#sql
+        .exec<Draft>(`${fields} where d.id=?`, draft.id)
+        .toArray();
+      const pending = current === undefined ? null : mailOf(current);
+      // Undone, approved again or erased meanwhile: this says nothing of it.
+      if (
+        current === undefined ||
+        (pending?.state !== "sending" &&
+          !(
+            pending?.state === "queued" &&
+            mail?.state === "queued" &&
+            pending.revision === mail.revision
+          ))
+      ) {
+        return;
+      }
+      const receipt = pending.state === "sending" ? pending.receipt : null;
+      this.#recordMail(
+        current,
+        outcome.state === "unknown" ? { ...outcome, receipt } : outcome,
+        eventFor(
+          { type: "system" },
+          { teammateId: this.#id(), generation: pending.generation },
+          "mail.finished",
+          {
+            draftId: draft.id,
+            revision: current.revision,
+            outcome: outcome.state === "refused" ? outcome.code : outcome.state,
+          }
+        ),
+        current.decided_by
+      );
+    });
   }
   async #project(id: string) {
     const [d] = this.#sql
@@ -1480,6 +1853,7 @@ export class Teammate extends CoreObject {
         .toArray();
       await Promise.all([
         this.#outbox.drain(),
+        this.#deliver(now),
         ...rows.map(async ({ id }) => {
           await this.#project(id);
         }),
@@ -1584,7 +1958,14 @@ export class Teammate extends CoreObject {
             }
             if (person) {
               this.#sql.exec(
-                "update drafts set decided_by=null where id=? and decided_by=?",
+                // What they approved and still waits isn't sent; what may have gone out stays locked.
+                `update drafts set decided_by=null,mail_due=case json_extract(mail,'$.state') when 'queued' then null else mail_due end,
+                 mail=case json_extract(mail,'$.state')
+                 when 'queued' then json_set(json_remove(mail,'$.edit','$.mailbox','$.generation','$.revision'),'$.state','refused','$.code','teammate.forbidden')
+                 when 'draft' then null
+                 when 'sending' then json_set(json_remove(mail,'$.edit'),'$.receipt',null)
+                 when 'unknown' then json_set(json_remove(mail,'$.edit'),'$.receipt',null)
+                 else json_remove(mail,'$.edit') end where id=? and decided_by=?`,
                 item.id,
                 lookup
               );
@@ -1623,7 +2004,7 @@ export class Teammate extends CoreObject {
               lookup
             );
             this.#sql.exec(
-              "update drafts set state=case when state='writing' then 'review' else state end,job=null,lease_until=null,body=null,proof=null,failure=null,failure_code=null,copied_by=null,copied_at=null,copied_edited=null,reasons=?,revision=revision+1,sync_version=?,sync_due=?,updated_at=? where id=?",
+              "update drafts set mail=json_remove(mail,'$.edit'),state=case when state='writing' then 'review' else state end,job=null,lease_until=null,body=null,proof=null,failure=null,failure_code=null,copied_by=null,copied_at=null,copied_edited=null,reasons=?,revision=revision+1,sync_version=?,sync_due=?,updated_at=? where id=?",
               JSON.stringify([
                 "changed",
                 item.audience === "outside" ? "outside" : "internal",
