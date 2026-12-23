@@ -1471,9 +1471,11 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
             const teammate = await agent.teammate?.();
             const sent = latestSections(
               questionsShown(
-                teammateShown(
-                  viewingShown(withoutCutParts(messages), agent.viewing),
-                  teammate
+                // The teammate first: what is open goes with one question
+                // alone, and would change what a cache has before it.
+                viewingShown(
+                  teammateShown(withoutCutParts(messages), teammate),
+                  agent.viewing
                 )
               )
             );

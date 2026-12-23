@@ -3697,7 +3697,7 @@ export class AgentConversation {
     try {
       // The checks before anything is prepared, each only a read, at once
       // and refused in this order, as one after another would be.
-      const [before, member] = await allInOrder([
+      const [before, member, teammate] = await allInOrder([
         this.#goesOnFrom(personId, goesOn),
         memberTakingTurn(this.#env, personId),
         this.#teammateFor(personId),
@@ -3772,7 +3772,7 @@ export class AgentConversation {
           chat,
           scope,
           authority,
-          { shared, personal, about },
+          { shared, personal, about, teammate: teammate !== undefined },
           member
         ),
         admitting,

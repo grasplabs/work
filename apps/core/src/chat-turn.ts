@@ -380,14 +380,20 @@ const namedPerson = async (
   return name === undefined ? {} : { person: { name } };
 };
 
-/** Whether a turn builds (`TurnContext.builds`): its person's own chat, with a role that builds. */
+/**
+ * Whether a turn builds (`TurnContext.builds`): its person's own chat, with
+ * a role that builds, and not one with a teammate, who answers and never
+ * builds.
+ */
 const buildsIn = ({
   shared,
+  teammate,
   role,
 }: {
   shared: boolean;
+  teammate: boolean;
   role: Role | undefined;
-}): boolean => !shared && role !== undefined && canBuild(role);
+}): boolean => !shared && !teammate && role !== undefined && canBuild(role);
 
 /**
  * Whether a turn of `chat` answers its person alone, so its recall may
@@ -683,11 +689,14 @@ export const turnContext = async (
     shared,
     personal,
     about,
+    teammate,
   }: {
     shared: boolean;
     personal: boolean;
     /** What the chat is about, as its person may change it now. */
     about: QuestionSubject | undefined;
+    /** Whether the chat is with a teammate, which `about` never says. */
+    teammate: boolean;
   },
   /**
    * The chat's person as a member now (`memberTakingTurn`), read once for the
@@ -727,7 +736,7 @@ export const turnContext = async (
   // direct message on a chat app: thousands of tokens in every request,
   // of no use to anyone else. Building, an App included, needs a role
   // that builds (app-access.ts).
-  const builds = buildsIn({ shared, role });
+  const builds = buildsIn({ shared, teammate, role });
   const admin = !shared && isAdmin(role);
   return {
     ...person,

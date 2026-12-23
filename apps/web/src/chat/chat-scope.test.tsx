@@ -605,6 +605,30 @@ describe("what Grasp's chat is about", () => {
     });
   });
 
+  it("says nothing of what the person has open in a chat with a teammate", async () => {
+    const first = firstOf(own);
+    const { sent } = await opened("/reading/invoices", {
+      following: async () =>
+        await Promise.resolve({
+          ...first,
+          binding: {
+            about: { kind: "teammate", id: "tm_finn" },
+            mode: "default",
+            plan: null,
+          },
+        }),
+    });
+    await asked("Who are you?");
+
+    expect({
+      labels: labels(),
+      sent: sent.map(({ chatId, question }) => ({
+        chatId,
+        says: "viewing" in question,
+      })),
+    }).toStrictEqual({ labels: [], sent: [{ chatId: own, says: false }] });
+  });
+
   it("keeps the person's own chat beside an App they look at, turns to the App's where they build it, and goes back in one press", async () => {
     const { at } = await opened("/apps/invoices?env=live");
     const live = seen.chat?.chatId;
