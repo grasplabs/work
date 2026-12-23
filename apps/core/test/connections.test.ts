@@ -975,8 +975,8 @@ describe("offering catalog entries", () => {
       // Admins included: hidden is hidden, until an admin offers it again.
       await expect(connectWithKey()).resolves.toBe("connection.not_offered");
     });
-    // What was connected goes on: still active, and an App is still asked
-    // for it and granted it.
+    // What was connected is kept, for when it is offered again: still
+    // active, and an App is still asked for it and granted it.
     const builder = await signedInApi(idp, "builder");
     const { id: app } = await builder.api.apps.create({ name: "Mail" });
     const granted = await requestGranted(idp, builder, {

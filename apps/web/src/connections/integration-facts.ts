@@ -13,11 +13,16 @@ import type { Integration } from "./integrations.ts";
 // wherever they say it: what it is for, and why this person can't connect
 // it.
 
+/**
+ * Whether an admin turned `integration` off for the organization, so no one
+ * can use it: never one the catalog doesn't list, whose accounts go on.
+ */
+export const isTurnedOff = (integration: Integration): boolean =>
+  integration.listed && !integration.offered;
+
 /** Whether `integration` is listed in the catalog, not connected, and not offered to the organization. */
 export const isNotOffered = (integration: Integration): boolean =>
-  integration.connections.length === 0 &&
-  integration.listed &&
-  !integration.offered;
+  integration.connections.length === 0 && isTurnedOff(integration);
 
 /** What a grayed-out, non-offered connector says on hover or focus. */
 export const useNotOfferedTip = (identity: Pick<Identity, "role">): string => {
@@ -59,8 +64,8 @@ export const sentenceOf = (integration: Integration): string => {
 
 /**
  * Why this person can't connect it, where no one can: an entry not
- * offered. That an admin connects it, the page says itself
- * (app-page.tsx).
+ * offered, which stops every use of the accounts connected to it too. That
+ * an admin connects it, the page says itself (app-page.tsx).
  */
 export const useWhyNoConnect = () => {
   const { t } = useLingui();
@@ -69,13 +74,15 @@ export const useWhyNoConnect = () => {
       return undefined;
     }
     // An app the catalog doesn't list can't be offered: its own notice says so.
-    if (!integration.offered && integration.listed) {
+    if (isTurnedOff(integration)) {
       if (integration.connections.length === 0) {
         return isAdmin(identity.role)
           ? t`It isn't offered to your company yet: offer it before connecting it.`
           : t`It isn't offered to your company.`;
       }
-      return t`It isn't offered any more, so no one can connect it again.`;
+      return isAdmin(identity.role)
+        ? t`This connector is turned off for your company, so no one can use it. Turn on Team access in its settings to use it again.`
+        : t`This connector is turned off for your company, so no one can use it. An admin can turn it on again.`;
     }
     return undefined;
   };

@@ -422,6 +422,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "connection.company_network_unavailable": msg`Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support.`,
   "connection.website_refused": msg`Grasp can't look for an app there. Enter only the domain of the app's website, such as acme.com. If you know the address of its MCP server, add it by address instead.`,
   "connect.connection_not_found": msg`This connection no longer exists, or it can't be used here.`,
+  "connect.not_offered": msg`This connector is turned off for your company, so nothing was done. An admin can turn on Team access on its page under Connectors.`,
   "connect.connection_inactive": msg`This connection stopped working and needs to be connected again.`,
   "connect.outcome_not_kept": msg`What was sent is no longer kept, so you can only confirm that it happened.`,
   "connect.action_failed": msg`This action didn't work.`,

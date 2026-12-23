@@ -623,6 +623,48 @@ describe("a workflow binding a native connector's operation", () => {
     });
   });
 
+  it("fails at once while an admin has the connector turned off, whatever its retries, and runs once it is on again", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const plain = await readingWorkflow();
+    const guarded = await readingWorkflow(true);
+    const text = "due 2026-11-01";
+    await attach(plain.mailbox, "m1", { id: "a1", name: "notes.txt", text });
+    const reading = async ({ builder, workflow, mailbox }: typeof plain) => {
+      let run = "";
+      const ended = await ran(
+        builder,
+        workflow.id,
+        { mailbox, message: "m1", attachment: "a1" },
+        (runId) => {
+          run = runId;
+        }
+      );
+      const { tasks } = await resourceRunTrace(env, builder, workflow.id, run);
+      const read = tasks.find(({ task }) => task === "read");
+      return { ended, attempts: read?.attempts };
+    };
+    await admin.api.connections.setOffered("native", "microsoft", false);
+    const off = await reading(plain);
+    const caught = await reading(guarded);
+    await admin.api.connections.setOffered("native", "microsoft", true);
+
+    expect({ off, caught, on: await reading(plain) }).toStrictEqual({
+      off: {
+        ended: { status: "failed", code: "connect.not_offered" },
+        attempts: 1,
+      },
+      // Its catch's policy would retry a failure that may pass.
+      caught: {
+        ended: { status: "completed", output: { status: "caught" } },
+        attempts: 1,
+      },
+      on: {
+        ended: { status: "completed", output: { status: text } },
+        attempts: 1,
+      },
+    });
+  });
+
   it("waits out the pause its connection's vendor asked for, past its step's retries, then calls", async () => {
     const { builder, workflow, mailbox } = await readingWorkflow();
     await attach(mailbox, "m1", {

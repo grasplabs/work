@@ -61,6 +61,7 @@ import { useConnectionTools } from "./connection-tools.tsx";
 import { ConnectorHero } from "./connector-hero.tsx";
 import { ConnectorFacts, useConnectorMeta } from "./connector-information.tsx";
 import { FollowLinks } from "./follow-links.tsx";
+import { isTurnedOff } from "./integration-facts.ts";
 import { connectionLabel } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
 import type { PageChoices } from "./tool-choice-reads.ts";
@@ -68,10 +69,11 @@ import { useChange } from "./use-change.ts";
 
 // An app's own page, as its app page (app/page.tsx) draws it, in one column
 // and two views. Its overview (no `?tab=`): its head with where it comes
-// from, what it reaches and any warning state, and its actions (when healthy,
-// a green Connected pill that morphs to Disconnect on hover/focus when this
-// person may disconnect); three questions to ask of it on a wash of its
-// colour (connector-hero.tsx); what it is for, the workflows that use it and
+// from, what it reaches and any warning state, or that it is turned off, and
+// its actions (when healthy and not turned off, a green Connected pill that
+// morphs to Disconnect on hover/focus when this person may disconnect); three
+// questions to ask of it on a wash of its colour (connector-hero.tsx); what it
+// is for, the workflows that use it and
 // a strip of its few facts (connector-information.tsx). The sidebar leads back to
 // Connectors, so the column has no way back of its own. Its settings
 // (`?tab=settings`, from Settings in the head), under the way back to the
@@ -285,7 +287,7 @@ const ConnectedControl = ({
 /**
  * The line under an app's name: its facts, plus any attention state (healthy "Connected" lives in
  * the head action pill). Where an account needs someone beside one that works, which one and how it
- * stands, in the words its row in the settings says.
+ * stands, in the words its row in the settings says. Turned off, that alone, however they stand.
  */
 const ConnectorMetaLine = ({
   integration,
@@ -297,7 +299,8 @@ const ConnectorMetaLine = ({
   const words = useAppIntegrationWords();
   const metaOf = useConnectorMeta();
   const state = app.connection?.state;
-  const showState = state !== undefined && state !== "works";
+  const off = isTurnedOff(integration);
+  const showState = state !== undefined && (off || state !== "works");
   return (
     <>
       {metaOf(integration).map((fact, index) => (
@@ -310,8 +313,8 @@ const ConnectorMetaLine = ({
         <>
           <span aria-hidden="true">·</span>
           <StateWord
-            label={needingLine(app, words)}
-            state={state}
+            label={off ? words.turnedOff : needingLine(app, words)}
+            state={off ? undefined : state}
             words={words}
           />
         </>
@@ -527,9 +530,12 @@ export const IntegrationAppPage = ({
                 integration={integration}
                 key={integration.key}
                 skills={skills.data}
-                usable={integration.connections.some(
-                  ({ status }) => status === "active"
-                )}
+                usable={
+                  !isTurnedOff(integration) &&
+                  integration.connections.some(
+                    ({ status }) => status === "active"
+                  )
+                }
               />
             ) : null}
             <ConnectorFacts
@@ -572,12 +578,14 @@ export const IntegrationAppPage = ({
         hero={<ConnectorHero integration={integration} />}
         meta={<ConnectorMetaLine app={app} integration={integration} />}
         primary={
-          <ConnectedControl
-            identity={identity}
-            integration={integration}
-            key={integration.key}
-            state={app.connection?.state}
-          />
+          isTurnedOff(integration) ? undefined : (
+            <ConnectedControl
+              identity={identity}
+              integration={integration}
+              key={integration.key}
+              state={app.connection?.state}
+            />
+          )
         }
         app={shown}
         editable={chosen.editable}

@@ -226,21 +226,27 @@ const waitingChanged = async (env: Env, scope: AgentScope): Promise<void> => {
 export const grantableIn = (scope: Pick<AgentScope, "via">): boolean =>
   scope.via === undefined || scope.via === "web";
 
+/** The connections connect lists for the chat's person, still a member. */
+export const listedToChat = async (
+  env: Env,
+  scope: Pick<AgentScope, "personId">
+): Promise<ConnectionSummary[]> =>
+  await env.CONNECT.listConnections(await scopePerson(env, scope));
+
 /**
  * The connections a chat's `list()` may name, as connect lists them for
  * its person, of entries an admin hasn't hidden (`offeredAmong`): those
  * active and those that need someone to sign in again. Never an outside
  * API.
  */
-export const offeredToChat = async (
+const offeredToChat = async (
   env: Env,
   scope: Pick<AgentScope, "personId">
-): Promise<ConnectionSummary[]> => {
-  const listed = await env.CONNECT.listConnections(
-    await scopePerson(env, scope)
-  );
-  return await offeredAmong(env, listed, ["active", "needs_reauth"]);
-};
+): Promise<ConnectionSummary[]> =>
+  await offeredAmong(env, await listedToChat(env, scope), [
+    "active",
+    "needs_reauth",
+  ]);
 
 /** One listing for discovery, including connections waiting for sign-in.
  * Only active ones have actions. The chat still checks audience, grants

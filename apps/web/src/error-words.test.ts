@@ -152,6 +152,7 @@ const areaCodes: [string, string][] = [
     "connect.invalid": false,
     "connect.mailbox_not_address": false,
     "connect.connection_not_found": true,
+    "connect.not_offered": true,
     "connect.connection_inactive": true,
     "connect.not_owner": false,
     "connect.action_not_found": false,

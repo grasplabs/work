@@ -1,5 +1,8 @@
 import { v } from "@grasp-os/runtime/app";
-import { connectorEventDayMs } from "@grasp-os/shared/connect";
+import {
+  connectorEventDayMs,
+  eventListenersMax,
+} from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   connectionIdSchema,
@@ -204,8 +207,8 @@ const mailboxOf = (connectionId: string): string => `${connectionId}@acme.test`;
 const connection = async ({
   owner,
   status = "active",
-}: { owner?: string; status?: string } = {}): Promise<string> => {
-  const id = `connection-${unique()}`;
+  id = `connection-${unique()}`,
+}: { owner?: string; status?: string; id?: string } = {}): Promise<string> => {
   const account = mailboxOf(id);
   const now = Date.now();
   await connectDb()
@@ -600,6 +603,8 @@ const outcomeOf = async (promise: Promise<unknown>): Promise<unknown> => {
 ownOutbox();
 
 describe("waits on a connection's events", () => {
+  const idp = mockIdp();
+
   it("hands a connection's event to the run waiting on its match alone, and keeps it for one that waits later", async () => {
     const admin = await person("admin");
     const connectionId = await connection();
@@ -968,6 +973,112 @@ describe("waits on a connection's events", () => {
       refused: "workflow.event_denied",
       inbox: [],
       listened: [],
+    });
+  });
+
+  it("listens for nothing on a connection whose connector an admin turned off, until it is on again", async () => {
+    const admin = await person("admin");
+    const { api } = await signedInApi(idp, "admin");
+    const mailing = await mailWorkflow(admin, await connection());
+    const before = await listenedAt(mailing.connectionId);
+    await api.connections.setOffered("native", "microsoft", false);
+    const off = await listenedAt(mailing.connectionId);
+    await api.connections.setOffered("native", "microsoft", true);
+
+    expect({
+      before: before.length,
+      off,
+      on: await listenedAt(mailing.connectionId),
+    }).toStrictEqual({ before: 1, off: [], on: before });
+  });
+
+  it("leaves out no one's listener for those of a connector an admin turned off, reading them again only so many times", async () => {
+    const admin = await person("admin");
+    const { api } = await signedInApi(idp, "admin");
+    const mailing = await mailWorkflow(admin, await connection());
+    /**
+     * More listeners than connect is told of, before every other
+     * connection's: one approval of as many event types, on an account of
+     * the connector turned off below.
+     */
+    const crowd = async () => {
+      const made = await mailWorkflow(
+        admin,
+        await connection({ id: `a-${unique()}` })
+      );
+      await connectDb()
+        .prepare("UPDATE connections SET provider = 'google' WHERE id = ?")
+        .bind(made.connectionId)
+        .run();
+      await env.DB.prepare(
+        `UPDATE binding_approvals SET event_listen = json_set(event_listen, '$.actions', json((
+          WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i <= ?)
+          SELECT json_group_object('crowd.mail-' || i, ?) FROM n))) WHERE id = ?`
+      )
+        .bind(eventListenersMax, readAction, made.approval)
+        .run();
+      return made;
+    };
+    /** Whom connect is told of, the queries that took, and whether connect was asked of a connection twice. */
+    const told = async () => {
+      const { db, queries } = countingQueries();
+      const asked: string[] = [];
+      const connect = new Proxy(env.CONNECT, {
+        get: (target, key): unknown => {
+          if (key === "connectionOwners") {
+            return async (ids: readonly string[]) => {
+              asked.push(...ids);
+              return await target.connectionOwners(ids);
+            };
+          }
+          const value: unknown = Reflect.get(target, key);
+          return typeof value === "function"
+            ? (...args: unknown[]): unknown =>
+                Reflect.apply(value, target, args)
+            : value;
+        },
+      });
+      const listeners = await listenersOf({
+        ...env,
+        DB: db,
+        CONNECT: connect,
+      });
+      return {
+        mailing: listeners.filter(
+          ({ connection: at }) => at === mailing.connectionId
+        ).length,
+        crowd: listeners.some(({ type }) => type.startsWith("crowd.")),
+        queries: queries(),
+        askedTwice: new Set(asked).size !== asked.length,
+      };
+    };
+    const crowds = [await crowd()];
+    const on = await told();
+    await api.connections.setOffered("native", "google", false);
+    const off = await told();
+    // One more than the first read and the most read again can leave out.
+    for (let at = 0; at < 6; at += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one approval after another
+      crowds.push(await crowd());
+    }
+    const crowded = await told();
+    await api.connections.setOffered("native", "google", true);
+    for (const { workflow, approval } of crowds) {
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await revokeBinding(
+        env,
+        admin,
+        { type: "workflow", id: workflow.id },
+        approval
+      );
+    }
+
+    expect({ on, off, crowded }).toStrictEqual({
+      // The hidden entries, the triggers and the waits.
+      on: { mailing: 0, crowd: true, queries: 3, askedTwice: false },
+      // The waits once more, the triggers not.
+      off: { mailing: 1, crowd: false, queries: 4, askedTwice: false },
+      crowded: { mailing: 0, crowd: false, queries: 8, askedTwice: false },
     });
   });
 
@@ -3383,6 +3494,34 @@ describe("the workflow clock", () => {
 });
 
 describe("a minute's delivery", () => {
+  const idp = mockIdp();
+
+  it("drops an event read before an admin turned its connector off, and never delivers it once it is on again", async () => {
+    const admin = await person("admin");
+    const { api } = await signedInApi(idp, "admin");
+    const connectionId = await connection();
+    const trigger = await mailTrigger(admin, connectionId);
+    const [id = ""] = await outboxed([mail(connectionId, "conv-1")]);
+    await api.connections.setOffered("native", "microsoft", false);
+    const off = await minute();
+    await api.connections.setOffered("native", "microsoft", true);
+    const on = await minute();
+
+    expect({
+      off: off.get(id),
+      on: on.get(id),
+      started: await startedBy(trigger),
+      next: await delivered(mail(connectionId, "conv-2")),
+      startedNext: await startedBy(trigger),
+    }).toStrictEqual({
+      off: "done",
+      on: undefined,
+      started: 0,
+      next: "done",
+      startedNext: 1,
+    });
+  });
+
   it("delivers as many events no wait may take as connect hands it, as before waits came", async () => {
     const admin = await person("admin");
     // Waits on another connection: these events' use check finds none.

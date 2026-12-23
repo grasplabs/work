@@ -106,6 +106,7 @@ const missingWhy: Readonly<Record<string, MissingReason>> = {
   "connect.mailbox_not_pointed": "actionOff",
   "connect.never": "noAction",
   "connect.connection_not_found": "appOff",
+  "connect.not_offered": "appOff",
   "permission.denied": "appOff",
   "workflow.start_denied": "workflowClosed",
 };

@@ -1796,18 +1796,20 @@ const waitListenerRows = `SELECT DISTINCT listened.key AS type, held.object_id A
  * that the grant allows, on the grant's part, for the personal
  * connection's owner or none: a personal connection's only once its
  * owner consented to the approval (`consented`). Each listener once,
- * in a stable order, at most `limit`.
+ * in a stable order, at most `limit`, none on the connections `without`.
  */
 export const waitListeners = async (
   env: Env,
-  limit: number
+  limit: number,
+  without: readonly string[] = []
 ): Promise<EventListener[]> => {
   const { results } = await env.DB.prepare(
     `${waitListenerRows}
+      AND held.object_id NOT IN (SELECT value FROM json_each(?))
       ORDER BY connection, type, resource, owner, action
       LIMIT ?`
   )
-    .bind(limit)
+    .bind(JSON.stringify(without), limit)
     .all();
   return results.flatMap((row) => {
     const listener = eventListenerSchema.safeParse(row);

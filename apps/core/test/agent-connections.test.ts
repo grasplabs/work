@@ -55,6 +55,9 @@ import { connectDb } from "./test-env.ts";
 /** What a script hears of a connection it may not use. */
 const notFound = connectErrors.create("connect.connection_not_found").message;
 
+/** What a script hears of one whose connector an admin turned off. */
+const turnedOff = connectErrors.create("connect.not_offered").message;
+
 const idp = mockIdp();
 
 /** Signing people in and granting permissions can be slow on CI. */
@@ -265,6 +268,92 @@ describe("a chat's connections", setUpTime, () => {
       again: "connect.pending_not_found",
       waiting: [],
       sent: { calls: 1, sent: [invoiceMail] },
+    });
+  });
+
+  it("run and confirm nothing while an admin has the connector turned off, granted or not, and go on once it is on again, nothing connected anew", async () => {
+    const search = { query: "invoice" };
+    const person = await signedInApi(idp, "user");
+    const admin = await signedInApi(idp, "admin");
+    const mail = await appConnection([], mailWithSearch, {
+      audience: "everyone",
+    });
+    const chat = await chatOf(
+      person.userId,
+      codeStep(
+        `return (await tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: ${JSON.stringify(invoiceMail)} })).pending !== null;`
+      ),
+      says("Sent."),
+      calling("MAIL", "mail.search", search),
+      says("It is off."),
+      // Shared with everyone: read by its ID with no grant.
+      calling(mail.id, "mail.search", search),
+      says("Still off."),
+      calling("MAIL", "mail.search", search),
+      says("Found it.")
+    );
+    await requestGranted(idp, admin, {
+      subject: chat.agent,
+      object: { type: "connection", connectionId: mail.id },
+      actions: ["mail.send", "mail.search"],
+      binding: "MAIL",
+    });
+    const offer = async (offered: boolean) => {
+      await admin.api.connections.setOffered(
+        "connector",
+        mail.connector,
+        offered
+      );
+    };
+
+    let confirmed: unknown;
+    await askHolding(
+      person,
+      chat,
+      chat.ask("Send Ben the invoice."),
+      async ({ held: [held] }) => {
+        const confirm = async () =>
+          await outcome(
+            person.api.pendingActions.confirm(
+              held?.id ?? "",
+              held?.inputHash ?? ""
+            )
+          );
+        await offer(false);
+        const off = await confirm();
+        const waiting = await inboxHeld(person);
+        const sent = await mail.did();
+        await offer(true);
+        confirmed = {
+          off,
+          waiting: waiting.map(({ id }) => id === held?.id),
+          sent,
+          on: await confirm(),
+        };
+      }
+    );
+    await offer(false);
+    await chat.ask("Find the invoice.");
+    await chat.ask("And by its ID?");
+    await offer(true);
+    await chat.ask("And now?");
+
+    const [, granted, ungranted, again] = await texts(chat.stub, chat.chat.id);
+    expect({
+      confirmed,
+      granted: granted?.includes(turnedOff),
+      ungranted: ungranted?.includes(turnedOff),
+      again: again?.includes("invoice-1"),
+    }).toStrictEqual({
+      confirmed: {
+        off: "connect.not_offered",
+        waiting: [true],
+        sent: { calls: 0, sent: [] },
+        on: "ok",
+      },
+      granted: true,
+      ungranted: true,
+      again: true,
     });
   });
 

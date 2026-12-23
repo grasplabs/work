@@ -1470,6 +1470,40 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
   });
 
+  it("says at the top that a connected app is turned off, but in an admin's settings, where the Team access switch does", async () => {
+    /** Whether the page at `address` says it to `who`. */
+    const saysOff = async (
+      address: string,
+      who: Identity
+    ): Promise<boolean> => {
+      await shown(
+        address,
+        [sharedLinear],
+        who,
+        catalogOf({ ...linear, offered: false })
+      );
+      const said = document.body.textContent.includes(
+        "This connector is turned off for your company, so no one can use it."
+      );
+      unmounted();
+      return said;
+    };
+    const at = `/connectors/connector:${linear.id}`;
+    const member = person({ role: "user" });
+
+    expect({
+      admin: await saysOff(at, person()),
+      adminSettings: await saysOff(`${at}?tab=settings`, person()),
+      member: await saysOff(at, member),
+      memberSettings: await saysOff(`${at}?tab=settings`, member),
+    }).toStrictEqual({
+      admin: true,
+      adminSettings: false,
+      member: true,
+      memberSettings: true,
+    });
+  });
+
   it("says on Connected that nothing is connected yet and leads to every app, apart from a search that finds nothing, which asks an admin only of a member", async () => {
     await shown("/connectors?show=connected", [], person(), kindsCatalog);
     const nothingYet = empty();

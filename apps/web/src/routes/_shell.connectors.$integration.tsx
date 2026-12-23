@@ -164,6 +164,7 @@ const Notices = ({
   tools: Loaded<unknown> | undefined;
 }) => {
   const { identity } = Route.useRouteContext();
+  const { tab } = Route.useSearch();
   const { t } = useLingui();
   const whyNoConnectOf = useWhyNoConnect();
   const app = integration.name;
@@ -174,14 +175,19 @@ const Notices = ({
     read && integration.supersededBy === undefined
       ? whyNoConnectOf(integration, identity)
       : undefined;
+  // An admin's settings start with the Team access switch, which says it.
+  const switchSays =
+    why !== undefined && tab === "settings" && isAdmin(identity.role);
   return (
     <>
-      <PageBanner
-        cause={`connector-no-connect:${integration.id}`}
-        shows={why !== undefined}
-      >
-        <AlertTitle>{why}</AlertTitle>
-      </PageBanner>
+      {switchSays ? null : (
+        <PageBanner
+          cause={`connector-no-connect:${integration.id}`}
+          shows={why !== undefined}
+        >
+          <AlertTitle>{why}</AlertTitle>
+        </PageBanner>
+      )}
       {read ? (
         <Superseded entries={catalog.data.entries} integration={integration} />
       ) : null}

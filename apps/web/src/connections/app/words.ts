@@ -40,6 +40,8 @@ export interface AppIntegrationWords {
   signedOut: string;
   stopped: string;
   notConnected: string;
+  /** In place of how its accounts stand: an admin turned Team access off, so no one can use it. */
+  turnedOff: string;
   /** Why a member sees no Connect: only an admin may connect the app. */
   adminConnects: string;
   /** What Grasp may do with the app's tools: the page's main card. */
@@ -78,8 +80,8 @@ export interface AppIntegrationWords {
   paid: string;
   /**
    * Whether the app is offered in the organization: the setting's title (and its switch's name),
-   * and the line under it. `membersConnect` is whether a member connects an account of their own,
-   * else only an admin connects it.
+   * and the line under it, which says that off stops every use of it. `membersConnect` is
+   * whether a member connects an account of their own, else only an admin connects it.
    */
   teamAccess: string;
   teamAccessLine: (app: string, membersConnect: boolean) => string;
@@ -202,6 +204,7 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     signedOut: t({ message: "Signed out", context: "state of one app" }),
     stopped: t({ message: "Stopped working", context: "state of one app" }),
     notConnected: t`Not connected`,
+    turnedOff: t({ message: "Turned off", context: "state of one app" }),
     adminConnects: t`An admin connects this`,
     mayDo: t`What Grasp may do`,
     usedBy: t`Used by`,
@@ -230,8 +233,8 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     teamAccess: t`Team access`,
     teamAccessLine: (app, membersConnect) =>
       membersConnect
-        ? t`Allow team members to connect their own ${app} account.`
-        : t`Show ${app} in Connectors for everyone at your company.`,
+        ? t`Let your team use ${app} with their own accounts. When this is off, no one can use it in chats, Apps or workflows.`
+        : t`Let your team use ${app}. When this is off, no one can use it in chats, Apps or workflows.`,
     connectedAccounts: (count) =>
       t`${plural(count, { one: "Connected account", other: "Connected accounts" })}`,
     mayDoChoose: t`Reads run on their own; changes always ask in chat first.`,
