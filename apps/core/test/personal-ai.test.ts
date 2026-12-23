@@ -458,4 +458,56 @@ describe("personal AI", { timeout: 60_000 }, () => {
       vi.restoreAllMocks();
     }
   });
+
+  it("does not erase settings saved by a concurrent add when removing the last key", async () => {
+    await adminCommands().setAiAccess("personal", true);
+    const { api, session } = await signedInApi(idp, "user");
+    const first = await api.personalAi.add(openaiKey());
+    const { core: otherCore } = await openRpc(session);
+    const other = otherCore.authenticate();
+
+    const real = env.CONNECT;
+    let interleaved = false;
+    env.CONNECT = new Proxy(real, {
+      get: (target, name) => {
+        if (name === "aiProviderKeys") {
+          return async (...args: Parameters<typeof real.aiProviderKeys>) => {
+            const keys = await real.aiProviderKeys(...args);
+            if (!interleaved && keys.length === 0) {
+              interleaved = true;
+              await other.personalAi.add({
+                provider: "anthropic",
+                key: `test-personal-${crypto.randomUUID()}`,
+              });
+            }
+            return keys;
+          };
+        }
+        const method: unknown = Reflect.get(target, name);
+        if (typeof method !== "function") {
+          return method;
+        }
+        return async (...args: unknown[]): Promise<unknown> =>
+          await Reflect.apply(method, target, args);
+      },
+    });
+    try {
+      await api.personalAi.remove(first.id, first.revision);
+    } finally {
+      env.CONNECT = real;
+    }
+
+    const listed = await api.personalAi.list();
+    expect({
+      interleaved,
+      enabled: listed.enabled,
+      defaultModel: listed.defaultModel,
+      providers: listed.providers.map(({ provider }) => provider),
+    }).toStrictEqual({
+      interleaved: true,
+      enabled: true,
+      defaultModel: featuredModels.anthropic[0],
+      providers: ["anthropic"],
+    });
+  });
 });

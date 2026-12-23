@@ -54,10 +54,7 @@ const statusOf = (
       return false;
     }
     if (provider === "openai-compatible" && kind === "organization") {
-      return (
-        liveCompatible?.has(row.provider) === true ||
-        row.provider === "openai-compatible"
-      );
+      return liveCompatible?.has(row.provider) === true;
     }
     return row.provider === provider;
   });

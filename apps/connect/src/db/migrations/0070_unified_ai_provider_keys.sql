@@ -1,3 +1,4 @@
+-- Pre-launch hard cut (see AGENTS.md): the unified Vault AAD binds `id`, `scope`, `owner_user_id`, and `revision` to each sealed key, so legacy ciphertexts cannot be migrated in SQL without keeping legacy decryption shims.
 DROP TABLE `personal_ai_provider_keys`;--> statement-breakpoint
 DELETE FROM `ai_provider_keys`;--> statement-breakpoint
 DROP TABLE `ai_provider_keys`;--> statement-breakpoint

@@ -112,7 +112,8 @@ const writePersonalSettings = async (
         set: {
           enabled: next.enabled,
           defaultModel: next.defaultModel,
-          updatedAt: new Date(now),
+          // Strictly monotonic so a stale concurrent remove can never match this row.
+          updatedAt: sql`MAX(${personalAiSettings.updatedAt} + 1, ${now})`,
         },
         setWhere: sql`${personalAiSettings.enabled} IS NOT ${Number(next.enabled)} OR ${personalAiSettings.defaultModel} IS NOT ${next.defaultModel}`,
       }),
@@ -132,22 +133,109 @@ const writePersonalSettings = async (
   }
 };
 
-/** Clears a member's Personal AI settings row once their last key is removed. */
-const clearPersonalSettings = async (
+/**
+ * Advances `updated_at` on an existing settings row without changing its
+ * choice, so an in-flight `remove()` that previously read an empty key list
+ * sees the CAS mismatch and re-reads Connect before touching settings.
+ */
+const touchPersonalSettings = async (
+  env: Env,
+  userId: string
+): Promise<void> => {
+  const now = Date.now();
+  await drizzle(env.DB)
+    .update(personalAiSettings)
+    .set({
+      updatedAt: sql`MAX(${personalAiSettings.updatedAt} + 1, ${now})`,
+    })
+    .where(eq(personalAiSettings.userId, userId));
+};
+
+/**
+ * Reconciles `personal_ai_settings` after a key removal using CAS on
+ * `updated_at`: clears the row when no keys remain or drops an orphaned
+ * default model, retrying on concurrent updates so a parallel `add()` or
+ * `setChoice()` is never overwritten or erased.
+ */
+const reconcilePersonalSettingsAfterRemove = async (
   env: Env,
   userId: string
 ): Promise<void> => {
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
-    db
-      .delete(personalAiSettings)
-      .where(and(eq(personalAiSettings.userId, userId), memberMayAct(userId))),
-    outboxedIfChanged(db, {
-      actor: personalActor(userId),
-      action: "personal_ai.updated",
-      target: { type: "person", id: userId },
-    }),
-  ]);
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- CAS retry loop
+    const [keys, row] = await Promise.all([
+      env.CONNECT.aiProviderKeys(personalScope(userId)).catch(refused),
+      db
+        .select({
+          enabled: personalAiSettings.enabled,
+          defaultModel: personalAiSettings.defaultModel,
+          updatedAt: personalAiSettings.updatedAt,
+        })
+        .from(personalAiSettings)
+        .where(eq(personalAiSettings.userId, userId))
+        .get(),
+    ]);
+    if (row === undefined) {
+      return;
+    }
+    if (keys.length === 0) {
+      // oxlint-disable-next-line no-await-in-loop -- CAS retry loop
+      const [deleted] = await auditedBatch(env, db, [
+        db
+          .delete(personalAiSettings)
+          .where(
+            and(
+              eq(personalAiSettings.userId, userId),
+              eq(personalAiSettings.updatedAt, row.updatedAt),
+              memberMayAct(userId)
+            )
+          ),
+        outboxedIfChanged(db, {
+          actor: personalActor(userId),
+          action: "personal_ai.updated",
+          target: { type: "person", id: userId },
+        }),
+      ]);
+      if (deleted.meta.changes > 0) {
+        return;
+      }
+      continue;
+    }
+    const validDefault =
+      row.defaultModel !== null &&
+      findPersonalKeyForModel(keys, row.defaultModel) !== undefined
+        ? row.defaultModel
+        : null;
+    if (validDefault === row.defaultModel) {
+      return;
+    }
+    const now = Date.now();
+    // oxlint-disable-next-line no-await-in-loop -- CAS retry loop
+    const [updated] = await auditedBatch(env, db, [
+      db
+        .update(personalAiSettings)
+        .set({
+          defaultModel: validDefault,
+          updatedAt: sql`MAX(${personalAiSettings.updatedAt} + 1, ${now})`,
+        })
+        .where(
+          and(
+            eq(personalAiSettings.userId, userId),
+            eq(personalAiSettings.updatedAt, row.updatedAt),
+            memberMayAct(userId)
+          )
+        ),
+      outboxedIfChanged(db, {
+        actor: personalActor(userId),
+        action: "personal_ai.updated",
+        target: { type: "person", id: userId },
+      }),
+    ]);
+    if (updated.meta.changes > 0) {
+      return;
+    }
+  }
 };
 
 export class PersonalAiRpc extends CoreRpcTarget implements PersonalAiApi {
@@ -199,8 +287,12 @@ export class PersonalAiRpc extends CoreRpcTarget implements PersonalAiApi {
       const listed = listedAiProviderKey(saved, [], personalCatalogModelsOf);
       const starting = startingModelFor(listed);
       let addedModel = null;
-      if (starting !== null) {
-        try {
+      try {
+        if (starting === null) {
+          // Even for a custom endpoint (no default model yet), bump updated_at
+          // so any concurrent last-key removal re-reads Connect.
+          await touchPersonalSettings(this.#env, userId);
+        } else {
           const existing = await drizzle(this.#env.DB)
             .select({
               enabled: personalAiSettings.enabled,
@@ -216,7 +308,9 @@ export class PersonalAiRpc extends CoreRpcTarget implements PersonalAiApi {
             existing?.defaultModel !== null &&
             existing?.defaultModel !== undefined &&
             findPersonalKeyForModel(keys, existing.defaultModel) !== undefined;
-          if (!currentDefaultValid) {
+          if (currentDefaultValid) {
+            await touchPersonalSettings(this.#env, userId);
+          } else {
             await writePersonalSettings(this.#env, userId, {
               // First personal key turns Personal AI on; an explicitly paused user stays paused.
               enabled: existing === undefined ? true : existing.enabled,
@@ -224,10 +318,10 @@ export class PersonalAiRpc extends CoreRpcTarget implements PersonalAiApi {
             });
             addedModel = starting;
           }
-        } catch {
-          // The key is already saved in Connect; let the page report that clearly.
-          throw aiProviderErrors.create("ai_provider.model_setup_failed");
         }
+      } catch {
+        // The key is already saved in Connect; let the page report that clearly.
+        throw aiProviderErrors.create("ai_provider.model_setup_failed");
       }
       return { ...listed, addedModel, checked };
     });
@@ -284,27 +378,7 @@ export class PersonalAiRpc extends CoreRpcTarget implements PersonalAiApi {
         keyId,
         revision
       );
-      const [keys, settings] = await Promise.all([
-        this.#env.CONNECT.aiProviderKeys(personalScope(userId)).catch(refused),
-        readPersonalAiSettings(this.#env, userId),
-      ]);
-      if (keys.length === 0) {
-        await clearPersonalSettings(this.#env, userId);
-        return;
-      }
-      const validDefault =
-        settings.defaultModel !== null &&
-        findPersonalKeyForModel(keys, settings.defaultModel) !== undefined
-          ? settings.defaultModel
-          : null;
-      if (validDefault !== settings.defaultModel) {
-        await writePersonalSettings(
-          this.#env,
-          userId,
-          { enabled: settings.enabled, defaultModel: validDefault },
-          { allowRevoked: true }
-        );
-      }
+      await reconcilePersonalSettingsAfterRemove(this.#env, userId);
     });
   }
 
