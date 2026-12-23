@@ -6,7 +6,7 @@ import type {
 import type { OfferedModels } from "@grasp-os/shared/models";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { useLingui } from "@lingui/react/macro";
-import { useLocation, useRouteContext } from "@tanstack/react-router";
+import { useRouteContext } from "@tanstack/react-router";
 import { createContext, use, useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -18,7 +18,6 @@ import { isShortcut } from "../shortcuts.ts";
 import { useCore } from "../use-core.ts";
 import { useMediaQuery } from "../use-media-query.ts";
 import {
-  leaveCompanyChat,
   setActiveChat,
   showPage,
   showPageChat,
@@ -549,10 +548,6 @@ const placedAt = (
 const useGlobalChatValue = () => {
   const { t } = useLingui();
   const page = useShownPage();
-  const pathname = useLocation({ select: (location) => location.pathname });
-  useEffect(() => {
-    leaveCompanyChat(pathname);
-  }, [pathname]);
   const presence = presenceOn(useChatPresence(), page);
   const available = presence.placements.length > 0;
   // Read once for every page, not again as the person moves between them,

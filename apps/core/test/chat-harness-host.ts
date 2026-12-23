@@ -242,7 +242,6 @@ export const withHostedHarness = async <T>(
           conversation.keepEvent(event);
         },
         webReads: conversation.runs,
-        worksOnDraft: () => conversation.worksOnDraft(),
         openRun: (turnId, opening) =>
           conversation.runs.open(turnId, opening, codeRuntime(ownEnv)),
         runOf: (toolCallId) => conversation.runs.of(toolCallId),
@@ -255,6 +254,9 @@ export const withHostedHarness = async <T>(
           return await conversation.turnGuard(person);
         },
         write: conversation.write,
+        contextWithheld: (runs) => {
+          conversation.runs.markContextWithheld(runs);
+        },
         planWritten: (callId, over) => {
           conversation.planWritten(callId, over);
         },

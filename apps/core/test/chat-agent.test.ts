@@ -293,7 +293,6 @@ const openChat = async (
     history: [],
     canRequestSecret: () => true,
     planWritten: () => {},
-    planProposed: () => {},
     withheld: async () => await Promise.resolve(withheldNow()),
     holds: () => false,
     asking: () => {
@@ -1764,6 +1763,41 @@ describe("withholding around pi's compaction and queue", () => {
       again,
       gone: JSON.stringify(chat.requests.at(-1)).includes(secretWord),
     }).toStrictEqual({ back: false, again: false, gone: false });
+  });
+
+  it("withholds a later-turn decided write note that may echo a newly revoked run", async () => {
+    const chat = await openChat();
+    await chat.ask("Read", [
+      chat.reply(call("codemode", { code: readsSecretWord })),
+      chat.reply(says(`Found ${secretWord}.`)),
+    ]);
+    await chat.ask("Write it", [
+      chat.reply(call("codemode", { code: "return 'held';" })),
+      chat.reply(says("Waiting for confirmation.")),
+    ]);
+    await chat.decided("run-2", `Created note "${secretWord}".`);
+    chat.revoked.add("run-1");
+    await chat.withheld();
+    await chat.ask("Next?", [chat.reply(says("ok"))]);
+    expect(JSON.stringify(chat.requests.at(-1))).not.toContain(secretWord);
+  });
+
+  it("replaces a compaction summary for a run absent from history without blanking unrelated kept replies", async () => {
+    const chat = await openChat({}, { settings: compacting });
+    await chat.ask("First", [chat.reply(says(`Earlier ${"x".repeat(1500)}`))]);
+    const keptReply = `Unrelated kept reply ${"z".repeat(1500)}`;
+    await chat.ask("Second", [chat.reply(says(keptReply))]);
+    const { harness, root } = chat.pi();
+    await harness.waitForTask(await root.compact(undefined, context), context);
+    // Revoke a run ID that left no entry in history.
+    chat.revoked.add("run-missing");
+    await chat.withheld();
+    await chat.ask("Third?", [chat.reply(says("ok"))]);
+    const sent = JSON.stringify(chat.requests.at(-1));
+    expect({
+      summaryNoted: sent.includes(withheldSummary),
+      keptReply: sent.includes(keptReply),
+    }).toStrictEqual({ summaryNoted: true, keptReply: true });
   });
 });
 

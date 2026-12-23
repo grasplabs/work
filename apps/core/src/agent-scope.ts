@@ -70,16 +70,6 @@ export interface AgentScope extends ChatRef {
    */
   ownChat?: boolean;
   /**
-   * The chat builds an App, workflow, agent or connector
-   * (agent-conversation.ts `#turnScope`), whose readers no team bounds, or
-   * its chat was started to read so (`ChatStart.companyBrain`): it
-   * reads the Brain as the company alone, in its person's own chat too
-   * (`readsBrainAsPerson`), so nothing it finds there refuses a later
-   * write (`admitEffect`). Narrows only what the Brain hands over, never
-   * what else `ownChat` allows.
-   */
-  companyBrain?: true;
-  /**
    * The chat is one others share: a group chat or channel on a chat
    * platform (its `thread`), which reads only what everyone in it may, as
    * its roster was last kept (`chat_audiences`), and nothing without one.
@@ -119,17 +109,6 @@ export interface AgentScope extends ChatRef {
   /** The code run the stub was made for: it answers only while that runs. */
   runId: string;
 }
-
-/**
- * Whether a turn reads the Brain past what the whole company may, as its
- * person: only in their own chat (`ownChat`), and never while it works on
- * a draft (`companyBrain`).
- */
-export const readsBrainAsPerson = ({
-  ownChat,
-  companyBrain,
-}: Pick<AgentScope, "ownChat" | "companyBrain">): boolean =>
-  ownChat === true && companyBrain !== true;
 
 /** One API of the agent's: its capabilities, grouped under one name. */
 export interface AgentApi {
@@ -235,7 +214,7 @@ export type CodeRunCall =
  * open, with when it opened, or closed, and why.
  */
 export type CodeRunAdmission =
-  | { call: "open"; openedAt: number }
+  | { call: "open"; openedAt: number; sources?: string[] }
   | { call: "waits" | "ended" | "revoked" };
 
 /** Why a call or write from a run that isn't open is refused. */
@@ -629,10 +608,8 @@ export const admitEffect = async (
   scope: AgentScope,
   {
     method,
-    destination = "shared",
   }: {
     method?: string;
-    destination?: "internal" | "shared";
   } = {}
 ): Promise<string[]> => {
   // A turn in Plan mode changes nothing, whatever reached this far.
@@ -658,20 +635,12 @@ export const admitEffect = async (
   if (opened.call === "open") {
     const revocation = await revocationOf(env, scope, opened.openedAt);
     if (revocation === "open") {
-      // External calls and drafts prove no team restriction. Internal
-      // changes carry no content out, or check their own destination.
-      if (destination === "shared") {
-        try {
-          sources = await chat.requireBrainDestination(scope.personId);
-        } catch (error) {
-          if (method !== undefined) {
-            await auditToolCall(env, scope, { method }, endedBy(error));
-          }
-          throw error;
-        }
-      }
       const now = await admitted();
-      refused = now.call === "open" ? undefined : now.call;
+      if (now.call === "open") {
+        sources = now.sources ?? [];
+      } else {
+        refused = now.call;
+      }
     } else {
       refused = "revoked";
       record = revocation === "closed";

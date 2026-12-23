@@ -574,9 +574,9 @@ const jobChat = async ({ userId }: Identity) => {
   return { chat, read, agent: { agentId: chatAgentId, workspaceId, chatId } };
 };
 
-/** The sender keeps access when the workflow loses it. */
+/** Narrow the source to a team the sender does not belong to (live revocation). */
 const readJobSource = async (
-  personReading: Identity,
+  admin: Identity,
   read: (source: string) => Promise<void>
 ) => {
   const version = await addSource(env, {
@@ -590,7 +590,7 @@ const readJobSource = async (
     await changeSourceReaders(env, {
       source: version.source,
       change: crypto.randomUUID(),
-      readers: { kind: "team", teamId: await teamOf(personReading) },
+      readers: { kind: "team", teamId: await teamOf(admin) },
     });
   };
 };
@@ -601,7 +601,7 @@ const stagedFromChat = async (fx: Fixture, runId: string) => {
   await grantChatWrites(fx);
   const { userId } = fx.bob;
   const { chat, read, agent } = await jobChat(fx.bob);
-  const narrow = await readJobSource(fx.bob, read);
+  const narrow = await readJobSource(fx.admin, read);
   const args = { runId, jobId: "job-1" };
   const request = JSON.stringify(args);
   const held = await chat.holdAppCall(

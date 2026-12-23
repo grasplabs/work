@@ -1,4 +1,3 @@
-import { agentErrors } from "@grasp-os/shared/agent";
 import { auditProvenanceMaxItems } from "@grasp-os/shared/audit";
 import { chatToolEventsKept } from "@grasp-os/shared/chat";
 import type { ChatToolEvent } from "@grasp-os/shared/chat";
@@ -123,6 +122,13 @@ const mailedSchema = z.array(z.string());
  */
 const outsideReadKey = "outside-read";
 
+/**
+ * Runs whose results and subsequent copies have been committed as withheld
+ * in pi's context (`WithheldDoc`). Updated only after `withhold()` commits,
+ * never during a concurrent readability check (`markWithheld`).
+ */
+const contextWithheldKey = "context-withheld";
+
 // An attachment's name, text or picture can carry third-party instructions.
 // Only web search needs this distinction. Attachments have no readFrom
 // source and don't change the rules for other destinations.
@@ -136,6 +142,9 @@ export interface SourceBoundary {
   count: number;
   digest: string;
 }
+
+/** Stored hold evidence: explicit active sources, or a legacy prefix boundary. */
+export type PinnedSources = { sources: string[] } | SourceBoundary;
 
 export const boundaryOf = async (
   sources: readonly string[]
@@ -332,7 +341,7 @@ export class ChatCodeRuns {
   keepHeld(
     runId: string,
     id: string,
-    boundary: SourceBoundary
+    sources: readonly string[]
   ): CodeRunAdmission["call"] {
     const lease = this.#leases.get(runId);
     if (lease === undefined || "closed" in lease) {
@@ -349,7 +358,7 @@ export class ChatCodeRuns {
         return false;
       }
       if (!again) {
-        this.pinSources(`connection:${id}`, boundary);
+        this.pinSources(`connection:${id}`, sources);
         this.#db
           .update(codeRuns)
           .set({ heldWrite: true })
@@ -605,11 +614,14 @@ export class ChatCodeRuns {
    * own (`decidedRunOf`), as no run has more than one entry in the chat's
    * context: its source with the chat, for good; and as what that run
    * rests on, all the run that held it read (`held.runId`, closed by then,
-   * its reads never pruned) and what the answer read (`answered.read`), so
-   * the answer is withheld once anything either read is; and the call, as
-   * the chat shows it, once under its step, however often it is kept. That
-   * run, which the answer's note names (chat-agent.ts `runPart`), and what
-   * it hands on as read from outside.
+   * its reads never pruned), the active sources pinned when the write was
+   * held (`held-sources:connection:<id>`), and what the answer read
+   * (`answered.read`), so the answer is withheld once anything that could
+   * have influenced it is; while `readFrom` reports only what `held.runId`
+   * and `answered.read` themselves read. And the call, as the chat shows it,
+   * once under its step, however often it is kept. That run, which the
+   * answer's note names (chat-agent.ts `runPart`), and what it hands on as
+   * read from outside.
    */
   keepHeldAnswer(
     held: PendingWriteRow,
@@ -632,6 +644,34 @@ export class ChatCodeRuns {
         )
         .onConflictDoNothing()
         .run();
+      const pinned = this.#storage.kv.get<PinnedSources>(
+        `held-sources:connection:${held.id}`
+      );
+      let extra: string[] = [];
+      if (pinned !== undefined) {
+        if ("sources" in pinned) {
+          extra = Array.isArray(pinned.sources) ? pinned.sources : [];
+        } else {
+          extra = this.heldSources().slice(0, pinned.count);
+        }
+      }
+      if (extra.length > 0) {
+        this.#sources = undefined;
+        this.#db
+          .insert(runSources)
+          .select(
+            this.#db
+              .select({
+                runId: sql`${runId}`.as("run_id"),
+                sourceId: sql<string>`value`.as("source_id"),
+                withheldAt: sql<null>`NULL`.as("withheld_at"),
+              })
+              .from(sql`json_each(${JSON.stringify(extra)})`)
+              .where(sql`true`)
+          )
+          .onConflictDoNothing()
+          .run();
+      }
       this.recordRunReads(runId, [answered.read]);
       const shown = this.#db
         .select({ id: toolEvents.id })
@@ -658,9 +698,22 @@ export class ChatCodeRuns {
               reason: null,
             })
           : undefined;
+      const answerOutside = outsideReadOf(answered.read);
+      const stepReads = this.#readsOf(held.runId);
+      const stepHasAnswer =
+        answerOutside !== undefined &&
+        stepReads.some(
+          (each) => JSON.stringify(each) === JSON.stringify(answerOutside)
+        );
       return {
         runId,
-        readFrom: [...this.#readsOf(runId), ...this.#toldOf(held.runId)],
+        readFrom: [
+          ...stepReads,
+          ...(answerOutside !== undefined && !stepHasAnswer
+            ? [answerOutside]
+            : []),
+          ...this.#toldOf(held.runId),
+        ],
         ...(event === undefined ? {} : { event }),
       };
     });
@@ -823,29 +876,74 @@ export class ChatCodeRuns {
     return this.#sources;
   }
 
-  /** Repeating a request cannot replace its original evidence. */
-  pinSources(hold: string, boundary: SourceBoundary): void {
-    const key = `held-sources:${hold}`;
-    if (this.#storage.kv.get(key) === undefined) {
-      this.#storage.kv.put(key, boundary);
+  /**
+   * Records runs whose results (and subsequent copies) have been committed as
+   * withheld in pi's context (`WithheldDoc`). Permanent, matching `WithheldDoc`.
+   */
+  markContextWithheld(runs: readonly string[]): void {
+    if (runs.length === 0) {
+      return;
+    }
+    const existing = this.contextWithheld();
+    const merged = new Set([...existing, ...runs]);
+    if (merged.size !== existing.size) {
+      this.#storage.kv.put(contextWithheldKey, [...merged]);
     }
   }
 
-  async sourcesFor(hold: string): Promise<string[]> {
-    const boundary = this.#storage.kv.get<SourceBoundary>(
-      `held-sources:${hold}`
-    );
-    if (boundary !== undefined) {
-      const prefix = this.heldSources().slice(0, boundary.count);
-      const current = await boundaryOf(prefix);
-      if (
-        current.count === boundary.count &&
-        current.digest === boundary.digest
-      ) {
-        return prefix;
+  /** Runs committed as withheld in pi's context (`markContextWithheld`). */
+  contextWithheld(): Set<string> {
+    const kept = this.#storage.kv.get<string[]>(contextWithheldKey);
+    return new Set(Array.isArray(kept) ? kept : []);
+  }
+
+  /**
+   * Sources from runs not committed as withheld in pi's context, in first-read
+   * order. Used when creating new hold boundaries so already-withheld runs
+   * never deadlock future writes, while concurrent readability checks
+   * (`markWithheld`) cannot drop sources before `withhold()` commits.
+   */
+  activeSources(): string[] {
+    const withheld = this.contextWithheld();
+    const rows = this.#db
+      .select({ runId: runSources.runId, sourceId: runSources.sourceId })
+      .from(runSources)
+      .orderBy(sql`rowid`)
+      .all();
+    const seen = new Set<string>();
+    const active: string[] = [];
+    for (const { runId, sourceId } of rows) {
+      if (withheld.has(runId) || seen.has(sourceId)) {
+        continue;
       }
+      seen.add(sourceId);
+      active.push(sourceId);
     }
-    throw agentErrors.create("agent.brain_destination_denied");
+    return active;
+  }
+
+  /** Repeating a request cannot replace its original evidence. */
+  pinSources(hold: string, sources: readonly string[]): void {
+    const key = `held-sources:${hold}`;
+    if (this.#storage.kv.get(key) === undefined) {
+      this.#storage.kv.put(key, { sources: [...sources] });
+    }
+  }
+
+  async sourcesFor(hold: string): Promise<string[] | null> {
+    const kept = this.#storage.kv.get<PinnedSources>(`held-sources:${hold}`);
+    if (kept === undefined) {
+      return null;
+    }
+    if ("sources" in kept) {
+      return Array.isArray(kept.sources) ? kept.sources : null;
+    }
+    const prefix = this.heldSources().slice(0, kept.count);
+    const current = await boundaryOf(prefix);
+    if (current.count === kept.count && current.digest === kept.digest) {
+      return prefix;
+    }
+    return null;
   }
 
   /** Every source of every run of the chat, as kept. */

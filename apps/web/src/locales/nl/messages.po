@@ -15335,7 +15335,6 @@ msgstr "Nieuw doel van de directie"
 
 #: src/chat/chat-panel.tsx
 #: src/chat/chat-window.tsx
-#: src/chat/fresh-chat-offer.tsx
 #: src/frame/app-sidebar.tsx
 msgid "New chat"
 msgstr "Nieuwe chat"
@@ -25868,14 +25867,6 @@ msgstr "Deze chat heeft privégegevens gelezen: dit kan ze naar buiten sturen"
 #: src/chat/approval-parts.tsx
 msgid "This chat read private information or content from others. Check each value."
 msgstr "Deze chat heeft privégegevens of inhoud van anderen gelezen. Controleer elke waarde."
-
-#: src/chat/fresh-chat-offer.tsx
-msgid "This chat used Brain information that can’t be shared here. A new chat searches only what everyone in your company can see in the Brain."
-msgstr "Deze chat heeft informatie uit Brain gebruikt die hier niet gedeeld mag worden. Een nieuwe chat doorzoekt in Brain alleen wat iedereen in je bedrijf mag zien."
-
-#: src/error-words.ts
-msgid "This chat used Brain information that can’t be shared here. Start a new chat and ask again without the restricted information."
-msgstr "Deze chat heeft informatie uit Brain gebruikt die hier niet gedeeld mag worden. Start een nieuwe chat en stel je vraag opnieuw zonder de afgeschermde informatie."
 
 #: src/error-words.ts
 msgid "This code package doesn't exist. Ask Grasp in the chat to use another."

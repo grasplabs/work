@@ -406,10 +406,10 @@ const latencyOf = (results: readonly QuestionResult[]): Latency | null =>
  * A chat turn of the evaluation (fixtures/brain-eval/turns.ts), as
  * brain-eval.test.ts printed it: a first turn or a follow-up, a question
  * the Brain answers or a request for an action; whether the answer's
- * passage reached the model, whether a destination of no team still
- * accepts what the chat read (history-access.ts `brainReadsFit`), and
- * whether this turn requested a decision. Measure the whole scripted
- * turn, excluding any earlier exchange used to set up a follow-up.
+ * passage reached the model, whether the chat stayed free of restricted
+ * private reads (`!isPrivateRead`), and whether this turn requested a
+ * decision. Measure the whole scripted turn, excluding any earlier exchange
+ * used to set up a follow-up.
  */
 export const turnResultSchema = z.object({
   id: z.string(),

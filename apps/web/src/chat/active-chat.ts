@@ -102,14 +102,6 @@ const show = (next: Shown): void => {
  */
 const afresh = "afresh";
 
-/**
- * The page the person's next chat waits on to be asked in, where it keeps
- * to the company's Brain (`startCompanyChat`); none for any other. Only in
- * memory, and only while that page is open (`leaveCompanyChat`): a chat
- * started later is one like any other.
- */
-let companyChatOn: string | undefined;
-
 const read = (slot: ChatSlot): string | undefined => {
   try {
     return sessionStorage.getItem(keyOf(slot)) ?? undefined;
@@ -155,13 +147,8 @@ export const setActiveChat = (
   chatId: string | undefined,
   slot: ChatSlot
 ): void => {
-  // Another chat takes the place of the one that waited (`companyChatOn`).
-  const waited = slot === "chat" && companyChatOn !== undefined;
-  if (waited) {
-    companyChatOn = undefined;
-  }
   if (chatId === heldIn(slot)) {
-    if (restored.delete(slot) || waited) {
+    if (restored.delete(slot)) {
       notify();
     }
     return;
@@ -245,33 +232,6 @@ export const startAfresh = (slot: ChatSlot): void => {
 /** Whether `slot` was left to start afresh (`startAfresh`). */
 export const useAfresh = (slot: ChatSlot): boolean =>
   useSyncExternalStore(subscribe, () => heldIn(slot) === afresh);
-
-/**
- * Leaves the person's own slot with no chat, on the page at `pathname`: the
- * one its box asks in next, there, reads the Brain as the company alone
- * (`ChatStart.companyBrain`). A chat about an App or a workflow, or started
- * to make something, reads it so without this.
- */
-export const startCompanyChat = (pathname: string): void => {
-  setActiveChat(undefined, "chat");
-  companyChatOn = pathname;
-  notify();
-};
-
-/** Cancel the pending choice on a different page or when a starter takes its place. */
-export const leaveCompanyChat = (pathname?: string): void => {
-  if (companyChatOn !== undefined && companyChatOn !== pathname) {
-    companyChatOn = undefined;
-    notify();
-  }
-};
-
-/** Whether the next chat of `slot`'s box keeps to the company's Brain (`startCompanyChat`). */
-export const useCompanyBrainNext = (slot: ChatSlot): boolean =>
-  useSyncExternalStore(
-    subscribe,
-    () => slot === "chat" && companyChatOn !== undefined
-  );
 
 /**
  * The open chat of `slot` in this tab, if there is one: by default, the

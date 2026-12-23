@@ -7,11 +7,12 @@ import type { AgentScope } from "./agent-scope.ts";
 import { conversation } from "./durable-objects.ts";
 
 // A chat that gave its model or code something restricted is marked
-// for good (GRA-1843). A review never grants another audience access.
-// Shared Brain reads must also fit the destination at execution time
-// (history-access.ts `brainReadsFit`), even for a confirmed action.
-// For personal content, the person reviews exactly what will be sent
-// before it goes to others. Writes to their own space continue as before.
+// for good (GRA-1843), so the person reviews what will be sent to others
+// before it goes (`mustConfirmForOthers`). Writes to their own space
+// continue as before. Live permission revocation and erasure still
+// withhold past results (`readableSources` + `withhold`) and refuse
+// held writes or workflow steps whose underlying sources can no longer
+// be read.
 //
 // What marks a chat is what it handed over that the person may not have
 // in mind, never where it is, nor what they wrote or brought in
@@ -65,13 +66,7 @@ import { conversation } from "./durable-objects.ts";
 // answer or the Brain carried), which may carry instructions nobody in
 // the company wrote. A chat that used only the company's own data (its
 // Apps' own tables, its uploads, the person's words) isn't held. Which
-// writes those are, subject to a separate audience check: a shared
-// Brain source must fit the receiving App or workflow, including an
-// offered start. A connector or a shared draft proves no team audience.
-// Even a search on a personal account sends its arguments to a provider.
-// The onboarding members group permits no copying elsewhere, and an
-// erased source can no longer prove its audience. Treat both as restricted
-// while an earlier reply or summary could still carry their words.
+// writes those are:
 // - A write to an App (`tools.appsCall`, a mutation or an action): its
 //   data is read by the App's members, and it may start a workflow that
 //   runs on its own. Held in the chat for its person

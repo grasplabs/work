@@ -7,19 +7,20 @@ import { chatAgentId } from "../src/agent-scope.ts";
 import { addSource } from "../src/brain/index.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
+  appRead,
   audienceCut,
+  brainReadsAreCompanyWide,
   brainVersionRead,
   encodeBrainPin,
   parseBrainPin,
   readableSources,
-  requireBrainAccess,
   skillReads,
   webRead,
 } from "../src/history-access.ts";
 import type { Pin } from "../src/history-access.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { mockIdp } from "./idp.ts";
-import { signedInWithRole } from "./sign-in.ts";
+import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import { newTeam, leaveTeam } from "./teams.ts";
 
 // Replaying a pin under a wider reader, reusing a verdict for another
@@ -62,13 +63,15 @@ describe("Brain history pins", () => {
     ];
     const cache = {};
     const before = await readableSources(env, scope, pins, cache);
-    expect(before.readable).toStrictEqual(
-      new Set([personal, teams, everyone, member])
-    );
-    await requireBrainAccess(env, userId, [teams], [teamId]);
-    await expect(
-      requireBrainAccess(env, userId, [teams], [])
-    ).rejects.toMatchObject({ code: "agent.brain_destination_denied" });
+    expect({
+      before: before.readable,
+      everyone: await brainReadsAreCompanyWide(env, userId, [everyone]),
+      teams: await brainReadsAreCompanyWide(env, userId, [teams]),
+    }).toStrictEqual({
+      before: new Set([personal, teams, everyone, member]),
+      everyone: true,
+      teams: false,
+    });
     const shared = { ...scope, shared: true };
     await expect(
       audienceCut(env, shared, [personal, teams, member])
@@ -241,10 +244,80 @@ describe("Brain history pins", () => {
       valid,
     ]);
     expect(checked.readable).toStrictEqual(new Set([valid, webRead]));
+    // Unknown or malformed pins fail closed in brainReadsAreCompanyWide too.
     await expect(
-      requireBrainAccess(env, userId, bad, [])
-    ).rejects.toMatchObject({
-      code: "agent.brain_destination_denied",
+      Promise.all(
+        bad.map(
+          async (pin) => await brainReadsAreCompanyWide(env, userId, [pin])
+        )
+      )
+    ).resolves.toStrictEqual(bad.map(() => false));
+    await expect(
+      brainReadsAreCompanyWide(env, userId, [valid, webRead])
+    ).resolves.toBeTruthy();
+  });
+
+  it("treats team Brain reads and Apps with team Brain grants as non-company-wide", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const teamId = await newTeam(admin.userId);
+    const companyApp = await admin.api.apps.create({
+      name: `CompanyApp ${unique()}`,
+    });
+    const teamApp = await admin.api.apps.create({
+      name: `TeamApp ${unique()}`,
+    });
+    const asked = await admin.api.permissions.request({
+      subject: { type: "app", appId: teamApp.id },
+      object: { type: "platform", teams: [teamId] },
+      actions: ["brain"],
+      binding: `BRAIN_${unique().replaceAll(/\W/gu, "_").toUpperCase()}`,
+    });
+    await admin.api.permissions.grant(asked.id, { version: null });
+
+    const teamSource = {
+      producer: "upload" as const,
+      id: crypto.randomUUID(),
+    };
+    await addSource(env, {
+      source: teamSource,
+      change: crypto.randomUUID(),
+      text: "Finance team forecast",
+      readers: { kind: "team", teamId },
+    });
+    const teamPin = brainVersionRead(
+      { source: teamSource, version: 1 },
+      "teams"
+    );
+
+    const missingAppId = crypto.randomUUID();
+    expect({
+      companyApp: await brainReadsAreCompanyWide(env, admin.userId, [
+        appRead("query", companyApp.id),
+      ]),
+      teamApp: await brainReadsAreCompanyWide(env, admin.userId, [
+        appRead("query", teamApp.id),
+      ]),
+      teamAppBuild: await brainReadsAreCompanyWide(env, admin.userId, [
+        appRead("build", teamApp.id),
+      ]),
+      teamDoc: await brainReadsAreCompanyWide(env, admin.userId, [teamPin]),
+      missingApp: await brainReadsAreCompanyWide(env, admin.userId, [
+        appRead("query", missingAppId),
+      ]),
+      missingAppBuild: await brainReadsAreCompanyWide(env, admin.userId, [
+        appRead("build", missingAppId),
+      ]),
+      malformedAppBuild: await brainReadsAreCompanyWide(env, admin.userId, [
+        appRead("build", ""),
+      ]),
+    }).toStrictEqual({
+      companyApp: true,
+      teamApp: false,
+      teamAppBuild: true,
+      teamDoc: false,
+      missingApp: false,
+      missingAppBuild: true,
+      malformedAppBuild: false,
     });
   });
 });

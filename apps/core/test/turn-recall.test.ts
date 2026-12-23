@@ -868,9 +868,9 @@ describe("the recall before a chat's question", setUpTime, () => {
     expect(recall).toContain(delivery);
     expect(recall.indexOf(schedule)).toBeLessThan(recall.indexOf(delivery));
     expect(recall).not.toContain(partial);
-    await chatObjectOf(chat.stub, chat.chat.id).requireBrainDestination(
-      chat.personId
-    );
+    await expect(
+      chatObjectOf(chat.stub, chat.chat.id).isPrivateRead()
+    ).resolves.toBeFalsy();
   });
 
   // A connection can stay readable while losing its company classification.
@@ -925,18 +925,24 @@ describe("the recall before a chat's question", setUpTime, () => {
         outcome === "fails" ? "The recall failed." : delivery
       );
       const object = chatObjectOf(chat.stub, chat.chat.id);
-      await object.requireBrainDestination(chat.personId);
+      const beforeSearch = await object.isPrivateRead();
 
       // The person still belongs to the team. An explicit search can use it.
       await chat.ask("Search the saved invoices.");
       const [search] = await toolResults(chat.stub, chat.chat.id);
-      expect(search).toMatchObject({ tool: "searchBrain", isError: false });
-      expect(search?.text).toContain(invoice);
-      await expect(
-        object
-          .requireBrainDestination(chat.personId)
-          .catch((error: unknown) => agentErrors.codeOf(error))
-      ).resolves.toBe("agent.brain_destination_denied");
+      expect({
+        beforeSearch,
+        afterSearch: await object.isPrivateRead(),
+        search: {
+          tool: search?.tool,
+          isError: search?.isError,
+          hasInvoice: search?.text.includes(invoice),
+        },
+      }).toStrictEqual({
+        beforeSearch: false,
+        afterSearch: true,
+        search: { tool: "searchBrain", isError: false, hasInvoice: true },
+      });
     }
   );
 
@@ -3877,9 +3883,9 @@ describe("automatic recall of statements by meaning", setUpTime, () => {
       { memory, confirmed: false, contested: false, match: "meaning" },
     ]);
     await chat.ask(question);
-    await chatObjectOf(chat.stub, chat.chat.id).requireBrainDestination(
-      chat.personId
-    );
+    await expect(
+      chatObjectOf(chat.stub, chat.chat.id).isPrivateRead()
+    ).resolves.toBeFalsy();
   });
 
   it.each([0.42, 1])(
@@ -3923,13 +3929,7 @@ describe("automatic recall of statements by meaning", setUpTime, () => {
       const body = chat.provider.requests[0]?.body;
       expect(recallIn(body)?.includes(statement)).toBe(score === 1);
       const object = chatObjectOf(chat.stub, chat.chat.id);
-      const status = await object
-        .requireBrainDestination(chat.personId)
-        .then(() => "open")
-        .catch((error: unknown) => agentErrors.codeOf(error));
-      expect(status).toBe(
-        score === 1 ? "agent.brain_destination_denied" : "open"
-      );
+      await expect(object.isPrivateRead()).resolves.toBe(score === 1);
     }
   );
 });
@@ -4264,9 +4264,9 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       expect(JSON.stringify(chat.provider.requests.at(-1)?.body)).not.toContain(
         restricted
       );
-      await chatObjectOf(chat.stub, chat.chat.id).requireBrainDestination(
-        chat.personId
-      );
+      await expect(
+        chatObjectOf(chat.stub, chat.chat.id).isPrivateRead()
+      ).resolves.toBeFalsy();
     }
   );
 
@@ -4351,7 +4351,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       ["web"],
       ["web"],
     ]);
-    await object.requireBrainDestination(chat.personId);
+    await expect(object.isPrivateRead()).resolves.toBeFalsy();
     expect(chat.provider.analyses).toHaveLength(3);
     expect(recallIn(chat.provider.requests.at(-1)?.body)).toBeUndefined();
   });
@@ -4382,7 +4382,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       await chat.ask(first);
       await chat.ask(next);
       const object = chatObjectOf(chat.stub, chat.chat.id);
-      await object.requireBrainDestination(chat.personId);
+      const beforeRestricted = await object.isPrivateRead();
       const seen = JSON.stringify(chat.provider.analyses.at(-1)?.body);
       expect(seen).toContain(first);
       expect(seen).toContain(next);
@@ -4390,14 +4390,17 @@ describe("the recall before a question hands over memories", setUpTime, () => {
         seen + JSON.stringify(chat.provider.requests.at(-1)?.body)
       ).not.toContain(restricted);
       await chat.ask("Compare that with our license.");
-      expect(recallIn(chat.provider.requests.at(-1)?.body)).toContain(
-        restricted
-      );
-      await expect(
-        object
-          .requireBrainDestination(chat.personId)
-          .catch((error: unknown) => agentErrors.codeOf(error))
-      ).resolves.toBe("agent.brain_destination_denied");
+      expect({
+        beforeRestricted,
+        afterRestricted: await object.isPrivateRead(),
+        hasRestricted:
+          recallIn(chat.provider.requests.at(-1)?.body)?.includes(restricted) ??
+          false,
+      }).toStrictEqual({
+        beforeRestricted: false,
+        afterRestricted: true,
+        hasRestricted: true,
+      });
     }
   );
 
@@ -4448,25 +4451,20 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     expect(input).not.toContain("In Oslo.");
   });
 
-  it("keeps the original team restriction through a public follow-up", async () => {
+  it("keeps the private-read mark through a public follow-up", async () => {
     const chat = await recallingChat(says("Ada."), says("Rain."), says("Sun."));
     const { readers } = await teamOf(chat.personId);
     await added("Ada covers the Oslo rota.", readers);
     await chat.ask("Who covers the Oslo rota?");
     const object = chatObjectOf(chat.stub, chat.chat.id);
-    const destination = async () =>
-      await object
-        .requireBrainDestination(chat.personId)
-        .then(() => "allowed")
-        .catch((error: unknown) => agentErrors.codeOf(error));
-    await expect(destination()).resolves.toBe("agent.brain_destination_denied");
+    await expect(object.isPrivateRead()).resolves.toBeTruthy();
     chat.provider.analysisReplies.push(
       recallDecision("skip"),
       recallDecision("skip")
     );
     await chat.ask("Check the weather in Oslo");
     await chat.ask("And tomorrow?");
-    await expect(destination()).resolves.toBe("agent.brain_destination_denied");
+    await expect(object.isPrivateRead()).resolves.toBeTruthy();
     await expect(
       toolResults(chat.stub, chat.chat.id, { recalls: true })
     ).resolves.toHaveLength(1);
@@ -5254,19 +5252,17 @@ describe("memories a recall handed over, read again", setUpTime, () => {
     });
     await outsider.ask(question);
     expect(JSON.stringify(outsider.provider.requests)).not.toContain("Bob");
-    await chatObjectOf(outsider.stub, outsider.chat.id).requireBrainDestination(
-      outsider.personId
-    );
+    await expect(
+      chatObjectOf(outsider.stub, outsider.chat.id).isPrivateRead()
+    ).resolves.toBeFalsy();
     const member = await chatOf(userId, says("Checked."));
     await member.ask(question);
     expect(recallIn(member.provider.requests.at(-1)?.body)).toContain(
       "Bob handles reconciliation"
     );
     await expect(
-      chatObjectOf(member.stub, member.chat.id)
-        .requireBrainDestination(userId)
-        .catch((error: unknown) => agentErrors.codeOf(error))
-    ).resolves.toBe("agent.brain_destination_denied");
+      chatObjectOf(member.stub, member.chat.id).isPrivateRead()
+    ).resolves.toBeTruthy();
   });
 
   it("withholds the recalled workflow owner after its team bridge is retired", async () => {

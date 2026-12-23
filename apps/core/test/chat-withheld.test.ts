@@ -212,7 +212,7 @@ describe("a result a chat can no longer read", setUpTime, () => {
     });
   });
 
-  it("is withheld from a summary pi made of it before: the summary reads as a note, and what pi kept after it is sent as it was", async () => {
+  it("is withheld from a summary pi made of it before: the summary and any pre-revocation reply after the read are withheld", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const suffix = unique();
     const canary = canaryOf(suffix);
@@ -245,13 +245,13 @@ describe("a result a chat can no longer read", setUpTime, () => {
       requests: sent.length,
       canary: sent.some((body) => body.includes(canary)),
       note: sent.every((body) => body.includes(withheldSummary)),
-      kept: sent.every((body) => body.includes(notes)),
+      kept: sent.some((body) => body.includes(notes)),
     }).toStrictEqual({
       summarized: true,
       requests: 1,
       canary: false,
       note: true,
-      kept: true,
+      kept: false,
     });
   });
 

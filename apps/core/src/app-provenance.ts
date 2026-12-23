@@ -756,28 +756,6 @@ const sourceGrantsOf = async <Node extends string>(
   return { granted, reach, outsideOf };
 };
 
-/** Permanent Brain teams enforced on workflow readers, including through
- * Apps. An unresolved graph cannot establish a destination audience. */
-export const workflowBrainTeamsOf = async (
-  env: Env,
-  ids: readonly string[]
-): Promise<Map<string, string[]>> => {
-  const unique = [...new Set(ids)];
-  const { granted, reach } = await sourceGrantsOf(
-    env,
-    unique.map(workflowNode)
-  );
-  const teams = new Map<string, string[]>();
-  for (const id of unique) {
-    const node = workflowNode(id);
-    const held = granted.get(node);
-    if (held && reach.get(node)?.unresolved.size === 0) {
-      teams.set(id, held.teams);
-    }
-  }
-  return teams;
-};
-
 /** The Brain needs only the presence of a grant. No connection lookup
  * can turn an existing grant into a source-free workflow. */
 export const workflowsWithoutSources = async (
@@ -1245,20 +1223,32 @@ export const unreadableTeamsBy = (
     reader.teamIds.includes(team) ? [] : [sourceId("brain", team)]
   );
 
-/** Only the permanent team grants matter for a chat's Brain check.
- * Walking the graph needn't ask Connect about unrelated connections. */
-export const appBrainReadsFit = async (
+/**
+ * Whether every App in `apps` has no team-restricted Brain grants and no
+ * unresolved provenance (used by history-access.ts `brainReadsAreCompanyWide`).
+ */
+export const appBrainReadsAreCompanyWide = async (
   env: Env,
-  apps: readonly AppId[],
-  teamIds: readonly string[]
+  apps: readonly AppId[]
 ): Promise<boolean> => {
-  const { granted, reach } = await sourceGrantsOf(env, apps);
+  if (apps.length === 0) {
+    return true;
+  }
+  const [{ granted, reach }, existing] = await Promise.all([
+    sourceGrantsOf(env, apps),
+    drizzle(env.DB)
+      .select({ id: appsTable.id })
+      .from(appsTable)
+      .where(inList(appsTable.id, apps)),
+  ]);
+  const present = new Set(existing.map(({ id }) => id));
   return apps.every((app) => {
     const held = granted.get(app);
     return (
+      present.has(app) &&
       held !== undefined &&
       reach.get(app)?.unresolved.size === 0 &&
-      unreadableTeamsBy(held.teams, { teamIds }).length === 0
+      unreadableTeamsBy(held.teams, { teamIds: [] }).length === 0
     );
   });
 };

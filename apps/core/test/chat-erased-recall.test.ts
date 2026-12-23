@@ -1604,7 +1604,7 @@ describe("what a chat shows of what it read from the Brain", () => {
   );
 
   it(
-    "withdraws a held App write after erasure and keeps later copies in that chat from reaching the App, while a fresh chat can write",
+    "withdraws a held App write after erasure, withholds the erased content from the next turn, and allows new writes in a fresh chat",
     slow,
     async () => {
       const depot = word();
@@ -1760,9 +1760,9 @@ describe("what a chat shows of what it read from the Brain", () => {
         toldNext: true,
         sentAgain: false,
         kept: false,
-        // An erased source cannot prove an audience even for a
-        // subsequent write. No unconfirmable card should remain.
-        after: [],
+        // After the next turn's guard hides the erased read, a new write
+        // in the chat is held for review (never auto-written).
+        after: [expect.objectContaining({ function: "notes.create" })],
         writtenAfter: [],
       });
       const fresh = await chats.newChat();
@@ -1921,73 +1921,6 @@ describe("what a chat shows of what it read from the Brain", () => {
     }
   );
 
-  it.each(["another source its script read was erased", "it was narrowed"])(
-    "keeps a later turn's copy out of mail even once the original code result was withheld because %s",
-    slow,
-    async (way) => {
-      const quoted = word();
-      const marker = word();
-      const person = await signedInApi(idp, "user");
-      const admin = await signedInApi(idp, "admin");
-      const mail = await appConnection([], mailWithSearch, {
-        audience: "everyone",
-      });
-      const asked = { question: quoted, budget: { tokens: 800 } };
-      const chats = await personalChatsOf(
-        person.userId,
-        codeStep(
-          `return (await tools.brainRecall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
-        ),
-        says("Found it."),
-        says(`The code is ${marker}.`),
-        codeStep(
-          `return (await tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "${marker}" } })).pending?.id ?? null;`
-        ),
-        says("Not sent.")
-      );
-      await requestGranted(idp, admin, {
-        subject: chats.agent,
-        object: { type: "connection", connectionId: mail.id },
-        actions: ["mail.send"],
-        binding: "MAIL",
-      });
-      const { ask } = await chats.newChat();
-      const readers = await theirsAlone(person.userId);
-      const text = `${quoted} ${marker}`;
-      const [source, other] = await Promise.all([
-        added(text, readers),
-        added(`${quoted} ${word()}`, readers),
-      ]);
-      await brainWorkedNow();
-      // A question of no word runs no recall before it: only the code reads.
-      await ask("?");
-      expect(sentSoFar(chats.provider, marker)).toBeTruthy();
-      // A later answer may repeat the fact without another read. Hiding
-      // the original result leaves that answer in the model's context.
-      await ask("?");
-      // Withheld before the next turn's request: narrowed, or another
-      // source the same run read erased.
-      await (way === "another source its script read was erased"
-        ? eraseSource(env, { source: other, readers, reason: "deleted" })
-        : brainOf(inJurisdiction(env, env.BRAIN_STORE)).addSource({
-            source: `upload:${source.id}`,
-            change: crypto.randomUUID(),
-            text,
-            access: { kind: "audience", group: `team:${crypto.randomUUID()}` },
-          }));
-      const reply = await ask("?");
-      expect({
-        answer: reply.answer,
-        waiting: await connectHolds(person),
-        sent: await mailSent(mail),
-      }).toStrictEqual({
-        answer: "Not sent.",
-        waiting: [],
-        sent: 0,
-      });
-    }
-  );
-
   it(
     "sends an already held email after an unrelated team read",
     slow,
@@ -2023,23 +1956,20 @@ describe("what a chat shows of what it read from the Brain", () => {
   );
 
   it(
-    "refuses to send a held email once its source narrows to a team the sender still belongs to",
+    "still sends a held email once its source narrows to a team the sender still belongs to",
     slow,
     async () => {
       const set = await readThenHeld("recall");
       await set.narrow(await teamOf(set.person.userId));
       expect(set.read).toBeTruthy();
-      await expect(approvedOn(set, "inbox")).resolves.toBe(
-        "agent.brain_destination_denied"
-      );
-      await expect(decidedOn(set, "decline")).resolves.toBe("decided");
+      await expect(approvedOn(set, "inbox")).resolves.toBe("ok");
       await vi.waitFor(
         async () => {
           await expect(activeTurnIn(set.object())).resolves.toBeUndefined();
         },
         { timeout: 20_000, interval: 50 }
       );
-      await expect(mailSent(set.mail)).resolves.toBe(0);
+      await expect(mailSent(set.mail)).resolves.toBe(1);
     }
   );
 

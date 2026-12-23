@@ -52,7 +52,6 @@ import {
 import { isUniqueViolation } from "./db/d1.ts";
 import { insertWhere, value } from "./db/insert-where.ts";
 import { conversation } from "./durable-objects.ts";
-import { requireBrainAccess } from "./history-access.ts";
 import { allowingPermissionSql } from "./permissions.ts";
 import { releaseRevocationSql } from "./release-in-force.ts";
 import { readWorkflowRow } from "./versions.ts";
@@ -1362,16 +1361,6 @@ export const decideWorkflowStart = async (
   if (sources === undefined) {
     await refuse({ ...base, inputHash }, "workflow.start_denied");
     throw denied();
-  }
-  if (pins !== undefined) {
-    await refusedAudited(async () => {
-      await requireBrainAccess(
-        env,
-        pins.scope.personId,
-        pins.sources,
-        sources.brainTeams
-      );
-    });
   }
   const state = await frozenState(env, id, rule.principal);
   // Read again as the admitting statement runs: the workflow live at the

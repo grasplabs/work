@@ -556,13 +556,10 @@ const goesBack = ({ key, shiftKey, target, currentTarget }: PanelKeyEvent) => {
 
 export const MentionPanel = ({
   chatId,
-  building = false,
   controller,
   menu,
 }: {
   chatId: string | undefined;
-  /** Whether its questions are about an App's or a workflow's draft (`useMentionLists`). */
-  building?: boolean | undefined;
   /** The box's text. */
   controller: TokenInputController;
   /** Opens the panel from elsewhere: the + menu's Add a mention. */
@@ -572,7 +569,7 @@ export const MentionPanel = ({
   const kinds = useMentionKinds();
   const sectionsOf = useSections();
   const nothing = useNothing();
-  const { lists, load } = useMentionLists(chatId, building);
+  const { lists, load } = useMentionLists(chatId);
   const panelId = useId();
   // oxlint-disable-next-line react/hook-use-state -- made once, never set
   const [editor] = useState(() => createHeldEditor(controller, panelId));

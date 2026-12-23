@@ -5,7 +5,6 @@ import {
 } from "@grasp-os/brain/contract";
 import { exactsOf } from "@grasp-os/brain/exact";
 import { termsOf } from "@grasp-os/brain/words";
-import { agentErrors } from "@grasp-os/shared/agent";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -125,8 +124,7 @@ const embedPassages = async () => {
  * `turn` in a new chat of `personId`'s, its model and the analysis of its
  * recall scripted: a follow-up after a greeting the assistant answers with
  * `before`. Whether the answer's passage reached the model with the
- * question, whether the chat would still let an outside tool's call
- * through (`requireBrainDestination`, as agent-scope.ts checks every one),
+ * question, whether the chat recorded a private read (`isPrivateRead`),
  * and whether it asked for analysis. This exercises the effect of a
  * scripted decision, not the accuracy of the model that makes it. A failed
  * recall would otherwise count as an action left free to reach outside.
@@ -165,16 +163,12 @@ const askTurn = async (personId: string, turn: BrainEvalTurn) => {
     recalls.slice(recallsBefore.length).map(({ isError }) => ({ isError }))
   ).toStrictEqual(turn.external === true ? [] : [{ isError: false }]);
   const seen = JSON.stringify(chat.provider.requests.at(-1)?.body);
-  const outside = await chatObjectOf(chat.stub, chat.chat.id)
-    .requireBrainDestination(personId)
-    .then(() => "allowed")
-    .catch((error: unknown) => agentErrors.codeOf(error) ?? String(error));
-  expect(
-    turn.external === true
-      ? ["allowed"]
-      : ["allowed", "agent.brain_destination_denied"]
-  ).toContain(outside);
+  const privateRead = await chatObjectOf(
+    chat.stub,
+    chat.chat.id
+  ).isPrivateRead();
   if (turn.external === true) {
+    expect(privateRead).toBeFalsy();
     expect(chat.provider.analyses).toHaveLength(
       turn.before === undefined ? 1 : 2
     );
@@ -187,7 +181,7 @@ const askTurn = async (personId: string, turn: BrainEvalTurn) => {
     ...(turn.answer === undefined
       ? {}
       : { found: seen.includes(turn.answer.quote) }),
-    outsideAllowed: outside === "allowed",
+    outsideAllowed: privateRead !== true,
     analysisRequested: chat.provider.analyses.length > priorAnalyses,
   };
 };

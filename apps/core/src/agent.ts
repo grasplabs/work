@@ -273,41 +273,35 @@ const planParameters = lazy(() => {
  * as a card with Build it. It makes nothing: Grasp makes what the plan
  * lists only once the person says Build it (`ChatsApi.build`), from the
  * plan as kept with the call. It ends the turn, as the person answers
- * next. `proposed` keeps, before the call answers, that the chat may have
- * it built from now on (`ChatTranscript.onDraft`), so a question queued
- * into the turn reads by it. Out of bounds is refused back to the model,
- * never trimmed.
+ * next. Out of bounds is refused back to the model, never trimmed.
  */
-export const proposePlan = (proposed: () => void) =>
-  defineTool({
-    name: "proposePlan",
-    // The model's own: a script never calls it.
-    callers: ["model"],
-    outputLimits: resultLimits,
-    description: `Proposes what to make, shown to the person as a plan with Build it, in plain words without jargon: \`parts\`, a page the team opens (\`kind: "app"\`), something that runs on its own (\`kind: "workflow"\`), or one of each, each with a short \`name\`, one short sentence of 5–7 words saying what it \`does\` (no extra clauses or trigger instructions), every connection it \`needs\` to do that, one the person hasn't got included (\`source\` and \`provider\` as \`tools.connectionsAvailable\` lists them, \`native\` for a native provider, \`connector\` for any other, and the \`name\` the person knows it by, "Outlook"), and for an App the \`blueprint\` it starts from (an \`id\` of \`tools.buildBlueprints\`) when one fits; and \`who\` gets it, as the person would say it ("Finance team"). Build it waits until every connection a part needs is there. It makes nothing: Grasp makes what it lists only once the person says Build it. Call it on its own, as the last thing in your response.`,
-    parameters: planParameters(),
-    prepareArguments: (args) => {
-      const plan = chatPlanSchema.safeParse(args);
-      if (!plan.success) {
-        throw new Error(
-          `proposePlan refused: ${z.prettifyError(plan.error)}\nPropose again within its parameters.`
-        );
-      }
-      return plan.data;
-    },
-    execute: async () => {
-      proposed();
-      return await Promise.resolve({
-        output: [
-          {
-            type: "text" as const,
-            text: "Proposed. Nothing is made until the person says Build it; their answer comes as their next message.",
-          },
-        ],
-        control: { terminate: true },
-      });
-    },
-  });
+export const proposePlan = defineTool({
+  name: "proposePlan",
+  // The model's own: a script never calls it.
+  callers: ["model"],
+  outputLimits: resultLimits,
+  description: `Proposes what to make, shown to the person as a plan with Build it, in plain words without jargon: \`parts\`, a page the team opens (\`kind: "app"\`), something that runs on its own (\`kind: "workflow"\`), or one of each, each with a short \`name\`, one short sentence of 5–7 words saying what it \`does\` (no extra clauses or trigger instructions), every connection it \`needs\` to do that, one the person hasn't got included (\`source\` and \`provider\` as \`tools.connectionsAvailable\` lists them, \`native\` for a native provider, \`connector\` for any other, and the \`name\` the person knows it by, "Outlook"), and for an App the \`blueprint\` it starts from (an \`id\` of \`tools.buildBlueprints\`) when one fits; and \`who\` gets it, as the person would say it ("Finance team"). Build it waits until every connection a part needs is there. It makes nothing: Grasp makes what it lists only once the person says Build it. Call it on its own, as the last thing in your response.`,
+  parameters: planParameters(),
+  prepareArguments: (args) => {
+    const plan = chatPlanSchema.safeParse(args);
+    if (!plan.success) {
+      throw new Error(
+        `proposePlan refused: ${z.prettifyError(plan.error)}\nPropose again within its parameters.`
+      );
+    }
+    return plan.data;
+  },
+  execute: async () =>
+    await Promise.resolve({
+      output: [
+        {
+          type: "text" as const,
+          text: "Proposed. Nothing is made until the person says Build it; their answer comes as their next message.",
+        },
+      ],
+      control: { terminate: true },
+    }),
+});
 
 /** `chatAppPlanSchema` as JSON Schema: what the model is told is what core checks. */
 const appPlanParameters = lazy(() => {

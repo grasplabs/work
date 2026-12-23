@@ -5,6 +5,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { connectionRead } from "../src/agent-scope.ts";
 import { withheldResult } from "../src/agent.ts";
 import { addSource, eraseSource } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
@@ -12,7 +13,9 @@ import { endedRunsKept } from "../src/chat-code-runs.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import {
   chatOf,
+  conversationIn,
   personalChatsOf,
+  restartObject,
   says,
   testRunOpening,
   transcriptIn,
@@ -299,7 +302,11 @@ const recalled = async () => {
   const depot = word();
   const marker = word();
   const person = await signedInApi(idp, "user");
-  const chats = await personalChatsOf(person.userId, says("Noted."));
+  const chats = await personalChatsOf(
+    person.userId,
+    says("Noted."),
+    says("Thanks.")
+  );
   const { chat, ask } = await chats.newChat();
   const source: SourceRef = { producer: "upload", id: crypto.randomUUID() };
   await addSource(env, {
@@ -325,7 +332,7 @@ const recalled = async () => {
   /** Whether the chat's transcript in its object holds `marker`. */
   const held = async () =>
     JSON.stringify(await transcriptIn(object)).includes(marker);
-  return { object, marker, held, erase, userId: person.userId, ref };
+  return { object, marker, held, erase, ask, userId: person.userId, ref };
 };
 
 /** As `recalled`, its source erased before the chat is opened. */
@@ -377,10 +384,10 @@ describe("what a chat's own object shows of what it read from the Brain", () => 
   );
 
   it(
-    "withdraws held App writes after erasure and refuses later writes even after the next model check",
+    "withdraws held App writes after erasure, blocks new holds until the next model check hides the erased read, and allows new holds after",
     slow,
     async () => {
-      const { object, marker, erase, userId, ref } = await recalled();
+      const { object, marker, erase, ask, userId, ref } = await recalled();
       const now = Date.now();
       // Held before the erasure.
       const before = await object.holdAppCall(
@@ -394,11 +401,28 @@ describe("what a chat's own object shows of what it read from the Brain", () => 
       const unseen = await outcome(
         object.holdAppCall(userId, await heldWrite("Again"), now)
       );
-      // The next model check hides the original result. Earlier replies
-      // can still contain copies, and the erased audience cannot be verified.
+      // A bare readability check (`turnGuard`, e.g. from background compaction)
+      // must NOT clear `#erasedUnseen` or `activeSources` before `withhold()`
+      // actually commits the context edits.
       await object.turnGuard(userId);
-      const after = await outcome(
-        object.holdAppCall(userId, await heldWrite("Afresh"), now)
+      const stillUnseenAfterGuardOnly = await outcome(
+        object.holdAppCall(userId, await heldWrite("Race"), now)
+      );
+      // Once the next turn commits `withhold()` + `markContextWithheld`, later
+      // holds can proceed and remain confirmable (`holdReadable` checks active sources).
+      await ask("Thanks.");
+      const afterHold = await object.holdAppCall(
+        userId,
+        await heldWrite("Afresh"),
+        now
+      );
+      const beforeReadable = await object.holdReadable(
+        userId,
+        `app:${before.id}`
+      );
+      const afterReadable = await object.holdReadable(
+        userId,
+        `app:${afterHold.id}`
       );
       const withdrawn = await vi.waitFor(
         async () => {
@@ -420,17 +444,95 @@ describe("what a chat's own object shows of what it read from the Brain", () => 
         listed,
         stored,
         unseen,
-        after,
-        waiting,
+        stillUnseenAfterGuardOnly,
+        beforeReadable,
+        afterReadable,
+        waiting: waiting.map(({ request }) => request),
         withdrawn: withdrawn.map(({ detail }) => detail?.held),
       }).toStrictEqual({
         listed: [],
         stored: { status: "withdrawn", request: null, function: "" },
         unseen: "agent.erasure_unchecked",
-        after: "agent.brain_destination_denied",
-        waiting: [],
+        stillUnseenAfterGuardOnly: "agent.erasure_unchecked",
+        beforeReadable: false,
+        afterReadable: true,
+        waiting: ["Afresh"],
         withdrawn: [before.id],
       });
     }
   );
+
+  it("wakes legacy companyBrain chat DO facts cleanly without forcing privateRead", async () => {
+    const { object, ref, userId } = await chatFor();
+    await runInDurableObject(object, (_instance, state) => {
+      state.storage.kv.put("chat", {
+        personId: userId,
+        via: "web",
+        thread: null,
+        companyBrain: true,
+        privateRead: false,
+      });
+    });
+    await restartObject(object);
+    const reopened = await runInDurableObject(
+      chatSession(env, ref),
+      async (instance) => ({
+        facts: conversationIn(instance).transcript.facts,
+        privateRead: await conversationIn(instance).isPrivateRead(),
+      })
+    );
+    expect(reopened).toStrictEqual({
+      facts: {
+        personId: userId,
+        via: "web",
+        thread: null,
+        privateRead: false,
+      },
+      privateRead: false,
+    });
+  });
+
+  it("pins earlier active sources onto a decided write run for withholding without polluting its readFrom", async () => {
+    const { object, userId, open } = await chatFor();
+    const connA = crypto.randomUUID();
+    const connB = crypto.randomUUID();
+    const readA = connectionRead(connA, "mail.search", null);
+    const readB = connectionRead(connB, "mail.send", null);
+    const run1 = await open();
+    await object.recordSources(userId, run1, [connA], [readA]);
+    await object.endTurnRun(userId, run1, "completed");
+
+    const run2 = await open();
+    const holdId = crypto.randomUUID();
+    await expect(object.keepHeld(userId, run2, holdId, [readA])).resolves.toBe(
+      "open"
+    );
+
+    const { readFrom, pinnedOnDecided } = await runInDurableObject(
+      object,
+      (instance) => {
+        const { runs } = conversationIn(instance);
+        const kept = runs.keepHeldAnswer(
+          {
+            id: holdId,
+            turnId: crypto.randomUUID(),
+            step: testRunOpening.toolCallId,
+            runId: run2,
+          },
+          { connectionId: connB, action: "mail.send", read: readB }
+        );
+        const rows = runs
+          .runSourceRows()
+          .filter(({ runId }) => runId === kept.runId)
+          .map(({ sourceId }) => sourceId)
+          .toSorted();
+        return { readFrom: kept.readFrom, pinnedOnDecided: rows };
+      }
+    );
+
+    expect({ readFrom, pinnedOnDecided }).toStrictEqual({
+      readFrom: [{ connectionId: connB, action: "mail.send" }],
+      pinnedOnDecided: [readA, readB].toSorted(),
+    });
+  });
 });

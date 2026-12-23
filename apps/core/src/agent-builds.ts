@@ -1668,7 +1668,7 @@ export class BuildApi extends RunApi {
       async (by) => {
         const id = await this.#buildable(by, app);
         const subject = { type: "app", appId: id };
-        await admitEffect(this.env, this.scope, { destination: "internal" });
+        await admitEffect(this.env, this.scope);
         return await requestPermission(
           this.env,
           by,

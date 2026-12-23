@@ -81,7 +81,6 @@ const readMentions = async (
   core: CoreConnection,
   admin: boolean,
   chatId: string | undefined,
-  building: boolean,
   kind: ChatMentionKind
 ): Promise<Mentionable[] | null> => {
   const read = async <T,>(
@@ -92,7 +91,7 @@ const readMentions = async (
   };
   if (kind === "skill") {
     const skills = await read(
-      async (session) => await session.skills.forChat(chatId, building)
+      async (session) => await session.skills.forChat(chatId)
     );
     return (
       skills?.map((skill) => ({
@@ -160,7 +159,6 @@ interface MentionLists {
   core: CoreConnection;
   admin: boolean;
   chatId: string | undefined;
-  building: boolean;
   lists: Partial<Record<ChatMentionKind, MentionList>>;
   asked: Partial<Record<ChatMentionKind, symbol>>;
 }
@@ -170,29 +168,14 @@ interface MentionLists {
  * each time it opens, so what was made meanwhile is there. A list read
  * before stays until the new one is in, or when that one can't be read.
  * Only the read asked for last answers, and only for the chat it was for.
- * `building`: its next question is about an App's or a workflow's draft,
- * which core may not know yet (`SkillsApi.forChat`).
  */
-export const useMentionLists = (
-  chatId: string | undefined,
-  building: boolean
-) => {
+export const useMentionLists = (chatId: string | undefined) => {
   const core = useCore();
   const admin = useAdmin();
-  const fresh: MentionLists = {
-    core,
-    admin,
-    chatId,
-    building,
-    lists: {},
-    asked: {},
-  };
+  const fresh: MentionLists = { core, admin, chatId, lists: {}, asked: {} };
   const [held, setHeld] = useState(fresh);
   const current =
-    held.core === core &&
-    held.admin === admin &&
-    held.chatId === chatId &&
-    held.building === building;
+    held.core === core && held.admin === admin && held.chatId === chatId;
   if (!current) {
     setHeld(fresh);
   }
@@ -211,7 +194,7 @@ export const useMentionLists = (
         asked: { ...now.asked, [kind]: ask },
       }));
       void (async () => {
-        const items = await readMentions(core, admin, chatId, building, kind);
+        const items = await readMentions(core, admin, chatId, kind);
         setHeld((now) => {
           if (
             now.asked[kind] !== ask ||

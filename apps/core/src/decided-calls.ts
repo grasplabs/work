@@ -81,11 +81,16 @@ export const reauthorizedCapability = async (
         action: call.action,
       });
     }
-    await conversation(env, call.context).requireBrainDestination(
-      identity.userId,
-      [],
-      `connection:${id}`
-    );
+    if (
+      !(await conversation(env, call.context).holdReadable(
+        identity.userId,
+        `connection:${id}`
+      ))
+    ) {
+      throw permissionErrors.create("permission.denied", {
+        action: call.action,
+      });
+    }
   }
   // An App's call names the version whose code made it: one naming none
   // is refused, as `authorize` would refuse it.

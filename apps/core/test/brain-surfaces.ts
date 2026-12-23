@@ -6010,16 +6010,6 @@ export const skillProbes = {
         )
     ),
     await answer(
-      "the reader's own chat, working on a draft",
-      async () =>
-        await brainSkills.chatSkillsFor(
-          env,
-          readersAgent(personId),
-          "own",
-          holding({ connections: [...markers], tools: [...markers] })
-        )
-    ),
-    await answer(
       "someone who isn't a member",
       async () =>
         await brainSkills.chatSkillsFor(

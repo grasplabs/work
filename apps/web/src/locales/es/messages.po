@@ -15335,7 +15335,6 @@ msgstr "Nuevo objetivo del consejo"
 
 #: src/chat/chat-panel.tsx
 #: src/chat/chat-window.tsx
-#: src/chat/fresh-chat-offer.tsx
 #: src/frame/app-sidebar.tsx
 msgid "New chat"
 msgstr "Nuevo chat"
@@ -25868,14 +25867,6 @@ msgstr "Este chat leyó datos privados: esto puede enviarlos fuera"
 #: src/chat/approval-parts.tsx
 msgid "This chat read private information or content from others. Check each value."
 msgstr "Este chat ha leído información privada o contenido de otras personas. Revisa cada valor."
-
-#: src/chat/fresh-chat-offer.tsx
-msgid "This chat used Brain information that can’t be shared here. A new chat searches only what everyone in your company can see in the Brain."
-msgstr "Este chat usó información de Brain que no se puede compartir aquí. Un chat nuevo busca en Brain solo lo que puede ver toda tu empresa."
-
-#: src/error-words.ts
-msgid "This chat used Brain information that can’t be shared here. Start a new chat and ask again without the restricted information."
-msgstr "Este chat usó información de Brain que no se puede compartir aquí. Inicia un chat nuevo y vuelve a preguntar sin incluir la información restringida."
 
 #: src/error-words.ts
 msgid "This code package doesn't exist. Ask Grasp in the chat to use another."

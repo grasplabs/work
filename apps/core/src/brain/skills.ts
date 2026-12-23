@@ -209,8 +209,7 @@ export const skillReaderOf = async (
 };
 
 /** Whether `reach` includes the person's own skills, from their own store. */
-const reachesOwn = (reach: SkillsReach): boolean =>
-  reach === "person" || reach === "own";
+const reachesOwn = (reach: SkillsReach): boolean => reach === "person";
 
 /** The current versions of `sources`, whole, a batch at a time, in order. */
 const readEachCurrent = async (
@@ -286,8 +285,7 @@ const indexedSkills = async (
  * in this release’s order, however long ago they were installed; the company's, and, beyond the company's
  * reach, their teams' (as the store filters them by the teams core counts
  * them in now), newest first; and, at the person's reach alone, from
- * their own store (at `own` too, with no team's), which is otherwise
- * never addressed (only where what
+ * their own store, which is otherwise never addressed (only where what
  * the skills shape reaches the person alone: their own chat, their own
  * page). A full listing keeps every scope for brain/skill-selection.ts to filter.
  * A task search instead asks each store for its best eligible matches,

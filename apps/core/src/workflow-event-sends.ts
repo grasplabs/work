@@ -1,5 +1,4 @@
 import { declaredWorkflows } from "@grasp-os/runtime/host";
-import { agentErrors } from "@grasp-os/shared/agent";
 import { delegateActorOf } from "@grasp-os/shared/audit";
 import { isExpectedError, issuesOf } from "@grasp-os/shared/errors";
 import { functionArgsMaxBytes } from "@grasp-os/shared/function-limits";
@@ -17,11 +16,10 @@ import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
-import { workflowBrainTeamsOf } from "./app-provenance.ts";
 import type { Release } from "./app-releases.ts";
 import { bindingNamesSql } from "./app-workflow-bindings.ts";
 import { holds } from "./db/d1.ts";
-import { readableSources, requireBrainAccess } from "./history-access.ts";
+import { readableSources } from "./history-access.ts";
 import { defaultMaxAttempts } from "./outbox-delivery.ts";
 import type { OutboxEntry } from "./outbox-delivery.ts";
 import {
@@ -299,19 +297,10 @@ const checkedEventPins = async (
     agent,
   });
   if (pins !== undefined) {
-    const [{ readable }, teams] = await Promise.all([
-      readableSources(env, pins.scope, pins.sources),
-      workflowBrainTeamsOf(env, [workflowId]),
-    ]);
+    const { readable } = await readableSources(env, pins.scope, pins.sources);
     if (!pins.sources.every((source) => readable.has(source))) {
       throw workflowResourceErrors.create("workflow.event_denied");
     }
-    await requireBrainAccess(
-      env,
-      principal,
-      pins.sources,
-      teams.get(workflowId) ?? []
-    );
   }
   return {
     pins,
@@ -322,8 +311,7 @@ const checkedEventPins = async (
 
 const eventRefusal = (error: unknown): unknown =>
   workflowResourceErrors.codeOf(error) === "workflow.start_denied" ||
-  workflowResourceErrors.codeOf(error) === "brain.budget_exceeded" ||
-  agentErrors.codeOf(error) === "agent.brain_destination_denied"
+  workflowResourceErrors.codeOf(error) === "brain.budget_exceeded"
     ? workflowResourceErrors.create("workflow.event_denied")
     : error;
 

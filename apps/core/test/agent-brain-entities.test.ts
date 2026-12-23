@@ -420,14 +420,15 @@ const retire = async (by: string, memory: string | undefined) => {
 };
 
 describe("a chat's code reading the Brain's entities", setUpTime, () => {
-  it("finds only company cards while building, even for a builder on the team", async () => {
+  it("finds both company and team cards while building for a builder on the team", async () => {
     const builder = await signedInApi(idp, "builder");
     const team = await teamOf(builder.userId);
     const company = word();
     const restricted = word();
     const fact = word();
+    const teamFact = word();
     await sharedCustomer("company", company, fact);
-    await sharedCustomer(`team:${team}`, restricted, word());
+    await sharedCustomer(`team:${team}`, restricted, teamFact);
     const chat = await startedChat(builder, "Directory", {
       make: { kind: "app" },
     });
@@ -440,8 +441,8 @@ describe("a chat's code reading the Brain's entities", setUpTime, () => {
     const [result] = await codeResults(stub, chat.id);
     expect(returnedOf(result?.text)).toStrictEqual([
       `found ${company}: ${fact}`,
+      `found ${restricted}: ${teamFact}`,
     ]);
-    await chatObjectOf(stub, chat.id).requireBrainDestination(builder.userId);
   });
 
   it("reads its person's team's and the company's in their own chat, in Grasp or a chat app's direct message, but never their own, and none in a shared thread", async () => {

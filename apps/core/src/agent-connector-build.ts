@@ -135,8 +135,7 @@ export class ConnectorBuildApi extends RunApi {
   /**
    * The chat this run writes for, with its turn and code step, from the
    * run's own record, never what its code says. A connector isn't one of
-   * the chat's work (chat-work.ts), so nothing is listed: the chat keeps
-   * only that it works on a draft, before the write lands.
+   * the chat's work (chat-work.ts), so no subject is listed.
    */
   readonly #writer = async (): Promise<ChatWriter> => {
     const { workspaceId, chatId, personId, runId } = this.scope;
@@ -178,9 +177,7 @@ export class ConnectorBuildApi extends RunApi {
 
   async create(title: unknown): Promise<ClientConnector> {
     return await this.#as("connectorBuild.create", undefined, async (by) => {
-      // Refused before the chat keeps that it works on a draft.
       requireBuilder(by);
-      await this.#writer();
       await this.#admit();
       return await this.#made(await createClientConnector(this.env, by, title));
     });
@@ -261,7 +258,7 @@ export class ConnectorBuildApi extends RunApi {
         kind: "connector",
         id: String(connector),
       });
-      await admitEffect(this.env, this.scope, { destination: "internal" });
+      await admitEffect(this.env, this.scope);
       const draft = await writeConnectorDraft(
         this.env,
         by,

@@ -1217,7 +1217,7 @@ export class ConnectionsApi extends RunApi {
         // through their own connection, checks its arguments below.
         async () =>
           await askInChat(this.env, scope, ask, async () => {
-            await admitEffect(this.env, scope, { destination: "internal" });
+            await admitEffect(this.env, scope);
           })
       );
     } catch (error) {
@@ -1318,6 +1318,8 @@ export class ConnectionsApi extends RunApi {
     try {
       // Admitted as it goes to connect, not only as the call began; a
       // refusal here is recorded here, as nothing else records this call.
+      // Snapshot active sources before dispatch so parallel reads cannot be
+      // pinned to a call they could not have influenced.
       sources = await admitEffect(this.env, scope, {
         method: "connections.call",
       });

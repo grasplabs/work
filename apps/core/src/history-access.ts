@@ -1,4 +1,3 @@
-import { agentErrors } from "@grasp-os/shared/agent";
 import type { ConnectionOwner } from "@grasp-os/shared/connect";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
@@ -11,7 +10,7 @@ import { z } from "zod";
 import { connectionGrants } from "./agent-connections.ts";
 import { chatAuthority, chatContext, connectionReadOf } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
-import { appBrainReadsFit } from "./app-provenance.ts";
+import { appBrainReadsAreCompanyWide } from "./app-provenance.ts";
 import { appFor } from "./apps.ts";
 import { memberOf } from "./auth/identity.ts";
 import { activeMember } from "./auth/membership-sql.ts";
@@ -646,69 +645,59 @@ export const readableSources = async (
 };
 
 /**
- * Threat model: code can copy a passage, an entity name based on a
- * memory, or a previous turn's summary into any argument. The private
- * mark requests review. A confirmation cannot widen a source's audience.
- * Check every dependency again at the destination, including withheld
- * runs and the permanent Brain grants behind an App answer. Only count
- * teams the destination itself enforces on future readers.
+ * Whether every shared Brain read and App read in `sources` is readable by
+ * the whole company (no team-only shared Brain items, no Apps with team-only
+ * Brain grants or unresolved provenance, and no unknown/malformed pins).
+ * Own-store personal Brain reads are tracked separately via `fromOwn` for
+ * `markPrivateRead` and by query-value filtering (`readMatches`) for web
+ * search, so this guard holds ungrounded web searches specifically when
+ * shared team Brain knowledge could be exfiltrated via untrusted input.
  */
-export const brainReadsFit = async (
+export const brainReadsAreCompanyWide = async (
   env: Env,
   personId: string,
-  sources: readonly string[],
-  teams: readonly string[] = []
+  sources: readonly string[]
 ): Promise<boolean> => {
+  const apps = new Set<AppId>();
   const versions = [];
   const memories = [];
-  const apps = new Set<AppId>();
   for (const source of sources) {
-    // A public page requires confirmation for writes but has no Brain audience.
     if (source === webRead) {
       continue;
     }
     const read = parseBrainPin(source);
-    const appReadPin = appReadOf(source);
     if (read?.kind === "version") {
       versions.push({ ...read.ref, personal: read.reach === "person" });
     } else if (read?.kind === "memory") {
       const pin = read.ref;
       if (pin.store === "shared") {
-        // One a linked correction stands on, as its replay asks it: about
-        // the entity it was corrected on, retired or not.
         memories.push({
           memory: pin.memory,
           ...(read.role === "standing" ? { about: pin.basis.about } : {}),
           placement: { about: pin.basis.about, object: pin.basis.object },
         });
       }
-    } else if (appReadPin) {
-      if (appReadPin.read !== "build") {
-        const app = appIdSchema.safeParse(appReadPin.appId);
-        if (!app.success) {
+    } else {
+      const app = appReadOf(source);
+      if (app !== undefined) {
+        const parsed = appIdSchema.safeParse(app.appId);
+        if (!parsed.success) {
           return false;
         }
-        apps.add(app.data);
+        // Build reads return source files/versions, not Brain answers.
+        if (app.read !== "build") {
+          apps.add(parsed.data);
+        }
+      } else if (withheldKindOf(source) === "unknown") {
+        return false;
       }
-    } else if (!read && withheldKindOf(source) === "unknown") {
-      return false;
     }
   }
-  if (apps.size > 0 && !(await appBrainReadsFit(env, [...apps], teams))) {
-    return false;
-  }
-  return await coversBrainReads(env, personId, teams, versions, memories);
-};
-
-export const requireBrainAccess = async (
-  env: Env,
-  personId: string,
-  sources: readonly string[],
-  teams: readonly string[]
-): Promise<void> => {
-  if (!(await brainReadsFit(env, personId, sources, teams))) {
-    throw agentErrors.create("agent.brain_destination_denied");
-  }
+  const [brainOk, appsOk] = await Promise.all([
+    coversBrainReads(env, personId, [], versions, memories),
+    apps.size === 0 ? true : appBrainReadsAreCompanyWide(env, [...apps]),
+  ]);
+  return brainOk && appsOk;
 };
 
 // A resting or standing memory is a dependency, not text shown to the model.

@@ -76,7 +76,8 @@ import { leave } from "./runs.ts";
 import { callAuth, outcome, signedInApi, unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { conversationTurn } from "./teams-door.ts";
-import { testBinding } from "./test-env.ts";
+import { leaveTeam } from "./teams.ts";
+import { connectDb, testBinding } from "./test-env.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // What a chat writes for others once it used something only its person
@@ -513,7 +514,7 @@ describe("what a chat writes for others once it used something only its person m
   );
 
   it.each(["passage", "skill"])(
-    "refuses a write before holding it when the App cannot protect a previous turn’s team %s",
+    "holds a write for confirmation after reading a previous turn’s team %s, and writes once confirmed",
     slow,
     async (source) => {
       const depot = word();
@@ -551,12 +552,16 @@ describe("what a chat writes for others once it used something only its person m
       );
       await ask("Thanks!");
       await expect(answers(chats.stub, chat.id)).resolves.toStrictEqual([
-        expect.stringContaining("Start a new chat"),
+        "held",
       ]);
-      await expect(
-        heldCallsOf(person.api.chats, chat.id)
-      ).resolves.toStrictEqual([]);
+      const [held] = await heldCallsOf(person.api.chats, chat.id);
       await expect(titles()).resolves.toStrictEqual([]);
+      await person.api.chats.confirmHeldCall(
+        chat.id,
+        held?.id ?? "",
+        held?.requestHash ?? ""
+      );
+      await expect(titles()).resolves.toStrictEqual([marker]);
       await eventsOf("chat.private_read", chat.id, 1);
     }
   );
@@ -649,7 +654,7 @@ describe("what a chat writes for others once it used something only its person m
             second?.requestHash ?? ""
           )
         )
-      ).resolves.toBe("agent.brain_destination_denied");
+      ).resolves.toBe("permission.denied");
     }
   );
 
@@ -1131,7 +1136,7 @@ describe("what a chat writes for others once it used something only its person m
   );
 
   it(
-    "keeps the Brain teams of a queried App on the answer passed to the next App",
+    "holds a write to a second App after querying an App that had Brain team grants",
     slow,
     async () => {
       const builder = await signedInApi(idp, "builder");
@@ -1157,10 +1162,7 @@ describe("what a chat writes for others once it used something only its person m
       await notes.ask("Hi!");
       await expect(
         heldCallsOf(builder.api.chats, notes.chat.id)
-      ).resolves.toStrictEqual([]);
-      await expect(
-        answers(notes.chats.stub, notes.chat.id)
-      ).resolves.toStrictEqual([expect.stringContaining("Start a new chat")]);
+      ).resolves.toHaveLength(1);
       await expect(notes.titles()).resolves.toStrictEqual([]);
     }
   );
@@ -2155,6 +2157,150 @@ describe("what a chat writes once its recall handed over what the Brain kept of 
         answers: ["held", "held"],
         waiting: [callOf(notes.release, "notes.create", { title: second })],
         after: [first],
+      });
+    }
+  );
+
+  it(
+    "confirms a write held after a prior connection was disconnected, while refusing one held before a team Brain source is revoked",
+    slow,
+    async () => {
+      const afterDisconnect = `after-${unique()}`;
+      const beforeRevoke = `revoked-${unique()}`;
+      const topic = word();
+      const notes = await notesChat(() => [
+        // Turn 1: placeholder replaced after mail is created below.
+        says("Read."),
+      ]);
+      const { person, admin, app, release, chat, ask, titles } = notes;
+      const mail = await appConnection([], mailWithSearch, {
+        owner: person.userId,
+      });
+      const teamId = await newTeam(admin, [person]);
+      await addSource(env, {
+        source: { producer: "upload", id: crypto.randomUUID() },
+        change: crypto.randomUUID(),
+        text: `Topic ${topic} belongs to Operations.`,
+        readers: { kind: "team", teamId },
+      });
+
+      // Turn 1: read personal mail connection.
+      await fakeProvider(
+        codeStep(
+          `return await tools.connectionsCall({connection:"${mail.id}",action:"mail.search",input:{query:"invoice"}});`
+        ),
+        says("Read mail.")
+      );
+      await ask("Check my invoice mail.");
+
+      // Disconnect the mail connection before Turn 2.
+      await connectDb()
+        .prepare("UPDATE connections SET status = 'disconnected' WHERE id = ?")
+        .bind(mail.id)
+        .run();
+
+      // Turn 2: turnGuard withholds the disconnected mail run; a new App write
+      // held in this turn must remain confirmable.
+      await fakeProvider(
+        writesNote(app, release, afterDisconnect),
+        says("Waiting for confirmation.")
+      );
+      await ask("Save an unrelated note.");
+      const [firstHeld] = await heldCallsOf(person.api.chats, chat.id);
+      const confirmedAfterDisconnect = await outcome(
+        person.api.chats.confirmHeldCall(
+          chat.id,
+          firstHeld?.id ?? "",
+          firstHeld?.requestHash ?? ""
+        )
+      );
+
+      // Turn 3: read a team Brain source and hold a write, then revoke team
+      // access before confirming -> confirm must refuse with permission.denied.
+      await fakeProvider(
+        writesNote(app, release, beforeRevoke),
+        says("Waiting for confirmation.")
+      );
+      await ask(`What does ${topic} belong to? Save it.`);
+      const [secondHeld] = await heldCallsOf(person.api.chats, chat.id);
+      await leaveTeam(teamId, person.userId);
+      const refusedAfterRevoke = await outcome(
+        person.api.chats.confirmHeldCall(
+          chat.id,
+          secondHeld?.id ?? "",
+          secondHeld?.requestHash ?? ""
+        )
+      );
+
+      expect({
+        confirmedAfterDisconnect,
+        refusedAfterRevoke,
+        written: await titles(),
+      }).toStrictEqual({
+        confirmedAfterDisconnect: "ok",
+        refusedAfterRevoke: "permission.denied",
+        written: [afterDisconnect],
+      });
+    }
+  );
+
+  it(
+    "withholds later-turn assistant copies of a revoked Brain source before allowing new holds",
+    slow,
+    async () => {
+      const topic = word();
+      const secret = word();
+      const fresh = `fresh-${unique()}`;
+      const notes = await notesChat(() => [says("Ready.")]);
+      const { person, admin, app, release, chat, ask, titles } = notes;
+      const teamId = await newTeam(admin, [person]);
+      await addSource(env, {
+        source: { producer: "upload", id: crypto.randomUUID() },
+        change: crypto.randomUUID(),
+        text: `Topic ${topic} has code ${secret}.`,
+        readers: { kind: "team", teamId },
+      });
+
+      // Turn 1: reads the team Brain source and replies with the secret.
+      const provider = await fakeProvider(
+        says(`The code is ${secret}.`),
+        says(`Repeating from earlier: ${secret}.`),
+        writesNote(app, release, fresh),
+        says("Saved fresh note.")
+      );
+      await ask(`What is the code for ${topic}?`);
+      // Turn 2 (before revocation): assistant copies the secret without reading again.
+      provider.analysisReplies.push(recallDecision("skip"));
+      await ask("Repeat that for me.");
+
+      // Revoke access before Turn 3.
+      await leaveTeam(teamId, person.userId);
+
+      // Turn 3: model must not see the secret from Turn 1 or Turn 2's copy,
+      // and a new clean write held in Turn 3 can be confirmed.
+      const beforeTurn3 = provider.requests.length;
+      provider.analysisReplies.push(recallDecision("skip"));
+      await ask("Save a fresh unrelated note.");
+      const turn3Requests = JSON.stringify(
+        provider.requests.slice(beforeTurn3).map(({ body }) => body)
+      );
+      const [held] = await heldCallsOf(person.api.chats, chat.id);
+      const confirmed = await outcome(
+        person.api.chats.confirmHeldCall(
+          chat.id,
+          held?.id ?? "",
+          held?.requestHash ?? ""
+        )
+      );
+
+      expect({
+        leakedToTurn3: turn3Requests.includes(secret),
+        confirmed,
+        written: await titles(),
+      }).toStrictEqual({
+        leakedToTurn3: false,
+        confirmed: "ok",
+        written: [fresh],
       });
     }
   );

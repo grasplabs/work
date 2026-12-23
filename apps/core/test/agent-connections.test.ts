@@ -185,10 +185,10 @@ const calling = (name: string, action: string, input: unknown) =>
   );
 
 describe("a chat's connections", setUpTime, () => {
-  it("refuses even a granted mail send after reading a team-only Finance document", async () => {
+  it("holds a granted mail send for confirmation after reading a team-only Finance document, and sends when confirmed", async () => {
     const { person, admin, mail, chat, grant } = await setUp(
       calling("MAIL", "mail.send", invoiceMail),
-      says("Not sent.")
+      says("Sent.")
     );
     await grant(mail.id, "MAIL");
     await addSource(env, {
@@ -197,18 +197,22 @@ describe("a chat's connections", setUpTime, () => {
       text: "The Highland finance contact is Celeste.",
       readers: { kind: "team", teamId: await newTeam(admin, [person]) },
     });
-    const answer = await chat.ask("Who is the Highland finance contact?");
-    await eventsOf(person.userId, (events) =>
-      events.some(
-        ({ action, detail }) =>
-          action === "agent.call" &&
-          detail.method === "connections.call" &&
-          detail.reason === "agent.brain_destination_denied"
-      )
+    await askHolding(
+      person,
+      chat,
+      chat.ask("Who is the Highland finance contact?"),
+      async ({ held: [held], step }) => {
+        await person.api.pendingActions.confirm(
+          held?.id ?? "",
+          held?.inputHash ?? ""
+        );
+        return step;
+      }
     );
-    expect({ answer: answer.answer, delivery: await mail.did() }).toStrictEqual(
-      { answer: "Not sent.", delivery: { calls: 0, sent: [] } }
-    );
+    await expect(mail.did()).resolves.toStrictEqual({
+      calls: 1,
+      sent: [invoiceMail],
+    });
   });
 
   it("hold a write, with no key of the model's, for the person to confirm, and send it once when they do", async () => {
@@ -963,7 +967,7 @@ describe("a chat's connections", setUpTime, () => {
 // person's connection, is read; a tool with no class counts as a read;
 // what was read stays in the chat once the connection is no longer theirs.
 describe("a person's own connections in their own chat", setUpTime, () => {
-  it("keeps a team search result out of a connection's query even on the person's own account", async () => {
+  it("allows searching the person's own mailbox after reading a team Brain result", async () => {
     const person = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
     const mail = await appConnection([], mailWithSearch, {
@@ -981,19 +985,11 @@ describe("a person's own connections in their own chat", setUpTime, () => {
       person.userId,
       toolStep("searchBrain", { question: topic }),
       calling(mail.id, "mail.search", { query: marker }),
-      says("I cannot send that search.")
+      says("Searched your mailbox.")
     );
     await chat.ask("Hi!");
     expect(JSON.stringify(chat.provider.requests[1]?.body)).toContain(marker);
-    await eventsOf(person.userId, (events) =>
-      events.some(
-        ({ action, detail }) =>
-          action === "agent.call" &&
-          detail.method === "connections.call" &&
-          detail.reason === "agent.brain_destination_denied"
-      )
-    );
-    await expect(mail.searched()).resolves.toStrictEqual([]);
+    await expect(mail.searched()).resolves.toStrictEqual([marker]);
   });
 
   it("shows a connection without callable tools and a reauth separately, with one listing per operation", async () => {

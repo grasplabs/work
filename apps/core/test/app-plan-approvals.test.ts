@@ -1031,7 +1031,7 @@ describe("approving a chat's plan", slow, () => {
             requestHash: await sha256Hex(title),
           },
           Date.now(),
-          { teams: [], runId: scope.runId, approved: scope.approved }
+          { runId: scope.runId, approved: scope.approved }
         )
       );
     const before = await hold("one");
@@ -1082,7 +1082,7 @@ describe("approving a chat's plan", slow, () => {
       teams: [],
     };
     const admitted = async () => {
-      await admitEffect(env, scope, { destination: "internal" });
+      await admitEffect(env, scope);
     };
     // The App's sources are walked as the call is admitted, as it starts,
     // and as its write commits: paused as that last walk is on its way.

@@ -55,7 +55,7 @@ import type { HeldWriteRefusal } from "./channels/stephen-rules.ts";
 import { typedOf } from "./chat-addresses.ts";
 import { audienceOf } from "./chat-audiences.ts";
 import { ChatBindingRecord, sameSubject } from "./chat-binding.ts";
-import { boundaryOf, ChatCodeRuns } from "./chat-code-runs.ts";
+import { ChatCodeRuns } from "./chat-code-runs.ts";
 import type { CodeRunOpening } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import {
@@ -120,7 +120,6 @@ import { DeliveryMarks } from "./delivery-marks.ts";
 import { dropHeldStarts, withdrawHeldStarts } from "./held-starts.ts";
 import { heldStateOf } from "./held-steps.ts";
 import {
-  requireBrainAccess,
   erasedSources,
   readableSources,
   withheldDetail,
@@ -344,8 +343,8 @@ export type TurnEnded = (
  */
 type GoesOn = "continue" | "again";
 
-/** What a turn may change, by which approval, and how it reads the Brain, as it was admitted. */
-type TurnScope = Pick<AgentScope, "targets" | "approved" | "companyBrain">;
+/** What a turn may change, and by which approval, as it was admitted. */
+type TurnScope = Pick<AgentScope, "targets" | "approved">;
 
 /** What the conversation said after a message of its transcript (`said`), up to message `through`. */
 export type Said = Awaited<ReturnType<ChatTranscript["answersAfter"]>>;
@@ -680,7 +679,6 @@ export class AgentConversation {
           this.keepEvent(event);
         },
         webReads: this.runs,
-        worksOnDraft: () => this.worksOnDraft(),
         openRun: (turnId, opening) => this.#openRun(turnId, opening),
         runOf: (toolCallId) => this.runs.of(toolCallId),
         endRun: async (runId, status) => await this.#endRun(runId, status),
@@ -689,6 +687,9 @@ export class AgentConversation {
           this.planWritten(callId, over);
         },
         write: this.write,
+        contextWithheld: (runs) => {
+          this.runs.markContextWithheld(runs);
+        },
         keepHeldAnswer: (held, answered) =>
           this.#keepHeldAnswer(held, answered),
       },
@@ -836,12 +837,9 @@ export class AgentConversation {
     personId: string,
     held: HeldAppCallInput,
     now: number,
-    origin?: { teams: readonly string[]; runId: string; approved?: string }
+    origin?: { runId: string; approved?: string }
   ): Promise<HeldAppCallRow> {
     const counted = await this.holdChecked(personId);
-    const boundary = await boundaryOf(
-      await this.requireBrainDestination(personId, origin?.teams)
-    );
     await this.#lapseHeld(now);
     this.stillHere();
     const kept = this.#ctx.storage.transactionSync(() => {
@@ -861,7 +859,7 @@ export class AgentConversation {
         }
       }
       const row = this.#held.hold(personId, held, now);
-      this.runs.pinSources(`app:${row.id}`, boundary);
+      this.runs.pinSources(`app:${row.id}`, this.runs.activeSources());
       return row;
     });
     // Shown to confirm at once, mid-turn too: the page reads it again.
@@ -972,11 +970,7 @@ export class AgentConversation {
   ): Promise<void> {
     await this.ownedBy(personId);
     const { id } = z.strictObject({ id: z.uuid() }).parse({ id: held.id });
-    const name = z
-      .string()
-      .min(1)
-      .max(maxHeldFunctionChars)
-      .parse(held.function);
+    z.string().min(1).max(maxHeldFunctionChars).parse(held.function);
     if (outcome === "confirmed" || outcome === "failed") {
       const { workspaceId, chatId } = this.ref();
       this.#outboxEntry({
@@ -995,7 +989,7 @@ export class AgentConversation {
       this.deliverAudit();
     }
     await this.note(
-      `The write to an App you asked for, "${name}" (held ID ${id}), was decided. ${heldOutcomes[outcome]}`,
+      `The write to an App you asked for (held ID ${id}) was decided. ${heldOutcomes[outcome]}`,
       `decided:${id}`
     );
   }
@@ -1015,11 +1009,11 @@ export class AgentConversation {
     }
     this.deliverAudit();
     this.#bump("held");
-    for (const { id, function: name } of lapsed) {
+    for (const { id } of lapsed) {
       try {
         // oxlint-disable-next-line no-await-in-loop -- one note each, in order
         await this.note(
-          `The write to an App you asked for, "${name}" (held ID ${id}), waited a day without the person confirming it, so it ended and was not carried out. If they still want it, ask for it afresh.`,
+          `The write to an App you asked for (held ID ${id}) waited a day without the person confirming it, so it ended and was not carried out. If they still want it, ask for it afresh.`,
           `lapsed:${id}`
         );
       } catch (error) {
@@ -1162,9 +1156,8 @@ export class AgentConversation {
     id: string,
     sources: readonly string[]
   ): Promise<CodeRunAdmission["call"]> {
-    const boundary = await boundaryOf(sources);
     await this.ownedBy(personId);
-    return this.runs.keepHeld(runId, id, boundary);
+    return this.runs.keepHeld(runId, id, sources);
   }
 
   /**
@@ -1310,11 +1303,16 @@ export class AgentConversation {
   ): Promise<CodeRunAdmission | { call: "paused" }> {
     await this.ownedBy(personId);
     const admission = this.runs.admit(runId);
-    return admission.call === "open" &&
+    if (admission.call !== "open") {
+      return admission;
+    }
+    if (
       approval !== undefined &&
       this.binding.approval(approval) === undefined
-      ? { call: "paused" }
-      : admission;
+    ) {
+      return { call: "paused" };
+    }
+    return { ...admission, sources: this.runs.activeSources() };
   }
 
   /**
@@ -1431,8 +1429,8 @@ export class AgentConversation {
    * Only while the run is open, as its write is admitted only then: a run
    * its stopped turn left never moves a subject off a later turn that
    * wrote it. Without `subject`, for the draft of what no chat lists as
-   * its work (a client connector's), only that the chat works on one
-   * (`ChatTranscript.onDraft`). Nulls for a run that isn't there.
+   * its work (a client connector's), no subject is recorded. Nulls for a run
+   * that isn't there.
    */
   async codeRunOf(
     personId: string,
@@ -1444,9 +1442,7 @@ export class AgentConversation {
     if (this.runs.admit(runId).call !== "open") {
       return run;
     }
-    if (subject === undefined) {
-      this.transcript.keepOnDraft();
-    } else if (this.#worked.settingOut(subject, run)) {
+    if (subject !== undefined && this.#worked.settingOut(subject, run)) {
       this.#shownWorked = undefined;
       this.#surface.changed();
     }
@@ -1557,38 +1553,33 @@ export class AgentConversation {
     return this.#worked.ofTurn(turnId);
   }
 
-  /** Check live access to exactly what could have influenced the input.
-   * For a new call, return the checked sources so a later hold pins the
-   * same inputs even if another tool answered while the call ran. The
-   * chat's page is told of a refusal, and offers a new chat
-   * (`ChatBinding.brainRefused`). */
-  async requireBrainDestination(
-    personId: string,
-    teams: readonly string[] = [],
-    release?: string
-  ): Promise<string[]> {
+  /**
+   * Whether `personId` may still read every source pinned when `release`
+   * was held (live revocation & erasure check on confirm). Returns false
+   * if the chat or hold boundary is missing or any source is no longer
+   * readable.
+   */
+  async holdReadable(personId: string, release: string): Promise<boolean> {
     await this.ownedBy(personId);
-    try {
-      const sources =
-        release === undefined
-          ? this.runs.heldSources()
-          : await this.runs.sourcesFor(release);
-      await requireBrainAccess(this.#env, personId, sources, teams);
-      return sources;
-    } catch (error) {
-      if (
-        agentErrors.codeOf(error) === "agent.brain_destination_denied" &&
-        !this.erased() &&
-        this.binding.brainRefused()
-      ) {
-        this.#surface.changed();
-      }
-      throw error;
+    const sources = await this.runs.sourcesFor(release);
+    if (sources === null) {
+      return false;
     }
+    if (sources.length === 0) {
+      return true;
+    }
+    const { readable } = await readableSources(
+      this.#env,
+      this.#scope(),
+      sources
+    );
+    return sources.every((source) => readable.has(source));
   }
 
-  /** A workflow run keeps these same pins, including withheld runs.
-   * Deleting the chat takes the evidence with it and refuses the start. */
+  /** A workflow run keeps these same pins: active sources for an interactive
+   * hold/offer, or all read sources including withheld runs for direct
+   * unconfirmed starts. Deleting the chat takes the evidence with it and
+   * refuses the start. */
   async heldSourcesOf(
     boundary?:
       | { hold: string }
@@ -1604,14 +1595,12 @@ export class AgentConversation {
     if (boundary && "release" in boundary) {
       return await this.runs.sourcesFor(`workflow:${boundary.release}`);
     }
-    const sources = this.runs.heldSources();
     if (boundary) {
-      this.runs.pinSources(
-        `workflow:${boundary.hold}`,
-        await boundaryOf(sources)
-      );
+      const sources = this.runs.activeSources();
+      this.runs.pinSources(`workflow:${boundary.hold}`, sources);
+      return sources;
     }
-    return sources;
+    return this.runs.heldSources();
   }
 
   /**
@@ -1986,19 +1975,20 @@ export class AgentConversation {
   /**
    * Refuses (`agent.erasure_unchecked`) holding a write while the chat's
    * model may still have what an erasure took, or while that can't be
-   * asked: a run resting on an erased source that no check before a model
-   * request withheld yet (`#withheldRuns` marks it, as an erased source is
-   * never readable again), whose result the request may quote. Held after
-   * the next request, as the model no longer has it. A write held before
-   * the erasure is withdrawn once it is found (`#dropErasedCopies`).
+   * asked: a run resting on an erased source that `withhold()` has not yet
+   * committed as withheld (`contextWithheld`), whose result the request may
+   * quote. Held after the next turn commits `withhold()`, as the model no
+   * longer has it. A write held before the erasure is withdrawn once it is
+   * found (`#dropErasedCopies`).
    */
   async #erasedUnseen(): Promise<void> {
+    const withheld = this.runs.contextWithheld();
     const unmarked = [
       ...new Set(
         this.runs
           .runSourceRows()
-          .flatMap(({ sourceId, withheldAt }) =>
-            withheldAt === null ? [sourceId] : []
+          .flatMap(({ runId, sourceId }) =>
+            withheld.has(runId) ? [] : [sourceId]
           )
       ),
     ];
@@ -2028,17 +2018,17 @@ export class AgentConversation {
   /**
    * Whether the chat's model may still have what an erasure found since
    * took: a run's read of a source counted erased (`#erasedCounted`) that
-   * no check before a model request withheld yet (`#withheldRuns`).
+   * `withhold()` has not yet committed as withheld (`contextWithheld`).
    */
   #erasedUnwithheld(): boolean {
     const erased = new Set(this.#erasedCounted());
+    const withheld = this.runs.contextWithheld();
     return (
       erased.size > 0 &&
       this.runs
         .runSourceRows()
         .some(
-          ({ sourceId, withheldAt }) =>
-            withheldAt === null && erased.has(sourceId)
+          ({ runId, sourceId }) => !withheld.has(runId) && erased.has(sourceId)
         )
     );
   }
@@ -3287,9 +3277,7 @@ export class AgentConversation {
    * (`approval`), only as that allows: the approved build itself is never
    * asked in Plan mode, which its approval left. A continue may change no
    * more than the turn it goes on with (`before`) might, however the chat
-   * is bound. A turn of a chat that works on a draft, or was started to
-   * (`#readsAsCompany`), or that goes on from one that did, reads the Brain
-   * as the company alone.
+   * is bound.
    */
   async #turnScope(
     chat: TurnChat,
@@ -3300,14 +3288,11 @@ export class AgentConversation {
       approval,
       before,
       planMode,
-      make,
     }: {
       turnId: string;
       approval: string | undefined;
       before: TurnScope | undefined;
       planMode: boolean;
-      /** What its person's list says the chat was started to make. */
-      make: ChatMake | null;
     }
   ) {
     const about = await this.#aboutFor(member);
@@ -3335,45 +3320,10 @@ export class AgentConversation {
           plan,
           targets: bothTargets(before?.targets, this.binding.targets(made)),
           approved: approval,
-          companyBrain:
-            before?.companyBrain === true ||
-            made.length > 0 ||
-            this.#readsAsCompany(make),
         }),
         ...(over === undefined ? {} : { planOver: over }),
       },
     };
-  }
-
-  /**
-   * The chat's stored facts decide what it can recall. A fresh start
-   * can opt into company-wide sources only. A chat about a draft, started
-   * to make something (an agent too), or with a proposed plan or prior
-   * draft work (a client connector's too) keeps that same restriction,
-   * even when a later question changes the subject.
-   */
-  #readsAsCompany(make: ChatMake | null): boolean {
-    return (
-      this.transcript.facts?.companyBrain === true ||
-      (this.binding.about() ?? null) !== null ||
-      make !== null ||
-      this.worksOnDraft()
-    );
-  }
-
-  /** A plan or a draft write can start partway through an ordinary turn. */
-  worksOnDraft(): boolean {
-    return this.transcript.onDraft() || this.workedNow().length > 0;
-  }
-
-  /**
-   * Whether `personId`'s next question here is answered as one that works
-   * on a draft (`#readsAsCompany`), so the skills they pick from are the
-   * ones its turn may read (skills-rpc.ts). Decides nothing for the turn.
-   */
-  async nextOnDraft(personId: string, make: ChatMake | null): Promise<boolean> {
-    await this.ownChat(personId);
-    return this.#readsAsCompany(make);
   }
 
   /**
@@ -3704,7 +3654,7 @@ export class AgentConversation {
         chat,
         member,
         parsed.data.built,
-        { turnId, approval, before, planMode, make: listed.make }
+        { turnId, approval, before, planMode }
       );
       const make = this.#stillMakes(listed.make);
       // The platform's assistant, acting for the chat's person, in this
@@ -3815,9 +3765,6 @@ export class AgentConversation {
           // What its person approved covers nothing more, unless this
           // builds it; and the chat is in Plan mode if this put it there.
           this.binding.turnTaken(turnId, approval);
-          if (this.binding.forgetBrainRefused()) {
-            this.#surface.changed();
-          }
           if (planMode) {
             this.#entersPlanMode();
           }
