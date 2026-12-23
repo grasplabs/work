@@ -458,10 +458,12 @@ export const companyEvidenceAs = async (
 
 /**
  * What `companyEvidenceAs` says of each of `pins`, for whoever needs none of
- * their text: no source's file is read. A version's number names one text
- * for good (`record` in the Brain's sources.ts), so a passage of the version
- * that is current and readable still says what it was pinned with. What only
- * its file tells goes unsaid: that the file itself is lost.
+ * their text: no source's file is read. In normal operation a version's number
+ * names one text for good (`record` in the Brain's sources.ts), so a passage
+ * of the version that is current and readable still says what it was pinned
+ * with. What only its file tells goes unsaid: that the file itself is lost, or
+ * that a Brain restore from an older export reused a version number for new
+ * text (the full read when opening the draft still checks the digest).
  */
 export const companyEvidenceStatesAs = async (
   env: Env,
