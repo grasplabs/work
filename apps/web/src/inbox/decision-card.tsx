@@ -43,9 +43,15 @@ import { JsonFields } from "./json-fields.tsx";
 
 const styles = stylex.create({
   card: { width: "100%", maxWidth: "36rem" },
-  stack: { display: "flex", flexDirection: "column", gap: space["3"] },
-  gap: { gap: space["3"] },
-  deadline: { display: "flex", alignItems: "center", gap: space["2"] },
+  stack: { display: "flex", flexDirection: "column", gap: space["4"] },
+  gap: { gap: space["4"] },
+  // A little further off: until when belongs with the answers, not the facts.
+  deadline: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["2"],
+    marginBlockStart: space["1"],
+  },
   answers: {
     display: "flex",
     flexWrap: "wrap",
@@ -103,16 +109,20 @@ const outcomeOf = (decision: DecisionView): string => {
 /** Where it comes from, what it is about and until when. */
 const WhatIsAsked = ({
   decision: { workflowResource, input, status, expiresAt },
+  showSource,
 }: {
   decision: DecisionView;
+  showSource: boolean;
 }) => {
   const { t } = useLingui();
   const date = formatDateTime(expiresAt);
   return (
     <>
-      <Text as="span" color="muted" size="sm">
-        {workflowResource.name}
-      </Text>
+      {showSource ? (
+        <Text as="span" color="muted" size="sm">
+          {workflowResource.name}
+        </Text>
+      ) : null}
       {input === undefined ? null : <JsonFields value={input} />}
       {status === "open" ? (
         <span {...stylex.props(styles.deadline)}>
@@ -155,6 +165,7 @@ export const DecisionCard = ({
   held = false,
   level = 2,
   renderFoot,
+  showSource = true,
   style,
   onAnswered,
 }: {
@@ -168,6 +179,8 @@ export const DecisionCard = ({
    * in, their next step first; it draws no card of its own then.
    */
   renderFoot?: (answers: ReactNode) => ReactNode;
+  /** Names the workflow it comes from; off where the place around it already does. */
+  showSource?: boolean;
   /** The room round what is asked, in such a card. */
   style?: StyleXStyles;
   /** Called once an answer is recorded, with how it ended: Home lets the item go. */
@@ -341,7 +354,7 @@ export const DecisionCard = ({
   const unchecked = current.withheld === "unchecked";
   const what = (
     <>
-      <WhatIsAsked decision={current} />
+      <WhatIsAsked decision={current} showSource={showSource} />
       {open && !unchecked && commenting ? (
         <Field name="decision-comment">
           <FieldLabel>{t`Comment (optional)`}</FieldLabel>
@@ -423,9 +436,7 @@ export const DecisionCard = ({
           <div {...stylex.props(style, styles.gap)}>
             {title(
               <Heading level={level} size="2xs">
-                <Text as="span" color="default" size="sm">
-                  {current.description}
-                </Text>
+                {current.description}
               </Heading>
             )}
             {what}
