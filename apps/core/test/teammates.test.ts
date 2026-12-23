@@ -30,6 +30,7 @@ import {
   pausedReply,
   restartObject,
   setObjectEnv,
+  steeredObjects,
 } from "./agent-chat.ts";
 import { namespaceFailing } from "./brain-erasures-failing.ts";
 import { newSource, sharedStore } from "./brain-leaks-harness.ts";
@@ -1820,6 +1821,180 @@ describe("Desk review", () => {
       body: card.body,
       failure: card.failure,
     }).toStrictEqual({ told: true, body: null, failure: "writing" });
+  });
+
+  it("reads the files of a first draft's evidence once, however often it is checked after", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    await addSource(env, {
+      source: newSource(),
+      readers: { kind: "everyone" },
+      text: "Benitoite ships by tram.",
+      change: crypto.randomUUID(),
+    });
+    // Every read after the first fails: a check that made one would refuse.
+    let reads = 0;
+    const restore = await setObjectEnv(teammateObject(env, teammateId), {
+      BRAIN_STORE: namespaceFailing(env.BRAIN_STORE, "readCurrent", () => {
+        reads += 1;
+        return reads > 1;
+      }),
+    });
+    const provider = await fakeProvider(
+      answerFor("By tram.", "en", { cited: [1] })
+    );
+    let whileWriting = 0;
+    let draftId: string | null = null;
+    try {
+      ({ draftId } = await api.assign({
+        ...key,
+        ...work,
+        task: "How is Benitoite shipped?",
+        key: crypto.randomUUID(),
+      }));
+      // The queue tells when it is written: opening the draft reads its files.
+      await vi.waitFor(
+        async () => {
+          const { items } = await api.threads(key);
+          expect(items[0]?.state).toBe("review");
+        },
+        { timeout: 30_000 }
+      );
+      whileWriting = reads;
+    } finally {
+      await restore();
+    }
+    const card = await reviewed(api, { ...key, draftId: draftId ?? "" });
+
+    expect({
+      whileWriting,
+      told: JSON.stringify(provider.requests[0]?.body).includes("by tram"),
+      requests: provider.requests.length,
+      body: card.body,
+      failure: card.failure,
+    }).toStrictEqual({
+      whileWriting: 1,
+      told: true,
+      requests: 1,
+      body: "By tram.",
+      failure: null,
+    });
+  });
+
+  it("sends the model nothing once evidence is erased while the calendar is looked up", async () => {
+    const owner = await signedInApi(idp, "user");
+    const gmail = await ownGmail(owner);
+    const connectionId = connectionIdSchema.parse(gmail.connectionId);
+    const api = owner.api.teammates;
+    const created = await api.create({
+      ...setup,
+      starter: "demos",
+      key: crypto.randomUUID(),
+    });
+    const { teammateId } = created;
+    const shared = await api.calendar({
+      teammateId,
+      generation: created.generation,
+      share: connectionId,
+    });
+    const { generation } = await api.calendar({
+      teammateId,
+      generation: shared.generation,
+      include: connectionId,
+    });
+    const readers = { kind: "everyone" } as const;
+    const { source } = await addSource(env, {
+      source: newSource(),
+      readers,
+      text: "Taaffeite demos last an hour.",
+      change: crypto.randomUUID(),
+    });
+    // Once the evidence's file is read, its access is looked at a last time.
+    // The calendar answers after that, so finding it never sees the erasure.
+    const current = Promise.withResolvers<true>();
+    const readable = Promise.withResolvers<true>();
+    let fileRead = false;
+    const settling =
+      (answered: PromiseWithResolvers<true>) =>
+      (own: (...args: unknown[]) => unknown) =>
+      async (...args: unknown[]) => {
+        const isLast = fileRead;
+        const result = await own(...args);
+        if (isLast) {
+          answered.resolve(true);
+        }
+        return result;
+      };
+    const order: string[] = [];
+    const connect = new Proxy(env.CONNECT, {
+      get: (target, name): unknown => {
+        const member: unknown = Reflect.get(target, name);
+        if (typeof member !== "function") {
+          return member;
+        }
+        const call = (...given: unknown[]): unknown =>
+          Reflect.apply(member, target, given);
+        return name === "call"
+          ? async (...given: unknown[]) => {
+              await Promise.all([current.promise, readable.promise]);
+              await eraseSource(env, { source, readers, reason: "deleted" });
+              order.push("erased");
+              return await call(...given);
+            }
+          : call;
+      },
+    });
+    const restore = await setObjectEnv(teammateObject(env, teammateId), {
+      CONNECT: connect,
+      BRAIN_STORE: steeredObjects(env.BRAIN_STORE, {
+        readCurrent:
+          (own) =>
+          async (...args) => {
+            const files = await own(...args);
+            fileRead = true;
+            return files;
+          },
+        currentVersionRefs: settling(current),
+        readableVersions: settling(readable),
+      }),
+    });
+    const provider = await answeringProvider(() => {
+      order.push("asked");
+      return answerFor("An hour.", "en", { cited: [1] });
+    });
+    try {
+      const { draftId } = await api.assign({
+        teammateId,
+        generation,
+        ...work,
+        task: "How long do Taaffeite demos last?",
+        suggestTimes: true,
+        key: crypto.randomUUID(),
+      });
+      const card = await reviewed(api, {
+        teammateId,
+        generation,
+        draftId: draftId ?? "",
+      });
+      expect({
+        order,
+        requests: provider.requests.length,
+        body: card.body,
+        failure: card.failure,
+      }).toStrictEqual({
+        order: ["erased"],
+        requests: 0,
+        body: null,
+        failure: "writing",
+      });
+    } finally {
+      await restore();
+    }
   });
 
   it.each(["leaves", "is erased"] as const)(
