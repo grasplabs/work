@@ -83,7 +83,7 @@ const fixture = async (starter: "answers" | "demos" | "quotes" = "answers") => {
       usedSlots: starter === "demos" ? [1] : [],
       lines:
         starter === "quotes"
-          ? [lineFor("three seats", 3, ["Seats", "12.50"])]
+          ? [lineFor("three seats", 3, ["Seats [pro]", "12.50"])]
           : [],
     })
   );
@@ -98,7 +98,9 @@ const fixture = async (starter: "answers" | "demos" | "quotes" = "answers") => {
             {
               name: "prices.csv",
               bytes: new Uint8Array(
-                new TextEncoder().encode("Item,Currency,Price\nSeats,EUR,12.50")
+                new TextEncoder().encode(
+                  "Item,Currency,Price\nSeats [pro],EUR,12.50"
+                )
               ),
             },
           ],
@@ -128,6 +130,11 @@ const fixture = async (starter: "answers" | "demos" | "quotes" = "answers") => {
     stub,
   };
 };
+/** Its state in the list of drafts across teammates. */
+const listed = async ({ draftId }: { draftId: string }) =>
+  await env.DB.prepare("select state from teammate_drafts where draft_id=?")
+    .bind(draftId)
+    .first("state");
 const advance = (card: Card) => {
   if (card.delivery?.state !== "queued") {
     throw new Error("Expected queued mail");
@@ -156,6 +163,7 @@ describe("Approving a teammate's reply to be sent", () => {
       { subject: "x".repeat(256) },
       { text: "x".repeat(20_001) },
       { text: "  " },
+      { text: "Hello [customer name], please send the order number." },
       { from: "alias@acme.test" },
     ];
     const refusals = await Promise.all(
@@ -166,6 +174,7 @@ describe("Approving a teammate's reply to be sent", () => {
     );
     expect(refusals).toStrictEqual([
       "teammate.changed",
+      "teammate.invalid",
       "teammate.invalid",
       "teammate.invalid",
       "teammate.invalid",
@@ -297,10 +306,11 @@ describe("Approving a teammate's reply to be sent", () => {
     await evictDurableObject(stub());
     advance(queued);
     await alarm();
-    await alarm();
+    const inList = await listed(draft);
     const events = await eventsAfter(head);
     const done = await api.draft(draft);
-    expect(done).toMatchObject({
+    expect({ ...done, inList }).toMatchObject({
+      inList: "done",
       state: "done",
       delivery: { state: "sent" },
       body,
@@ -396,7 +406,6 @@ describe("Approving a teammate's reply to be sent", () => {
     const next = await api.approveSend(press(refused, box));
     advance(next);
     await alarm();
-    await alarm();
     const uncertain = await api.draft(draft);
     expect({
       uncertain,
@@ -422,9 +431,9 @@ describe("Approving a teammate's reply to be sent", () => {
       "teammate.forbidden",
       "teammate.send_unknown",
     ]);
-    await expect(
-      api.resolveSend({ ...key, outcome: "sent" })
-    ).resolves.toMatchObject({
+    const settled = await api.resolveSend({ ...key, outcome: "sent" });
+    expect({ ...settled, inList: await listed(draft) }).toMatchObject({
+      inList: "done",
       state: "done",
       delivery: { state: "sent" },
     });
@@ -572,10 +581,33 @@ describe("Approving a teammate's reply to be sent", () => {
   it("checks a retained offer but leaves a replacement time to its author", async () => {
     const { api, card, input, gmail, alarm } = await fixture("demos");
     await gmail.calendar(card.slots);
-    await expect(
-      outcome(api.approveSend({ ...input, text: `Hi,\n${input.text}` }))
-    ).resolves.toBe("teammate.changed");
-    const text = "Can you make Thursday at 15:15?";
+    const [slot] = card.slots;
+    if (!slot) {
+      throw new Error("Missing offer");
+    }
+    const said = (locale: string, options: Intl.DateTimeFormatOptions) =>
+      new Intl.DateTimeFormat(locale, {
+        timeZone: slot.zone,
+        ...options,
+      }).format(Date.parse(slot.start));
+    const time = said("en-GB", { hour: "2-digit", minute: "2-digit" });
+    const shortened = [
+      input.text,
+      `${said("en-GB", { day: "numeric", month: "long" })} at ${time}`,
+      `${said("en-GB", { weekday: "short", day: "numeric", month: "short" })}, ${time} – ${time.replace(":00", ":30")}`,
+      said("en-US", { hour: "numeric", hour12: true })
+        .replaceAll(/\s/gu, "")
+        .toLowerCase(),
+    ];
+    const refusals = await Promise.all(
+      shortened.map(
+        async (offer) =>
+          await outcome(api.approveSend({ ...input, text: `Hi,\n${offer}` }))
+      )
+    );
+    expect(refusals).toStrictEqual(shortened.map(() => "teammate.changed"));
+    // Outside the hours a teammate offers, so never one of its own.
+    const text = "Can you make Thursday at 17:45?";
     const queued = await api.approveSend({ ...input, text });
     expect(queued).toMatchObject({
       edit: { text },
@@ -608,7 +640,17 @@ describe("Approving a teammate's reply to be sent", () => {
   it("allows the reviewer to remove a price block without claiming the edited reply was verified", async () => {
     const { api, gmail, input, alarm } = await fixture("quotes");
     expect(input.text).toContain("37.50");
-    const queued = await api.approveSend({ ...input, text: body });
+    // Its own brackets come from the price list: no gap to fill.
+    const kept = await api.approveSend({
+      ...input,
+      text: `${input.text}\nThanks`,
+    });
+    const undone = await api.undoSend(decision(kept));
+    const queued = await api.approveSend({
+      ...input,
+      ...decision(undone),
+      text: body,
+    });
     expect(queued).toMatchObject({
       edit: { text: body },
       delivery: { edited: true },

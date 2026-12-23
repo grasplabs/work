@@ -322,7 +322,7 @@ const answerTo = (
     });
 
 /** Times read as they do in Europe: the day first, and 24 hours. */
-export const localeOf = { en: "en-GB", de: "de", nl: "nl", es: "es", fr: "fr" };
+const localeOf = { en: "en-GB", de: "de", nl: "nl", es: "es", fr: "fr" };
 const suggestions = async (env: Env, work: Writing, zone: string) => {
   const { check, setup } = work;
   const { availableTimes, stillCovered } =

@@ -7,13 +7,10 @@ import {
   homeAuthority,
   homeCall,
   homeReachOf,
-  readableSlots,
   sendActionOf,
 } from "./home-calls.ts";
-import { timingOf } from "./home-mail-facts.ts";
 import { refuse } from "./teammate-access.ts";
 import type { Receipt } from "./teammate-delivery.ts";
-import { localeOf } from "./teammate-writing.ts";
 
 /** A new message: Home's own action for Outlook only answers one. */
 const mailAction = (mailbox: Pick<Mailbox, "provider">) =>
@@ -68,19 +65,25 @@ export const messageOf = ({
 });
 
 /**
- * Of the times a reply offered, those `text` still names, however it lays
- * them out and in any language a reply is written in. Another time its
- * reviewer typed is theirs to keep: no calendar vouches for it.
+ * Of the times a reply offered, those `text` may still name: any figure in
+ * it that is their hour keeps them, however its reviewer shortened the rest.
+ * Another time they typed is theirs to keep: no calendar vouches for it.
  */
 export const slotsKept = (slots: Slot[], text: string): Slot[] => {
-  const said = new Set(timingOf(text));
-  return slots.filter((slot) =>
-    Object.values(localeOf).some((locale) =>
-      readableSlots([slot], slot.zone, locale).every(({ local }) =>
-        timingOf(local).every((word) => said.has(word))
-      )
-    )
-  );
+  if (slots.length === 0) {
+    return [];
+  }
+  const figures = new Set((text.match(/\d+/gu) ?? []).map(Number));
+  return slots.filter(({ start, zone }) => {
+    const hour = Number(
+      new Intl.DateTimeFormat("en-GB", {
+        timeZone: zone,
+        hour: "2-digit",
+        hourCycle: "h23",
+      }).format(new Date(start))
+    );
+    return figures.has(hour) || figures.has(hour % 12 || 12);
+  });
 };
 
 /** One key for each approval: a repeat never sends again. */

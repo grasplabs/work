@@ -1,5 +1,6 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditActor, AuditEvent } from "@grasp-os/shared/audit";
+import { unresolvedPlaceholdersOf } from "@grasp-os/shared/home-skills";
 import { teammateActorSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
@@ -1420,15 +1421,13 @@ export class Teammate extends CoreObject {
     if (person !== draft.participant) {
       return refuse("changed");
     }
-    const { requireFree } = await import("./teammate-calendar.ts");
-    await requireFree(
-      this.env,
-      actor(row),
-      slotsKept(proofOf(draft)?.slots ?? [], text),
-      async () => {
+    const slots = slotsKept(proofOf(draft)?.slots ?? [], text);
+    if (slots.length > 0) {
+      const { requireFree } = await import("./teammate-calendar.ts");
+      await requireFree(this.env, actor(row), slots, async () => {
         await check();
-      }
-    );
+      });
+    }
     return mailbox;
   }
   async approveSend(by: Identity, key: Input<"approveSend">): Promise<Card> {
@@ -1444,6 +1443,15 @@ export class Teammate extends CoreObject {
     if (card.to !== key.to) {
       return refuse("changed");
     }
+    const { messageOf } = await import("./teammate-mail.ts");
+    const written = messageOf(card);
+    const edited = subject !== written.subject || text !== written.text;
+    // A gap its reviewer left. Brackets it was written with are a price list's own words.
+    if (
+      unresolvedPlaceholdersOf(text).some((gap) => !written.text.includes(gap))
+    ) {
+      return refuse("invalid");
+    }
     const mailbox = await this.#mailable(
       by,
       key,
@@ -1451,10 +1459,7 @@ export class Teammate extends CoreObject {
       key,
       text
     );
-    const { messageOf } = await import("./teammate-mail.ts");
-    const written = messageOf(card);
-    const edited = subject !== written.subject || text !== written.text;
-    return await this.#serial(async () => {
+    const queued = await this.#serial(async () => {
       const draft = this.#draft(key.draftId);
       await this.#allowed(key, draft, true);
       const row = await live(this.env, userId, key, "review", true);
@@ -1486,6 +1491,8 @@ export class Teammate extends CoreObject {
       );
       return this.#answered(userId, row, draft, around);
     });
+    await this.#project(key.draftId);
+    return queued;
   }
   /** Takes back a reply that waits to be sent, or settles one nobody knows was. */
   async reviewSend(
@@ -1494,7 +1501,7 @@ export class Teammate extends CoreObject {
   ): Promise<Card> {
     const outcome = "outcome" in key ? key.outcome : "undone";
     const undo = outcome === "undone";
-    return await this.#serial(async () => {
+    const card = await this.#serial(async () => {
       const draft = this.#draft(key.draftId);
       await this.#allowed(key, draft);
       const row = await live(
@@ -1539,6 +1546,8 @@ export class Teammate extends CoreObject {
       );
       return this.#answered(by.userId, row, draft, around);
     });
+    await this.#project(key.draftId);
+    return card;
   }
   /**
    * Sends a reply whose time to undo it is over, with all that let it be
@@ -1695,6 +1704,7 @@ export class Teammate extends CoreObject {
         current.decided_by
       );
     });
+    await this.#project(draft.id);
   }
   async #project(id: string) {
     const [d] = this.#sql
