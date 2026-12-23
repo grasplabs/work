@@ -144,6 +144,16 @@ const advance = (card: Card) => {
     now: Date.parse(card.delivery.sendAt),
   });
 };
+/**
+ * Waits for the send to reach Gmail. Each poll moves a faked clock on by its
+ * interval, and `advance` left it as far ahead as connect takes a capability
+ * from: any further, and connect refuses the send.
+ */
+const untilReached = async ({
+  reached,
+}: Awaited<ReturnType<typeof gmailHeld>>) => {
+  await expect.poll(reached, { timeout: 30_000, interval: 0 }).toBeTruthy();
+};
 
 describe("Approving a teammate's reply to be sent", () => {
   afterEach(() => {
@@ -447,12 +457,7 @@ describe("Approving a teammate's reply to be sent", () => {
     advance(queued);
     const sending = alarm().catch(() => false);
     try {
-      await vi.waitFor(
-        async () => {
-          await expect(hold.reached()).resolves.toBeTruthy();
-        },
-        { timeout: 30_000, interval: 25 }
-      );
+      await untilReached(hold);
       await expect(api.draft(draft)).resolves.toMatchObject({
         delivery: { state: "sending" },
         actions: [],
@@ -543,12 +548,7 @@ describe("Approving a teammate's reply to be sent", () => {
     advance(queued);
     const sending = alarm();
     try {
-      await vi.waitFor(
-        async () => {
-          await expect(hold.reached()).resolves.toBeTruthy();
-        },
-        { timeout: 30_000, interval: 25 }
-      );
+      await untilReached(hold);
       await expect(outcome(api.undoSend(decision(queued)))).resolves.toBe(
         "teammate.conflict"
       );
