@@ -6,6 +6,7 @@ import type {
   ChatSummary,
   ChatToolEvent,
 } from "@grasp-os/shared/chat";
+import type { ChatQuestionCredential } from "@grasp-os/shared/models";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -156,11 +157,13 @@ const thread = async (
     tools = [],
     connected = { current: true },
     make = null,
+    credential,
   }: {
     running?: boolean;
     tools?: ChatToolEvent[];
     connected?: { current: boolean };
     make?: ChatSummary["make"];
+    credential?: ChatQuestionCredential;
   } = {}
 ) => {
   const { core, built } = fakeCore(connected, make);
@@ -177,6 +180,7 @@ const thread = async (
         sourceNames={new Map()}
         build={{
           model: "openai/gpt-5",
+          ...(credential === undefined ? {} : { credential }),
           effort: undefined,
           onChangePlan: () => {
             // The box is the panel's.
@@ -503,5 +507,25 @@ describe("making something in a chat's thread", () => {
       olderPage: false,
       took: true,
     });
+  });
+
+  it("forwards the selected payer credential when pressing Build it", async () => {
+    const { built } = await thread(
+      [said(1, 0, "Build a tracker."), reply(2, 1, { planned: appOnly })],
+      { credential: "organization" }
+    );
+    await settle();
+    await act(async () => {
+      button("Build it")?.click();
+      await Promise.resolve();
+    });
+    expect(built).toStrictEqual([
+      {
+        plan: "call-plan",
+        text: "Build it",
+        model: "openai/gpt-5",
+        credential: "organization",
+      },
+    ]);
   });
 });

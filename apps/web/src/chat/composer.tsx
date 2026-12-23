@@ -557,10 +557,13 @@ const ModelPicker = ({
     setOpen(false);
   };
   let name = shown;
+  let triggerText = shown;
   if (activeCredential === "personal") {
     name = t`${shown} (Personal AI)`;
+    triggerText = t`${shown} · Personal`;
   } else if (activeCredential === "organization") {
     name = t`${shown} (Organization AI)`;
+    triggerText = t`${shown} · Organization`;
   }
   return (
     <DropdownMenu onOpenChange={setOpen} open={open}>
@@ -581,7 +584,9 @@ const ModelPicker = ({
         <span {...stylex.props(fold.mark)}>
           <Icon icon={makerMark(makerOf(model)) ?? SparklesIcon} />
         </span>
-        <span {...stylex.props(styles.modelName, fold.name)}>{shown}</span>
+        <span {...stylex.props(styles.modelName, fold.name)}>
+          {triggerText}
+        </span>
       </PromptInputMenuChip>
       <DropdownMenuContent align="end" side="top">
         {grouped ? (
