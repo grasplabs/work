@@ -44,43 +44,15 @@ import {
   openRpc,
   signedIn,
 } from "./sign-in.ts";
-import { setup, work, reviewAssignment, reviewed } from "./teammate-review.ts";
+import {
+  answerFor,
+  lineFor,
+  reviewAssignment,
+  reviewed,
+  setup,
+  work,
+} from "./teammate-review.ts";
 
-const answerFor = (
-  body: string,
-  language = "en",
-  more: Record<string, unknown> = {}
-) =>
-  says(
-    JSON.stringify({
-      body,
-      language,
-      cited: [],
-      usedSlots: [],
-      lines: [],
-      uncounted: [],
-      missing: null,
-      noReplyReason: null,
-      ...more,
-    })
-  );
-/** A quote's line as the model proposes it, priced by a row of these cells. */
-const lineFor = (
-  asked: string,
-  quantity: number,
-  [name, price]: [string, string] | [] = [],
-  join = ","
-) => ({
-  asked,
-  written: asked.split(" ")[0],
-  quantity,
-  row: name === undefined ? null : [name, "EUR", price].join(join),
-  name: name ?? null,
-  price: price ?? null,
-  currency: name === undefined ? null : "EUR",
-  per: null,
-  others: [],
-});
 const attachment = (text: string) => ({
   name: "prices.csv",
   bytes: new Uint8Array(new TextEncoder().encode(text)),
@@ -1269,7 +1241,7 @@ describe("Desk review", () => {
     expect(fresh).toMatchObject({
       body,
       copied: null,
-      actions: ["dismissDraft", "redraft", "copyDraft"],
+      actions: ["dismissDraft", "redraft", "copyDraft", "approveSend"],
     });
     const current = { ...draft, revision: fresh.revision };
     await api.copyDraft({ ...current, seenCopy: null, body });

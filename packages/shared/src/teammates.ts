@@ -17,6 +17,12 @@ import type { BlueprintId } from "./ids.ts";
 export const teammateErrors = defineErrorFamily({
   "teammate.credential_found":
     "This looks like it contains a password or key. Remove it before sharing.",
+  "teammate.mailbox_unavailable":
+    "You can’t send from this mailbox now. Choose another, or copy the reply.",
+  "teammate.send_refused":
+    "This reply wasn’t sent. Check your mailbox and approve it again.",
+  "teammate.send_unknown":
+    "It isn’t clear whether this reply was sent. Check your sent mail first.",
   "teammate.copied_by_other":
     "This reply was copied again. Check which copy to send before continuing.",
   "teammate.not_copied": "Copy this version before marking it done.",
@@ -203,6 +209,16 @@ export const teammateInputs = {
      */
     namesOnly: z.boolean().optional(),
   }),
+  mailboxes: key,
+  approveSend: copy.extend({
+    connectionId: connectionIdSchema,
+    from: z.email().max(254),
+    to: email,
+    subject,
+    text: playbook,
+  }),
+  undoSend: decision,
+  resolveSend: decision.extend({ outcome: z.enum(["sent", "not_sent"]) }),
   dismissDraft: decision,
   redraft: decision.extend({
     instruction: teammateText(1000, true).optional(),
@@ -301,7 +317,24 @@ export type Request = Pick<
   state: "writing" | "checking" | "done" | "dismissed" | "failed";
   checker: Person | null;
 };
+export interface Mailbox {
+  connectionId: z.infer<typeof connectionIdSchema>;
+  provider: "google" | "microsoft";
+  from: string;
+}
+export type Delivery = { edited?: true } & (
+  | { state: "queued"; sendAt: string }
+  | { state: "sending" | "unknown" | "sent" }
+  | {
+      state: "refused";
+      code: NonNullable<ReturnType<typeof teammateErrors.codeOf>>;
+    }
+);
 export type Card = Decision & {
+  /** The whole message as its reviewer last approved it, in place of `body` and `block`, which stay as they were written. */
+  edit?: { subject: string; text: string };
+  delivery?: Delivery;
+  approvedBy?: Person | null;
   requester: Person | null;
   requestedAt: string;
   copied: { by: Person; at: string; edited: boolean } | null;
@@ -359,6 +392,9 @@ export type Card = Decision & {
   /** Last day checked for suggestions, inclusive, in the company time zone. */
   timesUntil: string | null;
   actions: (
+    | "approveSend"
+    | "undoSend"
+    | "resolveSend"
     | "redraft"
     | "dismissDraft"
     | "copyDraft"
@@ -425,6 +461,8 @@ export interface TeammatesApi {
   requests: (input: Input<"requests">) => Promise<List<Request>>;
   threads: (input: Input<"threads">) => Promise<
     List<{
+      delivery?: Delivery;
+      approvedBy?: Person | null;
       state: Card["state"];
       failure: Card["failure"];
       requester: Card["requester"];
@@ -437,6 +475,10 @@ export interface TeammatesApi {
     }>
   >;
   draft: (input: Input<"draft">) => Promise<Card>;
+  mailboxes: (input: Key) => Promise<Mailbox[]>;
+  approveSend: (input: Input<"approveSend">) => Promise<Card>;
+  undoSend: (input: Decision) => Promise<Card>;
+  resolveSend: (input: Input<"resolveSend">) => Promise<Card>;
   dismissDraft: (input: Decision) => Promise<Card>;
   finishDraft: (input: Input<"finishDraft">) => Promise<Card>;
   undoDraft: (input: Decision) => Promise<Card>;

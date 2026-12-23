@@ -242,6 +242,45 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
       }
     });
   }
+  async mailboxes(
+    input: Input<"mailboxes">
+  ): ReturnType<TeammatesApi["mailboxes"]> {
+    return await this.#run(teammateInputs.mailboxes, input, async (by, key) => {
+      await live(this.#env, by.userId, key, "review", true);
+      const { mailboxesOf } = await import("./teammate-mail.ts");
+      return await mailboxesOf(this.#env, by);
+    });
+  }
+  async approveSend(
+    input: Input<"approveSend">
+  ): ReturnType<TeammatesApi["approveSend"]> {
+    return await this.#run(
+      teammateInputs.approveSend,
+      input,
+      async (by, key) =>
+        await this.#desk(key, async (desk) => await desk.approveSend(by, key))
+    );
+  }
+  async undoSend(
+    input: Input<"undoSend">
+  ): ReturnType<TeammatesApi["undoSend"]> {
+    return await this.#run(
+      teammateInputs.undoSend,
+      input,
+      async (by, key) =>
+        await this.#desk(key, async (desk) => await desk.reviewSend(by, key))
+    );
+  }
+  async resolveSend(
+    input: Input<"resolveSend">
+  ): ReturnType<TeammatesApi["resolveSend"]> {
+    return await this.#run(
+      teammateInputs.resolveSend,
+      input,
+      async (by, key) =>
+        await this.#desk(key, async (desk) => await desk.reviewSend(by, key))
+    );
+  }
   async confirmCopy(
     input: Input<"confirmCopy">
   ): ReturnType<TeammatesApi["confirmCopy"]> {

@@ -42,6 +42,8 @@ import { outdated } from "./versions.ts";
 export const refuse = (
   code:
     | "credential_found"
+    | "mailbox_unavailable"
+    | "send_unknown"
     | "excluded"
     | "invalid"
     | "forbidden"
@@ -219,7 +221,7 @@ export const profileOf = (row: LiveRow, user: string): Profile => {
     rights.push("savePlaybook", "eraseContact", "rehearse");
   }
   if (owner || row.backup_id === user) {
-    rights.push("draft", "threads");
+    rights.push("draft", "threads", "mailboxes");
   }
   return {
     ...publicOf(row),

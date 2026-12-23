@@ -14,6 +14,7 @@ import {
   standing,
 } from "./teammate-access.ts";
 import type { Row } from "./teammate-access.ts";
+import { deliveryOf } from "./teammate-delivery.ts";
 import { pageOf } from "./teammate-input.ts";
 import type { Summary } from "./teammate.ts";
 
@@ -85,7 +86,11 @@ export const waitingDrafts = async (env: Env, user: string) => {
     env,
     user,
     found.map(({ row, draft }) => ({ ...draft, teammateId: row.teammateId })),
-    found.flatMap(({ draft }) => [draft.author, draft.copied_by])
+    found.flatMap(({ draft }) => [
+      draft.author,
+      draft.copied_by,
+      draft.decided_by,
+    ])
   );
   const drafts = found.flatMap(
     ({ row, draft }): { at: string; draft: TeammateDraftItem["draft"] }[] => {
@@ -107,6 +112,7 @@ export const waitingDrafts = async (env: Env, user: string) => {
             draftId: draft.id,
             requester: personIn(people, draft.author),
             copied: copyOf(draft, people),
+            ...deliveryOf(draft, people),
             subject: draft.subject,
             contact: draft.contact,
             starter: row.starter,

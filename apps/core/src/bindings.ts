@@ -7,6 +7,7 @@ import {
   connectCallSchema,
   connectErrors,
   homeReadPermission,
+  teammateMailPrefix,
 } from "@grasp-os/shared/connect";
 import type { ConnectCall, ConnectResult } from "@grasp-os/shared/connect";
 import type { AttachmentBytes } from "@grasp-os/shared/connector-attachments";
@@ -264,6 +265,7 @@ export const signedHomeCall = async (
       connection: { type: "connection", connectionId },
       permissionId: null,
       readOnly: !press,
+      sensitive: call.idempotencyKey?.startsWith(teammateMailPrefix) === true,
     },
     call,
     decision

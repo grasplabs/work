@@ -95,6 +95,8 @@ export const drafts = sqliteTable(
     reasons: text("reasons").notNull(),
     failure: text("failure"),
     failureCode: text("failure_code"),
+    mail: text("mail"),
+    mailDue: integer("mail_due"),
     decidedBy: text("decided_by"),
     syncVersion: integer("sync_version").notNull(),
     syncDue: integer("sync_due"),
@@ -116,6 +118,7 @@ export const drafts = sqliteTable(
       "drafts_history",
       sql`(copied_at is null)=(copied_by is null) and (copied_at is null)=(copied_edited is null) and copied_edited in (0,1) and (state in ('done','dismissed'))=(settled_at is not null)`
     ),
+    index("drafts_mail_due_idx").on(t.mailDue),
     index("drafts_decided_by_idx").on(t.decidedBy),
     check(
       "drafts_valid_0",

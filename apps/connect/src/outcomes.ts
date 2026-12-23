@@ -9,6 +9,7 @@ import {
   connectionPersonSchema,
   refuseResolutionSchema,
   resolveOutcomeSchema,
+  teammateMailPrefix,
   unknownOutcomeCursorSchema,
   unknownOutcomeKeySchema,
   unknownOutcomeListLimit,
@@ -30,7 +31,7 @@ import {
   codeSubjectSchema,
 } from "@grasp-os/shared/permissions";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
-import { and, desc, eq, lt, or } from "drizzle-orm";
+import { and, desc, eq, lt, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -182,6 +183,9 @@ const underKey = (key: UnknownOutcomeKey) =>
 const theirs = (person: ConnectionPerson, key?: UnknownOutcomeKey) =>
   and(
     eq(idempotentCalls.onBehalfOf, person.userId),
+    // The teammate's page settles these, with the refusal kept here as what
+    // lets one be sent again. Never offer the generic "free this key" decision.
+    sql`not (${idempotentCalls.idempotencyKey} glob ${`${teammateMailPrefix}*`} and json_extract(${idempotentCalls.origin}, '$.context.type') is 'home')`,
     key === undefined ? undefined : underKey(key)
   );
 

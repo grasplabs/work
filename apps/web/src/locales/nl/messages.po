@@ -14317,6 +14317,10 @@ msgstr "De app wordt gepubliceerd"
 msgid "It isn’t clear how many to quote: {items}. Name each product once, with the number right before it."
 msgstr "Het is niet duidelijk hoeveel er in de offerte moet: {items}. Noem elk product één keer, met het aantal er direct voor."
 
+#: src/error-words.ts
+msgid "It isn’t clear whether this reply was sent. Check your sent mail first."
+msgstr "Het is niet duidelijk of dit antwoord is verstuurd. Kijk eerst in je verzonden e-mails."
+
 #: src/connections/integration-facts.ts
 msgid "It isn't offered to your company yet: offer it before connecting it."
 msgstr "Het wordt nog niet aangeboden aan je bedrijf: bied het aan voordat je het koppelt."
@@ -28959,6 +28963,10 @@ msgid "This reply was copied again. Check which copy to send before continuing."
 msgstr "Dit antwoord is opnieuw gekopieerd. Kijk welke kopie verstuurd moet worden voordat je verdergaat."
 
 #: src/error-words.ts
+msgid "This reply wasn’t sent. Check your mailbox and approve it again."
+msgstr "Dit antwoord is niet verstuurd. Controleer je mailbox en keur het opnieuw goed."
+
+#: src/error-words.ts
 msgid "This request changed since you opened it. Reload the page, then decide."
 msgstr "Dit verzoek is veranderd sinds je het opende. Laad de pagina opnieuw en beslis dan."
 
@@ -33288,6 +33296,10 @@ msgstr "Je kunt jezelf hier niet verwijderen of je eigen sessies beëindigen. Vr
 #: src/workflows/test-draft.tsx
 msgid "You can't see its result"
 msgstr "Je kunt het resultaat niet zien"
+
+#: src/error-words.ts
+msgid "You can’t send from this mailbox now. Choose another, or copy the reply."
+msgstr "Je kunt nu niet vanuit deze mailbox versturen. Kies een andere of kopieer het antwoord."
 
 #: src/error-words.ts
 msgid "You can't start this workflow. Check your access to the workflow, its teams and its connected accounts."

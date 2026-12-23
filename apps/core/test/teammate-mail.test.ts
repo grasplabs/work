@@ -1,0 +1,807 @@
+import type { Card, Mailbox } from "@grasp-os/shared/teammates";
+import {
+  evictDurableObject,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { addSource, eraseSource } from "../src/brain/index.ts";
+import { teammateObject } from "../src/durable-objects.ts";
+import { cleanupTeammates } from "../src/teammate-cleanup.ts";
+import { eventsAfter, logHead } from "./audit-events.ts";
+import { newSource } from "./brain-leaks-harness.ts";
+import { gmailHeld } from "./gmail-mailbox.ts";
+import {
+  outlookSends,
+  ownGmail,
+  ownOutlook,
+  reachingOthers,
+} from "./home-mail-harness.ts";
+import { mockIdp } from "./idp.ts";
+import { fakeProvider } from "./model-provider.ts";
+import { outcome, signedInApi } from "./sign-in.ts";
+import {
+  answerFor,
+  lineFor,
+  reviewed,
+  setup,
+  work,
+} from "./teammate-review.ts";
+
+// A stale tab must never send a different message, a backup must never
+// use the owner's account, and a lost answer (including a restart) must
+// never look like permission for another try.
+const idp = mockIdp();
+const body = "Please send the order number.\n\nThank you.";
+const decision = ({ teammateId, generation, draftId, revision }: Card) => ({
+  teammateId,
+  generation,
+  draftId,
+  revision,
+});
+const press = (card: Card, { from, connectionId }: Mailbox) => ({
+  ...decision(card),
+  seenCopy: null,
+  from,
+  connectionId,
+  to: work.to,
+  subject: work.subject,
+  text: [card.body, card.block].filter(Boolean).join("\n\n"),
+});
+const fixture = async (starter: "answers" | "demos" | "quotes" = "answers") => {
+  await reachingOthers(true);
+  const owner = await signedInApi(idp, "user");
+  const backup = await signedInApi(idp, "user");
+  const api = owner.api.teammates;
+  const gmail = await ownGmail(owner);
+  const profile = await api.create({
+    ...setup,
+    starter,
+    key: crypto.randomUUID(),
+    backupId: backup.userId,
+  });
+  const { teammateId } = profile;
+  const key = { teammateId, generation: profile.generation };
+  const [box] = await api.mailboxes(key);
+  if (!box) {
+    throw new Error("Missing Gmail");
+  }
+  if (starter === "demos") {
+    const shared = await api.calendar({ ...key, share: box.connectionId });
+    const active = await api.calendar({
+      teammateId,
+      generation: shared.generation,
+      include: box.connectionId,
+    });
+    key.generation = active.generation;
+  }
+  await fakeProvider(
+    // The times are in the reply's language, which is not always English.
+    answerFor(body, starter === "demos" ? "nl" : "en", {
+      usedSlots: starter === "demos" ? [1] : [],
+      lines:
+        starter === "quotes"
+          ? [lineFor("three seats", 3, ["Seats [pro]", "12.50"])]
+          : [],
+    })
+  );
+  const { draftId } = await api.assign({
+    ...key,
+    ...work,
+    suggestTimes: starter === "demos",
+    ...(starter === "quotes"
+      ? {
+          task: "Could you quote three seats for one year?",
+          files: [
+            {
+              name: "prices.csv",
+              bytes: new Uint8Array(
+                new TextEncoder().encode(
+                  "Item,Currency,Price\nSeats [pro],EUR,12.50"
+                )
+              ),
+            },
+          ],
+        }
+      : {}),
+    key: crypto.randomUUID(),
+  });
+  if (draftId === null) {
+    throw new Error("Missing draft");
+  }
+  const draft = { ...key, draftId };
+  const card = await reviewed(api, draft);
+  const input = press(card, box);
+  const stub = () => teammateObject(env, teammateId);
+  const alarm = async () => await runDurableObjectAlarm(stub());
+  return {
+    api,
+    owner,
+    backup,
+    key,
+    draft,
+    gmail,
+    card,
+    box,
+    input,
+    alarm,
+    stub,
+  };
+};
+/** Its state in the list of drafts across teammates. */
+const listed = async ({ draftId }: { draftId: string }) =>
+  await env.DB.prepare("select state from teammate_drafts where draft_id=?")
+    .bind(draftId)
+    .first("state");
+const advance = (card: Card) => {
+  if (card.delivery?.state !== "queued") {
+    throw new Error("Expected queued mail");
+  }
+  vi.useFakeTimers({
+    toFake: ["Date"],
+    now: Date.parse(card.delivery.sendAt),
+  });
+};
+/**
+ * Waits for the send to reach Gmail. Each poll moves a faked clock on by its
+ * interval, and `advance` left it as far ahead as connect takes a capability
+ * from: any further, and connect refuses the send.
+ */
+const untilReached = async ({
+  reached,
+}: Awaited<ReturnType<typeof gmailHeld>>) => {
+  await expect.poll(reached, { timeout: 30_000, interval: 0 }).toBeTruthy();
+};
+
+describe("Approving a teammate's reply to be sent", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("binds the exact message to the reviewer's personal mailbox", async () => {
+    const { api, backup, key, input } = await fixture();
+    const second = backup.api.teammates;
+    await expect(second.mailboxes(key)).resolves.toStrictEqual([]);
+    await expect(outcome(second.approveSend(input))).resolves.toBe(
+      "teammate.mailbox_unavailable"
+    );
+    const changes = [
+      { to: "other@example.com" },
+      { subject: "Other\r\nBcc: other@example.com" },
+      { subject: "x".repeat(256) },
+      { text: "x".repeat(20_001) },
+      { text: "  " },
+      { text: "Hello [customer name], please send the order number." },
+      { from: "alias@acme.test" },
+    ];
+    const refusals = await Promise.all(
+      changes.map(
+        async (change) =>
+          await outcome(api.approveSend({ ...input, ...change }))
+      )
+    );
+    expect(refusals).toStrictEqual([
+      "teammate.changed",
+      "teammate.invalid",
+      "teammate.invalid",
+      "teammate.invalid",
+      "teammate.invalid",
+      "teammate.invalid",
+      "teammate.mailbox_unavailable",
+    ]);
+  });
+
+  it("keeps the winning edit across restart and sends only those words once", async () => {
+    const { api, gmail, input, stub, alarm, draft } = await fixture();
+    const head = await logHead();
+    const edits = [
+      {
+        subject: "Invoice question",
+        text: "Hello Zoë,\n\nPlease send the invoice.",
+      },
+      { subject: "Order status", text: "Hello Åsa,\n\nWe found the order!" },
+    ];
+    const results = await Promise.all(
+      edits.map(
+        async (edit) => await outcome(api.approveSend({ ...input, ...edit }))
+      )
+    );
+    expect(results.toSorted()).toStrictEqual(["ok", "teammate.conflict"]);
+    const winner = edits[results.indexOf("ok")];
+    await evictDurableObject(stub());
+    const queued = await api.draft(draft);
+    expect(queued).toMatchObject({
+      edit: winner,
+      delivery: { state: "queued", edited: true },
+    });
+    advance(queued);
+    await alarm();
+    await alarm();
+    await expect(gmail.sent()).resolves.toMatchObject([winner]);
+    await expect(api.draft(draft)).resolves.toMatchObject({
+      body,
+      edit: winner,
+      delivery: { state: "sent", edited: true },
+    });
+    const events = await eventsAfter(head);
+    expect(
+      events.filter((event) => event.action === "teammate.mail.approved")
+    ).toMatchObject([{ detail: { edited: true } }]);
+    for (const edit of edits) {
+      expect(JSON.stringify(events)).not.toContain(edit.subject);
+      expect(JSON.stringify(events)).not.toContain(
+        edit.text.split("\n").at(-1)
+      );
+    }
+  });
+
+  it("returns an undone subject and text without turning them into the generated draft", async () => {
+    const { api, input, draft, stub, key, alarm, gmail } = await fixture();
+    const edit = {
+      subject: "Handwritten subject",
+      text: "A private correction.",
+    };
+    const queued = await api.approveSend({ ...input, ...edit });
+    const undone = await api.undoSend(decision(queued));
+    expect([undone.body, undone.edit, undone.delivery]).toStrictEqual([
+      body,
+      edit,
+      undefined,
+    ]);
+    await evictDurableObject(stub());
+    await expect(api.draft(draft)).resolves.toMatchObject({ edit });
+    await api.eraseContact({ ...key, address: work.to });
+    await cleanupTeammates(env, new Date());
+    await expect(api.threads(key)).resolves.toMatchObject({ items: [] });
+    await expect(outcome(api.draft(draft))).resolves.toBe("teammate.not_found");
+    advance(queued);
+    await alarm();
+    await expect(gmail.sent()).resolves.toStrictEqual([]);
+  });
+
+  it("allows only one reviewer to queue and either reviewer to undo until claim", async () => {
+    const { api, backup, key, draft, gmail, input, alarm, owner } =
+      await fixture();
+    const second = backup.api.teammates;
+    const other = await ownGmail(backup);
+    const [box] = await second.mailboxes(key);
+    if (!box) {
+      throw new Error("Missing backup mailbox");
+    }
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const now = Date.now();
+    const results = await Promise.all([
+      outcome(api.approveSend(input)),
+      outcome(
+        second.approveSend({
+          ...input,
+          connectionId: box.connectionId,
+          from: box.from,
+        })
+      ),
+    ]);
+    expect(results.toSorted()).toStrictEqual(["ok", "teammate.conflict"]);
+    const queued = await second.draft(draft);
+    expect(queued.delivery).toStrictEqual({
+      state: "queued",
+      sendAt: new Date(now + 5000).toISOString(),
+    });
+    const home = await owner.api.waiting.list();
+    expect(
+      home.items.find((item) => item.kind === "teammateDraft")
+    ).toMatchObject({ draft: { delivery: queued.delivery } });
+    vi.setSystemTime(now + 4999);
+    await alarm();
+    vi.setSystemTime(now + 5001);
+    const undone = await second.undoSend(decision(queued));
+    await alarm();
+    expect([
+      undone.actions,
+      await gmail.sent(),
+      await other.sent(),
+    ]).toStrictEqual([
+      expect.arrayContaining(["copyDraft", "approveSend"]),
+      [],
+      [],
+    ]);
+  });
+
+  it("sends a new plain Gmail message after restart and closes the same Home item", async () => {
+    const { api, gmail, owner, input, stub, alarm, draft } = await fixture();
+    await gmail.setSignature("Never append this");
+    const head = await logHead();
+    const queued = await api.approveSend(input);
+    await evictDurableObject(stub());
+    advance(queued);
+    await alarm();
+    const inList = await listed(draft);
+    const events = await eventsAfter(head);
+    const done = await api.draft(draft);
+    expect({ ...done, inList }).toMatchObject({
+      inList: "done",
+      state: "done",
+      delivery: { state: "sent" },
+      body,
+      actions: [],
+    });
+    await expect(outcome(api.undoDraft(decision(done)))).resolves.toBe(
+      "teammate.conflict"
+    );
+    await expect(gmail.sent()).resolves.toStrictEqual([
+      {
+        thread: undefined,
+        to: work.to,
+        subject: work.subject,
+        text: body,
+        cc: undefined,
+        bcc: undefined,
+        inReplyTo: undefined,
+        references: undefined,
+      },
+    ]);
+    const home = await owner.api.waiting.list();
+    expect(
+      home.items.some((item) => item.id === `teammateDraft:${draft.draftId}`)
+    ).toBeFalsy();
+    const actions = events.filter(
+      (event) =>
+        event.action.startsWith("teammate.mail.") ||
+        event.action === "connection.call"
+    );
+    expect(actions.map((event) => event.action).toSorted()).toStrictEqual([
+      "connection.call",
+      "teammate.mail.approved",
+      "teammate.mail.claimed",
+      "teammate.mail.finished",
+    ]);
+    for (const field of [work.subject, work.to, input.from, "order number"]) {
+      expect(JSON.stringify(actions)).not.toContain(field);
+    }
+  });
+
+  it("starts a Graph conversation from the chosen personal account", async () => {
+    const { api, key, owner, gmail, card, alarm, draft } = await fixture();
+    await ownOutlook(owner, {
+      from: work.to,
+      thread: "unrelated",
+      subject: "Other",
+      body: "Hi",
+      ago: 2,
+    });
+    const boxes = await api.mailboxes(key);
+    expect(boxes).toHaveLength(2);
+    const selected = boxes.find((box) => box.provider === "microsoft");
+    if (!selected) {
+      throw new Error("Missing Outlook");
+    }
+    const subject = "Updated order reference";
+    const queued = await api.approveSend({ ...press(card, selected), subject });
+    advance(queued);
+    await alarm();
+    await expect(api.draft(draft)).resolves.toMatchObject({
+      delivery: { state: "sent", edited: true },
+      edit: { subject, text: body },
+    });
+    await expect(outlookSends(selected.from)).resolves.toMatchObject([
+      {
+        message: {
+          body: { contentType: "text", content: body },
+          subject,
+          toRecipients: [{ emailAddress: { address: work.to } }],
+          ccRecipients: [],
+          bccRecipients: [],
+          replyTo: [],
+        },
+      },
+    ]);
+    await expect(gmail.sent()).resolves.toStrictEqual([]);
+  });
+
+  it("allows a fresh approval after refusal and only positive owner confirmation after a lost answer", async () => {
+    const { api, owner, backup, gmail, input, draft, alarm, box } =
+      await fixture();
+    await gmail.failSend("refused");
+    const queued = await api.approveSend(input);
+    advance(queued);
+    await alarm();
+    const refused = await api.draft(draft);
+    expect(refused.delivery).toStrictEqual({
+      state: "refused",
+      code: "teammate.send_refused",
+    });
+    vi.useRealTimers();
+    await gmail.failSend("lost");
+    const next = await api.approveSend(press(refused, box));
+    advance(next);
+    await alarm();
+    const uncertain = await api.draft(draft);
+    expect({
+      uncertain,
+      other: await owner.api.unknownOutcomes.list(),
+    }).toMatchObject({
+      uncertain: {
+        delivery: { state: "unknown" },
+        actions: ["resolveSend"],
+        approvedBy: { userId: owner.userId },
+      },
+      other: [],
+    });
+    const key = decision(uncertain);
+    const blocked = await Promise.all([
+      outcome(api.approveSend(press(uncertain, box))),
+      outcome(api.dismissDraft(key)),
+      outcome(backup.api.teammates.resolveSend({ ...key, outcome: "sent" })),
+      outcome(api.resolveSend({ ...key, outcome: "not_sent" })),
+    ]);
+    expect(blocked).toStrictEqual([
+      "teammate.conflict",
+      "teammate.conflict",
+      "teammate.forbidden",
+      "teammate.send_unknown",
+    ]);
+    const settled = await api.resolveSend({ ...key, outcome: "sent" });
+    expect({ ...settled, inList: await listed(draft) }).toMatchObject({
+      inList: "done",
+      state: "done",
+      delivery: { state: "sent" },
+    });
+    await expect(gmail.sent()).resolves.toHaveLength(2);
+  });
+
+  it("leaves a killed claim uncertain across alarms", async () => {
+    const { api, gmail, input, draft, stub, alarm } = await fixture();
+    const hold = await gmailHeld();
+    const queued = await api.approveSend(input);
+    advance(queued);
+    const sending = alarm().catch(() => false);
+    try {
+      await untilReached(hold);
+      await expect(api.draft(draft)).resolves.toMatchObject({
+        delivery: { state: "sending" },
+        actions: [],
+      });
+      await runInDurableObject(stub(), (_obj, state) => {
+        state.abort("test restart");
+      }).catch(() => false);
+    } finally {
+      await hold.release();
+      await sending;
+    }
+    await alarm();
+    const after = await api.draft(draft);
+    expect(after.delivery).toStrictEqual({ state: "unknown" });
+    await alarm();
+    await expect(
+      outcome(api.approveSend({ ...input, ...decision(after) }))
+    ).resolves.toBe("teammate.conflict");
+    const writes = await gmail.sent();
+    expect(writes.length).toBeLessThanOrEqual(1);
+  });
+
+  it("reopens after losing a definite refusal that connect kept", async () => {
+    const { api, gmail, input, draft, stub, alarm } = await fixture();
+    await gmail.failSend("refused");
+    const queued = await api.approveSend(input);
+    advance(queued);
+    await runInDurableObject(stub(), (_obj, state) => {
+      state.storage.sql.exec(
+        "create trigger lose_answer before update of mail on drafts when json_extract(new.mail,'$.state')='refused' begin select raise(abort,'lost answer'); end"
+      );
+    });
+    await expect(alarm()).rejects.toThrow("lost answer");
+    await runInDurableObject(stub(), (_obj, state) => {
+      state.storage.sql.exec("drop trigger lose_answer");
+    });
+    await alarm();
+    const after = await api.draft(draft);
+    expect(after.delivery).toStrictEqual({ state: "unknown" });
+    const reopened = await api.resolveSend({
+      ...decision(after),
+      outcome: "not_sent",
+    });
+    expect(reopened.delivery).toStrictEqual({
+      state: "refused",
+      code: "teammate.send_refused",
+    });
+    await expect(gmail.sent()).resolves.toHaveLength(1);
+  });
+
+  const changes = ["pause", "transfer", "departure", "erase"] as const;
+
+  it.each(changes)("rechecks a queued approval after %s", async (change) => {
+    const { api, owner, key, gmail, input, alarm, stub } = await fixture();
+    const admin = await signedInApi(idp, "admin");
+    const queued = await api.approveSend(input);
+    if (change === "pause") {
+      const paused = await api.update({ ...key, state: "paused" });
+      await api.update({
+        ...key,
+        generation: paused.generation,
+        state: "active",
+      });
+    } else if (change === "transfer") {
+      await admin.api.teammates.update({ ...key, ownerId: admin.userId });
+    } else if (change === "departure") {
+      await admin.api.members.remove(owner.userId);
+    } else {
+      await api.eraseContact({ ...key, address: work.to });
+    }
+    advance(queued);
+    await alarm();
+    await expect(gmail.sent()).resolves.toStrictEqual([]);
+    const rows = await runInDurableObject(stub(), (_obj, state) =>
+      state.storage.sql
+        .exec("select json_extract(mail,'$.state') status from drafts")
+        .toArray()
+    );
+    expect(rows).toStrictEqual([{ status: "refused" }]);
+  });
+
+  it.each(changes)("keeps a claimed send fenced through %s", async (change) => {
+    const { api, key, gmail, owner, input, alarm, stub } = await fixture();
+    const admin = await signedInApi(idp, "admin");
+    await gmail.failSend("lost");
+    const hold = await gmailHeld();
+    const queued = await api.approveSend(input);
+    advance(queued);
+    const sending = alarm();
+    try {
+      await untilReached(hold);
+      await expect(outcome(api.undoSend(decision(queued)))).resolves.toBe(
+        "teammate.conflict"
+      );
+      if (change === "pause") {
+        await api.update({ ...key, state: "paused" });
+      } else if (change === "transfer") {
+        await admin.api.teammates.update({ ...key, ownerId: admin.userId });
+      } else if (change === "departure") {
+        await admin.api.members.remove(owner.userId);
+      } else {
+        await api.eraseContact({ ...key, address: work.to });
+        await cleanupTeammates(env, new Date());
+      }
+    } finally {
+      await hold.release();
+      await sending;
+    }
+    await alarm();
+    const rows = await runInDurableObject(stub(), (_obj, state) =>
+      state.storage.sql
+        .exec("select json_extract(mail,'$.state') status from drafts")
+        .toArray()
+    );
+    expect(rows).toStrictEqual(
+      change === "erase" ? [] : [{ status: "unknown" }]
+    );
+    await expect(gmail.sent()).resolves.toHaveLength(1);
+  });
+
+  it("checks a retained offer but leaves a replacement time to its author", async () => {
+    const { api, card, input, gmail, alarm } = await fixture("demos");
+    await gmail.calendar(card.slots);
+    const [slot] = card.slots;
+    if (!slot) {
+      throw new Error("Missing offer");
+    }
+    const said = (locale: string, options: Intl.DateTimeFormatOptions) =>
+      new Intl.DateTimeFormat(locale, {
+        timeZone: slot.zone,
+        ...options,
+      }).format(Date.parse(slot.start));
+    const time = said("en-GB", { hour: "2-digit", minute: "2-digit" });
+    const shortened = [
+      input.text,
+      `${said("en-GB", { day: "numeric", month: "long" })} at ${time}`,
+      `${said("en-GB", { weekday: "short", day: "numeric", month: "short" })}, ${time} – ${time.replace(":00", ":30")}`,
+      said("en-US", { hour: "numeric", hour12: true })
+        .replaceAll(/\s/gu, "")
+        .toLowerCase(),
+    ];
+    const refusals = await Promise.all(
+      shortened.map(
+        async (offer) =>
+          await outcome(api.approveSend({ ...input, text: `Hi,\n${offer}` }))
+      )
+    );
+    expect(refusals).toStrictEqual(shortened.map(() => "teammate.changed"));
+    // Outside the hours a teammate offers, so never one of its own.
+    const text = "Can you make Thursday at 17:45?";
+    const queued = await api.approveSend({ ...input, text });
+    expect(queued).toMatchObject({
+      edit: { text },
+      delivery: { edited: true },
+    });
+    advance(queued);
+    await alarm();
+    await expect(gmail.sent()).resolves.toMatchObject([{ text }]);
+  });
+
+  it("rechecks the offered slot against the granted calendar before sending", async () => {
+    const { api, gmail, card, input, alarm, draft } = await fixture("demos");
+    expect(card.slots).toHaveLength(1);
+    const queued = await api.approveSend({
+      ...input,
+      text: `Hi,\n${input.text}`,
+    });
+    await gmail.calendar(card.slots);
+    advance(queued);
+    await alarm();
+    const after = await api.draft(draft);
+    expect(after.delivery).toStrictEqual({
+      state: "refused",
+      code: "teammate.changed",
+      edited: true,
+    });
+    await expect(gmail.sent()).resolves.toStrictEqual([]);
+  });
+
+  it("allows the reviewer to remove a price block without claiming the edited reply was verified", async () => {
+    const { api, gmail, input, alarm } = await fixture("quotes");
+    expect(input.text).toContain("37.50");
+    // Its own brackets come from the price list: no gap to fill.
+    const kept = await api.approveSend({
+      ...input,
+      text: `${input.text}\nThanks`,
+    });
+    const undone = await api.undoSend(decision(kept));
+    const queued = await api.approveSend({
+      ...input,
+      ...decision(undone),
+      text: body,
+    });
+    expect(queued).toMatchObject({
+      edit: { text: body },
+      delivery: { edited: true },
+    });
+    advance(queued);
+    await alarm();
+    await expect(gmail.sent()).resolves.toMatchObject([{ text: body }]);
+  });
+
+  it("stops a queued message when the Brain withdraws a source", async () => {
+    const source = newSource();
+    const readers = { kind: "everyone" } as const;
+    await addSource(env, {
+      source,
+      readers,
+      text: "Our refund policy requires the order number.",
+      change: crypto.randomUUID(),
+    });
+    const { api, gmail, input, alarm, draft, card } = await fixture();
+    expect(card.sources).toHaveLength(1);
+    const queued = await api.approveSend({
+      ...input,
+      text: "A personal correction.",
+    });
+    await eraseSource(env, { source, readers, reason: "deleted" });
+    advance(queued);
+    await alarm();
+    await expect(gmail.sent()).resolves.toStrictEqual([]);
+    await expect(api.draft(draft)).resolves.toMatchObject({
+      body: null,
+      delivery: { state: "refused" },
+    });
+  });
+
+  it("keeps uncertain mail locked after pause, handover and departure until contact erasure", async () => {
+    const { api, gmail, owner, key, draft, input, alarm } = await fixture();
+    const admin = await signedInApi(idp, "admin");
+    await gmail.failSend("lost");
+    const queued = await api.approveSend(input);
+    advance(queued);
+    await alarm();
+    const paused = await api.update({ ...key, state: "paused" });
+    const pausedCard = await api.draft({
+      ...draft,
+      generation: paused.generation,
+    });
+    expect(pausedCard.delivery).toMatchObject({ state: "unknown" });
+    const next = admin.api.teammates;
+    const moved = await next.update({
+      ...key,
+      generation: paused.generation,
+      ownerId: admin.userId,
+    });
+    await admin.api.members.remove(owner.userId);
+    const current = { ...key, generation: moved.generation };
+    const unclear = await next.draft({ ...draft, ...current });
+    expect(unclear).toMatchObject({
+      delivery: { state: "unknown" },
+      actions: ["resolveSend"],
+    });
+    await next.eraseContact({ ...current, address: work.to });
+    await cleanupTeammates(env, new Date());
+    await expect(next.threads(current)).resolves.toMatchObject({ items: [] });
+    await alarm();
+    await expect(gmail.sent()).resolves.toHaveLength(1);
+  });
+
+  it("erases the backup's edits without unlocking a sent draft", async () => {
+    const { api, backup, key, draft, card, alarm } = await fixture();
+    const admin = await signedInApi(idp, "admin");
+    await ownGmail(backup);
+    const second = backup.api.teammates;
+    const [box] = await second.mailboxes(key);
+    if (!box) {
+      throw new Error("Missing mailbox");
+    }
+    const edit = { subject: "My correction", text: "My personal words" };
+    const queued = await second.approveSend({ ...press(card, box), ...edit });
+    advance(queued);
+    await alarm();
+    await expect(api.draft(draft)).resolves.toMatchObject({
+      edit,
+      delivery: { state: "sent", edited: true },
+    });
+    vi.useRealTimers();
+    await admin.api.members.remove(backup.userId);
+    await admin.api.members.erase(backup.userId, String(backup.person.name));
+    await cleanupTeammates(env, new Date());
+    await cleanupTeammates(env, new Date());
+    await cleanupTeammates(env, new Date());
+    const { generation } = await api.get({ teammateId: key.teammateId });
+    const after = await api.draft({ ...draft, generation });
+    expect([
+      after.edit,
+      after.approvedBy,
+      after.delivery,
+      after.actions,
+    ]).toStrictEqual([undefined, null, { state: "sent", edited: true }, []]);
+  });
+
+  it("uses the backup's primary address and never the owner's connection", async () => {
+    const { api, gmail, backup, key, draft, card, alarm } = await fixture();
+    const other = await ownGmail(backup);
+    const second = backup.api.teammates;
+    const [box] = await second.mailboxes(key);
+    if (!box) {
+      throw new Error("Missing mailbox");
+    }
+    expect(box.from).toBe(other.mailbox);
+    const queued = await second.approveSend(press(card, box));
+    advance(queued);
+    await alarm();
+    await expect(api.draft(draft)).resolves.toMatchObject({
+      delivery: { state: "sent" },
+      approvedBy: { userId: backup.userId },
+    });
+    await expect(other.sent()).resolves.toMatchObject([
+      { to: work.to, text: body },
+    ]);
+    await expect(gmail.sent()).resolves.toStrictEqual([]);
+  });
+
+  it("refuses a stale copy receipt and checks permission again when the alarm fires", async () => {
+    const { api, gmail, input, alarm, card, draft } = await fixture();
+    const copy = await api.copyDraft({
+      ...decision(card),
+      seenCopy: null,
+      body,
+    });
+    const copied = await api.confirmCopy({
+      ...decision(card),
+      seenCopy: copy.seenCopy,
+      edited: false,
+    });
+    await expect(outcome(api.approveSend(input))).resolves.toBe(
+      "teammate.copied_by_other"
+    );
+    const queued = await api.approveSend({
+      ...input,
+      seenCopy: copied.copied?.at ?? null,
+    });
+    await reachingOthers(false);
+    try {
+      advance(queued);
+      await alarm();
+      await expect(api.draft(draft)).resolves.toMatchObject({
+        delivery: { state: "refused", code: "teammate.mailbox_unavailable" },
+      });
+      await expect(gmail.sent()).resolves.toStrictEqual([]);
+    } finally {
+      await reachingOthers(true);
+    }
+  });
+});
