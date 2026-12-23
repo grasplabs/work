@@ -251,9 +251,17 @@ const runConfirmed = async (
   };
   const app = appIdSchema.parse(row.appId);
   const authority = chatAuthority(scope);
-  const requireGrant = async () => {
+  const requireAllowed = async () => {
     if (
       !grantsAppAction(app, "write")(await grantedPermissions(env, authority))
+    ) {
+      throw readDenied("write");
+    }
+    if (
+      !(await conversation(env, scope).holdReadable(
+        person.userId,
+        `app:${row.id}`
+      ))
     ) {
       throw readDenied("write");
     }
@@ -265,17 +273,9 @@ const runConfirmed = async (
     if (via !== "web") {
       await requireActs(env, person.userId, via);
     }
-    await requireGrant();
-    if (
-      !(await conversation(env, scope).holdReadable(
-        person.userId,
-        `app:${row.id}`
-      ))
-    ) {
-      throw readDenied("write");
-    }
+    await requireAllowed();
   };
-  await stillAllowed();
+  await requireAllowed();
   // The chat is still the hold's agent's to work in, as for its held
   // connection calls: a write held under any other agent than the
   // platform's assistant (`chatAgentId`) is refused

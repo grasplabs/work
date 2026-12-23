@@ -414,6 +414,51 @@ describe("a place where Stephen only answers", setUpTime, () => {
     });
   });
 
+  it("prepares nothing for a builder's workflow there, though it reads what one can do, until he may do things there", async () => {
+    await onlyAnswersIn("teams");
+    const { connector } = await appConnection([], ["MAIL_SEND"], {
+      audience: "everyone",
+    });
+    const prepares = codeStep(
+      `const { actions } = await tools.workflowBuildCatalog({ find: "mail send" });
+const found = actions.find((each) => each.connector === ${JSON.stringify(connector)});
+await tools.workflowBuildPrepareAction({ source: found.source, connector: found.connector, action: found.action }).catch(() => null);
+return "found it";`
+    );
+    const builder = await memberAnsweredBy(
+      idp,
+      await fakeProvider(
+        prepares,
+        says("I couldn't add that."),
+        prepares,
+        says("It's ready to add.")
+      ),
+      "builder"
+    );
+    const asked = async () => {
+      await post(messageFrom(builder.teams, { text: "Can it send mail?" }));
+      const { activities } = await reached(builder.teams.conversation);
+      const events = await allEvents();
+      return {
+        said: timesPosted(activities, answersOnly),
+        read: modelRead(builder.provider.requests, "found it"),
+        prepared: events.filter(
+          ({ action, detail }) =>
+            action === "workflow.contract.published" &&
+            detail?.connector === connector
+        ).length,
+      };
+    };
+    const off = await asked();
+    await actsIn("teams", true);
+
+    expect({ off, on: await asked() }).toStrictEqual({
+      off: { said: 1, read: true, prepared: 0 },
+      // The line is the first answer's, still in the conversation.
+      on: { said: 1, read: true, prepared: 1 },
+    });
+  });
+
   it("posts no card for a change held just before it is turned off, declines it, and the turn goes on and says so once", async () => {
     placesUnset();
     const { mail, sends } = await mailToBen();
