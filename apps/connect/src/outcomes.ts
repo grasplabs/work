@@ -47,6 +47,7 @@ import {
   originOf,
   resolution,
   unknownNow,
+  effectSubject,
 } from "./idempotency.ts";
 import type { Row } from "./idempotency.ts";
 import { descriptionOf, nameOf, shownConnection } from "./pending.ts";
@@ -170,7 +171,7 @@ const summaryOf = async (
 /** The rows under `key`, whoever they acted for. */
 const underKey = (key: UnknownOutcomeKey) =>
   and(
-    eq(idempotentCalls.subjectType, key.subject.type),
+    eq(idempotentCalls.subjectType, effectSubject(key.subject)),
     eq(idempotentCalls.subjectId, codeSubjectId(key.subject)),
     eq(idempotentCalls.connectionId, key.connectionId),
     eq(idempotentCalls.action, key.action),

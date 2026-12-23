@@ -168,6 +168,17 @@ describe("company evidence", () => {
       state: "changed",
       evidence: [],
     });
+    // "changed" is only said to who may read it, never where that is unknown.
+    await expect(
+      check(userId, evidence, {
+        ...env,
+        BRAIN_STORE: namespaceFailing(
+          env.BRAIN_STORE,
+          "readableVersions",
+          () => true
+        ),
+      })
+    ).resolves.toStrictEqual({ state: "unavailable", evidence: [] });
     await eraseSource(env, {
       source: source.source,
       readers: everyone,
@@ -373,6 +384,14 @@ describe("company evidence", () => {
       state: "changed",
       evidence: [],
     });
+    // "changed" leaves a draft readable, so it is never said while the
+    // ledger can't tell whether the memory was erased.
+    await expect(
+      check(userId, fact, {
+        ...env,
+        BRAIN_STORE: namespaceFailing(env.BRAIN_STORE, "erasedOf", () => true),
+      })
+    ).resolves.toStrictEqual({ state: "unavailable", evidence: [] });
   });
 
   it("only withdraws what was narrowed to a team, and calls it erased once it is", async () => {

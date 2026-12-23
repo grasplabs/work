@@ -113,6 +113,11 @@ export interface SignInSettings {
   providers: SignInProvider[];
 }
 
+/** Whether members may create teammates. */
+export interface MemberTeammatesSettings {
+  on: boolean;
+}
+
 /**
  * Whether Grasp's staff may sign in (core's staff-access.ts): on until an
  * admin turns it off. While on, they sign in as admins, each thing they
@@ -146,6 +151,8 @@ export const staffAccessOffCode = "org_settings.staff_access_off";
 
 /** Why a change to the organization's settings was refused. */
 export const orgSettingsErrors = defineErrorFamily({
+  "org_settings.member_teammates_invalid":
+    "Check the highlighted details and try again.",
   "org_settings.staff_access_invalid": "That isn't a yes or no.",
   [staffAccessOffCode]:
     "This organization doesn't let Grasp staff in. Its admins can turn Grasp staff access back on in its settings.",
@@ -155,6 +162,8 @@ export const orgSettingsErrors = defineErrorFamily({
 
 /** The organization's settings, over `/rpc`, for its admins. */
 export interface OrgSettingsApi {
+  memberTeammates: () => Promise<{ on: boolean }>;
+  updateMemberTeammates: (input: { on: boolean }) => Promise<{ on: boolean }>;
   /** Billing as Grasp keeps it. Admins, Grasp staff included. */
   billing: () => Promise<BillingSettings>;
   /**

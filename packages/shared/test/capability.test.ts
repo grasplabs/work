@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import {
   capabilityClockSkewMs,
+  calendarInputHash,
   capabilityTtlMs,
   signCapability,
   verifyCapability,
@@ -129,6 +130,74 @@ const each = async (
   );
 
 describe("capabilities", () => {
+  it("binds a calendar read to one consent, actor, connection, range and provider page", async () => {
+    const teammateId = "tm_78aa2446-832b-43c7-8fa4-bfab4ca198be";
+    const actor = {
+      type: "teammate",
+      ownerId: "desk-owner",
+      teammateId,
+      generation: 2,
+    } as const;
+    const subject = { type: "teammate", teammateId };
+    const holder = authoritySchema.parse({
+      subject,
+      onBehalfOf: "account-holder",
+      mode: "teammate",
+    });
+    const call = {
+      connectionId: "calendar-1",
+      action: "me.calendarView.list",
+      input: {
+        startDateTime: "2026-03-26T00:00:00Z",
+        endDateTime: "2026-04-02T00:00:00Z",
+        next: "page-2",
+      },
+    };
+    const context = {
+      type: "teammate",
+      actor,
+      inputHash: await calendarInputHash(call),
+    } as const;
+    const signed: CapabilityScope = {
+      ...call,
+      origin: { permissionId: "consent-1", context },
+      context,
+      readOnly: true,
+      classesOn: ["read-own"],
+    };
+    const token = await signCapability(key, holder, signed, now);
+    const valid = await verifyCapability([key], token, call, now);
+    const changed = await refusal(
+      async () =>
+        await verifyCapability(
+          [key],
+          token,
+          { ...call, input: { ...call.input, next: "page-3" } },
+          now
+        )
+    );
+    const denied = await signCapability(
+      key,
+      holder,
+      { ...signed, classesOn: [] },
+      now
+    );
+    expect({
+      lifetime: valid.exp - valid.iat,
+      changed,
+      off: await refusal(
+        async () => await verifyCapability([key], denied, call, now)
+      ),
+      paired: authoritySchema.safeParse({ ...holder, mode: "interactive" })
+        .success,
+    }).toStrictEqual({
+      lifetime: 30_000,
+      changed: "scope",
+      off: "scope",
+      paired: false,
+    });
+  });
+
   it("name who, for whom and how, for the one call they were made for", async () => {
     const token = await signCapability(key, authority, scope, now);
     const claims = await verifyCapability([key], token, scope, now + 1000);

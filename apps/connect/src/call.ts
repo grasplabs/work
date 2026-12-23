@@ -419,6 +419,18 @@ export const connectionFor = async (
     connectionId,
     claims.authority.onBehalfOf
   );
+  if (
+    claims.authority.mode === "teammate" &&
+    (held !== undefined ||
+      connection.serverKind !== "native" ||
+      connection.ownerUserId !== claims.authority.onBehalfOf ||
+      connection.provider !==
+        (claims.action === "calendar.calendars.primary.events.list"
+          ? "google"
+          : "microsoft"))
+  ) {
+    throw connectErrors.create("connect.connection_not_found");
+  }
   if (held !== undefined && connection.accountId !== held.accountId) {
     throw connectErrors.create("connect.connection_changed");
   }

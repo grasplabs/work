@@ -116,3 +116,14 @@ export type TeamId = z.infer<typeof teamIdSchema>;
 /** One permission granted to an agent or App. */
 export const permissionIdSchema = idSchema<"PermissionId">();
 export type PermissionId = z.infer<typeof permissionIdSchema>;
+
+export const teammateActorSchema = z.strictObject({
+  type: z.literal("teammate"),
+  teammateId: identifierSchema
+    .regex(
+      /^tm_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u
+    )
+    .brand<"TeammateId">(),
+  ownerId: identifierSchema.brand<"UserId">(),
+  generation: z.int().positive(),
+});

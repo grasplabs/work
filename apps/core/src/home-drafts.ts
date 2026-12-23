@@ -44,6 +44,7 @@ import {
   latestOf,
   lookupInputOf,
   offerWindow,
+  readableSlots,
   recipientsOf,
 } from "./home-calls.ts";
 import type { HomeReach, LatestMessage, TimeSpan } from "./home-calls.ts";
@@ -517,25 +518,6 @@ const materialOf = async (
     external:
       people.length === 0 || people.some((address) => !colleagues.has(address)),
   };
-};
-
-/** Free times as a draft reads them: the instant, and how it reads where the person works. */
-const readableSlots = (
-  slots: readonly { start: string; end: string }[],
-  timeZone: string
-) => {
-  const local = new Intl.DateTimeFormat("en-GB", {
-    timeZone,
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  return slots.map((slot) => ({
-    ...slot,
-    local: local.format(new Date(slot.start)),
-  }));
 };
 
 /** What the model answers: each draft checked on its own, so one bad one drops no other. */

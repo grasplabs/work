@@ -580,6 +580,33 @@ export const auditExportResponse = async (
   }
 };
 
+const withTeammateStatus = async (
+  env: Env,
+  page: AuditPage
+): Promise<AuditPage> => {
+  const ids = page.records.flatMap(({ event }) =>
+    event?.actor.type === "teammate" ? [event.actor.teammateId] : []
+  );
+  if (ids.length === 0) {
+    return page;
+  }
+  const { results } = await env.DB.prepare(
+    "select id from teammates where state='erased' and id in (select value from json_each(?))"
+  )
+    .bind(JSON.stringify(ids))
+    .all<{ id: string }>();
+  const deleted = new Set(results.map((row) => row.id));
+  return {
+    ...page,
+    records: page.records.map((record) =>
+      record.event?.actor.type === "teammate" &&
+      deleted.has(record.event.actor.teammateId)
+        ? { ...record, teammateDeleted: true }
+        : record
+    ),
+  };
+};
+
 /**
  * The audit log over `/rpc`, for admins. Built once per session with core's
  * env and a session check; every method checks the session first.
@@ -615,7 +642,7 @@ export class AuditRpc extends CoreRpcTarget implements AuditApi {
           records: page.records.length,
         });
       }
-      return page;
+      return await withTeammateStatus(this.#env, page);
     });
   }
 
@@ -693,7 +720,7 @@ export class AuditRpc extends CoreRpcTarget implements AuditApi {
           records: page.records.length,
         });
       }
-      return page;
+      return await withTeammateStatus(this.#env, page);
     });
   }
 

@@ -38,6 +38,7 @@ import type { Role } from "./roles.ts";
 import type { SessionsApi } from "./sign-in.ts";
 import type { SkillsApi } from "./skills.ts";
 import type { StephenRequestsApi } from "./stephen-requests.ts";
+import type { TeammatesApi } from "./teammates.ts";
 import type { WaitingApi } from "./waiting.ts";
 import type { WorkflowResourcesApi } from "./workflow-resources.ts";
 import type { WorkflowsApi } from "./workflows.ts";
@@ -197,6 +198,7 @@ export interface SessionApi {
    * Everything that waits on the person, in one feed, each item with the
    * verdicts it takes: what the inbox shows.
    */
+  readonly teammates: TeammatesApi;
   readonly waiting: WaitingApi;
   /** The person's own Home: what they chose it shows and reads. */
   readonly home: HomeApi;

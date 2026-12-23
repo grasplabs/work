@@ -99,6 +99,31 @@ const protectedTimingOf = (text: string): string[] => {
   return kept.toSorted();
 };
 
+const beforeTime = String.raw`(?:at|from|until|till|by|on|um|ab|bis|gegen|am|om|vanaf|tot|rond|op|a las|a la|desde|hasta|el|à|dès|vers|jusqu'à|le)\s+`;
+const clock = String.raw`(?:[01]?\d|2[0-3])`;
+/** Dates and times of day in figures, told from a duration, a count, a size and "24/7". */
+const appointments = [
+  // 10:30, 3 pm, 14 Uhr: always a time of day.
+  String.raw`${clock}:[0-5]\d`,
+  String.raw`${clock}(?:[:.][0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.|uhr)`,
+  String.raw`${clock}[.:][0-5]\d\s*(?:uur|h)`,
+  // "1 uur" and "1h30" last that long, unless they are at that time.
+  String.raw`${beforeTime}${clock}(?:\s*(?:uur|h)(?:\s*[0-5]\d)?|[.:][0-5]\d)`,
+  String.raw`\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.](?:\d{4}|\d{2})`,
+  String.raw`(?!24/7)(?:0?[1-9]|[12]\d|3[01])/(?:0?[1-9]|[12]\d|3[01])`,
+  String.raw`${beforeTime}\d{1,2}-\d{1,2}`,
+];
+const appointment = new RegExp(
+  String.raw`(?<![\p{L}\d.,:/-])(?:${appointments.join("|")})(?![\p{L}\d]|[.,:/-]\d)`,
+  "iu"
+);
+// A count or a duration in a demo reply is not a proposed appointment.
+export const namesAppointment = (text: string) =>
+  appointment.test(text) ||
+  protectedTimingOf(text).some(
+    (token) => !/^\d|^(?:today|heute|vandaag|hoy|aujourd'hui)$/u.test(token)
+  );
+
 // Keep paths, queries and address tags intact, excluding surrounding prose
 // punctuation. Match bare domains as well as links with an explicit scheme.
 const destination =

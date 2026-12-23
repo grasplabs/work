@@ -2577,6 +2577,13 @@
       "when": 1798022081529,
       "tag": "0367_personal_ai_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 368,
+      "version": "6",
+      "when": 1798030437657,
+      "tag": "0368_teammates",
+      "breakpoints": true
     }
   ]
 }

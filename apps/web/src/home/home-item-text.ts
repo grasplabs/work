@@ -3,6 +3,8 @@ import type {
   DroppedEventsItem,
   SkillShareItem,
   StoppedEventsItem,
+  TeammateDraftItem,
+  TeammateHandoverItem,
   WaitingItem,
 } from "@grasp-os/shared/waiting";
 import { i18n } from "@lingui/core";
@@ -316,6 +318,32 @@ const askText = (subject: AskSubject, directory: Directory): ItemText => {
   }
 };
 
+/** A teammate's draft by what it is about, and a teammate that changed hands by what it needs. */
+const teammateText = (
+  subject: TeammateDraftItem | TeammateHandoverItem
+): ItemText => {
+  if (subject.kind === "teammateHandover") {
+    const { name, ownerId } = subject.teammate;
+    return ownerId === null
+      ? {
+          title: t`${name} has no owner`,
+          context: t`Nobody checks what it writes`,
+          target: undefined,
+        }
+      : {
+          title: t`${name} is yours now`,
+          context: t`Paused until you wake it up`,
+          target: undefined,
+        };
+  }
+  const { name, contact } = subject.draft;
+  return {
+    title: subject.draft.subject,
+    context: contact === null ? name : t`${name}, to ${contact}`,
+    target: undefined,
+  };
+};
+
 /** What Home calls the item, by its kind. */
 export const itemText = (
   subject: WaitingItem,
@@ -347,6 +375,10 @@ export const itemText = (
             ? { kind: "app", app: id, place: "connections" }
             : { kind: "independentWorkflow", workflow: id },
       };
+    }
+    case "teammateHandover":
+    case "teammateDraft": {
+      return teammateText(subject);
     }
     case "skillShare": {
       return {

@@ -105,6 +105,14 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
     },
   },
   { name: "members.disconnects", period: "minute", run: retryDisconnects },
+  {
+    name: "teammates.erasures",
+    period: "minute",
+    run: async (env, at) => {
+      const { cleanupTeammates } = await import("./teammate-cleanup.ts");
+      await cleanupTeammates(env, at);
+    },
+  },
   { name: "members.erasures", period: "minute", run: retryErasures },
   // Shared uploads their uploaders removed, whose removal from the Brain,
   // or its record, is still owed (src/brain/uploads.ts).

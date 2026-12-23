@@ -1,0 +1,399 @@
+import { actorOf } from "@grasp-os/shared/audit";
+import { errorFields, log } from "@grasp-os/shared/log";
+import { modelErrors } from "@grasp-os/shared/models";
+import type { Identity } from "@grasp-os/shared/rpc";
+import { teammateInputs } from "@grasp-os/shared/teammates";
+import type {
+  Input,
+  Key,
+  RehearsalResult,
+  TeammatesApi,
+} from "@grasp-os/shared/teammates";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
+import { z } from "zod";
+
+import { teammateObject } from "./durable-objects.ts";
+import { CoreRpcTarget } from "./rpc-target.ts";
+import { withPerson } from "./session-check.ts";
+import type { SessionCheck } from "./session-check.ts";
+import {
+  createProfile,
+  eligible,
+  live,
+  names,
+  profileOf,
+  publicOf,
+  refuse,
+  rightsOf,
+} from "./teammate-access.ts";
+import type { Row } from "./teammate-access.ts";
+import { pageOf, targetOf } from "./teammate-input.ts";
+
+export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
+  readonly #env: Env;
+  readonly #check: SessionCheck;
+  constructor(env: Env, check: SessionCheck) {
+    super();
+    this.#env = env;
+    this.#check = check;
+  }
+  async #run<I, T>(
+    schema: z.ZodType<I>,
+    input: I,
+    run: (by: Identity, key: I) => Promise<T>
+  ) {
+    return await withPerson(this.#check, async (by) => {
+      if (by.staff || by.guest) {
+        return refuse("forbidden");
+      }
+      const parsed = schema.safeParse(input);
+      if (!parsed.success) {
+        return refuse("invalid");
+      }
+      await rightsOf(this.#env, by.userId);
+      return await run(by, parsed.data);
+    });
+  }
+  /** The teammate's object, asked only of one there is: a made-up ID would leave an empty one behind. */
+  async #desk<T>(
+    { teammateId }: Key,
+    ask: (desk: ReturnType<typeof teammateObject>) => Promise<T>
+  ): Promise<T> {
+    const [known] = await drizzle(this.#env.DB).all(
+      sql`select 1 from teammates where id=${teammateId} and state!='erased'`
+    );
+    return known === undefined
+      ? refuse("not_found")
+      : await ask(teammateObject(this.#env, teammateId));
+  }
+  async capabilities() {
+    return await withPerson(this.#check, async (by) => {
+      const { canCreate } = await rightsOf(this.#env, by.userId);
+      return { available: true, canCreate };
+    });
+  }
+  async people(input: Input<"people">): ReturnType<TeammatesApi["people"]> {
+    return await this.#run(teammateInputs.people, input, async (by, key) => {
+      const page = pageOf(key);
+      const rows = await drizzle(this.#env.DB).all<{
+        userId: string;
+        name: string;
+        teams: string;
+        email: string | null;
+        sort: string;
+      }>(
+        sql`select u.id userId,u.name,case when ${eligible(by.userId, true)} then u.email else null end email,lower(u.name) sort,(select json_group_array(t.name) from teams t join team_members m on t.id=m.team_id where m.user_id=u.id) teams from users u where ${eligible(sql`u.id`)} and instr(lower(u.name),lower(${key.query ?? ""})) and (lower(u.name),u.id)>(${page.at ?? ""},${page.id}) order by sort,u.id limit ${page.limit + 1}`
+      );
+      const result = page.finish(rows, (item) => [item.sort, item.userId]);
+      const { admin } = await rightsOf(this.#env, by.userId);
+      return {
+        items: result.items.map(({ userId, name, teams, email }) => ({
+          email: admin ? email : null,
+          userId,
+          name,
+          teamNames: z.array(z.string()).parse(JSON.parse(teams)),
+        })),
+        next: result.next,
+      };
+    });
+  }
+  async list(input: Input<"list">): ReturnType<TeammatesApi["list"]> {
+    return await this.#run(teammateInputs.list, input, async (by, key) => {
+      const page = pageOf(key);
+      const mine = key.view === "mine";
+      const sort = mine ? sql`created_at` : sql`lower(name)`;
+      // While its owner is suspended only admins find it (`live`).
+      const found = sql`(owner_id is null or ${eligible(sql`teammates.owner_id`)} or ${eligible(by.userId, true)})`;
+      const rows = await drizzle(this.#env.DB).all<
+        Row & { sort: string | number }
+      >(
+        sql`select *,${names},${sort} sort from teammates where state!='erased' and ${found} and ${mine ? sql`(owner_id=${by.userId} or backup_id=${by.userId})` : sql`1`} and ${key.ownerId === undefined ? sql`1` : sql`owner_id=${key.ownerId}`} and instr(lower(name||' '||role||' '||coalesce(owner_name,'')),lower(${key.query ?? ""})) and (${sort},id)>(${page.at ?? (mine ? 0 : "")},${page.id}) order by sort,id limit ${page.limit + 1}`
+      );
+      const result = page.finish(rows, (item) => [item.sort, item.id]);
+      await rightsOf(this.#env, by.userId);
+      return { items: result.items.map(publicOf), next: result.next };
+    });
+  }
+  async calendarOptions(
+    input: Input<"calendarOptions">
+  ): ReturnType<TeammatesApi["calendarOptions"]> {
+    return await this.#run(
+      teammateInputs.calendarOptions,
+      input,
+      async (by, key) => {
+        const { calendarOptions } = await import("./teammate-calendar.ts");
+        return await calendarOptions(this.#env, by, key);
+      }
+    );
+  }
+  async calendar(
+    input: Input<"calendar">
+  ): ReturnType<TeammatesApi["calendar"]> {
+    return await this.#run(
+      teammateInputs.calendar,
+      input,
+      async (by, key) =>
+        await this.#desk(key, async (desk) => await desk.calendar(by, key))
+    );
+  }
+  async get(input: Input<"get">): ReturnType<TeammatesApi["get"]> {
+    return await this.#run(teammateInputs.get, input, async (by, key) =>
+      profileOf(await live(this.#env, by.userId, key), by.userId)
+    );
+  }
+  async create(input: Input<"create">): ReturnType<TeammatesApi["create"]> {
+    return await this.#run(
+      teammateInputs.create,
+      input,
+      async (by, key) => await createProfile(this.#env, by, key)
+    );
+  }
+  async rehearse(input: Input<"rehearse">): Promise<RehearsalResult> {
+    return await this.#run(teammateInputs.rehearse, input, async (by, key) => {
+      const read = async () => {
+        if ("setup" in key) {
+          const { canCreate } = await rightsOf(this.#env, by.userId);
+          if (!canCreate) {
+            return refuse("forbidden");
+          }
+          return key.setup;
+        }
+        const row = await live(this.#env, by.userId, key, "owner", true);
+        const { teammateId, generation } = key;
+        const { items } = await this.#desk(
+          key,
+          async (desk) =>
+            await desk.playbook(by.userId, { teammateId, generation, limit: 1 })
+        );
+        const [book] = items;
+        if (book?.version !== key.bookVersion) {
+          return refuse("conflict");
+        }
+        return {
+          name: row.name,
+          role: row.role,
+          hue: row.hue,
+          shape: row.shape,
+          outsideMail: row.outside_mail,
+          starter: row.starter,
+          playbook: book.body,
+        };
+      };
+      const setup = await read();
+      const { sample } = key;
+      const { audience } = await targetOf(
+        this.#env,
+        by,
+        sample.to,
+        setup.outsideMail
+      );
+      const check = async () => {
+        await read();
+        const current = await targetOf(
+          this.#env,
+          by,
+          sample.to,
+          setup.outsideMail
+        );
+        if (current.audience !== audience) {
+          refuse("changed");
+        }
+      };
+      try {
+        const { writeDraft } = await import("./teammate-writing.ts");
+        const { proof, reasons, sources } = await writeDraft(this.#env, {
+          reader: by.userId,
+          trigger: actorOf(by),
+          provenance: [],
+          setup,
+          task: sample.message,
+          subject: sample.subject,
+          audience,
+          files: [],
+          sample: true,
+          bookVersion: 0,
+          suggestTimes: setup.starter === "demos",
+          check,
+        });
+        if (!proof.body) {
+          return refuse("unavailable");
+        }
+        return {
+          outcome: "written" as const,
+          body: [proof.body, proof.block].filter(Boolean).join("\n\n"),
+          sample,
+          sources,
+          reasons,
+          slots: proof.slots,
+        };
+      } catch (error) {
+        log.warn("teammate.rehearsal_failed", errorFields(error));
+        return {
+          outcome: "unavailable" as const,
+          code: modelErrors.codeOf(error) ?? "teammate.unavailable",
+        };
+      }
+    });
+  }
+  async confirmCopy(
+    input: Input<"confirmCopy">
+  ): ReturnType<TeammatesApi["confirmCopy"]> {
+    return await this.#run(
+      teammateInputs.confirmCopy,
+      input,
+      async (by, key) =>
+        await this.#desk(key, async (desk) => await desk.confirmCopy(by, key))
+    );
+  }
+  async copyDraft(
+    input: Input<"copyDraft">
+  ): ReturnType<TeammatesApi["copyDraft"]> {
+    return await this.#run(
+      teammateInputs.copyDraft,
+      input,
+      async (by, key) =>
+        await this.#desk(key, async (desk) => await desk.copy(by, key))
+    );
+  }
+  async assign(input: Input<"assign">): ReturnType<TeammatesApi["assign"]> {
+    return await this.#run(
+      teammateInputs.assign,
+      input,
+      async (by, key) =>
+        await this.#desk(key, async (desk) => await desk.assign(by, key))
+    );
+  }
+  async update(input: Input<"update">): ReturnType<TeammatesApi["update"]> {
+    return await this.#run(
+      teammateInputs.update,
+      input,
+      async (by, key) =>
+        await this.#desk(key, async (desk) => await desk.update(by, key))
+    );
+  }
+  async erase(input: Input<"erase">): ReturnType<TeammatesApi["erase"]> {
+    return await this.#run(
+      teammateInputs.erase,
+      input,
+      async (by, key) =>
+        await this.#desk(key, async (desk) => await desk.erase(by, key))
+    );
+  }
+  async eraseContact(
+    input: Input<"eraseContact">
+  ): ReturnType<TeammatesApi["eraseContact"]> {
+    return await this.#run(
+      teammateInputs.eraseContact,
+      input,
+      async (by, key) =>
+        await this.#desk(
+          key,
+          async (desk) => await desk.erase(by, key, key.address)
+        )
+    );
+  }
+  async playbook(
+    input: Input<"playbook">
+  ): ReturnType<TeammatesApi["playbook"]> {
+    return await this.#run(
+      teammateInputs.playbook,
+      input,
+      async (by, key) =>
+        await this.#desk(
+          key,
+          async (desk) => await desk.playbook(by.userId, key)
+        )
+    );
+  }
+  async savePlaybook(
+    input: Input<"savePlaybook">
+  ): ReturnType<TeammatesApi["savePlaybook"]> {
+    return await this.#run(
+      teammateInputs.savePlaybook,
+      input,
+      async (by, key) =>
+        await this.#desk(key, async (desk) => await desk.savePlaybook(by, key))
+    );
+  }
+  async draft(input: Input<"draft">): ReturnType<TeammatesApi["draft"]> {
+    return await this.#run(
+      teammateInputs.draft,
+      input,
+      async (by, key) =>
+        await this.#desk(key, async (desk) => await desk.draft(by.userId, key))
+    );
+  }
+  async threads(input: Input<"threads">): ReturnType<TeammatesApi["threads"]> {
+    return await this.#run(
+      teammateInputs.threads,
+      input,
+      async (by, key) =>
+        await this.#desk(
+          key,
+          async (desk) => await desk.threads(by.userId, key)
+        )
+    );
+  }
+  async redraft(input: Input<"redraft">): ReturnType<TeammatesApi["redraft"]> {
+    return await this.#run(
+      teammateInputs.redraft,
+      input,
+      async (by, key) =>
+        await this.#desk(
+          key,
+          async (desk) => await desk.decide(by, key, "redraft")
+        )
+    );
+  }
+  async dismissDraft(
+    input: Input<"dismissDraft">
+  ): ReturnType<TeammatesApi["dismissDraft"]> {
+    return await this.#run(
+      teammateInputs.dismissDraft,
+      input,
+      async (by, key) =>
+        await this.#desk(
+          key,
+          async (desk) => await desk.decide(by, key, "dismiss")
+        )
+    );
+  }
+
+  async finishDraft(
+    input: Input<"finishDraft">
+  ): ReturnType<TeammatesApi["finishDraft"]> {
+    return await this.#run(
+      teammateInputs.finishDraft,
+      input,
+      async (by, key) =>
+        await this.#desk(
+          key,
+          async (desk) => await desk.decide(by, key, "finish")
+        )
+    );
+  }
+  async undoDraft(
+    input: Input<"undoDraft">
+  ): ReturnType<TeammatesApi["undoDraft"]> {
+    return await this.#run(
+      teammateInputs.undoDraft,
+      input,
+      async (by, key) =>
+        await this.#desk(
+          key,
+          async (desk) => await desk.decide(by, key, "undo")
+        )
+    );
+  }
+  async requests(
+    input: Input<"requests">
+  ): ReturnType<TeammatesApi["requests"]> {
+    return await this.#run(teammateInputs.requests, input, async (by, key) => {
+      const { requestsOf } = await import("./teammate-lists.ts");
+      const requests = await requestsOf(this.#env, by.userId, key);
+      await rightsOf(this.#env, by.userId);
+      return requests;
+    });
+  }
+}

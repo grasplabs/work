@@ -686,10 +686,13 @@ const alarmRetryMs = 30_000;
 
 /**
  * Whom a cascade job's events name: the person its commit was made for,
- * one of Grasp's staff named so, as the commit's `actor` named them.
+ * one of Grasp's staff named so, as the commit's `actor` named them. A
+ * teammate acts in its own name, never its owner's, who did nothing.
  */
 const cascadeActorOf = (principal: string, actor: AuditActor): AuditActor =>
-  actorOf({ userId: principal, staff: actor.type === "staff" });
+  actor.type === "teammate"
+    ? actor
+    : actorOf({ userId: principal, staff: actor.type === "staff" });
 
 /** A stored intent, or undefined if it no longer reads as one. */
 const intentOf = (stored: string) => {

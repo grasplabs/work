@@ -1317,7 +1317,30 @@ export default class Connect
       });
       throw error;
     }
-    return await this.#carryOutAudited(call, claims);
+    if (claims.authority.mode !== "teammate") {
+      return await this.#carryOutAudited(call, claims);
+    }
+    if (
+      call.attachments !== undefined ||
+      call.stamp !== undefined ||
+      call.typedAddresses !== undefined
+    ) {
+      await auditFailure(this.env, {
+        call: statedOf(call),
+        claims,
+        outcome: "refused",
+        reason: "connect.invalid",
+      });
+      throw connectErrors.create("connect.invalid");
+    }
+    const { busyProjection } = await import("./teammate-calendar.ts");
+    const result = await this.#carryOutAudited(call, claims);
+    try {
+      return busyProjection(call.action, result);
+    } catch {
+      // The provider's answer may hold what a calendar says: never in an error.
+      throw connectErrors.create("connect.invalid");
+    }
   }
 
   /**

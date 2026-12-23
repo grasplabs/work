@@ -1189,17 +1189,13 @@ export const LogRecords = ({
       </div>
     );
   }
-  // A missing name is not evidence of deletion.
-  const deletedTeammates = new Set<string>();
-  for (const { event, verified } of records) {
-    if (
-      verified &&
-      event?.action === "teammate.erased" &&
-      event.target?.type === "teammate"
-    ) {
-      deletedTeammates.add(event.target.id);
-    }
-  }
+  const deletedTeammates = new Set(
+    records.flatMap(({ event, teammateDeleted }) =>
+      teammateDeleted === true && event?.actor.type === "teammate"
+        ? [event.actor.teammateId]
+        : []
+    )
+  );
   const actors = { ...directory, deletedTeammates };
   const eventColumns = columns({
     directory: actors,

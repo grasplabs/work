@@ -1,0 +1,396 @@
+import { z } from "zod";
+
+import { chatFileMaxBytes, chatFilesPerQuestionMax } from "./chat.ts";
+import { defineErrorFamily } from "./errors.ts";
+import { connectionIdSchema, identifierSchema } from "./ids.ts";
+
+export const teammateErrors = defineErrorFamily({
+  "teammate.copied_by_other":
+    "This reply was copied again. Check which copy to send before continuing.",
+  "teammate.not_copied": "Copy this version before marking it done.",
+  "teammate.member_contact":
+    "This address belongs to a Grasp user. Only outside contacts can be erased here.",
+  "teammate.no_owner": "This teammate has no owner. Choose one first.",
+  "teammate.file_limit":
+    "These files are too long together. Use fewer or shorter ones.",
+  "teammate.excluded":
+    "This customer’s data was removed here. Ask another teammate.",
+  "teammate.invalid": "Something in this isn’t right. Check it and try again.",
+  "teammate.not_found": "This isn’t here any more. Go back to Teammates.",
+  "teammate.forbidden": "You can’t do that with this teammate.",
+  "teammate.conflict": "This changed in the meantime. Load the page again.",
+  "teammate.paused": "This teammate is paused. Wake it up first.",
+  "teammate.outside_off":
+    "This teammate may not write to people outside the company.",
+  "teammate.changed":
+    "Something changed since this was written. Redraft it first.",
+  "teammate.unavailable": "This didn’t work just now. Try again.",
+});
+export const teammateText = (max: number, body = false) =>
+  z
+    .string()
+    .refine(
+      (value) =>
+        value.isWellFormed() &&
+        !/[\p{Zl}\p{Zp}]/u.test(value) &&
+        (body || !/[\p{Cc}]/u.test(value))
+    )
+    .transform((value) =>
+      value
+        .replaceAll(/\p{Bidi_Control}/gu, "")
+        .replaceAll("\r\n", "\n")
+        .trim()
+    )
+    .refine(
+      (value) =>
+        value.length > 0 &&
+        Array.from(value, (point) => point).length <= max &&
+        !/\p{Cc}/u.test(value.replaceAll("\t", "").replaceAll("\n", ""))
+    );
+const id = (prefix: string) =>
+  identifierSchema.refine(
+    (value) =>
+      value.startsWith(prefix) &&
+      value === value.toLowerCase() &&
+      z.uuidv4().safeParse(value.slice(prefix.length)).success
+  );
+export const teammateIdSchema = id("tm_").brand<"TeammateId">();
+const draftId = id("tmdraft_");
+const name = teammateText(60);
+const role = teammateText(120);
+const subject = teammateText(255);
+const playbook = teammateText(20_000, true);
+const task = teammateText(4000, true);
+const email = z.email().max(254).toLowerCase();
+const hue = z.enum([
+  "espresso",
+  "coral",
+  "tangerine",
+  "amber",
+  "leaf",
+  "mint",
+  "cobalt",
+  "violet",
+  "rose",
+  "slate",
+]);
+const shape = z.enum([
+  "orb",
+  "oval",
+  "squircle",
+  "pill",
+  "triangle",
+  "hex",
+  "cloud",
+  "drop",
+]);
+const starter = z.enum(["answers", "quotes", "demos"]);
+const outsideMail = z.enum(["review", "off"]);
+const profile = z.strictObject({ name, role, hue, shape, outsideMail });
+const setup = profile.extend({ starter, playbook });
+const sample = z.strictObject({ to: email, subject, message: task });
+const generation = z.int().positive();
+const key = z.strictObject({ teammateId: teammateIdSchema, generation });
+const page = z.strictObject({
+  cursor: z.string().max(4096).optional(),
+  limit: z.int().min(1).max(100).optional(),
+});
+const decision = key.extend({ draftId, revision: generation });
+const copy = decision.extend({ seenCopy: z.iso.datetime().nullable() });
+const file = z.strictObject({
+  name: teammateText(255).pipe(
+    z.string().regex(/\.(?:pdf|docx|txt|md|csv)$/iu)
+  ),
+  bytes: z.instanceof(Uint8Array),
+});
+export const referenceBytes = chatFileMaxBytes;
+const files = z
+  .array(file)
+  .max(chatFilesPerQuestionMax)
+  .refine(
+    (items) =>
+      items.reduce((sum, item) => sum + item.bytes.byteLength, 0) <=
+      referenceBytes
+  );
+const person = identifierSchema;
+export const teammateInputs = {
+  list: page.extend({
+    view: z.enum(["directory", "mine"]),
+    query: z.string().max(255).optional(),
+    ownerId: person.optional(),
+  }),
+  people: page.extend({ query: z.string().max(255).optional() }),
+  get: key.pick({ teammateId: true }),
+  create: setup.extend({
+    key: z.uuidv4(),
+    ownerId: person.optional(),
+    backupId: person.optional(),
+  }),
+  rehearse: z.union([
+    z.strictObject({ setup, sample }),
+    key.extend({ bookVersion: generation, sample }),
+  ]),
+  update: z.union([
+    key.extend({ profile }),
+    key.extend({ backupId: person.nullable() }),
+    key.extend({ ownerId: person }),
+    key.extend({ state: z.enum(["active", "paused"]) }),
+  ]),
+  erase: key,
+  calendarOptions: key.extend(page.shape),
+  calendar: z.union([
+    key.extend({ share: connectionIdSchema }),
+    key.extend({ include: connectionIdSchema }),
+    key.extend({ remove: connectionIdSchema }),
+    key.extend({ revoke: connectionIdSchema }),
+  ]),
+  eraseContact: key.extend({ address: email }),
+  playbook: key.extend(page.shape),
+  savePlaybook: key.extend({ version: generation, body: playbook }),
+  assign: key.extend({
+    to: email,
+    subject,
+    task,
+    files,
+    suggestTimes: z.boolean(),
+    key: z.uuidv4(),
+  }),
+  requests: page,
+  threads: key.extend({
+    ...page.shape,
+    state: z.enum(["open", "closed"]).optional(),
+  }),
+  draft: key.extend({
+    draftId,
+    /**
+     * With no text of its files (an empty `excerpt`), as much as 256 KB:
+     * for a look at whether it changed since it was read whole.
+     */
+    namesOnly: z.boolean().optional(),
+  }),
+  dismissDraft: decision,
+  redraft: decision.extend({
+    instruction: teammateText(1000, true).optional(),
+    files: files.optional(),
+    // Zero-based among this revision's references, before appending files.
+    removeFiles: z
+      .array(z.int().nonnegative())
+      .max(chatFilesPerQuestionMax)
+      .refine((indexes) => new Set(indexes).size === indexes.length)
+      .optional(),
+  }),
+  finishDraft: copy,
+  undoDraft: decision,
+  confirmCopy: copy.extend({ edited: z.boolean() }),
+  copyDraft: copy.extend({ body: playbook }),
+};
+export type Input<K extends keyof typeof teammateInputs> = z.output<
+  (typeof teammateInputs)[K]
+>;
+export type Setup = z.infer<typeof setup>;
+export type Starter = Setup["starter"];
+export type Shape = Setup["shape"];
+export type Hue = Setup["hue"];
+export type Sample = z.infer<typeof sample>;
+export type Key = z.infer<typeof key>;
+export type Decision = z.infer<typeof decision>;
+export type Public = Omit<Setup, "playbook" | "outsideMail"> &
+  Pick<Key, "teammateId"> & {
+    ownerId: string | null;
+    ownerName: string | null;
+    offersTimes: boolean;
+    state: "active" | "paused";
+  };
+export type Profile = Public &
+  Key & {
+    rights: (keyof typeof teammateInputs)[];
+    calendar: "none" | "active" | null;
+    management: {
+      backupName: string | null;
+      backupId: string | null;
+      outsideMail: Setup["outsideMail"];
+    } | null;
+  };
+export interface Slot {
+  start: string;
+  end: string;
+  zone: string;
+}
+export interface Preview {
+  name: string | null;
+  index: number;
+  kind: "passage" | "memory" | "reference";
+  excerpt: string;
+  cited: boolean;
+}
+/**
+ * Why a reviewer has to look at a draft.
+ * changed: what it was written from says something else now.
+ * withdrawn: whoever asks may not read what it was written from now, so its
+ * text isn't shown to them. erased: that is gone for good, or its owner is,
+ * and the text went with it.
+ */
+export type Reason =
+  | "changed"
+  | "withdrawn"
+  | "erased"
+  | "availability"
+  | "conflict"
+  | "missing"
+  | "outside"
+  | "internal";
+export type RehearsalResult =
+  | {
+      outcome: "written";
+      sample: Sample;
+      body: string;
+      sources: Preview[];
+      slots: Slot[];
+      reasons: Reason[];
+    }
+  | { outcome: "unavailable"; code: string };
+interface Person {
+  userId: string;
+  name: string;
+}
+export type Request = Pick<
+  Public,
+  "teammateId" | "name" | "hue" | "shape" | "starter"
+> & {
+  id: string;
+  to: string;
+  subject: string;
+  at: string;
+  state: "writing" | "checking" | "done" | "dismissed" | "failed";
+  checker: Person | null;
+};
+export type Card = Decision & {
+  requester: Person | null;
+  requestedAt: string;
+  copied: { by: Person; at: string; edited: boolean } | null;
+  settled: { by: Person | null; at: string } | null;
+  /** What each words of the request were priced as, and the row of which file (as in removeFiles) gave the price. */
+  lines: {
+    asked: string;
+    item: string;
+    quantity: number;
+    file: number;
+    row: string;
+  }[];
+  /** What a reviewer has to settle before a quote has a total, with the rows it is about. */
+  questions: {
+    asked: string;
+    /**
+     * unread: words or a number of the request not surely understood.
+     * missing: no row fits them. several: more than one does. unit: the row
+     * is for a pack, a size or a number that wasn't asked for. price: its
+     * price isn't clear. repeated: asked for twice. currency: not the
+     * currency of the other lines.
+     */
+    why:
+      | "unread"
+      | "missing"
+      | "several"
+      | "unit"
+      | "price"
+      | "repeated"
+      | "currency";
+    rows: { file: number; text: string }[];
+  }[];
+  /** Numbers of the request that were taken for no order, such as a date. */
+  uncounted: string[];
+  unmatched: string[];
+  /** Zero-based reference positions that supplied verified prices, as in removeFiles. */
+  priceFiles: number[];
+  unreadableFiles: string[];
+  threadId: string;
+  state: "writing" | "review" | "done" | "dismissed";
+  to: string | null;
+  subject: string;
+  task: string;
+  body: string | null;
+  block: string;
+  missing: string | null;
+  noReplyReason: string | null;
+  reviewReason: Reason;
+  reasons: Reason[];
+  failure: "writing" | "prices" | null;
+  /** Why it couldn't be written, where the AI model said so: a code of `modelErrors`. */
+  failureCode: string | null;
+  sources: Preview[];
+  slots: Slot[];
+  /** Last day checked for suggestions, inclusive, in the company time zone. */
+  timesUntil: string | null;
+  actions: (
+    | "redraft"
+    | "dismissDraft"
+    | "copyDraft"
+    | "finishDraft"
+    | "undoDraft"
+  )[];
+  updatedAt: string;
+};
+export interface List<T> {
+  items: T[];
+  next: string | null;
+}
+export interface Receipt {
+  id: string;
+}
+export interface TeammatesApi {
+  calendarOptions: (input: Input<"calendarOptions">) => Promise<
+    List<{
+      connectionId: string;
+      label: string;
+      status: "available" | "requested" | "active";
+    }>
+  >;
+  calendar: (input: Input<"calendar">) => Promise<Profile>;
+  capabilities: () => Promise<{ available: boolean; canCreate: boolean }>;
+  list: (input: Input<"list">) => Promise<List<Public>>;
+  people: (input: Input<"people">) => Promise<
+    List<{
+      userId: string;
+      name: string;
+      teamNames: string[];
+      email: string | null;
+    }>
+  >;
+  get: (input: Input<"get">) => Promise<Profile>;
+  create: (input: Input<"create">) => Promise<Profile>;
+  rehearse: (input: Input<"rehearse">) => Promise<RehearsalResult>;
+  update: (input: Input<"update">) => Promise<Profile>;
+  erase: (input: Key) => Promise<Receipt>;
+  eraseContact: (input: Input<"eraseContact">) => Promise<Receipt>;
+  playbook: (
+    input: Input<"playbook">
+  ) => Promise<List<{ version: number; body: string; createdAt: string }>>;
+  savePlaybook: (input: Input<"savePlaybook">) => Promise<{ version: number }>;
+  assign: (
+    input: Input<"assign">
+  ) => Promise<Receipt & { draftId: string | null; existing: boolean }>;
+  requests: (input: Input<"requests">) => Promise<List<Request>>;
+  threads: (input: Input<"threads">) => Promise<
+    List<{
+      state: Card["state"];
+      failure: Card["failure"];
+      requester: Card["requester"];
+      copied: Card["copied"];
+      threadId: string;
+      subject: string;
+      contact: string | null;
+      draftId: string;
+      updatedAt: string;
+    }>
+  >;
+  draft: (input: Input<"draft">) => Promise<Card>;
+  dismissDraft: (input: Decision) => Promise<Card>;
+  finishDraft: (input: Input<"finishDraft">) => Promise<Card>;
+  undoDraft: (input: Decision) => Promise<Card>;
+  redraft: (input: Input<"redraft">) => Promise<Card>;
+  confirmCopy: (input: Input<"confirmCopy">) => Promise<Card>;
+  /** Confirm the clipboard write with the receipt returned here, even for your own copies. */
+  copyDraft: (
+    input: Input<"copyDraft">
+  ) => Promise<{ text: string; seenCopy: string | null }>;
+}

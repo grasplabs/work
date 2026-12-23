@@ -532,6 +532,21 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "directory.other_tenant": msg`This isn't the directory your company signs in to Grasp with. Connect that one instead.`,
   "directory.too_large": msg`Your company directory has more people than Grasp can read at once. Contact Grasp support.`,
   "directory.not_admin": msg`The account used to connect the directory isn't allowed to read it. Connect it again with a Google Workspace admin account.`,
+  "teammate.copied_by_other": msg`This reply was copied again. Check which copy to send before continuing.`,
+  "teammate.not_copied": msg`Copy this version before marking it done.`,
+  "teammate.file_limit": msg`These files are too long together. Use fewer or shorter ones.`,
+  "teammate.excluded": msg`This customer’s data was removed here. Ask another teammate.`,
+  "teammate.invalid": msg`Something in this isn’t right. Check it and try again.`,
+  "teammate.not_found": msg`This isn’t here any more. Go back to Teammates.`,
+  "teammate.forbidden": msg`You can’t do that with this teammate.`,
+  "teammate.conflict": msg`This changed in the meantime. Load the page again.`,
+  "teammate.paused": msg`This teammate is paused. Wake it up first.`,
+  "teammate.member_contact": msg`This address belongs to a Grasp user. Only outside contacts can be erased here.`,
+  "teammate.no_owner": msg`This teammate has no owner. Choose one first.`,
+  "teammate.outside_off": msg`This teammate may not write to people outside the company.`,
+  "teammate.changed": msg`Something changed since this was written. Redraft it first.`,
+  "teammate.unavailable": msg`This didn’t work just now. Try again.`,
+  "org_settings.member_teammates_invalid": msg`Check the highlighted details and try again.`,
   "org_settings.billing_invalid": msg`Check the billing details: a valid email, the company name on one line, an address of up to 500 characters and an EU VAT number.`,
   "organization.name_invalid": msg`Enter a company name of up to 80 characters, on one line.`,
   "organization.time_zone_invalid": msg`That isn't a time zone Grasp knows.`,
@@ -700,6 +715,14 @@ export const errorMessage = (
   reader: Reader = "any"
 ): string => {
   const code = codeOf(error);
+  if (code === "teammate.file_limit") {
+    const name = fieldOf(fieldOf(error, "details"), "name");
+    if (typeof name === "string") {
+      return i18n._(
+        msg`With ${name} these files are too long together. Leave it out or use a shorter one.`
+      );
+    }
+  }
   if (code === "data.store_bound") {
     const details = fieldOf(error, "details");
     const version = fieldOf(details, "version");
