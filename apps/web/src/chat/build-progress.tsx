@@ -37,6 +37,8 @@ export interface ThreadBuild {
   effort: ModelEffort | undefined;
   /** Takes the person to the box, to say what to change about the plan. */
   onChangePlan: () => void;
+  /** Opens a new App's plan full size, on the New app page. */
+  onReview: () => void;
 }
 
 /** How many times the window came back to the page: when what was connected meanwhile is read again. */
@@ -72,6 +74,23 @@ const homeOf = (
     : { kind, id };
 };
 
+/**
+ * The connections `plan` needs and the person lacks, read again as the
+ * window comes back; none known until they are read.
+ */
+export const useUnmetNeeds = (
+  plan: ChatPlanned
+): ChatPlanNeed[] | undefined => {
+  const needs = plan.parts.some(({ needs: some = [] }) => some.length > 0);
+  const returns = useReturns();
+  const read = useCoreRead(
+    `${plan.callId}/${returns}`,
+    async (session) => (needs ? await session.connections.list() : []),
+    plan.callId
+  );
+  return read?.state === "ready" ? unmetNeeds(plan, read.data) : undefined;
+};
+
 /** Build it and Change plan, Build it off while a connection is missing. */
 const usePlanActions = ({
   chatId,
@@ -104,13 +123,14 @@ const usePlanActions = ({
   if (build === undefined) {
     return null;
   }
-  const { model, effort, onChangePlan } = build;
+  const { model, effort, onChangePlan, onReview } = build;
   return {
     busy,
     disabled: !ready || busy || model === undefined,
     reason: unmet.length === 0 ? undefined : t`Connect ${missing} first`,
     failure,
     onChangePlan,
+    onReview,
     onBuild: async () => {
       if (!ready || busy || model === undefined) {
         return;
@@ -158,15 +178,7 @@ export const ThreadPlan = ({
       ? []
       : [{ kind, id }];
   });
-  const needs = plan.parts.some(({ needs: some = [] }) => some.length > 0);
-  const returns = useReturns();
-  const read = useCoreRead(
-    `${plan.callId}/${returns}`,
-    async (session) => (needs ? await session.connections.list() : []),
-    plan.callId
-  );
-  const unmet =
-    read?.state === "ready" ? unmetNeeds(plan, read.data) : undefined;
+  const unmet = useUnmetNeeds(plan);
   const actions = usePlanActions({
     build: waiting ? build : undefined,
     chatId,

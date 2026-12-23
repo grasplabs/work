@@ -35,7 +35,7 @@ const reply = (
 });
 
 describe("the card that waits for the person", () => {
-  it("is the latest reply's, never an earlier one, none once something was said, and none while the chat works", () => {
+  it("is the latest reply's, never an earlier one, none once something was said, none while the chat works, and none the tool refused", () => {
     const planAgain = [
       reply(1, { planned: { ...plan, callId: "call-first" } }),
       said(2),
@@ -46,11 +46,26 @@ describe("the card that waits for the person", () => {
       plan: pendingCard([reply(1, { planned: plan })], false),
       saidSince: pendingCard([reply(1, { planned: plan }), said(2)], false),
       running: pendingCard(planAgain, true),
+      refused: pendingCard(
+        [
+          reply(1, { planned: plan }),
+          {
+            id: 2,
+            role: "result",
+            callId: plan.callId,
+            text: "Propose again within its parameters.",
+            failed: true,
+            at,
+          },
+        ],
+        false
+      ),
     }).toStrictEqual({
       latest: { kind: "planned", callId: "call-plan" },
       plan: { kind: "planned", callId: "call-plan" },
       saidSince: undefined,
       running: undefined,
+      refused: undefined,
     });
   });
 });

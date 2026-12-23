@@ -1,16 +1,25 @@
-import type { ChatAppPlanned, ChatMessage } from "@grasp-os/shared/chat";
+import type {
+  ChatAppPlanned,
+  ChatMessage,
+  ChatPlanned,
+} from "@grasp-os/shared/chat";
 import { useSyncExternalStore } from "react";
 
 import type { ChatSlot } from "./active-chat.ts";
+import { isRefused } from "./asked-questions-data.ts";
+import { closeChat, expandChat, openChat } from "./chat-layout.ts";
 
-// Plan mode in an App's chat (`ChatBinding.mode`): the agent reads the App
+// An App's plan, before it is built or changed. For a new one the agent
+// proposes it whole (`proposePlan`), and it opens by itself full size on
+// the New app page (apps/new-app-workspace.tsx). For one that exists, Plan
+// mode in an App's chat (`ChatBinding.mode`): the agent reads the App
 // and writes a plan (`writeAppPlan`), and changes nothing until the person
 // approves it. Core keeps the chat's mode and where its plan stands, the
 // same in every tab; before there is a chat about the App, the person's
 // choice for the question that starts it is the tab's (its slot,
-// active-chat.ts). The plan shows as a card in the chat (app-plan-card.tsx)
-// and full size over the App's preview (apps/app-plan-view.tsx), open while
-// the person reviews it.
+// active-chat.ts). Either shows as a card in the chat (plan-card.tsx,
+// app-plan-card.tsx) and full size over its page (apps/app-plan-view.tsx),
+// open while the person reviews it, by the slot of its page's chat.
 
 const listeners = new Set<() => void>();
 
@@ -30,8 +39,8 @@ const subscribe = (listener: () => void): (() => void) => {
 /** The person's choice of Plan mode for a chat not started yet, by its slot. */
 const choices = new Map<ChatSlot, boolean>();
 
-/** The Apps whose plan is open over their preview. */
-const reviewing = new Set<string>();
+/** The slots whose chat's plan is open full size over its page. */
+const reviewing = new Set<ChatSlot>();
 
 /** Turns Plan mode on or off for the question that starts `slot`'s chat. */
 export const choosePlanMode = (slot: ChatSlot, on: boolean): void => {
@@ -53,28 +62,72 @@ export const forgetPlans = (): void => {
   notify();
 };
 
-/** Opens App `appId`'s plan over its preview. */
-export const openPlan = (appId: string): void => {
-  if (reviewing.has(appId)) {
-    return;
+/**
+ * Opens the plan of `slot`'s chat full size over its page, that chat open
+ * beside it, never over it full screen: it is where the plan is approved.
+ * Without room beside it (`roomBeside`), as on a phone, the chat makes way.
+ */
+export const openPlan = (slot: ChatSlot, roomBeside: boolean): void => {
+  if (roomBeside) {
+    openChat();
+    expandChat(false);
+  } else {
+    closeChat();
   }
-  reviewing.add(appId);
-  notify();
-};
-
-/** Closes App `appId`'s plan: its preview shows again. */
-export const closePlan = (appId: string): void => {
-  if (reviewing.delete(appId)) {
+  if (!reviewing.has(slot)) {
+    reviewing.add(slot);
     notify();
   }
 };
 
-/** Whether App `appId`'s plan is open over its preview. */
-export const usePlanOpen = (appId: string | undefined): boolean =>
+/** Closes the plan of `slot`'s chat: its page shows again. */
+export const closePlan = (slot: ChatSlot): void => {
+  if (reviewing.delete(slot)) {
+    notify();
+  }
+};
+
+/** Whether the plan of `slot`'s chat is open full size. */
+export const usePlanOpen = (slot: ChatSlot | undefined): boolean =>
   useSyncExternalStore(
     subscribe,
-    () => appId !== undefined && reviewing.has(appId)
+    () => slot !== undefined && reviewing.has(slot)
   );
+
+/** The plan `reply` proposed (`proposePlan`): none when the tool refused the call. */
+export const plannedOf = (
+  reply: ChatMessage | undefined,
+  messages: readonly ChatMessage[]
+): ChatPlanned | undefined =>
+  reply?.role !== "assistant" ||
+  reply.planned === undefined ||
+  isRefused(reply.planned.callId, messages)
+    ? undefined
+    : reply.planned;
+
+/** A plan of a new App with its words in Markdown, to review full size. */
+export type NewAppPlan = ChatPlanned & { markdown: string };
+
+/**
+ * The newest plan the chat proposed, while it is a new App's to review full
+ * size: none once it was built, nor for one without Markdown, a workflow's
+ * alone or one from before plans had it, whose card says it all.
+ */
+export const newAppPlanIn = (
+  messages: readonly ChatMessage[]
+): NewAppPlan | undefined => {
+  for (const message of messages.toReversed()) {
+    if (message.role === "user" && message.built !== undefined) {
+      return undefined;
+    }
+    const plan = plannedOf(message, messages);
+    if (plan !== undefined) {
+      const { markdown } = plan;
+      return markdown === undefined ? undefined : { ...plan, markdown };
+    }
+  }
+  return undefined;
+};
 
 /** The newest plan in the chat, as its agent last wrote it. */
 export const latestPlanIn = (

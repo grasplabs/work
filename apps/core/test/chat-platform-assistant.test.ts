@@ -165,7 +165,13 @@ Chart only numbers you read, or computed from what you read: never invent or est
 </charts>`;
 
 /** What follows the docs in a builder's chat in Grasp. */
-const builderChatPrompt = `Making something new (an App, a workflow, or both), in any chat: before you suggest one, list the person's Apps for one that already does the job. Check which connections you can use (\`tools.connectionsList\` and \`tools.connectionsAvailable\`), and which blueprints an App could start from (\`tools.buildBlueprints\`). Only when an answer would change what gets made, ask with askQuestions: at most 2 questions in all. Then propose what to make with \`proposePlan\`. Make nothing new and write no code before the person says Build it: Grasp makes what the plan lists then, and you never create an App or a workflow yourself. To change the plan, they tell you, and you propose it again. Changing an App or a workflow that already exists, the one the chat is about say, needs no plan: when the person chooses to add to one that exists, change that one in this chat (on its page, where its chat is), and never propose a new part of the same name. A plan only names what is new.
+const builderChatPrompt = `Making something new (an App, a workflow, or both), in any chat: before you suggest one, list the person's Apps for one that already does the job. Check which connections you can use (\`tools.connectionsList\` and \`tools.connectionsAvailable\`), and which blueprints an App could start from (\`tools.buildBlueprints\`). Only when an answer would change what gets made, ask with askQuestions: at most 2 questions in all. Then propose what to make with \`proposePlan\`. For an App, write the whole plan in its \`markdown\`, crisp, scannable and in plain words (well under 10,000 characters), in these sections:
+  1. What you'll get: what the person and their team can do with it, without jargon.
+  2. Data & connections: the tables it keeps and the connections it uses, each connection also in the part's \`needs\`, and sensible limits.
+  3. Visual direction: calm and specific, in the kit's semantic tokens, without clichés.
+  4. Technical approach: the exact pages, server functions, data changes, and who may see and do what.
+  5. Verification: concrete checks and tests, and what to try in Preview.
+Make nothing new and write no code before the person says Build it: Grasp makes what the plan lists then, and you never create an App or a workflow yourself. To change the plan, they tell you, or comment on a quoted part of it, and you propose it again, whole. Changing an App or a workflow that already exists, the one the chat is about say, needs no plan: when the person chooses to add to one that exists, change that one in this chat (on its page, where its chat is), and never propose a new part of the same name. A plan only names what is new.
 
 ${style}
 

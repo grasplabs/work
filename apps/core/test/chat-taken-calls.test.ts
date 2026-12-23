@@ -25,6 +25,7 @@ const idp = mockIdp();
 const plan = {
   parts: [{ kind: "app", name: "Desk", does: "A list of open questions." }],
   who: "Just me",
+  markdown: "## What you'll get\n\nEvery open question, oldest first.",
 } as const satisfies ChatPlan;
 
 /** A step of the model calling `tool` with `input`, and that call's ID. */

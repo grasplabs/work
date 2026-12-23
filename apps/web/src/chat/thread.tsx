@@ -89,6 +89,7 @@ import { AnswerLinks } from "./answer-words.tsx";
 import { answeredOf } from "./answered.ts";
 import { AppPlanCard } from "./app-plan-card.tsx";
 import type { ThreadAppPlan } from "./app-plan-card.tsx";
+import { plannedOf } from "./app-plan.ts";
 import { askedOf } from "./asked-questions-data.ts";
 import { ThreadPlan } from "./build-progress.tsx";
 import type { ThreadBuild } from "./build-progress.tsx";
@@ -972,8 +973,27 @@ const answerRow = (
   ...(again ? { again: true as const } : {}),
 });
 
-/** `reply` without its questions. */
-const withoutAsked = ({ asked: _refused, ...reply }: Answer): Answer => reply;
+/**
+ * `message` as the thread draws it: without the questions (`askedOf`) or
+ * the plan (`plannedOf`) the tool refused, which asked and proposed
+ * nothing. Any other is the message itself, which the rows find again by it.
+ */
+const withoutRefused = (
+  message: Answer,
+  messages: readonly ChatMessage[]
+): Answer => {
+  const asked = askedOf(message, messages);
+  const planned = plannedOf(message, messages);
+  if (asked === message.asked && planned === message.planned) {
+    return message;
+  }
+  const { asked: _asked, planned: _planned, ...reply } = message;
+  return {
+    ...reply,
+    ...(asked === undefined ? {} : { asked }),
+    ...(planned === undefined ? {} : { planned }),
+  };
+};
 
 /**
  * Takes the questions a stop withdrew off the end of `rows`, where they
@@ -1071,13 +1091,7 @@ const rowsOf = (
           before?.kind === "answer" ? before.replies.at(-1)?.asked : undefined,
       });
     } else if (message.role === "assistant") {
-      // Questions the tool refused asked nothing (`askedOf`); any other
-      // reply is the message itself, which the rows find again by it.
-      const reply =
-        message.asked === undefined || askedOf(message, messages) !== undefined
-          ? message
-          : withoutAsked(message);
-      answering = addReply(rows, reply, again);
+      answering = addReply(rows, withoutRefused(message, messages), again);
       again = false;
     }
   }

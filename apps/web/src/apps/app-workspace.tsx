@@ -53,6 +53,7 @@ import type { ReactNode, Ref, RefObject } from "react";
 
 import type { PageStance } from "../chat/active-chat.ts";
 import { closePlan, usePlanOpen } from "../chat/app-plan.ts";
+import { slotOf } from "../chat/chat-subject.ts";
 import { useChatAbout, useGlobalChat } from "../chat/global-chat.tsx";
 import { ConfirmChange, useDraftChange } from "../drafts/draft-history.tsx";
 import type { Asked } from "../drafts/draft-history.tsx";
@@ -1448,12 +1449,13 @@ const Building = ({
   const { running, busy, waiting, worked, shown: chatShown } = chat;
   // The plan over the preview while the person reviews it, beside the chat
   // that wrote it, closed as they leave the App.
-  const planOpen = usePlanOpen(app.id) && chatShown;
+  const slot = slotOf({ kind: "app", id: app.id });
+  const planOpen = usePlanOpen(slot) && chatShown;
   useEffect(
     () => () => {
-      closePlan(app.id);
+      closePlan(slot);
     },
-    [app.id]
+    [slot]
   );
   // Its preview's frame stays in the page whatever view shows: it takes
   // each build.
@@ -1588,7 +1590,7 @@ const Building = ({
                   appId={app.id}
                   // Back to the preview, whichever view it opened over.
                   onBack={() => {
-                    closePlan(app.id);
+                    closePlan(slot);
                     if (view !== "preview") {
                       void navigate({
                         to: ".",

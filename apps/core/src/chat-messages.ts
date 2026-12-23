@@ -235,8 +235,10 @@ export const planNameOf = ({ parts }: ChatPlan): string | undefined =>
   (parts.find(({ kind }) => kind === "app") ?? parts[0])?.name;
 
 /**
- * The plan a response proposed (`proposePlan`), as the tool took it: its
- * first call the tool took; none when it proposed none.
+ * The plan a response proposed (`proposePlan`), as a chat keeps it: its
+ * first call that reads as one; none when it proposed none. One the tool
+ * refused all the same, an App's without its Markdown, says so in its
+ * result, as a chat may hold one from before plans had it.
  */
 const plannedOf = (message: AssistantMessage): ChatPlanned | undefined => {
   for (const part of message.content) {

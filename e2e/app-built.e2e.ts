@@ -8,12 +8,12 @@ import { toastSaying } from "./said.ts";
 import { openSideChat } from "./side-chat.ts";
 
 // An App, end to end, as a builder makes one: New app, what they
-// want to get done, Grasp's plan, Build it, and the chat building it (the
-// stack's scripted model proposes a page the team opens, then reads the
-// deployment's docs, writes the App's files and says it's ready, e2e/
-// model-scripts.ts), the builder landing in the App to try it, then
-// sharing it with someone and publishing it, its first version, which says
-// it is live. Shared with someone, they open the App and add a contact on
+// want to get done, Grasp's plan, commented on and proposed again, Build
+// it, and the chat building it (the stack's scripted model proposes a page
+// the team opens, then reads the deployment's docs, writes the App's files
+// and says it's ready, e2e/model-scripts.ts), the builder landing in the
+// App to try it, then sharing it with someone and publishing it, its first
+// version, which says it is live. Shared with someone, they open the App and add a contact on
 // its page, which the App's data shows its builder.
 
 /** A turn of the agent's, its model's calls and the tools they call. */
@@ -36,10 +36,10 @@ test.describe.configure({ retries: 0 });
 test("a builder makes an App from what they want done, shares it with their team, and someone it is shared with adds a contact its data then shows", async ({
   pageOf,
 }) => {
-  // Its longest waits, one after another: two of the agent's turns and
+  // Its longest waits, one after another: three of the agent's turns and
   // the preview's first load (30 s each) and ten builds or reads (20 s
-  // each): 290 s, before its clicks.
-  test.setTimeout(300_000);
+  // each): 320 s, before its clicks.
+  test.setTimeout(330_000);
   const { builder, user } = peopleIn("appBuilt");
   const { opener } = modelScripts.buildsApp;
   const page = await pageOf(builder);
@@ -57,12 +57,25 @@ test("a builder makes an App from what they want done, shares it with their team
     name: "Here's what Grasp will make",
   });
   await expect(plan.getByText(appPlanned)).toBeVisible(agentTurn);
-  const review = plan.getByRole("button", { name: "Review", exact: true });
-  await review.press("Enter");
-  const sheet = page.getByRole("dialog", { name: "Plan", exact: true });
-  await expect(sheet.getByText("The sales team")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(review).toBeFocused();
+  // The plan opens by itself, full size beside the chat, and again on
+  // Review after Back.
+  const canvas = page.getByRole("region", { name: "Plan", exact: true });
+  await expect(
+    canvas.getByText("The sales team", { exact: true })
+  ).toBeVisible();
+  await canvas.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(canvas).toHaveCount(0);
+  await plan.getByRole("button", { name: "Review", exact: true }).click();
+  // A comment on words picked in it: the agent proposes it again, and the
+  // plan shows it.
+  await canvas.getByText("Every contact, by name.").selectText();
+  await canvas.getByText("Every contact, by name.").dispatchEvent("pointerup");
+  const comment = page.getByRole("form", { name: "Comment on the plan" });
+  await comment.getByRole("textbox").fill("Newest first instead.");
+  await comment.getByRole("button", { name: "Send" }).click();
+  await expect(canvas.getByText("Every contact, newest first.")).toBeVisible(
+    agentTurn
+  );
   // Build it lands on the App once core made it and started the chat's
   // turn (a read from core: on a loaded stack, past the 5 s an assertion
   // waits by default), its bar naming it, while the chat beside it builds
@@ -70,7 +83,7 @@ test("a builder makes an App from what they want done, shares it with their team
   // model builds the App in about a second, so it can be gone between two
   // of the assertion's looks. Its page test proves it
   // (app-workspace.test.tsx).
-  await plan.getByRole("button", { name: "Build it" }).click();
+  await plan.last().getByRole("button", { name: "Build it" }).click(built);
   await expect(page).toHaveURL(/\/apps\/[^/?]+$/u, built);
   await expect(
     page.getByRole("heading", { level: 1, name: appPlanned })

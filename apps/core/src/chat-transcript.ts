@@ -1,5 +1,5 @@
 import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
-import { chatHistoryPage, chatPlanSchema } from "@grasp-os/shared/chat";
+import { chatHistoryPage, chatProposedPlanSchema } from "@grasp-os/shared/chat";
 import type {
   ChatChannel,
   ChatMessage,
@@ -181,7 +181,7 @@ const namedBy = (message: ShownBody): string | undefined => {
   }
   for (const part of message.content) {
     if (part.type === "toolCall" && part.name === "proposePlan") {
-      const plan = chatPlanSchema.safeParse(part.arguments);
+      const plan = chatProposedPlanSchema.safeParse(part.arguments);
       return plan.success ? planNameOf(plan.data) : undefined;
     }
   }
