@@ -386,10 +386,6 @@ msgstr "{changed, plural, one {# modification non publiée} other {# modificatio
 msgid "{chats, plural, one {You made this request in # private chat} other {You made this request in # private chats}}"
 msgstr "{chats, plural, one {Vous avez fait cette demande dans # discussion privée} other {Vous avez fait cette demande dans # discussions privées}}"
 
-#: src/agents/agent-page.tsx
-msgid "{className}, for {name}"
-msgstr "{className}, pour {name}"
-
 #: src/frame/ui-words.tsx
 msgid "{column} takes {kind}"
 msgstr "{column} accepte {kind}"
@@ -438,10 +434,6 @@ msgstr "{count, plural, one {« {name} » s’exécute après Oui comme après N
 #: src/workflows/step-inspector.tsx
 msgid "{count, plural, one {{readers} reads what it gives: deleting it leaves that step broken until it's changed.} other {{readers} read what it gives: deleting it leaves them broken until they're changed.}}"
 msgstr "{count, plural, one {{readers} lit ce qu’elle renvoie : la supprimer laisse cette étape cassée jusqu’à ce qu’elle soit modifiée.} other {{readers} lisent ce qu’elle renvoie : la supprimer les laisse cassées jusqu’à ce qu’elles soient modifiées.}}"
-
-#: src/agents/own-agents-admin.tsx
-msgid "{count, plural, one {# agent} other {# agents}}"
-msgstr "{count, plural, one {# agent} other {# agents}}"
 
 #: src/chat/chat-window.tsx
 msgid "{count, plural, one {# archived chat} other {# archived chats}}"
@@ -1546,14 +1538,6 @@ msgstr "{name} dirige l’équipe"
 msgid "{name} logo"
 msgstr "Logo {name}"
 
-#: src/agents/agent-apps-card.tsx
-msgid "{name} may use any app its kinds of work allow. Give it apps, and it uses only those."
-msgstr "{name} peut utiliser toute app que ses types de travail permettent. Donnez-lui des apps, et il n’utilisera que celles-ci."
-
-#: src/agents/agent-apps-card.tsx
-msgid "{name} may use no app: each was taken off. Give one back, or add one."
-msgstr "{name} ne peut utiliser aucune app : chacune a été retirée. Rendez-en une, ou ajoutez-en une."
-
 #: src/connections/connection-tools.tsx
 msgid "{name} offers no tools."
 msgstr "{name} ne propose aucun outil."
@@ -1569,10 +1553,6 @@ msgstr "{name} a restauré un état antérieur"
 #: src/frame/ui-words.tsx
 msgid "{name} uploaded."
 msgstr "{name} téléversé."
-
-#: src/agents/agent-apps-card.tsx
-msgid "{name} uses only these apps, as far as its kinds of work allow."
-msgstr "{name} n’utilise que ces apps, dans la mesure où ses types de travail le permettent."
 
 #: src/home/home-item-text.ts
 msgid "{name} waits for your answer"
@@ -1618,14 +1598,6 @@ msgstr "{name} : {value}, {share}"
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "{name}: {words}"
 msgstr "{name} : {words}"
-
-#: src/agents/agent-wakes.tsx
-msgid "{name}: doesn't run"
-msgstr "{name} : ne s’exécute pas"
-
-#: src/agents/agent-wakes.tsx
-msgid "{name}: runs"
-msgstr "{name} : s’exécute"
 
 #: src/drafts/publish-popover.tsx
 msgid "{named} stays live until you publish."
@@ -1698,10 +1670,6 @@ msgstr "{open, plural, one {# point encore en suspens} other {# points encore en
 #: src/home/home-greeting.tsx
 msgid "{open, plural, one {One thing is waiting for you.} other {# things are waiting for you.}}"
 msgstr "{open, plural, one {Une chose vous attend.} other {# choses vous attendent.}}"
-
-#: src/agents/tabs.tsx
-msgid "{organizationCount, plural, one {Organization, # agent} other {Organization, # agents}}"
-msgstr "{organizationCount, plural, one {Organisation, # agent} other {Organisation, # agents}}"
 
 #: src/home/home-mail-words.ts
 msgid "{others, plural, one {{name} and # more} other {{name} and # more}}"
@@ -1903,10 +1871,6 @@ msgstr "{runs, plural, one {# terminée} other {# terminées}}"
 msgid "{runs, plural, one {# of yours done} other {# of yours done}}"
 msgstr "{runs, plural, one {# des vôtres terminée} other {# des vôtres terminées}}"
 
-#: src/agents/agents-overview.tsx
-msgid "{scheduled, plural, one {# schedule} other {# schedules}}"
-msgstr "{scheduled, plural, one {# planification} other {# planifications}}"
-
 #: src/frame/ui-words.tsx
 msgid "{seconds, plural, one {Thought for # second} other {Thought for # seconds}}"
 msgstr "{seconds, plural, one {A réfléchi # seconde} other {A réfléchi # secondes}}"
@@ -1947,10 +1911,6 @@ msgstr "{shown} entrées ou plus"
 msgid "{signIn} is connected"
 msgstr "{signIn} est relié"
 
-#: src/agents/agent-documents.tsx
-msgid "{size} · Added {when}"
-msgstr "{size} · Ajouté le {when}"
-
 #: src/frame/ui-words.tsx
 msgid "{size}, uploaded"
 msgstr "{size}, téléversé"
@@ -1986,10 +1946,6 @@ msgstr "{sources, plural, one {Un travail chronophage qui pourrait être automat
 #: src/settings/ai-providers.tsx
 msgid "{spent} of {limit}"
 msgstr "{spent} sur {limit}"
-
-#: src/agents/own-agents-admin.tsx
-msgid "{spent} this month"
-msgstr "{spent} ce mois-ci"
 
 #: src/activity/audit-log.tsx
 msgid "{start} to {end}"
@@ -2389,10 +2345,6 @@ msgstr "Une modification des données existantes de l’application n’a pas pa
 msgid "A code package this App uses was found to be harmful and is now blocked. Ask Grasp in the chat to replace it."
 msgstr "Un paquet de code utilisé par cette application s’est révélé malveillant et est maintenant bloqué. Demandez à Grasp dans le chat de le remplacer."
 
-#: src/agents/new-agent-steps.tsx
-msgid "A colleague that gets work done your way."
-msgstr "Un collègue qui fait le travail à votre façon."
-
 #: src/apps/app-access-requests.tsx
 #: src/apps/draft-changes.tsx
 #: src/chat/approvals.tsx
@@ -2700,10 +2652,6 @@ msgstr "Un exemple de réponse détermine le résultat de « {step} »."
 msgid "A saved App version still needs this data. Check whether the version is on hold or was revoked."
 msgstr "Une version enregistrée de l’App utilise encore ces données. Vérifiez si elle fait l’objet d’une mesure de conservation ou si elle a été révoquée."
 
-#: src/error-words.ts
-msgid "A schedule works as the person it names: choose someone of this organization, not one of Grasp's staff."
-msgstr "Un horaire agit au nom de la personne qu’il désigne : choisissez quelqu’un de cette organisation, pas un membre de l’équipe de Grasp."
-
 #: src/brain/opportunities-page.tsx
 msgctxt "what an opportunity could become"
 msgid "A skill"
@@ -2868,7 +2816,6 @@ msgctxt "an invitation's answer"
 msgid "Accepted"
 msgstr "Acceptée"
 
-#: src/agents/agent-page.tsx
 #: src/apps/app-settings.tsx
 #: src/chat/connection-requests.tsx
 #: src/connections/connection-list.tsx
@@ -2887,10 +2834,6 @@ msgstr "Accès"
 msgctxt "who reaches a table's records"
 msgid "Access"
 msgstr "Accès"
-
-#: src/agents/agent-page.tsx
-msgid "Access & connections"
-msgstr "Accès et connexions"
 
 #: src/apps/app-settings.tsx
 msgid "Access and ownership"
@@ -2912,10 +2855,6 @@ msgstr "L'accès à {providerLabel} attend déjà une approbation."
 #: src/drafts/share-access.tsx
 msgid "Access for who you add"
 msgstr "Accès pour les personnes que vous ajoutez"
-
-#: src/agents/agent-page.tsx
-msgid "Access isn't shown"
-msgstr "L'accès n'est pas affiché"
 
 #: src/apps/access-view.tsx
 msgid "Access to {name}"
@@ -3004,8 +2943,6 @@ msgctxt "Personal AI is in use"
 msgid "Active"
 msgstr "Active"
 
-#: src/agents/agent-activity-panel.tsx
-#: src/agents/agent-page.tsx
 #: src/brain/interviews.tsx
 msgid "Activity"
 msgstr "Activité"
@@ -3037,8 +2974,6 @@ msgstr "Agit pour vous"
 msgid "Actually, let’s start now"
 msgstr "Finalement, commençons maintenant"
 
-#: src/agents/agent-apps-card.tsx
-#: src/agents/agent-wakes.tsx
 #: src/chat/composer.tsx
 #: src/drafts/share-access.tsx
 #: src/onboarding/leads-step.tsx
@@ -3073,10 +3008,6 @@ msgstr "Ajouter"
 msgctxt "adds a question to the draft in the chat's box"
 msgid "Add"
 msgstr "Ajouter"
-
-#: src/agents/agent-apps-card.tsx
-msgid "Add {appName}"
-msgstr "Ajouter {appName}"
 
 #: src/frame/ui-words.tsx
 msgid "Add {model} to favourites"
@@ -3166,10 +3097,6 @@ msgstr "Ajouter une question"
 #: src/workflows/canvas/step-summaries.ts
 msgid "Add a search question"
 msgstr "Ajouter une question de recherche"
-
-#: src/agents/agent-page.tsx
-msgid "Add a short description"
-msgstr "Ajouter une courte description"
 
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Add a step after “{name}” ({id}) that "
@@ -3533,18 +3460,10 @@ msgstr "A ajouté la clé d’un fournisseur d’IA"
 msgid "Added an integration to an App"
 msgstr "A ajouté une intégration à une application"
 
-#: src/agents/agent-apps-card.tsx
-msgid "Added by hand"
-msgstr "Ajoutée à la main"
-
 #: src/apps/app-integrations.tsx
 msgctxt "why a connector is one of an App's"
 msgid "Added by hand"
 msgstr "Ajouté à la main"
-
-#: src/agents/agent-apps-card.tsx
-msgid "Added from its instructions"
-msgstr "Ajoutée d’après ses instructions"
 
 #: src/activity/audit-words.ts
 msgid "Added records to the Brain"
@@ -3678,7 +3597,6 @@ msgstr "Après l'étape {position}, certains passent à {system} : {step}"
 #: src/activity/audit-event.tsx
 #: src/chat/chat-scope.ts
 #: src/connections/app/words.ts
-#: src/routes/_shell.agents.$agent.tsx
 msgid "Agent"
 msgstr "Agent"
 
@@ -3694,35 +3612,9 @@ msgstr "Agent {agentId}"
 msgid "Agent for {person}"
 msgstr "Agent pour {person}"
 
-#: src/agents/agent-page.tsx
-msgid "Agent name"
-msgstr "Nom de l’agent"
-
-#: src/routes/_shell.agents.$agent.tsx
-msgid "Agent not found"
-msgstr "Agent introuvable"
-
 #: src/activity/audit-log.tsx
-#: src/agents/agent-page.tsx
-#: src/agents/agents-overview.tsx
-#: src/agents/new-agent.tsx
-#: src/agents/skeletons.tsx
-#: src/agents/tabs.tsx
-#: src/chat/mentions.tsx
-#: src/frame/app-sidebar.tsx
-#: src/routes/_shell.agents.$agent.tsx
-#: src/routes/_shell.agents.index.tsx
 msgid "Agents"
 msgstr "Agents"
-
-#: src/agents/agent-empty.tsx
-#: src/agents/agents-off.tsx
-msgid "Agents don't answer in chats or Teams yet."
-msgstr "Les agents ne répondent pas encore."
-
-#: src/agents/agent-share.tsx
-msgid "Agents people made for themselves and offered to the company. Taking one on makes it the company's: it starts reaching nobody, with nothing it may do, until you say so."
-msgstr "Des agents que des personnes ont créés pour elles-mêmes et proposés à l'entreprise. Si vous en reprenez un, il appartient à l'entreprise : il ne s'adresse d'abord à personne et ne peut rien faire, jusqu'à ce que vous le décidiez."
 
 #: src/apps/resource-bindings.tsx
 #: src/apps/unbound-resources-banner.tsx
@@ -3907,10 +3799,6 @@ msgctxt "go to the Inbox to allow a trigger"
 msgid "Allow it"
 msgstr "L’autoriser"
 
-#: src/agents/own-agents-admin.tsx
-msgid "Allow personal agents"
-msgstr "Autoriser les agents personnels"
-
 #: src/settings/staff-access.tsx
 msgid "Allow support access"
 msgstr "Autoriser l’accès du support"
@@ -3961,10 +3849,6 @@ msgstr "Enregistrer aussi ma conversation (facultatif)"
 msgid "Also worked on"
 msgstr "A aussi travaillé sur"
 
-#: src/agents/new-agent-steps.tsx
-msgid "Always in your control"
-msgstr "Toujours sous votre contrôle"
-
 #: src/workflows/step-inspector.tsx
 msgid "Always runs."
 msgstr "S’exécute toujours."
@@ -3984,10 +3868,6 @@ msgstr "Va toujours vers Oui"
 #: src/routes/_shell.settings.instructions.tsx
 msgid "Always-true facts Grasp knows in every chat — products, team roles, pricing, and terminology."
 msgstr "Des faits toujours vrais que Grasp connaît dans chaque conversation : produits, rôles dans l’équipe, tarifs et terminologie."
-
-#: src/agents/agent-look.tsx
-msgid "Amber"
-msgstr "Ambre"
 
 #: src/settings/accent-settings.tsx
 msgctxt "an accent colour"
@@ -4088,10 +3968,6 @@ msgstr "une application supprimée"
 #: src/apps/app-start.tsx
 msgid "An App that… (what it shows, and for whom)"
 msgstr "Une App qui… (ce qu'elle montre, et pour qui)"
-
-#: src/agents/agent-apps-card.tsx
-msgid "An app to give {name}"
-msgstr "Une app à donner à {name}"
 
 #: src/apps/app-status.tsx
 msgid "An archived App is kept as it is and goes offline: nobody opens its pages, its triggers stop and its unfinished runs are cancelled. A builder can restore it later."
@@ -4243,10 +4119,6 @@ msgstr "Un autre administrateur a modifié son rôle en même temps. Vérifiez-l
 msgid "Another admin entered the client for this connector at the same time, so yours wasn't saved. Reload the page to see how it is now."
 msgstr "Un autre admin a saisi le client de ce connecteur au même moment, donc le vôtre n’a pas été enregistré. Rechargez la page pour voir où il en est."
 
-#: src/error-words.ts
-msgid "Another agent already has that name."
-msgstr "Un autre agent porte déjà ce nom."
-
 #: src/apps/draft-changes.tsx
 msgid "Another App"
 msgstr "Une autre App"
@@ -4323,17 +4195,9 @@ msgstr "Répondez comme le ferait {name}, avec vos propres mots. Vous pourrez re
 msgid "Answer in chat"
 msgstr "Répondre dans le chat"
 
-#: src/agents/agent-templates.ts
-msgid "Answer my team's questions from what our company knows, and say where the answer comes from."
-msgstr "Réponds aux questions de mon équipe à partir de ce que sait notre entreprise, et indique d'où vient la réponse."
-
 #: src/frame/ui-words.tsx
 msgid "Answer ready"
 msgstr "Réponse prête"
-
-#: src/agents/agent-templates.ts
-msgid "Answer team questions"
-msgstr "Répondre à l’équipe"
 
 #: src/frame/ui-words.tsx
 msgid "Answer this question to go on"
@@ -4387,10 +4251,6 @@ msgstr "Répond"
 #: src/chat/thread.tsx
 msgid "Answering with {model} instead."
 msgstr "{model} répond à la place."
-
-#: src/agents/agent-page.tsx
-msgid "Answers"
-msgstr "Répond à"
 
 #: src/workflows/test-answers.tsx
 msgid "Answers with no details"
@@ -4713,8 +4573,6 @@ msgid "Approving it replaces the team {team}'s own skill {name} for its members.
 msgstr "L'approuver remplace le skill {name} de l'équipe {team} pour ses membres."
 
 #: src/activity/audit-log.tsx
-#: src/agents/agent-apps-card.tsx
-#: src/agents/agent-page.tsx
 #: src/apps/apps-overview.tsx
 #: src/apps/new-app-workspace.tsx
 #: src/chat/mentions.tsx
@@ -4843,10 +4701,6 @@ msgstr "Article"
 msgid "As"
 msgstr "En tant que"
 
-#: src/agents/agent-activity-panel.tsx
-msgid "As {name} works on tasks, updates will appear here."
-msgstr "À mesure que {name} travaille sur des tâches, les mises à jour apparaîtront ici."
-
 #: src/activity/audit-event.tsx
 msgid "As an export holds it"
 msgstr "Tel qu’un export le contient"
@@ -4862,10 +4716,6 @@ msgstr "Tel que l’app la nomme. Si une valeur se trouve dans une autre, sépar
 #: src/apps/access-view.tsx
 msgid "As the App's code sets it"
 msgstr "Comme le code de l’App le définit"
-
-#: src/agents/agent-page.tsx
-msgid "As the company has it"
-msgstr "Comme dans l’entreprise"
 
 #: src/workflows/trigger-add.tsx
 msgid "As the other system names it. What it sends along becomes the run's starting information."
@@ -5308,7 +5158,6 @@ msgid "Awaiting approval"
 msgstr "En attente d’approbation"
 
 #: ../research/client/results.tsx
-#: src/agents/new-agent-stage.tsx
 #: src/apps/app-plan-view.tsx
 #: src/brain/back-button.tsx
 #: src/brain/brain-section.tsx
@@ -5440,10 +5289,6 @@ msgstr "Avant"
 msgctxt "note property"
 msgid "Before"
 msgstr "Avant"
-
-#: src/agents/agent-templates.ts
-msgid "Before each meeting, tell me who is coming and what is still open."
-msgstr "Avant chaque réunion, dis-moi qui vient et ce qui reste en suspens."
 
 #: src/interview/lab.tsx
 msgid "Before you continue your interview"
@@ -5721,10 +5566,6 @@ msgstr "A construit une version d’une application"
 msgid "Built approved packages"
 msgstr "A compilé des paquets approuvés"
 
-#: src/agents/new-agent-steps.tsx
-msgid "Built for real work"
-msgstr "Conçu pour le vrai travail"
-
 #: ../research/client/results.tsx
 msgid "Built only from the facts you approved, grouped by kind. It doesn’t show order, timing or cause."
 msgstr "Établie uniquement à partir des faits que vous avez approuvés, regroupés par type. Elle n’indique ni ordre, ni durée, ni cause."
@@ -5892,8 +5733,6 @@ msgid "Can’t run until an admin approves what it uses"
 msgstr "Ne peut pas s’exécuter tant qu’un administrateur n’a pas approuvé ce qu’il utilise"
 
 #: src/activity/audit-log.tsx
-#: src/agents/agent-page.tsx
-#: src/agents/agent-wakes.tsx
 #: src/apps/app-access-requests.tsx
 #: src/apps/app-data-confirmation.tsx
 #: src/apps/app-data-model.tsx
@@ -6090,15 +5929,6 @@ msgstr "Modifier dans le brouillon"
 msgid "Change it later:"
 msgstr "Modifier ensuite :"
 
-#: src/agents/new-agent-steps.tsx
-msgid "Change it, pause it or delete it anytime."
-msgstr "Modifiez-le, mettez-le en pause ou supprimez-le à tout moment."
-
-#: src/agents/agent-orb-picker.tsx
-#: src/agents/new-agent.tsx
-msgid "Change name and look"
-msgstr "Modifier le nom et l'apparence"
-
 #: src/frame/ui-words.tsx
 msgid "Change picture"
 msgstr "Changer l'image"
@@ -6147,10 +5977,6 @@ msgstr "Modifier ce que {alias} lance"
 #: src/workflows/files-and-apps.tsx
 msgid "Change who answers"
 msgstr "Modifier qui répond"
-
-#: src/error-words.ts
-msgid "Change who can use the company's first agent, and what it may do, on its own page under Access."
-msgstr "Modifiez qui peut utiliser le premier agent de l’entreprise, et ce qu’il peut faire, sur sa propre page, sous Accès."
 
 #: src/apps/app-data.tsx
 #: src/home/home-item-details.ts
@@ -6440,11 +6266,6 @@ msgstr "Modification de la définition de l’app"
 msgid "Chart type"
 msgstr "Type de graphique"
 
-#: src/agents/agent-templates.ts
-msgid "Chase unpaid invoices"
-msgstr "Relancer les factures impayées"
-
-#: src/agents/new-agent-chat.tsx
 #: src/chat/chat-edge.tsx
 #: src/chat/chat-page.tsx
 #: src/chat/chat-panel.tsx
@@ -6499,10 +6320,6 @@ msgstr "Discussions"
 #: src/settings/erasures.tsx
 msgid "Chats and drafts"
 msgstr "Chats et brouillons"
-
-#: src/agents/new-agent-steps.tsx
-msgid "Chats and meetings they were in"
-msgstr "Conversations et réunions auxquelles ils ont participé"
 
 #: src/settings/ai-providers.tsx
 msgid "Chats using Grasp AI can’t start because the monthly limit of {limit} is lower than the amount one chat request reserves. Smaller requests may still work. Contact Grasp support to raise the limit or change the model."
@@ -6579,10 +6396,6 @@ msgstr "Vérifiez la connexion, puis réessayez."
 #: src/error-words.ts
 msgid "Check the file name and format, then try again."
 msgstr "Vérifiez le nom et le format du fichier, puis réessayez."
-
-#: src/agents/agent-page.tsx
-msgid "Check the instructions."
-msgstr "Vérifiez les instructions."
 
 #: src/connections/descriptions.ts
 msgid "Check uptime, incidents, and response times"
@@ -6757,10 +6570,6 @@ msgstr "Choisissez un nom qui n’est pas encore utilisé ici."
 msgid "Choose a person or team."
 msgstr "Choisissez une personne ou une équipe."
 
-#: src/agents/agent-wakes.tsx
-msgid "Choose a person."
-msgstr "Choisissez une personne."
-
 #: src/error-words.ts
 msgid "Choose a PNG, JPEG or WebP image of up to 2 MB and 4000 pixels on each side."
 msgstr "Choisissez une image PNG, JPEG ou WebP de 2 Mo et 4000 pixels de côté au plus."
@@ -6773,15 +6582,10 @@ msgstr "Choisissez une image PNG, JPEG ou WebP."
 msgid "Choose a provider."
 msgstr "Choisissez un fournisseur."
 
-#: src/agents/agent-empty.tsx
-msgid "Choose a task or start from scratch."
-msgstr "Choisissez une tâche ou partez de zéro."
-
 #: src/settings/directory-placement.tsx
 msgid "Choose a team"
 msgstr "Choisissez une équipe"
 
-#: src/agents/agent-wakes.tsx
 #: src/workflows/schedule-fields.tsx
 msgid "Choose a time."
 msgstr "Choisissez une heure."
@@ -6794,10 +6598,6 @@ msgstr "Choisissez un webhook."
 #: src/brain/opportunity-figures.tsx
 msgid "Choose a workflow"
 msgstr "Choisissez un workflow"
-
-#: src/agents/agent-apps-card.tsx
-msgid "Choose an app"
-msgstr "Choisir une app"
 
 #: src/onboarding/sources-step.tsx
 msgid "Choose an app again"
@@ -6906,10 +6706,6 @@ msgstr "Choisissez quand il s’exécute."
 msgid "Choose which account to disconnect."
 msgstr "Choisissez le compte à déconnecter."
 
-#: src/agents/agents-overview.tsx
-msgid "Choose who can use the agent."
-msgstr "Choisissez qui peut utiliser l’agent."
-
 #: src/workflows/people-field.tsx
 msgid "Choose who decides"
 msgstr "Choisir qui décide"
@@ -6958,10 +6754,6 @@ msgstr "Choisi pour chaque connexion"
 #: src/settings/stephen-audience.tsx
 msgid "Chosen teams"
 msgstr "Équipes choisies"
-
-#: src/agents/agent-look.tsx
-msgid "Clay"
-msgstr "Argile"
 
 #: src/brain/sources-page.tsx
 msgid "Clear"
@@ -7027,7 +6819,6 @@ msgstr "Secret client"
 msgid "Clock in, request time off, and look up colleagues"
 msgstr "Pointer, demander des congés et trouver des collègues"
 
-#: src/agents/new-agent-stage.tsx
 #: src/brain/forget.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/mention-panel.tsx
@@ -7064,10 +6855,6 @@ msgstr "Fermer"
 #: src/frame/ui-words.tsx
 msgid "Close {name}"
 msgstr "Fermer {name}"
-
-#: src/agents/agent-activity-panel.tsx
-msgid "Close activity"
-msgstr "Fermer l’activité"
 
 #: src/brain/gap-actions.tsx
 msgid "Close it"
@@ -7139,8 +6926,6 @@ msgstr "Tout réduire"
 msgid "Colleagues talked"
 msgstr "Collègues ayant parlé"
 
-#: src/agents/agent-look.tsx
-#: src/agents/agent-orb-picker.tsx
 #: src/frame/ui-words.tsx
 msgid "Colours"
 msgstr "Couleurs"
@@ -7219,10 +7004,6 @@ msgstr "Faits sur l’entreprise"
 #: src/brain/brain-overview.tsx
 msgid "Company Knowledge"
 msgstr "Base de connaissances"
-
-#: src/agents/new-agent-steps.tsx
-msgid "Company records, once confirmed"
-msgstr "Données de l'entreprise, après confirmation"
 
 #: src/connections/connector-information.tsx
 msgid "Company-wide, connected by an admin"
@@ -7338,8 +7119,6 @@ msgstr "Confirmé par vous"
 msgid "Confirmed. Carry on."
 msgstr "Confirmé. Continue."
 
-#: src/agents/agent-apps-card.tsx
-#: src/agents/new-agent-steps.tsx
 #: src/apps/resource-bindings.tsx
 #: src/chat/connector-proposal-card.tsx
 #: src/chat/plan-card.tsx
@@ -7378,10 +7157,6 @@ msgstr "Connecter {account}"
 msgid "Connect {app}"
 msgstr "Connecter {app}"
 
-#: src/agents/agent-apps-card.tsx
-msgid "Connect {appName}"
-msgstr "Connecter {appName}"
-
 #: src/connections/app/stephen-perch.tsx
 msgid "Connect {connector} to use this skill."
 msgstr "Connectez {connector} pour utiliser ce skill."
@@ -7390,7 +7165,6 @@ msgstr "Connectez {connector} pour utiliser ce skill."
 msgid "Connect {missing} first"
 msgstr "Connectez d’abord {missing}"
 
-#: src/agents/new-agent-steps.tsx
 #: src/chat/connector-proposal-card.tsx
 #: src/home/home-preferences-parts.tsx
 #: src/onboarding/ai-choice.tsx
@@ -7415,10 +7189,6 @@ msgstr "Reconnecter {signIn}"
 #: src/brain/opportunities-page.tsx
 msgid "Connect {systems} first."
 msgstr "Connectez d’abord {systems}."
-
-#: src/agents/agent-status.tsx
-msgid "Connect a provider"
-msgstr "Connecter un fournisseur"
 
 #: src/connections/app/words.ts
 #: src/onboarding/place-picker.tsx
@@ -7502,10 +7272,6 @@ msgstr "Connecter le Brain"
 msgid "Connect this before this app can use it."
 msgstr "Connectez ceci avant que cette app puisse l'utiliser."
 
-#: src/agents/new-agent-steps.tsx
-msgid "Connect your apps anytime in Connectors."
-msgstr "Connectez vos apps à tout moment dans Connecteurs."
-
 #: src/chat/home-starters.ts
 msgid "Connect your mail"
 msgstr "Connecter votre messagerie"
@@ -7519,7 +7285,6 @@ msgctxt "setup"
 msgid "connected"
 msgstr "connecté"
 
-#: src/agents/new-agent-steps.tsx
 #: src/brain/brain.ts
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-provider-list.tsx
@@ -7583,10 +7348,6 @@ msgstr "Fournisseurs connectés"
 #: src/apps/unbound-resources-banner.tsx
 msgid "Connected the Brain"
 msgstr "Brain connecté"
-
-#: src/agents/new-agent-steps.tsx
-msgid "Connected to your tools"
-msgstr "Connecté à vos outils"
 
 #: src/connections/connector-information.tsx
 msgid "Connected, nothing kept yet"
@@ -7724,7 +7485,6 @@ msgid "Context used"
 msgstr "Contexte utilisé"
 
 #: ../research/client/choose.tsx
-#: src/agents/new-agent-steps.tsx
 #: src/connections/add-connector.tsx
 #: src/interview/conversation.tsx
 #: src/interview/page.tsx
@@ -7762,14 +7522,6 @@ msgstr "Continuer avec {provider}"
 #: src/frame/sign-in/sign-in.tsx
 msgid "Continue with Grasp staff"
 msgstr "Continuer en tant qu’équipe Grasp"
-
-#: src/agents/new-agent-steps.tsx
-msgid "Continue without connecting"
-msgstr "Continuer sans connecter"
-
-#: src/agents/new-agent-steps.tsx
-msgid "Continue without tools"
-msgstr "Continuer sans outils"
 
 #: src/apps/resource-bindings.tsx
 #: src/binding-approvals.tsx
@@ -8062,7 +7814,7 @@ msgstr "Lecture impossible pour le moment"
 msgid "Couldn't check the key just now. Try again."
 msgstr "Impossible de vérifier la clé pour le moment. Réessayez."
 
-#: src/agents/agent-page.tsx
+#: src/settings/previous-agent-documents.tsx
 msgid "Couldn't delete"
 msgstr "Suppression impossible"
 
@@ -8098,7 +7850,6 @@ msgstr "N’a pas pu lire une notification qu’une application a demandé d’e
 msgid "Couldn't refresh. This may be out of date."
 msgstr "Impossible d’actualiser. Ces informations ne sont peut-être plus à jour."
 
-#: src/agents/agent-documents.tsx
 #: src/connections/remove-connector.tsx
 msgid "Couldn't remove"
 msgstr "Impossible de retirer"
@@ -8407,7 +8158,6 @@ msgstr "Jour"
 msgid "Day of the month"
 msgstr "Jour du mois"
 
-#: src/agents/agent-wakes.tsx
 #: src/workflows/schedule-fields.tsx
 msgid "Days it runs"
 msgstr "Jours d’exécution"
@@ -8453,7 +8203,6 @@ msgstr "Décision"
 msgid "Decision not found"
 msgstr "Décision introuvable"
 
-#: src/agents/agent-share.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/secret-request-card.tsx
 #: src/chat/web-search-request.tsx
@@ -8559,7 +8308,6 @@ msgctxt "what the Brain remembers about something"
 msgid "Definition"
 msgstr "Définition"
 
-#: src/agents/agent-page.tsx
 #: src/apps/app-remove.tsx
 #: src/apps/app-settings.tsx
 #: src/apps/app-tiles.tsx
@@ -8587,7 +8335,14 @@ msgstr "Supprimer"
 msgid "Delete “{title}”?"
 msgstr "Supprimer « {title} » ?"
 
-#: src/agents/agent-page.tsx
+#: src/settings/previous-agent-documents.tsx
+msgid "Delete {file}"
+msgstr "Supprimer {file}"
+
+#: src/settings/previous-agent-documents.tsx
+msgid "Delete {file}?"
+msgstr "Supprimer {file} ?"
+
 #: src/apps/app-remove.tsx
 #: src/settings/event-sources.tsx
 #: src/settings/teams.tsx
@@ -8611,7 +8366,10 @@ msgstr "Supprimer quand même"
 msgid "Delete conversation"
 msgstr "Supprimer l’échange"
 
-#: src/agents/agent-page.tsx
+#: src/settings/previous-agent-documents.tsx
+msgid "Delete document"
+msgstr "Supprimer le document"
+
 #: src/apps/app-remove.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/sources-page.tsx
@@ -8800,7 +8558,6 @@ msgstr "Décrire dans le chat"
 msgid "Describe the App"
 msgstr "Décrivez l'App"
 
-#: src/agents/agent-form.tsx
 #: src/apps/app-settings.tsx
 #: src/brain/skill-doc-dialog.tsx
 msgid "Describe what it does in one sentence of 5–7 words."
@@ -9022,58 +8779,6 @@ msgstr "N’a pas conservé quelque chose noté pour le Brain, et a enregistré 
 msgid "Didn't keep what an agent read through a connection, and recorded why"
 msgstr "N’a pas gardé ce qu’un agent a lu via une connexion, et a consigné pourquoi"
 
-#: src/agents/agent-status.tsx
-msgid "Didn't run {when}"
-msgstr "Non exécuté le {when}"
-
-#: src/agents/agent-wakes.tsx
-msgid "Didn't run {when}: it was still busy"
-msgstr "Non exécuté le {when} : il était encore occupé"
-
-#: src/agents/agent-wakes.tsx
-msgid "Didn't run {when}: no AI provider is connected"
-msgstr "Non exécuté le {when} : aucun fournisseur d’IA n’est connecté"
-
-#: src/agents/agent-wakes.tsx
-msgid "Didn't run {when}: something went wrong"
-msgstr "Non exécuté le {when} : un problème est survenu"
-
-#: src/agents/agent-wakes.tsx
-msgid "Didn't run {when}: the agent isn't set up to answer this person"
-msgstr "Non exécuté le {when} : l’agent n’est pas configuré pour répondre à cette personne"
-
-#: src/agents/agent-wakes.tsx
-msgid "Didn't run {when}: the agent was paused"
-msgstr "Non exécuté le {when} : l’agent était en pause"
-
-#: src/agents/agent-wakes.tsx
-msgid "Didn't run {when}: this person is no longer in the company"
-msgstr "Non exécuté le {when} : cette personne ne fait plus partie de l’entreprise"
-
-#: src/agents/agent-status.tsx
-msgid "Didn't run: it isn't set up for the person it works for"
-msgstr "Non exécuté : il n'est pas configuré pour la personne pour qui il travaille"
-
-#: src/agents/agent-status.tsx
-msgid "Didn't run: it was still busy"
-msgstr "Non exécuté : il était encore occupé"
-
-#: src/agents/agent-status.tsx
-msgid "Didn't run: no AI provider is connected"
-msgstr "Non exécuté : aucun fournisseur d'IA connecté"
-
-#: src/agents/agent-status.tsx
-msgid "Didn't run: something went wrong"
-msgstr "Non exécuté : un problème est survenu"
-
-#: src/agents/agent-status.tsx
-msgid "Didn't run: the agent was paused"
-msgstr "Non exécuté : l'agent était en pause"
-
-#: src/agents/agent-status.tsx
-msgid "Didn't run: this person is no longer in the company"
-msgstr "Non exécuté : cette personne ne fait plus partie de l'entreprise"
-
 #: src/workflows/trigger-arrivals.tsx
 msgid "Didn't start a run: a workflow sent it, and this could go on without end."
 msgstr "Aucune exécution lancée : un workflow a envoyé cet e-mail, et cela pourrait continuer sans fin."
@@ -9193,7 +8898,6 @@ msgstr "Déconnexion"
 msgid "Disconnecting… Your microphone may still be on. Wait before speaking."
 msgstr "Déconnexion en cours… Votre micro est peut-être encore activé. Attendez avant de parler."
 
-#: src/agents/agents-off.tsx
 #: src/brain/repeated-request.tsx
 #: src/home/home-connect-more.tsx
 #: src/settings/chat-accounts.tsx
@@ -9267,8 +8971,6 @@ msgctxt "a source of the Brain"
 msgid "Document"
 msgstr "Document"
 
-#: src/agents/agent-documents.tsx
-#: src/agents/agent-page.tsx
 #: src/brain/brain.ts
 msgid "Documents"
 msgstr "Documents"
@@ -9629,10 +9331,6 @@ msgstr "Rédiger : « {title} »"
 msgid "Drafting for {topic}"
 msgstr "Rédaction pour {topic}"
 
-#: src/agents/new-agent-steps.tsx
-msgid "Drafts and events, once confirmed"
-msgstr "Brouillons et événements, après confirmation"
-
 #: src/settings/stephen-settings.tsx
 msgid "Drafts, events and files of their own, after they press a card."
 msgstr "Leurs propres brouillons, événements et fichiers, après avoir appuyé sur une carte."
@@ -9745,10 +9443,6 @@ msgstr "Durée"
 msgid "During the interview"
 msgstr "Pendant l’entretien"
 
-#: src/agents/agent-look.tsx
-msgid "Dusk"
-msgstr "Crépuscule"
-
 #: src/settings/add-connection/words.ts
 msgid "e.g. Azure EU or Local vLLM"
 msgstr "par ex. Azure EU ou Local vLLM"
@@ -9765,10 +9459,6 @@ msgstr "p. ex. rappels de recrutement"
 msgid "Each area is erased on its own. One that fails is tried again until it is done, even after you close this."
 msgstr "Chaque domaine est effacé à part. Un domaine qui échoue est réessayé jusqu’à ce qu’il soit terminé, même après la fermeture de cette fenêtre."
 
-#: src/agents/agent-page.tsx
-msgid "Each as the company has it, or for fewer people. Never more."
-msgstr "Chacun comme l'entreprise l'a, ou pour moins de personnes. Jamais pour plus."
-
 #: src/activity/audit-log.tsx
 msgid "Each event exactly as stored and hashed, with the chain's head, a check of every record and the last full verification."
 msgstr "Chaque événement exactement tel qu’il a été stocké et haché, avec la tête de la chaîne, une vérification de chaque enregistrement et la dernière vérification complète."
@@ -9776,10 +9466,6 @@ msgstr "Chaque événement exactement tel qu’il a été stocké et haché, ave
 #: src/routes/_shell.settings.billing.tsx
 msgid "Each invoice to your billing email"
 msgstr "Chaque facture à votre e-mail de facturation"
-
-#: src/agents/agent-templates.ts
-msgid "Each morning, list what matters today from my mail, tasks and calendar."
-msgstr "Chaque matin, liste ce qui compte aujourd'hui dans mes e-mails, mes tâches et mon agenda."
 
 #: src/settings/stephen-settings.tsx
 msgid "Each place only narrows who reaches him there, and whether he does things for people there or only answers."
@@ -9826,7 +9512,6 @@ msgstr "Messages précédents"
 msgid "Earlier messages didn't load. Try again"
 msgstr "Les messages précédents ne se sont pas chargés. Réessayer"
 
-#: src/agents/agent-page.tsx
 #: src/apps/app-tiles.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
@@ -9861,14 +9546,6 @@ msgstr "Modifier {address}"
 msgid "Edit {cell}"
 msgstr "Modifier {cell}"
 
-#: src/agents/agent-page.tsx
-msgid "Edit {name}"
-msgstr "Modifier {name}"
-
-#: src/agents/agent-status.tsx
-msgid "Edit access"
-msgstr "Modifier l’accès"
-
 #: src/brain/skill-doc-dialog.tsx
 msgid "Edit as SKILL.md"
 msgstr "Modifier au format SKILL.md"
@@ -9880,10 +9557,6 @@ msgstr "Modifier les informations de facturation"
 #: src/workflows/trigger-input-fields.tsx
 msgid "Edit fields"
 msgstr "Modifier les champs"
-
-#: src/agents/agent-status.tsx
-msgid "Edit schedule"
-msgstr "Modifier l’horaire"
 
 #: src/brain/skill-doc-dialog.tsx
 msgid "Edit skill"
@@ -10039,10 +9712,6 @@ msgstr "Les e-mails qui lui sont envoyés ne lancent rien tant qu’il est désa
 msgid "Emails sent to it while the workflow is paused start nothing."
 msgstr "Les e-mails qui lui sont envoyés ne lancent rien tant que le workflow est en pause."
 
-#: src/agents/agent-look.tsx
-msgid "Ember"
-msgstr "Braise"
-
 #: src/settings/accent-settings.tsx
 msgctxt "an accent colour"
 msgid "Emerald"
@@ -10167,10 +9836,6 @@ msgstr "Saisissez un nom pour ce point de terminaison."
 #: src/error-words.ts
 msgid "Enter a name of up to 100 characters on one line, with at least one letter or digit."
 msgstr "Saisissez un nom de 100 caractères au plus sur une ligne, avec au moins une lettre ou un chiffre."
-
-#: src/agents/agent-wakes.tsx
-msgid "Enter a question."
-msgstr "Saisissez une question."
 
 #: src/chat/draft-people.tsx
 #: src/error-words.ts
@@ -10470,10 +10135,6 @@ msgstr "événements attendus"
 msgid "Events: every {action} event"
 msgstr "Événements : tout événement {action}"
 
-#: src/agents/agent-look.tsx
-msgid "Evergreen"
-msgstr "Persistant"
-
 #: src/activity/audit-log.tsx
 msgid "Every {action} event"
 msgstr "Tout événement {action}"
@@ -10490,12 +10151,6 @@ msgstr "Aucune App, aucun agent ni workflow ne pourra plus l’utiliser, et les 
 msgid "Every client question or complaint, from the first message until it is solved."
 msgstr "Chaque question ou réclamation d’un client, du premier message jusqu’à sa résolution."
 
-#: src/agents/agent-wakes.tsx
-msgid "Every day"
-msgstr "Tous les jours"
-
-#: src/agents/agent-wakes.tsx
-#: src/agents/agents-overview.tsx
 #: src/workflows/schedule.ts
 msgid "Every day at {time}"
 msgstr "Tous les jours à {time}"
@@ -10524,10 +10179,6 @@ msgstr "Tous les événements, y compris ceux archivés."
 msgid "Every file this run has so far."
 msgstr "Tous les fichiers de cette exécution jusqu’ici."
 
-#: src/agents/agents-overview.tsx
-msgid "Every Friday"
-msgstr "Tous les vendredis"
-
 #: src/workflows/schedule-fields.tsx
 #: src/workflows/schedule.ts
 msgid "Every hour"
@@ -10549,15 +10200,6 @@ msgstr "Tous les liens sortis ont été envoyés."
 msgid "Every look at these records is recorded. It stays on, as no past values were kept."
 msgstr "Chaque consultation de ces enregistrements est enregistrée. Cela reste activé, car aucune ancienne valeur n’a été gardée."
 
-#: src/agents/agent-wakes.tsx
-#: src/agents/agents-overview.tsx
-msgid "Every Monday"
-msgstr "Tous les lundis"
-
-#: src/agents/agent-wakes.tsx
-msgid "Every Monday at {time}"
-msgstr "Tous les lundis à {time}"
-
 #: src/workflows/schedule-fields.tsx
 msgid "Every month"
 msgstr "Tous les mois"
@@ -10578,33 +10220,13 @@ msgstr "Chaque enregistrement doit avoir une valeur pour ce champ."
 msgid "Every row is checked first. If one is wrong, nothing is added."
 msgstr "Chaque ligne est d'abord vérifiée. Si l'une est incorrecte, rien n'est ajouté."
 
-#: src/agents/agents-overview.tsx
-msgid "Every Saturday"
-msgstr "Tous les samedis"
-
-#: src/agents/agents-overview.tsx
-msgid "Every Sunday"
-msgstr "Tous les dimanches"
-
 #: src/apps/reset-test-data.tsx
 msgid "Every test record goes, for everyone who builds this App. The App's live data isn't touched."
 msgstr "Tous les enregistrements de test disparaissent, pour toutes les personnes qui construisent cette App. Les données réelles de l’App ne sont pas touchées."
 
-#: src/agents/agents-overview.tsx
-msgid "Every Thursday"
-msgstr "Tous les jeudis"
-
-#: src/agents/agents-overview.tsx
-msgid "Every Tuesday"
-msgstr "Tous les mardis"
-
 #: src/brain/sources-page.tsx
 msgid "Every version of it is erased from the Brain for everyone who could read it. This can't be undone. What a workflow kept from it between its runs isn't erased, but it is no longer shown or used."
 msgstr "Chaque version est effacée du Brain pour tous ceux qui pouvaient la lire. Cette action est irréversible. Ce qu'un workflow en a conservé entre ses exécutions n'est pas effacé, mais n'est plus affiché ni utilisé."
-
-#: src/agents/agents-overview.tsx
-msgid "Every Wednesday"
-msgstr "Tous les mercredis"
 
 #: src/workflows/schedule-fields.tsx
 msgid "Every week"
@@ -10614,12 +10236,6 @@ msgstr "Toutes les semaines"
 msgid "Every week on {on} at {time}"
 msgstr "Toutes les semaines, {on}, à {time}"
 
-#: src/agents/agent-wakes.tsx
-msgid "Every weekday"
-msgstr "Tous les jours ouvrés"
-
-#: src/agents/agent-wakes.tsx
-#: src/agents/agents-overview.tsx
 #: src/workflows/schedule.ts
 msgid "Every weekday at {time}"
 msgstr "Tous les jours ouvrés à {time}"
@@ -10768,10 +10384,6 @@ msgstr "Tout ce que Grasp a appris sur {company}, chaque fait rattaché à la co
 #: src/onboarding/setup-steps.tsx
 msgid "Everything I do—reading your documents, running the interviews, and putting together the plan—runs on AI."
 msgstr "Tout ce que je fais — lire vos documents, mener les entretiens et préparer le plan — repose sur l’IA."
-
-#: src/agents/new-agent-steps.tsx
-msgid "Everything is off until you turn it on."
-msgstr "Tout est désactivé tant que vous ne l'activez pas."
 
 #: src/workflows/step-inspector.tsx
 msgid "Everything it's given"
@@ -11002,10 +10614,6 @@ msgstr "En échec"
 msgid "Failed · Version {version} · Started {date}"
 msgstr "Échouée · Version {version} · Lancée le {date}"
 
-#: src/agents/agent-status.tsx
-msgid "Failing"
-msgstr "En échec"
-
 #: src/settings/ai-providers.tsx
 msgid "Fallback models"
 msgstr "Modèles de secours"
@@ -11140,10 +10748,6 @@ msgstr "Fichiers"
 msgctxt "the files a workflow run has"
 msgid "Files"
 msgstr "Fichiers"
-
-#: src/agents/agent-documents.tsx
-msgid "Files {name} reads when a question needs them. Anyone who may ask it can learn what they say."
-msgstr "Fichiers que {name} lit quand une question en a besoin. Quiconque peut l'interroger peut apprendre ce qu'ils disent."
 
 #: src/connections/groups.ts
 msgctxt "kind of app"
@@ -11333,14 +10937,6 @@ msgstr "Repérer les exécutions en échec et relancer des workflows"
 msgid "Find free time and schedule across time zones"
 msgstr "Trouver des créneaux et planifier entre fuseaux horaires"
 
-#: src/agents/agent-templates.ts
-msgid "Find invoices that are overdue, and draft a friendly reminder for each one for me to check."
-msgstr "Trouve les factures en retard et rédige pour chacune un rappel courtois que je pourrai vérifier."
-
-#: src/agents/agent-templates.ts
-msgid "Find leads that went quiet, and draft a follow-up for each one for me to check."
-msgstr "Trouve les prospects restés silencieux et rédige pour chacun une relance que je pourrai vérifier."
-
 #: src/connections/descriptions.ts
 msgid "Find meetings, transcripts, and exact quotes"
 msgstr "Trouver réunions, transcriptions et citations exactes"
@@ -11479,10 +11075,6 @@ msgstr "Première pièce jointe"
 msgid "First day"
 msgstr "Premier jour"
 
-#: src/agents/agent-status.tsx
-msgid "First run {when}"
-msgstr "Première exécution : {when}"
-
 #: src/interview/guide.tsx
 msgid "First, let me quickly show you how everything works. You can just talk to me like you would to a colleague."
 msgstr "D'abord, je vous montre très rapidement comment tout fonctionne. Vous pouvez simplement me parler, comme vous le feriez avec un collègue."
@@ -11538,10 +11130,6 @@ msgstr "Suivre commandes, stocks et expéditions depuis l'entrepôt"
 msgid "Follow orders, stock, and fulfillment across channels"
 msgstr "Suivre commandes, stocks et livraisons sur tous les canaux"
 
-#: src/agents/agent-templates.ts
-msgid "Follow up on leads"
-msgstr "Relancer les prospects"
-
 #: src/frame/ui-words.tsx
 msgid "Footnote {number}"
 msgstr "Note de bas de page {number}"
@@ -11555,14 +11143,6 @@ msgstr "Pour {0}"
 #: src/chat/brain-questions.tsx
 msgid "For {0}, who was asked"
 msgstr "Pour {0}, déjà sollicité"
-
-#: src/agents/agent-wakes.tsx
-msgid "For {person}: {opening}"
-msgstr "Pour {person} : {opening}"
-
-#: src/agents/agent-wakes.tsx
-msgid "For {person}: {opening} · {last}"
-msgstr "Pour {person} : {opening} · {last}"
 
 #: src/interview/role.tsx
 msgid "For {who}’s last question"
@@ -11642,10 +11222,6 @@ msgstr "Pour l'équipe {team}"
 #: src/settings/ai-providers.tsx
 msgid "For when the main model's provider is down"
 msgstr "Pour quand le fournisseur du modèle principal est en panne"
-
-#: src/agents/agent-wakes.tsx
-msgid "For whom"
-msgstr "Pour qui"
 
 #: src/brain/memory-document.tsx
 msgid "Forget"
@@ -11745,14 +11321,6 @@ msgstr "De"
 #: src/chat/chat-chart-points.tsx
 msgid "From {first} to {last}. Highest: {highest}. Lowest: {lowest}."
 msgstr "De {first} à {last}. Maximum : {highest}. Minimum : {lowest}."
-
-#: src/agents/agent-share.tsx
-msgid "From {from}"
-msgstr "De {from}"
-
-#: src/agents/agent-share.tsx
-msgid "From {from} · {job}"
-msgstr "De {from} · {job}"
 
 #: src/brain/memory-words.tsx
 msgid "From a chat app, version {version}"
@@ -11920,10 +11488,6 @@ msgstr "Récupère le texte d’un PDF ou d’un fichier texte."
 msgid "Getting started"
 msgstr "Démarrage"
 
-#: src/agents/agent-apps-card.tsx
-msgid "Give {app} back"
-msgstr "Rendre {app}"
-
 #: src/workflows/output-fields.tsx
 msgid "Give {field} at least one choice."
 msgstr "Donnez au moins un choix à {field}."
@@ -11936,10 +11500,6 @@ msgstr "Donner une valeur"
 msgid "Give agents inboxes of their own to send and receive email"
 msgstr "Donner aux agents leurs propres boîtes mail pour envoyer et recevoir des e-mails"
 
-#: src/agents/agent-apps-card.tsx
-msgid "Give back"
-msgstr "Rendre"
-
 #: src/brain/opportunity-assessments.tsx
 msgid "Give both minutes, or leave both empty."
 msgstr "Indiquez les deux durées en minutes, ou laissez-les vides toutes les deux."
@@ -11951,10 +11511,6 @@ msgstr "Donnez un nom à chaque champ."
 #: src/connections/connector-form.tsx
 msgid "Give it a name of at most 80 characters."
 msgstr "Donnez-lui un nom de 80 caractères au plus."
-
-#: src/agents/agent-page.tsx
-msgid "Give it a name."
-msgstr "Donnez-lui un nom."
 
 #: src/connections/connector-prompts.ts
 msgid "Give me three different takes on our product's one-line pitch"
@@ -13170,10 +12726,6 @@ msgstr "Bonjour, je suis Stephen. Je vais vous guider dans la configuration de G
 msgid "Hi, I’m Stephen. Your admins are still setting things up for you. As soon as they’re done, this page opens Grasp by itself, so you can just leave it open."
 msgstr "Bonjour, je suis Stephen. Vos administrateurs sont encore en train de tout préparer pour vous. Dès qu’ils auront fini, cette page ouvrira Grasp toute seule, vous pouvez donc la laisser ouverte."
 
-#: src/agents/new-agent-chat.tsx
-msgid "Hi! I'm your new agent. Want to give me a name and tell me what you'd like me to handle?"
-msgstr "Bonjour ! Je suis votre nouvel agent. Voulez-vous me donner un nom et me dire ce que vous aimeriez me confier ?"
-
 #: src/brain/opportunities-page.tsx
 msgctxt "opportunities hidden for every admin"
 msgid "Hidden"
@@ -13368,10 +12920,6 @@ msgstr "Combien"
 #: src/brain/interview-teams.tsx
 msgid "How many of {name} talked"
 msgstr "Combien de {name} ont parlé"
-
-#: src/agents/agent-wakes.tsx
-msgid "How often"
-msgstr "À quelle fréquence"
 
 #: src/workflows/step-inspector.tsx
 msgid "How should this start?"
@@ -13597,10 +13145,6 @@ msgstr "ID de l’endroit où cela se produit"
 msgid "If a step fails"
 msgstr "Si une étape échoue"
 
-#: src/agents/agent-share.tsx
-msgid "If an admin takes it on, it becomes one of the company's agents: they choose who may ask it and what it may do. What you told it doesn't go with it, and you can no longer change or open it."
-msgstr "Si un administrateur le reprend, il devient l’un des agents de l’entreprise : il choisit qui peut l’interroger et ce qu’il peut faire. Ce que vous lui avez dit ne le suit pas, et vous ne pouvez plus le modifier ni l’ouvrir."
-
 #: src/frame/ai-key-banner.tsx
 msgid "If it lasts, check <0>{page}</0> or switch provider."
 msgstr "Si cela dure, consultez <0>{page}</0> ou changez de fournisseur."
@@ -13733,10 +13277,6 @@ msgstr "Dans Brain"
 msgid "In the company's documents"
 msgstr "Dans les documents de l’entreprise"
 
-#: src/agents/agent-wakes.tsx
-msgid "In the company's time zone"
-msgstr "Dans le fuseau horaire de l’entreprise"
-
 #: src/connections/connector-form.tsx
 msgid "In the service's developer settings, create an OAuth app with the redirect URL below, then enter the client ID and secret it gives you."
 msgstr "Dans les paramètres développeur du service, créez une application OAuth avec l’URL de redirection ci-dessous, puis saisissez l’ID client et le secret client qu’il vous donne."
@@ -13840,7 +13380,6 @@ msgctxt "what the Brain remembers about something"
 msgid "Instruction"
 msgstr "Consigne"
 
-#: src/agents/agent-page.tsx
 #: src/apps/app-settings.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/settings/sections.ts
@@ -14059,10 +13598,6 @@ msgstr "Cette étape termine toujours l’exécution. Placez-la en dernier ou da
 msgid "It answers in no fields yet. Add the first."
 msgstr "Il ne répond encore dans aucun champ. Ajoutez le premier."
 
-#: src/agents/agent-page.tsx
-msgid "It answers nobody, and its schedule and settings are removed. The chats people had with it stay theirs. To stop it for a while, pause it instead."
-msgstr "Il ne répond plus à personne, et son horaire et ses réglages sont supprimés. Les chats que les gens ont eus avec lui restent les leurs. Pour l’arrêter un moment, mettez-le plutôt en pause."
-
 #: src/workflows/delete-workflow.tsx
 msgid "It can be deleted once nothing uses it: no other workflow calls it, no trigger or app starts it, and none of its runs is still going."
 msgstr "Il peut être supprimé dès que rien ne l’utilise : aucun autre workflow ne l’appelle, aucun déclencheur ni aucune app ne le démarre, et aucune de ses exécutions n’est en cours."
@@ -14083,10 +13618,6 @@ msgstr "Cela ne change aucun enregistrement de l’App."
 msgid "It changes the app's data: see What changes."
 msgstr "Il modifie les données de l’application : voir Ce qui change."
 
-#: src/agents/agent-page.tsx
-msgid "It couldn't be read. Load the page again."
-msgstr "Impossible de le lire. Rechargez la page."
-
 #: src/settings/ai-provider-list.tsx
 msgid "It didn't answer."
 msgstr "Il n’a pas répondu."
@@ -14098,10 +13629,6 @@ msgstr "Ce n'est pas arrivé"
 #: src/home/home-outcome-body.tsx
 msgid "It didn't happen: {who}"
 msgstr "Ce n'est pas arrivé : {who}"
-
-#: src/agents/agent-status.tsx
-msgid "It didn't run on {when}"
-msgstr "Non exécuté le {when}"
 
 #: src/connections/connector-form.tsx
 msgid "It doesn't meet the security standard Grasp needs. If the service also gives out API keys, use one: its documentation says which header the key goes in."
@@ -14173,10 +13700,6 @@ msgstr "Il n’est pas proposé à votre entreprise. Les comptes connectés ici 
 msgid "It isn't published yet."
 msgstr "Il n'est pas encore publié."
 
-#: src/agents/agent-status.tsx
-msgid "It isn't set up to answer the person its schedule works for."
-msgstr "Il n'est pas configuré pour la personne pour qui son horaire travaille."
-
 #: src/drafts/sharing.tsx
 msgid "It isn’t shared with anyone."
 msgstr "Il n’est partagé avec personne."
@@ -14197,10 +13720,6 @@ msgstr "Elle peut lire le nom, l’adresse e-mail et les équipes de toutes les 
 #: src/workflows/connected-action.tsx
 msgid "It needs nothing filled in."
 msgstr "Il n’y a rien à remplir."
-
-#: src/agents/agent-wakes.tsx
-msgid "It only reads. What it wants to change waits in that person's chat."
-msgstr "Il ne fait que lire. Ce qu'il veut changer attend dans le chat de cette personne."
 
 #: src/drafts/sharing.tsx
 msgid "It opens for the member who created it, the admins, and whoever it is shared with."
@@ -14314,10 +13833,6 @@ msgstr "L’ouverture a pris trop de temps, peut-être parce que votre connexion
 msgid "It uses {used} KB of {cap} KB."
 msgstr "Il utilise {used} Ko sur {cap} Ko."
 
-#: src/agents/new-agent-steps.tsx
-msgid "It uses only what you allow."
-msgstr "Il n'utilise que ce que vous autorisez."
-
 #: src/workflows/workflow-flow.tsx
 msgid "It uses what “{read}” gives, so the steps stay in the order they were."
 msgstr "Cette étape utilise ce que renvoie « {read} » : les étapes restent donc dans l’ordre où elles étaient."
@@ -14357,10 +13872,6 @@ msgstr "Il a fonctionné avec des exemples. Une exécution réelle a aussi besoi
 #: src/workflows/files-and-apps.tsx
 msgid "It works in no app."
 msgstr "Il ne travaille dans aucune application."
-
-#: src/agents/new-agent-steps.tsx
-msgid "It works with the apps you connected."
-msgstr "Il travaille avec les apps que vous avez connectées."
 
 #: src/home/home-held-write-body.tsx
 msgid "It would visit {hosts}."
@@ -14417,10 +13928,6 @@ msgstr "Son adresse cesse définitivement de fonctionner, et une nouvelle sera d
 #: src/workflows/trigger-readiness.ts
 msgid "Its approval was declined or withdrawn, so it starts nothing."
 msgstr "Son approbation a été refusée ou retirée : il ne lance donc rien."
-
-#: src/agents/agent-apps-card.tsx
-msgid "Its apps couldn't be loaded. Reload the page."
-msgstr "Ses apps n’ont pas pu être chargées. Rechargez la page."
 
 #: src/binding-approvals.tsx
 msgid "Its bindings"
@@ -14503,10 +14010,6 @@ msgstr "Ses exécutions n’arrivaient pas à démarrer, il ne démarre donc plu
 msgid "Its runs kept failing to start, so it starts no more. Fix what stopped them, then turn it on again in the workflow's Settings › When it runs: it goes on from its next time."
 msgstr "Ses exécutions échouaient sans cesse au démarrage, il ne démarre donc plus. Corrigez ce qui les a arrêtées, puis réactivez-le dans les paramètres du workflow, sous Quand il s'exécute : il reprend à sa prochaine échéance."
 
-#: src/agents/agent-status.tsx
-msgid "Its schedule is paused"
-msgstr "Son planning est en pause"
-
 #: src/apps/draft-changes.tsx
 msgid "Its tables may say who sees and changes which rows."
 msgstr "Ses tables peuvent dire qui voit et modifie quelles lignes."
@@ -14584,7 +14087,6 @@ msgstr "Aller au plus récent"
 msgid "Jump to start"
 msgstr "Aller au début"
 
-#: src/agents/agent-status.tsx
 #: src/connections/scope-cards.tsx
 msgid "Just for you"
 msgstr "Rien que pour vous"
@@ -14860,10 +14362,6 @@ msgstr "Dernière écoute"
 msgid "Last heard {day}"
 msgstr "Entendu pour la dernière fois {day}"
 
-#: src/agents/agent-wakes.tsx
-msgid "Last ran {when}"
-msgstr "Dernière exécution : {when}"
-
 #: src/brain/sources-page.tsx
 msgid "Last read {lastRead}"
 msgstr "Lu pour la dernière fois {lastRead}"
@@ -14875,18 +14373,6 @@ msgstr "Dernier résultat"
 #: src/brain/memory-document.tsx
 msgid "Last updated"
 msgstr "Dernière mise à jour"
-
-#: src/agents/agent-status.tsx
-msgid "Last updated {changedAt}"
-msgstr "Dernière modification : {changedAt}"
-
-#: src/agents/agent-status.tsx
-msgid "Last updated by {changedBy} · {changedAt}"
-msgstr "Dernière modification par {changedBy} · {changedAt}"
-
-#: src/agents/agent-status.tsx
-msgid "Last updated by you · {changedAt}"
-msgstr "Dernière modification par vous · {changedAt}"
 
 #: src/frame/sign-in/sign-in.tsx
 msgid "Last used"
@@ -15031,10 +14517,6 @@ msgstr "A réadmis l'ancienne adresse d'un membre effacé"
 msgid "Let it in"
 msgstr "Réadmettre"
 
-#: src/agents/own-agents-admin.tsx
-msgid "Let team members create private agents for their own work. Admins see counts and monthly spend, never prompts or chats."
-msgstr "Permettez aux membres de l’équipe de créer des agents privés pour leur propre travail. Les administrateurs voient leur nombre et les dépenses mensuelles, jamais les prompts ni les conversations."
-
 #: src/settings/directory-placement.tsx
 msgid "Let the directory decide"
 msgstr "Laisser l’annuaire décider"
@@ -15054,10 +14536,6 @@ msgstr "A laissé expirer des événements de webhook qu’aucune exécution n�
 #: src/workflows/run-body.tsx
 msgid "Let whoever builds this workflow know: they can see where it stopped and change it."
 msgstr "Prévenez la personne qui crée ce workflow : elle voit où il s’est arrêté et peut le modifier."
-
-#: src/agents/new-agent-steps.tsx
-msgid "Let your agent stay ahead"
-msgstr "Laissez votre agent prendre de l'avance"
 
 #: src/connections/app/words.ts
 msgid "Let your team use {app} with their own accounts. When this is off, no one can use it in chats, Apps or workflows."
@@ -15452,10 +14930,6 @@ msgstr "Logos fournis par Logo.dev"
 msgid "London"
 msgstr "Londres"
 
-#: src/agents/agent-look.tsx
-msgid "Look"
-msgstr "Apparence"
-
 #: src/home/home-corner.tsx
 msgctxt "Grasp checks the connected apps again"
 msgid "Look again"
@@ -15468,10 +14942,6 @@ msgstr "Regarde mon agenda de demain et planifie une journée réaliste, avec de
 #: src/connections/find-server.tsx
 msgid "Look for it"
 msgstr "Chercher"
-
-#: src/agents/agent-wakes.tsx
-msgid "Look for overdue invoices and say which."
-msgstr "Cherche les factures en retard et dis lesquelles."
 
 #: src/connections/descriptions.ts
 msgid "Look into bug reports and website feedback"
@@ -15734,17 +15204,9 @@ msgstr "Courrier"
 msgid "Mail and messages to other people, after they press a card with every recipient."
 msgstr "Courriels et messages à d'autres personnes, après avoir appuyé sur une carte avec chaque destinataire."
 
-#: src/agents/new-agent-steps.tsx
-msgid "Mail and messages, once confirmed"
-msgstr "E-mails et messages, après confirmation"
-
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Mail sent to the workflow's own address starts it."
 msgstr "Un e-mail à l'adresse propre du workflow le lance."
-
-#: src/agents/new-agent-steps.tsx
-msgid "Mail, calendar and files"
-msgstr "E-mails, agenda et fichiers"
 
 #: src/home/home-item-details.ts
 #: src/workflows/trigger-inputs.ts
@@ -15986,18 +15448,10 @@ msgctxt "an invitation's answer"
 msgid "Maybe"
 msgstr "Peut-être"
 
-#: src/agents/agent-look.tsx
-msgid "Meadow"
-msgstr "Prairie"
-
 #: src/chat/composer.tsx
 msgctxt "thinking effort"
 msgid "Medium"
 msgstr "Moyen"
-
-#: src/agents/new-agent-steps.tsx
-msgid "Meet your agent"
-msgstr "Découvrez votre agent"
 
 #: src/connections/app/words.ts
 msgctxt "a group of an app's tools"
@@ -16154,7 +15608,6 @@ msgid "Mode"
 msgstr "Mode"
 
 #: src/activity/audit-event.tsx
-#: src/agents/agent-form.tsx
 #: src/settings/ai-providers.tsx
 msgid "Model"
 msgstr "Modèle"
@@ -16168,10 +15621,6 @@ msgstr "Modèle"
 msgid "Model call"
 msgstr "Appel de modèle"
 
-#: src/agents/agent-page.tsx
-msgid "Model: {model}"
-msgstr "Modèle : {model}"
-
 #: src/chat/composer.tsx
 msgid "Model: {name}, thinking {effort, select, low {low} medium {medium} high {high} xhigh {extra high} other {max}}. Change model or thinking"
 msgstr "Modèle : {name}, réflexion {effort, select, low {faible} medium {moyenne} high {élevée} xhigh {très élevée} other {maximale}}. Changer de modèle ou de réflexion"
@@ -16179,10 +15628,6 @@ msgstr "Modèle : {name}, réflexion {effort, select, low {faible} medium {moyen
 #: src/chat/composer.tsx
 msgid "Model: {name}. Change model"
 msgstr "Modèle : {name}. Changer de modèle"
-
-#: src/agents/agent-page.tsx
-msgid "Model: picked in the chat"
-msgstr "Modèle : choisi dans le chat"
 
 #: src/chat/composer.tsx
 msgid "Models"
@@ -16227,10 +15672,6 @@ msgstr "Utilisation mensuelle"
 #: src/workflows/schedule-fields.tsx
 msgid "Months without this day are skipped."
 msgstr "Les mois sans ce jour sont ignorés."
-
-#: src/agents/agent-look.tsx
-msgid "Moon"
-msgstr "Lune"
 
 #: src/apps/app-workspace.tsx
 #: src/drafts/publish-popover.tsx
@@ -16296,7 +15737,6 @@ msgstr "Plus d’emojis"
 msgid "More for {label}"
 msgstr "Plus pour {label}"
 
-#: src/agents/agent-page.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/event-sources.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
@@ -16467,10 +15907,6 @@ msgstr "Couper le micro"
 msgid "Mute your microphone for a moment."
 msgstr "Coupez votre micro un instant."
 
-#: src/agents/tabs.tsx
-msgid "My agents"
-msgstr "Mes agents"
-
 #: src/apps/apps-overview.tsx
 msgid "My apps"
 msgstr "Mes apps"
@@ -16487,8 +15923,6 @@ msgstr "Ma version de l’App n’a pas fonctionné. Trouve pourquoi et corrige-
 msgid "Myself"
 msgstr "Moi-même"
 
-#: src/agents/agent-orb-picker.tsx
-#: src/agents/agent-page.tsx
 #: src/apps/app-data-model.tsx
 #: src/apps/app-settings.tsx
 #: src/apps/field-editor.tsx
@@ -16518,10 +15952,6 @@ msgstr "Nom (facultatif)"
 msgid "Name a model this endpoint serves first to check it."
 msgstr "Indiquez d’abord un modèle proposé par ce point de terminaison pour le vérifier."
 
-#: src/agents/agent-orb-picker.tsx
-msgid "Name and look"
-msgstr "Nom et apparence"
-
 #: src/apps/app-workflows.tsx
 msgid "Name in the App's code"
 msgstr "Nom dans le code de l’application"
@@ -16529,10 +15959,6 @@ msgstr "Nom dans le code de l’application"
 #: src/binding-approvals.tsx
 msgid "Name in the workflow"
 msgstr "Nom dans le workflow"
-
-#: src/agents/own-agents-admin.tsx
-msgid "Name not shown"
-msgstr "Nom non affiché"
 
 #: src/workflows/value-editor.tsx
 msgid "Name of {label}"
@@ -16691,15 +16117,6 @@ msgstr "Nouveau"
 msgid "New accounts are connected there from now on. Accounts connected here keep working."
 msgstr "Les nouveaux comptes sont désormais connectés là-bas. Les comptes connectés ici continuent de fonctionner."
 
-#: src/agents/agent-empty.tsx
-#: src/agents/agents-overview.tsx
-#: src/agents/new-agent-chat.tsx
-#: src/agents/new-agent.tsx
-#: src/chat/chat-scope.ts
-#: src/chat/global-chat.tsx
-msgid "New agent"
-msgstr "Nouvel agent"
-
 #: src/apps/apps-overview.tsx
 #: src/apps/new-app-workspace.tsx
 #: src/chat/global-chat.tsx
@@ -16832,10 +16249,6 @@ msgstr "Personne suivante"
 msgid "Next run"
 msgstr "Exécution suivante"
 
-#: src/agents/agent-status.tsx
-msgid "Next run {when}"
-msgstr "Prochaine exécution : {when}"
-
 #: src/activity/pending.tsx
 msgid "Next run {when} ({zone})"
 msgstr "Prochaine exécution {when} ({zone})"
@@ -16903,10 +16316,6 @@ msgstr "Pas encore de {many}."
 msgid "No {unit}"
 msgstr "Aucun {unit}"
 
-#: src/agents/agent-activity-panel.tsx
-msgid "No activity yet"
-msgstr "Aucune activité pour l’instant"
-
 #: src/settings/apps-address.tsx
 msgid "No address is set up for Apps yet, so no App can open. Whoever installed Grasp sets it up, with a DNS record and a certificate for it."
 msgstr "Aucune adresse n’est encore configurée pour les applications, donc aucune ne peut s’ouvrir. La personne qui a installé Grasp la configure, avec un enregistrement DNS et un certificat."
@@ -16915,17 +16324,9 @@ msgstr "Aucune adresse n’est encore configurée pour les applications, donc au
 msgid "No address yet"
 msgstr "Pas encore d’adresse"
 
-#: src/agents/agent-empty.tsx
-msgid "No agents yet"
-msgstr "Pas encore d'agents"
-
 #: src/chat/starter-tip.tsx
 msgid "No AI provider connected."
 msgstr "Aucun fournisseur d'IA connecté."
-
-#: src/agents/agent-status.tsx
-msgid "No AI provider is connected."
-msgstr "Aucun fournisseur d'IA n'est connecté."
 
 #: src/workflows/example-workflow.ts
 msgid "No answer"
@@ -17127,10 +16528,6 @@ msgstr "Pas encore d’entretiens"
 msgid "No items."
 msgstr "Aucun élément."
 
-#: src/agents/agents-overview.tsx
-msgid "No job written yet"
-msgstr "Aucune tâche décrite pour l'instant"
-
 #: src/brain/interview-teams.tsx
 msgid "No lead"
 msgstr "Pas de responsable"
@@ -17317,14 +16714,6 @@ msgstr "Aucune exécution ne correspond à ce filtre."
 #: src/workflows/workflow-rows.tsx
 msgid "No runs yet"
 msgstr "Aucune exécution pour l’instant"
-
-#: src/agents/agent-status.tsx
-msgid "No runs yet; the first is {when}."
-msgstr "Aucune exécution pour l'instant ; la première est le {when}."
-
-#: src/agents/agent-status.tsx
-msgid "No runs yet."
-msgstr "Aucune exécution pour l’instant."
 
 #: src/brain/sources-page.tsx
 msgid "No saved results"
@@ -17590,10 +16979,6 @@ msgstr "Personne sur la liste pour l’instant"
 msgid "Nobody on the list yet, that’s fine. We’ll add them together later."
 msgstr "Personne sur la liste pour l’instant, ce n’est pas grave. Nous les ajouterons ensemble plus tard."
 
-#: src/agents/agent-page.tsx
-msgid "Nobody outside it can ask it anything, in Grasp or a chat app."
-msgstr "Personne en dehors ne peut rien lui demander, dans Grasp ou une app de chat."
-
 #: src/apps/access-view.tsx
 msgid "Nobody sees the records in {table}, Sam included."
 msgstr "Personne ne voit les enregistrements de {table}, pas même Sam."
@@ -17659,10 +17044,6 @@ msgstr "Ce type d’image n’est pas accepté."
 #: src/settings/workspace-name.tsx
 msgid "Not a PNG, JPEG or WebP picture"
 msgstr "Pas une image PNG, JPEG ou WebP"
-
-#: src/agents/agent-documents.tsx
-msgid "Not added"
-msgstr "Non ajouté"
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
@@ -17949,16 +17330,11 @@ msgstr "Non configurée"
 msgid "Not shared"
 msgstr "Non partagé"
 
-#: src/agents/agents-overview.tsx
 #: src/apps/app-settings.tsx
 #: src/drafts/draft-history.tsx
 #: src/drafts/status-badge.tsx
 msgid "Not shared yet"
 msgstr "Pas encore partagé"
-
-#: src/agents/agent-page.tsx
-msgid "Not shown"
-msgstr "Non affiché"
 
 #: src/routes/_shell.settings.members.tsx
 #: src/routes/_shell.settings.security.tsx
@@ -18095,7 +17471,6 @@ msgstr "Rien n’a changé : les deux sont identiques."
 msgid "Nothing changed."
 msgstr "Rien n’a changé."
 
-#: src/agents/new-agent-steps.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "Nothing connected yet"
 msgstr "Rien de connecté pour l'instant"
@@ -18378,10 +17753,6 @@ msgstr "Nombre"
 msgid "OAuth (sign in with account)"
 msgstr "OAuth (connexion avec un compte)"
 
-#: src/agents/agent-look.tsx
-msgid "Ocean"
-msgstr "Océan"
-
 #: src/settings/stephen-settings.tsx
 msgid "Off"
 msgstr "Désactivé"
@@ -18420,21 +17791,9 @@ msgstr "Désactivé, il ne répond à personne ici. Un lieu ne fait que restrein
 msgid "Off, he only answers here: he holds no change for people to confirm."
 msgstr "Désactivé, il ne fait que répondre ici : il ne prépare aucune modification à confirmer."
 
-#: src/agents/agent-share.tsx
-msgid "Offer to the company"
-msgstr "Proposer à l'entreprise"
-
 #: src/activity/audit-words.ts
 msgid "Offered an agent to the company, or took the offer back"
 msgstr "A proposé un agent à l’entreprise, ou a retiré l’offre"
-
-#: src/agents/agent-share.tsx
-msgid "Offered on {since}"
-msgstr "Proposé le {since}"
-
-#: src/agents/agent-share.tsx
-msgid "Offered to the company"
-msgstr "Proposés à l'entreprise"
 
 #: src/interview/rating.tsx
 msgid "Okay"
@@ -18461,8 +17820,6 @@ msgstr "Des événements plus anciens ont été archivés pendant l’export. Ex
 msgid "Older versions"
 msgstr "Versions plus anciennes"
 
-#: src/agents/agent-status.tsx
-#: src/agents/agent-wakes.tsx
 #: src/settings/stephen-card.tsx
 #: src/settings/stephen-settings.tsx
 msgid "On"
@@ -18838,10 +18195,6 @@ msgstr "Vous seul pouvez lire ce fichier importé."
 #: src/connections/connected-toast.tsx
 msgid "Only you can use it."
 msgstr "Vous seul pouvez l’utiliser."
-
-#: src/agents/skeletons.tsx
-msgid "Only you see and ask these."
-msgstr "Vous seul les voyez et les interrogez."
 
 #: src/brain/opportunity-assessments.tsx
 msgid "Only your organization’s admins see and change these assessments; Grasp staff don’t. Minutes are what admins report, not what Grasp measures. Only runs with both minutes count toward time saved or lost."
@@ -19226,7 +18579,6 @@ msgstr "Ou utilisez une liste du personnel."
 msgid "Or withdraw: nothing you said is used from now on, and you can still read it here."
 msgstr "Ou retirez-vous : rien de ce que vous avez dit n’est utilisé à partir de maintenant, et vous pouvez toujours le lire ici."
 
-#: src/agents/tabs.tsx
 #: src/routes/_shell.settings.workspace.tsx
 #: src/settings/org-card.tsx
 msgid "Organization"
@@ -19393,10 +18745,6 @@ msgstr "Terminés"
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Overview"
 msgstr "Vue d’ensemble"
-
-#: src/agents/agents-overview.tsx
-msgid "Own agents are turned off."
-msgstr "Vos propres agents sont désactivés."
 
 #: src/interview/words.ts
 msgid "Own list or tool"
@@ -19607,7 +18955,6 @@ msgstr "Chemin"
 msgid "Paths are checked from top to bottom. A run takes the first one that matches, or Otherwise if none does."
 msgstr "Les chemins sont vérifiés de haut en bas. Le premier qui convient est suivi. Si aucun ne convient, le chemin « Sinon » est suivi."
 
-#: src/agents/agent-page.tsx
 #: src/frame/ui-words.tsx
 #: src/interview/conversation.tsx
 #: src/interview/guide.tsx
@@ -19641,8 +18988,6 @@ msgstr "Mettez l’entretien en pause pour conserver l’audio et la transcripti
 msgid "Pause to stop the conversation and recording together. Your saved audio and transcript stay with the interview. Open your private link in the same browser to continue. To remove both, delete the interview."
 msgstr "La pause interrompt la conversation et l’enregistrement en même temps. L’audio sauvegardé et la transcription restent associés à l’entretien. Ouvrez votre lien privé dans le même navigateur pour reprendre. Pour effacer les deux, supprimez l’entretien."
 
-#: src/agents/agent-status.tsx
-#: src/agents/agents-overview.tsx
 #: src/interview/start.tsx
 #: src/settings/stephen-card.tsx
 msgid "Paused"
@@ -19655,10 +19000,6 @@ msgstr "En pause"
 msgctxt "a workflow someone paused"
 msgid "Paused"
 msgstr "En pause"
-
-#: src/agents/own-agents-admin.tsx
-msgid "Paused — existing personal agents won't run until turned back on."
-msgstr "En pause : les agents personnels existants ne fonctionneront pas tant que vous n’aurez pas réactivé ce réglage."
 
 #: src/workflows/workflow-rows.tsx
 msgid "Paused & drafts"
@@ -19679,10 +19020,6 @@ msgstr "A mis en pause ou relancé la planification d’un agent"
 #: src/interview/page.tsx
 msgid "Pausing keeps your transcript and any recorded audio. Continue now or reopen your private link later in this browser."
 msgstr "En cas de pause, la transcription et les éventuels enregistrements sont conservés. Reprenez maintenant ou rouvrez votre lien privé plus tard dans ce navigateur."
-
-#: src/agents/agent-documents.tsx
-msgid "PDF, Word, Excel, Markdown, text, CSV or JSON, up to 10 MB each."
-msgstr "PDF, Word, Excel, Markdown, texte, CSV ou JSON, jusqu'à 10 Mo chacun."
 
 #: src/brain/upload-files-dialog.tsx
 msgid "PDF, Word, Excel, PowerPoint or text, up to {limit}"
@@ -19844,11 +19181,6 @@ msgstr "Personnel"
 msgid "Personal — works only for you"
 msgstr "Personnel — ne fonctionne que pour vous"
 
-#: src/agents/own-agents-admin.tsx
-#: src/routes/_shell.settings.workspace.tsx
-msgid "Personal agents"
-msgstr "Agents personnels"
-
 #: src/chat/composer.tsx
 #: src/routes/_shell.settings.personal-ai.tsx
 #: src/settings/personal-ai.tsx
@@ -19941,10 +19273,6 @@ msgstr "Choisissez dans la liste qui incarner."
 #: src/onboarding/setup-steps.tsx
 msgid "Pick your language"
 msgstr "Choisissez votre langue"
-
-#: src/agents/agent-form.tsx
-msgid "Picked in the chat"
-msgstr "Choisi dans le chat"
 
 #: src/frame/ui-words.tsx
 msgid "Picked up {name}, position {position} of {total}."
@@ -20064,10 +19392,6 @@ msgstr "Planifier des publications sur les réseaux sociaux et voir leurs résul
 msgid "Plan tasks, events, and time slots"
 msgstr "Planifier tâches, événements et créneaux"
 
-#: src/agents/agent-templates.ts
-msgid "Plan the day"
-msgstr "Planifier la journée"
-
 #: src/connections/descriptions.ts
 msgid "Plan the day across calendars and task lists"
 msgstr "Planifier la journée à partir des agendas et listes de tâches"
@@ -20159,10 +19483,6 @@ msgstr "Préférence"
 msgctxt "a workflow step"
 msgid "Prepare data"
 msgstr "Préparer des données"
-
-#: src/agents/agent-templates.ts
-msgid "Prepare meetings"
-msgstr "Préparer les réunions"
 
 #: src/home/home-mail-body.tsx
 msgid "Prepare reply"
@@ -20268,6 +19588,10 @@ msgstr "Précédente"
 msgctxt "the slide before"
 msgid "Previous"
 msgstr "Précédente"
+
+#: src/settings/previous-agent-documents.tsx
+msgid "Previous agent documents"
+msgstr "Documents des anciens agents"
 
 #: src/activity/audit-event.tsx
 msgid "Previous hash"
@@ -20631,10 +19955,6 @@ msgstr "A exécuté une étape d’un workflow"
 #: src/activity/audit-words.ts
 msgid "Ran a workflow"
 msgstr "A exécuté un workflow"
-
-#: src/agents/agent-status.tsx
-msgid "Ran on its schedule"
-msgstr "Exécuté selon son horaire"
 
 #: src/chat/chat-chart-frame.tsx
 msgid "Ranking"
@@ -21290,7 +20610,6 @@ msgstr "Me le rappeler plus tard"
 msgid "Reminded today"
 msgstr "Relancée aujourd’hui"
 
-#: src/agents/agent-documents.tsx
 #: src/apps/app-webhooks.tsx
 #: src/apps/data-model-changes.tsx
 #: src/apps/field-editor.tsx
@@ -21317,14 +20636,6 @@ msgstr "Retirer {address}"
 #: src/settings/guests.tsx
 msgid "Remove {email}?"
 msgstr "Retirer {email} ?"
-
-#: src/agents/agent-documents.tsx
-msgid "Remove {file}"
-msgstr "Retirer {file}"
-
-#: src/agents/agent-documents.tsx
-msgid "Remove {file}?"
-msgstr "Retirer {file} ?"
 
 #: src/workflows/sample-fields.tsx
 #: src/workflows/value-editor.tsx
@@ -21377,10 +20688,6 @@ msgstr "Retirer {value}"
 #: src/brain/forget.tsx
 msgid "Remove {what} from the brain?"
 msgstr "Retirer {what} du cerveau ?"
-
-#: src/agents/agent-wakes.tsx
-msgid "Remove {when}, for {person}"
-msgstr "Retirer {when}, pour {person}"
 
 #: src/interview/transcript-looks.tsx
 msgid "Remove {who}’s message: {words}"
@@ -21951,7 +21258,6 @@ msgstr "Résultat : pas encore mesuré"
 msgid "Results"
 msgstr "Résultats"
 
-#: src/agents/agent-page.tsx
 #: src/workflows/workflow-status.tsx
 msgid "Resume"
 msgstr "Reprendre"
@@ -22357,10 +21663,6 @@ msgstr "Gérer les campagnes d'e-mailing, les chatbots et le pipeline des ventes
 msgid "Run example"
 msgstr "Exécuter l’exemple"
 
-#: src/agents/agent-status.tsx
-msgid "Run history"
-msgstr "Historique"
-
 #: src/workflows/start-run.tsx
 msgid "Run isn't available: {unread}"
 msgstr "Exécuter n’est pas disponible : {unread}"
@@ -22529,17 +21831,9 @@ msgstr "Évalue ce choix uniquement si"
 msgid "Runs version {version} for real, as you, with what you fill in here."
 msgstr "Exécute réellement la version {version}, en votre nom, avec ce que vous remplissez ici."
 
-#: src/agents/agent-status.tsx
-msgid "Runs when asked"
-msgstr "S'exécute sur demande"
-
 #: src/workflows/test-draft.tsx
 msgid "Safe to try: nothing is sent, and sample answers stand in for AI, Apps and people."
 msgstr "Vous pouvez tester sans rien envoyer. Des exemples de réponses remplacent celles de l’IA, des Apps et des personnes."
-
-#: src/agents/agent-look.tsx
-msgid "Sage"
-msgstr "Sauge"
 
 #: src/brain/rests-on.ts
 msgctxt "what something known rests on: people said it"
@@ -22633,7 +21927,6 @@ msgstr "Exemple : {field}"
 msgid "Sample file. The step that reads it supplies its text."
 msgstr "Fichier d’exemple. L’étape qui le lit fournit le texte."
 
-#: src/agents/agent-page.tsx
 #: src/apps/field-editor.tsx
 #: src/brain/goals-editor.tsx
 #: src/brain/interview-links.tsx
@@ -22818,10 +22111,6 @@ msgstr "Enregistrement de votre entretien en cours. Gardez cette page ouverte un
 msgid "Saving your preferences…"
 msgstr "Enregistrement en cours…"
 
-#: src/agents/agent-apps-card.tsx
-#: src/agents/agent-documents.tsx
-#: src/agents/agent-page.tsx
-#: src/agents/agent-wakes.tsx
 #: src/brain/organize-spaces-dialog.tsx
 #: src/drafts/publish-popover.tsx
 #: src/interview/research.tsx
@@ -22856,10 +22145,6 @@ msgstr "Indique ce qui se passe quand des étapes échouent."
 #: src/connections/descriptions.ts
 msgid "Scan sites and manage privacy and cookie policies"
 msgstr "Analyser des sites et gérer les politiques de confidentialité et de cookies"
-
-#: src/agents/agent-page.tsx
-msgid "Schedule"
-msgstr "Horaire"
 
 #: src/workflows/workflow-menu.tsx
 msgid "Schedule approval"
@@ -23365,10 +22650,6 @@ msgstr "Voir ce qui le lance"
 msgid "See which companies visit your website"
 msgstr "Voir quelles entreprises visitent votre site web"
 
-#: src/agents/agent-empty.tsx
-msgid "See your organization's agents"
-msgstr "Voir les agents de votre organisation"
-
 #: src/brain/rests-on.ts
 msgctxt "what something known rests on: Grasp saw it in use"
 msgid "Seen"
@@ -23492,10 +22773,6 @@ msgstr "Envoyer un événement"
 #: src/brain/interview-teams.tsx
 msgid "Send reminder"
 msgstr "Envoyer un rappel"
-
-#: src/agents/agent-form.tsx
-msgid "Send reminders for overdue invoices."
-msgstr "Envoyer des relances pour les factures impayées."
 
 #: src/workflows/canvas/action-picker.tsx
 msgctxt "words an action is searched by, apart by spaces"
@@ -23680,10 +22957,6 @@ msgctxt "a kind of field"
 msgid "Set in code"
 msgstr "Défini dans le code"
 
-#: src/agents/agents-overview.tsx
-msgid "Set it up just for you."
-msgstr "Configurez-le pour vous uniquement."
-
 #: src/drafts/share-dialog.tsx
 msgid "Set link"
 msgstr "Définir le lien"
@@ -23716,10 +22989,6 @@ msgstr "Configurer l’horaire"
 msgid "Set up webhook"
 msgstr "Configurer le webhook"
 
-#: src/agents/agent-empty.tsx
-msgid "Set up your first agent"
-msgstr "Votre premier agent"
-
 #: src/workflows/resource-params.tsx
 msgid "Set. Type a new value to replace it."
 msgstr "Défini. Saisissez une nouvelle valeur pour la remplacer."
@@ -23732,7 +23001,6 @@ msgstr "En préparation"
 msgid "Setting up {name}…"
 msgstr "Préparation de {name}…"
 
-#: src/agents/new-agent.tsx
 #: src/apps/app-page.tsx
 #: src/apps/app-tiles.tsx
 #: src/connections/app/words.ts
@@ -23895,10 +23163,6 @@ msgstr "Partagée dans les chats, Apps et workflows. Vous choisissez les équipe
 msgid "Shared in chats, Apps and workflows. You pick the teams and tools next. Everything done through it is done as your account at {app}."
 msgstr "Partagée dans les chats, Apps et workflows. Vous choisissez les équipes et les outils ensuite. Tout ce qui passe par elle se fait avec votre compte {app}."
 
-#: src/agents/new-agent-steps.tsx
-msgid "Shared mail and files"
-msgstr "E-mails et fichiers partagés"
-
 #: src/settings/stephen-settings.tsx
 msgid "Shared mailboxes, colleagues' calendars and the company's files."
 msgstr "Boîtes partagées, agendas des collègues et fichiers de l'entreprise."
@@ -23934,10 +23198,6 @@ msgstr "Partagé. Ceux avec qui vous l’avez partagé le voient sous le même n
 #: src/brain/skill-doc-dialog.tsx
 msgid "Shares"
 msgstr "Partages"
-
-#: src/agents/agent-page.tsx
-msgid "Sharing"
-msgstr "Partage"
 
 #: src/apps/settings-sections.ts
 msgctxt "an app's settings section"
@@ -24622,12 +23882,6 @@ msgstr "Quelqu’un avec qui elle n’est plus partagée"
 msgid "Someone no longer here"
 msgstr "Quelqu’un qui n’est plus là"
 
-#: src/agents/agent-share.tsx
-#: src/agents/agent-wakes.tsx
-#: src/agents/own-agents-admin.tsx
-msgid "Someone no longer in the company"
-msgstr "Une personne qui ne fait plus partie de l’entreprise"
-
 #: src/workflows/event-field.tsx
 msgid "Someone replies to this workflow's email"
 msgstr "Quelqu’un répond à l’e-mail de ce workflow"
@@ -24701,10 +23955,6 @@ msgstr "Un problème est survenu, la réponse s’est donc arrêtée."
 msgid "Something went wrong."
 msgstr "Une erreur s’est produite."
 
-#: src/agents/agent-status.tsx
-msgid "Something went wrong. It tries again at its next run."
-msgstr "Un problème est survenu. Il réessaie à sa prochaine exécution."
-
 #: src/onboarding/step-voice.tsx
 msgid "Something went wrong. The bar at the top explains how to fix it."
 msgstr "Un problème est survenu. La barre en haut indique comment le résoudre."
@@ -24742,17 +23992,9 @@ msgstr "Trier du plus grand au plus petit"
 msgid "Sort low to high"
 msgstr "Trier du plus petit au plus grand"
 
-#: src/agents/agent-templates.ts
-msgid "Sort my new mail, and draft replies to what is urgent."
-msgstr "Trie mes nouveaux e-mails et rédige des réponses à ce qui est urgent."
-
 #: src/connections/connector-prompts.ts
 msgid "Sort my unread Gmail by what needs me, and draft short replies to the three most urgent"
 msgstr "Trie mes e-mails Gmail non lus selon ce qui me concerne, et rédige de courtes réponses aux trois plus urgents"
-
-#: src/agents/agent-templates.ts
-msgid "Sort the inbox"
-msgstr "Trier la boîte de réception"
 
 #: src/activity/audit-entry.ts
 #: src/activity/audit-event.tsx
@@ -24950,7 +24192,6 @@ msgstr "Démarrer une exécution"
 msgid "Start chat"
 msgstr "Démarrer une discussion"
 
-#: src/agents/new-agent-chat.tsx
 #: src/chat/chat-body.tsx
 msgid "Start from an idea"
 msgstr "Partez d’une idée"
@@ -25375,18 +24616,6 @@ msgstr "Par exemple un nouvel e-mail dans une boîte aux lettres, ou un fichier.
 msgid "Such as: read the message and write a short, friendly reply."
 msgstr "Par exemple : lisez le message et rédigez une réponse courte et aimable."
 
-#: src/agents/agent-apps-card.tsx
-msgid "Suggested apps"
-msgstr "Apps suggérées"
-
-#: src/agents/agent-apps-card.tsx
-msgid "Suggested for {name}"
-msgstr "Suggérée pour {name}"
-
-#: src/agents/agent-apps-card.tsx
-msgid "Suggested for {name}: connect it first"
-msgstr "Suggérée pour {name} : connectez-la d’abord"
-
 #: src/brain/brain-overview.tsx
 msgid "Suggested skills to review"
 msgstr "Skills suggérés à examiner"
@@ -25459,10 +24688,6 @@ msgstr "Résume ce que l’équipe a terminé cette semaine, regroupé par proje
 #: src/connections/connector-prompts.ts
 msgid "Sum up what the team shipped this week, grouped by project, in a few lines each"
 msgstr "Résume ce que l’équipe a livré cette semaine, regroupé par projet, en quelques lignes chacun"
-
-#: src/agents/agent-templates.ts
-msgid "Summarise documents"
-msgstr "Résumer des documents"
 
 #: src/chat/home-starters.ts
 msgid "Summarise what you know about our company, team by team, and where you still have questions."
@@ -25586,17 +24811,9 @@ msgstr "Tables"
 msgid "Tablet"
 msgstr "Tablette"
 
-#: src/agents/agent-apps-card.tsx
-msgid "Take {app} off"
-msgstr "Retirer {app}"
-
 #: src/apps/app-integrations.tsx
 msgid "Take {integrationName} off {appName}"
 msgstr "Retirer {integrationName} de {appName}"
-
-#: src/agents/agent-share.tsx
-msgid "Take {name} on for the company"
-msgstr "Reprendre {name} pour l'entreprise"
 
 #: src/brain/memory-share.tsx
 msgid "Take back"
@@ -25610,17 +24827,9 @@ msgstr "Retirer ce que vous avez partagé"
 msgid "Take back what you shared: {statement}"
 msgstr "Retirer ce que vous avez partagé : {statement}"
 
-#: src/agents/agent-apps-card.tsx
-msgid "Take off"
-msgstr "Retirer"
-
 #: src/settings/directory-placement.tsx
 msgid "Take off {name}"
 msgstr "Retirer de {name}"
-
-#: src/agents/agent-share.tsx
-msgid "Take on"
-msgstr "Reprendre"
 
 #: ../research/client/interview.tsx
 #: ../research/client/site.tsx
@@ -25634,10 +24843,6 @@ msgstr "Participer à un entretien"
 #: src/connections/descriptions.ts
 msgid "Take screenshots of websites"
 msgstr "Faire des captures d’écran de sites Web"
-
-#: src/agents/agent-apps-card.tsx
-msgid "Taken off"
-msgstr "Retirée"
 
 #: src/workflows/canvas/action-picker.tsx
 msgid "Takes a file out of this run."
@@ -25850,17 +25055,9 @@ msgstr "Dites à Grasp dans le chat ce que l’étape doit faire."
 msgid "Tell Grasp in the chat what to change, then share it with your team."
 msgstr "Dites à Grasp dans le chat ce qu’il faut changer, puis partagez-la avec votre équipe."
 
-#: src/agents/new-agent-steps.tsx
-msgid "Tell it what to do in your own words."
-msgstr "Dites-lui quoi faire avec vos propres mots."
-
 #: src/onboarding/plan-story.tsx
 msgid "Tell me again"
 msgstr "Racontez-le-moi encore"
-
-#: src/chat/global-chat.tsx
-msgid "Tell your agent what to do"
-msgstr "Dites à votre agent quoi faire"
 
 #: src/apps/app-access-requests.tsx
 msgid "Tells this access apart from the App's other access. Capital letters, digits and underscores, starting with a letter, such as CRM."
@@ -26242,17 +25439,9 @@ msgstr "L’adresse est peut-être erronée, ou la page a été déplacée ou su
 msgid "The address of the MCP server inside your network."
 msgstr "L’adresse du serveur MCP dans votre réseau."
 
-#: src/error-words.ts
-msgid "The agent already has another document with that name. Remove it first, or rename the file."
-msgstr "L’agent a déjà un autre document portant ce nom. Supprimez-le d’abord, ou renommez le fichier."
-
 #: src/activity/audit-words.ts
 msgid "The agent looked something up"
 msgstr "L’agent a consulté quelque chose"
-
-#: src/error-words.ts
-msgid "The agent's name, job or picture can't be used. Check them and try again."
-msgstr "Le nom, la mission ou l’image de l’agent ne peuvent pas être utilisés. Vérifiez-les, puis réessayez."
 
 #: src/brain/skill-doc-dialog.tsx
 msgid "The agents of {team}'s members no longer use {title}. Its versions stay as history, and a new approved share of its name with the team brings it back."
@@ -26596,17 +25785,9 @@ msgstr "Les paquets de code n’ont pas pu être installés. Demandez à Grasp d
 msgid "The company has no skills of its own yet."
 msgstr "L'entreprise n'a pas encore de skills à elle."
 
-#: src/agents/agent-share.tsx
-msgid "The company's admins may take {name} on"
-msgstr "Les administrateurs de l’entreprise peuvent reprendre {name}"
-
 #: src/apps/brain-grant-name.ts
 msgid "The company's Brain"
 msgstr "Le Cerveau de l’entreprise"
-
-#: src/error-words.ts
-msgid "The company's first agent can't be deleted."
-msgstr "Le premier agent de l’entreprise ne peut pas être supprimé."
 
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
@@ -26697,14 +25878,6 @@ msgstr "L’annuaire indique le service « {department} », auquel aucune équip
 #: src/error-words.ts
 msgid "The document couldn't be read just now. Try again in a moment."
 msgstr "Le document n’a pas pu être lu pour le moment. Réessayez dans un instant."
-
-#: src/error-words.ts
-msgid "The document's text couldn't be read just now. Add it again in a moment."
-msgstr "Le texte du document n’a pas pu être lu pour le moment. Ajoutez-le de nouveau dans un instant."
-
-#: src/agents/agent-documents.tsx
-msgid "The documents couldn't be loaded. Reload the page."
-msgstr "Les documents n'ont pas pu être chargés. Rechargez la page."
 
 #: src/workflows/workflow-flow.tsx
 msgid "The draft changed meanwhile"
@@ -26973,10 +26146,6 @@ msgstr "Le nouveau nom n’a pas été enregistré."
 msgid "The new secret"
 msgstr "Le nouveau secret"
 
-#: src/agents/own-agents-admin.tsx
-msgid "The number of personal agents and their spend couldn't be loaded. Reload the page to try again."
-msgstr "Le nombre d’agents personnels et leurs dépenses n’ont pas pu être chargés. Rechargez la page pour réessayer."
-
 #: src/error-words.ts
 msgid "The opportunity or workflow changed. Reload the page and try again."
 msgstr "L’opportunité ou le workflow a changé. Rechargez la page et réessayez."
@@ -27001,10 +26170,6 @@ msgstr "la personne dans {field}"
 #: src/apps/access-view.tsx
 msgid "The person in {field}"
 msgstr "La personne dans {field}"
-
-#: src/agents/agent-status.tsx
-msgid "The person its schedule works for is no longer in the company."
-msgstr "La personne pour qui son horaire travaille ne fait plus partie de l'entreprise."
 
 #: src/error-words.ts
 msgid "The person this runs for no longer has access to Grasp."
@@ -27701,16 +26866,8 @@ msgid "This afternoon"
 msgstr "Cet après-midi"
 
 #: src/error-words.ts
-msgid "This agent isn't shared with your company."
-msgstr "Cet agent n’est pas partagé avec votre entreprise."
-
-#: src/error-words.ts
 msgid "This agent no longer exists."
 msgstr "Cet agent n’existe plus."
-
-#: src/error-words.ts
-msgid "This agent's documents are full. Remove a document first."
-msgstr "Les documents de cet agent sont pleins. Supprimez d’abord un document."
 
 #: src/error-words.ts
 msgid "This AI model can't write an answer that long. Ask for a shorter answer, or choose another model."
@@ -28004,10 +27161,6 @@ msgid "This chat account is linked to someone else. They need to unlink it first
 msgstr "Ce compte de chat est relié à quelqu’un d’autre. Cette personne doit d’abord le dissocier."
 
 #: src/error-words.ts
-msgid "This chat already made its agent. Change that one, or start a new agent."
-msgstr "Ce chat a déjà créé son agent. Modifiez celui-ci ou commencez-en un nouveau."
-
-#: src/error-words.ts
 msgid "This chat has become too long. Start a new chat to continue."
 msgstr "Ce chat est devenu trop long. Commencez un nouveau chat pour continuer."
 
@@ -28284,10 +27437,6 @@ msgid "This file is still used in a record. Remove it from the record first."
 msgstr "Ce fichier est encore utilisé dans un enregistrement. Retirez-le d’abord de l’enregistrement."
 
 #: src/error-words.ts
-msgid "This file is too large. A document can be up to {chatFileMax} MB, with up to 1 MB of text."
-msgstr "Ce fichier est trop volumineux. Un document peut faire jusqu’à {chatFileMax} Mo, avec jusqu’à 1 Mo de texte."
-
-#: src/error-words.ts
 msgid "This file is too large. A file can be up to {chatFileMax} MB with up to 1 MB of text, and an image up to {pictureMax} MB and {picturePixels} pixels on each side."
 msgstr "Ce fichier est trop volumineux. Un fichier peut faire jusqu’à {chatFileMax} Mo, avec jusqu’à 1 Mo de texte, et une image jusqu’à {pictureMax} Mo et {picturePixels} pixels de côté."
 
@@ -28302,10 +27451,6 @@ msgstr "Ce fichier semble endommagé ou n’est pas du type indiqué par son nom
 #: src/error-words.ts
 msgid "This file type isn't supported. Try a document, spreadsheet or image."
 msgstr "Ce type de fichier n’est pas pris en charge. Essayez un document, un tableur ou une image."
-
-#: src/error-words.ts
-msgid "This file type isn't supported. Try a document, spreadsheet or text file."
-msgstr "Ce type de fichier n’est pas pris en charge. Essayez un document, un tableur ou un fichier texte."
 
 #: src/error-words.ts
 msgid "This file was deleted, so you can't add a new version."
@@ -28817,17 +27962,9 @@ msgstr "Cette exécution a été arrêtée par une mise à jour de Grasp. Relanc
 msgid "This run's files"
 msgstr "Les fichiers de cette exécution"
 
-#: src/error-words.ts
-msgid "This schedule can't be saved. Choose a time in the future, a person, and what to ask."
-msgstr "Cet horaire ne peut pas être enregistré. Choisissez un moment à venir, une personne et ce qu’il faut demander."
-
 #: src/workflows/schedule-fields.tsx
 msgid "This schedule never comes round. Check it."
 msgstr "Cet horaire ne se présente jamais. Vérifiez-le."
-
-#: src/error-words.ts
-msgid "This schedule no longer exists."
-msgstr "Cet horaire n’existe plus."
 
 #: ../research/client/results.tsx
 msgid "This score is about how much the interviewer found out, not about you."
@@ -28857,6 +27994,10 @@ msgstr "Ce service a besoin d’une application enregistrée pour Grasp"
 #: src/error-words.ts
 msgid "This service works in a way Grasp doesn't support yet, so nothing was done. Connecting it again won't help: contact Grasp support."
 msgstr "Ce service fonctionne d’une manière que Grasp ne prend pas encore en charge, rien n’a donc été fait. Le reconnecter n’y changera rien : contactez le support Grasp."
+
+#: src/chat/chat-body.tsx
+msgid "This setup has ended. Open a new chat."
+msgstr "Cette configuration est terminée. Ouvrez une nouvelle discussion."
 
 #: src/error-words.ts
 msgid "This share was withdrawn or replaced. Share it again if you still want to."
@@ -29205,7 +28346,6 @@ msgstr "Cochez des équipes pour envoyer le rappel de Grasp à tous ceux qui n�
 msgid "Ticked"
 msgstr "Coché"
 
-#: src/agents/agent-wakes.tsx
 #: src/workflows/schedule-fields.tsx
 msgid "Time"
 msgstr "Heure"
@@ -29226,10 +28366,6 @@ msgstr "Temps restant : {clock}"
 #: src/workflows/sample-fields.tsx
 msgid "Time of {label}"
 msgstr "Heure : {label}"
-
-#: src/agents/agent-wakes.tsx
-msgid "Time removed"
-msgstr "Horaire retiré"
 
 #: src/brain/brain.ts
 msgid "Time waster"
@@ -29483,10 +28619,6 @@ msgstr "Outil"
 msgctxt "a kind of thing the Brain remembers, as one"
 msgid "Tool"
 msgstr "Outil"
-
-#: src/agents/new-agent-steps.tsx
-msgid "Tool access"
-msgstr "Accès aux outils"
 
 #: ../research/client/results.tsx
 #: src/brain/brain.ts
@@ -29788,10 +28920,6 @@ msgstr "Transformer des données en graphiques et cartes interactifs"
 msgid "Turn files into structured text, billed per page"
 msgstr "Convertir des fichiers en texte structuré, facturé par page"
 
-#: src/agents/agent-templates.ts
-msgid "Turn long documents into the points, decisions and deadlines that matter."
-msgstr "Résume les longs documents en points, décisions et échéances qui comptent."
-
 #: src/connections/connector-prompts.ts
 msgid "Turn my meeting notes into tasks, each with an owner and a date"
 msgstr "Transforme mes notes de réunion en tâches, chacune avec un responsable et une date"
@@ -29956,7 +29084,6 @@ msgstr "Moins d’une heure par semaine"
 msgid "Under your earlier agreement, you can also delete just the audio. This ends your interview permanently and keeps your transcript until deletion or expiry."
 msgstr "Votre accord initial vous permet aussi de supprimer uniquement l’audio. Cela met définitivement fin à l’entretien. La transcription est conservée jusqu’à la suppression ou à l’expiration de l’entretien."
 
-#: src/agents/agent-wakes.tsx
 #: src/brain/memory-document.tsx
 #: src/chat/saved-memory.tsx
 #: src/drafts/share-with-team.tsx
@@ -31341,10 +30468,6 @@ msgstr "Ce qu’on en sait"
 msgid "What it is bound to has changed since the binding was approved. Revoke it and approve it again once you've checked it still fits."
 msgstr "Ce à quoi elle est liée a changé depuis l'approbation de la liaison. Révoquez-la et approuvez-la à nouveau une fois que vous avez vérifié que cela convient toujours."
 
-#: src/agents/agent-form.tsx
-msgid "What it is for"
-msgstr "À quoi il sert"
-
 #: src/apps/app-settings.tsx
 msgctxt "what an app is for, in a sentence"
 msgid "What it is for"
@@ -31353,10 +30476,6 @@ msgstr "À quoi elle sert"
 #: src/workflows/insert-data.tsx
 msgid "What it keeps"
 msgstr "Ce que le workflow conserve"
-
-#: src/agents/agent-page.tsx
-msgid "What it may do"
-msgstr "Ce qu’il peut faire"
 
 #: src/workflows/settings-sections.ts
 msgctxt "a workflow's settings row: its apps, connections and files"
@@ -31375,10 +30494,6 @@ msgstr "Ce qu’elle a renvoyé"
 #: src/chat/call-body.tsx
 msgid "What it sends"
 msgstr "Ce qu'il envoie"
-
-#: src/agents/agent-page.tsx
-msgid "What it should know and how it should work."
-msgstr "Ce qu'il doit savoir et comment il doit travailler."
 
 #: src/home/home-action-body.tsx
 #: src/workflows/start-run.tsx
@@ -31585,10 +30700,6 @@ msgstr "L’objet de cet entretien a changé. Relisez-le avant de continuer."
 #: src/error-words.ts
 msgid "What this would send has changed since you saw it. Look at it again, then confirm."
 msgstr "Ce que ceci enverrait a changé depuis que vous l’avez vu. Regardez-le à nouveau, puis confirmez."
-
-#: src/agents/agent-wakes.tsx
-msgid "What to ask it each time"
-msgstr "Ce qu’on lui demande à chaque fois"
 
 #: src/workflows/step-inspector.tsx
 msgid "What to look for"
@@ -32065,14 +31176,6 @@ msgstr "Qui peut utiliser {label} dans ses propres chats, recevoir des Apps qui 
 msgid "Who may use {label} was changed in the meantime. This is who may use it now: choose again if you still want to change it."
 msgstr "Qui peut utiliser {label} a été modifié entre-temps. Voici ce qu’il en est maintenant : choisissez à nouveau si vous voulez toujours le modifier."
 
-#: src/agents/agent-page.tsx
-msgid "Who may use {name}"
-msgstr "Qui peut utiliser {name}"
-
-#: src/agents/agent-page.tsx
-msgid "Who may use it"
-msgstr "Qui peut l’utiliser"
-
 #: src/connections/connection-audience.tsx
 msgid "Who may use this connection"
 msgstr "Qui peut utiliser cette connexion"
@@ -32528,10 +31631,6 @@ msgstr "Rédiger un plan avant de modifier l’app"
 msgid "Write a short health report on our latest release: new errors, regressions and what to fix first"
 msgstr "Rédige un court bilan de santé de notre dernière version : nouvelles erreurs, régressions et ce qu’il faut corriger en premier"
 
-#: src/agents/agent-templates.ts
-msgid "Write a short report each week on what got done, what is late and what needs a decision."
-msgstr "Rédige chaque semaine un court rapport sur ce qui a été fait, ce qui est en retard et ce qui demande une décision."
-
 #: src/workflows/step-inspector.tsx
 msgid "Write a whole number above 0, such as 3."
 msgstr "Saisissez un nombre entier supérieur à 0, par exemple 3."
@@ -32563,10 +31662,6 @@ msgstr "Rédiger des newsletters et suivre leur croissance"
 #: src/connections/connector-prompts.ts
 msgid "Write short release notes from this week's work"
 msgstr "Rédige de courtes notes de version à partir du travail de cette semaine"
-
-#: src/agents/agent-templates.ts
-msgid "Write the weekly report"
-msgstr "Rédiger le rapport hebdomadaire"
 
 #: src/home/home-reply-editor.tsx
 msgid "Write your message"
@@ -33063,10 +32158,6 @@ msgid "You've dictated as much as you can today."
 msgstr "Vous avez dicté tout ce que vous pouviez aujourd'hui."
 
 #: src/error-words.ts
-msgid "You've reached the limit of {agentsMax} agents. Delete one to create another."
-msgstr "Vous avez atteint la limite de {agentsMax} agents. Supprimez-en un pour en créer un autre."
-
-#: src/error-words.ts
 msgid "You've reached the most active triggers you can have. Delete one first."
 msgstr "Vous avez atteint le nombre maximal de déclencheurs actifs. Supprimez-en d’abord un."
 
@@ -33093,10 +32184,6 @@ msgstr "Votre accès à cette application a changé : son contenu est en cours d
 #: src/routes/waiting.tsx
 msgid "Your admins are setting up Grasp. This page opens it for you once they’re done."
 msgstr "Vos administrateurs configurent Grasp. Cette page vous l’ouvre dès qu’ils ont terminé."
-
-#: src/agents/agents-overview.tsx
-msgid "Your agents"
-msgstr "Vos agents"
 
 #. The AI provider asked Grasp to wait before asking again (its rate limit); Grasp waits, then asks again by itself. {time} is how long, written short (12s, 2m).
 #: src/chat/thread.tsx
@@ -33254,20 +32341,12 @@ msgid "Your company doesn't allow this AI model. Choose another."
 msgstr "Votre entreprise n’autorise pas ce modèle d’IA. Choisissez-en un autre."
 
 #: src/error-words.ts
-msgid "Your company doesn't offer this app."
-msgstr "Votre entreprise ne propose pas cette application."
-
-#: src/error-words.ts
 msgid "Your company doesn't offer this connection. An admin can offer it."
 msgstr "Votre entreprise ne propose pas cette connexion. Un administrateur peut la proposer."
 
 #: src/apps/apps-overview.tsx
 msgid "Your company has no apps here yet."
 msgstr "Votre entreprise n’a pas encore d’apps ici."
-
-#: src/error-words.ts
-msgid "Your company has turned off personal agents. An admin can turn them back on."
-msgstr "Votre entreprise a désactivé les agents personnels. Un administrateur peut les réactiver."
 
 #: src/error-words.ts
 msgid "Your company hasn't turned on sending mail from Grasp."
@@ -33330,10 +32409,6 @@ msgstr "La connexion de votre entreprise a d’abord besoin de votre accord. Con
 #: src/interview/route.tsx
 msgid "Your company’s sign-in records it, like every sign-in."
 msgstr "La connexion de votre entreprise l’enregistre, comme chaque connexion."
-
-#: src/agents/new-agent-steps.tsx
-msgid "Your connections"
-msgstr "Vos connexions"
 
 #: src/chat/why-not-sent.ts
 msgid "Your conversations are being deleted."
@@ -33687,7 +32762,6 @@ msgstr "Votre rôle complet"
 msgid "Your work map"
 msgstr "Votre carte du travail"
 
-#: src/agents/skeletons.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/mentions.tsx
 msgid "Yours"

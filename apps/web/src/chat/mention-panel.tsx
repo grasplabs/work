@@ -1,5 +1,3 @@
-import { chatMentionKinds } from "@grasp-os/shared/chat";
-import type { ChatMentionKind } from "@grasp-os/shared/chat";
 import { Button } from "@grasp-os/ui/components/button";
 import { Tabs, TabsList, TabsTrigger } from "@grasp-os/ui/components/tabs";
 import { Text } from "@grasp-os/ui/components/text";
@@ -47,7 +45,7 @@ import type { KeyboardEvent as PanelKeyEvent } from "react";
 import { brands, isBrand } from "../connections/brands.ts";
 import { createHeldEditor, openPanel } from "./held-editor.ts";
 import type { HeldEditor } from "./held-editor.ts";
-import { MentionRow, triggerOf } from "./mention-pills.tsx";
+import { MentionRow } from "./mention-pills.tsx";
 import {
   tokenOf,
   useMentionKinds,
@@ -55,7 +53,7 @@ import {
   useSkillSource,
   valueOf,
 } from "./mentions.tsx";
-import type { Mentionable, MentionList } from "./mentions.tsx";
+import type { Mentionable, MentionList, PickKind } from "./mentions.tsx";
 
 // What `/` and `@` open over the chat's box: the skills this chat can use,
 // or what can be mentioned in it. One surface as wide as the box, standing
@@ -87,18 +85,17 @@ const mentionKinds = [
   "workflow",
   "person",
   "connector",
-  "agent",
-] as const satisfies readonly ChatMentionKind[];
+] as const satisfies readonly PickKind[];
 
 type Tab = "all" | (typeof mentionKinds)[number];
 
 const isTab = (value: string | null): value is Tab =>
   value === "all" || mentionKinds.some((kind) => kind === value);
 
-const skillKinds = ["skill"] as const satisfies readonly ChatMentionKind[];
+const skillKinds = ["skill"] as const satisfies readonly PickKind[];
 
 const kindsOf = (trigger: string) =>
-  chatMentionKinds.filter((kind) => triggerOf(kind) === trigger);
+  trigger === "/" ? skillKinds : mentionKinds;
 
 const CLOSING = ":is([data-ending-style])";
 const BELOW = ":is([data-side=bottom])";
@@ -414,8 +411,8 @@ const useSections = () => {
   const sourceOf = useSkillSource();
   const kinds = useMentionKinds();
   return (
-    shown: readonly ChatMentionKind[],
-    lists: Partial<Record<ChatMentionKind, MentionList>>,
+    shown: readonly PickKind[],
+    lists: Partial<Record<PickKind, MentionList>>,
     query: string
   ): Section[] => {
     const items = shown.flatMap((kind) => {

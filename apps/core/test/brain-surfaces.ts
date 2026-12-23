@@ -82,12 +82,10 @@ import { onTestFinished } from "vite-plus/test";
 import { z } from "zod";
 
 import { embedInProcess } from "../../../packages/embed/test/test-models.ts";
-import * as agentAppAccess from "../src/agent-app-access.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { addMember, removeMember } from "../src/app-members.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import type { Member } from "../src/auth/identity.ts";
 import * as appWrites from "../src/brain/app-write-gate.ts";
 import * as codeRecall from "../src/brain/code-recall.ts";
 import * as coreBrain from "../src/brain/index.ts";
@@ -5472,45 +5470,6 @@ const fileToEditAs = async (
     async () => await instructionFiles.instructionFileToEdit(env, by, file)
   );
 
-/** `call` as the reader about each agent's file they may not read, and about one nobody made. */
-const agentFileSides = async (
-  probing: Probing,
-  call: (member: Member, agentId: string) => Promise<unknown>
-): Promise<Answer[]> => {
-  const member = sessionOf(probing.personId);
-  const asked: Answer[] = [];
-  for (const id of hiddenIdsOf(probing, "agent")) {
-    const like = `an agent's file ${id}`;
-    const side = async (about: "hidden" | "nothing", agentId: string) =>
-      await answer(
-        `${like}: ${about}`,
-        async () => await refusalOf(async () => await call(member, agentId)),
-        about,
-        like
-      );
-    asked.push(
-      // oxlint-disable-next-line no-await-in-loop -- one at a time
-      await side("nothing", `agent-${crypto.randomUUID()}`),
-      // oxlint-disable-next-line no-await-in-loop -- one at a time
-      await side("hidden", id)
-    );
-  }
-  asked.push(
-    await answer(
-      "an agent no one made",
-      async () =>
-        await refusalOf(
-          async () => await call(member, `agent-${crypto.randomUUID()}`)
-        )
-    ),
-    await answer(
-      "an agent named by the markers",
-      async () => await call(member, probing.markers.join(""))
-    )
-  );
-  return asked;
-};
-
 /** One probe per export of core's instruction-files.ts. */
 export const instructionProbes = {
   // Every comparison holds what a context gives (or its refusal) when it
@@ -5940,22 +5899,6 @@ export const instructionProbes = {
     );
     return asked;
   },
-  // The chat that makes an agent reads and writes that agent's file as its
-  // person: an agent they may not change answers as one nobody made.
-  readAgentInstructions: async (probing) =>
-    await agentFileSides(
-      probing,
-      async (member, agentId) =>
-        await instructionFiles.readAgentInstructions(env, member, agentId)
-    ),
-  saveAgentInstructions: async (probing) =>
-    await agentFileSides(probing, async (member, agentId) => {
-      await instructionFiles.saveAgentInstructions(env, member, agentId, {
-        change: crypto.randomUUID(),
-        text: markedText(probing.markers),
-        after: 0,
-      });
-    }),
 } satisfies Record<InstructionMember, Probe>;
 
 /** Each export of core's brain/skill-selection.ts. */
@@ -13754,83 +13697,6 @@ export const memoriesRpcProbes = {
   Probe
 >;
 
-/**
- * `call` on each agent of `probing` the reader may not change, as they
- * are and as an admin of the company with their id, held to `call` on an
- * agent no one made: refused alike. What it sends a model holds no
- * marker (the harness scans it).
- */
-const agentAppAnswers = async (
-  probing: Probing,
-  call: (identity: Identity, agentId: string) => Promise<unknown>
-): Promise<Answer[]> => {
-  const asked: Answer[] = [];
-  const session = sessionOf(probing.personId);
-  const asWho = [
-    ["as themselves", session],
-    ["as an admin", { ...session, role: "admin" }],
-  ] as const;
-  for (const [who, identity] of asWho) {
-    for (const agentId of hiddenIdsOf(probing, "agent")) {
-      const like = `${who}, an agent not theirs ${agentId}`;
-      asked.push(
-        // oxlint-disable-next-line no-await-in-loop -- one at a time
-        await answer(
-          `${like}, nothing`,
-          async () =>
-            await refusalOf(
-              async () => await call(identity, `agent-${crypto.randomUUID()}`)
-            ),
-          "nothing",
-          like
-        ),
-        // oxlint-disable-next-line no-await-in-loop -- one at a time
-        await answer(
-          `${like}, hidden`,
-          async () =>
-            await refusalOf(async () => await call(identity, agentId)),
-          "hidden",
-          like
-        )
-      );
-    }
-  }
-  asked.push(
-    await answer(
-      "an agent no one made",
-      async () =>
-        await refusalOf(
-          async () => await call(session, `agent-${crypto.randomUUID()}`)
-        )
-    ),
-    await answer(
-      "an agent named by the markers",
-      async () => await call(session, probing.markers.join(""))
-    )
-  );
-  return asked;
-};
-
-/** One probe per export of core's agent-app-access.ts. */
-export const agentAppProbes = {
-  listAgentApps: async (probing) =>
-    await agentAppAnswers(
-      probing,
-      async (identity, agentId) =>
-        await agentAppAccess.listAgentApps(env, identity, agentId)
-    ),
-  setAgentApp: async (probing) =>
-    await agentAppAnswers(probing, async (identity, agentId) => {
-      await agentAppAccess.setAgentApp(
-        env,
-        identity,
-        agentId,
-        `connector:${probing.markers.join("")}`,
-        true
-      );
-    }),
-} satisfies Record<keyof typeof agentAppAccess, Probe>;
-
 /** One way into the Brain: a module, or the store's class, and its probes. */
 interface Surface {
   name: string;
@@ -13855,7 +13721,6 @@ export const brainSurfaces = [
     },
   },
   { name: "instructions", module: instructionFiles, probes: instructionProbes },
-  { name: "agentApps", module: agentAppAccess, probes: agentAppProbes },
   { name: "skills", module: brainSkills, probes: skillProbes },
   { name: "recall", module: codeRecall, probes: recallProbes },
   { name: "store", module: BrainStore, probes: storeProbes },

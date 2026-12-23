@@ -23,9 +23,6 @@ import { Route as ShellInboxRouteImport } from './routes/_shell.inbox'
 import { Route as ShellSettingsRouteImport } from './routes/_shell.settings'
 import { Route as DecisionsDecisionRouteImport } from './routes/decisions.$decision'
 import { Route as OnboardingInterviewsRouteImport } from './routes/onboarding.interviews'
-import { Route as ShellAgentsIndexRouteImport } from './routes/_shell.agents.index'
-import { Route as ShellAgentsAgentRouteImport } from './routes/_shell.agents.$agent'
-import { Route as ShellAgentsNewRouteImport } from './routes/_shell.agents.new'
 import { Route as ShellAppsIndexRouteImport } from './routes/_shell.apps.index'
 import { Route as ShellAppsAppRouteImport } from './routes/_shell.apps.$app'
 import { Route as ShellAppsNewRouteImport } from './routes/_shell.apps.new'
@@ -134,21 +131,6 @@ const OnboardingInterviewsRoute = OnboardingInterviewsRouteImport.update({
   id: '/onboarding/interviews',
   path: '/onboarding/interviews',
   getParentRoute: () => rootRouteImport,
-} as any)
-const ShellAgentsIndexRoute = ShellAgentsIndexRouteImport.update({
-  id: '/agents/',
-  path: '/agents/',
-  getParentRoute: () => ShellRoute,
-} as any)
-const ShellAgentsAgentRoute = ShellAgentsAgentRouteImport.update({
-  id: '/agents/$agent',
-  path: '/agents/$agent',
-  getParentRoute: () => ShellRoute,
-} as any)
-const ShellAgentsNewRoute = ShellAgentsNewRouteImport.update({
-  id: '/agents/new',
-  path: '/agents/new',
-  getParentRoute: () => ShellRoute,
 } as any)
 const ShellAppsIndexRoute = ShellAppsIndexRouteImport.update({
   id: '/apps/',
@@ -365,8 +347,6 @@ export interface FileRoutesByFullPath {
   '/settings': typeof ShellSettingsRouteWithChildren
   '/decisions/$decision': typeof DecisionsDecisionRoute
   '/onboarding/interviews': typeof OnboardingInterviewsRoute
-  '/agents/$agent': typeof ShellAgentsAgentRoute
-  '/agents/new': typeof ShellAgentsNewRoute
   '/apps/$app': typeof ShellAppsAppRouteWithChildren
   '/apps/new': typeof ShellAppsNewRoute
   '/brain/$noteId': typeof ShellBrainNoteIdRoute
@@ -395,7 +375,6 @@ export interface FileRoutesByFullPath {
   '/workflows/webhooks': typeof ShellWorkflowsWebhooksRoute
   '/apps/$app/draft': typeof AppsAppDraftRouteWithChildren
   '/apps/$app/full': typeof AppsAppFullRouteWithChildren
-  '/agents/': typeof ShellAgentsIndexRoute
   '/apps/': typeof ShellAppsIndexRoute
   '/brain/': typeof ShellBrainIndexRoute
   '/connectors/': typeof ShellConnectorsIndexRoute
@@ -420,8 +399,6 @@ export interface FileRoutesByTo {
   '/decisions/$decision': typeof DecisionsDecisionRoute
   '/onboarding/interviews': typeof OnboardingInterviewsRoute
   '/': typeof ShellIndexRoute
-  '/agents/$agent': typeof ShellAgentsAgentRoute
-  '/agents/new': typeof ShellAgentsNewRoute
   '/apps/$app': typeof ShellAppsAppRouteWithChildren
   '/apps/new': typeof ShellAppsNewRoute
   '/brain/$noteId': typeof ShellBrainNoteIdRoute
@@ -450,7 +427,6 @@ export interface FileRoutesByTo {
   '/workflows/webhooks': typeof ShellWorkflowsWebhooksRoute
   '/apps/$app/draft': typeof AppsAppDraftRouteWithChildren
   '/apps/$app/full': typeof AppsAppFullRouteWithChildren
-  '/agents': typeof ShellAgentsIndexRoute
   '/apps': typeof ShellAppsIndexRoute
   '/brain': typeof ShellBrainIndexRoute
   '/connectors': typeof ShellConnectorsIndexRoute
@@ -479,8 +455,6 @@ export interface FileRoutesById {
   '/decisions/$decision': typeof DecisionsDecisionRoute
   '/onboarding/interviews': typeof OnboardingInterviewsRoute
   '/_shell/': typeof ShellIndexRoute
-  '/_shell/agents/$agent': typeof ShellAgentsAgentRoute
-  '/_shell/agents/new': typeof ShellAgentsNewRoute
   '/_shell/apps/$app': typeof ShellAppsAppRouteWithChildren
   '/_shell/apps/new': typeof ShellAppsNewRoute
   '/_shell/brain/$noteId': typeof ShellBrainNoteIdRoute
@@ -509,7 +483,6 @@ export interface FileRoutesById {
   '/_shell/workflows/webhooks': typeof ShellWorkflowsWebhooksRoute
   '/apps/$app/draft': typeof AppsAppDraftRouteWithChildren
   '/apps/$app/full': typeof AppsAppFullRouteWithChildren
-  '/_shell/agents/': typeof ShellAgentsIndexRoute
   '/_shell/apps/': typeof ShellAppsIndexRoute
   '/_shell/brain/': typeof ShellBrainIndexRoute
   '/_shell/connectors/': typeof ShellConnectorsIndexRoute
@@ -538,8 +511,6 @@ export interface FileRouteTypes {
     | '/settings'
     | '/decisions/$decision'
     | '/onboarding/interviews'
-    | '/agents/$agent'
-    | '/agents/new'
     | '/apps/$app'
     | '/apps/new'
     | '/brain/$noteId'
@@ -568,7 +539,6 @@ export interface FileRouteTypes {
     | '/workflows/webhooks'
     | '/apps/$app/draft'
     | '/apps/$app/full'
-    | '/agents/'
     | '/apps/'
     | '/brain/'
     | '/connectors/'
@@ -593,8 +563,6 @@ export interface FileRouteTypes {
     | '/decisions/$decision'
     | '/onboarding/interviews'
     | '/'
-    | '/agents/$agent'
-    | '/agents/new'
     | '/apps/$app'
     | '/apps/new'
     | '/brain/$noteId'
@@ -623,7 +591,6 @@ export interface FileRouteTypes {
     | '/workflows/webhooks'
     | '/apps/$app/draft'
     | '/apps/$app/full'
-    | '/agents'
     | '/apps'
     | '/brain'
     | '/connectors'
@@ -651,8 +618,6 @@ export interface FileRouteTypes {
     | '/decisions/$decision'
     | '/onboarding/interviews'
     | '/_shell/'
-    | '/_shell/agents/$agent'
-    | '/_shell/agents/new'
     | '/_shell/apps/$app'
     | '/_shell/apps/new'
     | '/_shell/brain/$noteId'
@@ -681,7 +646,6 @@ export interface FileRouteTypes {
     | '/_shell/workflows/webhooks'
     | '/apps/$app/draft'
     | '/apps/$app/full'
-    | '/_shell/agents/'
     | '/_shell/apps/'
     | '/_shell/brain/'
     | '/_shell/connectors/'
@@ -807,27 +771,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/onboarding/interviews'
       preLoaderRoute: typeof OnboardingInterviewsRouteImport
       parentRoute: typeof rootRouteImport
-    }
-    '/_shell/agents/': {
-      id: '/_shell/agents/'
-      path: '/agents'
-      fullPath: '/agents/'
-      preLoaderRoute: typeof ShellAgentsIndexRouteImport
-      parentRoute: typeof ShellRoute
-    }
-    '/_shell/agents/$agent': {
-      id: '/_shell/agents/$agent'
-      path: '/agents/$agent'
-      fullPath: '/agents/$agent'
-      preLoaderRoute: typeof ShellAgentsAgentRouteImport
-      parentRoute: typeof ShellRoute
-    }
-    '/_shell/agents/new': {
-      id: '/_shell/agents/new'
-      path: '/agents/new'
-      fullPath: '/agents/new'
-      preLoaderRoute: typeof ShellAgentsNewRouteImport
-      parentRoute: typeof ShellRoute
     }
     '/_shell/apps/': {
       id: '/_shell/apps/'
@@ -1186,8 +1129,6 @@ interface ShellRouteChildren {
   ShellInboxRoute: typeof ShellInboxRoute
   ShellSettingsRoute: typeof ShellSettingsRouteWithChildren
   ShellIndexRoute: typeof ShellIndexRoute
-  ShellAgentsAgentRoute: typeof ShellAgentsAgentRoute
-  ShellAgentsNewRoute: typeof ShellAgentsNewRoute
   ShellAppsAppRoute: typeof ShellAppsAppRouteWithChildren
   ShellAppsNewRoute: typeof ShellAppsNewRoute
   ShellChatsChatIdRoute: typeof ShellChatsChatIdRoute
@@ -1196,7 +1137,6 @@ interface ShellRouteChildren {
   ShellWorkflowsNewRoute: typeof ShellWorkflowsNewRoute
   ShellWorkflowsRunsRoute: typeof ShellWorkflowsRunsRoute
   ShellWorkflowsWebhooksRoute: typeof ShellWorkflowsWebhooksRoute
-  ShellAgentsIndexRoute: typeof ShellAgentsIndexRoute
   ShellAppsIndexRoute: typeof ShellAppsIndexRoute
   ShellConnectorsIndexRoute: typeof ShellConnectorsIndexRoute
   ShellWorkflowsIndexRoute: typeof ShellWorkflowsIndexRoute
@@ -1211,8 +1151,6 @@ const ShellRouteChildren: ShellRouteChildren = {
   ShellInboxRoute: ShellInboxRoute,
   ShellSettingsRoute: ShellSettingsRouteWithChildren,
   ShellIndexRoute: ShellIndexRoute,
-  ShellAgentsAgentRoute: ShellAgentsAgentRoute,
-  ShellAgentsNewRoute: ShellAgentsNewRoute,
   ShellAppsAppRoute: ShellAppsAppRouteWithChildren,
   ShellAppsNewRoute: ShellAppsNewRoute,
   ShellChatsChatIdRoute: ShellChatsChatIdRoute,
@@ -1221,7 +1159,6 @@ const ShellRouteChildren: ShellRouteChildren = {
   ShellWorkflowsNewRoute: ShellWorkflowsNewRoute,
   ShellWorkflowsRunsRoute: ShellWorkflowsRunsRoute,
   ShellWorkflowsWebhooksRoute: ShellWorkflowsWebhooksRoute,
-  ShellAgentsIndexRoute: ShellAgentsIndexRoute,
   ShellAppsIndexRoute: ShellAppsIndexRoute,
   ShellConnectorsIndexRoute: ShellConnectorsIndexRoute,
   ShellWorkflowsIndexRoute: ShellWorkflowsIndexRoute,

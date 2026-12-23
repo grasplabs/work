@@ -43,7 +43,7 @@ import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { lazy } from "@grasp-os/shared/lazy";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { OfferedModels } from "@grasp-os/shared/models";
-import { isAdmin, requireBuilder } from "@grasp-os/shared/roles";
+import { requireBuilder } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { chatSubjectSchema } from "@grasp-os/shared/subject";
 import type { ChatSubject } from "@grasp-os/shared/subject";
@@ -67,7 +67,6 @@ import { personOf } from "./connections.ts";
 import { callObject, chatSession, workspace } from "./durable-objects.ts";
 import { confirmHeldAppCall, declineHeldAppCall } from "./held-app-calls.ts";
 import { chatModelSettings, modelSettings, modelEffortsOf } from "./models.ts";
-import { ownAgentsOn } from "./own-agents-switch.ts";
 import { stillOpenWhile } from "./page-callbacks.ts";
 import type { StillOpen } from "./page-callbacks.ts";
 import { PageFollows } from "./page-follows.ts";
@@ -355,27 +354,6 @@ const partOf = async <T>(
   }
 };
 
-/**
- * The chat `start` names, as its object makes it (`startChat`): from
- * "Make something", what it came to make, for a builder; from New agent,
- * for whoever may make an agent: an admin, or anyone where people may have
- * their own.
- */
-const startOf = async (
-  env: Env,
-  person: Identity,
-  { key, title, make }: ChatStart
-) => {
-  if (make?.kind === "agent") {
-    if (!(isAdmin(person.role) || (await ownAgentsOn(env)))) {
-      throw agentErrors.create("agent.own_off");
-    }
-  } else if (make !== undefined) {
-    requireBuilder(person);
-  }
-  return { key, title, make, by: actorOf(person) };
-};
-
 export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   readonly #env: Env;
   readonly #check: SessionCheck;
@@ -473,20 +451,25 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
 
   /**
    * Makes chat `chatId`, which `start` names, unless that start made it
-   * already: what it is checked for (`startOf`) only for a new one.
+   * already: its builder role checked only for a new one.
    */
   async #start(
     person: Identity,
     chatId: ChatId,
     start: ChatStart
   ): Promise<void> {
+    if (start.make?.kind === "agent") {
+      throw agentErrors.create("agent.invalid_request");
+    }
     const chats = this.#chatsOf(person.userId);
     if (!(await chats.chatStartedWith(chatId, person.userId, start.key))) {
-      await chats.startChat(
-        chatId,
-        person.userId,
-        await startOf(this.#env, person, start)
-      );
+      if (start.make !== undefined) {
+        requireBuilder(person);
+      }
+      await chats.startChat(chatId, person.userId, {
+        ...start,
+        by: actorOf(person),
+      });
     }
   }
 
@@ -645,12 +628,12 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     rating: ChatRating | null
   ): Promise<void> {
     await withPerson(this.#check, async (person) => {
-      const id = await this.#idOf(chatId);
+      const ref = await this.#ownChat(person.userId, chatId);
       const parsed = ratedSchema.safeParse({ messageId, rating });
       if (!parsed.success) {
         throw agentErrors.create("agent.invalid_request");
       }
-      await chatSession(this.#env, refOf(person.userId, id)).rate(
+      await chatSession(this.#env, ref).rate(
         person.userId,
         parsed.data.messageId,
         parsed.data.rating,
@@ -707,6 +690,9 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
             await this.#start(person, id, starts.data);
             made();
           }
+          // A first attachment is itself starting the chat. The ID above
+          // is ready, so do not wait for this call to finish via #idOf.
+          await this.#chatsOf(person.userId).requireChat(id, person.userId);
           const ref = refOf(person.userId, id);
           const chat = chatSession(this.#env, ref);
           // A repeat is answered before its bytes are read again: a page
@@ -771,7 +757,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       }
       await chatSession(
         this.#env,
-        refOf(person.userId, await this.#idOf(chatId))
+        await this.#ownChat(person.userId, chatId)
       ).removeFile(person.userId, fileId, actorOf(person));
     });
   }
@@ -804,6 +790,9 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
             start,
             ...asked
           } = parsed.data;
+          if (picked?.some(({ kind }) => kind === "agent") === true) {
+            throw agentErrors.create("agent.invalid_request");
+          }
           const id =
             start === undefined ? await this.#idOf(chatId) : chatIdOf(chatId);
           const chats = this.#chatsOf(person.userId);
@@ -877,6 +866,9 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       const chats = this.#chatsOf(person.userId);
       const session = chatSession(this.#env, refOf(person.userId, id));
       const { make } = await chats.chatSummary(id, person.userId);
+      if (make?.kind === "agent") {
+        throw agentErrors.create("agent.invalid_request");
+      }
       const { plan, parts } = await session.takePlan(person.userId, callId);
       await this.#requireNeeds(person, plan);
       const made: ChatBuilt = {};
@@ -1011,8 +1003,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     }
   }
 
-  /** The person's own chat `chatId`, or refused as if there were none. */
-  /** `userId`'s own chat `chatId`, by its ref: refused as none otherwise. */
+  /** The person's own writable chat, once any start in progress finishes. */
   async #ownChat(userId: string, chatId: unknown): Promise<ChatRef> {
     return {
       workspaceId: personalWorkspaceId(userId),
@@ -1155,7 +1146,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     requestHash: string
   ): Promise<void> {
     await withPerson(this.#check, async (person) => {
-      await this.#started(chatId);
+      await this.#ownChat(person.userId, chatId);
       await confirmHeldAppCall(
         this.#env,
         person,
@@ -1168,7 +1159,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
 
   async declineHeldCall(chatId: string, id: string): Promise<void> {
     await withPerson(this.#check, async (person) => {
-      await this.#started(chatId);
+      await this.#ownChat(person.userId, chatId);
       await declineHeldAppCall(this.#env, person, { chatId, via: "web" }, id);
     });
   }
@@ -1215,10 +1206,10 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       if (!parsed.success) {
         throw agentErrors.create("agent.invalid_request");
       }
-      await chatSession(
-        this.#env,
-        refOf(userId, await this.#idOf(chatId))
-      ).setMode(userId, parsed.data);
+      await chatSession(this.#env, await this.#ownChat(userId, chatId)).setMode(
+        userId,
+        parsed.data
+      );
     });
   }
 
@@ -1237,10 +1228,9 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
 
   async sendNow(chatId: string): Promise<void> {
     await withPerson(this.#check, async ({ userId }) => {
-      await chatSession(
-        this.#env,
-        refOf(userId, await this.#idOf(chatId))
-      ).sendNow(userId);
+      await chatSession(this.#env, await this.#ownChat(userId, chatId)).sendNow(
+        userId
+      );
     });
   }
 

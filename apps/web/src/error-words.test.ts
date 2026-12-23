@@ -387,7 +387,6 @@ const settingsCodes: [string, string][] = [
     "directory.unknown_domain": false,
   }),
   ...personCodes(orgSettingsErrors, {
-    "org_settings.own_agents_invalid": false,
     "org_settings.staff_access_invalid": false,
     // Only Grasp's admin is told it, which says it in a line of its own.
     "org_settings.staff_access_off": false,

@@ -12,8 +12,7 @@ import type { InstructionFile } from "../src/brain/index.ts";
 
 // Instruction files as the tests write them: through the session, as a
 // page does, from the version the page would have read; straight to the
-// Brain, over the version it has; and agents the company has, whose files
-// an admin may write.
+// Brain, over the version it has; and historical agent records.
 
 /**
  * Saves `text` as `file`'s next version through `api`, from its version
@@ -34,17 +33,16 @@ export const saveInstructions = async (
   return version;
 };
 
-/**
- * Keeps an agent of the company's under `id`, as an admin's making one
- * does (agent-builder.ts), with no reach or tools: for tests whose
- * subject is its instruction file. Returns `id`.
- */
-export const keptAgent = async (id = `agent-${crypto.randomUUID()}`) => {
+/** Seed a historical record without going through an authoring API. */
+export const keptAgent = async (
+  id = `agent-${crypto.randomUUID()}`,
+  ownerId: string | null = null
+) => {
   const now = Date.now();
   await env.DB.prepare(
-    "INSERT INTO agents (id, name, name_key, face, job, model_role, model, state, made_by, made_at, changed_by, changed_at) VALUES (?, ?, ?, 'orb-evergreen', 'Tests.', NULL, NULL, 'on', 'test', ?, 'test', ?)"
+    "INSERT INTO agents (id, name, name_key, face, job, model_role, model, state, made_by, made_at, changed_by, changed_at, owner_id) VALUES (?, ?, ?, 'orb-evergreen', 'Tests.', NULL, NULL, 'on', 'test', ?, 'test', ?, ?)"
   )
-    .bind(id, `Agent ${id}`, `agent ${id}`.toLowerCase(), now, now)
+    .bind(id, `Agent ${id}`, `agent ${id}`.toLowerCase(), now, now, ownerId)
     .run();
   return id;
 };

@@ -143,7 +143,7 @@ describe("a chat's script", () => {
       apisFor({
         shared: false,
         builds: false,
-        setsUp: false,
+
         channel: false,
       })
         .flatMap(({ capabilities }) =>
@@ -162,7 +162,7 @@ describe("a chat's script", () => {
     const connections = apisFor({
       shared: false,
       builds: false,
-      setsUp: false,
+
       channel: false,
     }).find(({ name }) => name === "connections");
 

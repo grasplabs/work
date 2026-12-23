@@ -1,4 +1,3 @@
-import { ownAgentsMax } from "@grasp-os/shared/agent-limits";
 import {
   chatFileMaxBytes,
   chatFilesMax,
@@ -53,7 +52,6 @@ const chatFileMax = chatFileMaxBytes / 1024 / 1024;
 const pictureMax = chatPictureMaxBytes / 1024 / 1024;
 const picturePixels = chatPictureMaxPixels;
 /** The most agents of their own one person keeps. */
-const agentsMax = ownAgentsMax;
 /** The most files one message carries, and one chat keeps. */
 const filesPerMessage = chatFilesPerQuestionMax;
 const filesPerChat = chatFilesMax;
@@ -282,26 +280,8 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "agent.held_call_failed": msg`The App ran into a problem with this change, so it may not have been made. Check the App.`,
   "agent.held_not_cancelled": msg`The change that was waiting couldn't be cancelled. Try again.`,
   "agent.change_waiting": msg`A change is waiting for your OK. Decide on it first, then send your message again.`,
-  "agent.record_invalid": msg`The agent's name, job or picture can't be used. Check them and try again.`,
   "agent.unknown": msg`This agent no longer exists.`,
-  "agent.name_taken": msg`Another agent already has that name.`,
-  "agent.too_many_own": msg`You've reached the limit of ${agentsMax} agents. Delete one to create another.`,
-  "agent.already_made": msg`This chat already made its agent. Change that one, or start a new agent.`,
-  "agent.not_offered": msg`This agent isn't shared with your company.`,
-  "agent.own_off": msg`Your company has turned off personal agents. An admin can turn them back on.`,
-  "agent.app_unknown": msg`Your company doesn't offer this app.`,
-  "agent.first_stays": msg`The company's first agent can't be deleted.`,
-  "agent.model_unknown": msg`This AI model isn't allowed for your company. Choose another one.`,
-  "agent.document_unsupported": msg`This file type isn't supported. Try a document, spreadsheet or text file.`,
-  "agent.document_too_large": msg`This file is too large. A document can be up to ${chatFileMax} MB, with up to 1 MB of text.`,
-  "agent.document_busy": msg`The document's text couldn't be read just now. Add it again in a moment.`,
   "agent.document_unknown": msg`This document is no longer there. Reload the page.`,
-  "agent.documents_full": msg`This agent's documents are full. Remove a document first.`,
-  "agent.document_named": msg`The agent already has another document with that name. Remove it first, or rename the file.`,
-  "agent.wake_invalid": msg`This schedule can't be saved. Choose a time in the future, a person, and what to ask.`,
-  "agent.wake_unknown": msg`This schedule no longer exists.`,
-  "agent.wake_staff": msg`A schedule works as the person it names: choose someone of this organization, not one of Grasp's staff.`,
-  "agent.settings_elsewhere": msg`Change who can use the company's first agent, and what it may do, on its own page under Access.`,
   "agent.busy": msg`Grasp is still answering in this chat. Wait for it to finish, or stop it.`,
   "agent.payer_changed": msg`Your AI settings changed since Grasp started this answer. Finish or stop it, then send your message again.`,
   "agent.nothing_to_continue": msg`The last answer in this chat wasn't cut off, so there's nothing to continue.`,
@@ -634,7 +614,6 @@ export type Reader = "any" | "own";
  * (`own`); any other code, and any other reader, read `words`.
  */
 const ownWords: Readonly<Record<string, MessageDescriptor>> = {
-  "agent.model_unknown": msg`Your company doesn't allow this AI model. Choose another.`,
   "agent.chat_full": msg`This chat is full. Start a new one to continue.`,
   "model.provider_key_failed": msg`Your company's AI key was refused. Ask your IT team to replace it in Settings.`,
   "model.provider_unavailable": msg`The AI model isn't responding. Try again in a moment.`,

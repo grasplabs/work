@@ -14,7 +14,6 @@ import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { setWorkflowAskable } from "../src/workflow-resources.ts";
-import { newTeam } from "./admin-teams.ts";
 import {
   askIn,
   chatOf,
@@ -33,7 +32,6 @@ import { fakeProvider } from "./model-provider.ts";
 import { liveNotes } from "./notes-app.ts";
 import { named, plain, publish } from "./npm.ts";
 import { signedInApi, unique } from "./sign-in.ts";
-import { startedChat } from "./started-chats.ts";
 import { conversationTurn } from "./teams-door.ts";
 import {
   idleStep,
@@ -284,10 +282,6 @@ const coverage = {
       "connectorBuildCheck",
     ],
     tools: [],
-  },
-  agentSetup: {
-    code: [],
-    tools: ["listAgentSetupOptions", "createAgent", "updateAgentSetup"],
   },
 } as const;
 
@@ -860,46 +854,6 @@ describe("what the agent's capabilities answer", setUpTime, () => {
       const { summary } = await caseAnswers({
         chat,
         expected: coverage.connectorBuilds,
-        logged,
-      });
-      expect(summary).toStrictEqual(cleanAnswers);
-    } finally {
-      logged.mockRestore();
-    }
-  });
-
-  it("is what each declares for making an agent, in a chat from New agent", async () => {
-    const logged = vi.spyOn(console, "error");
-    try {
-      const admin = await signedInApi(idp, "admin");
-      const team = await newTeam(admin, []);
-      const stub = workspace(env, personalWorkspaceId(admin.userId));
-      const chat = await startedChat(admin, "New agent", {
-        make: { kind: "agent", toolClasses: ["read-own"] },
-      });
-      const agent = {
-        audience: { who: "teams", teams: [team] },
-        apps: ["native:google"],
-        schedule: { cron: "0 9 * * 1-5", opening: "Check the invoices." },
-      };
-      await fakeProvider(
-        toolStep("listAgentSetupOptions", {}),
-        toolStep("createAgent", {
-          ...agent,
-          kind: "company",
-          name: `Answers ${unique()}`,
-          job: "Chases overdue invoices.",
-          palette: "amber",
-          instructions: "Keep invoices under 30 days.",
-        }),
-        toolStep("updateAgentSetup", agent),
-        says("Done.")
-      );
-      await askIn(stub, chat.id, { text: "Handle my invoices.", model });
-
-      const { summary } = await caseAnswers({
-        chat: { stub, chat },
-        expected: coverage.agentSetup,
         logged,
       });
       expect(summary).toStrictEqual(cleanAnswers);

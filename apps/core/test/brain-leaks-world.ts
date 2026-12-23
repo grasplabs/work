@@ -63,7 +63,7 @@ import type { Probing } from "./brain-surfaces.ts";
 import { brainWorkedNow, ownStoreSettled } from "./brain-worked.ts";
 import { createIdp } from "./fake-idp.ts";
 import type { Claims } from "./idp.ts";
-import { saveInstructions } from "./instruction-saves.ts";
+import { keptAgent, addedSharedFile } from "./instruction-saves.ts";
 import {
   answeringProvider,
   isRecallAnalysis,
@@ -476,18 +476,11 @@ const plantWorld = async () => {
       after: 0,
     });
   }
-  // An agent of the holder's own, told something only they wrote:
-  // saved on their session, so core keeps it in their own store.
-  const holdersOwnAgent = await holderApi.api.connections.makeOwnAgent({
-    name: `Own ${unique()}`,
-    face: "orb-evergreen",
-    job: "",
-    modelRole: null,
-  });
-  await saveInstructions(
-    holderApi.api,
-    { scope: "agent", agentId: holdersOwnAgent.id },
-    `Instructions ${sharedWord} ${ownAgentFileMarker}`
+  const holdersOwnAgent = { id: await keptAgent(undefined, holder) };
+  await addedSharedFile(
+    { scope: "agent", agentId: holdersOwnAgent.id, ownerId: holder },
+    `Instructions ${sharedWord} ${ownAgentFileMarker}`,
+    holder
   );
   const hiddenOwnAgents = [{ agentId: holdersOwnAgent.id, ownerId: holder }];
   const instructionMarkers = [

@@ -19,6 +19,7 @@ import {
   createRoute,
   createRouter,
   getRouteApi,
+  useParams,
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
@@ -190,7 +191,7 @@ const Probe = () => {
 };
 
 const appRoute = getRouteApi("/_shell/apps/$app");
-const usedRoute = getRouteApi("/_shell/agents/$agent");
+
 const workflowRoute = getRouteApi("/_shell/workflows/$workflow");
 const chatRoute = getRouteApi("/_shell/chats/$chatId");
 
@@ -222,7 +223,10 @@ const WorkflowPage = () => {
 
 /** An App as one who only uses it has it, at an address of its own here. */
 const UsedPage = () => {
-  const { agent: app } = usedRoute.useParams();
+  const { app } = useParams({ strict: false });
+  if (app === undefined) {
+    throw new Error("Missing App");
+  }
   useChatPage({ kind: "app", id: app }, app, "reading");
   return <ChatPanel />;
 };
@@ -261,7 +265,6 @@ const opened = async (
     markRead: async () => await Promise.resolve(0),
     offered: async () =>
       await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
-    agents: async () => await Promise.resolve([]),
     listForSubject: forSubject,
     watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
       onUpdate({
@@ -345,7 +348,7 @@ const opened = async (
         }),
         createRoute({
           getParentRoute: () => shell,
-          path: "/agents/$agent",
+          path: "/reading/$app",
           component: UsedPage,
         }),
         createRoute({
@@ -544,13 +547,13 @@ describe("what Grasp's chat is about", () => {
   });
 
   it("says what the person has open with each question of their own chat, until they take its label away: then none does, until they open another App", async () => {
-    const { sent, go } = await opened("/agents/invoices");
+    const { sent, go } = await opened("/reading/invoices");
     const open = labels();
     await asked("Who owes us?");
     await press("Remove Viewing invoices");
     const without = labels();
     await asked("And who paid?");
-    await go("/agents/ledger");
+    await go("/reading/ledger");
     await asked("What is this?");
 
     expect({
@@ -915,22 +918,16 @@ describe("what Grasp's chat is about", () => {
     });
   });
 
-  it("names the agent its chat set up as a label nothing takes away, which leads to its page from anywhere but there", async () => {
+  it("shows a saved setup as read-only history with an inert subject", async () => {
     setActiveChat(setup, "chat");
-    const { go } = await opened("/agents/ledger");
-    const elsewhere = labels();
-    await go("/agents/scout");
-
-    expect({ elsewhere, onItsPage: labels() }).toStrictEqual({
-      elsewhere: [
-        { says: "Scout", goes: "/agents/scout", removable: false },
-        { says: "Viewing ledger", goes: null, removable: true },
-      ],
-      onItsPage: [
-        { says: "Scout", goes: null, removable: false },
-        { says: "Viewing scout", goes: null, removable: true },
-      ],
-    });
+    await opened("/reading/ledger");
+    expect(document.body.textContent).toContain(
+      "This setup has ended. Open a new chat."
+    );
+    expect(document.body.textContent).toContain("Scout");
+    expect(
+      document.querySelector('[data-slot="chat-footer"] [contenteditable]')
+    ).toBeNull();
   });
 
   it("keeps the label the person took away gone as the dock turns to the App's chat and back, and as they look at it live", async () => {
@@ -1003,7 +1000,7 @@ describe("what Grasp's chat is about", () => {
         },
       });
       const first = seen.chat?.finding.searching;
-      await go("/agents/ledger");
+      await go("/reading/ledger");
       // Meanwhile its chat is made elsewhere.
       await go(`/apps/${pageless}`);
       const back = seen.chat?.finding.searching;

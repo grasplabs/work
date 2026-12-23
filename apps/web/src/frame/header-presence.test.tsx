@@ -61,16 +61,6 @@ const renderRoute = async (
     path: "/",
     component: () => null,
   });
-  const agentsRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/agents",
-    component: Outlet,
-  });
-  const agentChildRoute = createRoute({
-    getParentRoute: () => agentsRoute,
-    path: "/$agent",
-    component: () => <p>Agent detail</p>,
-  });
   const appsRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/apps",
@@ -89,7 +79,6 @@ const renderRoute = async (
   const router = createRouter({
     routeTree: rootRoute.addChildren([
       indexRoute,
-      agentsRoute.addChildren([agentChildRoute]),
       appsRoute.addChildren([appRoute.addChildren([appSettingsRoute])]),
     ]),
     history: createMemoryHistory({ initialEntries: [entry] }),
@@ -325,27 +314,27 @@ describe("FloatingSidebarTrigger, HeaderPresenceProvider, and PageCrumbs", () =>
     await renderRoute(
       <PageCrumbs
         crumbs={[
-          { label: "Agents", to: "/agents" },
+          { label: "Apps", to: "/apps" },
           { label: "Operations folder" },
         ]}
       />,
-      { entry: "/agents/helper" }
+      { entry: "/apps/helper" }
     );
-    const agentLink = document.querySelector('a[href="/agents"]');
+    const appLink = document.querySelector('a[href="/apps"]');
     expect({
-      text: agentLink?.textContent,
-      ariaCurrent: agentLink?.getAttribute("aria-current"),
+      text: appLink?.textContent,
+      ariaCurrent: appLink?.getAttribute("aria-current"),
       anyCurrent: document.querySelector('[aria-current="page"]') !== null,
       folderShown: document.body.textContent.includes("Operations folder"),
       mobileBack: [
         ...document.querySelectorAll('[data-mobile-back="true"]'),
       ].map((item) => item.textContent),
     }).toStrictEqual({
-      text: "Agents",
+      text: "Apps",
       ariaCurrent: null,
       anyCurrent: false,
       folderShown: true,
-      mobileBack: ["Agents"],
+      mobileBack: ["Apps"],
     });
   });
 

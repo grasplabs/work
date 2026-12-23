@@ -17,7 +17,7 @@ import {
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
-import { saveInstructions } from "./instruction-saves.ts";
+import { addedSharedFile, saveInstructions } from "./instruction-saves.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 
 // What a chat's agent reads before each question, and what its answer is
@@ -91,11 +91,11 @@ describe("a chat's instructions", setUpTime, () => {
       says("Kort."),
       says("Nog steeds kort.")
     );
-    // Written for the first agent on the agents pages: no chat reads it.
-    await saveFile(
-      admin,
+    // Written when agents still had files of their own: no chat reads it.
+    await addedSharedFile(
       { scope: "agent", agentId: agent.agentId },
-      `Agent ${u}`
+      `Agent ${u}`,
+      admin.userId
     );
     await saveFile(
       person,
