@@ -42,21 +42,28 @@ export const chatTeammate = async (
     return refuse("not_found");
   }
   const key = { teammateId: parsed.data };
-  const row = await live(env, personId, key, "public", "others");
-  const told = { name: row.name, role: row.role, ownerName: row.owner_name };
-  if (!readsPlaybook(row, personId)) {
-    // What an owner chooses to share of a playbook with colleagues would be
-    // told here, and nowhere else.
-    return told;
-  }
-  const desk = teammateObject(env, key.teammateId);
-  try {
-    return { ...told, playbook: await desk.instructions(personId, key) };
-  } catch (error) {
-    if (teammateErrors.codeOf(error) !== "teammate.forbidden") {
-      throw error;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- at most one retry after a concurrent ownership change
+    const row = await live(env, personId, key, "public", "others");
+    const told = { name: row.name, role: row.role, ownerName: row.owner_name };
+    if (!readsPlaybook(row, personId)) {
+      // What an owner chooses to share of a playbook with colleagues would be
+      // told here, and nowhere else.
+      return told;
     }
-    // Theirs to read no more since `row` was: read again, as it is now.
-    return await chatTeammate(env, personId, id);
+    const desk = teammateObject(env, key.teammateId);
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- at most one retry after a concurrent ownership change
+      return { ...told, playbook: await desk.instructions(personId, key) };
+    } catch (error) {
+      if (
+        attempt === 1 ||
+        teammateErrors.codeOf(error) !== "teammate.forbidden"
+      ) {
+        throw error;
+      }
+      // Theirs to read no more since `row` was: read again, as it is now.
+    }
   }
+  return refuse("forbidden");
 };
