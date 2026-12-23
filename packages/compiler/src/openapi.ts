@@ -31,6 +31,7 @@ import {
   fieldsOf,
   list,
   OperationError,
+  parameterSchemaOf,
   record,
   schemaOf,
 } from "./openapi-schemas.ts";
@@ -389,10 +390,16 @@ const scopesOf = (
       names.length === 1 &&
       names[0] === scheme.name
     ) {
+      // Only OAuth 2.0 has scopes: under any other scheme the list names
+      // roles, which OpenAPI 3.1 says are not exchanged in-band (Security
+      // Requirement Object), so a sign-in asks for none of them.
+      if (scheme.auth?.kind !== "oauth2") {
+        return [];
+      }
       const scopes = list(record(requirement)[scheme.name]).filter(
         (scope): scope is string => typeof scope === "string"
       );
-      const declared = scheme.auth?.kind === "oauth2" ? scheme.auth.scopes : {};
+      const declared = scheme.auth.scopes;
       if (scopes.some((scope) => !Object.hasOwn(declared, scope))) {
         throw new OperationError(
           "It needs a scope its sign-in doesn't declare."
@@ -496,7 +503,7 @@ const parameterOf = (
   if (where !== "path" && where !== "query") {
     return undefined;
   }
-  const read = schemaOf(node.schema, reading, 1);
+  const read = parameterSchemaOf(node.schema, reading);
   const schema = where === "path" ? pathTyped(read) : read;
   const descriptor = schema?.descriptor;
   if (schema === undefined || descriptor === undefined) {
@@ -818,7 +825,10 @@ const readByOffset = (
 /**
  * The page in an answer the spec doesn't say is one, where the connector
  * says how the API answers its lists: the answer as the list's handler
- * reads it, its items as typed, or free-form where the answer is.
+ * reads it, its items as typed, or free-form where the answer is. The list
+ * is required in it, and not null, whatever the spec says: an answer
+ * without it (an error the vendor answers with 200, `{}`, `{ items: null }`)
+ * is no list, not an empty one.
  */
 const listedIn = (
   answer: ValueDescriptor,
@@ -839,14 +849,22 @@ const listedIn = (
     Object.hasOwn(typed.fields, items)
       ? typed.fields[items]
       : undefined;
-  if (typed === undefined || held?.kind !== "array") {
+  if (typed?.kind !== "object" || held?.kind !== "array") {
     return undefined;
   }
+  const { defaultValue: _, ...array } = held;
+  const required: ValueDescriptor = {
+    ...typed,
+    fields: {
+      ...typed.fields,
+      [items]: { ...array, presence: "required", nullable: false },
+    },
+  };
   const listed = { item: held.item, items: [items], next: undefined };
   if ("offset" in listing) {
     const { offset, limit, most } = listing;
     return {
-      answer: typed,
+      answer: required,
       page: readByOffset(listing, declared)
         ? { ...listed, offset: { offset, limit, most } }
         : listed,
@@ -859,7 +877,7 @@ const listedIn = (
     ? fields[page ?? ""]?.descriptor
     : undefined;
   return {
-    answer: typed,
+    answer: required,
     page: {
       ...listed,
       ...(page !== undefined &&

@@ -159,6 +159,26 @@ const requestOf = (
   return `api.${operation.method.toLowerCase()}(${json(operation.path)}${options})`;
 };
 
+/**
+ * The list in an answer: the answer itself, or its one field `items`
+ * names (a page's list is never deeper), read as none where it may be
+ * left out or null. A list read by `--list` never may.
+ */
+const listIn = (
+  { answer }: SpecOperation,
+  [name]: readonly string[]
+): string => {
+  if (name === undefined) {
+    return "answer";
+  }
+  const field =
+    answer?.kind === "object" && Object.hasOwn(answer.fields, name)
+      ? answer.fields[name]
+      : undefined;
+  const at = `answer${read(name, false)}`;
+  return field?.presence === "required" && !field.nullable ? at : `${at} ?? []`;
+};
+
 const handlerOf = (operation: SpecOperation, indent: string): string => {
   const takes =
     operation.parameters.length + operation.body.length > 0 ? "args" : "_args";
@@ -172,7 +192,6 @@ const handlerOf = (operation: SpecOperation, indent: string): string => {
     const { offset, limit, most } = page.offset;
     const from = `args${read(offset, false)} ?? 0`;
     const asked = `args${read(limit, false)} ?? ${most}`;
-    const items = page.items.map((name) => read(name, false)).join("");
     const given = new Map([
       [offset, from],
       [limit, asked],
@@ -180,27 +199,28 @@ const handlerOf = (operation: SpecOperation, indent: string): string => {
     return [
       `async ({ api }, args) => {`,
       `${indent}  const answer = await ${requestOf(operation, "schema", given)};`,
-      `${indent}  const listed = answer${items} ?? [];`,
+      `${indent}  const listed = ${listIn(operation, page.items)};`,
       `${indent}  return { items: listed, next: offsetAfter(${from}, ${asked}, listed.length) };`,
       `${indent}}`,
     ].join("\n");
   }
   const call = requestOf(operation, "schema");
   if (page !== undefined) {
-    const items = page.items.map((name) => read(name, false)).join("");
+    const listed = listIn(operation, page.items);
     let next = "null";
     if (page.next !== undefined) {
       next = `answer${page.next.map((name, index) => read(name, index > 0)).join("")} ?? null`;
     } else if (page.counted !== undefined) {
       // The last page is the one that holds nothing: how many items a full
       // one holds is the vendor's to change, so a short one says nothing.
+      // Its list is read by `--list`, so it is always there.
       const after = `pageAfter(args${read(page.counted.name, false)})`;
-      next = `(answer${items} ?? []).length === 0 ? null : ${page.counted.number ? after : `${after}?.toString() ?? null`}`;
+      next = `${listed}.length === 0 ? null : ${page.counted.number ? after : `${after}?.toString() ?? null`}`;
     }
     return [
       `async ({ api }, ${takes}) => {`,
       `${indent}  const answer = await ${call};`,
-      `${indent}  return { items: answer${items} ?? [], next: ${next} };`,
+      `${indent}  return { items: ${listed}, next: ${next} };`,
       `${indent}}`,
     ].join("\n");
   }

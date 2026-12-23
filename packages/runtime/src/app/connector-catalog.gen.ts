@@ -266,6 +266,108 @@ export interface ConnectorCatalog {
       readonly output: { items: Array<JsonValue>; next: string | null };
     };
   };
+  readonly "e-boekhouden.administration.linked@1": {
+    readonly list: {
+      readonly input: { limit?: number; offset?: number };
+      readonly output: { items: Array<{ company?: string; guid?: string }>; next: number | null };
+    };
+  };
+  readonly "e-boekhouden.administration@1": {
+    readonly list: {
+      readonly input: { limit?: number; offset?: number };
+      readonly output: { items: Array<{ company?: string; guid?: string }>; next: number | null };
+    };
+  };
+  readonly "e-boekhouden.costcenter@1": {
+    readonly get: {
+      readonly input: { id: number };
+      readonly output: { active?: boolean; description?: string; fullPath?: string; id?: number; parentId?: number };
+    };
+    readonly list: {
+      readonly input: { description?: string; limit?: number; offset?: number; parentId?: string };
+      readonly output: { items: Array<{ active?: boolean; description?: string; id?: number; parentId?: number }>; next: number | null };
+    };
+  };
+  readonly "e-boekhouden.emailtemplate@1": {
+    readonly list: {
+      readonly input: { limit?: number; offset?: number };
+      readonly output: { items: Array<{ id?: number; name?: string; useInvoice?: boolean; useMailing?: boolean; useQuote?: boolean }>; next: number | null };
+    };
+  };
+  readonly "e-boekhouden.ledger.balance@1": {
+    readonly GetBalance: {
+      readonly input: { costCenterId?: number; from?: string; id: number; to?: string };
+      readonly output: { balance?: number; code?: string; type?: string };
+    };
+  };
+  readonly "e-boekhouden.ledger.balances@1": {
+    readonly list: {
+      readonly input: { costCenterId?: number; from?: string; to?: string };
+      readonly output: { items: Array<{ balance?: number; code?: string; type?: string }>; next: string | null };
+    };
+  };
+  readonly "e-boekhouden.ledger@1": {
+    readonly get: {
+      readonly input: { id: number };
+      readonly output: { category?: string; code?: string; description?: string; group?: string; id?: number };
+    };
+    readonly list: {
+      readonly input: { category?: string; code?: string; limit?: number; offset?: number };
+      readonly output: { items: Array<{ category?: string; code?: string; description?: string; group?: string; id?: number }>; next: number | null };
+    };
+  };
+  readonly "e-boekhouden.member@1": {
+    readonly get: {
+      readonly input: { id: number };
+      readonly output: { address?: string; bic?: string; city?: string; country?: string; doNotReceiveNewsletters?: number | null; emailAddress?: string; emailAddressInvoice?: string; emailAddressReminder?: string; faxNumber?: string; freeText1?: string | null; freeText10?: string; freeText2?: string | null; freeText3?: string | null; freeText4?: string; freeText5?: string; freeText6?: string; freeText7?: string; freeText8?: string; freeText9?: string; gender?: string; iban?: string; id?: number; ledgerId?: number | null; mandate?: boolean; mandateId?: string; mandateSignedDate?: string | null; mandateType?: string; memberNumber?: string; mobilePhoneNumber?: string; name?: string; note?: string; phoneNumber?: string; postalCode?: string; salutation?: string; termOfPayment?: number | null };
+    };
+    readonly list: {
+      readonly input: { city?: string; email?: string; limit?: number; memberNumber?: string; name?: string; offset?: number };
+      readonly output: { items: Array<{ id?: number; memberNumber?: string; name?: string }>; next: number | null };
+    };
+  };
+  readonly "e-boekhouden.mutation@1": {
+    readonly get: {
+      readonly input: { id: number };
+      readonly output: { date?: string; description?: string; entryNumber?: string; id?: number; inExVat?: string; invoiceNumber?: string; ledgerId?: number; relationId?: number; rows?: Array<{ amount?: number; costCenterId?: number; description?: string; invoiceNumber?: string; ledgerId?: number; relationId?: number; vatAmount?: number; vatCode?: string }>; termOfPayment?: number; type?: string; vat?: Array<{ amount?: number; vatCode?: string }> };
+    };
+    readonly list: {
+      readonly input: { date?: string; description?: string; id?: number; invoiceNumber?: string; limit?: number; offset?: number; type?: number };
+      readonly output: { items: Array<{ amount?: number; date?: string; entryNumber?: string; id?: number; invoiceNumber?: string; ledgerId?: number; type?: string }>; next: number | null };
+    };
+  };
+  readonly "e-boekhouden.product.groups@1": {
+    readonly list: {
+      readonly input: Record<never, never>;
+      readonly output: { items: Array<{ code?: string; description?: string; id?: number }>; next: string | null };
+    };
+  };
+  readonly "e-boekhouden.product@1": {
+    readonly get: {
+      readonly input: { id: number };
+      readonly output: { active?: boolean; code?: string; costCenterId?: number; description?: string; groupId?: number; id?: number; inStockManagement?: boolean; ledgerId?: number; priceExcl?: number; priceIncl?: number; purchasePriceExcl?: number; unitId?: number; vat?: string };
+    };
+    readonly list: {
+      readonly input: { code?: string; groupCode?: string; limit?: number; offset?: number };
+      readonly output: { items: Array<{ active?: boolean; code?: string; description?: string; id?: number; unitId?: number }>; next: number | null };
+    };
+  };
+  readonly "e-boekhouden.relation@1": {
+    readonly get: {
+      readonly input: { id: number };
+      readonly output: { address?: string; address2?: string; bic?: string; city?: string; city2?: string; code?: string; companyRegistrationNumber?: string; contact?: string; country?: string; country2?: string; date?: string; doNotReceiveNewsletters?: number | null; emailAddress?: string; emailAddressInvoice?: string; emailAddressReminder?: string; faxNumber?: string; freeText1?: string | null; freeText10?: string; freeText2?: string | null; freeText3?: string | null; freeText4?: string; freeText5?: string; freeText6?: string; freeText7?: string; freeText8?: string; freeText9?: string; gender?: string; iban?: string; id?: number; inactive?: boolean | null; isClubOrAssociationMember?: number; ledgerId?: number | null; mandate?: boolean; mandateId?: string; mandateSignedDate?: string | null; mandateType?: string; mobilePhoneNumber?: string; name?: string; note?: string; phoneNumber?: string; postalCode?: string; postalCode2?: string; salutation?: string; termOfPayment?: number | null; type?: string; vatNumber?: string; website?: string };
+    };
+    readonly list: {
+      readonly input: { city?: string; code?: string; contact?: string; email?: string; limit?: number; name?: string; offset?: number; type?: string };
+      readonly output: { items: Array<{ code?: string; id?: number; type?: string }>; next: number | null };
+    };
+  };
+  readonly "e-boekhouden.unit@1": {
+    readonly list: {
+      readonly input: { limit?: number; offset?: number; plural?: string; singular?: string };
+      readonly output: { items: Array<{ id?: number; plural?: string; singular?: string }>; next: number | null };
+    };
+  };
   readonly "google-workspace.calendar.calendars.events@1": {
     readonly create: {
       readonly input: { calendarId: string; description?: string; end: { dateTime: string; timeZone: string }; location?: string; start: { dateTime: string; timeZone: string }; summary: string; transparency?: "opaque" | "transparent" };

@@ -20,6 +20,7 @@ describe("the catalog", () => {
       ["native", "bouwmakers", "Bouwmakers"],
       ["native", "microsoft", "Microsoft 365"],
       ["native", "google", "Google Workspace"],
+      ["native", "e-boekhouden", "e-Boekhouden.nl"],
       ["native", "sample-login", "Sample login app"],
       ["native", "sample-deals", "Sample deals"],
       ["native", "sample-places", "Sample places"],
@@ -88,6 +89,7 @@ describe("the catalog", () => {
         "Email and calendar",
         ["Productivity"],
       ],
+      ["e-boekhouden", [], "Finance and accounting", ["Accounting"]],
       ["sample-login", undefined, "Other"],
       ["sample-deals", undefined, "Other"],
       ["sample-places", undefined, "Other"],
@@ -138,6 +140,7 @@ describe("the catalog", () => {
       ["bouwmakers", undefined],
       ["microsoft", "login.microsoftonline.com"],
       ["google", "accounts.google.com"],
+      ["e-boekhouden", undefined],
       ["sample-login", undefined],
       ["sample-deals", undefined],
       ["sample-places", undefined],
@@ -258,7 +261,7 @@ describe("the catalog", () => {
           return (toolCount ?? 0) > 0 && tools.length === toolCount;
         })
     );
-    expect(counts).toHaveLength(19);
+    expect(counts).toHaveLength(20);
     expect(counts.every(Boolean)).toBeTruthy();
   });
 });

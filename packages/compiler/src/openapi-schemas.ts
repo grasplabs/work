@@ -42,6 +42,11 @@ export interface Reading {
   readonly open: Set<object>;
   /** Schemas read for the operation so far. */
   readonly read: { nodes: number };
+  /**
+   * Set while a path or query parameter is read, all of it carried as
+   * text: see {@link parameterSchemaOf}.
+   */
+  readonly parameter?: true;
 }
 
 type Node = Readonly<Record<string, unknown>>;
@@ -100,6 +105,42 @@ const literalOf = (value: unknown): Modifiable | undefined =>
   typeof value === "string"
     ? built(() => v.literal(value))
     : undefined;
+
+/** The OpenAPI formats that make a number a whole one (Format Registry). */
+const integerFormats: ReadonlySet<unknown> = new Set(["int32", "int64"]);
+
+/**
+ * The whole numbers read from a schema whose `format` is an integer's, as
+ * {@link typedAs} reads it: of the keywords the reader resolved (an
+ * `allOf` merged, a wrapper's one member, a `$ref`), wherever they were.
+ */
+const integerFormatted = new WeakSet<Schema>();
+
+/**
+ * A parameter that may be a number or a string (`type: [integer, string]`,
+ * or `oneOf` or `anyOf` the two, however the reader reaches them), which a
+ * path or a query carries as text either way: the whole number it is
+ * where its number was read with an integer `format` (`int32`, as .NET
+ * writes an integer it also reads from its text), so no other text
+ * passes; otherwise its string, as the spec types it (its format kept),
+ * which takes every value of both. Undefined for any other union: exactly
+ * two members, neither nullable, a number and a string.
+ */
+const numberOrText = (
+  members: readonly (Modifiable | undefined)[]
+): Modifiable | undefined => {
+  const of = (kind: string) =>
+    members.find(
+      (schema) =>
+        schema?.descriptor.kind === kind && !schema.descriptor.nullable
+    );
+  const number = of("number");
+  const string = of("string");
+  if (members.length !== 2 || number === undefined || string === undefined) {
+    return undefined;
+  }
+  return integerFormatted.has(number) ? number : string;
+};
 
 /** One of the members, or undefined if any can't be typed. */
 const unionOf = (
@@ -315,7 +356,11 @@ const typedAs = (
       return formatted === undefined ? v.string() : formatted(v.string());
     }
     case "integer": {
-      return v.number().integer();
+      const whole = v.number().integer();
+      if (integerFormats.has(node.format)) {
+        integerFormatted.add(whole);
+      }
+      return whole;
     }
     case "number": {
       return v.number();
@@ -407,13 +452,14 @@ const schemaBody = (
   if (Array.isArray(node.allOf)) {
     return allOf(node, reading, depth);
   }
+  const carried = reading.parameter === true;
   const alternatives = Array.isArray(node.oneOf) ? node.oneOf : node.anyOf;
   if (Array.isArray(alternatives)) {
-    return (
-      unionOf(
-        alternatives.map((member) => schemaOf(member, reading, depth + 1))
-      ) ?? free(reading)
+    const members = alternatives.map((member) =>
+      schemaOf(member, reading, depth + 1)
     );
+    const one = carried ? numberOrText(members) : undefined;
+    return one ?? unionOf(members) ?? free(reading);
   }
   const types = typesOf(node);
   const nullable = types.includes("null");
@@ -421,8 +467,17 @@ const schemaBody = (
   if (others.length === 0) {
     return nullable ? v.null() : free(reading);
   }
-  const schema = unionOf(
-    others.map((type) => typedAs(type, node, reading, depth))
-  );
+  const members = others.map((type) => typedAs(type, node, reading, depth));
+  const one = carried && !nullable ? numberOrText(members) : undefined;
+  const schema = one ?? unionOf(members);
   return nullable ? schema?.nullable() : schema;
 };
+
+/**
+ * A path or query parameter's schema as {@link schemaOf} reads it, but for
+ * a number-or-string, which is one of the two ({@link numberOrText}).
+ */
+export const parameterSchemaOf = (
+  node: unknown,
+  reading: Reading
+): Modifiable | undefined => schemaOf(node, { ...reading, parameter: true }, 1);

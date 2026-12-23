@@ -20,7 +20,7 @@ import { callTool, outputOf } from "./tool-calls.ts";
 //      offset only grows, never repeats, and ends where numbers can't count.
 // OP4  A caller asks for a negative, broken or huge offset or limit, to
 //      make the vendor answer more than a page, or fail.
-// OP5  It answers something that isn't a list where a list is.
+// OP5  It answers something that isn't a list where a list is, or no list.
 // OP6  A tool that isn't a list is given an offset or a limit as one.
 
 const host = "api.sample-tally.test";
@@ -260,7 +260,7 @@ describe("a list read by offset", () => {
     });
   });
 
-  it("fails as the vendor's answer, and no page, where the list isn't one (OP5)", async () => {
+  it("fails as the vendor's answer, and no page, where the list isn't one or isn't there (OP5)", async () => {
     const connection = await connect();
     const list = async () =>
       await outcome(callTool(connection, "entries.list", {}));
@@ -269,16 +269,12 @@ describe("a list read by offset", () => {
       await answering(() => json({ objects: [{ id: "one" }] }), list),
       await answering(() => json([{ id: 1 }]), list),
       await answering(() => new Response("seven"), list),
+      // An answer with no list in it, an error answered with 200, is no
+      // list: read as an empty last page, it would say there are none.
+      await answering(() => json({}), list),
+      await answering(() => json({ error: "maintenance" }), list),
     ];
-    // An answer with no list in it is an empty one, the last.
-    const empty = await answering(
-      () => json({}),
-      async () => await outputOf(callTool(connection, "entries.list", {}))
-    );
-    expect({ ends, empty }).toStrictEqual({
-      ends: ends.map(() => "connect.action_failed"),
-      empty: { items: [], next: null },
-    });
+    expect(ends).toStrictEqual(ends.map(() => "connect.action_failed"));
   });
 
   it("is the only kind of tool that takes an offset or a limit (OP6)", async () => {
