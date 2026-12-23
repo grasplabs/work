@@ -27,9 +27,7 @@ test("an owner makes a teammate, gives it a message and checks, copies and finis
   // Nothing yet: what a teammate is, and the three to choose from.
   await page.goto("/teammates");
   await expect(
-    main.getByText(
-      "A teammate writes replies for you. You check and send them."
-    )
+    main.getByText("A Soul writes replies for you. You check and send them.")
   ).toBeVisible();
   await main.getByRole("link", { name: "Ada" }).click();
   await expect(
@@ -51,17 +49,15 @@ test("an owner makes a teammate, gives it a message and checks, copies and finis
   await expect(field("To")).toHaveValue("buyer@example.com");
   await expect(field("Subject")).toHaveValue("Subscription transfer");
   // What was begun stands there still after a look elsewhere in Grasp.
-  await page.getByRole("link", { name: "Directory", exact: true }).click();
+  await main.getByRole("link", { name: "Back to Souls" }).click();
+  await main.getByRole("tab", { name: "Directory" }).click();
   await expect(
-    main.getByRole("heading", { name: "Everyone’s teammates" })
+    main.getByRole("heading", { name: "Everyone’s Souls" })
   ).toBeVisible();
-  await page.getByRole("link", { name: "Ada", exact: true }).first().click();
+  await main.getByRole("link", { name: "Ada Answer Writer" }).click();
   await expect(field("To")).toHaveValue("buyer@example.com");
   await box.press("Enter");
   await expect(field("The reply")).toHaveValue(reply, { timeout: 30_000 });
-  await expect(
-    page.getByRole("link", { name: /To check.*1 to check/u })
-  ).toBeVisible();
 
   // Home has the same draft, by its customer and subject. What is written
   // in it there is what is copied.

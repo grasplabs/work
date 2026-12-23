@@ -11,19 +11,17 @@ import { Input as TextInput } from "@grasp-os/ui/components/input";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
 import { fadeIn } from "@grasp-os/ui/lib/styles";
-import { media, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
-import { useReducedMotion } from "@grasp-os/ui/lib/utils";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { prose, surface } from "../home/home-mail-styles.ts";
+import { SoulFigure } from "../souls/soul-figure.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { Why } from "../why-tooltip.tsx";
-import { hueStyles } from "./character-hues.ts";
-import { hueVars } from "./character.stylex.ts";
 import type { Person } from "./company.tsx";
 import { beginWith } from "./composer.tsx";
 import { useJobs } from "./jobs.ts";
@@ -38,7 +36,6 @@ import type { Listed } from "./pages.tsx";
 import { Failed, Heroes } from "./parts.tsx";
 import { PersonSelect } from "./person-select.tsx";
 import { tellDesks } from "./sync.ts";
-import { TeammateAvatar } from "./teammate-avatar.tsx";
 import type { Whom } from "./whom.ts";
 
 // Making a teammate: choose a job by its face, then meet it, on one quiet
@@ -67,18 +64,6 @@ const styles = stylex.create({
     paddingInline: space["4"],
     paddingBlock: space["4"],
   },
-  // The light it throws under itself, floating.
-  ground: {
-    width: "7rem",
-    height: space["3"],
-    marginBlockStart: `calc(-1 * ${space["2"]})`,
-    borderRadius: radius.circle,
-    opacity: 0.35,
-    backgroundImage: {
-      default: `radial-gradient(closest-side, ${hueVars.body}, transparent)`,
-      [media.forcedColors]: "none",
-    },
-  },
   hello: { alignItems: "center", gap: space["1"], textAlign: "center" },
   form: {
     display: "flex",
@@ -100,48 +85,6 @@ interface Made {
   /** Core makes it once by this key, however often it is asked. */
   key: string;
 }
-
-const clamp = (value: number) => Math.max(-1, Math.min(1, value));
-
-/** Its face, whose eyes follow the pointer over it where motion is welcome. */
-const Face = ({
-  drawn,
-  onLook,
-}: {
-  drawn: Look;
-  onLook: (look: Look) => void;
-}) => {
-  const [toward, setToward] = useState<{ x: number; y: number }>();
-  const still = useReducedMotion();
-  return (
-    <div
-      onPointerLeave={() => {
-        setToward(undefined);
-      }}
-      onPointerMove={({ currentTarget, clientX, clientY }) => {
-        const { left, top, width } = currentTarget.getBoundingClientRect();
-        // Its face is about a third of the stage's width under the top.
-        setToward({
-          x: clamp(((clientX - left) / width - 0.5) * 2),
-          y: clamp((clientY - top) / (width * 0.35) - 1),
-        });
-      }}
-      {...stylex.props(styles.stage)}
-    >
-      <TeammateAvatar
-        look={drawn}
-        pops
-        size="hero"
-        toward={still ? undefined : toward}
-      />
-      <span
-        aria-hidden="true"
-        {...stylex.props(hueStyles[drawn.hue], styles.ground)}
-      />
-      <LookPicker look={drawn} onLook={onLook} />
-    </div>
-  );
-};
 
 /** A made-up message, and what it would write back: for who wants to see one first. */
 const Sample = ({ job, setup }: { job: Job; setup: () => Input<"create"> }) => {
@@ -280,12 +223,15 @@ const Meet = ({
   };
   return (
     <>
-      <Face
-        drawn={drawn}
-        onLook={(next) => {
-          change({ look: next });
-        }}
-      />
+      <div {...stylex.props(styles.stage)}>
+        <SoulFigure look={drawn} size="hero" />
+        <LookPicker
+          look={drawn}
+          onLook={(next) => {
+            change({ look: next });
+          }}
+        />
+      </div>
       <div {...stylex.props(styles.stage)}>
         <div {...stylex.props(look.stack, styles.hello)}>
           <Heading level={2} size="lg">
@@ -374,7 +320,7 @@ export const Creator = ({
   const job = useJobs().find(({ starter }) => starter === from);
   return (
     <>
-      <PageBar title={t`New teammate`} />
+      <PageBar title={t`New Soul`} />
       {job === undefined ? (
         <div {...stylex.props(pageStyles.scroll)}>
           <div {...stylex.props(look.stack, pageStyles.wide, styles.choose)}>

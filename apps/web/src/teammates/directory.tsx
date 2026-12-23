@@ -11,8 +11,6 @@ import type { PillTab } from "../frame/pill-tabs.tsx";
 import { useJobs } from "./jobs.ts";
 import { look } from "./look-styles.ts";
 import type { Mood } from "./look.ts";
-import { PageBar } from "./page-bar.tsx";
-import { page as pageStyles } from "./page-styles.ts";
 import { Heroes, NotAll, Section, TeammateRows } from "./parts.tsx";
 import { SearchField } from "./search-field.tsx";
 
@@ -28,10 +26,10 @@ type Filter = Starter | "all";
 /** Why there is nobody in the list. */
 const NoneFound = ({ front, whole }: { front: boolean; whole: boolean }) => {
   if (front) {
-    return <Trans>Nobody here has a teammate yet.</Trans>;
+    return <Trans>Nobody here has a Soul yet.</Trans>;
   }
   return whole ? (
-    <Trans>No teammate fits. Try other words.</Trans>
+    <Trans>No Soul fits. Try other words.</Trans>
   ) : (
     <Trans>None of these fits. Show more to look further.</Trans>
   );
@@ -72,44 +70,35 @@ export const Directory = ({
   const front = filter === "all" && words === "";
   return (
     <>
-      <PageBar title={t`Directory`} />
-      <div {...stylex.props(pageStyles.scroll)}>
-        <div {...stylex.props(look.stack, pageStyles.wide)}>
-          <SearchField
-            label={t`Search teammates`}
-            onSeek={setSought}
-            sought={sought}
-          />
-          <PillTabs
-            label={t`Show`}
-            onChange={setFilter}
-            tabs={filters}
-            value={filter}
-          >
-            <div {...stylex.props(look.stack, styles.shown)}>
-              {front && canCreate ? (
-                <Section name={t`Make your own`}>
-                  <Heroes fresh />
-                </Section>
-              ) : null}
-              {found.length === 0 && (whole || teammates.length > 0) ? (
-                <Text as="p" color="muted" size="sm">
-                  <NoneFound front={front} whole={whole} />
-                </Text>
-              ) : null}
-              {found.length === 0 ? null : (
-                <Section name={t`Everyone’s teammates`}>
-                  <TeammateRows moodOf={moodOf} teammates={found} you={you} />
-                </Section>
-              )}
-            </div>
-          </PillTabs>
-          {whole || front || found.length === 0 ? null : (
-            <NotAll count={teammates.length} />
+      <SearchField label={t`Search Souls`} onSeek={setSought} sought={sought} />
+      <PillTabs
+        label={t`Show`}
+        onChange={setFilter}
+        tabs={filters}
+        value={filter}
+      >
+        <div {...stylex.props(look.stack, styles.shown)}>
+          {front && canCreate ? (
+            <Section name={t`Make your own`}>
+              <Heroes />
+            </Section>
+          ) : null}
+          {found.length === 0 && (whole || teammates.length > 0) ? (
+            <Text as="p" color="muted" size="sm">
+              <NoneFound front={front} whole={whole} />
+            </Text>
+          ) : null}
+          {found.length === 0 ? null : (
+            <Section name={t`Everyone’s Souls`}>
+              <TeammateRows moodOf={moodOf} teammates={found} you={you} />
+            </Section>
           )}
-          {more}
         </div>
-      </div>
+      </PillTabs>
+      {whole || front || found.length === 0 ? null : (
+        <NotAll count={teammates.length} />
+      )}
+      {more}
     </>
   );
 };

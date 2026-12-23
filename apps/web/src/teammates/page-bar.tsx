@@ -8,14 +8,13 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
-import { BackPill, useSidebarAway } from "../frame/back-pill.tsx";
+import { BackPill } from "../frame/back-pill.tsx";
 import { usePagePanelShown } from "../frame/page-panel.tsx";
 import { SiteHeader } from "../frame/site-header.tsx";
 import { look } from "./look-styles.ts";
 
-// The bar over every page about teammates, the frame's own: the way back
-// where the sidebar that shows it is out of sight, whose page it is, and
-// what it can do.
+// The bar over every page about Souls, the frame's own: the way back, whose
+// page it is, and what it can do.
 
 const styles = stylex.create({
   name: { flexShrink: 1, minWidth: 0 },
@@ -40,7 +39,7 @@ const styles = stylex.create({
   },
 });
 
-/** A page's way back, name and tools. `back` stands only where the sidebar is out of sight. */
+/** A page's way back, name and tools. */
 export const PageBar = ({
   face,
   title,
@@ -57,24 +56,23 @@ export const PageBar = ({
   actions?: ReactNode;
 }) => {
   const { t } = useLingui();
-  const away = useSidebarAway();
   return (
     <>
       <SiteHeader
         actions={actions}
         // Its own way back stands in `lead`.
-        back={{ label: t`Teammates`, to: "/teammates" }}
+        back={{ label: t`Souls`, to: "/teammates" }}
         lead={
           <>
-            {away && back ? (
+            {back ? (
               <BackPill
                 label={
                   <span {...stylex.props(visuallyHidden)}>
-                    <Trans>Teammates</Trans>
+                    <Trans>Souls</Trans>
                   </span>
                 }
                 render={(words) => (
-                  <Link aria-label={t`Back to Teammates`} to="/teammates">
+                  <Link aria-label={t`Back to Souls`} to="/teammates">
                     {words}
                   </Link>
                 )}

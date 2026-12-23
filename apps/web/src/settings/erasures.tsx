@@ -79,7 +79,7 @@ const shownAs = (
 const areaLabels: Record<string, MessageDescriptor> = {
   identity: msg`Email and sign-ins`,
   channels: msg`Chat accounts, invitations and notifications`,
-  teammates: msg`Teammate messages and drafts`,
+  teammates: msg`Souls’ messages and drafts`,
   connect: msg`Personal connections`,
   workspace: msg`Chats and drafts`,
   apps: msg`What they sent through App forms, and usage signals of their collections`,

@@ -2,9 +2,9 @@ import type { Hue, Shape } from "@grasp-os/shared/teammates";
 
 export type { Hue as Colour, Shape } from "@grasp-os/shared/teammates";
 
-// What a teammate looks like and what its eyes show, everywhere it is drawn.
+// What a Soul can look like.
 
-/** The eight silhouettes a teammate can have. */
+/** The eight shapes: each is a figure of its own (packages/souls). */
 export const shapes: readonly Shape[] = [
   "orb",
   "oval",
@@ -30,10 +30,5 @@ export const colours: readonly Hue[] = [
   "slate",
 ];
 
-export interface Look {
-  shape: Shape;
-  hue: Hue;
-}
-
-/** What it is doing, which its eyes show and the words beside it always say too. */
-export type Mood = "happy" | "needs_yes" | "paused" | "watching" | "working";
+export type { Look } from "@grasp-os/souls/design";
+export type { Mood } from "../souls/soul-head.tsx";

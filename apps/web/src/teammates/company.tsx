@@ -20,13 +20,11 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
+import { SoulHead } from "../souls/soul-head.tsx";
 import { look } from "./look-styles.ts";
 import type { Mood } from "./look.ts";
-import { PageBar } from "./page-bar.tsx";
-import { page as pageStyles } from "./page-styles.ts";
 import { Face, NotAll } from "./parts.tsx";
 import { SearchField } from "./search-field.tsx";
-import { TeammateAvatar } from "./teammate-avatar.tsx";
 
 // The company at a glance: its people by team, and beside each the
 // teammates that work for them, as characters one press from their page.
@@ -91,7 +89,7 @@ const Chip = ({ teammate, mood }: { teammate: Teammate; mood: Mood }) => {
       to="/teammates"
       {...stylex.props(look.press, look.gives, styles.chip, focusRing)}
     >
-      <TeammateAvatar look={teammate} mood={mood} size="sm" />
+      <SoulHead look={teammate} mood={mood} size="sm" />
       <span {...stylex.props(look.line, look.small)}>{name}</span>
       <span {...stylex.props(look.line, look.tiny, look.muted)}>
         {state === "paused" ? <Trans>Paused</Trans> : role}
@@ -113,12 +111,12 @@ const AddFor = ({
   const { t } = useLingui();
   const link = (
     <Link
-      aria-label={t`New teammate for ${name}`}
+      aria-label={t`New Soul for ${name}`}
       search={{ view: "new", for: addFor }}
       to="/teammates"
     >
       <Icon icon={PlusIcon} />
-      {first ? <Trans>Add teammate</Trans> : null}
+      {first ? <Trans>Add a Soul</Trans> : null}
     </Link>
   );
   return first ? (
@@ -127,7 +125,7 @@ const AddFor = ({
     </Button>
   ) : (
     <Button
-      aria-label={t`New teammate for ${name}`}
+      aria-label={t`New Soul for ${name}`}
       asChild
       size="icon-sm"
       variant="ghost"
@@ -255,64 +253,57 @@ export const Company = ({
   const teamless = found.filter(({ teamNames }) => teamNames.length === 0);
   const persons = plural(all.length, { one: "# person", other: "# people" });
   const working = plural(teammates.length, {
-    one: "# teammate",
-    other: "# teammates",
+    one: "# Soul",
+    other: "# Souls",
   });
   return (
     <>
-      <PageBar title={t`Company`} />
-      <div {...stylex.props(pageStyles.scroll)}>
-        <div {...stylex.props(look.stack, pageStyles.wide)}>
-          <SearchField
-            label={t`Search people and teammates`}
-            onSeek={setSought}
-            sought={sought}
-          />
-          {whole && words === "" ? (
-            <Text as="p" color="muted" size="sm">
-              {`${persons} · ${working}`}
-            </Text>
-          ) : null}
-          {found.length === 0 &&
-          unowned.length === 0 &&
-          (whole || all.length > 0) ? (
-            <Text as="p" color="muted" size="sm">
-              {whole ? (
-                <Trans>Nobody fits. Try other words.</Trans>
-              ) : (
-                <Trans>None of these fits. Show more to look further.</Trans>
-              )}
-            </Text>
-          ) : null}
-          {whole ||
-          words === "" ||
-          found.length + unowned.length === 0 ? null : (
-            <NotAll count={all.length} />
+      <SearchField
+        label={t`Search people and Souls`}
+        onSeek={setSought}
+        sought={sought}
+      />
+      {whole && words === "" ? (
+        <Text as="p" color="muted" size="sm">
+          {`${persons} · ${working}`}
+        </Text>
+      ) : null}
+      {found.length === 0 &&
+      unowned.length === 0 &&
+      (whole || all.length > 0) ? (
+        <Text as="p" color="muted" size="sm">
+          {whole ? (
+            <Trans>Nobody fits. Try other words.</Trans>
+          ) : (
+            <Trans>None of these fits. Show more to look further.</Trans>
           )}
-          {unowned.length === 0 ? null : (
-            <Team name={t`No owner`}>
-              <li {...stylex.props(styles.row)}>
-                {unowned.map((teammate) => (
-                  <Chip
-                    key={teammate.teammateId}
-                    mood={moodOf(teammate)}
-                    teammate={teammate}
-                  />
-                ))}
-              </li>
-            </Team>
-          )}
-          {teams.map((team) => (
-            <Team key={team} name={team}>
-              {rows(found.filter(({ teamNames }) => teamNames[0] === team))}
-            </Team>
-          ))}
-          {teamless.length === 0 ? null : (
-            <Team name={t`People`}>{rows(teamless)}</Team>
-          )}
-          {more}
-        </div>
-      </div>
+        </Text>
+      ) : null}
+      {whole || words === "" || found.length + unowned.length === 0 ? null : (
+        <NotAll count={all.length} />
+      )}
+      {unowned.length === 0 ? null : (
+        <Team name={t`No owner`}>
+          <li {...stylex.props(styles.row)}>
+            {unowned.map((teammate) => (
+              <Chip
+                key={teammate.teammateId}
+                mood={moodOf(teammate)}
+                teammate={teammate}
+              />
+            ))}
+          </li>
+        </Team>
+      )}
+      {teams.map((team) => (
+        <Team key={team} name={team}>
+          {rows(found.filter(({ teamNames }) => teamNames[0] === team))}
+        </Team>
+      ))}
+      {teamless.length === 0 ? null : (
+        <Team name={t`People`}>{rows(teamless)}</Team>
+      )}
+      {more}
     </>
   );
 };

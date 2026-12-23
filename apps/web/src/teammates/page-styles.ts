@@ -33,6 +33,13 @@ export const page = stylex.create({
     paddingBlockStart: space["4"],
     paddingBlockEnd: space["12"],
   },
+  /** What one of the page's pills shows, its parts as far apart. */
+  view: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["6"],
+    marginBlockStart: space["6"],
+  },
   /** The column of a thread: as wide as the box to write in, with room at its sides. */
   column: {
     boxSizing: "border-box",

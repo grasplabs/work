@@ -1,0 +1,16 @@
+{
+  "name": "@grasp-os/souls",
+  "private": true,
+  "description": "How a Soul is drawn: its head and its whole figure, live on one WebGL2 sheet",
+  "license": "AGPL-3.0-only AND MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./design": "./src/design.ts",
+    "./draw": "./src/drawing/draw.js",
+    "./loop": "./src/loop.ts"
+  },
+  "dependencies": {
+    "@grasp-os/shared": "workspace:*"
+  }
+}

@@ -854,11 +854,7 @@ describe("teammates", () => {
     await until(() => {
       expect(pageText()).toContain("Finn");
     });
-    expect(core.asked.toSorted()).toStrictEqual([
-      "capabilities",
-      "list",
-      "list",
-    ]);
+    expect(core.asked.toSorted()).toStrictEqual(["capabilities", "list"]);
 
     core.asked.length = 0;
     await go(at1);

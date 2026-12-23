@@ -256,6 +256,11 @@ export default defineConfig({
       // (scripts/check-runtime-boundary.test.ts): modules that import its
       // own stand-in packages, which nothing here resolves.
       "scripts/testdata/runtime-boundary/**",
+      // How a Soul is drawn: shaders and the arithmetic of curves, in
+      // JavaScript, partly from Visi (packages/souls/LICENSE-visi.txt). The
+      // rules on types have no types to go by there; what the drawing code
+      // offers is typed beside it (draw.d.ts) and checked where it is used.
+      "packages/souls/src/drawing/*.js",
     ],
     jsPlugins: [
       ...(shadcn.jsPlugins ?? []),

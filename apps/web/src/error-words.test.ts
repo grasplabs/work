@@ -642,9 +642,9 @@ describe("a refusal's text", () => {
         teammateErrors.create("teammate.paused"),
       ].map((error) => failureText(error))
     ).toStrictEqual([
-      "Deze teamgenoot staat op pauze. Maak die eerst wakker.",
-      "Deze teamgenoot staat op pauze. Ann kan die wakker maken.",
-      "Deze teamgenoot staat op pauze. De eigenaar kan die wakker maken.",
+      "Deze Soul staat op pauze. Maak die eerst wakker.",
+      "Deze Soul staat op pauze. Ann kan die wakker maken.",
+      "Deze Soul staat op pauze. De eigenaar kan die wakker maken.",
     ]);
   });
 

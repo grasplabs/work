@@ -674,7 +674,7 @@ describe("what Grasp's chat is about", () => {
     await settled();
     const [label] = labels();
     const drawn = document.querySelector<HTMLElement>(
-      '[data-slot="badge"] [data-slot="teammate-avatar"]'
+      '[data-slot="badge"] [data-slot="soul-head"]'
     );
 
     expect({

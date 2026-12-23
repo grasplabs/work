@@ -6,7 +6,6 @@
 
 /** The pages that put a level of their own in place of the main list. */
 const levels = [
-  /^\/teammates(?:\/|$)/u,
   /^\/settings(?:\/|$)/u,
   /^\/brain(?:\/|$)/u,
   /^\/connectors(?:\/|$)/u,

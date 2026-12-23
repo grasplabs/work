@@ -92,7 +92,7 @@ export const HomeDraftBody = ({
               <Trans>You’re the backup for {name}.</Trans>
             ) : (
               <Trans>
-                You’re the backup for {name}, {ownerName}’s teammate.
+                You’re the backup for {name}, {ownerName}’s Soul.
               </Trans>
             )}
           </Text>

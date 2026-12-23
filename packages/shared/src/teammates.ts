@@ -28,19 +28,19 @@ export const teammateErrors = defineErrorFamily({
   "teammate.not_copied": "Copy this version before marking it done.",
   "teammate.member_contact":
     "This address belongs to a Grasp user. Only outside contacts can be erased here.",
-  "teammate.no_owner": "This teammate has no owner. Choose one first.",
+  "teammate.no_owner": "This Soul has no owner. Choose one first.",
   "teammate.file_limit":
     "These files are too long together. Use fewer or shorter ones.",
   "teammate.excluded":
-    "This customer’s data was removed here. Ask another teammate.",
+    "This customer’s data was removed here. Ask another Soul.",
   "teammate.invalid": "Something in this isn’t right. Check it and try again.",
-  "teammate.not_found": "This isn’t here any more. Go back to Teammates.",
-  "teammate.forbidden": "You can’t do that with this teammate.",
+  "teammate.not_found": "This isn’t here any more. Go back to Souls.",
+  "teammate.forbidden": "You can’t do that with this Soul.",
   "teammate.conflict": "This changed in the meantime. Load the page again.",
   // Who can wake it is in the details (core's teammate-access.ts `refusePaused`).
-  "teammate.paused": "This teammate is paused. Its owner can wake it up.",
+  "teammate.paused": "This Soul is paused. Its owner can wake it up.",
   "teammate.outside_off":
-    "This teammate may not write to people outside the company.",
+    "This Soul may not write to people outside the company.",
   "teammate.changed":
     "Something changed since this was written. Redraft it first.",
   "teammate.unavailable": "This didn’t work just now. Try again.",
