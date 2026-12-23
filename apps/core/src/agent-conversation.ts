@@ -3277,9 +3277,7 @@ export class AgentConversation {
    * (`approval`), only as that allows: the approved build itself is never
    * asked in Plan mode, which its approval left. A continue may change no
    * more than the turn it goes on with (`before`) might, however the chat
-   * is bound. A turn of a chat that works on a draft, or was started to
-   * (`#readsAsCompany`), or that goes on from one that did, reads the Brain
-   * as the company alone.
+   * is bound.
    */
   async #turnScope(
     chat: TurnChat,

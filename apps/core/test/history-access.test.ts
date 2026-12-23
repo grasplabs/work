@@ -289,6 +289,7 @@ describe("Brain history pins", () => {
       "teams"
     );
 
+    const missingAppId = crypto.randomUUID();
     expect({
       companyApp: await brainReadsAreCompanyWide(env, admin.userId, [
         appRead("query", companyApp.id),
@@ -296,15 +297,27 @@ describe("Brain history pins", () => {
       teamApp: await brainReadsAreCompanyWide(env, admin.userId, [
         appRead("query", teamApp.id),
       ]),
+      teamAppBuild: await brainReadsAreCompanyWide(env, admin.userId, [
+        appRead("build", teamApp.id),
+      ]),
       teamDoc: await brainReadsAreCompanyWide(env, admin.userId, [teamPin]),
       missingApp: await brainReadsAreCompanyWide(env, admin.userId, [
-        appRead("query", crypto.randomUUID()),
+        appRead("query", missingAppId),
+      ]),
+      missingAppBuild: await brainReadsAreCompanyWide(env, admin.userId, [
+        appRead("build", missingAppId),
+      ]),
+      malformedAppBuild: await brainReadsAreCompanyWide(env, admin.userId, [
+        appRead("build", ""),
       ]),
     }).toStrictEqual({
       companyApp: true,
       teamApp: false,
+      teamAppBuild: true,
       teamDoc: false,
       missingApp: false,
+      missingAppBuild: true,
+      malformedAppBuild: false,
     });
   });
 });

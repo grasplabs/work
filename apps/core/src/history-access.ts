@@ -684,7 +684,10 @@ export const brainReadsAreCompanyWide = async (
         if (!parsed.success) {
           return false;
         }
-        apps.add(parsed.data);
+        // Build reads return source files/versions, not Brain answers.
+        if (app.read !== "build") {
+          apps.add(parsed.data);
+        }
       } else if (withheldKindOf(source) === "unknown") {
         return false;
       }
