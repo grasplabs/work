@@ -3,7 +3,12 @@ import type { Key, Setup } from "@grasp-os/shared/teammates";
 
 import type { TurnContext } from "./agent.ts";
 import { teammateObject } from "./durable-objects.ts";
-import { live, readsPlaybook, refuse } from "./teammate-access.ts";
+import {
+  live,
+  readsPlaybook,
+  refuse,
+  reviewsTeammate,
+} from "./teammate-access.ts";
 
 // The teammate a chat is with (`ChatBinding.about`), as the chat's person
 // may have it now: read by its ID alone as a question comes and again
@@ -23,8 +28,11 @@ export interface ChatTeammate {
   ownerName: string | null;
   state: "active" | "paused";
   starter: Setup["starter"];
-  /** Whether it may draft for people outside the company, each for review. */
-  outsideMail: Setup["outsideMail"];
+  /**
+   * Whether it may draft for people outside the company, each for review:
+   * only for who sees it in its settings, its owner and admins.
+   */
+  outsideMail?: Setup["outsideMail"];
   /** Whether the person checks its drafts now: its owner or its backup. */
   reviews: boolean;
   /** How it works, by its owner: only for who may read it. */
@@ -72,8 +80,10 @@ export const chatTeammate = async (
       ownerName: row.owner_name,
       state: row.state,
       starter: row.starter,
-      outsideMail: row.outside_mail,
-      reviews: row.owner_id === personId || row.backup_id === personId,
+      ...(row.owner_id === personId || !!row.admin
+        ? { outsideMail: row.outside_mail }
+        : {}),
+      reviews: reviewsTeammate(row, personId),
     };
     if (!readsPlaybook(row, personId)) {
       // What an owner chooses to share of a playbook with colleagues would be

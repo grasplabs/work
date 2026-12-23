@@ -3,6 +3,7 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import type { Permission } from "@grasp-os/shared/permissions";
 import type { MemberRole } from "@grasp-os/shared/subject-members";
+import { teammateIdSchema } from "@grasp-os/shared/teammates";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -17,6 +18,7 @@ import { activeMember } from "./auth/membership-sql.ts";
 import {
   coversBrainReads,
   erasedForGoodAs,
+  ledgerPinOf,
   personalSourceAccess,
   pinnedPlacementKey,
   pinnedVersionRefSchema,
@@ -28,6 +30,7 @@ import {
 import type {
   HistoryRead,
   HistoryVerdicts,
+  Pin as EvidencePin,
   PinnedVersionRef,
   SkillAt,
 } from "./brain/index.ts";
@@ -35,10 +38,11 @@ import { recordAccess } from "./brain/record-access.ts";
 import { audienceOf } from "./chat-audiences.ts";
 import type { OutsideRead } from "./code-mode.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
-import { personErasures } from "./db/core/schema.ts";
+import { personErasures, teammates } from "./db/core/schema.ts";
 import { grantedPermissions } from "./permissions.ts";
 import { refusedOr } from "./refused.ts";
 import { connectionOfSource } from "./source-connections.ts";
+import { live, standing } from "./teammate-access.ts";
 import {
   readsWithoutGrant,
   sharedFor,
@@ -87,6 +91,16 @@ const pinSchema = z
       role: z.literal("cited"),
     }),
     z.strictObject({ kind: z.literal("person"), userId: z.string().min(1) }),
+    // What a teammate's reviewer read of one of its drafts
+    // (chat-teammate-tools.ts), with whom it is about: people by ID, an
+    // outside address by its keyed hash alone.
+    z.strictObject({
+      kind: z.literal("draft"),
+      teammateId: teammateIdSchema,
+      draftId: z.string().min(1).max(64),
+      people: z.array(z.string().min(1)).max(4),
+      address: z.string().nullable(),
+    }),
   ])
   .refine(
     (pin) =>
@@ -136,6 +150,17 @@ export const brainVersionRead = (
     ref,
   });
 
+/** What a teammate's draft rests on (`readCompanyEvidence`), read as the company may. */
+export const companyEvidenceRead = (pin: EvidencePin): string =>
+  pin.kind === "memory"
+    ? encodeBrainPin({
+        kind: "memory",
+        reach: "company",
+        role: "cited",
+        ref: ledgerPinOf(pin),
+      })
+    : brainVersionRead(pin.source, "company");
+
 export const skillReads = (skill: SkillAt): string[] =>
   skill.scope === "grasp"
     ? []
@@ -148,7 +173,7 @@ export const skillReads = (skill: SkillAt): string[] =>
 
 const isCompanyPin = (source: string): boolean => {
   const pin = parseBrainPin(source);
-  return pin !== undefined && pin.kind !== "person" && pin.reach === "company";
+  return pin !== undefined && "reach" in pin && pin.reach === "company";
 };
 
 /**
@@ -186,10 +211,18 @@ interface BrainPins {
   versions: (Extract<Pin, { kind: "version" }> & { source: string })[];
   memories: (Extract<Pin, { kind: "memory" }> & { source: string })[];
   people: { source: string; userId: string }[];
+  drafts: DraftPin[];
 }
 
+type DraftPin = Extract<Pin, { kind: "draft" }> & { source: string };
+
 const brainPinsOf = (sources: readonly string[]): BrainPins => {
-  const pins: BrainPins = { versions: [], memories: [], people: [] };
+  const pins: BrainPins = {
+    versions: [],
+    memories: [],
+    people: [],
+    drafts: [],
+  };
   for (const source of sources) {
     const pin = parseBrainPin(source);
     if (!pin) {
@@ -206,6 +239,10 @@ const brainPinsOf = (sources: readonly string[]): BrainPins => {
       }
       case "version": {
         pins.versions.push({ source, ...pin });
+        break;
+      }
+      case "draft": {
+        pins.drafts.push({ source, ...pin });
         break;
       }
       default: {
@@ -235,6 +272,72 @@ const pinnedPeople = async (
   const kept = new Set(rows.map(({ id }) => id));
   return pins.flatMap(({ source, userId }) =>
     kept.has(userId) ? [source] : []
+  );
+};
+
+/** Of `pins`, the drafts erased for good: someone they are about, or their teammate, is. */
+const erasedDrafts = async (
+  env: Env,
+  personId: string,
+  pins: readonly DraftPin[]
+): Promise<string[]> => {
+  if (pins.length === 0) {
+    return [];
+  }
+  const desks = JSON.stringify([
+    ...new Set(pins.map(({ teammateId }) => teammateId)),
+  ]);
+  const [{ hidden }, gone] = await Promise.all([
+    standing(
+      env,
+      personId,
+      pins.flatMap(({ source, teammateId, people, address }) => {
+        const draft = { id: source, teammateId, participant: null };
+        return [
+          { ...draft, author: null, contact_hash: address },
+          ...people.map((author) => ({
+            ...draft,
+            author,
+            contact_hash: null,
+          })),
+        ];
+      }),
+      []
+    ),
+    drizzle(env.DB).all<{ id: string }>(
+      sql`SELECT ${teammates.id} AS id FROM ${teammates}
+        WHERE ${teammates.id} IN (SELECT value FROM json_each(${desks}))
+          AND ${teammates.state} = 'erased'`
+    ),
+  ]);
+  const erased = new Set<string>(gone.map(({ id }) => id));
+  return pins.flatMap(({ source, teammateId }) =>
+    hidden.has(source) || erased.has(teammateId) ? [source] : []
+  );
+};
+
+/** Of `pins`, the drafts whose teammate `personId` checks now, and that nobody erased. */
+const readableDrafts = async (
+  env: Env,
+  personId: string,
+  pins: readonly DraftPin[]
+): Promise<string[]> => {
+  const [checked, erased] = await Promise.all([
+    Promise.all(
+      [...new Set(pins.map(({ teammateId }) => teammateId))].map(
+        async (teammateId) =>
+          await refusedOr(async () => {
+            await live(env, personId, { teammateId }, "review");
+            return [teammateId];
+          }, [])
+      )
+    ),
+    erasedDrafts(env, personId, pins),
+  ]);
+  const desks = new Set(checked.flat());
+  const gone = new Set(erased);
+  return pins.flatMap(({ source, teammateId }) =>
+    desks.has(teammateId) && !gone.has(source) ? [source] : []
   );
 };
 
@@ -356,6 +459,7 @@ type WithheldKind =
   | "people"
   | "memories"
   | "passages"
+  | "drafts"
   | "connections"
   | "apps"
   | "unknown";
@@ -373,6 +477,9 @@ const withheldKindOf = (source: string): WithheldKind => {
       }
       case "version": {
         return "passages";
+      }
+      case "draft": {
+        return "drafts";
       }
       default: {
         return "unknown";
@@ -591,6 +698,8 @@ const emptyVerdicts = (): HistoryVerdicts => ({
  * the company, for what code's recall handed over); a memory of the
  * Brain, while the person (or, as the company read it, the company) may
  * read it and its writer has not retired it, replaced or expired or not;
+ * a teammate's draft, while the person checks that teammate's drafts and
+ * nobody it is about is erased;
  * a person a run was told of, while they are an active member, and
  * a public web read, always.
  * Anything else, an unknown source or a bare connection included, is
@@ -624,11 +733,12 @@ export const readableSources = async (
     pins.versions.some((pin) => pin.reach === "company") ||
     pins.memories.some((pin) => pin.reach === "company");
   const cut = company ? audienceCut(env, scope) : undefined;
-  const [apps, connections, ungrantedReads, brain] = await Promise.all([
+  const [apps, connections, ungrantedReads, brain, drafts] = await Promise.all([
     readableApps(env, scope, sourceIds),
     readableConnections(env, scope, sourceIds),
     readableUngrantedReads(env, scope, sourceIds),
     readableBrainPins(history, env, scope.personId, pins, cut),
+    readableDrafts(env, scope.personId, pins.drafts),
   ]);
   if (cache) {
     cache.last = history.next;
@@ -640,6 +750,7 @@ export const readableSources = async (
     ...connections,
     ...ungrantedReads,
     ...brain,
+    ...drafts,
   ]);
   return audience === undefined ? { readable } : { readable, audience };
 };
@@ -647,7 +758,8 @@ export const readableSources = async (
 /**
  * Whether every shared Brain read and App read in `sources` is readable by
  * the whole company (no team-only shared Brain items, no Apps with team-only
- * Brain grants or unresolved provenance, and no unknown/malformed pins).
+ * Brain grants or unresolved provenance, no teammate's draft, which its
+ * reviewers alone read, and no unknown/malformed pins).
  * Own-store personal Brain reads are tracked separately via `fromOwn` for
  * `markPrivateRead` and by query-value filtering (`readMatches`) for web
  * search, so this guard holds ungrounded web searches specifically when
@@ -677,6 +789,8 @@ export const brainReadsAreCompanyWide = async (
           placement: { about: pin.basis.about, object: pin.basis.object },
         });
       }
+    } else if (read?.kind === "draft") {
+      return false;
     } else {
       const app = appReadOf(source);
       if (app !== undefined) {
@@ -705,15 +819,19 @@ const handedBrainSource = (
   source: string
 ): PinnedVersionRef["source"] | null | undefined => {
   const pin = parseBrainPin(source);
-  if (!pin || pin.kind === "person" || pin.role !== "cited") {
+  if (!pin || !("role" in pin) || pin.role !== "cited") {
     return undefined;
   }
   return pin.kind === "version" ? pin.ref.source : pin.ref.basis.source;
 };
 
 // Uploads and channel posts can carry third-party instructions without
-// a connection to attribute in a tool result's readFrom.
+// a connection to attribute in a tool result's readFrom, and so can the
+// request a teammate's draft answers.
 export const untrustedBrainTextForWeb = (source: string): boolean => {
+  if (parseBrainPin(source)?.kind === "draft") {
+    return true;
+  }
   const producer = handedBrainSource(source)?.producer;
   return producer === "upload" || producer === "channel";
 };
@@ -723,7 +841,8 @@ export const untrustedBrainTextForWeb = (source: string): boolean => {
  * connection gave: a connection call's read, granted (`connectionRead`)
  * or not (`ungrantedRead`); or, without the run calling it, what the
  * Brain kept of it (`connectionOfSource`), a version recalled or a memory
- * handed over drawn from one. What a run's result names as read from
+ * handed over drawn from one; or a teammate's draft, which answers what
+ * someone outside may have written. What a run's result names as read from
  * outside (code-mode.ts `describeRun`'s `readFrom`), from the run's own
  * record, never from anything it read: with no connection for a source
  * kept from one under a key that names none. A memory a read rests on
@@ -732,6 +851,9 @@ export const untrustedBrainTextForWeb = (source: string): boolean => {
 export const outsideReadOf = (source: string): OutsideRead | undefined => {
   if (source === webRead) {
     return { kind: "web" };
+  }
+  if (parseBrainPin(source)?.kind === "draft") {
+    return { kind: "teammate" };
   }
   const granted = connectionReadOf(source);
   if (granted !== undefined) {
@@ -758,12 +880,13 @@ const sourceKey = ({ producer, id }: PinnedVersionRef["source"]): string =>
 /**
  * Of the Brain's pins in `sourceIds`, those whose content an erasure
  * took for good (`erasedForGoodAs`), at whatever reach the read pinned them: a
- * version whose source was erased, a memory an erasure deleted; and the
- * people a run was told of whose erasure was asked for. What a
- * chat of `personId`'s shows of a run resting on one is replaced
+ * version whose source was erased, a memory an erasure deleted; the
+ * people a run was told of whose erasure was asked for; and a teammate's
+ * draft about someone erased, or of a teammate that is (`erasedDrafts`).
+ * What a chat of `personId`'s shows of a run resting on one is replaced
  * (agent-conversation.ts `withholdErased`); one only no longer readable (narrowed,
- * retired, the person out of a team) never is, as the person saw it while
- * they could. Any other source, or a pin that names nothing, is not
+ * retired, the person out of a team or no longer a teammate's reviewer)
+ * never is, as the person saw it while they could. Any other source, or a pin that names nothing, is not
  * erased here: its run is withheld from the model all the same
  * (`readableSources`). Throws what the Brain throws.
  */
@@ -772,10 +895,13 @@ export const erasedSources = async (
   personId: string,
   sourceIds: readonly string[]
 ): Promise<Set<string>> => {
-  const { versions, memories, people: named } = brainPinsOf(sourceIds);
-  const people = await pinnedPeople(env, named, true);
+  const { versions, memories, people, drafts } = brainPinsOf(sourceIds);
+  const [named, written] = await Promise.all([
+    pinnedPeople(env, people, true),
+    erasedDrafts(env, personId, drafts),
+  ]);
   if (versions.length === 0 && memories.length === 0) {
-    return new Set(people);
+    return new Set([...named, ...written]);
   }
   const erased = await erasedForGoodAs(env, personId, {
     sources: versions.map(({ ref: pin }) => pin.source),
@@ -792,6 +918,7 @@ export const erasedSources = async (
     ...memories.flatMap(({ source, ref: pin }) =>
       places.has(pinnedPlacementKey(pin, pin.basis)) ? [source] : []
     ),
-    ...people,
+    ...named,
+    ...written,
   ]);
 };

@@ -91,6 +91,11 @@ export const readsPlaybook = (
   row: Pick<Row, "owner_id">,
   user: string
 ): boolean => row.owner_id === user;
+/** Whether `user` checks what the teammate `row` writes: its owner or its backup. */
+export const reviewsTeammate = (
+  row: Pick<Row, "backup_id" | "owner_id">,
+  user: string
+): boolean => row.owner_id === user || row.backup_id === user;
 /**
  * Refuses `user` new work by the teammate `row`, which is paused, saying
  * who can wake it: themselves (`canWake`), or its owner, by the name its
@@ -174,13 +179,12 @@ export const live = async (
     return refuse("not_found");
   }
   const owner = row.owner_id === user;
-  const review = owner || row.backup_id === user;
   const manage = owner || !!row.admin;
   if (
     !{
       owner,
       playbook: readsPlaybook(row, user),
-      review,
+      review: reviewsTeammate(row, user),
       manage,
       admin: !!row.admin,
       public: true,
@@ -221,14 +225,14 @@ export const profileOf = (row: LiveRow, user: string): Profile => {
   if (owner) {
     rights.push("savePlaybook", "eraseContact", "rehearse");
   }
-  if (owner || row.backup_id === user) {
+  if (reviewsTeammate(row, user)) {
     rights.push("draft", "threads", "mailboxes");
   }
   return {
     ...publicOf(row),
     generation: row.generation,
     rights,
-    calendar: owner || row.backup_id === user ? calendar : null,
+    calendar: reviewsTeammate(row, user) ? calendar : null,
     management:
       owner || row.admin
         ? {

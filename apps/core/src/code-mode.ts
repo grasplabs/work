@@ -186,7 +186,7 @@ const carriedNamedMax = 5;
  * with no connection where the platform can't name one.
  */
 export type OutsideRead =
-  | { kind: "web" }
+  | { kind: "teammate" | "web" }
   | { connectionId: string; action: string | null }
   | OutsideTextNote
   | { connectionId: string | null; told: "brain" };
@@ -206,7 +206,7 @@ const outsideNames = (readFrom: readonly OutsideRead[]): string[] => {
   };
   for (const read of readFrom) {
     if ("kind" in read) {
-      actions.set("web", new Set());
+      actions.set(read.kind, new Set());
       continue;
     }
     if ("told" in read && (read.told === "app" || read.told === "brain")) {

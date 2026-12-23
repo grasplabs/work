@@ -6803,6 +6803,10 @@ msgid "Checked connected apps"
 msgstr "Checked connected apps"
 
 #: src/chat/thread.tsx
+msgid "Checked drafts"
+msgstr "Checked drafts"
+
+#: src/chat/thread.tsx
 msgid "Checked teams and apps"
 msgstr "Checked teams and apps"
 
@@ -6830,6 +6834,10 @@ msgstr "Checking a connected app"
 #: src/chat/thread.tsx
 msgid "Checking connected apps"
 msgstr "Checking connected apps"
+
+#: src/chat/thread.tsx
+msgid "Checking drafts"
+msgstr "Checking drafts"
 
 #: src/drafts/publish-popover.tsx
 msgid "Checking it…"
@@ -20859,6 +20867,10 @@ msgstr "Read & ask"
 msgid "Read & ask · {count} off"
 msgstr "Read & ask · {count} off"
 
+#: src/chat/thread.tsx
+msgid "Read a draft"
+msgstr "Read a draft"
+
 #: src/workflows/canvas/action-picker.tsx
 msgid "Read a file"
 msgstr "Read a file"
@@ -21085,6 +21097,10 @@ msgstr "Reading {path} in the docs"
 #: src/chat/thread.tsx
 msgid "Reading {sources}"
 msgstr "Reading {sources}"
+
+#: src/chat/thread.tsx
+msgid "Reading a draft"
+msgstr "Reading a draft"
 
 #: src/chat/thread.tsx
 msgid "Reading a skill"

@@ -10,9 +10,13 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { banStatements, liftStatement } from "../src/auth/bans.ts";
+import { addSource, eraseSource } from "../src/brain/index.ts";
+import type { SourceRef } from "../src/brain/index.ts";
+import { withheldSummary } from "../src/chat-agent.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import {
+  activeTurnIn,
   model,
   pausedReply,
   says,
@@ -21,6 +25,8 @@ import {
   toolResults,
   toolStep,
 } from "./agent-chat.ts";
+import { allEvents } from "./audit-events.ts";
+import { newSource } from "./brain-leaks-harness.ts";
 import {
   answered,
   ask,
@@ -36,11 +42,16 @@ import {
 } from "./chat-scenarios.ts";
 import type { Person } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
-import { answeringProvider, fakeProvider } from "./model-provider.ts";
+import {
+  answeringProvider,
+  chooseOwnAi,
+  fakeProvider,
+} from "./model-provider.ts";
 import type { SentRequest } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
 import { outcome, refusal, signedInApi, unique } from "./sign-in.ts";
 import { answerFor, reviewed, setup, work } from "./teammate-review.ts";
+import { testBinding } from "./test-env.ts";
 
 // A chat with a teammate (`ChatBinding.about`), from the page's call to
 // what the model is sent. The ways it can fail: the page has core tell of a
@@ -75,6 +86,14 @@ const prices = () => ({
   name: "prices.csv",
   bytes: new Uint8Array(new TextEncoder().encode("Desk,100")),
 });
+
+/** What a draft is asked for: the usual request, but for these. */
+type Asked = Partial<Pick<typeof work, "subject" | "task" | "to">> & {
+  /** Who asks. */
+  by?: Person;
+  /** What the Brain found that its answer cites, by number. */
+  cited?: number[];
+};
 
 /** `owner`'s teammate Finn, its playbook `playbook`, and how they change it. */
 const finnOf = async (
@@ -117,21 +136,32 @@ const finnOf = async (
     erase: async () => {
       await teammates.erase(key());
     },
+    eraseContact: async (address: string) => {
+      await teammates.eraseContact({ ...key(), address });
+    },
     playbookFor: async (reader: Person) => {
       await reader.api.teammates.playbook(key());
     },
-    /** A draft of Finn's that says `body`, written for its owner from a price list, waiting for a check. */
-    draft: async (body: string) => {
-      await fakeProvider(answerFor(body));
-      const { draftId } = await teammates.assign({
+    /**
+     * A draft of Finn's that says `body`, written from a price list and
+     * what the Brain says of `task` where it is cited, waiting for a check:
+     * for its owner unless `by` asked.
+     */
+    draft: async (
+      body: string,
+      { by = owner, cited = [], ...asked }: Asked = {}
+    ) => {
+      await fakeProvider(answerFor(body, "en", { cited }));
+      await by.api.teammates.assign({
         ...work,
+        ...asked,
         ...key(),
         files: [prices()],
         key: crypto.randomUUID(),
       });
-      if (draftId === null) {
-        throw new Error("Finn has no draft");
-      }
+      // A colleague is told of no draft: its owner has it.
+      const { items } = await teammates.threads(key());
+      const [{ draftId } = { draftId: "" }] = items;
       return await reviewed(teammates, { ...key(), draftId });
     },
   };
@@ -173,6 +203,32 @@ interface Changing {
   ben: Person;
 }
 
+const nameOf = ({ person }: Person): string => String(person.name);
+
+/** Finn's desk, then the draft `draftId`, read in one turn, and an answer that quotes neither. */
+const readsDesk = (draftId: string) => {
+  const steps = [
+    toolStep("teammateDesk", { state: "open" }),
+    toolStep("teammateDraft", { draftId }),
+  ];
+  return ({ length }: readonly SentRequest[]) =>
+    steps[length - 1] ?? says("Noted.");
+};
+
+/** Which of `words` are in `text`. */
+const saidIn = (text: string, words: string[]): string[] =>
+  words.filter((word) => text.includes(word));
+
+/** Removes `person` and has them erased, as the law may ask. */
+const eraseMember = async (person: Person): Promise<void> => {
+  const admin = await signedInApi(idp, "admin");
+  await admin.api.members.erase(person.userId, nameOf(person));
+};
+const removeMember = async (person: Person): Promise<void> => {
+  const admin = await signedInApi(idp, "admin");
+  await admin.api.members.remove(person.userId);
+};
+
 /** Suspends `person`, as the directory does. */
 const suspend = async (person: Person): Promise<void> => {
   const db = drizzle(env.DB);
@@ -193,7 +249,11 @@ const notesIn = (request: SentRequest | undefined): string[] =>
 const noteOf = (
   ownerName: string,
   playbook?: string,
-  status = "Status: active; kind: answers; drafts to people outside the company: on, each checked by a person."
+  // Its owner alone, of those who chat with it here, reads its playbook,
+  // and sees whom it may draft for.
+  status = playbook === undefined
+    ? "Status: active; kind: answers."
+    : "Status: active; kind: answers; drafts to people outside the company: on, each checked by a person."
 ): string =>
   [
     "<teammate>",
@@ -211,8 +271,6 @@ const noteOf = (
         ]),
     "</teammate>",
   ].join("\n");
-
-const nameOf = ({ person }: Person): string => String(person.name);
 
 /** The object that runs `person`'s chat `chatId`. */
 const sessionOf = (person: Person, chatId: string) =>
@@ -298,6 +356,13 @@ const noChat = (code: string, details?: Record<string, unknown>) => {
   };
   return { question: became, file: became };
 };
+
+/** A model whose window a few long questions outgrow. */
+const smallWindow = "mistral/voxtral-small-latest";
+
+/** Whether `request` asks for a summary of a chat that outgrew its window. */
+const ofSummary = (request: SentRequest): boolean =>
+  sentText([request]).includes("context summarization assistant");
 
 /** A question long enough that a few outgrow a small window. */
 const longQuestion = (turn: number): string =>
@@ -431,26 +496,32 @@ describe("a chat with a teammate", slow, () => {
     });
   });
 
-  it("tells anyone once it no longer drafts for people outside the company", async () => {
-    const [ann, ben] = [await member(idp), await member(idp)];
-    const finn = await finnOf(ann, {});
+  it("says whether it drafts for people outside the company to its owner and admins alone, as its settings do", async () => {
+    const ann = await member(idp);
+    const [ben, cara] = [await member(idp), await member(idp)];
+    const admin = await signedInApi(idp, "admin");
+    const finn = await finnOf(ann, { backup: ben });
     await finn.update({ profile: { ...profile, outsideMail: "off" } });
     const provider = await answeringProvider(() => says("Noted."));
-    const { chats } = ben.api;
-    await settled(
-      await openTab(
-        chats,
-        await startChat(chats, "Who are you?", { about: finn.about })
-      )
-    );
+    const told = async ({ api: { chats } }: Person) => {
+      const chatId = await startChat(chats, "Hi?", { about: finn.about });
+      await settled(await openTab(chats, chatId));
+      return notesIn(provider.requests.at(-1));
+    };
+    const off =
+      "Status: active; kind: answers; drafts to people outside the company: off.";
 
-    expect(notesIn(provider.requests.at(-1))).toStrictEqual([
-      noteOf(
-        nameOf(ann),
-        undefined,
-        "Status: active; kind: answers; drafts to people outside the company: off."
-      ),
-    ]);
+    expect({
+      owner: await told(ann),
+      admin: await told(admin),
+      backup: await told(ben),
+      colleague: await told(cara),
+    }).toStrictEqual({
+      owner: [noteOf(nameOf(ann), setup.playbook, off)],
+      admin: [noteOf(nameOf(ann), undefined, off)],
+      backup: [noteOf(nameOf(ann))],
+      colleague: [noteOf(nameOf(ann))],
+    });
   });
 
   it("reads its owner and its backup its threads and a draft when asked, with none of its files' text, and holds what the chat then writes for others", async () => {
@@ -473,8 +544,28 @@ describe("a chat with a teammate", slow, () => {
       });
       await settled(await openTab(chats, chatId));
       const results = await resultsIn(person, chatId);
+      const audited = await vi.waitFor(
+        async () => {
+          const events = await allEvents();
+          const calls = events.filter(
+            ({ detail }) =>
+              detail.chat === chatId &&
+              String(detail.method).startsWith("teammate.")
+          );
+          expect(calls).toHaveLength(2);
+          return calls;
+        },
+        { timeout: 10_000, interval: 50 }
+      );
       return {
         offered: deskToolsIn(provider.requests[0]),
+        // What it read, by ID and count alone.
+        audited: audited.map(({ target, detail }) => ({
+          target,
+          method: detail.method,
+          read: detail.threads ?? detail.draftId,
+          words: saidIn(JSON.stringify(detail), [body, work.subject, work.to]),
+        })),
         results: results.map(({ tool, isError, text }) => ({
           tool,
           isError,
@@ -495,8 +586,13 @@ describe("a chat with a teammate", slow, () => {
       delivery: null,
       failure: null,
     };
+    const target = { type: "teammate", id: finn.about.id };
     const found = {
       offered: deskTools,
+      audited: [
+        { target, method: "teammate.desk", read: 1, words: [] },
+        { target, method: "teammate.draft", read: draftId, words: [] },
+      ],
       results: [
         {
           tool: "teammateDesk",
@@ -609,6 +705,16 @@ describe("a chat with a teammate", slow, () => {
         },
         { timeout: 20_000, interval: 20 }
       );
+      // The turn goes on, or is stopped, after its calls: over before the
+      // test is.
+      await vi.waitFor(
+        async () => {
+          await expect(
+            activeTurnIn(sessionOf(ben, chatId))
+          ).resolves.toBeUndefined();
+        },
+        { timeout: 20_000, interval: 20 }
+      );
 
       expect({
         offered: deskToolsIn(provider.requests[0]),
@@ -629,6 +735,252 @@ describe("a chat with a teammate", slow, () => {
       });
     }
   );
+
+  // What a chat read of a draft outlives neither the right to it nor whoever
+  // it is about. One lost right leaves the person what they saw.
+  it.each<{
+    what: string;
+    reader?: "ben";
+    draft?: (all: {
+      cara: Person;
+      source: SourceRef;
+    }) => Asked | Promise<Asked>;
+    before?: (people: { cara: Person }) => Promise<void>;
+    change: (all: {
+      finn: Awaited<ReturnType<typeof finnOf>>;
+      cara: Person;
+      source: SourceRef;
+    }) => Promise<void>;
+    asks?: string;
+    erased: boolean;
+    /** Its subject isn't drawn from what is erased: the list of threads keeps it. */
+    listed?: boolean;
+  }>([
+    {
+      what: "its reader is its backup no more",
+      reader: "ben",
+      change: async ({ finn }) => {
+        await finn.update({ backupId: null });
+      },
+      erased: false,
+    },
+    {
+      what: "the address it is for is erased",
+      change: async ({ finn }) => {
+        await finn.eraseContact(work.to);
+      },
+      erased: true,
+    },
+    {
+      what: "who asked for it, gone before it was read, is erased",
+      draft: ({ cara }) => ({ by: cara }),
+      before: async ({ cara }) => {
+        await removeMember(cara);
+      },
+      change: async ({ cara }) => {
+        await eraseMember(cara);
+      },
+      erased: true,
+    },
+    {
+      what: "the colleague it is for is erased",
+      draft: async ({ cara }) => {
+        // Only a proven address is that colleague's.
+        await env.DB.prepare("UPDATE users SET email_verified = 1 WHERE id = ?")
+          .bind(cara.userId)
+          .run();
+        return { to: String(cara.person.email) };
+      },
+      change: async ({ cara }) => {
+        await removeMember(cara);
+        await eraseMember(cara);
+      },
+      erased: true,
+    },
+    {
+      what: "a source it cites is erased",
+      draft: async ({ source }) => {
+        await addSource(env, {
+          source,
+          readers: { kind: "everyone" },
+          text: "Danburite ships in amber cartons.",
+          change: crypto.randomUUID(),
+        });
+        return { task: "How is Danburite shipped?", cited: [1] };
+      },
+      change: async ({ source }) => {
+        await eraseSource(env, {
+          source,
+          readers: { kind: "everyone" },
+          reason: "deleted",
+        });
+      },
+      erased: true,
+      listed: true,
+    },
+    {
+      what: "the teammate is erased",
+      change: async ({ finn }) => {
+        await finn.erase();
+      },
+      asks: "teammate.not_found",
+      erased: true,
+    },
+  ])(
+    "withholds what it read of a draft once $what",
+    async ({ reader, draft, before, change, asks = "ok", erased, listed }) => {
+      const [ann, ben] = [await member(idp), await member(idp)];
+      const cara = await member(idp);
+      const source = newSource();
+      const finn = await finnOf(ann, { backup: ben });
+      const words = [`Terms ${unique()}`, `Refunds take ${unique()} days.`];
+      const [subject = "", body = ""] = words;
+      const { draftId } = await finn.draft(body, {
+        ...(await draft?.({ cara, source })),
+        subject,
+      });
+      await before?.({ cara });
+      const provider = await answeringProvider(readsDesk(draftId));
+      const person = reader === "ben" ? ben : ann;
+      const { chats } = person.api;
+      const chatId = await startChat(chats, "What waits?", {
+        about: finn.about,
+      });
+      const tab = await openTab(chats, chatId);
+      await settled(tab);
+      const read = {
+        told: saidIn(sentText(provider.requests.slice(-1)), words),
+        shown: saidIn(tab.received(), words),
+      };
+      const asked = provider.requests.length;
+      await change({ finn, cara, source });
+      const again = await outcome(ask(chats, chatId, "And now?"));
+      if (again === "ok") {
+        await answered(tab, "And now?");
+      }
+      const reopened = await openTab(chats, chatId);
+      await settled(reopened);
+
+      const left = listed === true ? [subject] : [];
+      expect({
+        read,
+        again,
+        asked: provider.requests.length > asked,
+        told: saidIn(sentText(provider.requests.slice(asked)), words),
+        shown: saidIn(reopened.received(), words),
+      }).toStrictEqual({
+        read: { told: words, shown: words },
+        again: asks,
+        asked: asks === "ok",
+        told: left,
+        shown: erased ? left : words,
+      });
+    }
+  );
+
+  it("withholds the summary of a draft it read once its reader may read it no more", async () => {
+    const [ann, ben] = [await member(idp), await member(idp)];
+    const finn = await finnOf(ann, { backup: ben });
+    const body = `Refunds take ${unique()} days.`;
+    const { draftId } = await finn.draft(body);
+    const reads = readsDesk(draftId);
+    // Its first summary may cover only what came before the draft.
+    const ofDraft = (request: SentRequest): boolean =>
+      ofSummary(request) && sentText([request]).includes(body);
+    const summaryOf = (request: SentRequest): string =>
+      ofDraft(request) ? `The draft says: ${body}` : "They asked long things.";
+    const provider = await answeringProvider(
+      (requests) => {
+        const last = requests.at(-1);
+        return last !== undefined && ofSummary(last)
+          ? says(summaryOf(last))
+          : reads(requests);
+      },
+      { models: [model, smallWindow] }
+    );
+    const { chats } = ben.api;
+    const chatId = await startChat(chats, "What waits?", {
+      model: smallWindow,
+      about: finn.about,
+    });
+    const tab = await openTab(chats, chatId);
+    await settled(tab);
+    for (
+      let turn = 1;
+      turn < 10 && !provider.requests.some(ofDraft);
+      turn += 1
+    ) {
+      const question = longQuestion(turn);
+      // oxlint-disable-next-line no-await-in-loop -- one turn after another
+      await ask(chats, chatId, question, { model: smallWindow });
+      // oxlint-disable-next-line no-await-in-loop -- one turn after another
+      await answered(tab, question);
+    }
+    await ask(chats, chatId, "Still there?", { model: smallWindow });
+    await answered(tab, "Still there?");
+    const before = sentText(provider.requests.slice(-1));
+    const asked = provider.requests.length;
+    await finn.update({ backupId: null });
+    await ask(chats, chatId, "And now?", { model: smallWindow });
+    await answered(tab, "And now?");
+    const after = sentText(provider.requests.slice(asked));
+
+    expect({
+      before: before.includes(`The draft says: ${body}`),
+      after: after.includes(body),
+      withheld: after.includes(withheldSummary),
+    }).toStrictEqual({ before: true, after: false, withheld: true });
+  });
+
+  it("asks its person before it searches the web in words they didn't use, once it read a draft", async () => {
+    const ann = await member(idp);
+    const finn = await finnOf(ann, {});
+    const { draftId } = await finn.draft("Refunds take ten days.");
+    const reads = readsDesk(draftId);
+    const provider = await answeringProvider((requests) =>
+      requests.length === 4
+        ? toolStep("webSearch", { queries: ["Quillstone pricing"] })
+        : reads(requests)
+    );
+    const { chats } = ann.api;
+    const chatId = await startChat(chats, "What waits?", {
+      about: finn.about,
+    });
+    const tab = await openTab(chats, chatId);
+    await settled(tab);
+    await chooseOwnAi();
+    const restore = await setObjectEnv(sessionOf(ann, chatId), {
+      RUNTIME_PROFILE: "cloudflare",
+      CONNECT: testBinding("DECISION_CONNECT"),
+    });
+    try {
+      await ask(chats, chatId, "And now?");
+      await vi.waitFor(
+        () => {
+          expect(tab.received()).toContain('"kind":"webSearch"');
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      const results = await resultsIn(ann, chatId);
+
+      expect({
+        offered: toolsIn(provider.requests.at(-1)).includes("webSearch"),
+        requests: provider.requests.length,
+        searched: results.some(({ tool }) => tool === "webSearch"),
+      }).toStrictEqual({ offered: true, requests: 4, searched: false });
+      await chats.cancel(chatId);
+      await vi.waitFor(
+        async () => {
+          await expect(
+            activeTurnIn(sessionOf(ann, chatId))
+          ).resolves.toBeUndefined();
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+    } finally {
+      await restore();
+    }
+  });
 
   it("follows the teammate to its new owner: the one before gets its playbook no more, and finds none in what their chat keeps", async () => {
     const [ann, admin] = [await member(idp), await signedInApi(idp, "admin")];
@@ -898,10 +1250,7 @@ describe("a chat with a teammate", slow, () => {
     const ann = await member(idp);
     const playbook = `Sign as ${unique()}.`;
     const finn = await finnOf(ann, { playbook });
-    const smallWindow = "mistral/voxtral-small-latest";
-    const summarizer = "context summarization assistant";
-    const ofSummary = (request: SentRequest): boolean =>
-      sentText([request]).includes(summarizer);
+
     const provider = await answeringProvider(
       (requests) =>
         requests.slice(-1).some(ofSummary)

@@ -13,10 +13,11 @@ import type { Card, Key } from "@grasp-os/shared/teammates";
 import { defineCapability } from "./agent-capabilities.ts";
 import type { CapabilityCall } from "./agent-capabilities.ts";
 import { asPerson } from "./agent-person.ts";
+import type { PersonRead } from "./agent-person.ts";
 import type { AgentApi } from "./agent-scope.ts";
 import { recordBrainReads } from "./brain/search.ts";
 import { teammateObject } from "./durable-objects.ts";
-import { encodeBrainPin } from "./history-access.ts";
+import { companyEvidenceRead, encodeBrainPin } from "./history-access.ts";
 import { live } from "./teammate-access.ts";
 
 // What a chat with a teammate reads of its desk when asked: its threads and
@@ -33,12 +34,29 @@ import { live } from "./teammate-access.ts";
 // - What a draft says reaches others: the chat is marked first as holding
 //   what only some may read, so what it then writes for others waits for
 //   its person (private-reads.ts).
-// - Someone erased stays in what the model reads: who asked is pinned with
-//   the run, which is withheld once they are gone (history-access.ts).
-// - A draft's words steer the model: they are told as data, and nothing
-//   here writes.
+// - What was read outlives the right to it: each draft is pinned with the
+//   run, by whom it is about, and so is what its text rests on. The run is
+//   withheld from the model once the person no longer checks the teammate's
+//   drafts or its evidence is out of reach, and from the chat itself once
+//   anything it rests on is erased (history-access.ts).
+// - A draft's words steer the model: they are told as data from outside,
+//   nothing here writes, and a web search in words the person didn't use
+//   then waits for them (agent-web.ts).
 
 const threadsMax = 20;
+
+/** What a run read of a draft, as its history is checked by (history-access.ts). */
+const draftPins = (
+  teammateId: Key["teammateId"],
+  draftId: string,
+  requester: Card["requester"],
+  about: { people: string[]; address: string | null }
+): string[] => [
+  encodeBrainPin({ kind: "draft", teammateId, draftId, ...about }),
+  ...(requester === null
+    ? []
+    : [encodeBrainPin({ kind: "person", userId: requester.userId })]),
+];
 
 /** Runs `read` on the desk of `teammateId` as a reviewer of its drafts, now. */
 const asReviewer = async <T>(
@@ -49,28 +67,21 @@ const asReviewer = async <T>(
     desk: ReturnType<typeof teammateObject>,
     userId: string,
     key: Key
-  ) => Promise<{ answer: T; requesters: Card["requester"][] }>
+  ) => Promise<{ answer: T; pins: string[] }>,
+  detail: PersonRead<T>["detail"]
 ): Promise<T> =>
   await asPerson(env, scope, {
     method,
+    detail,
     target: { type: "teammate", id: teammateId },
     read: async ({ userId }) => {
       const { generation } = await live(env, userId, { teammateId }, "review");
-      const { answer, requesters } = await read(
+      const { answer, pins } = await read(
         teammateObject(env, teammateId),
         userId,
         { teammateId, generation }
       );
-      await recordBrainReads(
-        env,
-        scope,
-        requesters.flatMap((person) =>
-          person === null
-            ? []
-            : [encodeBrainPin({ kind: "person", userId: person.userId })]
-        ),
-        true
-      );
+      await recordBrainReads(env, scope, pins, true);
       return answer;
     },
   });
@@ -118,15 +129,17 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
           teammateId,
           "teammate.desk",
           async (desk, userId, key) => {
-            const { items, next } = await desk.threads(userId, {
+            const { items, next } = await desk.threadsForChat(userId, {
               ...key,
               state: which,
               limit,
             });
             return {
-              requesters: items.map(({ requester }) => requester),
+              pins: items.flatMap(({ item, about }) =>
+                draftPins(teammateId, item.draftId, item.requester, about)
+              ),
               answer: {
-                threads: items.map((item) => ({
+                threads: items.map(({ item }) => ({
                   draftId: item.draftId,
                   state: item.state,
                   subject: item.subject,
@@ -139,7 +152,8 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
                 more: next !== null,
               },
             };
-          }
+          },
+          ({ threads }) => ({ threads: threads.length })
         ),
     }),
     defineCapability({
@@ -174,18 +188,19 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
           teammateId,
           "teammate.draft",
           async (desk, userId, key) => {
-            // Never the text of its files, as much as 256 KB.
-            const card = await desk.draft(userId, {
+            const { card, about, pins } = await desk.draftForChat(userId, {
               ...key,
               draftId,
-              namesOnly: true,
             });
             const written =
               card.body === null
                 ? null
                 : [card.body, card.block].filter(Boolean).join("\n\n");
             return {
-              requesters: [card.requester],
+              pins: [
+                ...draftPins(teammateId, card.draftId, card.requester, about),
+                ...pins.map(companyEvidenceRead),
+              ],
               answer: {
                 draftId: card.draftId,
                 state: card.state,
@@ -207,7 +222,8 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
                 failure: card.failure,
               },
             };
-          }
+          },
+          () => ({ draftId })
         ),
     }),
   ],

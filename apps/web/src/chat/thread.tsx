@@ -366,6 +366,21 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       ? t`Searched the brain for ${query}`
       : t`Searching the brain for ${query}`;
   };
+  /** What a call that read a teammate's drafts did, or one of a tool with no line. */
+  const deskLineOf = (tool: string, done: boolean): string => {
+    switch (tool) {
+      case "teammateDesk": {
+        return done ? t`Checked drafts` : t`Checking drafts`;
+      }
+      case "teammateDraft": {
+        return done ? t`Read a draft` : t`Reading a draft`;
+      }
+      // A tool's own name is code: a person reads that a step was taken.
+      default: {
+        return done ? t`Took a step` : t`Taking a step`;
+      }
+    }
+  };
   /** What a call of a tool that names nothing of its own did. */
   const plainLineOf = (tool: string, done: boolean): string => {
     switch (tool) {
@@ -396,9 +411,8 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       case "skillsRead": {
         return done ? t`Read a skill` : t`Reading a skill`;
       }
-      // A tool's own name is code: a person reads that a step was taken.
       default: {
-        return done ? t`Took a step` : t`Taking a step`;
+        return deskLineOf(tool, done);
       }
     }
   };
@@ -522,6 +536,8 @@ const toolKinds: Readonly<Record<string, StepKind>> = {
   connectionsSearch: "connect",
   connectionsDescribe: "connect",
   skillsRead: "read",
+  teammateDesk: "read",
+  teammateDraft: "read",
   proposeAddMcp: "connect",
   proposeConnectApp: "connect",
   searchFiles: "search",
