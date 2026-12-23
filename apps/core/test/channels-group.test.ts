@@ -8,7 +8,7 @@ import { workspace } from "../src/durable-objects.ts";
 import { askIn, codeStep, model, returnedText, says } from "./agent-chat.ts";
 import { botConnectorMembersUrl } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
-import { saveInstructions } from "./instruction-saves.ts";
+import { addedSharedFile, saveInstructions } from "./instruction-saves.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { acmeTenant } from "./sign-in-config.ts";
@@ -136,8 +136,12 @@ describe("in a group chat", setUpTime, () => {
       { scope: "company", name: "instructions" },
       `Company ${u}`
     );
-    // Written for the first agent on the agents pages: no chat reads it.
-    await save(admin, { scope: "agent", agentId: chatAgentId }, `Agent ${u}`);
+    // Written when agents still had files of their own: no chat reads it.
+    await addedSharedFile(
+      { scope: "agent", agentId: chatAgentId },
+      `Agent ${u}`,
+      admin.userId
+    );
     await save(ann, { scope: "person", personId: ann.userId }, `Ann's ${u}`);
     const group = newGroup();
     await onGroupRoster(group, [{ person: ann.teams }]);

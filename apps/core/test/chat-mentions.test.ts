@@ -137,7 +137,7 @@ describe("a question's mentions", () => {
     );
   });
 
-  it("pins an invoked skill, references a connector and an agent record, and keeps only visible picks in history", async () => {
+  it("pins an invoked skill, references a connector, and keeps only visible picks in history", async () => {
     const [owner, other] = await Promise.all([
       signedInApi(idp, "user"),
       signedInApi(idp, "admin"),
@@ -149,12 +149,6 @@ describe("a question's mentions", () => {
     const sent = await listeningModel();
     const suffix = unique();
     const name = `notes-${suffix}`;
-    const agent = await owner.api.connections.makeOwnAgent({
-      name: "Scribe",
-      face: "orb-ember",
-      job: "Draft notes.",
-      modelRole: null,
-    });
     await owner.api.skills.save(
       `---\nname: ${name}\ndescription: Draft notes.\n---\n\nKeep decisions.\n`
     );
@@ -172,13 +166,11 @@ describe("a question's mentions", () => {
     const mentions: ChatMention[] = [
       { kind: "skill", id: `person:${name}` },
       { kind: "connector", id: "connector:notion" },
-      { kind: "agent", id: agent.id },
       { kind: "skill", id: "company:home-triage" },
-      { kind: "agent", id: "unknown" },
       { kind: "connector", id: "connector:unknown" },
     ];
     await asked(owner.api, chat.id, {
-      text: `/Notes ${suffix} with @Notion and inspect @Scribe`,
+      text: `/Notes ${suffix} with @Notion`,
       model,
       mentions,
     });
@@ -188,7 +180,6 @@ describe("a question's mentions", () => {
         `skillsRead({ skill: {"scope":"person","name":"${name}","version":1} })`
       ),
       '- the connector "Notion" (connector:notion)',
-      expect.stringContaining(`agent record "Scribe" (${agent.id})`),
     ]);
     const page = await owner.api.chats.history(
       chat.id,
@@ -199,7 +190,6 @@ describe("a question's mentions", () => {
     ).toMatchObject([
       { kind: "skill", label: `Notes ${suffix}` },
       { kind: "connector", label: "Notion" },
-      { kind: "agent", label: "Scribe", face: "orb-ember" },
     ]);
     // An admin still cannot mention someone else's personal records.
     await asked(other.api, theirs.chat.id, {

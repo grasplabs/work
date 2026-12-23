@@ -100,8 +100,27 @@ const focusIs = async (page: Page) =>
     return active.closest("aside") === null ? "page" : "sidebar";
   });
 
+test("retired agent addresses show the missing page in the frame", async ({
+  pageOf,
+}) => {
+  const { member } = peopleIn("frameSidebar");
+  const page = await pageOf(member);
+  for (const path of [
+    "/agents",
+    "/agents/new",
+    "/agents/organization?tab=access",
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one page at a time
+    await page.goto(path);
+    // oxlint-disable-next-line no-await-in-loop -- check each address before navigating again
+    await expect(
+      page.getByRole("heading", { name: "This page is not here" })
+    ).toBeVisible();
+  }
+});
+
 for (const width of [390, 1440]) {
-  test(`the sidebar opens from the first Tab stop on Agents at ${width}px`, async ({
+  test(`the sidebar opens from the first Tab stop on Apps at ${width}px`, async ({
     pageOf,
   }) => {
     const { member } = peopleIn("frameSidebar");
@@ -109,7 +128,7 @@ for (const width of [390, 1440]) {
     await page.addInitScript(() => {
       localStorage.setItem("grasp.sidebar", "false");
     });
-    await page.goto("/agents");
+    await page.goto("/apps");
     const main = page.getByRole("main");
     await expect(main.getByRole("heading", { level: 1 })).toBeVisible();
     await page.keyboard.press("Tab");

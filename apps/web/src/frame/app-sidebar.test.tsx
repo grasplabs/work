@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { firstAgentId } from "@grasp-os/shared/agents";
 import type { ChatListUpdate, ChatSummary } from "@grasp-os/shared/chat";
 import { catalogGroups } from "@grasp-os/shared/connect-names";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -189,7 +188,7 @@ const slow = (
 /**
  * The sidebar beside the app's pages, on `start`, as the shell has them:
  * a chat; Apps and Workflows, which read before they show until their
- * gate opens, each with its skeleton (`data-skeleton`); Agents, whose read
+ * gate opens, each with its skeleton (`data-skeleton`); Home, whose read
  * fails; an old address that leads on to Workflows; the Brain, with
  * Sources and Opportunities (which reads first); Connectors, its kinds in
  * the address (`?group=`), which reads first; Settings, with Profile and
@@ -244,7 +243,7 @@ const sidebarOn = async (start: string) => {
     pendingComponent: () => <p data-skeleton="Connectors">Loading</p>,
     component: () => <p data-page="Connectors">Connectors</p>,
   });
-  // An App its reader builds, and a company agent, as their pages read them.
+  // An App its reader builds, as their pages read them.
   const builtApp = createRoute({
     getParentRoute: () => shell,
     path: "apps/$app",
@@ -269,26 +268,6 @@ const sidebarOn = async (start: string) => {
     getParentRoute: () => builtApp,
     path: "pages/$",
     component: () => null,
-  });
-  const agent = createRoute({
-    getParentRoute: () => shell,
-    path: "agents/$agent",
-    validateSearch: (search: Record<string, unknown>) => ({
-      tab: typeof search.tab === "string" ? search.tab : undefined,
-    }),
-    loader: ({ params }) => ({
-      state: "ready" as const,
-      data: {
-        agent: {
-          id: params.agent,
-          name: params.agent === firstAgentId ? "Stephen" : "Scout",
-          ownerId: null,
-          wakes: [],
-          face: "orb-evergreen",
-        },
-      },
-    }),
-    component: () => <p data-page="An agent">An agent</p>,
   });
   // A workflow, as its page reads it: its reader builds `built` and
   // only uses any other.
@@ -331,12 +310,12 @@ const sidebarOn = async (start: string) => {
         slow(shell, "workflows", "Workflows", gates.workflows.promise),
         createRoute({
           getParentRoute: () => shell,
-          path: "agents",
+          path: "inbox/broken",
           loader: () => {
-            throw new Error("Agents couldn't be read");
+            throw new Error("Home couldn't be read");
           },
-          errorComponent: () => <p data-failed="Agents">Not loaded</p>,
-          component: () => <p>Agents</p>,
+          errorComponent: () => <p data-failed="Home">Not loaded</p>,
+          component: () => <p>Home</p>,
         }),
         createRoute({
           getParentRoute: () => shell,
@@ -368,7 +347,6 @@ const sidebarOn = async (start: string) => {
         builtApp.addChildren([appPages]),
         page(shell, "apps/$app/settings", "An App's settings"),
         workflow,
-        agent,
         settings.addChildren([
           page(settings, "profile", "Profile"),
           page(settings, "teams", "Teams"),
@@ -462,15 +440,15 @@ describe("the sidebar's rows", () => {
       await Promise.all([toApps, toWorkflows]);
     });
     const afterTwo = marked();
-    // An old address leads on to Workflows; Agents can't be read.
+    // An old address leads on to Workflows; Home fails to load.
     await act(async () => {
       await go("/home");
     });
     const ledOn = marked();
     await act(async () => {
-      await go("/agents");
+      await go("/inbox/broken");
     });
-    await untilShown('[data-failed="Agents"]');
+    await untilShown('[data-failed="Home"]');
     const failed = marked();
     // Back, to the page before.
     await act(async () => {
@@ -481,12 +459,12 @@ describe("the sidebar's rows", () => {
       second: { active: ["Workflows"], current: ["Workflows"] },
       afterTwo: { active: ["Workflows"], current: ["Workflows"] },
       ledOn: { active: ["Workflows"], current: ["Workflows"] },
-      failed: { active: ["Agents"], current: ["Agents"] },
+      failed: { active: ["Home"], current: ["Home"] },
       back: { active: ["Workflows"], current: ["Workflows"] },
     });
   });
 
-  it("say one page is the current one, never two: on Chat, a Settings section, the Brain, its part and page, a kind of Connectors, an App (its code, Apps), and an agent's tab", async () => {
+  it("say one page is the current one, never two: on Chat, a Settings section, the Brain, its part and page, a kind of Connectors, an App (its code, Apps)", async () => {
     const { gates, go } = await sidebarOn("/");
     const chat = currentRows();
     await act(async () => {
@@ -552,10 +530,6 @@ describe("the sidebar's rows", () => {
     });
     await untilShown('[data-page="An App"]');
     const appCode = currentRows();
-    await act(async () => {
-      await go("/agents/scout", { tab: "access" });
-    });
-    await untilShown('[data-page="An agent"]');
 
     expect({
       chat,
@@ -568,7 +542,6 @@ describe("the sidebar's rows", () => {
       oldRegion,
       stem,
       appCode,
-      agent: currentRows(),
     }).toStrictEqual({
       chat: ["Chat"],
       teams: ["Teams"],
@@ -580,7 +553,6 @@ describe("the sidebar's rows", () => {
       oldRegion: ["Brain"],
       stem: ["Sources"],
       appCode: ["Apps"],
-      agent: ["Agents"],
     });
   });
 
@@ -616,7 +588,7 @@ describe("the sidebar's rows", () => {
     });
   });
 
-  it("mark the next row from an App or an agent as a page outside them is opened, not once it shows", async () => {
+  it("mark the next row from an App as a page outside them is opened, not once it shows", async () => {
     const { gates, go } = await sidebarOn("/apps/invoices?view=code");
     await untilShown('[data-page="An App"]');
     const inApp = marked();
@@ -629,33 +601,15 @@ describe("the sidebar's rows", () => {
     await act(async () => {
       await fromApp;
     });
-    await act(async () => {
-      await go("/agents/scout", { tab: "access" });
-    });
-    await untilShown('[data-page="An agent"]');
-    const inAgent = marked();
-    const fromAgent = go("/apps");
-    const clickedFromAgent = marked();
-    await untilShown('[data-skeleton="Apps"]');
 
     expect({
       inApp,
       clickedFromApp,
       leavingApp,
-      inAgent,
-      clickedFromAgent,
-      leavingAgent: marked(),
     }).toStrictEqual({
       inApp: { active: ["Apps"], current: ["Apps"] },
       clickedFromApp: { active: ["Workflows"], current: ["Workflows"] },
       leavingApp: { active: ["Workflows"], current: ["Workflows"] },
-      inAgent: { active: ["Agents"], current: ["Agents"] },
-      clickedFromAgent: { active: ["Apps"], current: ["Apps"] },
-      leavingAgent: { active: ["Apps"], current: ["Apps"] },
-    });
-    gates.apps.resolve(true);
-    await act(async () => {
-      await fromAgent;
     });
   });
 

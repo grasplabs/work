@@ -267,9 +267,9 @@ export const organizations = sqliteTable("organizations", {
 
 /**
  * The organization's settings an admin keeps beside its name and time zone
- * (org-settings.ts): one row per kind (`billing`, `own_agents`,
- * `staff_access`), its value as JSON, checked again as it is read. None
- * until an admin saves one.
+ * (org-settings.ts): one row per kind (`billing`, `staff_access`), its
+ * value as JSON, checked again as it is read. None until an admin saves
+ * one.
  */
 export const orgSettings = sqliteTable("org_settings", {
   kind: text().primaryKey(),

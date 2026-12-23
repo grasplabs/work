@@ -81,7 +81,7 @@ export type ChatChannel = z.infer<typeof chatChannelSchema>;
 
 /**
  * The kinds of thing a question may mention: what the person picks with
- * `/` (skills) or `@` (context) in the composer.
+ * `/` (skills) or `@` (context) in the composer. Agents appear only in history.
  */
 export const chatMentionKinds = [
   "skill",
@@ -203,7 +203,7 @@ export interface ChatSummary {
   unread: boolean;
   /** What it was started to make, for good; null for any other chat. */
   make: ChatMake | null;
-  /** The agent a chat from New agent made, by its ID; null until it has, and for any other chat. */
+  /** The agent ID recorded by a past setup chat, if any. */
   madeAgentId: string | null;
   /**
    * Whether its person archived it: out of `list`, unless asked for
@@ -1102,13 +1102,7 @@ export const chatMakeLimits = {
 export const chatPlanKinds = ["app", "workflow"] as const;
 export type ChatPlanKind = (typeof chatPlanKinds)[number];
 
-/**
- * What a chat was started to make, which the chat keeps
- * (`ChatStart.make`): an App or a workflow, from "Make something"; or an
- * agent, from New agent, with the classes of tools the person switched on
- * for it there. Those are the person's own choice: the chat's agent reads
- * them and never changes them (core's agent-setup.ts).
- */
+/** What a chat was started to make. Agent setup survives only in history. */
 export const chatMakeSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.enum(chatPlanKinds) }),
   z.strictObject({

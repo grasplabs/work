@@ -1,3 +1,4 @@
+import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -8,7 +9,11 @@ import { docsSection } from "../src/agent-docs.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
-import { saveInstructions } from "./instruction-saves.ts";
+import {
+  keptAgent,
+  addedSharedFile,
+  saveInstructions,
+} from "./instruction-saves.ts";
 import { fakeProviderFor } from "./model-provider.ts";
 import type { FakeProvider } from "./model-provider.ts";
 import { signedInApi, unique } from "./sign-in.ts";
@@ -332,25 +337,23 @@ describe("a chat's assistant", setUpTime, () => {
       );
     const before = { web: await web(), teams: await teams() };
 
-    // Stephen as an admin changes him on the agents pages: renamed, given
-    // the second model, an instruction file and a document, then paused.
-    await admin.api.connections.changeAgent(chatAgentId, {
-      name: "Ada",
-      face: "orb-evergreen",
-      job: "Changed on the agents page.",
-      modelRole: null,
-      model: otherModel,
-    });
-    await saveInstructions(
-      admin.api,
+    // A previous record with a different model, instructions and a document.
+    await keptAgent(chatAgentId);
+    await env.DB.prepare(
+      "UPDATE agents SET name='Ada', state='paused', model=? WHERE id=?"
+    )
+      .bind(otherModel, chatAgentId)
+      .run();
+    await addedSharedFile(
       { scope: "agent", agentId: chatAgentId },
-      `Always sign as Ada ${unique()}.`
+      `Always sign as Ada ${unique()}.`,
+      admin.userId
     );
-    await admin.api.connections.addAgentDocument(chatAgentId, {
-      name: "Handbook.md",
-      bytes: new TextEncoder().encode("# Handbook\n\nBe nice."),
-    });
-    await admin.api.connections.setAgentPaused(chatAgentId, true);
+    await env.DB.prepare(
+      "INSERT INTO agent_documents (id,agent_id,name,type,bytes,text,added_by,added_at) VALUES (?,?,'Handbook.md','text/markdown',8,'Be nice.',?,?)"
+    )
+      .bind(crypto.randomUUID(), chatAgentId, admin.userId, Date.now())
+      .run();
 
     expect({ web: await web(), teams: await teams() }).toStrictEqual(before);
   });

@@ -24,6 +24,7 @@ import type { NamedWork } from "./builds.tsx";
 import type { ChatBound, ChatScope } from "./chat-scope.ts";
 import { slotOf } from "./chat-subject.ts";
 import type { SubjectBar } from "./composer.tsx";
+import { marks } from "./mention-pills.tsx";
 import { useMentionKinds } from "./mentions.tsx";
 
 // What the chat is about and what it worked on, on the band above its box
@@ -103,49 +104,24 @@ const WorkedLink = ({
   );
 };
 
-/** Where `bound` is: the App or workflow, its chat `chatId` beside it, or the agent. */
-const BoundLink = ({
-  bound: { kind, id },
-  chatId,
-  ...props
-}: Omit<ComponentProps<"a">, "href"> & {
-  bound: ChatBound;
-  chatId: string | undefined;
-}) => {
-  if (kind !== "agent") {
-    return id === undefined ? null : (
-      <WorkedLink {...props} chatId={chatId} worked={{ kind, id }} />
-    );
-  }
-  return id === undefined ? (
-    <RouterLink
-      {...props}
-      search={chatId === undefined ? {} : { chat: chatId }}
-      to="/agents/new"
-    />
-  ) : (
-    <RouterLink {...props} params={{ agent: id }} to="/agents/$agent" />
-  );
-};
-
 /** What the chat is about: a label that stays, a link to it from anywhere else. */
-const BoundBadge = ({
+export const BoundBadge = ({
   bound,
   chatId,
 }: {
   bound: ChatBound;
   chatId: string | undefined;
 }) => {
-  const { icon } = useMentionKinds()[bound.kind];
-  return bound.here ? (
+  const icon = marks[bound.kind];
+  return bound.here || bound.kind === "agent" || bound.id === undefined ? (
     <Badge icon={icon} size="sm" variant="secondary">
       {bound.name}
     </Badge>
   ) : (
     <Badge asChild size="sm" variant="secondary">
-      <BoundLink bound={bound} chatId={chatId}>
+      <WorkedLink worked={{ kind: bound.kind, id: bound.id }} chatId={chatId}>
         <Icon icon={icon} /> {bound.name}
-      </BoundLink>
+      </WorkedLink>
     </Badge>
   );
 };

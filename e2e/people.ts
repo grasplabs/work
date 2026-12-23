@@ -581,7 +581,6 @@ const cast = {
   chatPreview: { builder: "builder" },
   cardPictures: { builder: "builder" },
   appBuilt: { builder: "builder", user: "user" },
-  agentMade: { admin: "admin" },
   workflowDrawnDecides: { builder: "builder", admin: "admin", decider: "user" },
   languages: { member: "user" },
   outline: { member: "user" },

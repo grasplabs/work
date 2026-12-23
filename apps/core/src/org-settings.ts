@@ -5,8 +5,6 @@ import {
   billingSettingsSchema,
   noBilling,
   orgSettingsErrors,
-  ownAgentsDefault,
-  ownAgentsSettingsSchema,
   staffAccessDefault,
   staffAccessSettingsSchema,
 } from "@grasp-os/shared/org-settings";
@@ -15,7 +13,6 @@ import type {
   BillingSettings,
   BillingSettingsInput,
   OrgSettingsApi,
-  OwnAgentsSettings,
   SignInSettings,
   StaffAccessSettings,
   StaffAccessView,
@@ -33,7 +30,6 @@ import { providerIds, signInConfig, signInProviders } from "./auth/config.ts";
 import { adminReaches } from "./console-signed.ts";
 import { orgSettings, sessions } from "./db/core/schema.ts";
 import { identityChanged } from "./identity-changes.ts";
-import { ownAgentsKind } from "./own-agents-switch.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -44,8 +40,7 @@ import {
 } from "./staff-access.ts";
 
 // The organization's settings an admin keeps beside its name and time
-// zone (@grasp-os/shared/org-settings): billing, whether people may have
-// agents of their own (own-agents-switch.ts) and whether Grasp's staff may
+// zone (@grasp-os/shared/org-settings): billing, and whether Grasp's staff may
 // sign in (staff-access.ts), each a row in `org_settings`; and, read only,
 // how people sign in, from the deployment's config. Its admins read and
 // change them, Grasp staff included (whose every view and change is
@@ -58,13 +53,10 @@ import {
 
 /** A kind of setting: its row, how it is checked, and what it is until set. */
 interface Kind<T> {
-  key: "billing" | typeof ownAgentsKind | typeof staffAccessKind;
+  key: "billing" | typeof staffAccessKind;
   schema: z.ZodType<T>;
   fallback: T;
-  invalid:
-    | "org_settings.billing_invalid"
-    | "org_settings.own_agents_invalid"
-    | "org_settings.staff_access_invalid";
+  invalid: "org_settings.billing_invalid" | "org_settings.staff_access_invalid";
 }
 
 const billing: Kind<BillingSettings> = {
@@ -72,13 +64,6 @@ const billing: Kind<BillingSettings> = {
   schema: billingSettingsSchema,
   fallback: noBilling,
   invalid: "org_settings.billing_invalid",
-};
-
-const ownAgents: Kind<OwnAgentsSettings> = {
-  key: ownAgentsKind,
-  schema: ownAgentsSettingsSchema,
-  fallback: ownAgentsDefault,
-  invalid: "org_settings.own_agents_invalid",
 };
 
 const staffAccess: Kind<StaffAccessSettings> = {
@@ -275,21 +260,6 @@ export class OrgSettingsRpc extends CoreRpcTarget implements OrgSettingsApi {
     return await withPerson(
       this.#check,
       async (by) => await saveSetting(this.#env, by, billing, input)
-    );
-  }
-
-  async ownAgents(): Promise<OwnAgentsSettings> {
-    // Anyone of the company: it says whether they may make one.
-    return await withPerson(
-      this.#check,
-      async () => await readSetting(this.#env, ownAgents)
-    );
-  }
-
-  async updateOwnAgents(input: unknown): Promise<OwnAgentsSettings> {
-    return await withPerson(
-      this.#check,
-      async (by) => await saveSetting(this.#env, by, ownAgents, input)
     );
   }
 

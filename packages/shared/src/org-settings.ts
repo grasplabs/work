@@ -4,8 +4,8 @@ import { defineErrorFamily } from "./errors.ts";
 
 // The organization's settings an admin keeps in Grasp (core's
 // org-settings.ts), beside its name and time zone (organization.ts): how
-// it is billed, whether people may have agents of their own and whether
-// Grasp's staff may sign in; and, read only, how its people sign in, which
+// it is billed and whether Grasp's staff may sign in, and, read only, how
+// its people sign in, which
 // Grasp sets up for the deployment. Only the organization's admins read
 // them, Grasp's staff among them, and change them, but for Grasp's staff
 // access, which only its own admins change; every change is audited,
@@ -114,21 +114,6 @@ export interface SignInSettings {
 }
 
 /**
- * Whether people may have agents of their own (core's agents.ts): on
- * until an admin turns it off. Off, nobody makes one, and those people
- * have don't answer; they stay, for their owners to delete or for the
- * company to turn back on.
- */
-export interface OwnAgentsSettings {
-  on: boolean;
-}
-
-export const ownAgentsSettingsSchema = z.strictObject({ on: z.boolean() });
-
-/** Agents of people's own, until an admin says otherwise. */
-export const ownAgentsDefault: OwnAgentsSettings = { on: true };
-
-/**
  * Whether Grasp's staff may sign in (core's staff-access.ts): on until an
  * admin turns it off. While on, they sign in as admins, each thing they
  * do in the audit log; off, they are signed out and refused.
@@ -161,7 +146,6 @@ export const staffAccessOffCode = "org_settings.staff_access_off";
 
 /** Why a change to the organization's settings was refused. */
 export const orgSettingsErrors = defineErrorFamily({
-  "org_settings.own_agents_invalid": "That isn't a yes or no.",
   "org_settings.staff_access_invalid": "That isn't a yes or no.",
   [staffAccessOffCode]:
     "This organization doesn't let Grasp staff in. Its admins can turn Grasp staff access back on in its settings.",
@@ -189,16 +173,6 @@ export interface OrgSettingsApi {
    * not a setting anyone changes here.
    */
   appsAddress: () => Promise<AppsAddressSettings | null>;
-  /**
-   * Whether people may have agents of their own. Anyone of the company
-   * reads it, to know whether they may make one.
-   */
-  ownAgents: () => Promise<OwnAgentsSettings>;
-  /**
-   * Turns agents of people's own on or off. Admins, Grasp staff included;
-   * audited when it changed.
-   */
-  updateOwnAgents: (settings: OwnAgentsSettings) => Promise<OwnAgentsSettings>;
   /** Whether Grasp's staff may sign in. Admins, Grasp staff included. */
   staffAccess: () => Promise<StaffAccessView>;
   /**

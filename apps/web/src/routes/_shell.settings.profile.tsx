@@ -21,8 +21,14 @@ import { createFileRoute } from "@tanstack/react-router";
 import { formatList } from "../format.ts";
 import { Flag } from "../frame/flag.tsx";
 import { languageOptions } from "../frame/language-options.ts";
+import { PageSkeletonSettings } from "../frame/skeletons/settings.tsx";
 import { chooseLocale, isLocale } from "../i18n.ts";
 import { roleLabel } from "../labels.ts";
+import { loadFromCore } from "../load-from-core.tsx";
+import {
+  PreviousAgentDocuments,
+  previousDocuments,
+} from "../settings/previous-agent-documents.tsx";
 import { ProfileName } from "../settings/profile-name.tsx";
 import { ReadOnlyRow } from "../settings/read-only-row.tsx";
 import {
@@ -110,37 +116,57 @@ const LanguageRow = () => {
 const Profile = () => {
   const { t } = useLingui();
   const { identity } = Route.useRouteContext();
+  const documents = Route.useLoaderData();
   return (
-    // One topic: the page's title names it, so the card has none of its own.
-    <SettingsCard aria-label={t`Profile`}>
-      <FieldGroup>
-        {/* Grasp's staff sign in for a while, as Grasp names them. */}
-        {identity.staff ? (
-          <ReadOnlyRow
-            help={t`How Grasp and your colleagues see you`}
-            label={t`Name`}
-            value={identity.name}
-          />
-        ) : (
-          <ProfileName name={identity.name} />
-        )}
-        <EmailRow email={identity.email} role={roleLabel(identity.role)} />
-        <LanguageRow />
-        {isAdmin(identity.role) ? null : (
-          <FactRow label={t`Teams`}>
-            {identity.teams.length === 0 ? (
-              <Trans>No teams</Trans>
-            ) : (
-              formatList(identity.teams.map(({ name }) => name))
-            )}
-          </FactRow>
-        )}
-      </FieldGroup>
-    </SettingsCard>
+    <>
+      <SettingsCard aria-label={t`Profile`}>
+        <FieldGroup>
+          {/* Grasp's staff sign in for a while, as Grasp names them. */}
+          {identity.staff ? (
+            <ReadOnlyRow
+              help={t`How Grasp and your colleagues see you`}
+              label={t`Name`}
+              value={identity.name}
+            />
+          ) : (
+            <ProfileName name={identity.name} />
+          )}
+          <EmailRow email={identity.email} role={roleLabel(identity.role)} />
+          <LanguageRow />
+          {isAdmin(identity.role) ? null : (
+            <FactRow label={t`Teams`}>
+              {identity.teams.length === 0 ? (
+                <Trans>No teams</Trans>
+              ) : (
+                formatList(identity.teams.map(({ name }) => name))
+              )}
+            </FactRow>
+          )}
+        </FieldGroup>
+      </SettingsCard>
+      <PreviousAgentDocuments read={documents} />
+    </>
+  );
+};
+
+/** Their name, their sign-in and the language, then the teams of who isn't an admin. */
+const ProfilePending = () => {
+  const { identity } = Route.useRouteContext();
+  return (
+    <PageSkeletonSettings
+      sections={[{ rows: isAdmin(identity.role) ? 3 : 4, title: false }]}
+    />
   );
 };
 
 export const Route = createFileRoute("/_shell/settings/profile")({
+  pendingComponent: ProfilePending,
   errorComponent: SettingsError,
   component: Profile,
+  codeSplitGroupings: [["loader", "component"]],
+  loader: async ({ context: { core } }) =>
+    await loadFromCore(
+      core,
+      async (session) => await previousDocuments(session, "personal")
+    ),
 });

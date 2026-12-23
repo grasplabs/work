@@ -50,9 +50,6 @@ export const subjectWords = {
 export const newAppSlot = "make:app";
 export const newWorkflowSlot = "make:workflow";
 
-/** New agent has its own too: the whole page is its chat (agents/new-agent.tsx). */
-export const newAgentSlot = "make:agent";
-
 /** The tab's slot for `subject`'s chat. */
 export const slotOf = ({ kind, id }: ChatSubject): ChatSlot => `${kind}:${id}`;
 
