@@ -20,9 +20,7 @@ import { storeHomeSkills } from "./stored-skills.ts";
 // workflow the person has no role in, or of someone who isn't a member,
 // lets them learn its name from the answer; a member's role and teams
 // reach someone the member list doesn't show them to; the note is lost
-// once the chat moves on; a chat that works on a draft is offered a team's
-// skill its turn can't read, or not the company's one that a team's of the
-// same name hides elsewhere, or that one is offered and then not told.
+// once the chat moves on.
 
 const idp = mockIdp();
 
