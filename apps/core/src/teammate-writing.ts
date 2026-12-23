@@ -27,8 +27,9 @@ import { organizationTimeZone } from "./company-day.ts";
 import {
   checkCompanyEvidence,
   readCompanyEvidence,
+  verifyCompanyEvidence,
 } from "./company-evidence.ts";
-import type { Evidence, Pin } from "./company-evidence.ts";
+import type { Check, Evidence, Pin } from "./company-evidence.ts";
 import { readableSlots } from "./home-calls.ts";
 import { namesAppointment } from "./home-mail-facts.ts";
 import { allInOrder } from "./in-order.ts";
@@ -386,6 +387,11 @@ const reviewReasons = (
   reasons.push(audience === "outside" ? "outside" : "internal");
   return reasons;
 };
+const requireCurrent = (state: Check) => {
+  if (state !== "current") {
+    refuse(state === "unavailable" ? "unavailable" : "changed");
+  }
+};
 export const writeDraft = async (env: Env, work: Writing) => {
   const { reader, setup, task, subject, files, check, audience } = work;
   await check();
@@ -408,20 +414,28 @@ export const writeDraft = async (env: Env, work: Writing) => {
   const pins = [
     ...new Map(inputs.map((pin) => [JSON.stringify(pin), pin])).values(),
   ];
-  const verify = async () => {
+  const requireCovered = async () => {
     if (
       availability &&
       actor &&
       !(await stillCovered(env, actor, actor.ownerId, availability.ids))
     ) {
-      return refuse("changed");
+      refuse("changed");
     }
+  };
+  /** Checks all it rests on, and reads the evidence's text again. */
+  const reread = async () => {
+    await requireCovered();
     const result = await checkCompanyEvidence(env, reader, pins);
-    if (result.state !== "current") {
-      return refuse(result.state === "unavailable" ? "unavailable" : "changed");
-    }
+    requireCurrent(result.state);
     await check();
     return result.evidence;
+  };
+  /** Checks all it rests on, reading no source's file. */
+  const verify = async () => {
+    await requireCovered();
+    requireCurrent(await verifyCompanyEvidence(env, reader, pins));
+    await check();
   };
   // What a first draft found was read just now, as `reader` may read it: only
   // an earlier draft's pins are read again here. All of it is checked before
@@ -430,7 +444,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
   if (previous === undefined && pins.length === found.length) {
     await check();
   } else {
-    evidence = await verify();
+    evidence = await reread();
   }
   const input = {
     context: {
@@ -474,9 +488,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
     purpose: "teammate.draft",
     effort: "low",
     timeoutMs: 45_000,
-    reauthorize: async () => {
-      await verify();
-    },
+    reauthorize: verify,
   });
   await verify();
   const { usedSlots, noReplyReason, missing, language } = output;
