@@ -21,8 +21,8 @@ import { daysAround } from "./home-brief.ts";
 import {
   homeCall,
   homeReachOf,
-  isTaken,
   latestOf,
+  offerStands,
   sendActionOf,
   sendInThread,
 } from "./home-calls.ts";
@@ -74,38 +74,19 @@ const requireFree = async (
   slots: HomePrepared["slots"]
 ): Promise<void> => {
   const now = new Date();
-  const spans = slots.map(({ start, end }) => ({
-    start: Date.parse(start),
-    end: Date.parse(end),
-  }));
-  if (spans.some(({ start }) => start <= now.getTime())) {
-    throw homePreferencesErrors.create("home.slot_taken");
-  }
-  let taken: Awaited<ReturnType<typeof takenTimesOf>>;
-  try {
-    const { timeZone } = await daysAround(env, now);
-    // One look over all of them: a draft offers none further apart than
-    // it read ahead (home-calls.ts `offerWindow`).
-    taken = await takenTimesOf(
-      env,
-      person,
-      reach,
-      {
-        from: new Date(Math.min(...spans.map(({ start }) => start))),
-        until: new Date(Math.max(...spans.map(({ end }) => end))),
-      },
-      timeZone
+  const stands = await offerStands(slots, now, async (window) => {
+    try {
+      const { timeZone } = await daysAround(env, now);
+      return await takenTimesOf(env, person, reach, window, timeZone);
+    } catch (error) {
+      log.warn("home.calendar_unread", errorFields(error));
+      return null;
+    }
+  });
+  if (stands !== "free") {
+    throw homePreferencesErrors.create(
+      stands === "taken" ? "home.slot_taken" : "home.calendar_unread"
     );
-  } catch (error) {
-    log.warn("home.calendar_unread", errorFields(error));
-    throw homePreferencesErrors.create("home.calendar_unread");
-  }
-  if (taken === null) {
-    throw homePreferencesErrors.create("home.calendar_unread");
-  }
-  const busy = taken;
-  if (spans.some((slot) => isTaken(slot, busy))) {
-    throw homePreferencesErrors.create("home.slot_taken");
   }
 };
 

@@ -413,7 +413,10 @@ export const stephenGoogleFake = () => {
       }
       return own
         ? () => Response.json({ id: calendar, primary: true })
-        : () => calendarAnswer(world, request.method, parts.slice(5), url);
+        : () =>
+            world.down === undefined
+              ? calendarAnswer(world, request.method, parts.slice(5), url)
+              : failedWith(world.down);
     }
     if (url.hostname === "www.googleapis.com" && parts[1] === "drive") {
       // /drive/v3/drives, or /drive/v3/files[/{file}[/export]]
@@ -446,8 +449,8 @@ export const stephenGoogleFake = () => {
     /**
      * POST `{ mailbox, events, messages }` to set a mailbox's world (its
      * calendar is its address; with `messagesAfterEvents`, its mail changes
-     * to those once the calendar is read; with `down`, Gmail fails each
-     * request for it by that HTTP status), `{ drive, files }` a shared drive's files
+     * to those once the calendar is read; with `down`, Google fails each
+     * request for its mail and events by that HTTP status), `{ drive, files }` a shared drive's files
      * (each `{ id, name, mimeType, text }`), `{ spreadsheet, drive, name,
      * sheets }` a spreadsheet in a shared drive (each sheet `{ title, rows
      * }`, a row Sheets' grid cells), or `{ failNext }`; with an `account`,

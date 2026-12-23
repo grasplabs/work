@@ -25,6 +25,7 @@ import type {
 import { grantReviewSchema } from "./permissions.ts";
 import type { Permission } from "./permissions.ts";
 import type { SkillShare } from "./skills.ts";
+import type { Card, Decision, Public } from "./teammates.ts";
 
 // What waits on a person (core's waiting-rpc.ts): one feed of everything
 // that stops until they decide or do something, each item of a kind,
@@ -253,7 +254,36 @@ export interface BriefItem extends ItemBase {
  */
 export const briefItemIdPattern = /^brief:[0-9a-f]{64}$/u;
 
+export interface TeammateHandoverItem extends ItemBase {
+  kind: "teammateHandover";
+  verdicts: [];
+  teammate: Pick<
+    Public,
+    "teammateId" | "name" | "hue" | "shape" | "starter" | "ownerId"
+  > & {
+    generation: number;
+    /** Only the new owner sees the count, once pending erasures are complete. */
+    waiting: number | null;
+  };
+}
+export interface TeammateDraftItem extends ItemBase {
+  kind: "teammateDraft";
+  verdicts: [];
+  draft: Decision &
+    Pick<
+      Public,
+      "name" | "hue" | "starter" | "shape" | "ownerId" | "ownerName"
+    > &
+    Pick<Card, "requester" | "copied" | "subject"> & {
+      state: "writing" | "review";
+      reviewerRole: "owner" | "backup";
+      contact: string | null;
+      failure: Card["failure"];
+    };
+}
 export type WaitingItem =
+  | TeammateDraftItem
+  | TeammateHandoverItem
   | HeldWriteItem
   | UnknownOutcomeItem
   | PermissionRequestItem
@@ -278,6 +308,7 @@ export type WaitingKind = WaitingItem["kind"];
  * fails leaves the rest, and the feed says which it couldn't read.
  */
 export const waitingParts = [
+  "teammates",
   "held",
   "outcomes",
   "requests",
@@ -423,6 +454,8 @@ export interface WaitingBriefMeta {
 
 /** Everything that waits on the person now. */
 export interface WaitingFeed {
+  /** When the teammate part was read. A partial page gives a lower bound. */
+  teammateDrafts?: { toCheck: number; whole: boolean };
   /** When core read it (ISO 8601): what an item without a date of its own waits as of. */
   readAt: string;
   /** Urgent first, then the newest, an item without a date as of `readAt`. */

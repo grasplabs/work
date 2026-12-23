@@ -10,6 +10,7 @@ import * as core from "../src/db/core/schema.ts";
 import * as dataStore from "../src/db/data-store/schema.ts";
 import * as draftStore from "../src/db/draft-store/schema.ts";
 import * as onboarding from "../src/db/onboarding/schema.ts";
+import * as teammate from "../src/db/teammate/schema.ts";
 import * as workspace from "../src/db/workspace/schema.ts";
 import {
   erasureAreas,
@@ -28,6 +29,7 @@ import {
 // `brain`); a person's own store has the same tables and is erased whole
 // (person-erasure-inventory.ts).
 const schemas = {
+  teammate,
   core,
   workspace,
   chat,

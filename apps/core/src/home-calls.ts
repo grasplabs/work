@@ -1,5 +1,6 @@
 import { heldOn } from "@grasp-os/brain/skill-needs";
 import type { HeldCapabilities } from "@grasp-os/brain/skill-needs";
+import { busyOn } from "@grasp-os/shared/calendar-busy";
 import type { ConnectionOwner } from "@grasp-os/shared/connect";
 import {
   connectErrors,
@@ -699,38 +700,6 @@ export interface TimeSpan {
   end: number;
 }
 
-const googleEventsSchema = z.object({
-  items: z.array(
-    z.object({
-      status: z.string().nullish(),
-      transparency: z.string().nullish(),
-      start: z
-        .object({ dateTime: z.string().nullish(), date: z.string().nullish() })
-        .nullish(),
-      end: z
-        .object({ dateTime: z.string().nullish(), date: z.string().nullish() })
-        .nullish(),
-    })
-  ),
-  next: z.string().nullish(),
-});
-
-const graphEventsSchema = z.object({
-  items: z.array(
-    z.object({
-      start: z.object({ dateTime: z.string() }),
-      end: z.object({ dateTime: z.string() }),
-      isAllDay: z.boolean().nullish(),
-      isCancelled: z.boolean().nullish(),
-      showAs: z.string().nullish(),
-    })
-  ),
-  next: z.string().nullish(),
-});
-
-/** How Outlook shows a time that leaves it free. */
-const freeOnGraph: ReadonlySet<string> = new Set(["free", "workingElsewhere"]);
-
 const dayMs = 24 * 60 * 60 * 1000;
 
 /** When the day `date` (`YYYY-MM-DD`) begins in `timeZone`. */
@@ -754,123 +723,121 @@ const dayStart = (date: string, timeZone: string): number => {
 /** Most pages of one calendar read for one look at free time. */
 const busyPagesMax = 4;
 
-/** The instant of a time Graph was asked to give in UTC, which it writes without an offset. */
-const utc = (dateTime: string): number =>
-  Date.parse(/Z|[+-]\d{2}:\d{2}$/u.test(dateTime) ? dateTime : `${dateTime}Z`);
-
-/** The taken times of one page of a calendar. */
-const busyOn = (
-  provider: HomeSuite["provider"],
-  output: unknown,
-  timeZone: string
-): { busy: TimeSpan[]; next: string | null } => {
-  const wholeDays = (start: string, end: string): TimeSpan => ({
-    start: dayStart(start.slice(0, 10), timeZone),
-    end: dayStart(end.slice(0, 10), timeZone),
-  });
-  if (provider === "google") {
-    const { items, next } = googleEventsSchema.parse(output);
-    return {
-      next: next ?? null,
-      busy: items.flatMap(({ status, transparency, start, end }) => {
-        if (status === "cancelled" || transparency === "transparent") {
-          return [];
-        }
-        if (typeof start?.date === "string" && typeof end?.date === "string") {
-          return [wholeDays(start.date, end.date)];
-        }
-        return [
-          {
-            start: Date.parse(start?.dateTime ?? ""),
-            end: Date.parse(end?.dateTime ?? ""),
-          },
-        ];
-      }),
-    };
-  }
-  const { items, next } = graphEventsSchema.parse(output);
-
-  return {
-    next: next ?? null,
-    busy: items.flatMap(({ start, end, isAllDay, isCancelled, showAs }) => {
-      if (isCancelled === true || freeOnGraph.has(showAs ?? "")) {
-        return [];
-      }
-      return [
-        isAllDay === true
-          ? wholeDays(start.dateTime, end.dateTime)
-          : { start: utc(start.dateTime), end: utc(end.dateTime) },
-      ];
-    }),
-  };
+export const busySpans = (
+  bounds: { start: string; end: string }[],
+  zone: string
+): TimeSpan[] => {
+  const at = (value: string) =>
+    value.length === 10 ? dayStart(value, zone) : Date.parse(value);
+  return bounds.map(({ start, end }) => ({ start: at(start), end: at(end) }));
 };
 
 /**
- * When the own calendars of `suites` are taken between `from` and `until`:
- * an event that leaves the time free takes none, one lasting all day takes
- * the company's day. Throws when one can't be read whole, so no time is
- * ever taken for free because a read failed.
+ * When one calendar of `provider` is taken between `from` and `until`,
+ * page by page as `read` answers them: an event that leaves the time free
+ * takes none, one lasting all day takes the company's day. Throws when it
+ * can't be read whole, so no time is ever taken for free because a read
+ * failed.
  */
+export const busyPagesOf = async (
+  provider: HomeSuite["provider"],
+  { from, until }: { from: Date; until: Date },
+  timeZone: string,
+  read: (
+    action: string,
+    input: Record<string, number | string>
+  ) => Promise<ReturnType<typeof busyOn>>
+): Promise<TimeSpan[]> => {
+  const busy: TimeSpan[] = [];
+  let next: string | null = null;
+  for (let page = 0; page < busyPagesMax; page += 1) {
+    const answer: ReturnType<typeof busyOn> =
+      provider === "google"
+        ? // oxlint-disable-next-line no-await-in-loop -- each page names the next
+          await read("calendar.calendars.primary.events.list", {
+            timeMin: from.toISOString(),
+            timeMax: until.toISOString(),
+            maxResults: 100,
+            ...(next === null ? {} : { pageToken: next }),
+          })
+        : // oxlint-disable-next-line no-await-in-loop -- each page names the next
+          await read("me.calendarView.list", {
+            startDateTime: from.toISOString(),
+            endDateTime: until.toISOString(),
+            top: 50,
+            ...(next === null ? {} : { next }),
+          });
+    busy.push(...busySpans(answer.busy, timeZone));
+    ({ next } = answer);
+    if (next === null) {
+      if (busy.some(({ start, end }) => !(start <= end))) {
+        throw connectErrors.create("connect.action_failed");
+      }
+      return busy;
+    }
+  }
+  throw connectErrors.create("connect.answer_too_large");
+};
+
+/** When the own calendars of `suites` are taken in `window` (`busyPagesOf`). */
 export const busyTimesOf = async (
   env: Env,
   personId: string,
   suites: readonly HomeSuite[],
-  { from, until }: { from: Date; until: Date },
+  window: { from: Date; until: Date },
   timeZone: string
 ): Promise<TimeSpan[]> => {
   const read = await Promise.all(
-    suites.map(async ({ provider, connectionId }) => {
-      const busy: TimeSpan[] = [];
-      let next: string | null = null;
-      for (let page = 0; page < busyPagesMax; page += 1) {
-        const range =
-          provider === "google"
-            ? {
-                timeMin: from.toISOString(),
-                timeMax: until.toISOString(),
-                maxResults: 100,
-                ...(next === null ? {} : { pageToken: next }),
-              }
-            : {
-                startDateTime: from.toISOString(),
-                endDateTime: until.toISOString(),
-                top: 50,
-                ...(next === null ? {} : { next }),
-              };
-        const answer = busyOn(
-          provider,
-          // oxlint-disable-next-line no-await-in-loop -- each page names the next
-          await homeCall(env, {
-            personId,
-            connectionId,
-            action:
-              provider === "google"
-                ? "calendar.calendars.primary.events.list"
-                : "me.calendarView.list",
-            input: range,
-            press: null,
-          }),
-          timeZone
-        );
-        busy.push(...answer.busy);
-        ({ next } = answer);
-        if (next === null) {
-          return busy;
-        }
-      }
-      throw connectErrors.create("connect.answer_too_large");
-    })
+    suites.map(
+      async ({ provider, connectionId }) =>
+        await busyPagesOf(provider, window, timeZone, async (action, input) =>
+          busyOn(
+            provider,
+            await homeCall(env, {
+              personId,
+              connectionId,
+              action,
+              input,
+              press: null,
+            })
+          )
+        )
+    )
   );
-  const busy = read.flat();
-  if (busy.some(({ start, end }) => !(start <= end))) {
-    throw connectErrors.create("connect.action_failed");
-  }
-  return busy;
+  return read.flat();
 };
 
 /** Whether `slot` overlaps any of `busy`. */
 export const isTaken = (slot: TimeSpan, busy: readonly TimeSpan[]): boolean =>
   busy.some(({ start, end }) => start < slot.end && slot.start < end);
+
+/**
+ * Whether times a draft offers can still be: all of them to come, and free
+ * in what `read` finds taken. One look over all of them: a draft offers
+ * none further apart than was read ahead for it. `read` answers null when
+ * the calendars couldn't be read, so no time is taken for free by that.
+ */
+export const offerStands = async (
+  slots: readonly { start: string; end: string }[],
+  now: Date,
+  read: (window: { from: Date; until: Date }) => Promise<TimeSpan[] | null>
+): Promise<"free" | "taken" | "unread"> => {
+  const spans = slots.map(({ start, end }) => ({
+    start: Date.parse(start),
+    end: Date.parse(end),
+  }));
+  if (spans.some(({ start }) => start <= now.getTime())) {
+    return "taken";
+  }
+  const taken = await read({
+    from: new Date(Math.min(...spans.map(({ start }) => start))),
+    until: new Date(Math.max(...spans.map(({ end }) => end))),
+  });
+  if (taken === null) {
+    return "unread";
+  }
+  return spans.some((slot) => isTaken(slot, taken)) ? "taken" : "free";
+};
 
 /** When Home offers a meeting: on the hour, in a working day. */
 const offered = { cron: "0 9-16 * * 1-5", lengthMs: 30 * 60 * 1000 };
@@ -924,6 +891,26 @@ export const freeSlotsOf = (
     at = nextScheduledRun({ cron: offered.cron, timeZone }, at);
   }
   return free;
+};
+
+/** Free times as a draft reads them: the instant, and how it reads where the person works. */
+export const readableSlots = (
+  slots: readonly { start: string; end: string }[],
+  timeZone: string,
+  locale = "en-GB"
+) => {
+  const local = new Intl.DateTimeFormat(locale, {
+    timeZone,
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return slots.map((slot) => ({
+    ...slot,
+    local: local.format(new Date(slot.start)),
+  }));
 };
 
 /** A tool's input schema, as far as a lookup fills one in. */

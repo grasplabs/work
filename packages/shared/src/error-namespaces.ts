@@ -70,6 +70,7 @@ export const familyNamespaces = [
   "speech",
   "submission",
   "sync",
+  "teammate",
   "transcription",
   "upload",
   "version",

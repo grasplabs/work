@@ -1,0 +1,1690 @@
+import { actorOf } from "@grasp-os/shared/audit";
+import type { AuditActor, AuditEvent } from "@grasp-os/shared/audit";
+import { teammateActorSchema } from "@grasp-os/shared/ids";
+import { errorFields, log } from "@grasp-os/shared/log";
+import { modelErrors } from "@grasp-os/shared/models";
+import type { Identity } from "@grasp-os/shared/rpc";
+import { teammateErrors } from "@grasp-os/shared/teammates";
+import type {
+  Card,
+  Decision,
+  Input,
+  Key,
+  Profile,
+  Reason,
+  Receipt,
+  TeammatesApi,
+} from "@grasp-os/shared/teammates";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
+import { z } from "zod";
+
+import { wakeFor } from "./alarms.ts";
+import type { Evidence } from "./company-evidence.ts";
+import { migrateOnWake } from "./db/migrate.ts";
+import migrations from "./db/teammate/migrations/migrations.js";
+import { CoreObject } from "./durable-objects.ts";
+import { ObjectOutbox } from "./object-outbox.ts";
+import {
+  checkAddresses,
+  changeProfile,
+  copyOf,
+  edgesOf,
+  eligible,
+  digest,
+  eraseProfile,
+  eventFor,
+  live,
+  permitted,
+  personEdges,
+  personIn,
+  refuse,
+  standing,
+  touch,
+} from "./teammate-access.ts";
+import type { Parties, People, Row } from "./teammate-access.ts";
+import { targetOf, pageOf } from "./teammate-input.ts";
+import type { previews, Proof, Reference } from "./teammate-writing.ts";
+
+// These columns are written only after validating the corresponding model result
+// or bounded extraction. The SQLite schema also enforces JSON validity.
+const stored = <T extends Proof | Reference[] | Reason[]>(
+  text: string,
+  shape: T extends unknown[] ? "array" : "object"
+): T =>
+  z
+    .custom<T>(
+      (value) =>
+        value !== null &&
+        typeof value === "object" &&
+        Array.isArray(value) === (shape === "array")
+    )
+    .parse(JSON.parse(text));
+/** What a draft is being written for, kept until it is. */
+const jobSchema = z.strictObject({
+  /** Who asked for it; nobody once they are erased. */
+  by: z.string().nullable(),
+  generation: z.int(),
+  redraft: z
+    .strictObject({
+      instruction: z.string().nullable(),
+      /** What was written before still held, so it may be written on. */
+      keeps: z.boolean(),
+    })
+    .nullable(),
+});
+type Job = z.infer<typeof jobSchema>;
+const jobOf = ({ job }: Pick<Draft, "job">): Job =>
+  jobSchema.parse(JSON.parse(job ?? "null"));
+/** How long one draft may take to write: past it, it failed. */
+const leaseMs = 120_000;
+/**
+ * How many are written at once, however many wait: each holds the text of
+ * its files several times over in the object's 128 MB. Two, so that one
+ * slow answer doesn't hold up the rest.
+ */
+const writingMost = 2;
+interface Draft extends Record<string, SqlStorageValue> {
+  id: string;
+  thread_id: string;
+  revision: number;
+  state: Card["state"];
+  job: string | null;
+  lease_until: number | null;
+  copied_by: string | null;
+  copied_at: number | null;
+  copied_edited: number | null;
+  settled_at: number | null;
+  decided_by: string | null;
+  created_at: number;
+  message_id: string;
+  body: string | null;
+  proof: string | null;
+  reasons: string;
+  failure: Card["failure"];
+  failure_code: string | null;
+  updated_at: number;
+  contact: string | null;
+  contact_hash: string | null;
+  subject: string;
+  task: string;
+  files: string;
+  audience: "member" | "former" | "outside";
+  author: string | null;
+  participant: string | null;
+  sync_version: number;
+}
+interface Book extends Record<string, SqlStorageValue> {
+  version: number;
+  body: string;
+  created_at: number;
+}
+interface Cleanup {
+  kind: string;
+  lookup: string;
+  operation_id: string;
+  teammate_id: string;
+}
+const iso = (ms: number) => new Date(ms).toISOString();
+/** What a card says of a draft that its own row doesn't hold. */
+interface Around {
+  previews: typeof previews;
+  proof: Proof | null;
+  /** What it was written from still holds. */
+  fresh: boolean;
+  people: People;
+}
+/** What a card says of a draft nothing was written for. */
+const unwritten = {
+  block: "",
+  matches: [],
+  questions: [],
+  uncounted: [],
+  unmatched: [],
+  priceFiles: [],
+  unreadableFiles: [],
+  missing: null,
+  noReplyReason: null,
+  slots: [],
+  timesUntil: null,
+};
+const proofOf = ({ proof }: Draft): Proof | null =>
+  proof === null ? null : stored<Proof>(proof, "object");
+/** `draft` with the names of its files, and none of their text. */
+const withoutTexts = (draft: Draft): Draft => ({
+  ...draft,
+  files: JSON.stringify(
+    stored<Reference[]>(draft.files, "array").map((file) => ({
+      ...file,
+      text: "",
+    }))
+  ),
+});
+/**
+ * `draft` without what was written, for whoever may not read what it was
+ * written from. It stays stored, for whoever may.
+ */
+const withheld = (draft: Draft, ...why: Reason[]): Draft => ({
+  ...draft,
+  body: null,
+  proof: null,
+  reasons: JSON.stringify([
+    ...why,
+    ...stored<Reason[]>(draft.reasons, "array"),
+  ]),
+});
+const isClosed = ({ state }: Draft) =>
+  state === "done" || state === "dismissed";
+const actor = (row: Row) =>
+  teammateActorSchema.parse({
+    type: "teammate",
+    teammateId: row.id,
+    ownerId: row.owner_id,
+    generation: row.generation,
+  });
+const joined =
+  "t.contact,t.contact_hash,t.subject,t.audience,t.person_id participant,m.person_id author from drafts d join threads t on d.thread_id=t.id join messages m on m.id=d.message_id";
+const fields = `select d.*,m.files,m.body task,${joined}`;
+const summary = `select d.id,d.thread_id,d.message_id,d.state,d.revision,d.failure,d.body is not null written,d.sync_version,d.updated_at,d.copied_at,d.copied_by,d.copied_edited,${joined}`;
+/** A draft as a list of them has it. */
+export type Summary = Parties &
+  Pick<
+    Draft,
+    | "contact"
+    | "copied_at"
+    | "copied_by"
+    | "copied_edited"
+    | "failure"
+    | "id"
+    | "message_id"
+    | "revision"
+    | "state"
+    | "subject"
+    | "sync_version"
+    | "thread_id"
+    | "updated_at"
+  > & { written: number };
+export class Teammate extends CoreObject {
+  readonly #sql = this.ctx.storage.sql;
+  readonly #outbox: ObjectOutbox;
+  #tail = Promise.resolve(true);
+  /** How many drafts are being written now. */
+  #writing = 0;
+  /**
+   * The revision of a draft whose text someone was last shown, its evidence
+   * checked for them. An answer to what they do with it repeats that text to
+   * them alone: it asks for no evidence itself. A restart forgets it, and
+   * their next read shows the text again.
+   */
+  readonly #shown = new Map<string, number>();
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    migrateOnWake(ctx, migrations);
+    this.#outbox = new ObjectOutbox(ctx, this.env, () => {
+      this.#wake();
+    });
+  }
+  async #serial<T>(run: () => Promise<T>): Promise<T> {
+    const before = this.#tail;
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    this.#tail = promise;
+    await before;
+    try {
+      return await run();
+    } finally {
+      resolve(true);
+    }
+  }
+  #wake() {
+    wakeFor(this.ctx, [
+      () => this.#outbox.nextWake(),
+      () =>
+        this.#sql
+          .exec<{ at: number | null }>(
+            // One that waits has no time of its own: this only starts it where a restart left nobody to.
+            "select min(at) at from (select min(sync_due) at from drafts union all select min(coalesce(lease_until,?)) from drafts where state='writing' union all select prepare_until from meta)",
+            Date.now() + leaseMs
+          )
+          .one().at,
+    ]);
+  }
+  #commit<T>(event: AuditEvent, write: () => T): T {
+    this.#outbox.refuseWhenFull();
+    const result = this.ctx.storage.transactionSync(() => {
+      const value = write();
+      this.#outbox.add(event);
+      return value;
+    });
+    this.#outbox.deliverSoon();
+    this.#wake();
+    return result;
+  }
+  #version() {
+    return this.#sql
+      .exec<{ n: number }>(
+        "update meta set next_version=next_version+1 where terminal=0 returning next_version n"
+      )
+      .one().n;
+  }
+  #book() {
+    return this.#sql
+      .exec<Book>(
+        "select * from playbook_versions order by version desc limit 1"
+      )
+      .one();
+  }
+  #id() {
+    return this.#sql
+      .exec<{ teammate_id: Key["teammateId"] }>("select teammate_id from meta")
+      .one().teammate_id;
+  }
+  #draft(id: string) {
+    const [row] = this.#sql.exec<Draft>(`${fields} where d.id=?`, id).toArray();
+    return row ?? refuse("not_found");
+  }
+  prepare(id: string, body: string, until: number) {
+    this.ctx.storage.transactionSync(() => {
+      this.#sql.exec(
+        "insert into meta(singleton,teammate_id,next_version,prepare_until) values(1,?,0,?)",
+        id,
+        until
+      );
+      this.#sql.exec(
+        "insert into playbook_versions(version,body,created_at) values(1,?,?)",
+        body,
+        Date.now()
+      );
+    });
+    this.#wake();
+  }
+  async calendar(by: Identity, input: Input<"calendar">): Promise<Profile> {
+    const { changeCalendar } = await import("./teammate-calendar.ts");
+    return await this.#serial(
+      async () => await changeCalendar(this.env, by, input)
+    );
+  }
+  async update(by: Identity, input: Input<"update">): Promise<Profile> {
+    return await this.#serial(async () => {
+      const { profile, interrupt } = await changeProfile(this.env, by, input);
+      if (interrupt !== null) {
+        this.#interrupt(interrupt === "outside");
+      }
+      return profile;
+    });
+  }
+  async erase(by: Identity, input: Key, address?: string): Promise<Receipt> {
+    return await this.#serial(
+      async () => await eraseProfile(this.env, by, input, address)
+    );
+  }
+  async playbook(
+    user: string,
+    key: Input<"playbook">
+  ): ReturnType<TeammatesApi["playbook"]> {
+    const page = pageOf(key);
+    const rows = this.#sql
+      .exec<Book>(
+        "select * from playbook_versions where version<? order by version desc limit ?",
+        page.at ?? Number.MAX_SAFE_INTEGER,
+        page.limit + 1
+      )
+      .toArray();
+    const result = page.finish(
+      rows.map(({ version, body, created_at }) => ({
+        version,
+        body,
+        createdAt: iso(created_at),
+      })),
+      (item) => [item.version, ""]
+    );
+    await live(this.env, user, key, "owner");
+    return result;
+  }
+  async savePlaybook(by: Identity, key: Input<"savePlaybook">) {
+    return await this.#serial(async () => {
+      await live(this.env, by.userId, key, "owner");
+      if (this.#book().version !== key.version) {
+        return refuse("conflict");
+      }
+      const version = key.version + 1;
+      this.#commit(
+        eventFor(actorOf(by), key, "playbook.saved", { version }),
+        () => {
+          this.#sql.exec(
+            "insert into playbook_versions values(?,?,?,?)",
+            version,
+            key.body,
+            by.userId,
+            Date.now()
+          );
+        }
+      );
+      this.#interrupt();
+      return { version };
+    });
+  }
+  async #allowed(key: Key, draft: Parties, active = false) {
+    const edges = edgesOf(draft);
+    if (
+      edges.length &&
+      (await drizzle(this.env.DB).get<{ ok: number }>(
+        sql`select 1 ok where ${permitted(key.teammateId, edges, active)}`
+      )) === undefined
+    ) {
+      refuse("not_found");
+    }
+  }
+  async assign(
+    by: Identity,
+    input: Input<"assign">
+  ): ReturnType<TeammatesApi["assign"]> {
+    const { teammateId, generation, subject, task, suggestTimes } = input;
+    const key = { teammateId, generation };
+    const check = async () => {
+      await live(this.env, by.userId, key, "public", true);
+    };
+    const row = await live(this.env, by.userId, key, "public", true);
+    if (suggestTimes && row.starter !== "demos") {
+      return refuse("invalid");
+    }
+    const target = await targetOf(this.env, by, input.to, row.outside_mail);
+    const { references } = await import("./teammate-writing.ts");
+    const files = await references(this.env, input.files, check);
+    const request = await digest(this.env, [
+      "assign",
+      by.userId,
+      teammateId,
+      input.key,
+    ]);
+    const hash = await digest(this.env, [
+      target.address,
+      subject,
+      task,
+      files.map((file) => [file.name, file.digest]),
+      suggestTimes,
+    ]);
+    const edges = [
+      ...(await personEdges(this.env, by.userId)),
+      ...(target.person === null
+        ? [{ kind: "address" as const, lookup: target.hash }]
+        : await personEdges(this.env, target.person)),
+    ];
+    const job = await this.#serial(async () => {
+      await check();
+      await checkAddresses(this.env, teammateId, edges);
+      const [prior] = this.#sql
+        .exec<{
+          id: string;
+          input_hash: string;
+          draftId: string;
+          request_key: string;
+        }>(
+          "select m.id,m.input_hash,d.id draftId,m.request_key from messages m join drafts d on d.message_id=m.id where m.request_key=?1 or (m.person_id=?2 and m.input_hash=?3 and (d.state='writing' or (d.state='review' and d.failure is null))) order by m.request_key=?1 desc limit 1",
+          request,
+          by.userId,
+          hash
+        )
+        .toArray();
+      if (prior) {
+        if (prior.request_key === request && prior.input_hash !== hash) {
+          return refuse("conflict");
+        }
+        await this.#allowed(key, this.#draft(prior.draftId));
+        return {
+          id: prior.id,
+          draftId: prior.draftId,
+          fresh: false,
+          existing: prior.request_key !== request,
+        };
+      }
+      if (
+        this.#sql
+          .exec(
+            "select 1 from erasure_cleanup where kind='request' and lookup=?",
+            request
+          )
+          .toArray().length
+      ) {
+        return refuse("forbidden");
+      }
+      if (
+        target.person === null &&
+        this.#sql
+          .exec(
+            "select 1 from erasure_cleanup where kind='address' and lookup=?",
+            target.hash
+          )
+          .toArray().length > 0
+      ) {
+        return refuse("excluded");
+      }
+      const db = drizzle(this.env.DB);
+      const guard = permitted(teammateId, edges);
+      const [first, ...rest] = touch(this.env, teammateId, edges, guard);
+      if (!first) {
+        return refuse("invalid");
+      }
+      await db.batch([first, ...rest]);
+      if (
+        (await db.get<{ ok: number }>(
+          sql`select 1 ok from teammates where id=${teammateId} and generation=${generation} and state='active' and ${guard} and (select id from users where lower(email)=${target.address}) is ${target.person}`
+        )) === undefined
+      ) {
+        return refuse("forbidden");
+      }
+      const id = `tmmsg_${crypto.randomUUID()}`;
+      const thread = `tmthread_${crypto.randomUUID()}`;
+      const draftId = `tmdraft_${crypto.randomUUID()}`;
+      const now = Date.now();
+      this.#commit(
+        eventFor(actorOf(by), key, "assigned", { draftId, origin: "form" }),
+        () => {
+          this.#sql.exec(
+            "insert into threads(id,contact,contact_hash,person_id,audience,subject) values(?,?,?,?,?,?)",
+            thread,
+            target.address,
+            target.hash,
+            target.person,
+            target.audience,
+            subject
+          );
+          this.#sql.exec(
+            "insert into messages(id,thread_id,request_key,input_hash,person_id,body,files,suggest_times) values(?,?,?,?,?,?,?,?)",
+            id,
+            thread,
+            request,
+            hash,
+            by.userId,
+            task,
+            JSON.stringify(files),
+            Number(suggestTimes)
+          );
+          this.#sql.exec(
+            "insert into drafts(id,thread_id,message_id,state,revision,job,reasons,sync_version,sync_due,created_at,updated_at) values(?,?,?,'writing',1,?,?,?,?,?,?)",
+            draftId,
+            thread,
+            id,
+            JSON.stringify({
+              by: by.userId,
+              generation,
+              redraft: null,
+            } satisfies Job),
+            JSON.stringify([target.person === null ? "outside" : "internal"]),
+            this.#version(),
+            now,
+            now,
+            now
+          );
+        }
+      );
+      return { id, draftId, fresh: true, existing: false };
+    });
+    if (job.fresh) {
+      this.ctx.waitUntil(this.#writeWaiting());
+      await this.#project(job.draftId);
+    }
+    await live(this.env, by.userId, key);
+    return {
+      id: job.id,
+      existing: job.existing,
+      draftId:
+        row.owner_id === by.userId || row.backup_id === by.userId
+          ? job.draftId
+          : null,
+    };
+  }
+  /** Writes the drafts that wait, the longest waiting first, until none does. */
+  async #writeWaiting() {
+    if (this.#writing >= writingMost) {
+      return;
+    }
+    this.#writing += 1;
+    try {
+      const take = () =>
+        this.#sql
+          .exec<{ id: string }>(
+            "update drafts set lease_until=? where id=(select id from drafts where state='writing' and lease_until is null order by sync_version limit 1) returning id",
+            Date.now() + leaseMs
+          )
+          .toArray()[0];
+      for (let draft = take(); draft; draft = take()) {
+        this.#wake();
+        // oxlint-disable-next-line no-await-in-loop -- one at a time in this place
+        await this.#writeWithin(draft.id);
+      }
+    } finally {
+      this.#writing -= 1;
+    }
+  }
+  /** Over once `id` is written, or its lease is: what never ends keeps no place from the next. */
+  async #writeWithin(id: string) {
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    const timer = setTimeout(resolve, leaseMs, false);
+    try {
+      await Promise.race([this.#write(id), promise]);
+    } catch (error) {
+      log.error("teammate.writing_unsettled", {
+        draftId: id,
+        ...errorFields(error),
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  /** Whether `draft` is still being written as it was when its turn came. */
+  #underWay({ id, revision }: Draft) {
+    return (
+      this.#sql
+        .exec(
+          "select 1 from drafts where id=? and revision=? and state='writing' and lease_until>?",
+          id,
+          revision,
+          Date.now()
+        )
+        .toArray().length > 0
+    );
+  }
+  async #write(id: string) {
+    const draft = this.#draft(id);
+    const { by, generation, redraft } = jobOf(draft);
+    const teammateId = this.#id();
+    const key = { teammateId, generation };
+    const book = this.#book();
+    const authority = async () => {
+      await this.#allowed(key, draft, true);
+      // It holds that the owner, whom this is written for, may act too.
+      const row = await live(
+        this.env,
+        by ?? refuse("changed"),
+        { teammateId },
+        redraft ? "review" : "public",
+        true
+      );
+      if (draft.audience === "outside" && row.outside_mail !== "review") {
+        refuse("outside_off");
+      }
+      return row;
+    };
+    let trigger: AuditActor = { type: "system" };
+    let result: { proof: Proof; reasons: Reason[] } | undefined;
+    let failureCode: string | null = null;
+    let check = async () => {
+      await authority();
+    };
+    const failed = (error: unknown) => {
+      result = undefined;
+      failureCode = modelErrors.codeOf(error) ?? null;
+      log.warn("teammate.writing_failed", {
+        draftId: id,
+        ...errorFields(error),
+      });
+    };
+    try {
+      const row = await authority();
+      const { owner_id: reader } = row;
+      if (reader === null) {
+        throw teammateErrors.create("teammate.no_owner");
+      }
+      if (
+        by === null ||
+        draft.contact === null ||
+        draft.audience === "former" ||
+        draft.author === null
+      ) {
+        throw teammateErrors.create("teammate.changed");
+      }
+      check = async () => {
+        const current = await authority();
+        if (
+          current.owner_id !== reader ||
+          current.role !== row.role ||
+          !this.#underWay(draft) ||
+          this.#book().version !== book.version
+        ) {
+          refuse("conflict");
+        }
+      };
+      const writer = actor(row);
+      trigger = writer;
+      const { writeDraft } = await import("./teammate-writing.ts");
+      const suggestTimes =
+        this.#sql
+          .exec<{ suggest_times: number }>(
+            "select suggest_times from messages where thread_id=?",
+            draft.thread_id
+          )
+          .one().suggest_times === 1;
+      result = await writeDraft(this.env, {
+        reader,
+        initiator: by,
+        instruction: redraft?.instruction ?? undefined,
+        previous:
+          redraft?.keeps === true && draft.body !== null
+            ? (proofOf(draft) ?? undefined)
+            : undefined,
+        trigger: writer,
+        provenance: [teammateId, id],
+        setup: {
+          name: row.name,
+          role: row.role,
+          hue: row.hue,
+          shape: row.shape,
+          starter: row.starter,
+          playbook: book.body,
+          outsideMail: row.outside_mail,
+        },
+        subject: draft.subject,
+        task: draft.task,
+        audience: draft.audience,
+        files: stored<Reference[]>(draft.files, "array"),
+        suggestTimes,
+        sample: false,
+        check,
+        bookVersion: book.version,
+      });
+    } catch (error) {
+      failed(error);
+    }
+    await this.#serial(async () => {
+      if (result) {
+        try {
+          await check();
+        } catch (error) {
+          // Never install an answer after authority or inputs changed.
+          failed(error);
+        }
+      }
+      // A newer decision, an expiry or an erasure stays as it is.
+      if (!this.#underWay(draft)) {
+        return;
+      }
+      const now = Date.now();
+      this.#commit(
+        eventFor(trigger, key, "draft.written", {
+          draftId: id,
+          revision: draft.revision + 1,
+          outcome: result ? "written" : "writing",
+        }),
+        () => {
+          let failure: Card["failure"] = "writing";
+          if (result) {
+            const { proof, reasons } = result;
+            failure =
+              proof.unmatched.length > 0 || proof.unreadableFiles.length > 0
+                ? "prices"
+                : null;
+            this.#sql.exec(
+              "update drafts set body=?,proof=?,reasons=? where id=?",
+              proof.body || null,
+              JSON.stringify(proof),
+              JSON.stringify(reasons),
+              id
+            );
+          }
+          this.#sql.exec(
+            "update drafts set state='review',revision=revision+1,job=null,lease_until=null,failure=?,failure_code=?,sync_version=?,sync_due=?,updated_at=? where id=?",
+            failure,
+            failureCode,
+            this.#version(),
+            now,
+            now,
+            id
+          );
+        }
+      );
+    });
+    await this.#project(id);
+  }
+  /** The names of those of `ids` who may still act, by id. */
+  async #people(ids: (string | null)[]): Promise<People> {
+    const asked = [...new Set(ids)].filter((id) => id !== null);
+    if (asked.length === 0) {
+      return new Map();
+    }
+    const found = await drizzle(this.env.DB).all<{ id: string; name: string }>(
+      sql`select id,name from users where id in (select value from json_each(${JSON.stringify(asked)})) and ${eligible(sql`users.id`)}`
+    );
+    return new Map(found.map(({ id, name }) => [id, name]));
+  }
+  /** Those of `ids` that are still there. Whoever asks says who may see them (`standing`). */
+  summaries(ids: string[]): Summary[] {
+    return this.#sql
+      .exec<Summary & Record<string, SqlStorageValue>>(
+        `${summary} where d.id in (select value from json_each(?))`,
+        JSON.stringify(ids)
+      )
+      .toArray();
+  }
+  async threads(
+    user: string,
+    key: Input<"threads">
+  ): ReturnType<TeammatesApi["threads"]> {
+    await live(this.env, user, key, "review");
+    const page = pageOf(key);
+    const rows = this.#sql
+      .exec<Summary & Record<string, SqlStorageValue>>(
+        `${summary} where (d.state in ('done','dismissed'))=? and (d.updated_at,d.id)<(?,?) order by d.updated_at desc,d.id desc limit ?`,
+        Number(key.state === "closed"),
+        page.at ?? Number.MAX_SAFE_INTEGER,
+        page.id,
+        page.limit + 1
+      )
+      .toArray();
+    const { items, next } = page.finish(rows, (row) => [
+      row.updated_at,
+      row.id,
+    ]);
+    const { hidden, people } = await standing(
+      this.env,
+      user,
+      items.map((row) => ({ ...row, teammateId: key.teammateId })),
+      items.flatMap((row) => [row.author, row.copied_by])
+    );
+    await live(this.env, user, key, "review");
+    return {
+      next,
+      items: items
+        .filter((row) => !hidden.has(row.id))
+        .map((row) => ({
+          state: row.state,
+          failure: row.failure,
+          requester: personIn(people, row.author),
+          copied: copyOf(row, people),
+          threadId: row.thread_id,
+          subject: row.subject,
+          contact: row.contact,
+          draftId: row.id,
+          updatedAt: iso(row.updated_at),
+        })),
+    };
+  }
+  async #covered(proof: Proof | null, key: Key, row: Row) {
+    const { stillCovered } = await import("./teammate-calendar.ts");
+    if (proof === null || proof.grantIds.length === 0) {
+      return proof;
+    }
+    if (
+      proof.slots.every((slot) => Date.parse(slot.start) > Date.now()) &&
+      (await stillCovered(this.env, key, row.owner_id, proof.grantIds))
+    ) {
+      return proof;
+    }
+    // A reply asking for availability can stand without its calendar window.
+    return proof.slots.length ? null : { ...proof, timesUntil: null };
+  }
+  async draft(user: string, key: Input<"draft">): Promise<Card> {
+    const { card } = await this.#read(user, key);
+    return card;
+  }
+  /**
+   * Removes what a teammate wrote, with the pins it rests on, and nothing a
+   * person made: the request stays, to write it again from, and so do who
+   * copied or settled it, and when. Runs in the caller's transaction.
+   */
+  #removeText(draft: Pick<Draft, "id" | "audience">, why: Reason) {
+    const now = Date.now();
+    this.#sql.exec(
+      "update drafts set body=null,proof=null,state=case when state='writing' then 'review' else state end,job=null,lease_until=null,revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",
+      this.#version(),
+      now,
+      now,
+      JSON.stringify([
+        why,
+        draft.audience === "outside" ? "outside" : "internal",
+      ]),
+      draft.id
+    );
+  }
+  /** Removes what was written from evidence that is erased for good. */
+  async #erased(user: string, key: Key, draft: Draft) {
+    await this.#serial(async () => {
+      await live(this.env, user, key, "review");
+      if (this.#draft(draft.id).revision !== draft.revision) {
+        return;
+      }
+      this.#commit(
+        eventFor({ type: "system" }, key, "draft.erased", {
+          draftId: draft.id,
+          revision: draft.revision + 1,
+        }),
+        () => {
+          this.#removeText(draft, "erased");
+        }
+      );
+    });
+  }
+  /**
+   * Removes what was written for `owner`, who left: their access found what
+   * it rests on. Answers whether more is left.
+   */
+  async #ownerLeft(owner: string): Promise<boolean> {
+    const drafts = this.#sql
+      .exec<Pick<Draft, "id" | "audience">>(
+        "select d.id,t.audience from drafts d join threads t on t.id=d.thread_id where json_extract(d.proof,'$.reader')=? limit 50",
+        owner
+      )
+      .toArray();
+    if (drafts.length === 0) {
+      return false;
+    }
+    const teammateId = this.#id();
+    const generation = await this.env.DB.prepare(
+      "select generation from teammates where id=?"
+    )
+      .bind(teammateId)
+      .first<number>("generation");
+    this.#commit(
+      eventFor(
+        { type: "system" },
+        { teammateId, generation: generation ?? 1 },
+        "drafts.erased",
+        { count: drafts.length }
+      ),
+      () => {
+        for (const draft of drafts) {
+          this.#removeText(draft, "erased");
+        }
+      }
+    );
+    return drafts.length === 50;
+  }
+  /**
+   * A draft as its reviewer sees it. What was written stays to be read
+   * while its evidence may be, changed or not; `fresh` is whether what it
+   * was written from still holds, which only using it asks for. Only
+   * evidence that is erased takes the text with it.
+   */
+  async #read(
+    user: string,
+    key: Input<"draft">
+  ): Promise<{ card: Card; fresh: boolean }> {
+    const row = await live(this.env, user, key, "review");
+    const draft = this.#draft(key.draftId);
+    await this.#allowed(key, draft);
+    const { checkCompanyEvidence } = await import("./company-evidence.ts");
+    const proof = proofOf(draft);
+    const checked = proof
+      ? await checkCompanyEvidence(this.env, user, proof.pins)
+      : null;
+    if (checked?.state === "unavailable") {
+      return refuse("unavailable");
+    }
+    if (checked?.state === "erased") {
+      await this.#erased(user, key, draft);
+      return await this.#read(user, key);
+    }
+    const around = await this.#around(key, row, draft);
+    await this.#allowed(key, draft);
+    await live(this.env, user, key, "review");
+    if (this.#draft(draft.id).revision !== draft.revision) {
+      return refuse("conflict");
+    }
+    const fresh = checked?.state === "current" && around.fresh;
+    const named = key.namesOnly === true ? withoutTexts(draft) : draft;
+    const hidden = checked?.state === "withdrawn";
+    if (hidden) {
+      this.#shown.delete(`${user} ${draft.id}`);
+    } else {
+      this.#shown.set(`${user} ${draft.id}`, draft.revision);
+    }
+    return {
+      fresh,
+      card: Teammate.#card(
+        row,
+        hidden ? withheld(named, "withdrawn") : named,
+        { ...around, fresh },
+        checked?.evidence
+      ),
+    };
+  }
+  async #around(
+    key: Key,
+    row: Row,
+    draft: Draft,
+    by: string | null = null
+  ): Promise<Around> {
+    const writing = await import("./teammate-writing.ts");
+    const proof = proofOf(draft);
+    const covered = isClosed(draft)
+      ? proof
+      : await this.#covered(proof, key, row);
+    return {
+      previews: writing.previews,
+      proof: covered ?? proof,
+      fresh:
+        covered?.bookVersion === this.#book().version &&
+        covered.role === row.role,
+      people: await this.#people([
+        draft.author,
+        draft.copied_by,
+        draft.decided_by,
+        by,
+      ]),
+    };
+  }
+  /**
+   * The answer to what `user` did with a draft that was at `revision`: with
+   * its text only where they had been shown it.
+   */
+  #answered(
+    user: string,
+    row: Row,
+    { id, revision }: Pick<Draft, "id" | "revision">,
+    around: Around
+  ): Card {
+    const draft = this.#draft(id);
+    const key = `${user} ${id}`;
+    const seen = this.#shown.get(key) === revision;
+    if (seen) {
+      this.#shown.set(key, draft.revision);
+    }
+    return Teammate.#card(row, seen ? draft : withheld(draft), around);
+  }
+  static #actions(
+    row: Row,
+    draft: Draft,
+    usable: boolean,
+    copied: Card["copied"]
+  ) {
+    const actions: Card["actions"] = [];
+    if (draft.state === "review") {
+      actions.push("dismissDraft");
+      if (copied) {
+        actions.push("finishDraft");
+      }
+      if (
+        row.state === "active" &&
+        draft.author !== null &&
+        draft.contact !== null &&
+        (draft.audience !== "outside" || row.outside_mail === "review")
+      ) {
+        actions.push("redraft");
+        if (usable) {
+          actions.push("copyDraft");
+        }
+      }
+    }
+    if (isClosed(draft)) {
+      actions.push("undoDraft");
+    }
+    return actions;
+  }
+  static #written(proof: Proof | null) {
+    const {
+      block,
+      matches,
+      questions,
+      uncounted,
+      unmatched,
+      priceFiles,
+      unreadableFiles,
+      missing,
+      noReplyReason,
+      slots,
+      timesUntil,
+    } = proof ?? unwritten;
+    return {
+      block,
+      lines: matches,
+      questions,
+      uncounted,
+      unmatched,
+      priceFiles,
+      unreadableFiles,
+      missing,
+      noReplyReason,
+      slots,
+      timesUntil,
+    };
+  }
+  static #card(
+    row: Row,
+    draft: Draft,
+    { previews, people, ...around }: Around,
+    evidence: Evidence[] = []
+  ): Card {
+    const proof = draft.proof === null ? null : around.proof;
+    const copied = copyOf(draft, people);
+    const usable =
+      around.fresh && draft.body !== null && proof?.noReplyReason === null;
+    const reasons = stored<Reason[]>(draft.reasons, "array");
+    if (proof && !around.fresh && !isClosed(draft)) {
+      reasons.unshift("changed");
+    }
+    return {
+      teammateId: row.id,
+      generation: row.generation,
+      draftId: draft.id,
+      revision: draft.revision,
+      threadId: draft.thread_id,
+      state: draft.state,
+      to: draft.contact,
+      subject: draft.subject,
+      task: draft.task,
+      body: draft.body,
+      ...Teammate.#written(proof),
+      reviewReason: reasons[0] ?? "missing",
+      reasons,
+      failure: draft.failure,
+      failureCode: draft.failure_code,
+      requester: personIn(people, draft.author),
+      requestedAt: iso(draft.created_at),
+      copied,
+      settled:
+        draft.settled_at === null
+          ? null
+          : {
+              by: personIn(people, draft.decided_by),
+              at: iso(draft.settled_at),
+            },
+      sources: previews(
+        evidence,
+        stored<Reference[]>(draft.files, "array"),
+        proof?.cited ?? [],
+        proof?.pins.length
+      ),
+      actions: Teammate.#actions(row, draft, usable, copied),
+      updatedAt: iso(draft.updated_at),
+    };
+  }
+  /** The draft as the reviewer has it before them, written and still to be decided on. */
+  #inReview(key: Decision) {
+    const current = this.#draft(key.draftId);
+    if (
+      current.revision !== key.revision ||
+      current.state !== "review" ||
+      current.body === null
+    ) {
+      refuse("conflict");
+    }
+    return current;
+  }
+  async copy(
+    by: Identity,
+    key: Input<"copyDraft">
+  ): ReturnType<TeammatesApi["copyDraft"]> {
+    const { card } = await this.#read(by.userId, key);
+    if (card.revision !== key.revision || !card.actions.includes("copyDraft")) {
+      return refuse("conflict");
+    }
+    const check = async () =>
+      await live(this.env, by.userId, key, "review", true);
+    if (card.slots.length > 0) {
+      const row = await check();
+      const { requireFree } = await import("./teammate-calendar.ts");
+      await requireFree(this.env, actor(row), card.slots, async () => {
+        await check();
+      });
+    }
+    return await this.#serial(async () => {
+      const draft = this.#draft(key.draftId);
+      await this.#allowed(key, draft);
+      const people = await this.#people([draft.copied_by]);
+      await check();
+      const seenCopy = this.#commit(
+        eventFor(actorOf(by), key, "draft.copied", {
+          draftId: key.draftId,
+          revision: key.revision,
+          edited: key.body !== card.body,
+        }),
+        () => {
+          const current = this.#inReview(key);
+          if (proofOf(current)?.bookVersion !== this.#book().version) {
+            refuse("conflict");
+          }
+          const seen = copyOf(current, people);
+          const at = seen?.at ?? null;
+          // A fresh copy may follow your own.
+          if (seen && seen.by.userId !== by.userId && key.seenCopy !== at) {
+            refuse("copied_by_other");
+          }
+          return at;
+        }
+      );
+      return {
+        text: [key.body, card.block].filter(Boolean).join("\n\n"),
+        seenCopy,
+      };
+    });
+  }
+  /** Notes that a copy reached the clipboard. It did, whatever has changed since it was allowed. */
+  async confirmCopy(by: Identity, key: Input<"confirmCopy">): Promise<Card> {
+    return await this.#serial(async () => {
+      const draft = this.#draft(key.draftId);
+      await this.#allowed(key, draft);
+      const row = await live(this.env, by.userId, key, "review");
+      const around = await this.#around(key, row, draft, by.userId);
+      this.#commit(
+        eventFor(actorOf(by), key, "draft.copy_confirmed", {
+          draftId: key.draftId,
+          revision: key.revision,
+          edited: key.edited,
+        }),
+        () => {
+          // The clipboard's completion must still match the receipt at
+          // authorization, even across your tabs.
+          const seen = copyOf(this.#inReview(key), around.people);
+          if (key.seenCopy !== (seen?.at ?? null)) {
+            refuse("copied_by_other");
+          }
+          // The timestamp also identifies this receipt, even for two
+          // confirmations in the same millisecond.
+          this.#sql.exec(
+            "update drafts set copied_by=?,copied_at=max(?,coalesce(copied_at+1,0)),copied_edited=? where id=?",
+            by.userId,
+            Date.now(),
+            Number(key.edited),
+            key.draftId
+          );
+        }
+      );
+      return this.#answered(by.userId, row, draft, around);
+    });
+  }
+  async decide(
+    by: Identity,
+    ...[key, action]:
+      | [Input<"redraft">, "redraft" | "dismiss" | "undo"]
+      | [Input<"finishDraft">, "finish"]
+  ): Promise<Card> {
+    const redraft = action === "redraft";
+    // Only what is written on needs its evidence: a reply is finished,
+    // dismissed or brought back also while the Brain can't answer.
+    const previous = redraft ? await this.#read(by.userId, key) : undefined;
+    const check = async () => {
+      await live(this.env, by.userId, key, "review", true);
+    };
+    const { references, validateReferences } =
+      await import("./teammate-writing.ts");
+    const added = await references(
+      this.env,
+      redraft ? (key.files ?? []) : [],
+      check
+    );
+    const card = await this.#serial(async () => {
+      const draft = this.#draft(key.draftId);
+      await this.#allowed(key, draft, redraft);
+      const profile = await live(this.env, by.userId, key, "review", redraft);
+      if (
+        draft.revision !== key.revision ||
+        draft.state === "writing" ||
+        isClosed(draft) !== (action === "undo")
+      ) {
+        return refuse("conflict");
+      }
+      if (redraft && previous?.card.actions.includes("redraft") !== true) {
+        return refuse("changed");
+      }
+      // Read before it is done: after that, nothing may fail and say it wasn't.
+      const around = await this.#around(key, profile, draft, by.userId);
+      const now = Date.now();
+      const state = {
+        redraft: "writing",
+        finish: "done",
+        dismiss: "dismissed",
+        undo: "review",
+      }[action];
+      const event = {
+        redraft: "redrafted",
+        finish: "finished",
+        dismiss: "dismissed",
+        undo: "undone",
+      }[action];
+      const settled = action === "dismiss" || action === "finish";
+      const job: Job = {
+        by: by.userId,
+        generation: key.generation,
+        redraft: {
+          instruction: redraft ? (key.instruction ?? null) : null,
+          keeps: previous?.fresh === true,
+        },
+      };
+      this.#commit(
+        eventFor(actorOf(by), key, `draft.${event}`, {
+          draftId: draft.id,
+          revision: draft.revision + 1,
+        }),
+        () => {
+          if (action === "finish") {
+            const copied = copyOf(this.#draft(draft.id), around.people);
+            if (!copied) {
+              throw teammateErrors.create("teammate.not_copied");
+            }
+            // A second tab can replace the receipt without changing the revision.
+            if (key.seenCopy !== copied.at) {
+              refuse("copied_by_other");
+            }
+          }
+          if (redraft) {
+            this.#sql.exec(
+              "update drafts set copied_by=null,copied_at=null,copied_edited=null,failure=null,failure_code=null where id=?",
+              draft.id
+            );
+          }
+          const removed = redraft ? (key.removeFiles ?? []) : [];
+          if (added.length || removed.length) {
+            const current = stored<Reference[]>(draft.files, "array");
+            if (removed.some((index) => index >= current.length)) {
+              refuse("invalid");
+            }
+            const files = [
+              ...current.filter((_, index) => !removed.includes(index)),
+              ...added,
+            ];
+            validateReferences(files);
+            if (removed.length) {
+              // Neither a new prompt nor a failed redraft may reuse content
+              // derived from a reference the reviewer removed.
+              this.#sql.exec(
+                "update drafts set body=null,proof=null,reasons=? where id=?",
+                JSON.stringify([
+                  draft.audience === "outside" ? "outside" : "internal",
+                ]),
+                draft.id
+              );
+            }
+            this.#sql.exec(
+              "update messages set files=? where id=?",
+              JSON.stringify(files),
+              draft.message_id
+            );
+          }
+          this.#sql.exec(
+            "update drafts set state=?,revision=revision+1,job=?,decided_by=?,settled_at=?,sync_version=?,sync_due=?,updated_at=? where id=? and revision=?",
+            state,
+            redraft ? JSON.stringify(job) : null,
+            settled ? by.userId : null,
+            settled ? now : null,
+            this.#version(),
+            now,
+            now,
+            draft.id,
+            key.revision
+          );
+        }
+      );
+      return this.#answered(by.userId, profile, draft, around);
+    });
+    if (redraft) {
+      this.ctx.waitUntil(this.#writeWaiting());
+    }
+    await this.#project(key.draftId);
+    return card;
+  }
+  async #project(id: string) {
+    const [d] = this.#sql
+      .exec<{
+        teammate_id: string;
+        author: string | null;
+        created_at: number;
+        sync_version: number;
+        state: string;
+        updated_at: number;
+        sync_attempts: number;
+      }>(
+        "select teammate_id,sync_version,state,updated_at,sync_attempts,d.created_at,m.person_id author from drafts d join messages m on m.id=d.message_id cross join meta where d.id=? and sync_due is not null",
+        id
+      )
+      .toArray();
+    if (!d) {
+      return;
+    }
+    try {
+      const projected = await this.env.DB.prepare(
+        `insert into teammate_drafts(teammate_id,draft_id,sync_version,state,updated_at,requester_key,requested_at) select ?,?,?,?,?,?,? where exists(select 1 from teammates where id=? and state!='erased' and erasure_floor<?) on conflict(teammate_id,draft_id) do update set sync_version=excluded.sync_version,state=excluded.state,requester_key=excluded.requester_key,updated_at=excluded.updated_at where excluded.sync_version>teammate_drafts.sync_version`
+      )
+        .bind(
+          d.teammate_id,
+          id,
+          d.sync_version,
+          d.state,
+          d.updated_at,
+          d.author === null
+            ? null
+            : await digest(this.env, ["requests", d.author]),
+          d.created_at,
+          d.teammate_id,
+          d.sync_version
+        )
+        .run();
+      if (!projected.meta.changes) {
+        const row = await this.env.DB.prepare(
+          "select sync_version from teammate_drafts where teammate_id=? and draft_id=?"
+        )
+          .bind(d.teammate_id, id)
+          .first<number>("sync_version");
+        if (row !== d.sync_version) {
+          // A floor advance may be awaiting local reconciliation. Keep this snapshot dirty.
+          this.#sql.exec(
+            "update drafts set sync_due=? where id=? and sync_version=?",
+            Date.now() + 5000,
+            id,
+            d.sync_version
+          );
+          this.#wake();
+          return;
+        }
+      }
+      this.#sql.exec(
+        "update drafts set sync_due=null,sync_attempts=0 where id=? and sync_version=?",
+        id,
+        d.sync_version
+      );
+    } catch {
+      if (d.sync_attempts >= 4) {
+        log.error("teammate.projection_failed", { draftId: id });
+      }
+      this.#sql.exec(
+        "update drafts set sync_attempts=sync_attempts+1,sync_due=? where id=? and sync_version=?",
+        Date.now() + ([5000, 15_000, 45_000][d.sync_attempts] ?? 60_000),
+        id,
+        d.sync_version
+      );
+    }
+    this.#wake();
+  }
+  /** Settles every draft whose time to be written is up. It asks nobody anything, so nothing holds it up. */
+  #expire(now: number) {
+    const teammateId = this.#id();
+    this.ctx.storage.transactionSync(() => {
+      for (const draft of this.#sql
+        .exec<Pick<Draft, "id" | "job" | "revision">>(
+          "select id,revision,job from drafts where state='writing' and lease_until<=? order by lease_until limit 20",
+          now
+        )
+        .toArray()) {
+        this.#sql.exec(
+          "update drafts set state='review',revision=revision+1,job=null,lease_until=null,failure='writing',failure_code=null,sync_due=?,sync_version=?,updated_at=? where id=?",
+          now,
+          this.#version(),
+          now,
+          draft.id
+        );
+        const { generation } = jobOf(draft);
+        this.#outbox.add(
+          eventFor(
+            { type: "system" },
+            { teammateId, generation },
+            "draft.written",
+            {
+              draftId: draft.id,
+              revision: draft.revision + 1,
+              outcome: "expired",
+            }
+          )
+        );
+      }
+    });
+  }
+  #interrupt(outsideOnly = false) {
+    this.#sql.exec(
+      "update drafts set lease_until=0 where state='writing' and (?=0 or thread_id in (select id from threads where audience='outside'))",
+      Number(outsideOnly)
+    );
+    this.#expire(Date.now());
+    this.#wake();
+  }
+  /** Keeps a teammate whose creation went through, and empties the object of one whose didn't. */
+  async #prepared(now: number) {
+    const [meta] = this.#sql
+      .exec<{ teammate_id: string; prepare_until: number }>(
+        "select * from meta where prepare_until<=?",
+        now
+      )
+      .toArray();
+    if (!meta) {
+      return;
+    }
+    try {
+      const check = await this.env.DB.prepare(
+        "select exists(select 1 from teammates where id=?) found,unixepoch()*1000 as now"
+      )
+        .bind(meta.teammate_id)
+        .first<{ found: number; now: number }>();
+      if (check?.found === 1) {
+        this.#sql.exec("update meta set prepare_until=null");
+      } else if (check && check.now >= meta.prepare_until) {
+        this.#purge();
+      }
+    } catch (error) {
+      log.warn("teammate.prepared_unread", errorFields(error));
+      this.#sql.exec("update meta set prepare_until=?", now + 60_000);
+    }
+  }
+  override async alarm() {
+    const now = Date.now();
+    try {
+      if (this.#sql.exec("select 1 from meta").toArray().length > 0) {
+        this.#expire(now);
+        // Whatever waited when the object restarted.
+        this.ctx.waitUntil(this.#writeWaiting());
+        await this.#prepared(now);
+      }
+      const rows = this.#sql
+        .exec<{ id: string }>(
+          "select id from drafts where sync_due<=? order by sync_due,id limit 20",
+          now
+        )
+        .toArray();
+      await Promise.all([
+        this.#outbox.drain(),
+        ...rows.map(async ({ id }) => {
+          await this.#project(id);
+        }),
+      ]);
+    } finally {
+      this.#wake();
+    }
+  }
+  #purge() {
+    this.ctx.storage.transactionSync(() => {
+      this.#sql.exec("delete from threads");
+      this.#sql.exec("delete from playbook_versions");
+      this.#sql.exec("delete from erasure_cleanup");
+      this.#sql.exec("update meta set terminal=1,prepare_until=null");
+    });
+    this.#wake();
+  }
+
+  async cleanup(job: Cleanup): Promise<boolean> {
+    return await this.#serial(async () => {
+      const { kind, lookup, operation_id: operation, teammate_id: id } = job;
+      if (kind === "teammate") {
+        this.#purge();
+        return true;
+      }
+      const meta = this.#sql
+        .exec<{ terminal: number }>("select terminal from meta")
+        .one();
+      if (meta.terminal) {
+        return true;
+      }
+      if (kind === "left") {
+        return !(await this.#ownerLeft(lookup));
+      }
+      const now = Date.now();
+      const person = kind === "person";
+      const employee =
+        person ||
+        !!(await this.env.DB.prepare(
+          "select 1 from person_erasures where email_hash=?"
+        )
+          .bind(lookup)
+          .first());
+      const [existing] = this.#sql
+        .exec<{ floor: number }>(
+          "select floor from erasure_cleanup where kind=? and lookup=? and operation_id=?",
+          kind,
+          lookup,
+          operation
+        )
+        .toArray();
+      const floor =
+        existing?.floor ??
+        this.ctx.storage.transactionSync(() => {
+          const version = this.#version();
+          this.#sql.exec(
+            "insert or replace into erasure_cleanup(kind,lookup,operation_id,floor) values(?,?,?,?)",
+            kind,
+            lookup,
+            operation,
+            version
+          );
+          return version;
+        });
+      const pending = this.#sql
+        .exec(
+          "select 1 from erasure_cleanup where kind='projection' and operation_id=?",
+          operation
+        )
+        .toArray().length;
+      let more = false;
+      if (!pending) {
+        this.ctx.storage.transactionSync(() => {
+          const affected = this.#sql
+            .exec<{
+              id: string;
+              thread_id: string;
+              request_key: string;
+              author: string | null;
+              target: string | null;
+              reader: string | null;
+              audience: Draft["audience"];
+            }>(
+              `select d.id,d.thread_id,m.request_key,m.person_id author,t.person_id target,json_extract(d.proof,'$.reader') reader,t.audience from drafts d join messages m on m.id=d.message_id join threads t on d.thread_id=t.id where ${person ? "m.person_id=?1 or t.person_id=?1 or d.decided_by=?1 or d.copied_by=?1 or json_extract(d.job,'$.by')=?1 or json_extract(d.proof,'$.reader')=?1" : "t.contact_hash=?1"} limit 50`,
+              lookup
+            )
+            .toArray();
+          more = affected.length === 50;
+          for (const item of affected) {
+            if (!employee) {
+              this.#sql.exec(
+                "insert or ignore into erasure_cleanup(kind,lookup,operation_id,floor) values('projection',?,?,?),('request',?,?,?)",
+                item.id,
+                operation,
+                floor,
+                item.request_key,
+                operation,
+                floor
+              );
+              this.#sql.exec("delete from threads where id=?", item.thread_id);
+              continue;
+            }
+            if (person) {
+              this.#sql.exec(
+                "update drafts set decided_by=null where id=? and decided_by=?",
+                item.id,
+                lookup
+              );
+              this.#sql.exec(
+                "update drafts set copied_by=null,copied_at=null,copied_edited=null where id=? and copied_by=?",
+                item.id,
+                lookup
+              );
+              // Nobody asks for it any more, so its turn ends without a reply.
+              this.#sql.exec(
+                "update drafts set job=json_set(job,'$.by',null,'$.redraft.instruction',null) where id=? and json_extract(job,'$.by')=?",
+                item.id,
+                lookup
+              );
+              if (item.author !== lookup && item.target !== lookup) {
+                // Written with their access, it rests on what they could read.
+                if (item.reader === lookup) {
+                  this.#removeText(item, "erased");
+                }
+                continue;
+              }
+              this.#sql.exec(
+                "update messages set person_id=null,body='',files='[]' where thread_id=? and person_id=?",
+                item.thread_id,
+                lookup
+              );
+              this.#sql.exec(
+                "update threads set subject='' where id=? and exists(select 1 from messages where thread_id=? and person_id is null)",
+                item.thread_id,
+                item.thread_id
+              );
+            }
+            this.#sql.exec(
+              `update threads set audience='former',contact=null,contact_hash=null,person_id=null where id=? and ${person ? "person_id" : "contact_hash"}=?`,
+              item.thread_id,
+              lookup
+            );
+            this.#sql.exec(
+              "update drafts set state=case when state='writing' then 'review' else state end,job=null,lease_until=null,body=null,proof=null,copied_by=null,copied_at=null,copied_edited=null,reasons=?,revision=revision+1,sync_version=?,sync_due=?,updated_at=? where id=?",
+              JSON.stringify([
+                "changed",
+                item.audience === "outside" ? "outside" : "internal",
+              ]),
+              this.#version(),
+              now,
+              now,
+              item.id
+            );
+          }
+          if (person) {
+            const n = this.#sql
+              .exec(
+                "update playbook_versions set updated_by=null where version in (select version from playbook_versions where updated_by=? limit ?) returning version",
+                lookup,
+                50 - affected.length
+              )
+              .toArray().length;
+            more ||= n + affected.length === 50;
+          }
+        });
+      }
+      const ids = this.#sql
+        .exec<{ lookup: string }>(
+          "select lookup from erasure_cleanup where kind='projection' and operation_id=? limit 50",
+          operation
+        )
+        .toArray();
+      const db = this.env.DB;
+      await db.batch([
+        db
+          .prepare(
+            "update teammates set erasure_floor=max(erasure_floor,?) where id=?"
+          )
+          .bind(floor, id),
+        ...(person
+          ? [
+              db
+                .prepare(
+                  "update teammate_drafts set requester_key=null where teammate_id=? and requester_key=?"
+                )
+                .bind(id, await digest(this.env, ["requests", lookup])),
+            ]
+          : []),
+        db
+          .prepare(
+            "delete from teammate_drafts where teammate_id=? and sync_version<=? and draft_id in (select value from json_each(?))"
+          )
+          .bind(id, floor, JSON.stringify(ids.map((item) => item.lookup))),
+      ]);
+      this.ctx.storage.transactionSync(() => {
+        this.#sql.exec(
+          "delete from erasure_cleanup where kind='projection' and operation_id=?",
+          operation
+        );
+        const dirty = this.#sql
+          .exec<{ id: string }>(
+            "select id from drafts where sync_version<=? and sync_due is not null limit 50",
+            floor
+          )
+          .toArray();
+        for (const draft of dirty) {
+          this.#sql.exec(
+            "update drafts set sync_version=?,sync_due=? where id=?",
+            this.#version(),
+            now,
+            draft.id
+          );
+        }
+        more ||= dirty.length === 50;
+      });
+      this.#wake();
+      return !more && !pending;
+    });
+  }
+}

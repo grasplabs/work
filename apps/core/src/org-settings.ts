@@ -53,12 +53,23 @@ import {
 
 /** A kind of setting: its row, how it is checked, and what it is until set. */
 interface Kind<T> {
-  key: "billing" | typeof staffAccessKind;
+  key: "billing" | "member_teammates" | typeof staffAccessKind;
   schema: z.ZodType<T>;
   fallback: T;
-  invalid: "org_settings.billing_invalid" | "org_settings.staff_access_invalid";
+  unreadable?: T;
+  invalid:
+    | "org_settings.billing_invalid"
+    | "org_settings.staff_access_invalid"
+    | "org_settings.member_teammates_invalid";
 }
 
+const memberCreation: Kind<{ on: boolean }> = {
+  key: "member_teammates",
+  schema: staffAccessSettingsSchema,
+  fallback: { on: true },
+  unreadable: { on: false },
+  invalid: "org_settings.member_teammates_invalid",
+};
 const billing: Kind<BillingSettings> = {
   key: "billing",
   schema: billingSettingsSchema,
@@ -86,10 +97,16 @@ const readSetting = async <T>(env: Env, kind: Kind<T>): Promise<T> => {
   if (row === undefined) {
     return kind.fallback;
   }
-  const parsed = kind.schema.safeParse(JSON.parse(row.value));
+  let value: unknown;
+  try {
+    value = JSON.parse(row.value);
+  } catch {
+    value = null;
+  }
+  const parsed = kind.schema.safeParse(value);
   if (!parsed.success) {
     log.warn("org_settings.unreadable", { kind: kind.key });
-    return kind.fallback;
+    return kind.unreadable ?? kind.fallback;
   }
   return parsed.data;
 };
@@ -249,6 +266,18 @@ export class OrgSettingsRpc extends CoreRpcTarget implements OrgSettingsApi {
     this.#check = check;
   }
 
+  async memberTeammates() {
+    return await withPerson(this.#check, async (by) => {
+      requireReader(by);
+      return await readSetting(this.#env, memberCreation);
+    });
+  }
+  async updateMemberTeammates(input: { on: boolean }) {
+    return await withPerson(
+      this.#check,
+      async (by) => await saveSetting(this.#env, by, memberCreation, input)
+    );
+  }
   async billing(): Promise<BillingSettings> {
     return await withPerson(this.#check, async (by) => {
       requireReader(by);

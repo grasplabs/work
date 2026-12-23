@@ -36,6 +36,7 @@ export const erasureAreas = [
   "identity",
   "channels",
   "connect",
+  "teammates",
   "workspace",
   "apps",
   brainErasureAreas.core,
@@ -64,6 +65,31 @@ export const noPerson = { none: "holds no person" } as const;
 /** Every table of core's and the Brain's databases, by `<database>.<table>`. */
 export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // Core's database.
+  "core.teammates": {
+    company: "clear departing roles, retire inbox tag only on deletion",
+  },
+  "core.teammate_drafts": { erased: "teammates" },
+  "core.teammate_erasures": {
+    kept: "keyed exclusion, sparse participation and cleanup proof only",
+  },
+  "teammate.meta": { none: "ID and counters only" },
+  "teammate.threads": {
+    company:
+      "scrub employee mail routes and native IDs, purge outside contacts",
+  },
+  "teammate.messages": {
+    company:
+      "retain business mail, scrub From, actor and route data and remove private inputs",
+  },
+  // What was written, and the pins it rests on (who said a memory among
+  // them), goes with the owner it was written for, erased or gone
+  // (teammate.ts, `cleanup`). Where what it rests on is erased, it goes as
+  // soon as someone opens the draft, which asks the Brain for that evidence
+  // again each time; until then nobody reads it (`#erased`).
+  "teammate.drafts": { erased: "teammates" },
+  "teammate.playbook_versions": { company: "remove author reference" },
+  "teammate.erasure_cleanup": { kept: "keyed replay exclusions and progress" },
+  "teammate.audit_outbox": { kept: "identifier-only events awaiting delivery" },
   "core.users": { erased: "identity" },
   "core.sessions": { erased: "identity" },
   "core.accounts": { erased: "identity" },
@@ -962,6 +988,11 @@ export const reviewedPersonColumns: Readonly<
   "core.teams": ["member_count"],
   "core.tool_class_settings": ["changed_by"],
   "core.trigger_resources": ["email_address", "owner_id", "principal_binding"],
+  "core.teammates": ["owner_id"],
+  "teammate.threads": ["person_id", "subject"],
+  "teammate.messages": ["person_id"],
+  "teammate.drafts": ["copied_by", "decided_by"],
+  "teammate.playbook_versions": ["updated_by"],
   "core.users": ["email", "email_verified"],
   "core.binding_approvals": [
     "approved_by",

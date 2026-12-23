@@ -1,0 +1,183 @@
+import { isExpectedError } from "@grasp-os/shared/errors";
+import type { Key, Request, List, Input } from "@grasp-os/shared/teammates";
+import type { TeammateDraftItem } from "@grasp-os/shared/waiting";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
+
+import { teammateObject } from "./durable-objects.ts";
+import {
+  copyOf,
+  digest,
+  names,
+  personIn,
+  standing,
+} from "./teammate-access.ts";
+import type { Row } from "./teammate-access.ts";
+import { pageOf } from "./teammate-input.ts";
+import type { Summary } from "./teammate.ts";
+
+// The lists of drafts across teammates: what waits on a reviewer, and what
+// someone asked for. D1 says which drafts, each teammate's object is asked
+// once for all of its own, and one more query says what may be shown.
+
+type Desk = Pick<
+  Row,
+  | "generation"
+  | "hue"
+  | "name"
+  | "owner_id"
+  | "owner_name"
+  | "shape"
+  | "starter"
+> & {
+  teammateId: Key["teammateId"];
+  draftId: string;
+  version: number;
+  at: number;
+};
+const desk = sql`teammates.id teammateId,generation,name,hue,shape,starter,owner_id,${names},d.draft_id draftId,d.sync_version version`;
+
+const rejected = (reason: unknown) =>
+  reason instanceof Error ? reason : new Error("A teammate didn't answer");
+
+/** The drafts of `rows` as their teammates have them now, by ID, and why any teammate couldn't say. */
+const summariesOf = async (env: Env, rows: Desk[]) => {
+  const read = await Promise.allSettled(
+    [...Map.groupBy(rows, (row) => row.teammateId)].map(
+      async ([teammateId, own]) =>
+        await teammateObject(env, teammateId).summaries(
+          own.map(({ draftId }) => draftId)
+        )
+    )
+  );
+  const drafts = new Map<string, Summary>();
+  let failure: Error | undefined;
+  for (const result of read) {
+    if (result.status === "rejected") {
+      failure ??= rejected(result.reason);
+    } else {
+      for (const draft of result.value) {
+        drafts.set(draft.id, draft);
+      }
+    }
+  }
+  // One that is gone since is no longer there to be shown.
+  const found = rows.flatMap((row) => {
+    const draft = drafts.get(row.draftId);
+    return draft === undefined ? [] : [{ row, draft }];
+  });
+  return { found, failure };
+};
+
+/** The most drafts Home shows of a person's teammates. */
+const shownMost = 25;
+
+/** What `user` has to check or will have, the oldest ready first. */
+export const waitingDrafts = async (env: Env, user: string) => {
+  const rows = await drizzle(env.DB).all<Desk>(
+    sql`select ${desk},d.updated_at at from teammates join teammate_drafts d on teammates.id=d.teammate_id where (owner_id=${user} or backup_id=${user}) and teammates.state='active' and d.state in ('review','writing') order by d.state,d.updated_at,d.draft_id limit ${shownMost + 1}`
+  );
+  const { found, failure } = await summariesOf(env, rows.slice(0, shownMost));
+  const { hidden, reviews, people } = await standing(
+    env,
+    user,
+    found.map(({ row, draft }) => ({ ...draft, teammateId: row.teammateId })),
+    found.flatMap(({ draft }) => [draft.author, draft.copied_by])
+  );
+  const drafts = found.flatMap(
+    ({ row, draft }): { at: string; draft: TeammateDraftItem["draft"] }[] => {
+      const { state } = draft;
+      if (
+        hidden.has(draft.id) ||
+        !reviews.has(row.teammateId) ||
+        draft.sync_version < row.version ||
+        (state !== "review" && state !== "writing")
+      ) {
+        return [];
+      }
+      return [
+        {
+          at: new Date(row.at).toISOString(),
+          draft: {
+            teammateId: row.teammateId,
+            generation: row.generation,
+            draftId: draft.id,
+            requester: personIn(people, draft.author),
+            copied: copyOf(draft, people),
+            subject: draft.subject,
+            contact: draft.contact,
+            starter: row.starter,
+            ownerId: row.owner_id,
+            ownerName: row.owner_name,
+            reviewerRole: row.owner_id === user ? "owner" : "backup",
+            name: row.name,
+            hue: row.hue,
+            shape: row.shape,
+            state,
+            revision: draft.revision,
+            failure: draft.failure,
+          },
+        },
+      ];
+    }
+  );
+  let code: string | undefined;
+  if (failure !== undefined) {
+    code = isExpectedError(failure) ? failure.code : "internal.unexpected";
+  }
+  return { drafts, code, more: rows.length > shownMost };
+};
+
+const stateOf = ({ state, failure, written }: Summary): Request["state"] => {
+  if (state !== "review") {
+    return state;
+  }
+  // With a reply to check, it matters to its reviewer alone that another failed.
+  return failure === "writing" && written === 0 ? "failed" : "checking";
+};
+
+/** What `user` asked of teammates, the newest first. */
+export const requestsOf = async (
+  env: Env,
+  user: string,
+  input: Input<"requests">
+): Promise<List<Request>> => {
+  const page = pageOf(input);
+  const requester = await digest(env, ["requests", user]);
+  const rows = await drizzle(env.DB).all<Desk>(
+    sql`select ${desk},d.requested_at at from teammate_drafts d join teammates on teammates.id=d.teammate_id where d.requester_key=${requester} and teammates.state!='erased' and (d.requested_at,d.draft_id)<(${page.at ?? Number.MAX_SAFE_INTEGER},${page.id}) order by d.requested_at desc,d.draft_id desc limit ${page.limit + 1}`
+  );
+  const { items, next } = page.finish(rows, (item) => [item.at, item.draftId]);
+  const { found, failure } = await summariesOf(env, items);
+  if (failure !== undefined) {
+    throw failure;
+  }
+  const { hidden, people } = await standing(
+    env,
+    user,
+    found.map(({ row, draft }) => ({ ...draft, teammateId: row.teammateId })),
+    found.map(({ row }) => row.owner_id)
+  );
+  return {
+    next,
+    items: found.flatMap(({ row, draft }) =>
+      hidden.has(draft.id) || draft.author !== user || draft.contact === null
+        ? []
+        : [
+            {
+              id: draft.message_id,
+              teammateId: row.teammateId,
+              name: row.name,
+              hue: row.hue,
+              shape: row.shape,
+              starter: row.starter,
+              subject: draft.subject,
+              to: draft.contact,
+              at: new Date(row.at).toISOString(),
+              state: stateOf(draft),
+              checker: personIn(people, row.owner_id),
+            },
+          ]
+    ),
+  };
+};

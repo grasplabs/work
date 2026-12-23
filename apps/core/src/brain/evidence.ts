@@ -6,6 +6,7 @@ import type {
   MemoryId,
   Reader,
 } from "@grasp-os/brain/contract";
+import { firstLineOf } from "@grasp-os/shared/brain-sources";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorName, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
@@ -42,8 +43,8 @@ interface Passage {
 }
 
 /** Personal data: it can hold the user ID of whoever said it, and card IDs.
- * It is deleted with its draft, and whoever stores drafts deletes both when
- * the draft's owner is erased or leaves. */
+ * It must be deleted with its draft, and whoever stores drafts must delete
+ * both when the draft's owner is erased or leaves: no check here does. */
 interface MemoryPin {
   kind: "memory";
   source: SourceVersionRef | null;
@@ -62,6 +63,7 @@ interface MemoryPin {
  * outcome is for core alone, as `erasedForGoodAs` is. */
 export type Pin = Passage | MemoryPin;
 export interface Evidence {
+  title?: string;
   pin: Pin;
   text: string;
 }
@@ -70,8 +72,10 @@ export interface Evidence {
  * - "current": it says the same, and its text comes with it.
  * - "changed": they can read it, but it no longer says the same.
  * - "withdrawn": they can't read it now, for a while or for good.
- * - "erased": the erasure ledger names it, for good. That includes a
- *   file that moved between two picked places and came back under a new key.
+ * - "erased": the erasure ledger names it, for good. Nobody need have chosen
+ *   that. A sync also lets go of a file that lives on: one that moved between
+ *   two picked places, and came back under a new key; one whose place is
+ *   picked no more; and one edited into something the Brain can't take.
  * - "unavailable": it couldn't be told; ask again.
  * What was made from it may be deleted on "erased" alone, and only where it
  * can be made again. On any other but "current" it is kept, and not used.
@@ -96,7 +100,8 @@ const versionOf = ({ source, version }: SourceVersionRef) =>
 
 const passageOf = async (
   pin: PassageRequest,
-  source: string
+  source: string,
+  title: string
 ): Promise<Result> => {
   if ("excerpt" in pin) {
     const { excerpt, ...ref } = pin;
@@ -112,11 +117,12 @@ const passageOf = async (
         digest: await sha256Hex(excerpt),
       },
       text: excerpt,
+      title,
     };
   }
   const text = source.slice(pin.offset, pin.offset + pin.length);
   return text.length === pin.length && (await sha256Hex(text)) === pin.digest
-    ? { pin, text }
+    ? { pin, text, title }
     : "changed";
 };
 
@@ -399,7 +405,7 @@ export const companyEvidenceAs = async (
           results.set(
             pin,
             file.version === pin.source.version
-              ? await passageOf(pin, text)
+              ? await passageOf(pin, text, firstLineOf(file.text))
               : "changed"
           );
         })

@@ -7,7 +7,11 @@ import {
   schemaManifest,
 } from "@grasp-os/runtime/host";
 import type { AccessMode } from "@grasp-os/runtime/host";
-import { auditProvenanceMaxItems } from "@grasp-os/shared/audit";
+import {
+  auditActorSchema,
+  auditProvenanceMaxItems,
+} from "@grasp-os/shared/audit";
+import type { AuditActor } from "@grasp-os/shared/audit";
 import { auditEventTypeOf } from "@grasp-os/shared/audit-log";
 import { canonicalJson } from "@grasp-os/shared/json";
 import {
@@ -1844,8 +1848,13 @@ const insertCascading = async (
 };
 
 /** A commit deleting note `id`, by a member who can't write `links`. */
-const deleteNote = async (store: OpenStore, id: string): Promise<Committed> =>
+const deleteNote = async (
+  store: OpenStore,
+  id: string,
+  actor?: AuditActor
+): Promise<Committed> =>
   await commitIn(store, {
+    ...(actor && { actor }),
     principal: ada,
     schemaHash: cascadeHash,
     roles: { appMember: true, appBuilder: false },
@@ -3128,6 +3137,32 @@ describe("a store's cascade jobs", { timeout: 180_000 }, () => {
       jobsAfterPreview: [],
       deleting: "data.deleting",
     });
+  });
+
+  it("audits a cascade a teammate started in the teammate's name, not its owner's", async () => {
+    const store = await newCascadeStore();
+    const [note = ""] = await insertCascading(store, "notes", {
+      title: "Root",
+    });
+    await insertMany(store, "links", linksTo(note, commitMaxCascade + 5));
+    const teammate = auditActorSchema.parse({
+      type: "teammate",
+      teammateId: `tm_${crypto.randomUUID()}`,
+      ownerId: ada.userId,
+      generation: 1,
+    });
+    const { cascadePending } = await deleteNote(store, note, teammate);
+    await cascadeDone(store);
+    const logged = await allEvents();
+    const actors = logged
+      .filter(
+        ({ action, detail }) =>
+          action.startsWith("store.cascade_") &&
+          detail.job === cascadePending?.job
+      )
+      .map(({ actor }) => actor);
+    expect(actors.length).toBeGreaterThan(2);
+    expect(actors).toStrictEqual(actors.map(() => teammate));
   });
 
   it("audits who started it, each batch's records with their owners, and its end", async () => {

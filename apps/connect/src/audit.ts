@@ -232,6 +232,14 @@ export type CallOutcome =
   | "unknown"
   | "reconciled";
 
+const callActor = (claims: CapabilityClaims | undefined): AuditActor => {
+  if (claims === undefined) {
+    return { type: "system" };
+  }
+  return claims.context?.type === "teammate"
+    ? claims.context.actor
+    : delegateActorOf(claims.authority);
+};
 /** One call, as far as connect got with it. */
 export interface CallRecord {
   /** The call as core stated it, once it parsed. */
@@ -370,10 +378,7 @@ export const auditCall = async (
 ): Promise<void> => {
   const { call, claims, sideEffect, outcome, reason } = record;
   const provenance = record.provenance ?? [];
-  const actor: AuditActor =
-    claims === undefined
-      ? { type: "system" }
-      : delegateActorOf(claims.authority);
+  const actor = callActor(claims);
   const target =
     call === undefined
       ? undefined

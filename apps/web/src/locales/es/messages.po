@@ -1409,6 +1409,10 @@ msgstr "{name} lo editó"
 msgid "{name} got no reminder. {why}"
 msgstr "{name} no recibió recordatorio. {why}"
 
+#: src/home/home-item-text.ts
+msgid "{name} has no owner"
+msgstr "{name} no tiene responsable"
+
 #: src/settings/directory-reads.tsx
 msgid "{name} hasn’t been read yet."
 msgstr "{name} aún no se ha leído."
@@ -1526,6 +1530,10 @@ msgstr "{name} ha cerrado sesión en todas partes."
 msgid "{name} is too large."
 msgstr "{name} es demasiado grande."
 
+#: src/home/home-item-text.ts
+msgid "{name} is yours now"
+msgstr "{name} ahora es tuyo"
+
 #: src/settings/sign-in-settings.tsx
 msgid "{name} isn’t on the sign-in page yet."
 msgstr "{name} aún no está en la página de inicio de sesión."
@@ -1577,6 +1585,10 @@ msgstr "{name}, ruta {position} de {total}"
 #: src/frame/ui-words.tsx
 msgid "{name}, position {position} of {total}."
 msgstr "{name}, posición {position} de {total}."
+
+#: src/home/home-item-text.ts
+msgid "{name}, to {contact}"
+msgstr "{name}, para {contact}"
 
 #: src/apps/draft-preview.tsx
 msgid "{name}, your version"
@@ -4935,6 +4947,10 @@ msgid "Asked for <0>{asked}</0>"
 msgstr "Pedido el <0>{asked}</0>"
 
 #: src/activity/audit-words.ts
+msgid "Asked for a new teammate draft"
+msgstr "Se solicitó otro borrador al compañero"
+
+#: src/activity/audit-words.ts
 msgid "Asked for a permission"
 msgstr "Pidió un permiso"
 
@@ -5058,6 +5074,10 @@ msgstr "Evaluaciones tras la mejora"
 #: src/brain/space-page.tsx
 msgid "Assign teams"
 msgstr "Asignar equipos"
+
+#: src/activity/audit-words.ts
+msgid "Assigned work to a teammate"
+msgstr "Se asignó una tarea a un compañero"
 
 #: src/frame/ui-words.tsx
 msgctxt "who wrote a message"
@@ -6033,6 +6053,10 @@ msgid "Changed a team's details"
 msgstr "Cambió los datos de un equipo"
 
 #: src/activity/audit-words.ts
+msgid "Changed a teammate"
+msgstr "Se modificó un compañero de equipo"
+
+#: src/activity/audit-words.ts
 msgid "Changed a version"
 msgstr "Cambió una versión"
 
@@ -6207,6 +6231,10 @@ msgstr "Cambió si los miembros pueden crear sus propios agentes"
 #: src/activity/audit-words.ts
 msgid "Changed which connectors are offered"
 msgstr "Cambió qué conectores se ofrecen"
+
+#: src/activity/audit-words.ts
+msgid "Changed who can create teammates"
+msgstr "Se cambió quién puede crear compañeros de equipo"
 
 #: src/activity/audit-words.ts
 msgid "Changed who may ask for a workflow"
@@ -6396,6 +6424,10 @@ msgstr "Comprueba la conexión y vuelve a intentarlo."
 #: src/error-words.ts
 msgid "Check the file name and format, then try again."
 msgstr "Comprueba el nombre y el formato del archivo y vuelve a intentarlo."
+
+#: src/error-words.ts
+msgid "Check the highlighted details and try again."
+msgstr "Revisa los datos resaltados y vuelve a intentarlo."
 
 #: src/connections/descriptions.ts
 msgid "Check uptime, incidents, and response times"
@@ -7682,6 +7714,10 @@ msgstr "Copiar la URL"
 msgid "Copy the URL of {name}"
 msgstr "Copiar la URL de {name}"
 
+#: src/error-words.ts
+msgid "Copy this version before marking it done."
+msgstr "Copia primero esta versión. Después márcala como terminada."
+
 #: src/chat/call-foot.tsx
 msgid "Copy: {name}"
 msgstr "Copiar: {name}"
@@ -7955,6 +7991,10 @@ msgstr "Creó un almacén de datos"
 #: src/activity/audit-words.ts
 msgid "Created a team"
 msgstr "Creó un equipo"
+
+#: src/activity/audit-words.ts
+msgid "Created a teammate"
+msgstr "Se creó un compañero de equipo"
 
 #: src/activity/audit-words.ts
 msgid "Created a webhook source"
@@ -8472,6 +8512,10 @@ msgid "Deleted a team"
 msgstr "Eliminó un equipo"
 
 #: src/activity/audit-words.ts
+msgid "Deleted a teammate"
+msgstr "Se eliminó un compañero de equipo"
+
+#: src/activity/audit-words.ts
 msgid "Deleted a webhook source"
 msgstr "Eliminó una fuente de webhook"
 
@@ -8929,6 +8973,10 @@ msgstr "Descartar: no tienes que hacer nada"
 #: src/home/home-mail-words.ts
 msgid "Dismissed"
 msgstr "Descartado"
+
+#: src/activity/audit-words.ts
+msgid "Dismissed a teammate draft"
+msgstr "Se descartó el borrador de un compañero"
 
 #: src/activity/audit-words.ts
 msgid "Dismissed an opportunity"
@@ -16923,6 +16971,10 @@ msgstr "Nadie puede iniciarlo mientras esté en pausa."
 msgid "Nobody changes the records in {table}, Sam included."
 msgstr "Nadie cambia los registros de {table}, tampoco Sam."
 
+#: src/home/home-item-text.ts
+msgid "Nobody checks what it writes"
+msgstr "Nadie revisa lo que escribe"
+
 #: src/brain/interviews.tsx
 msgid "Nobody counted yet"
 msgstr "Aún no se ha contado a nadie"
@@ -19017,6 +19069,10 @@ msgstr "Pausó o reanudó un agente"
 msgid "Paused or resumed an agent's schedule"
 msgstr "Pausó o reanudó la programación de un agente"
 
+#: src/home/home-item-text.ts
+msgid "Paused until you wake it up"
+msgstr "En pausa hasta que lo despiertes"
+
 #: src/interview/page.tsx
 msgid "Pausing keeps your transcript and any recorded audio. Continue now or reopen your private link later in this browser."
 msgstr "Al pausar, se conservan la transcripción y el audio que se haya grabado. Continúa ahora o vuelve a abrir tu enlace privado más tarde en este navegador."
@@ -19499,6 +19555,10 @@ msgstr "Prepara tres variantes de la diapositiva de título de nuestra presentac
 #: src/activity/audit-words.ts
 msgid "Prepared a decision for review"
 msgstr "Preparó una decisión para su revisión"
+
+#: src/activity/audit-words.ts
+msgid "Prepared a teammate draft"
+msgstr "Se preparó el borrador de un compañero"
 
 #: src/chat/thread.tsx
 msgid "Prepared custom MCP {name}"
@@ -21060,6 +21120,10 @@ msgstr "Acceso solicitado a Brain"
 msgid "Requested apps"
 msgstr "Apps solicitadas"
 
+#: src/activity/audit-words.ts
+msgid "Requested contact erasure"
+msgstr "Se solicitó borrar un contacto"
+
 #: src/apps/field-editor.tsx
 msgid "Required"
 msgstr "Obligatorio"
@@ -22024,6 +22088,10 @@ msgstr "Guardó un borrador"
 #: src/activity/audit-words.ts
 msgid "Saved a memory in the Brain"
 msgstr "Guardó un recuerdo en el Brain"
+
+#: src/activity/audit-words.ts
+msgid "Saved a teammate playbook"
+msgstr "Se guardó la guía de un compañero"
 
 #: src/activity/audit-words.ts
 msgid "Saved an App as a blueprint"
@@ -23916,6 +23984,10 @@ msgstr "La palabra de alguien"
 msgid "Someone's word"
 msgstr "La palabra de alguien"
 
+#: src/error-words.ts
+msgid "Something changed since this was written. Redraft it first."
+msgstr "Algo ha cambiado desde que se escribió. Primero vuelve a redactarlo."
+
 #: src/onboarding/sources-step.tsx
 msgid "Something else"
 msgstr "Otra cosa"
@@ -23927,6 +23999,10 @@ msgstr "Algo en mi versión de la App no funciona como debería. Averigua por qu
 #: src/pages/call-failed.tsx
 msgid "Something in the app failed. Grasp can find out why and fix it."
 msgstr "Algo en la app falló. Grasp puede averiguar por qué y corregirlo."
+
+#: src/error-words.ts
+msgid "Something in this isn’t right. Check it and try again."
+msgstr "Hay algo que no está bien. Compruébalo e inténtalo de nuevo."
 
 #: src/error-words.ts
 msgid "Something kept changing while the name was being freed up. Try again in a moment."
@@ -25002,6 +25078,10 @@ msgstr "Tamaño del equipo desconocido"
 #: src/brain/brain.ts
 msgid "Team size unknown."
 msgstr "Tamaño del equipo desconocido."
+
+#: src/activity/pending.tsx
+msgid "Teammates"
+msgstr "Compañeros de equipo"
 
 #: src/brain/brain.ts
 #: src/brain/interview-teams.tsx
@@ -26670,6 +26750,10 @@ msgid "These credentials are unavailable. Request them again."
 msgstr "Estas credenciales no están disponibles. Vuelve a solicitarlas."
 
 #: src/error-words.ts
+msgid "These files are too long together. Use fewer or shorter ones."
+msgstr "Estos archivos son demasiado largos juntos. Usa menos o más cortos."
+
+#: src/error-words.ts
 msgid "These files aren't in the account your company signs in to Grasp with."
 msgstr "Estos archivos no están en la cuenta con la que tu empresa inicia sesión en Grasp."
 
@@ -26852,6 +26936,10 @@ msgstr "Esta acción todavía no está permitida en esta conexión, así que no 
 #: src/error-words.ts
 msgid "This action was declined or dropped, so it won't run."
 msgstr "Esta acción se rechazó o se descartó, así que no se ejecutará."
+
+#: src/error-words.ts
+msgid "This address belongs to a Grasp user. Only outside contacts can be erased here."
+msgstr "Esta dirección es de una persona que usa Grasp. Aquí solo puedes eliminar contactos externos."
 
 #: src/error-words.ts
 msgid "This address belongs to someone in your company or at Grasp, so it can't be a guest's."
@@ -27156,6 +27244,10 @@ msgstr "Este cambio rompería una aplicación que usa este flujo de trabajo. Pid
 msgid "This change would break workflows that use this App. Ask Grasp in the chat to keep what they need."
 msgstr "Este cambio rompería flujos de trabajo que usan esta aplicación. Pide a Grasp en el chat que conserve lo que necesitan."
 
+#: src/error-words.ts
+msgid "This changed in the meantime. Load the page again."
+msgstr "Esto ha cambiado mientras tanto. Vuelve a cargar la página."
+
 #: src/settings/chat-accounts.tsx
 msgid "This chat account is linked to someone else. They need to unlink it first."
 msgstr "Esta cuenta de chat está vinculada a otra persona. Esa persona debe desvincularla primero."
@@ -27295,6 +27387,10 @@ msgid "This couldn't be exported. Try again."
 msgstr "No se ha podido exportar. Vuelve a intentarlo."
 
 #: src/error-words.ts
+msgid "This customer’s data was removed here. Ask another teammate."
+msgstr "Los datos de este cliente se eliminaron aquí. Pídeselo a otro compañero."
+
+#: src/error-words.ts
 msgid "This data can't be deleted yet. Try again later."
 msgstr "Estos datos todavía no se pueden eliminar. Vuelve a intentarlo más tarde."
 
@@ -27342,6 +27438,10 @@ msgstr "Esto no se cargó"
 #: src/pages/page-links.ts
 msgid "This didn't reach Grasp. Try again."
 msgstr "Esto no llegó a Grasp. Vuelve a intentarlo."
+
+#: src/error-words.ts
+msgid "This didn’t work just now. Try again."
+msgstr "Esto no ha funcionado ahora mismo. Inténtalo de nuevo."
 
 #: src/error-words.ts
 msgid "This directory connection no longer exists. Reload the page."
@@ -27553,6 +27653,10 @@ msgstr "Esta es tu nueva App."
 #: src/error-words.ts
 msgid "This isn't a file Grasp can read."
 msgstr "Este no es un archivo que Grasp pueda leer."
+
+#: src/error-words.ts
+msgid "This isn’t here any more. Go back to Teammates."
+msgstr "Esto ya no está. Vuelve a Compañeros de equipo."
 
 #: src/error-words.ts
 msgid "This isn't one of the places chosen for this connection."
@@ -27827,6 +27931,10 @@ msgid "This record was deleted, or you aren't allowed to change it. Reload the p
 msgstr "Este registro se eliminó o no puedes cambiarlo. Vuelve a cargar la página."
 
 #: src/error-words.ts
+msgid "This reply was copied again. Check which copy to send before continuing."
+msgstr "Esta respuesta se ha vuelto a copiar. Comprueba qué copia hay que enviar antes de continuar."
+
+#: src/error-words.ts
 msgid "This request changed since you opened it. Reload the page, then decide."
 msgstr "Esta solicitud cambió desde que la abriste. Vuelve a cargar la página y decide después."
 
@@ -28072,6 +28180,18 @@ msgstr "Este equipo está en la lista de personal. Quítalo de ahí y confirma p
 #: src/settings/use-team-change.ts
 msgid "This team no longer exists. Reload the page."
 msgstr "Este equipo ya no existe. Vuelve a cargar la página."
+
+#: src/error-words.ts
+msgid "This teammate has no owner. Choose one first."
+msgstr "Este compañero no tiene responsable. Elige uno primero."
+
+#: src/error-words.ts
+msgid "This teammate is paused. Wake it up first."
+msgstr "Este compañero está en pausa. Primero despiértalo."
+
+#: src/error-words.ts
+msgid "This teammate may not write to people outside the company."
+msgstr "Este compañero no puede escribir a personas de fuera de la empresa."
 
 #: src/workflows/trigger-add.tsx
 msgid "This tells the workflow who wrote and the subject, not the message itself. To start with the message and its attachments, use an email address of its own instead."
@@ -31258,6 +31378,10 @@ msgstr "Deseo"
 msgid "Wishes"
 msgstr "Deseos"
 
+#: src/error-words.ts
+msgid "With {name} these files are too long together. Leave it out or use a shorter one."
+msgstr "Con {name}, estos archivos son demasiado largos juntos. Quítalo o usa uno más corto."
+
 #: src/chat/approval-parts.tsx
 msgid "With {parts}"
 msgstr "Con {parts}"
@@ -31930,6 +32054,10 @@ msgstr "Puedes hablar de tu propio trabajo o interpretar un rol ficticio. Recibe
 #: src/error-words.ts
 msgid "You can't confirm an answer right now. Reload the page to answer again."
 msgstr "Ahora no puedes confirmar una respuesta. Vuelve a cargar la página para responder de nuevo."
+
+#: src/error-words.ts
+msgid "You can’t do that with this teammate."
+msgstr "No puedes hacer eso con este compañero de equipo."
 
 #: src/pages/frame-failure.tsx
 msgid "You can't open this App"

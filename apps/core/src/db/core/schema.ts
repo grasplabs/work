@@ -267,9 +267,9 @@ export const organizations = sqliteTable("organizations", {
 
 /**
  * The organization's settings an admin keeps beside its name and time zone
- * (org-settings.ts): one row per kind (`billing`, `staff_access`), its
- * value as JSON, checked again as it is read. None until an admin saves
- * one.
+ * (org-settings.ts): one row per kind (`billing`, `member_teammates`,
+ * `staff_access`), its value as JSON, checked again as it is read. None
+ * until an admin saves one.
  */
 export const orgSettings = sqliteTable("org_settings", {
   kind: text().primaryKey(),
@@ -964,7 +964,7 @@ export const permissions = sqliteTable(
   {
     id: text().primaryKey(),
     subjectType: text("subject_type", {
-      enum: ["app", "agent", "workflow", "trigger"],
+      enum: ["app", "agent", "workflow", "trigger", "teammate"],
     }).notNull(),
     subjectId: text("subject_id").notNull(),
     objectType: text("object_type", {
@@ -5347,8 +5347,8 @@ export const modelUsage = sqliteTable(
     /** What asked: its trigger's type (`person`, `agent`, `workflow`, `system`). */
     triggerType: text("trigger_type").notNull(),
     /**
-     * The agent that asked, when an agent did: what each of the company's
-     * agents used is counted by it. Null for every other trigger, and for
+     * The agent or teammate that asked, distinguished by trigger type.
+     * Null for every other trigger, and for
      * rows written before agents were told apart, which were all the
      * organization's one agent's.
      */
@@ -5913,6 +5913,120 @@ export const opportunityRunAssessments = sqliteTable(
     check(
       "opportunity_run_assessments_timed",
       sql`(manual_minutes IS NULL) = (actual_minutes IS NULL)`
+    ),
+  ]
+);
+
+export const teammates = sqliteTable(
+  "teammates",
+  {
+    id: text("id").primaryKey(),
+    createKey: text("create_key").notNull().unique(),
+    createHash: text("create_hash").notNull(),
+    state: text("state").notNull(),
+    generation: integer("generation").notNull(),
+    ownerId: text("owner_id"),
+    backupId: text("backup_id"),
+    name: text("name"),
+    role: text("role"),
+    hue: text("hue"),
+    shape: text("shape"),
+    starter: text("starter"),
+    outsideMail: text("outside_mail"),
+    erasureFloor: integer("erasure_floor").notNull().default(0),
+    handoverAt: integer("handover_at"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [
+    index("teammates_owner_id_state_id_idx").on(t.ownerId, t.state, t.id),
+    index("teammates_backup_id_state_id_idx").on(t.backupId, t.state, t.id),
+    index("teammates_state_name_id_idx").on(t.state, t.name, t.id),
+    check(
+      "teammates_valid_0",
+      sql`state in ('active','paused','erased') and generation>0 and erasure_floor>=0`
+    ),
+    check("teammates_valid_1", sql`state!='active' or owner_id is not null`),
+    check(
+      "teammates_valid_2",
+      sql`backup_id is null or (owner_id is not null and backup_id!=owner_id)`
+    ),
+    check(
+      "teammates_valid_3",
+      sql`(state='erased' and owner_id is null and backup_id is null and name is null and role is null and starter is null and shape is null and hue is null and outside_mail is null) or (state!='erased' and name is not null and role is not null and starter is not null and shape is not null and hue is not null and outside_mail is not null)`
+    ),
+    check(
+      "teammates_valid_4",
+      sql`starter in ('answers','quotes','demos') and shape in ('orb','oval','squircle','pill','triangle','hex','cloud','drop') and hue in ('espresso','coral','tangerine','amber','leaf','mint','cobalt','violet','rose','slate') and outside_mail in ('review','off')`
+    ),
+  ]
+);
+export const teammateDrafts = sqliteTable(
+  "teammate_drafts",
+  {
+    teammateId: text("teammate_id")
+      .notNull()
+      .references(() => teammates.id),
+    draftId: text("draft_id").notNull(),
+    syncVersion: integer("sync_version").notNull(),
+    state: text("state").notNull(),
+    requesterKey: text("requester_key"),
+    requestedAt: integer("requested_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.teammateId, t.draftId] }),
+    index("teammate_requests_idx").on(t.requesterKey, t.requestedAt, t.draftId),
+    index("teammate_drafts_teammate_id_state_updated_at_draft_id_idx").on(
+      t.teammateId,
+      t.state,
+      t.updatedAt,
+      t.draftId
+    ),
+    check(
+      "teammate_drafts_valid_0",
+      sql`sync_version>0 and state in ('writing','review','dismissed','done')`
+    ),
+  ]
+);
+export const teammateErasures = sqliteTable(
+  "teammate_erasures",
+  {
+    teammateId: text("teammate_id")
+      .notNull()
+      .references(() => teammates.id),
+    kind: text("kind").notNull(),
+    lookup: text("lookup").notNull(),
+    keyVersion: integer("key_version"),
+    phase: text("phase").notNull(),
+    operationId: text("operation_id"),
+    nextAt: integer("next_at"),
+    attempts: integer("attempts").notNull().default(0),
+    completedAt: integer("completed_at"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.teammateId, t.kind, t.lookup] }),
+    index("teammate_erasures_kind_lookup_teammate_id_idx").on(
+      t.kind,
+      t.lookup,
+      t.teammateId
+    ),
+    index("teammate_erasures_phase_next_at_teammate_id_idx").on(
+      t.phase,
+      t.nextAt,
+      t.teammateId
+    ),
+    index("teammate_erasures_operation_id_phase_idx").on(
+      t.operationId,
+      t.phase
+    ),
+    check(
+      "teammate_erasures_valid_0",
+      sql`kind in ('person','address','teammate','left') and (kind='address')=(key_version is not null)`
+    ),
+    check(
+      "teammate_erasures_valid_1",
+      sql`phase in ('touched','pending','done') and attempts>=0 and (phase='pending')=(next_at is not null) and (phase='done')=(completed_at is not null) and (phase='touched')=(operation_id is null)`
     ),
   ]
 );

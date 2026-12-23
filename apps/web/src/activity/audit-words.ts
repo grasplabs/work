@@ -21,6 +21,22 @@ export interface ActionWords {
  * and what the trail's event filter offers to find.
  */
 export const actionWordList: readonly ActionWords[] = [
+  { action: "teammate.created", text: msg`Created a teammate` },
+  { action: "teammate.changed", text: msg`Changed a teammate` },
+  { action: "teammate.playbook.saved", text: msg`Saved a teammate playbook` },
+  { action: "teammate.erased", text: msg`Deleted a teammate` },
+  { action: "teammate.assigned", text: msg`Assigned work to a teammate` },
+  { action: "teammate.draft.written", text: msg`Prepared a teammate draft` },
+  { action: "teammate.draft.dismissed", text: msg`Dismissed a teammate draft` },
+  {
+    action: "teammate.draft.redrafted",
+    text: msg`Asked for a new teammate draft`,
+  },
+  { action: "teammate.contact.erased", text: msg`Requested contact erasure` },
+  {
+    action: "org_settings.member_teammates.updated",
+    text: msg`Changed who can create teammates`,
+  },
   { action: "connection.call", text: msg`Used a connected tool` },
   {
     action: "connection.call.unknown_listed",

@@ -214,6 +214,7 @@ export type CapabilityClaims = z.infer<typeof capabilityClaimsSchema>;
 
 /** The one call a capability is for, as the call itself states it. */
 export interface CapabilityCall {
+  input?: unknown;
   connectionId: string;
   resource?: string | undefined;
   /**
@@ -406,6 +407,45 @@ const readClaims = async (
   return parsed.data;
 };
 
+export const calendarInputHash = async ({
+  connectionId,
+  action,
+  input,
+}: CapabilityCall) =>
+  await sha256Hex(JSON.stringify([connectionId, action, input]));
+const calendarRead = (claims: CapabilityClaims) =>
+  claims.classesOn.includes("read-own") &&
+  claims.readOnly &&
+  claims.resource === null &&
+  claims.idempotencyKey === null &&
+  claims.exp - claims.iat <= capabilityTtlMs &&
+  claims.decision === undefined &&
+  claims.heldUntil === undefined &&
+  !claims.chatApp &&
+  !claims.sensitive &&
+  claims.toolClass === undefined;
+const calendarOnly = async (
+  claims: CapabilityClaims,
+  scope: CapabilityCall
+) => {
+  const { context, origin, authority, action } = claims;
+  if (authority.subject.type !== "teammate") {
+    return context?.type !== "teammate" && origin.context.type !== "teammate";
+  }
+  return (
+    context?.type === "teammate" &&
+    context.actor.teammateId === authority.subject.teammateId &&
+    JSON.stringify(context) === JSON.stringify(origin.context) &&
+    origin.permissionId !== null &&
+    origin.binding === undefined &&
+    (action === "calendar.calendars.primary.events.list" ||
+      action === "me.calendarView.list") &&
+    calendarRead(claims) &&
+    scope.input !== undefined &&
+    context.inputHash === (await calendarInputHash(scope))
+  );
+};
+
 /**
  * Checks a capability against the call it came with: made with one of
  * `secrets` (the current key, and the previous one while a rotation is
@@ -420,6 +460,9 @@ export const verifyCapability = async (
   now: number = Date.now()
 ): Promise<CapabilityClaims> => {
   const claims = await readClaims(secrets, token);
+  if (!(await calendarOnly(claims, scope))) {
+    throw invalid("scope");
+  }
   const live =
     claims.iat <= now + capabilityClockSkewMs &&
     now < claims.exp &&

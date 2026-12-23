@@ -87,6 +87,7 @@ export const sessionAreaNames = [
   "personalAi",
   "pendingActions",
   "unknownOutcomes",
+  "teammates",
   "waiting",
   "home",
 ] as const;
@@ -281,6 +282,10 @@ export const sessionAreas = (
       return new UnknownOutcomesRpc(env, check);
     }),
     // Read from and acting through the areas above, with their checks.
+    teammates: once(ended, async () => {
+      const { TeammatesRpc } = await import("./teammates-rpc.ts");
+      return new TeammatesRpc(env, check);
+    }),
     waiting: once(ended, async (): Promise<WaitingRpc> => {
       const [
         { WaitingRpc },
@@ -416,6 +421,7 @@ export class SessionRpc
   declare readonly personalAi: RpcPromise<SessionArea<"personalAi">>;
   declare readonly pendingActions: RpcPromise<SessionArea<"pendingActions">>;
   declare readonly unknownOutcomes: RpcPromise<SessionArea<"unknownOutcomes">>;
+  declare readonly teammates: RpcPromise<SessionArea<"teammates">>;
   declare readonly waiting: RpcPromise<SessionArea<"waiting">>;
   declare readonly home: RpcPromise<SessionArea<"home">>;
 

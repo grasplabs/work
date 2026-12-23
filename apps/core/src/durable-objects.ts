@@ -391,3 +391,6 @@ export const callObject = async <T>(call: () => Promise<T>): Promise<T> => {
     }
   }
 };
+
+export const teammateObject = (env: Env, id: string) =>
+  inJurisdiction(env, env.TEAMMATES).getByName(id);
