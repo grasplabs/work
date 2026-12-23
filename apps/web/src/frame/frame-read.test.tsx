@@ -50,7 +50,14 @@ const settled = async (): Promise<void> => {
  * The frame at `/a`, with pages `/a` and `/b`, showing what it read: each
  * read answers its number, at once or, `held`, once let through.
  */
-const opened = async ({ held = false }: { held?: boolean } = {}) => {
+const opened = async ({
+  held = false,
+  twice = false,
+}: {
+  held?: boolean;
+  /** Whether the page shows it as well, beside the frame. */
+  twice?: boolean;
+} = {}) => {
   let reads = 0;
   const holding: (() => void)[] = [];
   const read = async (): Promise<number> => {
@@ -81,6 +88,7 @@ const opened = async ({ held = false }: { held?: boolean } = {}) => {
       </>
     );
   };
+  const Beside = () => <p>{useFrameRead(counted).value}</p>;
   const rootRoute = createRootRoute({ component: Frame });
   const routeTree = rootRoute.addChildren(
     ["/a", "/b"].map((path) =>
@@ -90,7 +98,7 @@ const opened = async ({ held = false }: { held?: boolean } = {}) => {
         validateSearch: (search: Record<string, unknown>) => ({
           q: typeof search.q === "string" ? search.q : undefined,
         }),
-        component: () => <p>{path}</p>,
+        component: twice ? Beside : () => <p>{path}</p>,
       })
     )
   );
@@ -175,6 +183,28 @@ describe("what the frame reads beside every page", () => {
       reads: 2,
       shown: "2",
     });
+  });
+
+  it("reads once after a change, however many parts show it", async () => {
+    const frame = await opened({ twice: true });
+    await settled();
+    const change = async () => {
+      await act(async () => {
+        await frame.router.invalidate();
+      });
+      await settled();
+    };
+
+    await change();
+    const first = frame.reads();
+    await change();
+
+    expect({
+      first,
+      reads: frame.reads(),
+      shown: frame.shown(),
+      beside: document.querySelector("p")?.textContent,
+    }).toStrictEqual({ first: 2, reads: 3, shown: "3", beside: "3" });
   });
 
   it("reads again on the way to another page once what it read is old, not when only the search changes", async () => {

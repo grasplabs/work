@@ -1,3 +1,4 @@
+import { nothing } from "@grasp-os/ui/lib/utils";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useRef } from "react";
 
@@ -7,23 +8,27 @@ import { useEffect, useEffectEvent, useRef } from "react";
 // work itself is in what is told.
 
 const channelName = "grasp-teammates";
-const here = new Set<() => Promise<void>>();
+type Read = () => Promise<void>;
+const here = new Set<Read>();
 /** This window among those told: a channel reaches the window that speaks as well, which reads by itself. */
 const thisWindow = crypto.randomUUID();
 
 /**
  * Tells every page and window that shows teammates' work to read it again;
- * over once what is shown here has been.
+ * over once what is shown here has been. `except` is the one that tells of
+ * what it just read itself.
  */
-export const tellDesks = async (): Promise<void> => {
+export const tellDesks = async (except?: Read): Promise<void> => {
   const channel = new BroadcastChannel(channelName);
   // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel takes none: it reaches this site alone
   channel.postMessage(thisWindow);
   channel.close();
   await Promise.allSettled(
-    [...here].map(async (read) => {
-      await read();
-    })
+    [...here]
+      .filter((read) => read !== except)
+      .map(async (read) => {
+        await read();
+      })
   );
 };
 
@@ -31,9 +36,11 @@ export const tellDesks = async (): Promise<void> => {
  * `read`, one at a time: asked for while one is under way, it runs once
  * more after that one, which may have begun before what it is asked for.
  */
-const inTurn = (read: () => Promise<void>) => {
+const inTurn = (read: Read) => {
   let under: Promise<void> | undefined;
   let after: Promise<void> | undefined;
+  // What is shown as this begins was only just read, or is about to be.
+  let endedAt = Date.now();
   const run = async (): Promise<void> => {
     if (under === undefined) {
       under = (async () => {
@@ -41,6 +48,7 @@ const inTurn = (read: () => Promise<void>) => {
           await read();
         } finally {
           under = undefined;
+          endedAt = Date.now();
         }
       })();
       await under;
@@ -53,20 +61,35 @@ const inTurn = (read: () => Promise<void>) => {
     })();
     await after;
   };
-  return { run, busy: () => under !== undefined };
+  return {
+    run,
+    busy: () => under !== undefined,
+    /** How long ago the last read ended. */
+    since: () => Date.now() - endedAt,
+  };
 };
+
+/** How recent a read must be for the person coming back to ask for no other: going to and fro between windows reads nothing. */
+const returnMs = 15_000;
+
+/** When something is read again though nothing was told of it. */
+interface Unasked {
+  /** Every so often, while the window is seen. Only while what is shown is about to change, or couldn't be read. */
+  everyMs?: number | undefined;
+  /** As the person comes back to the window or to the line, unless it was read within `returnMs`. */
+  onReturn?: boolean;
+}
 
 /**
  * Runs `read` whenever the teammates' work changed, here or in another
- * window, and unless `everyMs` is none, every so often while the window
- * is seen, and as the person comes back to it or to the line. Given what
- * is read (`of`), it is read at once as well, and as soon as that is
- * something else: the read under way then is `aborted`, and what it
- * answers is of something no longer shown.
+ * window, and as `Unasked` says. Given what is read (`of`), it is read at
+ * once as well, and as soon as that is something else: the read under way
+ * then is `aborted`, and what it answers is of something no longer shown.
+ * A read that finds a change itself tells the others of it (`tellOthers`).
  */
 export const useReadAgain = (
-  read: (signal: AbortSignal) => Promise<void>,
-  everyMs: number | undefined,
+  read: (signal: AbortSignal, tellOthers: Read) => Promise<void>,
+  { everyMs, onReturn = false }: Unasked,
   of?: string
 ): void => {
   const again = useEffectEvent(read);
@@ -75,7 +98,9 @@ export const useReadAgain = (
     const over = new AbortController();
     const turns = inTurn(async () => {
       if (!over.signal.aborted) {
-        await again(over.signal);
+        await again(over.signal, async () => {
+          await tellDesks(turns.run);
+        });
       }
     });
     current.current = turns;
@@ -99,49 +124,54 @@ export const useReadAgain = (
   }, [of]);
   // How often it is read changes with what was read: that alone reads nothing.
   useEffect(() => {
-    const run = () => {
-      void current.current?.run();
-    };
-    const look = () => {
-      if (
-        current.current?.busy() !== true &&
-        document.visibilityState === "visible"
-      ) {
-        run();
-      }
-    };
-    const timer =
-      everyMs === undefined ? undefined : setInterval(look, everyMs);
-    if (everyMs !== undefined) {
-      window.addEventListener("focus", run);
-      window.addEventListener("online", run);
+    if (everyMs === undefined) {
+      return nothing;
     }
+    const timer = setInterval(() => {
+      const turns = current.current;
+      if (turns?.busy() === false && document.visibilityState === "visible") {
+        void turns.run();
+      }
+    }, everyMs);
     return () => {
       clearInterval(timer);
-      window.removeEventListener("focus", run);
-      window.removeEventListener("online", run);
     };
   }, [everyMs]);
+  useEffect(() => {
+    if (!onReturn) {
+      return nothing;
+    }
+    const back = () => {
+      const turns = current.current;
+      if (turns?.busy() === false && turns.since() >= returnMs) {
+        void turns.run();
+      }
+    };
+    window.addEventListener("focus", back);
+    window.addEventListener("online", back);
+    return () => {
+      window.removeEventListener("focus", back);
+      window.removeEventListener("online", back);
+    };
+  }, [onReturn]);
 };
 
-/** How often a page about teammates reads itself again while nothing is told, and while something is being written. */
-const quietMs = 60_000;
+/** How often what is being written is looked at. */
 export const writingMs = 2500;
 
 /**
  * Keeps the page as core has it, and with it the frame's counts, which are
- * read again as a page is: more closely while something on it is being
- * written. A page with nothing of teammates on it (`shows` false) only
- * hears of changes.
+ * read again as a page is: every so often only while something on it is
+ * being written, else as the person comes back to it. A page with nothing
+ * of teammates on it (`shows` false) only hears of changes.
  */
 export const usePageInStep = (writing: boolean, shows = true): void => {
   const router = useRouter();
-  const everyMs = writing ? writingMs : quietMs;
   useReadAgain(
     async () => {
       // Over only once what was read is on the page.
       await router.invalidate({ sync: true });
     },
-    shows ? everyMs : undefined
+    { everyMs: shows && writing ? writingMs : undefined, onReturn: shows }
   );
 };

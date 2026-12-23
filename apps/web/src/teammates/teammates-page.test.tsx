@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { setTimeout } from "node:timers/promises";
+
 import { internalErrors } from "@grasp-os/shared/errors";
 import type {
   Card,
@@ -387,7 +389,13 @@ const open = async (
         await router.navigate({ href: `/teammates${to}` });
       });
     },
+    /** The person comes back to the window after a while, nothing being read as they do. */
     readAgain: async () => {
+      await act(async () => {
+        await setTimeout(0);
+      });
+      const back = Date.now() + 15_000;
+      vi.spyOn(Date, "now").mockReturnValue(back);
       await act(async () => {
         window.dispatchEvent(new Event("focus"));
         await Promise.resolve();
@@ -853,6 +861,44 @@ describe("teammates", () => {
       expect(field()?.value).toBe("Hello Jess");
     });
     expect(core.asked).not.toContain("requests");
+  });
+
+  it("reads how a teammate works, and whom to choose from, only while its details are open", async () => {
+    const core = fakeCore();
+    const { readAgain } = await open(core, at1);
+    await until(() => {
+      expect(field()?.value).toBe("Hello Jess");
+    });
+    const behind = () =>
+      core.asked.filter((call) => call === "playbook" || call === "people");
+    await readAgain();
+    expect(behind()).toStrictEqual([]);
+
+    await openDetails();
+    await until(() => {
+      expect(pageText()).toContain("Be kind.");
+    });
+    expect(behind().toSorted()).toStrictEqual(["people", "playbook"]);
+
+    // Closed again, what was read is kept, and nothing more is asked.
+    await openDetails();
+    await readAgain();
+    expect(behind()).toHaveLength(2);
+  });
+
+  it("offers to read how a teammate works again where it couldn't be", async () => {
+    const core = fakeCore();
+    core.failing.add("playbook");
+    await open(core, at1);
+    await openDetails();
+    await until(() => {
+      expect(pageText()).toContain("This couldn’t be read just now.");
+    });
+    core.failing.delete("playbook");
+    await press("Try again");
+    await until(() => {
+      expect(pageText()).toContain("Be kind.");
+    });
   });
 
   it("shows the rest of a page where one of its lists can't be read", async () => {

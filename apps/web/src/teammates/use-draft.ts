@@ -5,14 +5,14 @@ import { useRef, useState } from "react";
 import { readWithin } from "../core-connection.ts";
 import { codeOf, failureText } from "../error-words.ts";
 import { useCore } from "../use-core.ts";
-import { tellDesks, useReadAgain, writingMs } from "./sync.ts";
+import { useReadAgain, writingMs } from "./sync.ts";
 
 // One draft as core has it, followed while it is open. What was read stays
 // through a read that fails: the person may be writing in it. Only core
 // saying that it is gone, or no longer theirs, takes it away.
 
-/** How often a draft is looked at once it is written: someone else may be checking it too. */
-const quietMs = 15_000;
+/** How often one that couldn't be read is tried again, as the person is told it is. */
+const retryMs = 15_000;
 
 /** Core's answers that mean this draft is not the person's to check any more. */
 const goneCodes = new Set(["teammate.not_found", "teammate.forbidden"]);
@@ -31,7 +31,9 @@ export interface DraftRead {
 export const useDraft = (
   { teammateId, generation, draftId }: Input<"draft">,
   /** Finished or dismissed while it was open here, in another window or by someone else. */
-  onSettled?: (card: DraftCard) => void
+  onSettled?: (card: DraftCard) => void,
+  /** Whether it is on screen, or was: until then nothing of it is read. */
+  seen = true
 ): DraftRead => {
   const core = useCore();
   const router = useRouter();
@@ -40,7 +42,13 @@ export const useDraft = (
   const [failed, setFailed] = useState<string>();
   // Counts the reads and what was put, so an older read's answer is left.
   const last = useRef(0);
-  const readAgain = async (signal: AbortSignal) => {
+  const readAgain = async (
+    signal: AbortSignal,
+    tellOthers: () => Promise<void>
+  ) => {
+    if (!seen) {
+      return;
+    }
     last.current += 1;
     const mine = last.current;
     const newest = () => mine === last.current && !signal.aborted;
@@ -57,7 +65,7 @@ export const useDraft = (
             onSettled?.(read);
           }
           // Written by now, or settled elsewhere: the lists and counts say so too.
-          void tellDesks();
+          void tellOthers();
         }
         setFailed(undefined);
         setGone(false);
@@ -78,10 +86,24 @@ export const useDraft = (
       }
     }
   };
+  const everyMs = (): number | undefined => {
+    if (!seen || gone) {
+      return undefined;
+    }
+    if (card?.state === "writing") {
+      return writingMs;
+    }
+    return card === undefined || failed !== undefined ? retryMs : undefined;
+  };
   useReadAgain(
     readAgain,
-    card?.state === "writing" ? writingMs : quietMs,
-    `${teammateId} ${generation} ${draftId}`
+    {
+      everyMs: everyMs(),
+      // Someone else may have checked it meanwhile; what is settled or gone only hears of changes.
+      onReturn:
+        seen && !gone && card?.state !== "done" && card?.state !== "dismissed",
+    },
+    seen ? `${teammateId} ${generation} ${draftId}` : undefined
   );
   return {
     card,

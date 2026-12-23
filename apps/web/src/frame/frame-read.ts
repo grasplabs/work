@@ -41,6 +41,8 @@ interface Kept {
   begun: number;
   /** The newest read, while it is under way. */
   reading?: Promise<void>;
+  /** Whether the change being told now has it read already, for another part that shows it. */
+  told: boolean;
   listeners: Set<() => void>;
   subscribe: (listener: () => void) => () => void;
 }
@@ -62,6 +64,7 @@ const keptOf = (core: CoreConnection, name: string): Kept => {
       failed: false,
       at: Number.NEGATIVE_INFINITY,
       begun: 0,
+      told: false,
       listeners,
       subscribe: (listener) => {
         listeners.add(listener);
@@ -184,6 +187,25 @@ export const useKept = <T>(
   return value as T | undefined;
 };
 
+/**
+ * Reads `frameRead` on `core` again after a change: once, however many
+ * parts that show it are told of that change together.
+ */
+const readAfterChange = <T>(
+  core: CoreConnection,
+  frameRead: FrameRead<T>
+): void => {
+  const one = keptOf(core, frameRead.name);
+  if (one.told) {
+    return;
+  }
+  one.told = true;
+  queueMicrotask(() => {
+    one.told = false;
+  });
+  void readNow(core, frameRead);
+};
+
 /** Every frame read shown now, each told to read again. */
 const readers = new Set<() => void>();
 
@@ -221,7 +243,7 @@ export const useFrameRead = <T>(
   useEffect(() => {
     void readUnlessFresh(core, frameRead);
     const told = (): void => {
-      void readNow(core, frameRead);
+      readAfterChange(core, frameRead);
     };
     readers.add(told);
     // Not when only the search changes, as a filter typed into does.

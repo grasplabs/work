@@ -33,7 +33,7 @@ export const LeftBehind = ({ userId }: { userId: string }) => {
         }
       }
     },
-    undefined,
+    {},
     userId
   );
   const all = formatList(names);

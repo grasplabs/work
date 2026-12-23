@@ -84,7 +84,6 @@ interface Asked {
   item: string | undefined;
   owner: string | undefined;
   admin: boolean;
-  you: string;
 }
 
 /** The people, for a page that lets nobody be chosen. */
@@ -111,23 +110,16 @@ const personNamed = async (
   return undefined;
 };
 
-/** What of one teammate the person may see. */
-const readOne = async (
-  api: TeammatesApi,
-  item: string,
-  { admin, you }: { admin: boolean; you: string }
-) => {
+/** What of one teammate the person may see; what is behind it, its Details read as they open. */
+const readOne = async (api: TeammatesApi, item: string) => {
   const { teammateIdSchema } = await import("@grasp-os/shared/teammates");
   const teammate = await api.get({ teammateId: teammateIdSchema.parse(item) });
-  const { teammateId, generation, rights, ownerId } = teammate;
+  const { teammateId, generation, rights } = teammate;
   const key = { teammateId, generation };
   const works = rights.includes("threads");
-  const [threads, closed, books, people, requests] = await Promise.all([
+  const [threads, closed, requests] = await Promise.all([
     works ? listed(api.threads(key)) : null,
     works ? listed(api.threads({ ...key, state: "closed", limit: 5 })) : null,
-    rights.includes("playbook") ? listed(api.playbook(key)) : null,
-    // For choosing its owner, and for its owner its backup.
-    admin || ownerId === you ? listed(api.people({ limit: 100 })) : nobody,
     // Whoever sees its work sees what they asked among it.
     works ? null : listed(api.requests({ limit: 20 })),
   ]);
@@ -136,8 +128,6 @@ const readOne = async (
     teammate,
     threads,
     closed,
-    books,
-    people,
     requests,
   } as const;
 };
@@ -145,10 +135,10 @@ const readOne = async (
 /** What the page open in Teammates shows, and none of what the others do. */
 const readView = async (
   api: TeammatesApi,
-  { view, item, owner, admin, you }: Asked
+  { view, item, owner, admin }: Asked
 ) => {
   if (item !== undefined) {
-    return await readOne(api, item, { admin, you });
+    return await readOne(api, item);
   }
   const all = async () =>
     await listed(api.list({ view: "directory", limit: 100 }));
@@ -293,7 +283,7 @@ const Colleague = ({
 };
 
 const OpenOne = ({
-  open: { teammate, threads, closed, books, people, requests },
+  open: { teammate, threads, closed, requests },
   draft,
   you,
   admin,
@@ -304,10 +294,8 @@ const OpenOne = ({
   const details = hasDetails(teammate) ? (
     <Details
       admin={admin}
-      books={books}
       onOpen={setDetailed}
       open={detailed}
-      people={people}
       teammate={teammate}
       you={you}
     />
@@ -465,18 +453,22 @@ const Pages = ({ data: { canCreate, mine, open } }: { data: Data }) => {
   );
 };
 
-/** What on the page core may still be writing. */
-const workOn = (open: Data["open"]): readonly { state: string }[] => {
+/** What on the page core may still be writing; `waiting`, what waits on the person, stands on the first page alone. */
+const workOn = (
+  open: Data["open"],
+  waiting: readonly WaitingDraft[]
+): readonly { state: string }[] => {
   if (open.view === "one") {
     return open.threads?.items ?? open.requests?.items ?? [];
   }
-  return open.view === "overview" ? open.requests.items : [];
+  return open.view === "overview" ? [...open.requests.items, ...waiting] : [];
 };
 
 const Teammates = () => {
   const { t } = useLingui();
   const page = Route.useLoaderData();
-  const work = page.state === "ready" ? workOn(page.data.open) : [];
+  const { drafts } = useWaiting();
+  const work = page.state === "ready" ? workOn(page.data.open, drafts) : [];
   usePageInStep(work.some(({ state }) => state === "writing"));
   if (page.state === "missing") {
     return (
@@ -513,7 +505,6 @@ export const Route = createFileRoute("/_shell/teammates")({
         await read(session, {
           ...deps,
           admin: identity.role === "admin",
-          you: identity.userId,
         }),
       abortController.signal
     );
