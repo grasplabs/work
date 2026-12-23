@@ -7,6 +7,7 @@ import type {
   AiProviderTest,
   AiProviderUpdate,
 } from "@grasp-os/shared/ai-providers";
+import type { PersonalMonthSpend } from "@grasp-os/shared/models";
 import { personalAiChoiceSchema } from "@grasp-os/shared/personal-ai";
 import type {
   PersonalAiApi,
@@ -31,6 +32,7 @@ import {
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { memberMayAct } from "./auth/membership-sql.ts";
 import { personalAiSettings } from "./db/core/schema.ts";
+import { personalMonthSpend, spendMonth } from "./model-spend.ts";
 import {
   findPersonalKeyForModel,
   personalCatalogModelsOf,
@@ -415,6 +417,22 @@ export class PersonalAiRpc extends CoreRpcTarget implements PersonalAiApi {
         userId,
         { enabled, defaultModel },
         { allowRevoked: pausingOnly }
+      );
+    });
+  }
+
+  async spend(): Promise<PersonalMonthSpend> {
+    return await withPerson(this.#check, async (person) => {
+      if (person.staff) {
+        throw roleErrors.create("role.forbidden");
+      }
+      await accessFor(this.#env, person.userId);
+      const now = new Date();
+      return await personalMonthSpend(
+        this.#env,
+        person.userId,
+        spendMonth(this.#env, now),
+        now
       );
     });
   }

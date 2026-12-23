@@ -68,7 +68,7 @@ export const NoProviderBox = ({
 }) => {
   const { t } = useLingui();
   const words = personal
-    ? t`Personal AI is unavailable. Check Settings › Personal AI.`
+    ? t`My AI is unavailable. Check Settings › My AI.`
     : t`Off until an AI provider is connected`;
   if (!canConnect && !personal) {
     return (

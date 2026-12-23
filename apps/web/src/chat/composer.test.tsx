@@ -135,9 +135,9 @@ describe("the box's controls", () => {
       await router.load();
     });
     const trigger = host.querySelector(
-      'button[aria-label="Model: Sonnet 5.5 (Personal AI). Change model"]'
+      'button[aria-label="Model: Sonnet 5.5 (My AI). Change model"]'
     );
-    expect(trigger?.textContent).toBe("Sonnet 5.5 · Personal");
+    expect(trigger?.textContent).toBe("Sonnet 5.5 · My AI");
     await act(async () => {
       if (trigger instanceof HTMLButtonElement) {
         trigger.click();

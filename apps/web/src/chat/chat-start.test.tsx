@@ -1488,7 +1488,7 @@ describe("Chat's start", () => {
   it("sends a member with unavailable Personal AI to their own settings", async () => {
     await shown({ models: Promise.resolve([]), personalUnavailable: true });
     const notice = document.querySelector('[data-slot="no-provider-box"]');
-    expect(notice?.textContent).toContain("Personal AI is unavailable");
+    expect(notice?.textContent).toContain("My AI is unavailable");
     expect(notice?.getAttribute("href")).toBe("/settings/personal-ai");
   });
 

@@ -133,7 +133,7 @@ const useModelsUnavailable = (
   if (models?.state === "ready" && models.data.personalUnavailable === true) {
     return {
       why: "personal",
-      text: t`Personal AI is unavailable. Check Settings › Personal AI.`,
+      text: t`My AI is unavailable. Check Settings › My AI.`,
     };
   }
   if (models === undefined || models.state === "ready") {

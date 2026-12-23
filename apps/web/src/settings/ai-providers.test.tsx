@@ -552,6 +552,13 @@ const personalPage = async (
       ({ enabled, defaultModel } = choice);
       await Promise.resolve();
     },
+    spend: async () =>
+      await Promise.resolve({
+        month: "2026-11",
+        personal: { total: 0, models: [], more: false },
+        workspace: { total: 0, chat: 0, workflows: 0, apps: 0 },
+        days: [{ date: "2026-11-01", personal: 0, workspace: 0 }],
+      }),
   };
   const core = {
     withSession: async <T,>(
@@ -1019,9 +1026,9 @@ describe("Settings › AI providers", () => {
       ],
     });
     expect(text()).toContain(
-      "To continue, select “Use organization default” or delete your keys."
+      "To continue, select “Use Workspace AI” or delete your keys."
     );
-    await press(button("Use organization default"));
+    await press(button("Use Workspace AI"));
     await manage("Gemini");
     await press(dialogButton("Remove key"));
     await press(await confirmation());

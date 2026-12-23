@@ -2059,20 +2059,20 @@ msgid "{shown, plural, one {# connector shown} other {# connectors shown}}"
 msgstr "{shown, plural, one {# connector shown} other {# connectors shown}}"
 
 #: src/chat/composer.tsx
-msgid "{shown} · Organization"
-msgstr "{shown} · Organization"
+msgid "{shown} · My AI"
+msgstr "{shown} · My AI"
 
 #: src/chat/composer.tsx
-msgid "{shown} · Personal"
-msgstr "{shown} · Personal"
+msgid "{shown} · Workspace"
+msgstr "{shown} · Workspace"
 
 #: src/chat/composer.tsx
-msgid "{shown} (Organization AI)"
-msgstr "{shown} (Organization AI)"
+msgid "{shown} (My AI)"
+msgstr "{shown} (My AI)"
 
 #: src/chat/composer.tsx
-msgid "{shown} (Personal AI)"
-msgstr "{shown} (Personal AI)"
+msgid "{shown} (Workspace AI)"
+msgstr "{shown} (Workspace AI)"
 
 #: src/workflows/listed-count.tsx
 msgid "{shown} entries or more"
@@ -3146,7 +3146,7 @@ msgid "Active"
 msgstr "Active"
 
 #: src/settings/personal-ai.tsx
-msgctxt "Personal AI is in use"
+msgctxt "My AI is in use"
 msgid "Active"
 msgstr "Active"
 
@@ -3675,8 +3675,8 @@ msgid "Added a member to an App"
 msgstr "Added a member to an App"
 
 #: src/activity/audit-words.ts
-msgid "Added a Personal AI key"
-msgstr "Added a Personal AI key"
+msgid "Added a My AI key"
+msgstr "Added a My AI key"
 
 #: src/activity/audit-words.ts
 msgid "Added a shared skill to the company's skills"
@@ -3868,9 +3868,15 @@ msgctxt "what a workflow uses"
 msgid "AI"
 msgstr "AI"
 
+#: src/routes/_shell.settings.ai-providers.tsx
+#: src/routes/_shell.settings.billing.tsx
+#: src/settings/sections.ts
+msgid "AI & spend"
+msgstr "AI & spend"
+
 #: src/error-words.ts
-msgid "AI isn't set up for your company yet. An admin can set it up in Settings › Organization AI."
-msgstr "AI isn't set up for your company yet. An admin can set it up in Settings › Organization AI."
+msgid "AI isn't set up for your company yet. An admin can set it up in Settings › AI & spend."
+msgstr "AI isn't set up for your company yet. An admin can set it up in Settings › AI & spend."
 
 #: src/settings/ai-provider-list.tsx
 #: src/settings/ai-providers.tsx
@@ -4840,6 +4846,7 @@ msgstr "Approving it replaces the team {team}'s own skill {name} for its members
 #: src/routes/_shell.apps.$app_.settings.tsx
 #: src/routes/_shell.apps.$app.tsx
 #: src/routes/_shell.apps.index.tsx
+#: src/settings/ai-spend.tsx
 #: src/settings/stephen-settings.tsx
 msgid "Apps"
 msgstr "Apps"
@@ -6451,12 +6458,12 @@ msgid "Changed in the draft: publish the App for it to start the new workflow."
 msgstr "Changed in the draft: publish the App for it to start the new workflow."
 
 #: src/activity/audit-words.ts
-msgid "Changed one of the Brain's questions"
-msgstr "Changed one of the Brain's questions"
+msgid "Changed My AI settings"
+msgstr "Changed My AI settings"
 
 #: src/activity/audit-words.ts
-msgid "Changed Personal AI settings"
-msgstr "Changed Personal AI settings"
+msgid "Changed one of the Brain's questions"
+msgstr "Changed one of the Brain's questions"
 
 #: src/activity/audit-words.ts
 msgid "Changed the AI providers"
@@ -6716,8 +6723,8 @@ msgid "Check open source packages for security risks"
 msgstr "Check open source packages for security risks"
 
 #: src/frame/ai-key-banner.tsx
-msgid "Check or replace it in Settings › Organization AI."
-msgstr "Check or replace it in Settings › Organization AI."
+msgid "Check or replace it in Settings › AI & spend."
+msgstr "Check or replace it in Settings › AI & spend."
 
 #: src/connections/descriptions.ts
 msgid "Check pipeline runs, logs, and data assets"
@@ -6903,8 +6910,8 @@ msgid "Choose a date"
 msgstr "Choose a date"
 
 #: src/settings/personal-ai.tsx
-msgid "Choose a default model to continue using Personal AI, or switch back to your organization’s default."
-msgstr "Choose a default model to continue using Personal AI, or switch back to your organization’s default."
+msgid "Choose a default model to continue using My AI, or switch back to Workspace AI."
+msgstr "Choose a default model to continue using My AI, or switch back to Workspace AI."
 
 #: src/workflows/connected-action.tsx
 msgid "Choose a file"
@@ -8942,8 +8949,8 @@ msgid "Deleted a file"
 msgstr "Deleted a file"
 
 #: src/activity/audit-words.ts
-msgid "Deleted a Personal AI key"
-msgstr "Deleted a Personal AI key"
+msgid "Deleted a My AI key"
+msgstr "Deleted a My AI key"
 
 #: src/activity/audit-words.ts
 msgid "Deleted a team"
@@ -12371,8 +12378,8 @@ msgid "Grasp AI is unavailable. Contact Grasp support."
 msgstr "Grasp AI is unavailable. Contact Grasp support."
 
 #: src/error-words.ts
-msgid "Grasp AI isn't set up here yet. Check Settings › Organization AI."
-msgstr "Grasp AI isn't set up here yet. Check Settings › Organization AI."
+msgid "Grasp AI isn't set up here yet. Check Settings › AI & spend."
+msgstr "Grasp AI isn't set up here yet. Check Settings › AI & spend."
 
 #: src/connections/find-server.tsx
 msgid "Grasp already has a connector for this website: {name}."
@@ -16271,6 +16278,7 @@ msgstr "Mode"
 
 #: src/activity/audit-event.tsx
 #: src/settings/ai-providers.tsx
+#: src/settings/ai-spend.tsx
 msgid "Model"
 msgstr "Model"
 
@@ -16420,6 +16428,10 @@ msgstr "More for this page"
 #: src/brain/learned-section.tsx
 msgid "More memories contradict it."
 msgstr "More memories contradict it."
+
+#: src/settings/ai-spend.tsx
+msgid "More models spent less."
+msgstr "More models spent less."
 
 #: src/workflows/step-inspector.tsx
 msgid "More options"
@@ -16580,6 +16592,43 @@ msgstr "Mute"
 #: src/interview/guide.tsx
 msgid "Mute your microphone for a moment."
 msgstr "Mute your microphone for a moment."
+
+#: src/chat/composer.tsx
+#: src/routes/_shell.settings.personal-ai.tsx
+#: src/settings/ai-spend.tsx
+#: src/settings/personal-ai.tsx
+#: src/settings/sections.ts
+msgid "My AI"
+msgstr "My AI"
+
+#: src/settings/personal-ai.tsx
+msgid "My AI is disabled for your organization, so your chats are paused. To continue, select “Use Workspace AI” or delete your keys."
+msgstr "My AI is disabled for your organization, so your chats are paused. To continue, select “Use Workspace AI” or delete your keys."
+
+#: src/settings/personal-ai.tsx
+msgid "My AI is disabled for your organization. Contact Grasp support to enable it."
+msgstr "My AI is disabled for your organization. Contact Grasp support to enable it."
+
+#: src/chat/global-chat.tsx
+#: src/chat/no-provider-box.tsx
+msgid "My AI is unavailable. Check Settings › My AI."
+msgstr "My AI is unavailable. Check Settings › My AI."
+
+#: src/error-words.ts
+msgid "My AI is unavailable. Check your model or turn off My AI in Settings › My AI to use Workspace AI."
+msgstr "My AI is unavailable. Check your model or turn off My AI in Settings › My AI to use Workspace AI."
+
+#: src/settings/personal-ai.tsx
+msgid "My AI status"
+msgstr "My AI status"
+
+#: src/settings/ai-spend.tsx
+msgid "My AI this month"
+msgstr "My AI this month"
+
+#: src/settings/ai-spend.tsx
+msgid "My AI: {personalTotal}. Workspace AI: {workspaceTotal} so far this month."
+msgstr "My AI: {personalTotal}. Workspace AI: {workspaceTotal} so far this month."
 
 #: src/apps/apps-overview.tsx
 msgid "My apps"
@@ -19363,12 +19412,8 @@ msgstr "Orb"
 msgid "Organization"
 msgstr "Organization"
 
-#: src/chat/composer.tsx
 #: src/onboarding/ai-choice.tsx
-#: src/routes/_shell.settings.ai-providers.tsx
-#: src/routes/_shell.settings.billing.tsx
 #: src/settings/ai-providers.tsx
-#: src/settings/sections.ts
 msgid "Organization AI"
 msgstr "Organization AI"
 
@@ -19983,38 +20028,6 @@ msgstr "Personal"
 msgid "Personal — works only for you"
 msgstr "Personal — works only for you"
 
-#: src/chat/composer.tsx
-#: src/routes/_shell.settings.personal-ai.tsx
-#: src/settings/personal-ai.tsx
-#: src/settings/sections.ts
-msgid "Personal AI"
-msgstr "Personal AI"
-
-#: src/settings/personal-ai.tsx
-msgid "Personal AI is disabled for your organization, so your chats are paused. To continue, select “Use organization default” or delete your keys."
-msgstr "Personal AI is disabled for your organization, so your chats are paused. To continue, select “Use organization default” or delete your keys."
-
-#: src/settings/personal-ai.tsx
-msgid "Personal AI is disabled for your organization. Contact Grasp support to enable it."
-msgstr "Personal AI is disabled for your organization. Contact Grasp support to enable it."
-
-#: src/chat/global-chat.tsx
-#: src/chat/no-provider-box.tsx
-msgid "Personal AI is unavailable. Check Settings › Personal AI."
-msgstr "Personal AI is unavailable. Check Settings › Personal AI."
-
-#: src/error-words.ts
-msgid "Personal AI is unavailable. Check your model or turn off Personal AI in Settings to use your organization’s default."
-msgstr "Personal AI is unavailable. Check your model or turn off Personal AI in Settings to use your organization’s default."
-
-#: src/settings/personal-ai.tsx
-msgid "Personal AI providers"
-msgstr "Personal AI providers"
-
-#: src/settings/personal-ai.tsx
-msgid "Personal AI status"
-msgstr "Personal AI status"
-
 #: src/connections/connector-information.tsx
 msgid "Personal and company-wide"
 msgstr "Personal and company-wide"
@@ -20533,6 +20546,7 @@ msgid "Provider default"
 msgstr "Provider default"
 
 #: src/settings/ai-provider-list.tsx
+#: src/settings/personal-ai.tsx
 msgid "Providers"
 msgstr "Providers"
 
@@ -21842,8 +21856,8 @@ msgid "Replace key"
 msgstr "Replace key"
 
 #: src/activity/audit-words.ts
-msgid "Replaced a Personal AI key"
-msgstr "Replaced a Personal AI key"
+msgid "Replaced a My AI key"
+msgstr "Replaced a My AI key"
 
 #: src/activity/audit-words.ts
 msgid "Replaced a request for packages"
@@ -25074,6 +25088,7 @@ msgid "Speed"
 msgstr "Speed"
 
 #: src/routes/_shell.settings.ai-providers.tsx
+#: src/routes/_shell.settings.personal-ai.tsx
 #: src/settings/ai-spend.tsx
 msgid "Spend"
 msgstr "Spend"
@@ -28948,8 +28963,8 @@ msgid "This request changed since you opened it. Reload the page, then decide."
 msgstr "This request changed since you opened it. Reload the page, then decide."
 
 #: src/error-words.ts
-msgid "This request could exceed your organization’s monthly Grasp AI limit. Try again later or check Settings › Organization AI."
-msgstr "This request could exceed your organization’s monthly Grasp AI limit. Try again later or check Settings › Organization AI."
+msgid "This request could exceed your organization’s monthly Grasp AI limit. Try again later or check Settings › AI & spend."
+msgstr "This request could exceed your organization’s monthly Grasp AI limit. Try again later or check Settings › AI & spend."
 
 #: src/error-words.ts
 msgid "This request could exceed your organization’s monthly Grasp AI limit. Try again later."
@@ -30596,12 +30611,8 @@ msgid "Use its own files"
 msgstr "Use its own files"
 
 #: src/settings/personal-ai.tsx
-msgid "Use organization default"
-msgstr "Use organization default"
-
-#: src/settings/personal-ai.tsx
-msgid "Use Personal AI"
-msgstr "Use Personal AI"
+msgid "Use My AI"
+msgstr "Use My AI"
 
 #: src/workflows/test-draft.tsx
 msgid "Use recent inputs"
@@ -30642,6 +30653,10 @@ msgstr "Use this again"
 #: src/workflows/autosave.tsx
 msgid "Use what I typed"
 msgstr "Use what I typed"
+
+#: src/settings/personal-ai.tsx
+msgid "Use Workspace AI"
+msgstr "Use Workspace AI"
 
 #: src/interview/research.tsx
 msgid "Use your private link anytime to delete your interview. We keep no statistics if you do. Read our <0>privacy page</0>."
@@ -32215,6 +32230,14 @@ msgstr "Where we lose the most time"
 msgid "Where your documents live"
 msgstr "Where your documents live"
 
+#: src/settings/ai-spend.tsx
+msgid "Where your My AI spend went this month"
+msgstr "Where your My AI spend went this month"
+
+#: src/settings/ai-spend.tsx
+msgid "Where your Workspace AI spend went this month"
+msgstr "Where your Workspace AI spend went this month"
+
 #: src/settings/ai-provider-list.tsx
 msgid "Wherever your endpoint runs"
 msgstr "Wherever your endpoint runs"
@@ -32767,6 +32790,7 @@ msgstr "Workflow runs"
 #: src/routes/_shell.workflows.new.tsx
 #: src/routes/_shell.workflows.runs.tsx
 #: src/routes/decisions.$decision.tsx
+#: src/settings/ai-spend.tsx
 #: src/settings/stephen-settings.tsx
 #: src/settings/webhooks-header.tsx
 #: src/workflows/run-page.tsx
@@ -32865,6 +32889,15 @@ msgstr "Workspace"
 msgctxt "settings group"
 msgid "Workspace"
 msgstr "Workspace"
+
+#: src/chat/composer.tsx
+#: src/settings/ai-spend.tsx
+msgid "Workspace AI"
+msgstr "Workspace AI"
+
+#: src/settings/ai-spend.tsx
+msgid "Workspace AI this month"
+msgstr "Workspace AI this month"
 
 #: src/workflows/test-answers.tsx
 msgid "Would run live. Not called in this test."
@@ -33512,12 +33545,16 @@ msgid "Your AI provider is busy. Trying again in {time}."
 msgstr "Your AI provider is busy. Trying again in {time}."
 
 #: src/error-words.ts
-msgid "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › Organization AI."
-msgstr "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › Organization AI."
+msgid "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › AI & spend."
+msgstr "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › AI & spend."
 
 #: src/error-words.ts
 msgid "Your AI settings changed since Grasp started this answer. Finish or stop it, then send your message again."
 msgstr "Your AI settings changed since Grasp started this answer. Finish or stop it, then send your message again."
+
+#: src/settings/ai-spend.tsx
+msgid "Your AI spend so far this month, day by day"
+msgstr "Your AI spend so far this month, day by day"
 
 #: src/chat/brain-questions.tsx
 #: src/home/home-mail-compose.tsx
@@ -33607,8 +33644,8 @@ msgid "Your changes were only partly published. Publish again to finish."
 msgstr "Your changes were only partly published. Publish again to finish."
 
 #: src/settings/personal-ai.tsx
-msgid "Your chats use your organization’s default. The Brain, apps, workflows, and background tasks always use your organization’s AI."
-msgstr "Your chats use your organization’s default. The Brain, apps, workflows, and background tasks always use your organization’s AI."
+msgid "Your chats use Workspace AI. The Brain, apps, workflows, and background tasks always use Workspace AI."
+msgstr "Your chats use Workspace AI. The Brain, apps, workflows, and background tasks always use Workspace AI."
 
 #: src/home/home-card.tsx
 msgctxt "a mail that needs a decision"
@@ -33748,8 +33785,8 @@ msgid "Your conversations in chat apps"
 msgstr "Your conversations in chat apps"
 
 #: src/settings/personal-ai.tsx
-msgid "Your default model when Personal AI is active. You can switch between any of your connected models in chat."
-msgstr "Your default model when Personal AI is active. You can switch between any of your connected models in chat."
+msgid "Your default model when My AI is active. You can switch between My AI and Workspace AI in chat."
+msgstr "Your default model when My AI is active. You can switch between My AI and Workspace AI in chat."
 
 #: src/settings/directory-reads.tsx
 msgid "Your directory didn’t let Grasp list them, so nobody was suspended for an account deleted there. Connect the directory again with an admin account."
@@ -33855,6 +33892,10 @@ msgstr "Your message"
 msgid "Your microphone works."
 msgstr "Your microphone works."
 
+#: src/error-words.ts
+msgid "Your My AI account is out of credit. Add credit with your provider. Your organization’s key was not used."
+msgstr "Your My AI account is out of credit. Add credit with your provider. Your organization’s key was not used."
+
 #: ../research/client/enroll.tsx
 msgid "Your name"
 msgstr "Your name"
@@ -33905,10 +33946,6 @@ msgstr "Your own ways around things"
 msgid "Your own word"
 msgstr "Your own word"
 
-#: src/error-words.ts
-msgid "Your Personal AI account is out of credit. Add credit with your provider. Your organization’s key was not used."
-msgstr "Your Personal AI account is out of credit. Add credit with your provider. Your organization’s key was not used."
-
 #: ../research/client/interview.tsx
 msgid "Your privacy"
 msgstr "Your privacy"
@@ -33918,20 +33955,20 @@ msgid "Your private link stops working and your interview is deleted. Backups ma
 msgstr "Your private link stops working and your interview is deleted. Backups may keep a copy for up to 30 days."
 
 #: src/settings/personal-ai.tsx
-msgid "Your provider charges your own account for your chats. If Personal AI fails, your chats stop — Grasp won’t switch providers automatically."
-msgstr "Your provider charges your own account for your chats. If Personal AI fails, your chats stop — Grasp won’t switch providers automatically."
+msgid "Your provider charges your own account for your chats. If My AI fails, your chats stop — Grasp won’t switch providers automatically."
+msgstr "Your provider charges your own account for your chats. If My AI fails, your chats stop — Grasp won’t switch providers automatically."
 
 #: src/settings/personal-ai.tsx
-msgid "Your provider charges your own account for your chats. The Brain, apps, workflows, and background tasks still use your organization’s AI."
-msgstr "Your provider charges your own account for your chats. The Brain, apps, workflows, and background tasks still use your organization’s AI."
+msgid "Your provider charges your own account for your chats. The Brain, apps, workflows, and background tasks still use Workspace AI."
+msgstr "Your provider charges your own account for your chats. The Brain, apps, workflows, and background tasks still use Workspace AI."
 
 #: src/settings/ai-providers.tsx
 msgid "Your provider keys stay saved, so you can switch back at any time."
 msgstr "Your provider keys stay saved, so you can switch back at any time."
 
 #: src/error-words.ts
-msgid "Your provider refused your Personal AI key. Replace it in Settings › Personal AI. Your organization’s key was not used."
-msgstr "Your provider refused your Personal AI key. Replace it in Settings › Personal AI. Your organization’s key was not used."
+msgid "Your provider refused your My AI key. Replace it in Settings › My AI. Your organization’s key was not used."
+msgstr "Your provider refused your My AI key. Replace it in Settings › My AI. Your organization’s key was not used."
 
 #: src/chat/composer.tsx
 msgid "Your question"

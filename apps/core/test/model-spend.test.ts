@@ -751,4 +751,144 @@ describe("model spend", { timeout: 60_000 }, () => {
       more: false,
     });
   });
+
+  it("separates a member's personal and workspace spend while excluding platform features and other members", async () => {
+    const [ada, ben] = await Promise.all([
+      signedInApi(idp, "user"),
+      signedInApi(idp, "user"),
+    ]);
+    const month = new Date().toISOString().slice(0, "yyyy-mm".length);
+    const orgBefore = await monthSpend(env, month);
+    const createdAt = new Date(`${month}-01T12:00:00Z`);
+    const row = (
+      overrides: Partial<typeof modelUsage.$inferInsert> & {
+        credential: string;
+        cost: number;
+      }
+    ): typeof modelUsage.$inferInsert => ({
+      id: crypto.randomUUID(),
+      period: month,
+      personId: ada.userId,
+      triggerType: "person",
+      agentId: null,
+      workflowAppId: null,
+      workflowId: null,
+      runId: null,
+      bindingAppId: null,
+      bindingAlias: null,
+      model: anthropic,
+      purpose: "chat.turn",
+      feature: null,
+      inputTokens: 100,
+      outputTokens: 50,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      costNanos: null,
+      estimated: false,
+      createdAt,
+      ...overrides,
+    });
+
+    const db = drizzle(env.DB);
+    const seedRows = [
+      // Ada's personal keys (two priced models + one unpriced custom endpoint)
+      row({ credential: "personal", model: anthropic, cost: 4.5 }),
+      row({ credential: "personal", model: mistral, cost: 1.5 }),
+      row({
+        credential: "personal",
+        model: `openai-compatible/${crypto.randomUUID()}/llama`,
+        cost: 0,
+      }),
+      // Ada's Workspace AI usage: own org key + Grasp AI across chat, workflow, app, and other
+      row({ credential: "organization", purpose: "chat.turn", cost: 2 }),
+      row({
+        credential: "platform",
+        feature: "organization",
+        purpose: "chat.title",
+        cost: 0.5,
+      }),
+      row({
+        credential: "organization",
+        purpose: "workflow.step",
+        workflowId: "wf-1",
+        cost: 1.25,
+      }),
+      row({
+        credential: "organization",
+        purpose: "app.model",
+        bindingAppId: "app-1",
+        bindingAlias: "main",
+        cost: 0.75,
+      }),
+      row({
+        credential: "organization",
+        purpose: "home.brief",
+        cost: 0.25,
+      }),
+      // Platform-paid features for Ada: MUST be excluded from both My AI and AI & spend
+      row({
+        credential: "platform",
+        feature: "conversation",
+        purpose: "interview.voice",
+        cost: 9,
+      }),
+      row({
+        credential: "platform",
+        feature: "transcription",
+        purpose: "dictation",
+        cost: 3,
+      }),
+      // Ben's personal & workspace spend: MUST be excluded from Ada's personalAi.spend()
+      row({
+        personId: ben.userId,
+        credential: "personal",
+        cost: 20,
+      }),
+      row({
+        personId: ben.userId,
+        credential: "organization",
+        cost: 11,
+      }),
+    ];
+    for (const values of seedRows) {
+      // oxlint-disable-next-line no-await-in-loop -- D1 caps bound variables per statement at 100
+      await db.insert(modelUsage).values(values);
+    }
+
+    const adaSpend = await ada.api.personalAi.spend();
+    const orgSpend = await monthSpend(env, month);
+    expect({
+      personal: adaSpend.personal,
+      workspace: adaSpend.workspace,
+      dayTotals: {
+        personal: adaSpend.days.reduce(
+          (sum, { personal }) => sum + personal,
+          0
+        ),
+        workspace: adaSpend.days.reduce(
+          (sum, { workspace }) => sum + workspace,
+          0
+        ),
+      },
+      orgDelta: Math.round((orgSpend.total - orgBefore.total) * 100) / 100,
+    }).toStrictEqual({
+      personal: {
+        total: 6,
+        models: [
+          { model: anthropic, amount: 4.5 },
+          { model: mistral, amount: 1.5 },
+        ],
+        more: false,
+      },
+      workspace: {
+        total: 4.75,
+        chat: 2.5,
+        workflows: 1.25,
+        apps: 0.75,
+      },
+      dayTotals: { personal: 6, workspace: 4.75 },
+      // Org spend delta = Ada's workspace (4.75) + Ben's workspace (11); excludes personal keys & platform features
+      orgDelta: 15.75,
+    });
+  });
 });

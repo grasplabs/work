@@ -1,0 +1,1 @@
+CREATE INDEX `model_usage_person_idx` ON `model_usage` (`period`,`person_id`,`credential`);

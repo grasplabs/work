@@ -105,7 +105,7 @@ const settingsSections: readonly SettingsSection[] = [
   },
   {
     id: "personal-ai",
-    label: msg`Personal AI`,
+    label: msg`My AI`,
     href: "/settings/personal-ai",
     group: "account",
     icon: KeyIcon,
@@ -153,7 +153,7 @@ const settingsSections: readonly SettingsSection[] = [
   },
   {
     id: "ai-providers",
-    label: msg`Organization AI`,
+    label: msg`AI & spend`,
     href: "/settings/ai-providers",
     group: "workspace",
     icon: CableIcon,

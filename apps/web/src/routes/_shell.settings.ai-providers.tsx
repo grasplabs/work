@@ -20,7 +20,7 @@ const AiProvidersPage = () => {
   const { identity } = Route.useRouteContext();
   if (page.state !== "ready") {
     return (
-      <SettingsGroup title={t`Organization AI`}>
+      <SettingsGroup title={t`AI & spend`}>
         <NotLoadedState heading="h3" page={page} />
       </SettingsGroup>
     );
