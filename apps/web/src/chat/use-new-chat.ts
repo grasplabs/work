@@ -40,6 +40,15 @@ export const useNewChat = (
     offered?.efforts,
     undefined,
     {
+      ...(offered?.personalModels === undefined
+        ? {}
+        : { personalModels: offered.personalModels }),
+      ...(offered?.organizationModels === undefined
+        ? {}
+        : { organizationModels: offered.organizationModels }),
+      ...(offered?.endpointLabels === undefined
+        ? {}
+        : { endpointLabels: offered.endpointLabels }),
       onChat: (chatId, named) => {
         if (!alive.current) {
           return;

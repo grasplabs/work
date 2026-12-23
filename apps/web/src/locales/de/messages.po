@@ -1923,6 +1923,14 @@ msgstr "{share} der Fragen beantwortet · 30 Tage"
 msgid "{shown, plural, one {# connector shown} other {# connectors shown}}"
 msgstr "{shown, plural, one {# Konnektor angezeigt} other {# Konnektoren angezeigt}}"
 
+#: src/chat/composer.tsx
+msgid "{shown} (Organization AI)"
+msgstr "{shown} (KI der Organisation)"
+
+#: src/chat/composer.tsx
+msgid "{shown} (Personal AI)"
+msgstr "{shown} (Persönliche KI)"
+
 #: src/workflows/listed-count.tsx
 msgid "{shown} entries or more"
 msgstr "{shown} Einträge oder mehr"
@@ -19216,6 +19224,7 @@ msgstr "Oder zieh dich zurück: Nichts von dem, was du gesagt hast, wird ab jetz
 msgid "Organization"
 msgstr "Organisation"
 
+#: src/chat/composer.tsx
 #: src/onboarding/ai-choice.tsx
 #: src/routes/_shell.settings.ai-providers.tsx
 #: src/routes/_shell.settings.billing.tsx
@@ -19832,6 +19841,7 @@ msgstr "Persönlich — funktioniert nur für dich"
 msgid "Personal agents"
 msgstr "Persönliche Agenten"
 
+#: src/chat/composer.tsx
 #: src/routes/_shell.settings.personal-ai.tsx
 #: src/settings/personal-ai.tsx
 #: src/settings/sections.ts

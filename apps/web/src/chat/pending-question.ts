@@ -6,7 +6,7 @@ import type {
   ChatQueued,
   ChatStart,
 } from "@grasp-os/shared/chat";
-import { modelEfforts } from "@grasp-os/shared/models";
+import { chatQuestionCredentials, modelEfforts } from "@grasp-os/shared/models";
 import { chatSubjectSchema } from "@grasp-os/shared/subject";
 import { useSyncExternalStore } from "react";
 import { z } from "zod";
@@ -76,7 +76,7 @@ export interface PendingQuestion {
   /** What core was told beside its words: told the same when it is sent again. */
   told: Pick<
     ChatQuestion,
-    "model" | "effort" | "about" | "viewing" | "planMode"
+    "model" | "credential" | "effort" | "about" | "viewing" | "planMode"
   >;
   /**
    * All it was asked with, in the chat it went to (use-ask.ts
@@ -160,6 +160,7 @@ const storedSchema = z.object({
   key: z.string(),
   told: z.object({
     model: z.string(),
+    credential: z.enum(chatQuestionCredentials).optional(),
     effort: z.enum(modelEfforts).optional(),
     about: chatSubjectSchema.optional(),
     viewing: chatSubjectSchema.optional(),

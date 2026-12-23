@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import type { ChatQuestionCredential } from "@grasp-os/shared/models";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -10,7 +11,7 @@ import {
 } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { withSessionOn } from "../test-core.ts";
 import { Composer } from "./composer.tsx";
@@ -82,5 +83,80 @@ describe("the box's controls", () => {
       ["Add", "Build"],
       ["Model: GPT-5. Change model", "Dictate", "Send"],
     ]);
+  });
+
+  it("groups Personal AI and Organization AI models separately and reports the picked payer", async () => {
+    const picked: [string, ChatQuestionCredential | undefined][] = [];
+    const onModel = vi.fn<
+      (chosen: string, credential?: ChatQuestionCredential) => void
+    >((chosen, credential) => {
+      picked.push([chosen, credential]);
+    });
+    const shared = "anthropic/claude-sonnet-5-5";
+    const router = createRouter({
+      routeTree: createRootRoute({
+        component: () => (
+          <Composer
+            busy={false}
+            compact={false}
+            credential="personal"
+            model={shared}
+            models={[shared]}
+            onAttach={nothing}
+            onModel={onModel}
+            onSend={nothing}
+            onText={nothing}
+            organizationModels={[shared, "openai/gpt-5"]}
+            personalModels={[shared]}
+            plan={{ on: false, disabled: false, onToggle: nothing }}
+            text=""
+          />
+        ),
+      }),
+      history: createMemoryHistory(),
+      // SAFETY: the box reads nothing else of the connection.
+      context: { core: { withSession: withSessionOn({}) } },
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    onTestFinished(() => {
+      act(() => {
+        root.unmount();
+      });
+      host.remove();
+    });
+    await act(async () => {
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <RouterProvider router={router} />
+        </I18nProvider>
+      );
+      await router.load();
+    });
+    const trigger = host.querySelector(
+      'button[aria-label="Model: Sonnet 5.5 (Personal AI). Change model"]'
+    );
+    expect(trigger).toBeInstanceOf(HTMLButtonElement);
+    await act(async () => {
+      if (trigger instanceof HTMLButtonElement) {
+        trigger.click();
+      }
+      await Promise.resolve();
+    });
+    const items = [...document.body.querySelectorAll('[role="menuitemradio"]')];
+    expect(items.map((item) => item.textContent)).toStrictEqual([
+      "Sonnet 5.5",
+      "Sonnet 5.5",
+      "GPT-5",
+    ]);
+    const [, orgSonnet] = items;
+    await act(async () => {
+      if (orgSonnet instanceof HTMLElement) {
+        orgSonnet.click();
+      }
+      await Promise.resolve();
+    });
+    expect(picked).toStrictEqual([[shared, "organization"]]);
   });
 });

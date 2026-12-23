@@ -780,6 +780,11 @@ describe("AI providers", { timeout: 60_000 }, () => {
           model,
           ...featuredModels.anthropic.filter((entry) => entry !== model),
         ],
+        personalModels: [
+          model,
+          ...featuredModels.anthropic.filter((entry) => entry !== model),
+        ],
+        organizationModels: [openaiCase.model],
       },
       organization: { models: [openaiCase.model] },
       other: { models: [openaiCase.model] },
@@ -827,6 +832,102 @@ describe("AI providers", { timeout: 60_000 }, () => {
     expect(
       Object.fromEntries(used.map((row) => [row.purpose, row.model]))
     ).toStrictEqual({ [analysisPurpose]: model, "chat.turn": model });
+  });
+
+  it("routes explicit personal and organization credentials strictly even for the same model and exposes endpoint labels", async () => {
+    const organization = await connected(openaiCase);
+    const { admin: by } = await admin();
+    const orgEndpoint = await by.api.aiProviders.add({
+      provider: "openai-compatible",
+      label: "Acme Gateway",
+      baseUrl: compatibleCase.baseUrl ?? "",
+      key: newKey(),
+    });
+    const orgCustomModel = compatibleModelRef(orgEndpoint.id, "llama-3.3-70b");
+    await by.api.aiProviders.setModels({
+      defaultModel: openaiCase.model,
+      fallbacks: [orgCustomModel],
+    });
+    await adminCommands().setAiAccess("personal", true);
+    const personal = newKey();
+    await by.api.personalAi.add({ provider: "openai", key: personal });
+    await by.api.personalAi.setChoice({
+      enabled: true,
+      defaultModel: openaiCase.model,
+    });
+
+    const offered = await by.api.chats.offered();
+    expect(offered).toMatchObject({
+      personalModels: [
+        openaiCase.model,
+        ...featuredModels.openai.filter((entry) => entry !== openaiCase.model),
+      ],
+      organizationModels: [openaiCase.model, orgCustomModel],
+      endpointLabels: { [orgEndpoint.id]: "Acme Gateway" },
+    });
+
+    const mine = workspace(env, personalWorkspaceId(by.userId));
+    const chat = await startedChat(by, "Mixed payer");
+    await plan(organization, [
+      answered(openaiCase.api, nothingToRecall),
+      answered(openaiCase.api, "Organization answer."),
+    ]);
+    await plan(personal, [
+      answered(openaiCase.api, nothingToRecall),
+      answered(openaiCase.api, "Personal answer."),
+    ]);
+
+    const orgTurn = await askSteadily(mine, chat.id, {
+      text: "Ask org.",
+      model: openaiCase.model,
+      credential: "organization",
+    });
+    const personalSentBefore = await carrying(personal);
+    const personalBefore = personalSentBefore.length;
+    const personalTurn = await askSteadily(mine, chat.id, {
+      text: "Ask personal.",
+      model: openaiCase.model,
+      credential: "personal",
+    });
+    const orgSentAfter = await carrying(organization);
+    const personalSentAfter = await carrying(personal);
+    const orgAfter = orgSentAfter.length;
+    const personalAfter = personalSentAfter.length;
+    expect({
+      orgAnswer: orgTurn.answer,
+      personalAnswer: personalTurn.answer,
+      personalBefore,
+      orgAfter,
+      personalAfter,
+    }).toStrictEqual({
+      orgAnswer: "Organization answer.",
+      personalAnswer: "Personal answer.",
+      personalBefore: 0,
+      orgAfter: 2,
+      personalAfter: 2,
+    });
+
+    // Revoked personal AI must still refuse explicit organization bypass until turned off.
+    await adminCommands().setAiAccess("personal", false);
+    const revokedBypass = await outcome(
+      by.api.chats.send(chat.id, {
+        text: "Bypass?",
+        model: openaiCase.model,
+        credential: "organization",
+      })
+    );
+    await by.api.personalAi.setChoice({ enabled: false, defaultModel: null });
+    const personalWhileOff = await outcome(
+      by.api.chats.send(chat.id, {
+        text: "Personal while off?",
+        model: openaiCase.model,
+        credential: "personal",
+      })
+    );
+    expect({ revokedBypass, personalWhileOff }).toStrictEqual({
+      revokedBypass: "model.personal_unavailable",
+      personalWhileOff: "model.personal_unavailable",
+    });
   });
 
   it("asks a router at a person's own endpoint, below its path, and takes the answer of whichever model it picked", async () => {

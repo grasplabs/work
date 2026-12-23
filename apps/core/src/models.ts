@@ -55,6 +55,7 @@ import {
   modelPurposeMaxLength,
 } from "@grasp-os/shared/models";
 import type {
+  ChatQuestionCredential,
   ModelEffort,
   ModelEfforts,
   ModelErrorCode,
@@ -310,7 +311,27 @@ export interface ModelsNow {
    * still has connected: none until it connected one and chose.
    */
   models: string[];
+  personalModels?: string[];
+  organizationModels?: string[];
+  endpointLabels?: Record<string, string>;
+  personalAvailable?: true;
+  personalUnavailable?: true;
 }
+
+const endpointLabelsOf = (
+  routes: readonly Pick<
+    AiProviderRoutes["organization"][number],
+    "id" | "provider" | "label"
+  >[]
+): Record<string, string> => {
+  const labels: Record<string, string> = {};
+  for (const route of routes) {
+    if (route.provider === "openai-compatible" && route.label !== null) {
+      labels[route.id] = route.label;
+    }
+  }
+  return labels;
+};
 
 /**
  * The models the organization's calls may use now, for whatever picks one
@@ -318,11 +339,23 @@ export interface ModelsNow {
  */
 export const modelSettings = async (env: Env): Promise<ModelsNow> => {
   const { routes, choice, source, grasp } = await routedBy(env);
-  return { models: usableModels(routes, choice, source, grasp) };
+  const endpointLabels = endpointLabelsOf(routes.organization);
+  return {
+    models: usableModels(routes, choice, source, grasp),
+    ...(Object.keys(endpointLabels).length > 0 ? { endpointLabels } : {}),
+  };
 };
 
-/** A chat can use the enabled personal models alone, or the organization's list. */
-export const chatModelSettings = async (env: Env, userId: string) => {
+/**
+ * A private web chat's offered models: when Personal AI is active, offers
+ * both the person's personal models (default first) and any usable
+ * organization models so the chat picker can group them clearly; when
+ * Personal AI is off, offers the organization's models alone.
+ */
+export const chatModelSettings = async (
+  env: Env,
+  userId: string
+): Promise<ModelsNow> => {
   const { routes, choice, source, grasp, access } = await routedBy(env);
   const { active, available, invalid } = await personalChatChoice(
     env,
@@ -332,11 +365,25 @@ export const chatModelSettings = async (env: Env, userId: string) => {
   if (invalid === true) {
     return { models: [], personalAvailable: true, personalUnavailable: true };
   }
+  const organizationModels = usableModels(routes, choice, source, grasp);
+  const endpointLabels = endpointLabelsOf([
+    ...routes.organization,
+    ...(active?.keys ?? []),
+  ]);
+  const labelsField =
+    Object.keys(endpointLabels).length > 0 ? { endpointLabels } : {};
+  if (active === undefined) {
+    return {
+      models: organizationModels,
+      ...labelsField,
+      ...(available ? { personalAvailable: true } : {}),
+    };
+  }
   return {
-    models:
-      active === undefined
-        ? usableModels(routes, choice, source, grasp)
-        : active.models,
+    models: active.models,
+    personalModels: active.models,
+    ...(organizationModels.length > 0 ? { organizationModels } : {}),
+    ...labelsField,
     ...(available ? { personalAvailable: true } : {}),
   };
 };
@@ -2067,7 +2114,12 @@ type ProviderTestTarget =
   | { credential: "personal"; userId: string; keyId: string };
 
 type Via =
-  | { kind: "chosen"; chatUserId?: string; expectedKey?: ModelCredential }
+  | {
+      kind: "chosen";
+      chatUserId?: string;
+      preferredCredential?: ChatQuestionCredential;
+      expectedKey?: ModelCredential;
+    }
   | ({ kind: "test" } & ProviderTestTarget)
   | { kind: "opportunityMap" }
   | {
@@ -2288,6 +2340,10 @@ const mapRoutingOf = async (
   };
 };
 
+const requiresPersonalKey = (via: Extract<Via, { kind: "chosen" }>): boolean =>
+  via.expectedKey?.credential === "personal" ||
+  via.preferredCredential === "personal";
+
 /** No personal selection means use the organization. A broken or changed
  * selection must fail without trying another provider or key. */
 const personalRouting = async (
@@ -2342,10 +2398,7 @@ const personalRouting = async (
   }
   const userId = via.chatUserId;
   const { active, invalid } = await personalChatChoice(env, userId, access);
-  if (
-    invalid === true ||
-    (active === undefined && via.expectedKey?.credential === "personal")
-  ) {
+  if (invalid === true || (active === undefined && requiresPersonalKey(via))) {
     if (asked.model === undefined) {
       throw modelErrors.create("model.personal_unavailable");
     }
@@ -2355,7 +2408,7 @@ const personalRouting = async (
       { code: "model.personal_unavailable" }
     );
   }
-  if (active === undefined) {
+  if (active === undefined || via.preferredCredential === "organization") {
     return null;
   }
   const call = { ...asked, model: asked.model ?? active.defaultModel };
@@ -4649,18 +4702,25 @@ export const models = (env: Env) => ({
    */
   chatPayer: async (
     scope: Omit<AgentScope, "runId">,
-    model?: string
+    model?: string,
+    credential?: ChatQuestionCredential
   ): Promise<ModelCredential | undefined> => {
     if (!isPrivateWebChat(scope)) {
+      if (credential === "personal") {
+        throw modelErrors.create("model.personal_unavailable");
+      }
       return undefined;
     }
     const { access, source } = await readAiSettings(env);
     const { personId: userId } = scope;
     const { active, invalid } = await personalChatChoice(env, userId, access);
-    if (invalid === true) {
+    if (
+      invalid === true ||
+      (active === undefined && credential === "personal")
+    ) {
       throw modelErrors.create("model.personal_unavailable");
     }
-    if (active === undefined) {
+    if (active === undefined || credential === "organization") {
       return { credential: source === "grasp" ? "platform" : "organization" };
     }
     // Prefer the key serving `model` when the person still has it; otherwise
@@ -4684,7 +4744,12 @@ export const models = (env: Env) => ({
     {
       model,
       effort,
-    }: { model: string | undefined; effort?: ModelEffort | undefined },
+      credential,
+    }: {
+      model: string | undefined;
+      effort?: ModelEffort | undefined;
+      credential?: ChatQuestionCredential | undefined;
+    },
     provenance: string[],
     by: { staff: boolean } | { key: ModelCredential }
   ): Promise<AdmittedSession> => {
@@ -4692,6 +4757,9 @@ export const models = (env: Env) => ({
     const own =
       isPrivateWebChat(scope) &&
       ("staff" in by ? !by.staff : by.key.credential === "personal");
+    if (credential === "personal" && !own) {
+      throw modelErrors.create("model.personal_unavailable");
+    }
     return await admitSession(
       env,
       {
@@ -4705,6 +4773,9 @@ export const models = (env: Env) => ({
       {
         kind: "chosen",
         ...(own ? { chatUserId: scope.personId } : {}),
+        ...(credential === undefined
+          ? {}
+          : { preferredCredential: credential }),
         ...("key" in by ? { expectedKey: by.key } : {}),
       }
     );

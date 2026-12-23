@@ -367,6 +367,67 @@ describe("a question sent while the agent answers", slow, () => {
     }
   });
 
+  it("refuses queueing a question whose explicit credential differs from the active turn's payer", async () => {
+    const ann = await signedInApi(idp, "user");
+    const personalPause = pausedReply(says("Personal."), 2);
+    const orgPause = pausedReply(says("Organization."), 2);
+    const key = `test-personal-${crypto.randomUUID()}`;
+    const replies = [personalPause.reply, orgPause.reply];
+    await answeringProvider(() => replies.shift(), {
+      models: [model],
+      platformKeys: [key],
+    });
+    await choosesOwnKey(ann, model, key);
+    const chat = await startedChat(ann, "Payer switch");
+    const tab = await follow(ann, chat.id);
+    try {
+      await ann.api.chats.send(chat.id, {
+        text: "First personal?",
+        model,
+        credential: "personal",
+      });
+      await personalPause.reached;
+      const orgQueuedDuringPersonal = await outcome(
+        ann.api.chats.send(chat.id, {
+          text: "Switch to org?",
+          model,
+          credential: "organization",
+        })
+      );
+      personalPause.release();
+      await settled(tab);
+
+      await ann.api.chats.send(chat.id, {
+        text: "First org?",
+        model,
+        credential: "organization",
+      });
+      await orgPause.reached;
+      const personalQueuedDuringOrg = await outcome(
+        ann.api.chats.send(chat.id, {
+          text: "Switch to personal?",
+          model,
+          credential: "personal",
+        })
+      );
+      orgPause.release();
+      await settled(tab);
+
+      expect({
+        orgQueuedDuringPersonal,
+        personalQueuedDuringOrg,
+        everQueued: tab.everQueued(),
+      }).toStrictEqual({
+        orgQueuedDuringPersonal: "agent.payer_changed",
+        personalQueuedDuringOrg: "agent.payer_changed",
+        everQueued: [],
+      });
+    } finally {
+      personalPause.release();
+      orgPause.release();
+    }
+  });
+
   it("notes each question answered on its person's own key for their Brain, the queued one too", async () => {
     const ann = await signedInApi(idp, "user");
     const first = pausedReply(says("Paris."), 2);

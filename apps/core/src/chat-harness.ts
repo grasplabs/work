@@ -64,6 +64,7 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import type {
+  ChatQuestionCredential,
   ModelEffort,
   ModelErrorCode,
   ModelWait,
@@ -491,6 +492,10 @@ export interface QueuedQuestion {
   viewing?: ChatSubject;
   /** The key its page sent it with, kept as its turn's own question's is. */
   key?: string;
+  /** Model named by the queued question, used to detect personal-provider switches. */
+  model?: string;
+  /** Explicit payer chosen for the queued question, so payer changes never join an active turn. */
+  credential?: ChatQuestionCredential;
 }
 
 const context = BACKGROUND_CONTEXT;
@@ -3823,7 +3828,11 @@ export class ChatHarness {
     // same model. Within a time, as the turn's end waits for it.
     const payer = await withinTime(
       async () =>
-        await models(this.#env).chatPayer(open.scope, open.question.model),
+        await models(this.#env).chatPayer(
+          open.scope,
+          question.model ?? open.question.model,
+          question.credential
+        ),
       payerReadMs
     );
     if (payer !== undefined && !sameCredential(payer, open.modelKey)) {

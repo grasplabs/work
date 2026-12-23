@@ -114,7 +114,7 @@ const askedSchema = lazy(() =>
 
 /** The model a continue goes on with, or a question is asked again with, as the page sends it (`ChatsApi.continueTurn`, `askAgain`). */
 const continuedSchema = lazy(() =>
-  questionSchema.pick({ model: true, effort: true })
+  questionSchema.pick({ model: true, effort: true, credential: true })
 );
 
 /** The mode a page puts a chat in (`ChatsApi.setMode`). */
@@ -122,7 +122,7 @@ const modeSchema = z.enum(chatModes);
 
 /** Approve as the page sends it (`ChatPlanApproval`). */
 const approvalSchema = lazy(() =>
-  questionSchema.pick({ text: true, effort: true }).extend({
+  questionSchema.pick({ text: true, effort: true, credential: true }).extend({
     model: questionSchema.shape.model.unwrap(),
     plan: z.string().min(1).max(256),
     revision: z.int().nonnegative(),
@@ -131,7 +131,7 @@ const approvalSchema = lazy(() =>
 
 /** Build it as the page sends it (`ChatBuild`). */
 const buildSchema = lazy(() =>
-  questionSchema.pick({ text: true, effort: true }).extend({
+  questionSchema.pick({ text: true, effort: true, credential: true }).extend({
     model: questionSchema.shape.model.unwrap(),
     plan: z.string().min(1).max(256),
   })
@@ -496,10 +496,16 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
         scope === "organization" || person.staff
           ? await modelSettings(this.#env)
           : await chatModelSettings(this.#env, person.userId);
+      const allModels = [
+        ...new Set([
+          ...settings.models,
+          ...(settings.organizationModels ?? []),
+        ]),
+      ];
       return {
         ...settings,
         efforts: Object.fromEntries(
-          settings.models.map((model) => [model, modelEffortsOf(model)])
+          allModels.map((model) => [model, modelEffortsOf(model)])
         ),
       };
     });
@@ -1169,11 +1175,11 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
 
   async continueTurn(
     chatId: string,
-    model: Pick<ChatQuestion, "model" | "effort">
+    model: Pick<ChatQuestion, "model" | "effort" | "credential">
   ): Promise<void> {
     await withPerson(this.#check, async (person) => {
-      // Its model and effort only: whatever else the page passed goes no
-      // further.
+      // Its model, effort and explicit payer only: whatever else the page
+      // passed goes no further.
       const parsed = continuedSchema().safeParse(model);
       if (!parsed.success) {
         throw agentErrors.create("agent.invalid_request");
@@ -1188,7 +1194,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
 
   async askAgain(
     chatId: string,
-    model: Pick<ChatQuestion, "model" | "effort">
+    model: Pick<ChatQuestion, "model" | "effort" | "credential">
   ): Promise<void> {
     await withPerson(this.#check, async (person) => {
       const parsed = continuedSchema().safeParse(model);

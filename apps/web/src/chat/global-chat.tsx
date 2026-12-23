@@ -554,6 +554,26 @@ const placedAt = (
   kept: boolean
 ): ChatPlacement => (kept ? (placementOn(presence, left) ?? left) : left);
 
+const offeredAskOptions = (
+  offered:
+    | {
+        personalModels?: readonly string[];
+        organizationModels?: readonly string[];
+        endpointLabels?: Readonly<Record<string, string>>;
+      }
+    | undefined
+) => ({
+  ...(offered?.personalModels === undefined
+    ? {}
+    : { personalModels: offered.personalModels }),
+  ...(offered?.organizationModels === undefined
+    ? {}
+    : { organizationModels: offered.organizationModels }),
+  ...(offered?.endpointLabels === undefined
+    ? {}
+    : { endpointLabels: offered.endpointLabels }),
+});
+
 const useGlobalChatValue = () => {
   const { t } = useLingui();
   const page = useShownPage();
@@ -581,13 +601,10 @@ const useGlobalChatValue = () => {
   // Plan mode, in an App's chat alone (app-plan.ts).
   const planNow = usePlanNow(slot, about, chatId, view);
   const viewing = viewingOf(slot, page, useTellsViewing(), view);
-  const asking = useAsk(
-    chatId,
-    offered?.models,
-    offered?.efforts,
-    slot,
-    askOptions(make, about, viewing, planNow)
-  );
+  const asking = useAsk(chatId, offered?.models, offered?.efforts, slot, {
+    ...askOptions(make, about, viewing, planNow),
+    ...offeredAskOptions(offered),
+  });
   const { composer, ask, box, sendNow, continueTurn, askAgain } = asking;
   const askThere = useAskAbout({
     slot,

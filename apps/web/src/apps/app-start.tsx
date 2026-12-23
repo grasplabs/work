@@ -26,7 +26,18 @@ export const AppStart = ({ app }: { app: string }) => {
     chat.offered?.models,
     chat.offered?.efforts,
     slot,
-    { subject: { kind: "app", id: app } }
+    {
+      subject: { kind: "app", id: app },
+      ...(chat.offered?.personalModels === undefined
+        ? {}
+        : { personalModels: chat.offered.personalModels }),
+      ...(chat.offered?.organizationModels === undefined
+        ? {}
+        : { organizationModels: chat.offered.organizationModels }),
+      ...(chat.offered?.endpointLabels === undefined
+        ? {}
+        : { endpointLabels: chat.offered.endpointLabels }),
+    }
   );
   return (
     <ItemStart

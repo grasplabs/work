@@ -5,7 +5,10 @@
  * release.
  */
 import type { ChatFileType, ChatPictureType } from "@grasp-os/shared/chat";
-import type { ModelEffort } from "@grasp-os/shared/models";
+import type {
+  ChatQuestionCredential,
+  ModelEffort,
+} from "@grasp-os/shared/models";
 import { chatSubjectKinds, subjectKinds } from "@grasp-os/shared/subject";
 import { sql } from "drizzle-orm";
 import {
@@ -26,6 +29,7 @@ export interface PlanQuestion {
   text: string;
   model: string;
   effort?: ModelEffort | undefined;
+  credential?: ChatQuestionCredential | undefined;
 }
 
 /**

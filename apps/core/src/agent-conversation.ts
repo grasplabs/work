@@ -3042,7 +3042,7 @@ export class AgentConversation {
   async continueTurn(
     chat: TurnChat,
     listed: TurnListed,
-    model: Pick<Question, "model" | "effort">,
+    model: Pick<Question, "model" | "effort" | "credential">,
     ended: TurnEnded
   ): Promise<void> {
     const last = await this.transcript.lastQuestion();
@@ -3071,7 +3071,7 @@ export class AgentConversation {
   async askAgain(
     chat: TurnChat,
     listed: TurnListed,
-    model: Pick<Question, "model" | "effort">,
+    model: Pick<Question, "model" | "effort" | "credential">,
     ended: TurnEnded
   ): Promise<void> {
     const last = await this.transcript.lastQuestion();
@@ -3215,7 +3215,14 @@ export class AgentConversation {
     if (!parsed.success) {
       throw agentErrors.create("agent.invalid_question");
     }
-    const { text, files = [], viewing, mentions } = parsed.data;
+    const {
+      text,
+      model,
+      credential,
+      files = [],
+      viewing,
+      mentions,
+    } = parsed.data;
     if (!(await live.underWay)) {
       return false;
     }
@@ -3232,6 +3239,8 @@ export class AgentConversation {
     const queued = await this.queueQuestion(live.id, {
       id,
       ...(key === undefined ? {} : { key }),
+      ...(model === undefined ? {} : { model }),
+      ...(credential === undefined ? {} : { credential }),
       text,
       files: carried,
       ...(subject === undefined ? {} : { subject }),
@@ -3700,7 +3709,11 @@ export class AgentConversation {
       // nothing of its context is read.
       const admitting = models(this.#env).admitChat(
         scope,
-        { model: parsed.data.model, effort },
+        {
+          model: parsed.data.model,
+          effort,
+          credential: parsed.data.credential,
+        },
         this.runs.sources(),
         member
       );

@@ -14,7 +14,11 @@ import type {
   ChatPlanStanding,
   ChatStart,
 } from "@grasp-os/shared/chat";
-import type { ModelEffort, ModelEfforts } from "@grasp-os/shared/models";
+import type {
+  ChatQuestionCredential,
+  ModelEffort,
+  ModelEfforts,
+} from "@grasp-os/shared/models";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { announce } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
@@ -248,6 +252,10 @@ export interface AskOptions {
    * (app-plan.ts).
    */
   planMode?: boolean;
+  /** Separate Personal and Organization lists when Personal AI is active alongside org models. */
+  personalModels?: readonly string[];
+  organizationModels?: readonly string[];
+  endpointLabels?: Readonly<Record<string, string>>;
 }
 
 /** A question the page offers, which starts a chat of its own. */
@@ -304,6 +312,7 @@ export const askedWith = (asked: {
   question: string;
   chatId: string | undefined;
   model: string | undefined;
+  credential?: ChatQuestionCredential | undefined;
   effort: string | undefined;
   files: readonly string[];
   mentions: readonly unknown[];
@@ -439,6 +448,26 @@ const waitingForQuestion = (
   otherOnItsWay: boolean
 ): boolean => otherOnItsWay || (here?.state === "sent" && !here.queues);
 
+const optionalOfferedFields = ({
+  personalModels,
+  organizationModels,
+  endpointLabels,
+  credential,
+}: {
+  personalModels: readonly string[] | undefined;
+  organizationModels: readonly string[] | undefined;
+  endpointLabels: Readonly<Record<string, string>> | undefined;
+  credential: ChatQuestionCredential | undefined;
+}) => ({
+  ...(personalModels === undefined ? {} : { personalModels }),
+  ...(organizationModels === undefined ? {} : { organizationModels }),
+  ...(endpointLabels === undefined ? {} : { endpointLabels }),
+  ...(credential === undefined ? {} : { credential }),
+});
+
+const optionalCredential = (credential: ChatQuestionCredential | undefined) =>
+  credential === undefined ? {} : { credential };
+
 /**
  * What the box to ask in needs: the text, model and effort, and asking in
  * `chatId`, or in a new chat named after the question.
@@ -451,7 +480,16 @@ export const useAsk = (
   efforts: Readonly<Record<string, ModelEfforts>> = noModelEfforts,
   /** Which of the tab's open chats a new chat becomes. */
   slot: ChatSlot = "chat",
-  { onChat, subject, viewing, make, planMode = false }: AskOptions = noOptions
+  {
+    onChat,
+    subject,
+    viewing,
+    make,
+    planMode = false,
+    personalModels,
+    organizationModels,
+    endpointLabels,
+  }: AskOptions = noOptions
 ) => {
   const { t } = useLingui();
   const { identity } = useRouteContext({ from: "/_shell" });
@@ -533,8 +571,13 @@ export const useAsk = (
   const [choice, setChoice] = useState<ModelChoice>(() =>
     readChoice(identity.userId)
   );
-  const shown = resolveChoice(models ?? [], efforts, choice);
-  const { model, effort } = shown;
+  const shown = resolveChoice(models ?? [], efforts, choice, {
+    ...(personalModels === undefined ? {} : { personal: personalModels }),
+    ...(organizationModels === undefined
+      ? {}
+      : { organization: organizationModels }),
+  });
+  const { model, credential, effort } = shown;
   // What a question names to core: an effort only where the person chose
   // it; at the model's default, none, which core applies itself and
   // lowers for a chat's first question that only greets.
@@ -792,6 +835,7 @@ export const useAsk = (
         question,
         chatId: at,
         model,
+        credential,
         effort: asksEffort,
         files: carried.map(({ id }) => id),
         mentions: named,
@@ -826,6 +870,7 @@ export const useAsk = (
       key,
       told: {
         model,
+        ...optionalCredential(credential),
         ...(asksEffort === undefined ? {} : { effort: asksEffort }),
         ...saidOf({ subject, viewing }, view, start),
         ...(planned ? { planMode: true } : {}),
@@ -964,6 +1009,7 @@ export const useAsk = (
     await run(async (session) => {
       await session.chats.continueTurn(id, {
         model,
+        ...optionalCredential(credential),
         ...(asksEffort === undefined ? {} : { effort: asksEffort }),
       });
     });
@@ -999,6 +1045,7 @@ export const useAsk = (
           revision,
           text: said,
           model,
+          ...optionalCredential(credential),
           ...(asksEffort === undefined ? {} : { effort: asksEffort }),
         });
         return true;
@@ -1028,6 +1075,7 @@ export const useAsk = (
     sending.current = true;
     const by = {
       model,
+      ...optionalCredential(credential),
       ...(asksEffort === undefined ? {} : { effort: asksEffort }),
     };
     await run(async (session) => {
@@ -1069,13 +1117,27 @@ export const useAsk = (
       },
       models,
       model,
-      onModel: (chosen: string) => {
-        choose(switchModel(efforts, shown, chosen));
+      ...optionalOfferedFields({
+        personalModels,
+        organizationModels,
+        endpointLabels,
+        credential,
+      }),
+      onModel: (chosen: string, chosenCredential?: ChatQuestionCredential) => {
+        choose(switchModel(efforts, shown, chosen, chosenCredential));
       },
       efforts,
       effort,
-      onEffort: (chosenModel: string, chosen: ModelEffort) => {
-        choose({ model: chosenModel, effort: chosen });
+      onEffort: (
+        chosenModel: string,
+        chosen: ModelEffort,
+        chosenCredential?: ChatQuestionCredential
+      ) => {
+        choose({
+          model: chosenModel,
+          ...optionalCredential(chosenCredential),
+          effort: chosen,
+        });
       },
       busy: busy || waitingForQuestion(here, otherOnItsWay),
       failure: fileProblem ?? failure ?? returnedWhy,
