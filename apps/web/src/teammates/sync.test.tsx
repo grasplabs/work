@@ -1,5 +1,11 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import {
@@ -11,12 +17,14 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { useReadAgain } from "./sync.ts";
+import { tabOn } from "../test-core.ts";
+import { usePageInStep, useReadAgain, writingMs } from "./sync.ts";
 
 // What is shown of teammates' work, read again. What could go wrong: how
 // often it is read changes with what a read answers, and that alone reads
 // it once more; or an answer about what was shown before comes in after
-// what is shown now, and stands in its place.
+// what is shown now, and stands in its place; or a page nothing is being
+// written on asks core again and again.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -36,7 +44,7 @@ const Shown = ({ of, everyMs }: { of: string; everyMs: number }) => {
       });
       await promise;
     },
-    everyMs,
+    { everyMs },
     of
   );
   return null;
@@ -50,7 +58,23 @@ const pass = async (ms: number) => {
   });
 };
 
+const Page = () => {
+  const [writing, setWriting] = useState(true);
+  usePageInStep(writing);
+  return (
+    <button
+      onClick={() => {
+        setWriting(false);
+      }}
+      type="button"
+    >
+      Written
+    </button>
+  );
+};
+
 describe("reading teammates' work again", () => {
+  let host: HTMLElement;
   let root: Root;
   /** Shows `of`, and lets what follows from that begin. */
   const show = async (of: string, everyMs: number) => {
@@ -62,12 +86,16 @@ describe("reading teammates' work again", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
-    root = createRoot(document.createElement("div"));
+    // On the page, as React hears clicks there.
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
   });
   afterEach(() => {
     act(() => {
       root.unmount();
     });
+    host.remove();
     reads.length = 0;
     vi.useRealTimers();
   });
@@ -94,5 +122,46 @@ describe("reading teammates' work again", () => {
     reads[1]?.answer();
     await pass(15_000);
     expect(asked()).toStrictEqual(["draft-1", "draft-2", "draft-2"]);
+  });
+
+  it("reads a page again every so often only while something on it is being written, else as the person comes back after a while", async () => {
+    let loads = 0;
+    const router = createRouter({
+      routeTree: createRootRoute({
+        component: Page,
+        loader: () => {
+          loads += 1;
+          return loads;
+        },
+      }),
+      context: { core: tabOn({}) },
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    await act(async () => {
+      root.render(<RouterProvider router={router} />);
+      await router.load();
+    });
+    const loadsOver = async (ms: number, comesBack = false) => {
+      const before = loads;
+      await pass(ms);
+      if (comesBack) {
+        window.dispatchEvent(new Event("focus"));
+        window.dispatchEvent(new Event("online"));
+        await pass(0);
+      }
+      return loads - before;
+    };
+    await expect(loadsOver(2 * writingMs)).resolves.toBe(2);
+
+    act(() => {
+      host.querySelector("button")?.click();
+    });
+    await expect(loadsOver(10 * 60_000)).resolves.toBe(0);
+    const returns = [
+      await loadsOver(0, true),
+      await loadsOver(14_999, true),
+      await loadsOver(1, true),
+    ];
+    expect(returns).toStrictEqual([1, 0, 1]);
   });
 });

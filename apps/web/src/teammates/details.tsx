@@ -1,5 +1,10 @@
 import { connectionIdSchema } from "@grasp-os/shared/ids";
-import type { Input, Profile, TeammatesApi } from "@grasp-os/shared/teammates";
+import type {
+  Input,
+  List,
+  Profile,
+  TeammatesApi,
+} from "@grasp-os/shared/teammates";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -29,14 +34,16 @@ import { Textarea } from "@grasp-os/ui/components/textarea";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { readWithin } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
+import { codeOf } from "../error-words.ts";
 import { PagePanel, PagePanelHeader } from "../frame/page-panel.tsx";
+import { LoadingLines } from "../frame/page-states.tsx";
 import { mailTime } from "../home/home-mail-words.ts";
 import { isAddress } from "../home/home-recipients.ts";
 import { useCoreAction } from "../use-core-action.ts";
@@ -62,6 +69,7 @@ import type { Whom } from "./whom.ts";
 // What is behind a teammate, in the page's own panel: who looks after it,
 // how it works, whose calendars it looks in, how it looks, and its end.
 // Each part stands only for whoever may use it, as core says in `rights`.
+// What only the panel shows, it reads itself, and only while it is open.
 
 const styles = stylex.create({
   box: { gap: space["3"], padding: space["4"] },
@@ -77,7 +85,56 @@ const styles = stylex.create({
 
 /** The pages of how it works, the newest first. */
 type Book = Awaited<ReturnType<TeammatesApi["playbook"]>>["items"][number];
-export type Books = Listed<Book>;
+type Books = Listed<Book>;
+
+/** Nobody to choose from: while they are read, and for someone who chooses nobody. */
+const nobody: Listed<Person> = { items: [], next: null };
+
+/**
+ * A list the panel shows, read as it opens on `teammate` and again as
+ * things change; none until then. What was read stays through a read that
+ * fails; one that never was is `unread`.
+ */
+const useListed = <T,>(
+  { teammateId, generation }: Profile,
+  open: boolean,
+  load: (api: TeammatesApi) => Promise<List<T>>
+): Listed<T> | undefined => {
+  const core = useCore();
+  const router = useRouter();
+  const [list, setList] = useState<Listed<T>>();
+  useReadAgain(
+    async (signal) => {
+      if (!open) {
+        return;
+      }
+      try {
+        const read = await readWithin(
+          core,
+          async (session) => await load(session.teammates)
+        );
+        if (!signal.aborted) {
+          setList(read);
+        }
+      } catch (error) {
+        if (signal.aborted) {
+          return;
+        }
+        if (codeOf(error) !== "teammate.conflict") {
+          setList(
+            (before) => before ?? { items: [], next: null, unread: true }
+          );
+        } else if (list === undefined) {
+          // The teammate changed since the page was read: read as it is now, this is read again under that.
+          await router.invalidate();
+        }
+      }
+    },
+    { onReturn: open },
+    `${teammateId} ${generation} ${open}`
+  );
+  return list;
+};
 
 /** Asks before something that can't be taken back. */
 const Asks = ({
@@ -325,7 +382,7 @@ const Checks = ({
 };
 
 /** How it works, in its own words: one text, saved from the version it was read at. */
-const Works = ({ teammate, books }: { teammate: Profile; books: Books }) => {
+const Written = ({ teammate, books }: { teammate: Profile; books: Books }) => {
   const { t } = useLingui();
   const now = useMinute();
   const { busy, failure, change } = useChange();
@@ -471,6 +528,26 @@ const Works = ({ teammate, books }: { teammate: Profile; books: Books }) => {
   );
 };
 
+/** How it works, once it is read. */
+const Works = ({ teammate, open }: { teammate: Profile; open: boolean }) => {
+  const { t } = useLingui();
+  const { teammateId, generation } = teammate;
+  const books = useListed(
+    teammate,
+    open,
+    async (api) => await api.playbook({ teammateId, generation })
+  );
+  return books === undefined ? (
+    <SidePanelSection title={t`How it works`}>
+      <div {...stylex.props(look.stack, styles.box)}>
+        <LoadingLines />
+      </div>
+    </SidePanelSection>
+  ) : (
+    <Written books={books} teammate={teammate} />
+  );
+};
+
 type Calendar = Awaited<
   ReturnType<TeammatesApi["calendarOptions"]>
 >["items"][number];
@@ -479,9 +556,11 @@ type Calendar = Awaited<
 const Calendars = ({
   teammate,
   owns,
+  open,
 }: {
   teammate: Profile;
   owns: boolean;
+  open: boolean;
 }) => {
   const { t } = useLingui();
   const core = useCore();
@@ -490,6 +569,9 @@ const Calendars = ({
   const [options, setOptions] = useState<readonly Calendar[]>();
   const [unread, setUnread] = useState<string>();
   const read = async (signal: AbortSignal) => {
+    if (!open) {
+      return;
+    }
     try {
       const all: Calendar[] = [];
       let cursor: string | undefined;
@@ -518,7 +600,15 @@ const Calendars = ({
       }
     }
   };
-  useReadAgain(read, 60_000, `${teammateId} ${generation}`);
+  useReadAgain(
+    read,
+    {
+      // Tried again by itself only while they couldn't be read.
+      everyMs: open && unread !== undefined ? 60_000 : undefined,
+      onReturn: open,
+    },
+    `${teammateId} ${generation} ${open}`
+  );
   const turn = async ({ connectionId: id, status }: Calendar, on: boolean) => {
     const connectionId = connectionIdSchema.parse(id);
     const key = { teammateId, generation };
@@ -912,55 +1002,72 @@ const Ends = ({ teammate }: { teammate: Profile }) => {
 export const hasDetails = ({ management, rights }: Profile): boolean =>
   management !== null || rights.includes("calendar");
 
-export const Details = ({
-  teammate,
-  people,
-  books,
-  you,
-  admin,
-  open,
-  onOpen,
-}: {
+interface Behind {
   teammate: Profile;
-  people: Listed<Person>;
-  /** How it works, for its owner. */
-  books: Books | null;
   you: string;
   admin: boolean;
   open: boolean;
-  onOpen: (open: boolean) => void;
-}) => {
-  const { t } = useLingui();
-  const { teammateId, name, ownerId, rights, management } = teammate;
+}
+
+/** The parts of the panel the person may use. */
+const Parts = ({ teammate, you, admin, open }: Behind) => {
+  const { ownerId, rights, management } = teammate;
   const owns = ownerId === you;
+  // For choosing its owner, and for its owner its backup.
+  const chooses = admin || owns;
+  const people =
+    useListed(teammate, open, async (api) =>
+      chooses ? await api.people({ limit: 100 }) : nobody
+    ) ?? nobody;
+  return (
+    <>
+      {/* Without one nothing else of it works: that comes first. */}
+      {admin && ownerId === null ? (
+        <Owner people={people} teammate={teammate} />
+      ) : null}
+      {management === null ? null : (
+        <Checks owns={owns} people={people} teammate={teammate} />
+      )}
+      {rights.includes("playbook") ? (
+        <Works open={open} teammate={teammate} />
+      ) : null}
+      {rights.includes("calendar") && ownerId !== null ? (
+        <Calendars open={open} owns={owns} teammate={teammate} />
+      ) : null}
+      {management === null ? null : (
+        <>
+          <Runs teammate={teammate} />
+          <Looks teammate={teammate} />
+        </>
+      )}
+      {admin && ownerId !== null ? (
+        <Owner people={people} teammate={teammate} />
+      ) : null}
+      {owns ? <Customers teammate={teammate} /> : null}
+      {rights.includes("erase") ? <Ends teammate={teammate} /> : null}
+    </>
+  );
+};
+
+export const Details = ({
+  onOpen,
+  ...behind
+}: Behind & { onOpen: (open: boolean) => void }) => {
+  const { t } = useLingui();
+  const { teammate, open } = behind;
+  const { teammateId, name } = teammate;
   const label = t`Details of ${name}`;
+  // Drawn from its first opening on, so what was begun in it stays as it closes.
+  const [opened, setOpened] = useState(open);
+  if (open && !opened) {
+    setOpened(true);
+  }
   return (
     <PagePanel byRequest label={label} onOpenChange={onOpen} open={open}>
       <SidePanel aria-label={label}>
         <PagePanelHeader title={t`Details`} />
         <SidePanelContent key={teammateId}>
-          {/* Without one nothing else of it works: that comes first. */}
-          {admin && ownerId === null ? (
-            <Owner people={people} teammate={teammate} />
-          ) : null}
-          {management === null ? null : (
-            <Checks owns={owns} people={people} teammate={teammate} />
-          )}
-          {books === null ? null : <Works books={books} teammate={teammate} />}
-          {rights.includes("calendar") && ownerId !== null ? (
-            <Calendars owns={owns} teammate={teammate} />
-          ) : null}
-          {management === null ? null : (
-            <>
-              <Runs teammate={teammate} />
-              <Looks teammate={teammate} />
-            </>
-          )}
-          {admin && ownerId !== null ? (
-            <Owner people={people} teammate={teammate} />
-          ) : null}
-          {owns ? <Customers teammate={teammate} /> : null}
-          {rights.includes("erase") ? <Ends teammate={teammate} /> : null}
+          {opened ? <Parts {...behind} /> : null}
         </SidePanelContent>
       </SidePanel>
     </PagePanel>
