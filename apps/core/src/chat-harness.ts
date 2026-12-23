@@ -86,7 +86,7 @@ import { isMessage, showThinkingName } from "./agent-messages.ts";
 import { rememberTool } from "./agent-remember.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { showThinking } from "./agent-thinking.ts";
-import { lastWordsOf, textOf } from "./agent.ts";
+import { lastWordsOf, teammateNoteText, textOf } from "./agent.ts";
 import type {
   CodeRunEnd,
   CodeTurn,
@@ -138,6 +138,7 @@ import {
 import type { Reaction, ToldReactions } from "./chat-reactions.ts";
 import { chatRefOf } from "./chat-ref.ts";
 import { viewedSubject } from "./chat-subjects.ts";
+import type { ChatTeammate } from "./chat-teammate.ts";
 import { answeredAtIn, messageIdOf } from "./chat-transcript.ts";
 import type { ChatTranscript, ShownMessage } from "./chat-transcript.ts";
 import { codeTimeoutMs, describeRun } from "./code-mode.ts";
@@ -297,6 +298,12 @@ export interface ChatOwn {
   endRun: (runId: string, status: CodeRunStatus) => Promise<CodeRunEnd>;
   /** What the turn of person `personId` may send now. */
   turnGuard: (personId: string) => Promise<TurnGuard>;
+  /**
+   * The teammate the chat is with, as person `personId` may have it now
+   * (chat-teammate.ts); none in any other chat. Refused once they may not
+   * chat with it.
+   */
+  teammate: (personId: string) => Promise<ChatTeammate | undefined>;
   /** The turn's agent wrote a plan, in call `callId`, over revision `over` of the chat's App's draft (chat-binding.ts). */
   planWritten: (callId: string, over: number) => void;
   /** Records runs committed as withheld in pi's context (`WithheldDoc`). */
@@ -438,6 +445,8 @@ export type TurnStop =
   | "history_unchecked"
   | "unchecked"
   | "person_inactive"
+  | "teammate_gone"
+  | "teammate_paused"
   | "unreadable"
   | "overdue"
   | "lost"
@@ -1641,6 +1650,12 @@ const stopOf = (error: unknown): TurnStop => {
     }
     case "permission.person_inactive": {
       return "person_inactive";
+    }
+    case "teammate.not_found": {
+      return "teammate_gone";
+    }
+    case "teammate.paused": {
+      return "teammate_paused";
     }
     case "agent.held_unheard": {
       return "held_unheard";
@@ -4731,6 +4746,21 @@ export class ChatHarness {
         ? held
         : undefined;
     };
+    // Whom the chat is with, read as each request is put together, so none
+    // goes by an earlier read. Why it couldn't be read is the guard's to
+    // say, which is asked next: a hook can refuse nothing itself.
+    let teammateRefused: Error | undefined;
+    const teammate = async (): Promise<string | undefined> => {
+      try {
+        const now = await this.#host.own.teammate(scope.personId);
+        teammateRefused = undefined;
+        return now === undefined ? undefined : teammateNoteText(now);
+      } catch (error) {
+        teammateRefused =
+          error instanceof Error ? error : new Error(String(error));
+        return undefined;
+      }
+    };
     // The turn's guard: no request while the write it held waits, and what
     // the chat may read now, asked before each request and each summary.
     // One that stops the turn is its answer, as one that can't be read is:
@@ -4743,6 +4773,9 @@ export class ChatHarness {
         this.#sources = checked.sources;
         if (checked.stop !== undefined) {
           throw permissionErrors.create("permission.person_inactive");
+        }
+        if (teammateRefused !== undefined) {
+          throw teammateRefused;
         }
         this.#withheldSeen = checked.withheld;
         return new Set(checked.withheld);
@@ -4857,6 +4890,7 @@ export class ChatHarness {
         ...(viewing === undefined
           ? {}
           : { viewing: { question: request.question.text, subject: viewing } }),
+        teammate,
         // Only where the answer reaches the person alone, in a turn they
         // started (`personal`, workspace.ts `answersAlone`): their own chat
         // in Grasp's app, or their direct message on a chat app (GRA-1920),

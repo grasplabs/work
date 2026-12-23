@@ -253,6 +253,9 @@ export const withHostedHarness = async <T>(
           await gates.turnGuard?.();
           return await conversation.turnGuard(person);
         },
+        teammate: async () => {
+          // No chat of these is with one.
+        },
         write: conversation.write,
         contextWithheld: (runs) => {
           conversation.runs.markContextWithheld(runs);

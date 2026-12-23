@@ -22,7 +22,7 @@ import type { ChatId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
-import type { ChatSubject } from "@grasp-os/shared/subject";
+import type { ChatAbout } from "@grasp-os/shared/subject";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
@@ -918,7 +918,7 @@ export class ChatSession extends ConversationObject {
    * (`agent.chat_about_other`).
    */
   async #bind(
-    about: ChatSubject | undefined,
+    about: ChatAbout | undefined,
     { make }: TurnListed
   ): Promise<void> {
     const { binding, transcript } = this.conversation;
@@ -1392,13 +1392,14 @@ export class ChatSession extends ConversationObject {
       return undefined;
     }
     const running = conversation.runningForList();
+    const about = conversation.binding.about();
     return {
       running,
       waiting:
         !running &&
         (conversation.write.get() !== undefined ||
           conversation.waitsOnWebSearch()),
-      about: conversation.binding.about() ?? null,
+      ...(about === undefined ? {} : { about }),
       planMode: conversation.binding.mode() === "plan",
     };
   }

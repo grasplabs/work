@@ -338,8 +338,20 @@ export class Teammate extends CoreObject {
       })),
       (item) => [item.version, ""]
     );
-    await live(this.env, user, key, "owner");
+    await live(this.env, user, key, "playbook");
     return result;
+  }
+  /**
+   * The playbook as it stands, for a chat with it of someone who may read
+   * it (chat-teammate.ts): read with nothing awaited after the check of
+   * their right to it.
+   */
+  async instructions(
+    user: string,
+    key: Pick<Key, "teammateId">
+  ): Promise<string> {
+    await live(this.env, user, key, "playbook");
+    return this.#book().body;
   }
   async savePlaybook(by: Identity, key: Input<"savePlaybook">) {
     return await this.#serial(async () => {

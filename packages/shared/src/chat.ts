@@ -27,7 +27,8 @@ import {
   isMetadataHost,
 } from "./private-hosts.ts";
 import type { Role } from "./roles.ts";
-import type { ChatSubject, ChatSubjectKind } from "./subject.ts";
+import { chatTeammateSchema } from "./subject.ts";
+import type { ChatAbout, ChatSubject, ChatSubjectKind } from "./subject.ts";
 import type { ThinkingStep } from "./thinking.ts";
 import { uploadTypes } from "./uploads.ts";
 
@@ -211,11 +212,12 @@ export interface ChatSummary {
    */
   archived: boolean;
   /**
-   * The App or workflow it is about, for good (`ChatBinding.about`); null
-   * for a chat about nothing in particular. A copy for lists: a moment
-   * behind the chat's own, never ahead of it.
+   * The App or workflow it is about, or the teammate it is with, for good
+   * (`ChatBinding.about`); null for a chat about nothing in particular. A
+   * copy for lists: what the chat's own record said last, and before its
+   * first question the teammate it was started with (`ChatStart.about`).
    */
-  about: ChatSubject | null;
+  about: ChatAbout | null;
   /** Whether it is in Plan mode (`ChatBinding.mode`), as that copy says. */
   planMode: boolean;
 }
@@ -306,10 +308,11 @@ export interface ChatPlanStanding {
 export interface ChatBinding {
   /**
    * The App or workflow it is about, the only one its agent changes
-   * besides what the chat itself made; set once, never changed. Null for
-   * a chat about nothing in particular.
+   * besides what the chat itself made; or the teammate it is with, who
+   * answers in it. Set once, never changed. Null for a chat about nothing
+   * in particular.
    */
-  about: ChatSubject | null;
+  about: ChatAbout | null;
   mode: ChatMode;
   /** None before its agent wrote one. */
   plan: ChatPlanStanding | null;
@@ -1162,16 +1165,21 @@ export type ChatMake = z.infer<typeof chatMakeSchema>;
  * made. An ID core has already, anyone's (a chat's, or a deleted one's),
  * or a key another start made a chat with, is `agent.chat_not_found`:
  * a start never takes over a chat. From "Make something", with what to
- * make (`make`), which it keeps. Like all a start says, kept as the chat is
- * made: a repeat changes none of it. Legacy browser records and in-flight
- * tabs from PR #4081 may still carry `companyBrain`; accept and strip it on
- * parse while keeping `ChatStart` free of the retired field.
+ * make (`make`), which it keeps. One with a teammate names it (`about`), so
+ * the chat is out of the person's ordinary list (`ChatsApi.list`) from the
+ * start, also one a file starts: only its first question
+ * (`ChatQuestion.about`) settles whom the chat is with. Like all a start
+ * says, kept as the chat is made: a repeat changes none of it. Legacy
+ * browser records and in-flight tabs from PR #4081 may still carry
+ * `companyBrain`; accept and strip it on parse while keeping `ChatStart`
+ * free of the retired field.
  */
 export const chatStartSchema = z
   .strictObject({
     key: z.uuid(),
     title: chatTitleSchema,
     make: chatMakeSchema.optional(),
+    about: chatTeammateSchema.optional(),
     companyBrain: z.boolean().optional(),
   })
   .transform(({ companyBrain: _legacy, ...start }) => start);
@@ -1936,8 +1944,16 @@ export interface ChatQuestion {
    * need not name it, and one that names another is refused
    * (`agent.chat_about_other`). Core tells the agent of it by name with
    * every question, so "this" and "it" mean that.
+   *
+   * Or the teammate the chat is with, by its ID alone: any member may have
+   * chats of their own with one they can see. Core looks it up at every
+   * question and has it answer as itself: with its playbook for its owner,
+   * by its name and role alone for anyone else, for whom one that is
+   * paused takes no questions (`teammate.paused`). One that isn't there, or
+   * not for them, is `teammate.not_found`. A first question refused so
+   * makes no chat.
    */
-  about?: ChatSubject;
+  about?: ChatAbout;
   /**
    * The App or workflow open beside the chat as the person asks, where the
    * chat isn't about it: told to the agent with this question alone, kept
@@ -1983,7 +1999,8 @@ export interface ChatHistoryPage {
  * Then each change (`changed`): each chat whose row changed, whole (made,
  * renamed, asked in, answered, working or done, read, back from the
  * archive), however far down the list it is, and the IDs of those that
- * left it (deleted or archived). Both carry how many chats the person
+ * left it (deleted, archived, or a teammate's from now on; one with a
+ * teammate, never in it, once it is deleted). Both carry how many chats the person
  * archived, and whether search covers all they said. The list goes in
  * `listOrder`.
  */
@@ -2120,7 +2137,7 @@ export interface ChatsApi {
    * A page of the person's chats (`chatListPage`), in `listOrder`: those
    * in their list, or with `{ archived: true }` those they archived; from
    * the start, or after a chat the page has (`before`). A shorter page is
-   * the last.
+   * the last. Never a chat with a teammate, which `listForSubject` lists.
    */
   list: (options?: ChatListOptions) => Promise<ChatSummary[]>;
   /**
@@ -2128,7 +2145,8 @@ export interface ChatsApi {
    * or what was said in them, the most recently active first: at most a
    * page's worth. Never anyone else's. Archived chats are found too, each
    * marked `archived`: archiving only takes a chat out of `list`, and
-   * search is how the person finds one to bring back.
+   * search is how the person finds one to bring back. So are those with a
+   * teammate (`ChatSummary.about`).
    */
   search: (query: string) => Promise<ChatSearchHit[]>;
   /**
@@ -2139,11 +2157,14 @@ export interface ChatsApi {
   summary: (chatId: string) => Promise<ChatSummary>;
   /**
    * A page of the person's own chats about an App or a workflow
-   * (`ChatBinding.about`), as `list` gives one. Only for someone who may
-   * change it: not an archived App.
+   * (`ChatBinding.about`), as `list` gives one, none that nothing was asked
+   * in. Only for someone who may change it: not an archived App. Or of
+   * their own chats with a teammate, the latest first, on whatever device
+   * each was started: theirs to read also once the teammate is paused or
+   * gone.
    */
   listForSubject: (
-    subject: ChatSubject,
+    subject: ChatAbout,
     options?: ChatListOptions
   ) => Promise<ChatSummary[]>;
   /**

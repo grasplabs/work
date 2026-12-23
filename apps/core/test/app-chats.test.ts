@@ -1,5 +1,5 @@
 import type { ChatQuestion, ChatSummary } from "@grasp-os/shared/chat";
-import type { ChatSubject } from "@grasp-os/shared/subject";
+import type { ChatAbout, ChatSubject } from "@grasp-os/shared/subject";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -271,7 +271,7 @@ describe(
         WORKSPACES: refusingCallsOf(env.WORKSPACES, "chatChanged"),
       });
       let untold: ChatSummary[];
-      let shown: ChatSubject | null | undefined;
+      let shown: ChatAbout | null | undefined;
       try {
         await ask(app(id));
         untold = await builder.api.chats.listForSubject(app(id));

@@ -540,7 +540,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "teammate.not_found": msg`This isn’t here any more. Go back to Teammates.`,
   "teammate.forbidden": msg`You can’t do that with this teammate.`,
   "teammate.conflict": msg`This changed in the meantime. Load the page again.`,
-  "teammate.paused": msg`This teammate is paused. Wake it up first.`,
+  "teammate.paused": msg`This teammate is paused. Its owner can wake it up.`,
   "teammate.member_contact": msg`This address belongs to a Grasp user. Only outside contacts can be erased here.`,
   "teammate.no_owner": msg`This teammate has no owner. Choose one first.`,
   "teammate.outside_off": msg`This teammate may not write to people outside the company.`,
@@ -721,6 +721,16 @@ export const errorMessage = (
       return i18n._(
         msg`With ${name} these files are too long together. Leave it out or use a shorter one.`
       );
+    }
+  }
+  if (code === "teammate.paused") {
+    const details = fieldOf(error, "details");
+    if (fieldOf(details, "canWake") === true) {
+      return i18n._(msg`This teammate is paused. Wake it up first.`);
+    }
+    const ownerName = fieldOf(details, "ownerName");
+    if (typeof ownerName === "string" && ownerName !== "") {
+      return i18n._(msg`This teammate is paused. ${ownerName} can wake it up.`);
     }
   }
   if (code === "data.store_bound") {

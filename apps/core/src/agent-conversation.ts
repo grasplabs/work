@@ -21,7 +21,7 @@ import type {
 import { withoutFileReferences } from "@grasp-os/shared/chat";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { internalErrors } from "@grasp-os/shared/errors";
+import { internalErrors, isExpectedError } from "@grasp-os/shared/errors";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { chatIdSchema, workspaceIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -88,6 +88,8 @@ import type {
 } from "./chat-held-calls.ts";
 import type { ShownBody } from "./chat-messages.ts";
 import { boundSubject, draftRevisionOf } from "./chat-subjects.ts";
+import { chatTeammate } from "./chat-teammate.ts";
+import type { ChatTeammate } from "./chat-teammate.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { ChatTranscript, messageIdOf } from "./chat-transcript.ts";
 import type { ChatFacts, TranscriptLog } from "./chat-transcript.ts";
@@ -696,6 +698,7 @@ export class AgentConversation {
         runOf: (toolCallId) => this.runs.of(toolCallId),
         endRun: async (runId, status) => await this.#endRun(runId, status),
         turnGuard: async (personId) => await this.#guardOf(personId),
+        teammate: async (personId) => await this.#teammateFor(personId),
         planWritten: (callId, over) => {
           this.planWritten(callId, over);
         },
@@ -3245,6 +3248,7 @@ export class AgentConversation {
     }
     const member = await memberTakingTurn(this.#env, chat.personId);
     const carried = await this.#admitted(chat.personId, files);
+    await this.#teammateFor(chat.personId);
     const subject = await this.#aboutFor(member);
     // As the chat's next turn would be asked, and only into one asked so
     // (`ChatHarness.queueQuestion`).
@@ -3280,15 +3284,43 @@ export class AgentConversation {
   }
 
   /**
-   * What the chat is about, for a turn or a question of it, as `member`,
-   * its person, may change it now: none for a chat about nothing, and once
-   * they may not or it is gone (chat-subjects.ts `boundSubject`).
+   * The App or workflow the chat is about, for a turn or a question of it,
+   * as `member`, its person, may change it now: none for a chat about
+   * nothing or with a teammate (`#teammateFor`), and once they may not or
+   * it is gone (chat-subjects.ts `boundSubject`).
    */
   async #aboutFor(member: Member): Promise<QuestionSubject | undefined> {
     const about = this.binding.about() ?? undefined;
-    return about === undefined
+    return about === undefined || about.kind === "teammate"
       ? undefined
       : await boundSubject(this.#env, member, about);
+  }
+
+  /**
+   * The teammate the chat is with, as `personId`, its person, may have it
+   * now (chat-teammate.ts); none in any other chat. Refused once they may
+   * not chat with it: a chat with nobody left to answer in it never goes
+   * on as the assistant's. What was said in it stays theirs to read.
+   */
+  async #teammateFor(personId: string): Promise<ChatTeammate | undefined> {
+    const about = this.binding.about();
+    if (about?.kind !== "teammate") {
+      return undefined;
+    }
+    const found = await this.#checked("chat.teammate_unchecked", async () => {
+      try {
+        return { teammate: await chatTeammate(this.#env, personId, about.id) };
+      } catch (error) {
+        if (isExpectedError(error)) {
+          return { refused: error };
+        }
+        throw error;
+      }
+    });
+    if (found.refused !== undefined) {
+      throw found.refused;
+    }
+    return found.teammate;
   }
 
   /**
@@ -3668,6 +3700,7 @@ export class AgentConversation {
       const [before, member] = await allInOrder([
         this.#goesOnFrom(personId, goesOn),
         memberTakingTurn(this.#env, personId),
+        this.#teammateFor(personId),
       ]);
       // Before anything is kept: a chat that holds all it may, or a file
       // the question names that the chat hasn't or another question

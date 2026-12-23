@@ -32,3 +32,23 @@ export const chatSubjectSchema = subjectSchema.extend({
   kind: z.enum(chatSubjectKinds),
 });
 export type ChatSubject = z.infer<typeof chatSubjectSchema>;
+
+/**
+ * The teammate a chat is with, by its ID. No subject (`Subject`): nobody
+ * makes, drafts, publishes or changes one through a chat, so nothing that
+ * takes a subject takes a teammate.
+ */
+export const chatTeammateSchema = z.strictObject({
+  kind: z.literal("teammate"),
+  id: subjectSchema.shape.id,
+});
+
+/** What a chat is about: the App or workflow it works on, or the teammate it is with. */
+export const chatAboutSchema = z.union([chatSubjectSchema, chatTeammateSchema]);
+export type ChatAbout = z.infer<typeof chatAboutSchema>;
+
+/** The kinds of thing a chat is about, as a database keeps them. */
+export const chatAboutKinds = [
+  ...chatSubjectKinds,
+  "teammate",
+] as const satisfies readonly ChatAbout["kind"][];

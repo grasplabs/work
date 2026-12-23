@@ -146,6 +146,14 @@ export interface ChatAgent {
    * (`viewingShown`).
    */
   viewing?: { question: string; subject: QuestionSubject };
+  /**
+   * The note of the teammate the chat is with (agent.ts
+   * `teammateNoteText`), as its person may have it told now: read for each
+   * request, kept in none of what pi keeps (`teammateShown`). None in any
+   * other chat. Never throws: what it couldn't give refuses the request
+   * (`withheld`).
+   */
+  teammate?: () => Promise<string | undefined>;
   /** The tool that shows the turn's thinking in a card in its answer (agent-thinking.ts), if it may. */
   thinking?: ToolRegistration;
   web?: { prompt: string; tool: ToolRegistration } | undefined;
@@ -523,6 +531,26 @@ const questionsShown = (messages: readonly Message[]): Message[] =>
         }
   );
 
+/** `messages` with `note` after the parts of the user message at `at`, if one is there. */
+const withNote = (
+  messages: readonly Message[],
+  at: number,
+  note: string
+): readonly Message[] =>
+  messages.map((message, index) =>
+    index !== at || message.role !== "user"
+      ? message
+      : {
+          ...message,
+          content: [
+            ...(typeof message.content === "string"
+              ? [{ type: "text" as const, text: message.content }]
+              : message.content),
+            { type: "text", text: note },
+          ],
+        }
+  );
+
 /**
  * `messages` with what the person has open as they asked the turn's
  * question (`viewing`) told with it, in what is sent alone: after its own
@@ -532,31 +560,38 @@ const questionsShown = (messages: readonly Message[]): Message[] =>
 const viewingShown = (
   messages: readonly Message[],
   viewing: ChatAgent["viewing"]
-): readonly Message[] => {
-  const at =
-    viewing === undefined
-      ? -1
-      : messages.findLastIndex(
+): readonly Message[] =>
+  viewing === undefined
+    ? messages
+    : withNote(
+        messages,
+        messages.findLastIndex(
           (message) =>
             message.role === "user" &&
             questionText(message) === viewing.question
-        );
-  return viewing === undefined || at === -1
-    ? messages
-    : messages.map((message, index) =>
-        index !== at || message.role !== "user"
-          ? message
-          : {
-              ...message,
-              content: [
-                ...(typeof message.content === "string"
-                  ? [{ type: "text" as const, text: message.content }]
-                  : message.content),
-                { type: "text", text: viewingNoteText(viewing.subject) },
-              ],
-            }
+        ),
+        viewingNoteText(viewing.subject)
       );
-};
+
+/**
+ * `messages` with `note`, whom the chat's agent is in it
+ * (`ChatAgent.teammate`), told in what is sent alone: once, after the parts
+ * of its first question, or of the summary that took its place. So every
+ * request has it whole, at a place that stays the same from one to the
+ * next, as a provider's cache needs, and pi's log and its summaries have
+ * none of it.
+ */
+const teammateShown = (
+  messages: readonly Message[],
+  note: string | undefined
+): readonly Message[] =>
+  note === undefined
+    ? messages
+    : withNote(
+        messages,
+        messages.findIndex(({ role }) => role === "user"),
+        note
+      );
 
 /** Whether the context withholds every run in `withheld` already. */
 const leftOut = (
@@ -1433,9 +1468,13 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
           // sends the request unchanged past a hook that throws.
           beforeRequest: async ({ messages }) => {
             agent.asking();
+            const teammate = await agent.teammate?.();
             const sent = latestSections(
               questionsShown(
-                viewingShown(withoutCutParts(messages), agent.viewing)
+                teammateShown(
+                  viewingShown(withoutCutParts(messages), agent.viewing),
+                  teammate
+                )
               )
             );
             return {

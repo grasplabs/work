@@ -1,5 +1,9 @@
 import { chatSubjectKinds } from "@grasp-os/shared/subject";
-import type { ChatSubject, ChatSubjectKind } from "@grasp-os/shared/subject";
+import type {
+  ChatAbout,
+  ChatSubject,
+  ChatSubjectKind,
+} from "@grasp-os/shared/subject";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useNavigate, useRouteContext } from "@tanstack/react-router";
@@ -67,6 +71,18 @@ export const subjectOf = (slot: ChatSlot): ChatSubject | undefined => {
 };
 
 /**
+ * The App or workflow a chat works on, of what core says it is about
+ * (`ChatBinding.about`): none for a chat with a teammate, whom it is with
+ * but never changes.
+ */
+export const workedOn = (
+  about: ChatAbout | null | undefined
+): ChatSubject | undefined =>
+  about === null || about === undefined || about.kind === "teammate"
+    ? undefined
+    : about;
+
+/**
  * Whether a chat is about `slot`'s subject, as core says now (`view`): one
  * about nothing isn't, with nothing asked in it yet either. None before
  * core said: what the tab last saw of it is no answer.
@@ -78,7 +94,8 @@ export const isAbout = (
   if (stale === true || binding === undefined) {
     return undefined;
   }
-  return binding.about !== null && slotOf(binding.about) === slot;
+  const about = workedOn(binding.about);
+  return about !== undefined && slotOf(about) === slot;
 };
 
 /**
@@ -164,10 +181,10 @@ export const useSubjectChat = (
 /**
  * Takes the chat `handedOver`, which the address brought to the page
  * (`?chat=`), where it belongs: the slot of what core says it is about
- * (`ChatBinding.about`), or the person's own for a chat about nothing,
- * which never becomes an App's or a workflow's by a link. One core has
- * none of, or won't say now, goes nowhere. The address lets go of it then.
- * Whether that is still being found out.
+ * (`ChatBinding.about`), or the person's own for a chat about nothing or
+ * with a teammate, which never becomes an App's or a workflow's by a link.
+ * One core has none of, or won't say now, goes nowhere. The address lets go
+ * of it then. Whether that is still being found out.
  */
 export const useHandedOver = (handedOver: string | undefined): boolean => {
   const navigate = useNavigate();
@@ -177,8 +194,8 @@ export const useHandedOver = (handedOver: string | undefined): boolean => {
   // As core has it now, never as the tab last saw it: a chat about nothing
   // then may have made something since.
   const told = view.loaded && view.stale !== true;
-  const about = view.binding?.about ?? null;
-  const home = about === null ? "chat" : slotOf(about);
+  const about = workedOn(view.binding?.about);
+  const home = about === undefined ? "chat" : slotOf(about);
   const settled = told || failure !== undefined || gone === true;
   useEffect(() => {
     if (handedOver === undefined || !settled) {

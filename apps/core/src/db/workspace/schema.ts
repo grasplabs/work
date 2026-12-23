@@ -8,7 +8,7 @@ import type {
   ConnectionPerson,
 } from "@grasp-os/shared/connect";
 import type { ChatId } from "@grasp-os/shared/ids";
-import { chatSubjectKinds } from "@grasp-os/shared/subject";
+import { chatAboutKinds } from "@grasp-os/shared/subject";
 import { sql } from "drizzle-orm";
 import {
   check,
@@ -104,13 +104,14 @@ export const chats = sqliteTable(
      */
     unindexedAfter: integer("unindexed_after"),
     /**
-     * What the chat is about, an App or a workflow, and whether it is in
-     * Plan mode: a copy for its person's lists (`ChatsApi.listForSubject`),
-     * as the chat's own object, which alone decides by it, told them
-     * (`Workspace.chatChanged`). Null until it told, and for a chat about
-     * nothing in particular.
+     * What the chat is about, an App, a workflow or the teammate it is
+     * with, and whether it is in Plan mode: a copy for its person's lists
+     * (`ChatsApi.listForSubject`), as the chat's own object, which alone
+     * decides by it, told them (`Workspace.chatChanged`). Until it told, the
+     * teammate its page started it with (`ChatStart.about`), else null, as
+     * for a chat about nothing in particular.
      */
-    subjectKind: text("subject_kind", { enum: chatSubjectKinds }),
+    subjectKind: text("subject_kind", { enum: chatAboutKinds }),
     subjectId: text("subject_id"),
     planMode: integer("plan_mode", { mode: "boolean" })
       .notNull()

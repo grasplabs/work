@@ -50,7 +50,6 @@ export const refuse = (
     | "member_contact"
     | "no_owner"
     | "conflict"
-    | "paused"
     | "changed"
     | "outside_off"
     | "unavailable"
@@ -80,6 +79,29 @@ export const rightsOf = async (env: Env, user: string) => {
     return refuse("forbidden");
   }
   return { admin: !!row.admin, canCreate: !!row.allowed };
+};
+/**
+ * Whether `user` may read the playbook of the teammate `row`: its owner
+ * alone, in its settings and as what a chat with it goes by
+ * (chat-teammate.ts).
+ */
+export const readsPlaybook = (
+  row: Pick<Row, "owner_id">,
+  user: string
+): boolean => row.owner_id === user;
+/**
+ * Refuses `user` new work by the teammate `row`, which is paused, saying
+ * who can wake it: themselves (`canWake`), or its owner, by the name its
+ * public profile gives (`publicOf`).
+ */
+const refusePaused = (row: Row & { admin: number }, user: string): never => {
+  if (row.owner_id === user || !!row.admin) {
+    throw teammateErrors.create("teammate.paused", { canWake: true });
+  }
+  throw teammateErrors.create(
+    "teammate.paused",
+    row.owner_name === null ? undefined : { ownerName: row.owner_name }
+  );
 };
 export interface Row {
   id: Key["teammateId"];
@@ -116,17 +138,28 @@ export const publicOf = (row: Row): Public => ({
   state: row.state,
 });
 export const names = sql`(select name from users where id=teammates.owner_id) owner_name,(select name from users where id=teammates.backup_id) backup_name,exists(select 1 from permissions p where p.subject_type='teammate' and p.subject_id=teammates.id and p.requested_by=teammates.owner_id and p.status='active') calendar`;
+/**
+ * The teammate `key` names, for `user` with the right `need` to it.
+ * `active`: only one that works now, refused while it is paused; with
+ * `"others"`, its owner has it paused too.
+ */
 export const live = async (
   env: Env,
   user: string,
   key: Pick<Key, "teammateId"> & Partial<Key>,
-  need: "owner" | "review" | "manage" | "admin" | "public" = "public",
-  active = false
+  need:
+    | "owner"
+    | "playbook"
+    | "review"
+    | "manage"
+    | "admin"
+    | "public" = "public",
+  active: boolean | "others" = false
 ) => {
   // While its owner is suspended it does no work, and admins can still find
   // it a new one.
   const managed =
-    !active && need !== "owner" && need !== "review"
+    active === false && need !== "owner" && need !== "review"
       ? eligible(user, true)
       : sql`0`;
   const row = await drizzle(env.DB).get<LiveRow>(
@@ -140,14 +173,26 @@ export const live = async (
   const owner = row.owner_id === user;
   const review = owner || row.backup_id === user;
   const manage = owner || !!row.admin;
-  if (!{ owner, review, manage, admin: !!row.admin, public: true }[need]) {
+  if (
+    !{
+      owner,
+      playbook: readsPlaybook(row, user),
+      review,
+      manage,
+      admin: !!row.admin,
+      public: true,
+    }[need]
+  ) {
     return refuse("forbidden");
   }
   if (key.generation !== undefined && key.generation !== row.generation) {
     return refuse("conflict");
   }
-  if (active && row.state !== "active") {
-    return refuse("paused");
+  if (
+    row.state !== "active" &&
+    (active === true || (active === "others" && !owner))
+  ) {
+    return refusePaused(row, user);
   }
   return row;
 };
@@ -167,8 +212,11 @@ export const profileOf = (row: LiveRow, user: string): Profile => {
   if (owner || row.admin) {
     rights.push("update", "erase", "unmarkBlueprint");
   }
+  if (readsPlaybook(row, user)) {
+    rights.push("playbook");
+  }
   if (owner) {
-    rights.push("playbook", "savePlaybook", "eraseContact", "rehearse");
+    rights.push("savePlaybook", "eraseContact", "rehearse");
   }
   if (owner || row.backup_id === user) {
     rights.push("draft", "threads");
