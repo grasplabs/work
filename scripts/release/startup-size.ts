@@ -43,13 +43,13 @@ import type { VerifiedRelease } from "./manifest-lib.ts";
  * The most JavaScript core may import as it starts, in bytes. Core's main
  * module exports each of its classes and handlers as a shell that loads
  * its code on first use (apps/core/src/index.ts, lazy-object.ts), so it
- * imports the shells alone: 5,696 bytes (December 2026), against 6.9 MB
- * when it imported every class and route. About 300 bytes above that: room
- * for two more shells, while a static import of any module of core's own
- * work, the smallest a few kilobytes, fails. Change it here, saying why in
- * the pull request.
+ * imports the shells alone: 6,067 bytes (December 2026, with Teammate),
+ * against 6.9 MB when it imported every class and route. About 330 bytes
+ * above that: room for two more shells, while a static import of any module
+ * of core's own work, the smallest a few kilobytes, fails. Change it here,
+ * saying why in the pull request.
  */
-export const startupSizeBudget = 6000;
+export const startupSizeBudget = 6400;
 
 /**
  * The most JavaScript core may import to answer a request for one of the
