@@ -4076,6 +4076,8 @@ describe("the one check of a held change", setUpTime, () => {
       // Compared below, with what was seen.
     }
     const sent = await sentCalls(mail);
+    // Its last request answered here, not by the next test's script.
+    await decidedTurnEnded(chat);
 
     expect({ seen, sent }).toStrictEqual({
       seen: { card: ["waiting"], listed: [held.id], approved: "ok" },

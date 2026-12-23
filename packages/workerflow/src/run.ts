@@ -1364,6 +1364,18 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
   }
 
   /**
+   * Moves the time of a run a host's test runs on to when what it waits
+   * for comes due (`advanceClock`), so the wait is over now; nothing for a
+   * run that waits for nothing.
+   */
+  protected async passWait(): Promise<void> {
+    const run = this.#run();
+    if (run?.status === "waiting" && run.wake_at !== null) {
+      await this.advanceClock(Math.max(0, run.wake_at - this.#now()));
+    }
+  }
+
+  /**
    * Whether the run is one a host's test runs (an App's test's run), the
    * only kind whose time moves (`advanceClock`) or whose activation is
    * restarted (`restartActivation`). None, unless the host says so.

@@ -10,6 +10,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { memberOf } from "../src/auth/identity.ts";
 import { revokeBinding } from "../src/binding-approvals.ts";
 import { revokePermission } from "../src/permissions.ts";
+import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
@@ -244,6 +245,10 @@ const nestedAppsOf = (
       ...Object.entries(nestedAppsOf(scopes.flatMap((scope) => scope.tasks))),
     ])
   );
+
+/** What each step calls, as far as its drawing says. */
+const callsIn = (tasks: readonly DiagramTask[] | undefined) =>
+  tasks?.map(({ id, kind, app, builtin }) => [id, kind, app, builtin]);
 
 /** The Notes App, with one query, `titles`, as its code exports it. */
 const notes = () =>
@@ -518,6 +523,87 @@ describe("a step's app in a workflow's drawing", () => {
       approved: { skipped: null, crm: hubspotApp },
       revoked: { skipped: null, crm: null },
     });
+  });
+
+  it("tells a call to the Brain or the run's files from one to an app it can't name, in the draft and live", async () => {
+    const by = await connectingAdmin(idp);
+    const reader = await signedInApi(idp, "user");
+    const [files, mail] = [`files-${unique()}`, `mail-${unique()}`];
+    await publishCatalogContract(env, by.identity, {
+      key: files,
+      kind: "files",
+    });
+    // Its action is called as one on files is.
+    const nothing = JSON.stringify({
+      descriptorVersion: 1,
+      kind: "object",
+      presence: "required",
+      nullable: false,
+      fields: {},
+    });
+    await publishCatalogContract(env, by.identity, {
+      key: mail,
+      kind: "connector",
+      operations: { list: { input: nothing, output: nothing } },
+    });
+    const { id } = await by.workflowResources.create(`calls-${unique()}`);
+    await publishDefinition(
+      env,
+      by.identity,
+      id,
+      JSON.stringify({
+        $schema: workflowSchemaUrl,
+        args: objectSchema({}),
+        returns: objectSchema({}),
+        result: {},
+        bindings: {
+          files: { runFiles: { contract: files } },
+          connectors: { mail: { contract: mail } },
+        },
+        steps: [
+          {
+            id: "asked",
+            type: "call",
+            brain: "brain",
+            action: "recall",
+            args: { question: "Who signs?", budget: { tokens: 800 } },
+          },
+          {
+            id: "kept",
+            type: "call",
+            files: "runFiles",
+            action: "list",
+            args: {},
+          },
+          {
+            id: "mailed",
+            type: "call",
+            connection: "mail",
+            action: "list",
+            args: {},
+          },
+        ],
+      })
+    );
+    await shareWorkflowResource(env, by.identity, id, {
+      type: "person",
+      id: reader.userId,
+      role: "user",
+    });
+    const [draft, live] = await Promise.all([
+      by.workflowResources.draft(id),
+      reader.api.workflowResources.published(id),
+    ]);
+    const calls = [
+      ["asked", "call", null, "brain"],
+      ["kept", "call", null, "files"],
+      ["mailed", "call", null, undefined],
+    ];
+
+    expect({
+      draft: callsIn(draft.diagram?.tasks),
+      live: callsIn(live?.diagram.tasks),
+    }).toStrictEqual({ draft: calls, live: calls });
   });
 
   it("names an App by its title only to those who may open the App, a builder of the workflow included", async () => {

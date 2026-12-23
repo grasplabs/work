@@ -6,6 +6,7 @@ import { functionPathMaxSegments } from "@grasp-os/shared/function-limits";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { lazy } from "@grasp-os/shared/lazy";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
+import { maxDefinitionSteps } from "@grasp-os/shared/workflow-resources";
 import type { CatalogBindingKind } from "@grasp-os/shared/workflow-resources";
 import {
   maxWorkflowParams,
@@ -49,6 +50,7 @@ export type {
   CallStep,
   ConnectionCallStep,
   DecideStep,
+  EndStep,
   EventFieldMatch,
   Expression,
   ForEachStep,
@@ -60,6 +62,7 @@ export type {
   StateWrites,
   Step,
   TryStep,
+  ValueStep,
   WaitForEventStep,
   WaitStep,
   WorkflowDocument,
@@ -227,8 +230,8 @@ export const bindingsOf = (
 
 /**
  * What a `call` step on a `files` binding does with the run's own
- * files, as `ctx.files.<alias>.<action>` names it: reads a text file whole
- * (`{ file }`: `{ file: <ref>, text }`), writes one (`{ name, type, text }`:
+ * files, as `ctx.files.<alias>.<action>` names it: reads the text of a text
+ * file or a PDF whole (`{ file }`: `{ file: <ref>, text }`), writes one (`{ name, type, text }`:
  * its ref), lists them (`{}`: refs) or deletes one (`{ file }`).
  */
 export const filesActions = ["read", "write", "list", "delete"] as const;
@@ -246,6 +249,7 @@ export const resultStepTypes: ReadonlySet<StepType> = new Set([
   "generate",
   "decide",
   "waitForEvent",
+  "value",
 ]);
 
 /** The longest value an event wait's match takes, as canonical JSON. */
@@ -274,7 +278,7 @@ export const formatLimits = {
   /** The document as text, in UTF-8 bytes. */
   bytes: 1024 * 1024,
   /** Steps in all, at every level. */
-  steps: 200,
+  steps: maxDefinitionSteps,
   /** Lists one inside another (`then`, `try`, `catch.do`, a loop's `do`). */
   depth: 8,
   /**
@@ -463,6 +467,8 @@ export const stepListPaths: Readonly<Record<StepType, readonly string[]>> = {
   if: ["then", "else"],
   try: ["try", "catch/do"],
   raise: [],
+  end: [],
+  value: [],
   forEach: ["do"],
 };
 

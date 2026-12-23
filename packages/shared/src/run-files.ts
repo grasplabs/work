@@ -4,6 +4,7 @@ import { notInFileName, savedNameOf } from "./app-file-limits.ts";
 import { defineErrorFamily } from "./errors.ts";
 import { runFileLimits, runFileTypes } from "./run-file-limits.ts";
 import type { RunFileType } from "./run-file-limits.ts";
+import { uploadMaxBytes } from "./uploads.ts";
 
 export { runFileLimits, runFileTypes } from "./run-file-limits.ts";
 export type { RunFileType } from "./run-file-limits.ts";
@@ -237,6 +238,13 @@ export const isZip = (bytes: Uint8Array): boolean => startsWith(bytes, zip);
 export const runFileIdSchema = z.uuid();
 
 /**
+ * The file a test run's starting information names, where a real start
+ * would hand its run one: an ID a files call takes, which no file has. A
+ * test's files calls are answered from its samples.
+ */
+export const sampleRunFileId = "00000000-0000-4000-8000-000000000001";
+
+/**
  * A finished run file, as its run's actions hand it on: holding one
  * grants nothing outside the run that wrote it.
  */
@@ -284,7 +292,10 @@ export const runFileErrors = defineErrorFamily({
   "file.not_writable":
     "That file isn't being written by this step: only the step that started it writes it.",
   "file.not_finished": "That file isn't finished yet.",
-  "file.not_readable": `A workflow reads a run's file whole only when it is plain text, CSV, Markdown or JSON of at most ${runFileLimits.callBytes / kib} KB, as a step records it.`,
+  "file.not_readable": `A workflow reads a run's file whole only when it is plain text, CSV, Markdown or JSON of at most ${runFileLimits.callBytes / kib} KB, or a PDF of at most ${uploadMaxBytes / mib} MB, and its text fits what a step records.`,
+  /** Nothing of the file was read: room to read a PDF comes back shortly. */
+  "file.read_busy":
+    "That file couldn't be read just now. Try again in a moment.",
   "file.start_files": `A start hands its run at most ${runFileLimits.startFiles} files, each only from the App's page that starts it.`,
   "file.attach_too_large":
     "A write attaches at most 10 files, 2.75 MiB together, each once.",

@@ -2,6 +2,12 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { RunFileListing } from "@grasp-os/shared/run-files";
 import type {
+  PreparedWorkflowAction,
+  WorkflowAction,
+  WorkflowActionInput,
+  WorkflowAppFunction,
+} from "@grasp-os/shared/workflow-actions";
+import type {
   WorkflowCandidateTrace,
   WorkflowRunTrace,
 } from "@grasp-os/shared/workflow-diagrams";
@@ -14,6 +20,7 @@ import type {
   WorkflowDraft,
   WorkflowPublishedDiagram,
   WorkflowFile,
+  WorkflowInputOf,
   WorkflowItemTest,
   WorkflowParams,
   WorkflowResource,
@@ -39,6 +46,12 @@ import type { SessionCheck } from "./session-check.ts";
 import type { Subscription } from "./subscription.ts";
 import { enabledTriggersOf } from "./trigger-resources.ts";
 import {
+  prepareWorkflowAction,
+  workflowActionInput,
+  workflowActions,
+  workflowAppFunctions,
+} from "./workflow-actions.ts";
+import {
   catalogContracts,
   publishCatalogContract,
 } from "./workflow-catalog.ts";
@@ -61,6 +74,7 @@ import {
   workflowSource,
 } from "./workflow-resources.ts";
 import {
+  liveInputsOf,
   workflowStartForm,
   workflowStartPeople,
 } from "./workflow-start-form.ts";
@@ -194,9 +208,17 @@ export class WorkflowResourcesRpc
     return await withPerson(this.#check, async (person) => {
       const workflows = await listWorkflowResources(this.#env, person);
       const triggers = await enabledTriggersOf(this.#env, workflows);
+      // Only where a trigger fills it in: a webhook's event is its input.
+      const args = await liveInputsOf(
+        this.#env,
+        workflows.filter(({ id }) =>
+          (triggers.get(id) ?? []).some(({ kind }) => kind !== "webhook")
+        )
+      );
       return workflows.map((workflow) => ({
         ...workflow,
         triggers: triggers.get(workflow.id) ?? null,
+        args: args.get(workflow.id) ?? null,
       }));
     });
   }
@@ -454,17 +476,23 @@ export class WorkflowResourcesRpc
     );
   }
 
-  async startForm(id: string): Promise<WorkflowStartForm> {
+  async startForm(
+    id: string,
+    of?: WorkflowInputOf
+  ): Promise<WorkflowStartForm> {
     return await withPerson(
       this.#check,
-      async (person) => await workflowStartForm(this.#env, person, id)
+      async (person) => await workflowStartForm(this.#env, person, id, of)
     );
   }
 
-  async startPeople(id: string): Promise<WorkflowStartPeople | null> {
+  async startPeople(
+    id: string,
+    of?: WorkflowInputOf
+  ): Promise<WorkflowStartPeople | null> {
     return await withPerson(
       this.#check,
-      async (person) => await workflowStartPeople(this.#env, person, id)
+      async (person) => await workflowStartPeople(this.#env, person, id, of)
     );
   }
 
@@ -519,6 +547,34 @@ export class WorkflowResourcesRpc
     return await withPerson(
       this.#check,
       async (person) => await catalogContracts(this.#env, person)
+    );
+  }
+
+  async actions(): Promise<WorkflowAction[]> {
+    return await withPerson(
+      this.#check,
+      async (person) => await workflowActions(this.#env, person)
+    );
+  }
+
+  async prepareAction(action: unknown): Promise<PreparedWorkflowAction> {
+    return await withPerson(
+      this.#check,
+      async (person) => await prepareWorkflowAction(this.#env, person, action)
+    );
+  }
+
+  async actionInput(call: unknown): Promise<WorkflowActionInput> {
+    return await withPerson(
+      this.#check,
+      async (person) => await workflowActionInput(this.#env, person, call)
+    );
+  }
+
+  async appFunctions(app: string): Promise<WorkflowAppFunction[]> {
+    return await withPerson(
+      this.#check,
+      async (person) => await workflowAppFunctions(this.#env, person, app)
     );
   }
 

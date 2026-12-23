@@ -153,6 +153,8 @@ export interface CompiledBuild {
   readonly build: SealedBuild;
   /** Each artifact's bytes, by its SHA-256. */
   readonly bytes: ReadonlyMap<string, Uint8Array>;
+  /** Its tasks, as its table (`tasksArtifact`) seals them. */
+  readonly tasks: readonly SealedTask[];
 }
 
 /**
@@ -259,6 +261,7 @@ export const compileWorkflow = async (
   return {
     build: { ...identity, hash: await identityOf(identity) },
     bytes,
+    tasks: generated.tasks,
   };
 };
 

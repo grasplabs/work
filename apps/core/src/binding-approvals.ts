@@ -11,6 +11,7 @@ import {
 } from "@grasp-os/shared/binding-approvals";
 import type {
   BindingApproval,
+  BindingApprovalInput,
   BindingSubject,
   BindingTarget,
   ListedBindingApproval,
@@ -107,6 +108,9 @@ import {
 //   per declaration (and workflow connector version) refuses the second
 //   of two at once (`binding.conflict`). For Apps and workflow connectors,
 //   the reviewed version must still be current as the approval lands.
+// - An admin approves over another's change they never saw, one after the
+//   other: a page names the approval it showed, or none, and it lands only
+//   over that one, for the version still live.
 // - What a revoked approval allowed outlives it: an App's held actions
 //   through it are dropped at connect (`dropHeldFor`); a workflow's policy
 //   generation moves, so a start decided before is refused, and its
@@ -433,13 +437,16 @@ const reviewingApp = async (
   };
 };
 
+/** What an admin reviewed: the version, and the approval they saw serve the binding, if they say. */
+type Reviewed = BindingApprovalInput["reviewed"];
+
 /** A workflow's catalog binding `alias`, as its version `version` declares it. */
 const reviewingWorkflow = async (
   env: Env,
   by: Admin,
   id: string,
   alias: string,
-  version: number
+  { version, approval }: Reviewed
 ): Promise<Reviewing> => {
   const workflow = await requireWorkflowRole(env, by, id, "user");
   const versions = await versionBindingsOf(env, workflow.id, [version]);
@@ -449,6 +456,9 @@ const reviewingWorkflow = async (
   if (pinned === undefined) {
     throw bindingErrors.create("binding.undeclared");
   }
+  // A connector's review is of the version's code; one that names the
+  // approval it saw is of what is live.
+  const ofLive = pinned.kind === "connector" || approval !== undefined;
   return {
     declared: declarationOfPinned(pinned),
     check: async (target) => ({
@@ -461,12 +471,12 @@ const reviewingWorkflow = async (
         target
       ),
     }),
-    // A publish during the target check invalidates a connector review.
+    // A publish during the target check invalidates such a review.
     holds: sql`EXISTS (SELECT 1 FROM workflow_resources
       WHERE id = ${workflow.id} AND deleted_at IS NULL
-      ${pinned.kind === "connector" ? sql`AND current_version = ${version}` : sql``})`,
+      ${ofLive ? sql`AND current_version = ${version}` : sql``})`,
     gone: () =>
-      pinned.kind === "connector"
+      ofLive
         ? bindingErrors.create("binding.conflict")
         : workflowResourceErrors.create("workflow.resource_unavailable"),
   };
@@ -599,11 +609,44 @@ const replacementStatements = (
   ] as const;
 
 /**
+ * The approval of `declared` that one made as `reviewed` replaces, if any.
+ * `binding.conflict` when another than the one the admin saw serves the
+ * binding now: theirs would undo that one unseen, and stop the runs that
+ * wait under it. One landing after this read is caught as the batch writes,
+ * which replaces this one by its ID, or adds the only active one.
+ */
+const replacing = async (
+  env: Env,
+  subject: BindingSubject,
+  declared: Declaration,
+  { version, approval }: Reviewed
+): Promise<BindingApproval | undefined> => {
+  const isApp = subject.type === "app";
+  const previous = await approvalServing(
+    env,
+    subject,
+    declared,
+    isApp ? "replacingApp" : version
+  );
+  if (approval !== undefined) {
+    // An App's earlier approval may not serve the version reviewed.
+    const serving = isApp
+      ? await approvalServing(env, subject, declared, version)
+      : previous;
+    if ((serving?.id ?? null) !== approval) {
+      throw bindingErrors.create("binding.conflict");
+    }
+  }
+  return previous;
+};
+
+/**
  * Approves `input` for `subject`, for `by`, one of the organization's own
  * admins: the alias, its target and the version they reviewed, which must
  * declare the alias as a binding of the target's kind. An approval of
  * the same declaration (and version for workflow connectors) replaces
- * its predecessor in the same batch.
+ * its predecessor in the same batch: with `reviewed.approval`, only the one
+ * they saw, or none (`binding.conflict` otherwise).
  */
 export const approveBinding = async (
   env: Env,
@@ -621,7 +664,7 @@ export const approveBinding = async (
   const reviewing =
     subject.type === "app"
       ? await reviewingApp(env, subject.id, alias, reviewed.version)
-      : await reviewingWorkflow(env, by, subject.id, alias, reviewed.version);
+      : await reviewingWorkflow(env, by, subject.id, alias, reviewed);
   const { declared } = reviewing;
   if (target.kind !== declared.kind) {
     throw bindingErrors.create("binding.invalid", {
@@ -655,12 +698,7 @@ export const approveBinding = async (
   // The declaration's approval until now, if it had one: revoked by its ID
   // in the same batch, audited as replaced. Without one, the update names
   // no row and its event isn't kept.
-  const previous = await approvalServing(
-    env,
-    subject,
-    declared,
-    subject.type === "app" ? "replacingApp" : reviewed.version
-  );
+  const previous = await replacing(env, subject, declared, reviewed);
   const db = drizzle(env.DB);
   const landed = sql`EXISTS (SELECT 1 FROM binding_approvals WHERE id = ${row.id})`;
   const replaced = replacementStatements(

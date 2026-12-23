@@ -1,6 +1,7 @@
 import type { ConnectionEvent } from "@grasp-os/shared/connect";
 import type {
   CreatedWorkflowTrigger,
+  TriggerArrival,
   WorkflowTrigger,
   WorkflowTriggersApi,
 } from "@grasp-os/shared/workflow-triggers";
@@ -14,6 +15,8 @@ import {
   listConnectionEvents,
   listWorkflowTriggers,
   setTriggerEnabled,
+  triggerArrivals,
+  updateTriggerResource,
   workflowTrigger,
 } from "./trigger-resources.ts";
 
@@ -42,6 +45,13 @@ export class WorkflowTriggersRpc
     );
   }
 
+  async arrivals(id: string): Promise<TriggerArrival[]> {
+    return await withPerson(
+      this.#check,
+      async (person) => await triggerArrivals(this.#env, person, id)
+    );
+  }
+
   async connectionEvents(
     workflowId: string,
     connectionId: string
@@ -56,6 +66,13 @@ export class WorkflowTriggersRpc
   async create(input: unknown): Promise<CreatedWorkflowTrigger> {
     return await withPerson(this.#check, async (person) => {
       const { id } = await createTriggerResource(this.#env, person, input);
+      return await workflowTrigger(this.#env, person, id);
+    });
+  }
+
+  async update(id: string, config: unknown): Promise<WorkflowTrigger> {
+    return await withPerson(this.#check, async (person) => {
+      await updateTriggerResource(this.#env, person, id, config);
       return await workflowTrigger(this.#env, person, id);
     });
   }

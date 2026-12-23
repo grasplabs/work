@@ -258,7 +258,7 @@ const choiceOf = async (
 };
 
 /** The names of the tools an admin blocked on the suite `provider`. */
-const suiteBlockedOf = async (
+export const suiteBlockedOf = async (
   db: D1Database,
   provider: string
 ): Promise<Set<string>> => {

@@ -3,6 +3,7 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { sampleRunFileId } from "@grasp-os/shared/run-files";
 import {
   maxCandidateFixtureBytes,
   maxCandidateLifetimeMs,
@@ -10,8 +11,10 @@ import {
   maxLiveCandidateRuns,
 } from "@grasp-os/shared/workflow-resources";
 import type { WorkflowCandidateRun } from "@grasp-os/shared/workflow-resources";
+import { mappedInput } from "@grasp-os/shared/workflow-triggers";
 import { stepIdempotencyKey } from "@grasp-os/shared/workflows";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -28,11 +31,12 @@ import {
 import { writeWorkflowState } from "../src/workflow-state.ts";
 import {
   candidateRunFor,
+  candidateRunTrace,
   startCandidateRun,
   sweepCandidateRuns,
   terminateCandidateRun,
 } from "../src/workflows/candidate-runs.ts";
-import { runEngine } from "../src/workflows/engine.ts";
+import { runEngine, runObjectOf } from "../src/workflows/engine.ts";
 import { allEvents } from "./audit-events.ts";
 import { withCpuKills } from "./cpu-kills.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
@@ -73,10 +77,12 @@ const person = async (role: Role): Promise<Identity> => {
 };
 
 /**
- * A definition: its permissions, parameters and steps, and what its `status`
+ * A definition: what it starts with, its permissions, parameters and steps, and what its `status`
  * ends as (an expression), `args.who` by default.
  */
 interface Definition {
+  /** What it starts with: `who`, by default. */
+  readonly args?: Record<string, unknown>;
   readonly bindings?: Record<string, unknown>;
   readonly params?: Record<string, unknown>;
   readonly steps?: readonly unknown[];
@@ -85,6 +91,7 @@ interface Definition {
 
 /** `definition` as a workflow/1 document. */
 const definitionOf = ({
+  args = { who: { kind: "string" } },
   bindings = {},
   params = {},
   steps = [idleStep],
@@ -92,7 +99,7 @@ const definitionOf = ({
 }: Definition): string =>
   JSON.stringify({
     $schema: workflowSchemaUrl,
-    args: objectSchema({ who: { kind: "string" } }),
+    args: objectSchema(args),
     returns: objectSchema({ status: { kind: "string" } }),
     result: { status: { $expr: status } },
     params,
@@ -276,6 +283,43 @@ const greet = {
   returns: objectSchema({ line: { kind: "string" } }),
 };
 
+/** A step `id` asking the model for `returns`. */
+const generate = (id: string, returns: Record<string, unknown>) => ({
+  id,
+  type: "generate",
+  instructions: `Do ${id}.`,
+  input: { who: { $expr: "args.who" } },
+  returns: objectSchema(returns),
+});
+
+/** What a person answers a decision with: whether they approve. */
+const said = (approved: boolean) => ({
+  answered: true,
+  approved,
+  by: "test",
+  value: null,
+});
+
+/** How many days are between `from` and `to`, to the nearest. */
+const daysFrom = (from: number, to: number): number =>
+  Math.round((to - from) / 86_400_000);
+
+/** An event wait's answer: an event of `type` came, of `data`. */
+const came = (type: string, data: Record<string, unknown>) => ({
+  timedOut: false,
+  event: { type, data },
+});
+
+/** A test run that completed as `status`, calling nothing. */
+const completedAs = (status: string) => ({
+  status: "completed",
+  output: { status },
+  calls: [],
+});
+
+/** A test run that failed with `code`, calling nothing. */
+const failedAs = (code: string) => ({ status: "failed", code, calls: [] });
+
 /** A step waiting `span`. */
 const hold = (span: string, id = "hold") => ({ id, type: "wait", for: span });
 
@@ -354,6 +398,291 @@ describe("test runs of a workflow's draft", () => {
         calls: [],
       }))
     );
+  });
+
+  it("answers steps that share a binding each with its own answer, inside branches and loops, else with the shared one, and refuses one for a step the draft doesn't have", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const key = await contract(admin, "connector");
+    const { workflow, revision } = await drafted(ada, {
+      bindings: {
+        model: { contract: await contract(admin, "model") },
+        connectors: { mail: { contract: key } },
+      },
+      steps: [
+        generate("classify", { urgent: { kind: "boolean" } }),
+        {
+          id: "check",
+          type: "if",
+          condition: { $expr: "classify.urgent" },
+          // oxlint-disable-next-line unicorn/no-thenable -- the if step's list
+          then: [generate("draft", { line: { kind: "string" } })],
+          else: [generate("later", { days: { kind: "number" } })],
+        },
+        {
+          id: "each",
+          type: "forEach",
+          items: { $expr: '["a", "b"]' },
+          do: [
+            generate("score", { points: { kind: "number" } }),
+            {
+              ...send(),
+              id: "tell",
+              args: {
+                to: "Ada",
+                subject: { $expr: 'score.points + " points"' },
+              },
+            },
+          ],
+        },
+        generate("summary", { line: { kind: "string" } }),
+        { ...send(), id: "first" },
+        { ...send(), id: "second" },
+      ],
+      status: 'summary.line + " " + first.messageId + " " + second.messageId',
+    });
+    const start = async (fixtures: Record<string, unknown>) => {
+      const { runId } = await startCandidateRun(env, ada, workflow.id, {
+        revision,
+        args: { who: "Ada" },
+        fixtures: Object.fromEntries(
+          Object.entries(fixtures).map(([name, result]) => [name, { result }])
+        ),
+      });
+      const end = endOf(await ended(ada, workflow.id, runId));
+      const { steps } = await candidateRunTrace(env, ada, workflow.id, runId);
+      return {
+        runId,
+        end,
+        // Which of the steps inside the branches and the loop it reached.
+        nested: steps
+          .map(({ task }) => task)
+          .filter((task) => ["draft", "later", "score", "tell"].includes(task)),
+      };
+    };
+    const own = {
+      "ai/classify": { urgent: true },
+      "ai/draft": { line: "Draft" },
+      "ai/later": { days: 3 },
+      "ai/score": { points: 7 },
+      "ai/summary": { line: "Own" },
+      mail: { messageId: "shared" },
+      "mail/second": { messageId: "own" },
+    };
+    const { "ai/draft": _draft, "ai/summary": _summary, ...withoutLines } = own;
+    const urgent = await start(own);
+    const calm = await start({ ...own, "ai/classify": { urgent: false } });
+    // The shared answer stands in for the steps without their own.
+    const shared = await start({ ...withoutLines, ai: { line: "Shared" } });
+    const unanswered = await start(withoutLines);
+    // Another step's answer isn't of the step's own shape.
+    const misshapen = await start({ ...own, "ai/draft": { days: 3 } });
+    const refused = await Promise.all(
+      ["ai/drafted", "ai/first", "mail/draft", "ai/draft/x", "ai/"].map(
+        async (name) =>
+          await outcome(start({ ...own, ai: { line: "Shared" }, [name]: {} }))
+      )
+    );
+    const looped = ["score", "tell", "score", "tell"];
+    expect({
+      ends: [urgent, calm, shared, unanswered, misshapen].map(
+        ({ end, nested }) => ({ ...end, nested })
+      ),
+      refused,
+      calls: await callsOf(urgent.runId),
+    }).toStrictEqual({
+      ends: [
+        {
+          status: "completed",
+          output: { status: "Own shared own" },
+          nested: ["draft", ...looped],
+        },
+        {
+          status: "completed",
+          output: { status: "Own shared own" },
+          nested: ["later", ...looped],
+        },
+        {
+          status: "completed",
+          output: { status: "Shared shared own" },
+          nested: ["draft", ...looped],
+        },
+        {
+          status: "failed",
+          code: "workflow.candidate_unfixtured",
+          nested: ["draft"],
+        },
+        {
+          status: "failed",
+          code: "workflow.call_invalid",
+          nested: ["draft"],
+        },
+      ],
+      refused: Array.from({ length: 5 }, () => "workflow.resource_invalid"),
+      calls: [],
+    });
+  });
+
+  it("goes on past an approval only once it was given: a decline, or no answer in time, stops the run before the step that sends", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const approval = `approval-${unique()}`;
+    await publishCatalogContract(env, admin, {
+      key: approval,
+      kind: "decision",
+      input: descriptor({ reply: "string" }),
+      response: JSON.stringify(
+        v.union(v.null(), v.object({ comment: v.string() })).descriptor
+      ),
+    });
+    // The steps of the web app's example (example-workflow.ts), then a send.
+    const { workflow, revision } = await drafted(ada, {
+      bindings: {
+        model: { contract: await contract(admin, "model") },
+        decisions: { review: { contract: approval } },
+        connectors: { mail: { contract: await contract(admin, "connector") } },
+      },
+      steps: [
+        generate("triage", {
+          urgent: { kind: "boolean" },
+          reply: { kind: "string" },
+        }),
+        {
+          id: "priority",
+          type: "if",
+          condition: { $expr: "triage.urgent" },
+          // oxlint-disable-next-line unicorn/no-thenable -- the if step's list
+          then: [
+            {
+              id: "approval",
+              type: "decide",
+              decision: "review",
+              recipients: ["role:admin"],
+              prompt: "Is this reply ready to send?",
+              input: { reply: { $expr: "triage.reply" } },
+              timeout: "1 day",
+            },
+            {
+              id: "approvalCheck",
+              type: "if",
+              condition: {
+                $expr: "approval.timedOut === false && approval.approved",
+              },
+              // oxlint-disable-next-line unicorn/no-thenable -- the if step's list
+              then: [],
+              else: [
+                {
+                  id: "noApproval",
+                  type: "raise",
+                  error: { code: "reply.not_approved", message: "Stopped." },
+                },
+              ],
+            },
+          ],
+          else: [],
+        },
+        send(),
+      ],
+      status: "triage.reply",
+    });
+    const start = async (urgent: boolean, answer?: unknown) => {
+      const { runId } = await startCandidateRun(env, ada, workflow.id, {
+        revision,
+        args: { who: "Ada" },
+        fixtures: {
+          "ai/triage": { result: { urgent, reply: "On our way" } },
+          mail: { result: { messageId: "sent" } },
+          ...(answer === undefined
+            ? {}
+            : { "review/approval": { result: answer } }),
+        },
+      });
+      const end = endOf(await ended(ada, workflow.id, runId));
+      const { steps } = await candidateRunTrace(env, ada, workflow.id, runId);
+      return {
+        ...end,
+        // A check and a stop leave no trace of their own.
+        ran: [...new Set(steps.map(({ task }) => task))],
+        calls: await callsOf(runId),
+        asked: await countOf(
+          "SELECT COUNT(*) AS n FROM workflow_decisions WHERE resource_run_id = ?",
+          runId
+        ),
+      };
+    };
+    const nothingReal = { calls: [], asked: 0 };
+    const replied = { status: "completed", output: { status: "On our way" } };
+    const stopped = {
+      status: "failed",
+      code: "reply.not_approved",
+      ran: ["triage", "approval"],
+      ...nothingReal,
+    };
+    expect({
+      approved: await start(true, said(true)),
+      declined: await start(true, said(false)),
+      unanswered: await start(true, { answered: false }),
+      calm: await start(false),
+    }).toStrictEqual({
+      approved: {
+        ...replied,
+        ran: ["triage", "approval", "send"],
+        ...nothingReal,
+      },
+      declined: stopped,
+      unanswered: stopped,
+      calm: { ...replied, ran: ["triage", "send"], ...nothingReal },
+    });
+  });
+
+  it("waits for nobody's answer, even where its start was recorded on a clock ahead of its host's", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const approval = `approval-${unique()}`;
+    await publishCatalogContract(env, admin, {
+      key: approval,
+      kind: "decision",
+      input: descriptor({ who: "string" }),
+      response: JSON.stringify(v.null().descriptor),
+    });
+    const { workflow, revision } = await drafted(ada, {
+      bindings: { decisions: { review: { contract: approval } } },
+      steps: [
+        {
+          id: "approval",
+          type: "decide",
+          decision: "review",
+          recipients: ["role:admin"],
+          prompt: "Go on?",
+          input: { who: { $expr: "args.who" } },
+          timeout: "1 day",
+        },
+      ],
+      status: 'approval.timedOut ? "unanswered" : "answered"',
+    });
+    // Every test run is recorded as started an hour from now: one that
+    // waited until any time of its start's would not end here.
+    await env.DB.prepare(
+      `CREATE TRIGGER clock_ahead AFTER INSERT ON workflow_candidate_runs
+      BEGIN UPDATE workflow_candidate_runs SET created_at = created_at + 3600000 WHERE id = NEW.id; END`
+    ).run();
+    try {
+      const { runId } = await startCandidateRun(env, ada, workflow.id, {
+        revision,
+        args: { who: "Ada" },
+        fixtures: { "review/approval": { result: { answered: false } } },
+      });
+      const run = await ended(ada, workflow.id, runId);
+      expect({
+        ahead: Date.parse(run.createdAt) > Date.now(),
+        end: endOf(run),
+      }).toStrictEqual({
+        ahead: true,
+        end: { status: "completed", output: { status: "unanswered" } },
+      });
+    } finally {
+      await env.DB.prepare("DROP TRIGGER clock_ahead").run();
+    }
   });
 
   it("runs with the parameters its start gives, else the defaults, never the values stored on the workflow, a sensitive one above all", async () => {
@@ -895,6 +1224,238 @@ describe("test runs of a workflow's draft", () => {
     });
   });
 
+  it("passes long waits at once on the run's own clock when its start asks, and says so, its record on the real one", async () => {
+    const ada = await person("builder");
+    const { workflow, revision } = await drafted(ada, {
+      steps: [
+        hold("300 days"),
+        // Past by now on the run's clock: over at once, moving it no more.
+        {
+          id: "until",
+          type: "wait",
+          until: { $expr: "run.startedAt + 86400000" },
+        },
+        {
+          id: "each",
+          type: "forEach",
+          items: { $expr: '["a", "b"]' },
+          do: [hold("2 days", "again"), idleStep],
+        },
+      ],
+    });
+    const { runId } = await startCandidateRun(env, ada, workflow.id, {
+      revision,
+      args: { who: "Ada" },
+      fixtures: {},
+      simulateWaits: true,
+    });
+    const run = await ended(ada, workflow.id, runId);
+    const { steps } = await candidateRunTrace(env, ada, workflow.id, runId);
+    const started = Date.parse(run.createdAt);
+    // What its attempts held of the quotas, counted on the wall clock: none
+    // for longer than an attempt may run, however far its own clock is.
+    const heldLong = await countOf(
+      `SELECT COUNT(*) AS n FROM run_lineage_attempts
+        WHERE run_id = ? AND deadline > admitted_at + 3600000`,
+      runId
+    );
+    const attempts = await countOf(
+      "SELECT COUNT(*) AS n FROM run_lineage_attempts WHERE run_id = ?",
+      runId
+    );
+    expect({
+      end: endOf(run),
+      simulatedWaits: run.simulatedWaits,
+      ownDays: daysFrom(started, await runObjectOf(env, runId).fixtureNow()),
+      // Its row and its trace say when it really ran.
+      realDays: [run.endedAt, ...steps.map(({ endedAt }) => endedAt)].map(
+        (at) => daysFrom(started, Date.parse(at ?? ""))
+      ),
+      heldLong,
+      attempted: attempts > 0,
+    }).toStrictEqual({
+      end: { status: "completed", output: { status: "Ada" } },
+      simulatedWaits: true,
+      ownDays: 304,
+      realDays: [run.endedAt, ...steps].map(() => 0),
+      heldLong: 0,
+      attempted: true,
+    });
+  });
+
+  it("ends an event wait as its answer says when its start asks: with the event a real run would take, or none in time, and never without an answer", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const mail = await contract(admin, "connector");
+    const key = `replies-${unique()}`;
+    const data = descriptor({ messageId: "string", text: "string" });
+    await publishCatalogContract(env, admin, {
+      key,
+      kind: "event",
+      events: {
+        "mail.replied": { data, browser: false, ingress: "webhook" },
+        "mail.bounced": { data, browser: false, ingress: "webhook" },
+        "mail.opened": { data, browser: false, ingress: "webhook" },
+      },
+    });
+    const { workflow, revision } = await drafted(ada, {
+      bindings: {
+        connectors: { mail: { contract: mail } },
+        events: { replies: { contract: key } },
+      },
+      steps: [
+        send(),
+        {
+          id: "reply",
+          type: "waitForEvent",
+          events: "replies",
+          eventType: ["mail.replied", "mail.bounced"],
+          match: {
+            field: "/messageId",
+            equals: { $expr: "send.messageId" },
+          },
+          timeout: "3 days",
+        },
+        hold("1 day"),
+      ],
+      status:
+        'reply.timedOut ? "nobody" : reply.event.type + " " + reply.event.data.messageId + " " + reply.event.data.text',
+    });
+    const start = async (
+      reply: unknown,
+      { as = "replies", simulateWaits = true } = {}
+    ) =>
+      await startCandidateRun(env, ada, workflow.id, {
+        revision,
+        args: { who: "Ada" },
+        fixtures: {
+          mail: { result: { messageId: "m-1" } },
+          ...(reply === null ? {} : { [as]: { result: reply } }),
+        },
+        simulateWaits,
+      });
+    const run = async (...given: Parameters<typeof start>) => {
+      const { runId } = await start(...given);
+      const read = await ended(ada, workflow.id, runId);
+      return { ...endOf(read), calls: await callsOf(runId) };
+    };
+    const replied = came("mail.replied", { text: "Yes" });
+    const [filledIn, named, ofStep, nobody, otherMatch] = await Promise.all([
+      run(replied),
+      run(came("mail.bounced", { messageId: "m-1", text: "No" })),
+      run(replied, { as: "replies/reply" }),
+      run({ timedOut: true }),
+      run(came("mail.replied", { messageId: "m-2", text: "Yes" })),
+    ]);
+    // Apart: a person has only so many going at once.
+    const [otherType, misshapen, unanswered] = await Promise.all([
+      run(came("mail.opened", { text: "Yes" })),
+      run(came("mail.replied", { text: 1 })),
+      run(null),
+    ]);
+    expect({
+      filledIn,
+      named,
+      ofStep,
+      nobody,
+      otherMatch,
+      otherType,
+      misshapen,
+      unanswered,
+      // An answer a test that waits for real would never read, one that is
+      // none, and one for a step the draft doesn't have: refused as it starts.
+      waitsForReal: await outcome(start(replied, { simulateWaits: false })),
+      malformed: await outcome(start({ answered: false })),
+      gone: await outcome(start(replied, { as: "replies/gone" })),
+    }).toStrictEqual({
+      filledIn: completedAs("mail.replied m-1 Yes"),
+      named: completedAs("mail.bounced m-1 No"),
+      ofStep: completedAs("mail.replied m-1 Yes"),
+      nobody: completedAs("nobody"),
+      otherMatch: failedAs("workflow.event_invalid"),
+      otherType: failedAs("workflow.event_invalid"),
+      misshapen: failedAs("workflow.event_invalid"),
+      unanswered: failedAs("workflow.candidate_unfixtured"),
+      waitsForReal: "workflow.resource_invalid",
+      malformed: "workflow.resource_invalid",
+      gone: "workflow.resource_invalid",
+    });
+  });
+
+  it("gives each item of a loop its own event, taken once however often the run replays", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const key = `notes-${unique()}`;
+    await publishCatalogContract(env, admin, {
+      key,
+      kind: "event",
+      events: {
+        "note.sent": { data: descriptor({ text: "string" }), browser: true },
+      },
+    });
+    const { workflow, revision } = await drafted(ada, {
+      bindings: { events: { notes: { contract: key } } },
+      steps: [
+        {
+          id: "each",
+          type: "forEach",
+          items: { $expr: '["a", "b", "c"]' },
+          do: [
+            {
+              id: "note",
+              type: "waitForEvent",
+              events: "notes",
+              eventType: "note.sent",
+              timeout: "30 days",
+            },
+            // Suspends the run, so all before it is replayed after it.
+            hold("1 day", "rest"),
+            {
+              id: "check",
+              type: "if",
+              condition: { $expr: "note.timedOut" },
+              // oxlint-disable-next-line unicorn/no-thenable -- the if step's list
+              then: [
+                {
+                  id: "missed",
+                  type: "raise",
+                  error: { code: "note.missed", message: "No note came." },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const { runId } = await startCandidateRun(env, ada, workflow.id, {
+      revision,
+      args: { who: "Ada" },
+      fixtures: {
+        notes: {
+          result: {
+            timedOut: false,
+            event: { type: "note.sent", data: { text: "Hi" } },
+          },
+        },
+      },
+      simulateWaits: true,
+    });
+    const run = await ended(ada, workflow.id, runId);
+    const inbox = await runInDurableObject(
+      runObjectOf(env, runId),
+      (_object, state) =>
+        state.storage.sql
+          .exec<{ sent: number; taken: number }>(
+            "SELECT COUNT(*) AS sent, COUNT(consumed_by) AS taken FROM events"
+          )
+          .one()
+    );
+    expect({ end: endOf(run), inbox }).toStrictEqual({
+      end: { status: "completed", output: { status: "Ada" } },
+      inbox: { sent: 3, taken: 3 },
+    });
+  });
+
   it("fails a test run that goes on past its lifetime, however its waits are chained", async () => {
     const ada = await person("builder");
     const { workflow, revision } = await drafted(ada, {
@@ -1225,11 +1786,14 @@ describe("a draft's test run keeping and attaching run files", () => {
       status:
         '(note.file.file === written.file && another.file !== written.file ? "distinct" : "wrong") + " " + written.name + " " + written.type + " " + written.size + " " + written.sha256 + " " + note.text',
     });
-    const start = async (result: unknown) =>
+    const start = async (result: unknown, note?: unknown) =>
       await startCandidateRun(env, ada, workflow.id, {
         revision,
         args: { who: "Ada" },
-        fixtures: { runFiles: { result } },
+        fixtures: {
+          runFiles: { result },
+          ...(note === undefined ? {} : { "runFiles/note": { result: note } }),
+        },
       });
     const file = {
       file: crypto.randomUUID(),
@@ -1237,6 +1801,12 @@ describe("a draft's test run keeping and attaching run files", () => {
       type: "text/plain",
       size: 3,
       sha256: await sha256Hex("Hé"),
+    };
+    const pdf = {
+      ...file,
+      name: "invoice.pdf",
+      type: "application/pdf",
+      size: 48_213,
     };
     // A real read counts the BOM in the file metadata but strips it from text.
     const text = "\uFEFFHé";
@@ -1269,9 +1839,23 @@ describe("a draft's test run keeping and attaching run files", () => {
             text: "a\0b",
           },
         },
+        // What a real read of a scan never answers, nor of a picture.
+        { read: { file: pdf, text: "## Page 1\n\n" } },
+        { read: { file: { ...pdf, type: "image/png" }, text: "Hé" } },
       ].map(async (result) => await outcome(start(result)))
     );
-    const { runId } = await start({ ...answers, list: [] });
+    // A PDF's size and digest are the PDF's, not its text's.
+    const ofPdf = await start(
+      { write: null, delete: null, list: [] },
+      { read: { file: pdf, text: "Hé" } }
+    );
+    const pdfRead = endOf(await ended(ada, workflow.id, ofPdf.runId));
+    // A step's own answer is checked as the shared one is.
+    const invalidStep = await outcome(start(answers, { read: { text: "Hé" } }));
+    const { runId } = await start(
+      { write: null, delete: null, list: [] },
+      { read: answers.read }
+    );
     const complete = endOf(await ended(ada, workflow.id, runId));
     // A null delete takes the branch that needs a list answer.
     const withoutList = await start(answers);
@@ -1280,7 +1864,9 @@ describe("a draft's test run keeping and attaching run files", () => {
     const missing = await start({ write: null, read: answers.read, list: [] });
     expect({
       invalid,
+      invalidStep,
       complete,
+      pdfRead,
       missingList,
       missing: endOf(await ended(ada, workflow.id, missing.runId)),
       files: await countOf(
@@ -1289,8 +1875,13 @@ describe("a draft's test run keeping and attaching run files", () => {
       ),
       calls: await callsOf(runId),
     }).toStrictEqual({
-      invalid: Array.from({ length: 10 }, () => "workflow.resource_invalid"),
+      invalid: Array.from({ length: 12 }, () => "workflow.resource_invalid"),
+      invalidStep: "workflow.resource_invalid",
       complete: {
+        status: "completed",
+        output: { status: `distinct note.txt text/plain 3 ${file.sha256} Hé` },
+      },
+      pdfRead: {
         status: "completed",
         output: { status: `distinct note.txt text/plain 3 ${file.sha256} Hé` },
       },
@@ -1298,6 +1889,146 @@ describe("a draft's test run keeping and attaching run files", () => {
       missing: { status: "failed", code: "workflow.candidate_unfixtured" },
       files: 0,
       calls: [],
+    });
+  });
+
+  it("takes a sample email's attachment through a file read, its details and an approval to a send, with no file and nothing sent", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const approval = `approval-${unique()}`;
+    await publishCatalogContract(env, admin, {
+      key: approval,
+      kind: "decision",
+      input: descriptor({ total: "string" }),
+      response: JSON.stringify(v.null().descriptor),
+    });
+    const { workflow, revision } = await drafted(ada, {
+      args: { sender: { kind: "string" }, invoice: { kind: "file" } },
+      bindings: {
+        model: { contract: await contract(admin, "model") },
+        decisions: { review: { contract: approval } },
+        connectors: { mailer: { contract: await filingContract(admin) } },
+        files: { runFiles: { contract: await contract(admin, "files") } },
+      },
+      steps: [
+        {
+          id: "pdf",
+          type: "call",
+          files: "runFiles",
+          action: "read",
+          args: { file: { $expr: "args.invoice.id" } },
+        },
+        {
+          id: "details",
+          type: "generate",
+          instructions: "Read the invoice's total.",
+          input: { invoice: { $expr: "pdf.text" } },
+          returns: objectSchema({ total: { kind: "number" } }),
+        },
+        {
+          id: "large",
+          type: "if",
+          condition: { $expr: "details.total > 500" },
+          // oxlint-disable-next-line unicorn/no-thenable -- the if step's list
+          then: [
+            {
+              id: "approval",
+              type: "decide",
+              decision: "review",
+              recipients: ["role:admin"],
+              prompt: "Pay this invoice?",
+              input: { total: { $expr: "'EUR ' + details.total" } },
+              timeout: "1 day",
+            },
+            {
+              id: "refused",
+              type: "raise",
+              if: { $expr: "approval.timedOut || !approval.approved" },
+              error: { code: "invoice.not_approved", message: "Stopped." },
+            },
+          ],
+          else: [],
+        },
+        {
+          id: "forward",
+          type: "call",
+          connection: "mailer",
+          action: "mail.send",
+          args: {
+            to: { $expr: "args.sender" },
+            attachments: [{ file: { $expr: "args.invoice.id" } }],
+          },
+          from: "runFiles",
+        },
+      ],
+      status: 'pdf.text + " " + forward.messageId',
+    });
+    const text = "Total due: 750";
+    const start = async (total: number, approved: boolean) => {
+      const { runId } = await startCandidateRun(env, ada, workflow.id, {
+        revision,
+        // As the page makes it of a sample email (web's sample-email.ts).
+        args: mappedInput(
+          {
+            fields: { sender: "/from/address", invoice: "/attachments/0/file" },
+            defaults: {},
+          },
+          {
+            from: { address: "alex@example.com" },
+            attachments: [{ file: { id: sampleRunFileId } }],
+          }
+        ),
+        fixtures: {
+          "runFiles/pdf": {
+            result: {
+              read: {
+                file: {
+                  name: "sample.txt",
+                  type: "text/plain",
+                  size: text.length,
+                  sha256: await sha256Hex(text),
+                },
+                text,
+              },
+            },
+          },
+          "ai/details": { result: { total } },
+          "review/approval": { result: said(approved) },
+          "mailer/forward": { result: { messageId: "m-1" } },
+        },
+      });
+      const end = endOf(await ended(ada, workflow.id, runId));
+      const { steps } = await candidateRunTrace(env, ada, workflow.id, runId);
+      return {
+        ...end,
+        ran: [...new Set(steps.map(({ task }) => task))],
+        calls: await callsOf(runId),
+        files: await countOf(
+          "SELECT count(*) AS n FROM workflow_run_files WHERE run_id = ?",
+          runId
+        ),
+      };
+    };
+    const sent = {
+      status: "completed",
+      output: { status: `${text} m-1` },
+      calls: [],
+      files: 0,
+    };
+    expect({
+      small: await start(240, true),
+      approved: await start(750, true),
+      declined: await start(750, false),
+    }).toStrictEqual({
+      small: { ...sent, ran: ["pdf", "details", "forward"] },
+      approved: { ...sent, ran: ["pdf", "details", "approval", "forward"] },
+      declined: {
+        status: "failed",
+        code: "invoice.not_approved",
+        ran: ["pdf", "details", "approval"],
+        calls: [],
+        files: 0,
+      },
     });
   });
 

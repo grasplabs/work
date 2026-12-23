@@ -25,6 +25,7 @@ import {
   graphSentUrl,
 } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
+import { pdfWithText } from "./pdf-file.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { routed, signedInApi, unique } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
@@ -35,7 +36,8 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // (sealed-run.ts, resource-calls.ts): only an action whose contract
 // answers a file keeps one, and only one whose contract takes files
 // attaches any, refused at publication otherwise; a kept file is the
-// run's own, typed by its bytes, and read whole only as text; an
+// run's own, typed by its bytes, and read whole as text, a PDF's
+// extracted; an
 // attachment is a finished file of this run, named by its ID, and one of
 // another run's is found nowhere, so nothing is sent; receipts carry a
 // file's digest, never its name. Through the real connect, with Microsoft
@@ -543,22 +545,49 @@ describe("a workflow's connection calls keeping and attaching run files", () => 
     });
   });
 
-  it("read a kept file whole only as text: a PDF is not read", async () => {
+  it("read the text of a PDF attachment, and fail on a scan, which has none, before anything is sent", async () => {
     const { builder, workflow, mailbox } = await filingWorkflow();
-    await attach(mailbox, "m2", {
-      id: "pdf",
-      name: "scan.pdf",
-      contentType: "application/pdf",
-      bytes: new TextEncoder().encode("%PDF-1.7\n%…\n"),
-    });
-    const { end } = await ran(builder, workflow.id, {
-      mailbox,
-      message: "m2",
-      attachment: "pdf",
-    });
-    expect({ end, sent: await sentFor(mailbox) }).toStrictEqual({
-      end: { status: "failed", code: "file.not_readable" },
-      sent: [],
+    const invoice = pdfWithText(
+      "BT /F1 12 Tf 0 1900 Td 16 TL (Invoice 2026-114) Tj T* (Total due: EUR 1,240.50) Tj ET"
+    );
+    const scanned = await env.ASSETS.fetch("https://assets/uploads/scan.pdf");
+    const attached = { invoice, scan: await scanned.bytes() };
+    const endOf = async (id: keyof typeof attached) => {
+      await attach(mailbox, "m2", {
+        id,
+        name: `${id}.pdf`,
+        contentType: "application/pdf",
+        bytes: attached[id],
+      });
+      const { end } = await ran(builder, workflow.id, {
+        mailbox,
+        message: "m2",
+        attachment: id,
+      });
+      return end;
+    };
+    const text = "## Page 1\n\nInvoice 2026-114\nTotal due: EUR 1,240.50";
+    const read = await endOf("invoice");
+    const scan = await endOf("scan");
+    const sent = await sentFor(mailbox);
+    expect({
+      read,
+      scan,
+      sent: sent.map(({ attachments }) =>
+        attachments.map(({ name, contentBytes }) => [name, atob(contentBytes)])
+      ),
+    }).toStrictEqual({
+      read: {
+        status: "completed",
+        output: {
+          name: "invoice.pdf",
+          type: "application/pdf",
+          sha256: await sha256HexOfBytes(invoice),
+          text,
+        },
+      },
+      scan: { status: "failed", code: "upload.no_text" },
+      sent: [[["note.txt", `Read: ${text}`]]],
     });
   });
 

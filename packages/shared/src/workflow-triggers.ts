@@ -6,7 +6,8 @@ import {
   identifierSchema,
   workflowResourceIdSchema,
 } from "./ids.ts";
-import { jsonPointerPattern } from "./json.ts";
+import type { Json } from "./json.ts";
+import { jsonPointerPattern, valueAtPointer } from "./json.ts";
 import type { PermissionRequest, PermissionStatus } from "./permissions.ts";
 import { workflowEventTypeSchema } from "./workflow-resources.ts";
 import { eventTypeSchema } from "./workflows.ts";
@@ -74,6 +75,29 @@ export const inputMappingSchema = z.strictObject({
 
 /** A connector trigger's mapping of its event to its run's input. */
 export type InputMapping = z.infer<typeof inputMappingSchema>;
+
+/**
+ * The input `mapping` makes of `source` (an event, a message): its
+ * defaults, then each field the source has a value at the field's pointer
+ * for. Nothing is evaluated.
+ */
+export const mappedInput = (
+  mapping: InputMapping,
+  source: unknown
+): Record<string, Json> => {
+  const document = z.json().parse(source);
+  const input: Record<string, Json> = {};
+  for (const [field, value] of Object.entries(mapping.defaults)) {
+    input[field] = value;
+  }
+  for (const [field, pointer] of Object.entries(mapping.fields)) {
+    const value = valueAtPointer(document, pointer);
+    if (value !== undefined) {
+      input[field] = value;
+    }
+  }
+  return input;
+};
 
 /**
  * A connector trigger's configuration (spec 15.1, "Connect verified
@@ -170,7 +194,7 @@ export type WorkflowTriggerCreate = z.input<typeof workflowTriggerCreateSchema>;
 export type CheckedTriggerCreate = z.output<typeof workflowTriggerCreateSchema>;
 
 /**
- * A trigger's kind, and its configuration as it was created, in its kind's
+ * A trigger's kind, and its configuration as it is now, in its kind's
  * schema (an email trigger's with its name, never its address, which is
  * `WorkflowTrigger.address`); null for a trigger from before it was kept.
  */
@@ -196,8 +220,9 @@ interface TriggerState {
   createdAt: string;
   /**
    * When a schedule trigger next starts a run; null for any other kind,
-   * and for one whose schedule names no time to come or stopped after its
-   * starts kept failing (enabling it again starts it afresh).
+   * for one whose workflow isn't published yet, and for one whose schedule
+   * names no time to come or stopped after its starts kept failing
+   * (enabling it again starts it afresh).
    */
   nextAt: string | null;
   /**
@@ -337,10 +362,53 @@ export interface TriggerSource {
 }
 
 /**
+ * Why a trigger refused a message for good: `automatic`, it says it was
+ * sent automatically, so it may loop; `own_inbox`, it comes from the
+ * organization's own inbox; `loop`, a workflow run sent it, and starting
+ * another could go on without end; `paused`, the trigger's workflow was;
+ * `input`, it doesn't make an input the workflow takes; `not_allowed`, the
+ * trigger, its owner or what the workflow uses lacked access or an
+ * approval; `attachments`, there are more than a run takes, or no room for
+ * them in the workflow's file storage.
+ */
+export const arrivalRefusals = [
+  "automatic",
+  "own_inbox",
+  "loop",
+  "paused",
+  "input",
+  "not_allowed",
+  "attachments",
+] as const;
+
+export type ArrivalRefusal = (typeof arrivalRefusals)[number];
+
+/**
+ * What became of a message to an email trigger: never who sent it, what it
+ * said, or which run it started.
+ */
+export interface TriggerArrival {
+  /** When it first came, or for one that started a run, when that was. */
+  at: string;
+  /**
+   * It started a run, however that ended; it waits at the hourly limit and
+   * is tried again; it was dropped after a day of waiting; or it was
+   * refused.
+   */
+  outcome: "started" | "waiting" | "dropped" | "refused";
+  /** Why it was refused; null for one that wasn't, or whose reason wasn't kept. */
+  reason: ArrivalRefusal | null;
+}
+
+/** How far back `WorkflowTriggersApi.arrivals` reads, and how many it answers. */
+export const arrivalsListed = { days: 7, most: 10 } as const;
+
+/**
  * An independent workflow's triggers over `/rpc`
  * (`workflowResources.triggers`). A trigger starts nothing until an admin
  * grants it `start` on its workflow, a permission of its own, which it
- * asks for as it is created.
+ * asks for as it is created, and its workflow is published: one never
+ * published may have its triggers made ready.
  */
 export interface WorkflowTriggersApi {
   /**
@@ -349,6 +417,15 @@ export interface WorkflowTriggersApi {
    * anyone else.
    */
   list: (workflowId: string) => Promise<WorkflowTrigger[]>;
+  /**
+   * What became of the latest messages to email trigger `id`, newest
+   * first, within `arrivalsListed`, for whoever builds its workflow (its
+   * owner too only while they do). Mail that bounced (its workflow not
+   * published, the trigger disabled, or a message too large or unreadable)
+   * is recorded nowhere, so it isn't among them. Another kind of trigger is
+   * `workflow.resource_invalid`.
+   */
+  arrivals: (id: string) => Promise<TriggerArrival[]>;
   /**
    * The events connection `connectionId` reports, for a connector trigger
    * of workflow `workflowId` to start on, to whoever may create one there,
@@ -370,6 +447,17 @@ export interface WorkflowTriggersApi {
    * Deleting the trigger revokes them.
    */
   create: (input: unknown) => Promise<CreatedWorkflowTrigger>;
+  /**
+   * Replaces trigger `id`'s configuration with `config`, the whole of it,
+   * in its kind's schema (`WorkflowTrigger.config`), for its owner while
+   * they still build the workflow; audited. Its address, permissions and
+   * whether it is enabled stay as they are, so a connector trigger keeps
+   * its connection and event and a webhook trigger its source and type:
+   * others are `workflow.resource_invalid`. Its input is checked against
+   * the version live, or the draft before the first. `draft.conflict` when
+   * the trigger or the live version changed meanwhile.
+   */
+  update: (id: string, config: unknown) => Promise<WorkflowTrigger>;
   /**
    * Disables trigger `id`, for its owner, the workflow's builders and the
    * organization's admins, or enables it again, for its owner while they

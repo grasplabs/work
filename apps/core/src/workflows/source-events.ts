@@ -27,7 +27,7 @@ import {
   sourceSecretKeyOf,
   sourceUnavailable,
 } from "../event-sources.ts";
-import { triggersOnSource } from "../trigger-resources.ts";
+import { startsPublished, triggersOnSource } from "../trigger-resources.ts";
 import { startOnce } from "./connector-triggers.ts";
 import type { Outcome, Taker } from "./connector-triggers.ts";
 import { handSourceEvent, keepSourceEvent } from "./event-waits.ts";
@@ -306,7 +306,7 @@ const stillSignedSql = (id: string, generation: number): SQL =>
       AND ${eventSources.secretRevokedAt} IS NULL
       AND ${eventSources.deletedAt} IS NULL)`;
 
-/** The live, enabled webhook triggers that take `event`. */
+/** The live, enabled webhook triggers of published workflows that take `event`. */
 const takersOf = async (
   env: Env,
   event: Pick<SourceEvent, "source" | "type">
@@ -325,7 +325,8 @@ const takersOf = async (
         eq(triggerResources.enabled, true),
         isNull(triggerResources.deletedAt),
         eq(triggerResources.eventSourceId, event.source),
-        eq(triggerResources.eventType, event.type)
+        eq(triggerResources.eventType, event.type),
+        startsPublished()
       )
     )
     .orderBy(asc(triggerResources.id));

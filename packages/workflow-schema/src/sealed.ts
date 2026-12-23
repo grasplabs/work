@@ -256,6 +256,8 @@ const sealedTaskSchema = z.discriminatedUnion("kind", [
     catch: sealedCatchSchema,
   }),
   z.strictObject({ ...taskBase, kind: z.literal("for") }),
+  /** An early end: its task step records that the run ended there. */
+  z.strictObject({ ...taskBase, kind: z.literal("end") }),
   z.strictObject({
     ...taskBase,
     kind: z.literal("wait"),

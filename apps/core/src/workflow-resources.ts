@@ -1,6 +1,6 @@
 import { generatedWorkflowEntry } from "@grasp-os/compiler";
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
-import { schemaFromDescriptor } from "@grasp-os/runtime/host";
+import { jsonSchemaOf, schemaFromDescriptor } from "@grasp-os/runtime/host";
 import type { FunctionManifest } from "@grasp-os/runtime/host";
 import {
   actorOf,
@@ -131,8 +131,16 @@ import { resolveCatalogKeys } from "./workflow-catalog.ts";
 import type { ResolvedCatalogContract } from "./workflow-catalog.ts";
 import { checkedDocument } from "./workflow-diagram.ts";
 import { workflowManifestFormat } from "./workflow-manifests.ts";
+import { missingInputs, storedJsonSchema } from "./workflows/call-inputs.ts";
+import {
+  requireEventAnswers,
+  requireStepsNamed,
+} from "./workflows/candidate-answers.ts";
 import { quotaLimits } from "./workflows/quotas.ts";
-import { requireFilesFixture } from "./workflows/run-files.ts";
+import {
+  filesActionSchemas,
+  requireFilesFixture,
+} from "./workflows/run-files.ts";
 import { drawnFor } from "./workflows/step-apps.ts";
 
 // Independent workflows (platform specification 3, 13.2, 15, 16 and 24):
@@ -1218,6 +1226,55 @@ const noStepsProblem: WorkflowDefinitionProblem = {
   remedy: "Add a step after its start.",
 };
 
+/**
+ * The fields each call of `checked` must be given and isn't: of its
+ * connector operation's contract, its files action or its App's function
+ * (`missingInputs`). A step only just added has them all to fill in, so
+ * they keep a definition from running, never from being drawn.
+ */
+const incompleteCalls = (
+  checked: CheckedWorkflow,
+  catalog: ReadonlyMap<string, ResolvedCatalogContract>,
+  permitted: PermittedFunctions
+): WorkflowDefinitionProblem[] => {
+  const bindings = documentBindings(checked.document);
+  const inputOf = (step: Step): unknown => {
+    if (step.type !== "call") {
+      return undefined;
+    }
+    if ("connection" in step) {
+      const operations = catalog.get(bindings[step.connection]?.contract ?? "")
+        ?.contract.operations;
+      const text =
+        operations !== undefined && Object.hasOwn(operations, step.action)
+          ? operations[step.action]?.input
+          : undefined;
+      return text === undefined ? undefined : storedJsonSchema(text);
+    }
+    if ("files" in step) {
+      return filesActionSchemas(step.action).input;
+    }
+    const args =
+      "app" in step
+        ? permitted.get(step.app)?.get(step.function)?.args
+        : undefined;
+    // Its own check fills a default in, so none is asked for.
+    return args === undefined ? undefined : jsonSchemaOf(args);
+  };
+  return [...eachStep(checked.document.steps)].flatMap(({ step, pointer }) =>
+    missingInputs(
+      inputOf(step),
+      step.type === "call" ? (step.args ?? {}) : {},
+      `${pointer}/args`
+    ).map(({ name, pointer: at }) => ({
+      code: "call.missing_input",
+      message: `\`${step.id}\` needs \`${name}\`.`,
+      pointer: at,
+      remedy: "Give it a value, or one from an earlier step.",
+    }))
+  );
+};
+
 /** How `inspectDefinition` checks a definition, past what it always checks. */
 interface Inspection {
   /** Its text parsed already. */
@@ -1233,7 +1290,9 @@ interface Inspection {
  * definition's bytes (`formatLimits.bytes`), workflow/1
  * (`checkWorkflow`), and its bindings resolve against the host's catalog
  * (`bindingProblems`); with `requireSteps`, last, it has a step. Returns
- * it with what each binding resolved to, or its problems.
+ * it with what each binding resolved to and what its early ends and calls
+ * still need (`CheckedWorkflow.incomplete`, `incompleteCalls`), or its
+ * problems.
  */
 const inspectDefinition = async (
   env: Env,
@@ -1244,7 +1303,12 @@ const inspectDefinition = async (
   whose: string,
   { parsed, read, requireSteps = false }: Inspection = {}
 ): Promise<
-  | { ok: true; checked: CheckedWorkflow; bindings: PinnedBinding[] }
+  | {
+      ok: true;
+      checked: CheckedWorkflow;
+      bindings: PinnedBinding[];
+      incomplete: WorkflowDefinitionProblem[];
+    }
   | { ok: false; problems: WorkflowDefinitionProblem[] }
 > => {
   // Measured as text, before it is parsed: a definition saved some other
@@ -1276,7 +1340,7 @@ const inspectDefinition = async (
       ],
     };
   }
-  const result = checkWorkflow(json);
+  const result = checkWorkflow(json, { draft: true });
   if (!result.ok) {
     return { ok: false, problems: problemsOf(result.problems) };
   }
@@ -1338,7 +1402,15 @@ const inspectDefinition = async (
   if (requireSteps && checked.document.steps.length === 0) {
     return { ok: false, problems: [noStepsProblem] };
   }
-  return { ok: true, checked, bindings };
+  return {
+    ok: true,
+    checked,
+    bindings,
+    incomplete: [
+      ...problemsOf(checked.incomplete),
+      ...incompleteCalls(checked, catalog, permitted),
+    ],
+  };
 };
 
 /**
@@ -1365,6 +1437,9 @@ const checkDefinition = async (
   );
   if (!inspected.ok) {
     throw definitionInvalid(inspected.problems);
+  }
+  if (inspected.incomplete.length > 0) {
+    throw definitionInvalid(inspected.incomplete);
   }
   return { checked: inspected.checked, bindings: inspected.bindings };
 };
@@ -1984,7 +2059,13 @@ export const candidateBuildOf = async (
   by: Acting,
   workflow: LiveWorkflow,
   definition: string,
-  fixtures: Readonly<Record<string, { readonly result: unknown }>>
+  {
+    fixtures,
+    simulateWaits = false,
+  }: {
+    readonly fixtures: Readonly<Record<string, { readonly result: unknown }>>;
+    readonly simulateWaits?: boolean | undefined;
+  }
 ) => {
   const parsed = parsedJson(definition);
   const { checked, bindings } = await checkDefinition(
@@ -1994,16 +2075,26 @@ export const candidateBuildOf = async (
     workflow.id,
     { parsed }
   );
-  // Check even unvisited branches once for the whole test, before
-  // compiling. A missing answer fails only when its action is called.
+  const compiled = await compileWorkflow(env, checked, workflow.id);
+  requireStepsNamed(compiled.tasks, fixtures);
+  requireEventAnswers(compiled.tasks, fixtures, simulateWaits);
+  // Check even unvisited branches once for the whole test. A missing
+  // answer fails only when its action is called.
+  const files = [
+    ...bindings.flatMap(({ alias, kind }) => (kind === "files" ? [alias] : [])),
+    ...compiled.tasks.flatMap((task) =>
+      task.kind === "call" && task.call.name === "grasp.files"
+        ? [`${task.call.binding}/${task.id}`]
+        : []
+    ),
+  ];
   await Promise.all(
-    bindings.map(async ({ alias, kind }) => {
-      if (kind === "files" && Object.hasOwn(fixtures, alias)) {
-        await requireFilesFixture(fixtures[alias]?.result);
+    files.map(async (key) => {
+      if (Object.hasOwn(fixtures, key)) {
+        await requireFilesFixture(fixtures[key]?.result);
       }
     })
   );
-  const compiled = await compileWorkflow(env, checked, workflow.id);
   return {
     checked,
     bindings,
@@ -2019,8 +2110,10 @@ export type CandidateBuild = Awaited<ReturnType<typeof candidateBuildOf>>;
 /**
  * What keeps `definition` from being saved, or with `requireSteps` from
  * being published, as `checkDefinition` checks it: no `problems` when
- * nothing does, and then its checked `document`, which a diagram is drawn
- * from without checking it again. Its refusals of the definition are
+ * nothing does. Its checked `document`, which a diagram is drawn from
+ * without checking it again, unless a problem leaves nothing sound to
+ * draw: a call that still needs an input, or an early end part of its
+ * result, is drawn, to be given it. Its refusals of the definition are
  * answered as problems, at their pointers; anything else (the catalog
  * unreachable) is thrown. What a workflow's draft is checked with
  * (workflow-editor.ts), which may have no steps yet, and, with
@@ -2043,7 +2136,10 @@ export const definitionProblems = async (
     requireSteps,
   });
   return inspected.ok
-    ? { problems: [], document: inspected.checked.document }
+    ? {
+        problems: inspected.incomplete,
+        document: inspected.checked.document,
+      }
     : { problems: inspected.problems };
 };
 

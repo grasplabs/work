@@ -639,6 +639,17 @@ const raiseStep = stepBase.extend({
   }),
 });
 
+const endStep = stepBase.extend({
+  type: z.literal("end"),
+  /** What the run ends with, of `returns`' shape: only with `returns`. */
+  result: value.optional(),
+});
+
+const valueStep = stepBase.extend({
+  type: z.literal("value"),
+  value,
+});
+
 // The kinds whose steps hold lists of steps: each list read through a
 // getter, as it refers to the steps it is part of.
 
@@ -665,6 +676,12 @@ z.globalRegistry.add(forEachStep, {
 
 const ifStep = stepBase.extend({
   type: z.literal("if"),
+  /**
+   * Names the way its `then` is, and makes it a choice between named paths:
+   * an `else` that holds only another such step, with no `if` of its own,
+   * goes on with the same choice. A label: it changes nothing of the run.
+   */
+  case: title.optional(),
   condition: expression,
   // oxlint-disable-next-line unicorn/no-thenable -- the if step's list
   get then(): z.ZodArray<z.ZodPipe<typeof knownType, typeof step>> {
@@ -746,6 +763,8 @@ const step = z.discriminatedUnion("type", [
   ifStep,
   tryStep,
   raiseStep,
+  endStep,
+  valueStep,
 ]);
 
 const steps = z.array(knownType.pipe(step)).max(formatLimits.steps);
@@ -1005,6 +1024,20 @@ export type TryStep = z.infer<typeof tryStep>;
  * (`invoice.rejected`), never one of the platform's.
  */
 export type RaiseStep = z.infer<typeof raiseStep>;
+
+/**
+ * Ends the run where it stands, as completed, with `result`: what the
+ * workflow's own `result` is to a run that reaches its last step, held to
+ * the same `returns`. No `try` around it takes it: nothing failed.
+ */
+export type EndStep = z.infer<typeof endStep>;
+
+/**
+ * Prepares a value the steps after it read by its ID, as a call's result:
+ * a calculation, joined text, a fallback. It calls nothing and is no
+ * step of the run's: a replay works it out again from the same data.
+ */
+export type ValueStep = z.infer<typeof valueStep>;
 
 export type Step = z.infer<typeof step>;
 

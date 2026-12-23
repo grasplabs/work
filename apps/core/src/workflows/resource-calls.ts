@@ -48,7 +48,7 @@ import {
 } from "./resource-authority.ts";
 import type {
   CallingRun,
-  CandidateBinding,
+  CandidateCalls,
   FrozenCatalogBinding,
 } from "./resource-authority.ts";
 import { requireResourceRunEvidenceReadable } from "./resource-reads.ts";
@@ -661,6 +661,11 @@ const callConnector = async (
       return {
         authority: runAuthority(run),
         notAfter: effect.deadline,
+        // One its contract says only reads may only read: connect refuses
+        // it (`connect.read_only`) where its server says since the start
+        // that it changes something, as the version's review left it out of
+        // the writes a model may steer.
+        readOnly: shape.readOnly === true,
         // A sensitive parameter's value is in its input: connect keeps
         // none of it, so no listing of a lost outcome shows it.
         sensitive: call.sensitive.length > 0,
@@ -878,38 +883,33 @@ const filesCallDetail = (
 };
 
 /**
- * What `call` of a test run answers: the answer its start gave the call's
- * binding, checked as a real call checks what it sends and what comes back
- * (against the catalog contract the draft was checked against, still
+ * What `call`, step `task`'s of a test run, answers: the answer its start
+ * gave the step (candidate-answers.ts), checked as a real call checks
+ * what it sends and what comes back (against the catalog contract the draft was checked against, still
  * as it was, or the task's own output schema), so a test run passes only
  * what a run of the published version would. Nothing of it leaves core.
  */
 const candidateAnswer = async (
   env: Env,
   run: CallingRun,
-  bindings: ReadonlyMap<string, CandidateBinding>,
+  { bindings, answers }: CandidateCalls,
+  task: string,
   call: BuiltCall,
   effect: Effect
 ): Promise<Json> => {
-  // An App call goes through no binding: its answer is the start's under
-  // the call's own key (app-calls.ts, `appCallKey`), checked against what
-  // the function answers.
+  const answer = answers.get(task);
+  if (answer === undefined) {
+    throw workflowResourceErrors.create("workflow.candidate_unfixtured");
+  }
+  // An App call goes through no catalog binding: its answer is checked
+  // against what the function answers.
   if (call.name === "grasp.app") {
-    const { appCallKey, candidateAppAnswer } = await import("./app-calls.ts");
-    return await candidateAppAnswer(
-      env,
-      run,
-      bindings.get(appCallKey(call)),
-      call
-    );
+    const { candidateAppAnswer } = await import("./app-calls.ts");
+    return await candidateAppAnswer(env, run, answer, call);
   }
   const binding = bindings.get(call.binding);
   if (binding?.kind !== kindOf[call.name]) {
     throw workflowResourceErrors.create("workflow.call_denied");
-  }
-  const { answer } = binding;
-  if (answer === undefined) {
-    throw workflowResourceErrors.create("workflow.candidate_unfixtured");
   }
   switch (call.name) {
     case "grasp.connector": {
@@ -1119,11 +1119,11 @@ export const makeCall = async (
     requireNoSensitiveKept(call);
   }
   // A test run of a draft at one revision calls nothing: whatever the call,
-  // its answer is the one the run's start gave its binding, before any
+  // its answer is the one the run's start gave its step, before any
   // binding, authority or receipt is looked at, so nothing of it can
   // reach connect, a model, an App, a store or the Brain.
   if (run.candidate !== undefined) {
-    return await candidateAnswer(env, run, run.candidate, call, effect);
+    return await candidateAnswer(env, run, run.candidate, task, call, effect);
   }
   // A run an App's test started never comes here: its host answers its
   // model calls from its test (fixture-calls.ts) and refuses the rest.

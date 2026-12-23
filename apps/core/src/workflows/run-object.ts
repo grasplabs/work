@@ -143,6 +143,9 @@ const cancelTable = "grasp_run_cancelled";
  */
 const sharesTable = "grasp_run_shares";
 
+/** Where a draft's test run's object notes that it simulates a wait now. */
+const simulatedWaitKey = "grasp_simulated_wait";
+
 /** What `sharesTable` holds: 0 before the object gave anything back. */
 const releasedThrough = (sql: SqlStorage): number => {
   const known =
@@ -282,8 +285,16 @@ export class WorkflowRuns extends WorkflowRun<Env> {
             current: () =>
               !cancelledIn(this.ctx.storage.sql) &&
               this.generation() === generation,
-            // The run's time, which only an App's test moves (`advanceClock`).
+            // The run's time, which only a test's run moves (`testsRun`).
             now: () => this.runTime(),
+            // Only a draft's test run simulates its waits.
+            ...(pin.type === "candidate"
+              ? {
+                  simulatedWait: (waits: boolean) => {
+                    this.#simulatesWait(waits);
+                  },
+                }
+              : {}),
             // Only a run an App's test started is ever restarted
             // (fixture-runs.ts).
             ...(pin.type === "fixture"
@@ -385,15 +396,47 @@ export class WorkflowRuns extends WorkflowRun<Env> {
   }
 
   /**
-   * When the cancel the run is marked with next needs the object's alarm,
-   * while any of it is left to do (`alarm`): kept whatever alarm the
-   * engine sets or deletes for the run (a heartbeat, a sleep's wake, a
-   * suspended run's none).
+   * When the object next needs its alarm for the cancel the run is marked
+   * with, while any of it is left to do, or at once for a wait to pass
+   * (`#passSimulatedWait`): kept whatever alarm the engine sets or deletes
+   * for the run (a heartbeat, a sleep's wake, a suspended run's none).
    */
   // oxlint-disable-next-line grasp/no-unbounded-rpc-target -- the engine's hook, as `definition`
   protected override extraAlarm(): number | null {
+    if (this.ctx.storage.kv.get(simulatedWaitKey) === true) {
+      return Date.now();
+    }
     const mark = cancelMarkIn(this.ctx.storage.sql);
     return unfinished(mark) ? mark.due : null;
+  }
+
+  /**
+   * Notes, durably, whether a draft's test run now waits for something it
+   * simulates (host.ts, `HostHooks.simulatedWait`). The wait may suspend
+   * the run, and its clock moves only then, never under an activation,
+   * whose lease the run's time measures: so the object's next alarm, which
+   * comes at once (`extraAlarm`), passes it, whatever died in between.
+   */
+  #simulatesWait(waits: boolean): void {
+    const { kv } = this.ctx.storage;
+    if (waits) {
+      kv.put(simulatedWaitKey, true);
+    } else {
+      kv.delete(simulatedWaitKey);
+    }
+  }
+
+  /**
+   * Passes the wait the run simulates, if it is suspended on one: its
+   * clock moves on to when the wait is due, in the same write that forgets
+   * the note, so it moves once a wait.
+   */
+  async #passSimulatedWait(): Promise<void> {
+    const { kv } = this.ctx.storage;
+    if (kv.get(simulatedWaitKey) === true) {
+      kv.delete(simulatedWaitKey);
+      await this.passWait();
+    }
   }
 
   /**
@@ -425,8 +468,10 @@ export class WorkflowRuns extends WorkflowRun<Env> {
   }
 
   /**
-   * Whether this is a run an App's test started, the only kind whose clock
-   * moves or whose activation is restarted (workerflow's `testsRun`). One
+   * Whether this is a run an App's test started, or a test run of a draft,
+   * the only kinds whose clock moves (`advanceFixtureClock`,
+   * `#passSimulatedWait`) or whose activation is restarted (the first
+   * alone; workerflow's `testsRun`). One
    * not created yet is the test's to create next: its test moved its
    * clock before it started (engine.ts, `createFixture`), under an ID core
    * minted for it: an object that never held a run, never one whose run
@@ -435,9 +480,11 @@ export class WorkflowRuns extends WorkflowRun<Env> {
   // oxlint-disable-next-line grasp/no-unbounded-rpc-target -- the engine's hook, as `definition`
   protected override testsRun(): boolean {
     const identity = this.runIdentity();
-    return identity === undefined
-      ? this.neverRan()
-      : pinOf(identity)?.type === "fixture";
+    if (identity === undefined) {
+      return this.neverRan();
+    }
+    const type = pinOf(identity)?.type;
+    return type === "fixture" || type === "candidate";
   }
 
   /**
@@ -465,6 +512,7 @@ export class WorkflowRuns extends WorkflowRun<Env> {
         await this.#repairLater();
       }
     }
+    await this.#passSimulatedWait();
     // The engine runs a run's activations in its alarm alone: once it
     // returns, the activation it ran, if any, is over, its definition's
     // call settled or left to never settle (a wait suspended it).

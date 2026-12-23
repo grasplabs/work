@@ -395,17 +395,19 @@ describe("a run's inboxes", { timeout: 120_000 }, () => {
     const inbox = await inboxRead(runId, (frozen) => ({
       ...frozen,
       bindings: new Map(),
-      candidate: new Map(
-        [...frozen.bindings].map(([alias, binding]) => [
-          alias,
-          {
-            kind: binding.kind,
-            contractId: binding.contractId,
-            fingerprint: binding.fingerprint,
-            answer: undefined,
-          },
-        ])
-      ),
+      candidate: {
+        bindings: new Map(
+          [...frozen.bindings].map(([alias, binding]) => [
+            alias,
+            {
+              kind: binding.kind,
+              contractId: binding.contractId,
+              fingerprint: binding.fingerprint,
+            },
+          ])
+        ),
+        answers: new Map(),
+      },
     }));
 
     expect(inbox).toStrictEqual({

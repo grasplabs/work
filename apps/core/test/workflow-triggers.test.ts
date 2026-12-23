@@ -279,6 +279,9 @@ describe("an independent workflow's triggers over /rpc", () => {
       return {
         triggers: triggersOf(workflow),
         quiet: triggersOf(quiet),
+        args: [workflow, quiet].map(
+          (id) => listed.find((each) => each.id === id)?.args
+        ),
         leaks: secrets.filter((secret) =>
           JSON.stringify(listed).includes(secret)
         ).length,
@@ -312,17 +315,24 @@ describe("an independent workflow's triggers over /rpc", () => {
     ];
 
     const toUser = await listedTo(user);
+    // What its triggers fill in, as its form has it; nothing fills in the
+    // other's.
+    const { args } = await owner.api.workflowResources.startForm(workflow);
+    const asked = [args, null];
 
     expect({
       secrets: secrets.map((secret) => secret.length > 0),
       owner: await listedTo(owner),
       admin: await listedTo(admin),
-      user: toUser.triggers,
+      user: [toUser.triggers, ...toUser.args],
+      form: args === null,
     }).toStrictEqual({
       secrets: [true, true],
-      owner: { triggers: enabled, quiet: [], leaks: 0 },
-      admin: { triggers: enabled, quiet: [], leaks: 0 },
-      user: null,
+      owner: { triggers: enabled, quiet: [], args: asked, leaks: 0 },
+      admin: { triggers: enabled, quiet: [], args: asked, leaks: 0 },
+      // The other isn't shared with them, so it isn't listed at all.
+      user: [null, null, undefined],
+      form: false,
     });
   });
 

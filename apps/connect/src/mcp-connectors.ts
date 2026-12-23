@@ -1455,6 +1455,69 @@ export const connectorAction = async <Choice>(
 export const connectorContractId = (id: string): string => `connector.${id}@1`;
 
 /**
+ * A server's `tool` as its contract has it on a connection of `scope`:
+ * undefined for one Grasp never runs, or whose name or schemas can't be
+ * served (served-schemas.ts).
+ */
+const servedAction = (
+  tool: ConnectorTool,
+  scope: Connection["scope"]
+): ConnectorContractAction | undefined => {
+  const toolClass = classByRules(tool, scope);
+  const input = servedSchema(tool.inputSchema);
+  const output =
+    tool.outputSchema === undefined
+      ? textAnswer
+      : servedSchema(tool.outputSchema);
+  return toolClass === "never" ||
+    !actionNamePattern.test(tool.name) ||
+    input === undefined ||
+    output === undefined
+    ? undefined
+    : {
+        tool: tool.name,
+        readOnly: reads(toolClass),
+        class: toolClass,
+        input,
+        output,
+      };
+};
+
+/** One of a server's tools, as a workflow's builder is offered it. */
+export interface ListedAction {
+  name: string;
+  description: string;
+  readOnly: boolean;
+  /** Its contract's action; undefined for one its contract leaves out. */
+  served: ConnectorContractAction | undefined;
+}
+
+/**
+ * The tools `connection`'s server lists, as kept (`keptToolsNow`), but
+ * those Grasp never runs.
+ */
+export const listedActions = async (
+  env: Env,
+  connection: Connection,
+  later: (work: Promise<unknown>) => void
+): Promise<ListedAction[]> => {
+  const tools = await keptToolsNow(env, connection, later);
+  return tools.flatMap((tool) => {
+    const toolClass = classByRules(tool, connection.scope);
+    return toolClass === "never"
+      ? []
+      : [
+          {
+            name: tool.name,
+            description: tool.description ?? "",
+            readOnly: reads(toolClass),
+            served: servedAction(tool, connection.scope),
+          },
+        ];
+  });
+};
+
+/**
  * `connection`'s contract, its tools as its server lists them now, each
  * with its class by the rules and its schemas as served
  * (served-schemas.ts). A tool Grasp never runs, or whose schemas can't be
@@ -1468,29 +1531,8 @@ export const connectorContract = async (
   const tools = await offeredTools(env, connection);
   const actions: Record<string, ConnectorContractAction> = Object.fromEntries(
     tools.flatMap((tool) => {
-      const toolClass = classByRules(tool, connection.scope);
-      const input = servedSchema(tool.inputSchema);
-      const output =
-        tool.outputSchema === undefined
-          ? textAnswer
-          : servedSchema(tool.outputSchema);
-      return toolClass === "never" ||
-        !actionNamePattern.test(tool.name) ||
-        input === undefined ||
-        output === undefined
-        ? []
-        : [
-            [
-              tool.name,
-              {
-                tool: tool.name,
-                readOnly: reads(toolClass),
-                class: toolClass,
-                input,
-                output,
-              },
-            ],
-          ];
+      const action = servedAction(tool, connection.scope);
+      return action === undefined ? [] : [[tool.name, action]];
     })
   );
   if (Object.keys(actions).length === 0) {

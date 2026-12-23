@@ -260,6 +260,11 @@ const coverage = {
       "workflowsIndependentRuns",
       "workflowsStart",
       "workflowBuildCatalog",
+      "workflowBuildPrepareAction",
+      "workflowBuildAppFunctions",
+      "workflowBuildActionInput",
+      "workflowBuildStarts",
+      "workflowBuildPrepareStart",
       "workflowBuildDraft",
       "editWorkflow",
       "workflowBuildEditStep",
@@ -782,7 +787,12 @@ describe("what the agent's capabilities answer", setUpTime, () => {
             await ok("workflowsIndependent", () => tools.workflowsIndependent(), some);
             await ok("workflowsIndependentRuns", () => tools.workflowsIndependentRuns({ workflow: ${q(flow)} }), some);
             await ok("workflowsStart", () => tools.workflowsStart({ workflow: ${q(flow)}, args: { who: "Ada" }, key: "first" }));
-            await ok("workflowBuildCatalog", () => tools.workflowBuildCatalog(), (contracts) => ["model", "connector", "decision"].every((kind) => contracts.some((each) => each.kind === kind)));
+            await ok("workflowBuildCatalog", () => tools.workflowBuildCatalog({ find: "send email" }), ({ contracts, actions }) => actions.some(({ action }) => action === "users.sendMail") && ["model", "connector", "decision"].every((kind) => contracts.some((each) => each.kind === kind)));
+            const prepared = await ok("workflowBuildPrepareAction", () => tools.workflowBuildPrepareAction({ source: "native", connector: "microsoft", action: "users.sendMail" }));
+            await ok("workflowBuildAppFunctions", () => tools.workflowBuildAppFunctions({ app: "none" }), (functions) => functions.length === 0);
+            await ok("workflowBuildActionInput", () => tools.workflowBuildActionInput({ contract: prepared.contract, action: "users.sendMail" }));
+            await ok("workflowBuildStarts", () => tools.workflowBuildStarts({ workflow: ${q(flow)} }));
+            await ok("workflowBuildPrepareStart", () => tools.workflowBuildPrepareStart({ workflow: ${q(flow)}, start: { kind: "schedule", cron: "0 9 * * 1", timeZone: "UTC" } }), ({ left }) => left.fields.join() === "who");
             const flowDraft = await ok("workflowBuildDraft", () => tools.workflowBuildDraft({ workflow: ${q(flow)} }));
             const saved = await ok("editWorkflow", () => tools.editWorkflow({ workflow: ${q(flow)}, revision: flowDraft.revision, source: ${q(flowSource)} }));
             const defined = await ok("workflowBuildEditStep", () => tools.workflowBuildEditStep({ workflow: ${q(flow)}, revision: saved.revision, operation: { kind: "insert", list: "/steps", index: 0, id: "settle", step: { type: "wait", for: "1 second" } } }));

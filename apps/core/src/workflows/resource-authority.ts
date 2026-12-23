@@ -146,14 +146,10 @@ export interface CallingRun {
   /** The catalog bindings its start froze, by alias. */
   readonly bindings: ReadonlyMap<string, FrozenCatalogBinding>;
   /**
-   * For a test run of a draft at one revision (candidate-runs.ts): each
-   * binding the draft declares, by alias, with the catalog contract it
-   * was checked against and the answer the start gave it, if any. Every
-   * call it makes is answered from these and goes nowhere (`makeCall`);
-   * one through a binding with no answer fails
-   * (`workflow.candidate_unfixtured`).
+   * For a test run of a draft at one revision (candidate-runs.ts). Every
+   * call it makes is answered from this and goes nowhere (`makeCall`).
    */
-  readonly candidate?: ReadonlyMap<string, CandidateBinding>;
+  readonly candidate?: CandidateCalls;
   /**
    * Whether its row says it is paused: nothing of it runs then, the
    * engine's say, but what a person does for it (confirming a call it
@@ -168,13 +164,27 @@ export interface CallingRun {
   readonly fixture?: true;
 }
 
-/** A binding of a test run's checkpoint, and the answer its start gave it. */
+/** A binding of a test run's draft: the catalog contract it was checked against. */
 export interface CandidateBinding {
   readonly kind: string;
   readonly contractId: string;
   readonly fingerprint: string;
-  /** What every call through it answers; none, and a call fails. */
-  readonly answer: Json | undefined;
+}
+
+/** What a test run's calls are checked against and answered with. */
+export interface CandidateCalls {
+  /** Each binding the draft declares, by alias. */
+  readonly bindings: ReadonlyMap<string, CandidateBinding>;
+  /**
+   * What each step's call answers, by the step's ID (candidate-answers.ts);
+   * a step with none here fails (`workflow.candidate_unfixtured`).
+   */
+  readonly answers: ReadonlyMap<string, Json>;
+  /**
+   * Whether its waits pass at once, its clock moved on by them, each event
+   * wait ending as its answer here says (candidate-events.ts).
+   */
+  readonly simulatesWaits?: boolean;
 }
 
 /** Who a run's calls act as: the workflow, for its principal, as a run. */

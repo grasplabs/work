@@ -33,7 +33,7 @@ import {
 } from "./resource-authority.ts";
 import type {
   CallingRun,
-  CandidateBinding,
+  CandidateCalls,
   FrozenCatalogBinding,
 } from "./resource-authority.ts";
 import { contractOf, requireShape } from "./resource-calls.ts";
@@ -187,10 +187,40 @@ const requireNotPrincipal = (recipient: string, principal: string): void => {
 };
 
 /**
- * Whether the binding's `deciders` cover each of `recipients` now: a team
- * or role they name exactly; a person who is an active member they name,
- * or whose role or one of whose teams they name; never one of Grasp's
- * staff. Its people, and their teams, read in one round trip.
+ * Whether a binding's `deciders` cover `recipient`: a team or role they
+ * name exactly; a person who is an active member they name, or whose role
+ * or one of whose teams they name; never one of Grasp's staff. People as
+ * `members` reads them (`membersAmong`).
+ */
+export const coversRecipient = (
+  members: Awaited<ReturnType<typeof membersAmong>>,
+  deciders: readonly string[],
+  recipient: string
+): boolean => {
+  const { kind, id } = partsOf(recipient);
+  if (kind !== "person") {
+    return deciders.includes(recipient);
+  }
+  // Never one of Grasp's staff: a decision is answered by the company's
+  // own people (`nameableRole`).
+  const member = members.get(id);
+  if (member === undefined || nameableRoleOf(member) === "staff") {
+    return false;
+  }
+  return deciders.some((decider) => {
+    const named = partsOf(decider);
+    return (
+      decider === recipient ||
+      (named.kind === "role" && named.id === member.role) ||
+      (named.kind === "team" &&
+        member.teams.some((team) => team.id === named.id))
+    );
+  });
+};
+
+/**
+ * Whether the binding's `deciders` cover each of `recipients` now
+ * (`coversRecipient`). Its people, and their teams, read in one round trip.
  */
 const covers = async (
   env: Env,
@@ -204,27 +234,9 @@ const covers = async (
       return kind === "person" ? [id] : [];
     })
   );
-  return recipients.every((recipient) => {
-    const { kind, id } = partsOf(recipient);
-    if (kind !== "person") {
-      return deciders.includes(recipient);
-    }
-    // Never one of Grasp's staff: a decision is answered by the company's
-    // own people (`nameableRole`).
-    const member = members.get(id);
-    if (member === undefined || nameableRoleOf(member) === "staff") {
-      return false;
-    }
-    return deciders.some((decider) => {
-      const named = partsOf(decider);
-      return (
-        decider === recipient ||
-        (named.kind === "role" && named.id === member.role) ||
-        (named.kind === "team" &&
-          member.teams.some((team) => team.id === named.id))
-      );
-    });
-  });
+  return recipients.every((recipient) =>
+    coversRecipient(members, deciders, recipient)
+  );
 };
 
 /** The decision binding `alias` of `run`'s start, with its deciders. */
@@ -530,12 +542,16 @@ export const takeDecision = async (
   });
 };
 
-const answerSchema = z.strictObject({
-  answered: z.literal(true),
-  approved: z.boolean(),
-  by: z.string().min(1).max(128),
-  value: z.json(),
-});
+/** How a test's start says a decision ends: answered, or by nobody in time. */
+const answerSchema = z.discriminatedUnion("answered", [
+  z.strictObject({
+    answered: z.literal(true),
+    approved: z.boolean(),
+    by: z.string().min(1).max(128),
+    value: z.json(),
+  }),
+  z.strictObject({ answered: z.literal(false) }),
+]);
 
 /**
  * Checks a test run's decision call as a real one is checked, sending
@@ -544,7 +560,7 @@ const answerSchema = z.strictObject({
  */
 export const checkCandidateDecision = async (
   env: Env,
-  bindings: ReadonlyMap<string, CandidateBinding>,
+  { bindings }: CandidateCalls,
   call: BuiltDecision,
   principal: string
 ): Promise<void> => {
@@ -562,32 +578,41 @@ export const checkCandidateDecision = async (
 };
 
 /**
- * What a test run's decision call through binding `alias` answers: the
- * outcome its start gave the binding, exactly a decision's
+ * How step `task`'s decision of a test run, through binding `alias`,
+ * ended: as its start gave the step, exactly a decision's answer
  * (`{answered: true, approved, by, value}`), its value held to the
- * contract's response schema. No person is asked.
+ * contract's response schema, or none in time (`{answered: false}`). No
+ * person is asked.
  */
 export const candidateDecision = async (
   env: Env,
-  bindings: ReadonlyMap<string, CandidateBinding>,
+  { bindings, answers }: CandidateCalls,
+  task: string,
   alias: string
-): Promise<DecisionAnswer> => {
+): Promise<DecisionOutcome> => {
   const binding = bindings.get(alias);
   if (binding?.kind !== "decision") {
     throw callDenied();
   }
-  if (binding.answer === undefined) {
+  const given = answers.get(task);
+  if (given === undefined) {
     throw workflowResourceErrors.create("workflow.candidate_unfixtured");
   }
-  const answer = answerSchema.safeParse(binding.answer);
+  const answer = answerSchema.safeParse(given);
   if (!answer.success) {
     throw callInvalid(
-      "output: A decision's answer is { answered: true, approved, by, value }."
+      "output: A decision's answer is { answered: true, approved, by, value }, or { answered: false } when nobody answers in time."
     );
   }
+  if (!answer.data.answered) {
+    return { answered: false };
+  }
+  const { approved, by, value } = answer.data;
   const contract = await contractOf(env, binding);
   return {
-    ...answer.data,
-    value: requireShape(responseOf(contract), answer.data.value, "value"),
+    answered: true,
+    approved,
+    by,
+    payload: requireShape(responseOf(contract), value, "value"),
   };
 };

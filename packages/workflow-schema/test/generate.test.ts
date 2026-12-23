@@ -178,6 +178,27 @@ const retitled = (steps: unknown): unknown =>
     : steps;
 
 describe("generating a workflow", () => {
+  it("generates the same module whether an `if` names its path or not", () => {
+    const document = everyStep();
+    const branch = (named: object) => ({
+      ...document,
+      steps: [
+        ...document.steps,
+        {
+          id: "choosePath",
+          type: "if",
+          ...named,
+          condition: { $expr: "true" },
+          // oxlint-disable-next-line unicorn/no-thenable -- the if step's list
+          then: [],
+        },
+      ],
+    });
+    expect(generated(branch({ case: "Standard" }))).toStrictEqual(
+      generated(branch({}))
+    );
+  });
+
   it("keeps every string, key and title of the document data", () => {
     const { source } = generated(
       followedBy(

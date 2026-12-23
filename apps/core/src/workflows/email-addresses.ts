@@ -3,6 +3,7 @@ import {
   tokenTag,
   tokenTagBytes,
 } from "@grasp-os/shared/inbound-mail";
+import { coreStartKeyPrefix } from "@grasp-os/shared/workflow-resources";
 
 // The tags workflows' email triggers receive mail at, on the
 // organization's inbox (inbound-email.ts, @grasp-os/shared/inbound-mail):
@@ -13,6 +14,10 @@ import {
 // index), and no other trigger ever gets it: a workflow copied, restored
 // or imported takes no triggers with it, and a new trigger gets a new
 // address.
+
+/** What the start keys of email trigger `id` start with: then the message's key. */
+export const emailKeyPrefix = (id: string): string =>
+  `${coreStartKeyPrefix}email:${id}:`;
 
 /**
  * A new email trigger's tag: a token tag, `t-` and 128 random bits, which

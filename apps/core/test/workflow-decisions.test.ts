@@ -1894,7 +1894,16 @@ describe("a test run of a JSON workflow's decision", () => {
     const { revision: base } = await workflowDraft(env, owner, workflow.id);
     const saved = await editWorkflowDraft(env, owner, workflow.id, {
       revision: base,
-      source: definitionOf(contract, approvalSteps()),
+      // Two decisions through one binding, which each step's own answer
+      // tells apart.
+      source: definitionOf(
+        contract,
+        [...approvalSteps(), { ...reviewOf(), id: "legal" }],
+        {
+          $expr:
+            '(review !== null && !review.timedOut && review.approved ? "approved" : "rejected") + " " + (!legal.timedOut && legal.approved ? "approved" : "rejected")',
+        }
+      ),
     });
     const run = async (
       answer: unknown,
@@ -1904,7 +1913,17 @@ describe("a test run of a JSON workflow's decision", () => {
         revision: saved.revision,
         args: { amount: 5000 },
         params: { reviewer },
-        fixtures: { invoiceApproval: { result: answer } },
+        fixtures: {
+          invoiceApproval: { result: answer },
+          "invoiceApproval/legal": {
+            result: {
+              answered: true,
+              approved: true,
+              by: "legal",
+              value: null,
+            },
+          },
+        },
       });
       const ran = await vi.waitFor(
         async () => {
@@ -1932,8 +1951,11 @@ describe("a test run of a JSON workflow's decision", () => {
         by: "fixture",
         value: null,
       }),
+      // The way a real run ends when nobody answers, at once.
+      unanswered: await run({ answered: false }),
       // Not a decision's outcome: refused, never read as approved.
       approvedOnly: await run({ approved: true }),
+      approvedUnanswered: await run({ answered: false, approved: true }),
       offContract: await run({
         answered: true,
         approved: true,
@@ -1948,10 +1970,18 @@ describe("a test run of a JSON workflow's decision", () => {
     }).toStrictEqual({
       problems: [],
       declined: {
-        end: { status: "completed", output: { status: "rejected" } },
+        end: { status: "completed", output: { status: "rejected approved" } },
+        decisions: 0,
+      },
+      unanswered: {
+        end: { status: "failed", code: "test.unanswered" },
         decisions: 0,
       },
       approvedOnly: {
+        end: { status: "failed", code: "workflow.call_invalid" },
+        decisions: 0,
+      },
+      approvedUnanswered: {
         end: { status: "failed", code: "workflow.call_invalid" },
         decisions: 0,
       },

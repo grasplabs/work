@@ -90,7 +90,10 @@ export interface RunFile {
 
 /** What each action on the run's own files takes and answers. */
 export interface FilesActions {
-  /** A text, CSV, Markdown or JSON file of the run, read whole. */
+  /**
+   * A text, CSV, Markdown or JSON file of the run, read whole, or the text
+   * of a PDF, as Markdown with a heading for each page.
+   */
   readonly read: (
     args: { readonly file: string },
     options: CallOptions

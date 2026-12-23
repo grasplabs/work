@@ -31,6 +31,7 @@ const workflow = (
     createdAt: "2026-10-08T09:00:00.000Z",
   },
   waiting: 0,
+  unapproved: 0,
   failed: 0,
   handled: 12,
   ...change,

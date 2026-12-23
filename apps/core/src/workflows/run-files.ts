@@ -7,8 +7,11 @@ import type {
   AttachmentBytes,
   AttachmentEntry,
 } from "@grasp-os/shared/connector-attachments";
+import { deadline } from "@grasp-os/shared/deadline";
 import { sha256Hex, sha256HexOfBytes, toHex } from "@grasp-os/shared/encoding";
+import { isExpectedError } from "@grasp-os/shared/errors";
 import type { Json } from "@grasp-os/shared/json";
+import { log } from "@grasp-os/shared/log";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import {
   runFileErrors,
@@ -22,6 +25,11 @@ import {
   runFileTypeSchema,
 } from "@grasp-os/shared/run-files";
 import type { RunFileRef, RunFileType } from "@grasp-os/shared/run-files";
+import {
+  uploadErrors,
+  uploadMaxBytes,
+  uploadTypes,
+} from "@grasp-os/shared/uploads";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import type { FilesAction } from "@grasp-os/workflow-schema/format";
 import {
@@ -42,6 +50,15 @@ import { z } from "zod";
 
 import { workflowRunFileChunks, workflowRunFiles } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
+import {
+  extractionsAtOnce,
+  extractionTurnWaitMs,
+  ExtractorUnavailableError,
+  localExtractor,
+} from "../files/extract.ts";
+import { hasText } from "../files/upload-checks.ts";
+import { LoadSlots } from "../load-slots.ts";
+import type { Slot } from "../load-slots.ts";
 
 // A workflow run's own files (GRA-724): what a workflow's steps write
 // through a files permission (`ctx.files.<alias>`) and read back in later
@@ -53,8 +70,9 @@ import { inList } from "../db/d1.ts";
 //
 // - What a run may ask of its files: only a step's four calls
 //   (`FilesCallOperation`, the workflow format's `filesActions`). A step
-//   reads a file whole, only text of `runFileTextTypes` of at most
-//   `callBytes`, as its step records it within a step's payload (`read`);
+//   reads a file whole, as its step records it within a step's payload
+//   (`read`): text of `runFileTextTypes` of at most `callBytes`, exactly as
+//   it is, or the text of a PDF the extractor takes (`pdfText`);
 //   writes one whole, of text of those types (`write`); lists the run's
 //   finished files (`list`); and deletes only a finished one (`delete`),
 //   never one a task is still writing. A run never opens, adds to or
@@ -99,7 +117,18 @@ import { inList } from "../db/d1.ts";
 // - Bytes that aren't what their type says: finishing checks the type
 //   against the bytes (a binary type by its signature, a text type as
 //   UTF-8 with no NUL and no signature) and the whole file's SHA-256; a
-//   file that fails is deleted. Core parses nothing else of a file.
+//   file that fails is deleted. Core itself parses nothing else of a file.
+// - A PDF built to take over, exhaust or stall its parser: it is parsed
+//   only by core's extractor (files/extract.ts), in a sandbox with no
+//   network and no bindings, its CPU time and its answer bounded. What
+//   comes back is data, as a text file's text is. A scan has no text and
+//   is refused (`upload.no_text`), never answered as an empty read; no
+//   model reads it.
+// - PDFs read at once filling core's memory: at most `extractionsAtOnce`
+//   are held in an isolate, one a run's, each taken into memory only in its
+//   turn (`pdfSlots`). One whose turn doesn't come is `file.read_busy`,
+//   which the step tries again. A retry extracts again; a replay answers
+//   the text the step recorded.
 // - Size and cost: each limit (`runFileLimits`) is checked in the same
 //   statement that reserves a chunk, before its bytes reach R2, so two
 //   writes at once can't both take the last of a limit. One step's call
@@ -116,7 +145,7 @@ import { inList } from "../db/d1.ts";
 
 /**
  * What a workflow's step asks of its run's files
- * (`ctx.files.<alias>.<action>`): a text file read whole, a text file
+ * (`ctx.files.<alias>.<action>`): a file's text read whole, a text file
  * written whole, the run's files listed, a finished one deleted.
  */
 export type FilesCallOperation = FilesAction;
@@ -130,9 +159,21 @@ const keptFileSchema = z
   .strictObject({ name: runFileNameSchema, type: runFileTypeSchema })
   .refine(({ name, type }) => runFileNameFits(name, type));
 
-const textTypeSchema = runFileTypeSchema.refine((type) =>
-  runFileTextTypes.has(type)
-);
+const textTypeSchema = runFileTypeSchema
+  .refine((type) => runFileTextTypes.has(type))
+  // The types it takes, for its JSON Schema, which holds no refinement.
+  .meta({ enum: [...runFileTextTypes] });
+
+/**
+ * The largest file of `type` a step reads: text as one call moves it, a
+ * PDF as the extractor takes it, and none of any other type.
+ */
+const readableBytes = (type: RunFileType): number => {
+  if (runFileTextTypes.has(type)) {
+    return runFileLimits.callBytes;
+  }
+  return type === uploadTypes.pdf ? uploadMaxBytes : 0;
+};
 
 const argumentSchemas = {
   read: z.strictObject({ file: runFileIdSchema }),
@@ -152,7 +193,7 @@ const argumentSchemas = {
 } as const satisfies Readonly<Record<FilesCallOperation, z.ZodType>>;
 
 // A list may include binary files kept by a connector. A step itself
-// reads and writes only text that fits in one call.
+// writes only text, and reads only what has text (`readableBytes`).
 const fileMetadataSchema = keptFileSchema.safeExtend({
   size: z.int().min(0).max(runFileLimits.fileBytes),
   sha256: z.string().regex(sha256Pattern),
@@ -163,15 +204,35 @@ const fileRefSchema = fileMetadataSchema.safeExtend({
 }) satisfies z.ZodType<RunFileRef>;
 
 // A read uses the requested ID, even when given a complete reference.
-const textRefSchema = fileMetadataSchema.safeExtend({
-  file: runFileIdSchema.optional(),
-  type: textTypeSchema,
-  size: z.int().min(0).max(runFileLimits.callBytes),
-});
+const readRefSchema = fileMetadataSchema
+  .safeExtend({ file: runFileIdSchema.optional() })
+  .refine(
+    ({ type, size }) =>
+      size <= readableBytes(type) && (runFileTextTypes.has(type) || size > 0)
+  );
+
+/** What a step's file actions answer, as `callFiles` makes each. */
+const answerSchemas = {
+  read: z.strictObject({ file: fileRefSchema, text: z.string() }),
+  write: fileRefSchema,
+  list: z.array(fileRefSchema),
+  delete: z.null(),
+} as const satisfies Readonly<Record<FilesCallOperation, z.ZodType>>;
+
+/** What a file action takes and answers, as JSON Schema, for a step's builder. */
+export const filesActionSchemas = (operation: FilesCallOperation) => {
+  const { $schema: _input, ...input } = z.toJSONSchema(
+    argumentSchemas[operation]
+  );
+  const { $schema: _output, ...output } = z.toJSONSchema(
+    answerSchemas[operation]
+  );
+  return { input, output, readOnly: ["read", "list"].includes(operation) };
+};
 
 const filesFixtureSchema = z
   .strictObject({
-    read: z.strictObject({ file: textRefSchema, text: z.string() }),
+    read: z.strictObject({ file: readRefSchema, text: z.string() }),
     write: z.null(),
     list: z.array(fileRefSchema).max(runFileLimits.runFiles),
     delete: z.null(),
@@ -687,12 +748,84 @@ const wholeFile = async (
   return bytes;
 };
 
+/** Turns at holding a PDF in memory, each at most as long as an attempt. */
+const pdfSlots = new LoadSlots(
+  extractionsAtOnce,
+  platformLimits.workflowAttemptWallMs
+);
+
+/** `caller`'s turn at holding a PDF, one at a time for its run. */
+const pdfTurn = async (caller: FilesCaller): Promise<Slot> => {
+  const wait = deadline(extractionTurnWaitMs);
+  try {
+    return await pdfSlots.take(caller.runId, wait.signal);
+  } catch {
+    throw runFileErrors.create("file.read_busy");
+  } finally {
+    wait.clear();
+  }
+};
+
+/** Why the extractor gave no text of a PDF, as its step fails with it. */
+const pdfFailure = (error: unknown): Error => {
+  if (error instanceof ExtractorUnavailableError) {
+    return runFileErrors.create("file.read_busy");
+  }
+  if (uploadErrors.codeOf(error) === "upload.text_too_large") {
+    return runFileErrors.create("file.not_readable");
+  }
+  if (isExpectedError(error)) {
+    return error;
+  }
+  // The error's name only: a parser's message may quote the file.
+  log.warn("workflow.file_unreadable", {
+    errorName: error instanceof Error ? error.name : typeof error,
+  });
+  return uploadErrors.create("upload.unreadable");
+};
+
 /**
- * A finished text file of the run, read whole: its reference and its
- * text. One still being written is `file.not_finished`; any other file
- * (binary, larger than one call's bytes) is `file.not_readable`; one that
- * isn't the run's, `file.not_found`; one whose stored bytes are no longer
- * what it was finished with, `file.incomplete`.
+ * The text of `row`, a PDF of the run, as Markdown with a heading for each
+ * page. One with no text, as a scan has none, is `upload.no_text`.
+ */
+const pdfText = async (
+  env: Env,
+  caller: FilesCaller,
+  row: FileRow
+): Promise<string> => {
+  const turn = await pdfTurn(caller);
+  try {
+    // The wait may have outlasted the attempt: nothing is read for it then.
+    caller.requireHolds();
+    const bytes = await wholeFile(env, row);
+    let markdown: string;
+    try {
+      ({ markdown } = await localExtractor(env)({
+        name: row.name,
+        mediaType: uploadTypes.pdf,
+        bytes,
+      }));
+    } catch (error) {
+      throw pdfFailure(error);
+    }
+    if (!hasText(markdown)) {
+      throw uploadErrors.create("upload.no_text");
+    }
+    // A PDF's text may hold half a surrogate pair, which UTF-8 can't.
+    return markdown.toWellFormed();
+  } finally {
+    turn.giveBack();
+  }
+};
+
+/**
+ * A finished file of the run, read whole: its reference and its text, a
+ * text file's exactly as it is and a PDF's as extracted (`pdfText`). One
+ * still being written is `file.not_finished`; one of another type, too
+ * large (`readableBytes`) or with more text than a step records is
+ * `file.not_readable`; one that isn't the run's, `file.not_found`; one
+ * whose stored bytes are no longer what it was finished with,
+ * `file.incomplete`.
  */
 const read = async (
   env: Env,
@@ -707,14 +840,12 @@ const read = async (
     throw runFileErrors.create("file.not_finished");
   }
   const type = runFileTypeSchema.safeParse(row.type);
-  if (
-    !type.success ||
-    !runFileTextTypes.has(type.data) ||
-    row.size > runFileLimits.callBytes
-  ) {
+  if (!type.success || row.size > readableBytes(type.data)) {
     throw runFileErrors.create("file.not_readable");
   }
-  const text = decodedText(await wholeFile(env, row));
+  const text = runFileTextTypes.has(type.data)
+    ? decodedText(await wholeFile(env, row))
+    : await pdfText(env, caller, row);
   const output = { file: refJson(row), text };
   // As the step records it: JSON, its text escaped, within a step's
   // payload, which escaping can take a text of `callBytes` past.
@@ -807,7 +938,24 @@ export const candidateFileId = async (key: string): Promise<string> => {
 const validTextFile = (bytes: Uint8Array, type: RunFileType): boolean =>
   isRunFileText(bytes) && runFileTypeOfBytes(bytes, type);
 
-/** Check supplied answers before starting, including the bytes a read describes. */
+/** Whether a read's `text` is all of the text file `file` describes. */
+const describesText = async (
+  file: z.infer<typeof readRefSchema>,
+  text: string
+): Promise<boolean> => {
+  const bytes = utf8.encode(text);
+  return (
+    bytes.length === file.size &&
+    validTextFile(bytes, file.type) &&
+    (await sha256HexOfBytes(bytes)) === file.sha256
+  );
+};
+
+/**
+ * Check supplied answers before starting. A text file's size and digest
+ * are its text's; a PDF's are of bytes a test doesn't supply, so its text
+ * must only be one a real read could answer.
+ */
 export const requireFilesFixture = async (result: unknown): Promise<void> => {
   const { read: answer } = workflowResourceErrors.parse(
     "workflow.resource_invalid",
@@ -815,12 +963,12 @@ export const requireFilesFixture = async (result: unknown): Promise<void> => {
     result
   );
   if (answer) {
-    const bytes = utf8.encode(answer.text);
+    const { file, text } = answer;
     if (
-      bytes.length !== answer.file.size ||
-      !answer.text.isWellFormed() ||
-      !validTextFile(bytes, answer.file.type) ||
-      (await sha256HexOfBytes(bytes)) !== answer.file.sha256
+      !text.isWellFormed() ||
+      !(runFileTextTypes.has(file.type)
+        ? await describesText(file, text)
+        : hasText(text))
     ) {
       throw workflowResourceErrors.create("workflow.resource_invalid");
     }

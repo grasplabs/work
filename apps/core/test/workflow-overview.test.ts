@@ -1,5 +1,6 @@
 import type { Role } from "@grasp-os/shared/roles";
-import { failedRunDays } from "@grasp-os/shared/workflows";
+import { failedRunDays, runsPageSize } from "@grasp-os/shared/workflows";
+import type { RunFilter } from "@grasp-os/shared/workflows";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -96,6 +97,12 @@ const independent = async (person: Person) => {
   return all.map((row) => ({ ...row, owner: row.owner.userId }));
 };
 
+/** The runs `person` is listed under `filter`, by ID, in their order. */
+const runsOf = async (person: Person, filter: RunFilter): Promise<string[]> => {
+  const { runs } = await person.api.workflows.runs(filter);
+  return runs.map(({ id }) => id);
+};
+
 /** A statement that groups what it reads: a count. */
 const grouped = /group by/iu;
 
@@ -160,6 +167,7 @@ describe("the Workflows page", buildTime, () => {
       version: null,
       owner: owner.userId,
       waiting: 0,
+      unapproved: 0,
       ...change,
     });
     expect({
@@ -290,6 +298,170 @@ describe("the Workflows page", buildTime, () => {
     });
   });
 
+  it("lists one workflow's runs whatever others ran since, a user's own alone, and none of one they have no role in", async () => {
+    const [owner, user, stranger] = await Promise.all([
+      personApi("builder"),
+      personApi("user"),
+      personApi("builder"),
+    ]);
+    const [busy, quiet] = await Promise.all([
+      owner.api.workflowResources.create(`busy-${unique()}`),
+      owner.api.workflowResources.create(`quiet-${unique()}`),
+    ]);
+    await owner.api.workflowResources.members.add(quiet.id, {
+      type: "person",
+      id: user.userId,
+      role: "user",
+    });
+    const now = Date.now();
+    const old = now - day;
+    // More than a page of the busy one's, all newer.
+    await Promise.all(
+      Array.from(
+        { length: runsPageSize + 1 },
+        async (_, at) =>
+          await seedResourceRun({
+            workflow: busy.id,
+            principal: owner.userId,
+            status: "completed",
+            createdAt: now - at,
+          })
+      )
+    );
+    const [failed, mine] = await Promise.all([
+      seedResourceRun({
+        workflow: quiet.id,
+        principal: owner.userId,
+        status: "failed",
+        createdAt: old,
+      }),
+      seedResourceRun({
+        workflow: quiet.id,
+        principal: user.userId,
+        status: "completed",
+        createdAt: old,
+      }),
+    ]);
+
+    expect({
+      owner: await runsOf(owner, { workflow: quiet.id }),
+      failed: await runsOf(owner, { workflow: quiet.id, status: "failed" }),
+      user: await runsOf(user, { workflow: quiet.id }),
+      stranger: await runsOf(stranger, { workflow: quiet.id }),
+    }).toStrictEqual({
+      owner: [failed, mine],
+      failed: [failed],
+      user: [mine],
+      stranger: [],
+    });
+  });
+
+  it("goes on from a page to the runs after it, each once, across waiting, failed and the rest, and refuses a place that isn't one", async () => {
+    const owner = await personApi("builder");
+    const workflow = await owner.api.workflowResources.create(
+      `intake-${unique()}`
+    );
+    const now = Date.now();
+    const seeded = async (
+      count: number,
+      status: "running" | "failed" | "completed"
+    ) =>
+      await Promise.all(
+        Array.from(
+          { length: count },
+          async (_, at) =>
+            await seedResourceRun({
+              workflow: workflow.id,
+              principal: owner.userId,
+              status,
+              // Pairs share a moment, so the ID breaks a tie on every page.
+              createdAt: now - Math.floor(at / 2) * minute,
+            })
+        )
+      );
+    const [waiting, failed, done] = await Promise.all([
+      seeded(2, "running"),
+      seeded(runsPageSize, "failed"),
+      seeded(runsPageSize, "completed"),
+    ]);
+    await Promise.all(
+      waiting.map(async (run) => {
+        await seedDecision(run, "review", now + day, now);
+      })
+    );
+    const pages: string[][] = [];
+    let after: string | undefined;
+    do {
+      // oxlint-disable-next-line no-await-in-loop -- each page goes on from the last
+      const page = await owner.api.workflows.runs(
+        after === undefined ? {} : { after }
+      );
+      pages.push(page.runs.map(({ id }) => id));
+      after = page.next ?? undefined;
+    } while (after !== undefined);
+
+    expect(pages.map(({ length }) => length)).toStrictEqual([
+      runsPageSize,
+      runsPageSize,
+      2,
+    ]);
+    const all = pages.flat();
+    expect({
+      waiting: all.slice(0, 2).toSorted(),
+      failed: all.slice(2, 2 + runsPageSize).toSorted(),
+      done: all.slice(2 + runsPageSize).toSorted(),
+    }).toStrictEqual({
+      waiting: waiting.toSorted(),
+      failed: failed.toSorted(),
+      done: done.toSorted(),
+    });
+    await expect(
+      owner.api.workflows.runs({ after: "elsewhere" })
+    ).rejects.toMatchObject({ code: "workflow.invalid" });
+  });
+
+  it("says what started each run, on the list and on its workflow's page, and only that a trigger did once it is gone", async () => {
+    const owner = await personApi("builder");
+    const workflow = await owner.api.workflowResources.create(
+      `intake-${unique()}`
+    );
+    const now = Date.now();
+    const trigger = `trigger-${unique()}`;
+    const invokers = [
+      { type: "person", id: owner.userId },
+      { type: "trigger", id: trigger },
+      { type: "trigger", id: "gone" },
+      { type: "agent", id: "agent" },
+    ] as const;
+    await env.DB.prepare(
+      "INSERT INTO trigger_resources (id, owner_id, kind, enabled, created_at, workflow_resource_id) VALUES (?, ?, 'email', 1, ?, ?)"
+    )
+      .bind(trigger, owner.userId, now, workflow.id)
+      .run();
+    await Promise.all(
+      invokers.map(
+        async (invoker, at) =>
+          await seedResourceRun({
+            workflow: workflow.id,
+            principal: owner.userId,
+            status: "completed",
+            createdAt: now - at * minute,
+            invoker,
+          })
+      )
+    );
+    const [listed, own] = await Promise.all([
+      owner.api.workflows.runs(),
+      owner.api.workflowResources.runs(workflow.id),
+    ]);
+    const sources = ["person", "email", "trigger", "agent"];
+
+    expect({
+      listed: listed.runs.map(({ source }) => source),
+      own: own.map(({ source }) => source),
+    }).toStrictEqual({ listed: sources, own: sources });
+  });
+
   it("counts and lists a run waiting for a decision once, however many it waits for, and none that ended, whose decision is past its deadline, or whose cancel was admitted", async () => {
     const owner = await personApi("builder");
     const workflow = await owner.api.workflowResources.create(
@@ -379,6 +551,7 @@ describe("the Workflows page", buildTime, () => {
       overview: async () => await api.workflows.overview(),
       all: async () => await api.workflows.runs(),
       waiting: async () => await api.workflows.runs({ status: "waiting" }),
+      one: async () => await api.workflows.runs({ workflow: workflow.id }),
     };
     const plans = [];
     for (const [call, run] of Object.entries(calls)) {
@@ -406,6 +579,13 @@ describe("the Workflows page", buildTime, () => {
       fullScans: plans.filter(({ plan }) =>
         plan.some((step) => fullScan.test(step))
       ),
+      // One workflow's runs are looked up by it, never found in a walk of
+      // everyone's.
+      walksForOne: plans.filter(
+        ({ call, plan }) =>
+          call === "one" &&
+          plan.some((step) => step.startsWith("SCAN workflow_resource_runs"))
+      ),
       countWalks: plans.filter(
         ({ query, plan }) =>
           grouped.test(query) &&
@@ -415,6 +595,7 @@ describe("the Workflows page", buildTime, () => {
       stats: [],
       calls: Object.keys(calls),
       fullScans: [],
+      walksForOne: [],
       countWalks: [],
     });
   });
@@ -428,6 +609,13 @@ describe("the Workflows page", buildTime, () => {
     const workflow = await crmWorkflow(by, hubspot);
     const asAdmin = { api: { workflows: by.workflows } };
 
+    const unapproved = async (): Promise<number | undefined> => {
+      const all = await by.workflows.overview();
+      return all.find(({ workflowId }) => workflowId === workflow.id)
+        ?.unapproved;
+    };
+    // Its other connection, which no admin approved yet.
+    await expect(unapproved()).resolves.toBe(1);
     await expect(
       Promise.all([
         workflowsUsing(asAdmin, hubspot),
@@ -443,5 +631,6 @@ describe("the Workflows page", buildTime, () => {
       workflow.approval
     );
     await expect(workflowsUsing(asAdmin, hubspot)).resolves.toStrictEqual([]);
+    await expect(unapproved()).resolves.toBe(2);
   });
 });

@@ -41,6 +41,7 @@ const running: ListedRun = {
   name: "invoices",
   version: 1,
   startedBy: { type: "person", userId: "me" },
+  source: "person",
   status: "running",
   createdAt: "2026-12-05T09:00:00.000Z",
   endedAt: null,
@@ -156,7 +157,7 @@ const shown = async ({
             ({ status }) =>
               filter.status === undefined || filter.status === status
           ),
-          more: false,
+          next: null,
         };
       },
     },

@@ -115,6 +115,28 @@ const declaring = (type: Record<string, unknown>) => {
   });
 };
 
+/** The codes of a workflow of `returns` whose early end, in a try, gives `end`. */
+const ending = (end: Record<string, unknown>, returns?: unknown) =>
+  codesAt({
+    $schema: workflowSchemaUrl,
+    ...(returns === undefined ? {} : { returns, result: "done" }),
+    steps: [
+      {
+        id: "tried",
+        type: "try",
+        try: [{ id: "declined", type: "end", ...end }],
+        catch: {},
+      },
+    ],
+  });
+
+/** A value step of `value`. */
+const prepared = (value: unknown) => ({
+  id: "prepared",
+  type: "value",
+  value,
+});
+
 describe("checking a workflow", () => {
   it("accepts every step kind of the format, and every call", () => {
     expect(
@@ -834,6 +856,132 @@ describe("checking a workflow", () => {
       "ok",
       "ok",
     ]);
+  });
+
+  it("holds an early end's result to what the workflow returns, wherever it stands", () => {
+    const text = { kind: "string" };
+    const at = "/steps/0/try/0";
+    expect({
+      fits: ending({ result: "declined" }, text),
+      computed: ending({ result: { $expr: "run.id" } }, text),
+      nothing: ending({}),
+      unfit: ending({ result: 42 }, text),
+      missing: ending({}, text),
+      undeclared: ending({ result: "declined" }),
+    }).toStrictEqual({
+      fits: "ok",
+      computed: "ok",
+      nothing: "ok",
+      unfit: { [`${at}/result`]: "workflow.result_type" },
+      missing: { [`${at}/result`]: "end.missing_result" },
+      undeclared: { [`${at}/result`]: "workflow.not_allowed" },
+    });
+  });
+
+  it("holds each literal part of a result to `returns`, and lets only a draft's early end lack a required one", () => {
+    const returns = {
+      kind: "object",
+      fields: {
+        who: { kind: "string" },
+        paid: { kind: "boolean" },
+        note: { kind: "string", nullable: true },
+        tag: { kind: "string", optional: true },
+      },
+    };
+    const who = { $expr: "run.id" };
+    const whole = { who, paid: true, note: null };
+    const lacking = { who };
+    const documentOf = (result: unknown, ended: unknown) => ({
+      $schema: workflowSchemaUrl,
+      returns,
+      result,
+      steps: [
+        {
+          id: "declined",
+          type: "end",
+          ...(ended === undefined ? {} : { result: ended }),
+        },
+      ],
+    });
+    const drafted = (ended?: unknown) => {
+      const outcome = checkWorkflow(documentOf(whole, ended), { draft: true });
+      const problems = outcome.ok
+        ? outcome.workflow.incomplete
+        : outcome.problems;
+      return {
+        drawn: outcome.ok,
+        problems: problems
+          .map(({ code, pointer }) => `${code} ${pointer}`)
+          .toSorted(),
+      };
+    };
+    const at = "/steps/0/result";
+    expect({
+      whole: codesAt(documentOf(whole, whole)),
+      wrongNull: codesAt(documentOf({ ...whole, paid: null }, whole)),
+      lackingResult: codesAt(documentOf(lacking, whole)),
+      lackingEnd: codesAt(documentOf(whole, lacking)),
+      drafts: {
+        whole: drafted(whole),
+        wrongNull: drafted({ ...whole, paid: null }),
+        lacking: drafted(lacking),
+        none: drafted(),
+      },
+    }).toStrictEqual({
+      whole: "ok",
+      wrongNull: { "/result": "workflow.result_type" },
+      lackingResult: { "/result": "workflow.result_type" },
+      lackingEnd: {
+        [`${at}/paid`]: "end.missing_result",
+        [`${at}/note`]: "end.missing_result",
+      },
+      drafts: {
+        whole: { drawn: true, problems: [] },
+        wrongNull: {
+          drawn: false,
+          problems: [`workflow.result_type ${at}`],
+        },
+        lacking: {
+          drawn: true,
+          problems: [
+            `end.missing_result ${at}/note`,
+            `end.missing_result ${at}/paid`,
+          ],
+        },
+        none: { drawn: true, problems: [`end.missing_result ${at}`] },
+      },
+    });
+  });
+
+  it("reads a prepared value only after it, and prepares none from a sensitive parameter", () => {
+    const text = { $expr: "'Dear ' + args.who" };
+    const sensitive = everyStep();
+    expect({
+      after: codesAt(
+        followedBy(
+          prepared({ text }),
+          mailing("probe", { $expr: "prepared.text" })
+        )
+      ),
+      before: codesAt(
+        followedBy(
+          mailing("probe", { $expr: "prepared.text" }),
+          prepared({ text })
+        )
+      ),
+      sensitive: codesAt({
+        ...sensitive,
+        params: {
+          ...sensitive.params,
+          secret: { label: "Secret", type: { kind: "string" } },
+        },
+        steps: [...sensitive.steps, prepared({ $expr: "params.secret" })],
+      }),
+    }).toStrictEqual({
+      after: "ok",
+      before: { "/steps/5/args/subject/$expr": "workflow.unreadable" },
+      sensitive: { "/steps/5/value/$expr": "workflow.sensitive" },
+    });
   });
 
   it("refuses own __proto__ keys on steps, expressions, value bounds, raise details and object descriptors", () => {

@@ -1690,7 +1690,10 @@ describe("a sealed run's decisions on the run host", () => {
     // organization's decisions or anyone's inbox.
     expect({
       fixture: await run((frozen) => ({ ...frozen, fixture: true })),
-      candidate: await run((frozen) => ({ ...frozen, candidate: new Map() })),
+      candidate: await run((frozen) => ({
+        ...frozen,
+        candidate: { bindings: new Map(), answers: new Map() },
+      })),
     }).toMatchObject({
       fixture: {
         ran: { ended: "function.cancelled" },

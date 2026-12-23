@@ -3,12 +3,19 @@ import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { runFileLimits } from "@grasp-os/shared/run-files";
 import type { RunFileType } from "@grasp-os/shared/run-files";
+import { uploadMaxBytes } from "@grasp-os/shared/uploads";
+import { isRetryable } from "@grasp-os/shared/workflows";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import {
+  extractionsAtOnce,
+  extractionTurnWaitMs,
+} from "../src/files/extract.ts";
+import { lookAgainMs } from "../src/load-slots.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
@@ -22,6 +29,7 @@ import {
   sweepRunFiles,
 } from "../src/workflows/run-files.ts";
 import type { FilesAnswer, FilesCaller } from "../src/workflows/run-files.ts";
+import { pdfWithText } from "./pdf-file.ts";
 import { startFilesOf } from "./run-file-starts.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
@@ -365,6 +373,34 @@ const written = async (
   return { file: String(fieldOf(done.output, "file")), ref: done.output };
 };
 
+/** A test PDF, from the fixtures the test assets serve. */
+const pdfFixture = async (name: string): Promise<Uint8Array> => {
+  const response = await env.ASSETS.fetch(`https://assets/uploads/${name}`);
+  return await response.bytes();
+};
+
+/**
+ * A PDF of one page of `lines` lines of 2,048 quotation marks, each two
+ * bytes as JSON escapes it. Within the page: text past its edge isn't read.
+ */
+const longPdf = (lines: number): Uint8Array =>
+  pdfWithText(
+    `BT /F1 1 Tf 0 1900 Td 2 TL ${`(${'"'.repeat(2048)}) Tj T*\n`.repeat(lines)}ET`
+  );
+
+/** `bytes` kept as a PDF of `caller`'s run, as a connector's read keeps one. */
+const keptPdf = async (
+  caller: ReturnType<typeof callerOf>,
+  bytes: Uint8Array
+) => {
+  const { output } = await keepFile(env, caller.next(), {
+    name: "invoice.pdf",
+    type: "application/pdf",
+    bytes,
+  });
+  return { file: String(fieldOf(output, "file")), ref: output };
+};
+
 /** A CSV file named `name`, as a connector read keeps one. */
 const csvOf = (name: string) => ({ name, type: "text/csv" as const });
 
@@ -556,7 +592,7 @@ describe("a workflow run's own files", () => {
     });
   });
 
-  it("read only a text file whole, within a call's bytes and as its step records it", async () => {
+  it("read a text file whole, within a call's bytes and as its step records it", async () => {
     const caller = callerOf();
     const readOf = async (
       bytes: Uint8Array,
@@ -607,6 +643,131 @@ describe("a workflow run's own files", () => {
       pastCall: "file.not_readable",
       png: "file.not_readable",
     });
+  });
+
+  it("read a PDF's text by page, the same each time, its receipt saying nothing of the text", async () => {
+    const caller = callerOf();
+    const { file, ref } = await keptPdf(
+      caller,
+      await pdfFixture("expense-policy.pdf")
+    );
+    const reading = caller.next();
+    const first = await callFiles(env, reading, "read", { file });
+    // The same call again, as a retry makes it.
+    const again = await callFiles(env, reading, "read", { file });
+    expect({ first, again }).toStrictEqual({
+      first: {
+        output: {
+          file: ref,
+          text: "## Page 1\n\nExpense policy\nSubmit receipts within thirty days.\n\n## Page 2\n\nMileage is reimbursed at the standard rate.",
+        },
+        detail: {
+          file,
+          type: "application/pdf",
+          size: fieldOf(ref, "size"),
+          sha256: fieldOf(ref, "sha256"),
+        },
+      },
+      again: first,
+    });
+  });
+
+  it("refuse a PDF with no text, one that can't be read and one past what a step takes, and never read another run's", async () => {
+    const caller = callerOf();
+    const readOf = async (bytes: Uint8Array) => {
+      const { file } = await keptPdf(caller, bytes);
+      return await outcome(callFiles(env, caller.next(), "read", { file }));
+    };
+    const policy = await pdfFixture("expense-policy.pdf");
+    // Recorded as larger than the extractor takes: refused by its record.
+    const large = await keptPdf(caller, policy);
+    await grow(uploadMaxBytes, large.file);
+    const mine = await keptPdf(caller, policy);
+    // Its attempt's lease lost as the file is looked up.
+    const stale = staleAt(caller, fileLookup);
+    expect({
+      scan: await readOf(await pdfFixture("scan.pdf")),
+      broken: await readOf(new TextEncoder().encode("%PDF-1.7\nbroken")),
+      // 600 KB, within what the extractor answers, past a step as JSON.
+      pastStep: await readOf(longPdf(300)),
+      pastExtractor: await readOf(longPdf(600)),
+      large: await outcome(
+        callFiles(env, caller.next(), "read", { file: large.file })
+      ),
+      otherRun: await outcome(
+        callFiles(env, callerOf().next(), "read", { file: mine.file })
+      ),
+      stale: await outcome(
+        callFiles(stale.on, stale.caller, "read", { file: mine.file })
+      ),
+    }).toStrictEqual({
+      scan: "upload.no_text",
+      broken: "upload.unreadable",
+      pastStep: "file.not_readable",
+      pastExtractor: "file.not_readable",
+      large: "file.not_readable",
+      otherRun: "file.not_found",
+      stale: "Error: The attempt went stale",
+    });
+  });
+
+  it("hold only so many PDFs in memory at once: one more waits its turn unread, then is busy and may be tried again", async () => {
+    const policy = await pdfFixture("expense-policy.pdf");
+    const kept = async () => {
+      const caller = callerOf();
+      const { file } = await keptPdf(caller, policy);
+      return { caller, file };
+    };
+    const holding = await Promise.all(
+      Array.from({ length: extractionsAtOnce }, kept)
+    );
+    const waiting = await kept();
+    let started = 0;
+    const allStarted = Promise.withResolvers<null>();
+    const released = Promise.withResolvers<null>();
+    const FILES = runningBefore("get", async () => {
+      started += 1;
+      if (started === extractionsAtOnce) {
+        allStarted.resolve(null);
+      }
+      await released.promise;
+    });
+    const read = async ({ caller, file }: Awaited<ReturnType<typeof kept>>) =>
+      await outcome(
+        callFiles({ ...env, FILES }, caller.next(), "read", { file })
+      );
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const reading = holding.map(read);
+      await allStarted.promise;
+      const late = read(waiting);
+      // It waits on a timer of its own once its file is looked up.
+      while (vi.getTimerCount() === 0) {
+        // oxlint-disable-next-line no-await-in-loop -- until its lookup in the database answers
+        await scheduler.wait(1);
+      }
+      await vi.advanceTimersByTimeAsync(extractionTurnWaitMs + lookAgainMs);
+      const busy = await late;
+      const startedMeanwhile = started;
+      vi.useRealTimers();
+      released.resolve(null);
+      expect({
+        busy,
+        startedMeanwhile,
+        held: await Promise.all(reading),
+        again: await read(waiting),
+        retried: isRetryable({ code: busy }),
+      }).toStrictEqual({
+        busy: "file.read_busy",
+        startedMeanwhile: extractionsAtOnce,
+        held: holding.map(() => "ok"),
+        again: "ok",
+        retried: true,
+      });
+    } finally {
+      vi.useRealTimers();
+      released.resolve(null);
+    }
   });
 
   it("refuse a stale attempt before anything is stored or sealed, and leave a file it would have deleted", async () => {

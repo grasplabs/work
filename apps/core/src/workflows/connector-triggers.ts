@@ -3,16 +3,17 @@ import { eventListenerSchema } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { triggerIdSchema } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
-import { valueAtPointer } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { coreStartKeyPrefix } from "@grasp-os/shared/workflow-resources";
-import { inputMappingSchema } from "@grasp-os/shared/workflow-triggers";
-import type { InputMapping } from "@grasp-os/shared/workflow-triggers";
+import {
+  inputMappingSchema,
+  mappedInput,
+} from "@grasp-os/shared/workflow-triggers";
+import type { ArrivalRefusal } from "@grasp-os/shared/workflow-triggers";
 import type { ConnectorEvent } from "@grasp-os/shared/workflows";
 import { and, asc, eq, gt, isNull, lte, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { z } from "zod";
 
 import {
   auditedBatch,
@@ -32,7 +33,10 @@ import {
 } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { allowingPermissionSql } from "../permissions.ts";
-import { connectorApprovalsReady } from "../trigger-resources.ts";
+import {
+  connectorApprovalsReady,
+  startsPublished,
+} from "../trigger-resources.ts";
 import { isStaleRefusal, startWorkflow } from "../workflow-starts.ts";
 import type { TriggerCause } from "../workflow-starts.ts";
 import { rowsPerAlarm } from "./clock-batch.ts";
@@ -72,7 +76,7 @@ import type { StartFiles } from "./start-files.ts";
 //   version, its person still with a role, and its own `start` grant active, read again
 //   as the start is admitted.
 // - Code in a mapping. The input is built from JSON Pointers into the
-//   event (RFC 6901) and literal defaults (`inputOf`): nothing is
+//   event (RFC 6901) and literal defaults (`mappedInput`): nothing is
 //   evaluated, and a pointer that finds nothing leaves its default. The
 //   input is then checked against the live version's schema as any
 //   start's is; one it doesn't take is refused for good.
@@ -158,6 +162,20 @@ export const refusedForGood: ReadonlySet<string> = new Set([
   "file.workflow_quota",
 ]);
 
+/** What a refusal's `code` tells whoever may see the trigger (`arrivalRefusals`). */
+const refusalReasons: Readonly<Record<string, ArrivalRefusal>> = {
+  auto_submitted: "automatic",
+  own_inbox: "own_inbox",
+  "workflow.lineage_limit": "loop",
+  "lineage.unjoinable": "loop",
+  "workflow.paused": "paused",
+  "workflow.start_invalid": "input",
+  "file.start_files": "attachments",
+  "workflow.start_denied": "not_allowed",
+  "permission.revoked": "not_allowed",
+  "file.workflow_quota": "attachments",
+};
+
 const hourMs = 60 * 60 * 1000;
 
 /** How long an event a trigger holds back at its hourly limit waits before it is dropped. */
@@ -181,26 +199,6 @@ const hearsSql = (id: string, event: ConnectorEvent): SQL =>
       ? isNull(permissions.resource)
       : eq(permissions.resource, event.resource)
   })`;
-
-/**
- * The input `mapping` makes of `source` (an event, a message): its
- * defaults, then each field the source has a value at the field's pointer
- * for. Nothing is evaluated.
- */
-export const inputOf = (mapping: InputMapping, source: unknown): Json => {
-  const document = z.json().parse(source);
-  const input: Record<string, Json> = {};
-  for (const [field, value] of Object.entries(mapping.defaults)) {
-    input[field] = value;
-  }
-  for (const [field, pointer] of Object.entries(mapping.fields)) {
-    const value = valueAtPointer(document, pointer);
-    if (value !== undefined) {
-      input[field] = value;
-    }
-  }
-  return input;
-};
 
 /**
  * One event (or message) for one trigger: what it is, what its start
@@ -277,6 +275,7 @@ const settlement = (
   taker: Taker,
   arrival: Arrival,
   settled: "dropped" | "refused",
+  settledReason: ArrivalRefusal | null,
   condition: SQL
 ) => {
   const at = new Date();
@@ -288,13 +287,14 @@ const settlement = (
       eventKey: arrival.same,
       heldSince: at,
       settled,
+      settledReason,
       settledAt: at,
     },
     sql`NOT EXISTS (SELECT 1 FROM ${workflowStartReceipts}
     WHERE ${receiptOf(taker, arrival.key)}) AND ${condition}`
   ).onConflictDoUpdate({
     target: [connectorTriggerHolds.triggerId, connectorTriggerHolds.eventKey],
-    set: { settled, settledAt: at },
+    set: { settled, settledReason, settledAt: at },
     setWhere: isNull(connectorTriggerHolds.settled),
   });
 };
@@ -385,7 +385,7 @@ const turnOf = async (
         AND (EXISTS (SELECT 1 FROM ${triggerHourSlots} WHERE ${place})
           OR EXISTS (SELECT 1 FROM ${connectorTriggerHolds} WHERE ${holdOf(taker, same)}))`
     ),
-    settlement(db, taker, arrival, "refused", paused),
+    settlement(db, taker, arrival, "refused", "paused", paused),
     db
       .select({
         heldSince: connectorTriggerHolds.heldSince,
@@ -485,6 +485,7 @@ export const connectorTakers = async (
         ON ${connectorTriggerHolds.triggerId} = ${triggerResources.id}
           AND ${connectorTriggerHolds.eventKey} = ${part("$[4]")}
       WHERE ${connectorTriggerHolds.settled} IS NULL
+        AND ${startsPublished()}
         AND (${connectorTriggerHolds.triggerId} IS NOT NULL OR ${connectorApprovalsReady()})
         AND EXISTS (SELECT 1 FROM ${permissions}
           WHERE ${permissions.subjectType} = 'trigger'
@@ -541,13 +542,22 @@ const settle = async (
   taker: Taker,
   arrival: Arrival,
   settled: "dropped" | "refused",
-  detail: Record<string, string | number>
+  detail: Readonly<Record<string, string | number>>
 ): Promise<"gone" | "stale"> => {
   const db = drizzle(env.DB);
   // Only an answered delivery can be signed again after rotation.
   const valid = arrival.answered === true ? arrival.also : undefined;
   const [written] = await auditedBatch(env, db, [
-    settlement(db, taker, arrival, settled, valid ?? sql`1`),
+    settlement(
+      db,
+      taker,
+      arrival,
+      settled,
+      settled === "refused"
+        ? (refusalReasons[String(detail.code)] ?? null)
+        : null,
+      valid ?? sql`1`
+    ),
     outboxedIfChanged(db, {
       actor: { type: "system" },
       action:
@@ -779,7 +789,7 @@ export const startConnectorTrigger = async (
     same,
     key: `${connectorKeyPrefix}${taker.id}:${same}`,
     admission: `connector:${same}:${taker.id}`,
-    input: inputOf(mapping, event),
+    input: mappedInput(mapping, event),
     stamped,
     also: hearsSql(taker.id, event),
     noted: { event: same, connection: event.connection },
@@ -814,6 +824,7 @@ const triggerListenerRows = (env: Env) =>
       and(
         eq(triggerResources.kind, "connector"),
         eq(triggerResources.enabled, true),
+        startsPublished(),
         connectorApprovalsReady(),
         isNull(triggerResources.deletedAt),
         eq(permissions.status, "active"),

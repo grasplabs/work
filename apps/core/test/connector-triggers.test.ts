@@ -839,8 +839,9 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       unknown: await both(admin, unknown),
       notTheWorkflowsBuilder: await both(ann, shared),
       aMember: await both(member, shared),
-      neverPublished: await both(admin, shared, unpublished.id),
     };
+    // A trigger is made ready before its workflow is published.
+    const neverPublished = await both(admin, shared, unpublished.id);
     const listed = await listConnectionEvents(env, admin, workflow.id, shared);
     const made = await Promise.all(
       listed.map(
@@ -861,6 +862,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
 
     expect({
       refused,
+      neverPublished,
       listed,
       made,
       none: await listConnectionEvents(env, admin, workflow.id, issues),
@@ -883,11 +885,8 @@ describe("connector triggers", { timeout: 120_000 }, () => {
           create: "workflow.resource_unavailable",
         },
         aMember: { list: "role.forbidden", create: "role.forbidden" },
-        neverPublished: {
-          list: "workflow.version_not_found",
-          create: "workflow.version_not_found",
-        },
       },
+      neverPublished: { list: "ok", create: "ok" },
       listed: [
         {
           type: "m365.mail.received",

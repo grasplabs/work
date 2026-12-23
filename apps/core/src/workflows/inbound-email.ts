@@ -18,11 +18,11 @@ import {
   runFileTextTypes,
 } from "@grasp-os/shared/run-files";
 import type { RunFileType } from "@grasp-os/shared/run-files";
+import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import {
-  coreStartKeyPrefix,
-  workflowResourceErrors,
-} from "@grasp-os/shared/workflow-resources";
-import { inputMappingSchema } from "@grasp-os/shared/workflow-triggers";
+  inputMappingSchema,
+  mappedInput,
+} from "@grasp-os/shared/workflow-triggers";
 import {
   inboundEmailMaxBytes as maxMessageBytes,
   inboundEmailMaxListed as maxListed,
@@ -42,14 +42,16 @@ import {
 } from "../audit-outbox.ts";
 import { triggerResources } from "../db/core/schema.ts";
 import { mailInbox } from "../mail.ts";
+import { startsPublished } from "../trigger-resources.ts";
 import {
   authenticationOf,
   domainOf,
   envelopeVouched,
 } from "./authentication-results.ts";
 import type { Authentication } from "./authentication-results.ts";
-import { inputOf as mappedInput, startOnce } from "./connector-triggers.ts";
+import { startOnce } from "./connector-triggers.ts";
 import type { Outcome, Taker } from "./connector-triggers.ts";
+import { emailKeyPrefix } from "./email-addresses.ts";
 import { runEngine } from "./engine.ts";
 import { stagedAttachmentKey } from "./kept-email.ts";
 import type { ReadMail } from "./mail-reading.ts";
@@ -651,7 +653,7 @@ const stampOf = (parsed: Email): string | undefined => {
     .find((value) => stampPattern.test(value));
 };
 
-/** The live, enabled email trigger at `address`, if there is one. */
+/** The live, enabled email trigger at `address`, its workflow published, if there is one. */
 const emailTakerAt = async (
   env: Env,
   address: string
@@ -669,7 +671,8 @@ const emailTakerAt = async (
         eq(triggerResources.emailAddress, address),
         eq(triggerResources.kind, "email"),
         eq(triggerResources.enabled, true),
-        isNull(triggerResources.deletedAt)
+        isNull(triggerResources.deletedAt),
+        startsPublished()
       )
     )
     .get();
@@ -797,7 +800,7 @@ const receiveForTrigger = async (
   try {
     outcome = await startOnce(env, taker, {
       same,
-      key: `${coreStartKeyPrefix}email:${taker.id}:${same}`,
+      key: `${emailKeyPrefix(taker.id)}${same}`,
       admission: `email:${same}:${taker.id}`,
       input: mappedInput(
         mapping,
