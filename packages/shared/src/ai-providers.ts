@@ -55,6 +55,7 @@ export type AiProviderId = z.infer<typeof aiProviderIdSchema>;
 export type AiProviderApi =
   | "anthropic-messages"
   | "google-generative-ai"
+  | "mistral-conversations"
   | "openai-responses"
   | "openai-completions";
 
@@ -83,9 +84,9 @@ export interface AiProviderSpec {
    */
   paths: readonly string[];
   /**
-   * The queries a model request may carry, each exactly and naming no
-   * data; `""` where it may carry none. ElevenLabs's has no `""`: a line
-   * without `enable_logging=false` would be kept by ElevenLabs.
+   * Queries common to the provider's model endpoints. Connect also checks
+   * the Messages SDK's beta query on its own path. An empty string allows
+   * a request without a query. ElevenLabs always requires logging off.
    */
   queries: readonly string[];
   /**
@@ -165,19 +166,13 @@ export const geminiModelIds = [
   "gemini-3-flash-preview",
 ] as const;
 
-/**
- * The providers. Mistral is reached through its OpenAI-compatible chat
- * completions (`https://api.mistral.ai/v1`), which pi's OpenAI adapter
- * speaks with a custom fetch, as every route must here.
- */
 export const aiProviders: Readonly<Record<AiProviderId, AiProviderSpec>> = {
   anthropic: {
     id: "anthropic",
     label: "Anthropic",
     baseUrls: { "anthropic-messages": "https://api.anthropic.com" },
     paths: ["/v1/messages"],
-    // Anthropic's SDK asks its beta Messages API, which names no data.
-    queries: ["", "?beta=true"],
+    queries: [""],
     realtime: [],
     agentTokens: undefined,
     agentSignedUrls: undefined,
@@ -237,7 +232,7 @@ export const aiProviders: Readonly<Record<AiProviderId, AiProviderSpec>> = {
   mistral: {
     id: "mistral",
     label: "Mistral",
-    baseUrls: { "openai-completions": "https://api.mistral.ai/v1" },
+    baseUrls: { "mistral-conversations": "https://api.mistral.ai" },
     // Its chat completions, which the onboarding interview's notes also
     // run on with Grasp's key.
     paths: ["/v1/chat/completions"],

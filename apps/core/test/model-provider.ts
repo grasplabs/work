@@ -65,12 +65,12 @@ const command = async (
 };
 
 /**
- * Answers the bridged request `id`, which asked at `path`, with `reply`:
+ * Answers the bridged request `id`, which asked at `url`, with `reply`:
  * whether that was an answer, rather than a refusal or none.
  */
 const answerOrNot = async (
   id: string,
-  path: string,
+  url: string,
   reply: ProviderReply
 ): Promise<boolean> => {
   if ("hang" in reply) {
@@ -94,7 +94,7 @@ const answerOrNot = async (
     ]);
     return false;
   }
-  const events = eventsFor(path, reply);
+  const events = eventsFor(url, reply);
   if (events === undefined) {
     await command(id, [{ status: 404, body: { error: "No such route" } }]);
     return false;
@@ -485,7 +485,9 @@ export const answeringProvider = async (
     taken: BridgedRequest,
     reply: ProviderReply
   ): Promise<void> => {
-    if (await answerOrNot(taken.id, taken.path, reply)) {
+    if (
+      await answerOrNot(taken.id, `https://${taken.host}${taken.path}`, reply)
+    ) {
       answered.push(
         new Headers(taken.headers).get("x-request-id") ?? undefined
       );

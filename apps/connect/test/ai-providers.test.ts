@@ -864,6 +864,22 @@ describe("AI providers in connect", () => {
       expect(sent).toStrictEqual([]);
     });
 
+    it.each(["messages?beta=true&extra=1", "chat/completions?beta=true"])(
+      "refuses the Messages beta query outside its exact OpenRouter route at %s",
+      async (path) => {
+        await connect().saveAiProviderKey(
+          { provider: "openrouter", key: newKey() },
+          byAdmin
+        );
+        const response = await connect().modelFetch(
+          modelRequest(`https://openrouter.ai/api/v1/${path}`),
+          await grantFor({ provider: "openrouter", host: "openrouter.ai" })
+        );
+        expect(refusalOf(response)).toBe("endpoint");
+        expect(sent).toStrictEqual([]);
+      }
+    );
+
     it("refuses a request on Grasp's key that builds on a response or conversation OpenAI kept", async () => {
       const refusals = await Promise.all(
         [

@@ -26,38 +26,6 @@ import type {
 // own, or Grasp's for platform features.
 
 /**
- * What Mistral's chat completions take of OpenAI's: it refuses (422) any
- * field it doesn't know, and pi, which can't tell Mistral from OpenAI by
- * its URL, would send OpenAI's own: `store`, `max_completion_tokens`,
- * `stream_options` and the `developer` role. Mistral sends a stream's
- * usage in its last chunk unasked, which pi reads all the same.
- */
-const mistralCompat: Model<"openai-completions">["compat"] = {
-  supportsStore: false,
-  maxTokensField: "max_tokens",
-  supportsUsageInStreaming: false,
-  supportsDeveloperRole: false,
-};
-
-/**
- * pi's Mistral catalog, pointed at Mistral's OpenAI-compatible chat
- * completions (@grasp-os/shared/ai-providers): pi's own Mistral adapter
- * takes no custom fetch, and every request must go through the gateway's.
- */
-const mistralModels: Readonly<Record<string, Model<"openai-completions">>> =
-  Object.fromEntries(
-    Object.entries(MISTRAL_MODELS).map(([id, model]) => [
-      id,
-      {
-        ...model,
-        api: "openai-completions",
-        baseUrl: aiProviders.mistral.baseUrls["openai-completions"] ?? "",
-        compat: mistralCompat,
-      },
-    ])
-  );
-
-/**
  * The providers the gateway offers: pi's catalog of their models, which
  * gives each model's limits, prices and the API its native endpoint
  * speaks.
@@ -68,7 +36,7 @@ const providers = {
   gemini: Object.fromEntries(
     geminiModelIds.map((id) => [id, GOOGLE_MODELS[id]])
   ),
-  mistral: mistralModels,
+  mistral: MISTRAL_MODELS,
   // By OpenRouter's own ID, its slash and all: `openrouter/openai/gpt-5`.
   openrouter: OPENROUTER_MODELS,
 } as const;
@@ -221,6 +189,11 @@ const adapters = {
   "google-generative-ai": async () => {
     const { streamSimple } =
       await import("@earendil-works/pi-ai/api/google-generative-ai");
+    return streamSimple;
+  },
+  "mistral-conversations": async () => {
+    const { streamSimple } =
+      await import("@earendil-works/pi-ai/api/mistral-conversations");
     return streamSimple;
   },
   "openai-responses": async () => {

@@ -84,7 +84,7 @@ import {
 } from "./ai-model-choice.ts";
 import { keepAuditEvent } from "./audit-outbox.ts";
 import { allInOrder } from "./in-order.ts";
-import { catalogWindowOf, parseModelRef } from "./model-catalog.ts";
+import { adapterFor, catalogWindowOf, parseModelRef } from "./model-catalog.ts";
 import type { ModelRef } from "./model-catalog.ts";
 import { decideInbox } from "./model-decisions.ts";
 import {
@@ -114,18 +114,15 @@ import type {
   ConnectTarget,
   ModelCredential,
 } from "./model-transport-connect.ts";
-import { failureOfResponse, streamRoute } from "./model-transport.ts";
-import type {
-  RequestCache,
-  TransportFailure,
-  TransportRoute,
-} from "./model-transport.ts";
+import { failureOfResponse } from "./model-transport.ts";
+import type { TransportFailure, TransportRoute } from "./model-transport.ts";
 import { keepingProvenance, recordResponse } from "./model-usage.ts";
 import type { ProviderNote, UsageRecord } from "./model-usage.ts";
 import { personalChatChoice } from "./personal-ai.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { platformAi } from "./platform-ai.ts";
 import { usualHostsOf } from "./platform-hosts.ts";
+import { withSharedPrefixCached } from "./prompt-cache.ts";
 import {
   charactersOf,
   conversationCostOf,
@@ -196,7 +193,7 @@ const statesOwnMaximum = ({ maxTokens, contextWindow }: Model<Api>): boolean =>
   contextWindow <= 0 || maxTokens < Math.floor(contextWindow * ownMaximumShare);
 
 /**
- * `route` sending its requests with no cap on the answer: for a model with
+ * Omit the output cap for a model with
  * no limit of its own, which writes until it is done or the window is
  * full. pi would send the catalog's filler, which the window then bounds
  * with its estimate of the input: OpenRouter and Mistral refuse a request
@@ -206,21 +203,19 @@ const statesOwnMaximum = ({ maxTokens, contextWindow }: Model<Api>): boolean =>
  * reach such models (model-catalog.ts). An agent loop's request to an
  * OpenAI-compatible endpoint may go without one too (`loopAnswerCap`).
  */
-const withoutAnswerCap = (route: TransportRoute): TransportRoute => ({
-  ...route,
-  onPayload: (payload) => {
-    const sent = route.onPayload?.(payload) ?? payload;
-    if (!isRecord(sent)) {
-      return sent;
-    }
-    const {
-      max_tokens: _maxTokens,
-      max_completion_tokens: _maxCompletionTokens,
-      ...uncapped
-    } = sent;
-    return uncapped;
-  },
-});
+const withoutAnswerCap = (payload: unknown): unknown => {
+  if (!isRecord(payload)) {
+    return payload;
+  }
+  const {
+    // Pi serializes Mistral's maxTokens after this hook.
+    maxTokens: _mistralMaxTokens,
+    max_tokens: _maxTokens,
+    max_completion_tokens: _maxCompletionTokens,
+    ...uncapped
+  } = payload;
+  return uncapped;
+};
 
 /**
  * How an agent loop's request (a chat's, a builder's) that names no cap of
@@ -817,8 +812,6 @@ interface Admitted {
 
 /** An admitted request's way to the model, through the deployment's transport. */
 interface Route extends Admitted {
-  model: Model<Api>;
-  /** The way to the model: its endpoint, headers and fetch (model-transport.ts). */
   endpoint: TransportRoute;
   /**
    * How the call was let through (`Via`), which a fallback's admission
@@ -1028,12 +1021,17 @@ const refusalOf = (text: string): ProviderRefusal => {
   } catch {
     // Not JSON: nothing of it is kept.
   }
-  const type =
-    identifierOf(parsed?.type) ?? identifierOf(nestedOf(parsed?.error, "type"));
-  const code = codeOf(parsed?.code) ?? codeOf(nestedOf(parsed?.error, "code"));
+  // Anthropic wraps its specific error in a top-level "error" envelope.
   const { error } = parsed ?? {};
-  // Anthropic nests its own type under a top-level `error` type.
-  const names = [type, code, nestedOf(error, "type"), nestedOf(error, "code")];
+  const nestedType = nestedOf(error, "type");
+  const type = identifierOf(nestedType) ?? identifierOf(parsed?.type);
+  const code = codeOf(parsed?.code) ?? codeOf(nestedOf(error, "code"));
+  const names = [
+    parsed?.type,
+    parsed?.code,
+    nestedType,
+    nestedOf(error, "code"),
+  ];
   return {
     name: identifierOf(parsed?.name),
     type,
@@ -1042,7 +1040,7 @@ const refusalOf = (text: string): ProviderRefusal => {
       names,
       isRecord(error) ? error.message : parsed?.message
     ),
-    overloaded: nestedOf(error, "type") === "overloaded_error",
+    overloaded: nestedType === "overloaded_error",
     declined: declinedOf(names, error),
   };
 };
@@ -1120,17 +1118,6 @@ const pause = async (ms: number, signal: AbortSignal): Promise<void> => {
   await scheduler.wait(ms, { signal }).catch(() => null);
 };
 
-/** The host a fetch is asked for, lowercase; none for a URL that isn't one. */
-const hostOf = (input: Parameters<FetchFunction>[0]): string | undefined => {
-  let href = "";
-  if (typeof input === "string") {
-    href = input;
-  } else {
-    href = input instanceof URL ? input.href : input.url;
-  }
-  return URL.parse(href)?.hostname.toLowerCase();
-};
-
 /** `answered` as it is, but `onBytes` told of each part of its body as it comes. */
 const watchedBody = (answered: Response, onBytes: () => void): Response => {
   if (answered.body === null) {
@@ -1146,6 +1133,12 @@ const watchedBody = (answered: Response, onBytes: () => void): Response => {
   );
   return new Response(body, answered);
 };
+
+/** The provider's own ID for a request, as its log names it. */
+const providerLogIdOf = (headers: Headers | undefined): string | undefined =>
+  headers?.get("request-id") ?? headers?.get("x-request-id") ?? undefined;
+
+type RequestCache = Pick<SimpleStreamOptions, "sessionId" | "cacheRetention">;
 
 /** Staff access and who pays, read again for a send that no longer follows
  * right on its admission (`stale`): a retry, which reuses its route, and one
@@ -1254,7 +1247,7 @@ const open = async (
     rateLimited: undefined,
     failure: undefined,
   };
-  // Each provider request, the SDK's retries too, goes straight to the
+  // Each provider request, retries included, goes straight to the
   // provider under an ID of its own, and is noted as it ends: whether it
   // may have been billed (`RequestFate`), the one whose answer streams
   // (`answering`), its body's size as sent, should what it used have to be
@@ -1264,7 +1257,8 @@ const open = async (
     // Only to the route's own host, whatever asks: a request anywhere
     // else, after a redirect an SDK took or a base URL gone wrong, is
     // never sent (a key's one destination).
-    if (hostOf(input) !== endpoint.host) {
+    const asked = new Request(input, init);
+    if (new URL(asked.url).hostname !== endpoint.host) {
       log.error("model.route_host_mismatch", {
         model: call.model,
         transport: endpoint.transport,
@@ -1297,10 +1291,13 @@ const open = async (
     const request = response.requests.push("maybe_billed") - 1;
     let answered;
     try {
-      // Only this request's own answer says whether it was rate-limited.
+      // A retry that gets no answer must not inherit the previous refusal.
+      response.status = undefined;
+      response.logId = undefined;
+      response.refusal = undefined;
       response.rateLimited = undefined;
       onBytes?.();
-      answered = await endpoint.fetch(input, endpoint.tagged(init, id, endsAt));
+      answered = await endpoint.send(asked, id, endsAt);
     } catch (error) {
       if (reservation) {
         await endUnanswered(route.env, reservation, false);
@@ -1312,7 +1309,8 @@ const open = async (
         : { kind: "provider_down", status: undefined };
       throw error;
     }
-    response.refusal = undefined;
+    response.status = answered.status;
+    response.logId = providerLogIdOf(answered.headers);
     if (!answered.ok) {
       const { refusal, passed } = await readRefusal(answered);
       // A prompt the content policy turned away is refused as itself,
@@ -1339,7 +1337,7 @@ const open = async (
           route.env,
           reservation,
           response.requests[request] === "refused",
-          endpoint.logIdOf(answered.headers)
+          providerLogIdOf(answered.headers)
         );
       }
       response.refusal = refusal;
@@ -1379,69 +1377,50 @@ const open = async (
       // oxlint-disable-next-line no-await-in-loop -- one after another
       answered = await sendOnce(input, init);
     }
-    // Google's adapter omits onResponse on success. All adapters use this fetch.
-    response.status = answered.status;
-    response.logId = endpoint.logIdOf(answered.headers);
     return answered;
   };
-  const { model } = route;
+  const { model } = endpoint;
   const cap =
     answerTokens(call, model) ??
     (loop ? loopAnswerCap(route) : undefined) ??
     (statesOwnMaximum(model) ? undefined : "none");
-  const sending = cap === "none" ? withoutAnswerCap(endpoint) : endpoint;
   const metered =
     route.way.credential === "platform" && route.way.feature === "organization";
   const countedBy = usageCounter(route.ref);
-  const events = await streamRoute(
-    metered
+  let basePayload: ((payload: unknown) => unknown) | undefined;
+  if (model.api === "anthropic-messages") {
+    basePayload = withSharedPrefixCached;
+  } else if (cap === "none") {
+    basePayload = withoutAnswerCap;
+  }
+  const onPayload: SimpleStreamOptions["onPayload"] = metered
+    ? (payload) => {
+        const sent = basePayload?.(payload) ?? payload;
+        response.answerCap = answerCapOf(sent);
+        return sent;
+      }
+    : basePayload;
+  const streamSimple = await adapterFor(model.api);
+  const events = streamSimple(model, context, {
+    ...endpoint.auth,
+    ...cache,
+    fetch: measured,
+    signal,
+    maxTokens: cap === "none" ? undefined : cap,
+    // Only the gateway retries, when the provider refused before billing.
+    maxRetries: 0,
+    reasoning: thinkingOf(model, call.effort),
+    onPayload,
+    ...(metered
       ? {
-          ...sending,
-          onPayload: (payload) => {
-            const sent = sending.onPayload?.(payload) ?? payload;
-            response.answerCap = answerCapOf(sent);
-            return sent;
+          onProviderStreamEvent: (event) => {
+            response.counted = countedBy(event);
           },
         }
-      : sending,
-    context,
-    {
-      fetch: measured,
-      maxTokens: cap === "none" ? undefined : cap,
-      // Without a level pi turns reasoning off.
-      reasoning: thinkingOf(model, call.effort),
-      signal,
-      cache,
-      ...(metered
-        ? {
-            onProviderStreamEvent: (event) => {
-              response.counted = countedBy(event);
-            },
-          }
-        : {}),
-    }
-  );
+      : {}),
+  });
   return { events, response };
 };
-
-/**
- * The HTTP status at the start of pi's text for a refused request, in each
- * adapter's form: `429 {…}`, `429: {…}` or `OpenAI API error (429): {…}`.
- * An adapter may also report an error after the response began.
- */
-const failedStatusPattern =
-  /^(?:OpenAI API error \()?(?<status>[1-5]\d{2})(?:\):|:)?\s/u;
-
-const errorTypeSchema = z.string().regex(/^[A-Za-z][\w.-]{0,63}$/u);
-
-/**
- * The provider's error body, as pi quotes it after the status: Anthropic's
- * `{ error: { type } }`, or the `{ type }` pi takes from OpenAI's.
- */
-const providerErrorSchema = z.union([
-  z.object({ error: z.object({ type: errorTypeSchema }) }),
-  z.object({ type: errorTypeSchema }),
-]);
 
 /** Why a request failed, as far as can be told without its message. */
 interface Failure {
@@ -1455,43 +1434,15 @@ interface Failure {
   stopped: Stopped | undefined;
 }
 
-const providerErrorType = (text: string): string | undefined => {
-  const start = text.indexOf("{");
-  if (start === -1) {
-    return undefined;
-  }
-  let body: unknown;
-  try {
-    body = JSON.parse(text.slice(start));
-  } catch {
-    return undefined;
-  }
-  const parsed = providerErrorSchema.safeParse(body);
-  if (!parsed.success) {
-    return undefined;
-  }
-  return "error" in parsed.data ? parsed.data.error.type : parsed.data.type;
-};
-
-/**
- * What failed: the status and the provider's error type, never the error's
- * message, which may quote the prompt.
- */
+/** Read only structured response fields. Pi's error text may quote the prompt. */
 const failureOf = (
-  { answer, status }: Sent,
+  { refusal, status }: Sent,
   stopped: Stopped | undefined
-): Failure => {
-  if (stopped !== undefined) {
-    return { status, errorType: stopped, stopped };
-  }
-  const text = answer.errorMessage?.trim() ?? "";
-  const quoted = failedStatusPattern.exec(text)?.groups?.status;
-  return {
-    status: quoted === undefined ? status : Number(quoted),
-    errorType: providerErrorType(text),
-    stopped: undefined,
-  };
-};
+): Failure => ({
+  status,
+  errorType: stopped ?? refusal?.type,
+  stopped,
+});
 
 /**
  * A failed request as the log records it: the status and error type, and
@@ -1946,7 +1897,7 @@ const record = async (
         logId,
         attempt,
         outcome,
-        status: failure?.status ?? status,
+        status,
         errorType: failure?.errorType,
       }),
       at: Date.now(),
@@ -2498,7 +2449,6 @@ const admit = async (
     call,
     ref,
     way: routing.way,
-    model: endpoint.model,
     endpoint,
     via,
     fallbacks: routing.fallbacks,
@@ -2894,7 +2844,6 @@ const callModel = async <Output>(
     ...(reauthorize === undefined ? {} : { reauthorize }),
     providerRetries,
   };
-  const { model } = route;
   const limit = deadline(call.timeoutMs ?? defaultTimeoutMs, signal);
   try {
     return await answerCall(
@@ -2908,7 +2857,7 @@ const callModel = async <Output>(
           schema === undefined
             ? call.system
             : structuredSystem(call.system, schema),
-        messages: toMessages(call, model),
+        messages: toMessages(call, route.endpoint.model),
       },
       schema,
       limit,
@@ -3028,17 +2977,21 @@ const streamFailureMessage = (
 
 /**
  * `answer`, cut off at the stream's ceiling, as an answer the model's
- * limit ended: its words and its signed thinking, which a next request
- * carries back as they are, and not what was left half made (thinking
- * without its signature, a tool call), which pi drops from an answer
- * that failed. None when no words came.
+ * limit ended. Keep the words and completed thinking, never a partial
+ * tool call. Some adapters (Mistral) finish thinking without a signature.
+ * None when no words came.
  */
-const cutAnswer = (answer: AssistantMessage): AssistantMessage | undefined => {
+const cutAnswer = (
+  answer: AssistantMessage,
+  finishedThinking: ReadonlySet<number>
+): AssistantMessage | undefined => {
   const content = answer.content.filter(
-    (block) =>
+    (block, index) =>
       (block.type === "text" && block.text !== "") ||
       (block.type === "thinking" &&
-        (block.redacted === true || Boolean(block.thinkingSignature)))
+        (block.redacted === true ||
+          Boolean(block.thinkingSignature) ||
+          finishedThinking.has(index)))
   );
   if (!content.some((block) => block.type === "text")) {
     return undefined;
@@ -3062,7 +3015,11 @@ const relayEvents = async (
 ): Promise<Route | undefined> => {
   // The answer as far as it came, as the adapter's last event had it.
   let partial: AssistantMessage | undefined;
+  const finishedThinking = new Set<number>();
   for await (const event of events) {
+    if (event.type === "thinking_end") {
+      finishedThinking.add(event.contentIndex);
+    }
     if (event.type === "error") {
       if (response.dispatchRefusal !== undefined) {
         const error = await dispatchError(route, response.dispatchRefusal);
@@ -3070,7 +3027,7 @@ const relayEvents = async (
           type: "error",
           reason: "error",
           error: failedAnswer(
-            route.model,
+            route.endpoint.model,
             `The model call was refused (${modelErrors.codeOf(error)}).`
           ),
         });
@@ -3082,7 +3039,7 @@ const relayEvents = async (
       // provider's own cap ends an answer, with its words kept.
       const cut =
         stopped === "timeout" && Date.now() >= limit.endsAt
-          ? cutAnswer(chargedAnswer(route, sent))
+          ? cutAnswer(chargedAnswer(route, sent), finishedThinking)
           : undefined;
       if (cut !== undefined) {
         await record(env, route, sent, 1, "truncated");
@@ -3153,7 +3110,7 @@ const relayEvents = async (
   // with what came of the answer, and was streamed on, so it is counted
   // (`usedBy`).
   const answer: AssistantMessage = {
-    ...failedAnswer(route.model, "The model call failed."),
+    ...failedAnswer(route.endpoint.model, "The model call failed."),
     content: partial?.content ?? [],
     usage: partial?.usage ?? noUsage,
   };
@@ -3686,10 +3643,6 @@ const speechOutcome = (
   // Said, but not as a line can be read.
   return said && stopped === undefined ? "invalid_output" : "failed";
 };
-
-/** The provider's own ID for a request, as its log names it. */
-const providerLogIdOf = (headers: Headers | undefined): string | undefined =>
-  headers?.get("x-request-id") ?? headers?.get("request-id") ?? undefined;
 
 /**
  * Records a line, however it ended, after it (model-usage.ts): its audit
@@ -4423,7 +4376,7 @@ const admitSession = async (
   via: Extract<Via, { kind: "chosen" }> = chosenVia
 ): Promise<AdmittedSession> => {
   const route = await admit(env, parseCall(sessionSchema, fields), via);
-  const { call: session, model, way } = route;
+  const { call: session, endpoint, way } = route;
   if (
     way.credential === "platform" &&
     way.feature === "organization" &&
@@ -4435,7 +4388,7 @@ const admitSession = async (
   const admitted: AdmittedSession = Object.freeze({ name: session.model, key });
   admittedSessions.set(admitted, {
     session,
-    model,
+    model: endpoint.model,
     via: {
       kind: "chosen",
       expectedKey: key,
@@ -4484,7 +4437,7 @@ const loopOf = (
         options?.signal,
         {
           sessionId: options?.sessionId,
-          retention: options?.cacheRetention,
+          cacheRetention: options?.cacheRetention,
         },
         via,
         onWait

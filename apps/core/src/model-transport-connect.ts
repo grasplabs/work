@@ -1,8 +1,3 @@
-import type {
-  Api,
-  FetchFunction,
-  ProviderHeaders,
-} from "@earendil-works/pi-ai";
 import {
   aiCredentialPlaceholder,
   aiGrantHeader,
@@ -21,11 +16,9 @@ import { identifierSchema } from "@grasp-os/shared/ids";
 import { personalAiRevisionSchema } from "@grasp-os/shared/personal-ai";
 import { z } from "zod";
 
-import { withOpenAiContent } from "./mistral-stream.ts";
 import { isRouteApi } from "./model-catalog.ts";
 import type { ModelRef } from "./model-catalog.ts";
 import type { TransportRoute } from "./model-transport.ts";
-import { withSharedPrefixCached } from "./prompt-cache.ts";
 
 // The provider's own API, reached through connect, which holds every key
 // (connect's ai-providers.ts): a person's, the organization's, or Grasp's for
@@ -38,9 +31,6 @@ import { withSharedPrefixCached } from "./prompt-cache.ts";
 // where the key goes, the adapter puts `aiCredentialPlaceholder`, which
 // connect replaces. It runs on plain workerd as on Cloudflare: one service
 // binding.
-//
-// The SDKs' own retries are off (`streamRoute`): the gateway retries only a rate limit's refusal, within the call's
-// deadline (models.ts, `open`).
 
 /** A personal key is always addressed to its owner and the exact saved version. */
 export const modelCredentialSchema = z.union([
@@ -86,16 +76,6 @@ export type ConnectTarget = ModelCredential & {
   platform?: PlatformRoute;
 };
 
-/**
- * The header `tagged` puts a provider request's ID in, which the route's
- * fetch takes out again into the request's grant: it never reaches
- * connect or the provider as a header.
- */
-const providerRequestHeader = "x-grasp-provider-request";
-
-/** The header `tagged` puts the call's deadline in, likewise taken out. */
-const endsAtHeader = "x-grasp-ends-at";
-
 /** The base URL `ref`'s requests go to, for `target`; none when it has none. */
 const baseUrlOf = (
   ref: ModelRef,
@@ -116,21 +96,12 @@ const baseUrlOf = (
   return regional.href.replace(/\/+$/u, "");
 };
 
-/**
- * The headers every request carries: the placeholder where the key goes,
- * in the one header the provider takes it in, and no SDK's own.
- */
-const placeholderHeaders = (provider: AiProviderId): ProviderHeaders => {
+/** Connect replaces the placeholder in the provider's own credential header. */
+const placeholderHeaders = (provider: AiProviderId): Record<string, string> => {
   const { keyHeader } = aiProviders[provider];
-  const none: ProviderHeaders = {
-    Authorization: null,
-    "x-api-key": null,
-    "xi-api-key": null,
-    "x-goog-api-key": null,
-  };
   return keyHeader === "authorization"
-    ? { ...none, Authorization: `Bearer ${aiCredentialPlaceholder}` }
-    : { ...none, [keyHeader]: aiCredentialPlaceholder };
+    ? { Authorization: `Bearer ${aiCredentialPlaceholder}` }
+    : { [keyHeader]: aiCredentialPlaceholder };
 };
 
 /** The core env a connect route needs. */
@@ -368,14 +339,10 @@ export const connectRequest = async (
   if (url === undefined) {
     throw new Error("The provider has no host of its own");
   }
-  const headers = new Headers(init.headers);
-  for (const [name, value] of Object.entries(
-    placeholderHeaders(target.provider)
-  )) {
-    if (value !== null) {
-      headers.set(name, value);
-    }
-  }
+  const headers = new Headers({
+    ...init.headers,
+    ...placeholderHeaders(target.provider),
+  });
   headers.set("x-request-id", sentBy.providerRequest);
   if (!("body" in init)) {
     return await sendThroughConnect(
@@ -430,14 +397,11 @@ export const connectSocket = async (
     // An upgrade has no body: what it sends goes over the socket.
     body: await sha256HexOfBytes(new ArrayBuffer(0)),
   });
-  const headers = new Headers({ upgrade: "websocket", [aiGrantHeader]: grant });
-  for (const [name, value] of Object.entries(
-    placeholderHeaders(target.provider)
-  )) {
-    if (value !== null) {
-      headers.set(name, value);
-    }
-  }
+  const headers = new Headers({
+    upgrade: "websocket",
+    [aiGrantHeader]: grant,
+    ...placeholderHeaders(target.provider),
+  });
   const answered = await env.CONNECT.fetch(url, {
     headers,
     ...(signal === undefined ? {} : { signal }),
@@ -450,41 +414,6 @@ export const connectSocket = async (
   socket.accept();
   return socket;
 };
-
-/**
- * The fetch that hands each request to connect, with its grant; until
- * the call's deadline (`tagged`), which connect cuts it off at too. A
- * request connect couldn't get an answer for throws, as a fetch that got
- * none does; one it refused before sending comes back as its refusal.
- */
-const connectFetch =
-  (env: ConnectEnv, target: ConnectTarget, host: string): FetchFunction =>
-  async (input, init) => {
-    const asked = new Request(input, init);
-    const headers = new Headers(asked.headers);
-    const providerRequest = headers.get(providerRequestHeader);
-    const endsAt = Number(headers.get(endsAtHeader) ?? Number.NaN);
-    if (providerRequest === null || !Number.isSafeInteger(endsAt)) {
-      // Never expected: the gateway tags every request it admitted.
-      throw new Error("A model request reached connect unadmitted");
-    }
-    headers.delete(providerRequestHeader);
-    headers.delete(endsAtHeader);
-    headers.set("x-request-id", providerRequest);
-    // Without the caller's signal, which can't cross the service binding:
-    // `stopLine` carries it.
-    const body = asked.method === "GET" ? null : await asked.arrayBuffer();
-    const request = new Request(asked.url, {
-      method: asked.method,
-      headers,
-      body,
-    });
-    return await sendThroughConnect(env, target, host, request, {
-      providerRequest,
-      endsAt,
-      signal: asked.signal,
-    });
-  };
 
 /** The provider's own ID of a request, from its answer's headers. */
 const requestIdOf = (headers: Headers): string | undefined =>
@@ -517,17 +446,9 @@ export const connectRoute = (
 ): TransportRoute | undefined => {
   const base =
     ref.provider === target.provider ? baseUrlOf(ref, target) : undefined;
-  const api: Api | undefined =
-    ref.provider === "openai-compatible"
-      ? "openai-completions"
-      : ref.catalog.api;
+  const { api } = ref.catalog;
   const host = base === undefined ? undefined : URL.parse(base)?.hostname;
-  if (
-    base === undefined ||
-    host === undefined ||
-    api === undefined ||
-    !isRouteApi(api)
-  ) {
+  if (base === undefined || host === undefined || !isRouteApi(api)) {
     return undefined;
   }
   return {
@@ -537,25 +458,28 @@ export const connectRoute = (
       api,
       baseUrl: base.replace(/\/+$/u, ""),
     },
-    api,
-    host: host.toLowerCase(),
-    headers: placeholderHeaders(target.provider),
-    // Mistral's reasoning answers stream their content as a list (mistral-stream.ts).
-    fetch:
-      target.provider === "mistral"
-        ? withOpenAiContent(connectFetch(env, target, host.toLowerCase()))
-        : connectFetch(env, target, host.toLowerCase()),
-    // The chat's shared prompt cached apart from what differs between chats.
-    ...(api === "anthropic-messages"
-      ? { onPayload: withSharedPrefixCached }
-      : {}),
-    tagged: (init, id, endsAt) => {
-      const headers = new Headers(init?.headers);
-      headers.set(providerRequestHeader, id);
-      headers.set(endsAtHeader, String(endsAt));
-      return { ...init, headers };
+    host,
+    // Mistral and Gemini require apiKey. Elsewhere use the provider's header
+    // directly: OpenAI infers sign-in from a key, and OpenRouter always uses Bearer.
+    auth:
+      api === "mistral-conversations" || api === "google-generative-ai"
+        ? { apiKey: aiCredentialPlaceholder }
+        : { headers: placeholderHeaders(target.provider) },
+    send: async (asked, providerRequest, endsAt) => {
+      // The signal stays here. Only the stop line crosses the service binding.
+      const headers = new Headers(asked.headers);
+      headers.set("x-request-id", providerRequest);
+      const request = new Request(asked.url, {
+        method: asked.method,
+        headers,
+        body: asked.method === "GET" ? null : await asked.arrayBuffer(),
+      });
+      return await sendThroughConnect(env, target, host, request, {
+        providerRequest,
+        endsAt,
+        signal: asked.signal,
+      });
     },
-    logIdOf: requestIdOf,
   };
 };
 

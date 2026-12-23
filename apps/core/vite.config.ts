@@ -235,6 +235,7 @@ export const coreProject = (
               "@earendil-works/pi-ai/providers/mistral.models",
               "@earendil-works/pi-ai/api/anthropic-messages",
               "@earendil-works/pi-ai/api/google-generative-ai",
+              "@earendil-works/pi-ai/api/mistral-conversations",
               "@earendil-works/pi-ai/api/openai-completions",
               "@earendil-works/pi-ai/api/openai-responses",
               "@earendil-works/pi-durable",

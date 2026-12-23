@@ -625,14 +625,17 @@ describe("model gateway", { timeout: 30_000 }, () => {
     // The request itself refused: the same again gets the same.
     [anthropic, 400, "invalid_request_error", 1, "model.request_refused"],
   ])(
-    "audits a call to %s the provider refuses with %i, with the status and error type only",
+    "audits a call to %s the provider refuses with %i, with its final request ID, status and error type",
     async (model, status, errorType, requests, told) => {
       const trigger = newPerson();
       const { provider, providerEnv } = await withProvider(
-        Array.from({ length: requests }, () => ({
+        Array.from({ length: requests }, (_, index) => ({
           status,
           errorType,
-          headers: { "retry-after": "1" },
+          headers: {
+            "retry-after": "1",
+            "request-id": `attempt-${index + 1}`,
+          },
         })),
         // No fallback to try instead.
         { models: [model] }
@@ -653,7 +656,13 @@ describe("model gateway", { timeout: 30_000 }, () => {
       const [event] = await auditedFor(trigger.userId, 1);
       expect(event).toMatchObject({
         action: "model.call",
-        detail: { outcome: "failed", attempt: 1, status, errorType },
+        detail: {
+          outcome: "failed",
+          attempt: 1,
+          status,
+          errorType,
+          gatewayLogId: `attempt-${requests}`,
+        },
       });
       // Never the provider's message, which may quote the prompt.
       expect(JSON.stringify(event)).not.toContain("Refused");
@@ -746,12 +755,13 @@ describe("model gateway", { timeout: 30_000 }, () => {
   );
 
   it("tells a call whose last request was lost that its provider isn't answering, not that it was rate-limited before", async () => {
-    const { providerEnv } = await withProvider(
+    const trigger = newPerson();
+    const { provider, providerEnv } = await withProvider(
       [
         {
           status: 429,
           errorType: "rate_limit_error",
-          headers: { "retry-after": "1" },
+          headers: { "retry-after": "1", "request-id": "first-refusal" },
         },
         { hang: true },
       ],
@@ -765,11 +775,19 @@ describe("model gateway", { timeout: 30_000 }, () => {
           input: "Hello.",
           timeoutMs: 5000,
           purpose: "chat.turn",
-          trigger: newPerson(),
+          trigger,
           work: work(),
         })
       )
     ).resolves.toBe("model.provider_unavailable");
+    expect(provider.requests).toHaveLength(2);
+    const [event] = await auditedFor(trigger.userId, 1);
+    expect(event?.detail).toMatchObject({
+      outcome: "failed",
+      errorType: "timeout",
+      status: null,
+      gatewayLogId: null,
+    });
   });
 
   it("fails a call that takes longer than its timeout, saying its provider isn't answering, and audits it", async () => {
@@ -1085,48 +1103,63 @@ describe("model gateway for agents", () => {
     }
   );
 
-  it.each([mistral, anthropic, openai])(
-    "goes on after a tool call that came with no text, with its result, on %s",
-    async (model) => {
-      const { provider, providerEnv } = await withProvider([
+  const continueAfterTool = async (
+    model: string,
+    thinking?: { text: string; tokens: number }
+  ) => {
+    const { provider, providerEnv } = await withProvider(
+      [
         {
           text: "",
+          thinking,
           toolCalls: [
-            { id: "call_1", name: "codemode", arguments: { code: "1 + 1" } },
+            {
+              id: "call00001",
+              name: "codemode",
+              arguments: { code: "1 + 1" },
+            },
           ],
           inputTokens: 1000,
           outputTokens: 100,
         },
         answer("It is 2."),
-      ]);
-      const agent = await models(providerEnv).agent({
-        model,
-        purpose: "chat.turn",
-        trigger: newPerson(),
-        work: work(),
-      });
-      const context = withTool("What is 1 + 1?");
+      ],
+      { models: [model] }
+    );
+    const agent = await models(providerEnv).agent({
+      model,
+      purpose: "chat.turn",
+      trigger: newPerson(),
+      work: work(),
+    });
+    const context = withTool("What is 1 + 1?");
 
-      const called = await agent.stream(agent.model, context).result();
-      const toolCall = called.content.find(
-        (block) => block.type === "toolCall"
-      );
-      const followUp = normalizeContext({
-        ...context,
-        messages: [
-          ...context.messages,
-          called,
-          {
-            role: "toolResult",
-            toolCallId: toolCall?.id ?? "",
-            toolName: "codemode",
-            content: [{ type: "text", text: "2" }],
-            isError: false,
-            timestamp: Date.now(),
-          },
-        ],
-      });
-      const answered = await agent.stream(agent.model, followUp).result();
+    const called = await agent.stream(agent.model, context).result();
+    const toolCall = called.content.find((block) => block.type === "toolCall");
+    const followUp = normalizeContext({
+      ...context,
+      messages: [
+        ...context.messages,
+        called,
+        {
+          role: "toolResult",
+          toolCallId: toolCall?.id ?? "",
+          toolName: "codemode",
+          content: [{ type: "text", text: "2" }],
+          isError: false,
+          timestamp: Date.now(),
+        },
+      ],
+    });
+    const answered = await agent.stream(agent.model, followUp).result();
+
+    return { called, answered, provider };
+  };
+
+  it.each([mistral, anthropic, openai])(
+    "goes on after a tool call that came with no text, with its result, on %s",
+    async (model) => {
+      const { called, answered, provider } = await continueAfterTool(model);
 
       expect({
         called: called.stopReason,
@@ -1143,6 +1176,36 @@ describe("model gateway for agents", () => {
       });
     }
   );
+
+  it("sends Mistral its thinking and the matching tool result on the next request", async () => {
+    const { called, answered, provider } = await continueAfterTool(
+      mistralLarge,
+      { text: "Use arithmetic.", tokens: 4 }
+    );
+    expect(called.stopReason).toBe("toolUse");
+    expect(textOf(answered)).toBe("It is 2.");
+    expect(provider.requests[1]?.body).toMatchObject({
+      messages: [
+        { role: "system" },
+        { role: "user" },
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "thinking",
+              thinking: [{ type: "text", text: "Use arithmetic." }],
+            },
+          ],
+          tool_calls: [{ id: "call00001", function: { name: "codemode" } }],
+        },
+        {
+          role: "tool",
+          tool_call_id: "call00001",
+          content: [{ type: "text", text: "2" }],
+        },
+      ],
+    });
+  });
 
   it("logs what a refusal says went wrong, and never its message, which may quote the prompt or a key", async () => {
     const prompt = "What is in the merger memo?";

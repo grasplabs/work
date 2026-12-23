@@ -1,9 +1,8 @@
-import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
+import type { FetchFunction } from "@earendil-works/pi-ai";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { openAiLine, withOpenAiContent } from "../src/mistral-stream.ts";
-import { parseModelRef } from "../src/model-catalog.ts";
+import { adapterFor, isRouteApi, parseModelRef } from "../src/model-catalog.ts";
 import { completionReply } from "./brain-real-provider.ts";
 import { streamText } from "./provider-streams.ts";
 
@@ -30,50 +29,28 @@ const reasoned = [
 
 const answerFrom = async (body: BodyInit) => {
   const model = parseModelRef("mistral/mistral-small-latest");
-  if (model === undefined) {
+  if (model === undefined || !isRouteApi(model.catalog.api)) {
     throw new Error("No Mistral Small in the catalog");
   }
   const response = new Response(body, {
     headers: { "content-type": "text/event-stream" },
   });
-  // oxlint-disable-next-line require-await -- a fetch, whose answer is at hand
-  const fetch = withOpenAiContent(async () => response);
+  const streamSimple = await adapterFor(model.catalog.api);
   return await streamSimple(
-    { ...model.catalog, api: "openai-completions" },
+    model.catalog,
     normalizeContext({
       messages: [{ role: "user", content: "Hello.", timestamp: 0 }],
     }),
-    { apiKey: "key", fetch, reasoning: "high", maxRetries: 0 }
+    {
+      apiKey: "key",
+      fetch: vi.fn<FetchFunction>().mockResolvedValue(response),
+      reasoning: "high",
+      maxRetries: 0,
+    }
   ).result();
 };
 
 describe("Mistral's streamed content", () => {
-  it("puts a delta's chunk list in OpenAI's words", () => {
-    const line = openAiLine(
-      `data: ${JSON.stringify({
-        choices: [
-          {
-            delta: {
-              content: [
-                { type: "thinking", thinking: [{ type: "text", text: "Hm" }] },
-                { type: "text", text: "Yes" },
-              ],
-            },
-          },
-        ],
-      })}`
-    );
-    expect(JSON.parse(line.slice("data: ".length))).toStrictEqual({
-      choices: [{ delta: { content: "Yes", reasoning_content: "Hm" } }],
-    });
-  });
-
-  it("leaves a string delta and other lines as they are", () => {
-    const line = `data: ${JSON.stringify({ choices: [{ delta: { content: "Yes" } }] })}`;
-    expect(openAiLine(line)).toBe(line);
-    expect(openAiLine("data: [DONE]")).toBe("data: [DONE]");
-  });
-
   it("gives pi the answer's text alone, its thinking apart", async () => {
     // A few bytes at a time, cutting lines apart.
     const bytes = new TextEncoder().encode(`${reasoned}data: [DONE]\n\n`);
@@ -114,7 +91,7 @@ describe("Mistral's streamed content", () => {
       ],
       usage: {
         prompt_tokens: 100,
-        prompt_tokens_details: { cached_tokens: 40, cache_write_tokens: 15 },
+        prompt_tokens_details: { cached_tokens: 40 },
         completion_tokens: 12,
         completion_tokens_details: { reasoning_tokens: 7 },
       },
@@ -122,15 +99,15 @@ describe("Mistral's streamed content", () => {
     if (!("text" in reply)) {
       throw new Error("Expected a complete reply");
     }
-    const answer = await answerFrom(streamText("openai-completions", reply));
+    const answer = await answerFrom(streamText("mistral-conversations", reply));
     expect(answer.content).toMatchObject([
       { type: "thinking", thinking: "They said hello." },
       { type: "text", text: "Hi, there." },
     ]);
     expect(answer.usage).toMatchObject({
-      input: 45,
+      input: 60,
       cacheRead: 40,
-      cacheWrite: 15,
+      cacheWrite: 0,
       output: 12,
       totalTokens: 112,
     });
