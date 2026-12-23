@@ -140,13 +140,19 @@ test("an owner makes a teammate, gives it a message and checks, copies and finis
   await expect(field("The reply")).toHaveValue(reply, { timeout: 30_000 });
   // It names itself in the address, for a bookmark to find it again.
   await expect(page).toHaveURL(/draft=tmdraft_/u);
-  // The link Home had to the first says it is gone, and opens no one else's.
+  // The link Home had to the first says it is gone, and lights no one else's.
   await page.goto(onHome);
   await expect(
     main.getByText("This isn’t waiting for you any more.")
   ).toBeVisible();
-  await expect(field("The reply")).toBeHidden();
+  const other = main.getByRole("link", { name: "Another customer" });
+  await expect(other).toBeVisible();
+  await expect(other).not.toHaveAttribute("aria-current", "page");
   await press("See what waits");
+  await expect(
+    main.getByText("This isn’t waiting for you any more.")
+  ).toBeHidden();
+  await expect(other).toHaveAttribute("aria-current", "page");
   await expect(field("The reply")).toHaveValue(reply);
   await page.goto(ada);
   await press("Details");
