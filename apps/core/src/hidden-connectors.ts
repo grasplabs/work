@@ -35,9 +35,30 @@ export const hiddenEntries = async (env: Env): Promise<Set<string>> => {
 };
 
 /**
- * Those of the connections `ids` that are to an entry an admin hid. One
- * query, and only where something is hidden, a call of connect for each
- * `connectionOwnersMax` of them: `charge` hears of each before it is made.
+ * Those of the connections `ids` that are to one of `entries` (their
+ * keys): a call of connect for each `connectionOwnersMax` of them, none
+ * where there are no entries. `charge` hears of the calls before they are
+ * made.
+ */
+export const connectionsTo = async (
+  env: Env,
+  entries: ReadonlySet<string>,
+  ids: readonly string[],
+  charge?: (calls: number) => void
+): Promise<ReadonlySet<string>> => {
+  const asked = entries.size === 0 ? [] : [...new Set(ids)];
+  charge?.(Math.ceil(asked.length / connectionOwnersMax));
+  const owners = await connectionOwnersOf(env, asked);
+  return new Set(
+    owners.flatMap(({ id, source, provider }) =>
+      entries.has(entryKey(source, provider)) ? [id] : []
+    )
+  );
+};
+
+/**
+ * Those of the connections `ids` that are to an entry an admin hid: one
+ * query, then `connectionsTo`, each charged before it is made.
  */
 export const hiddenAmong = async (
   env: Env,
@@ -45,13 +66,5 @@ export const hiddenAmong = async (
   charge?: (calls: number) => void
 ): Promise<ReadonlySet<string>> => {
   charge?.(1);
-  const hidden = await hiddenEntries(env);
-  const asked = hidden.size === 0 ? [] : [...new Set(ids)];
-  charge?.(Math.ceil(asked.length / connectionOwnersMax));
-  const owners = await connectionOwnersOf(env, asked);
-  return new Set(
-    owners.flatMap(({ id, source, provider }) =>
-      hidden.has(entryKey(source, provider)) ? [id] : []
-    )
-  );
+  return await connectionsTo(env, await hiddenEntries(env), ids, charge);
 };

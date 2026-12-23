@@ -18,7 +18,11 @@ import type {
 } from "@grasp-os/shared/workflows";
 
 import { queriesPerInvocationMax } from "../db/d1.ts";
-import { hiddenAmong } from "../hidden-connectors.ts";
+import {
+  connectionsTo,
+  hiddenAmong,
+  hiddenEntries,
+} from "../hidden-connectors.ts";
 import { classesOn } from "../tool-classes.ts";
 import { countedWork } from "./clock-batch.ts";
 import {
@@ -91,41 +95,58 @@ const listenerKey = (listener: EventListener): string =>
   ]);
 
 /**
+ * Most times one kind of listener is read again without hidden ones: each
+ * time takes more than `eventListenersMax` on connectors that are off.
+ */
+const listenerRetriesMax = 5;
+
+/**
  * Every listener, each once, triggers' first, then waits', up to one past
  * `eventListenersMax` of each read, so a caller sees whether some are left
- * out. None on a connection whose entry an admin hid, and none left out for
- * one: where hidden ones fill a read, it is made again without them.
+ * out. None on a connection whose entry an admin hid: where those fill a
+ * read, that read alone is made again without them, so they take no one's
+ * place, at most `listenerRetriesMax` times. Connect is asked of each
+ * connection once.
  */
 const listenersUpToCap = async (env: Env): Promise<EventListener[]> => {
   const most = eventListenersMax + 1;
-  const without = new Set<string>();
-  for (;;) {
-    // oxlint-disable-next-line no-await-in-loop -- a read again leaves out what the last found hidden
-    const [triggers, waits] = await Promise.all([
-      triggerListeners(env, most, [...without]),
-      waitListeners(env, most, [...without]),
-    ]);
-    const all = [...triggers, ...waits];
-    // oxlint-disable-next-line no-await-in-loop -- as above
-    const hidden = await hiddenAmong(
-      env,
-      all.map(({ connection }) => connection)
-    );
-    if (hidden.size === 0 || (triggers.length < most && waits.length < most)) {
-      const seen = new Set<string>();
-      return all.filter((listener) => {
-        const key = listenerKey(listener);
-        if (hidden.has(listener.connection) || seen.has(key)) {
-          return false;
-        }
-        seen.add(key);
-        return true;
-      });
+  const entries = await hiddenEntries(env);
+  const hidden = new Set<string>();
+  const visible = new Set<string>();
+  const offeredOf = async (
+    read: typeof triggerListeners
+  ): Promise<EventListener[]> => {
+    for (let retries = 0; ; retries += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- a read again leaves out what the last found hidden
+      const listeners = await read(env, most, [...hidden]);
+      const unknown = listeners
+        .map(({ connection }) => connection)
+        .filter((id) => !visible.has(id));
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      const found = await connectionsTo(env, entries, unknown);
+      for (const id of unknown) {
+        (found.has(id) ? hidden : visible).add(id);
+      }
+      if (
+        found.size === 0 ||
+        listeners.length < most ||
+        retries === listenerRetriesMax
+      ) {
+        return listeners.filter(({ connection }) => visible.has(connection));
+      }
     }
-    for (const connection of hidden) {
-      without.add(connection);
+  };
+  const triggers = await offeredOf(triggerListeners);
+  const waits = await offeredOf(waitListeners);
+  const seen = new Set<string>();
+  return [...triggers, ...waits].filter((listener) => {
+    const key = listenerKey(listener);
+    if (seen.has(key)) {
+      return false;
     }
-  }
+    seen.add(key);
+    return true;
+  });
 };
 
 /**
@@ -236,9 +257,10 @@ interface Read {
 //
 // A turn can start with 299 queries already spent. Allow the last turn
 // all of triggerStartQueries, including 64 bindings, fixed work and drains.
-// With six queries for listeners, hidden entries and event use and 190 for
-// routing, the alarm needs at most 6 + 299 + 320 + 190 = 815. Listeners read
-// again without hidden ones (`listenersUpToCap`) add three each time.
+// Listeners, hidden entries and event use take six queries, and reading the
+// triggers' and the waits' listeners again without hidden ones at most
+// `listenerRetriesMax` each, ten more. With 190 for routing, the alarm
+// needs at most 16 + 299 + 320 + 190 = 825.
 
 /** The minute's share of an invocation's D1 queries, for trigger starts. */
 export const startQueries = (queriesPerInvocationMax * 3) / 10;
