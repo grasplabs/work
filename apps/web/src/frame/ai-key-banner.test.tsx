@@ -50,6 +50,8 @@ const listingWith = (
   },
   providers: [
     {
+      id: "00000000-0000-4000-8000-000000000001",
+      revision: "00000000-0000-4000-8000-000000000011",
       provider,
       mask: "sk-…a3f2",
       baseUrl: null,
@@ -61,6 +63,8 @@ const listingWith = (
       models: [],
     },
     {
+      id: "00000000-0000-4000-8000-000000000002",
+      revision: "00000000-0000-4000-8000-000000000012",
       provider: "anthropic",
       mask: "sk-…b4c1",
       baseUrl: null,

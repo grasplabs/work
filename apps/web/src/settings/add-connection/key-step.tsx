@@ -132,6 +132,25 @@ const KeyFields = ({
   return (
     <>
       {provider.address === true && (
+        <Field name="name">
+          <FieldLabel>{words.name}</FieldLabel>
+          <Input
+            autoComplete="off"
+            required
+            readOnly={working}
+            placeholder={words.endpointNamePlaceholder}
+            value={values.name}
+            data-first=""
+            onValueChange={(name: string) => {
+              onValues({ ...values, name });
+            }}
+          />
+          <FieldError match="valueMissing">
+            {words.endpointNameMissing}
+          </FieldError>
+        </Field>
+      )}
+      {provider.address === true && (
         <Field name="address">
           <FieldLabel>{words.address}</FieldLabel>
           <Input
@@ -142,7 +161,6 @@ const KeyFields = ({
             readOnly={working}
             placeholder={words.addressPlaceholder}
             value={values.address}
-            data-first=""
             onValueChange={(address: string) => {
               onValues({ ...values, address });
             }}

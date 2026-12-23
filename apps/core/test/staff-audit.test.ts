@@ -310,12 +310,7 @@ describe("Grasp staff's views, audited", () => {
           // oxlint-disable-next-line no-await-in-loop -- consecutive views
           await outcome(api.aiProviders.add(request));
           // oxlint-disable-next-line no-await-in-loop -- consecutive views
-          await outcome(
-            api.personalAi.save(
-              { ...request, model: "openai/gpt-5.4", enabled: true },
-              null
-            )
-          );
+          await outcome(api.personalAi.add(request));
         }
         await outcome(api.aiProviders.add({ provider: "anthropic", key: "" }));
       },
@@ -323,7 +318,7 @@ describe("Grasp staff's views, audited", () => {
     );
     expect(surfacesOf(events)).toStrictEqual([
       "aiProviders.add",
-      "personalAi.save",
+      "personalAi.add",
       "aiProviders.add",
     ]);
     for (const key of keys) {

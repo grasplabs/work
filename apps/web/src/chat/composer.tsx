@@ -1,3 +1,4 @@
+import { parseCompatibleModelRef } from "@grasp-os/shared/ai-providers";
 import type { ModelEffort, ModelEfforts } from "@grasp-os/shared/models";
 import {
   DropdownMenu,
@@ -211,8 +212,14 @@ const maxQuestionLength = 100_000;
  * How a model is named wherever the app shows one: the last part of its ID,
  * with GPT in capitals as OpenAI writes it (`gpt-5.5` is GPT-5.5).
  */
-export const modelName = (model: string): string =>
-  (model.split("/").at(-1) ?? model).replace(/^gpt(?=-|$)/iu, "GPT");
+export const modelName = (model: string): string => {
+  const custom = parseCompatibleModelRef(model);
+  const raw =
+    custom === undefined
+      ? (model.split("/").at(-1) ?? model)
+      : custom.modelName;
+  return raw.replace(/^gpt(?=-|$)/iu, "GPT");
+};
 
 /** A version's parts, as an ID writes them (`5`, `5.5`). */
 const versionPart = /^\d+(?:\.\d+)*$/u;

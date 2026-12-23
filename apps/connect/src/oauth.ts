@@ -80,6 +80,7 @@ import {
 } from "./connector-providers.ts";
 import type { EnteredBy, EnteredClient } from "./connector-providers.ts";
 import {
+  aiProviderKeys,
   brainListedPlaces,
   brainListings,
   clientConnectors,
@@ -90,7 +91,6 @@ import {
   connectionTools,
   oauthFlows,
   pendingActions,
-  personalAiProviderKeys,
   tokenRevocations,
 } from "./db/schema.ts";
 import { readDirectory } from "./directory.ts";
@@ -2677,8 +2677,13 @@ export const disconnectPersonal = async (
   await db.batch([
     db.delete(oauthFlows).where(sql`${oauthFlows.userId} IN ${owners}`),
     db
-      .delete(personalAiProviderKeys)
-      .where(sql`${personalAiProviderKeys.userId} IN ${owners}`),
+      .delete(aiProviderKeys)
+      .where(
+        and(
+          eq(aiProviderKeys.scope, "personal"),
+          sql`${aiProviderKeys.ownerUserId} IN ${owners}`
+        )
+      ),
   ]);
   const owned = await db
     .select()

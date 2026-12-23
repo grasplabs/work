@@ -1609,7 +1609,7 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
       const gates: HostGates = late
         ? {
             env: {
-              CONNECT: connectBefore("personalAiProviderKey", async () => {
+              CONNECT: connectBefore("aiProviderKeys", async () => {
                 payers.asked += 1;
                 const isFirst = payers.asked === 1;
                 await vi.waitFor(
@@ -1745,7 +1745,7 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
     const payer = { asked: 0, known: false };
     const gates: HostGates = {
       env: {
-        CONNECT: connectBefore("personalAiProviderKey", async () => {
+        CONNECT: connectBefore("aiProviderKeys", async () => {
           payer.asked += 1;
           if (payer.asked === 1) {
             return;

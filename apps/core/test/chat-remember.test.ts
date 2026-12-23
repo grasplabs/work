@@ -324,7 +324,14 @@ describe("small models for chat memory and recall", () => {
       try {
         await api.aiProviders.setSmallModel("openai/gpt-6-luna");
         const chosen = await checkBoth();
-        await api.aiProviders.remove("openai");
+        const listed = await api.aiProviders.list();
+        const openaiKey = listed.providers.find(
+          (each) => each.provider === "openai"
+        )?.id;
+        if (openaiKey === undefined) {
+          throw new Error("Expected openai key");
+        }
+        await api.aiProviders.remove(openaiKey);
         const automatic = await checkBoth();
         await api.aiProviders.setSource("grasp");
         const grasp = await checkBoth();

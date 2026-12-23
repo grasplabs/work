@@ -48,9 +48,23 @@ const statusOf = (
   provider: AiProviderId,
   kind: AiProviderStatus["kind"]
 ): AiProviderStatus => {
-  const found = health.find(
-    (row) => row.provider === provider && row.credential === kind
+  const matches = health.filter(
+    (row) =>
+      row.credential === kind &&
+      (row.provider === provider ||
+        (provider === "openai-compatible" &&
+          row.provider.startsWith("openai-compatible:")))
   );
+  // Pick the most recently active row (preferring any currently failing endpoint).
+  const found =
+    matches
+      .filter((row) => row.failingClass !== null)
+      .toSorted((a, b) => (b.lastFailedAt ?? 0) - (a.lastFailedAt ?? 0))[0] ??
+    matches.toSorted(
+      (a, b) =>
+        Math.max(b.lastOkAt ?? 0, b.lastFailedAt ?? 0) -
+        Math.max(a.lastOkAt ?? 0, a.lastFailedAt ?? 0)
+    )[0];
   return {
     provider,
     kind,
@@ -98,7 +112,7 @@ const aiStatus = async (env: Env): Promise<AiStatusReport> => {
   const thisMonth = periodOf(now, 0);
   const lastMonth = periodOf(now, 1);
   const [keys, health, { choice, source }, spend, grasp] = await Promise.all([
-    env.CONNECT.aiProviderKeys(),
+    env.CONNECT.aiProviderKeys({ scope: "organization" }),
     providerHealthOf(env),
     readAiSettings(env),
     platformSpend(env, [thisMonth, lastMonth]),
@@ -108,8 +122,7 @@ const aiStatus = async (env: Env): Promise<AiStatusReport> => {
     choice?.defaultModel === null || choice === null
       ? undefined
       : parseModelRef(choice.defaultModel)?.provider;
-  const connected = keys
-    .map(({ provider }) => provider)
+  const connected = [...new Set(keys.map(({ provider }) => provider))]
     // Its default model's provider first; the rest as connect lists them.
     .toSorted(
       (one, other) => Number(other === chosen) - Number(one === chosen)

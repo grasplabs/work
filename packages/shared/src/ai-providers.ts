@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import type { AuditActor } from "./audit.ts";
 import { defineErrorFamily } from "./errors.ts";
+import { identifierSchema } from "./ids.ts";
 
 // The AI providers an organization can reach its models through, one list
 // for core and connect. Core's model gateway decides, meters and audits
@@ -14,7 +15,8 @@ import { defineErrorFamily } from "./errors.ts";
 // (`anthropic/claude-sonnet-5-5`, `openai/gpt-5.4`,
 // `mistral/mistral-small-latest`, `openrouter/<OpenRouter's ID>`), which
 // gives its price. An OpenAI-compatible endpoint's models are named by the
-// organization (`openai-compatible/<its name there>`) and have no price.
+// endpoint's stable ID and the model's name there
+// (`openai-compatible/<endpointId>/<model>`) and have no price.
 //
 // Where a provider runs is shown, never enforced: the admin chooses.
 
@@ -32,11 +34,35 @@ export type OrganizationProviderId = z.infer<
   typeof organizationProviderIdSchema
 >;
 
+/** Stable identifier of one saved AI provider key or custom endpoint. */
+export const aiKeyIdSchema = z.uuid();
+
 /**
- * Which save of a provider's key a removal means: the `updatedAt` that
- * save returned. A key saved again since has another.
+ * Changes on every save or metadata update of a key. Used for compare-and-set
+ * writes, removals, and binding model grants to an exact saved version.
  */
-export const aiKeySavedAtSchema = z.number().int().nonnegative();
+export const aiKeyRevisionSchema = z.uuid();
+
+/** Whose keys a Connect key operation reads or modifies. */
+export const aiProviderScopeSchema = z.discriminatedUnion("scope", [
+  z.strictObject({ scope: z.literal("organization") }),
+  z.strictObject({
+    scope: z.literal("personal"),
+    userId: identifierSchema,
+  }),
+]);
+export type AiProviderScope = z.infer<typeof aiProviderScopeSchema>;
+
+/**
+ * Display name for an OpenAI-compatible endpoint (e.g. "Azure EU", "Local vLLM"):
+ * one line, no control or invisible formatting characters.
+ */
+export const aiEndpointLabelSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]*$/u);
 
 /**
  * Every provider: an organization's, and ElevenLabs, which only Grasp's
@@ -509,10 +535,47 @@ export const aiKeySchema = z
 export const aiBaseUrlMaxLength = 2048;
 
 /**
- * A model of an OpenAI-compatible endpoint, by the organization's name for
- * it there, as servers name them (`llama-3.3-70b`, `meta-llama/Llama-3`).
+ * A model of an OpenAI-compatible endpoint, by the name it serves under
+ * (`llama-3.3-70b`, `meta-llama/Llama-3`).
  */
 export const compatibleModelNamePattern = /^[\w.:@-]+(?:\/[\w.:@-]+)*$/u;
+
+/** The most characters a custom endpoint's model name may have. */
+export const compatibleModelNameMaxLength = 128;
+
+/** The prefix of an OpenAI-compatible endpoint's model references. */
+export const compatibleModelPrefix = "openai-compatible/";
+
+/** Builds the canonical model ref `openai-compatible/<endpointId>/<modelName>`. */
+export const compatibleModelRef = (
+  endpointId: string,
+  modelName: string
+): string => `${compatibleModelPrefix}${endpointId}/${modelName}`;
+
+/** Parses `openai-compatible/<endpointId>/<modelName>`, or undefined if invalid. */
+export const parseCompatibleModelRef = (
+  ref: string
+): { endpointId: string; modelName: string } | undefined => {
+  if (!ref.startsWith(compatibleModelPrefix)) {
+    return undefined;
+  }
+  const rest = ref.slice(compatibleModelPrefix.length);
+  const slash = rest.indexOf("/");
+  if (slash === -1) {
+    return undefined;
+  }
+  const endpointId = rest.slice(0, slash);
+  const modelName = rest.slice(slash + 1);
+  if (
+    !aiKeyIdSchema.safeParse(endpointId).success ||
+    modelName.length === 0 ||
+    modelName.length > compatibleModelNameMaxLength ||
+    !compatibleModelNamePattern.test(modelName)
+  ) {
+    return undefined;
+  }
+  return { endpointId, modelName };
+};
 
 /** The most output tokens an OpenAI-compatible endpoint's calls can be limited to. */
 export const compatibleOutputTokensMax = 128_000;
@@ -523,7 +586,7 @@ export const compatibleOutputTokensSchema = z
   .min(1)
   .max(compatibleOutputTokensMax);
 
-/** A key to add, as the admin's request to core says it. */
+/** A key to add or replace, for an organization or a person. */
 export const aiProviderAddSchema = z.discriminatedUnion("provider", [
   z.strictObject({
     provider: organizationProviderIdSchema.exclude(["openai-compatible"]),
@@ -531,6 +594,9 @@ export const aiProviderAddSchema = z.discriminatedUnion("provider", [
   }),
   z.strictObject({
     provider: z.literal("openai-compatible"),
+    /** Present when replacing an existing endpoint's key; omitted to add a new endpoint. */
+    id: aiKeyIdSchema.optional(),
+    label: aiEndpointLabelSchema,
     key: aiKeySchema,
     baseUrl: z.string().trim().min(1).max(aiBaseUrlMaxLength),
     /** None for the endpoint's own default. */
@@ -538,6 +604,20 @@ export const aiProviderAddSchema = z.discriminatedUnion("provider", [
   }),
 ]);
 export type AiProviderAdd = z.input<typeof aiProviderAddSchema>;
+
+/**
+ * Updating an OpenAI-compatible endpoint's name or output limit without
+ * re-pasting its key. Changing the endpoint address always requires re-saving
+ * the key (`aiProviderAddSchema`).
+ */
+export const aiProviderUpdateSchema = z.strictObject({
+  id: aiKeyIdSchema,
+  revision: aiKeyRevisionSchema,
+  label: aiEndpointLabelSchema.optional(),
+  /** Null clears the output token limit; omitted keeps it as it is. */
+  maxOutputTokens: compatibleOutputTokensSchema.nullable().optional(),
+});
+export type AiProviderUpdate = z.input<typeof aiProviderUpdateSchema>;
 
 /** The organization's choice of models: its default, then its fallbacks. */
 export const aiModelChoiceSchema = z.strictObject({
@@ -581,30 +661,39 @@ export interface AiSmallModelListed {
 
 /** A key connect keeps, as it shows it: never the key, only its mask. */
 export interface AiProviderKey {
+  /** Stable UUID identifying this key or custom endpoint. */
+  id: string;
   provider: OrganizationProviderId;
+  /** Human label for an OpenAI-compatible endpoint; null for first-party providers. */
+  label: string | null;
+  /** Fresh UUID on every write; used for CAS and model grants. */
+  revision: string;
   /** The key's last four characters, such as `…a3f2`: never its start. */
   mask: string;
   /** For an OpenAI-compatible endpoint: the base URL its key goes to. */
   baseUrl: string | null;
   /** Only for an OpenAI-compatible endpoint with a limit of its own. */
   maxOutputTokens?: number;
-  /** When it was added, and last replaced, in ms since the epoch. */
+  /** When it was added, and last updated, in ms since the epoch. */
   addedAt: number;
   updatedAt: number;
 }
 
+/** One connected provider or custom endpoint, as core routes to it. */
+export type AiProviderRoute = Pick<
+  AiProviderKey,
+  "id" | "revision" | "provider" | "label" | "baseUrl" | "maxOutputTokens"
+>;
+
 /**
- * What core routes by, from connect: the organization's providers (with a
- * custom endpoint's base URL and output limit) and those Grasp has a key
- * for. Never a key.
+ * What core routes by, from connect: the organization's providers (with
+ * each key's ID, revision, custom endpoint base URL and output limit) and
+ * those Grasp has a key for. Never a key.
  */
 export interface AiProviderRoutes {
   /** Exact regional URL approved on connect, only when provisioned. */
   decisionUrl?: string;
-  organization: Pick<
-    AiProviderKey,
-    "provider" | "baseUrl" | "maxOutputTokens"
-  >[];
+  organization: AiProviderRoute[];
   platform: AiProviderId[];
 }
 
@@ -648,15 +737,16 @@ export const providerTroubles = [
 ] as const;
 export type ProviderTrouble = (typeof providerTroubles)[number];
 
-/** One of the organization's providers, as its admins see it. */
-export interface AiProviderListed extends AiProviderKey {
+/** One connected provider or custom endpoint, as settings pages see it. */
+export interface AiProviderListed extends Omit<AiProviderKey, "label"> {
+  /** Display name: the provider's label, or the custom endpoint's chosen label. */
   label: string;
   whereItRuns: string;
-  /** None until a call went through it. */
+  /** None until a call went through it (always null for personal keys). */
   status: AiProviderStatus | null;
   /**
    * The models it offers to choose from; none for an OpenAI-compatible
-   * endpoint, whose models the organization names itself.
+   * endpoint, whose models the organization or person names itself.
    */
   models: AiProviderModel[];
 }
@@ -888,8 +978,9 @@ export const aiProviderErrors = defineErrorFamily({
 /**
  * The organization's AI providers, for its admins (core's `/rpc`): add a
  * key (it goes straight to connect, sealed there, never kept or logged by
- * core), test it with one tiny call through the gateway, choose the
- * models, and remove a key. Every change is audited.
+ * core), update a custom endpoint's name or limit, test a key with one tiny
+ * call through the gateway, choose the models, and remove a key. Every
+ * change is audited.
  */
 export interface AiProvidersApi {
   list: () => Promise<AiProvidersListing>;
@@ -898,35 +989,26 @@ export interface AiProvidersApi {
    * where needed.
    */
   add: (request: AiProviderAdd) => Promise<AiProviderAdded>;
+  /** Updates a custom endpoint's label or output limit without re-pasting its key. */
+  update: (request: AiProviderUpdate) => Promise<AiProviderListed>;
   /** One tiny call to `model`, or the provider's own test model. */
-  test: (
-    provider: OrganizationProviderId,
-    model?: string
-  ) => Promise<AiProviderTest>;
+  test: (keyId: string, model?: string) => Promise<AiProviderTest>;
   /** Sets the default model and its fallbacks, each a connected provider's. */
   setModels: (choice: z.input<typeof aiModelChoiceSchema>) => Promise<void>;
   /** Sets the model for small tasks, a connected provider's; none for Automatic. */
   setSmallModel: (model: string | null) => Promise<void>;
   /**
-   * Removes the provider's key; connect deletes it. With `savedAt` (the
-   * `updatedAt` its `add` returned), only while that save is still the
-   * key kept: a key saved again since stays.
+   * Removes the key; connect deletes it. With `revision` (from the listing
+   * or `add`), only while that save is still current: a key updated since stays.
    */
-  remove: (provider: OrganizationProviderId, savedAt?: number) => Promise<void>;
+  remove: (keyId: string, revision?: string) => Promise<void>;
   /** Sets whose key the organization's AI runs on: its own, or Grasp's. */
   setSource: (source: AiSource) => Promise<void>;
 }
 
-/** A key core hands connect to keep, as an admin gave it. */
-export const aiProviderKeySaveSchema = z.strictObject({
-  provider: organizationProviderIdSchema,
-  key: aiKeySchema,
-  /** Only for an OpenAI-compatible endpoint, and required for it. */
-  baseUrl: z.string().trim().min(1).max(aiBaseUrlMaxLength).optional(),
-  /** Only for an OpenAI-compatible endpoint: none for its own default. */
-  maxOutputTokens: compatibleOutputTokensSchema.optional(),
-});
-export type AiProviderKeySave = z.input<typeof aiProviderKeySaveSchema>;
+/** A key core hands connect to keep, for an organization or a person. */
+export const aiProviderKeySaveSchema = aiProviderAddSchema;
+export type AiProviderKeySave = AiProviderAdd;
 
 /** Why connect refused to keep a key. */
 export const aiKeyErrors = defineErrorFamily({
@@ -949,15 +1031,16 @@ export interface AiProviderKeyCheck {
   /** Whether the provider proved the key: false where it can't be asked. */
   proven: boolean;
   /**
-   * The `updatedAt` of the key it would replace, null where the provider
-   * had none. A save given it writes only while that still holds.
+   * The `revision` of the key it would replace, null where adding a new key.
+   * A save given it writes only while that still holds (`ai_key.changed`).
    */
-  replaces: number | null;
+  replaces: string | null;
 }
 
 /**
  * What core reaches in connect for AI providers, over the `CONNECT`
- * service binding. No method returns a key.
+ * service binding. One unified scoped API for organization and personal
+ * keys. No method returns a key.
  */
 export interface AiProviderConnectApi {
   /**
@@ -965,32 +1048,46 @@ export interface AiProviderConnectApi {
    * or a check that failed, throws.
    */
   checkAiProviderKey: (
+    scope: AiProviderScope,
     request: AiProviderKeySave
   ) => Promise<AiProviderKeyCheck>;
   /**
-   * Seals and keeps the organization's key for a provider, replacing any,
-   * and records it for the audit log in the same write, in `by`'s name.
-   * With `replaces` (`AiProviderKeyCheck`), only over that save, or over
-   * none: a key saved or removed since stays as it is (`ai_key.changed`).
+   * Seals and keeps a key for `scope`, replacing the matching provider (or
+   * matching custom endpoint `id`), and records it for the audit log in the
+   * same write, in `by`'s name. With `replaces` (`AiProviderKeyCheck`), only
+   * over that revision, or over none: a key saved or removed since stays as
+   * it is (`ai_key.changed`).
    */
   saveAiProviderKey: (
+    scope: AiProviderScope,
     request: AiProviderKeySave,
     by: AuditActor,
-    replaces?: number | null
+    replaces?: string | null
   ) => Promise<AiProviderKey>;
   /**
-   * Deletes the organization's key for a provider, recorded for the audit
-   * log in the same write, in `by`'s name; whether it had one. With
-   * `savedAt`, only the key that save wrote (`aiKeySavedAtSchema`).
+   * Updates an OpenAI-compatible endpoint's label or output limit without
+   * taking its key back through core. Returns null if the ID or revision no
+   * longer matches.
+   */
+  updateAiProviderKey: (
+    scope: AiProviderScope,
+    update: AiProviderUpdate,
+    by: AuditActor
+  ) => Promise<AiProviderKey | null>;
+  /**
+   * Deletes one key of `scope` by `id`, recorded for the audit log in the
+   * same write, in `by`'s name; whether it existed. With `revision`, only
+   * while that revision is still current.
    */
   removeAiProviderKey: (
-    provider: AiProviderId,
+    scope: AiProviderScope,
+    id: string,
     by: AuditActor,
-    savedAt?: number
+    revision?: string
   ) => Promise<boolean>;
-  /** The organization's keys, as masks. */
-  aiProviderKeys: () => Promise<AiProviderKey[]>;
-  /** What core routes by (`AiProviderRoutes`). */
+  /** The keys of `scope`, as masks. */
+  aiProviderKeys: (scope: AiProviderScope) => Promise<AiProviderKey[]>;
+  /** What core routes organization and platform calls by (`AiProviderRoutes`). */
   aiProviderRoutes: () => Promise<AiProviderRoutes>;
   /**
    * Sends one provider request of a model call, which core's gateway

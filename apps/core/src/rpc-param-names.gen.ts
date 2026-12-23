@@ -11,11 +11,12 @@ export const rpcParamNames: ParamNames = {
   "AiProvidersRpc": {
     "add": ["request"],
     "list": [],
-    "remove": ["provider","savedAt"],
+    "remove": ["keyId","revision"],
     "setModels": ["choice"],
     "setSmallModel": ["model"],
     "setSource": ["source"],
-    "test": ["provider","model"],
+    "test": ["keyId","model"],
+    "update": ["request"],
   },
   "AppBlueprintsRpc": {
     "create": ["blueprint","input"],
@@ -484,9 +485,11 @@ export const rpcParamNames: ParamNames = {
     "revoke": ["id"],
   },
   "PersonalAiRpc": {
-    "get": [],
-    "remove": ["revision"],
-    "save": ["request","revision"],
+    "add": ["request"],
+    "list": [],
+    "remove": ["keyId","revision"],
+    "setChoice": ["choice"],
+    "test": ["keyId","model"],
     "update": ["request"],
   },
   "SessionRpc": {

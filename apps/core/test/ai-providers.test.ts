@@ -22,10 +22,12 @@ import { adminSnapshotPurpose } from "@grasp-os/shared/admin-snapshot";
 import {
   aiCredentialPlaceholder,
   aiProviderErrors,
+  compatibleModelRef,
   featuredModels,
   graspAi,
 } from "@grasp-os/shared/ai-providers";
 import type {
+  AiProviderAdded,
   AiSource,
   OrganizationProviderId,
 } from "@grasp-os/shared/ai-providers";
@@ -481,17 +483,41 @@ const forgetChoice = async (): Promise<void> => {
 };
 
 /** Connects `each`'s provider with `key`, as an admin adds it. */
-const added = async (each: ProviderCase, key: string): Promise<void> => {
+const added = async (
+  each: ProviderCase,
+  key: string
+): Promise<AiProviderAdded> => {
   const { admin: by } = await admin();
   if (each.provider === "openai-compatible") {
-    await by.api.aiProviders.add({
+    return await by.api.aiProviders.add({
       provider: "openai-compatible",
+      label: "Acme LLM",
       key,
       baseUrl: each.baseUrl ?? "",
     });
-    return;
   }
-  await by.api.aiProviders.add({ provider: each.provider, key });
+  return await by.api.aiProviders.add({ provider: each.provider, key });
+};
+
+const modelFor = (each: ProviderCase, endpointId?: string): string =>
+  each.provider === "openai-compatible" && endpointId !== undefined
+    ? compatibleModelRef(
+        endpointId,
+        each.model.slice("openai-compatible/".length)
+      )
+    : each.model;
+
+/** Connects `each`'s provider with a new key, and makes its model the default. */
+const connectCase = async (
+  each: ProviderCase,
+  fallbacks: string[] = []
+): Promise<{ key: string; model: string; saved: AiProviderAdded }> => {
+  const key = newKey();
+  const saved = await added(each, key);
+  const model = modelFor(each, saved.id);
+  const { admin: by } = await admin();
+  await by.api.aiProviders.setModels({ defaultModel: model, fallbacks });
+  return { key, model, saved };
 };
 
 /** Connects `each`'s provider with a new key, and makes its model the default. */
@@ -499,10 +525,7 @@ const connected = async (
   each: ProviderCase,
   fallbacks: string[] = []
 ): Promise<string> => {
-  const key = newKey();
-  await added(each, key);
-  const { admin: by } = await admin();
-  await by.api.aiProviders.setModels({ defaultModel: each.model, fallbacks });
+  const { key } = await connectCase(each, fallbacks);
   return key;
 };
 
@@ -741,16 +764,23 @@ describe("AI providers", { timeout: 60_000 }, () => {
     const personal = newKey();
     await adminCommands().setAiAccess("personal", true);
     const { model } = anthropicCase;
-    await owner.api.personalAi.save(
-      { provider: "anthropic", model, key: personal, enabled: true },
-      null
-    );
+    await owner.api.personalAi.add({ provider: "anthropic", key: personal });
+    await owner.api.personalAi.setChoice({
+      enabled: true,
+      defaultModel: model,
+    });
     expect({
       own: await owner.api.chats.offered(),
       organization: await owner.api.chats.offered("organization"),
       other: await other.api.chats.offered(),
     }).toMatchObject({
-      own: { personalAvailable: true, models: [model] },
+      own: {
+        personalAvailable: true,
+        models: [
+          model,
+          ...featuredModels.anthropic.filter((entry) => entry !== model),
+        ],
+      },
       organization: { models: [openaiCase.model] },
       other: { models: [openaiCase.model] },
     });
@@ -805,17 +835,17 @@ describe("AI providers", { timeout: 60_000 }, () => {
     const owner = await signedInApi(idp, "user");
     await adminCommands().setAiAccess("personal", true);
     const personal = newKey();
-    const model = "openai-compatible/auto";
-    await owner.api.personalAi.save(
-      {
-        provider: "openai-compatible",
-        baseUrl: `https://${compatibleHost}/inference/v1`,
-        model,
-        key: personal,
-        enabled: true,
-      },
-      null
-    );
+    const savedPersonal = await owner.api.personalAi.add({
+      provider: "openai-compatible",
+      label: "Private Router",
+      baseUrl: `https://${compatibleHost}/inference/v1`,
+      key: personal,
+    });
+    const model = compatibleModelRef(savedPersonal.id, "auto");
+    await owner.api.personalAi.setChoice({
+      enabled: true,
+      defaultModel: model,
+    });
     const [decision = "", sse = ""] = [nothingToRecall, "Routed answer."].map(
       (text) =>
         streamText(compatibleCase.api, {
@@ -878,36 +908,44 @@ describe("AI providers", { timeout: 60_000 }, () => {
   // set; an explicit budget, and anything but an agent loop, stays as it was.
   it("caps an agent loop's answer at an organization's own endpoint by the call, else by the limit set for it, else not at all", async () => {
     const { admin: by } = await admin();
-    const { model, api, baseUrl = "" } = compatibleCase;
-    const { input: _input, ...session } = await callOf(model);
-    const loop = async (limits: { maxTokens?: number } = {}) => {
-      const agent = await models(env).agent({ ...session, ...limits });
-      await agent
-        .stream(
-          agent.model,
-          normalizeContext({
-            messages: [
-              { role: "user", content: "Hello.", timestamp: Date.now() },
-            ],
-          })
-        )
-        .result();
-    };
+    const { api, baseUrl = "" } = compatibleCase;
+    let endpointId: string | undefined;
     const capsOf = async (limits: { maxOutputTokens?: number }) => {
       const key = newKey();
-      await by.api.aiProviders.add({
+      const saved = await by.api.aiProviders.add({
         provider: "openai-compatible",
+        label: "Acme LLM",
         baseUrl,
         key,
+        ...(endpointId === undefined ? {} : { id: endpointId }),
         ...limits,
       });
+      endpointId = saved.id;
+      const model = compatibleModelRef(saved.id, "llama-3.3-70b");
       await by.api.aiProviders.setModels({ defaultModel: model });
       await plan(
         key,
         ["One", "Two", "Three"].map((text) => answered(api, text))
       );
-      await loop();
-      await loop({ maxTokens: 500 });
+      const { input: _input, ...session } = await callOf(model);
+      for (const maxTokens of [undefined, 500]) {
+        // oxlint-disable-next-line no-await-in-loop -- sequential calls on the same planned key
+        const agent = await models(env).agent({
+          ...session,
+          ...(maxTokens === undefined ? {} : { maxTokens }),
+        });
+        // oxlint-disable-next-line no-await-in-loop -- sequential calls on the same planned key
+        await agent
+          .stream(
+            agent.model,
+            normalizeContext({
+              messages: [
+                { role: "user", content: "Hello.", timestamp: Date.now() },
+              ],
+            })
+          )
+          .result();
+      }
       await models(env).call(await callOf(model));
       return await answerCaps(key);
     };
@@ -929,18 +967,18 @@ describe("AI providers", { timeout: 60_000 }, () => {
     const owner = await signedInApi(idp, "user");
     await adminCommands().setAiAccess("personal", true);
     const key = newKey();
-    const model = "openai-compatible/auto";
-    const saved = await owner.api.personalAi.save(
-      {
-        provider: "openai-compatible",
-        baseUrl: `https://${compatibleHost}/inference/v1`,
-        model,
-        key,
-        enabled: true,
-        maxOutputTokens: 32_768,
-      },
-      null
-    );
+    const saved = await owner.api.personalAi.add({
+      provider: "openai-compatible",
+      label: "Private Router",
+      baseUrl: `https://${compatibleHost}/inference/v1`,
+      key,
+      maxOutputTokens: 32_768,
+    });
+    const model = compatibleModelRef(saved.id, "auto");
+    await owner.api.personalAi.setChoice({
+      enabled: true,
+      defaultModel: model,
+    });
     await plan(
       key,
       ["One", "Two", "Three"].flatMap((text) => [
@@ -953,15 +991,15 @@ describe("AI providers", { timeout: 60_000 }, () => {
     await askSteadily(mine, chat.id, { text: "First.", model });
     // A change that doesn't name the limit leaves it.
     const kept = await owner.api.personalAi.update({
+      id: saved.id,
       revision: saved.revision,
-      model,
-      enabled: true,
+      label: "Private Router",
     });
     await askSteadily(mine, chat.id, { text: "Second.", model });
     await owner.api.personalAi.update({
+      id: saved.id,
       revision: kept.revision,
-      model,
-      enabled: true,
+      label: "Private Router",
       maxOutputTokens: null,
     });
     await askSteadily(mine, chat.id, { text: "Third.", model });
@@ -982,10 +1020,14 @@ describe("AI providers", { timeout: 60_000 }, () => {
     await adminCommands().setAiAccess("personal", true);
     const personal = newKey();
     const { model } = anthropicCase;
-    const saved = await owner.api.personalAi.save(
-      { provider: "anthropic", key: personal, model, enabled: true },
-      null
-    );
+    const saved = await owner.api.personalAi.add({
+      provider: "anthropic",
+      key: personal,
+    });
+    await owner.api.personalAi.setChoice({
+      enabled: true,
+      defaultModel: model,
+    });
     const mine = workspace(env, personalWorkspaceId(owner.userId));
     // Named after its question, so its title is asked for beside the answer.
     const chat = await startedChat(owner, "Hello.");
@@ -1026,7 +1068,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
       titles: await titlesAsked(),
       organization: orgRequests.length,
     }).toStrictEqual({ personal: 0, titles: 1, organization: 0 });
-    await owner.api.personalAi.remove(saved.revision);
+    await owner.api.personalAi.remove(saved.id, saved.revision);
     await plan(organization, organizationAnswers(anthropicCase));
     await expect(askIn(mine, chat.id, question)).resolves.toMatchObject({
       answer: "Organization answer.",
@@ -1039,10 +1081,14 @@ describe("AI providers", { timeout: 60_000 }, () => {
     await adminCommands().setAiAccess("personal", true);
     const personal = newKey();
     const { model } = anthropicCase;
-    const saved = await owner.api.personalAi.save(
-      { provider: "anthropic", key: personal, model, enabled: true },
-      null
-    );
+    await owner.api.personalAi.add({
+      provider: "anthropic",
+      key: personal,
+    });
+    await owner.api.personalAi.setChoice({
+      enabled: true,
+      defaultModel: model,
+    });
     const mine = workspace(env, personalWorkspaceId(owner.userId));
     const chat = await startedChat(owner, "Private chat");
     const [begun = "", rest = ""] = streamParts(anthropicCase.api, {
@@ -1064,10 +1110,10 @@ describe("AI providers", { timeout: 60_000 }, () => {
     });
     await answerBegun(personal, call);
     const replacement = newKey();
-    await owner.api.personalAi.save(
-      { provider: "anthropic", model, key: replacement, enabled: true },
-      saved.revision
-    );
+    await owner.api.personalAi.add({
+      provider: "anthropic",
+      key: replacement,
+    });
     await release(paused);
     await expect(call.promise).resolves.toMatchObject({
       error: "model.personal_unavailable",
@@ -1086,10 +1132,14 @@ describe("AI providers", { timeout: 60_000 }, () => {
     await adminCommands().setAiAccess("personal", true);
     const personal = newKey();
     const { model } = anthropicCase;
-    await owner.api.personalAi.save(
-      { provider: "anthropic", key: personal, model, enabled: true },
-      null
-    );
+    await owner.api.personalAi.add({
+      provider: "anthropic",
+      key: personal,
+    });
+    await owner.api.personalAi.setChoice({
+      enabled: true,
+      defaultModel: model,
+    });
     const mine = workspace(env, personalWorkspaceId(owner.userId));
     const text = "Answer me in Dutch from now on.";
     const chat = await startedChat(owner, "Private chat");
@@ -1550,9 +1600,13 @@ describe("AI providers", { timeout: 60_000 }, () => {
       "leaves a key %s while a slow check ran as it is",
       async (meanwhile) => {
         const { admin: by } = await admin();
-        if (meanwhile !== "first saved") {
-          await by.api.aiProviders.add({ provider: "openai", key: newKey() });
-        }
+        const existing =
+          meanwhile === "first saved"
+            ? undefined
+            : await by.api.aiProviders.add({
+                provider: "openai",
+                key: newKey(),
+              });
         const slow = newKey();
         const name = `check-${crypto.randomUUID()}`;
         await planChecks(slow, [{ release: name }]);
@@ -1571,8 +1625,8 @@ describe("AI providers", { timeout: 60_000 }, () => {
         );
 
         const newer = newKey();
-        await (meanwhile === "removed"
-          ? by.api.aiProviders.remove("openai")
+        await (meanwhile === "removed" && existing !== undefined
+          ? by.api.aiProviders.remove(existing.id)
           : by.api.aiProviders.add({ provider: "openai", key: newer }));
         await release(name);
         const late = await adding.done;
@@ -1656,6 +1710,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
             await outcome(
               by.api.aiProviders.add({
                 provider: "openai-compatible",
+                label: "Local",
                 key: newKey(),
                 baseUrl,
               })
@@ -1671,10 +1726,10 @@ describe("AI providers", { timeout: 60_000 }, () => {
     });
 
     it("sends a custom endpoint's key only to the base URL it was added with, asking its model by its own name", async () => {
-      const key = await connected(compatibleCase);
+      const { key, model } = await connectCase(compatibleCase);
       await plan(key, [answered("openai-completions", "Hello from Llama.")]);
 
-      const answer = await models(env).call(await callOf(compatibleCase.model));
+      const answer = await models(env).call(await callOf(model));
 
       expect(answer.text).toBe("Hello from Llama.");
       const [request] = await carrying(key);
@@ -1686,6 +1741,84 @@ describe("AI providers", { timeout: 60_000 }, () => {
       await expect(placesOf(key)).resolves.toStrictEqual(
         onlyAt(compatibleCase)
       );
+    });
+
+    it("supports multiple custom endpoints with independent routing, metadata edits, health status, and pruning", async () => {
+      const { admin: by } = await admin();
+      const firstKey = newKey();
+      const secondKey = newKey();
+      const first = await by.api.aiProviders.add({
+        provider: "openai-compatible",
+        label: "Azure EU",
+        baseUrl: `https://${compatibleHost}/azure/v1`,
+        key: firstKey,
+        maxOutputTokens: 4096,
+      });
+      const second = await by.api.aiProviders.add({
+        provider: "openai-compatible",
+        label: "Local vLLM",
+        baseUrl: `https://${compatibleHost}/vllm/v1`,
+        key: secondKey,
+      });
+      const firstModel = compatibleModelRef(first.id, "gpt-eu");
+      const secondModel = compatibleModelRef(second.id, "llama-3.3-70b");
+      await by.api.aiProviders.setModels({
+        defaultModel: firstModel,
+        fallbacks: [secondModel],
+      });
+
+      const updated = await by.api.aiProviders.update({
+        id: first.id,
+        revision: first.revision,
+        label: "Azure West EU",
+        maxOutputTokens: 8192,
+      });
+      expect(updated).toMatchObject({
+        id: first.id,
+        label: "Azure West EU",
+        maxOutputTokens: 8192,
+        mask: first.mask,
+      });
+
+      await plan(firstKey, [answered("openai-completions", "From Azure.")]);
+      await plan(secondKey, [{ status: 401 }]);
+      const fromFirst = await models(env).call(await callOf(firstModel));
+      const fromSecond = await outcome(
+        models(env).call(await callOf(secondModel))
+      );
+      const listed = await by.api.aiProviders.list();
+      const firstListed = listed.providers.find(({ id }) => id === first.id);
+      const secondListed = listed.providers.find(({ id }) => id === second.id);
+
+      const [firstRequests, secondRequests] = await Promise.all([
+        carrying(firstKey),
+        carrying(secondKey),
+      ]);
+      // Removing the second endpoint drops only its model from the choice.
+      await by.api.aiProviders.remove(second.id);
+      const afterRemove = await by.api.aiProviders.list();
+
+      expect({
+        fromFirst: fromFirst.text,
+        fromSecond,
+        firstOk: typeof firstListed?.status?.lastOkAt,
+        firstFailure: firstListed?.status?.lastFailure,
+        secondFailure: secondListed?.status?.lastFailure,
+        firstPath: firstRequests[0]?.path,
+        secondPath: secondRequests[0]?.path,
+        choice: afterRemove.choice,
+        remainingIds: afterRemove.providers.map(({ id }) => id),
+      }).toStrictEqual({
+        fromFirst: "From Azure.",
+        fromSecond: "model.provider_key_failed",
+        firstOk: "number",
+        firstFailure: null,
+        secondFailure: "auth",
+        firstPath: "/azure/v1/chat/completions",
+        secondPath: "/vllm/v1/chat/completions",
+        choice: { defaultModel: firstModel, fallbacks: [] },
+        remainingIds: [first.id],
+      });
     });
 
     it("fails every call as having no provider while none is connected, and while none of its models is chosen", async () => {
@@ -1721,8 +1854,8 @@ describe("AI providers", { timeout: 60_000 }, () => {
     });
 
     it("drops a removed provider's models from the choice for good, its default none until an admin chooses another", async () => {
-      await added(openaiCase, newKey());
-      await added(anthropicCase, newKey());
+      const openaiSaved = await added(openaiCase, newKey());
+      const anthropicSaved = await added(anthropicCase, newKey());
       const { admin: by } = await admin();
       await by.api.aiProviders.setModels({
         defaultModel: anthropicCase.model,
@@ -1733,9 +1866,9 @@ describe("AI providers", { timeout: 60_000 }, () => {
         const { choice } = await by.api.aiProviders.list();
         return choice;
       };
-      await by.api.aiProviders.remove("openai");
+      await by.api.aiProviders.remove(openaiSaved.id);
       const fallbackGone = await choiceNow();
-      await by.api.aiProviders.remove("anthropic");
+      await by.api.aiProviders.remove(anthropicSaved.id);
       const defaultGone = await choiceNow();
       // Connected again, neither comes back: the choice was changed, not
       // only read without them. The first added starts it on its first
@@ -1769,7 +1902,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
       if (mistralCase === undefined) {
         throw new TypeError("Expected Mistral's case");
       }
-      await added(openaiCase, newKey());
+      const openaiSaved = await added(openaiCase, newKey());
       await added(anthropicCase, newKey());
       await added(mistralCase, newKey());
       const { admin: by } = await admin();
@@ -1807,7 +1940,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
         },
       });
       try {
-        await by.api.aiProviders.remove("openai");
+        await by.api.aiProviders.remove(openaiSaved.id);
       } finally {
         env.CONNECT = real;
       }
@@ -1829,16 +1962,22 @@ describe("AI providers", { timeout: 60_000 }, () => {
       ]);
       await plan(second, [answered("anthropic-messages", "Hello again.")]);
 
-      await by.api.aiProviders.add({ provider: "anthropic", key: first });
-      const tested = await by.api.aiProviders.test("anthropic");
+      const savedFirst = await by.api.aiProviders.add({
+        provider: "anthropic",
+        key: first,
+      });
+      const tested = await by.api.aiProviders.test(savedFirst.id);
       await by.api.aiProviders.setModels({ defaultModel: anthropicCase.model });
       const used = await models(env).call(await callOf(anthropicCase.model));
-      await by.api.aiProviders.add({ provider: "anthropic", key: second });
+      const savedSecond = await by.api.aiProviders.add({
+        provider: "anthropic",
+        key: second,
+      });
       const replaced = await models(env).call(
         await callOf(anthropicCase.model)
       );
       const { providers } = await by.api.aiProviders.list();
-      await by.api.aiProviders.remove("anthropic");
+      await by.api.aiProviders.remove(savedSecond.id);
       const removed = await outcome(
         models(env).call(await callOf(anthropicCase.model))
       );
@@ -1884,9 +2023,9 @@ describe("AI providers", { timeout: 60_000 }, () => {
         key: newKey(),
       });
 
-      await by.api.aiProviders.remove("anthropic", tried.updatedAt);
+      await by.api.aiProviders.remove(tried.id, tried.revision);
       const afterStale = await by.api.aiProviders.list();
-      await by.api.aiProviders.remove("anthropic", replaced.updatedAt);
+      await by.api.aiProviders.remove(replaced.id, replaced.revision);
       const afterOwn = await by.api.aiProviders.list();
 
       expect({
@@ -1903,11 +2042,17 @@ describe("AI providers", { timeout: 60_000 }, () => {
       const key = newKey();
       await plan(key, [answered("anthropic-messages", "OK")]);
 
-      await by.api.aiProviders.add({ provider: "anthropic", key });
-      await by.api.aiProviders.test("anthropic");
+      const addedFirst = await by.api.aiProviders.add({
+        provider: "anthropic",
+        key,
+      });
+      await by.api.aiProviders.test(addedFirst.id);
       await by.api.aiProviders.setModels({ defaultModel: anthropicCase.model });
-      await by.api.aiProviders.add({ provider: "anthropic", key: newKey() });
-      await by.api.aiProviders.remove("anthropic");
+      const replacedKey = await by.api.aiProviders.add({
+        provider: "anthropic",
+        key: newKey(),
+      });
+      await by.api.aiProviders.remove(replacedKey.id);
 
       const events = await auditedFor(by.userId, 8);
       // Connect records a key's changes in its own outbox, core the rest
@@ -2082,7 +2227,10 @@ describe("AI providers", { timeout: 60_000 }, () => {
     it("refuses a key change from an admin demoted since their session was checked", async () => {
       const key = newKey();
       const { admin: by } = await admin();
-      await by.api.aiProviders.add({ provider: "openai", key });
+      const savedOpenai = await by.api.aiProviders.add({
+        provider: "openai",
+        key,
+      });
       await env.DB.prepare("UPDATE members SET role = 'user' WHERE user_id = ?")
         .bind(by.userId)
         .run();
@@ -2091,7 +2239,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
       const adding = await outcome(
         by.api.aiProviders.add({ provider: "anthropic", key: refusedKey })
       );
-      const removing = await outcome(by.api.aiProviders.remove("openai"));
+      const removing = await outcome(by.api.aiProviders.remove(savedOpenai.id));
       const kept = await connectDb()
         .prepare("SELECT provider FROM ai_provider_keys")
         .all<{ provider: string }>();
@@ -3285,7 +3433,13 @@ describe("AI providers", { timeout: 60_000 }, () => {
 
     it("runs on its first model Grasp has a key for here, OpenAI where that is the only one, and none without one, never the organization's own instead", () => {
       const choice = { defaultModel: openaiCase.model, fallbacks: [] };
-      const own = { provider: "openai" as const, baseUrl: null };
+      const own = {
+        id: "key-openai",
+        revision: "rev-1",
+        provider: "openai" as const,
+        label: null,
+        baseUrl: null,
+      };
       expect({
         noKey: usableModels(
           { organization: [own], platform: ["mistral"] },
@@ -3908,10 +4062,10 @@ describe("AI providers", { timeout: 60_000 }, () => {
 
   describe.each(providerCases)("the route to $model", (each) => {
     it("streams an answer, sending the key once, to the provider's own host only", async () => {
-      const key = await connected(each);
+      const { key, model } = await connectCase(each);
       await plan(key, [answered(each.api, "Hello, Ada.")]);
 
-      const answer = await models(env).call(await callOf(each.model));
+      const answer = await models(env).call(await callOf(model));
 
       expect(answer).toMatchObject({
         text: "Hello, Ada.",
@@ -3923,7 +4077,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
     });
 
     it("waits out an answer that pauses mid-stream, and records its usage, cost and route in the audit log and its usage", async () => {
-      const key = await connected(each);
+      const { key, model } = await connectCase(each);
       const parts = streamParts(each.api, {
         text: "Hello, Ada.",
         inputTokens: 1000,
@@ -3938,9 +4092,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
       const trigger = newPerson();
 
       // Read whole, with nothing told of its text as it streams.
-      const call = watched(
-        models(env).call(await callOf(each.model, { trigger }))
-      );
+      const call = watched(models(env).call(await callOf(model, { trigger })));
       // Let go of the held answer however the test ends, and wait for it:
       // after the test's own error, never in its place.
       onTestFinished(async () => {
@@ -3981,7 +4133,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
       });
       expect(rows).toMatchObject([
         {
-          model: each.model,
+          model,
           credential: "organization",
           inputTokens: 1000,
           outputTokens: 100,
@@ -3991,7 +4143,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
     });
 
     it("stops a request its caller cancels mid-answer as it waits for the answer whole", async () => {
-      const key = await connected(each);
+      const { key, model } = await connectCase(each);
       const begun = streamText(each.api, {
         text: "Hello",
         inputTokens: 1000,
@@ -4005,7 +4157,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
       const call = watched(
         outcome(
           models(env).call(
-            await callOf(each.model, { trigger, signal: cancel.signal })
+            await callOf(model, { trigger, signal: cancel.signal })
           )
         )
       );
@@ -4028,12 +4180,12 @@ describe("AI providers", { timeout: 60_000 }, () => {
     });
 
     it("stops the provider's request when its caller cancels before the answer began", async () => {
-      const key = await connected(each);
+      const { key, model } = await connectCase(each);
       await plan(key, [{ hang: true }]);
       const cancel = new AbortController();
 
       const call = outcome(
-        models(env).call(await callOf(each.model, { signal: cancel.signal }))
+        models(env).call(await callOf(model, { signal: cancel.signal }))
       );
       await vi.waitFor(
         async () => {
@@ -4055,12 +4207,12 @@ describe("AI providers", { timeout: 60_000 }, () => {
     });
 
     it("fails a request that takes longer than its timeout, saying the provider isn't answering", async () => {
-      const key = await connected(each);
+      const { key, model } = await connectCase(each);
       await plan(key, [{ hang: true }]);
       const trigger = newPerson();
 
       const late = await outcome(
-        models(env).call(await callOf(each.model, { trigger, timeoutMs: 500 }))
+        models(env).call(await callOf(model, { trigger, timeoutMs: 500 }))
       );
 
       expect(late).toBe("model.provider_unavailable");
@@ -4072,17 +4224,17 @@ describe("AI providers", { timeout: 60_000 }, () => {
     });
 
     it("waits out a rate limit it can within its deadline, and is refused for one it can't", async () => {
-      const key = await connected(each);
+      const { key, model } = await connectCase(each);
       await plan(key, [
         { status: 429, headers: { "retry-after": "1" } },
         answered(each.api, "After the wait."),
         { status: 429, headers: { "retry-after": "3600" } },
       ]);
 
-      const waited = await models(env).call(await callOf(each.model));
+      const waited = await models(env).call(await callOf(model));
       // Its wait, held to core's most (a minute), ends past its deadline.
       const refused = await outcome(
-        models(env).call(await callOf(each.model, { timeoutMs: 10_000 }))
+        models(env).call(await callOf(model, { timeoutMs: 10_000 }))
       );
 
       expect([waited.text, refused]).toStrictEqual([
@@ -4093,12 +4245,12 @@ describe("AI providers", { timeout: 60_000 }, () => {
     });
 
     it("fails a call whose key the provider refuses, without asking again, and says so in its status", async () => {
-      const key = await connected(each);
+      const { key, model } = await connectCase(each);
       await plan(key, [{ status: 401 }]);
       const trigger = newPerson();
 
       const refused = await outcome(
-        models(env).call(await callOf(each.model, { trigger }))
+        models(env).call(await callOf(model, { trigger }))
       );
       const asked = await carrying(key);
       const { admin: by } = await admin();

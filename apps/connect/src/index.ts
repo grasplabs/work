@@ -101,7 +101,6 @@ import type {
   NpmMalwareReports,
   NpmMetadata,
 } from "@grasp-os/shared/packages";
-import type { PersonalAiProviderKey } from "@grasp-os/shared/personal-ai";
 import type {
   PersonalConnectionPage,
   SyncPlaceChoices,
@@ -112,16 +111,13 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 
 import {
   aiProviderRoutes,
+  checkAiProviderKey,
   listAiProviderKeys,
   modelFetch,
   modelSocket,
   removeAiProviderKey,
-  checkAiProviderKey,
   saveAiProviderKey,
-  personalAiProviderKey,
-  savePersonalAiProviderKey,
-  updatePersonalAiProviderKey,
-  removePersonalAiProviderKey,
+  updateAiProviderKey,
 } from "./ai-providers.ts";
 import { ackAuditEvents, auditCall, takeAuditEvents } from "./audit.ts";
 import type { CallOutcome, CallRecord } from "./audit.ts";
@@ -802,66 +798,41 @@ export default class Connect
     return await webhookPost(this.env, post);
   }
 
-  // AI providers (src/ai-providers.ts): the organization's own keys,
+  // AI providers (src/ai-providers.ts): organization and personal keys,
   // sealed here and never answered back, and every model request core's
   // gateway decided, sent on with the credential its grant names.
 
-  async checkAiProviderKey(request: unknown): Promise<AiProviderKeyCheck> {
-    return await checkAiProviderKey(this.env, request);
+  async checkAiProviderKey(
+    scope: unknown,
+    request: unknown
+  ): Promise<AiProviderKeyCheck> {
+    return await checkAiProviderKey(this.env, scope, request);
   }
 
   async saveAiProviderKey(
+    scope: unknown,
     request: unknown,
     by: unknown,
     replaces?: unknown
   ): Promise<AiProviderKey> {
-    return await saveAiProviderKey(this.env, request, by, replaces);
+    return await saveAiProviderKey(this.env, scope, request, by, replaces);
+  }
+
+  async updateAiProviderKey(
+    scope: unknown,
+    update: unknown,
+    by: unknown
+  ): Promise<AiProviderKey | null> {
+    return await updateAiProviderKey(this.env, scope, update, by);
   }
 
   async removeAiProviderKey(
-    provider: unknown,
+    scope: unknown,
+    id: unknown,
     by: unknown,
-    savedAt?: unknown
+    revision?: unknown
   ): Promise<boolean> {
-    return await removeAiProviderKey(this.env, provider, by, savedAt);
-  }
-
-  async personalAiProviderKey(
-    userId: unknown
-  ): Promise<PersonalAiProviderKey | null> {
-    return await personalAiProviderKey(this.env, userId);
-  }
-
-  async savePersonalAiProviderKey(
-    request: unknown,
-    userId: unknown,
-    revision: unknown
-  ): Promise<PersonalAiProviderKey | null> {
-    return await savePersonalAiProviderKey(this.env, request, userId, revision);
-  }
-
-  async updatePersonalAiProviderKey(
-    userId: unknown,
-    revision: unknown,
-    model: unknown,
-    enabled: unknown,
-    maxOutputTokens?: unknown
-  ): Promise<PersonalAiProviderKey | null> {
-    return await updatePersonalAiProviderKey(
-      this.env,
-      userId,
-      revision,
-      model,
-      enabled,
-      maxOutputTokens
-    );
-  }
-
-  async removePersonalAiProviderKey(
-    userId: unknown,
-    revision: unknown
-  ): Promise<boolean> {
-    return await removePersonalAiProviderKey(this.env, userId, revision);
+    return await removeAiProviderKey(this.env, scope, id, by, revision);
   }
 
   async webSearchPolicy(): Promise<string | null> {
@@ -876,8 +847,8 @@ export default class Connect
     return await webIcon(this.env, signingKeys(this.env), token);
   }
 
-  async aiProviderKeys(): Promise<AiProviderKey[]> {
-    return await listAiProviderKeys(this.env);
+  async aiProviderKeys(scope: unknown): Promise<AiProviderKey[]> {
+    return await listAiProviderKeys(this.env, scope);
   }
 
   async aiProviderRoutes(): Promise<AiProviderRoutes> {

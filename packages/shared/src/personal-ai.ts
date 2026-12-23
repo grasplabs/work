@@ -1,70 +1,49 @@
 import { z } from "zod";
 
-import {
-  aiModelChoiceSchema,
-  aiProviderAddSchema,
-  compatibleOutputTokensSchema,
-} from "./ai-providers.ts";
+import { aiModelChoiceSchema } from "./ai-providers.ts";
 import type {
-  AiProviderKey,
-  AiProviderModel,
-  OrganizationProviderId,
+  AiProviderAdd,
+  AiProviderAdded,
+  AiProviderListed,
+  AiProvidersListing,
+  AiProviderTest,
+  AiProviderUpdate,
 } from "./ai-providers.ts";
 
-/** Changes on every save, including a change of model or a pause. */
-export const personalAiRevisionSchema = z.uuid();
-
-const selection = {
-  model: aiModelChoiceSchema.shape.defaultModel,
+/** Whether Personal AI is active for a member's chats, and their default model. */
+export const personalAiChoiceSchema = z.strictObject({
   enabled: z.boolean(),
-};
-
-export const personalAiUpdateSchema = z.strictObject({
-  revision: personalAiRevisionSchema,
-  ...selection,
-  /**
-   * Only for an OpenAI-compatible endpoint: null goes back to the
-   * endpoint's own default, and leaving it out keeps the limit as it is.
-   */
-  maxOutputTokens: compatibleOutputTokensSchema.nullable().optional(),
+  defaultModel: aiModelChoiceSchema.shape.defaultModel.nullable(),
 });
-export type PersonalAiUpdate = z.input<typeof personalAiUpdateSchema>;
+export type PersonalAiChoice = z.input<typeof personalAiChoiceSchema>;
 
-/** The same provider and endpoint requirements apply to a member's key. */
-export const personalAiProviderKeySaveSchema = z.discriminatedUnion(
-  "provider",
-  [
-    aiProviderAddSchema.options[0].extend(selection),
-    aiProviderAddSchema.options[1].extend(selection),
-  ]
-);
-export type PersonalAiProviderKeySave = z.input<
-  typeof personalAiProviderKeySaveSchema
->;
-
-/** Connect keeps the choice and key together. Only its mask leaves Connect. */
-export interface PersonalAiProviderKey
-  extends AiProviderKey, Omit<PersonalAiUpdate, "maxOutputTokens"> {}
-
+/** A member's own AI providers and Personal AI toggle. */
 export interface PersonalAiListing {
-  /** Whether Grasp's staff allow personal AI for this organization. */
+  /** Whether Grasp's staff allow Personal AI for this organization. */
   access: boolean;
-  key: PersonalAiProviderKey | null;
-  available: {
-    provider: OrganizationProviderId;
-    models: AiProviderModel[];
-  }[];
+  /** Whether Personal AI is active for this member's private web chats. */
+  enabled: boolean;
+  /** Default model when Personal AI is active; null until chosen. */
+  defaultModel: string | null;
+  providers: AiProviderListed[];
+  offered: AiProvidersListing["offered"];
 }
 
-/** A member's own chat provider. The session alone identifies the owner. */
+/**
+ * A member's own AI providers (core's `/rpc`). Uses the exact same provider
+ * add/update/test/remove contract as `AiProvidersApi`; the session alone
+ * identifies the owner.
+ */
 export interface PersonalAiApi {
-  get: () => Promise<PersonalAiListing>;
-  /** A null revision means a first save, only if there is no key yet. */
-  save: (
-    request: PersonalAiProviderKeySave,
-    revision: string | null
-  ) => Promise<PersonalAiProviderKey>;
-  update: (request: PersonalAiUpdate) => Promise<PersonalAiProviderKey>;
-  /** The owner can still remove a key when personal AI is unavailable. */
-  remove: (revision: string) => Promise<void>;
+  list: () => Promise<PersonalAiListing>;
+  /** Checks the key before saving it and sets a starting default model where needed. */
+  add: (request: AiProviderAdd) => Promise<AiProviderAdded>;
+  /** Updates a custom endpoint's label or output limit without re-pasting its key. */
+  update: (request: AiProviderUpdate) => Promise<AiProviderListed>;
+  /** One tiny call to `model`, or the provider's own test model. */
+  test: (keyId: string, model?: string) => Promise<AiProviderTest>;
+  /** Removes one personal key. The owner can still remove keys when Personal AI is disabled. */
+  remove: (keyId: string, revision?: string) => Promise<void>;
+  /** Enables or pauses Personal AI and sets the default personal model. */
+  setChoice: (choice: PersonalAiChoice) => Promise<void>;
 }

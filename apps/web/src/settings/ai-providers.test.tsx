@@ -2,27 +2,30 @@
 import {
   aiProviderErrors,
   aiProviders,
+  compatibleModelRef,
   featuredModels,
   organizationProviderIds,
+  parseCompatibleModelRef,
 } from "@grasp-os/shared/ai-providers";
 import type {
-  AiModelChoice,
   AiModelChoiceNow,
   AiPlatformUse,
   AiProviderAdd,
   AiProviderAdded,
-  OrganizationProviderId,
   AiProviderListed,
+  AiProvidersApi,
   AiProvidersListing,
   AiProviderStatus,
   AiProviderTest,
+  AiProviderUpdate,
   AiSource,
   GraspChatsBlocked,
+  OrganizationProviderId,
 } from "@grasp-os/shared/ai-providers";
 import type { ModelMonthSpend, ModelSettings } from "@grasp-os/shared/models";
 import type {
   PersonalAiApi,
-  PersonalAiProviderKey,
+  PersonalAiListing,
 } from "@grasp-os/shared/personal-ai";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -121,7 +124,11 @@ const fakeAiProviders = ({
   /** The page's first read after a key was added fails. */
   readFailsAfterAdd?: boolean;
   connected?: {
+    id?: string;
     provider: OrganizationProviderId;
+    label?: string;
+    baseUrl?: string;
+    maxOutputTokens?: number;
     status?: AiProviderStatus;
     /** When its key was saved; before everything recorded, unless given. */
     savedAt?: number;
@@ -132,38 +139,64 @@ const fakeAiProviders = ({
 } = {}) => {
   const asked: unknown[][] = [];
   let source: AiSource = "own";
-  // Each save of a key is told apart by when it was saved, as core's are.
   let saves = 0;
+  let seq = 0;
+  const nextUuid = () => {
+    seq += 1;
+    return `00000000-0000-4000-8000-${String(seq).padStart(12, "0")}`;
+  };
   const listed = (
     provider: OrganizationProviderId,
     key: string,
     baseUrl: string | null,
-    status: AiProviderStatus | null = null
+    status: AiProviderStatus | null = null,
+    custom?: { id?: string; label?: string }
   ): AiProviderListed => ({
+    id: custom?.id ?? nextUuid(),
+    revision: nextUuid(),
     provider,
     mask: `…${key.slice(-4)}`,
     baseUrl,
     addedAt: 0,
     updatedAt: saves,
-    label: aiProviders[provider].label,
+    label:
+      provider === "openai-compatible" && custom?.label !== undefined
+        ? custom.label
+        : aiProviders[provider].label,
     whereItRuns: aiProviders[provider].whereItRuns,
     status,
     models: catalogs[provider],
   });
-  let providers = connected.map(({ provider, status, savedAt }) => {
-    const saved = listed(provider, "sk-old-key-0000", null, status);
-    return savedAt === undefined ? saved : { ...saved, updatedAt: savedAt };
-  });
+  let providers = connected.map(
+    ({ id, provider, label, baseUrl, maxOutputTokens, status, savedAt }) => {
+      const saved = listed(
+        provider,
+        "sk-old-key-0000",
+        baseUrl ??
+          (provider === "openai-compatible"
+            ? "https://models.example.com/v1"
+            : null),
+        status,
+        {
+          ...(id === undefined ? {} : { id }),
+          ...(label === undefined ? {} : { label }),
+        }
+      );
+      return {
+        ...saved,
+        ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
+        ...(savedAt === undefined ? {} : { updatedAt: savedAt }),
+      };
+    }
+  );
   let choice: AiModelChoiceNow | null = initial;
   let small = initialSmall;
   let addedYet = false;
   let failRead = readFailsAfterAdd;
-  /** Whether `model` is of a provider connected, and still in its catalog. */
   const offeredNow = (model: string) =>
     providers.some((provider) =>
       provider.models.some((each) => each.model === model)
     );
-  /** As core's Automatic: the cheapest of the default's provider, here the first of its catalog. */
   const automatic = (): string | null => {
     const main = choice?.defaultModel ?? choice?.fallbacks[0];
     const provider = providers.find(
@@ -171,7 +204,7 @@ const fakeAiProviders = ({
     );
     return main === undefined ? null : (provider?.models[0]?.model ?? main);
   };
-  const api = {
+  const api: AiProvidersApi = {
     list: async (): Promise<AiProvidersListing> => {
       await Promise.resolve();
       if (addedYet && failRead) {
@@ -213,9 +246,6 @@ const fakeAiProviders = ({
       };
       return listing;
     },
-    // As core adds: the key checked with its provider first, kept only once
-    // it works, and the provider's first featured model it serves added to
-    // the chats where the provider is new and none of its models is chosen.
     add: async (request: AiProviderAdd): Promise<AiProviderAdded> => {
       await Promise.resolve();
       asked.push(["add", request]);
@@ -229,18 +259,29 @@ const fakeAiProviders = ({
       addedYet = true;
       saves += 1;
       const checked = request.provider !== "openai-compatible";
+      let existing: AiProviderListed | undefined;
+      if (request.provider !== "openai-compatible") {
+        existing = providers.find((each) => each.provider === request.provider);
+      } else if (request.id !== undefined) {
+        existing = providers.find((each) => each.id === request.id);
+      }
       const added = {
         ...listed(
           request.provider,
           request.key,
-          "baseUrl" in request ? request.baseUrl : null
+          "baseUrl" in request ? request.baseUrl : null,
+          null,
+          {
+            ...(existing === undefined ? {} : { id: existing.id }),
+            ...("label" in request ? { label: request.label } : {}),
+          }
         ),
         ...limitOf("baseUrl" in request ? request.maxOutputTokens : null),
       };
-      providers = [
-        ...providers.filter(({ provider }) => provider !== request.provider),
-        added,
-      ];
+      providers =
+        existing === undefined
+          ? [...providers, added]
+          : providers.map((each) => (each.id === existing.id ? added : each));
       if (modelSetupFails) {
         throw aiProviderErrors.create("ai_provider.model_setup_failed");
       }
@@ -261,18 +302,46 @@ const fakeAiProviders = ({
       };
       return { ...added, addedModel: starting, checked };
     },
-    test: async (
-      provider: OrganizationProviderId,
-      model?: string
-    ): Promise<AiProviderTest> => {
+    update: async (request: AiProviderUpdate): Promise<AiProviderListed> => {
       await Promise.resolve();
-      asked.push(["test", provider, model]);
+      asked.push(["update", request]);
+      const found = providers.find(
+        (each) => each.id === request.id && each.revision === request.revision
+      );
+      if (found === undefined) {
+        throw aiProviderErrors.create("ai_provider.key_changed");
+      }
+      const { maxOutputTokens: kept, ...rest } = found;
+      const nextLimit =
+        request.maxOutputTokens === undefined ? kept : request.maxOutputTokens;
+      const updated: AiProviderListed = {
+        ...rest,
+        label: request.label ?? found.label,
+        ...limitOf(nextLimit),
+        revision: nextUuid(),
+      };
+      providers = providers.map((each) =>
+        each.id === found.id ? updated : each
+      );
+      return updated;
+    },
+    test: async (keyId: string, model?: string): Promise<AiProviderTest> => {
+      await Promise.resolve();
+      const found = providers.find((each) => each.id === keyId);
+      asked.push(["test", found?.provider ?? keyId, model]);
       return tested;
     },
-    setModels: async (next: AiModelChoice): Promise<void> => {
+    setModels: async (next: {
+      defaultModel: string;
+      fallbacks?: string[];
+    }): Promise<void> => {
       await Promise.resolve();
-      asked.push(["models", next]);
-      choice = next;
+      const normalized = {
+        defaultModel: next.defaultModel,
+        fallbacks: next.fallbacks ?? [],
+      };
+      asked.push(["models", normalized]);
+      choice = normalized;
     },
     setSmallModel: async (next: string | null): Promise<void> => {
       await Promise.resolve();
@@ -288,21 +357,24 @@ const fakeAiProviders = ({
       }
       source = next;
     },
-    remove: async (
-      provider: OrganizationProviderId,
-      savedAt?: number
-    ): Promise<void> => {
+    remove: async (keyId: string, revision?: string): Promise<void> => {
       await Promise.resolve();
-      asked.push(["remove", provider]);
-      // As core removes: with `savedAt`, only while that save is the key kept.
-      const kept = providers.find((each) => each.provider === provider);
-      if (savedAt !== undefined && kept?.updatedAt !== savedAt) {
+      const kept = providers.find((each) => each.id === keyId);
+      asked.push(["remove", kept?.provider ?? keyId]);
+      if (revision !== undefined && kept?.revision !== revision) {
         return;
       }
-      providers = providers.filter((each) => each.provider !== provider);
-      // As core keeps the choice: none of the removed provider's models,
-      // its default none when it was one of them.
-      const stays = (model: string) => !model.startsWith(`${provider}/`);
+      providers = providers.filter((each) => each.id !== keyId);
+      const stays = (model: string) => {
+        if (kept === undefined) {
+          return true;
+        }
+        const custom = parseCompatibleModelRef(model);
+        if (custom !== undefined) {
+          return custom.endpointId !== kept.id;
+        }
+        return !model.startsWith(`${kept.provider}/`);
+      };
       choice =
         choice === null
           ? null
@@ -358,55 +430,126 @@ const shown = async (
 };
 
 const personalPage = async (
-  initial: PersonalAiProviderKey | null = null,
-  access = true
+  initial: {
+    access?: boolean;
+    enabled?: boolean;
+    defaultModel?: string | null;
+    providers?: AiProviderListed[];
+  } = {}
 ) => {
-  let saved = initial;
+  const access = initial.access ?? true;
+  let enabled = initial.enabled ?? false;
+  let defaultModel: string | null = initial.defaultModel ?? null;
+  let providers: AiProviderListed[] = [...(initial.providers ?? [])];
+  let seq = 100;
+  const nextUuid = () => {
+    seq += 1;
+    return `00000000-0000-4000-8000-${String(seq).padStart(12, "0")}`;
+  };
   const calls: unknown[][] = [];
   const api: PersonalAiApi = {
-    get: async () =>
+    list: async (): Promise<PersonalAiListing> =>
       await Promise.resolve({
         access,
-        key: saved,
-        available: organizationProviderIds.map((provider) => ({
-          provider,
-          models: catalogs[provider],
-        })),
+        enabled,
+        defaultModel,
+        providers,
+        offered: access
+          ? organizationProviderIds.map((provider) => ({
+              provider,
+              label: aiProviders[provider].label,
+              whereItRuns: aiProviders[provider].whereItRuns,
+              models: catalogs[provider],
+            }))
+          : [],
       }),
-    save: async (request, revision) => {
-      calls.push(["save", request, revision]);
-      saved = {
+    add: async (request) => {
+      calls.push(["add", request]);
+      let existing: AiProviderListed | undefined;
+      if (request.provider !== "openai-compatible") {
+        existing = providers.find((each) => each.provider === request.provider);
+      } else if (request.id !== undefined) {
+        existing = providers.find((each) => each.id === request.id);
+      }
+      const saved: AiProviderListed = {
+        id: existing?.id ?? nextUuid(),
+        revision: nextUuid(),
         provider: request.provider,
+        label:
+          request.provider === "openai-compatible"
+            ? request.label
+            : aiProviders[request.provider].label,
+        whereItRuns: aiProviders[request.provider].whereItRuns,
         mask: `…${request.key.slice(-4)}`,
         baseUrl: "baseUrl" in request ? request.baseUrl : null,
         ...limitOf("baseUrl" in request ? request.maxOutputTokens : null),
-        addedAt: 0,
+        addedAt: existing?.addedAt ?? 0,
         updatedAt: 1,
-        model: request.model,
-        enabled: request.enabled,
-        revision: "first",
+        status: null,
+        models: catalogs[request.provider],
       };
-      return await Promise.resolve(saved);
+      providers =
+        existing === undefined
+          ? [...providers, saved]
+          : providers.map((each) => (each.id === existing.id ? saved : each));
+      const starting = featuredModels[request.provider]
+        .map((model) =>
+          catalogs[request.provider].find((each) => each.model === model)
+        )
+        .find((each) => each !== undefined);
+      let addedModel = null;
+      if (defaultModel === null && starting !== undefined) {
+        defaultModel = starting.model;
+        enabled = true;
+        addedModel = starting;
+      }
+      return await Promise.resolve({
+        ...saved,
+        addedModel,
+        checked: request.provider !== "openai-compatible",
+      });
     },
     update: async (request) => {
       calls.push(["update", request]);
-      if (saved === null) {
-        throw new Error("Missing key");
+      const found = providers.find(
+        (each) => each.id === request.id && each.revision === request.revision
+      );
+      if (found === undefined) {
+        throw aiProviderErrors.create("ai_provider.key_changed");
       }
-      const { maxOutputTokens: kept, ...before } = saved;
-      const { maxOutputTokens: limit = kept, ...changed } = request;
-      const updated = {
+      const { maxOutputTokens: kept, ...before } = found;
+      const nextLimit =
+        request.maxOutputTokens === undefined ? kept : request.maxOutputTokens;
+      const updated: AiProviderListed = {
         ...before,
-        ...changed,
-        ...limitOf(limit),
-        revision: "second",
+        label: request.label ?? found.label,
+        ...limitOf(nextLimit),
+        revision: nextUuid(),
       };
-      saved = updated;
+      providers = providers.map((each) =>
+        each.id === found.id ? updated : each
+      );
       return await Promise.resolve(updated);
     },
-    remove: async (revision) => {
-      calls.push(["remove", revision]);
-      saved = null;
+    test: async (keyId, model) => {
+      calls.push(["test", keyId, model]);
+      return await Promise.resolve({
+        ok: true,
+        model: model ?? "openai/gpt-5-mini",
+      });
+    },
+    remove: async (keyId, revision) => {
+      calls.push(["remove", keyId, revision]);
+      providers = providers.filter((each) => each.id !== keyId);
+      if (providers.length === 0) {
+        enabled = false;
+        defaultModel = null;
+      }
+      await Promise.resolve();
+    },
+    setChoice: async (choice) => {
+      calls.push(["setChoice", choice]);
+      ({ enabled, defaultModel } = choice);
       await Promise.resolve();
     },
   };
@@ -416,7 +559,7 @@ const personalPage = async (
     ) => await action({ personalAi: api }),
   };
   const rootRoute = createRootRoute({
-    loader: async () => await api.get(),
+    loader: async () => await api.list(),
     component: () => <PersonalAiSettings listing={rootRoute.useLoaderData()} />,
   });
   const router = createRouter({
@@ -774,153 +917,120 @@ describe("Settings › AI providers", () => {
     vi.useRealTimers();
   });
 
-  it("saves one personal key and changes its model without sending the key again", async () => {
+  it("connects multiple personal providers and switches the default model without sending a key again", async () => {
     const calls = await personalPage();
-    await pick("Provider", "OpenAI");
+    await press(button("OpenAI"));
     await enter(textField("Key"), pastedKey);
-    await pick("Model", "GPT-5.4");
-    await press(button("Use Personal AI"));
-    expect(textField("Key").value).toBe("");
-    expect(text()).toContain("…a3f2");
-    await pick("Model", "GPT-4.1");
-    await press(button("Save changes"));
+    await press(button("Connect"));
+    expect(text()).toContain("•••• a3f2");
+    await press(button("Add a provider"));
+    await press(button("Anthropic"));
+    await enter(textField("Key"), pastedKey);
+    await press(button("Connect"));
+    await press(button("Done"));
+    await pick("Default model", "GPT-4.1");
     expect(calls).toStrictEqual([
-      [
-        "save",
-        {
-          provider: "openai",
-          model: "openai/gpt-5.4",
-          key: pastedKey,
-          enabled: true,
-        },
-        null,
-      ],
-      ["update", { revision: "first", model: "openai/gpt-4.1", enabled: true }],
+      ["add", { provider: "openai", key: pastedKey }],
+      ["add", { provider: "anthropic", key: pastedKey }],
+      ["setChoice", { enabled: true, defaultModel: "openai/gpt-4.1" }],
     ]);
   });
 
-  it("requires a new personal key when the provider or endpoint changes", async () => {
-    const calls = await personalPage();
-    await pick("Provider", "Gemini");
+  it("supports multiple named OpenAI-compatible endpoints and editing metadata without re-pasting the key", async () => {
+    const endpointId = "00000000-0000-4000-8000-000000000201";
+    const revision = "00000000-0000-4000-8000-000000000202";
+    const calls = await personalPage({
+      enabled: true,
+      defaultModel: compatibleModelRef(endpointId, "org/model"),
+      providers: [
+        {
+          id: endpointId,
+          revision,
+          provider: "openai-compatible",
+          label: "Azure EU",
+          whereItRuns: aiProviders["openai-compatible"].whereItRuns,
+          mask: "…a3f2",
+          baseUrl: "https://models.example.com/v1",
+          maxOutputTokens: 4096,
+          addedAt: 0,
+          updatedAt: 1,
+          status: null,
+          models: [],
+        },
+      ],
+    });
+    // Add a second custom endpoint via Add a provider (tile remains available).
+    await press(button("Add a provider"));
+    await press(button("OpenAI Compatible"));
+    await enter(textField("Name"), "Local vLLM");
+    await enter(textField("Address"), "https://vllm.example.com/v1");
     await enter(textField("Key"), pastedKey);
-    await pick("Provider", "OpenAI Compatible");
-    expect(textField("Key").value).toBe("");
-    // No price is known for it, and the person pays for it themselves.
-    expect(document.body.textContent).toContain(
-      "Grasp can’t estimate its cost"
-    );
-    await enter(textField("Address"), "https://models.example.com/v1");
-    await enter(textField("Your endpoint's model"), "org/model");
-    await enter(textField("Key"), pastedKey);
-    await enter(textField("Address"), "https://other.example.com/v1");
-    expect(button("Use Personal AI").disabled).toBeTruthy();
-    await enter(textField("Key"), pastedKey);
-    await press(button("Use Personal AI"));
+    await press(button("Connect"));
+    expect(text()).toContain("Azure EU");
+    expect(text()).toContain("Local vLLM");
+    // Update Azure EU's label and output limit without re-pasting the key.
+    await manage("Azure EU");
+    await enter(textField("Name"), "Azure West EU");
+    await enter(textField("Output token limit"), "8000");
+    await press(dialogButton("Save settings"));
     expect(calls).toStrictEqual([
       [
-        "save",
+        "add",
         {
           provider: "openai-compatible",
-          baseUrl: "https://other.example.com/v1",
-          model: "openai-compatible/org/model",
+          label: "Local vLLM",
+          baseUrl: "https://vllm.example.com/v1",
           key: pastedKey,
-          enabled: true,
         },
-        null,
+      ],
+      [
+        "update",
+        {
+          id: endpointId,
+          revision,
+          label: "Azure West EU",
+          maxOutputTokens: 8000,
+        },
       ],
     ]);
-  });
-
-  it("limits the answers of a member's own endpoint, keeps the limit when paused, clears it when left blank, and never carries it to another address", async () => {
-    const baseUrl = "https://models.example.com/v1";
-    const calls = await personalPage({
-      provider: "openai-compatible",
-      model: "openai-compatible/org/model",
-      mask: "…a3f2",
-      baseUrl,
-      maxOutputTokens: 4096,
-      addedAt: 0,
-      updatedAt: 1,
-      revision: "first",
-      enabled: true,
-    });
-    const limit = () => textField("Output token limit");
-    const saved = limit().value;
-    await enter(textField("Address"), "https://other.example.com/v1");
-    const elsewhere = limit().value;
-    await enter(textField("Address"), baseUrl);
-    const back = limit().value;
-    // Not a whole number: nothing to save, and why.
-    await enter(limit(), "12.5");
-    const fraction = {
-      off: button("Save changes").disabled,
-      said: text().includes("Enter a whole number from 1 to 128,000"),
-    };
-    await enter(limit(), "8000");
-    await press(button("Save changes"));
-    await press(button("Use organization default"));
-    await press(button("Use Personal AI"));
-    const resumed = limit().value;
-    await enter(limit(), "");
-    await press(button("Save changes"));
-
-    const model = "openai-compatible/org/model";
-    expect({
-      saved,
-      elsewhere,
-      back,
-      fraction,
-      resumed,
-      cleared: limit().value,
-      calls,
-    }).toStrictEqual({
-      saved: "4,096",
-      elsewhere: "",
-      back: "4,096",
-      fraction: { off: true, said: true },
-      resumed: "8,000",
-      cleared: "",
-      calls: [
-        [
-          "update",
-          { revision: "first", model, enabled: true, maxOutputTokens: 8000 },
-        ],
-        ["update", { revision: "second", model, enabled: false }],
-        ["update", { revision: "second", model, enabled: true }],
-        [
-          "update",
-          { revision: "second", model, enabled: true, maxOutputTokens: null },
-        ],
-      ],
-    });
   });
 
   it("lets a member explicitly switch off and remove a personal key after access is revoked", async () => {
-    const calls = await personalPage(
-      {
-        provider: "gemini",
-        model: "gemini/gemini-3.8-flash",
-        mask: "…a3f2",
-        baseUrl: null,
-        addedAt: 0,
-        updatedAt: 1,
-        revision: "first",
-        enabled: true,
-      },
-      false
-    );
+    const keyId = "00000000-0000-4000-8000-000000000301";
+    const revision = "00000000-0000-4000-8000-000000000302";
+    const calls = await personalPage({
+      access: false,
+      enabled: true,
+      defaultModel: "gemini/gemini-3.8-flash",
+      providers: [
+        {
+          id: keyId,
+          revision,
+          provider: "gemini",
+          label: "Gemini",
+          whereItRuns: aiProviders.gemini.whereItRuns,
+          mask: "…a3f2",
+          baseUrl: null,
+          addedAt: 0,
+          updatedAt: 1,
+          status: null,
+          models: catalogs.gemini,
+        },
+      ],
+    });
     expect(text()).toContain(
-      "To continue, select “Use organization default” or delete your key."
+      "To continue, select “Use organization default” or delete your keys."
     );
     await press(button("Use organization default"));
-    await press(button("Delete key"));
+    await manage("Gemini");
+    await press(dialogButton("Remove key"));
     await press(await confirmation());
     expect(calls).toStrictEqual([
       [
-        "update",
-        { revision: "first", model: "gemini/gemini-3.8-flash", enabled: false },
+        "setChoice",
+        { enabled: false, defaultModel: "gemini/gemini-3.8-flash" },
       ],
-      ["remove", "second"],
+      ["remove", keyId, revision],
     ]);
   });
 
@@ -1079,12 +1189,14 @@ describe("Settings › AI providers", () => {
     await shown(api);
     const endpoint = {
       provider: "openai-compatible",
+      label: "Azure EU",
       key: pastedKey,
       baseUrl: "https://models.example.com/v1",
     };
     const limit = () => textField("Output token limit");
 
     await press(button("Use an OpenAI-compatible endpoint"));
+    await enter(textField("Name"), endpoint.label);
     await enter(textField("Address"), endpoint.baseUrl);
     await enter(textField("Key"), pastedKey);
     await enter(limit(), "12.5");
@@ -1093,12 +1205,14 @@ describe("Settings › AI providers", () => {
     await enter(limit(), "4096");
     await press(button("Connect"));
 
-    await replaceKey("OpenAI Compatible", pastedKey);
+    const listed = await api.list();
+    const [created] = listed.providers;
+    await replaceKey("Azure EU", pastedKey);
     await escape();
     await vi.waitFor(() => {
       expect(openDialog()).toBeNull();
     });
-    await manage("OpenAI Compatible");
+    await manage("Azure EU");
     const kept = limit().value;
     await enter(limit(), "");
     await sendKey("New key", pastedKey);
@@ -1108,21 +1222,22 @@ describe("Settings › AI providers", () => {
       kept: "4,096",
       asked: [
         ["add", { ...endpoint, maxOutputTokens: 4096 }],
-        ["add", { ...endpoint, maxOutputTokens: 4096 }],
-        ["add", endpoint],
+        ["add", { ...endpoint, id: created?.id, maxOutputTokens: 4096 }],
+        ["add", { ...endpoint, id: created?.id }],
       ],
     });
   });
 
-  it("connects an OpenAI-compatible endpoint from the line under the tiles, asking its address first", async () => {
+  it("connects an OpenAI-compatible endpoint from the line under the tiles, asking its name and address first", async () => {
     const { api, asked } = fakeAiProviders();
     await shown(api);
 
     await press(button("Use an OpenAI-compatible endpoint"));
-    // No address yet: nothing is sent, and the field says what it needs.
+    // No name or address yet: nothing is sent, and the fields say what they need.
     await enter(textField("Key"), pastedKey);
     await press(button("Connect"));
     const sentEarly = [...asked];
+    await enter(textField("Name"), "Local vLLM");
     await enter(textField("Address"), "https://models.example.com/v1");
     await press(button("Connect"));
 
@@ -1133,6 +1248,7 @@ describe("Settings › AI providers", () => {
         "add",
         {
           provider: "openai-compatible",
+          label: "Local vLLM",
           key: pastedKey,
           baseUrl: "https://models.example.com/v1",
         },
@@ -1771,14 +1887,18 @@ describe("Settings › AI providers", () => {
   });
 
   it("offers a custom model another admin chose meanwhile, once the page reads again", async () => {
+    const endpointId = "00000000-0000-4000-8000-000000000401";
     const { api } = fakeAiProviders({
-      connected: [{ provider: "openai-compatible" }],
-      choice: { defaultModel: "openai-compatible/llama-a", fallbacks: [] },
+      connected: [{ id: endpointId, provider: "openai-compatible" }],
+      choice: {
+        defaultModel: compatibleModelRef(endpointId, "llama-a"),
+        fallbacks: [],
+      },
     });
     await shown(api);
     // Another admin chooses a model this page never named.
     await api.setModels({
-      defaultModel: "openai-compatible/llama-b",
+      defaultModel: compatibleModelRef(endpointId, "llama-b"),
       fallbacks: [],
     });
     // Any change here reads the providers again.
@@ -1797,9 +1917,13 @@ describe("Settings › AI providers", () => {
   });
 
   it("opens Manage on the output limit another admin saved meanwhile, even with the same key at the same moment, once the page reads again", async () => {
+    const endpointId = "00000000-0000-4000-8000-000000000402";
     const { api } = fakeAiProviders({
-      connected: [{ provider: "openai-compatible" }],
-      choice: { defaultModel: "openai-compatible/llama-a", fallbacks: [] },
+      connected: [{ id: endpointId, provider: "openai-compatible" }],
+      choice: {
+        defaultModel: compatibleModelRef(endpointId, "llama-a"),
+        fallbacks: [],
+      },
     });
     let maxOutputTokens = 1000;
     await shown({

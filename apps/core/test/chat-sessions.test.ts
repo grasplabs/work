@@ -1246,10 +1246,11 @@ describe("a chat's ChatSession", () => {
         }
         if (runsOn === "personal") {
           await adminCommands().setAiAccess("personal", true);
-          await api.personalAi.save(
-            { provider: "anthropic", key: personal, model, enabled: true },
-            null
-          );
+          await api.personalAi.add({ provider: "anthropic", key: personal });
+          await api.personalAi.setChoice({
+            enabled: true,
+            defaultModel: model,
+          });
         }
         void workspace(env, id)
           .send(chat.id, userId, { text: "Hello?", model: asked })

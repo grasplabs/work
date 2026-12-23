@@ -1104,7 +1104,16 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
     const ids = await drawnTeam();
     // No provider connected: no model at all. A team an earlier test left
     // due fails first, as this one does.
-    await env.CONNECT.removeAiProviderKey("anthropic", keyChanger);
+    for (const saved of await env.CONNECT.aiProviderKeys({
+      scope: "organization",
+    })) {
+      // oxlint-disable-next-line no-await-in-loop -- one at a time
+      await env.CONNECT.removeAiProviderKey(
+        { scope: "organization" },
+        saved.id,
+        keyChanger
+      );
+    }
     let gave: string | null = null;
     for (let round = 0; round < 5 && gave !== `brain:${ids.team}`; round += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one team at a time, as the alarm gives them

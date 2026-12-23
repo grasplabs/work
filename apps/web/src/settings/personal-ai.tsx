@@ -1,368 +1,393 @@
-import {
-  aiProviders,
-  compatibleModelNamePattern,
-} from "@grasp-os/shared/ai-providers";
-import type {
-  PersonalAiApi,
-  PersonalAiListing,
-} from "@grasp-os/shared/personal-ai";
+import type { PersonalAiListing } from "@grasp-os/shared/personal-ai";
 import { Alert } from "@grasp-os/ui/components/alert";
+import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
-import { Combobox } from "@grasp-os/ui/components/combobox";
 import { FieldGroup } from "@grasp-os/ui/components/field";
-import { Form } from "@grasp-os/ui/components/form";
-import { HoldButton } from "@grasp-os/ui/components/hold-button";
-import { Input } from "@grasp-os/ui/components/input";
-import { Text } from "@grasp-os/ui/components/text";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from "@grasp-os/ui/components/item";
+import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
+import { changeFailureText } from "../core-dropped-error.ts";
+import type { Session } from "../core.ts";
+import { codeOf } from "../error-words.ts";
 import { useCoreAction } from "../use-core-action.ts";
+import { useCore } from "../use-core.ts";
+import { ModelPicker } from "./ai-provider-fields.tsx";
 import {
-  compatiblePrefix,
-  isOutputLimit,
-  KeyInput,
-  ModelPicker,
-  OutputLimitField,
-  providerRequest,
-} from "./ai-provider-fields.tsx";
-import { SettingRow, SettingsGroup } from "./section.tsx";
-import { controlStyles } from "./styles.ts";
+  addableProvidersOf,
+  AddProviderSheet,
+  FirstProvider,
+  namedCustomModelsOf,
+  NameModel,
+  ProviderRow,
+  submitProviderAdd,
+  testModelForListed,
+} from "./ai-provider-list.tsx";
+import type {
+  ConnectProviderFn,
+  SavedKeyOutcome,
+} from "./ai-provider-list.tsx";
+import {
+  RowAlert,
+  SettingRow,
+  SettingsCard,
+  SettingsGroup,
+} from "./section.tsx";
+import type { SettingRowState } from "./section.tsx";
+import { useSaveWords } from "./workspace-name.tsx";
 
-type Change = (api: PersonalAiApi) => Promise<unknown>;
+// Settings › Personal AI: uses the exact same provider connection, testing,
+// replacement, custom endpoint and removal components as Settings › AI
+// providers (ai-provider-list.tsx), scoped to the signed-in member's own keys.
 
-// A saved key can be reused only at the address it was saved for.
-// Changing provider or address also clears any key that was just pasted.
-const draftFor = (
-  saved: PersonalAiListing["key"],
-  provider: PersonalAiListing["available"][number]["provider"] | undefined
-) => {
-  const previous = saved?.provider === provider ? saved : null;
-  return {
-    provider,
-    key: "",
-    baseUrl: previous?.baseUrl ?? "",
-    model: previous?.model ?? "",
-    outputLimit: previous?.maxOutputTokens ?? null,
-  };
-};
+const styles = stylex.create({
+  named: { display: "inline-flex", alignItems: "center", gap: space["2"] },
+  part: {
+    borderTopWidth: size.hairline,
+    borderTopStyle: "solid",
+    borderTopColor: colors.border,
+  },
+});
 
-const isSavedAt = (
-  saved: PersonalAiListing["key"],
-  {
-    provider,
-    baseUrl,
-  }: Pick<ReturnType<typeof draftFor>, "provider" | "baseUrl">
-): saved is NonNullable<PersonalAiListing["key"]> =>
-  saved !== null &&
-  saved.provider === provider &&
-  (saved.baseUrl ?? "") === baseUrl.trim();
+type Change = (session: Session) => Promise<unknown>;
 
-/** `draft` at another address: the saved endpoint's limit is that endpoint's alone, never another's. */
-const movedTo = (
-  saved: PersonalAiListing["key"],
-  draft: ReturnType<typeof draftFor>,
-  baseUrl: string
-): ReturnType<typeof draftFor> => {
-  const moved = { ...draft, baseUrl, key: "" };
-  if (isSavedAt(saved, draft) === isSavedAt(saved, moved)) {
-    return moved;
-  }
-  return {
-    ...moved,
-    outputLimit: isSavedAt(saved, moved)
-      ? (saved.maxOutputTokens ?? null)
-      : null,
-  };
-};
-
-const saveFor = (
-  selected: PersonalAiListing["available"][number] | undefined,
-  saved: PersonalAiListing["key"],
-  draft: ReturnType<typeof draftFor>
-): Change | undefined => {
-  const { model, key, baseUrl, outputLimit } = draft;
-  if (selected === undefined) {
-    return undefined;
-  }
-  const { provider, models } = selected;
-  if (provider === "openai-compatible") {
-    if (
-      baseUrl.trim() === "" ||
-      !isOutputLimit(outputLimit) ||
-      !compatibleModelNamePattern.test(model.slice(compatiblePrefix.length))
-    ) {
-      return undefined;
-    }
-  } else if (!models.some((each) => each.model === model)) {
-    return undefined;
-  }
-  if (isSavedAt(saved, draft) && key === "") {
-    const sameLimit = outputLimit === (saved.maxOutputTokens ?? null);
-    if (saved.enabled && saved.model === model && sameLimit) {
-      return undefined;
-    }
-    return async (api) =>
-      await api.update({
-        revision: saved.revision,
-        model,
-        enabled: true,
-        ...(sameLimit ? {} : { maxOutputTokens: outputLimit }),
-      });
-  }
-  if (key.trim() === "") {
-    return undefined;
-  }
-  const request = providerRequest(
-    provider,
-    key.trim(),
-    baseUrl.trim(),
-    outputLimit
-  );
-  return async (api) =>
-    await api.save(
-      { ...request, model, enabled: true },
-      saved?.revision ?? null
-    );
-};
-
-const PersonalProvider = ({
-  listing: { available, key: saved },
+const PersonalAiStatusCard = ({
+  access,
+  enabled,
+  defaultModel,
   busy,
-  change,
+  onToggle,
 }: {
-  listing: PersonalAiListing;
+  access: boolean;
+  enabled: boolean;
+  defaultModel: string | null;
   busy: boolean;
-  change: (action: Change) => Promise<void>;
+  onToggle: (nextEnabled: boolean) => void;
 }) => {
   const { t } = useLingui();
-  const form = useId();
-  const [draft, setDraft] = useState(() => draftFor(saved, saved?.provider));
-  const { provider, key, baseUrl, model, outputLimit } = draft;
-  const selected = available.find((each) => each.provider === provider);
-  const custom = provider === "openai-compatible";
-  const sameProvider = isSavedAt(saved, draft);
-  const save = saveFor(selected, saved, draft);
+  const canEnable = !enabled && access && defaultModel !== null;
   return (
-    <SettingsGroup
-      title={t`Chat provider`}
-      description={t`Your provider charges your own account for your chats. The Brain can process your questions with your organization’s default AI. Apps, workflows, and background tasks use it too.`}
-      footer={
-        <Button
-          disabled={busy || save === undefined}
-          form={form}
-          size="sm"
-          type="submit"
-        >
-          {saved?.enabled === true ? t`Save changes` : t`Use Personal AI`}
-        </Button>
-      }
-    >
-      <Form
-        id={form}
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!busy && save !== undefined) {
-            void change(save);
-          }
-        }}
-      >
-        <FieldGroup>
-          <SettingRow label={t`Provider`}>
-            <Combobox
-              items={available.map((each) => ({
-                value: each.provider,
-                label: aiProviders[each.provider].label,
-              }))}
-              style={controlStyles.fill}
-              size="sm"
-              disabled={busy}
-              value={provider ?? null}
-              placeholder={t`Choose a provider`}
-              onValueChange={(value) => {
-                const next = available.find(
-                  (each) => each.provider === value
-                )?.provider;
-                if (next === provider) {
-                  return;
-                }
-                setDraft(draftFor(saved, next));
-              }}
-            />
-          </SettingRow>
-          {selected === undefined ? null : (
-            <>
-              {custom ? (
-                <SettingRow
-                  label={t`Address`}
-                  help={t`This endpoint receives your key and chat data. Grasp can’t estimate its cost, so check with your provider.`}
-                >
-                  <Input
-                    type="url"
-                    required
-                    disabled={busy}
-                    value={baseUrl}
-                    onValueChange={(value) => {
-                      setDraft(movedTo(saved, draft, value));
-                    }}
-                    placeholder="https://example.com/v1"
-                    size="sm"
-                  />
-                </SettingRow>
+    <SettingsCard aria-label={t`Personal AI status`}>
+      <Item size="xs">
+        <ItemContent>
+          <ItemTitle>
+            <span {...stylex.props(styles.named)}>
+              {t`Personal AI`}
+              {enabled && access && defaultModel !== null ? (
+                <Badge size="sm" variant="success">
+                  {t({
+                    message: "Active",
+                    context: "Personal AI is in use",
+                  })}
+                </Badge>
               ) : null}
-              <SettingRow
-                label={t`Key`}
-                help={
-                  sameProvider
-                    ? t`Leave blank to keep your saved key.`
-                    : t`Only its last four characters are shown again.`
-                }
-              >
-                <KeyInput
-                  provider={selected.provider}
-                  value={key}
-                  mask={sameProvider ? saved?.mask : undefined}
-                  disabled={busy}
-                  onValueChange={(value) => {
-                    setDraft({ ...draft, key: value });
-                  }}
-                />
-              </SettingRow>
-              {custom ? (
-                <>
-                  <SettingRow
-                    label={t`Your endpoint's model`}
-                    help={t`As your endpoint names it, such as llama-3.3-70b`}
-                  >
-                    <Input
-                      size="sm"
-                      required
-                      disabled={busy}
-                      value={model.slice(compatiblePrefix.length)}
-                      onValueChange={(value) => {
-                        setDraft({ ...draft, model: compatiblePrefix + value });
-                      }}
-                    />
-                  </SettingRow>
-                  <OutputLimitField
-                    disabled={busy}
-                    onValueChange={(value) => {
-                      setDraft({ ...draft, outputLimit: value });
-                    }}
-                    row
-                    value={outputLimit}
-                  />
-                </>
-              ) : (
-                <SettingRow label={t`Model`}>
-                  <ModelPicker
-                    providers={[selected]}
-                    disabled={busy}
-                    value={model || null}
-                    onChoose={(value) => {
-                      setDraft({ ...draft, model: value });
-                    }}
-                  />
-                </SettingRow>
-              )}
-            </>
-          )}
-        </FieldGroup>
-      </Form>
-    </SettingsGroup>
+            </span>
+          </ItemTitle>
+          <ItemDescription>
+            {enabled
+              ? t`Your provider charges your own account for your chats. If Personal AI fails, your chats stop — Grasp won’t switch providers automatically.`
+              : t`Your chats use your organization’s default. The Brain, apps, workflows, and background tasks always use your organization’s AI.`}
+          </ItemDescription>
+        </ItemContent>
+        {enabled ? (
+          <ItemActions>
+            <Button
+              disabled={busy}
+              onClick={() => {
+                onToggle(false);
+              }}
+              size="sm"
+              variant="outline"
+            >
+              {t`Use organization default`}
+            </Button>
+          </ItemActions>
+        ) : null}
+        {canEnable ? (
+          <ItemActions>
+            <Button
+              disabled={busy}
+              onClick={() => {
+                onToggle(true);
+              }}
+              size="sm"
+              variant="outline"
+            >
+              {t`Use Personal AI`}
+            </Button>
+          </ItemActions>
+        ) : null}
+      </Item>
+    </SettingsCard>
   );
 };
 
+/** Settings › Personal AI: toggle Personal AI on/off, manage personal keys, choose default model. */
 export const PersonalAiSettings = ({
   listing,
 }: {
   listing: PersonalAiListing;
 }) => {
   const { t } = useLingui();
-  const { key: saved, access } = listing;
-  const { busy, run, failure } = useCoreAction();
+  const words = useSaveWords();
   const router = useRouter();
-  const change = async (action: Change) => {
-    await run(async (session) => {
+  const core = useCore();
+  const { busy, failure, run } = useCoreAction();
+  const [notice, setNotice] = useState<string>();
+  const [namedHere, setNamedHere] = useState<string[]>([]);
+  const [modelStatus, setModelStatus] = useState<SettingRowState>("idle");
+  const [lastModel, setLastModel] = useState<string>();
+
+  const { access, enabled, defaultModel, providers, offered } = listing;
+  const custom = providers.filter(
+    (each) => each.provider === "openai-compatible"
+  );
+  const named = namedCustomModelsOf(
+    defaultModel === null ? [] : [defaultModel],
+    namedHere,
+    custom
+  );
+  const knownModels = [
+    ...(defaultModel === null ? [] : [defaultModel]),
+    ...namedHere,
+  ];
+  const { offered: addable, hasCustomEndpoint } = addableProvidersOf(
+    offered,
+    providers
+  );
+
+  const change = async (action: Change): Promise<boolean> => {
+    setNotice(undefined);
+    const done = await run(async (session) => {
       await changeThenRefresh(
-        async () => await action(session.personalAi),
+        async () => {
+          await action(session);
+        },
+        async () => {
+          await router.invalidate({ sync: true });
+        }
+      );
+      return true;
+    });
+    return done === true;
+  };
+
+  const changeOrThrow = async (action: Change): Promise<void> => {
+    setNotice(undefined);
+    await core.withSession(async (session) => {
+      await changeThenRefresh(
+        async () => {
+          await action(session);
+        },
         async () => {
           await router.invalidate({ sync: true });
         }
       );
     });
   };
-  const active = saved?.enabled === true;
+
+  const connect: ConnectProviderFn = async (input) => {
+    const set: SavedKeyOutcome = { model: null, caveat: false };
+    await changeOrThrow(async (session) => {
+      try {
+        const added = await submitProviderAdd(
+          async (req) => await session.personalAi.add(req),
+          input
+        );
+        set.model = added.addedModel?.name ?? null;
+        if (!added.checked) {
+          set.caveat = true;
+          setNotice(t`The key was saved without a check.`);
+        }
+      } catch (error) {
+        if (codeOf(error) !== "ai_provider.model_setup_failed") {
+          throw error;
+        }
+        set.caveat = true;
+        setNotice(changeFailureText(error));
+      }
+    });
+    return set;
+  };
+
+  const saveDefaultModel = (model: string): void => {
+    setLastModel(model);
+    setModelStatus("saving");
+    void (async () => {
+      const ok = await change(async (session) => {
+        await session.personalAi.setChoice({
+          enabled: enabled || defaultModel === null,
+          defaultModel: model,
+        });
+      });
+      setModelStatus(ok ? "saved" : "failed");
+    })();
+  };
+
+  const said = failure ?? notice;
+
   return (
     <>
-      {failure === undefined ? null : (
-        <Alert variant="destructive">{failure}</Alert>
-      )}
-      {access ? (
-        <PersonalProvider
-          key={saved?.revision ?? "new"}
-          listing={listing}
-          busy={busy}
-          change={change}
-        />
-      ) : (
+      {access ? null : (
         <Alert variant="warning">
-          {active
-            ? t`Personal AI is disabled for your organization, so your chats are paused. To continue, select “Use organization default” or delete your key.`
+          {enabled
+            ? t`Personal AI is disabled for your organization, so your chats are paused. To continue, select “Use organization default” or delete your keys.`
             : t`Personal AI is disabled for your organization. Contact Grasp support to enable it.`}
         </Alert>
       )}
-      {saved === null ? null : (
+
+      {providers.length > 0 || enabled ? (
+        <PersonalAiStatusCard
+          access={access}
+          busy={busy}
+          defaultModel={defaultModel}
+          enabled={enabled}
+          onToggle={(nextEnabled) => {
+            void change(async (session) => {
+              await session.personalAi.setChoice({
+                enabled: nextEnabled,
+                defaultModel,
+              });
+            });
+          }}
+        />
+      ) : null}
+
+      {providers.length === 0 && access ? (
+        <>
+          {failure === undefined ? null : (
+            <Alert variant="destructive">{failure}</Alert>
+          )}
+          <FirstProvider
+            connect={connect}
+            description={t`Your provider charges your own account for your chats. The Brain, apps, workflows, and background tasks still use your organization’s AI.`}
+            offered={addable}
+            title={t`Personal AI providers`}
+          />
+        </>
+      ) : null}
+
+      {providers.length === 0 ? null : (
         <SettingsGroup
-          title={t`Saved key`}
-          footer={
-            <>
-              {active ? (
-                <Button
-                  disabled={busy}
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    void change(
-                      async (api) =>
-                        await api.update({
-                          revision: saved.revision,
-                          model: saved.model,
-                          enabled: false,
-                        })
+          {...(access
+            ? {
+                actions: (
+                  <AddProviderSheet
+                    connect={connect}
+                    hasCustomEndpoint={hasCustomEndpoint}
+                    offered={addable}
+                  />
+                ),
+              }
+            : {})}
+          flush
+          title={t`Personal AI providers`}
+        >
+          {said === undefined ? null : (
+            <RowAlert
+              variant={failure === undefined ? "warning" : "destructive"}
+            >
+              {said}
+            </RowAlert>
+          )}
+          <ItemGroup separated aria-label={t`Connected providers`}>
+            {providers.map((provider) => (
+              <ProviderRow
+                key={provider.id}
+                allowEdit={access}
+                editable
+                onDelete={async () => {
+                  await changeOrThrow(async (session) => {
+                    await session.personalAi.remove(
+                      provider.id,
+                      provider.revision
                     );
-                  }}
-                >{t`Use organization default`}</Button>
-              ) : null}
-              <HoldButton
-                size="sm"
-                disabled={busy}
-                variant="destructive"
-                onConfirm={async () => {
-                  await change(async (api) => {
-                    await api.remove(saved.revision);
+                    const now = await session.personalAi.list();
+                    if (now.providers.some((each) => each.id === provider.id)) {
+                      const { label } = provider;
+                      const why = t`Your ${label} key changed since you opened it, so nothing was deleted.`;
+                      throw new Error(why);
+                    }
                   });
                 }}
-                labels={{
-                  holdTo: () => t`Hold to delete the key`,
-                  ask: () => t`Delete your Personal AI key?`,
-                  confirm: t`Delete`,
-                  cancel: t`Cancel`,
+                onReplace={async (key, label, outputLimit) =>
+                  await connect({
+                    provider: provider.provider,
+                    id: provider.id,
+                    label,
+                    key,
+                    baseUrl: provider.baseUrl ?? "",
+                    outputLimit,
+                  })
+                }
+                onTest={async (model) =>
+                  await core.withSession(
+                    async (session) =>
+                      await session.personalAi.test(provider.id, model)
+                  )
+                }
+                onUpdate={async (update) => {
+                  await changeOrThrow(async (session) => {
+                    await session.personalAi.update(update);
+                  });
                 }}
-              >{t`Delete key`}</HoldButton>
-            </>
-          }
-        >
-          <Text size="sm">
-            {aiProviders[saved.provider].label} {saved.mask}
-          </Text>
-          <Text color="muted" size="sm">
-            {active
-              ? t`If Personal AI fails, your chats stop. Grasp won’t switch providers automatically.`
-              : t`Your chats use your organization’s default.`}
-          </Text>
+                provider={provider}
+                showStatus={false}
+                testModel={testModelForListed(provider, knownModels)}
+              />
+            ))}
+          </ItemGroup>
+          {access ? (
+            <div {...stylex.props(styles.part)}>
+              <FieldGroup>
+                {custom.length > 0 ? (
+                  <NameModel
+                    endpoints={custom}
+                    onName={(model) => {
+                      setNamedHere((now) =>
+                        now.includes(model) ? now : [...now, model]
+                      );
+                    }}
+                  />
+                ) : null}
+                <SettingRow
+                  help={t`Your default model when Personal AI is active. You can switch between any of your connected models in chat.`}
+                  label={t`Default model`}
+                  onRetry={() => {
+                    if (lastModel !== undefined) {
+                      saveDefaultModel(lastModel);
+                    }
+                  }}
+                  status={modelStatus}
+                  {...words}
+                >
+                  <ModelPicker
+                    disabled={busy || modelStatus === "saving"}
+                    named={named}
+                    onChoose={saveDefaultModel}
+                    providers={providers}
+                    value={defaultModel}
+                  />
+                </SettingRow>
+                {enabled && defaultModel === null ? (
+                  <RowAlert variant="warning">
+                    {t`Choose a default model to continue using Personal AI, or switch back to your organization’s default.`}
+                  </RowAlert>
+                ) : null}
+              </FieldGroup>
+            </div>
+          ) : null}
         </SettingsGroup>
       )}
     </>

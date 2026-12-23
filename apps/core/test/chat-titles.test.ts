@@ -196,10 +196,11 @@ describe("a new chat's title", () => {
     titlesAnswer(provider, says("Supplier contract changes"));
     await adminCommands().setAiAccess("personal", true);
     try {
-      await ann.api.personalAi.save(
-        { provider: "anthropic", key: personal, model, enabled: true },
-        null
-      );
+      await ann.api.personalAi.add({ provider: "anthropic", key: personal });
+      await ann.api.personalAi.setChoice({
+        enabled: true,
+        defaultModel: model,
+      });
       const list = await followList(ann);
       const question = "What changed in the supplier contract?";
 
@@ -647,7 +648,14 @@ describe("a new chat's title", () => {
     );
     try {
       await admin.aiProviders.setSmallModel("openai/gpt-6-luna");
-      await admin.aiProviders.remove("openai");
+      const listed = await admin.aiProviders.list();
+      const openaiKey = listed.providers.find(
+        (each) => each.provider === "openai"
+      )?.id;
+      if (openaiKey === undefined) {
+        throw new Error("Expected openai key");
+      }
+      await admin.aiProviders.remove(openaiKey);
       const removed = await titleModel(ann, provider, "Who keeps the keys?");
       const { small: listedRemoved } = await admin.aiProviders.list();
       // A model the provider retired since it was chosen: gone from its catalog.

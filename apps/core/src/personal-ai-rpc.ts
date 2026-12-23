@@ -1,40 +1,60 @@
-import {
-  aiProviderErrors,
-  organizationProviderIds,
+import { aiKeyIdSchema, aiProviderErrors } from "@grasp-os/shared/ai-providers";
+import type {
+  AiProviderAdd,
+  AiProviderAdded,
+  AiProviderListed,
+  AiProviderScope,
+  AiProviderTest,
+  AiProviderUpdate,
 } from "@grasp-os/shared/ai-providers";
-import {
-  personalAiProviderKeySaveSchema,
-  personalAiRevisionSchema,
-  personalAiUpdateSchema,
-} from "@grasp-os/shared/personal-ai";
+import { personalAiChoiceSchema } from "@grasp-os/shared/personal-ai";
 import type {
   PersonalAiApi,
+  PersonalAiChoice,
   PersonalAiListing,
-  PersonalAiProviderKey,
-  PersonalAiProviderKeySave,
-  PersonalAiUpdate,
 } from "@grasp-os/shared/personal-ai";
 import { roleErrors } from "@grasp-os/shared/roles";
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { personalAiAllowed } from "./ai-model-choice.ts";
-import { providerKeyRefusal } from "./ai-providers.ts";
-import { drainConnectOutboxSoon } from "./audit-drains.ts";
+import {
+  checkAndSaveAiProviderKey,
+  listedAiProviderKey,
+  offeredAiProviders,
+  providerKeyRefusal,
+  removeSavedAiProviderKey,
+  runAiProviderKeyTest,
+  startingModelFor,
+  updateAiProviderKeyMetadata,
+} from "./ai-providers.ts";
+import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { memberMayAct } from "./auth/membership-sql.ts";
-import { catalogModelsOf } from "./model-catalog.ts";
-import { personalModelOf } from "./personal-ai.ts";
+import { personalAiSettings } from "./db/core/schema.ts";
+import {
+  findPersonalKeyForModel,
+  personalCatalogModelsOf,
+  readPersonalAiSettings,
+} from "./personal-ai.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 
-// A personal credential can send a member's chat to another provider.
+// A personal credential can send a member's private web chats to their own
+// AI providers. Uses the exact same check/save/update/test/remove machinery
+// as organization providers, scoped strictly to the signed-in session owner.
 // - Take the owner only from the session. Recheck actual membership and
 //   staff's setting even on an already authenticated connection.
-// - Never trust a model to select a different provider. Connect checks
-//   custom endpoints and binds every change to this owner and revision.
+// - Pausing Personal AI and deleting keys remain available after staff
+//   revokes access so a member is never locked out of chat.
 // - Never answer or log parse issues or provider failures containing input.
-//   Connect returns only masks and audits changes with the write.
+
+const personalScope = (userId: string): AiProviderScope => ({
+  scope: "personal",
+  userId,
+});
+
+const personalActor = (userId: string) => ({ type: "person" as const, userId });
 
 const accessFor = async (env: Env, userId: string): Promise<boolean> => {
   const row = await drizzle(env.DB).get<{ member: number; allowed: number }>(
@@ -46,16 +66,70 @@ const accessFor = async (env: Env, userId: string): Promise<boolean> => {
   return row.allowed === 1;
 };
 
-const changed = <T>(env: Env, saved: T | null): T => {
-  if (saved === null || saved === false) {
-    throw aiProviderErrors.create("ai_provider.failed");
+const requirePersonalAccess = async (
+  env: Env,
+  userId: string
+): Promise<void> => {
+  if (!(await accessFor(env, userId))) {
+    throw roleErrors.create("role.forbidden");
   }
-  drainConnectOutboxSoon(env);
-  return saved;
 };
 
 const refused = (error: unknown): never => {
   throw providerKeyRefusal(error);
+};
+
+/** Writes a member's Personal AI toggle and default model, audited in the same batch. */
+const writePersonalSettings = async (
+  env: Env,
+  userId: string,
+  next: { enabled: boolean; defaultModel: string | null },
+  options?: { allowRevoked?: boolean }
+): Promise<void> => {
+  const now = Date.now();
+  const db = drizzle(env.DB);
+  const authorized =
+    options?.allowRevoked === true
+      ? memberMayAct(userId)
+      : and(memberMayAct(userId), personalAiAllowed);
+  const whileAllowed = db
+    .select({
+      userId: sql<string>`${userId}`.as("user_id"),
+      enabled: sql<boolean>`${Number(next.enabled)}`.as("enabled"),
+      defaultModel: sql<string | null>`${next.defaultModel}`.as(
+        "default_model"
+      ),
+      updatedAt: sql<Date>`${now}`.as("updated_at"),
+    })
+    .from(sql`(SELECT 1)`)
+    .where(authorized);
+  const [written] = await auditedBatch(env, db, [
+    db
+      .insert(personalAiSettings)
+      .select(whileAllowed)
+      .onConflictDoUpdate({
+        target: personalAiSettings.userId,
+        set: {
+          enabled: next.enabled,
+          defaultModel: next.defaultModel,
+          updatedAt: new Date(now),
+        },
+        setWhere: sql`${personalAiSettings.enabled} IS NOT ${Number(next.enabled)} OR ${personalAiSettings.defaultModel} IS NOT ${next.defaultModel}`,
+      }),
+    outboxedIfChanged(db, {
+      actor: personalActor(userId),
+      action: "personal_ai.updated",
+      target: { type: "person", id: userId },
+    }),
+  ]);
+  if (written.meta.changes === 0) {
+    const still = await db.get<{ allowed: number }>(
+      sql`SELECT ${authorized} AS allowed`
+    );
+    if (still.allowed !== 1) {
+      throw roleErrors.create("role.forbidden");
+    }
+  }
 };
 
 export class PersonalAiRpc extends CoreRpcTarget implements PersonalAiApi {
@@ -68,98 +142,183 @@ export class PersonalAiRpc extends CoreRpcTarget implements PersonalAiApi {
     this.#check = check;
   }
 
-  async get(): Promise<PersonalAiListing> {
+  async list(): Promise<PersonalAiListing> {
     return await withPerson(this.#check, async ({ userId }) => {
-      const access = await accessFor(this.#env, userId);
-      const key =
-        await this.#env.CONNECT.personalAiProviderKey(userId).catch(refused);
+      const [access, keys, settings] = await Promise.all([
+        accessFor(this.#env, userId),
+        this.#env.CONNECT.aiProviderKeys(personalScope(userId)).catch(refused),
+        readPersonalAiSettings(this.#env, userId),
+      ]);
+      const validDefault =
+        settings.defaultModel !== null &&
+        findPersonalKeyForModel(keys, settings.defaultModel) !== undefined
+          ? settings.defaultModel
+          : null;
       return {
         access,
-        key,
-        available: organizationProviderIds.map((provider) => ({
-          provider,
-          models: catalogModelsOf(provider).filter(({ model }) =>
-            personalModelOf(provider, model)
-          ),
-        })),
+        enabled: settings.enabled,
+        defaultModel: validDefault,
+        providers: keys.map((key) =>
+          listedAiProviderKey(key, [], personalCatalogModelsOf)
+        ),
+        offered: access ? offeredAiProviders(personalCatalogModelsOf) : [],
       };
     });
   }
 
-  async save(
-    request: PersonalAiProviderKeySave,
-    revision: string | null
-  ): Promise<PersonalAiProviderKey> {
+  async add(request: AiProviderAdd): Promise<AiProviderAdded> {
     return await withPerson(this.#check, async ({ userId }) => {
-      if (!(await accessFor(this.#env, userId))) {
-        throw roleErrors.create("role.forbidden");
+      await requirePersonalAccess(this.#env, userId);
+      const { saved, checked } = await checkAndSaveAiProviderKey(
+        this.#env,
+        personalScope(userId),
+        personalActor(userId),
+        request,
+        async () => {
+          await requirePersonalAccess(this.#env, userId);
+        }
+      );
+      const listed = listedAiProviderKey(saved, [], personalCatalogModelsOf);
+      const starting = startingModelFor(listed);
+      let addedModel = null;
+      if (starting !== null) {
+        const existing = await drizzle(this.#env.DB)
+          .select({
+            enabled: personalAiSettings.enabled,
+            defaultModel: personalAiSettings.defaultModel,
+          })
+          .from(personalAiSettings)
+          .where(eq(personalAiSettings.userId, userId))
+          .get();
+        const keys = await this.#env.CONNECT.aiProviderKeys(
+          personalScope(userId)
+        ).catch(refused);
+        const currentDefaultValid =
+          existing?.defaultModel !== null &&
+          existing?.defaultModel !== undefined &&
+          findPersonalKeyForModel(keys, existing.defaultModel) !== undefined;
+        if (!currentDefaultValid) {
+          await writePersonalSettings(this.#env, userId, {
+            // First personal key turns Personal AI on; an explicitly paused user stays paused.
+            enabled: existing === undefined ? true : existing.enabled,
+            defaultModel: starting.model,
+          });
+          addedModel = starting;
+        }
       }
-      const input = personalAiProviderKeySaveSchema.safeParse(request);
-      const previous = personalAiRevisionSchema.nullable().safeParse(revision);
-      if (!input.success || !previous.success) {
-        throw aiProviderErrors.create("ai_provider.invalid");
-      }
-      if (!personalModelOf(input.data.provider, input.data.model)) {
-        throw aiProviderErrors.create("ai_provider.model_unavailable");
-      }
-      const saved = await this.#env.CONNECT.savePersonalAiProviderKey(
-        input.data,
-        userId,
-        previous.data
-      ).catch(refused);
-      return changed(this.#env, saved);
+      return { ...listed, addedModel, checked };
     });
   }
 
-  async update(request: PersonalAiUpdate): Promise<PersonalAiProviderKey> {
+  async update(request: AiProviderUpdate): Promise<AiProviderListed> {
     return await withPerson(this.#check, async ({ userId }) => {
-      const access = await accessFor(this.#env, userId);
-      const input = personalAiUpdateSchema.safeParse(request);
-      if (!input.success) {
-        throw aiProviderErrors.create("ai_provider.invalid");
-      }
-      const { revision, model, enabled, maxOutputTokens } = input.data;
-      const key =
-        await this.#env.CONNECT.personalAiProviderKey(userId).catch(refused);
-      if (key?.revision !== revision) {
-        throw aiProviderErrors.create("ai_provider.failed");
-      }
-      // Pausing stays possible after revocation or a model leaving the
-      // catalog, but only on its own: setting or clearing the limit is not.
-      const pausing =
-        key.enabled &&
-        !enabled &&
-        key.model === model &&
-        maxOutputTokens === undefined;
-      if (!access && !pausing) {
-        throw roleErrors.create("role.forbidden");
-      }
-      if (!pausing && !personalModelOf(key.provider, model)) {
-        throw aiProviderErrors.create("ai_provider.model_unavailable");
-      }
-      const saved = await this.#env.CONNECT.updatePersonalAiProviderKey(
-        userId,
-        revision,
-        model,
-        enabled,
-        maxOutputTokens
-      ).catch(refused);
-      return changed(this.#env, saved);
+      await requirePersonalAccess(this.#env, userId);
+      const saved = await updateAiProviderKeyMetadata(
+        this.#env,
+        personalScope(userId),
+        personalActor(userId),
+        request
+      );
+      return listedAiProviderKey(saved, [], personalCatalogModelsOf);
     });
   }
 
-  async remove(revision: string): Promise<void> {
+  async test(keyId: string, model?: string): Promise<AiProviderTest> {
+    return await withPerson(this.#check, async ({ userId }) => {
+      await requirePersonalAccess(this.#env, userId);
+      const parsedId = aiKeyIdSchema.safeParse(keyId);
+      if (
+        !parsedId.success ||
+        (model !== undefined && typeof model !== "string")
+      ) {
+        throw aiProviderErrors.create("ai_provider.invalid");
+      }
+      const keys = await this.#env.CONNECT.aiProviderKeys(
+        personalScope(userId)
+      ).catch(refused);
+      const connected = keys.find((each) => each.id === parsedId.data);
+      if (connected === undefined) {
+        throw aiProviderErrors.create("ai_provider.not_connected");
+      }
+      return await runAiProviderKeyTest(
+        this.#env,
+        { credential: "personal", userId, keyId: connected.id },
+        connected,
+        personalActor(userId),
+        model
+      );
+    });
+  }
+
+  async remove(keyId: string, revision?: string): Promise<void> {
     await withPerson(this.#check, async ({ userId }) => {
+      // Removal stays allowed even when staff disabled Personal AI.
       await accessFor(this.#env, userId);
-      const previous = personalAiRevisionSchema.safeParse(revision);
-      if (!previous.success) {
+      await removeSavedAiProviderKey(
+        this.#env,
+        personalScope(userId),
+        personalActor(userId),
+        keyId,
+        revision
+      );
+      const [keys, settings] = await Promise.all([
+        this.#env.CONNECT.aiProviderKeys(personalScope(userId)).catch(refused),
+        readPersonalAiSettings(this.#env, userId),
+      ]);
+      const validDefault =
+        settings.defaultModel !== null &&
+        findPersonalKeyForModel(keys, settings.defaultModel) !== undefined
+          ? settings.defaultModel
+          : null;
+      const nextEnabled = keys.length === 0 ? false : settings.enabled;
+      if (
+        nextEnabled !== settings.enabled ||
+        validDefault !== settings.defaultModel
+      ) {
+        await writePersonalSettings(
+          this.#env,
+          userId,
+          { enabled: nextEnabled, defaultModel: validDefault },
+          { allowRevoked: true }
+        );
+      }
+    });
+  }
+
+  async setChoice(choice: PersonalAiChoice): Promise<void> {
+    await withPerson(this.#check, async ({ userId }) => {
+      const access = await accessFor(this.#env, userId);
+      const parsed = personalAiChoiceSchema.safeParse(choice);
+      if (!parsed.success) {
         throw aiProviderErrors.create("ai_provider.invalid");
       }
-      const removed = await this.#env.CONNECT.removePersonalAiProviderKey(
+      const { enabled, defaultModel } = parsed.data;
+      const current = await readPersonalAiSettings(this.#env, userId);
+      // Pausing stays possible after revocation or a model leaving the catalog.
+      const pausingOnly =
+        current.enabled &&
+        !enabled &&
+        (defaultModel === current.defaultModel || defaultModel === null);
+      if (!access && !pausingOnly) {
+        throw roleErrors.create("role.forbidden");
+      }
+      if (enabled && defaultModel === null) {
+        throw aiProviderErrors.create("ai_provider.model_unavailable");
+      }
+      if (!pausingOnly && defaultModel !== null) {
+        const keys = await this.#env.CONNECT.aiProviderKeys(
+          personalScope(userId)
+        ).catch(refused);
+        if (findPersonalKeyForModel(keys, defaultModel) === undefined) {
+          throw aiProviderErrors.create("ai_provider.model_unavailable");
+        }
+      }
+      await writePersonalSettings(
+        this.#env,
         userId,
-        previous.data
-      ).catch(refused);
-      changed(this.#env, removed);
+        { enabled, defaultModel },
+        { allowRevoked: pausingOnly }
+      );
     });
   }
 }

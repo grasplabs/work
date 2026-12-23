@@ -47,9 +47,9 @@ const recordedCall = (call: TargetCall): TargetCall => {
     return { ...call, args: call.args.slice(0, 2) };
   }
   if (
-    (call.method === "add" &&
-      call.target.constructor.name === "AiProvidersRpc") ||
-    (call.method === "save" && call.target.constructor.name === "PersonalAiRpc")
+    call.method === "add" &&
+    (call.target.constructor.name === "AiProvidersRpc" ||
+      call.target.constructor.name === "PersonalAiRpc")
   ) {
     const [request] = call.args;
     const provider =

@@ -9,8 +9,11 @@
  * got. Core, connect, the ledger and the audit log are real; only the
  * provider is faked.
  */
-import { aiProviderIdSchema } from "@grasp-os/shared/ai-providers";
-import type { AiProviderId, AiSource } from "@grasp-os/shared/ai-providers";
+import {
+  aiProviderIdSchema,
+  parseCompatibleModelRef,
+} from "@grasp-os/shared/ai-providers";
+import type { AiSource } from "@grasp-os/shared/ai-providers";
 import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -237,22 +240,41 @@ export const chooseOwnAi = async (): Promise<void> => {
 export const connectModels = async (
   key: string,
   models: readonly string[]
-): Promise<void> => {
-  const providers = new Set<AiProviderId>(
+): Promise<string[]> => {
+  const providers = new Set(
     models.map((model) =>
       aiProviderIdSchema.parse(model.slice(0, model.indexOf("/")))
     )
   );
+  const resolved: string[] = [...models];
   for (const provider of providers) {
+    if (provider === "elevenlabs") {
+      continue;
+    }
     // oxlint-disable-next-line no-await-in-loop -- one key at a time, as an admin adds them
-    await env.CONNECT.saveAiProviderKey(
+    const saved = await env.CONNECT.saveAiProviderKey(
+      { scope: "organization" },
       provider === "openai-compatible"
-        ? { provider, key, baseUrl: compatibleBaseUrl }
+        ? { provider, label: "Acme LLM", key, baseUrl: compatibleBaseUrl }
         : { provider, key },
       keyChanger
     );
+    if (provider === "openai-compatible") {
+      for (let i = 0; i < resolved.length; i += 1) {
+        const entry = resolved[i];
+        if (
+          entry !== undefined &&
+          entry.startsWith("openai-compatible/") &&
+          parseCompatibleModelRef(entry) === undefined
+        ) {
+          resolved[i] =
+            `openai-compatible/${saved.id}/${entry.slice("openai-compatible/".length)}`;
+        }
+      }
+    }
   }
-  await chooseModels(models);
+  await chooseModels(resolved);
+  return resolved;
 };
 
 /**
@@ -455,7 +477,7 @@ export const answeringProvider = async (
     // oxlint-disable-next-line no-await-in-loop -- as above
     await left.body?.cancel();
   }
-  await connectModels(key, models);
+  const resolvedModels = await connectModels(key, models);
   const requests: SentRequest[] = [];
   const analysisReplies: ProviderReply[] = [];
   const analyses: SentRequest[] = [];
@@ -611,7 +633,7 @@ export const answeringProvider = async (
   }
   latest = {
     key,
-    models,
+    models: resolvedModels,
     requests,
     analysisReplies,
     analyses,

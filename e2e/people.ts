@@ -720,16 +720,22 @@ export const signInCast = async (): Promise<Cast> => {
   try {
     // The stack's AI providers and models (e2e/stack.ts), as an admin
     // connects them in Settings: every page that offers a model reads them.
-    await api.aiProviders.add({ provider: "mistral", key: e2eModelKey });
-    await api.aiProviders.add({ provider: "anthropic", key: e2eModelKey });
+    const mistral = await api.aiProviders.add({
+      provider: "mistral",
+      key: e2eModelKey,
+    });
+    const anthropic = await api.aiProviders.add({
+      provider: "anthropic",
+      key: e2eModelKey,
+    });
     await api.aiProviders.setModels({
       defaultModel: e2eModel,
       fallbacks: [e2eThinkingModel],
     });
     // Each provider asked once, as an admin tests it: its request must
     // reach the stack's fake providers, never the provider itself.
-    await api.aiProviders.test("mistral", e2eModel);
-    await api.aiProviders.test("anthropic", e2eThinkingModel);
+    await api.aiProviders.test(mistral.id, e2eModel);
+    await api.aiProviders.test(anthropic.id, e2eThinkingModel);
     await expectModelRequestsHere(["api.mistral.ai", "api.anthropic.com"]);
   } finally {
     core[Symbol.dispose]();

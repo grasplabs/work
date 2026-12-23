@@ -7,6 +7,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { recordEvents } from "./audit.ts";
 import {
+  aiProviderKeys,
   brainListedPlaces,
   brainListings,
   callChanges,
@@ -20,7 +21,6 @@ import {
   idempotentCalls,
   oauthFlows,
   pendingActions,
-  personalAiProviderKeys,
 } from "./db/schema.ts";
 import { eraseIndexOf } from "./declared-syncs.ts";
 import { mayHoldIndex } from "./events.ts";
@@ -111,8 +111,13 @@ export const beginErasure = async (
       .values({ userId: ownerUserId, beganAt: new Date() })
       .onConflictDoNothing(),
     db
-      .delete(personalAiProviderKeys)
-      .where(eq(personalAiProviderKeys.userId, ownerUserId)),
+      .delete(aiProviderKeys)
+      .where(
+        and(
+          eq(aiProviderKeys.scope, "personal"),
+          eq(aiProviderKeys.ownerUserId, ownerUserId)
+        )
+      ),
   ]);
 };
 

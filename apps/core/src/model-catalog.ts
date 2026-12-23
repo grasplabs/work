@@ -11,8 +11,8 @@ import { OPENAI_MODELS } from "@earendil-works/pi-ai/providers/openai.models";
 import { OPENROUTER_MODELS } from "@earendil-works/pi-ai/providers/openrouter.models";
 import {
   aiProviders,
-  compatibleModelNamePattern,
   geminiModelIds,
+  parseCompatibleModelRef,
 } from "@grasp-os/shared/ai-providers";
 import type {
   AiProviderId,
@@ -69,11 +69,10 @@ const compatibleModel = (name: string): Model<"openai-completions"> => ({
   maxTokens: 8192,
 });
 
-/** The most characters a custom endpoint's model name may have. */
-const compatibleNameMaxLength = 128;
-
 export interface ModelRef {
   provider: Provider;
+  /** For an OpenAI-compatible endpoint, its stable key UUID. */
+  endpointId?: string;
   id: string;
   /** pi's descriptor, which points at the provider's own endpoint. */
   catalog: Model<Api>;
@@ -81,9 +80,9 @@ export interface ModelRef {
 
 /**
  * A model as the gateway names it: `<provider>/<model>`, such as
- * `anthropic/claude-sonnet-5` or `openrouter/openai/gpt-5`. Only models in
- * pi's catalog, or an organization's OpenAI-compatible endpoint's, which
- * it names itself.
+ * `anthropic/claude-sonnet-5` or `openrouter/openai/gpt-5`, or for an
+ * OpenAI-compatible endpoint `openai-compatible/<endpointId>/<model>`.
+ * Only models in pi's catalog, or a connected custom endpoint's.
  */
 export const parseModelRef = (ref: string): ModelRef | undefined => {
   const slash = ref.indexOf("/");
@@ -93,10 +92,15 @@ export const parseModelRef = (ref: string): ModelRef | undefined => {
     return undefined;
   }
   if (provider === "openai-compatible") {
-    return id.length <= compatibleNameMaxLength &&
-      compatibleModelNamePattern.test(id)
-      ? { provider, id, catalog: compatibleModel(id) }
-      : undefined;
+    const parsed = parseCompatibleModelRef(ref);
+    return parsed === undefined
+      ? undefined
+      : {
+          provider,
+          endpointId: parsed.endpointId,
+          id: parsed.modelName,
+          catalog: compatibleModel(parsed.modelName),
+        };
   }
   if (!isCatalogProvider(provider)) {
     return undefined;

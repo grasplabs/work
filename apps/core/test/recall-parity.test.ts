@@ -54,17 +54,23 @@ const chatOn = async (payer: Payer, ...replies: ProviderReply[]) => {
     models: [model],
     platformKeys: [key, platformAnthropicKey, platformOpenAiKey],
   });
-  const saveOwn = async (replaces: string | null, ownKey = key) => {
-    const { revision } = await person.api.personalAi.save(
-      { provider: "openai", model: ownModel, key: ownKey, enabled: true },
-      replaces
-    );
-    return revision;
+  const saveOwn = async (ownKey = key) => {
+    const saved = await person.api.personalAi.add({
+      provider: "openai",
+      key: ownKey,
+    });
+    await person.api.personalAi.setChoice({
+      enabled: true,
+      defaultModel: ownModel,
+    });
+    return saved;
   };
+  let keyId = "";
   let revision = "";
   if (payer === "personal") {
     await adminCommands().setAiAccess("personal", true);
-    revision = await saveOwn(null);
+    const saved = await saveOwn();
+    ({ id: keyId, revision } = saved);
   }
   if (payer === "platform") {
     await setAiSource("grasp");
@@ -79,6 +85,7 @@ const chatOn = async (payer: Payer, ...replies: ProviderReply[]) => {
   return {
     chat,
     key,
+    keyId,
     person,
     provider,
     revision,
@@ -195,8 +202,17 @@ describe(
     // Without the admission of its asker, as its Workspace asks again for a
     // turn a restart cut off before pi had its question.
     it("decides on the key a turn began on after a restart, and on none once that key is replaced", async () => {
-      const { chat, key, person, provider, revision, saveOwn, stub, ask } =
-        await chatOn("personal", says("Should I find it?"), says("Here."));
+      const {
+        chat,
+        key,
+        keyId,
+        person,
+        provider,
+        revision,
+        saveOwn,
+        stub,
+        ask,
+      } = await chatOn("personal", says("Should I find it?"), says("Here."));
       await ask("Hello");
       await restartObject(chatObjectOf(stub, chat.id));
       const again = async (turnId: string, text: string) =>
@@ -211,7 +227,12 @@ describe(
             via: "web",
             ownChat: true,
           },
-          modelKey: { credential: "personal", userId: person.userId, revision },
+          modelKey: {
+            credential: "personal",
+            userId: person.userId,
+            keyId,
+            revision,
+          },
           question: { text, model: ownModel, files: [] },
           shared: false,
           personal: true,
@@ -226,7 +247,7 @@ describe(
         history: JSON.stringify(decided?.body).includes("Should I find it?"),
       }).toStrictEqual({ key: `Bearer ${key}`, history: true });
 
-      await saveOwn(revision, `test-personal-${crypto.randomUUID()}`);
+      await saveOwn(`test-personal-${crypto.randomUUID()}`);
       await expect(
         outcome(again("turn-replaced", "My private plan?"))
       ).resolves.toBe("model.personal_unavailable");

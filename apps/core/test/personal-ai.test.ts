@@ -1,10 +1,16 @@
+import {
+  compatibleModelRef,
+  featuredModels,
+} from "@grasp-os/shared/ai-providers";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { adminCommands } from "./admin-command.ts";
-import { compatibleHost } from "./ai-providers-fake.ts";
+import { aiProvidersControlUrl, compatibleHost } from "./ai-providers-fake.ts";
+import type { PlannedReply } from "./ai-providers-fake.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
+import { streamText } from "./provider-streams.ts";
 import {
   openRpc,
   outcome,
@@ -12,137 +18,187 @@ import {
   signedInApi,
   staffPerson,
 } from "./sign-in.ts";
+import { testBinding } from "./test-env.ts";
 
 // A personal choice must belong only to the current member. Test changes
 // from other accounts and old tabs through /rpc, including after revocation.
 const idp = mockIdp();
 
-const selection = () =>
+const openaiKey = () =>
   ({
     provider: "openai",
     key: `test-personal-${crypto.randomUUID()}`,
-    model: "openai/gpt-5.4",
-    enabled: true,
   }) as const;
+
+const isFetcher = (value: unknown): value is Fetcher =>
+  typeof value === "object" && value !== null && "fetch" in value;
+
+const plan = async (key: string, replies: PlannedReply[]): Promise<void> => {
+  const fetcher = testBinding("CONNECT_PROVIDERS");
+  if (!isFetcher(fetcher)) {
+    throw new TypeError("Expected CONNECT_PROVIDERS fetcher");
+  }
+  const response = await fetcher.fetch(aiProvidersControlUrl, {
+    method: "POST",
+    body: JSON.stringify({ key, replies }),
+  });
+  await response.body?.cancel();
+};
 
 describe("personal AI", { timeout: 60_000 }, () => {
   it("checks access on an open connection and leaves the owner able to remove a key", async () => {
     const { api } = await signedInApi(idp, "user");
-    const request = selection();
+    const request = openaiKey();
     const commands = adminCommands();
     await commands.setAiAccess("personal", false);
-    await expect(outcome(api.personalAi.save(request, null))).resolves.toBe(
+    await expect(outcome(api.personalAi.add(request))).resolves.toBe(
       "role.forbidden"
     );
     await commands.setAiAccess("personal", true);
-    const saved = await api.personalAi.save(request, null);
+    const saved = await api.personalAi.add(request);
+    await api.personalAi.setChoice({
+      enabled: true,
+      defaultModel: "openai/gpt-5.4",
+    });
     await commands.setAiAccess("personal", false);
-    await expect(api.personalAi.get()).resolves.toMatchObject({
+    await expect(api.personalAi.list()).resolves.toMatchObject({
       access: false,
-      key: saved,
+      enabled: true,
+      defaultModel: "openai/gpt-5.4",
+      providers: [expect.objectContaining({ id: saved.id, mask: saved.mask })],
     });
     await expect(
       outcome(
-        api.personalAi.update({
-          revision: saved.revision,
-          model: saved.model,
+        api.personalAi.setChoice({
           enabled: true,
+          defaultModel: "openai/gpt-5.4",
         })
       )
     ).resolves.toBe("role.forbidden");
-    await expect(
-      outcome(api.personalAi.save(selection(), saved.revision))
-    ).resolves.toBe("role.forbidden");
-    await api.personalAi.remove(saved.revision);
-    await expect(api.personalAi.get()).resolves.toMatchObject({ key: null });
+    await expect(outcome(api.personalAi.add(openaiKey()))).resolves.toBe(
+      "role.forbidden"
+    );
+    await api.personalAi.remove(saved.id, saved.revision);
+    await expect(api.personalAi.list()).resolves.toMatchObject({
+      providers: [],
+      enabled: false,
+      defaultModel: null,
+    });
   });
 
   it("keeps a revoked personal choice visible until its owner explicitly pauses it", async () => {
     const commands = adminCommands();
     await commands.setAiAccess("personal", true);
     const { api } = await signedInApi(idp, "user");
-    const saved = await api.personalAi.save(selection(), null);
+    await api.personalAi.add(openaiKey());
+    await api.personalAi.setChoice({
+      enabled: true,
+      defaultModel: "openai/gpt-5.4",
+    });
     await commands.setAiAccess("personal", false);
     await expect(api.chats.offered()).resolves.toMatchObject({
       personalAvailable: true,
       personalUnavailable: true,
       models: [],
     });
-    const pause = {
-      model: saved.model,
-      revision: saved.revision,
-      enabled: false,
-    };
     await expect(
-      outcome(api.personalAi.update({ ...pause, model: "openai/gpt-5.4-mini" }))
+      outcome(
+        api.personalAi.setChoice({
+          enabled: false,
+          defaultModel: "openai/gpt-5.4-mini",
+        })
+      )
     ).resolves.toBe("role.forbidden");
-    const paused = await api.personalAi.update(pause);
-    expect(paused).toMatchObject({ model: saved.model, enabled: false });
+    await api.personalAi.setChoice({
+      enabled: false,
+      defaultModel: "openai/gpt-5.4",
+    });
+    await expect(api.personalAi.list()).resolves.toMatchObject({
+      enabled: false,
+      defaultModel: "openai/gpt-5.4",
+    });
     const offered = await api.chats.offered();
     expect(offered.personalUnavailable).toBeUndefined();
     await expect(
       outcome(
-        api.personalAi.update({
-          ...pause,
-          revision: paused.revision,
+        api.personalAi.setChoice({
           enabled: true,
+          defaultModel: "openai/gpt-5.4",
         })
       )
     ).resolves.toBe("role.forbidden");
   });
 
-  it("lets the owner of a revoked key pause it but neither set nor clear its answer limit with that", async () => {
+  it("lets the owner of a revoked custom endpoint pause Personal AI but not edit its settings", async () => {
     const commands = adminCommands();
     await commands.setAiAccess("personal", true);
     const { api } = await signedInApi(idp, "user");
-    const saved = await api.personalAi.save(
-      {
-        provider: "openai-compatible",
-        baseUrl: `https://${compatibleHost}/v1`,
-        key: `test-personal-${crypto.randomUUID()}`,
-        model: "openai-compatible/auto",
-        enabled: true,
-        maxOutputTokens: 4096,
-      },
-      null
-    );
+    const saved = await api.personalAi.add({
+      provider: "openai-compatible",
+      label: "Private Router",
+      baseUrl: `https://${compatibleHost}/v1`,
+      key: `test-personal-${crypto.randomUUID()}`,
+      maxOutputTokens: 4096,
+    });
+    const model = compatibleModelRef(saved.id, "auto");
+    await api.personalAi.setChoice({ enabled: true, defaultModel: model });
     await commands.setAiAccess("personal", false);
-    const { model, revision } = saved;
-    const pause = { model, revision, enabled: false };
-    const changes = [8192, 4096, null];
+    const changes = [8192, 4096, null] as const;
     const refused: string[] = [];
     for (const maxOutputTokens of changes) {
       refused.push(
         // oxlint-disable-next-line no-await-in-loop -- each against the same saved key
-        await outcome(api.personalAi.update({ ...pause, maxOutputTokens }))
+        await outcome(
+          api.personalAi.update({
+            id: saved.id,
+            revision: saved.revision,
+            label: "Private Router",
+            maxOutputTokens,
+          })
+        )
       );
     }
     expect(refused).toStrictEqual(changes.map(() => "role.forbidden"));
-    await expect(api.personalAi.get()).resolves.toMatchObject({ key: saved });
-    await expect(api.personalAi.update(pause)).resolves.toMatchObject({
+    await expect(api.personalAi.list()).resolves.toMatchObject({
+      enabled: true,
+      providers: [
+        expect.objectContaining({
+          id: saved.id,
+          maxOutputTokens: 4096,
+        }),
+      ],
+    });
+    await api.personalAi.setChoice({ enabled: false, defaultModel: model });
+    await expect(api.personalAi.list()).resolves.toMatchObject({
       enabled: false,
-      maxOutputTokens: 4096,
+      defaultModel: model,
     });
   });
 
-  it("never lets an admin use another person's revision or choose a different owner", async () => {
+  it("never lets an admin use another person's key ID or revision or choose a different owner", async () => {
     await adminCommands().setAiAccess("personal", true);
     const owner = await signedInApi(idp, "user");
     const { api } = await signedInApi(idp, "admin");
-    const saved = await owner.api.personalAi.save(selection(), null);
-    await expect(api.personalAi.get()).resolves.toMatchObject({ key: null });
-    const forged = { ...selection(), userId: owner.userId };
-    await expect(outcome(api.personalAi.save(forged, null))).resolves.toBe(
+    const saved = await owner.api.personalAi.add(openaiKey());
+    await expect(api.personalAi.list()).resolves.toMatchObject({
+      providers: [],
+    });
+    const forged = { ...openaiKey(), userId: owner.userId };
+    await expect(outcome(api.personalAi.add(forged))).resolves.toBe(
       "ai_provider.invalid"
     );
-    await expect(outcome(api.personalAi.remove(saved.revision))).resolves.toBe(
-      "ai_provider.failed"
-    );
+    await api.personalAi.remove(saved.id, saved.revision);
     await expect(
-      outcome(api.personalAi.save(selection(), saved.revision))
-    ).resolves.toBe("ai_provider.failed");
-    await expect(owner.api.personalAi.get()).resolves.toMatchObject({
-      key: saved,
+      outcome(
+        api.personalAi.update({
+          id: saved.id,
+          revision: saved.revision,
+          label: "Stolen",
+        })
+      )
+    ).resolves.toBe("ai_provider.key_changed");
+    await expect(owner.api.personalAi.list()).resolves.toMatchObject({
+      providers: [expect.objectContaining({ id: saved.id, mask: saved.mask })],
     });
   });
 
@@ -152,112 +208,212 @@ describe("personal AI", { timeout: 60_000 }, () => {
       await signedIn(idp, "grasp-staff", staffPerson())
     );
     const staff = core.authenticate();
-    await expect(outcome(staff.personalAi.get())).resolves.toBe(
+    await expect(outcome(staff.personalAi.list())).resolves.toBe(
       "role.forbidden"
     );
-    await expect(
-      outcome(staff.personalAi.save(selection(), null))
-    ).resolves.toBe("role.forbidden");
+    await expect(outcome(staff.personalAi.add(openaiKey()))).resolves.toBe(
+      "role.forbidden"
+    );
   });
 
   it("checks membership again after a member becomes a guest", async () => {
     await adminCommands().setAiAccess("personal", true);
     const { api, userId } = await signedInApi(idp, "user");
-    const saved = await api.personalAi.save(selection(), null);
+    const saved = await api.personalAi.add(openaiKey());
     await env.DB.prepare("UPDATE members SET role = 'guest' WHERE user_id = ?")
       .bind(userId)
       .run();
-    const denied = await outcome(api.personalAi.remove(saved.revision));
+    const denied = await outcome(
+      api.personalAi.remove(saved.id, saved.revision)
+    );
     expect(["role.forbidden", "auth.unauthenticated"]).toContain(denied);
     await expect(
-      env.CONNECT.personalAiProviderKey(userId)
-    ).resolves.toStrictEqual(saved);
+      env.CONNECT.aiProviderKeys({ scope: "personal", userId })
+    ).resolves.toMatchObject([
+      { id: saved.id, revision: saved.revision, mask: saved.mask },
+    ]);
   });
 
-  it("keeps a paused model with its key and rejects changes from a stale tab", async () => {
+  it("keeps a paused model with its key and rejects stale revisions on key mutations", async () => {
     await adminCommands().setAiAccess("personal", true);
     const { api, session } = await signedInApi(idp, "builder");
-    const request = selection();
-    const saved = await api.personalAi.save(request, null);
+    const request = openaiKey();
+    const saved = await api.personalAi.add(request);
     const model = "openai/gpt-5.4-mini";
-    const paused = await api.personalAi.update({
-      revision: saved.revision,
-      model,
-      enabled: false,
-    });
-    expect(paused).toMatchObject({ model, enabled: false, mask: saved.mask });
+    await api.personalAi.setChoice({ enabled: false, defaultModel: model });
     const { core } = await openRpc(session);
     const other = core.authenticate();
-    const { key, available, access } = await other.personalAi.get();
-    expect({ access, key }).toMatchObject({ access: true, key: paused });
+    const listed = await other.personalAi.list();
+    expect(listed).toMatchObject({
+      access: true,
+      enabled: false,
+      defaultModel: model,
+      providers: [expect.objectContaining({ id: saved.id, mask: saved.mask })],
+    });
     expect(
-      available
+      listed.offered
         .find(({ provider }) => provider === request.provider)
         ?.models.map((entry) => entry.model)
     ).toContain(model);
-    const stale = {
-      remove: await outcome(api.personalAi.remove(saved.revision)),
-      add: await outcome(api.personalAi.save(selection(), null)),
-      update: await outcome(
-        api.personalAi.update({
-          revision: saved.revision,
-          model,
-          enabled: true,
-        })
-      ),
-    };
-    expect(stale).toStrictEqual({
-      remove: "ai_provider.failed",
-      add: "ai_provider.failed",
-      update: "ai_provider.failed",
-    });
-    const active = await other.personalAi.update({
-      revision: paused.revision,
-      model,
+    const replaced = await other.personalAi.add(openaiKey());
+    await api.personalAi.remove(saved.id, saved.revision);
+    const staleUpdate = await outcome(
+      api.personalAi.update({
+        id: saved.id,
+        revision: saved.revision,
+        label: "Stale",
+      })
+    );
+    expect(staleUpdate).toBe("ai_provider.key_changed");
+    await other.personalAi.setChoice({ enabled: true, defaultModel: model });
+    await expect(api.personalAi.list()).resolves.toMatchObject({
       enabled: true,
-    });
-    await expect(api.personalAi.get()).resolves.toMatchObject({
-      key: { ...active, enabled: true, model, mask: saved.mask },
+      defaultModel: model,
+      providers: [
+        expect.objectContaining({ id: replaced.id, mask: replaced.mask }),
+      ],
     });
   });
 
-  it("accepts only models of the saved provider and checks custom endpoints in Connect", async () => {
+  it("accepts only models of connected providers and checks custom endpoints in Connect", async () => {
     await adminCommands().setAiAccess("personal", true);
     const { api } = await signedInApi(idp, "user");
-    const request = selection();
-    const model = "anthropic/claude-sonnet-4-5";
-    await expect(
-      outcome(api.personalAi.save({ ...request, model }, null))
-    ).resolves.toBe("ai_provider.model_unavailable");
+    const request = openaiKey();
     await expect(
       outcome(
-        api.personalAi.save({ ...request, model: "openai/missing" }, null)
-      )
-    ).resolves.toBe("ai_provider.model_unavailable");
-    await expect(
-      outcome(
-        api.personalAi.save(
-          {
-            ...request,
-            provider: "openai-compatible",
-            model: "openai-compatible/example",
-            baseUrl: "https://127.0.0.1/v1",
-          },
-          null
-        )
+        api.personalAi.add({
+          provider: "openai-compatible",
+          label: "Local",
+          key: request.key,
+          baseUrl: "https://127.0.0.1/v1",
+        })
       )
     ).resolves.toBe("ai_provider.endpoint_refused");
-    const saved = await api.personalAi.save(request, null);
+    const saved = await api.personalAi.add(request);
     await expect(
       outcome(
-        api.personalAi.update({
-          revision: saved.revision,
-          model,
+        api.personalAi.setChoice({
           enabled: true,
+          defaultModel: "anthropic/claude-sonnet-4-5",
         })
       )
     ).resolves.toBe("ai_provider.model_unavailable");
-    await expect(api.personalAi.get()).resolves.toMatchObject({ key: saved });
+    await expect(
+      outcome(
+        api.personalAi.setChoice({
+          enabled: true,
+          defaultModel: "openai/missing",
+        })
+      )
+    ).resolves.toBe("ai_provider.model_unavailable");
+    await expect(api.personalAi.list()).resolves.toMatchObject({
+      providers: [expect.objectContaining({ id: saved.id })],
+    });
+  });
+
+  it("connects multiple providers and custom endpoints, updates metadata without re-pasting, tests a key, and offers models of every connected provider", async () => {
+    await adminCommands().setAiAccess("personal", true);
+    const { api } = await signedInApi(idp, "user");
+    const anthropicSecret = `test-personal-${crypto.randomUUID()}`;
+    const openai = await api.personalAi.add(openaiKey());
+    const anthropic = await api.personalAi.add({
+      provider: "anthropic",
+      key: anthropicSecret,
+    });
+    const azure = await api.personalAi.add({
+      provider: "openai-compatible",
+      label: "Azure EU",
+      baseUrl: `https://${compatibleHost}/azure/v1`,
+      key: `test-personal-${crypto.randomUUID()}`,
+      maxOutputTokens: 8192,
+    });
+    const local = await api.personalAi.add({
+      provider: "openai-compatible",
+      label: "Local vLLM",
+      baseUrl: `https://${compatibleHost}/vllm/v1`,
+      key: `test-personal-${crypto.randomUUID()}`,
+    });
+
+    const azureModel = compatibleModelRef(azure.id, "gpt-eu");
+    const localModel = compatibleModelRef(local.id, "llama-3.3-70b");
+    await api.personalAi.setChoice({ enabled: true, defaultModel: azureModel });
+
+    const offered = await api.chats.offered();
+    expect(offered.models).toStrictEqual([
+      azureModel,
+      ...featuredModels.openai,
+      ...featuredModels.anthropic,
+    ]);
+
+    const updated = await api.personalAi.update({
+      id: azure.id,
+      revision: azure.revision,
+      label: "Azure West EU",
+      maxOutputTokens: null,
+    });
+    expect(updated).toMatchObject({
+      id: azure.id,
+      label: "Azure West EU",
+      mask: azure.mask,
+    });
+    expect(updated.maxOutputTokens).toBeUndefined();
+
+    await plan(anthropicSecret, [
+      {
+        sse: streamText("anthropic-messages", {
+          text: "OK",
+          inputTokens: 10,
+          outputTokens: 1,
+        }),
+      },
+    ]);
+    await expect(api.personalAi.test(anthropic.id)).resolves.toStrictEqual({
+      ok: true,
+      model: "anthropic/claude-haiku-5-5",
+    });
+
+    // Removing the local endpoint leaves Azure and the default choice untouched.
+    await api.personalAi.remove(local.id, local.revision);
+    const afterLocalRemove = await api.personalAi.list();
+    const unavailableLocal = await outcome(
+      api.personalAi.setChoice({ enabled: true, defaultModel: localModel })
+    );
+    // Removing Azure clears the default that depended on it, leaving other keys intact.
+    await api.personalAi.remove(azure.id, updated.revision);
+    const afterAzureRemove = await api.personalAi.list();
+
+    expect({
+      afterLocal: {
+        enabled: afterLocalRemove.enabled,
+        defaultModel: afterLocalRemove.defaultModel,
+        providers: afterLocalRemove.providers.map(({ id, label }) => ({
+          id,
+          label,
+        })),
+      },
+      unavailableLocal,
+      afterAzure: {
+        enabled: afterAzureRemove.enabled,
+        defaultModel: afterAzureRemove.defaultModel,
+        providerCount: afterAzureRemove.providers.length,
+      },
+    }).toStrictEqual({
+      afterLocal: {
+        enabled: true,
+        defaultModel: azureModel,
+        providers: [
+          { id: openai.id, label: "OpenAI" },
+          { id: anthropic.id, label: "Anthropic" },
+          { id: azure.id, label: "Azure West EU" },
+        ],
+      },
+      unavailableLocal: "ai_provider.model_unavailable",
+      afterAzure: {
+        enabled: true,
+        defaultModel: null,
+        providerCount: 2,
+      },
+    });
   });
 
   it("answers with a mask and audits changes without recording the key or its mask", async () => {
@@ -268,13 +424,13 @@ describe("personal AI", { timeout: 60_000 }, () => {
       vi.spyOn(console, "warn"),
       vi.spyOn(console, "error"),
     ];
-    const request = selection();
+    const request = openaiKey();
     try {
-      const saved = await api.personalAi.save(request, null);
-      const listing = await api.personalAi.get();
+      const saved = await api.personalAi.add(request);
+      const listing = await api.personalAi.list();
       expect(saved.mask).toBe(`…${request.key.slice(-4)}`);
       expect(JSON.stringify([saved, listing])).not.toContain(request.key);
-      await api.personalAi.remove(saved.revision);
+      await api.personalAi.remove(saved.id, saved.revision);
       const recorded = await allEvents();
       const events = recorded.filter(
         ({ actor, action }) =>
@@ -285,6 +441,8 @@ describe("personal AI", { timeout: 60_000 }, () => {
       expect(events.map(({ action }) => action).toSorted()).toStrictEqual([
         "personal_ai.added",
         "personal_ai.removed",
+        "personal_ai.updated",
+        "personal_ai.updated",
       ]);
       const output = JSON.stringify([
         events,

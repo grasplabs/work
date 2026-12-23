@@ -82,6 +82,9 @@ const settled = async (): Promise<void> => {
  * as `tested`; with `replaced`, the provider had a key before. What core
  * was asked, whether the step went on, and what it says.
  */
+const keyId = "00000000-0000-4000-8000-000000000001";
+const keyRev = "00000000-0000-4000-8000-000000000011";
+
 const pasted = async ({
   tested,
   replaced = false,
@@ -100,6 +103,8 @@ const pasted = async ({
         asked.push(["add", provider]);
         return await Promise.resolve({
           ...anthropic,
+          id: keyId,
+          revision: keyRev,
           mask: "…a3f2",
           baseUrl: null,
           // Core's: the two are one time only where the save created the key.
@@ -111,12 +116,12 @@ const pasted = async ({
           checked: true,
         });
       },
-      test: async (provider: string, tried?: string) => {
-        asked.push(["test", provider, tried]);
+      test: async (id: string, tried?: string) => {
+        asked.push(["test", id, tried]);
         return await Promise.resolve(tested);
       },
-      remove: async (provider: string, savedAt?: number) => {
-        asked.push(["remove", provider, savedAt]);
+      remove: async (id: string, revision?: string) => {
+        asked.push(["remove", id, revision]);
         await Promise.resolve();
       },
       setModels: async (chosen: unknown) => {
@@ -231,7 +236,7 @@ describe("a key pasted on the setup's AI step", () => {
     expect({ asked, ready }).toStrictEqual({
       asked: [
         ["add", "anthropic"],
-        ["test", "anthropic", model],
+        ["test", keyId, model],
         ["setModels", { defaultModel: model, fallbacks }],
         ["setSource", "own"],
       ],
@@ -249,8 +254,8 @@ describe("a key pasted on the setup's AI step", () => {
     }).toStrictEqual({
       asked: [
         ["add", "anthropic"],
-        ["test", "anthropic", model],
-        ["remove", "anthropic", 2],
+        ["test", keyId, model],
+        ["remove", keyId, keyRev],
       ],
       ready: 0,
       said: true,
@@ -270,7 +275,7 @@ describe("a key pasted on the setup's AI step", () => {
     }).toStrictEqual({
       asked: [
         ["add", "anthropic"],
-        ["test", "anthropic", model],
+        ["test", keyId, model],
       ],
       ready: 0,
       said: true,

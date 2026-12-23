@@ -1,4 +1,3 @@
-import { organizationProviderIds } from "@grasp-os/shared/ai-providers";
 import {
   aiStatusReportPath,
   aiStatusReportPurpose,
@@ -174,9 +173,15 @@ const organizationOf = async () => {
 
 describe("the organization's AI, for the admin", () => {
   it("answers none before a provider is connected, then each connected one, its default's first, with how its real calls last fared, and never a key", async () => {
-    for (const provider of organizationProviderIds) {
+    for (const saved of await env.CONNECT.aiProviderKeys({
+      scope: "organization",
+    })) {
       // oxlint-disable-next-line no-await-in-loop -- one at a time
-      await env.CONNECT.removeAiProviderKey(provider, keyChanger);
+      await env.CONNECT.removeAiProviderKey(
+        { scope: "organization" },
+        saved.id,
+        keyChanger
+      );
     }
     const none = await organizationOf();
 
@@ -196,11 +201,18 @@ describe("the organization's AI, for the admin", () => {
       { models: ["mistral/mistral-large-latest"] }
     );
     const { api } = await signedInApi(idp, "admin");
+    const listed = await api.aiProviders.list();
+    const mistralKey = listed.providers.find(
+      ({ provider }) => provider === "mistral"
+    )?.id;
+    if (mistralKey === undefined) {
+      throw new Error("Expected mistral key");
+    }
     const before = Date.now();
-    await api.aiProviders.test("mistral");
+    await api.aiProviders.test(mistralKey);
     const working = await organizationOf();
     fail = true;
-    await api.aiProviders.test("mistral");
+    await api.aiProviders.test(mistralKey);
     const failing = await organizationOf();
     const text = await reportText();
 
@@ -257,7 +269,14 @@ describe("the organization's AI, for the admin", () => {
       { models: ["mistral/mistral-large-latest"] }
     );
     const { api } = await signedInApi(idp, "admin");
-    await api.aiProviders.test("mistral");
+    const listed = await api.aiProviders.list();
+    const mistralKey = listed.providers.find(
+      ({ provider }) => provider === "mistral"
+    )?.id;
+    if (mistralKey === undefined) {
+      throw new Error("Expected mistral key");
+    }
+    await api.aiProviders.test(mistralKey);
 
     const convertedCost = await convertedBefore(thisMonth);
     const spoken = (await said(thisMonth)) + (await said(thisMonth));

@@ -81,6 +81,8 @@ const providersWith = (fixed: boolean): AiProvidersListing => ({
   },
   providers: [
     {
+      id: "00000000-0000-4000-8000-000000000001",
+      revision: "00000000-0000-4000-8000-000000000011",
       provider: "openai",
       mask: "sk-…a3f2",
       baseUrl: null,

@@ -383,7 +383,7 @@ describe("a chat's turn", slow, () => {
         says("Both are in.")
       );
       const chatId = await startChat(ann.api.chats, "Build it.", {
-        model: used,
+        model: provider.models[0],
       });
       const tab = await openTab(ann.api.chats, chatId);
       await settled(tab);
