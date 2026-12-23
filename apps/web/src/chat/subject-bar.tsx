@@ -19,6 +19,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link as RouterLink } from "@tanstack/react-router";
 import type { ComponentProps, MouseEvent, ReactNode } from "react";
 
+import { TeammateAvatar } from "../teammates/teammate-avatar.tsx";
 import { showPageChat } from "./active-chat.ts";
 import type { NamedWork } from "./builds.tsx";
 import type { ChatBound, ChatScope } from "./chat-scope.ts";
@@ -104,7 +105,7 @@ const WorkedLink = ({
   );
 };
 
-/** What the chat is about: a label that stays, a link to it from anywhere else. */
+/** What the chat is about, or the teammate it is with: a label that stays, a link to it from anywhere else. */
 export const BoundBadge = ({
   bound,
   chatId,
@@ -112,6 +113,15 @@ export const BoundBadge = ({
   bound: ChatBound;
   chatId: string | undefined;
 }) => {
+  if (bound.kind === "teammate") {
+    return (
+      <Badge asChild size="sm" variant="secondary">
+        <RouterLink search={{ item: bound.id }} to="/teammates">
+          <TeammateAvatar look={bound.look} size="xs" /> {bound.name}
+        </RouterLink>
+      </Badge>
+    );
+  }
   const icon = marks[bound.kind];
   return bound.here || bound.kind === "agent" || bound.id === undefined ? (
     <Badge icon={icon} size="sm" variant="secondary">

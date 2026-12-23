@@ -18,7 +18,8 @@ import { tabOn } from "../test-core.ts";
 import { HomeDraftBody } from "./home-draft-body.tsx";
 
 // Teammates' drafts on Home, which may be many: core is asked for each
-// only once its card is near the view.
+// only once its card is near the view, and each leads to itself on its
+// teammate's own page.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -96,7 +97,7 @@ describe(HomeDraftBody, () => {
     vi.unstubAllGlobals();
   });
 
-  it("asks core for a draft once its card comes near the view", async () => {
+  it("leads to each draft's teammate, and asks core for a draft once its card comes near the view", async () => {
     vi.stubGlobal("IntersectionObserver", Watcher);
     const asked: string[] = [];
     const core = tabOn({
@@ -142,5 +143,17 @@ describe(HomeDraftBody, () => {
     await vi.waitFor(() => {
       expect(asked).toStrictEqual(["draft-2"]);
     });
+    // The way to each is there whether or not it was read.
+    expect(
+      [...document.querySelectorAll("a")].map((link) => [
+        link.textContent,
+        link.getAttribute("href"),
+      ])
+    ).toStrictEqual(
+      [1, 2, 3].map((n) => [
+        "Open Ada",
+        `/teammates?item=${draftOf(n).teammateId}&draft=draft-${n}`,
+      ])
+    );
   });
 });

@@ -16192,6 +16192,10 @@ msgctxt "of a sample reply"
 msgid "Message"
 msgstr "Nachricht"
 
+#: src/chat/chat-body.tsx
+msgid "Message {name}…"
+msgstr "Nachricht an {name}…"
+
 #: src/frame/ui-words.tsx
 msgid "Message actions"
 msgstr "Aktionen zur Nachricht"
@@ -19076,6 +19080,7 @@ msgstr "{app} öffnen"
 #: src/chat/picture-view.tsx
 #: src/connections/connector-form.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-draft-body.tsx
 #: src/home/home-handover-body.tsx
 msgid "Open {name}"
 msgstr "{name} öffnen"

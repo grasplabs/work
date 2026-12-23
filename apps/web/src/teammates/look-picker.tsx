@@ -28,8 +28,14 @@ import { TeammateAvatar } from "./teammate-avatar.tsx";
 const grows =
   "@media (hover: hover) and (prefers-reduced-motion: no-preference)";
 
+/** Less room than all eight shapes in a row take: Details' panel, or a phone. */
+const narrow = "@container (width < 24rem)";
+
 const styles = stylex.create({
+  // Its rows ask how wide it is.
   root: {
+    containerType: "inline-size",
+    width: "100%",
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
@@ -40,17 +46,17 @@ const styles = stylex.create({
     justifyItems: "center",
     gap: space["1"],
   },
-  // On a phone each row is two even ones.
+  // Where it is narrow each row is two even ones.
   colours: {
     gridTemplateColumns: {
       default: "repeat(10, auto)",
-      [media.maxSm]: "repeat(5, auto)",
+      [narrow]: "repeat(5, auto)",
     },
   },
   shapes: {
     gridTemplateColumns: {
       default: "repeat(8, auto)",
-      [media.maxSm]: "repeat(4, auto)",
+      [narrow]: "repeat(4, auto)",
     },
   },
   pick: {

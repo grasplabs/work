@@ -246,6 +246,8 @@ interface Answers {
   taking?: () => Promise<void>;
   /** A follow's first word on a chat. */
   following?: (chatId: string) => Promise<ChatUpdate>;
+  /** Who a teammate is. */
+  teammate?: (input: { teammateId: string }) => Promise<unknown>;
 }
 
 /** The app at `address`, the questions core was sent, and where each file went. */
@@ -255,6 +257,7 @@ const opened = async (
     forSubject = async () => await Promise.resolve([summaryOf(builder)]),
     taking,
     following,
+    teammate,
   }: Answers = {}
 ) => {
   const sent: { chatId: string; question: ChatQuestion }[] = [];
@@ -309,6 +312,7 @@ const opened = async (
           await Promise.resolve([appNamed("invoices", "Invoices")]),
       },
       workflowResources: { list: async () => await Promise.resolve([]) },
+      ...(teammate === undefined ? {} : { teammates: { get: teammate } }),
       connections: {
         agent: async (id: string) =>
           await Promise.resolve({ id, name: "Scout" }),
@@ -627,6 +631,71 @@ describe("what Grasp's chat is about", () => {
         says: "viewing" in question,
       })),
     }).toStrictEqual({ labels: [], sent: [{ chatId: own, says: false }] });
+  });
+
+  it("says which teammate a chat is with once core has said, keeping what is being typed", async () => {
+    const ada = "tm_0b5d2bd2-7b07-402d-8000-000000000001";
+    const said = Promise.withResolvers<unknown>();
+    const reads: string[] = [];
+    await opened(`/chats/${own}`, {
+      following: async () =>
+        await Promise.resolve({
+          ...firstOf(own),
+          binding: {
+            about: { kind: "teammate", id: ada },
+            mode: "default",
+            plan: null,
+          },
+        }),
+      teammate: async ({ teammateId }) => {
+        reads.push(teammateId);
+        return await said.promise;
+      },
+    });
+    const box = document.querySelector<HTMLElement>('[role="textbox"]');
+    if (box === null) {
+      throw new Error("No box to ask in");
+    }
+    await act(async () => {
+      box.focus();
+      typeInPrompt(box, "Can you");
+      await Promise.resolve();
+    });
+    const before = labels();
+    await act(async () => {
+      said.resolve({
+        teammateId: ada,
+        name: "Ada",
+        hue: "leaf",
+        shape: "oval",
+      });
+      await Promise.resolve();
+    });
+    await settled();
+    const [label] = labels();
+    const drawn = document.querySelector<HTMLElement>(
+      '[data-slot="badge"] [data-slot="teammate-avatar"]'
+    );
+
+    expect({
+      reads,
+      before,
+      says: label?.says.trim(),
+      goes: label?.goes,
+      look: [drawn?.dataset.hue, drawn?.dataset.shape],
+      placeholder: box.getAttribute("aria-placeholder"),
+      typed: wordsOf(box),
+      typing: document.activeElement === box,
+    }).toStrictEqual({
+      reads: [ada],
+      before: [],
+      says: "Ada",
+      goes: `/teammates?item=${ada}`,
+      look: ["leaf", "oval"],
+      placeholder: "Message Ada…",
+      typed: "Can you",
+      typing: true,
+    });
   });
 
   it("keeps the person's own chat beside an App they look at, turns to the App's where they build it, and goes back in one press", async () => {
