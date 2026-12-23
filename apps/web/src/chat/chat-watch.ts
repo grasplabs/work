@@ -12,6 +12,7 @@ import {
   withOlder,
 } from "./follow-chat.ts";
 import type { ChatView } from "./follow-chat.ts";
+import { forgetStart } from "./pending-question.ts";
 import type { ThreadOlder } from "./thread.tsx";
 
 // One watch per chat per tab, whoever shows it: the chat page and the chat
@@ -256,6 +257,7 @@ const subscribe = (
         (update) => {
           // Followed: the chat is there, whoever made it.
           chatMade(chatId);
+          forgetStart(chatId);
           // The first update holds the whole chat: it replaces a kept view.
           const from = started.kept ? emptyView : started.state.view;
           started.kept = false;

@@ -1736,6 +1736,48 @@ describe("a chat's own page", () => {
     });
   });
 
+  it("counts how long core knows a question from its first try, taken back and sent as it was too", async () => {
+    vi.setSystemTime("2026-12-01T09:00:00.000Z");
+    const { questions } = await opened(
+      "unsent-first",
+      undefined,
+      undefined,
+      async () => {
+        await Promise.resolve();
+        throw new CoreTimeoutError(5000, { asked: true });
+      }
+    );
+    await typed("Did this arrive?");
+    await sent();
+    vi.setSystemTime("2026-12-02T07:59:00.000Z");
+    await press(buttonNamed("Edit"));
+    await sent();
+    const inTime = waysOn();
+    vi.setSystemTime("2026-12-02T08:00:00.000Z");
+    await press(buttonNamed("Try again"));
+    const late = waysOn();
+    await press(buttonNamed("Edit"));
+    await sent();
+    const [first, same, other] = questions.map(({ key }) => key);
+
+    expect({
+      inTime,
+      late,
+      sends: questions.length,
+      sameKey: same === first,
+      otherKey: other !== first,
+      // A question of its own by then, counted from its own first try.
+      after: waysOn(),
+    }).toStrictEqual({
+      inTime: ["Try again", "Edit"],
+      late: ["Edit"],
+      sends: 3,
+      sameKey: true,
+      otherKey: true,
+      after: ["Try again", "Edit"],
+    });
+  });
+
   it("forgets a question that seemed not sent once core turns out to have it, never bringing it back after a reload", async () => {
     let update: ((next: ChatUpdate) => void) | undefined;
     const { questions } = await opened(

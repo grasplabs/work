@@ -151,6 +151,8 @@ export const keepDraftFiles = (
 export interface Unsent {
   make?: ChatMake;
   key: string;
+  /** When it was first sent, in ISO 8601: how long its key is known counts from then. */
+  at: string;
   /** Its words. */
   question: string;
   /** All it was asked with (use-ask.ts `askedWith`), in the chat it is asked again in. */

@@ -45,7 +45,7 @@ import { openChat, resetChatLayout } from "./chat-layout.ts";
 import { LoadedChatPage } from "./chat-page.tsx";
 import { ChatPanel } from "./chat-panel.tsx";
 import { slotOf } from "./chat-subject.ts";
-import { draftFor, forgetDrafts, keepDraft } from "./drafts.ts";
+import { draftFor, emptyDraft, forgetDrafts, keepDraft } from "./drafts.ts";
 import {
   GlobalChatProvider,
   useChatAbout,
@@ -673,10 +673,23 @@ describe("what Grasp's chat is about", () => {
       failure: agentErrors.create("agent.chat_not_found"),
       left: { chat: undefined, kept: "", fresh: "Which are late?" },
     },
+    {
+      while: "after it was deleted, an older one about the App holding a draft",
+      app: "stored-older",
+      failure: agentErrors.create("agent.chat_not_found"),
+      older: "chat-older",
+      left: { chat: undefined, kept: "", fresh: "Which are late?" },
+    },
   ])(
     "keeps the App's chat with what wasn't sent in it as the page loads again $while, to take back from there",
-    async ({ app, failure, left }) => {
+    async ({ app, failure, older, left }) => {
       const slot = slotOf({ kind: "app", id: app });
+      if (older !== undefined) {
+        keepDraft(identity.userId, older, slot, {
+          ...emptyDraft,
+          text: "Something else",
+        });
+      }
       // As the tab kept it from before the page loaded.
       sessionStorage.setItem(`grasp.chat.slot.${slot}`, "chat-kept");
       const question: PendingQuestion = {
@@ -696,7 +709,8 @@ describe("what Grasp's chat is about", () => {
       askQuestion(question);
       settleQuestion(question, { why: "Offline.", mayPass: true });
       await opened(`/apps/${app}`, {
-        forSubject: async () => await Promise.resolve([]),
+        forSubject: async () =>
+          await Promise.resolve(older === undefined ? [] : [summaryOf(older)]),
         following: async (chatId) => {
           await Promise.resolve();
           if (chatId === "chat-kept") {
