@@ -26,7 +26,7 @@ import { failureText } from "../error-words.ts";
 import { onItsWay } from "../newer-build.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useHoldAlive, useHoldHeartbeat } from "../use-core-reach.ts";
-import { activeChat, setActiveChat } from "./active-chat.ts";
+import { activeChat, setActiveChat, startAfresh } from "./active-chat.ts";
 import type { ChatSlot } from "./active-chat.ts";
 import { pictureType } from "./chat-files.tsx";
 import { repairAsked } from "./chat-repairs.ts";
@@ -349,12 +349,14 @@ export const questionKeyFor = (
 /** What `question`, taken back, is asked again with (`questionKeyFor`). */
 const unsentOf = ({
   key,
+  at,
   text: question,
   asked,
   chatId,
   make,
 }: UnsentQuestion): Unsent => ({
   key,
+  at,
   question,
   asked,
   chatId,
@@ -505,15 +507,12 @@ export const useAsk = (
   const owner = useId();
   const here = usePending(chatId);
   const { view, gone } = useFollowedChat(chatId);
-  const { loaded, messages, queued, running } = view;
+  const { messages, queued, running } = view;
   const reconnecting = useReconnecting(busy || running);
   // Core's copy is in the thread: it is no longer on its way, nor not sent,
   // where a try whose answer was lost had reached core all the same.
   const questions = useQuestions(chatId);
   useEffect(() => {
-    if (chatId !== undefined && loaded) {
-      forgetStart(chatId);
-    }
     for (const each of questions) {
       if (each.state !== "sending" && taken(each, messages, queued)) {
         forgetQuestion(each);
@@ -522,7 +521,7 @@ export const useAsk = (
         }
       }
     }
-  }, [chatId, loaded, questions, messages, queued]);
+  }, [questions, messages, queued]);
   // Another box's question on its way into this chat (Chat's start, which
   // opened it): this one waits for it, so the two never pass each other.
   const otherOnItsWay = here?.state === "sending" && here.owner !== owner;
@@ -690,7 +689,10 @@ export const useAsk = (
       staysNotSent(source)
         ? (reason, error) => {
             if (starter === undefined || opened) {
-              failed = { why: whyNotSent(error), mayPass: mayPass(error) };
+              failed = {
+                why: whyNotSent(error),
+                mayPass: mayPass(error) && mayGoAgain(asked),
+              };
             } else {
               // No session to send on. The starter is still on screen.
               setReturnedWhy(reason);
@@ -708,6 +710,7 @@ export const useAsk = (
         const next = starter ? chatId : askedIn;
         keepUnsent(draftKeyOf(identity.userId, next, slot), {
           key,
+          at: asked.at,
           question,
           asked: askedNext,
           chatId: askedIn,
@@ -759,6 +762,7 @@ export const useAsk = (
     }
     going();
     chatMade(askedIn);
+    forgetStart(askedIn);
     for (const { id } of carried) {
       attached.delete(id);
     }
@@ -796,8 +800,10 @@ export const useAsk = (
         ...purpose,
         ...(planned ? { planMode: true as const } : {}),
       });
-    // The same question goes with the same key (`questionKeyFor`).
-    const key = questionKeyFor(before, askedAt(chatId));
+    // The same question goes with the same key (`questionKeyFor`), while
+    // core knows it by that.
+    const known = before !== undefined && mayGoAgain(before);
+    const key = questionKeyFor(known ? before : undefined, askedAt(chatId));
     keepRepair(source, key);
     const { title, named: coreNames } = firstTitleOf(question, carried);
     const { chatId: askedIn, start } = chatFor(chatId, before, key, {
@@ -815,7 +821,7 @@ export const useAsk = (
       draftText: fromBox ? text : question,
       mentions: mentioned,
       files: carried,
-      at: new Date().toISOString(),
+      at: before?.key === key ? before.at : new Date().toISOString(),
       queues: running,
       key,
       told: {
@@ -926,6 +932,10 @@ export const useAsk = (
       if (forgetQuestion(each)) {
         intoBox(each);
       }
+    }
+    if (gone === true && slot !== "chat") {
+      // Not an older chat about the same, which would hide what came back.
+      startAfresh(slot);
     }
   };
   // What was queued behind the answer stays in the chat, not answered:

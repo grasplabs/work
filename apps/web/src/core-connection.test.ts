@@ -484,6 +484,26 @@ describe("the tab's one connection to core", () => {
     }
   );
 
+  it("reads what the person didn't send from storage as they come in, not again on each new connection, as another tab may show it still", async () => {
+    // Nothing anyone can have back: reading storage lets it go.
+    const unsent = "grasp.chat.unsent.one.chat-1.key-1";
+    localStorage.setItem(unsent, "before");
+    const { core, opened } = tab([one, one]);
+    await core.session();
+    const cameIn = localStorage.getItem(unsent);
+    localStorage.setItem(unsent, "since");
+    opened[0]?.break();
+    const again = core.session();
+    await vi.advanceTimersByTimeAsync(1000);
+    await again;
+
+    expect({
+      connections: opened.length,
+      cameIn,
+      again: localStorage.getItem(unsent),
+    }).toStrictEqual({ connections: 2, cameIn: null, again: "since" });
+  });
+
   it("ends for every frame once the browser's session turns out to be someone else's", async () => {
     const { core, opened, ended } = tab([one]);
     await core.session();

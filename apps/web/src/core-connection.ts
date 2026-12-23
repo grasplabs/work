@@ -1051,8 +1051,11 @@ export class CoreConnection {
         forgetPins(person.userId);
         forgetAppPins(person.userId);
         forgetTyped({ but: person.userId });
-        // Before any page reads a chat one of them was starting.
-        restoreQuestions(person.userId);
+        // Before any page reads a chat one of them was starting; not on
+        // each new connection, as the page has them by then.
+        if (this.#person === undefined) {
+          restoreQuestions(person.userId);
+        }
         this.#person = person;
       }
       this.#live = api;
