@@ -17,6 +17,7 @@ import { markListedRead, readWaitingFeed } from "../inbox/read-waiting.ts";
 import type { WaitingRead } from "../inbox/read-waiting.ts";
 import { waitingFor } from "../inbox/sidebar-inbox.tsx";
 import { notLoadedText } from "../load-from-core.tsx";
+import { usePageInStep } from "../teammates/sync.ts";
 import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { useNarrow } from "../use-narrow.ts";
@@ -29,6 +30,7 @@ import { useDeparted } from "./home-departed.ts";
 import { HomeDoneShutter } from "./home-done-shutter.tsx";
 import type { ShutterMode } from "./home-done-shutter.tsx";
 import { FilteredDialog } from "./home-filtered.tsx";
+import { HomeGone, useGone } from "./home-gone.tsx";
 import { HomeGreeting } from "./home-greeting.tsx";
 import { countOpenHomeItems } from "./home-items.ts";
 import type { HomeItem } from "./home-items.ts";
@@ -263,6 +265,12 @@ export const HomePage = ({
   const rows = mail.rowsOf(allRows);
   const { selected, lead } = useLookedAt(cardsBox, cards, chosen);
   const lit = rows.findIndex(({ item }) => slotOf(item) === selected);
+  const { gone, lights, moveOn, leaveOff } = useGone({
+    chosen,
+    cards,
+    show: lead,
+    at: rows[lit]?.item.id,
+  });
   const { beside, under, top } = useStaysBeside(leftCol);
   const offerLast = useOfferLast(under);
   // Under the list, as on a phone, unfolding it would push the cards away.
@@ -298,6 +306,7 @@ export const HomePage = ({
             void router.navigate({ to: "/inbox", search: { item: item.id } });
             return;
           }
+          moveOn();
           mail.goTo(item.id);
           lead(item.id);
         },
@@ -306,6 +315,7 @@ export const HomePage = ({
   };
   /** A row picked brings its card into view; from the keyboard, focus goes there too. */
   const pick = (item: HomeItem, byKeys: boolean) => {
+    moveOn();
     lead(item.id);
     if (byKeys) {
       nextFocus(cardsBox.current, slotOf(item))?.focus({
@@ -359,6 +369,7 @@ export const HomePage = ({
     action?: MailAction,
     quiet = false
   ) => {
+    leaveOff(item.id);
     const wasLeft = outcomes.has(item.id);
     const back = outcome === undefined && wasLeft;
     const from = action?.focusFrom;
@@ -465,6 +476,7 @@ export const HomePage = ({
   const cardOf = (item: HomeItem) => ({
     directory: read.directory,
     item,
+    you: identity.userId,
     muteFull,
     // A card answers through what it was given as it was pressed, so this
     // is where the person was then.
@@ -491,6 +503,14 @@ export const HomePage = ({
       : {}),
   });
   const look = useLookAgain(read.feed.brief?.making === true);
+  usePageInStep(
+    read.feed.items.some(
+      (item) => item.kind === "teammateDraft" && item.draft.state === "writing"
+    ),
+    read.feed.items.some(
+      ({ kind }) => kind === "teammateDraft" || kind === "teammateHandover"
+    )
+  );
   const still = useReducedMotion();
   const notLoaded = read.notRead
     .map((part) => notLoadedText(part, i18n))
@@ -559,7 +579,7 @@ export const HomePage = ({
                   listRef={listRef}
                   onPick={pick}
                   rows={rows}
-                  selected={rows[lit]?.item.id}
+                  selected={lights}
                 />
               )}
               <HomeListFoot
@@ -591,6 +611,19 @@ export const HomePage = ({
                   <AlertDescription>{notLoaded.join(" ")}</AlertDescription>
                 </Alert>
               )}
+              <HomeGone
+                gone={gone}
+                onList={() => {
+                  moveOn();
+                  leftCol.current?.focus();
+                  void router.navigate({
+                    to: "/inbox",
+                    search: {},
+                    replace: true,
+                  });
+                }}
+                unread={notLoaded.length > 0}
+              />
               <HomeCards
                 boxRef={cardsBox}
                 cardOf={cardOf}

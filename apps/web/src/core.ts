@@ -156,14 +156,19 @@ export const unlessAborted = async <T>(
   promise: Promise<T>,
   signal: AbortSignal
 ): Promise<T> => {
-  signal.throwIfAborted();
   const aborted = Promise.withResolvers<never>();
   const abort = (): void => {
     aborted.reject(signal.reason);
   };
-  signal.addEventListener("abort", abort, { once: true });
+  if (signal.aborted) {
+    abort();
+  } else {
+    signal.addEventListener("abort", abort, { once: true });
+  }
   try {
-    return await Promise.race([promise, aborted.promise]);
+    // Raced even when it gave up already: `promise` is under way by then,
+    // and if it fails as well, that is heard here.
+    return await Promise.race([aborted.promise, promise]);
   } finally {
     signal.removeEventListener("abort", abort);
   }

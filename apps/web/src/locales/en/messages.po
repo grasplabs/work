@@ -109,10 +109,20 @@ msgstr "{0, plural, one {# found} other {# found}}"
 msgid "{0, plural, one {# page} other {# pages}}"
 msgstr "{0, plural, one {# page} other {# pages}}"
 
+#. placeholder {0}: all.length
+#: src/teammates/company.tsx
+msgid "{0, plural, one {# person} other {# people}}"
+msgstr "{0, plural, one {# person} other {# people}}"
+
 #. placeholder {0}: teamNotes.length
 #: src/brain/space-page.tsx
 msgid "{0, plural, one {# team} other {# teams}}"
 msgstr "{0, plural, one {# team} other {# teams}}"
+
+#. placeholder {0}: teammates.length
+#: src/teammates/company.tsx
+msgid "{0, plural, one {# teammate} other {# teammates}}"
+msgstr "{0, plural, one {# teammate} other {# teammates}}"
 
 #. placeholder {0}: effect.statements
 #: src/brain/forget.tsx
@@ -133,6 +143,11 @@ msgstr "{0, plural, one {It still needs # approval, which you can give.} other {
 #: src/onboarding/leads-step.tsx
 msgid "{0, plural, one {Not on the list yet} other {# addresses not on the list yet}}"
 msgstr "{0, plural, one {Not on the list yet} other {# addresses not on the list yet}}"
+
+#. placeholder {0}: added.length
+#: src/teammates/checking.tsx
+msgid "{0, plural, one {You added a number {name} didn’t have: {numbers}} other {You added numbers {name} didn’t have: {numbers}}}"
+msgstr "{0, plural, one {You added a number {name} didn’t have: {numbers}} other {You added numbers {name} didn’t have: {numbers}}}"
 
 #. placeholder {0}: rounds.leadCount
 #: src/onboarding/plan-story.tsx
@@ -343,6 +358,14 @@ msgstr "{at} of {whole}"
 msgid "{attempts, plural, one {# attempt} other {# attempts}}"
 msgstr "{attempts, plural, one {# attempt} other {# attempts}}"
 
+#: src/teammates/details.tsx
+msgid "{backup} reads everything {name} is asked and writes, the older work too."
+msgstr "{backup} reads everything {name} is asked and writes, the older work too."
+
+#: src/teammates/details.tsx
+msgid "{backup} will read everything {name} was asked and wrote, the older work too, and can copy and finish it."
+msgstr "{backup} will read everything {name} was asked and wrote, the older work too, and can copy and finish it."
+
 #. A field's value before a change, then after it.
 #: src/apps/app-data.tsx
 msgid "{before} → {after}"
@@ -415,9 +438,17 @@ msgstr "{connection}, {resource}"
 msgid "{connection}, {resource} ({tool})"
 msgstr "{connection}, {resource} ({tool})"
 
+#: src/teammates/draft-body.tsx
+msgid "{copier} copied an edited version. The final wording isn’t saved."
+msgstr "{copier} copied an edited version. The final wording isn’t saved."
+
 #: src/frame/ui-words.tsx
 msgid "{count, plural, =0 {No sources} one {# source} other {# sources}}"
 msgstr "{count, plural, =0 {No sources} one {# source} other {# sources}}"
+
+#: src/home/home-handover-body.tsx
+msgid "{count, plural, =0 {Nothing waits to be checked.} one {# reply waits to be checked.} other {# replies wait to be checked.}}"
+msgstr "{count, plural, =0 {Nothing waits to be checked.} one {# reply waits to be checked.} other {# replies wait to be checked.}}"
 
 #: src/connections/remove-connector.tsx
 msgid "{count, plural, =0 {The connector is removed for everyone at your company. No account is connected to it.} one {The connector is removed for everyone at your company, and the # account connected to it is disconnected.} other {The connector is removed for everyone at your company, and the # accounts connected to it are disconnected.}}"
@@ -669,6 +700,7 @@ msgstr "{count, plural, one {# test} other {# tests}}"
 msgid "{count, plural, one {# time waster} other {# time wasters}}"
 msgstr "{count, plural, one {# time waster} other {# time wasters}}"
 
+#: src/frame/app-sidebar.tsx
 #: src/settings/directory-placement.tsx
 msgid "{count, plural, one {# to check} other {# to check}}"
 msgstr "{count, plural, one {# to check} other {# to check}}"
@@ -1373,21 +1405,73 @@ msgstr "{name} (Grasp staff)"
 msgid "{name} {value}"
 msgstr "{name} {value}"
 
+#: src/teammates/on-its-way.tsx
+msgid "{name} already has this request."
+msgstr "{name} already has this request."
+
+#: src/teammates/composer.tsx
+msgid "{name} already has this request. Send again to ask for another one."
+msgstr "{name} already has this request. Send again to ask for another one."
+
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} came in time"
 msgstr "{name} came in time"
+
+#: src/teammates/checking.tsx
+msgid "{name} can suggest times up to {date}."
+msgstr "{name} can suggest times up to {date}."
+
+#: src/teammates/files.ts
+msgid "{name} can’t be read. In Excel, save it as CSV UTF-8 and add that."
+msgstr "{name} can’t be read. In Excel, save it as CSV UTF-8 and add that."
+
+#: src/teammates/files.ts
+msgid "{name} can’t be read. Use a PDF, Word, text or CSV file."
+msgstr "{name} can’t be read. Use a PDF, Word, text or CSV file."
 
 #: src/workflows/output-fields.tsx
 msgid "{name} can't name a field: choose another, of 64 characters at most."
 msgstr "{name} can't name a field: choose another, of 64 characters at most."
 
+#: src/teammates/foot.tsx
+msgid "{name} can’t take work now."
+msgstr "{name} can’t take work now."
+
+#: src/teammates/checking.tsx
+msgid "{name} can’t tell what to quote and how many. Put the number right before each product, such as “12 oak desks”."
+msgstr "{name} can’t tell what to quote and how many. Put the number right before each product, such as “12 oak desks”."
+
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} contains {against}"
 msgstr "{name} contains {against}"
 
+#: src/teammates/draft-words.ts
+msgid "{name} copied an edited version, {when}"
+msgstr "{name} copied an edited version, {when}"
+
+#: src/teammates/checking.tsx
+msgid "{name} copied this already. If you both send it, the customer gets two answers."
+msgstr "{name} copied this already. If you both send it, the customer gets two answers."
+
+#: src/teammates/checking.tsx
+msgid "{name} copied this just before you. Who sends it? If you both do, the customer gets two answers."
+msgstr "{name} copied this just before you. Who sends it? If you both do, the customer gets two answers."
+
+#: src/teammates/draft-words.ts
+msgid "{name} copied this, {when}"
+msgstr "{name} copied this, {when}"
+
 #: src/settings/teams.tsx
 msgid "{name} couldn't be deleted. Try again."
 msgstr "{name} couldn't be deleted. Try again."
+
+#: src/teammates/checking.tsx
+msgid "{name} couldn’t write this one."
+msgstr "{name} couldn’t write this one."
+
+#: src/teammates/creator.tsx
+msgid "{name} couldn’t write this one. Try again."
+msgstr "{name} couldn’t write this one. Try again."
 
 #: src/workflows/test-draft.tsx
 msgid "{name} decides “{step}”."
@@ -1405,6 +1489,10 @@ msgstr "{name} doesn't contain {against}"
 msgid "{name} edited it"
 msgstr "{name} edited it"
 
+#: src/teammates/checking.tsx
+msgid "{name} found nothing in your company about this. Check the facts."
+msgstr "{name} found nothing in your company about this. Check the facts."
+
 #: src/brain/interview-teams.tsx
 msgid "{name} got no reminder. {why}"
 msgstr "{name} got no reminder. {why}"
@@ -1412,6 +1500,10 @@ msgstr "{name} got no reminder. {why}"
 #: src/home/home-item-text.ts
 msgid "{name} has no owner"
 msgstr "{name} has no owner"
+
+#: src/teammates/foot.tsx
+msgid "{name} has no owner. Nothing runs."
+msgstr "{name} has no owner. Nothing runs."
 
 #: src/settings/directory-reads.tsx
 msgid "{name} hasn’t been read yet."
@@ -1502,6 +1594,15 @@ msgstr "{name} is one file too many."
 msgid "{name} is paused."
 msgstr "{name} is paused."
 
+#: src/teammates/details.tsx
+#: src/teammates/foot.tsx
+msgid "{name} is paused. Nothing runs."
+msgstr "{name} is paused. Nothing runs."
+
+#: src/teammates/checking.tsx
+msgid "{name} is paused. Wake {name} up first."
+msgstr "{name} is paused. Wake {name} up first."
+
 #: src/drafts/share-with-team.tsx
 msgid "{name} is published"
 msgstr "{name} is published"
@@ -1530,6 +1631,18 @@ msgstr "{name} is signed out everywhere."
 msgid "{name} is too large."
 msgstr "{name} is too large."
 
+#: src/teammates/draft-words.ts
+msgid "{name} is writing"
+msgstr "{name} is writing"
+
+#: src/teammates/profile.tsx
+msgid "{name} is writing. {ownerName} will check it."
+msgstr "{name} is writing. {ownerName} will check it."
+
+#: src/teammates/draft-body.tsx
+msgid "{name} is writing…"
+msgstr "{name} is writing…"
+
 #: src/home/home-item-text.ts
 msgid "{name} is yours now"
 msgstr "{name} is yours now"
@@ -1546,9 +1659,21 @@ msgstr "{name} leads the team"
 msgid "{name} logo"
 msgstr "{name} logo"
 
+#: src/teammates/details.tsx
+msgid "{name} looks in your calendar for free times. It isn’t connected yet."
+msgstr "{name} looks in your calendar for free times. It isn’t connected yet."
+
+#: src/teammates/checking.tsx
+msgid "{name} may not write to people outside the company. Its owner can change that."
+msgstr "{name} may not write to people outside the company. Its owner can change that."
+
 #: src/connections/connection-tools.tsx
 msgid "{name} offers no tools."
 msgstr "{name} offers no tools."
+
+#: src/teammates/details.tsx
+msgid "{name} only sees when you are free or busy."
+msgstr "{name} only sees when you are free or busy."
 
 #: src/frame/ui-words.tsx
 msgid "{name} removed"
@@ -1558,6 +1683,14 @@ msgstr "{name} removed"
 msgid "{name} restored an earlier state"
 msgstr "{name} restored an earlier state"
 
+#: src/teammates/checking.tsx
+msgid "{name} sends it"
+msgstr "{name} sends it"
+
+#: src/teammates/checking.tsx
+msgid "{name} still needs: {missing}"
+msgstr "{name} still needs: {missing}"
+
 #: src/frame/ui-words.tsx
 msgid "{name} uploaded."
 msgstr "{name} uploaded."
@@ -1565,6 +1698,10 @@ msgstr "{name} uploaded."
 #: src/home/home-item-text.ts
 msgid "{name} waits for your answer"
 msgstr "{name} waits for your answer"
+
+#: src/teammates/draft-body.tsx
+msgid "{name}, {when}"
+msgstr "{name}, {when}"
 
 #: src/apps/app-workspace.tsx
 msgid "{name}, as your team sees it"
@@ -1587,8 +1724,13 @@ msgid "{name}, position {position} of {total}."
 msgstr "{name}, position {position} of {total}."
 
 #: src/home/home-item-text.ts
+#: src/teammates/work-rows.tsx
 msgid "{name}, to {contact}"
 msgstr "{name}, to {contact}"
+
+#: src/teammates/work-rows.tsx
+msgid "{name}, to {to}"
+msgstr "{name}, to {to}"
 
 #: src/apps/draft-preview.tsx
 msgid "{name}, your version"
@@ -1715,6 +1857,18 @@ msgstr "{own} never runs after {earlier}"
 msgctxt "a group of questions, under who can answer them"
 msgid "{owner} can answer"
 msgstr "{owner} can answer"
+
+#: src/teammates/composer.tsx
+msgid "{ownerName} adds the times"
+msgstr "{ownerName} adds the times"
+
+#: src/teammates/profile.tsx
+msgid "{ownerName} will check it."
+msgstr "{ownerName} will check it."
+
+#: src/teammates/desk.tsx
+msgid "{ownerName}’s teammate. You’re the backup."
+msgstr "{ownerName}’s teammate. You’re the backup."
 
 #: src/frame/ui-words.tsx
 msgid "{passed} passed"
@@ -1942,6 +2096,10 @@ msgstr "{source} → {target}"
 #: src/frame/ui-words.tsx
 msgid "{source} to {target}: {value}, {share}"
 msgstr "{source} to {target}: {value}, {share}"
+
+#: src/teammates/sources.tsx
+msgid "{source}, not used"
+msgstr "{source}, not used"
 
 #: src/brain/brain-overview.tsx
 msgid "{sources, plural, one {# source} other {# sources}}"
@@ -2276,6 +2434,10 @@ msgstr "{what}: {cleanDetail}"
 msgid "{when}, the team leads go first. They get a link for a short chat with me about their day, the tools they use, and where their time goes."
 msgstr "{when}, the team leads go first. They get a link for a short chat with me about their day, the tools they use, and where their time goes."
 
+#: src/teammates/draft-words.ts
+msgid "{who} checks it"
+msgstr "{who} checks it"
+
 #: src/settings/directory-placement.tsx
 msgid "{who} couldn't be added to the team. Try again."
 msgstr "{who} couldn't be added to the team. Try again."
@@ -2287,6 +2449,10 @@ msgstr "{who} couldn't be taken off {name}. Try again."
 #: src/apps/app-data.tsx
 msgid "{who}, {when}"
 msgstr "{who}, {when}"
+
+#: src/teammates/details.tsx
+msgid "{whom} will see everything {name} was asked and wrote. {name} is paused until {whom} wakes it up, and has no backup any more."
+msgstr "{whom} will see everything {name} was asked and wrote. {name} is paused until {whom} wakes it up, and has no backup any more."
 
 #: src/frame/ui-words.tsx
 msgid "{words}?"
@@ -2334,6 +2500,10 @@ msgstr "2 Inventory"
 #: src/interview/countdown.tsx
 msgid "5 minutes left"
 msgstr "5 minutes left"
+
+#: src/teammates/details.tsx
+msgid "A backup checks for you when you’re away."
+msgstr "A backup checks for you when you’re away."
 
 #: src/error-words.ts
 msgid "A change is waiting for your OK. Decide on it first, then send your message again."
@@ -2404,6 +2574,14 @@ msgstr "A CSV or Excel file, one row per person"
 msgid "A CSV or Excel file, one row per person. No list? Skip this."
 msgstr "A CSV or Excel file, one row per person. No list? Skip this."
 
+#: src/home/home-handover-body.tsx
+msgid "A customer’s data is being removed. After that you see what waits."
+msgstr "A customer’s data is being removed. After that you see what waits."
+
+#: src/teammates/creator.tsx
+msgid "A customer’s message"
+msgstr "A customer’s message"
+
 #: src/workflows/start-inputs.tsx
 msgctxt "what a workflow input takes"
 msgid "A date"
@@ -2425,6 +2603,10 @@ msgstr "A decision was put to people, or answered"
 #: src/brain/sources-page.tsx
 msgid "A deleted team"
 msgstr "A deleted team"
+
+#: src/teammates/jobs.ts
+msgid "A demo next week"
+msgstr "A demo next week"
 
 #: src/apps/field-kinds.tsx
 msgid "A document or an image"
@@ -2706,6 +2888,10 @@ msgstr "A team on the staff list has this name. It appears here once the staff l
 msgid "A team whose name isn't shown here"
 msgstr "A team whose name isn't shown here"
 
+#: src/teammates/overview.tsx
+msgid "A teammate writes replies for you. You check and send them."
+msgstr "A teammate writes replies for you. You check and send them."
+
 #: src/error-words.ts
 msgid "A test event has a \"type\" and \"data\", of at most 64 KiB together."
 msgstr "A test event has a \"type\" and \"data\", of at most 64 KiB together."
@@ -2775,6 +2961,10 @@ msgstr "About {ending} by the end of the month"
 #: src/chat/mention-panel.tsx
 msgid "About {label}"
 msgstr "About {label}"
+
+#: src/teammates/profile.tsx
+msgid "About {name}"
+msgstr "About {name}"
 
 #: src/brain/brain-lists.tsx
 msgctxt "what a question is about"
@@ -3029,6 +3219,10 @@ msgstr "Add {model} to favourites"
 msgid "Add {name} as a custom MCP server"
 msgstr "Add {name} as a custom MCP server"
 
+#: src/teammates/composer.tsx
+msgid "Add {names} to it"
+msgstr "Add {names} to it"
+
 #: src/activity/audit-event.tsx
 msgid "Add {section}"
 msgstr "Add {section}"
@@ -3097,6 +3291,11 @@ msgstr "Add a picture"
 #: src/settings/stephen-settings.tsx
 msgid "Add a place"
 msgstr "Add a place"
+
+#: src/teammates/checking.tsx
+#: src/teammates/composer.tsx
+msgid "Add a price list"
+msgstr "Add a price list"
 
 #: src/settings/ai-provider-list.tsx
 msgid "Add a provider"
@@ -3178,6 +3377,11 @@ msgstr "Add another Google account"
 msgid "Add another Microsoft account"
 msgstr "Add another Microsoft account"
 
+#: src/teammates/checking.tsx
+#: src/teammates/composer.tsx
+msgid "Add another price list"
+msgstr "Add another price list"
+
 #: src/workflows/workflow-triggers.tsx
 msgid "Add another way"
 msgstr "Add another way"
@@ -3211,6 +3415,7 @@ msgid "Add field"
 msgstr "Add field"
 
 #: src/frame/ui-words.tsx
+#: src/teammates/composer.tsx
 msgid "Add files"
 msgstr "Add files"
 
@@ -3333,6 +3538,10 @@ msgstr "Add step before"
 msgid "Add task"
 msgstr "Add task"
 
+#: src/teammates/company.tsx
+msgid "Add teammate"
+msgstr "Add teammate"
+
 #: src/apps/test-data.tsx
 msgid "Add test data"
 msgstr "Add test data"
@@ -3344,6 +3553,10 @@ msgstr "Add the address of {name}"
 #: src/workflows/test-answers.tsx
 msgid "Add the details this event brings. Leave out the one that says which event the run waits for: Grasp fills that in."
 msgstr "Add the details this event brings. Leave out the one that says which event the run waits for: Grasp fills that in."
+
+#: src/teammates/composer.tsx
+msgid "Add the email address it goes to."
+msgstr "Add the email address it goes to."
 
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Add the first step"
@@ -3397,6 +3610,10 @@ msgstr "Add who answers"
 #: src/onboarding/leads-step.tsx
 msgid "Add who should be interviewed, by email or with a staff list. Mark each team’s lead: leads are interviewed first."
 msgstr ""
+
+#: src/teammates/desk.tsx
+msgid "Add your price list and paste what the customer wants. You send the quote."
+msgstr "Add your price list and paste what the customer wants. You send the quote."
 
 #: src/home/home-mail-compose.tsx
 msgid "Add your signature"
@@ -3664,6 +3881,7 @@ msgid "AI spend"
 msgstr "AI spend"
 
 #: src/brain/brain-overview.tsx
+#: src/teammates/directory.tsx
 msgid "All"
 msgstr "All"
 
@@ -3766,6 +3984,10 @@ msgstr "All steps done"
 msgid "All tests"
 msgstr "All tests"
 
+#: src/teammates/details.tsx
+msgid "All the work {name} did goes with it. You can’t undo this."
+msgstr "All the work {name} did goes with it. You can’t undo this."
+
 #: src/routes/_shell.workflows.runs.tsx
 msgid "All workflows"
 msgstr "All workflows"
@@ -3810,6 +4032,10 @@ msgstr "Allow Grasp's support team to sign in as an admin for setup or troublesh
 msgctxt "go to the Inbox to allow a trigger"
 msgid "Allow it"
 msgstr "Allow it"
+
+#: src/routes/_shell.settings.workspace.tsx
+msgid "Allow members to create teammates"
+msgstr "Allow members to create teammates"
 
 #: src/settings/staff-access.tsx
 msgid "Allow support access"
@@ -3880,6 +4106,11 @@ msgstr "Always takes Yes"
 #: src/routes/_shell.settings.instructions.tsx
 msgid "Always-true facts Grasp knows in every chat — products, team roles, pricing, and terminology."
 msgstr "Always-true facts Grasp knows in every chat — products, team roles, pricing, and terminology."
+
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's colour"
+msgid "Amber"
+msgstr "Amber"
 
 #: src/settings/accent-settings.tsx
 msgctxt "an accent colour"
@@ -4203,6 +4434,10 @@ msgstr "Answer as {name} would, in your own words. The interview goes on meanwhi
 msgid "Answer as {name} would, in your own words. You can read this again during the interview."
 msgstr "Answer as {name} would, in your own words. You can read this again during the interview."
 
+#: src/teammates/jobs.ts
+msgid "Answer directly. Check the policy and ask for missing details."
+msgstr "Answer directly. Check the policy and ask for missing details."
+
 #: src/home/home-mail-body.tsx
 msgid "Answer in chat"
 msgstr "Answer in chat"
@@ -4222,6 +4457,10 @@ msgstr "Answer to {name}"
 #: src/workflows/today-lanes.tsx
 msgid "Answer with a comment"
 msgstr "Answer with a comment"
+
+#: src/teammates/jobs.ts
+msgid "Answer Writer"
+msgstr "Answer Writer"
 
 #. Something that has not happened yet, on a timeline
 #: src/brain/brain.ts
@@ -4263,6 +4502,10 @@ msgstr "Answering"
 #: src/chat/thread.tsx
 msgid "Answering with {model} instead."
 msgstr "Answering with {model} instead."
+
+#: src/teammates/jobs.ts
+msgid "Answers customer questions"
+msgstr "Answers customer questions"
 
 #: src/workflows/test-answers.tsx
 msgid "Answers with no details"
@@ -4755,6 +4998,10 @@ msgstr "Ask"
 msgid "Ask {0}"
 msgstr "Ask {0}"
 
+#: src/teammates/composer.tsx
+msgid "Ask {name} for a draft"
+msgstr "Ask {name} for a draft"
+
 #: src/connections/revocations-by-hand.tsx
 msgid "Ask {owner} to remove Grasp at {link}."
 msgstr "Ask {owner} to remove Grasp at {link}."
@@ -4898,6 +5145,10 @@ msgstr "Asked by {asker}"
 msgid "Asked by {asker} on {asked}"
 msgstr "Asked by {asker} on {asked}"
 
+#: src/teammates/draft-words.ts
+msgid "Asked by {name}"
+msgstr "Asked by {name}"
+
 #: src/home/home-action-body.tsx
 msgid "Asked by {requester} on {date}"
 msgstr "Asked by {requester} on {date}"
@@ -4929,6 +5180,10 @@ msgstr "Asked by app “{name}” on {where} at {time}."
 #: src/home/home-held-write-body.tsx
 msgid "Asked by app “{name}” on {where} on {date} at {time}."
 msgstr "Asked by app “{name}” on {where} on {date} at {time}."
+
+#: src/teammates/draft-words.ts
+msgid "Asked by someone who left"
+msgstr "Asked by someone who left"
 
 #: src/home/home-held-write-body.tsx
 msgid "Asked by workflow “{name}” on {where} at {time}."
@@ -5118,6 +5373,10 @@ msgstr "Attach up to {filesPerReply} files totalling {replyMiB} MiB or less."
 msgid "Attached a file to a chat"
 msgstr "Attached a file to a chat"
 
+#: src/teammates/sources.tsx
+msgid "Attached file"
+msgstr "Attached file"
+
 #: src/workflows/step-inspector.tsx
 msgid "Attaches files from"
 msgstr "Attaches files from"
@@ -5247,6 +5506,11 @@ msgstr "Back to reference {number}-{mark}"
 msgid "Back to sources"
 msgstr "Back to sources"
 
+#: src/routes/_shell.teammates.tsx
+#: src/teammates/page-bar.tsx
+msgid "Back to Teammates"
+msgstr "Back to Teammates"
+
 #: src/interview/research.tsx
 #: src/interview/role.tsx
 msgid "Back to the interview"
@@ -5271,6 +5535,10 @@ msgstr "Back to your version"
 #: src/settings/backdrop-settings.tsx
 msgid "Background"
 msgstr "Background"
+
+#: src/teammates/details.tsx
+msgid "Backup"
+msgstr "Backup"
 
 #: src/interview/rating.tsx
 msgid "Bad"
@@ -5299,6 +5567,11 @@ msgstr "Be a little distracted, as on a busy day. Now and then lose your thread 
 #: src/interview/role.tsx
 msgid "Be open and talkative. Share details freely, say why things are the way they are, and bring up related things yourself."
 msgstr "Be open and talkative. Share details freely, say why things are the way they are, and bring up related things yourself."
+
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Bean"
+msgstr "Bean"
 
 #: src/frame/ui-words.tsx
 msgctxt "a change's old side"
@@ -5607,6 +5880,10 @@ msgstr "Business process"
 msgid "By"
 msgstr "By"
 
+#: src/teammates/parts.tsx
+msgid "by {ownerName}"
+msgstr "by {ownerName}"
+
 #: src/workflows/run-detail.tsx
 msgctxt "who started a workflow run"
 msgid "By {who}"
@@ -5695,6 +5972,7 @@ msgid "Calculation"
 msgstr "Calculation"
 
 #: src/home/home-item-text.ts
+#: src/teammates/composer.tsx
 msgid "Calendar"
 msgstr "Calendar"
 
@@ -5707,6 +5985,10 @@ msgstr "Calendar"
 msgctxt "words an action is searched by, apart by spaces"
 msgid "calendar event meeting appointment"
 msgstr "calendar event meeting appointment"
+
+#: src/teammates/details.tsx
+msgid "Calendars"
+msgstr "Calendars"
 
 #: src/activity/audit-words.ts
 msgid "Called a model"
@@ -5738,9 +6020,17 @@ msgstr "Can be connected"
 msgid "Can hand files people can read to its workflows."
 msgstr "Can hand files people can read to its workflows."
 
+#: src/teammates/jobs.ts
+msgid "Can I move our subscription to another team?"
+msgstr "Can I move our subscription to another team?"
+
 #: src/workflows/workflow-edit.ts
 msgid "Can this go ahead?"
 msgstr "Can this go ahead?"
+
+#: src/teammates/jobs.ts
+msgid "Can we meet for half an hour next week?"
+msgstr "Can we meet for half an hour next week?"
 
 #: src/onboarding/place-picker.tsx
 msgid "Can’t be read"
@@ -5805,6 +6095,9 @@ msgstr "Can’t run until an admin approves what it uses"
 #: src/settings/org-card.tsx
 #: src/settings/team-members-dialog.tsx
 #: src/settings/teams.tsx
+#: src/teammates/anew.tsx
+#: src/teammates/checking.tsx
+#: src/teammates/details.tsx
 #: src/workflows/files-and-apps.tsx
 msgid "Cancel"
 msgstr "Cancel"
@@ -5945,13 +6238,25 @@ msgstr "Change email"
 msgid "Change example"
 msgstr "Change example"
 
+#: src/teammates/details.tsx
+msgid "Change how {name} works"
+msgstr "Change how {name} works"
+
 #: src/apps/app-workflows.tsx
 msgid "Change in the draft"
 msgstr "Change in the draft"
 
+#: src/teammates/on-its-way.tsx
+msgid "Change it"
+msgstr "Change it"
+
 #: src/interview/start.tsx
 msgid "Change it later:"
 msgstr "Change it later:"
+
+#: src/teammates/details.tsx
+msgid "Change owner"
+msgstr "Change owner"
 
 #: src/frame/ui-words.tsx
 msgid "Change picture"
@@ -5981,6 +6286,10 @@ msgstr "Change the link /{link}"
 #: src/settings/workspace-name.tsx
 msgid "Change the logo"
 msgstr "Change the logo"
+
+#: src/teammates/checking.tsx
+msgid "Change the request"
+msgstr "Change the request"
 
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Change the step “{name}” ({id}) so that "
@@ -6278,6 +6587,10 @@ msgstr "Changes and anything that costs money ask first"
 msgid "Changes ask first"
 msgstr "Changes ask first"
 
+#: src/teammates/draft-body.tsx
+msgid "Changes by others can’t be seen right now. Trying again."
+msgstr "Changes by others can’t be seen right now. Trying again."
+
 #: src/apps/data-model-changes.tsx
 msgid "Changes who can see and change the records of {table}."
 msgstr "Changes who can see and change the records of {table}."
@@ -6544,6 +6857,10 @@ msgstr "Checkpoints"
 msgid "Checks passed"
 msgstr "Checks passed"
 
+#: src/frame/app-sidebar.tsx
+msgid "Chief of Staff"
+msgstr "Chief of Staff"
+
 #: src/apps/field-kinds.tsx
 msgctxt "a kind of field"
 msgid "Choice"
@@ -6565,6 +6882,10 @@ msgstr "Choose {name}"
 #: src/apps/resource-bindings.tsx
 msgid "Choose a {providerLabel} account"
 msgstr "Choose a {providerLabel} account"
+
+#: src/teammates/composer.tsx
+msgid "Choose a calendar"
+msgstr "Choose a calendar"
 
 #: src/workflows/trigger-add.tsx
 msgid "Choose a connection."
@@ -6655,6 +6976,12 @@ msgstr "Choose an image of at most 4096 by 4096 pixels."
 msgid "Choose an image of at most 512 KB."
 msgstr "Choose an image of at most 512 KB."
 
+#: src/home/home-handover-body.tsx
+#: src/teammates/details.tsx
+#: src/teammates/foot.tsx
+msgid "Choose an owner"
+msgstr "Choose an owner"
+
 #: src/workflows/schedule-fields.tsx
 msgid "Choose at least one day."
 msgstr "Choose at least one day."
@@ -6698,6 +7025,10 @@ msgstr "Choose one"
 msgid "Choose Save privately on a workflow result to find it here."
 msgstr "Choose Save privately on a workflow result to find it here."
 
+#: src/teammates/details.tsx
+msgid "Choose someone"
+msgstr "Choose someone"
+
 #: src/error-words.ts
 msgid "Choose someone in your company who can open this App."
 msgstr "Choose someone in your company who can open this App."
@@ -6717,6 +7048,10 @@ msgstr "Choose the language Stephen speaks."
 #: src/error-words.ts
 msgid "Choose today or a later start date."
 msgstr "Choose today or a later start date."
+
+#: src/teammates/files.ts
+msgid "Choose up to five files of 10 MB together."
+msgstr "Choose up to five files of 10 MB together."
 
 #: src/workflows/publish-facts.tsx
 msgid "Choose what “{step}” gives back"
@@ -6934,6 +7269,16 @@ msgstr "Closes {close}"
 msgid "Closing the books and producing the numbers leadership looks at."
 msgstr "Closing the books and producing the numbers leadership looks at."
 
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Cloud"
+msgstr "Cloud"
+
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's colour"
+msgid "Cobalt"
+msgstr "Cobalt"
+
 #: src/settings/accent-settings.tsx
 msgctxt "an accent colour"
 msgid "Cobalt"
@@ -6961,6 +7306,14 @@ msgstr "Collapse all"
 #: src/brain/interviews-loading.tsx
 msgid "Colleagues talked"
 msgstr "Colleagues talked"
+
+#: src/teammates/overview.tsx
+msgid "Colleagues’ teammates"
+msgstr "Colleagues’ teammates"
+
+#: src/teammates/look-picker.tsx
+msgid "Colour"
+msgstr "Colour"
 
 #: src/frame/ui-words.tsx
 msgid "Colours"
@@ -6996,8 +7349,10 @@ msgstr "Commerce"
 
 #: src/brain/brain-atlas.ts
 #: src/brain/brain.ts
+#: src/frame/app-sidebar.tsx
 #: src/interview/role.tsx
 #: src/settings/billing-card.tsx
+#: src/teammates/company.tsx
 msgid "Company"
 msgstr "Company"
 
@@ -7032,6 +7387,10 @@ msgstr "Company Brain, read only. This can recall and look up what everyone in t
 #: src/routes/_shell.settings.instructions.tsx
 msgid "Company context"
 msgstr "Company context"
+
+#: src/teammates/sources.tsx
+msgid "Company document"
+msgstr "Company document"
 
 #: src/routes/_shell.settings.instructions.tsx
 msgid "Company facts"
@@ -7083,6 +7442,11 @@ msgstr "Completed"
 #: src/brain/opportunity-assessments.tsx
 msgid "Completed · Version {version} · Started {date}"
 msgstr "Completed · Version {version} · Started {date}"
+
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Cone"
+msgstr "Cone"
 
 #: src/activity/type-labels.ts
 msgid "Configuration"
@@ -7311,6 +7675,10 @@ msgstr "Connect the Brain"
 #: src/apps/resource-bindings.tsx
 msgid "Connect this before this app can use it."
 msgstr "Connect this before this app can use it."
+
+#: src/teammates/details.tsx
+msgid "Connect your calendar"
+msgstr "Connect your calendar"
 
 #: src/chat/home-starters.ts
 msgid "Connect your mail"
@@ -7604,6 +7972,7 @@ msgstr "Copenhagen"
 #: src/settings/event-sources.tsx
 #: src/settings/guests.tsx
 #: src/settings/invitations.tsx
+#: src/teammates/draft-body.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Copied"
 msgstr "Copied"
@@ -7611,6 +7980,14 @@ msgstr "Copied"
 #: src/activity/audit-words.ts
 msgid "Copied a teammate draft"
 msgstr "Copied a teammate draft"
+
+#: src/teammates/checking.tsx
+msgid "Copied for {to}, without prices."
+msgstr "Copied for {to}, without prices."
+
+#: src/teammates/checking.tsx
+msgid "Copied for {to}."
+msgstr "Copied for {to}."
 
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
@@ -7621,9 +7998,17 @@ msgstr "Copied from a connected system"
 msgid "Copied from a connected system, version {version}"
 msgstr "Copied from a connected system, version {version}"
 
+#: src/teammates/checking.tsx
+msgid "Copied without prices."
+msgstr "Copied without prices."
+
 #: src/home/home-mail-body.tsx
 msgid "Copied without your signature. It couldn't be read."
 msgstr "Copied without your signature. It couldn't be read."
+
+#: src/teammates/checking.tsx
+msgid "Copied."
+msgstr "Copied."
 
 #: src/onboarding/team-step.tsx
 msgid "Copied. Send it from your own email."
@@ -7634,6 +8019,7 @@ msgid "Copies"
 msgstr "Copies"
 
 #: src/frame/ui-words.tsx
+#: src/teammates/checking.tsx
 #: src/workflows/autosave.tsx
 msgid "Copy"
 msgstr "Copy"
@@ -7645,6 +8031,14 @@ msgstr "Copy {label}"
 #: src/drafts/publish-popover.tsx
 msgid "Copy address"
 msgstr "Copy address"
+
+#: src/teammates/checking.tsx
+msgid "Copy again"
+msgstr "Copy again"
+
+#: src/teammates/checking.tsx
+msgid "Copy anyway"
+msgstr "Copy anyway"
 
 #: src/chat/chat-more.tsx
 msgid "Copy as Markdown"
@@ -7682,9 +8076,17 @@ msgstr "Copy its name for formulas"
 msgid "Copy link"
 msgstr "Copy link"
 
+#: src/teammates/draft-body.tsx
+msgid "Copy my text"
+msgstr "Copy my text"
+
 #: src/frame/ui-words.tsx
 msgid "Copy table"
 msgstr "Copy table"
+
+#: src/teammates/checking.tsx
+msgid "Copy text only"
+msgstr "Copy text only"
 
 #: src/workflows/workflow-triggers.tsx
 msgid "Copy the address"
@@ -7744,6 +8146,15 @@ msgstr "Copy: {name}"
 #: src/workflows/step-inspector.tsx
 msgid "Copying didn't work"
 msgstr "Copying didn't work"
+
+#: src/teammates/checking.tsx
+msgid "Copying didn’t work. Select the text and copy it yourself."
+msgstr "Copying didn’t work. Select the text and copy it yourself."
+
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's colour"
+msgid "Coral"
+msgstr "Coral"
 
 #: src/brain/memory-document.tsx
 #: src/brain/opportunity-assessments.tsx
@@ -7853,6 +8264,10 @@ msgstr "Could not upload"
 #: src/frame/ui-words.tsx
 msgid "Could not upload {name}."
 msgstr "Could not upload {name}."
+
+#: src/teammates/jobs.ts
+msgid "Could you quote twelve seats for one year?"
+msgstr "Could you quote twelve seats for one year?"
 
 #: src/drafts/publish-popover.tsx
 msgid "Couldn't be read just now"
@@ -8372,6 +8787,7 @@ msgstr "Definition"
 #: src/settings/chat-accounts.tsx
 #: src/settings/event-sources.tsx
 #: src/settings/teams.tsx
+#: src/teammates/details.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/step-inspector.tsx
 #: src/workflows/workflow-triggers.tsx
@@ -8395,9 +8811,14 @@ msgstr "Delete {file}"
 msgid "Delete {file}?"
 msgstr "Delete {file}?"
 
+#: src/teammates/details.tsx
+msgid "Delete {name}"
+msgstr "Delete {name}"
+
 #: src/apps/app-remove.tsx
 #: src/settings/event-sources.tsx
 #: src/settings/teams.tsx
+#: src/teammates/details.tsx
 #: src/workflows/delete-workflow.tsx
 msgid "Delete {name}?"
 msgstr "Delete {name}?"
@@ -8585,6 +9006,10 @@ msgstr "Deleting"
 msgid "Deleting this would also delete more than {linkedMax} linked records. Delete some of those first."
 msgstr "Deleting this would also delete more than {linkedMax} linked records. Delete some of those first."
 
+#: src/teammates/jobs.ts
+msgid "Demo Desk"
+msgstr "Demo Desk"
+
 #: src/frame/ui-words.tsx
 msgctxt "a tool's state"
 msgid "Denied"
@@ -8689,6 +9114,8 @@ msgstr "Detail of the event"
 #: src/home/home-yes-no.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 #: src/settings/identity-card.tsx
+#: src/teammates/details.tsx
+#: src/teammates/page-bar.tsx
 #: src/workflows/workflow-settings.tsx
 msgid "Details"
 msgstr "Details"
@@ -8724,6 +9151,7 @@ msgid "Details for support: release {release}"
 msgstr "Details for support: release {release}"
 
 #: src/settings/event-sources.tsx
+#: src/teammates/details.tsx
 #: src/workflows/output-fields.tsx
 msgid "Details of {name}"
 msgstr "Details of {name}"
@@ -8885,7 +9313,9 @@ msgstr "Didn't start a workflow from an email"
 msgid "Didn't work"
 msgstr "Didn't work"
 
+#: src/frame/app-sidebar.tsx
 #: src/settings/directory-reads.tsx
+#: src/teammates/directory.tsx
 msgid "Directory"
 msgstr "Directory"
 
@@ -8895,6 +9325,7 @@ msgid "Disagreement"
 msgstr "Disagreement"
 
 #: src/settings/instruction-file.tsx
+#: src/teammates/on-its-way.tsx
 #: src/workflows/autosave.tsx
 msgid "Discard"
 msgstr "Discard"
@@ -8961,6 +9392,11 @@ msgstr "Disconnecting… Your microphone may still be on. Wait before speaking."
 msgid "Dismiss"
 msgstr "Dismiss"
 
+#: src/teammates/checking.tsx
+msgctxt "a draft nobody will use"
+msgid "Dismiss"
+msgstr "Dismiss"
+
 #: src/home/home-mail-actions.tsx
 msgctxt "a mail that needs nothing"
 msgid "Dismiss"
@@ -8986,6 +9422,12 @@ msgstr "Dismiss: it needs nothing from you"
 msgid "Dismissed"
 msgstr "Dismissed"
 
+#: src/teammates/draft-body.tsx
+#: src/teammates/draft-words.ts
+msgctxt "a draft nobody will use"
+msgid "Dismissed"
+msgstr "Dismissed"
+
 #: src/activity/audit-words.ts
 msgid "Dismissed a teammate draft"
 msgstr "Dismissed a teammate draft"
@@ -8993,6 +9435,10 @@ msgstr "Dismissed a teammate draft"
 #: src/activity/audit-words.ts
 msgid "Dismissed an opportunity"
 msgstr "Dismissed an opportunity"
+
+#: src/home/home-mail-words.ts
+msgid "Dismissed by {by}"
+msgstr "Dismissed by {by}"
 
 #: src/home/home-card.tsx
 msgid "Dismissed: {title}"
@@ -9107,9 +9553,13 @@ msgstr "done"
 #: src/frame/ui-words.tsx
 #: src/home/home-list.tsx
 #: src/home/home-mail-body.tsx
+#: src/home/home-mail-words.ts
 #: src/settings/add-connection/words.ts
 #: src/settings/event-sources.tsx
 #: src/shown-once.tsx
+#: src/teammates/checking.tsx
+#: src/teammates/draft-body.tsx
+#: src/teammates/draft-words.ts
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Done"
 msgstr "Done"
@@ -9157,6 +9607,10 @@ msgstr "Done"
 #: src/activity/audit-log.tsx
 msgid "Done by"
 msgstr "Done by"
+
+#: src/home/home-mail-words.ts
+msgid "Done by {by}"
+msgstr "Done by {by}"
 
 #: src/workflows/today-lanes.tsx
 msgctxt "a run that ran alone"
@@ -9420,6 +9874,11 @@ msgstr "Drive"
 msgid "Drive reference"
 msgstr "Drive reference"
 
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Drop"
+msgstr "Drop"
+
 #: src/frame/ui-words.tsx
 msgid "Drop files here, or"
 msgstr "Drop files here, or"
@@ -9527,6 +9986,10 @@ msgstr "Each event exactly as stored and hashed, with the chain's head, a check 
 msgid "Each invoice to your billing email"
 msgstr "Each invoice to your billing email"
 
+#: src/teammates/parts.tsx
+msgid "Each line of a price list has a product, its currency and its price, in that order. Such as: Oak desk, EUR, 450.00. In Excel, save it as CSV UTF-8."
+msgstr "Each line of a price list has a product, its currency and its price, in that order. Such as: Oak desk, EUR, 450.00. In Excel, save it as CSV UTF-8."
+
 #: src/settings/stephen-settings.tsx
 msgid "Each place only narrows who reaches him there, and whether he does things for people there or only answers."
 msgstr "Each place only narrows who reaches him there, and whether he does things for people there or only answers."
@@ -9572,10 +10035,15 @@ msgstr "Earlier messages"
 msgid "Earlier messages didn't load. Try again"
 msgstr "Earlier messages didn't load. Try again"
 
+#: src/teammates/details.tsx
+msgid "Earlier versions"
+msgstr "Earlier versions"
+
 #: src/apps/app-tiles.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
 #: src/chat/thread.tsx
+#: src/teammates/details.tsx
 msgid "Edit"
 msgstr "Edit"
 
@@ -10117,6 +10585,11 @@ msgstr "Error code: {code}"
 msgid "Error label"
 msgstr "Error label"
 
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's colour"
+msgid "Espresso"
+msgstr "Espresso"
+
 #: src/settings/ai-spend.tsx
 msgid "Estimated from list prices, so your invoice may differ. OpenAI Compatible endpoints are not included. Their provider bills you separately."
 msgstr "Estimated from list prices, so your invoice may differ. OpenAI Compatible endpoints are not included. Their provider bills you separately."
@@ -10424,6 +10897,14 @@ msgstr "Everyone with the {name} role"
 #: src/workflows/people-names.ts
 msgid "Everyone with the {role} role"
 msgstr "Everyone with the {role} role"
+
+#: src/teammates/directory.tsx
+msgid "Everyone’s teammates"
+msgstr "Everyone’s teammates"
+
+#: src/teammates/details.tsx
+msgid "Everything {name} was asked and wrote for this address goes. You can’t undo this, and {name} can’t write to it again."
+msgstr "Everything {name} was asked and wrote for this address goes. You can’t undo this, and {name} can’t write to it again."
 
 #: src/workflows/business-process.tsx
 msgid "Everything around employees, from hiring to leaving."
@@ -10796,6 +11277,7 @@ msgstr "files"
 #: src/frame/ui-words.tsx
 #: src/home/home-item-text.ts
 #: src/home/home-mail-files.tsx
+#: src/teammates/composer.tsx
 msgid "Files"
 msgstr "Files"
 
@@ -11535,6 +12017,10 @@ msgstr "Generation"
 msgid "Get a key from {name}"
 msgstr "Get a key from {name}"
 
+#: src/teammates/creator.tsx
+msgid "Get started"
+msgstr "Get started"
+
 #: src/workflows/canvas/action-picker.tsx
 msgctxt "steps of a workflow that do something"
 msgid "Get work done"
@@ -11552,6 +12038,15 @@ msgstr "Getting started"
 msgid "Give {field} at least one choice."
 msgstr "Give {field} at least one choice."
 
+#: src/teammates/details.tsx
+msgid "Give {name} to {whom}?"
+msgstr "Give {name} to {whom}?"
+
+#: src/teammates/composer.tsx
+#: src/teammates/parts.tsx
+msgid "Give {name} work"
+msgstr "Give {name} work"
+
 #: src/apps/data-model-changes.tsx
 msgid "Give a value"
 msgstr "Give a value"
@@ -11567,6 +12062,11 @@ msgstr "Give both minutes, or leave both empty."
 #: src/workflows/output-fields.tsx
 msgid "Give each field a name."
 msgstr "Give each field a name."
+
+#: src/teammates/creator.tsx
+#: src/teammates/details.tsx
+msgid "Give it a name first."
+msgstr "Give it a name first."
 
 #: src/connections/connector-form.tsx
 msgid "Give it a name of at most 80 characters."
@@ -11603,6 +12103,14 @@ msgstr "Give this field a name."
 #: src/settings/event-sources.tsx
 msgid "Give this to the sender"
 msgstr "Give this to the sender"
+
+#: src/teammates/details.tsx
+msgid "Give to {whom}"
+msgstr "Give to {whom}"
+
+#: src/teammates/parts.tsx
+msgid "Give work"
+msgstr "Give work"
 
 #: src/connections/revocations-by-hand.tsx
 msgid "Given up {date}"
@@ -12679,6 +13187,10 @@ msgstr "Has access"
 msgid "Has attachments"
 msgstr "Has attachments"
 
+#: src/frame/app-sidebar.tsx
+msgid "Has something to check"
+msgstr "Has something to check"
+
 #: src/activity/audit-event.tsx
 msgid "Hash"
 msgstr "Hash"
@@ -12752,6 +13264,11 @@ msgstr "Helsinki"
 msgid "Here's what Grasp will make"
 msgstr "Here's what Grasp will make"
 
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Hexagon"
+msgstr "Hexagon"
+
 #: src/interview/guide.tsx
 msgid "Hey {name}, great to have you here. I'm Stephen, an AI interviewer working for Grasp. I'm here to look at how work gets done at {at}, together with you."
 msgstr "Hey {name}, great to have you here. I'm Stephen, an AI interviewer working for Grasp. I'm here to look at how work gets done at {at}, together with you."
@@ -12778,6 +13295,10 @@ msgstr "Hi {name}, got a few minutes\n"
 msgid "Hi everyone,"
 msgstr "Hi everyone,"
 
+#: src/teammates/creator.tsx
+msgid "Hi, I’m {name}."
+msgstr "Hi, I’m {name}."
+
 #: src/onboarding/setup-steps.tsx
 msgid "Hi, I’m Stephen. I’ll guide you through setting up Grasp—it only takes a few minutes. To start, which language do you speak?"
 msgstr "Hi, I’m Stephen. I’ll guide you through setting up Grasp—it only takes a few minutes. To start, which language do you speak?"
@@ -12785,6 +13306,10 @@ msgstr "Hi, I’m Stephen. I’ll guide you through setting up Grasp—it only t
 #: src/routes/waiting.tsx
 msgid "Hi, I’m Stephen. Your admins are still setting things up for you. As soon as they’re done, this page opens Grasp by itself, so you can just leave it open."
 msgstr "Hi, I’m Stephen. Your admins are still setting things up for you. As soon as they’re done, this page opens Grasp by itself, so you can just leave it open."
+
+#: src/teammates/creator.tsx
+msgid "Hi!"
+msgstr "Hi!"
 
 #: src/brain/opportunities-page.tsx
 msgctxt "opportunities hidden for every admin"
@@ -12798,6 +13323,10 @@ msgstr "Hide as already solved for everyone"
 #: src/frame/ui-words.tsx
 msgid "Hide column"
 msgstr "Hide column"
+
+#: src/teammates/page-bar.tsx
+msgid "Hide details"
+msgstr "Hide details"
 
 #: src/settings/event-source-activity.tsx
 msgid "Hide events"
@@ -12925,6 +13454,10 @@ msgstr "Hours not known yet"
 msgid "How {about} is compared"
 msgstr "How {about} is compared"
 
+#: src/teammates/details.tsx
+msgid "How {name} works"
+msgstr "How {name} works"
+
 #: src/brain/skill-doc-dialog.tsx
 msgid "How a task is done here, in your words. Saving a skill of a name you have already makes its next version."
 msgstr "How a task is done here, in your words. Saving a skill of a name you have already makes its next version."
@@ -12961,6 +13494,7 @@ msgid "How it waits"
 msgstr "How it waits"
 
 #: ../research/client/interview.tsx
+#: src/teammates/details.tsx
 msgid "How it works"
 msgstr "How it works"
 
@@ -13090,6 +13624,10 @@ msgstr "I agree and want to continue"
 msgid "I agree that Grasp will record both voices and may use my interview audio in the future to train and improve Stephen (required)"
 msgstr "I agree that Grasp will record both voices and may use my interview audio in the future to train and improve Stephen (required)"
 
+#: src/teammates/jobs.ts
+msgid "I answer customer questions."
+msgstr "I answer customer questions."
+
 #: src/onboarding/send-plan-form.tsx
 msgid "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."
 msgstr "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."
@@ -13140,9 +13678,21 @@ msgstr "I erase everything your Brain keeps of your teams, every earlier version
 msgid "I found nobody in {signIn}."
 msgstr "I found nobody in {signIn}."
 
+#: src/teammates/jobs.ts
+msgid "I suggest times for a demo."
+msgstr "I suggest times for a demo."
+
+#: src/teammates/jobs.ts
+msgid "I write quotes from your price list."
+msgstr "I write quotes from your price list."
+
 #: src/onboarding/forget-kickoff.tsx
 msgid "I’ll delete what was said and everything I learned from it, including what your Brain saved. I’ll know less about your company, which may delay when Grasp is ready. This can’t be undone."
 msgstr "I’ll delete what was said and everything I learned from it, including what your Brain saved. I’ll know less about your company, which may delay when Grasp is ready. This can’t be undone."
+
+#: src/teammates/checking.tsx
+msgid "I’ll send it"
+msgstr "I’ll send it"
 
 #: src/home/home-done-shutter.tsx
 msgid "I'll wait here for the next task."
@@ -13228,6 +13778,10 @@ msgstr "If you agreed to an interview without recording, you need a new invitati
 #: src/interview/research.tsx
 msgid "If you allow recording below, Grasp stores it in the EU. We keep your interview until {date} (up to 5 years), with only anonymous statistics kept afterward, and never train AI on it."
 msgstr "If you allow recording below, Grasp stores it in the EU. We keep your interview until {date} (up to 5 years), with only anonymous statistics kept afterward, and never train AI on it."
+
+#: src/teammates/checking.tsx
+msgid "If you copy it now, there are no prices in it."
+msgstr "If you copy it now, there are no prices in it."
 
 #: ../research/client/info.tsx
 msgid "If you lose access to your link, or want your interview deleted, write to info@joingrasp.com."
@@ -13718,6 +14272,10 @@ msgstr "It has changes that aren't saved, or a change it hasn't heard back about
 msgid "It has nothing to read yet. Add information to the trigger, or a step before this one."
 msgstr "It has nothing to read yet. Add information to the trigger, or a step before this one."
 
+#: src/teammates/checking.tsx
+msgid "It is copied, but others who check this can’t see that yet. Copy it again in a moment."
+msgstr "It is copied, but others who check this can’t see that yet. Copy it again in a moment."
+
 #: src/brain/forget.tsx
 msgid "It is gone for good and cannot be brought back. The audit trail keeps that it was removed and by whom, never what it was."
 msgstr "It is gone for good and cannot be brought back. The audit trail keeps that it was removed and by whom, never what it was."
@@ -13742,6 +14300,10 @@ msgstr "It is not one of these"
 msgctxt "a webhook event: the App was published"
 msgid "It is published"
 msgstr "It is published"
+
+#: src/teammates/checking.tsx
+msgid "It isn’t clear how many to quote: {items}. Name each product once, with the number right before it."
+msgstr "It isn’t clear how many to quote: {items}. Name each product once, with the number right before it."
 
 #: src/connections/integration-facts.ts
 msgid "It isn't offered to your company yet: offer it before connecting it."
@@ -14460,6 +15022,11 @@ msgstr "Lead"
 msgid "Leads get their link {when}. Everyone else right after their lead has talked to me."
 msgstr "Leads get their link {when}. Everyone else right after their lead has talked to me."
 
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's colour"
+msgid "Leaf"
+msgstr "Leaf"
+
 #: src/brain/memory-document.tsx
 #: src/inbox/conflict-detail.tsx
 msgid "Learned {learned}"
@@ -14533,9 +15100,17 @@ msgstr "Left out similar"
 msgid "Legal hold: {hold}"
 msgstr "Legal hold: {hold}"
 
+#: src/teammates/details.tsx
+msgid "Let {name} look in {label}"
+msgstr "Let {name} look in {label}"
+
 #: src/settings/erasures.tsx
 msgid "Let {name}’s old address in again?"
 msgstr "Let {name}’s old address in again?"
+
+#: src/teammates/details.tsx
+msgid "Let {whom} check"
+msgstr "Let {whom} check"
 
 #: src/activity/pending.tsx
 msgid "Let {workflow} start on events from its connection?"
@@ -15306,6 +15881,10 @@ msgstr "Make changes directly"
 msgid "Make it"
 msgstr "Make it"
 
+#: src/teammates/details.tsx
+msgid "Make owner"
+msgstr "Make owner"
+
 #: src/apps/data-model-changes.tsx
 msgid "Make the change"
 msgstr "Make the change"
@@ -15313,6 +15892,11 @@ msgstr "Make the change"
 #: src/drafts/draft-history.tsx
 msgid "Make this version your draft?"
 msgstr "Make this version your draft?"
+
+#: src/teammates/directory.tsx
+#: src/teammates/overview.tsx
+msgid "Make your own"
+msgstr "Make your own"
 
 #: src/frame/ui-words.tsx
 msgid "Makers"
@@ -15498,6 +16082,10 @@ msgctxt "kind of app"
 msgid "Marketing"
 msgstr "Marketing"
 
+#: src/teammates/jobs.ts
+msgid "Match quantities to current prices. Explain terms and flag gaps."
+msgstr "Match quantities to current prices. Explain terms and flag gaps."
+
 #: src/activity/audit-words.ts
 msgid "Matched a directory group to a team"
 msgstr "Matched a directory group to a team"
@@ -15640,6 +16228,11 @@ msgstr "Microphone level"
 msgctxt "skills"
 msgid "Mine"
 msgstr "Mine"
+
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's colour"
+msgid "Mint"
+msgstr "Mint"
 
 #: src/settings/chat-look-settings.tsx
 msgid "Mint working light"
@@ -15835,6 +16428,10 @@ msgstr "More people are asked about it in the next interviews."
 msgid "More sources say something else. Memories shows them all."
 msgstr "More sources say something else. Memories shows them all."
 
+#: src/teammates/checking.tsx
+msgid "More than one row fits “{asked}”: {items}. Name the product as the price list does."
+msgstr "More than one row fits “{asked}”: {items}. Name the product as the price list does."
+
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "More to the left"
 msgstr "More to the left"
@@ -15842,6 +16439,10 @@ msgstr "More to the left"
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "More to the right"
 msgstr "More to the right"
+
+#: src/teammates/overview.tsx
+msgid "More wait. They come up as you finish these."
+msgstr "More wait. They come up as you finish these."
 
 #: src/brain/sources-page.tsx
 msgid "More was found than fits: these are the best of it."
@@ -15953,6 +16554,10 @@ msgstr "Moved a built-in connector to another server"
 msgid "Moved old entries out of the audit trail"
 msgstr "Moved old entries out of the audit trail"
 
+#: src/teammates/jobs.ts
+msgid "Moving our subscription"
+msgstr "Moving our subscription"
+
 #. One of several words for thinking that follow each other while Grasp works on an answer. Any short, calm word or phrase for thinking will do, different from the others.
 #: src/chat/working-words.tsx
 msgid "Mulling it over"
@@ -16003,6 +16608,8 @@ msgstr "Myself"
 #: src/settings/profile-name.tsx
 #: src/settings/team-members-dialog.tsx
 #: src/settings/teams.tsx
+#: src/teammates/creator.tsx
+#: src/teammates/details.tsx
 #: src/workflows/files-and-apps.tsx
 #: src/workflows/workflow-settings.tsx
 msgid "Name"
@@ -16015,6 +16622,10 @@ msgstr "Name (optional)"
 #: src/settings/ai-provider-list.tsx
 msgid "Name a model this endpoint serves first to check it."
 msgstr "Name a model this endpoint serves first to check it."
+
+#: src/teammates/details.tsx
+msgid "Name and look"
+msgstr "Name and look"
 
 #: src/apps/app-workflows.tsx
 msgid "Name in the App's code"
@@ -16069,6 +16680,8 @@ msgid "Name, such as status"
 msgstr "Name, such as status"
 
 #: src/settings/invitations.tsx
+#: src/teammates/composer.tsx
+#: src/teammates/details.tsx
 msgid "name@company.com"
 msgstr "name@company.com"
 
@@ -16233,6 +16846,10 @@ msgstr "New message"
 msgid "New option"
 msgstr "New option"
 
+#: src/teammates/details.tsx
+msgid "New owner"
+msgstr "New owner"
+
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
 #: src/chat/mention-panel.tsx
@@ -16250,6 +16867,16 @@ msgstr "New table"
 #: src/settings/teams.tsx
 msgid "New team"
 msgstr "New team"
+
+#: src/frame/app-sidebar.tsx
+#: src/teammates/creator.tsx
+#: src/teammates/overview.tsx
+msgid "New teammate"
+msgstr "New teammate"
+
+#: src/teammates/company.tsx
+msgid "New teammate for {name}"
+msgstr "New teammate for {name}"
 
 #: src/brain/sources-page.tsx
 msgid "New version"
@@ -16679,6 +17306,12 @@ msgstr "No one yet: open it to add people"
 msgid "No opportunities match “{trimmed}”"
 msgstr "No opportunities match “{trimmed}”"
 
+#: src/teammates/company.tsx
+#: src/teammates/details.tsx
+#: src/teammates/parts.tsx
+msgid "No owner"
+msgstr "No owner"
+
 #: src/apps/preview-controls.tsx
 msgid "No page has that name or address"
 msgstr "No page has that name or address"
@@ -16699,6 +17332,14 @@ msgstr "No pages match “{query}”"
 #: src/apps/app-workspace.tsx
 msgid "No pages yet"
 msgstr "No pages yet"
+
+#: src/teammates/checking.tsx
+msgid "No price found for: {items}"
+msgstr "No price found for: {items}"
+
+#: src/teammates/checking.tsx
+msgid "No prices could be read from {files}."
+msgstr "No prices could be read from {files}."
 
 #: src/settings/ai-providers.tsx
 msgid "No providers connected yet."
@@ -16754,6 +17395,10 @@ msgstr "No results"
 #: src/frame/ui-words.tsx
 msgid "No room left"
 msgstr "No room left"
+
+#: src/teammates/checking.tsx
+msgid "No row in the price list fits: {items}"
+msgstr "No row in the price list fits: {items}"
 
 #: src/workflows/step-inspector.tsx
 msgid "No rule yet, so every run goes to Yes."
@@ -16854,6 +17499,10 @@ msgctxt "the pieces of work no team is named for"
 msgid "No team yet"
 msgstr "No team yet"
 
+#: src/teammates/directory.tsx
+msgid "No teammate fits. Try other words."
+msgstr "No teammate fits. Try other words."
+
 #: src/routes/_shell.settings.profile.tsx
 msgid "No teams"
 msgstr "No teams"
@@ -16940,6 +17589,7 @@ msgstr "No: it was changed, or doesn't link to the event before it."
 
 #: src/apps/access-view.tsx
 #: src/connections/connection-audience.tsx
+#: src/teammates/details.tsx
 msgid "Nobody"
 msgstr "Nobody"
 
@@ -16971,6 +17621,10 @@ msgstr "Nobody can find or read it from then on, you included, and it can't be b
 msgid "Nobody can find what the Brain kept from {label} until someone signs in again. None of it is erased."
 msgstr "Nobody can find what the Brain kept from {label} until someone signs in again. None of it is erased."
 
+#: src/home/home-handover-body.tsx
+msgid "Nobody can give {name} work, and nobody checks what it wrote."
+msgstr "Nobody can give {name} work, and nobody checks what it wrote."
+
 #: src/workflows/delete-workflow.tsx
 msgid "Nobody can open or start it again. Its versions are kept but never served. This can't be undone."
 msgstr "Nobody can open or start it again. Its versions are kept but never served. This can't be undone."
@@ -16999,6 +17653,10 @@ msgstr "Nobody counted yet"
 msgid "Nobody else to add."
 msgstr "Nobody else to add."
 
+#: src/teammates/company.tsx
+msgid "Nobody fits. Try other words."
+msgstr "Nobody fits. Try other words."
+
 #: src/workflows/trigger-readiness.ts
 msgid "Nobody has been asked to approve it yet, so it starts nothing."
 msgstr "Nobody has been asked to approve it yet, so it starts nothing."
@@ -17014,6 +17672,11 @@ msgstr "Nobody has talked yet."
 #: src/workflows/person-field.tsx
 msgid "Nobody has that name."
 msgstr "Nobody has that name."
+
+#: src/teammates/directory.tsx
+#: src/teammates/overview.tsx
+msgid "Nobody here has a teammate yet."
+msgstr "Nobody here has a teammate yet."
 
 #: src/brain/interview-teams.tsx
 msgid "Nobody here sees what anyone said."
@@ -17035,9 +17698,17 @@ msgstr "Nobody in this team is waiting for a reminder: nobody was asked yet, or 
 msgid "Nobody in this team was still waiting."
 msgstr "Nobody in this team was still waiting."
 
+#: src/teammates/checking.tsx
+msgid "Nobody is waiting for an answer. {noReplyReason}"
+msgstr "Nobody is waiting for an answer. {noReplyReason}"
+
 #: src/brain/skills-page.tsx
 msgid "Nobody is waiting for you to decide a share."
 msgstr "Nobody is waiting for you to decide a share."
+
+#: src/teammates/profile.tsx
+msgid "Nobody looks after {name} now."
+msgstr "Nobody looks after {name} now."
 
 #: src/onboarding/leads-step.tsx
 msgid "Nobody on the list yet"
@@ -17071,6 +17742,11 @@ msgstr "None"
 #: src/activity/pending.tsx
 msgid "None live"
 msgstr "None live"
+
+#: src/teammates/company.tsx
+#: src/teammates/directory.tsx
+msgid "None of these fits. Show more to look further."
+msgstr "None of these fits. Show more to look further."
 
 #: src/workflows/trigger-add.tsx
 msgid "None of your connected accounts can start a workflow. Connect an account of an app that can under Connectors, then come back here."
@@ -17443,6 +18119,10 @@ msgstr "Not the same in {team}"
 msgid "Not ticked"
 msgstr "Not ticked"
 
+#: src/teammates/draft-words.ts
+msgid "Not used"
+msgstr "Not used"
+
 #: src/workflows/files-and-apps.tsx
 msgid "Not used by the live version"
 msgstr "Not used by the live version"
@@ -17478,6 +18158,14 @@ msgstr "Not working"
 #: src/settings/ai-provider-list.tsx
 msgid "Not working · {reason}"
 msgstr "Not working · {reason}"
+
+#: src/teammates/draft-words.ts
+msgid "Not written"
+msgstr "Not written"
+
+#: src/teammates/draft-words.ts
+msgid "Not written, {who} sees it"
+msgstr "Not written, {who} sees it"
 
 #: src/frame/ui-words.tsx
 msgctxt "a badge's dot"
@@ -17683,6 +18371,10 @@ msgstr "Nothing this workflow has access to can be used for this. Give the workf
 msgid "Nothing to automate yet"
 msgstr "Nothing to automate yet"
 
+#: src/teammates/overview.tsx
+msgid "Nothing to check right now."
+msgstr "Nothing to check right now."
+
 #: src/settings/audit-chain.tsx
 msgid "Nothing to check yet"
 msgstr "Nothing to check yet"
@@ -17858,6 +18550,10 @@ msgstr "Off, he answers nobody here. A place only ever narrows who he reaches."
 #: src/settings/stephen-settings.tsx
 msgid "Off, he only answers here: he holds no change for people to confirm."
 msgstr "Off, he only answers here: he holds no change for people to confirm."
+
+#: src/teammates/jobs.ts
+msgid "Offer two verified times with the time zone. Never book."
+msgstr "Offer two verified times with the time zone. Never book."
 
 #: src/activity/audit-words.ts
 msgid "Offered an agent to the company, or took the offer back"
@@ -18322,6 +19018,7 @@ msgstr "Open {app}"
 #: src/chat/picture-view.tsx
 #: src/connections/connector-form.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-handover-body.tsx
 msgid "Open {name}"
 msgstr "Open {name}"
 
@@ -18475,6 +19172,10 @@ msgstr "Open the approval"
 #: src/home/home-notice-body.tsx
 msgid "Open the connection"
 msgstr "Open the connection"
+
+#: src/teammates/composer.tsx
+msgid "Open the existing request"
+msgstr "Open the existing request"
 
 #: src/workflows/publish-facts.tsx
 msgid "Open the first approval"
@@ -18647,6 +19348,11 @@ msgstr "Or use a staff list."
 msgid "Or withdraw: nothing you said is used from now on, and you can still read it here."
 msgstr "Or withdraw: nothing you said is used from now on, and you can still read it here."
 
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Orb"
+msgstr "Orb"
+
 #: src/routes/_shell.settings.workspace.tsx
 #: src/settings/org-card.tsx
 msgid "Organization"
@@ -18818,6 +19524,7 @@ msgstr "Overview"
 msgid "Own list or tool"
 msgstr "Own list or tool"
 
+#: src/teammates/details.tsx
 #: src/workflows/workflow-settings.tsx
 msgid "Owner"
 msgstr "Owner"
@@ -18984,6 +19691,10 @@ msgstr "Past week"
 msgid "Paste"
 msgstr "Paste"
 
+#: src/teammates/desk.tsx
+msgid "Paste a customer’s message. {name} drafts a reply. You send it."
+msgstr "Paste a customer’s message. {name} drafts a reply. You send it."
+
 #: src/onboarding/setup-steps.tsx
 msgid "Paste a key from your company’s provider here. You pay them directly, and I’ll check that it works."
 msgstr "Paste a key from your company’s provider here. You pay them directly, and I’ll check that it works."
@@ -19005,6 +19716,10 @@ msgstr "Paste several at once, split by commas or lines."
 #: src/settings/ai-provider-list.tsx
 msgid "Paste the key."
 msgstr "Paste the key."
+
+#: src/teammates/composer.tsx
+msgid "Paste their message, or say what to write"
+msgstr "Paste their message, or say what to write"
 
 #: src/onboarding/people-add.tsx
 msgid "Paste their work email addresses, as many as you like."
@@ -19028,6 +19743,7 @@ msgstr "Paths are checked from top to bottom. A run takes the first one that mat
 #: src/interview/guide.tsx
 #: src/interview/research.tsx
 #: src/settings/stephen-card.tsx
+#: src/teammates/running.tsx
 #: src/workflows/workflow-status.tsx
 msgid "Pause"
 msgstr "Pause"
@@ -19058,6 +19774,9 @@ msgstr "Pause to stop the conversation and recording together. Your saved audio 
 
 #: src/interview/start.tsx
 #: src/settings/stephen-card.tsx
+#: src/teammates/company.tsx
+#: src/teammates/desk.tsx
+#: src/teammates/parts.tsx
 msgid "Paused"
 msgstr "Paused"
 
@@ -19097,6 +19816,11 @@ msgstr "Pausing keeps your transcript and any recorded audio. Continue now or re
 msgid "PDF, Word, Excel, PowerPoint or text, up to {limit}"
 msgstr "PDF, Word, Excel, PowerPoint or text, up to {limit}"
 
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Pebble"
+msgstr "Pebble"
+
 #: src/frame/ui-words.tsx
 msgctxt "a table row's state"
 msgid "pending"
@@ -19121,6 +19845,7 @@ msgstr "people"
 #: src/onboarding/leads-step.tsx
 #: src/people/people-teams-picker.tsx
 #: src/settings/team-members-dialog.tsx
+#: src/teammates/company.tsx
 #: src/workflows/person-field.tsx
 msgid "People"
 msgstr "People"
@@ -19694,6 +20419,15 @@ msgctxt "what the Brain remembers about something"
 msgid "Price"
 msgstr "Price"
 
+#: src/teammates/checking.tsx
+#: src/teammates/composer.tsx
+msgid "Price list"
+msgstr "Price list"
+
+#: src/teammates/draft-words.ts
+msgid "Price missing"
+msgstr "Price missing"
+
 #: ../research/client/results.tsx
 msgid "Print or save as PDF"
 msgstr "Print or save as PDF"
@@ -19937,6 +20671,10 @@ msgstr "Put {name} down at position {position} of {total}."
 msgid "Put my changes aside"
 msgstr "Put my changes aside"
 
+#: src/teammates/checking.tsx
+msgid "Put my text back"
+msgstr "Put my text back"
+
 #: src/home/home-card.tsx
 msgid "Put off until later: {title}"
 msgstr "Put off until later: {title}"
@@ -20016,9 +20754,17 @@ msgstr "Quickest answer"
 msgid "Quiet"
 msgstr "Quiet"
 
+#: src/teammates/jobs.ts
+msgid "Quote for twelve seats"
+msgstr "Quote for twelve seats"
+
 #: src/brain/skill-doc-dialog.tsx
 msgid "quote-a-tender"
 msgstr "quote-a-tender"
+
+#: src/teammates/jobs.ts
+msgid "Quotes & Proposals"
+msgstr "Quotes & Proposals"
 
 #: src/chat/thread.tsx
 msgid "Ran a code step"
@@ -20067,6 +20813,10 @@ msgstr "Reacted to an answer"
 #: src/activity/type-labels.ts
 msgid "Read"
 msgstr "Read"
+
+#: src/teammates/checking.tsx
+msgid "Read “{asked}” as {item} {times}"
+msgstr "Read “{asked}” as {item} {times}"
 
 #: src/chat/thread.tsx
 msgid "Read {path}"
@@ -20406,6 +21156,10 @@ msgstr "Ready"
 msgid "Ready right away, nothing to configure."
 msgstr "Ready right away, nothing to configure."
 
+#: src/teammates/desk.tsx
+msgid "Ready to check: {subject}"
+msgstr "Ready to check: {subject}"
+
 #: src/chat/answer-steps.tsx
 msgid "Reasoning"
 msgstr "Reasoning"
@@ -20573,6 +21327,10 @@ msgstr "Redo"
 msgid "Redone"
 msgstr "Redone"
 
+#: src/teammates/checking.tsx
+msgid "Redraft"
+msgstr "Redraft"
+
 #: src/frame/page-states.tsx
 #: src/frame/part-not-loaded.tsx
 msgid "Reference for support"
@@ -20697,6 +21455,7 @@ msgstr "Reminded today"
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/ai-provider-list.tsx
 #: src/settings/guests.tsx
+#: src/teammates/details.tsx
 msgid "Remove"
 msgstr "Remove"
 
@@ -20708,6 +21467,10 @@ msgstr "Remove"
 #: src/home/home-mail-envelope.tsx
 msgid "Remove {address}"
 msgstr "Remove {address}"
+
+#: src/teammates/details.tsx
+msgid "Remove {backupName}"
+msgstr "Remove {backupName}"
 
 #: src/settings/guests.tsx
 msgid "Remove {email}?"
@@ -20730,6 +21493,7 @@ msgstr "Remove {model} from favourites"
 #: src/home/home-mail-envelope.tsx
 #: src/home/home-mail-files.tsx
 #: src/onboarding/document-shelf.tsx
+#: src/teammates/composer.tsx
 #: src/workflows/connected-action.tsx
 #: src/workflows/output-fields.tsx
 #: src/workflows/people-field.tsx
@@ -20769,9 +21533,17 @@ msgstr "Remove {what} from the brain?"
 msgid "Remove {who}’s message: {words}"
 msgstr "Remove {who}’s message: {words}"
 
+#: src/teammates/details.tsx
+msgid "Remove {whom}?"
+msgstr "Remove {whom}?"
+
 #: src/frame/ui-words.tsx
 msgid "Remove {words}"
 msgstr "Remove {words}"
+
+#: src/teammates/details.tsx
+msgid "Remove a customer’s data"
+msgstr "Remove a customer’s data"
 
 #: src/home/home-preferences-dialog.tsx
 msgid "Remove a topic to add one."
@@ -20866,6 +21638,10 @@ msgstr "Remove the webhook to {url}?"
 #: src/error-words.ts
 msgid "Remove them from your company first: only someone removed can be erased."
 msgstr "Remove them from your company first: only someone removed can be erased."
+
+#: src/teammates/details.tsx
+msgid "Remove this customer"
+msgstr "Remove this customer"
 
 #: src/workflows/sample-fields.tsx
 msgid "Remove this field"
@@ -21084,6 +21860,11 @@ msgstr "Reply concisely in Dutch using informal “je”. Put action items at th
 msgctxt "a sample answer in a test"
 msgid "Reply received"
 msgstr "Reply received"
+
+#: src/teammates/on-its-way.tsx
+#: src/teammates/work.tsx
+msgid "Reply to {whom}"
+msgstr "Reply to {whom}"
 
 #: src/brain/opportunity-figures.tsx
 msgid "Reported time"
@@ -21637,6 +22418,11 @@ msgstr "Roles"
 msgid "Rome"
 msgstr "Rome"
 
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's colour"
+msgid "Rose"
+msgstr "Rose"
+
 #: src/settings/accent-settings.tsx
 msgctxt "an accent colour"
 msgid "Rose"
@@ -22024,6 +22810,7 @@ msgstr "Sample file. The step that reads it supplies its text."
 #: src/settings/billing-card.tsx
 #: src/settings/instruction-file.tsx
 #: src/settings/org-card.tsx
+#: src/teammates/details.tsx
 #: src/workflows/resource-params.tsx
 #: src/workflows/trigger-add.tsx
 msgid "Save"
@@ -22221,6 +23008,10 @@ msgstr "Say it happened?"
 #: src/interview/sound-check.tsx
 msgid "Say something. The bar moves when your microphone hears you."
 msgstr "Say something. The bar moves when your microphone hears you."
+
+#: src/teammates/details.tsx
+msgid "Say what it does first."
+msgstr "Say what it does first."
 
 #: src/chat/chat-subject.ts
 msgid "Say what should change"
@@ -22466,6 +23257,10 @@ msgstr "Search past meetings and their reports"
 msgid "Search people"
 msgstr "Search people"
 
+#: src/teammates/company.tsx
+msgid "Search people and teammates"
+msgstr "Search people and teammates"
+
 #: src/people/people-teams-picker.tsx
 #: src/workflows/person-field.tsx
 msgid "Search people, teams and roles"
@@ -22495,6 +23290,10 @@ msgstr "Search steps…"
 #: src/connections/descriptions.ts
 msgid "Search support conversations, customers, and reports"
 msgstr "Search support conversations, customers, and reports"
+
+#: src/teammates/directory.tsx
+msgid "Search teammates"
+msgstr "Search teammates"
 
 #: src/connections/descriptions.ts
 msgid "Search technical books, videos, and courses"
@@ -22609,6 +23408,10 @@ msgstr "Searched the brain for your question"
 msgid "Searched the docs for {query}"
 msgstr "Searched the docs for {query}"
 
+#: src/teammates/parts.tsx
+msgid "Searched the first {count}. Show more to look further."
+msgstr "Searched the first {count}. Show more to look further."
+
 #: src/activity/audit-words.ts
 msgid "Searched the web"
 msgstr "Searched the web"
@@ -22716,6 +23519,10 @@ msgstr "See how to automate “{name}”"
 msgid "See it"
 msgstr "See it"
 
+#: src/teammates/creator.tsx
+msgid "See the reply"
+msgstr "See the reply"
+
 #: src/workflows/test-draft.tsx
 #: src/workflows/waiting-access.tsx
 msgid "See the steps on the canvas"
@@ -22729,6 +23536,10 @@ msgstr "See this version"
 msgid "See upcoming meetings, booking links, and availability"
 msgstr "See upcoming meetings, booking links, and availability"
 
+#: src/teammates/work.tsx
+msgid "See what {name} has now"
+msgstr "See what {name} has now"
+
 #: src/workflows/waiting-access.tsx
 #: src/workflows/workflow-rows.tsx
 msgid "See what it needs"
@@ -22737,6 +23548,10 @@ msgstr "See what it needs"
 #: src/workflows/publish-facts.tsx
 msgid "See what starts it"
 msgstr "See what starts it"
+
+#: src/home/home-gone.tsx
+msgid "See what waits"
+msgstr "See what waits"
 
 #: src/connections/descriptions.ts
 msgid "See which companies visit your website"
@@ -23154,6 +23969,10 @@ msgstr "Several details, optional"
 msgid "Several kinds of event at once"
 msgstr "Several kinds of event at once"
 
+#: src/teammates/look-picker.tsx
+msgid "Shape"
+msgstr "Shape"
+
 #: src/apps/app-tiles.tsx
 #: src/brain/memory-share.tsx
 #: src/drafts/share-with-team.tsx
@@ -23287,6 +24106,10 @@ msgstr "Shared with team {team}."
 msgid "Shared. It shows under the same name for those you shared it with."
 msgstr "Shared. It shows under the same name for those you shared it with."
 
+#: src/teammates/details.tsx
+msgid "Shared. The owner still has to say yes."
+msgstr "Shared. The owner still has to say yes."
+
 #: src/brain/skill-doc-dialog.tsx
 msgid "Shares"
 msgstr "Shares"
@@ -23311,6 +24134,7 @@ msgstr "Shorter"
 
 #: src/apps/app-data-model.tsx
 #: src/apps/apps-overview.tsx
+#: src/teammates/directory.tsx
 msgid "Show"
 msgstr "Show"
 
@@ -23332,6 +24156,7 @@ msgstr "Show again: “{title}”"
 #: src/frame/ui-words.tsx
 #: src/home/home-list-foot.tsx
 #: src/routes/_shell.brain.$noteId.tsx
+#: src/teammates/folded.tsx
 msgid "Show all"
 msgstr "Show all"
 
@@ -23359,6 +24184,18 @@ msgstr "Show apps as"
 #: src/settings/event-source-activity.tsx
 msgid "Show contents"
 msgstr "Show contents"
+
+#: src/teammates/page-bar.tsx
+msgid "Show details"
+msgstr "Show details"
+
+#: src/teammates/desk.tsx
+msgid "Show earlier"
+msgstr "Show earlier"
+
+#: src/routes/_shell.teammates.tsx
+msgid "Show earlier requests"
+msgstr "Show earlier requests"
 
 #: src/settings/event-source-activity.tsx
 msgid "Show events"
@@ -23399,6 +24236,7 @@ msgstr "Show key"
 #: src/home/home-list-foot.tsx
 #: src/home/home-meeting-body.tsx
 #: src/routes/_shell.brain.$noteId.tsx
+#: src/teammates/folded.tsx
 msgid "Show less"
 msgstr "Show less"
 
@@ -23416,6 +24254,7 @@ msgstr "Show me"
 #: src/home/home-held-write-body.tsx
 #: src/home/home-meeting-body.tsx
 #: src/onboarding/place-picker.tsx
+#: src/teammates/pages.tsx
 msgid "Show more"
 msgstr "Show more"
 
@@ -23806,6 +24645,11 @@ msgstr "Skipped, may still hold data"
 msgid "Skipped: another path of the workflow finished first."
 msgstr "Skipped: another path of the workflow finished first."
 
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's colour"
+msgid "Slate"
+msgstr "Slate"
+
 #: src/frame/ui-words.tsx
 msgctxt "what a carousel's slide is"
 msgid "slide"
@@ -23858,6 +24702,10 @@ msgstr "Some of this couldn't be loaded."
 #: src/decision-asks.tsx
 msgid "Some people are chosen only as it runs. Runs stop if they aren't among those who answer, so include everyone it may choose."
 msgstr "Some people are chosen only as it runs. Runs stop if they aren't among those who answer, so include everyone it may choose."
+
+#: src/teammates/overview.tsx
+msgid "Some replies couldn’t be loaded."
+msgstr "Some replies couldn’t be loaded."
 
 #: src/connections/connection-tools.tsx
 msgid "Some tools aren't available yet: your company hasn't turned on the kind of access they need."
@@ -24009,6 +24857,7 @@ msgid "Someone's word"
 msgstr "Someone's word"
 
 #: src/error-words.ts
+#: src/teammates/checking.tsx
 msgid "Something changed since this was written. Redraft it first."
 msgstr "Something changed since this was written. Redraft it first."
 
@@ -24244,6 +25093,11 @@ msgstr "Spoken only, and recorded: taking part means Grasp records the conversat
 msgid "Spot buying signals across your accounts"
 msgstr "Spot buying signals across your accounts"
 
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Squircle"
+msgstr "Squircle"
+
 #: src/frame/ui-words.tsx
 msgid "Stack frames"
 msgstr "Stack frames"
@@ -24474,6 +25328,7 @@ msgstr "Step {step} of {total}"
 msgid "Step {step} of {total}: {label}"
 msgstr "Step {step} of {total}: {label}"
 
+#: src/frame/app-sidebar.tsx
 #: src/settings/sections.ts
 msgid "Stephen"
 msgstr "Stephen"
@@ -24680,6 +25535,7 @@ msgstr "Stops waiting after"
 msgid "Stored encrypted. Only the last four characters remain visible."
 msgstr "Stored encrypted. Only the last four characters remain visible."
 
+#: src/teammates/composer.tsx
 #: src/workflows/sample-email-fields.tsx
 #: src/workflows/trigger-inputs.ts
 msgid "Subject"
@@ -24716,6 +25572,14 @@ msgstr "Such as new mail in a mailbox, or a file."
 msgid "Such as: read the message and write a short, friendly reply."
 msgstr "Such as: read the message and write a short, friendly reply."
 
+#: src/teammates/composer.tsx
+msgid "Suggest times"
+msgstr "Suggest times"
+
+#: src/teammates/composer.tsx
+msgid "Suggest times if available"
+msgstr "Suggest times if available"
+
 #: src/brain/brain-overview.tsx
 msgid "Suggested skills to review"
 msgstr "Suggested skills to review"
@@ -24728,6 +25592,10 @@ msgstr "Suggestions"
 #: src/brain/brain-overview.tsx
 msgid "Suggestions to review"
 msgstr "Suggestions to review"
+
+#: src/teammates/jobs.ts
+msgid "Suggests times for a demo"
+msgstr "Suggests times for a demo"
 
 #: src/connections/connector-prompts.ts
 msgid "Sum up how our campaigns did this month, the best and the worst"
@@ -25021,6 +25889,11 @@ msgstr "Talked about in {source}"
 msgid "Talking isn’t working right now, so we switched to typing. Press the voice button to try again."
 msgstr "Talking isn’t working right now, so we switched to typing. Press the voice button to try again."
 
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's colour"
+msgid "Tangerine"
+msgstr "Tangerine"
+
 #: src/brain/brain.ts
 msgid "Target design agreed"
 msgstr "Target design agreed"
@@ -25103,7 +25976,16 @@ msgstr "Team size unknown"
 msgid "Team size unknown."
 msgstr "Team size unknown."
 
+#: src/settings/erasures.tsx
+msgid "Teammate messages and drafts"
+msgstr "Teammate messages and drafts"
+
 #: src/activity/pending.tsx
+#: src/frame/app-sidebar.tsx
+#: src/routes/_shell.settings.workspace.tsx
+#: src/routes/_shell.teammates.tsx
+#: src/teammates/overview.tsx
+#: src/teammates/page-bar.tsx
 msgid "Teammates"
 msgstr "Teammates"
 
@@ -25150,6 +26032,10 @@ msgstr "Teams in this space"
 #: src/pages/preview-failed.tsx
 msgid "Technical details"
 msgstr "Technical details"
+
+#: src/teammates/checking.tsx
+msgid "Tell {name}"
+msgstr "Tell {name}"
 
 #: src/workflows/canvas/action-picker.tsx
 msgid "Tell Grasp in chat what it should do."
@@ -25753,6 +26639,7 @@ msgid "the Brain"
 msgstr "the Brain"
 
 #: src/apps/draft-changes.tsx
+#: src/teammates/sources.tsx
 msgid "The Brain"
 msgstr "The Brain"
 
@@ -25803,6 +26690,10 @@ msgstr "The Brain's pages"
 #: src/workflows/business-process.tsx
 msgid "The business process {name} serves"
 msgstr "The business process {name} serves"
+
+#: src/teammates/checking.tsx
+msgid "The calendar couldn’t be checked, so there are no times in it."
+msgstr "The calendar couldn’t be checked, so there are no times in it."
 
 #: src/apps/app-integrations.tsx
 msgid "The catalog can’t be read right now, so nothing can be added. Try again in a moment."
@@ -25939,6 +26830,10 @@ msgstr "The current secret stops working at once: the sender must sign with the 
 msgid "The current version of the App no longer uses these, so they do nothing for now."
 msgstr "The current version of the App no longer uses these, so they do nothing for now."
 
+#: src/teammates/details.tsx
+msgid "The customer’s email address"
+msgstr "The customer’s email address"
+
 #: src/error-words.ts
 msgid "The data changed while it was loading. Try again."
 msgstr "The data changed while it was loading. Try again."
@@ -26042,6 +26937,10 @@ msgstr "The email trigger needs approval."
 #: src/binding-approvals.tsx
 msgid "The events its contract admits"
 msgstr "The events its contract admits"
+
+#: src/teammates/composer.tsx
+msgid "The existing request"
+msgstr "The existing request"
 
 #: src/workflows/insert-data.tsx
 msgid "The failure caught"
@@ -26299,6 +27198,10 @@ msgstr "The preview didn't start"
 msgid "The preview started again to stay fast after many changes."
 msgstr "The preview started again to stay fast after many changes."
 
+#: src/teammates/checking.tsx
+msgid "The prices in {files} aren’t clear. Check each line, and write an amount such as 1,234 as 1234 or 1,234.00."
+msgstr "The prices in {files} aren’t clear. Check each line, and write an amount such as 1,234 as 1234 or 1,234.00."
+
 #: src/settings/paste-key.tsx
 msgid "The provider gave no reason."
 msgstr "The provider gave no reason."
@@ -26315,6 +27218,11 @@ msgstr "The provider refused access, so your triggers there start nothing new. S
 msgid "The record as JSON"
 msgstr "The record as JSON"
 
+#: src/teammates/checking.tsx
+#: src/teammates/draft-body.tsx
+msgid "The reply"
+msgstr "The reply"
+
 #: src/error-words.ts
 msgid "The reply couldn't be prepared this time. Try again, or answer it in your mailbox."
 msgstr "The reply couldn't be prepared this time. Try again, or answer it in your mailbox."
@@ -26322,6 +27230,10 @@ msgstr "The reply couldn't be prepared this time. Try again, or answer it in you
 #: src/apps/app-access-requests.tsx
 msgid "The request allows nothing until an admin grants it. They see what the app asks for and decide."
 msgstr "The request allows nothing until an admin grants it. They see what the app asks for and decide."
+
+#: src/teammates/work.tsx
+msgid "The request this link is for"
+msgstr "The request this link is for"
 
 #: ../research/client/info.tsx
 msgid "The research is for people aged 18 or older. Grasp Research uses your email address to send your private link, which Cloudflare delivers, and deletes it within 30 days. Cloudflare hosts this site, and Cloudflare Turnstile checks that a person is signing up."
@@ -26382,6 +27294,10 @@ msgstr "The same for every run"
 #: src/brain/brain-article/team-work.tsx
 msgid "The same pain in other teams"
 msgstr "The same pain in other teams"
+
+#: src/teammates/checking.tsx
+msgid "The same product is in your prices more than once: {items}. Use a list that has it once."
+msgstr "The same product is in your prices more than once: {items}. Use a list that has it once."
 
 #: src/workflows/step-inspector.tsx
 msgid "The same wait each time"
@@ -26673,6 +27589,10 @@ msgstr "Their own work"
 msgid "Their personal data goes for good. Their name stays on the company’s records, so what they did stays traceable."
 msgstr "Their personal data goes for good. Their name stays on the company’s records, so what they did stays traceable."
 
+#: src/teammates/left-behind.tsx
+msgid "Their teammates couldn’t be read. Any they look after pause until you choose a new owner."
+msgstr "Their teammates couldn’t be read. Any they look after pause until you choose a new owner."
+
 #: src/frame/ui-words.tsx
 msgid "Theme"
 msgstr "Theme"
@@ -26727,14 +27647,30 @@ msgstr "There is a team with this name already."
 msgid "There is no list yet. Add one to the trigger, or a step before this one that gives a list."
 msgstr "There is no list yet. Add one to the trigger, or a step before this one that gives a list."
 
+#: src/teammates/checking.tsx
+msgid "There is no price list to quote from yet."
+msgstr "There is no price list to quote from yet."
+
+#: src/teammates/checking.tsx
+msgid "There is no text to copy."
+msgstr "There is no text to copy."
+
 #: src/onboarding/company-step.tsx
 #: src/onboarding/people-add.tsx
 msgid "There is nobody in this list."
 msgstr "There is nobody in this list."
 
+#: src/routes/_shell.teammates.tsx
+msgid "There is nothing here"
+msgstr "There is nothing here"
+
 #: src/workflows/rule-editor.tsx
 msgid "There is nothing to ask about yet. Add information to the trigger, or a step before this one."
 msgstr "There is nothing to ask about yet. Add information to the trigger, or a step before this one."
+
+#: src/teammates/checking.tsx
+msgid "There is nothing to copy: nobody is waiting for an answer."
+msgstr "There is nothing to copy: nobody is waiting for an answer."
 
 #: src/error-words.ts
 msgid "There's no MCP server at this address. Look up the exact address in the service's documentation: it often ends in /mcp."
@@ -26793,6 +27729,10 @@ msgstr "These notes rest on nothing else and go too: {named} and {more} more."
 msgid "These notes rest on nothing else and go too: {named}."
 msgstr "These notes rest on nothing else and go too: {named}."
 
+#: src/teammates/checking.tsx
+msgid "These prices don’t go together: {items}. Keep one price for each product, all in one currency."
+msgstr "These prices don’t go together: {items}. Keep one price for each product, all in one currency."
+
 #: src/settings/guests.tsx
 msgid "They are signed out everywhere and cannot sign in again."
 msgstr "They are signed out everywhere and cannot sign in again."
@@ -26812,6 +27752,10 @@ msgstr "They can't answer a run that is for them."
 #: src/drafts/draft-history.tsx
 msgid "They go, for everyone who builds it. Its history in Settings keeps them, so you can bring them back."
 msgstr "They go, for everyone who builds it. Its history in Settings keeps them, so you can bring them back."
+
+#: src/teammates/left-behind.tsx
+msgid "They look after {all}. Without them that work pauses until you choose a new owner in Teammates."
+msgstr "They look after {all}. Without them that work pauses until you choose a new owner in Teammates."
 
 #: src/apps/app-workspace.tsx
 msgid "They see it once you share it with them."
@@ -27236,6 +28180,14 @@ msgstr "This browser is too old for App pages. Update it, or open this page in a
 msgid "This can no longer be saved again here. Add it again from what you know."
 msgstr "This can no longer be saved again here. Add it again from what you know."
 
+#: src/teammates/checking.tsx
+msgid "This can’t be copied now. Redraft it first."
+msgstr "This can’t be copied now. Redraft it first."
+
+#: src/home/home-gone.tsx
+msgid "This can’t be shown right now."
+msgstr "This can’t be shown right now."
+
 #: src/error-words.ts
 msgid "This can't be used here. Choose another option, and check that it has the access it needs."
 msgstr "This can't be used here. Choose another option, and check that it has the access it needs."
@@ -27410,6 +28362,10 @@ msgstr "This costs your company money."
 msgid "This couldn't be exported. Try again."
 msgstr "This couldn't be exported. Try again."
 
+#: src/teammates/pages.tsx
+msgid "This couldn’t be read just now."
+msgstr "This couldn’t be read just now."
+
 #: src/error-words.ts
 msgid "This customer’s data was removed here. Ask another teammate."
 msgstr "This customer’s data was removed here. Ask another teammate."
@@ -27490,6 +28446,10 @@ msgstr "This earlier version is no longer available."
 #: src/sign-in-errors.ts
 msgid "This email address already belongs to an account that signs in another way. Sign in that way, or ask an admin."
 msgstr "This email address already belongs to an account that signs in another way. Sign in that way, or ask an admin."
+
+#: src/teammates/composer.tsx
+msgid "This email address isn’t complete yet."
+msgstr "This email address isn’t complete yet."
 
 #: src/home/home-mail-parts.tsx
 msgid "This email can't be opened here. Open it in your mailbox."
@@ -27670,6 +28630,18 @@ msgstr "This is no longer waiting for you: it was already confirmed or declined.
 msgid "This is sample text."
 msgstr "This is sample text."
 
+#: src/teammates/composer.tsx
+msgid "This is too long. Keep it under 4,000 characters, or add it as a file."
+msgstr "This is too long. Keep it under 4,000 characters, or add it as a file."
+
+#: src/teammates/draft-body.tsx
+msgid "This is what {name} wrote:"
+msgstr "This is what {name} wrote:"
+
+#: src/teammates/draft-body.tsx
+msgid "This is what you wrote in it:"
+msgstr "This is what you wrote in it:"
+
 #: src/apps/app-workspace.tsx
 msgid "This is your new App."
 msgstr "This is your new App."
@@ -27701,6 +28673,10 @@ msgstr "This isn't the plan to approve any more. Check the latest plan in the ch
 #: src/workflows/step-inspector.tsx
 msgid "This isn't valid JSON."
 msgstr "This isn't valid JSON."
+
+#: src/home/home-gone.tsx
+msgid "This isn’t waiting for you any more."
+msgstr "This isn’t waiting for you any more."
 
 #: src/error-words.ts
 msgid "This isn't your mailbox and you haven't been given access to it through Grasp, so nothing was done. An admin can give you access."
@@ -27734,6 +28710,10 @@ msgstr "This link has been used already. Each link works once."
 #: src/settings/chat-accounts.tsx
 msgid "This link has expired. Write to Grasp in the chat app for a new one."
 msgstr "This link has expired. Write to Grasp in the chat app for a new one."
+
+#: src/routes/_shell.teammates.tsx
+msgid "This link is wrong, or it isn’t yours to open."
+msgstr "This link is wrong, or it isn’t yours to open."
 
 #: src/settings/chat-accounts.tsx
 msgid "This link isn’t one Grasp sent. Write to Grasp in the chat app for a new one."
@@ -27973,6 +28953,12 @@ msgstr "This request could exceed your organization’s monthly Grasp AI limit. 
 #: src/error-words.ts
 msgid "This request has expired or was already answered."
 msgstr "This request has expired or was already answered."
+
+#: src/teammates/draft-body.tsx
+#: src/teammates/profile.tsx
+#: src/teammates/work.tsx
+msgid "This request is no longer available."
+msgstr "This request is no longer available."
 
 #: src/error-words.ts
 msgid "This request no longer exists. Reload the page."
@@ -28244,6 +29230,14 @@ msgstr "This test run would wait too long, so it stopped. Shorten the wait, then
 #: src/error-words.ts
 msgid "This text is too long for the Brain. Split it into smaller parts."
 msgstr "This text is too long for the Brain. Split it into smaller parts."
+
+#: src/teammates/draft-words.ts
+msgid "This text isn’t shown to you, as you can’t read what it was written from now."
+msgstr "This text isn’t shown to you, as you can’t read what it was written from now."
+
+#: src/teammates/draft-words.ts
+msgid "This text was removed, as what it was written from isn’t available any more."
+msgstr "This text was removed, as what it was written from isn’t available any more."
 
 #: src/error-words.ts
 msgid "This took too long and was stopped. Some changes may already be saved."
@@ -28563,6 +29557,7 @@ msgstr "To"
 #: src/chat/call-body.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-mail-envelope.tsx
+#: src/teammates/composer.tsx
 msgctxt "an email's field"
 msgid "To"
 msgstr "To"
@@ -28571,6 +29566,10 @@ msgstr "To"
 msgctxt "an email's recipients"
 msgid "To"
 msgstr "To"
+
+#: src/teammates/work.tsx
+msgid "To {contact}"
+msgstr "To {contact}"
 
 #: src/chat/call-head.tsx
 msgid "To {first}"
@@ -28583,6 +29582,12 @@ msgstr "To {first} +{others}"
 #: src/interview/closed.tsx
 msgid "To add something by voice, first agree to US processing."
 msgstr "To add something by voice, first agree to US processing."
+
+#: src/frame/app-sidebar.tsx
+#: src/teammates/draft-words.ts
+#: src/teammates/overview.tsx
+msgid "To check"
+msgstr "To check"
 
 #: src/brain/memories-page.tsx
 #: src/brain/memory-document.tsx
@@ -28945,6 +29950,10 @@ msgstr "Try {name}: {value}"
 msgid "Try a decline"
 msgstr "Try a decline"
 
+#: src/teammates/creator.tsx
+msgid "Try a sample"
+msgstr "Try a sample"
+
 #: src/workflows/test-draft.tsx
 msgid "Try a sample email"
 msgstr "Try a sample email"
@@ -28989,6 +29998,9 @@ msgstr "Try a smaller PDF with selectable text, or use a text, CSV, Markdown or 
 #: src/pages/call-failed.tsx
 #: src/pages/frame-failure.tsx
 #: src/settings/sign-in-settings.tsx
+#: src/teammates/checking.tsx
+#: src/teammates/on-its-way.tsx
+#: src/teammates/pages.tsx
 #: src/workflows/autosave.tsx
 #: src/workflows/canvas/action-picker.tsx
 #: src/workflows/publish-facts.tsx
@@ -29137,6 +30149,10 @@ msgstr "Two fields are named {name}: give each a name of its own."
 msgid "Two or more dotted lower-case words, like invoice.rejected."
 msgstr "Two or more dotted lower-case words, like invoice.rejected."
 
+#: src/teammates/checking.tsx
+msgid "Two sources disagree. Check which one is right."
+msgstr "Two sources disagree. Check which one is right."
+
 #: src/activity/audit-event.tsx
 #: src/activity/audit-log.tsx
 #: src/apps/field-editor.tsx
@@ -29233,6 +30249,7 @@ msgstr "Under your earlier agreement, you can also delete just the audio. This e
 #: src/drafts/share-with-team.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/workspace-name.tsx
+#: src/teammates/draft-body.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Undo"
 msgstr "Undo"
@@ -29509,6 +30526,10 @@ msgstr "Urgent"
 msgid "URLs external systems call to start workflows."
 msgstr "URLs external systems call to start workflows."
 
+#: src/teammates/composer.tsx
+msgid "Use {again} again"
+msgstr "Use {again} again"
+
 #: src/workflows/binding-purposes.ts
 msgid "Use {app}"
 msgstr "Use {app}"
@@ -29548,6 +30569,10 @@ msgstr "Use an OpenAI-compatible endpoint"
 #: src/workflows/trigger-add.tsx
 msgid "Use another mailbox or drive"
 msgstr "Use another mailbox or drive"
+
+#: src/teammates/checking.tsx
+msgid "Use another price list"
+msgstr "Use another price list"
 
 #: src/workflows/sample-fields.tsx
 msgid "Use at least {min} characters."
@@ -29604,6 +30629,10 @@ msgstr "Use the work account your invitation was sent to."
 #: src/interview/role.tsx
 msgid "Use these notes when they fit. You don’t need to memorise them or cover everything. During the interview, open your role at the top of the screen for notes related to the last question."
 msgstr "Use these notes when they fit. You don’t need to memorise them or cover everything. During the interview, open your role at the top of the screen for notes related to the last question."
+
+#: src/teammates/details.tsx
+msgid "Use this again"
+msgstr "Use this again"
 
 #: src/workflows/autosave.tsx
 msgid "Use what I typed"
@@ -29928,6 +30957,11 @@ msgstr "Views"
 msgid "Views of this piece of work"
 msgstr "Views of this piece of work"
 
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's colour"
+msgid "Violet"
+msgstr "Violet"
+
 #: src/settings/accent-settings.tsx
 msgctxt "an accent colour"
 msgid "Violet"
@@ -30095,6 +31129,10 @@ msgstr "Waiting for an admin to share it with {team}"
 msgid "Waiting for an admin's approval"
 msgstr "Waiting for an admin's approval"
 
+#: src/teammates/draft-words.ts
+msgid "Waiting for an owner"
+msgstr "Waiting for an owner"
+
 #: src/workflows/workflow-settings.tsx
 msgid "Waiting for approval"
 msgstr "Waiting for approval"
@@ -30186,9 +31224,17 @@ msgstr "waits on your team, {team}"
 msgid "Waits up to {time}"
 msgstr "Waits up to {time}"
 
+#: src/teammates/running.tsx
+msgid "Wake {name} up"
+msgstr "Wake {name} up"
+
 #: src/brain/opportunity-drafts.ts
 msgid "Walk through “{title}”."
 msgstr "Walk through “{title}”."
+
+#: src/teammates/details.tsx
+msgid "Wants to share it with {name}"
+msgstr "Wants to share it with {name}"
 
 #: src/home/home-rewrite-strip.tsx
 msgid "Warmer"
@@ -30580,6 +31626,10 @@ msgstr "What it asks for"
 msgid "What it can do couldn't be loaded."
 msgstr "What it can do couldn't be loaded."
 
+#: src/teammates/details.tsx
+msgid "What it does"
+msgstr "What it does"
+
 #: src/brain/brain.ts
 msgctxt "a team, as the company's admin described it"
 msgid "What it does"
@@ -30608,6 +31658,10 @@ msgctxt "the memories about one thing"
 msgid "What it holds"
 msgstr "What it holds"
 
+#: src/teammates/composer.tsx
+msgid "What it is about"
+msgstr "What it is about"
+
 #: src/apps/resource-bindings.tsx
 msgid "What it is bound to has changed since the binding was approved. Revoke it and approve it again once you've checked it still fits."
 msgstr "What it is bound to has changed since the binding was approved. Revoke it and approve it again once you've checked it still fits."
@@ -30621,6 +31675,10 @@ msgstr "What it is for"
 msgid "What it keeps"
 msgstr "What it keeps"
 
+#: src/teammates/details.tsx
+msgid "What it may do"
+msgstr "What it may do"
+
 #: src/workflows/settings-sections.ts
 msgctxt "a workflow's settings row: its apps, connections and files"
 msgid "What it may use"
@@ -30629,6 +31687,10 @@ msgstr "What it may use"
 #: src/workflows/step-inspector.tsx
 msgid "What it reads"
 msgstr "What it reads"
+
+#: src/teammates/sources.tsx
+msgid "What it rests on"
+msgstr "What it rests on"
 
 #: src/workflows/run-body.tsx
 msgid "What it returned"
@@ -30702,9 +31764,21 @@ msgstr "What people across the company say"
 msgid "What people see instead of {name}."
 msgstr "What people see instead of {name}."
 
+#: src/teammates/composer.tsx
+msgid "What should {name} write? Paste the message, or say it in a few words."
+msgstr "What should {name} write? Paste the message, or say it in a few words."
+
+#: src/teammates/checking.tsx
+msgid "What should change?"
+msgstr "What should change?"
+
 #: src/connections/request-app-dialog.tsx
 msgid "What should Grasp do there?"
 msgstr "What should Grasp do there?"
+
+#: src/teammates/creator.tsx
+msgid "What should it do for you?"
+msgstr "What should it do for you?"
 
 #: src/apps/app-start.tsx
 msgid "What should this App do?"
@@ -30805,6 +31879,10 @@ msgstr "What the sender needs: the URL, and the secret it signs with."
 msgid "What the skill does"
 msgstr "What the skill does"
 
+#: src/home/home-draft-body.tsx
+msgid "What they asked"
+msgstr "What they asked"
+
 #: src/settings/erasures.tsx
 msgid "What they sent through App forms, and usage signals of their collections"
 msgstr "What they sent through App forms, and usage signals of their collections"
@@ -30860,6 +31938,10 @@ msgstr "What to show of the traces"
 #: ../research/client/enroll.tsx
 msgid "What to talk about"
 msgstr "What to talk about"
+
+#: src/teammates/overview.tsx
+msgid "What waits couldn’t be read just now."
+msgstr "What waits couldn’t be read just now."
 
 #: src/home/home-list.tsx
 msgid "What waits on you"
@@ -30918,6 +32000,10 @@ msgstr "What would have made it better?"
 msgid "What you approved is saved. The 7 days to add something or delete it have passed."
 msgstr "What you approved is saved. The 7 days to add something or delete it have passed."
 
+#: src/home/home-draft-body.tsx
+msgid "What you asked"
+msgstr "What you asked"
+
 #: src/brain/skill-doc-dialog.tsx
 msgid "What you asked to share"
 msgstr "What you asked to share"
@@ -30962,6 +32048,10 @@ msgstr "What you’re responsible for"
 msgctxt "a source of the Brain"
 msgid "What your team said"
 msgstr "What your team said"
+
+#: src/teammates/desk.tsx
+msgid "What’s the first one?"
+msgstr "What’s the first one?"
 
 #: src/activity/audit-log.tsx
 msgid "Whatever the filters, a JSON file also lists everyone's calls whose outcome is unknown as it ends, up to 1,000: whose each is, the connection, what it did and when. For only the events the filters match, choose CSV."
@@ -31217,6 +32307,10 @@ msgstr "Which tools are blocked"
 msgid "Which tools to show"
 msgstr "Which tools to show"
 
+#: src/teammates/details.tsx
+msgid "While {name} is paused, nobody can give it work."
+msgstr "While {name} is paused, nobody can give it work."
+
 #: src/activity/audit-event.tsx
 msgid "Who"
 msgstr "Who"
@@ -31276,6 +32370,10 @@ msgstr "Who can talk to him"
 msgctxt "a workflow's settings row: its sharing"
 msgid "Who can use it"
 msgstr "Who can use it"
+
+#: src/teammates/details.tsx
+msgid "Who checks"
+msgstr "Who checks"
 
 #: src/home/home-meeting-body.tsx
 msgid "Who comes"
@@ -31741,6 +32839,14 @@ msgstr "Working through {topic}"
 msgid "Working with others"
 msgstr "Working with others"
 
+#: src/teammates/creator.tsx
+msgid "Works for"
+msgstr "Works for"
+
+#: src/teammates/profile.tsx
+msgid "Works for {ownerName}, who checks every reply."
+msgstr "Works for {ownerName}, who checks every reply."
+
 #: src/brain/brain-article/team-work.tsx
 msgid "Works in"
 msgstr "Works in"
@@ -31795,6 +32901,10 @@ msgstr "Write down how something is done here, and Grasp follows it."
 msgid "Write in a friendly, businesslike tone. Sign off client emails with “Kind regards” and the company name. Never promise a delivery date."
 msgstr "Write in a friendly, businesslike tone. Sign off client emails with “Kind regards” and the company name. Never promise a delivery date."
 
+#: src/teammates/checking.tsx
+msgid "Write it again"
+msgstr "Write it again"
+
 #: src/connections/descriptions.ts
 msgid "Write marketing content in your brand voice"
 msgstr "Write marketing content in your brand voice"
@@ -31810,6 +32920,10 @@ msgstr "Write newsletters and track their growth"
 #: src/connections/connector-prompts.ts
 msgid "Write short release notes from this week's work"
 msgstr "Write short release notes from this week's work"
+
+#: src/teammates/details.tsx
+msgid "Write to people outside the company"
+msgstr "Write to people outside the company"
 
 #: src/home/home-reply-editor.tsx
 msgid "Write your message"
@@ -31827,6 +32941,10 @@ msgstr "Write your reply first, then send it."
 #: src/workflows/workflow-settings.tsx
 msgid "Writes a model may steer:"
 msgstr "Writes a model may steer:"
+
+#: src/teammates/jobs.ts
+msgid "Writes quotes from your prices"
+msgstr "Writes quotes from your prices"
 
 #: src/chat/thread.tsx
 msgid "Writing"
@@ -31848,6 +32966,10 @@ msgstr "Writing a code step"
 #: src/frame/ui-words.tsx
 msgid "Writing it down"
 msgstr "Writing it down"
+
+#: src/teammates/draft-words.ts
+msgid "Writing…"
+msgstr "Writing…"
 
 #: src/workflows/files-and-apps.tsx
 msgid "Written"
@@ -31954,6 +33076,7 @@ msgstr "Yesterday {time}"
 #: src/connections/app-of.tsx
 #: src/connections/app-page.tsx
 #: src/drafts/draft-history.tsx
+#: src/teammates/creator.tsx
 #: src/workflows/runs.tsx
 msgid "You"
 msgstr "You"
@@ -32003,6 +33126,11 @@ msgstr "You aren't in a team yet."
 msgid "You aren't one of the people asked to answer this."
 msgstr "You aren't one of the people asked to answer this."
 
+#: src/teammates/draft-words.ts
+#: src/teammates/on-its-way.tsx
+msgid "You asked"
+msgstr "You asked"
+
 #: src/onboarding/setup-steps.tsx
 msgid "You can also set this up later in Settings."
 msgstr "You can also set this up later in Settings."
@@ -32030,6 +33158,10 @@ msgstr "You can delete your interview at any time from your private link, record
 #: src/brain/organize-spaces-dialog.tsx
 msgid "You can have up to {teamGroupsMax} spaces. Remove one to add another."
 msgstr "You can have up to {teamGroupsMax} spaces. Remove one to add another."
+
+#: src/teammates/draft-body.tsx
+msgid "You can leave this page."
+msgstr "You can leave this page."
 
 #: src/apps/app-settings.tsx
 msgid "You can manage this App, but Grasp can’t confirm access to all its data sources. Try again, then check your teams and connected accounts."
@@ -32127,6 +33259,22 @@ msgstr "You cannot open this"
 msgid "You changed the times in this reply, so they weren't checked in your calendar. Check them yourself, then send it anyway."
 msgstr "You changed the times in this reply, so they weren't checked in your calendar. Check them yourself, then send it anyway."
 
+#: src/teammates/draft-words.ts
+msgid "You copied an edited version, {when}"
+msgstr "You copied an edited version, {when}"
+
+#: src/teammates/draft-body.tsx
+msgid "You copied an edited version. The final wording isn’t saved."
+msgstr "You copied an edited version. The final wording isn’t saved."
+
+#: src/teammates/checking.tsx
+msgid "You copied this earlier."
+msgstr "You copied this earlier."
+
+#: src/teammates/draft-words.ts
+msgid "You copied this, {when}"
+msgstr "You copied this, {when}"
+
 #: src/error-words.ts
 msgid "You deleted a skill with this name before, so the name can't be used again. Choose another name."
 msgstr "You deleted a skill with this name before, so the name can't be used again. Choose another name."
@@ -32190,6 +33338,10 @@ msgstr "You have too many tasks running in this App. Wait for one to finish."
 #: src/error-words.ts
 msgid "You have too many test runs of this workflow going. Wait for one to finish, or stop one."
 msgstr "You have too many test runs of this workflow going. Wait for one to finish, or stop one."
+
+#: src/teammates/details.tsx
+msgid "You haven’t changed anything yet."
+msgstr "You haven’t changed anything yet."
 
 #: src/settings/ai-providers.tsx
 msgid "You haven’t chosen a main model, so AI stops for requests using Organization AI until you choose one."
@@ -32265,6 +33417,10 @@ msgstr "You withdrew. What the Brain kept of it is being removed."
 msgid "You work in {name}"
 msgstr "You work in {name}"
 
+#: src/teammates/draft-body.tsx
+msgid "You, {when}"
+msgstr "You, {when}"
+
 #: ../research/client/choose.tsx
 msgid "You’ll read their background and facts after you agree to take part."
 msgstr "You’ll read their background and facts after you agree to take part."
@@ -32296,6 +33452,14 @@ msgstr "You’re signed in as a guest with {email}. What someone shares with you
 #: src/frame/person-menu.tsx
 msgid "You're still signed in. Try again in a moment."
 msgstr "You're still signed in. Try again in a moment."
+
+#: src/home/home-draft-body.tsx
+msgid "You’re the backup for {name}, {ownerName}’s teammate."
+msgstr "You’re the backup for {name}, {ownerName}’s teammate."
+
+#: src/home/home-draft-body.tsx
+msgid "You’re the backup for {name}."
+msgstr "You’re the backup for {name}."
 
 #: src/brain/brain-suggestion.tsx
 msgid "You’ve asked for these steps in three chats. Review a suggested skill."
@@ -32428,6 +33592,10 @@ msgstr "Your changes go back to how they were then, for everyone who builds it. 
 #: src/drafts/publish-popover.tsx
 msgid "Your changes go live for everyone it is shared with."
 msgstr "Your changes go live for everyone it is shared with."
+
+#: src/teammates/checking.tsx
+msgid "Your changes haven’t been copied."
+msgstr "Your changes haven’t been copied."
 
 #: src/error-words.ts
 msgid "Your changes were only partly published. Publish again to finish."
@@ -32796,6 +33964,11 @@ msgstr "Your reply may have been sent. Check your sent mail, and answer from you
 msgid "Your reply wasn't sent. Try again in a minute."
 msgstr "Your reply wasn't sent. Try again in a minute."
 
+#: src/teammates/overview.tsx
+#: src/teammates/profile.tsx
+msgid "Your requests"
+msgstr "Your requests"
+
 #: ../research/client/results.tsx
 msgid "Your results"
 msgstr "Your results"
@@ -32857,9 +34030,18 @@ msgstr "Your team has this one"
 msgid "Your team uses it"
 msgstr "Your team uses it"
 
+#: src/frame/app-sidebar.tsx
+#: src/teammates/overview.tsx
+msgid "Your teammates"
+msgstr "Your teammates"
+
 #: src/brain/skills-page.tsx
 msgid "Your teams have no skills of their own yet."
 msgstr "Your teams have no skills of their own yet."
+
+#: src/teammates/draft-body.tsx
+msgid "Your text"
+msgstr "Your text"
 
 #: src/onboarding/send-plan-form.tsx
 msgid "Your time ({zone})"

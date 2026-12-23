@@ -287,6 +287,9 @@ const shutter = (): HTMLElement | null =>
 const shutterBubble = (): HTMLElement | null =>
   shutter()?.querySelector<HTMLElement>('[data-slot="shutter-bubble"]') ?? null;
 
+/** Whether the page says that what its address names is gone. */
+const isSaidGone = (): boolean =>
+  document.body.textContent.includes("This isn’t waiting for you any more.");
 /** The item whose card is the lit row's; none on a clear day. */
 const stagedId = (): string | undefined =>
   document.querySelector("[data-home-item]") === null
@@ -1005,7 +1008,7 @@ describe("Home", () => {
     });
   });
 
-  it("opens on the card its address names, and on the first when that one is gone", async () => {
+  it("opens on the card its address names, and says so when that one is gone", async () => {
     const items = [
       heldWrite(),
       appMessage("note-2", "Invoices overdue"),
@@ -1015,10 +1018,20 @@ describe("Home", () => {
     const named = { shown: stagedId(), rows: rows().map((row) => row.current) };
     closeHome();
     await openHome({ items, item: "appMessage:gone" });
+    const gone = {
+      said: isSaidGone(),
+      rows: rows().map((row) => row.current),
+    };
+    await press(buttonIn(document.body, "See what waits"));
 
-    expect({ named, gone: stagedId() }).toStrictEqual({
+    expect({
+      named,
+      gone,
+      on: { said: isSaidGone(), shown: stagedId() },
+    }).toStrictEqual({
       named: { shown: question.id, rows: [false, false, true] },
-      gone: "heldWrite:write-1",
+      gone: { said: true, rows: [false, false, false] },
+      on: { said: false, shown: "heldWrite:write-1" },
     });
   });
 

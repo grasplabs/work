@@ -5,7 +5,7 @@ import { i18n } from "@lingui/core";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { CoreConnection } from "./core-connection.ts";
-import { timeoutMs } from "./core.ts";
+import { timeoutMs, wait } from "./core.ts";
 import { loadFromCore, notLoadedText } from "./load-from-core.tsx";
 import { coreStandIn } from "./test-core.ts";
 
@@ -143,6 +143,22 @@ describe("a page's read from core", () => {
     expect([refused.state, failed.state]).toStrictEqual(["refused", "refused"]);
     expect(refused.text).not.toContain("can't be reached");
     expect(failed.text).not.toContain("can't be reached");
+  });
+
+  it("isn't sent once the page was left before it began, and nothing fails unheard", async () => {
+    const left = new AbortController();
+    left.abort();
+    const read = vi.fn<() => Promise<string>>().mockResolvedValue("chats");
+    const page = await loadFromCore(
+      tabWhoseRead(async () => await Promise.resolve("chats")),
+      read,
+      left.signal
+    );
+    // A failure nobody hears is told once the task is over, and fails this run.
+    await wait(0);
+
+    expect(page.state).toBe("offline");
+    expect(read).not.toHaveBeenCalled();
   });
 
   it("says a chat core has none of for the person is missing, so its page is not found", async () => {

@@ -767,6 +767,25 @@ export const pictureSamples = (body: unknown): Answer | undefined =>
  * a script's end, so the fake refuses it as it refuses every other request.
  */
 export const scriptedAnswer = (body: unknown): Answer | undefined => {
+  if (
+    JSON.stringify(body)?.includes(
+      "Write one concise, courteous plain-text email for a human to review"
+    )
+  ) {
+    return says(
+      JSON.stringify({
+        language: "en",
+        body: "Which subscription do you want to move?",
+        cited: [],
+        usedSlots: [],
+        lines: [],
+        uncounted: [],
+        noReplyReason: null,
+        missing: "Subscription details",
+      })
+    );
+  }
+
   const request = requestSchema.safeParse(body);
   if (!request.success) {
     return undefined;

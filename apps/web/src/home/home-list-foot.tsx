@@ -19,7 +19,7 @@ import { arrival, CollapsibleSection } from "./collapsible-section.tsx";
 import type { HomeItem } from "./home-items.ts";
 import { listStyles } from "./home-list-styles.ts";
 import { backWords } from "./home-mail-words.ts";
-import { HomeSourceBadge } from "./home-source-badge.tsx";
+import { ItemBadge } from "./home-source-badge.tsx";
 
 // Under Home's list, on one row on the greeting's line, one quiet pill
 // each: Show all, while more wait than the list shows at first; and what
@@ -62,7 +62,7 @@ const LaterList = ({
             <li key={item.id}>
               <Item size="sm">
                 <ItemMedia>
-                  <HomeSourceBadge source={item.source} />
+                  <ItemBadge item={item} />
                 </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{title}</ItemTitle>
