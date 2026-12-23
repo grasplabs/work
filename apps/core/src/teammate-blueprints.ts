@@ -38,7 +38,8 @@ import { isOutdated } from "./versions.ts";
 // Only an active owner can publish. Take the profile from that generation
 // and the reviewed text from the request. Never read a desk, even to fill
 // in an omitted playbook. List and Get read only this public snapshot.
-// The withdrawal trigger covers loss of ownership, including removal.
+// The withdrawal trigger covers loss of ownership, including removal. A
+// suspended owner keeps the teammate, so their edition only hides meanwhile.
 // A stale take-down or Get names the old edition, never its replacement.
 const listBlueprints = async (
   env: Env,

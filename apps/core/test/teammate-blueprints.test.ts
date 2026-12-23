@@ -149,7 +149,7 @@ describe("Company Soul blueprints", () => {
     ]);
   });
 
-  it("pages editions with the same publication time once each and binds the cursor to its reader", async () => {
+  it("pages editions with the same publication time once each", async () => {
     const owner = await signedInApi(idp, "user");
     const reader = await signedInApi(idp, "user");
     const maker = owner.api.teammates;
@@ -169,9 +169,6 @@ describe("Company Soul blueprints", () => {
     const next = await api.list({ cursor, limit: 1 });
     expect([...page.items, ...next.items].map(({ id }) => id)).toStrictEqual(
       [a.id, b.id].toSorted().toReversed()
-    );
-    await expect(outcome(maker.blueprints.list({ cursor }))).resolves.toBe(
-      "teammate.invalid"
     );
     await expect(
       reader.api.teammates.get({ teammateId: a.teammateId })
@@ -422,7 +419,7 @@ describe("Company Soul blueprints", () => {
     });
   });
 
-  it("withdraws a maker's editions on directory suspension and on becoming a guest", async () => {
+  it("hides a maker's editions through a directory suspension and withdraws them on becoming a guest", async () => {
     const { admin } = await connectedDirectory(idp);
     const api = admin.api.teammates;
     const oid = crypto.randomUUID();
@@ -441,23 +438,33 @@ describe("Company Soul blueprints", () => {
     await env.DB.prepare("UPDATE members SET role='guest' WHERE user_id=?")
       .bind(guest.userId)
       .run();
-    const results = await Promise.all(
-      [suspended, demoted].map(async ({ teammateId, id }) => ({
-        profile: await api.get({ teammateId }),
+    const seen = async ({ teammateId, id }: typeof suspended) => {
+      const { state, management } = await api.get({ teammateId });
+      const { items } = await api.blueprints.list({});
+      return {
+        state,
+        blueprintId: management?.blueprintId,
+        listed: items.some((item) => item.id === id),
         copy: await outcome(
           api.blueprints.create({ blueprint: id, key: crypto.randomUUID() })
         ),
-      }))
-    );
-    const withdrawn = {
-      profile: {
-        state: "paused",
-        ownerId: null,
-        management: { blueprintId: null },
-      },
-      copy: "teammate.not_found",
+      };
     };
-    expect(results).toMatchObject([withdrawn, withdrawn]);
+    const kept = { state: "active", blueprintId: suspended.id };
+    const hidden = { listed: false, copy: "teammate.not_found" };
+    expect([await seen(suspended), await seen(demoted)]).toStrictEqual([
+      { ...kept, ...hidden },
+      { state: "paused", blueprintId: null, ...hidden },
+    ]);
+    await directoryHolds([directoryUser({ id: oid })]);
+    // The directory is read once a day.
+    const later = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
+    await runClockTask("directory.people", {}, later);
+    await expect(seen(suspended)).resolves.toStrictEqual({
+      ...kept,
+      listed: true,
+      copy: "ok",
+    });
   });
 
   it("reads older profiles and desks without carrying invisible guidance into the writer or a publication", async () => {

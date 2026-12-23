@@ -1,4 +1,5 @@
 import { isExpectedError } from "@grasp-os/shared/errors";
+import { cleanTeammateText } from "@grasp-os/shared/teammates";
 import type { Key, Request, List, Input } from "@grasp-os/shared/teammates";
 import type { TeammateDraftItem } from "@grasp-os/shared/waiting";
 import { sql } from "drizzle-orm";
@@ -64,7 +65,9 @@ const summariesOf = async (env: Env, rows: Desk[]) => {
   // One that is gone since is no longer there to be shown.
   const found = rows.flatMap((row) => {
     const draft = drafts.get(row.draftId);
-    return draft === undefined ? [] : [{ row, draft }];
+    return draft === undefined
+      ? []
+      : [{ row: { ...row, name: cleanTeammateText(row.name) }, draft }];
   });
   return { found, failure };
 };
