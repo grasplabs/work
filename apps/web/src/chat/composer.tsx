@@ -559,11 +559,11 @@ const ModelPicker = ({
   let name = shown;
   let triggerText = shown;
   if (activeCredential === "personal") {
-    name = t`${shown} (Personal AI)`;
-    triggerText = t`${shown} · Personal`;
+    name = t`${shown} (My AI)`;
+    triggerText = t`${shown} · My AI`;
   } else if (activeCredential === "organization") {
-    name = t`${shown} (Organization AI)`;
-    triggerText = t`${shown} · Organization`;
+    name = t`${shown} (Workspace AI)`;
+    triggerText = t`${shown} · Workspace`;
   }
   return (
     <DropdownMenu onOpenChange={setOpen} open={open}>
@@ -599,7 +599,7 @@ const ModelPicker = ({
                 activeCredential === "personal" ? `personal:${model}` : null
               }
             >
-              <DropdownMenuLabel>{t`Personal AI`}</DropdownMenuLabel>
+              <DropdownMenuLabel>{t`My AI`}</DropdownMenuLabel>
               <ModelMenuItems
                 activeCredential={activeCredential}
                 activeModel={model}
@@ -624,7 +624,7 @@ const ModelPicker = ({
                   : null
               }
             >
-              <DropdownMenuLabel>{t`Organization AI`}</DropdownMenuLabel>
+              <DropdownMenuLabel>{t`Workspace AI`}</DropdownMenuLabel>
               <ModelMenuItems
                 activeCredential={activeCredential}
                 activeModel={model}

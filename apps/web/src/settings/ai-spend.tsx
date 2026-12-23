@@ -2,12 +2,16 @@ import type {
   ModelDaySpend,
   ModelMonthSpend,
   ModelSettings,
+  PersonalDaySpend,
+  PersonalMonthSpend,
   SpendingWorkflow,
 } from "@grasp-os/shared/models";
 import {
   ChartArea,
   ChartContainer,
   ChartGrid,
+  ChartLegend,
+  ChartLine,
   ChartTooltip,
   ChartXAxis,
   ChartYAxis,
@@ -35,6 +39,7 @@ import { msg, ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
+import { shownModelName } from "../chat/composer.tsx";
 import { formatDollars, formatShare } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { notLoadedText } from "../load-from-core.tsx";
@@ -43,16 +48,14 @@ import { useMinute } from "../use-minute.ts";
 import { monthEnd } from "./money.ts";
 import { RowAlert, SettingsGroup } from "./section.tsx";
 
-// Settings › Organization AI, its last card: what the models cost this month
-// on the organization's keys (core's `models.spend()` and the Apps' model
-// bindings from `models.settings()`). The month's total as the key figure,
-// with where it ends at this pace; the month so far as one area, day by
-// day; then the breakdown, where it went (chat, each workflow and each
-// App), ranked: what each cost and its share of the month, a thin line
-// under its name showing it against the first. All at list prices, which a
-// custom endpoint has none of: the card says so, as its $0.00 isn't free.
-// Read-only: nothing in Grasp
-// limits what an organization spends on its own keys.
+// Settings › AI & spend and Settings › My AI, each ending with its Spend
+// card: the month's total as the key figure, with where it ends at this pace;
+// the month so far as one running-total area, day by day; then the breakdown,
+// ranked by cost and share. All at list prices, which a custom endpoint has
+// none of: the card says so, as its $0.00 isn't free. Read-only: nothing in
+// Grasp limits what someone spends on their own keys.
+
+const PHONE = media.maxSm;
 
 const styles = stylex.create({
   // The figure and the chart, at the inset of the rows under them.
@@ -62,6 +65,19 @@ const styles = stylex.create({
     gap: space["4"],
     paddingBlock: space["4"],
     paddingInline: space.tableCellInline,
+  },
+  stats: {
+    display: "grid",
+    gridTemplateColumns: {
+      default: "repeat(2, minmax(0, 1fr))",
+      [PHONE]: "minmax(0, 1fr)",
+    },
+    gap: space["4"],
+  },
+  divider: {
+    borderTopWidth: size.hairline,
+    borderTopStyle: "solid",
+    borderTopColor: colors.border,
   },
   chart: { width: "100%" },
   // The name takes the room the figures leave, and gives way on a phone, so
@@ -188,6 +204,16 @@ const whereItWent = (
  * (its time zone's month is cut at the UTC month's edges) by its month and
  * day, so no two days read alike.
  */
+/** Day axis label for `date` (`YYYY-MM-DD`) inside or at the edge of `month`. */
+const dayLabelOf = (
+  date: string,
+  month: string,
+  outside: Intl.DateTimeFormat
+): string =>
+  date.startsWith(month)
+    ? String(Number(date.slice(8)))
+    : outside.format(new Date(`${date}T00:00:00Z`));
+
 const runningTotal = (
   days: readonly ModelDaySpend[],
   month: string,
@@ -202,14 +228,52 @@ const runningTotal = (
   let sofar = 0;
   for (const { date, amount } of days) {
     sofar += amount;
+    points.push({ day: dayLabelOf(date, month, outside), spend: sofar });
+  }
+  return points;
+};
+
+const personalRunningTotal = (
+  days: readonly PersonalDaySpend[],
+  month: string,
+  locale: string
+): { day: string; personal: number; workspace: number }[] => {
+  const outside = new Intl.DateTimeFormat(locale, {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+  const points: { day: string; personal: number; workspace: number }[] = [];
+  let personalSoFar = 0;
+  let workspaceSoFar = 0;
+  for (const { date, personal, workspace } of days) {
+    personalSoFar += personal;
+    workspaceSoFar += workspace;
     points.push({
-      day: date.startsWith(month)
-        ? String(Number(date.slice(8)))
-        : outside.format(new Date(`${date}T00:00:00Z`)),
-      spend: sofar,
+      day: dayLabelOf(date, month, outside),
+      personal: personalSoFar,
+      workspace: workspaceSoFar,
     });
   }
   return points;
+};
+
+/** Projected month-end pace copy, or empty while spend is under a cent or no projection applies. */
+const paceOf = (
+  total: number,
+  month: string,
+  now: Date,
+  i18n: I18n
+): string => {
+  if (total < centMin) {
+    return "";
+  }
+  const end = monthEnd(total, month, now);
+  if (end === null) {
+    return "";
+  }
+  const ending = formatDollars(end);
+  return i18n._(msg`About ${ending} by the end of the month`);
 };
 
 /**
@@ -220,8 +284,6 @@ const runningTotal = (
 const SpendSummary = ({ spend }: { spend: ModelMonthSpend }) => {
   const { t, i18n } = useLingui();
   const now = useMinute();
-  const end = monthEnd(spend.total, spend.month, now);
-  const ending = end === null ? null : formatDollars(end);
   const total = formatDollars(spend.total);
   const points = runningTotal(spend.days, spend.month, i18n.locale);
   return (
@@ -229,11 +291,7 @@ const SpendSummary = ({ spend }: { spend: ModelMonthSpend }) => {
       {/* Bare: the figure at the card's start edge. */}
       {/* Nothing spent yet: the figure says it, with no pace to tell. */}
       <Stat
-        change={
-          ending === null || spend.total < centMin
-            ? ""
-            : t`About ${ending} by the end of the month`
-        }
+        change={paceOf(spend.total, spend.month, now, i18n)}
         label={t`Estimated spend this month`}
         unstyled
         value={total}
@@ -265,20 +323,27 @@ const SpendSummary = ({ spend }: { spend: ModelMonthSpend }) => {
 const Breakdown = ({
   rows,
   total,
+  heading,
+  ariaLabel,
 }: {
   /** Ranked already, each more than nothing. */
   rows: readonly SpendRow[];
   /** The month's whole spend, which each share is of. */
   total: number;
+  heading?: string;
+  ariaLabel?: string;
 }) => {
   const { t } = useLingui();
   const most = rows[0]?.spend ?? 0;
   return (
-    <Table aria-label={t`Where it went this month`} density="comfortable">
+    <Table
+      aria-label={ariaLabel ?? t`Where it went this month`}
+      density="comfortable"
+    >
       <TableHeader>
         <TableRow>
           <TableHead>#</TableHead>
-          <TableHead>{t`Breakdown`}</TableHead>
+          <TableHead>{heading ?? t`Breakdown`}</TableHead>
           <TableHead align="end">{t`Cost`}</TableHead>
           <TableHead align="end">
             {t({ message: "Share", context: "a part of the month's spend" })}
@@ -390,6 +455,190 @@ export const SpendCard = ({
             </RowAlert>
           );
         })}
+      </div>
+    </SettingsGroup>
+  );
+};
+
+const personalWorkspaceRows = (
+  workspace: PersonalMonthSpend["workspace"],
+  names: { chat: string; workflows: string; apps: string; other: string }
+): SpendRow[] => {
+  const base: SpendRow[] = [
+    { key: "chat", name: names.chat, spend: workspace.chat },
+    { key: "workflows", name: names.workflows, spend: workspace.workflows },
+    { key: "apps", name: names.apps, spend: workspace.apps },
+  ];
+  const left = workspace.total - base.reduce((sum, row) => sum + row.spend, 0);
+  return [
+    ...base,
+    ...(left > leftOverMin
+      ? [{ key: "other", name: names.other, spend: left }]
+      : []),
+  ]
+    .filter((row) => row.spend > 0)
+    .toSorted((a, b) => b.spend - a.spend);
+};
+
+const PersonalSpendChart = ({
+  spend,
+  hasPersonal,
+  hasWorkspace,
+}: {
+  spend: PersonalMonthSpend;
+  hasPersonal: boolean;
+  hasWorkspace: boolean;
+}) => {
+  const { t, i18n } = useLingui();
+  const points = personalRunningTotal(spend.days, spend.month, i18n.locale);
+  if ((!hasPersonal && !hasWorkspace) || points.length < 2) {
+    return null;
+  }
+  const personalTotal = formatDollars(spend.personal.total);
+  const workspaceTotal = formatDollars(spend.workspace.total);
+  if (hasPersonal && hasWorkspace) {
+    return (
+      <ChartContainer
+        aria-label={t`Your AI spend so far this month, day by day`}
+        config={{
+          personal: { label: t`My AI` },
+          workspace: { label: t`Workspace AI` },
+        }}
+        data={points}
+        height={chartHeight}
+        style={styles.chart}
+        summary={t`My AI: ${personalTotal}. Workspace AI: ${workspaceTotal} so far this month.`}
+        xKey="day"
+        xLabel={t`Day`}
+      >
+        <ChartGrid />
+        <ChartXAxis ticks={weekly(points)} />
+        <ChartYAxis valueFormatter={axisDollars} width={axisWidth} />
+        <ChartArea dataKey="personal" />
+        <ChartLine dataKey="workspace" variant="peer" />
+        <ChartTooltip valueFormatter={formatDollars} />
+        <ChartLegend />
+      </ChartContainer>
+    );
+  }
+  const dataKey = hasPersonal ? "personal" : "workspace";
+  const label = hasPersonal ? t`My AI` : t`Workspace AI`;
+  const total = hasPersonal ? personalTotal : workspaceTotal;
+  return (
+    <ChartContainer
+      aria-label={t`Your AI spend so far this month, day by day`}
+      config={{ [dataKey]: { label } }}
+      data={points}
+      height={chartHeight}
+      style={styles.chart}
+      summary={t`${total} so far this month.`}
+      xKey="day"
+      xLabel={t`Day`}
+    >
+      <ChartGrid />
+      <ChartXAxis ticks={weekly(points)} />
+      <ChartYAxis valueFormatter={axisDollars} width={axisWidth} />
+      <ChartArea dataKey={dataKey} />
+      <ChartTooltip valueFormatter={formatDollars} />
+    </ChartContainer>
+  );
+};
+
+/**
+ * Settings › My AI › Spend: what the signed-in member spent this month on
+ * their own keys (`My AI`) and on `Workspace AI`, shown separately so
+ * personal billing and company usage are never combined into one figure.
+ */
+export const PersonalSpendCard = ({
+  spend,
+}: {
+  spend: Loaded<PersonalMonthSpend>;
+}) => {
+  const { t, i18n } = useLingui();
+  const now = useMinute();
+  if (spend.state !== "ready") {
+    return (
+      <SettingsGroup title={t`Spend`}>
+        <NotLoadedState heading="h3" page={spend} />
+      </SettingsGroup>
+    );
+  }
+  const month = spend.data;
+  const hasPersonal = month.personal.total >= centMin;
+  const hasWorkspace = month.workspace.total >= centMin;
+  const personalModels = month.personal.models.map(({ model }) => model);
+  const personalRows: SpendRow[] = month.personal.models
+    .filter(({ amount }) => amount > 0)
+    .map(({ model, amount }) => ({
+      key: `model/${model}`,
+      name: shownModelName(model, personalModels),
+      spend: amount,
+    }));
+  const workspaceRows = personalWorkspaceRows(month.workspace, {
+    chat: t`Chat`,
+    workflows: t`Workflows`,
+    apps: t`Apps`,
+    other: t`Other`,
+  });
+  const showPersonalTable = hasPersonal && personalRows.length > 0;
+  const showWorkspaceTable = hasWorkspace && workspaceRows.length > 0;
+  return (
+    <SettingsGroup
+      description={t`Estimated from list prices, so your invoice may differ. OpenAI Compatible endpoints are not included. Their provider bills you separately.`}
+      flush
+      title={t`Spend`}
+    >
+      <div>
+        <div {...stylex.props(styles.summary)}>
+          <div {...stylex.props(styles.stats)}>
+            <Stat
+              change={paceOf(month.personal.total, month.month, now, i18n)}
+              label={t`My AI this month`}
+              unstyled
+              value={formatDollars(month.personal.total)}
+            />
+            <Stat
+              change={paceOf(month.workspace.total, month.month, now, i18n)}
+              label={t`Workspace AI this month`}
+              unstyled
+              value={formatDollars(month.workspace.total)}
+            />
+          </div>
+          <PersonalSpendChart
+            hasPersonal={hasPersonal}
+            hasWorkspace={hasWorkspace}
+            spend={month}
+          />
+        </div>
+        {showPersonalTable ? (
+          <>
+            <Breakdown
+              ariaLabel={t`Where your My AI spend went this month`}
+              heading={showWorkspaceTable ? t`My AI` : t`Model`}
+              rows={personalRows}
+              total={month.personal.total}
+            />
+            {month.personal.more ? (
+              <div {...stylex.props(styles.notes)}>
+                <Text color="muted" size="xs">
+                  {t`More models spent less.`}
+                </Text>
+              </div>
+            ) : null}
+          </>
+        ) : null}
+        {showWorkspaceTable ? (
+          <div
+            {...stylex.props(showPersonalTable ? styles.divider : undefined)}
+          >
+            <Breakdown
+              ariaLabel={t`Where your Workspace AI spend went this month`}
+              heading={showPersonalTable ? t`Workspace AI` : t`Breakdown`}
+              rows={workspaceRows}
+              total={month.workspace.total}
+            />
+          </div>
+        ) : null}
       </div>
     </SettingsGroup>
   );

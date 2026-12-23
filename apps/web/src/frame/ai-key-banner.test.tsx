@@ -271,7 +271,7 @@ describe("the AI key banner", () => {
 
     expect({ admin, member }).toStrictEqual({
       admin: {
-        said: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › Organization AI.`,
+        said: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › AI & spend.`,
         links: ["/settings/ai-providers"],
       },
       member: { said: "", links: [] },
@@ -319,7 +319,7 @@ describe("the AI key banner", () => {
     const { host } = await mounted(core, "admin", { strict: true });
 
     expect({ firstRender: host.textContent, reads: reads() }).toStrictEqual({
-      firstRender: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › Organization AI.`,
+      firstRender: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › AI & spend.`,
       reads: 1,
     });
   });
@@ -344,7 +344,7 @@ describe("the AI key banner", () => {
     await settled();
 
     expect({ said: host.textContent, reads: reads() }).toStrictEqual({
-      said: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › Organization AI.`,
+      said: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › AI & spend.`,
       reads: 2,
     });
   });
@@ -390,7 +390,7 @@ describe("the AI key banner", () => {
     }).toStrictEqual({
       asMember: { said: "", reads: 0 },
       asAdmin: {
-        said: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › Organization AI.`,
+        said: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › AI & spend.`,
         reads: 1,
       },
     });

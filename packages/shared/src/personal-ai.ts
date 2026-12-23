@@ -9,6 +9,7 @@ import type {
   AiProviderTest,
   AiProviderUpdate,
 } from "./ai-providers.ts";
+import type { PersonalMonthSpend } from "./models.ts";
 
 /** Whether Personal AI is active for a member's chats, and their default model. */
 export const personalAiChoiceSchema = z.strictObject({
@@ -46,4 +47,6 @@ export interface PersonalAiApi {
   remove: (keyId: string, revision?: string) => Promise<void>;
   /** Enables or pauses Personal AI and sets the default personal model. */
   setChoice: (choice: PersonalAiChoice) => Promise<void>;
+  /** What the signed-in member spent this month on My AI and on Workspace AI. */
+  spend: () => Promise<PersonalMonthSpend>;
 }

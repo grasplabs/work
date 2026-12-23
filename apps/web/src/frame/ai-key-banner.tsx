@@ -120,7 +120,7 @@ const FailingLine = ({ failing }: { failing: FailingProvider }) => {
     description = (
       <Link asChild>
         <RouterLink to="/settings/ai-providers">
-          <Trans>Check or replace it in Settings › Organization AI.</Trans>
+          <Trans>Check or replace it in Settings › AI & spend.</Trans>
         </RouterLink>
       </Link>
     );

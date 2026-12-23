@@ -240,6 +240,47 @@ export interface ModelMonthSpend {
   more: boolean;
 }
 
+/** One model's spend in a month, at list prices. */
+export interface ModelSpendByModel {
+  model: string;
+  amount: number;
+}
+
+/** One company day's spend for a member, separated by payer. */
+export interface PersonalDaySpend {
+  /** The day in the company's time zone, `YYYY-MM-DD`. */
+  date: string;
+  /** US dollars charged on the member's own keys on this day. */
+  personal: number;
+  /** US dollars charged to Workspace AI by this member on this day. */
+  workspace: number;
+}
+
+/**
+ * What one member spent this month on My AI (own keys) and on Workspace AI
+ * (organization key or Grasp AI, never platform features), kept separate so
+ * personal billing and company usage are never summed together.
+ */
+export interface PersonalMonthSpend {
+  /** The UTC month it counts, such as `2026-10`. */
+  month: string;
+  /** Spend on the member's own keys (`credential = "personal"`). */
+  personal: {
+    total: number;
+    models: ModelSpendByModel[];
+    more: boolean;
+  };
+  /** Spend by this member on Workspace AI, excluding platform features. */
+  workspace: {
+    total: number;
+    chat: number;
+    workflows: number;
+    apps: number;
+  };
+  /** Every company day of the month begun so far, earliest first. */
+  days: PersonalDaySpend[];
+}
+
 /** The model gateway's settings, over `/rpc`, for admins only. */
 export interface ModelsApi {
   /** The settings, and what the model bindings spent this month. */

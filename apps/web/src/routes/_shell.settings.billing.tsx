@@ -42,7 +42,7 @@ const Plan = () => {
         {/* What AI costs this month stands on its own page: the way there. */}
         <SettingRow help={t`What AI costs this month`} label={t`AI spend`}>
           <Button asChild size="sm" variant="outline">
-            <Link to="/settings/ai-providers">{t`Organization AI`}</Link>
+            <Link to="/settings/ai-providers">{t`AI & spend`}</Link>
           </Button>
         </SettingRow>
       </FieldGroup>

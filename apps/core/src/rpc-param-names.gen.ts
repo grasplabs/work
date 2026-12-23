@@ -471,6 +471,7 @@ export const rpcParamNames: ParamNames = {
     "list": [],
     "remove": ["keyId","revision"],
     "setChoice": ["choice"],
+    "spend": [],
     "test": ["keyId","model"],
     "update": ["request"],
   },

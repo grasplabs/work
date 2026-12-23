@@ -2,7 +2,10 @@ import { graspAi } from "@grasp-os/shared/ai-providers";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import type { BrainModelSpend } from "@grasp-os/shared/brain-report";
 import { log } from "@grasp-os/shared/log";
-import type { ModelMonthSpend } from "@grasp-os/shared/models";
+import type {
+  ModelMonthSpend,
+  PersonalMonthSpend,
+} from "@grasp-os/shared/models";
 import { modelSpendListed } from "@grasp-os/shared/models";
 import type { Authority } from "@grasp-os/shared/permissions";
 import {
@@ -137,14 +140,18 @@ const microsPerDollar = 1_000_000;
 
 /**
  * The organization's own spend: its calls on its own key, and on Grasp's
- * AI, which it pays Grasp for. Never Grasp's features on Grasp's key.
+ * AI, which it pays Grasp for. Never Grasp's features on Grasp's key, and
+ * never a member's own personal key.
  */
 const organizationIn = (month: string) =>
   and(
     eq(modelUsage.period, month),
     or(
       eq(modelUsage.credential, "organization"),
-      eq(modelUsage.feature, "organization")
+      and(
+        eq(modelUsage.credential, "platform"),
+        eq(modelUsage.feature, "organization")
+      )
     )
   );
 
@@ -298,6 +305,32 @@ const dayIn = (timeZone: string, at: Date): string =>
     day: "2-digit",
   }).format(at);
 
+/** The company-day SQL bucket expression and calendar boundaries for `month`. */
+const monthDayBuckets = async (db: D1Database, month: string, now: Date) => {
+  const { from, until } = monthBounds(month);
+  const { midnights, timeZone } = await companyMidnightsBetween(
+    db,
+    from,
+    until
+  );
+  // When each of the company's days in the month begins: the first at the
+  // month's start, the others at their midnights.
+  const starts = [from, ...midnights];
+  // Which of `starts` each call was answered on or after last, from 0:
+  // how many midnights it came at or after. SQLite knows no time zones,
+  // so the midnights are found here; `created_at` is in milliseconds. A
+  // call of the month recorded outside it (a clock set wrong) counts on
+  // the first or the last day, so no spend is lost.
+  const day = sql<number>`(${sql.join(
+    midnights.map((at) => sql`(${modelUsage.createdAt} >= ${at.getTime()})`),
+    sql` + `
+  )})`;
+  const begun = starts.filter(
+    (start) => start.getTime() <= now.getTime()
+  ).length;
+  return { starts, timeZone, day, begun };
+};
+
 /**
  * What the models cost in `month` on the organization's keys: the
  * deployment's total, each of the company's days', chat's, and the
@@ -314,25 +347,12 @@ export const monthSpend = async (
   now = new Date()
 ): Promise<ModelMonthSpend> => {
   const db = drizzle(env.DB);
-  const { from, until } = monthBounds(month);
-  const { midnights, timeZone } = await companyMidnightsBetween(
+  const { starts, timeZone, day, begun } = await monthDayBuckets(
     env.DB,
-    from,
-    until
+    month,
+    now
   );
-  // When each of the company's days in the month begins: the first at the
-  // month's start, the others at their midnights.
-  const starts = [from, ...midnights];
   const spent = sql<number>`sum(${modelUsage.cost})`;
-  // Which of `starts` each call was answered on or after last, from 0:
-  // how many midnights it came at or after. SQLite knows no time zones,
-  // so the midnights are found here; `created_at` is in milliseconds. A
-  // call of the month recorded outside it (a clock set wrong) counts on
-  // the first or the last day, so no spend is lost.
-  const day = sql<number>`(${sql.join(
-    midnights.map((at) => sql`(${modelUsage.createdAt} >= ${at.getTime()})`),
-    sql` + `
-  )})`;
   const [byDay, rows] = await Promise.all([
     // One pass over the month's rows: at most 32, each day's spend and
     // its chat's; the total and chat's are their sums.
@@ -373,10 +393,7 @@ export const monthSpend = async (
   // Every day begun by `now`, and on to the latest a call was recorded
   // on, if later (a clock ahead of `now`'s), so the days always add up to
   // the total.
-  const shown = Math.max(
-    starts.filter((start) => start.getTime() <= now.getTime()).length,
-    ...byDay.map(({ day: of }) => of + 1)
-  );
+  const shown = Math.max(begun, ...byDay.map(({ day: of }) => of + 1));
   const days = starts.slice(0, shown).map((start, at) => ({
     date: dayIn(timeZone, start),
     amount: spentOn.get(at) ?? 0,
@@ -396,6 +413,103 @@ export const monthSpend = async (
       runs: runs.get(workflowKey(workflow)) ?? 0,
     })),
     more: rows.length > modelSpendListed,
+  };
+};
+
+/**
+ * What one member spent in `month`: on their own keys (`personal`) and on
+ * Workspace AI (`workspace`, strictly organization keys or Grasp AI, never
+ * platform features), scoped strictly to `person_id = userId`.
+ */
+export const personalMonthSpend = async (
+  env: Pick<Env, "DB">,
+  userId: string,
+  month: string,
+  now = new Date()
+): Promise<PersonalMonthSpend> => {
+  const db = drizzle(env.DB);
+  const { starts, timeZone, day, begun } = await monthDayBuckets(
+    env.DB,
+    month,
+    now
+  );
+  const spent = sql<number>`sum(${modelUsage.cost})`;
+  const isPersonal = eq(modelUsage.credential, "personal");
+  const isWorkspace = or(
+    eq(modelUsage.credential, "organization"),
+    and(
+      eq(modelUsage.credential, "platform"),
+      eq(modelUsage.feature, "organization")
+    )
+  );
+  const isChat = inArray(modelUsage.purpose, [
+    chatTurnPurpose,
+    chatTitlePurpose,
+  ]);
+  const [byDay, modelRows] = await Promise.all([
+    db
+      .select({
+        day,
+        personal: sql<number>`sum(case when ${isPersonal} then ${modelUsage.cost} else 0 end)`,
+        workspace: sql<number>`sum(case when ${isWorkspace} then ${modelUsage.cost} else 0 end)`,
+        workspaceChat: sql<number>`sum(case when ${isWorkspace} and ${isChat} then ${modelUsage.cost} else 0 end)`,
+        workspaceWorkflows: sql<number>`sum(case when ${isWorkspace} and not (${isChat}) and ${isNotNull(modelUsage.workflowId)} then ${modelUsage.cost} else 0 end)`,
+        workspaceApps: sql<number>`sum(case when ${isWorkspace} and not (${isChat}) and ${isNull(modelUsage.workflowId)} and ${isNotNull(modelUsage.bindingAppId)} then ${modelUsage.cost} else 0 end)`,
+      })
+      .from(modelUsage)
+      .where(
+        and(
+          eq(modelUsage.period, month),
+          eq(modelUsage.personId, userId),
+          or(isPersonal, isWorkspace)
+        )
+      )
+      .groupBy(day),
+    db
+      .select({
+        model: modelUsage.model,
+        amount: spent,
+      })
+      .from(modelUsage)
+      .where(
+        and(
+          eq(modelUsage.period, month),
+          eq(modelUsage.personId, userId),
+          isPersonal
+        )
+      )
+      .groupBy(modelUsage.model)
+      .having(sql`${spent} > 0`)
+      .orderBy(desc(spent), modelUsage.model)
+      .limit(modelSpendListed + 1),
+  ]);
+  const dayMap = new Map(byDay.map((row) => [row.day, row]));
+  const shown = Math.max(begun, ...byDay.map(({ day: of }) => of + 1));
+  const days = starts.slice(0, shown).map((start, at) => {
+    const entry = dayMap.get(at);
+    return {
+      date: dayIn(timeZone, start),
+      personal: entry?.personal ?? 0,
+      workspace: entry?.workspace ?? 0,
+    };
+  });
+  return {
+    month,
+    personal: {
+      total: days.reduce((sum, { personal }) => sum + personal, 0),
+      models: modelRows.slice(0, modelSpendListed),
+      more: modelRows.length > modelSpendListed,
+    },
+    workspace: {
+      total: days.reduce((sum, { workspace }) => sum + workspace, 0),
+      chat: byDay.reduce((sum, { workspaceChat }) => sum + workspaceChat, 0),
+      workflows: byDay.reduce(
+        (sum, { workspaceWorkflows }) => sum + workspaceWorkflows,
+        0
+      ),
+      apps: byDay.reduce((sum, { workspaceApps }) => sum + workspaceApps, 0),
+    },
+    days,
   };
 };
 
