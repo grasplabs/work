@@ -43,6 +43,13 @@
       "when": 1797506940638,
       "tag": "0005_chat_binding",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798013412383,
+      "tag": "0006_emoji_reactions",
+      "breakpoints": true
     }
   ]
 }

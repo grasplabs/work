@@ -68,6 +68,10 @@ describe("a reaction", () => {
     expect(single.filter((each) => !isOneEmoji(each))).toStrictEqual([]);
     expect(others.filter((each) => isOneEmoji(each))).toStrictEqual([]);
   });
+
+  it("is never megabytes of them", () => {
+    expect(isOneEmoji("👍".repeat(2_000_000))).toBeFalsy();
+  });
 });
 
 describe("a workflow's title", () => {

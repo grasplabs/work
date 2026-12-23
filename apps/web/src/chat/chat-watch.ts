@@ -1,4 +1,4 @@
-import type { ChatMessage } from "@grasp-os/shared/chat";
+import type { ChatMessage, ChatRating } from "@grasp-os/shared/chat";
 import { useRouteContext } from "@tanstack/react-router";
 import { useSyncExternalStore } from "react";
 
@@ -128,6 +128,37 @@ export const markedRead = (
   if (upTo > (view.seenUpTo ?? 0)) {
     changed(watch, { ...watch.state, view: { ...view, seenUpTo: upTo } });
   }
+};
+
+/**
+ * Core keeps `rating` of answer `answerId` now (`null`: none), which it
+ * tells no watch that follows the chat already: the tab's view has it from
+ * here, until core sends that answer again.
+ */
+export const rated = (
+  core: CoreConnection,
+  chatId: string,
+  answerId: number,
+  rating: ChatRating | null
+): void => {
+  const watch = watches.get(chatId);
+  if (watch?.core !== core) {
+    return;
+  }
+  const { view } = watch.state;
+  changed(watch, {
+    ...watch.state,
+    view: {
+      ...view,
+      messages: view.messages.map((message) => {
+        if (message.id !== answerId || message.role !== "assistant") {
+          return message;
+        }
+        const { rating: _before, ...unrated } = message;
+        return rating === null ? unrated : { ...unrated, rating };
+      }),
+    },
+  });
 };
 
 /**

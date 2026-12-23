@@ -15,32 +15,29 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { useReducedMotion } from "@grasp-os/ui/lib/utils";
+import { motionVars, ringInsetMarker } from "@grasp-os/ui/lib/vars.stylex";
 import { SmilePlusIcon } from "@hugeicons/core-free-icons";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import type { EmojiData } from "frimousse";
-import { lazy, Suspense, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Ref } from "react";
 
-import { useCoreAction } from "../use-core-action.ts";
+import { useCore } from "../use-core.ts";
+import { rated } from "./chat-watch.ts";
 
 // The person's reaction to an answer: any one emoji, kept as the answer's
 // rating (`chats.rate`). The button among the answer's actions opens the
 // six at hand; More puts every emoji in their place. The one chosen stands
 // beside the actions, and a press on it takes it back.
 
-const EmojiGrid = lazy(async () => {
-  const { EmojiGrid: grid } = await import("./emoji-grid.tsx");
-  return { default: grid };
-});
-
-/** Every emoji in `locale`, once the grid that shows them is here too. */
-const loadEmoji = async (locale: string): Promise<EmojiData> => {
-  const [{ emojiIn }] = await Promise.all([
+/** Every emoji in `locale`, and the grid that shows them. */
+const loadEmoji = async (locale: string) => {
+  const [{ emojiIn }, { EmojiGrid: Grid }] = await Promise.all([
     import("./emoji-data.ts"),
     import("./emoji-grid.tsx"),
   ]);
-  return await emojiIn(locale);
+  return { Grid, data: await emojiIn(locale) };
 };
 
 const styles = stylex.create({
@@ -56,20 +53,18 @@ const styles = stylex.create({
     display: "contents",
   },
   popover: { width: "max-content" },
-  // Never squeezed into the room under its button: it opens above instead.
+  // Never squeezed into the room over its button: it opens under it instead.
   whole: { minHeight: `min(19rem, 100dvh - 2 * ${space.popupGutter})` },
   // Its buttons, each as large as a finger needs where one presses.
   choices: {
+    // From the scale: `size.controlSm` is this very variable, which the
+    // answer's foot makes smaller.
     "--damsko-control-sm": {
-      default: "2rem",
+      default: space["8"],
       [media.pointerCoarse]: size.tapTarget,
     },
     "--tap-room-inline": "0px",
     "--tap-room-block": "0px",
-    minInlineSize: "auto",
-    margin: 0,
-    padding: 0,
-    borderStyle: "none",
     display: "flex",
     gap: { default: "0.125rem", [media.pointerCoarse]: 0 },
   },
@@ -81,16 +76,13 @@ const styles = stylex.create({
   small: { transform: "scale(calc(17 / 28))" },
   own: {
     // Where a finger presses, as far from the last action as its target reaches.
-    "--tap-room-inline": { default: null, [media.pointerCoarse]: "0.5rem" },
+    "--tap-room-inline": { default: null, [media.pointerCoarse]: space["2"] },
     marginInlineStart: { default: null, [media.pointerCoarse]: space["1"] },
     display: "inline-flex",
     opacity: { default: 1, "@starting-style": 0 },
     transform: { default: "none", "@starting-style": "scale(0.6)" },
     transitionProperty: "opacity, transform",
-    transitionDuration: {
-      default: duration.ui,
-      [media.reducedMotion]: "0s",
-    },
+    transitionDuration: motionVars.ui,
     transitionTimingFunction: duration.ease,
   },
   gone: { opacity: 0, transform: "scale(0.6)" },
@@ -126,44 +118,95 @@ const useReactionNames = (): Readonly<Record<string, string>> => {
 };
 
 /**
- * The person's reaction to `answer`: as stored, until they choose another
- * or take it back here, which shows at once. One that isn't saved goes
- * back to the one before, and says so.
+ * The last save of each answer's reaction on its way, by `answerKey`: the
+ * next waits for it, so what core keeps is the one chosen last.
+ */
+const saving = new Map<string, Promise<boolean>>();
+
+/**
+ * Runs `save`, which gives whether it went through and never fails, once
+ * those of the same answer before it are done: gives that, and whether no
+ * other came after it meanwhile.
+ */
+const inTurn = async (
+  answer: string,
+  save: () => Promise<boolean>
+): Promise<{ saved: boolean; last: boolean }> => {
+  const before = saving.get(answer);
+  const run = async (): Promise<boolean> => {
+    await before;
+    return await save();
+  };
+  const mine = run();
+  saving.set(answer, mine);
+  const saved = await mine;
+  const last = saving.get(answer) === mine;
+  if (last) {
+    saving.delete(answer);
+  }
+  return { saved, last };
+};
+
+/** An answer among all chats': a message's ID is its chat's own. */
+const answerKey = (chatId: string, id: number | undefined): string =>
+  JSON.stringify([chatId, id]);
+
+/**
+ * The person's reaction to `answer`: the one core keeps, or the one they
+ * chose here (`null` for taken back) for as long as it is being saved. One
+ * that isn't saved goes back to the one core keeps, and says so, unless
+ * they chose yet another meanwhile or went to another chat.
  */
 export const useReaction = (
   chatId: string,
   answer: { id: number; rating?: ChatRating } | undefined
 ) => {
   const { t } = useLingui();
-  const { run } = useCoreAction();
-  // Chosen here, `null` for taken back, and for which answer: a turn that
-  // goes on past where it was cut off ends in another.
-  const [chosen, setChosen] = useState<{ id: number; value: string | null }>();
-  const kept = answer?.rating?.value ?? null;
-  const value = chosen?.id === answer?.id ? (chosen?.value ?? null) : kept;
+  const core = useCore();
+  const key = answerKey(chatId, answer?.id);
+  const [chosen, setChosen] = useState<{
+    answer: string;
+    value: string | null;
+  }>();
+  /** The chat shown now: none once the answer is gone from the page. */
+  const shown = useRef<string>(undefined);
+  useEffect(() => {
+    shown.current = chatId;
+    return () => {
+      shown.current = undefined;
+    };
+  }, [chatId]);
+  const value =
+    chosen?.answer === key ? chosen.value : (answer?.rating?.value ?? null);
   const react = async (next: string | null): Promise<void> => {
     if (answer === undefined) {
       return;
     }
-    const picked = { id: answer.id, value: next };
+    const { id } = answer;
+    const rating = next === null ? null : { value: next };
+    const picked = { answer: key, value: next };
     setChosen(picked);
-    await run(
-      async ({ chats }) => {
-        await chats.rate(
-          chatId,
-          answer.id,
-          next === null ? null : { value: next }
+    const { saved, last } = await inTurn(key, async () => {
+      try {
+        await core.withSession(
+          async ({ chats }) => {
+            await chats.rate(chatId, id, rating);
+          },
+          undefined,
+          { repeatable: true }
         );
-      },
-      () => {
-        // Unless they chose yet another meanwhile, which is on its way.
-        setChosen((now) => (now === picked ? chosen : now));
-        toast.error(t`Your reaction wasn't saved. Try again.`);
-      },
-      { repeatable: true }
-    );
+      } catch {
+        return false;
+      }
+      rated(core, chatId, id, rating);
+      return true;
+    });
+    setChosen((now) => (now === picked ? undefined : now));
+    if (!saved && last && shown.current === chatId) {
+      toast.error(t`Your reaction wasn't saved. Try again.`);
+    }
   };
-  return { value: value ?? undefined, react };
+  return { answer: key, value: value ?? undefined, react };
 };
 
 /** The button that opens the reactions, among an answer's actions. */
@@ -181,9 +224,18 @@ export const ReactionPicker = ({
   const names = useReactionNames();
   const [open, setOpen] = useState(false);
   // Every emoji, once asked for: the grid in the bar's place.
-  const [every, setEvery] = useState<EmojiData>();
+  const [every, setEvery] = useState<Awaited<ReturnType<typeof loadEmoji>>>();
+  // Counts each time it opens or closes: a grid asked for before is let go.
+  const turned = useRef(0);
+  const turn = (next: boolean) => {
+    turned.current += 1;
+    setOpen(next);
+    if (next) {
+      setEvery(undefined);
+    }
+  };
   const pick = (reaction: string) => {
-    setOpen(false);
+    turn(false);
     onPick(reaction === value ? null : reaction);
   };
   // Another than the six takes the last one's place, to be pressed again too.
@@ -193,15 +245,7 @@ export const ReactionPicker = ({
       : [value, ...chatReactions.slice(0, -1)];
   return (
     <div {...stylex.props(every === undefined ? styles.bar : styles.card)}>
-      <Popover
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (next) {
-            setEvery(undefined);
-          }
-        }}
-      >
+      <Popover open={open} onOpenChange={turn}>
         <PopoverTrigger asChild>
           <Button
             ref={ref}
@@ -214,10 +258,12 @@ export const ReactionPicker = ({
         </PopoverTrigger>
         <PopoverContent
           align="start"
+          // Over the actions, so it never covers the box under the last answer.
+          side="top"
           style={[styles.popover, every !== undefined && styles.whole]}
         >
           {every === undefined ? (
-            <div {...stylex.props(styles.choices)}>
+            <div {...stylex.props(styles.choices, ringInsetMarker)}>
               {atHand.map((reaction) => (
                 <Button
                   key={reaction}
@@ -236,7 +282,11 @@ export const ReactionPicker = ({
               <Button
                 aria-label={t`More emoji`}
                 onClick={async () => {
-                  setEvery(await loadEmoji(i18n.locale));
+                  const asked = turned.current;
+                  const loaded = await loadEmoji(i18n.locale);
+                  if (turned.current === asked) {
+                    setEvery(loaded);
+                  }
                 }}
                 size="icon-sm"
                 variant="ghost"
@@ -245,9 +295,7 @@ export const ReactionPicker = ({
               </Button>
             </div>
           ) : (
-            <Suspense fallback={null}>
-              <EmojiGrid data={every} onPick={pick} />
-            </Suspense>
+            <every.Grid data={every.data} onPick={pick} />
           )}
         </PopoverContent>
       </Popover>
@@ -265,9 +313,10 @@ export const OwnReaction = ({
 }) => {
   const { t } = useLingui();
   const names = useReactionNames();
-  // Taken back, it fades where it stood.
+  const still = useReducedMotion();
+  // Taken back, it fades where it stood, then leaves its place.
   const [shown, setShown] = useState(value);
-  if (value !== undefined && value !== shown) {
+  if (value !== shown && (value !== undefined || still)) {
     setShown(value);
   }
   if (shown === undefined) {
@@ -277,6 +326,12 @@ export const OwnReaction = ({
   return (
     <span
       inert={value === undefined}
+      onTransitionEnd={({ currentTarget, target }) => {
+        // Its button's own transitions end here too.
+        if (value === undefined && target === currentTarget) {
+          setShown(undefined);
+        }
+      }}
       {...stylex.props(styles.own, value === undefined && styles.gone)}
     >
       <Button

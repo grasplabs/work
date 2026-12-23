@@ -5,7 +5,7 @@ import {
   chatMentionsSchema,
   chatListOptionsSchema,
   chatModes,
-  chatRatingReasonMax,
+  chatReactionMax,
   chatStartSchema,
   chatTitleSchema,
   isOneEmoji,
@@ -92,10 +92,7 @@ const requestKeySchema = z.uuid();
 const ratedSchema = z.strictObject({
   messageId: z.int().positive(),
   rating: z
-    .strictObject({
-      value: z.string().refine(isOneEmoji),
-      reason: z.string().trim().min(1).max(chatRatingReasonMax).optional(),
-    })
+    .strictObject({ value: z.string().max(chatReactionMax).refine(isOneEmoji) })
     .nullable(),
 });
 

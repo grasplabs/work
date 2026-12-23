@@ -1567,14 +1567,8 @@ describe("chats", () => {
       return kept.rating ?? null;
     };
 
-    await ann.chats.rate(chat.id, answer.id, {
-      value: "👀",
-      reason: "It left out the invoice.",
-    });
-    await expect(ratingOf()).resolves.toStrictEqual({
-      value: "👀",
-      reason: "It left out the invoice.",
-    });
+    await ann.chats.rate(chat.id, answer.id, { value: "👀" });
+    await expect(ratingOf()).resolves.toStrictEqual({ value: "👀" });
     // Another takes its place; taken back, none stands.
     await ann.chats.rate(chat.id, answer.id, { value: "❤️" });
     await expect(ratingOf()).resolves.toStrictEqual({ value: "❤️" });
@@ -1590,10 +1584,7 @@ describe("chats", () => {
         outcome(ann.chats.rate(elsewhere.id, answer.id, { value: "❤️" })),
         outcome(ben.chats.rate(chat.id, answer.id, { value: "❤️" })),
         outcome(
-          ann.chats.rate(chat.id, answer.id, {
-            value: "❤️",
-            reason: "x".repeat(2001),
-          })
+          ann.chats.rate(chat.id, answer.id, { value: "👍".repeat(100_000) })
         ),
       ])
     ).resolves.toStrictEqual([
@@ -1606,7 +1597,7 @@ describe("chats", () => {
     ]);
     // Taken back, and nothing refused left one.
     await expect(ratingOf()).resolves.toBeNull();
-    // Each reaction is recorded, never the emoji or why.
+    // Each reaction is recorded, never the emoji.
     const events = await allEvents();
     expect(
       events

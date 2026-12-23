@@ -824,36 +824,51 @@ const notInAskLine = new RegExp(`[${unseenClass}\\p{Zl}\\p{Zp}]`, "u");
  *
  * `RGI_Emoji` needs the `v` flag, which not every browser the web build
  * targets has (Chrome 111, Firefox 114 and 115, Safari 16.4 to 16.6 lack
- * it), so the pattern is built the first time an ask line is read, never
- * as this module loads. Where it can't be built, it is `null` and no emoji
+ * it), so each pattern is built the first time it is asked for, never as
+ * this module loads. Where it can't be built, it is `null` and no emoji
  * is taken out: an ask line holding one is refused, the stricter rule.
  */
 let standardEmoji: RegExp | null | undefined;
 
-const standardEmojiPattern = (): RegExp | null => {
-  if (standardEmoji === undefined) {
-    try {
-      // From a string: the `v` flag is newer than the language level the
-      // App compiler type-checks this file at.
-      // oxlint-disable-next-line prefer-regex-literals -- see above
-      standardEmoji = new RegExp(String.raw`\p{RGI_Emoji}`, "gv");
-    } catch {
-      standardEmoji = null;
-    }
+/** One standard emoji and nothing else; `null` as `standardEmoji` is. */
+let oneEmoji: RegExp | null | undefined;
+
+/**
+ * `source` with the `v` flag, from a string: the flag is newer than the
+ * language level the App compiler type-checks this file at.
+ */
+const emojiPattern = (source: string, flags: string): RegExp | null => {
+  try {
+    return new RegExp(source, flags);
+  } catch {
+    return null;
   }
-  return standardEmoji;
 };
 
 /** `line` with every standard emoji taken out, where the runtime can find them. */
 const withoutStandardEmoji = (line: string): string => {
-  const pattern = standardEmojiPattern();
-  return pattern === null ? line : line.replaceAll(pattern, "");
+  if (standardEmoji === undefined) {
+    standardEmoji = emojiPattern(String.raw`\p{RGI_Emoji}`, "gv");
+  }
+  return standardEmoji === null ? line : line.replaceAll(standardEmoji, "");
 };
 
-/** Whether `value` is one standard emoji and nothing else, as a reaction is. */
+/** The most characters a reaction takes: over four times the longest standard emoji. */
+export const chatReactionMax = 64;
+
+/**
+ * Whether `value` is one standard emoji and nothing else, as a reaction
+ * is. Its length is checked first, here: a caller's own check may not
+ * stop a text of megabytes from being matched.
+ */
 export const isOneEmoji = (value: string): boolean => {
-  const pattern = standardEmojiPattern();
-  return pattern !== null && value.match(pattern)?.[0] === value;
+  if (value.length === 0 || value.length > chatReactionMax) {
+    return false;
+  }
+  if (oneEmoji === undefined) {
+    oneEmoji = emojiPattern(String.raw`^\p{RGI_Emoji}$`, "v");
+  }
+  return oneEmoji?.test(value) ?? false;
 };
 
 /**
@@ -1300,17 +1315,13 @@ export interface ChatReasoning {
   ms: number | null;
 }
 
-/** The longest reason a rating takes. */
-export const chatRatingReasonMax = 2000;
-
 /** The reactions at hand under an answer; any other emoji comes from the full grid. */
 export const chatReactions = ["👍", "❤️", "😂", "😮", "🙏", "👀"] as const;
 
-/** How a person reacted to an answer in their own chat, and why if they said. */
+/** How a person reacted to an answer in their own chat. */
 export interface ChatRating {
   /** One emoji (`isOneEmoji`). */
   value: string;
-  reason?: string;
 }
 
 /**
@@ -2228,7 +2239,7 @@ export interface ChatsApi {
    * with one emoji, which replaces the one before, or takes it back
    * (`null`). Kept with the chat, where only its person reads it: nobody
    * else sees a reaction, and nothing learns from one. Audited without the
-   * emoji or the reason. Any other message, and anything but one emoji, is
+   * emoji. Any other message, and anything but one emoji, is
    * `agent.invalid_request`.
    */
   rate: (

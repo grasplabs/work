@@ -35,8 +35,15 @@ const messages = import.meta.glob<BaseMessages>(
  */
 const newestVersion = 15;
 
+/** Each language's emoji, once read. */
+const read = new Map<string, EmojiData>();
+
 /** The emoji with their names and groups in `locale`, one of the page's languages. */
 export const emojiIn = async (locale: string): Promise<EmojiData> => {
+  const before = read.get(locale);
+  if (before !== undefined) {
+    return before;
+  }
   const [all, names] = await Promise.all([
     emojis[path(locale, "data")]?.(),
     messages[path(locale, "messages")]?.(),
@@ -44,7 +51,7 @@ export const emojiIn = async (locale: string): Promise<EmojiData> => {
   if (all === undefined || names === undefined) {
     throw new Error(`No emoji in ${locale}`);
   }
-  return {
+  const data: EmojiData = {
     locale,
     emojis: all.flatMap(({ emoji, group, label, tags = [], version }) =>
       group === undefined || version > newestVersion
@@ -67,4 +74,6 @@ export const emojiIn = async (locale: string): Promise<EmojiData> => {
       dark: "",
     },
   };
+  read.set(locale, data);
+  return data;
 };

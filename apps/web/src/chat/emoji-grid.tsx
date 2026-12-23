@@ -1,4 +1,8 @@
-import { focusRing, inputStyles } from "@grasp-os/ui/lib/styles";
+import {
+  focusField,
+  focusRingInset,
+  inputStyles,
+} from "@grasp-os/ui/lib/styles";
 import {
   colors,
   font,
@@ -14,7 +18,6 @@ import type {
   EmojiData,
   EmojiPickerListCategoryHeaderProps,
   EmojiPickerListEmojiProps,
-  EmojiPickerListRowProps,
 } from "frimousse";
 
 import { useMediaQuery } from "../use-media-query.ts";
@@ -34,7 +37,10 @@ const styles = stylex.create({
   search: {
     flexShrink: 0,
     borderRadius: radius.full,
-    height: size.controlDefault,
+    minHeight: {
+      default: size.controlDefault,
+      [media.pointerCoarse]: size.tapTarget,
+    },
     paddingInline: space["3"],
   },
   viewport: { flexGrow: 1, minHeight: 0, outline: "none" },
@@ -68,7 +74,7 @@ const styles = stylex.create({
     borderRadius: radius.full,
     backgroundColor: {
       default: "transparent",
-      ":is([data-active])": colors.muted,
+      ":is([data-active])": colors.accentHighlight,
     },
     cursor: "pointer",
   },
@@ -80,10 +86,12 @@ const Header = ({ category, ...props }: EmojiPickerListCategoryHeaderProps) => (
   </div>
 );
 
-const Row = (props: EmojiPickerListRowProps) => <div {...props} />;
-
 const Emoji = ({ emoji, ...props }: EmojiPickerListEmojiProps) => (
-  <button {...props} type="button" {...stylex.props(styles.emoji, focusRing)}>
+  <button
+    {...props}
+    type="button"
+    {...stylex.props(styles.emoji, focusRingInset)}
+  >
     <Glyph emoji={emoji.emoji} />
   </button>
 );
@@ -113,7 +121,12 @@ export const EmojiGrid = ({
         aria-label={t`Search emoji`}
         autoFocus
         placeholder={t`Search emoji`}
-        {...stylex.props(inputStyles.control, styles.search)}
+        {...stylex.props(
+          inputStyles.control,
+          inputStyles.enabled,
+          focusField.default,
+          styles.search
+        )}
       />
       <EmojiPicker.Viewport {...stylex.props(styles.viewport)}>
         <EmojiPicker.Empty {...stylex.props(styles.empty)}>
@@ -121,7 +134,7 @@ export const EmojiGrid = ({
         </EmojiPicker.Empty>
         <EmojiPicker.List
           aria-label={t`Emoji`}
-          components={{ CategoryHeader: Header, Emoji, Row }}
+          components={{ CategoryHeader: Header, Emoji }}
         />
       </EmojiPicker.Viewport>
     </EmojiPicker.Root>

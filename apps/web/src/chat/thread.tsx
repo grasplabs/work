@@ -1899,12 +1899,15 @@ const AnswerFoot = ({
   at,
   copyText,
   retry,
-  reaction: { value, react },
+  live,
+  reaction: { answer, value, react },
   children,
 }: {
   at: string | undefined;
   copyText: string;
   retry: (() => void) | undefined;
+  /** Whether it is still written: none of it can be pressed yet. */
+  live: boolean;
   /** The person's own, picked among the actions. */
   reaction: ReturnType<typeof useReaction>;
   /** What stands beside its actions: the web pages it stands on. */
@@ -1931,13 +1934,16 @@ const AnswerFoot = ({
       </MessageActions>
       {children}
       {/* After what can be pressed, which it never moves as it comes. */}
-      <OwnReaction
-        onRemove={() => {
-          picker.current?.focus();
-          void react(null);
-        }}
-        value={value}
-      />
+      {live ? null : (
+        <OwnReaction
+          key={answer}
+          onRemove={() => {
+            picker.current?.focus();
+            void react(null);
+          }}
+          value={value}
+        />
+      )}
       {/* Level with the actions, in the middle of their line. */}
       {at === undefined ? null : <SentAt at={at} style={styles.beside} />}
     </div>
@@ -2074,6 +2080,7 @@ const AnswerRow = ({
           copyText={
             status === "error" ? "" : withAddresses(copyText, found.ids)
           }
+          live={turn.live}
           reaction={reaction}
           retry={retry}
         >
