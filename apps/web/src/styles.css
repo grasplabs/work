@@ -19,7 +19,7 @@
  * everywhere, so nothing moves as a chat opens. */
 @media (width < 40rem) {
   :root {
-    --damsko-app-shell-bar: 56px;
+    --damsko-app-shell-bar: 3.5rem;
   }
 }
 

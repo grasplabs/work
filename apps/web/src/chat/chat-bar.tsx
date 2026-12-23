@@ -1,19 +1,22 @@
 import { SidebarTrigger } from "@grasp-os/ui/components/sidebar";
 import {
   colors,
-  duration,
   font,
+  media,
   radius,
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
 import { useSidebarAway } from "../frame/back-pill.tsx";
 import { useOwnSidebarTrigger } from "../frame/header-presence.tsx";
-import { sidebarTriggerPlace } from "../frame/sidebar-trigger-place.ts";
+import {
+  sidebarTriggerAway,
+  sidebarTriggerFade,
+  sidebarTriggerPlace,
+} from "../frame/sidebar-trigger-place.ts";
 import { chatPage, reading } from "./reading.stylex.ts";
 
 // The bar over a chat's page (chat-page.tsx). It floats over the thread,
@@ -27,6 +30,15 @@ import { chatPage, reading } from "./reading.stylex.ts";
 const narrow = "@container chat-page (width < 54rem)";
 
 const PILL = "2.5rem";
+// How far a small button reaches to fill its pill.
+const TO_PILL = `calc((${size.controlXs} - ${PILL}) / 2)`;
+// The sidebar's button as Damsko has it, and as large as its pill on one;
+// a finger's either way.
+const TRIGGER = {
+  default: size.sidebarIconButton,
+  [media.pointerCoarse]: size.tapTarget,
+  [narrow]: { default: PILL, [media.pointerCoarse]: size.tapTarget },
+};
 // A hairline and a soft, wide lift: a pill floats over the page, with no
 // dark edge (Damsko's own shadows bring a strong ring with them).
 const EDGE = "0.5px";
@@ -51,7 +63,8 @@ const styles = stylex.create({
     paddingInlineEnd: { default: space["3"], [chatPage.wide]: space["4"] },
   },
   // A button at an end: bare beside the column, on a round pill over it.
-  // Its press reaches past the pill on a touch screen, into the gap.
+  // Its press takes the whole pill, and on a touch screen reaches past it:
+  // the pill's own room round the button, then half the gap beside it.
   end: {
     gridRow: "1",
     display: "flex",
@@ -68,10 +81,12 @@ const styles = stylex.create({
     borderWidth: { default: 0, [narrow]: EDGE },
     backgroundColor: { default: null, [narrow]: colors.card },
     boxShadow: { default: null, [narrow]: LIFT },
-    "--tap-room-inline": `calc(${space["3"]} / 2)`,
+    "--tap-room-inline": space["3"],
+    "--tap-rest-inline": { default: null, [narrow]: TO_PILL },
+    "--tap-rest-block": { default: null, [narrow]: TO_PILL },
   },
   // Beside the column, where the frame's own stands on every other page
-  // (app-frame.tsx), and as that one crossfading with the sidebar's fold.
+  // (app-frame.tsx).
   trigger: {
     gridColumn: "1",
     justifySelf: "start",
@@ -84,15 +99,8 @@ const styles = stylex.create({
       default: null,
       [chatPage.wide]: `calc(${size.appShellPageInline} + (${size.sidebarIcon} - ${size.sidebarIconButton}) / 2)`,
     },
-    "--damsko-sidebar-secondary-foreground": {
-      default: null,
-      [narrow]: colors.foreground,
-    },
-    transitionProperty: "opacity, visibility",
-    transitionDuration: motionVars.sidebarFold,
-    transitionTimingFunction: duration.easeDrawer,
   },
-  triggerAway: { opacity: 0, visibility: "hidden" },
+  triggerButton: { width: TRIGGER, height: TRIGGER, minHeight: TRIGGER },
   menu: { gridColumn: "3", justifySelf: "end" },
   name: {
     gridColumn: "2",
@@ -147,11 +155,12 @@ export const ChatBar = ({
         {...stylex.props(
           styles.end,
           styles.trigger,
-          !away && styles.triggerAway
+          sidebarTriggerFade,
+          !away && sidebarTriggerAway
         )}
       >
         <span {...stylex.props(sidebarTriggerPlace)}>
-          <SidebarTrigger />
+          <SidebarTrigger style={styles.triggerButton} />
         </span>
       </div>
       <div {...stylex.props(styles.name, away && styles.nameAfterTrigger)}>

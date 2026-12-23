@@ -13,14 +13,18 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouteContext } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { useOwnSidebarTrigger } from "../frame/header-presence.tsx";
-import { sidebarTriggerPlace } from "../frame/sidebar-trigger-place.ts";
+import {
+  sidebarTriggerAway,
+  sidebarTriggerCorner,
+  sidebarTriggerFade,
+  sidebarTriggerPlace,
+} from "../frame/sidebar-trigger-place.ts";
 import { useMinute } from "../use-minute.ts";
 import { Backdrop } from "./backdrop/backdrop.tsx";
 import { useChatList } from "./chat-list.ts";
@@ -177,20 +181,8 @@ const styles = stylex.create({
   },
   // With no bar over the page: the sidebar's way back at its top corner,
   // the sidebar's round icon button as it is in the sidebar's head (no
-  // ground of its own, the same fill under a pointer). It comes in as the
-  // sidebar folds away and goes as it opens, on the fold's own time, so
-  // the hand-over has no pop (at once with reduced motion).
-  trigger: {
-    position: "absolute",
-    insetBlockStart: `calc((${size.appShellBar} - ${size.sidebarIconButton}) / 2)`,
-    insetInlineStart: `calc(${size.appShellPageInline} + (${size.sidebarIcon} - ${size.sidebarIconButton}) / 2)`,
-    zIndex: 1,
-    transitionProperty: "opacity, visibility",
-    transitionDuration: motionVars.sidebarFold,
-    transitionTimingFunction: duration.easeDrawer,
-  },
-  // Beside the open sidebar, whose own fold is the one in reach.
-  triggerAway: { opacity: 0, visibility: "hidden" },
+  // ground of its own, the same fill under a pointer).
+  trigger: { zIndex: 1 },
 });
 
 /** The part of the day an hour falls in, for the greeting. */
@@ -336,8 +328,10 @@ export const ChatStart = () => {
       inert={!away}
       {...stylex.props(
         sidebarTriggerPlace,
+        sidebarTriggerCorner,
+        sidebarTriggerFade,
         styles.trigger,
-        !away && styles.triggerAway
+        !away && sidebarTriggerAway
       )}
     >
       <SidebarTrigger />

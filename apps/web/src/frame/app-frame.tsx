@@ -10,14 +10,7 @@ import {
   useSidebar,
 } from "@grasp-os/ui/components/sidebar";
 import { Toaster } from "@grasp-os/ui/components/toast";
-import {
-  colors,
-  duration,
-  media,
-  radius,
-  size,
-} from "@grasp-os/ui/lib/tokens.stylex";
-import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
+import { colors, media, radius, size } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactNode } from "react";
@@ -47,7 +40,12 @@ import {
   ChatPanelsBeside,
   useChatCover,
 } from "./panels/chat-panels-beside.tsx";
-import { sidebarTriggerPlace } from "./sidebar-trigger-place.ts";
+import {
+  sidebarTriggerAway,
+  sidebarTriggerCorner,
+  sidebarTriggerFade,
+  sidebarTriggerPlace,
+} from "./sidebar-trigger-place.ts";
 import { goesUnderButtons } from "./under-buttons.ts";
 
 /**
@@ -104,20 +102,12 @@ const styles = stylex.create({
       default: null,
       [media.maxSm]: colors.foreground,
     },
-    // Crossfade with the sidebar's own trigger as it folds.
-    transitionProperty: "opacity, visibility",
-    transitionDuration: motionVars.sidebarFold,
-    transitionTimingFunction: duration.easeDrawer,
-    position: "absolute",
-    insetBlockStart: `calc((${size.appShellBar} - ${size.sidebarIconButton}) / 2)`,
-    insetInlineStart: `calc(${size.appShellPageInline} + (${size.sidebarIcon} - ${size.sidebarIconButton}) / 2)`,
     zIndex: 25,
   },
   // The first stop in the card, drawn just below the notices however tall they are.
   belowBanners: {
     insetBlockStart: `calc(100% + (${size.appShellBar} - ${size.sidebarIconButton}) / 2)`,
   },
-  menuAway: { opacity: 0, visibility: "hidden" },
   // Beside the chat's panels the card keeps no room at its end: the gutter
   // between the two is the panels' handle, as wide as the card's margin
   // (#2503's shell, frame/panels/panels.tsx), which is the card's end
@@ -202,9 +192,11 @@ export const FloatingSidebarTrigger = ({
       inert={away}
       {...stylex.props(
         sidebarTriggerPlace,
+        sidebarTriggerCorner,
+        sidebarTriggerFade,
         styles.menu,
         !force && styles.belowBanners,
-        away && styles.menuAway
+        away && sidebarTriggerAway
       )}
     >
       <SidebarTrigger />

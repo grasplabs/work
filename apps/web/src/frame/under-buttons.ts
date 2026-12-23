@@ -28,6 +28,7 @@ export const goesUnderButtons = (page: HTMLElement | null): (() => void) => {
       }
       if (target.scrollTop <= 0) {
         bare(target);
+        faded.delete(target);
         return;
       }
       faded.add(target);
@@ -37,7 +38,8 @@ export const goesUnderButtons = (page: HTMLElement | null): (() => void) => {
         maskImage: `linear-gradient(to bottom, ${underButtons.fade})`,
         // Longer by what it starts above the page, so it reaches the foot.
         maskSize: `100% calc(100% + ${space["20"]})`,
-        maskPosition: `0 calc(min(${target.scrollTop * 3}px, ${space["20"]} - ${below}px) - ${space["20"]})`,
+        // A scroller that starts below the fade has none of it, and keeps its foot.
+        maskPosition: `0 calc(min(${target.scrollTop * 3}px, max(0px, ${space["20"]} - ${below}px)) - ${space["20"]})`,
         maskRepeat: "no-repeat",
       });
     },

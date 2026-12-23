@@ -43,4 +43,17 @@ describe("a phone's page under the frame's buttons", () => {
     expect(back).toStrictEqual([false, true]);
     expect(fades(list)).toBeFalsy();
   });
+
+  it("keeps the foot of a list that starts below the fade", () => {
+    const page = box(document.body, 390);
+    const list = box(page, 390);
+    list.getBoundingClientRect = () => new DOMRect(0, 120, 390, 600);
+    const stop = goesUnderButtons(page);
+    scrollTo(list, 40);
+    const position = list.style.getPropertyValue("mask-position");
+    stop();
+
+    // Never further up than its own spare height, which would bare the foot.
+    expect(position).toMatch(/max\(0px, .+ - 120px\)/u);
+  });
 });
