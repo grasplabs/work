@@ -174,6 +174,40 @@ const unavailable = (error: unknown): undefined => {
   log.warn("brain.evidence_read_failed", { errorName: errorName(error) });
 };
 
+/** What each of `pins`, on the cards `about` names, says to `reader` now. */
+const memoryResultsOf = async (
+  store: Brain,
+  reader: Reader,
+  pins: readonly MemoryPin[],
+  about: ReadonlyMap<string, string> | undefined
+): Promise<Map<Candidate, Result>> => {
+  const results = new Map<Candidate, Result>();
+  const byEntity = Map.groupBy(pins, (pin) => about?.get(pin.memoryId));
+  await Promise.all(
+    [...byEntity].map(async ([entity, group]) => {
+      if (entity === undefined) {
+        return;
+      }
+      const found = await memoriesOf(
+        store,
+        reader,
+        entity,
+        new Set(group.map((pin) => pin.memoryId))
+      ).catch(unavailable);
+      if (found) {
+        await Promise.all(
+          group.map(async (pin) => {
+            const memory = found.get(pin.memoryId);
+            // One that ended may still be read: it changed.
+            results.set(pin, memory ? await memoryOf(pin, memory) : "changed");
+          })
+        );
+      }
+    })
+  );
+  return results;
+};
+
 const pinAccessOf = async (
   env: Env,
   readerId: string,
@@ -380,10 +414,6 @@ export const companyEvidenceAs = async (
     eligible.filter((pin) => pin.kind === "passage"),
     (pin) => sourceKeyOf(pin.source.source)
   );
-  const byEntity = Map.groupBy(
-    eligible.filter((pin) => pin.kind === "memory"),
-    (pin) => about?.get(pin.memoryId)
-  );
 
   // Bound full texts in memory to one batch. Never use a replacement
   // that landed between the version check and the file read.
@@ -411,30 +441,58 @@ export const companyEvidenceAs = async (
       );
     }
   }
-  await Promise.all(
-    [...byEntity].map(async ([entity, group]) => {
-      if (entity === undefined) {
-        return;
-      }
-      const found = await memoriesOf(
-        store,
-        reader,
-        entity,
-        new Set(group.map((pin) => pin.memoryId))
-      ).catch(unavailable);
-      if (found) {
-        await Promise.all(
-          group.map(async (pin) => {
-            const memory = found.get(pin.memoryId);
-            // One that ended may still be read: it changed.
-            results.set(pin, memory ? await memoryOf(pin, memory) : "changed");
-          })
-        );
-      }
-    })
+  const memories = await memoryResultsOf(
+    store,
+    reader,
+    eligible.filter((pin) => pin.kind === "memory"),
+    about
   );
   // Every pin's outcome is settled here, after all reads: a denial takes the
   // place of the text, and what is neither read nor denied is unavailable.
   const deniedNow = await settledAccessOf(env, readerId, reader, pins);
-  return pins.map((pin) => deniedNow(pin) ?? results.get(pin) ?? "unavailable");
+  return pins.map(
+    (pin) =>
+      deniedNow(pin) ?? results.get(pin) ?? memories.get(pin) ?? "unavailable"
+  );
+};
+
+/**
+ * What `companyEvidenceAs` says of each of `pins`, for whoever needs none of
+ * their text: no source's file is read. A version's number names one text
+ * for good (`record` in the Brain's sources.ts), so a passage of the version
+ * that is current and readable still says what it was pinned with. What only
+ * its file tells goes unsaid: that the file itself is lost.
+ */
+export const companyEvidenceStatesAs = async (
+  env: Env,
+  readerId: string,
+  pins: readonly Pin[]
+): Promise<Check[]> => {
+  const reader = await readerOf(env, readerId, "company");
+  const memoryPins = pins.filter((pin) => pin.kind === "memory");
+  let memories: ReadonlyMap<Candidate, Result> = new Map();
+  if (memoryPins.length > 0) {
+    const { denied, about } = await pinAccessOf(
+      env,
+      readerId,
+      reader,
+      memoryPins
+    );
+    memories = await memoryResultsOf(
+      brain(env),
+      reader,
+      memoryPins.filter((pin) => denied(pin) === undefined),
+      about
+    );
+  }
+  // After every read, as above: a denial takes the place of what was read.
+  const deniedNow = await settledAccessOf(env, readerId, reader, pins);
+  return pins.map((pin) => {
+    const failure = deniedNow(pin);
+    if (failure !== undefined || pin.kind === "passage") {
+      return failure ?? "current";
+    }
+    const result = memories.get(pin) ?? "unavailable";
+    return typeof result === "string" ? result : "current";
+  });
 };

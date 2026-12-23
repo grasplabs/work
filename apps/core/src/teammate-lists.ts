@@ -9,7 +9,7 @@ import { teammateObject } from "./durable-objects.ts";
 import {
   copyOf,
   digest,
-  names,
+  ownerName,
   personIn,
   standing,
 } from "./teammate-access.ts";
@@ -37,7 +37,7 @@ type Desk = Pick<
   version: number;
   at: number;
 };
-const desk = sql`teammates.id teammateId,generation,name,hue,shape,starter,owner_id,${names},d.draft_id draftId,d.sync_version version`;
+const desk = sql`teammates.id teammateId,generation,name,hue,shape,starter,owner_id,${ownerName},d.draft_id draftId,d.sync_version version`;
 
 const rejected = (reason: unknown) =>
   reason instanceof Error ? reason : new Error("A teammate didn't answer");

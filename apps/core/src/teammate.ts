@@ -22,7 +22,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { wakeFor } from "./alarms.ts";
-import type { Evidence } from "./company-evidence.ts";
+import type { Check, Evidence } from "./company-evidence.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import migrations from "./db/teammate/migrations/migrations.js";
 import { CoreObject } from "./durable-objects.ts";
@@ -88,6 +88,11 @@ const leaseMs = 120_000;
  * slow answer doesn't hold up the rest.
  */
 const writingMost = 2;
+/**
+ * How long a change waits for the projection right after it (`#project`)
+ * before the alarm makes it: due at once, the alarm would race it.
+ */
+const projectGraceMs = 5000;
 /** How long an approved reply waits before it is sent, for its reviewer to undo it. */
 const undoMs = 5000;
 interface Draft extends Record<string, SqlStorageValue>, MailRow {
@@ -113,7 +118,6 @@ interface Draft extends Record<string, SqlStorageValue>, MailRow {
   contact_hash: string | null;
   subject: string;
   task: string;
-  files: string;
   audience: "member" | "former" | "outside";
   suggest_times: number;
   author: string | null;
@@ -158,16 +162,6 @@ const unwritten = {
 };
 const proofOf = ({ proof }: Draft): Proof | null =>
   proof === null ? null : stored<Proof>(proof, "object");
-/** `draft` with the names of its files, and none of their text. */
-const withoutTexts = (draft: Draft): Draft => ({
-  ...draft,
-  files: JSON.stringify(
-    stored<Reference[]>(draft.files, "array").map((file) => ({
-      ...file,
-      text: "",
-    }))
-  ),
-});
 /**
  * `draft` without what was written, for whoever may not read what it was
  * written from. It stays stored, for whoever may.
@@ -192,7 +186,9 @@ const actor = (row: Row) =>
   });
 const joined =
   "t.contact,t.contact_hash,t.subject,t.audience,t.person_id participant,m.person_id author from drafts d join threads t on d.thread_id=t.id join messages m on m.id=d.message_id";
-const fields = `select d.*,m.files,m.suggest_times,m.body task,${joined}`;
+// Never the request's files, up to 512 KB of text: who shows or writes from
+// them reads them (`#files`).
+const fields = `select d.*,m.suggest_times,m.body task,${joined}`;
 const summary = `select d.id,d.thread_id,d.message_id,d.state,d.revision,d.failure,d.body is not null written,d.sync_version,d.updated_at,d.copied_at,d.copied_by,d.copied_edited,json_remove(d.mail,'$.edit') mail,d.mail_due,d.decided_by,${joined}`;
 /** A draft as a list of them has it. */
 export type Summary = Parties &
@@ -290,6 +286,16 @@ export class Teammate extends CoreObject {
   #draft(id: string) {
     const [row] = this.#sql.exec<Draft>(`${fields} where d.id=?`, id).toArray();
     return row ?? refuse("not_found");
+  }
+  /** The files of the request a draft answers; with `namesOnly`, without their text. */
+  #files({ message_id }: Pick<Draft, "message_id">, namesOnly = false) {
+    const { files } = this.#sql
+      .exec<{ files: string }>(
+        `select ${namesOnly ? "(select json_group_array(json_set(value,'$.text','')) from json_each(files))" : "files"} files from messages where id=?`,
+        message_id
+      )
+      .one();
+    return stored<Reference[]>(files, "array");
   }
   prepare(id: string, body: string, until: number) {
     this.ctx.storage.transactionSync(() => {
@@ -532,7 +538,7 @@ export class Teammate extends CoreObject {
             } satisfies Job),
             JSON.stringify([target.person === null ? "outside" : "internal"]),
             this.#version(),
-            now,
+            now + projectGraceMs,
             now,
             now
           );
@@ -690,7 +696,7 @@ export class Teammate extends CoreObject {
         subject: draft.subject,
         task: draft.task,
         audience: draft.audience,
-        files: stored<Reference[]>(draft.files, "array"),
+        files: this.#files(draft),
         suggestTimes: draft.suggest_times === 1,
         sample: false,
         check,
@@ -740,7 +746,7 @@ export class Teammate extends CoreObject {
             failure,
             failureCode,
             this.#version(),
-            now,
+            now + projectGraceMs,
             now,
             id
           );
@@ -777,7 +783,7 @@ export class Teammate extends CoreObject {
     const page = pageOf(key);
     const rows = this.#sql
       .exec<Summary & Record<string, SqlStorageValue>>(
-        `${summary} where (d.state in ('done','dismissed'))=? and (d.updated_at,d.id)<(?,?) order by d.updated_at desc,d.id desc limit ?`,
+        `${summary} where (d.settled_at is not null)=? and (d.updated_at,d.id)<(?,?) order by d.updated_at desc,d.id desc limit ?`,
         Number(key.state === "closed"),
         page.at ?? Number.MAX_SAFE_INTEGER,
         page.id,
@@ -828,7 +834,7 @@ export class Teammate extends CoreObject {
     return proof.slots.length ? null : { ...proof, timesUntil: null };
   }
   async draft(user: string, key: Input<"draft">): Promise<Card> {
-    const { card } = await this.#read(user, key);
+    const { card } = await this.#read(user, key, true);
     return card;
   }
   /**
@@ -908,26 +914,25 @@ export class Teammate extends CoreObject {
    * A draft as its reviewer sees it. What was written stays to be read
    * while its evidence may be, changed or not; `fresh` is whether what it
    * was written from still holds, which only using it asks for. Only
-   * evidence that is erased takes the text with it.
+   * evidence that is erased takes the text with it. With `sources` its card
+   * holds what it was written from; without, only whether that still stands
+   * is asked, and no file is read.
    */
   async #read(
     user: string,
-    key: Input<"draft">
+    key: Input<"draft">,
+    sources = false
   ): Promise<{ card: Card; fresh: boolean }> {
     const row = await live(this.env, user, key, "review");
     const draft = this.#draft(key.draftId);
     await this.#allowed(key, draft);
-    const { checkCompanyEvidence } = await import("./company-evidence.ts");
-    const proof = proofOf(draft);
-    const checked = proof
-      ? await checkCompanyEvidence(this.env, user, proof.pins)
-      : null;
-    if (checked?.state === "unavailable") {
+    const { state, evidence } = await this.#evidenceOf(user, draft, sources);
+    if (state === "unavailable") {
       return refuse("unavailable");
     }
-    if (checked?.state === "erased") {
+    if (state === "erased") {
       await this.#erased(user, key, draft);
-      return await this.#read(user, key);
+      return await this.#read(user, key, sources);
     }
     const around = await this.#around(key, row, draft, user);
     await this.#allowed(key, draft);
@@ -935,9 +940,8 @@ export class Teammate extends CoreObject {
     if (this.#draft(draft.id).revision !== draft.revision) {
       return refuse("conflict");
     }
-    const fresh = checked?.state === "current" && around.fresh;
-    const named = key.namesOnly === true ? withoutTexts(draft) : draft;
-    const hidden = checked?.state === "withdrawn";
+    const fresh = state === "current" && around.fresh;
+    const hidden = state === "withdrawn";
     if (hidden) {
       this.#shown.delete(`${user} ${draft.id}`);
     } else {
@@ -947,11 +951,31 @@ export class Teammate extends CoreObject {
       fresh,
       card: Teammate.#card(
         row,
-        hidden ? withheld(named, "withdrawn") : named,
+        hidden ? withheld(draft, "withdrawn") : draft,
         { ...around, fresh },
-        checked?.evidence
+        sources ? this.#files(draft, key.namesOnly) : [],
+        evidence
       ),
     };
+  }
+  /** How the evidence `draft` rests on stands for `user`, with its text only for `sources`. */
+  async #evidenceOf(
+    user: string,
+    draft: Draft,
+    sources: boolean
+  ): Promise<{ state: Check | null; evidence: Evidence[] }> {
+    const proof = proofOf(draft);
+    if (proof === null) {
+      return { state: null, evidence: [] };
+    }
+    const { checkCompanyEvidence, verifyCompanyEvidence } =
+      await import("./company-evidence.ts");
+    return sources
+      ? await checkCompanyEvidence(this.env, user, proof.pins)
+      : {
+          state: await verifyCompanyEvidence(this.env, user, proof.pins),
+          evidence: [],
+        };
   }
   async #around(
     key: Key,
@@ -994,7 +1018,12 @@ export class Teammate extends CoreObject {
     if (seen) {
       this.#shown.set(key, draft.revision);
     }
-    return Teammate.#card(row, seen ? draft : withheld(draft), around);
+    return Teammate.#card(
+      row,
+      seen ? draft : withheld(draft),
+      around,
+      this.#files(draft)
+    );
   }
   static #actions(
     row: Row,
@@ -1071,6 +1100,7 @@ export class Teammate extends CoreObject {
     row: Row,
     draft: Draft,
     { previews, people, user, ...around }: Around,
+    files: Reference[],
     evidence: Evidence[] = []
   ): Card {
     const proof = draft.proof === null ? null : around.proof;
@@ -1112,7 +1142,7 @@ export class Teammate extends CoreObject {
             },
       sources: previews(
         evidence,
-        stored<Reference[]>(draft.files, "array"),
+        files,
         proof?.cited ?? [],
         proof?.pins.length
       ),
@@ -1305,7 +1335,7 @@ export class Teammate extends CoreObject {
           }
           const removed = redraft ? (key.removeFiles ?? []) : [];
           if (added.length || removed.length) {
-            const current = stored<Reference[]>(draft.files, "array");
+            const current = this.#files(draft);
             if (removed.some((index) => index >= current.length)) {
               refuse("invalid");
             }
@@ -1338,7 +1368,7 @@ export class Teammate extends CoreObject {
             settled ? by.userId : null,
             settled ? now : null,
             this.#version(),
-            now,
+            now + projectGraceMs,
             now,
             draft.id,
             key.revision
@@ -1389,7 +1419,7 @@ export class Teammate extends CoreObject {
         sent ? "done" : "review",
         sent ? now : null,
         this.#version(),
-        now,
+        now + projectGraceMs,
         now,
         draft.id,
         draft.revision
@@ -1752,7 +1782,7 @@ export class Teammate extends CoreObject {
           // A floor advance may be awaiting local reconciliation. Keep this snapshot dirty.
           this.#sql.exec(
             "update drafts set sync_due=? where id=? and sync_version=?",
-            Date.now() + 5000,
+            Date.now() + projectGraceMs,
             id,
             d.sync_version
           );

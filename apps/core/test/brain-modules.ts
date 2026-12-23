@@ -24,7 +24,8 @@ export const brainModules = {
   // Keeps the tool calls connect audited as events with core's
   // recordEvents, which answers nothing.
   "apps/core/src/brain/call-events.ts": "core",
-  // Only the company evidence and pin states probed by companyEvidenceAs.
+  // Only the company evidence and pin states probed by companyEvidenceAs
+  // and companyEvidenceStatesAs.
   "apps/core/src/company-evidence.ts": "core",
   // An admin's opportunities: the routines seen in activity, as core's
   // observedRoutinesOf answers them (its probe holds what it returns),

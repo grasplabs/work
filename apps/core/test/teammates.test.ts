@@ -1,4 +1,4 @@
-import { connectionIdSchema } from "@grasp-os/shared/ids";
+import { connectionIdSchema, teammateActorSchema } from "@grasp-os/shared/ids";
 import { teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { Card } from "@grasp-os/shared/teammates";
 import {
@@ -13,7 +13,7 @@ import {
 import { env } from "cloudflare:workers";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { banStatements, liftStatement } from "../src/auth/bans.ts";
@@ -21,7 +21,9 @@ import { addSource, eraseSource, sourceKeyOf } from "../src/brain/index.ts";
 import { readCompanyEvidence } from "../src/company-evidence.ts";
 import { teammateObject } from "../src/durable-objects.ts";
 import { busySpans } from "../src/home-calls.ts";
+import { availableTimes } from "../src/teammate-calendar.ts";
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
+import { waitingDrafts } from "../src/teammate-lists.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   says,
@@ -31,10 +33,12 @@ import {
 } from "./agent-chat.ts";
 import { namespaceFailing } from "./brain-erasures-failing.ts";
 import { newSource, sharedStore } from "./brain-leaks-harness.ts";
+import { countingQueries } from "./counting-queries.ts";
 import { ownGmail } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { runMinuteTasks } from "./maintenance.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
+import { steppedDb } from "./racing-db.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
   auditedDuring,
@@ -759,6 +763,107 @@ describe("Teammates", () => {
     });
   });
 
+  it("asks for each page of a calendar only while it is shared, and answers none that no longer is", async () => {
+    const owner = await signedInApi(idp, "user");
+    const gmail = await ownGmail(owner);
+    const connectionId = connectionIdSchema.parse(gmail.connectionId);
+    const api = owner.api.teammates;
+    const created = await api.create({
+      ...setup,
+      starter: "demos",
+      key: crypto.randomUUID(),
+    });
+    const { teammateId } = created;
+    const shared = await api.calendar({
+      teammateId,
+      generation: created.generation,
+      share: connectionId,
+    });
+    const { generation } = await api.calendar({
+      teammateId,
+      generation: shared.generation,
+      include: connectionId,
+    });
+    const desk = teammateActorSchema.parse({
+      type: "teammate",
+      teammateId,
+      ownerId: owner.userId,
+      generation,
+    });
+    /** Reads a calendar of three pages, doing `during` while page `at` is read. */
+    const read = async (at = 0, during?: () => Promise<unknown>) => {
+      const asked = { pages: 0, owners: 0 };
+      const connect = new Proxy(env.CONNECT, {
+        get: (target, name): unknown => {
+          if (name === "call") {
+            return async () => {
+              asked.pages += 1;
+              if (asked.pages === at) {
+                await during?.();
+              }
+              const next = asked.pages < 3 ? `page-${asked.pages}` : null;
+              return {
+                output: JSON.stringify({
+                  busy: [],
+                  next,
+                  complete: next === null,
+                }),
+              };
+            };
+          }
+          const member: unknown = Reflect.get(target, name);
+          return typeof member === "function"
+            ? (...given: unknown[]): unknown => {
+                asked.owners += name === "connectionOwners" ? 1 : 0;
+                return Reflect.apply(member, target, given);
+              }
+            : member;
+        },
+      });
+      const answer = await outcome(
+        availableTimes(
+          { ...env, CONNECT: connect },
+          desk,
+          "Europe/Amsterdam",
+          async () => {
+            await Promise.resolve();
+          }
+        )
+      );
+      return { answer, ...asked };
+    };
+    const whole = await read();
+    const revoke = async () =>
+      await api.calendar({ teammateId, generation, revoke: connectionId });
+    const last = await read(3, revoke);
+    // Shared again, and taken back while there is more to read.
+    const again = await api.calendar({
+      teammateId,
+      generation: generation + 1,
+      share: connectionId,
+    });
+    const back = await api.calendar({
+      teammateId,
+      generation: again.generation,
+      include: connectionId,
+    });
+    const first = await read(
+      1,
+      async () =>
+        await api.calendar({
+          teammateId,
+          generation: back.generation,
+          revoke: connectionId,
+        })
+    );
+    expect({ whole, last, first }).toStrictEqual({
+      // Asked whose it is at the start, before each page and at the end.
+      whole: { answer: "ok", pages: 3, owners: 5 },
+      last: { answer: "teammate.changed", pages: 3, owners: 4 },
+      first: { answer: "teammate.changed", pages: 1, owners: 2 },
+    });
+  });
+
   it("calculates every quoted line from an uploaded reference, keeping the contact and prices immutable", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
@@ -1455,7 +1560,8 @@ describe("Desk review", () => {
       key: crypto.randomUUID(),
     });
     const draft = { teammateId, generation, draftId: receipt.draftId ?? "" };
-    const current = shown(await reviewed(api, draft));
+    const first = await reviewed(api, draft);
+    const current = shown(first);
 
     const unread = async () => {
       const restore = await setObjectEnv(teammateObject(env, teammateId), {
@@ -1466,8 +1572,17 @@ describe("Desk review", () => {
         ),
       });
       const read = await outcome(api.draft(draft));
+      // A copy needs to know that its evidence stands, not to read it.
+      const copy = await outcome(
+        api.copyDraft({
+          ...draft,
+          revision: first.revision,
+          seenCopy: null,
+          body,
+        })
+      );
       await restore();
-      return read;
+      return [read, copy];
     };
     const unavailable = await unread();
     const after = shown(await api.draft(draft));
@@ -1516,13 +1631,13 @@ describe("Desk review", () => {
       again,
     }).toStrictEqual({
       current: whole,
-      unavailable: "teammate.unavailable",
+      unavailable: ["teammate.unavailable", "ok"],
       after: whole,
       hidden: { text: null, reason: "withdrawn", copies: false },
       uncopied: "teammate.conflict",
       answers: [null, null],
       changed: { text: body, reason: "changed", copies: false },
-      mixed: "teammate.unavailable",
+      mixed: ["teammate.unavailable", "teammate.conflict"],
       gone: { text: null, reason: "erased", copies: false },
       again: { text: "Written again.", reason: "missing", copies: true },
     });
@@ -2333,6 +2448,16 @@ describe("Desk review", () => {
   });
 });
 describe("Desk handovers", () => {
+  it("asks once for whoever has nothing waiting, and wakes no teammate", async () => {
+    const { userId } = await signedInApi(idp, "user");
+    const { db, queries } = countingQueries();
+    const waiting = await waitingDrafts({ ...env, DB: db }, userId);
+    expect({ waiting, queries: queries() }).toStrictEqual({
+      waiting: { drafts: [], code: undefined, more: false },
+      queries: 1,
+    });
+  });
+
   it("counts a full page of ready reviews before writing work and identifies the backup without exposing the request", async () => {
     const owner = await signedInApi(idp, "user");
     const backup = await signedInApi(idp, "user");
@@ -2606,6 +2731,76 @@ describe("Desk handovers", () => {
   });
 });
 describe("Desk recovery", () => {
+  it("leaves the alarm to a projection that a restart cut off, never racing one under way", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    await fakeProvider(answerFor("Original."));
+    const { draftId } = await api.assign({
+      ...key,
+      ...work,
+      key: crypto.randomUUID(),
+    });
+    const draft = { ...key, draftId: draftId ?? "" };
+    const { revision } = await reviewed(api, draft);
+    const listed = async () =>
+      await env.DB.prepare("select state from teammate_drafts where draft_id=?")
+        .bind(draftId)
+        .first("state");
+    await expect.poll(listed).toBe("review");
+    // Restarts it as it projects the decision, once.
+    let restart: (() => Promise<void>) | undefined;
+    await runInDurableObject(
+      teammateObject(env, teammateId),
+      (_instance, state) => {
+        restart = async () => {
+          // The decision is stored before its projection goes out.
+          await state.storage.sync();
+          state.abort("Restarted by the test");
+        };
+      }
+    );
+    await setObjectEnv(teammateObject(env, teammateId), {
+      DB: steppedDb([
+        [
+          /^insert into teammate_drafts/u,
+          async (run) => {
+            const once = restart;
+            restart = undefined;
+            await once?.();
+            return await run();
+          },
+        ],
+      ]),
+    });
+    await api.dismissDraft({ ...draft, revision }).catch(() => null);
+    const [due] = await runInDurableObject(
+      teammateObject(env, teammateId),
+      (_instance, state) =>
+        state.storage.sql
+          .exec<{ wait: number }>(
+            "select sync_due-updated_at wait from drafts where state='dismissed'"
+          )
+          .toArray()
+    );
+    const before = await listed();
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 5000 });
+    try {
+      await runDurableObjectAlarm(teammateObject(env, teammateId));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect({ due, before, after: await listed() }).toStrictEqual({
+      due: { wait: 5000 },
+      before: "review",
+      after: "dismissed",
+    });
+  });
+
   it("keeps a reply across cosmetic and backup changes and stops a changed role immediately", async () => {
     const owner = await signedInApi(idp, "user");
     const backup = await signedInApi(idp, "user");

@@ -62,7 +62,7 @@ export const messages = sqliteTable(
     suggestTimes: integer("suggest_times"),
   },
   (t) => [
-    index("messages_person_id_id_idx").on(t.personId, t.id),
+    index("messages_input_hash_person_id_idx").on(t.inputHash, t.personId),
     check(
       "messages_valid_0",
       sql`suggest_times in (0,1) and json_valid(files)`
@@ -110,6 +110,14 @@ export const drafts = sqliteTable(
     index("drafts_sync_version_idx").on(t.syncVersion),
     index("drafts_thread_id_updated_at_id_idx").on(
       t.threadId,
+      t.updatedAt,
+      t.id
+    ),
+    index("drafts_message_id_idx").on(t.messageId),
+    // A page of the open or the settled drafts, the latest first (`threads`,
+    // teammate.ts), which must spell the expression the same.
+    index("drafts_settled_updated_at_id_idx").on(
+      sql`(settled_at is not null)`,
       t.updatedAt,
       t.id
     ),

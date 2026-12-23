@@ -373,7 +373,6 @@ const readBusy = async (
     );
     await check();
     const result = await env.CONNECT.call({ ...call, capability });
-    await check();
     const { busy, next, complete } = pageSchema.parse(
       JSON.parse(result.output)
     );
@@ -382,7 +381,11 @@ const readBusy = async (
       : refuse("unavailable");
   });
 };
-/** When the calendars shared with a teammate are taken, each read only while all of them still are. */
+/**
+ * When the calendars shared with a teammate are taken. Each page is asked for
+ * only while all of them still are, and nothing read is answered unless they
+ * are after the last one, so none is checked again as it arrives.
+ */
 const busyTimes = async (
   env: Env,
   actor: Actor,
