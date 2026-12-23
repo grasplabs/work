@@ -1,5 +1,7 @@
 import { teammateErrors, teammateIdSchema } from "@grasp-os/shared/teammates";
+import type { Key, Setup } from "@grasp-os/shared/teammates";
 
+import type { TurnContext } from "./agent.ts";
 import { teammateObject } from "./durable-objects.ts";
 import { live, readsPlaybook, refuse } from "./teammate-access.ts";
 
@@ -14,13 +16,31 @@ import { live, readsPlaybook, refuse } from "./teammate-access.ts";
 
 /** A teammate as a chat with it is told of it (agent.ts `teammateNoteText`). */
 export interface ChatTeammate {
+  id: Key["teammateId"];
   name: string;
   role: string;
   /** Whose teammate it is; null for nobody's now. */
   ownerName: string | null;
+  state: "active" | "paused";
+  starter: Setup["starter"];
+  /** Whether it may draft for people outside the company, each for review. */
+  outsideMail: Setup["outsideMail"];
+  /** Whether the person checks its drafts now: its owner or its backup. */
+  reviews: boolean;
   /** How it works, by its owner: only for who may read it. */
   playbook?: string;
 }
+
+/**
+ * What a turn keeps of `teammate`, whom its chat is with
+ * (`TurnContext.reviews`): its ID, where its person checks its drafts and
+ * the answer reaches them alone (`personal`).
+ */
+export const reviewsIn = (
+  teammate: ChatTeammate | undefined,
+  personal: boolean
+): Pick<TurnContext, "reviews"> =>
+  personal && teammate?.reviews === true ? { reviews: teammate.id } : {};
 
 /**
  * Teammate `id` as `personId` may chat with it, each in a chat of their
@@ -45,7 +65,16 @@ export const chatTeammate = async (
   for (let attempt = 0; attempt < 2; attempt += 1) {
     // oxlint-disable-next-line no-await-in-loop -- at most one retry after a concurrent ownership change
     const row = await live(env, personId, key, "public", "others");
-    const told = { name: row.name, role: row.role, ownerName: row.owner_name };
+    const told = {
+      id: row.id,
+      name: row.name,
+      role: row.role,
+      ownerName: row.owner_name,
+      state: row.state,
+      starter: row.starter,
+      outsideMail: row.outside_mail,
+      reviews: row.owner_id === personId || row.backup_id === personId,
+    };
     if (!readsPlaybook(row, personId)) {
       // What an owner chooses to share of a playbook with colleagues would be
       // told here, and nowhere else.
