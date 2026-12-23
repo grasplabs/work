@@ -6,18 +6,18 @@ export const modelErrors = defineErrorFamily({
     "The AI model couldn't take this request. If it keeps happening, contact Grasp support.",
   /** Grasp's AI is chosen, and this deployment has no route to it. */
   "model.unconfigured":
-    "Grasp AI isn't set up here yet. Check Settings › Organization AI.",
+    "Grasp AI isn't set up here yet. Check Settings › AI & spend.",
   /** No AI provider connected, or no model chosen: no model to use. */
   "model.no_provider":
-    "AI isn't set up for your company yet. An admin can set it up in Settings › Organization AI.",
+    "AI isn't set up for your company yet. An admin can set it up in Settings › AI & spend.",
   "model.provider_key_failed":
-    "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › Organization AI.",
+    "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › AI & spend.",
   "model.personal_unavailable":
-    "Personal AI is unavailable. Check your model or turn off Personal AI in Settings to use your organization’s default.",
+    "My AI is unavailable. Check your model or turn off My AI in Settings › My AI to use Workspace AI.",
   "model.personal_key_failed":
-    "Your provider refused your Personal AI key. Replace it in Settings › Personal AI. Your organization’s key was not used.",
+    "Your provider refused your My AI key. Replace it in Settings › My AI. Your organization’s key was not used.",
   "model.personal_out_of_credit":
-    "Your Personal AI account is out of credit. Add credit with your provider. Your organization’s key was not used.",
+    "Your My AI account is out of credit. Add credit with your provider. Your organization’s key was not used.",
   "model.provider_unavailable":
     "The AI model isn't responding, probably because of an outage. Try again later.",
   "model.not_allowed":
@@ -37,7 +37,7 @@ export const modelErrors = defineErrorFamily({
   "model.answer_too_long":
     "This AI model can't write an answer that long. Ask for a shorter answer, or choose another model.",
   "model.grasp_limit_reached":
-    "This request could exceed your organization’s monthly Grasp AI limit. Try again later or check Settings › Organization AI.",
+    "This request could exceed your organization’s monthly Grasp AI limit. Try again later or check Settings › AI & spend.",
   /**
    * The catch-all: a provider failure Grasp doesn't recognise, Grasp's own
    * failure relaying the call, or a refusal of what the call reached.
