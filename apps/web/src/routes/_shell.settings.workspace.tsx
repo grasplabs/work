@@ -2,6 +2,7 @@ import type { StaffAccessView } from "@grasp-os/shared/org-settings";
 import type { Organization } from "@grasp-os/shared/organization";
 import { isAdmin } from "@grasp-os/shared/roles";
 import { FieldGroup } from "@grasp-os/ui/components/field";
+import { Switch } from "@grasp-os/ui/components/switch";
 import { useLingui } from "@lingui/react/macro";
 import { createFileRoute } from "@tanstack/react-router";
 
@@ -15,10 +16,15 @@ import {
   PreviousAgentDocuments,
   previousDocuments,
 } from "../settings/previous-agent-documents.tsx";
-import { SettingsError, SettingsGroup } from "../settings/section.tsx";
+import {
+  SettingRow,
+  SettingsError,
+  SettingsGroup,
+} from "../settings/section.tsx";
 import { SignInRow } from "../settings/sign-in-settings.tsx";
 import { StaffAccessSection } from "../settings/staff-access.tsx";
 import { TimeZoneField } from "../settings/time-zone-field.tsx";
+import { useAgentChange } from "../settings/use-agent-change.ts";
 
 // Settings → Workspace: the organization's card at its head (its logo,
 // its name, and what the deployment decides: settings/org-card.tsx), then
@@ -74,9 +80,35 @@ const StaffAccess = ({
   );
 };
 
+const MemberCreation = ({ on }: { on: boolean }) => {
+  const { t } = useLingui();
+  const { change, busy, failure } = useAgentChange();
+  return (
+    <SettingsGroup flush title={t`Teammates`}>
+      <FieldGroup controls="fit">
+        <SettingRow
+          error={failure}
+          label={t`Allow members to create teammates`}
+        >
+          <Switch
+            aria-label={t`Allow members to create teammates`}
+            checked={on}
+            disabled={busy}
+            onCheckedChange={(value) => {
+              void change(
+                async (session) =>
+                  await session.orgSettings.updateMemberTeammates({ on: value })
+              );
+            }}
+          />
+        </SettingRow>
+      </FieldGroup>
+    </SettingsGroup>
+  );
+};
 const Workspace = () => {
   const { t } = useLingui();
-  const { page, staff, documents } = Route.useLoaderData();
+  const { page, staff, documents, creation } = Route.useLoaderData();
   const { identity } = Route.useRouteContext();
   const editable = isAdmin(identity.role);
   return (
@@ -88,6 +120,9 @@ const Workspace = () => {
           <NotLoadedState heading="h3" page={page} />
         </SettingsGroup>
       )}
+      {creation?.state === "ready" ? (
+        <MemberCreation on={creation.data.on} />
+      ) : null}
       {documents === undefined ? null : (
         <PreviousAgentDocuments read={documents} />
       )}
@@ -130,7 +165,7 @@ export const Route = createFileRoute("/_shell/settings/workspace")({
     // Staff access and previous documents are for admins only: nobody
     // else is asked.
     const admin = isAdmin(identity.role);
-    const [page, staff, documents] = await Promise.all([
+    const [page, staff, documents, creation] = await Promise.all([
       loadFromCore(core, async (session) => await session.organization.get()),
       admin
         ? loadFromCore(
@@ -144,7 +179,13 @@ export const Route = createFileRoute("/_shell/settings/workspace")({
             async (session) => await previousDocuments(session, "company")
           )
         : undefined,
+      admin
+        ? loadFromCore(
+            core,
+            async (session) => await session.orgSettings.memberTeammates()
+          )
+        : undefined,
     ]);
-    return { page, staff, documents };
+    return { page, staff, documents, creation };
   },
 });

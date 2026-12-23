@@ -1,5 +1,5 @@
 import type { Identity } from "@grasp-os/shared/rpc";
-import type { WaitingItem } from "@grasp-os/shared/waiting";
+import type { WaitingFeed, WaitingItem } from "@grasp-os/shared/waiting";
 import { AppShellSidebar } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { AppShellNav } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
 import type { AppShellNavGroup } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
@@ -9,14 +9,18 @@ import {
   CableIcon,
   CubeIcon,
   HouseIcon,
+  InboxIcon,
   MessageSquareIcon,
   PlusIcon,
   RepeatIcon,
+  UsersIcon,
+  BuildingIcon,
   SettingsIcon,
+  filledMark,
 } from "@grasp-os/ui/lib/icons";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { Link, useLocation, useRouter } from "@tanstack/react-router";
+import { Link, useLocation, useMatch, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { useBrainSection } from "../brain/brain-section.tsx";
@@ -48,6 +52,14 @@ import type { Outside } from "./way-out.tsx";
 // person at the foot. An App keeps the main list: its workspace's views
 // stand in its own bar (apps/studio-views.tsx).
 
+/** Something of a teammate's waits: a small dot at its row's end. */
+const dot = filledMark([
+  [
+    "circle",
+    { cx: "12", cy: "12", r: "4.5", fill: "currentColor", key: "dot" },
+  ],
+]);
+
 /** What waits, in words, for a screen reader: the badge shows the number alone. */
 const thingsWaiting = (waiting: number): string =>
   plural(waiting, { one: "# thing waiting", other: "# things waiting" });
@@ -73,7 +85,14 @@ const useGroups = ({
   const opened = useOpenedAt();
   const workflowsWaiting = workflowsWaitingIn(waitingItems);
   const at = (
-    to: "/" | "/inbox" | "/brain" | "/apps" | "/workflows" | "/connectors",
+    to:
+      | "/teammates"
+      | "/"
+      | "/inbox"
+      | "/brain"
+      | "/apps"
+      | "/workflows"
+      | "/connectors",
     fuzzy = true
   ) => opened({ to, fuzzy }) !== false;
   const sections: AppShellNavGroup = {
@@ -104,6 +123,13 @@ const useGroups = ({
     id: "workspace",
     label: t`Workspace`,
     rows: [
+      {
+        id: "teammates",
+        label: t`Teammates`,
+        icon: UsersIcon,
+        render: <Link to="/teammates" />,
+        current: at("/teammates"),
+      },
       {
         id: "apps",
         label: t`Apps`,
@@ -211,6 +237,117 @@ const useSettingsSection = (
   };
 };
 
+const useTeammateSection = (
+  outside: Outside | undefined,
+  feed: WaitingFeed | undefined
+): SidebarSection | undefined => {
+  const match = useMatch({ from: "/_shell/teammates", shouldThrow: false });
+  const { t } = useLingui();
+  if (!match) {
+    return undefined;
+  }
+  const read = match.loaderData;
+  const data = read?.state === "ready" ? read.data : undefined;
+  const { search } = match;
+  const own = data?.mine.items ?? [];
+  const toCheck = (feed === undefined ? [] : openWaitingItems(feed)).flatMap(
+    (entry) =>
+      entry.kind === "teammateDraft" && entry.draft.state === "review"
+        ? [entry.draft]
+        : []
+  );
+  // All that wait, where core counted more than it lists.
+  const count = Math.max(toCheck.length, feed?.teammateDrafts?.toCheck ?? 0);
+  return {
+    id: "teammates",
+    title: t`Teammates`,
+    icon: UsersIcon,
+    home: (lead, title) => (
+      <Link to="/teammates">
+        {lead}
+        {title}
+      </Link>
+    ),
+    back: { label: t`Back`, link: <WayOut outside={outside} /> },
+    groups: [
+      {
+        id: "mine",
+        label: t`Your teammates`,
+        rows: [
+          ...(own.length === 0 && data?.mine.unread !== true
+            ? []
+            : [
+                {
+                  id: "to-check",
+                  label: t`To check`,
+                  icon: InboxIcon,
+                  current:
+                    search.item === undefined && search.view === undefined,
+                  render: <Link to="/teammates" />,
+                  ...(count === 0
+                    ? {}
+                    : {
+                        count,
+                        countText: plural(count, {
+                          one: "# to check",
+                          other: "# to check",
+                        }),
+                      }),
+                },
+              ]),
+          {
+            id: "stephen",
+            label: t`Stephen`,
+            detail: t`Chief of Staff`,
+            icon: read?.icons.stephen ?? MessageSquareIcon,
+            current: false,
+            render: <Link to="/" />,
+          },
+          ...own.map((item) => ({
+            id: item.teammateId,
+            label: item.name,
+            icon: read?.icons.of(item, item.state === "paused") ?? UsersIcon,
+            current: search.item === item.teammateId,
+            render: <Link search={{ item: item.teammateId }} to="/teammates" />,
+            ...(toCheck.some(({ teammateId }) => teammateId === item.teammateId)
+              ? { status: { icon: dot, label: t`Has something to check` } }
+              : {}),
+          })),
+        ],
+      },
+      {
+        id: "browse",
+        rows: [
+          {
+            id: "company",
+            label: t`Company`,
+            icon: BuildingIcon,
+            current: search.view === "company",
+            render: <Link search={{ view: "company" }} to="/teammates" />,
+          },
+          {
+            id: "directory",
+            label: t`Directory`,
+            icon: UsersIcon,
+            current: search.view === "directory",
+            render: <Link search={{ view: "directory" }} to="/teammates" />,
+          },
+          ...(data?.canCreate === true
+            ? [
+                {
+                  id: "new",
+                  label: t`New teammate`,
+                  icon: PlusIcon,
+                  current: search.view === "new",
+                  render: <Link search={{ view: "new" }} to="/teammates" />,
+                },
+              ]
+            : []),
+        ],
+      },
+    ],
+  };
+};
 /** The sidebar: Grasp's mark, the search and the fold, the sections or a level, and the person. */
 export const AppSidebar = ({
   core,
@@ -237,10 +374,12 @@ export const AppSidebar = ({
   // Kept here, where it stays as the levels come and go.
   const outside = useWayOut();
   // Each area says whether one of its pages is open; at most one is.
+  const teammateSection = useTeammateSection(outside, feed);
   const settingsSection = useSettingsSection(core, identity, outside);
   const brainSection = useBrainSection(identity, outside);
   const integrationsSection = useIntegrationsSection(outside);
-  const section = settingsSection ?? brainSection ?? integrationsSection;
+  const section =
+    teammateSection ?? settingsSection ?? brainSection ?? integrationsSection;
   // On a phone the sidebar is a sheet over the page, and a full-screen chat
   // covers the page too: going anywhere from it closes both so the destination
   // page is in view.

@@ -156,6 +156,14 @@ export const formatMeasure = (value: number, currency?: string): string =>
     maximumFractionDigits: Math.abs(value) < 1 ? 4 : 2,
   }).format(value);
 
+/** A price as a list has it, with the decimals its currency has: "€89.50". */
+export const formatPrice = (value: number, currency: string): string =>
+  new Intl.NumberFormat(i18n.locale, {
+    style: "currency",
+    currency,
+    currencyDisplay: "narrowSymbol",
+  }).format(value);
+
 /** A count at a glance, as the page's language shortens it: "1.2K", "1,2 Mio.". */
 export const formatCompact = (value: number): string =>
   new Intl.NumberFormat(i18n.locale, { notation: "compact" }).format(value);

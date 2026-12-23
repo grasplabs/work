@@ -1,0 +1,165 @@
+import { expect } from "@playwright/test";
+
+import { test } from "./csp.ts";
+import { peopleIn } from "./people.ts";
+
+// A teammate from the first visit to a finished reply: made, given a
+// pasted message, its draft checked, copied as it is on screen, finished
+// and opened again, on Home and on a phone as well. Copied is what the
+// browser put on the clipboard, and a link to a customer's reply never
+// shows another's.
+
+test.use({ trace: "retain-on-failure" });
+test("an owner makes a teammate, gives it a message and checks, copies and finishes its reply", async ({
+  pageOf,
+}) => {
+  const { member } = peopleIn("teammateMade");
+  const page = await pageOf(member);
+  const main = page.getByRole("main");
+  const press = async (name: string) => {
+    await main.getByRole("button", { name, exact: true }).click();
+  };
+  const field = (name: string) =>
+    page.getByRole("textbox", { name, exact: true });
+  const reply = "Which subscription do you want to move?";
+  const own = "Which plan do you want to move?";
+
+  // Nothing yet: what a teammate is, and the three to choose from.
+  await page.goto("/teammates");
+  await expect(
+    main.getByText(
+      "A teammate writes replies for you. You check and send them."
+    )
+  ).toBeVisible();
+  await main.getByRole("link", { name: "Ada" }).click();
+  await expect(
+    main.getByRole("heading", { name: "Hi, I’m Ada." })
+  ).toBeVisible();
+  await press("Get started");
+  await expect(page).toHaveURL(/teammates\?item=tm_/u);
+  await expect(
+    main.getByRole("heading", { name: "What’s the first one?" })
+  ).toBeVisible();
+  const ada = page.url();
+  const box = page.getByRole("textbox", { name: /^Paste their message/u });
+  await expect(box).toBeFocused();
+
+  // A pasted message says itself whom it is from and what it is about.
+  await box.fill(
+    "From: buyer@example.com\nSubject: Subscription transfer\n\nCan we move it?"
+  );
+  await expect(field("To")).toHaveValue("buyer@example.com");
+  await expect(field("Subject")).toHaveValue("Subscription transfer");
+  // What was begun stands there still after a look elsewhere in Grasp.
+  await page.getByRole("link", { name: "Directory", exact: true }).click();
+  await expect(
+    main.getByRole("heading", { name: "Everyone’s teammates" })
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Ada", exact: true }).first().click();
+  await expect(field("To")).toHaveValue("buyer@example.com");
+  await box.press("Enter");
+  await expect(field("The reply")).toHaveValue(reply, { timeout: 30_000 });
+  await expect(
+    page.getByRole("link", { name: /To check.*1 to check/u })
+  ).toBeVisible();
+
+  // Home has the same draft, by its customer and subject. What is written
+  // in it there is what is copied.
+  await expect(
+    main.getByRole("status").getByText("Ready to check: Subscription transfer")
+  ).toBeAttached();
+  // The link to it, for when its customer is gone.
+  await page.goto("/teammates");
+  const row = main.getByRole("link", { name: /Subscription transfer/u });
+  await expect(row).toBeVisible();
+  const theirs = await row.evaluate((link: HTMLAnchorElement) => link.href);
+  await page.goto("/inbox");
+  await main.getByRole("link", { name: "Subscription transfer" }).click();
+  await expect(page).toHaveURL(/inbox\?item=/u);
+  const onHome = page.url();
+  await expect(field("The reply")).toHaveValue(reply);
+  await field("The reply").fill(own);
+  // A browser that keeps it from the clipboard: nothing was copied, and nothing says so.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: undefined,
+    });
+  });
+  await press("Copy");
+  await expect(page.getByText(/^Copying didn’t work/u)).toBeVisible();
+  await page.reload();
+  await expect(field("The reply")).toHaveValue(reply);
+  await expect(main.getByRole("button", { name: "Done" })).toBeHidden();
+
+  await field("The reply").fill(own);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await press("Copy");
+  const copied = page.getByText("Copied for buyer@example.com.");
+  await expect(copied).toBeVisible();
+  expect(
+    await page.evaluate(async () => await navigator.clipboard.readText())
+  ).toBe(own);
+  // Words of the page copied since: that reply isn't on the clipboard any more.
+  await main.getByRole("heading").first().selectText();
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect(copied).toBeHidden();
+  await expect(page.getByText("You copied this earlier.")).toBeVisible();
+
+  // Finished on a phone, and opened again.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(ada);
+  await expect(main.getByText(/^You copied an edited version/u)).toBeVisible();
+  await press("Done");
+  await expect(
+    main.getByText(
+      "You copied an edited version. The final wording isn’t saved."
+    )
+  ).toBeVisible();
+  await press("Undo");
+  await expect(field("The reply")).toHaveValue(reply);
+
+  // Written again with what should change, then not used after all.
+  await press("Redraft");
+  await field("What should change?").fill("Shorter");
+  await field("What should change?").press("Enter");
+  await expect(main.getByText("Ada is writing…").first()).toBeVisible();
+  await expect(field("The reply")).toHaveValue(reply, { timeout: 30_000 });
+  await press("Dismiss");
+  await expect(main.getByText("Dismissed", { exact: true })).toBeVisible();
+  await page.goto("/teammates");
+  await expect(main.getByText("Nothing to check right now.")).toBeVisible();
+
+  // The customer's data goes: a link to their reply says so, and shows no one else's.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(ada);
+  await box.fill(
+    "From: other@example.com\nSubject: Another customer\n\nWhich plans are there?"
+  );
+  await box.press("Enter");
+  await expect(field("The reply")).toHaveValue(reply, { timeout: 30_000 });
+  // It names itself in the address, for a bookmark to find it again.
+  await expect(page).toHaveURL(/draft=tmdraft_/u);
+  // The link Home had to the first says it is gone, and opens no one else's.
+  await page.goto(onHome);
+  await expect(
+    main.getByText("This isn’t waiting for you any more.")
+  ).toBeVisible();
+  await expect(field("The reply")).toBeHidden();
+  await press("See what waits");
+  await expect(field("The reply")).toHaveValue(reply);
+  await page.goto(ada);
+  await press("Details");
+  await field("The customer’s email address").fill("buyer@example.com");
+  await page.getByRole("button", { name: "Remove this customer" }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Remove" })
+    .click();
+  await expect(page.getByRole("alertdialog")).toBeHidden();
+  await page.goto(theirs);
+  await expect(
+    main.getByText("This request is no longer available.")
+  ).toBeVisible();
+  await expect(field("The reply")).toBeHidden();
+});
