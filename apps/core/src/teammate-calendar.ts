@@ -23,7 +23,7 @@ import {
   storedEvent,
 } from "./audit-outbox.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
-import { personOf } from "./connections.ts";
+import { personOf, requireOfferedUse } from "./connections.ts";
 import { permissions, teammates } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import {
@@ -212,6 +212,7 @@ export const changeCalendar = async (env: Env, by: Identity, key: Change) => {
   const now = new Date();
   const edges = ending ? [] : await personEdges(env, member);
   if (!ending) {
+    await requireOfferedUse(env, id);
     await checkAddresses(env, key.teammateId, edges);
   }
   const binding = await bindingFor(id);
@@ -351,6 +352,9 @@ const readBusy = async (
     if (!on.includes("read-own")) {
       return refuse("forbidden");
     }
+    // As for every call core signs (bindings.ts `capabilityFor`): none of a
+    // connector an admin turned off.
+    await requireOfferedUse(env, connectionId);
     const capability = await signCapability(
       env.CAPABILITY_SIGNING_KEY,
       {

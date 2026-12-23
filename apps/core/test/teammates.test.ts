@@ -598,11 +598,19 @@ describe("Teammates", () => {
       expect.objectContaining({ connectionId, status: "available" })
     );
     const colleague = await signedInApi(idp, "user");
-    const requested = await api.calendar({
-      teammateId,
-      generation,
-      share: connectionId,
-    });
+    const admin = await signedInApi(idp, "admin");
+    /** Does `what` while an admin has the calendar's connector turned off. */
+    const whileOff = async (what: () => Promise<string>) => {
+      await admin.api.connections.setOffered("native", "google", false);
+      const answer = await what();
+      await admin.api.connections.setOffered("native", "google", true);
+      return answer;
+    };
+    const sharing = { teammateId, generation, share: connectionId };
+    const unshared = await whileOff(
+      async () => await outcome(api.calendar(sharing))
+    );
+    const requested = await api.calendar(sharing);
     const current = await api.calendar({
       teammateId,
       generation: requested.generation,
@@ -681,8 +689,11 @@ describe("Teammates", () => {
     await gmail.down(503);
     const unread = await copy();
     await gmail.down(null);
-    expect([taken, unread, await copy()]).toStrictEqual([
+    const off = await whileOff(copy);
+    expect([unshared, taken, unread, off, await copy()]).toStrictEqual([
+      "connect.not_offered",
       "teammate.changed",
+      "teammate.unavailable",
       "teammate.unavailable",
       "ok",
     ]);
