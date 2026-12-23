@@ -93,15 +93,11 @@ const written = async (
   }
 };
 
-/**
- * Opens row `name` of the workflow's own level of the sidebar on `page`:
- * Runs, which also says how many runs there are ("Runs 1 run"), or its
- * Settings.
- */
-const open = async (page: Page, name: string | RegExp): Promise<void> => {
+/** Switches views from the workflow's workspace bar. */
+const open = async (page: Page, name: "Runs" | "Settings"): Promise<void> => {
   await page
-    .getByRole("navigation", { name: /s page$/u })
-    .getByRole("link", { name, exact: true })
+    .getByRole("group", { name: "Views" })
+    .getByRole("button", { name, exact: true })
     .click(pageRead);
 };
 
@@ -217,7 +213,7 @@ test("a builder sees every declared branch of the checked definition, a test run
   // Runs: the run of version 1, on its own page, with what it returned to
   // whoever started it, and each step its journal recorded laid over its
   // version's diagram, marking only the tasks it reached.
-  await open(page, /^Runs\b/u);
+  await open(page, "Runs");
   await page
     .getByRole("table", { name: "Runs" })
     .getByRole("row")

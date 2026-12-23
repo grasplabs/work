@@ -307,8 +307,8 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
   // row of its Settings that opens its triggers in a dialog.
   await page.goto(`/workflows/${workflow}`);
   await page
-    .getByRole("navigation", { name: /s page$/u })
-    .getByRole("link", { name: "Settings", exact: true })
+    .getByRole("group", { name: "Views" })
+    .getByRole("button", { name: "Settings", exact: true })
     .click(pageRead);
   await page.getByRole("button", { name: /^When it runs: /u }).click(pageRead);
   // Nothing starts it on its own yet: its dialog offers what can at once.
