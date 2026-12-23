@@ -301,7 +301,11 @@ const recalled = async () => {
   const depot = word();
   const marker = word();
   const person = await signedInApi(idp, "user");
-  const chats = await personalChatsOf(person.userId, says("Noted."));
+  const chats = await personalChatsOf(
+    person.userId,
+    says("Noted."),
+    says("Thanks.")
+  );
   const { chat, ask } = await chats.newChat();
   const source: SourceRef = { producer: "upload", id: crypto.randomUUID() };
   await addSource(env, {
@@ -327,7 +331,7 @@ const recalled = async () => {
   /** Whether the chat's transcript in its object holds `marker`. */
   const held = async () =>
     JSON.stringify(await transcriptIn(object)).includes(marker);
-  return { object, marker, held, erase, userId: person.userId, ref };
+  return { object, marker, held, erase, ask, userId: person.userId, ref };
 };
 
 /** As `recalled`, its source erased before the chat is opened. */
@@ -382,7 +386,7 @@ describe("what a chat's own object shows of what it read from the Brain", () => 
     "withdraws held App writes after erasure, blocks new holds until the next model check hides the erased read, and allows new holds after",
     slow,
     async () => {
-      const { object, marker, erase, userId, ref } = await recalled();
+      const { object, marker, erase, ask, userId, ref } = await recalled();
       const now = Date.now();
       // Held before the erasure.
       const before = await object.holdAppCall(
@@ -396,9 +400,16 @@ describe("what a chat's own object shows of what it read from the Brain", () => 
       const unseen = await outcome(
         object.holdAppCall(userId, await heldWrite("Again"), now)
       );
-      // The next model check hides the erased result so later holds can proceed
-      // and remain confirmable (`holdReadable` checks only active sources).
+      // A bare readability check (`turnGuard`, e.g. from background compaction)
+      // must NOT clear `#erasedUnseen` or `activeSources` before `withhold()`
+      // actually commits the context edits.
       await object.turnGuard(userId);
+      const stillUnseenAfterGuardOnly = await outcome(
+        object.holdAppCall(userId, await heldWrite("Race"), now)
+      );
+      // Once the next turn commits `withhold()` + `markContextWithheld`, later
+      // holds can proceed and remain confirmable (`holdReadable` checks active sources).
+      await ask("Thanks.");
       const afterHold = await object.holdAppCall(
         userId,
         await heldWrite("Afresh"),
@@ -432,6 +443,7 @@ describe("what a chat's own object shows of what it read from the Brain", () => 
         listed,
         stored,
         unseen,
+        stillUnseenAfterGuardOnly,
         beforeReadable,
         afterReadable,
         waiting: waiting.map(({ request }) => request),
@@ -440,6 +452,7 @@ describe("what a chat's own object shows of what it read from the Brain", () => 
         listed: [],
         stored: { status: "withdrawn", request: null, function: "" },
         unseen: "agent.erasure_unchecked",
+        stillUnseenAfterGuardOnly: "agent.erasure_unchecked",
         beforeReadable: false,
         afterReadable: true,
         waiting: ["Afresh"],

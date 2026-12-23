@@ -469,10 +469,11 @@ export const recallTextOf = (message: UserMessage): string | undefined => {
     .find((found) => found?.tag === "recall")?.text;
 };
 
-/** A user message with each part of a run in `withheld` (`runPart`) read as a note. */
+/** A user message with each part of a run in `withheld` (`runPart`), or all run parts when `all` is true, read as a note. */
 const withRunPartsNoted = (
   message: UserMessage,
-  withheld: ReadonlySet<string>
+  withheld: ReadonlySet<string>,
+  all = false
 ): { message: UserMessage; read: boolean } => {
   if (typeof message.content === "string") {
     return { message, read: false };
@@ -480,7 +481,7 @@ const withRunPartsNoted = (
   let read = false;
   const content = message.content.map((part, index) => {
     const run = partRunOf(part, index);
-    if (run === undefined || !withheld.has(run)) {
+    if (run === undefined || (!all && !withheld.has(run))) {
       return part;
     }
     read = true;
@@ -700,17 +701,27 @@ interface EditState {
 
 const editMessage = (
   message: Message,
+  isNote: boolean,
   withheld: ReadonlySet<string>,
   added: ReadonlySet<string>,
   skillCalls: ReadonlySet<string>,
   state: EditState
 ): Message => {
   if (message.role === "user") {
-    const noted = withRunPartsNoted(message, withheld);
-    if (noted.read) {
+    if (
+      isNote &&
+      state.after &&
+      typeof message.content === "string" &&
+      message.content.startsWith("<decided>")
+    ) {
+      return { ...message, content: withheldResult };
+    }
+    const noted = withRunPartsNoted(message, withheld, isNote && state.after);
+    const runs = runsIn(message);
+    if (runs.some((id) => withheld.has(id))) {
       state.after = true;
       state.unanswered = true;
-      state.newlyWithheld ||= runsIn(message).some((id) => added.has(id));
+      state.newlyWithheld ||= runs.some((id) => added.has(id));
     }
     return noted.message;
   }
@@ -746,17 +757,21 @@ const editsFor = (
     view.entries.flatMap((entry) => (entry.model ?? []).flatMap(runsIn))
   );
   const missingAdded = [...added].some((run) => !kept.has(run));
+  const summarizedAdded =
+    CompactionEntry.is(view.head) &&
+    cut.summarized.some((run) => added.has(run));
   // Only runs after the latest ResetEntry can have fed into a CompactionEntry
-  // at `view.head` (or left a copy in post-reset turns).
-  const compactedAdded =
+  // at `view.head`; runs that left no entry still replace the summary when no
+  // reset separates them, without blanking unrelated kept turns.
+  const replaceSummary =
     CompactionEntry.is(view.head) &&
     missingAdded &&
-    (!cut.reset || cut.summarized.some((run) => added.has(run)));
+    (!cut.reset || summarizedAdded);
   // Read as a note with no answer of the model's after it yet: the next
   // it writes read it, whatever question comes first.
   const unanswered = cut.unanswered.some((run) => withheld.has(run));
   const newlyWithheld =
-    compactedAdded ||
+    summarizedAdded ||
     cut.unanswered.some((run) => added.has(run)) ||
     cut.turn.some((run) => added.has(run));
   const state: EditState = {
@@ -769,16 +784,17 @@ const editsFor = (
     if (startsTurn(entry)) {
       state.after = state.unanswered || state.newlyWithheld;
     }
+    const isNote = entry.kind === noteKind;
     const given = view.contributions[index] ?? [];
     const messages = given.map((message) =>
-      editMessage(message, withheld, added, skillCalls, state)
+      editMessage(message, isNote, withheld, added, skillCalls, state)
     );
     if (JSON.stringify(messages) !== JSON.stringify(given)) {
       edits.push({ target: entry.id, action: "replace", messages });
     }
   }
   const { head } = view;
-  if (compactedAdded && head !== undefined) {
+  if (replaceSummary && head !== undefined) {
     edits.push({
       target: head.id,
       action: "replace",
@@ -821,16 +837,17 @@ const cutRuns = async (
     reset: false,
   };
   const [head, first] = view.entries;
-  if (!CompactionEntry.is(head) || first === undefined) {
+  if (!CompactionEntry.is(head)) {
     return cut;
   }
-  let started = startsTurn(first);
-  let answered = false;
+  const anchorId = first?.id ?? head.id;
+  let started = first === undefined || startsTurn(first);
+  let answered = first === undefined;
   let cursor: Cursor | undefined;
   do {
     // oxlint-disable-next-line no-await-in-loop -- back to the turn's start and reset
     const page = await conversation.entries(
-      { maxEntryId: first.id },
+      { maxEntryId: anchorId },
       50,
       cursor,
       context
@@ -840,7 +857,7 @@ const cutRuns = async (
         cut.reset = true;
         return cut;
       }
-      if (entry.id !== first.id && entry.head === undefined) {
+      if (entry.id !== anchorId && entry.head === undefined) {
         for (const message of (entry.model ?? []).toReversed()) {
           answered ||= answers(message);
           const runs = runsIn(message);

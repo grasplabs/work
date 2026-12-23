@@ -1106,12 +1106,9 @@ export type ChatMake = z.infer<typeof chatMakeSchema>;
  * or a key another start made a chat with, is `agent.chat_not_found`:
  * a start never takes over a chat. From "Make something", with what to
  * make (`make`), which it keeps. Like all a start says, kept as the chat is
- * made: a repeat changes none of it.
- */
-/**
- * Legacy browser records and in-flight tabs from PR #4081 may still carry
- * `companyBrain`; accept and strip it on parse while keeping `ChatStart` free
- * of the retired field.
+ * made: a repeat changes none of it. Legacy browser records and in-flight
+ * tabs from PR #4081 may still carry `companyBrain`; accept and strip it on
+ * parse while keeping `ChatStart` free of the retired field.
  */
 export const chatStartSchema = z
   .strictObject({

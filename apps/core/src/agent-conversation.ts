@@ -687,6 +687,9 @@ export class AgentConversation {
           this.planWritten(callId, over);
         },
         write: this.write,
+        contextWithheld: (runs) => {
+          this.runs.markContextWithheld(runs);
+        },
         keepHeldAnswer: (held, answered) =>
           this.#keepHeldAnswer(held, answered),
       },
@@ -1983,12 +1986,13 @@ export class AgentConversation {
    * the erasure is withdrawn once it is found (`#dropErasedCopies`).
    */
   async #erasedUnseen(): Promise<void> {
+    const withheld = this.runs.contextWithheld();
     const unmarked = [
       ...new Set(
         this.runs
           .runSourceRows()
-          .flatMap(({ sourceId, withheldAt }) =>
-            withheldAt === null ? [sourceId] : []
+          .flatMap(({ runId, sourceId }) =>
+            withheld.has(runId) ? [] : [sourceId]
           )
       ),
     ];
@@ -2022,13 +2026,13 @@ export class AgentConversation {
    */
   #erasedUnwithheld(): boolean {
     const erased = new Set(this.#erasedCounted());
+    const withheld = this.runs.contextWithheld();
     return (
       erased.size > 0 &&
       this.runs
         .runSourceRows()
         .some(
-          ({ sourceId, withheldAt }) =>
-            withheldAt === null && erased.has(sourceId)
+          ({ runId, sourceId }) => !withheld.has(runId) && erased.has(sourceId)
         )
     );
   }

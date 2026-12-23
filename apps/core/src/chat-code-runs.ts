@@ -122,6 +122,13 @@ const mailedSchema = z.array(z.string());
  */
 const outsideReadKey = "outside-read";
 
+/**
+ * Runs whose results and subsequent copies have been committed as withheld
+ * in pi's context (`WithheldDoc`). Updated only after `withhold()` commits,
+ * never during a concurrent readability check (`markWithheld`).
+ */
+const contextWithheldKey = "context-withheld";
+
 // An attachment's name, text or picture can carry third-party instructions.
 // Only web search needs this distinction. Attachments have no readFrom
 // source and don't change the rules for other destinations.
@@ -634,6 +641,34 @@ export class ChatCodeRuns {
         )
         .onConflictDoNothing()
         .run();
+      const pinned = this.#storage.kv.get<PinnedSources>(
+        `held-sources:connection:${held.id}`
+      );
+      let extra: string[] = [];
+      if (pinned !== undefined) {
+        if ("sources" in pinned) {
+          extra = Array.isArray(pinned.sources) ? pinned.sources : [];
+        } else {
+          extra = this.heldSources().slice(0, pinned.count);
+        }
+      }
+      if (extra.length > 0) {
+        this.#sources = undefined;
+        this.#db
+          .insert(runSources)
+          .select(
+            this.#db
+              .select({
+                runId: sql`${runId}`.as("run_id"),
+                sourceId: sql<string>`value`.as("source_id"),
+                withheldAt: sql<null>`NULL`.as("withheld_at"),
+              })
+              .from(sql`json_each(${JSON.stringify(extra)})`)
+              .where(sql`true`)
+          )
+          .onConflictDoNothing()
+          .run();
+      }
       this.recordRunReads(runId, [answered.read]);
       const shown = this.#db
         .select({ id: toolEvents.id })
@@ -826,22 +861,49 @@ export class ChatCodeRuns {
   }
 
   /**
-   * Sources from runs not currently withheld from the model, in first-read
+   * Records runs whose results (and subsequent copies) have been committed as
+   * withheld in pi's context (`WithheldDoc`). Permanent, matching `WithheldDoc`.
+   */
+  markContextWithheld(runs: readonly string[]): void {
+    if (runs.length === 0) {
+      return;
+    }
+    const existing = this.contextWithheld();
+    const merged = new Set([...existing, ...runs]);
+    if (merged.size !== existing.size) {
+      this.#storage.kv.put(contextWithheldKey, [...merged]);
+    }
+  }
+
+  /** Runs committed as withheld in pi's context (`markContextWithheld`). */
+  contextWithheld(): Set<string> {
+    const kept = this.#storage.kv.get<string[]>(contextWithheldKey);
+    return new Set(Array.isArray(kept) ? kept : []);
+  }
+
+  /**
+   * Sources from runs not committed as withheld in pi's context, in first-read
    * order. Used when creating new hold boundaries so already-withheld runs
-   * (disconnected connections, deleted Apps, departed colleagues, erased or
-   * previously revoked sources) never deadlock future writes in the chat.
+   * never deadlock future writes, while concurrent readability checks
+   * (`markWithheld`) cannot drop sources before `withhold()` commits.
    */
   activeSources(): string[] {
-    return this.#db
-      .select({ sourceId: runSources.sourceId })
+    const withheld = this.contextWithheld();
+    const rows = this.#db
+      .select({ runId: runSources.runId, sourceId: runSources.sourceId })
       .from(runSources)
-      .where(
-        sql`${runSources.runId} NOT IN (SELECT ${runSources.runId} FROM ${runSources} WHERE ${runSources.withheldAt} IS NOT NULL)`
-      )
-      .groupBy(runSources.sourceId)
-      .orderBy(sql`min(rowid)`)
-      .all()
-      .map(({ sourceId }) => sourceId);
+      .orderBy(sql`rowid`)
+      .all();
+    const seen = new Set<string>();
+    const active: string[] = [];
+    for (const { runId, sourceId } of rows) {
+      if (withheld.has(runId) || seen.has(sourceId)) {
+        continue;
+      }
+      seen.add(sourceId);
+      active.push(sourceId);
+    }
+    return active;
   }
 
   /** Repeating a request cannot replace its original evidence. */
