@@ -1,12 +1,7 @@
 import { teammateErrors, teammateIdSchema } from "@grasp-os/shared/teammates";
 
 import { teammateObject } from "./durable-objects.ts";
-import {
-  live,
-  readsPlaybook,
-  refuse,
-  refusePaused,
-} from "./teammate-access.ts";
+import { live, readsPlaybook, refuse } from "./teammate-access.ts";
 
 // The teammate a chat is with (`ChatBinding.about`), as the chat's person
 // may have it now: read by its ID alone as a question comes and again
@@ -34,8 +29,8 @@ export interface ChatTeammate {
  * is told to who may read it in its settings (`readsPlaybook`). Anyone
  * else's chat isn't told that there is one either: the model can't give
  * away what it never had. Refused as one that isn't there
- * (`teammate.not_found`) for a guest, and once it, its owner or the person
- * is gone.
+ * (`teammate.not_found`) for a guest, once it or the person is gone, and
+ * while its owner is suspended, when it works for nobody.
  */
 export const chatTeammate = async (
   env: Env,
@@ -47,11 +42,8 @@ export const chatTeammate = async (
     return refuse("not_found");
   }
   const key = { teammateId: parsed.data };
-  const row = await live(env, personId, key);
+  const row = await live(env, personId, key, "public", "others");
   const told = { name: row.name, role: row.role, ownerName: row.owner_name };
-  if (row.state !== "active" && row.owner_id !== personId) {
-    return refusePaused(row, personId);
-  }
   if (!readsPlaybook(row, personId)) {
     // What an owner chooses to share of a playbook with colleagues would be
     // told here, and nowhere else.

@@ -85,10 +85,7 @@ export const readsPlaybook = (
  * who can wake it: themselves (`canWake`), or its owner, by the name its
  * public profile gives (`publicOf`).
  */
-export const refusePaused = (
-  row: Row & { admin: number },
-  user: string
-): never => {
+const refusePaused = (row: Row & { admin: number }, user: string): never => {
   if (row.owner_id === user || !!row.admin) {
     throw teammateErrors.create("teammate.paused", { canWake: true });
   }
@@ -128,6 +125,11 @@ export const publicOf = (row: Row): Public => ({
   state: row.state,
 });
 export const names = sql`(select name from users where id=teammates.owner_id) owner_name,(select name from users where id=teammates.backup_id) backup_name,exists(select 1 from permissions p where p.subject_type='teammate' and p.subject_id=teammates.id and p.requested_by=teammates.owner_id and p.status='active') calendar`;
+/**
+ * The teammate `key` names, for `user` with the right `need` to it.
+ * `active`: only one that works now, refused while it is paused; with
+ * `"others"`, its owner has it paused too.
+ */
 export const live = async (
   env: Env,
   user: string,
@@ -139,12 +141,12 @@ export const live = async (
     | "manage"
     | "admin"
     | "public" = "public",
-  active = false
+  active: boolean | "others" = false
 ) => {
   // While its owner is suspended it does no work, and admins can still find
   // it a new one.
   const managed =
-    !active && need !== "owner" && need !== "review"
+    active === false && need !== "owner" && need !== "review"
       ? eligible(user, true)
       : sql`0`;
   const row = await drizzle(env.DB).get<Row & { admin: number }>(
@@ -171,7 +173,10 @@ export const live = async (
   if (key.generation !== undefined && key.generation !== row.generation) {
     return refuse("conflict");
   }
-  if (active && row.state !== "active") {
+  if (
+    row.state !== "active" &&
+    (active === true || (active === "others" && !owner))
+  ) {
     return refusePaused(row, user);
   }
   return row;

@@ -4,9 +4,12 @@ import type { ChatAbout } from "@grasp-os/shared/subject";
 import type { Input } from "@grasp-os/shared/teammates";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { banStatements, liftStatement } from "../src/auth/bans.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import {
@@ -45,8 +48,8 @@ import { setup } from "./teammate-review.ts";
 // can talk it out of the chat; someone who was its owner or backup keeps
 // getting the playbook, or finds it in what their chat keeps; an old
 // playbook or name is told after a new one was saved; a teammate that was
-// erased or paused goes on answering, or the assistant answers in its
-// place; a name or a playbook closes its note and passes for the
+// erased or paused, or whose owner is suspended, goes on answering, or the
+// assistant answers in its place; a name or a playbook closes its note and passes for the
 // platform's own words; the playbook is lost once the chat is summarized,
 // or told twice; a chat with one shows among the person's ordinary chats,
 // or to someone else.
@@ -168,22 +171,22 @@ const keeps = async (
   chatId: string,
   words: string
 ): Promise<boolean> =>
-  await runInDurableObject(
-    sessionOf(person, chatId),
-    (_object, { storage: { sql } }) =>
-      sql
-        .exec<{ name: string }>(
-          "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'"
-        )
-        .toArray()
-        .flatMap(({ name }) => sql.exec(`SELECT * FROM "${name}"`).toArray())
-        .flatMap((row) => Object.values(row))
-        .some((value) =>
-          (value instanceof ArrayBuffer
-            ? new TextDecoder().decode(value)
-            : String(value)
-          ).includes(words)
-        )
+  await runInDurableObject(sessionOf(person, chatId), (_object, { storage }) =>
+    storage.sql
+      .exec<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'"
+      )
+      .toArray()
+      .flatMap(({ name }) =>
+        storage.sql.exec(`SELECT * FROM "${name}"`).toArray()
+      )
+      .flatMap((row) => Object.values(row))
+      .some((value) =>
+        (value instanceof ArrayBuffer
+          ? new TextDecoder().decode(value)
+          : String(value)
+        ).includes(words)
+      )
   );
 
 /** The IDs of the chats `read` lists. */
@@ -441,6 +444,53 @@ describe("a chat with a teammate", slow, () => {
         asked: 0,
       },
       owner: { question: made, file: made },
+    });
+  });
+
+  it("answers nobody while its owner is suspended, admins included, and goes on once that is lifted", async () => {
+    const [ann, ben, admin] = [
+      await member(idp),
+      await member(idp),
+      await signedInApi(idp, "admin"),
+    ];
+    const finn = await finnOf(ann, {});
+    const provider = await answeringProvider(() => says("Noted."));
+    const { chats } = ben.api;
+    const chatId = await startChat(chats, "Who are you?", {
+      about: finn.about,
+    });
+    const tab = await openTab(chats, chatId);
+    await settled(tab);
+    const db = drizzle(env.DB);
+    const whom = sql`select ${ann.userId}`;
+    const [ban, sessions] = banStatements(
+      db,
+      "directory",
+      whom,
+      new Date()
+    ).statements;
+    await db.batch([ban, sessions]);
+    const during = {
+      ben: await outcome(ask(chats, chatId, "Still there?")),
+      admin: await startsWith(admin, finn.about.id),
+      asked: provider.requests.length,
+    };
+    await db.batch([
+      liftStatement(db, "directory", whom, new Date()).statement,
+    ]);
+    await ask(chats, chatId, "And now?");
+    await answered(tab, "And now?");
+
+    expect({
+      during,
+      after: notesIn(provider.requests.at(-1)),
+    }).toStrictEqual({
+      during: {
+        ben: "teammate.not_found",
+        admin: noChat("teammate.not_found"),
+        asked: 1,
+      },
+      after: [noteOf(nameOf(ann))],
     });
   });
 

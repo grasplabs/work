@@ -1133,9 +1133,10 @@ export type ChatMake = z.infer<typeof chatMakeSchema>;
  * the chat is out of the person's ordinary list (`ChatsApi.list`) from the
  * start, also one a file starts: only its first question
  * (`ChatQuestion.about`) settles whom the chat is with. Like all a start
- * says, kept as the chat is made: a repeat changes none of it. Legacy browser records and in-flight
- * tabs from PR #4081 may still carry `companyBrain`; accept and strip it on
- * parse while keeping `ChatStart` free of the retired field.
+ * says, kept as the chat is made: a repeat changes none of it. Legacy
+ * browser records and in-flight tabs from PR #4081 may still carry
+ * `companyBrain`; accept and strip it on parse while keeping `ChatStart`
+ * free of the retired field.
  */
 export const chatStartSchema = z
   .strictObject({
@@ -2122,9 +2123,9 @@ export interface ChatsApi {
    * A page of the person's own chats about an App or a workflow
    * (`ChatBinding.about`), as `list` gives one, none that nothing was asked
    * in. Only for someone who may change it: not an archived App. Or of
-   * their own chats with a teammate,
-   * the latest first, on whatever device each was started: theirs to read
-   * also once the teammate is paused or gone.
+   * their own chats with a teammate, the latest first, on whatever device
+   * each was started: theirs to read also once the teammate is paused or
+   * gone.
    */
   listForSubject: (
     subject: ChatAbout,
