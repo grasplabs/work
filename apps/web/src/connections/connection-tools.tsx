@@ -94,6 +94,8 @@ export interface ConnectionTools {
   notes: ReactNode;
   /** Whose tools these are: the connection shown, or the block view. */
   of: string | undefined;
+  /** Whether nothing here is this person's to choose, as the account is the company's and they are no admin. */
+  companyDecides: boolean;
   /** Saves some choices: it ends once they are made and read again, or refused (said in a toast). */
   onToolsChange:
     | ((
@@ -472,8 +474,8 @@ const openToNobody = (
 /**
  * The block list as read last, kept while the page reads it again after a
  * change (`blockable` is none until then): the section stays on it, its
- * fine-tune panel as it was opened, rather than drop out and back. None for anyone but
- * an admin, or where it didn't load.
+ * services open as they were, rather than drop out and back. None for
+ * anyone but an admin, or where it didn't load.
  */
 const useHeldBlocks = (
   blockable: Loaded<ConnectorTools> | undefined,
@@ -787,6 +789,13 @@ export const useConnectionTools = ({
     ),
     notes: undefined,
     of: current,
+    // With none of these to choose for, a shared connection not
+    // disconnected is another's to choose for (`choosesTools`).
+    companyDecides:
+      current === undefined &&
+      integration.connections.some(
+        ({ scope, status }) => scope === "shared" && status !== "disconnected"
+      ),
     onToolsChange: undefined,
     onBlock: undefined,
   };

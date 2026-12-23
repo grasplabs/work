@@ -2,13 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { chosenToolsOf } from "../tool-choices.ts";
 import type { AppTool } from "./model.ts";
-import {
-  groupKeyOf,
-  groupOf,
-  matches,
-  shortToolLabel,
-  toolLabel,
-} from "./tools.ts";
+import { groupKeyOf, groupOf, shortToolLabel, toolLabel } from "./tools.ts";
 
 // A tool's name as the page shows it: a name that only spells out the API
 // path it mirrors reads as the first clause of what it does; every other
@@ -93,20 +87,6 @@ describe(toolLabel, () => {
       "Send email",
       "Add a row to a table",
     ]);
-  });
-});
-
-describe(matches, () => {
-  it("finds a tool by the name it shows, the name it has, its id or its description", () => {
-    expect(
-      [
-        "update the range",
-        "item at range",
-        "itemAt.range",
-        "by its index",
-        "calendar",
-      ].map((query) => matches(range, query))
-    ).toStrictEqual([true, true, true, true, false]);
   });
 });
 

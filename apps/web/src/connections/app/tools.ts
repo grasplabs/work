@@ -513,33 +513,17 @@ export const groupOf = (tool: AppTool, named?: ToolGroupNamer) => {
   return hosted !== undefined && hosted !== "" ? hosted : readGroup(tool);
 };
 
-/** One group of tools, with its counts. */
+/** One group of tools: a suite's service, or what an app's tools act on. */
 export interface ToolGroup {
   /** What they act on ("Contacts"), or null for the rest. */
   name: string | null;
   tools: AppTool[];
-  reads: number;
-  writes: number;
-  /** How many Grasp may use. */
-  allowed: number;
-  /** Those that can be chosen: all but the unavailable (`AppTool.unavailable`). */
-  open: AppTool[];
 }
 
-/** A group's tools counted. */
-const counted = (name: string | null, tools: AppTool[]): ToolGroup => ({
-  name,
-  tools,
-  reads: tools.filter((tool) => tool.kind === "read").length,
-  writes: tools.filter((tool) => tool.kind === "write").length,
-  allowed: tools.filter((tool) => tool.choice !== "never").length,
-  open: tools.filter((tool) => tool.unavailable === undefined),
-});
-
 /**
- * The tools by what they act on, in the order the host gives them (what people use first), those Grasp
- * may use ahead of the rest; groups of one tool go together at the end
- * (null), so a long list does not end in a run of one-tool groups.
+ * The tools by what they act on, in the order the host gives them (what people use first), whatever
+ * Grasp may do with them, so a group never moves as one is turned off; groups of one tool go
+ * together at the end (null), so a long list does not end in a run of one-tool groups.
  */
 export const groupTools = (
   tools: readonly AppTool[],
@@ -559,16 +543,12 @@ export const groupTools = (
   // A Map keeps the order each group was first met in: the host's.
   for (const [name, members] of byName) {
     if (members.length > 1) {
-      groups.push(counted(name, members));
+      groups.push({ name, tools: members });
     } else {
       loose.push(...members);
     }
   }
-  // The host's order (what people use first), those Grasp may use ahead of it.
-  const ordered = groups.toSorted(
-    (a, b) => Number(b.allowed > 0) - Number(a.allowed > 0)
-  );
-  return loose.length > 0 ? [...ordered, counted(null, loose)] : ordered;
+  return loose.length > 0 ? [...groups, { name: null, tools: loose }] : groups;
 };
 
 /** Whether a tool asks in chat before each use where it may be used: one that changes something, or costs money. */
@@ -583,26 +563,12 @@ export const choicesFor = (tool: AppTool): readonly AppToolChoice[] =>
   tool.choices ??
   (asksFirst(tool) ? ["never", "write"] : ["never", "read", "write"]);
 
-/** What a group's tools may do, as one of its presets: off, reads only, or reads and what asks first. */
-export type ToolPreset = "off" | "read" | "all";
-
 /**
- * What a tool may do under a preset: off, reads only (those that run on their own), or reads and
- * what asks first; Never where the preset's choice isn't one the tool may take (`choicesFor`).
+ * What a tool may do once it is turned on: run on its own, or, where it asks first, be asked for;
+ * Never where that isn't a choice it may take (`choicesFor`).
  */
-export const choiceUnder = (
-  preset: ToolPreset,
-  tool: AppTool
-): AppToolChoice => {
-  if (preset === "off") {
-    return "never";
-  }
-  let wanted: AppToolChoice = "never";
-  if (!asksFirst(tool)) {
-    wanted = "read";
-  } else if (preset === "all") {
-    wanted = "write";
-  }
+export const choiceOn = (tool: AppTool): AppToolChoice => {
+  const wanted = asksFirst(tool) ? "write" : "read";
   return choicesFor(tool).includes(wanted) ? wanted : "never";
 };
 
@@ -698,17 +664,6 @@ export const toolLabel = (tool: AppTool) => {
   }
   const action = actionOf(description);
   return action === "" ? tool.name : action;
-};
-
-/** Whether a tool's label, name, id or description holds the words searched for. */
-export const matches = (tool: AppTool, query: string) => {
-  const needle = query.trim().toLocaleLowerCase();
-  return (
-    needle === "" ||
-    [toolLabel(tool), tool.name, tool.id, tool.description ?? ""].some((text) =>
-      text.toLocaleLowerCase().includes(needle)
-    )
-  );
 };
 
 /** Words after which a label only says how, when or which: the label ends before them. */

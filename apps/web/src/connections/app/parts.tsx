@@ -1,7 +1,5 @@
-// The small parts an app's page and connect dialog share: its mark, the words of what Grasp may do
-// (Never, Read, Write, each with an icon, so colour is never the only mark), a group's tools
-// set to one choice, a connection's state as a dot and a word, whether the app is offered, and the
-// Manage menu.
+// The small parts an app's page and connect dialog share: its mark, a connection's state as a dot
+// and a word, whether the app is offered, and the Manage menu.
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -11,30 +9,13 @@ import {
   DropdownMenuTrigger,
 } from "@grasp-os/ui/components/dropdown-menu";
 import { Switch } from "@grasp-os/ui/components/switch";
-import {
-  ChevronDownIcon,
-  EllipsisIcon,
-  EyeIcon,
-  Icon,
-  LockIcon,
-  PencilIcon,
-} from "@grasp-os/ui/lib/icons";
-import type { IconData } from "@grasp-os/ui/lib/icons";
-import {
-  colors,
-  font,
-  media,
-  size as sizes,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
-import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
+import { ChevronDownIcon, EllipsisIcon, Icon } from "@grasp-os/ui/lib/icons";
+import { colors, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
 import type { ReactNode } from "react";
 
-import type { App, AppConnection, AppState, AppToolChoice } from "./model.ts";
-import { choiceUnder } from "./tools.ts";
-import type { ToolGroup } from "./tools.ts";
+import type { App, AppConnection, AppState } from "./model.ts";
 import type { AppIntegrationWords } from "./words.ts";
 
 const styles = stylex.create({
@@ -67,20 +48,6 @@ const styles = stylex.create({
   slot: { display: "contents" },
   // A mark the host gave, in its own box at the size asked.
   mark: { display: "inline-flex", flexShrink: 0 },
-  word: {
-    [iconVars.size]: sizes.iconSm,
-    [iconVars.stroke]: sizes.iconStroke,
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space["1"],
-    fontFamily: font.sans,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    color: colors.mutedForeground,
-    whiteSpace: "nowrap",
-  },
-  // Allowed in some way: the word in ink, so what Grasp may use stands out from the rest.
-  wordOn: { color: colors.foreground },
   // A connection's state: a dot and its word.
   state: {
     display: "inline-flex",
@@ -130,46 +97,6 @@ export const AppMark = ({
       {app.mark}
     </span>
   );
-
-/** A choice's icon: a lock for Never, an eye for Read, a pen for Write. */
-const iconOf: Record<AppToolChoice, IconData> = {
-  never: LockIcon,
-  read: EyeIcon,
-  write: PencilIcon,
-};
-
-/** A choice's word. */
-const wordOf = (choice: AppToolChoice, words: AppIntegrationWords) =>
-  ({
-    never: words.never,
-    read: words.read,
-    write: words.write,
-  })[choice];
-
-/** The words for a choice, with its icon: what a member sees, and a summary row's end. */
-export const ChoiceWord = ({
-  choice,
-  words,
-}: {
-  choice: AppToolChoice;
-  words: AppIntegrationWords;
-}) => (
-  <span {...stylex.props(styles.word, choice !== "never" && styles.wordOn)}>
-    <Icon icon={iconOf[choice]} />
-    {wordOf(choice, words)}
-  </span>
-);
-
-/** The tools of a group that can be chosen set to one choice: Never, reads only, or reads and asked changes. */
-export const underChoice = (group: ToolGroup, choice: AppToolChoice) => {
-  const preset = ({ never: "off", read: "read", write: "all" } as const)[
-    choice
-  ];
-  return group.open.map((tool) => ({
-    id: tool.id,
-    choice: choiceUnder(preset, tool),
-  }));
-};
 
 /**
  * Which accounts of an app that works need someone, and how each stands, in the words its row in
