@@ -94,6 +94,11 @@ import type { ChannelLocale } from "./words.ts";
 //   anything on the card was decided leaves the card as it was, to press
 //   again, and isn't kept; one after others ran declines it with the rest.
 //   So does a Cancel whose decline didn't go through.
+// - [GRA-700 P?] A card from before Settings › Stephen had him only
+//   answer here. Each write asks again as it is confirmed
+//   (stephen-reach.ts `requireActs`): it and the rest are declined unrun,
+//   as the system's decline, so none runs should he be let to do things
+//   again, and the card says so.
 // - [GRA-700 P?] The platform giving up and resending. The door answers at
 //   once; the writes run after, as the request's background work, and the
 //   card is edited in place as each ends.
@@ -106,8 +111,8 @@ import type { ChannelLocale } from "./words.ts";
 // decided once, in the Workspace's write that takes it, with its person's
 // authority checked again as it runs.
 //
-// Every decision on a connection's write is connect's to record, by the
-// person, `via` the platform; one on a write to an App the chat's
+// Every decision of the person's on a connection's write is connect's to
+// record, by them, `via` the platform; one on a write to an App the chat's
 // Workspace's, as in Grasp.
 
 /** How long a card is remembered as pressed: past any write's life. */
@@ -326,13 +331,19 @@ const notConfirmable = async (
 
 /**
  * Why a confirmed write ran nothing, if `error` says it didn't: its day
- * ended as it was pressed, connect declining it unrun (`expired`); or it
- * changed or went since the card showed it (`changedSince`).
+ * ended as it was pressed, connect declining it unrun (`expired`); it
+ * changed or went since the card showed it (`changedSince`); or Stephen
+ * only answers here (`answersOnly`).
  */
-const unrunAs = (error: unknown): "expired" | "changedSince" | undefined => {
+const unrunAs = (
+  error: unknown
+): "expired" | "changedSince" | "answersOnly" | undefined => {
   const code = connectErrors.codeOf(error);
   if (code === "connect.pending_expired") {
     return "expired";
+  }
+  if (agentErrors.codeOf(error) === "agent.answers_only") {
+    return "answersOnly";
   }
   return code === "connect.pending_changed" ||
     agentErrors.codeOf(error) === "agent.held_call_not_found"
@@ -393,7 +404,7 @@ const stopLineOf = (error: unknown): PressLine => {
  * in the `minutes` the pause has left, as connect said them. One that
  * lapsed or changed meanwhile ran nothing, which the card says only when
  * no write before it on the card ran (`ranBefore`); else it says the press
- * stopped there.
+ * stopped there, or, where Stephen only answers, that he may not make it.
  */
 const failedAs = (
   error: unknown,
@@ -422,15 +433,16 @@ const failedAs = (
   }
   const unrun = unrunAs(error);
   if (unrun !== undefined) {
-    return { state: "notRun", outcome: ranBefore ? "stopped" : unrun };
+    const stopped = unrun === "answersOnly" ? "stoppedNotAllowed" : "stopped";
+    return { state: "notRun", outcome: ranBefore ? stopped : unrun };
   }
   return { state: "failed", outcome: stopLineOf(error) };
 };
 
 /**
  * Confirms, or with `confirm` false declines, one write of the card, as
- * `identity`, `via` `platform`; `skipped`, declined unrun as an earlier
- * write on the card failed, which its chat is told.
+ * `identity`, `via` `platform`; `unrun`, why one declined was left unrun,
+ * which its chat is told (pending-actions.ts `Decided`).
  */
 const decide = async (
   env: Env,
@@ -438,26 +450,23 @@ const decide = async (
   platform: string,
   write: StillHeld,
   confirm: boolean,
-  skipped = false
+  unrun?: "skipped" | "answersOnly"
 ): Promise<void> => {
   const { id, inputHash } = write.view;
   if ("chatId" in write) {
     const where = { chatId: write.chatId, via: platform };
     await (confirm
       ? confirmHeldAppCall(env, identity, where, id, inputHash)
-      : declineHeldAppCall(
-          env,
-          identity,
-          where,
-          id,
-          skipped ? "skipped" : "declined"
-        ));
+      : declineHeldAppCall(env, identity, where, id, unrun));
     return;
   }
   try {
     await (confirm
       ? confirmPendingAction(env, identity, id, inputHash, { via: platform })
-      : declinePendingAction(env, identity, id, { via: platform, skipped }));
+      : declinePendingAction(env, identity, id, {
+          via: platform,
+          ...(unrun === undefined ? {} : { unrun }),
+        }));
   } finally {
     // Its chat asks connect after it, as the chat's card in Grasp has it
     // do: connect's word to it may have been lost.
@@ -627,26 +636,26 @@ const goneAs = async (
 
 /**
  * Declines each of `held`, one at a time, each marked on its card as not
- * run: `afterFailure`, skipped as an earlier write on it failed. False
- * when any decline failed.
+ * run: `skipped` as an earlier write on it failed, or `answersOnly` as
+ * Stephen only answers here. False when any decline failed.
  */
 const declineEach = async (
   env: Env,
   identity: Identity,
   platform: string,
   held: readonly StillHeld[],
-  afterFailure = false
+  unrun?: "skipped" | "answersOnly"
 ): Promise<boolean> => {
   let declined = true;
   for (const write of held) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- one at a time, each recorded
-      await decide(env, identity, platform, write, false, afterFailure);
+      await decide(env, identity, platform, write, false, unrun);
     } catch (error) {
       declined = false;
       log.warn("channel.decline_failed", errorFields(error));
     }
-    write.view.state = afterFailure ? "skipped" : "notRun";
+    write.view.state = unrun === "skipped" ? "skipped" : "notRun";
   }
   return declined;
 };
@@ -907,14 +916,16 @@ export const pressCard = async (
       // The rest ran nothing, as the card says: declined, so none of them
       // waits on behind a card that ended, whether a connection's or an
       // App's comes first; and so is one that couldn't be checked after
-      // others on the card ran.
+      // others on the card ran, and one refused as Stephen only answers
+      // here: neither was taken.
+      const answersOnly = code === "agent.answers_only";
       // oxlint-disable-next-line no-await-in-loop -- once, then out
       await declineEach(
         env,
         identity,
         platform,
-        held.slice(unchecked ? index : index + 1),
-        true
+        held.slice(unchecked || answersOnly ? index : index + 1),
+        answersOnly ? "answersOnly" : "skipped"
       );
       write.state = ended.state;
       log.warn("channel.press_stopped", {

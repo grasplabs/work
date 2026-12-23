@@ -360,8 +360,8 @@ export const turnOverIn = async (
 };
 
 /**
- * Teams holds back the next post in `conversation` holding `holding`, as
- * a slow Teams does, until `letGo` is called.
+ * Teams holds back the next post or edit in `conversation` holding
+ * `holding`, as a slow Teams does, until `letGo` is called.
  */
 export const holdsBack = async (conversation: string, holding: string) => {
   await providers().fetch(botConnectorHoldUrl, {

@@ -96,6 +96,7 @@ export const companyDay = async (
 
 /** Why a refused call means he could not do it yet, by the code it was refused with. */
 const missingWhy: Readonly<Record<string, MissingReason>> = {
+  "agent.answers_only": "actionOff",
   "connect.class_off": "actionOff",
   "connect.class_unknown": "actionOff",
   "connect.tool_blocked": "actionOff",

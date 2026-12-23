@@ -519,6 +519,7 @@ export type PressLine = Extract<
   | "unknownOutcome"
   | "expired"
   | "changedSince"
+  | "answersOnly"
 >;
 
 /** How a press ended, said once at the foot of the card. */
@@ -651,6 +652,7 @@ const noneRan: ReadonlySet<PressOutcome> = new Set([
   "cancelled",
   "expired",
   "changedSince",
+  "answersOnly",
 ]);
 
 /**

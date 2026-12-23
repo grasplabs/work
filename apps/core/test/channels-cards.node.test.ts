@@ -256,6 +256,7 @@ const outcomes: PressOutcome[] = [
   "unknownOutcome",
   "expired",
   "changedSince",
+  "answersOnly",
   { waiting: 1, minutes: 1, newCard: true },
   { waiting: 2, minutes: 60, newCard: true },
   { waiting: 1, minutes: 1, newCard: false },

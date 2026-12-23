@@ -2753,14 +2753,24 @@ export const heldRequestSchema = z.strictObject({
 });
 export type HeldRequest = z.input<typeof heldRequestSchema>;
 
+/** Why core refused something, for the audit log: an error code, never free text. */
+const refusalReasonSchema = z
+  .string()
+  .regex(/^[a-z][a-z_]*(?:\.[a-z][a-z_]*)+$/u)
+  .max(64);
+
 /**
  * One held action core declines for the person it waits for, as nothing
  * of core's waits on it any more: by their ID alone, as one who left is
- * no member to name.
+ * no member to name. `refused`: why core won't carry it out, and in which
+ * chat app, when that is why.
  */
 export const unwaitedRequestSchema = z.strictObject({
   userId: identifierSchema,
   id: z.uuid(),
+  refused: z
+    .strictObject({ reason: refusalReasonSchema, via: chatPlatformSchema })
+    .optional(),
 });
 export type UnwaitedRequest = z.input<typeof unwaitedRequestSchema>;
 
@@ -2866,11 +2876,9 @@ export type EndedRuns = z.input<typeof endedRunsSchema>;
 export const refuseConfirmationSchema = z.strictObject({
   person: connectionPersonSchema,
   id: z.uuid(),
-  /** An error code, such as `permission.denied`: never free text. */
-  reason: z
-    .string()
-    .regex(/^[a-z][a-z_]*(?:\.[a-z][a-z_]*)+$/u)
-    .max(64),
+  reason: refusalReasonSchema,
+  /** The chat platform it was confirmed on, if not in Grasp. */
+  via: chatPlatformSchema.optional(),
 });
 export type RefuseConfirmation = z.input<typeof refuseConfirmationSchema>;
 

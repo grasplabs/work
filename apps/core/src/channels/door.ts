@@ -30,6 +30,9 @@
  *   and unanswered.
  * - Someone Settings › Stephen doesn't let reach him, here or at all
  *   (`stephenFor`), is told so in one line, and nothing they wrote is read.
+ *   Whether he does things for the others here, or only answers, isn't the
+ *   door's to say: it is asked where each change begins (stephen-reach.ts
+ *   `requireActs`), as it may be turned off after the message came in.
  * - One of the client's own people Grasp hasn't seen yet whom the
  *   organization's directory holds, by the object id Teams verified, is
  *   made a member from it and answered at once, with no sign-in first
@@ -268,7 +271,8 @@ const pressSaid = (
     }
     case "startGone":
     case "notYours":
-    case "alreadyAnswered": {
+    case "alreadyAnswered":
+    case "answersOnly": {
       return say(said, locale);
     }
     default: {
@@ -282,11 +286,6 @@ export interface ChannelMessage {
   platform: Platform;
   /** The member who wrote it. */
   userId: string;
-  /**
-   * Whether Settings › Stephen lets him do things for them here, or only
-   * answer (`stephenFor`): what holds writes for a press must ask it.
-   */
-  acts: boolean;
   thread: Thread;
   message: Message;
   /**
@@ -621,7 +620,6 @@ const gate = async (
 ): Promise<{
   line?: DoorLine;
   userId?: string;
-  acts?: boolean;
   /** Where what they asked before Grasp knew them is kept (`keptIn`). */
   keptAt?: string;
   place?: ChannelPlace;
@@ -675,7 +673,6 @@ const gate = async (
       const place = await placeOf(env, adapter, activity);
       return {
         userId: writer.userId,
-        acts: reach.acts,
         keptAt: keptKey("teams", oid),
         place,
       };
@@ -702,11 +699,10 @@ const gate = async (
       // As before the place was said: their first message is taken in
       // their direct message alone, and left unanswered anywhere else.
       if (conversationType !== "personal") {
-        return { userId, acts: reach.acts };
+        return { userId };
       }
       return {
         userId,
-        acts: reach.acts,
         keptAt: keptKey("teams", oid),
         place: direct,
       };
@@ -1082,7 +1078,6 @@ const slackResponse = async (
       userId,
       thread,
       message,
-      acts: reach.acts,
       // What they asked before they linked their account, answered first:
       // taken as the message is handled, so a message queued behind it,
       // which this handler answers too, doesn't ask it again.
@@ -1175,7 +1170,7 @@ export const channelResponse = async (
       : JSON.stringify({ ...activityFieldsSchema.parse(sent), text });
   const state = durableObjectState(inJurisdiction(env, env.CHAT_STATE));
   const adapter = await teamsAdapter(env, teamsKeys);
-  const { line, userId, acts, keptAt, place } = await gate(
+  const { line, userId, keptAt, place } = await gate(
     env,
     state,
     adapter,
@@ -1216,7 +1211,6 @@ export const channelResponse = async (
       userId,
       thread,
       message,
-      acts: acts ?? false,
       // Taken as the message is handled, so a message queued behind it,
       // which this handler answers too, doesn't ask it again.
       kept:
@@ -1258,7 +1252,6 @@ export const channelResponse = async (
       userId,
       thread,
       message,
-      acts: acts ?? false,
       place,
     });
   });

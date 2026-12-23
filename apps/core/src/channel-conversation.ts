@@ -7,6 +7,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { PostableCard } from "chat";
 import { z } from "zod";
 
+import { declineInConnect } from "./agent-connections.ts";
 import { AgentConversation, deleteOutside } from "./agent-conversation.ts";
 import type {
   ConversationSurface,
@@ -38,6 +39,7 @@ import { ConversationObject } from "./conversation-object.ts";
 import { modelFailureOf } from "./models.ts";
 import { packagesDecidedNote } from "./packages/requests.ts";
 import { personOfChannel } from "./personal-workspace.ts";
+import { requireActs } from "./stephen-reach.ts";
 import { retireUnseen } from "./unseen-memories.ts";
 
 // A person's conversation with the platform's assistant in a chat app
@@ -223,6 +225,12 @@ export class ChannelConversation extends ConversationObject {
 
   /** Answers posted whose offers, counts and requests are still to go (`#afterAnswers`). */
   #owed: (PostedAnswer & { key: string | null; reached: boolean })[] = [];
+
+  /**
+   * Whether a change of the turn's was declined as he only answers here,
+   * until its answers are posted, which then say so. In memory, as `#ends`.
+   */
+  #answersOnly = false;
 
   readonly #surface: ConversationSurface = {
     changed: () => {
@@ -520,7 +528,7 @@ export class ChannelConversation extends ConversationObject {
         } catch (error) {
           held = { error };
         }
-        await this.#afterAnswers(where, thread);
+        await this.#afterAnswers(where, thread, state === "settled");
         if (held !== undefined) {
           throw held.error;
         }
@@ -618,7 +626,9 @@ export class ChannelConversation extends ConversationObject {
    * it shows stops. A write still waiting from before is
    * on the next turn's card again (`heldCards`), so it is never left
    * without one. A card warns of mail its writes were held after
-   * (`ChatCodeRuns.mailed`), whichever turn's card it is.
+   * (`ChatCodeRuns.mailed`), whichever turn's card it is. Where Stephen
+   * only answers by now (stephen-reach.ts `requireActs`), none is posted,
+   * and the writes they would show are declined instead.
    */
   async #postHeld(where: Row, thread: Conversation): Promise<void> {
     const { runs } = this.conversation;
@@ -647,6 +657,22 @@ export class ChannelConversation extends ConversationObject {
       turn.since,
       this.#heldShown(turn.turnId)
     );
+    if (cards.length > 0) {
+      try {
+        await requireActs(this.ownEnv, where.userId, where.platform);
+      } catch (error) {
+        if (agentErrors.codeOf(error) !== "agent.answers_only") {
+          throw error;
+        }
+        this.#answersOnly = true;
+        await this.#declineUnoffered(
+          where,
+          cards.flatMap(({ writes }) => writes),
+          apps
+        );
+        return;
+      }
+    }
     for (const { card, writes } of cards) {
       // Read as the card goes, nothing awaited between: whether it shows
       // the change a turn waits on now, whose end then says the line.
@@ -716,8 +742,60 @@ export class ChannelConversation extends ConversationObject {
     }
   }
 
-  /** What follows the answers posted (`afterAnswers`), once, best effort. */
-  async #afterAnswers(where: Row, thread: Conversation): Promise<void> {
+  /**
+   * Declines the writes `ids` of `where`'s person (`apps`: those to an App)
+   * as he only answers here, recorded as the system's, so a turn that waits
+   * on one goes on. By their ID alone, so one no longer a member is declined
+   * for too; one decided meanwhile stays as it was decided. Throws what
+   * failed: the delivery is tried again, and with it those still waiting.
+   */
+  async #declineUnoffered(
+    where: Row,
+    ids: readonly string[],
+    apps: readonly string[]
+  ): Promise<void> {
+    const { userId, platform: via } = where;
+    const refused = { reason: "agent.answers_only", via };
+    /* oxlint-disable no-await-in-loop -- one at a time, each recorded */
+    for (const id of ids) {
+      if (!apps.includes(id)) {
+        if (await declineInConnect(this.ownEnv, userId, id, refused)) {
+          await this.conversation.heldDecided(userId, id, "answersOnly");
+        }
+        continue;
+      }
+      try {
+        const row = await this.conversation.decideHeldAppCall(
+          { userId, staff: false },
+          via,
+          id,
+          { confirm: false, refused },
+          Date.now()
+        );
+        await this.conversation.heldAppCallDecided(userId, row, "answersOnly");
+      } catch (error) {
+        // Decided meanwhile: whoever decided it told the chat.
+        if (agentErrors.codeOf(error) !== "agent.held_call_not_found") {
+          throw error;
+        }
+      }
+    }
+    /* oxlint-enable no-await-in-loop */
+  }
+
+  /**
+   * What follows the answers posted (`afterAnswers`), once, best effort;
+   * that he only answers here once the turn has `ended`, not while it waits.
+   */
+  async #afterAnswers(
+    where: Row,
+    thread: Conversation,
+    ended: boolean
+  ): Promise<void> {
+    const answersOnly = ended && this.#answersOnly;
+    if (ended) {
+      this.#answersOnly = false;
+    }
     const owed = this.#owed;
     this.#owed = [];
     if (owed.length === 0) {
@@ -737,6 +815,7 @@ export class ChannelConversation extends ConversationObject {
         locale: askedBy(owed[0]?.key ?? null).locale,
         answers: owed,
         calls,
+        answersOnly,
         reached: owed.every(({ reached }) => reached),
       });
     } catch (error) {

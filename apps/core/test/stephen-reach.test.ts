@@ -1,6 +1,9 @@
+import { chatIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { admitEffect, chatAgentId } from "../src/agent-scope.ts";
+import { channelWorkspaceId } from "../src/personal-workspace.ts";
 import { stephenFor } from "../src/stephen-reach.ts";
 import { mockIdp } from "./idp.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
@@ -76,6 +79,29 @@ describe("Settings › Stephen", setUpTime, () => {
           changedAt: null,
         },
       ],
+    });
+  });
+
+  it("lets no change begin in a chat app's conversation that doesn't say which app it is", async () => {
+    const { userId } = await signedInApi(idp, "user");
+    const change = async (via?: string) =>
+      await outcome(
+        admitEffect(env, {
+          workspaceId: channelWorkspaceId(userId),
+          chatId: chatIdSchema.parse(crypto.randomUUID()),
+          agentId: chatAgentId,
+          personId: userId,
+          runId: crypto.randomUUID(),
+          ...(via === undefined ? {} : { via }),
+        })
+      );
+
+    expect({
+      unsaid: await change(),
+      web: await change("web"),
+    }).toStrictEqual({
+      unsaid: "agent.answers_only",
+      web: "agent.answers_only",
     });
   });
 

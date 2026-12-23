@@ -18,6 +18,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { serviceWordsOf } from "@grasp-os/shared/service-words";
 import { z } from "zod";
 
+import { declineInConnect } from "./agent-connections.ts";
 import type { HeldOutcome } from "./chat-held-calls.ts";
 import { personOf } from "./connections.ts";
 import { reauthorizedCapability, refusedForBinding } from "./decided-calls.ts";
@@ -33,6 +34,7 @@ import { isProviderUnreachable } from "./resource-adapter.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
+import { requireActs } from "./stephen-reach.ts";
 import { requireWorkContext } from "./work-contexts.ts";
 
 // Side effects that connect holds for their person (threat model R7):
@@ -139,7 +141,8 @@ const heldChecked = async (
  * with the input they were shown (`request.inputHash`) and the texts they
  * changed in it (`request.edits`): refused like any
  * call once the App's or agent's permission is gone, its context is
- * gone, or the person has left, and the action keeps waiting
+ * gone, the person has left, or Stephen only answers in the chat app it
+ * is confirmed in, and the action keeps waiting
  * (unless its binding is stale). A chat's is refused, and declined, once
  * the run that held it read what the chat may no longer read
  * (`heldChecked`). What `confirmPendingAction` runs.
@@ -173,6 +176,13 @@ const confirmHeld = async (
       },
       { kind: "confirm", pendingActionId: held.id }
     );
+    // Confirmed in a chat app: only while Stephen does things there. The
+    // setting is about where the person confirms, not where it was held:
+    // confirmed in their own signed-in session in Grasp, it is them doing
+    // it in Grasp, which the setting of a chat app says nothing of.
+    if (request.via !== undefined) {
+      await requireActs(env, identity.userId, request.via);
+    }
   } catch (error) {
     // Refused here (the permission is gone, the person has left, the
     // context is invalid): recorded as connect records its own refusals,
@@ -181,6 +191,7 @@ const confirmHeld = async (
       person,
       id: held.id,
       reason: isExpectedError(error) ? error.code : "internal.unexpected",
+      ...(request.via === undefined ? {} : { via: request.via }),
     }).catch((auditError: unknown) => {
       log.error("audit.record_failed", errorFields(auditError));
     });
@@ -269,15 +280,17 @@ const withServiceWordsCut = (error: unknown): unknown => {
 /**
  * Where a decision on a held action comes from: the chat platform it was
  * made on (`via`), and the chat whose card made it (`inChat`), which
- * decides only that chat's own. `skipped`: a decline of one left unrun as
- * an earlier write on its chat app card failed, which its chat is told.
+ * decides only that chat's own. `unrun`: a decline of one its chat app
+ * card left unrun, and why, which its chat is told: `skipped`, as an
+ * earlier write on the card failed; `answersOnly`, as Stephen only answers
+ * there, which is core's own decline, not the person's.
  * `edits`: the fields the person changed on that card before confirming.
  */
 interface Decided {
   via?: ChatPlatform;
   inChat?: ChatRef;
   edits?: HeldEdits;
-  skipped?: boolean;
+  unrun?: "skipped" | "answersOnly";
 }
 
 /** Whether `held` was held in chat `inChat`, when one is named. */
@@ -362,14 +375,15 @@ export const confirmPendingAction = async (
 /**
  * Drops the held action `id` for the signed-in person it waits for: it
  * never runs. Connect refuses anyone the action doesn't wait for, and
- * records it, on the chat platform the person declined on (`via`) if any.
+ * records it, on the chat platform the person declined on (`via`) if any;
+ * one Stephen only answering left unrun is recorded as the system's.
  * The chat that waits on it is told (`tellChat`).
  */
 export const declinePendingAction = async (
   env: Env,
   identity: Identity,
   id: string,
-  { via, inChat, skipped = false }: Decided = {}
+  { via, inChat, unrun }: Decided = {}
 ): Promise<void> => {
   const person = await personOf(env, identity);
   const request = { person, id, ...(via === undefined ? {} : { via }) };
@@ -380,14 +394,18 @@ export const declinePendingAction = async (
   if (held !== null && !heldIn(held, inChat)) {
     throw agentErrors.create("agent.held_call_not_found");
   }
-  await env.CONNECT.declineAction(request);
+  if (unrun === "answersOnly") {
+    const refused =
+      via === undefined ? undefined : { reason: "agent.answers_only", via };
+    if (!(await declineInConnect(env, identity.userId, id, refused))) {
+      // Decided meanwhile: whoever decided it told the chat.
+      return;
+    }
+  } else {
+    await env.CONNECT.declineAction(request);
+  }
   if (held !== null) {
-    await tellChat(
-      env,
-      held,
-      identity.userId,
-      skipped ? "skipped" : "declined"
-    );
+    await tellChat(env, held, identity.userId, unrun ?? "declined");
   }
 };
 

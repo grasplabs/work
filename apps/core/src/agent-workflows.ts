@@ -18,7 +18,7 @@ import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 
 import { defineCapability } from "./agent-capabilities.ts";
 import { asPerson } from "./agent-person.ts";
-import { admitEffect, RunApi } from "./agent-scope.ts";
+import { admitEffect, fromChatApp, RunApi } from "./agent-scope.ts";
 import type { AgentApi } from "./agent-scope.ts";
 import { askableFor } from "./channels/askable-workflows.ts";
 import type { AskableWorkflow } from "./channels/askable-workflows.ts";
@@ -128,9 +128,8 @@ export class WorkflowsApi extends RunApi {
       allowed: () => true,
       method: "workflows.askable",
       read: async (person) => {
-        const { via } = this.scope;
         // Offered only on a chat app's card: elsewhere there is none.
-        if (via === undefined || via === "web") {
+        if (!fromChatApp(this.scope)) {
           return [];
         }
         return await askableFor(this.env, person);
@@ -228,7 +227,7 @@ export class WorkflowsApi extends RunApi {
       method: "workflows.start",
       read: async (person) => {
         const { scope } = this;
-        if (scope.via !== undefined && scope.via !== "web") {
+        if (fromChatApp(scope)) {
           throw workflowResourceErrors.create("workflow.start_offer_only");
         }
         await admitEffect(this.env, scope);

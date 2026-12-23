@@ -356,7 +356,8 @@ export const coreStartKey = (
 // records its outcome, since a later hand-over can still admit the start.
 type RefusalAudit = "start" | "intent";
 
-const refusalWriter =
+/** Records a refused start of `workflowId` as `actor`'s, and why. */
+export const refusalWriter =
   (env: Env, actor: AuditActor, workflowId: string, audit: RefusalAudit) =>
   async (
     detail: Record<string, AuditDetailValue>,

@@ -80,6 +80,7 @@ import {
   maxHeldFunctionChars,
 } from "./chat-held-calls.ts";
 import type {
+  HeldAppCallDecision,
   HeldAppCallInput,
   HeldAppCallRow,
   HeldAppCallEnd,
@@ -927,13 +928,14 @@ export class AgentConversation {
 
   /**
    * Decides held App call `id` once (`ChatHeldCalls.decide`), recorded as
-   * `person`'s: anything else answers `agent.held_call_not_found`.
+   * `person`'s, or as Grasp's own where it refused what they confirmed:
+   * anything else answers `agent.held_call_not_found`.
    */
   async decideHeldAppCall(
     person: { userId: string; staff: boolean },
     via: ChatChannel,
     id: string,
-    decision: { confirm: true; requestHash: string } | { confirm: false },
+    decision: HeldAppCallDecision,
     now: number
   ): Promise<HeldAppCallRow> {
     await this.ownedBy(person.userId, via);

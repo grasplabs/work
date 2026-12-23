@@ -1006,7 +1006,8 @@ export const take = async (
  * Declines the held action `id` of the person `userId` names that nothing
  * of core's waits on any more: whether this declined it. Core asks it
  * (`declineInConnect`, `declineHeld`) as the turn that held it ended, for
- * any reason, for a hold core couldn't keep, and for one no turn waits on.
+ * any reason, for a hold core couldn't keep, for one no turn waits on, and
+ * for one it won't carry out (`refused`, which its event then names).
  * Core's own decline, its event naming the system, so it needs nothing of
  * the person but their ID: one who left is declined for all the same. One
  * gone already was decided, with its event (its person pressed its card,
@@ -1023,7 +1024,7 @@ export const declineUnwaited = async (
   if (!parsed.success) {
     throw connectErrors.create("connect.invalid");
   }
-  const { userId, id } = parsed.data;
+  const { userId, id, refused } = parsed.data;
   const row = await drizzle(env.DB)
     .select()
     .from(pendingActions)
@@ -1060,7 +1061,7 @@ export const declineUnwaited = async (
       actor: core,
       action: "connection.action.declined",
       target,
-      detail: detailOf(row),
+      detail: { ...detailOf(row), ...refused },
     },
     "declined"
   );
@@ -1724,11 +1725,11 @@ export const refuseConfirmation = async (
   if (!parsed.success) {
     throw connectErrors.create("connect.invalid");
   }
-  const { person, id, reason } = parsed.data;
+  const { person, id, reason, via } = parsed.data;
   const row = await drizzle(env.DB)
     .select()
     .from(pendingActions)
     .where(eq(pendingActions.id, id))
     .get();
-  await auditRefusedDecision(env, person, "confirm", id, reason, row);
+  await auditRefusedDecision(env, person, "confirm", id, reason, row, via);
 };

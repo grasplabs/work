@@ -1,3 +1,4 @@
+import { agentErrors } from "@grasp-os/shared/agent";
 import { actorOf } from "@grasp-os/shared/audit";
 import { chatPlatformSchema } from "@grasp-os/shared/chat";
 import {
@@ -50,12 +51,19 @@ import {
 // the apps listed here are only those he can act in.
 //
 // The chat door asks `stephenFor` on every message, before it reads it,
-// so a change holds from the next message on. Admins change it, and every
-// change is audited; one that changes nothing records nothing. The ways
-// it can fail, which the tests start from: a place or an app reaching
-// more people than Stephen or the class; someone outside the audience
-// reaching him; a change left unaudited or made by someone who isn't the
-// company's admin.
+// so a change of who reaches him holds from the next message on. Whether
+// he acts is asked again where each change begins (`requireActs`), never
+// carried there from the door, so that one holds at once: in the middle of
+// a turn, and for a card that already waits. What he remembers of what a
+// person tells him (agent-remember.ts) goes on where he only answers: it
+// is that person's alone, shown to them and theirs to undo.
+//
+// Admins change these settings, and every change is audited; one that
+// changes nothing records nothing. The ways it can fail, which the tests
+// start from: a place or an app reaching more people than Stephen or the
+// class; someone outside the audience reaching him; a change made, held or
+// offered from a place where he only answers; a change left unaudited or
+// made by someone who isn't the company's admin.
 
 /** The one row Stephen as a whole has. */
 const stephenId = "stephen";
@@ -271,7 +279,8 @@ export const setStephenPlace = async (
 
 /**
  * What Stephen does for `userId` in `place`, as Settings › Stephen has it
- * now: for the chat door to ask on every message, before it reads it. He
+ * now: for the chat door to ask on every message, before it reads it, and
+ * for `requireActs`. He
  * reaches them only while he is on, they are in his audience and in the
  * place's; he acts for them only where the place lets him.
  */
@@ -297,3 +306,34 @@ export const stephenFor = async (
       (await takesIn(env, placeAudience, userId)));
   return { reaches, acts: reaches && (row?.acts ?? defaultPlace.acts) };
 };
+
+/**
+ * Refuses (`agent.answers_only`) a change for `userId` from `place`, a
+ * chat app, unless Stephen does things for them there now.
+ * Asked as each change begins and again as it is confirmed. Refused too when
+ * `place` is missing or can't be a chat app's name; one no admin changed
+ * lets him act (`defaultPlace`).
+ */
+export const requireActs = async (
+  env: Env,
+  userId: string,
+  place: string | undefined
+): Promise<void> => {
+  const known = chatPlatformSchema.safeParse(place);
+  const { acts } = known.success
+    ? await stephenFor(env, userId, known.data)
+    : { acts: false };
+  if (!acts) {
+    throw agentErrors.create("agent.answers_only");
+  }
+};
+
+/**
+ * Whether Stephen is on, `place` lets him do things and neither is set to
+ * nobody, as a statement runs: for one that admits a change after
+ * `requireActs` let it through. Whether the person is in the teams he is
+ * narrowed to, only `requireActs` checks.
+ */
+export const actsAsItRuns = (place: string) =>
+  sql`NOT EXISTS (SELECT 1 FROM ${stephenReach} WHERE ${stephenReach.id} = ${stephenId} AND (${stephenReach.on} = 0 OR ${stephenReach.who} = 'nobody'))
+    AND NOT EXISTS (SELECT 1 FROM ${stephenPlaces} WHERE ${stephenPlaces.place} = ${place} AND (${stephenPlaces.acts} = 0 OR ${stephenPlaces.who} = 'nobody'))`;

@@ -22,6 +22,7 @@ import type {
   HeldOutcome,
   PendingReference,
   ToolClass,
+  UnwaitedRequest,
 } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
@@ -43,6 +44,7 @@ import {
   chatAuthority,
   chatContext,
   connectionRead,
+  fromChatApp,
   endedBy,
   noteOutsideText,
   recordSources,
@@ -77,6 +79,7 @@ import type { OutsideTextNote } from "./outside-text.ts";
 import { grantedPermissions } from "./permissions.ts";
 import { markPrivateRead } from "./private-reads.ts";
 import { mailboxesFor } from "./shared-mailboxes.ts";
+import { requireActs } from "./stephen-reach.ts";
 import { classOf, readsOnly, toolKey, toolsClassedOn } from "./tool-classes.ts";
 import { declarationOf, searchTools } from "./tool-search.ts";
 import type {
@@ -613,10 +616,6 @@ export const heldWritesEnd = async (
 ): Promise<number | undefined> =>
   via === undefined || via === "web" ? undefined : await endOfCompanyDay(env);
 
-/** Whether the chat came through a chat platform, not Grasp's own app. */
-const fromChatApp = (scope: AgentScope): boolean =>
-  scope.via !== undefined && scope.via !== "web";
-
 /**
  * The addresses the chat's person sends from through `connectionId`: its
  * account's, when it is their own personal connection, and the shared
@@ -638,11 +637,16 @@ const sendersOf = async (
     .map((address) => address.toLowerCase());
 };
 
+/** Whether a tool of `shape` only reads: not one that costs money, which connect holds as a write. */
+const onlyReads = ({ readOnly, paid }: ActionShape): boolean =>
+  readOnly && paid !== true;
+
 /**
  * In a chat that came through a chat platform: what connect goes by for
  * `action` (`ActionShape`), after refusing a write, or a read that costs
- * money, which connect holds as one, the chat's person didn't give the
- * values of (channels/stephen-rules.ts) before connect holds it. `undefined` in Grasp's own app, where the person sees the
+ * money, which connect holds as one, where Stephen only answers
+ * (stephen-reach.ts `requireActs`), and then one the chat's person didn't
+ * give the values of (channels/stephen-rules.ts), before connect holds it. `undefined` in Grasp's own app, where the person sees the
  * whole call in Grasp before confirming it.
  */
 const checkedForChatApp = async (
@@ -659,9 +663,11 @@ const checkedForChatApp = async (
     connectionId: grant.connection.connectionId,
     action: permissionActionSchema.parse(action),
   });
-  if (shape.readOnly && shape.paid !== true) {
+  if (onlyReads(shape)) {
     return shape;
   }
+  // Before anything is asked of the person for a change he won't make here.
+  await requireActs(env, scope.personId, scope.via);
   const refusal = await channelConversation(env, scope).heldWriteRefusal(
     scope.personId,
     input,
@@ -884,14 +890,20 @@ export const heldReadOf = async (
  * out). Through `declineUnwaited`, never `declineAction`: one its person
  * decided meanwhile stays as they decided it, and connect records no
  * refusal nobody received. By their ID alone, so one no longer a member
- * is declined for too. Throws when connect can't be reached.
+ * is declined for too. `refused`: why, and in which chat app, when core
+ * won't carry it out. Throws when connect can't be reached.
  */
 export const declineInConnect = async (
   env: Env,
   personId: string,
-  id: string
+  id: string,
+  refused?: UnwaitedRequest["refused"]
 ): Promise<boolean> =>
-  await env.CONNECT.declineUnwaited({ userId: personId, id });
+  await env.CONNECT.declineUnwaited({
+    userId: personId,
+    id,
+    ...(refused === undefined ? {} : { refused }),
+  });
 
 /**
  * Declines in connect each held call of `ids` still waiting for
@@ -1314,6 +1326,8 @@ export class ConnectionsApi extends RunApi {
       grant.connection.connectionId,
       request.action
     );
+    // What only reads goes on where Stephen only answers.
+    const reads = shape !== undefined && onlyReads(shape);
     let sources: string[];
     try {
       // Admitted as it goes to connect, not only as the call began; a
@@ -1322,6 +1336,7 @@ export class ConnectionsApi extends RunApi {
       // pinned to a call they could not have influenced.
       sources = await admitEffect(this.env, scope, {
         method: "connections.call",
+        reads,
       });
     } catch (error) {
       throw forSandbox(error);
@@ -1364,12 +1379,19 @@ export class ConnectionsApi extends RunApi {
       const { id } = result.pending;
       let kept: "open" | "waits" | "ended" | "revoked" | undefined;
       try {
+        // Held though its tool only reads (a visit to a web address the
+        // person didn't type): admitted as the change it now waits to be.
+        if (reads) {
+          await admitEffect(this.env, scope, { method: "connections.call" });
+        }
         kept = await conversation(this.env, scope).keepHeld(
           scope.personId,
           scope.runId,
           id,
           sources
         );
+      } catch (error) {
+        throw forSandbox(error);
       } finally {
         if (kept !== "open") {
           await declineHeld(this.env, scope.personId, [id]);

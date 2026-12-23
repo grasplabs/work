@@ -488,10 +488,12 @@ export interface PostedAnswer {
 /**
  * What follows the answers a conversation posted, each once and best
  * effort: where the platform took them (`reached`), when one answered,
- * its offers and, in a direct message, the offer to connect their own
+ * its offers, that he only answers there when that refused something, and,
+ * in a direct message, the offer to connect their own
  * Microsoft 365, and how they ended counted. Then each question's request
  * settled with what its turn's code did (`calls`): heard, and, when it
- * was answered, sorted first.
+ * was answered, sorted first. `answersOnly`: whether a change was declined
+ * already as he only answers there.
  */
 export const afterAnswers = async (
   env: Env,
@@ -504,6 +506,7 @@ export const afterAnswers = async (
     locale,
     answers,
     calls,
+    answersOnly: declined,
     reached,
   }: {
     platform: ChatChannel;
@@ -513,6 +516,7 @@ export const afterAnswers = async (
     locale: ChannelLocale;
     answers: readonly PostedAnswer[];
     calls: readonly ToolCall[];
+    answersOnly: boolean;
     reached: boolean;
   }
 ): Promise<void> => {
@@ -522,14 +526,31 @@ export const afterAnswers = async (
   const [first] = answered;
   const lined = answers.find(({ line }) => line !== undefined)?.line;
   if (reached && first !== undefined) {
+    let answersOnly =
+      declined || calls.some(({ reason }) => reason === "agent.answers_only");
     await quietly("offers", async () => {
-      await postOffers(
-        env,
-        thread,
-        { chat, requestId: first.request, platform },
-        locale
-      );
+      try {
+        await postOffers(
+          env,
+          thread,
+          { chat, userId, requestId: first.request, platform },
+          locale
+        );
+      } catch (error) {
+        if (agentErrors.codeOf(error) !== "agent.answers_only") {
+          throw error;
+        }
+        answersOnly = true;
+      }
     });
+    // What they asked to have done, refused as he only answers here
+    // (stephen-reach.ts `requireActs`): said in his own words, not left to
+    // the model.
+    if (answersOnly) {
+      await quietly("answers_only", async () => {
+        await thread.post(say("answersOnly", locale));
+      });
+    }
     const asked = answered.at(-1);
     if (direct && asked !== undefined) {
       await quietly("connect_own", async () => {
