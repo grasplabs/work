@@ -24,7 +24,11 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { memberNames, useMembers } from "../drafts/sharing.tsx";
+import {
+  memberNames,
+  membersKnown,
+  useMembersRead,
+} from "../drafts/sharing.tsx";
 import { workflowSearchOf } from "./page-search.ts";
 import { WorkflowSettings } from "./workflow-settings.tsx";
 import type { WorkflowRead } from "./workflow-settings.tsx";
@@ -147,7 +151,9 @@ const SettingsAt = ({ read }: { read: WorkflowRead }) => {
     select: (state) => workflowSearchOf(state.location.search),
   });
   const [shares, setShares] = useState(0);
-  const members = useMembers({ kind: "workflow", id: "workflow-1" }, shares);
+  const members = membersKnown(
+    useMembersRead({ kind: "workflow", id: "workflow-1" }, shares)
+  );
   if (search.view !== "settings") {
     return null;
   }

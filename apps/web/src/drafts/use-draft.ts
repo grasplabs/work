@@ -6,6 +6,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { follow } from "../chat/follow-chat.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { loadFromCore } from "../load-from-core.tsx";
+import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 
 // The draft of an App or a workflow, shared by everyone who builds it
@@ -68,6 +69,9 @@ const followDraft = (
     { onDropped }
   );
 
+/** Why a read of a draft came back without it. */
+export type DraftUnread = Exclude<Loaded<DraftRead>, { state: "ready" }>;
+
 /** Reads one subject's draft, as `draftReader` makes it. */
 interface DraftReader {
   /** Reads it now, or once more after the read on its way. */
@@ -92,6 +96,8 @@ const draftReader = (
   subject: Subject,
   onRead: (draft: DraftRead) => void,
   onAhead: (revision?: number) => void,
+  /** Why there is no draft yet, each time a read fails before any came; nothing as it is read again. */
+  onUnread: (unread?: DraftUnread) => void,
   /** The read the page loaded with, if any: what it has from the start. */
   loaded: DraftRead | undefined
 ): DraftReader => {
@@ -109,6 +115,9 @@ const draftReader = (
     }
     reading = true;
     again = false;
+    if (have < 0) {
+      onUnread();
+    }
     const toldBefore = tellings;
     void (async () => {
       const found = await loadFromCore(
@@ -127,6 +136,8 @@ const draftReader = (
           ahead = undefined;
           onAhead();
         }
+      } else if (have < 0) {
+        onUnread(found);
       }
       // Once more only for what came while it was on its way.
       if (again) {
@@ -164,6 +175,21 @@ const isOf = (
   kind: string | undefined,
   id: string | undefined
 ): boolean => held !== undefined && held.kind === kind && held.id === id;
+
+/** Why the draft of subject `kind` `id` couldn't be read, as the page last heard of one. */
+interface Unread {
+  kind: string;
+  id: string;
+  why: DraftUnread;
+}
+
+/** What `unread` says of subject `kind` `id`; nothing of another. */
+const whyOf = (
+  unread: Unread | undefined,
+  kind: string | undefined,
+  id: string | undefined
+): DraftUnread | undefined =>
+  isOf(unread, kind, id) ? unread?.why : undefined;
 
 /** Of a read and a loaded one, the newer: the read where they are even. */
 const newer = (
@@ -209,7 +235,9 @@ interface Built {
  * heard of it (`told`): that revision, with the newest build of its
  * preview core pushed to a page that hosts the preview's frame
  * (`builds`); each undefined until the first lands, and for no subject
- * (`undefined`: one the person doesn't build), which reads nothing.
+ * (`undefined`: one the person doesn't build), which reads nothing. While
+ * there is no draft as it couldn't be read, `unread` says why, until
+ * `reread`, or a telling of the watch, reads it.
  */
 export const useDraft = (
   subject: Subject | undefined,
@@ -218,14 +246,18 @@ export const useDraft = (
   { builds = false, seed }: { builds?: boolean; seed?: DraftRead } = {}
 ): {
   draft: DraftRead | undefined;
+  unread: DraftUnread | undefined;
   revision: number | undefined;
   told: DraftHeard | undefined;
   reread: () => void;
+  /** Takes the revision a save of the page's own made, as the watch would tell it: read once, whichever says it first. */
+  wrote: (revision: number) => void;
 } => {
   const core = useCore();
   const kind = subject?.kind;
   const id = subject?.id;
   const [read, setRead] = useState<DraftRead>();
+  const [unread, setUnread] = useState<Unread>();
   const [told, setTold] = useState<Revision>();
   const [built, setBuilt] = useState<Built>();
   const reader = useRef<DraftReader | null>(null);
@@ -245,6 +277,9 @@ export const useDraft = (
       setRead,
       (revision) => {
         setTold(revision === undefined ? undefined : { kind, id, revision });
+      },
+      (why) => {
+        setUnread(why === undefined ? undefined : { kind, id, why });
       },
       loaded
     );
@@ -303,10 +338,14 @@ export const useDraft = (
   );
   return {
     draft,
+    unread: draft === undefined ? whyOf(unread, kind, id) : undefined,
     revision,
     told: heardOf,
     reread: () => {
       reader.current?.read();
+    },
+    wrote: (made) => {
+      reader.current?.told(made);
     },
   };
 };

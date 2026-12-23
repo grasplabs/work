@@ -147,10 +147,10 @@ const publish = async (
   page: Page,
   core: ReturnType<typeof coreAnswers>
 ): Promise<void> => {
-  const live = toastSaying(page, / is live/u);
+  const published = toastSaying(page, / is published/u);
   // An earlier publish's toast gone first (it shows for a few seconds):
   // the one after this publish is then its own.
-  await expect(live).toHaveCount(0, pageRead);
+  await expect(published).toHaveCount(0, pageRead);
   await publishIn(page).click();
   const dialog = page.getByRole("dialog", { name: /^Publish /u });
   await core.answerTo(["drafts", "publish"], async () => {
@@ -160,11 +160,11 @@ const publish = async (
       .click();
   });
   // Then it closes, and the page reads its data again before it
-  // says it is live.
+  // confirms publication.
   await expect(dialog).toHaveCount(0, pageRead);
-  await expect(live).toBeVisible(pageRead);
+  await expect(published).toBeVisible(pageRead);
   // Nothing but a publish changes what is live: no Undo.
-  await expect(live.getByRole("button", { name: "Undo" })).toHaveCount(0);
+  await expect(published.getByRole("button", { name: "Undo" })).toHaveCount(0);
 };
 
 /** A workflow's version as History names it, `YY.MM.N`. */

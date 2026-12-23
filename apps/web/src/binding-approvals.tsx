@@ -2,6 +2,7 @@ import { decisionDecidersMax } from "@grasp-os/shared/binding-approvals";
 import type {
   BindingSubject,
   BindingTarget,
+  DecisionAsks,
   PendingBindings,
 } from "@grasp-os/shared/binding-approvals";
 import type {
@@ -11,6 +12,11 @@ import type {
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@grasp-os/ui/components/collapsible";
+import {
   Item,
   ItemContent,
   ItemDescription,
@@ -18,6 +24,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
+import { KeyValueList } from "@grasp-os/ui/components/key-value";
 import { Link } from "@grasp-os/ui/components/link";
 import {
   Select,
@@ -26,6 +33,7 @@ import {
   SelectValue,
 } from "@grasp-os/ui/components/select";
 import { Text } from "@grasp-os/ui/components/text";
+import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { i18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
@@ -40,6 +48,12 @@ import {
   parseConnectorContract,
 } from "./apps/binding-connect.ts";
 import { ProviderMark } from "./connections/provider-mark.tsx";
+import {
+  AsksNamed,
+  AsksNotes,
+  pickedOf,
+  useAskedNames,
+} from "./decision-asks.tsx";
 import { ErrorText } from "./error-text.tsx";
 import { formatList } from "./format.ts";
 import { roleLabel } from "./labels.ts";
@@ -105,16 +119,20 @@ type CatalogEntry = OfferedCatalog["entries"][number];
 type Offered = PendingBinding["offered"][number];
 
 /** The names of people and teams, by ID, where they are known. */
-interface KnownNames {
+export interface KnownNames {
   people: ReadonlyMap<string, string>;
   teams: ReadonlyMap<string, string>;
 }
+
+/** Nobody picked yet. */
+const nobody: readonly PickedSubject[] = [];
 
 const noNames: KnownNames = { people: new Map(), teams: new Map() };
 
 /**
  * A decision's decider (`person:`, `team:` or `role:` and an ID), in
- * words: a person told apart from another decider of the same name.
+ * words: a person told apart from another decider of the same name; never
+ * an ID, which says nothing to anyone.
  */
 const deciderWords = (
   decider: string,
@@ -124,12 +142,31 @@ const deciderWords = (
   const [type, id = ""] = decider.split(":");
   if (type === "person") {
     const name = known.people.get(id);
-    return name === undefined ? id : apart.named({ id, name });
+    return name === undefined
+      ? i18n._(msg`Someone whose name isn't shown here`)
+      : apart.named({ id, name });
   }
   if (type === "team") {
-    return known.teams.get(id) ?? id;
+    return (
+      known.teams.get(id) ?? i18n._(msg`A team whose name isn't shown here`)
+    );
   }
   return roleLabel(id);
+};
+
+/** Each of `deciders` in words, in their order, by the names `known` holds. */
+export const deciderNames = (
+  deciders: readonly string[],
+  known: KnownNames
+): string[] => {
+  const apart = peopleApart(
+    deciders.flatMap((decider) => {
+      const [type, id = ""] = decider.split(":");
+      const name = type === "person" ? known.people.get(id) : undefined;
+      return name === undefined ? [] : [{ id, name }];
+    })
+  );
+  return deciders.map((decider) => deciderWords(decider, known, apart));
 };
 
 /**
@@ -153,16 +190,7 @@ export const targetWords = (
       return target.contract;
     }
     case "decision": {
-      const apart = peopleApart(
-        target.deciders.flatMap((decider) => {
-          const [type, id = ""] = decider.split(":");
-          const name = type === "person" ? known.people.get(id) : undefined;
-          return name === undefined ? [] : [{ id, name }];
-        })
-      );
-      const deciders = formatList(
-        target.deciders.map((decider) => deciderWords(decider, known, apart))
-      );
+      const deciders = formatList(deciderNames(target.deciders, known));
       return i18n._(msg`Answered by ${deciders}`);
     }
     case "brain": {
@@ -197,11 +225,14 @@ type Approve = (alias: string, target: BindingTarget) => Promise<void>;
 /** The choice of a target core offers, and Approve. */
 const OfferedChoice = ({
   alias,
+  called,
   offered,
   busy,
   onApprove,
 }: {
   alias: string;
+  /** What the page calls it, in its controls' names. */
+  called: string;
   offered: [Offered, ...Offered[]];
   busy: boolean;
   onApprove: Approve;
@@ -227,14 +258,17 @@ const OfferedChoice = ({
           }}
           value={String(chosen)}
         >
-          <SelectTrigger aria-label={t`What ${alias} reaches`} size="sm">
+          <SelectTrigger
+            aria-label={t`What ${{ alias: called }} reaches`}
+            size="sm"
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent />
         </Select>
       )}
       <Button
-        aria-label={t`Approve ${alias}`}
+        aria-label={t`Approve permission for ${{ alias: called }}`}
         disabled={busy}
         onClick={() => {
           void onApprove(alias, choice.target);
@@ -248,21 +282,53 @@ const OfferedChoice = ({
   );
 };
 
-/** Who answers a decision, picked from the organization's people, teams and roles, and Approve. */
-const DecidersChoice = ({
+/**
+ * Who answers a decision, picked from the organization's people, teams and
+ * roles, and Approve. With `asks`, whom the workflow asks, added in one
+ * press; leaving someone out stays the admin's to choose, and says what
+ * comes of it.
+ */
+export const DecidersChoice = ({
   alias,
+  called,
+  asks,
+  chosen = nobody,
   busy,
   onApprove,
 }: {
   alias: string;
+  /** What the page calls it, in its controls' names. */
+  called: string;
+  asks?: DecisionAsks | undefined;
+  /** Who answers as it opens: those approved already. */
+  chosen?: readonly PickedSubject[];
   busy: boolean;
   onApprove: Approve;
 }) => {
   const { t } = useLingui();
+  const nameOf = useAskedNames(asks);
   const { busy: reading, failure, run } = useCoreAction();
   const [candidates, setCandidates] = useState<PeopleAndTeams | null>(null);
-  const [deciders, setDeciders] = useState<PickedSubject[]>([]);
+  const [deciders, setDeciders] = useState(chosen);
   const holding = new Set(deciders.map((each) => subjectKey(each)));
+  const room = decisionDecidersMax - deciders.length;
+  // Core says whom those approved cover: true only while all of them stay.
+  const kept = chosen.every((each) => holding.has(subjectKey(each)));
+  // Approving the same again would only stop the runs that wait under it.
+  const same = chosen.length > 0 && kept && deciders.length === chosen.length;
+  const left = (asks?.asked ?? []).flatMap(({ decider, state }) =>
+    holding.has(decider) || state === "gone" || (state === "covered" && kept)
+      ? []
+      : [decider]
+  );
+  // Surely left out: a team or role answers only by its own name, while a
+  // person may be in a team or role picked.
+  const out = left.filter(
+    (decider) =>
+      !decider.startsWith("person:") ||
+      deciders.every(({ type }) => type === "person")
+  );
+  const names = formatList(out.map(nameOf));
   const readCandidates = async (): Promise<void> => {
     if (candidates !== null) {
       return;
@@ -274,7 +340,16 @@ const DecidersChoice = ({
   };
   return (
     <div {...stylex.props(styles.deciders)}>
-      <ul aria-label={t`Who answers ${alias}`} {...stylex.props(styles.tags)}>
+      {asks === undefined ? null : (
+        <>
+          <AsksNamed asks={asks} />
+          <AsksNotes asks={asks} />
+        </>
+      )}
+      <ul
+        aria-label={t`Who answers ${{ alias: called }}`}
+        {...stylex.props(styles.tags)}
+      >
         {deciders.map((decider) => {
           const { name } = decider;
           return (
@@ -296,9 +371,28 @@ const DecidersChoice = ({
         })}
       </ul>
       <div {...stylex.props(styles.choice)}>
+        {/* Everyone, or not offered: whoever fits is picked by hand. */}
+        {left.length === 0 || left.length > room ? null : (
+          <Button
+            disabled={busy}
+            onClick={() => {
+              setDeciders([
+                ...deciders,
+                ...left.map((decider) =>
+                  pickedOf(decider, () => nameOf(decider))
+                ),
+              ]);
+            }}
+            size="sm"
+            variant="outline"
+          >
+            <Icon icon={PlusIcon} />
+            {t`Add everyone it asks`}
+          </Button>
+        )}
         <PeopleTeamsPicker
           candidates={candidates}
-          disabled={busy || reading || deciders.length >= decisionDecidersMax}
+          disabled={busy || reading || room <= 0}
           holding={holding}
           label={t`Add who answers`}
           onOpen={() => {
@@ -309,8 +403,8 @@ const DecidersChoice = ({
           }}
         />
         <Button
-          aria-label={t`Approve ${alias}`}
-          disabled={busy || deciders.length === 0}
+          aria-label={t`Approve permission for ${{ alias: called }}`}
+          disabled={busy || deciders.length === 0 || same}
           onClick={() => {
             void onApprove(alias, {
               kind: "decision",
@@ -323,6 +417,11 @@ const DecidersChoice = ({
           {t`Approve`}
         </Button>
       </div>
+      {deciders.length === 0 || out.length === 0 ? null : (
+        <Text color="muted" size="sm">
+          {t`Not included: ${names}. Runs stop when they ask someone who isn't included.`}
+        </Text>
+      )}
       <ErrorText>{failure}</ErrorText>
     </div>
   );
@@ -362,6 +461,7 @@ const SubjectPage = ({ subject }: { subject: BindingSubject }) => {
 const BindingChoice = ({
   subject,
   binding,
+  called,
   busy,
   onApprove,
   elsewhere,
@@ -369,6 +469,7 @@ const BindingChoice = ({
 }: {
   subject: BindingSubject;
   binding: PendingBinding;
+  called: string;
   busy: boolean;
   onApprove: Approve;
   elsewhere: boolean;
@@ -378,7 +479,15 @@ const BindingChoice = ({
   const { alias, kind, offered } = binding;
   const [first, ...rest] = offered;
   if (kind === "decision") {
-    return <DecidersChoice alias={alias} busy={busy} onApprove={onApprove} />;
+    return (
+      <DecidersChoice
+        alias={alias}
+        asks={binding.asks}
+        busy={busy}
+        called={called}
+        onApprove={onApprove}
+      />
+    );
   }
   // The kind offered its targets on the subject's own page alone.
   const slow = kind === "connector";
@@ -402,6 +511,7 @@ const BindingChoice = ({
     <OfferedChoice
       alias={alias}
       busy={busy}
+      called={called}
       offered={[first, ...rest]}
       onApprove={onApprove}
     />
@@ -411,12 +521,15 @@ const BindingChoice = ({
 /**
  * One binding of a version: its alias and kind, with its contract where
  * the reader may see it, above `children`. Connector contracts display their
- * provider logo and friendly name beside the alias.
+ * provider logo and friendly name beside the alias. With `purpose`, what it
+ * is for stands in their place, and its alias, kind and contract under its
+ * details.
  */
 export const BindingFrame = ({
   alias,
   kind,
   contractId,
+  purpose,
   catalog,
   connections,
   children,
@@ -424,6 +537,8 @@ export const BindingFrame = ({
   alias: string;
   kind: string;
   contractId: string;
+  /** What it is for, in words. */
+  purpose?: string | undefined;
   catalog?: readonly CatalogEntry[] | null | undefined;
   connections?: readonly ListedConnection[] | undefined;
   children: ReactNode;
@@ -433,6 +548,7 @@ export const BindingFrame = ({
     kind === "connector" ? parseConnectorContract(contractId) : null;
   const display =
     parsed === null ? null : connectorDisplay(parsed, catalog, connections);
+  const declared = t`${kind}: ${contractId}`;
   return (
     <Item size="sm" variant="outline">
       {parsed !== null && display !== null ? (
@@ -447,22 +563,51 @@ export const BindingFrame = ({
       ) : null}
       <ItemContent>
         <div {...stylex.props(styles.frame)}>
-          <ItemTitle>
-            {display === null ? (
-              <code>{alias}</code>
-            ) : (
-              <span {...stylex.props(styles.titleRow)}>
-                <span>{display.label}</span>
-                <Badge variant="secondary">
+          {purpose === undefined ? (
+            <>
+              <ItemTitle>
+                {display === null ? (
                   <code>{alias}</code>
-                </Badge>
-              </span>
-            )}
-          </ItemTitle>
-          <ItemDescription>
-            {display === null ? t`${kind}: ${contractId}` : contractId}
-          </ItemDescription>
+                ) : (
+                  <span {...stylex.props(styles.titleRow)}>
+                    <span>{display.label}</span>
+                    <Badge variant="secondary">
+                      <code>{alias}</code>
+                    </Badge>
+                  </span>
+                )}
+              </ItemTitle>
+              <ItemDescription>
+                {display === null ? declared : contractId}
+              </ItemDescription>
+            </>
+          ) : (
+            <ItemTitle>{purpose}</ItemTitle>
+          )}
           {children}
+          {purpose === undefined ? null : (
+            <Collapsible fitContent variant="plain">
+              <CollapsibleTrigger>{t`Technical details`}</CollapsibleTrigger>
+              <CollapsibleContent>
+                <KeyValueList
+                  items={[
+                    {
+                      id: "alias",
+                      label: t`Name in the workflow`,
+                      value: alias,
+                      mono: true,
+                    },
+                    {
+                      id: "contract",
+                      label: t`Contract`,
+                      value: declared,
+                      mono: true,
+                    },
+                  ]}
+                />
+              </CollapsibleContent>
+            </Collapsible>
+          )}
         </div>
       </ItemContent>
     </Item>
@@ -472,13 +617,15 @@ export const BindingFrame = ({
 /**
  * The bindings of one version of `pending`'s subject that wait, each
  * approved through `onApprove`; `elsewhere` where the subject's own page
- * approves those offered nothing here (the inbox).
+ * approves those offered nothing here (the inbox). With `purposes`, each by
+ * what it is for (workflows/binding-purposes.ts).
  */
 export const PendingBindingList = ({
   pending: { subject, bindings },
   busy,
   onApprove,
   elsewhere = false,
+  purposes,
   catalog,
   connections,
   renderEmpty,
@@ -487,6 +634,10 @@ export const PendingBindingList = ({
   busy: boolean;
   onApprove: Approve;
   elsewhere?: boolean;
+  /** What each is for, and what its controls call it. */
+  purposes?:
+    | ((binding: PendingBinding) => { title: string; called: string })
+    | undefined;
   catalog?: readonly CatalogEntry[] | null | undefined;
   connections?: readonly ListedConnection[] | undefined;
   /** Custom fallback when a binding has no offered target yet (e.g. 1-click grant & connect). */
@@ -494,7 +645,9 @@ export const PendingBindingList = ({
 }) => {
   const { t } = useLingui();
   return (
-    <ItemGroup aria-label={t`Its bindings`}>
+    <ItemGroup
+      aria-label={purposes === undefined ? t`Its bindings` : t`Permissions`}
+    >
       {bindings.map((binding) => (
         <BindingFrame
           alias={binding.alias}
@@ -503,10 +656,12 @@ export const PendingBindingList = ({
           contractId={binding.contractId}
           key={binding.alias}
           kind={binding.kind}
+          purpose={purposes?.(binding).title}
         >
           <BindingChoice
             binding={binding}
             busy={busy}
+            called={purposes?.(binding).called ?? binding.alias}
             elsewhere={elsewhere}
             onApprove={onApprove}
             renderEmpty={renderEmpty}

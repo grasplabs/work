@@ -65,12 +65,10 @@ const draft: DraftRead = {
 const shown = async (
   label: string | null,
   {
-    alone = true,
     draftBlocked = false,
     identity = ada,
     members = [],
   }: {
-    alone?: boolean;
     draftBlocked?: boolean;
     identity?: Identity;
     members?: SubjectMember[];
@@ -120,10 +118,9 @@ const shown = async (
     path: "/",
     component: () => (
       <ShareWithTeam
-        alone={alone}
         draft={draft}
         draftBlocked={draftBlocked}
-        members={members}
+        members={{ state: "ready", data: members }}
         running={false}
         shared={{
           subject: { kind: "workflow", id: "workflow-1" },
@@ -229,7 +226,7 @@ describe("Publish on a workflow's page", () => {
     const title = document.querySelector(
       '[data-slot="dialog-content"] h2'
     )?.textContent;
-    await press("Only the owner");
+    await press("Not shared");
     const told = document
       .querySelector('[role="alertdialog"]')
       ?.textContent.includes(
@@ -251,7 +248,7 @@ describe("Publish on a workflow's page", () => {
   });
 
   it("renders Share and Publish as text-only buttons on wide bars while keeping the narrow icon button", async () => {
-    await shown("26.12.3", { alone: false });
+    await shown("26.12.3");
 
     const buttons = [...document.querySelectorAll("button")];
     const share = buttons.find((each) => each.textContent.trim() === "Share");
@@ -284,7 +281,7 @@ describe("Publish on a workflow's page", () => {
   });
 
   it("keeps wide Publish quiet and text-only while keeping the narrow icon when publishing is blocked", async () => {
-    await shown("26.12.3", { alone: false, draftBlocked: true });
+    await shown("26.12.3", { draftBlocked: true });
 
     const buttons = [...document.querySelectorAll("button")];
     const publishWide = buttons.find(

@@ -63,9 +63,9 @@ const tally: WorkflowSummary = {
   owner: { userId: "me", name: "Ada" },
   lastRun: null,
   waiting: 0,
-  unapproved: 0,
   failed: 0,
   handled: 0,
+  unapproved: 0,
 };
 
 /** `goals` with `record` taken, as the brain reads a goal's records. */

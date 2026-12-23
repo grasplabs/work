@@ -4,7 +4,6 @@ import type { ChatWork } from "@grasp-os/shared/chat";
 import type { Draft, DraftRead } from "@grasp-os/shared/drafts";
 import type { PreviewStartReason } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
-import type { SubjectMember } from "@grasp-os/shared/subject-members";
 import {
   Alert,
   AlertAction,
@@ -63,13 +62,14 @@ import {
   UnpublishedChanges,
 } from "../drafts/share-with-team.tsx";
 import { useMembersRead } from "../drafts/sharing.tsx";
+import type { MembersRead } from "../drafts/sharing.tsx";
 import { hasChanges, useDraft } from "../drafts/use-draft.ts";
-import type { DraftHeard } from "../drafts/use-draft.ts";
+import type { DraftHeard, DraftUnread } from "../drafts/use-draft.ts";
 import type { LinkedCrumb } from "../frame/crumb.tsx";
 import { ItemBar } from "../frame/item-shell.tsx";
 import { LoadingLines } from "../frame/page-states.tsx";
 import { SettingUpBar } from "../frame/setting-up.tsx";
-import type { Loaded } from "../load-from-core.tsx";
+import { StudioShell } from "../frame/studio-frame.tsx";
 import { appHref, isSubPath, pageHref } from "../pages/app-address.ts";
 import type { FrameHelp } from "../pages/call-failed.tsx";
 import { takeCardPicture } from "../pages/card-picture.ts";
@@ -103,7 +103,6 @@ import type {
   PreviewWidth,
 } from "./preview-controls.tsx";
 import type { AppSettingsSection } from "./settings-sections.ts";
-import { StudioShell } from "./studio-frame.tsx";
 import { StudioViews } from "./studio-views.tsx";
 import {
   TestDataEmptied,
@@ -355,6 +354,7 @@ const WorkspaceBar = ({
   back,
   view,
   draft,
+  unread,
   members,
   running = false,
   settingUp = false,
@@ -377,8 +377,10 @@ const WorkspaceBar = ({
   repair?: FrameRepair | undefined;
   /** The App's changes, as read last; none while they are read, or archived. */
   draft: DraftRead | undefined;
-  /** Whom it is shared with; none while they are read. */
-  members: readonly SubjectMember[] | undefined;
+  /** Why there are none, where they couldn't be read. */
+  unread?: DraftUnread | undefined;
+  /** Whom it is shared with, as read last. */
+  members: MembersRead;
   /** Whether the chat's agent is at work on it, or checking it. */
   running?: boolean;
   /** Whether Grasp sets up a new App still (`useSettingUp`): its name alone, and Share off. */
@@ -402,7 +404,8 @@ const WorkspaceBar = ({
             <ShareWithTeam
               app={app}
               draft={draft}
-              members={members ?? []}
+              unread={unread}
+              members={members}
               running={running}
               shared={{
                 subject: { kind: "app", id: app.id },
@@ -690,8 +693,7 @@ const MadeTip = ({ app }: { app: string }) => {
       <AlertTitle>{t`This is your new App.`}</AlertTitle>
       <AlertDescription>
         <Trans>
-          Only you see it. Tell Grasp in the chat what to change, then share it
-          with your team.
+          Tell Grasp in the chat what to change, then share it with your team.
         </Trans>
       </AlertDescription>
     </Alert>
@@ -1188,7 +1190,7 @@ const useChangesLine = ({
 }: {
   app: App;
   draft: Draft | undefined;
-  members: Loaded<SubjectMember[]> | undefined;
+  members: MembersRead;
   mine: boolean;
 }): { changesLine: boolean; previewed: Draft | undefined } => {
   const waits =
@@ -1455,7 +1457,7 @@ const Building = ({
   );
   // Its preview's frame stays in the page whatever view shows: it takes
   // each build.
-  const { draft, told, reread } = useDraft(
+  const { draft, unread, told, reread } = useDraft(
     { kind: "app", id: app.id },
     worked,
     { builds: true }
@@ -1469,7 +1471,6 @@ const Building = ({
   // again each time it is shared from here.
   const [shares, setShares] = useState(0);
   const membersRead = useMembersRead({ kind: "app", id: app.id }, shares);
-  const members = membersRead?.state === "ready" ? membersRead.data : undefined;
   const { settingUp, onRunning } = useSettingUp({ app, shown, busy, waiting });
   const showing: WorkspaceEnv = theirs ? "live" : "draft";
   const { changesLine, previewed } = useChangesLine({
@@ -1529,7 +1530,8 @@ const Building = ({
           app={app}
           back={back}
           draft={draft}
-          members={members}
+          unread={unread}
+          members={membersRead}
           onShared={() => {
             reread();
             setShares((before) => before + 1);

@@ -141,8 +141,8 @@ const drawnAndPublished = async (
       .getByRole("button", { name: "Publish", exact: true })
       .click(pageRead);
   });
-  // Then the page reads its data again, and says it is live.
-  await expect(toastSaying(page, / is live/u)).toBeVisible(pageRead);
+  // Then the page reads its data again, and confirms publication.
+  await expect(toastSaying(page, / is published/u)).toBeVisible(pageRead);
   return { workflow, name: newName };
 };
 
@@ -176,7 +176,9 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
     .getByRole("button", { name: "Add who answers" })
     .click(pageRead);
   await pick(asAdmin, decider);
-  await waiting.getByRole("button", { name: "Approve approval" }).click();
+  await waiting
+    .getByRole("button", { name: "Approve permission for approval" })
+    .click();
   await expect(asAdmin.getByText("Approved: approval.")).toBeVisible(pageRead);
 
   // The builder starts a run with Run, naming the approver.

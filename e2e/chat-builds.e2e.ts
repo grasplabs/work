@@ -94,7 +94,7 @@ test("a builder publishes the draft a chat built from the App's workspace, which
     await page.goto(`/apps/${app.id}`);
     // The changes only its builder sees, under the bar: Publish makes
     // them the App's next version, for everyone it is shared with.
-    await expect(page.getByText(/^\d+ changes? only you see$/u)).toBeVisible({
+    await expect(page.getByText(/^\d+ unpublished changes?$/u)).toBeVisible({
       timeout: 20_000,
     });
     await page

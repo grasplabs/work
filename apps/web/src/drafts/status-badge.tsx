@@ -4,9 +4,10 @@ import { Trans } from "@lingui/react/macro";
 import { formatList } from "../format.ts";
 
 // Where an App or a workflow stands, in its bar and on its cards, in the
-// same plain words for both: "Only you see this" until a version is live
-// and shared with someone, then who uses it; "Archived" for an App put
-// away.
+// same plain words for both: "Draft" until a version is live, "Not shared
+// yet" while that is shared with nobody, then who uses it; "Archived" for an
+// App put away. Never that one person alone sees it: the admins, and who
+// builds it, do as well.
 
 /** Who uses it, as a whole sentence: one name, several, or the team. */
 const UsedBy = ({ who }: { who: readonly string[] | undefined }) => {
@@ -22,9 +23,9 @@ const UsedBy = ({ who }: { who: readonly string[] | undefined }) => {
 };
 
 /**
- * Where it stands, in words anyone reads: "Only you see this" until a
- * version is live (`live`) and shared with someone; then who uses it, by
- * name (`who`), or "Your team" where the page doesn't read whom it is
+ * Where it stands, in words anyone reads: "Draft" until a version is live
+ * (`live`), "Not shared yet" until it is shared with someone; then who uses
+ * it, by name (`who`), or "Your team" where the page doesn't read whom it is
  * shared with (a card on the Apps page).
  */
 export const StatusBadge = ({
@@ -49,7 +50,7 @@ export const StatusBadge = ({
   if (live === null || who?.length === 0) {
     return (
       <Badge variant="warning">
-        <Trans>Only you see this</Trans>
+        {live === null ? <Trans>Draft</Trans> : <Trans>Not shared yet</Trans>}
       </Badge>
     );
   }

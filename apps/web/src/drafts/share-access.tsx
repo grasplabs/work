@@ -197,12 +197,15 @@ const AddRow = ({
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const has = new Set(members.map(({ id }) => id));
+  // Who got access since they were picked is listed under it: of several
+  // added at once, only those who didn't are left to try again.
+  const left = picked.filter((id) => !has.has(id));
   const find = t`Add people or teams`;
   const hasAccess = t`Has access`;
   const add = async (): Promise<void> => {
     setBusy(true);
     setFailed(false);
-    const ok = await settles(() => onAdd(picked, level));
+    const ok = await settles(() => onAdd(left, level));
     setBusy(false);
     setFailed(!ok);
     if (ok) {
@@ -230,7 +233,7 @@ const AddRow = ({
         }}
         placeholder={find}
         style={styles.who}
-        value={picked}
+        value={left}
       />
       <Select
         items={[...levels]}
@@ -250,7 +253,7 @@ const AddRow = ({
         <SelectContent />
       </Select>
       <Button
-        disabled={picked.length === 0 || busy}
+        disabled={left.length === 0 || busy}
         onClick={() => {
           void add();
         }}

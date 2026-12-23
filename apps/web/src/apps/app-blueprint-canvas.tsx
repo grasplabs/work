@@ -1,17 +1,11 @@
-import {
-  colors,
-  font,
-  media,
-  radius,
-  shadow,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, media } from "@grasp-os/ui/lib/tokens.stylex";
 import { nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { AgentOrb } from "../agents/orb/agent-orb.tsx";
+import { BlueprintCanvas } from "../frame/blueprint-canvas.tsx";
 import {
   drawnShare,
   orbAt,
@@ -52,37 +46,6 @@ const seen = () => {
 const finished = sketchStrokes.map((stroke) => strokeInk(stroke));
 
 const styles = stylex.create({
-  canvas: {
-    position: "relative",
-    isolation: "isolate",
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "safe center",
-    gap: space[4],
-    // Clear of the way back over its top (frame/canvas-bar.tsx), scrolled or not.
-    paddingBlock: space[16],
-    paddingInline: space[6],
-    textAlign: "center",
-    flexGrow: 1,
-    width: "100%",
-    height: "100%",
-    minHeight: 0,
-    overflowY: "auto",
-    backgroundColor: colors.muted,
-
-    "::before": {
-      content: '""',
-      position: "absolute",
-      inset: 0,
-      zIndex: -1,
-      backgroundImage: `radial-gradient(circle, color-mix(in oklab, ${colors.foreground} 11%, transparent) 0.8px, transparent 1.1px)`,
-      backgroundSize: "20px 20px",
-      backgroundPosition: "center",
-      maskImage:
-        "radial-gradient(ellipse 75% 70% at 50% 50%, black 35%, transparent 100%)",
-    },
-  },
   // The sketch's 544 × 300 box (`sketchBox`, app-sketch.ts), centred on
   // the drawing, at 1.12 px a unit at most; narrower, it all scales down.
   frame: {
@@ -110,33 +73,6 @@ const styles = stylex.create({
     aspectRatio: "1",
   },
   fill: { width: "100%", height: "100%" },
-  cloud: {
-    position: "relative",
-    width: "max-content",
-    maxWidth: "100%",
-    overflowWrap: "anywhere",
-    paddingInline: space[4],
-    paddingBlock: space[2],
-    backgroundColor: colors.foreground,
-    color: colors.background,
-    borderRadius: radius.full,
-    boxShadow: shadow.md,
-    fontSize: font.textSm,
-    fontWeight: font.weightMedium,
-    lineHeight: font.textSmLine,
-    "::before": {
-      content: '""',
-      position: "absolute",
-      insetBlockStart: 0,
-      insetInline: 0,
-      marginInline: "auto",
-      width: space[3],
-      height: space[3],
-      backgroundColor: "inherit",
-      transform: "translateY(-40%) rotate(45deg)",
-      borderRadius: radius.xs,
-    },
-  },
 });
 
 // The theme's text colour at low strength, and its one accent.
@@ -356,11 +292,7 @@ export const AppBlueprintCanvas = ({
   children: ReactNode;
   hint: string | undefined;
 }) => (
-  <div {...stylex.props(styles.canvas)}>
-    <AppSketch />
-    {hint === undefined ? null : (
-      <span {...stylex.props(styles.cloud)}>{hint}</span>
-    )}
+  <BlueprintCanvas sketch={<AppSketch />} hint={hint}>
     {children}
-  </div>
+  </BlueprintCanvas>
 );

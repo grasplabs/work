@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 // breakpoint (media.maxSm), for what a table shows differently there
 // and can't say with a column's `hideBelow` alone.
 
-const belowPhone = "(width < 40rem)";
+export const belowPhone = "(width < 40rem)";
 
 const onWidth = (changed: () => void): (() => void) => {
   const query = matchMedia(belowPhone);

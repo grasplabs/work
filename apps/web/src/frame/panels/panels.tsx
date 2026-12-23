@@ -106,6 +106,10 @@ const styles = stylex.create({
     // On a phone the closed panels wait a little lower, out of sight: they add no height to scroll.
     overflow: { default: null, [NARROW]: "clip" },
   },
+  // On a phone the panels are placed in the column, past their own side's clip, and closed they wait
+  // below their place for their rise (`overAwayNarrow`): cut at the column's foot, so that offset is
+  // never room for the page to scroll. Not once open, when the chat clips itself (`openChat`).
+  columnAway: { overflowY: { default: null, [NARROW]: "clip" } },
   // The group of the two sides: the column's whole room.
   group: {
     width: "100%",
@@ -1401,7 +1405,7 @@ export const Panels = ({
     travelOf(phase) ?? coverTravelOf(cover) ?? floatTravelOf(float.moving);
   // What the page's card is told of the move: only while the panels are out.
   const told: Cover = resting ? cover : "docked";
-  const held = told === "lifting" || told === "covering" || told === "docking";
+  const held = told !== "docked" && told !== "covered";
   const group = measured
     ? {
         layout: [100 - percent, percent],
@@ -1416,7 +1420,7 @@ export const Panels = ({
       data-slot="app-shell-column"
       data-crowded={crowded ? "" : undefined}
       data-panels={phase}
-      {...stylex.props(styles.column)}
+      {...stylex.props(styles.column, !resting && styles.columnAway)}
     >
       <span
         aria-hidden="true"

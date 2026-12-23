@@ -71,15 +71,17 @@ export interface ConnectorDisplay {
 
 const clientConnectorPattern = /^cc_[0-9a-f]{32}$/u;
 
+/** Whether `slug` is an ID that says nothing of the app: a connector added by its address, or a client's own. */
+export const isUnnamedConnector = (slug: string): boolean =>
+  urlConnectorIdSchema.safeParse(slug).success ||
+  clientConnectorPattern.test(slug);
+
 /** Turns a connector slug like `google_sheets` or `sample-crm` into readable words. */
 const humanizeSlug = (slug: string): string => {
   if (isBrand(slug)) {
     return brands[slug].name;
   }
-  if (
-    urlConnectorIdSchema.safeParse(slug).success ||
-    clientConnectorPattern.test(slug)
-  ) {
+  if (isUnnamedConnector(slug)) {
     return "Connector";
   }
   return slug

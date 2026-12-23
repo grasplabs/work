@@ -106,7 +106,7 @@ export const ItemBar = ({
   wrapCenter?: boolean;
   /** The page's actions, ending with Publish. */
   actions?: ReactNode;
-  /** Whether it stands on a studio's surface (apps/studio-frame.tsx), with no ground or line of its own. */
+  /** Whether it stands on a studio's surface (studio-frame.tsx), with no ground or line of its own. */
   seamless?: boolean;
 }) => (
   <>

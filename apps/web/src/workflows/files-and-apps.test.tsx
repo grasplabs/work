@@ -398,13 +398,13 @@ describe("a workflow's What it may use dialog", () => {
     const { session, approved, answerFirstCatalog } = fakeCore();
     answerFirstCatalog();
     await shown(session, true);
-    const unpicked = button("Approve approval")?.disabled;
+    const unpicked = button("Approve permission for approval")?.disabled;
 
     await pick("Ada Lovelace");
     await pick("Finance");
     await pick("Everyone with the Admin role");
-    await press(button("Approve approval"));
-    await press(button("Approve crm"));
+    await press(button("Approve permission for approval"));
+    await press(button("Approve permission for crm"));
     const waits = document.body.textContent.includes(
       "Waiting for your approval"
     );
@@ -477,7 +477,7 @@ describe("a workflow's What it may use dialog", () => {
       button("Remove Ada Lovelace (ID …222222)") !== undefined,
       button("Remove Ada Lovelace (ID …111111)") !== undefined,
     ];
-    await press(button("Approve approval"));
+    await press(button("Approve permission for approval"));
 
     expect({
       removable,
@@ -527,7 +527,7 @@ describe("a workflow's What it may use dialog", () => {
       await Promise.resolve();
     });
     await settled();
-    await press(button("Approve approval"));
+    await press(button("Approve permission for approval"));
 
     expect({
       byName,
@@ -566,7 +566,7 @@ describe("a workflow's What it may use dialog", () => {
   it("keeps a connector approved once the dialog's first, slower read of its apps lands after the approval", async () => {
     const { session, answerFirstCatalog } = fakeCore();
     await shown(session, true);
-    await press(button("Approve crm"));
+    await press(button("Approve permission for crm"));
     const afterApproval = document.body.textContent.includes("Not connected");
     answerFirstCatalog();
     await settled();
@@ -632,7 +632,7 @@ describe("a workflow's What it may use dialog", () => {
       before,
       revoked,
       after: listed("crm"),
-      waitsAgain: button("Approve crm") !== undefined,
+      waitsAgain: button("Approve permission for crm") !== undefined,
     }).toStrictEqual({
       before: {
         crm: [

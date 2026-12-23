@@ -96,14 +96,15 @@ const BindingsBody = ({
   const { pending } = subject;
   const { name, type, id } = pending.subject;
   const approve = async (alias: string, target: BindingTarget) => {
-    await act.settle(
+    const refused = await act.settle(
       async (session) => {
         await session.bindingApprovals.approve(
           { type, id },
           {
             alias,
             target,
-            reviewed: { version: pending.version },
+            // Nothing served it as this was listed.
+            reviewed: { version: pending.version, approval: null },
           }
         );
       },
@@ -111,6 +112,11 @@ const BindingsBody = ({
       "approved",
       pending.bindings.length > 1
     );
+    if (refused === "binding.conflict") {
+      act.reread(
+        t`Someone else changed this at the same time. Check how it is now before you approve it again.`
+      );
+    }
   };
   return (
     <>

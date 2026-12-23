@@ -2,7 +2,6 @@ import type { DecisionView } from "@grasp-os/shared/decisions";
 import type { DraftRead } from "@grasp-os/shared/drafts";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import type { SubjectMember } from "@grasp-os/shared/subject-members";
 import { workflowLabel } from "@grasp-os/shared/workflow-resources";
 import type {
   WorkflowActivity,
@@ -38,7 +37,12 @@ import {
   showsUnpublishedChanges,
   UnpublishedChanges,
 } from "../drafts/share-with-team.tsx";
-import { memberNames, useMembers } from "../drafts/sharing.tsx";
+import {
+  memberNames,
+  membersKnown,
+  useMembersRead,
+} from "../drafts/sharing.tsx";
+import type { MembersRead } from "../drafts/sharing.tsx";
 import { useDraft } from "../drafts/use-draft.ts";
 import { useSidebarAway } from "../frame/back-pill.tsx";
 import { CanvasBar } from "../frame/canvas-bar.tsx";
@@ -294,7 +298,7 @@ const WorkflowBar = ({
   /** Its draft, for its builders, as read last. */
   draft: DraftRead | undefined;
   /** Whom it is shared with, for its builders, once read. */
-  members: readonly SubjectMember[] | undefined;
+  members: MembersRead;
   /** Whether Grasp works on it, or checks it. */
   running: boolean;
   waiting: number;
@@ -319,10 +323,8 @@ const WorkflowBar = ({
           />
           {builder ? (
             <ShareWithTeam
-              // Sharing is a row of its sidebar (workflow-section.tsx).
-              alone
               draft={draft}
-              members={members ?? []}
+              members={members}
               onShared={onShared}
               draftBlocked={
                 latest?.revision === draft?.revision && latest?.diagram === null
@@ -587,7 +589,8 @@ const WorkflowResourceView = ({
   const latest = useWorkflowDraft(resource.id, draft, shared?.revision);
   const [shares, setShares] = useState(0);
   // Whom it is shared with, for one who builds it; none for anyone else.
-  const members = useMembers(built, shares);
+  const membersRead = useMembersRead(built, shares);
+  const members = membersKnown(membersRead);
   const { paused, pauses, onChange } = usePaused(resource);
   const sidebarAway = useSidebarAway();
   // Its runs and what waits, as they go (live-runs.ts).
@@ -662,7 +665,7 @@ const WorkflowResourceView = ({
           blocked={read.blocked}
           builder={builder}
           draft={shared}
-          members={members}
+          members={membersRead}
           onShared={() => {
             reread();
             setShares((before) => before + 1);

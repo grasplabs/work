@@ -441,7 +441,7 @@ describe("an App's declared resources", () => {
       mentionsAdmin: said().includes("until an admin connects"),
       waiting: said().includes("Waiting for your approval"),
     };
-    await press("Approve ai");
+    await press("Approve permission for ai");
     const afterApproving = {
       bound: said().includes("Bound to"),
       unbound: said().includes(unboundAdmin),
@@ -474,7 +474,7 @@ describe("an App's declared resources", () => {
           input: {
             alias: "ai",
             target: { kind: "model", model },
-            reviewed: { version: 1 },
+            reviewed: { version: 1, approval: null },
           },
         },
         "revoke binding-1",

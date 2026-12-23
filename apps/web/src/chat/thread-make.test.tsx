@@ -335,7 +335,7 @@ describe("making something in a chat's thread", () => {
         parts: [
           "Month-end closeA page your team opensEvery close task.",
           "Late reminderRuns on its ownMails whoever is late.Needs Outlook connectedConnect",
-          "Finance teamWho gets itOnly you see it while you try it. You share it when it's right.",
+          "Finance teamWho gets itTry it first. Share it when it's ready.",
         ],
         connect: "/connectors/native:microsoft",
         off: true,

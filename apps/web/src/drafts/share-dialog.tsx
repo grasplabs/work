@@ -1,6 +1,5 @@
 import type { App } from "@grasp-os/shared/apps";
 import type { ChatSubject } from "@grasp-os/shared/subject";
-import type { SubjectMember } from "@grasp-os/shared/subject-members";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Dialog,
@@ -46,7 +45,14 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { useCopy } from "../copy.ts";
-import { ShareMembersAccess, StopSharingWithEveryone } from "./sharing.tsx";
+import { LoadingLines } from "../frame/page-states.tsx";
+import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
+import {
+  membersKnown,
+  ShareMembersAccess,
+  StopSharingWithEveryone,
+} from "./sharing.tsx";
+import type { MembersRead } from "./sharing.tsx";
 
 // Share, for the bar of an App's workspace and for Publish
 // (share-with-team.tsx): who can open it, its owner alone or the people and
@@ -268,8 +274,9 @@ export interface SharePanelProps {
   shared: Shared;
   /** The App, for its own link; none for a workflow. */
   app: App | undefined;
-  members: readonly SubjectMember[];
-  /** Told once whom it is shared with changed. */
+  /** Whom it is shared with, as the page read it. */
+  members: MembersRead;
+  /** Told once whom it is shared with changed, and to read it again where it couldn't be read. */
   onShared: () => void;
   onLink: () => void;
   onOpenPublish: () => void;
@@ -278,12 +285,15 @@ export interface SharePanelProps {
 /**
  * What Share holds. Who can open it follows whom it is shared with:
  * People & teams while there is anyone, or once chosen, to add the first;
- * Only me otherwise, which asks before it takes anyone's access away.
+ * Not shared otherwise, which asks before it takes anyone's access away.
+ * Until that is known as it is since it opened, it says neither: its link
+ * and options alone, with the read under way, or why it failed and a way to
+ * read it again. Read again once it is, what is being added stays.
  */
 const SharePanel = ({
   shared,
   app,
-  members,
+  members: read,
   onShared,
   onLink,
   onOpenPublish,
@@ -294,16 +304,54 @@ const SharePanel = ({
   const found = useFoundUnder(shared);
   const [adding, setAdding] = useState(false);
   const [stopping, setStopping] = useState(false);
-  const open = adding || members.length > 0;
-  // An admin, or a builder it is shared with, shares it too: with nobody
-  // else on it, it is its owner's, not theirs.
-  const owns = owner === identity.userId;
-  const alone = owns
-    ? t`Only you can open it.`
-    : t`Only its owner can open it.`;
+  // Whether whom it is shared with was read, or couldn't be, since it opened.
+  const [known, setKnown] = useState(false);
+  const reading = read === undefined || read.reading === true;
+  if (!known && !reading) {
+    setKnown(true);
+  }
   const link = app?.link ?? null;
   const path =
     subject.kind === "app" ? `/apps/${subject.id}` : `/workflows/${subject.id}`;
+  // What doesn't depend on whom it is shared with.
+  const ways = (
+    <>
+      <LinkBar path={link === null ? path : `/${link}`} />
+      {app === undefined ? null : (
+        <AppOptions
+          app={app}
+          onLink={onLink}
+          onOpenPublish={onOpenPublish}
+          shared={shared}
+        />
+      )}
+    </>
+  );
+  const members = reading && !known ? undefined : membersKnown(read);
+  if (members === undefined) {
+    return (
+      <>
+        {read === undefined || reading ? (
+          <LoadingLines lines={2} />
+        ) : (
+          <PartNotLoaded
+            onRetry={onShared}
+            page={read}
+            what={t`Grasp couldn't read who can open it.`}
+          />
+        )}
+        {ways}
+      </>
+    );
+  }
+  const open = adding || members.length > 0;
+  // An admin, or a builder it is shared with, shares it too: with nobody
+  // else on it, it is its owner's, not theirs. The admins build every App
+  // and workflow, shared with them or not.
+  const owns = owner === identity.userId;
+  const alone = owns
+    ? t`Only you and the admins can open it.`
+    : t`Only its owner and the admins can open it.`;
   const choose = (audience: string | undefined): void => {
     if (audience === "shared") {
       setAdding(true);
@@ -328,7 +376,7 @@ const SharePanel = ({
           <ToggleGroupItem value="private">
             <span {...stylex.props(styles.choice)}>
               <Icon icon={LockIcon} />
-              {owns ? t`Only me` : t`Only the owner`}
+              {t`Not shared`}
             </span>
           </ToggleGroupItem>
           <ToggleGroupItem value="shared">
@@ -342,15 +390,7 @@ const SharePanel = ({
           {open ? found : alone}
         </Text>
       </div>
-      <LinkBar path={link === null ? path : `/${link}`} />
-      {app === undefined ? null : (
-        <AppOptions
-          app={app}
-          onLink={onLink}
-          onOpenPublish={onOpenPublish}
-          shared={shared}
-        />
-      )}
+      {ways}
       {open ? (
         <section aria-label={t`Access`} {...stylex.props(styles.access)}>
           <Text color="muted" size="xs">
@@ -403,12 +443,8 @@ export const SharePopover = ({
   return (
     <Popover onOpenChange={onOpenChange} open={open}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
-      {/* Focus starts on who can open it, as in the dialog, not on Close. */}
-      <PopoverContent
-        align="end"
-        initialFocus='[aria-pressed="true"]'
-        style={styles.popover}
-      >
+      {/* Focus starts on the panel, not on Close: who can open it is read as it opens. */}
+      <PopoverContent align="end" initialFocus="content" style={styles.popover}>
         <div {...stylex.props(styles.top)}>
           <PopoverHeader>
             <PopoverTitle>{t`Share ${name}`}</PopoverTitle>
