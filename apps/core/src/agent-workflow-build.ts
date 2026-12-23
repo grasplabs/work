@@ -337,7 +337,7 @@ export class WorkflowBuildApi extends RunApi {
     return await this.#build(
       "prepareAction",
       async (by) => {
-        await admitEffect(this.env, this.scope, { destination: "internal" });
+        await admitEffect(this.env, this.scope);
         const prepared = await prepareWorkflowAction(
           this.env,
           by,
