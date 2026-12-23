@@ -40,7 +40,8 @@ import { WorkflowMenu } from "./workflow-menu.tsx";
 
 // A workflow's runs beside its canvas, as the frame seats them, with the
 // workflow menu that shows and hides them and says how many answers wait:
-// open beside the canvas where the card has room, never laid over it
+// open beside the canvas for readers where the card has room, on request
+// for builders who need the room for editing, never laid over it
 // unasked where it hasn't (a phone, or beside the docked chat), and there
 // Recent runs opens them in a sheet. The menu shows a check while it
 // does, however it went (the sheet closed, the card narrowed, All runs
@@ -125,6 +126,7 @@ const WorkflowPage = ({
     <>
       <WorkflowMenu
         workflow="wf-invoices"
+        name="Invoices"
         view={undefined}
         admin={false}
         builder={builds}
@@ -408,6 +410,24 @@ const waitingCards = (): string[] =>
     (heading) => heading.textContent
   );
 
+/** What the menu, opened on a phone, names and leads to. */
+const menuItems = async () => {
+  await opened(390);
+  await act(async () => {
+    toggle().click();
+    await Promise.resolve();
+  });
+  await settled();
+  const menu = document.querySelector('[role="menu"]');
+  return {
+    named: menu?.textContent.includes("Invoices"),
+    links: [...(menu?.querySelectorAll("a") ?? [])].map((link) => [
+      link.textContent.trim(),
+      link.getAttribute("href"),
+    ]),
+  };
+};
+
 describe("a workflow's runs beside its canvas", () => {
   beforeEach(() => {
     vi.stubGlobal("ResizeObserver", Watching);
@@ -455,6 +475,29 @@ describe("a workflow's runs beside its canvas", () => {
       hidden: "none",
       again: "beside",
     });
+  });
+
+  it("say to a reader without any that only their own show, and to a builder that tests show in Flow", async () => {
+    listed = [];
+    await opened(1200);
+    const own = document.querySelector('aside[aria-label="Runs"]')?.textContent;
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    builds = true;
+    await opened(1200);
+    await toggleRuns();
+    const live = document.querySelector(
+      'aside[aria-label="Runs"]'
+    )?.textContent;
+
+    expect(own).toContain(
+      "You haven't run it yetOnly your own runs show here."
+    );
+    expect(live).toContain(
+      "No live runs yetEach run of the published workflow shows here. Tests use sample answers and show their results in Flow."
+    );
   });
 
   it("never cover the canvas unasked where the card is narrow: Runs opens them in a sheet, and Escape closes it", async () => {
@@ -522,6 +565,27 @@ describe("a workflow's runs beside its canvas", () => {
     });
   });
 
+  it("share their menu with the workflow's name and, for a builder alone, Share, apart from Publish", async () => {
+    builds = true;
+    const builder = await menuItems();
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    builds = false;
+
+    expect({ builder, reader: await menuItems() }).toStrictEqual({
+      builder: {
+        named: true,
+        links: [["Share", "/workflows/wf-invoices?section=sharing"]],
+      },
+      reader: {
+        named: true,
+        links: [["Settings", "/workflows/wf-invoices?view=settings"]],
+      },
+    });
+  });
+
   it("go with their sheet as a builder opens All runs, and say so back on the canvas, where Recent runs opens them again", async () => {
     builds = true;
     await opened(390);
@@ -565,7 +629,7 @@ describe("a workflow's runs beside its canvas", () => {
     }).toStrictEqual({ asked: "card", view: true, after: "none", menu: false });
   });
 
-  it("stand beside the canvas again once the card is wide, after a builder opened All runs from their sheet", async () => {
+  it("leave the wider canvas to a builder returning from All runs until they ask for Recent runs", async () => {
     builds = true;
     await opened(390);
     await toggleRuns();
@@ -578,7 +642,13 @@ describe("a workflow's runs beside its canvas", () => {
     });
     await settled();
     await resizedTo(1200);
-    expect(seen()).toBe("beside");
+    const wider = seen();
+    const checked = await toggleRuns();
+    expect({ wider, checked, asked: seen() }).toStrictEqual({
+      wider: "none",
+      checked: "false",
+      asked: "beside",
+    });
   });
 
   it.each([

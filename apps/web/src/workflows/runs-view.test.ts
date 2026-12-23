@@ -29,14 +29,14 @@ describe("when a run started", () => {
 });
 
 describe("how long a run took", () => {
-  it("is said in its two largest units, the second left out where it is none", () => {
+  it("is said in its two largest units, the second left out where it is none, and in milliseconds under a second", () => {
     expect([
       durationWords(400, "en"),
       durationWords(12_000, "en"),
       durationWords(134_000, "en"),
       durationWords(3 * 3_600_000, "en"),
       durationWords(2 * 86_400_000 + 4 * 3_600_000 + 59_000, "en"),
-    ]).toStrictEqual(["0s", "12s", "2m 14s", "3h", "2d 4h"]);
+    ]).toStrictEqual(["400ms", "12s", "2m 14s", "3h", "2d 4h"]);
   });
 
   it("is none while a run hasn't ended", () => {

@@ -7,15 +7,9 @@ import type {
   RunFilter,
   RunsPage,
 } from "@grasp-os/shared/workflows";
+import { Combobox, ComboboxEmpty } from "@grasp-os/ui/components/combobox";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@grasp-os/ui/components/select";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -32,6 +26,7 @@ import { PillTabs } from "../frame/pill-tabs.tsx";
 import type { PillTab } from "../frame/pill-tabs.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
+import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { isRunFilterStatus, runsSearchOf } from "../workflows/page-search.ts";
 import type { RunsSearch } from "../workflows/page-search.ts";
@@ -50,10 +45,10 @@ import type { LaneProcesses } from "../workflows/today-lanes.tsx";
 // title alone in the bar's place (no crumbs: the sidebar names where it
 // is). Under the title one quiet line of what core counted over the last
 // days; then today's runs in time, where any ran; then every run, one calm
-// row each (workflows/runs.tsx), under the pills the Workflows page filters
-// with: their status (in the address, so a link can open the runs it
-// means, and core reads them for it), and a workflow to show the runs of,
-// which narrows those core listed. A row opens its run over the list
+// row each (workflows/runs.tsx), a page at a time, under the pills the
+// Workflows page filters with: their status, and a workflow to show the
+// runs of, found by typing. Both are in the address, so a link can open
+// the runs it means, and core reads them for both. A row opens its run over the list
 // (workflows/run-panel.tsx), named in the address too.
 
 const styles = stylex.create({
@@ -66,11 +61,11 @@ const styles = stylex.create({
     justifyContent: "space-between",
     gap: space["3"],
   },
-  workflow: { minWidth: "10rem", maxWidth: "16rem" },
+  workflow: { width: "16rem", maxWidth: "100%" },
   pills: { marginBlockEnd: space["2"] },
 });
 
-/** The value of the status, and of the workflow, that filters nothing. */
+/** The value of the status that filters nothing. */
 const all = "all";
 
 /**
@@ -109,8 +104,10 @@ const readRuns = (
   loadFromCore(core, async (session) => await listRuns(session, filter), left);
 
 /** The run filter `search` sets: what the list reads. */
-const filterOf = ({ status }: RunsSearch): RunFilter =>
-  status === undefined ? {} : { status };
+const filterOf = ({ status, workflow }: RunsSearch): RunFilter => ({
+  ...(status === undefined ? {} : { status }),
+  ...(workflow === undefined ? {} : { workflow }),
+});
 
 /** Who and what the list names, by ID (`readWorkflowNames`). */
 type WorkflowNames = Awaited<ReturnType<typeof readWorkflowNames>>;
@@ -126,7 +123,7 @@ interface LogRead {
   read: Promise<Loaded<RunsPage>>;
 }
 
-/** The workflows the list can show the runs of: every one the page names, and any its runs name, by name. */
+/** The workflows the list can show the runs of: every one the page names, and any its runs name where those couldn't be read, by name. */
 const choicesOf = (
   named: ReadonlyMap<string, string>,
   runs: readonly ListedRun[],
@@ -169,9 +166,9 @@ const RunsSummary = ({ activity }: { activity: RunActivity }) => {
  * Every run under its filters. The page's loader starts its read beside
  * today's lanes, and again on every refresh ("Try again", a decision
  * answered in the lanes), so the list never waits for them and never stays
- * stale. A status chosen here reads the list alone; what was read stays
- * while the next read comes, and before the first its rows are loading.
- * The workflow narrows what was read, on the page.
+ * stale. A status or a workflow chosen here reads the list alone; what was
+ * read stays while the next read comes, and before the first its rows are
+ * loading. Older runs come under it as asked for, until it is read again.
  */
 const RunsLogRead = ({
   log,
@@ -183,11 +180,10 @@ const RunsLogRead = ({
   const core = useCore();
   const { t, i18n } = useLingui();
   const { identity } = Route.useRouteContext();
-  const { status, run: openRun, of } = Route.useSearch();
+  const { status, workflow, run: openRun, of } = Route.useSearch();
   const navigate = useNavigate({ from: "/workflows/runs" });
   const headingId = useId();
-  const [workflow, setWorkflow] = useState<string>();
-  const key = JSON.stringify(filterOf({ status }));
+  const key = JSON.stringify(filterOf({ status, workflow }));
   // The loader's read is taken once, on the first read after that loader
   // run: a later change of filter, back to this one too, reads again, as
   // the runs may have moved on since.
@@ -195,7 +191,7 @@ const RunsLogRead = ({
   const [read, setRead] = useState<{ key: string; runs: Loaded<RunsPage> }>();
   useEffect(() => {
     const left = new AbortController();
-    const filter = filterOf({ status });
+    const filter = filterOf({ status, workflow });
     const fresh = taken.current !== log;
     taken.current = log;
     const load = async (): Promise<void> => {
@@ -212,11 +208,46 @@ const RunsLogRead = ({
     return () => {
       left.abort();
     };
-  }, [core, log, status]);
+  }, [core, log, status, workflow]);
+  const more = useCoreAction();
+  /** Reads the page after `from`, under the runs that end there. */
+  const showOlder = async (from: string): Promise<void> => {
+    const page = await more.run(
+      async (session) =>
+        await listRuns(session, {
+          ...filterOf({ status, workflow }),
+          after: from,
+        })
+    );
+    if (page === undefined) {
+      return;
+    }
+    setRead((before) => {
+      // Read again, or for another filter, meanwhile: these don't follow it.
+      if (before?.runs.state !== "ready" || before.runs.data.next !== from) {
+        return before;
+      }
+      // A run that moved between the reads is listed once, where it was.
+      const listed = new Set(before.runs.data.runs.map(({ id }) => id));
+      return {
+        ...before,
+        runs: {
+          state: "ready",
+          data: {
+            runs: [
+              ...before.runs.data.runs,
+              ...page.runs.filter(({ id }) => !listed.has(id)),
+            ],
+            next: page.next,
+          },
+        },
+      };
+    });
+  };
 
-  const listed = read?.runs.state === "ready" ? read.runs.data.runs : [];
-  const choices = choicesOf(named.workflows, listed, i18n.locale);
-  const everyWorkflow = t`All workflows`;
+  const shown = read?.runs.state === "ready" ? read.runs.data.runs : [];
+  const after = read?.runs.state === "ready" ? read.runs.data.next : null;
+  const choices = choicesOf(named.workflows, shown, i18n.locale);
   const statuses: PillTab<RunFilterStatus | typeof all>[] = [
     { value: all, label: t({ message: "All", context: "a filter of runs" }) },
     {
@@ -236,12 +267,6 @@ const RunsLogRead = ({
       label: t({ message: "Done", context: "a filter of runs" }),
     },
   ];
-  const shown =
-    read?.runs.state === "ready"
-      ? read.runs.data.runs.filter(
-          (run) => workflow === undefined || run.workflowId === workflow
-        )
-      : [];
   const opened: OpenedRun | undefined =
     openRun === undefined || of === undefined
       ? undefined
@@ -276,32 +301,24 @@ const RunsLogRead = ({
         <Heading id={headingId} level={2} size="xs">
           {t`All runs`}
         </Heading>
-        <Select
-          items={[{ value: all, label: everyWorkflow }, ...choices]}
-          onValueChange={(chosen: string | null) => {
-            setWorkflow(chosen === null || chosen === all ? undefined : chosen);
+        <Combobox
+          aria-label={t`Workflow`}
+          items={choices}
+          onValueChange={(chosen) => {
+            void navigate({
+              search: (before) => ({
+                ...before,
+                workflow: chosen ?? undefined,
+              }),
+            });
           }}
-          value={workflow ?? all}
+          placeholder={t`All workflows`}
+          size="sm"
+          style={styles.workflow}
+          value={workflow ?? null}
         >
-          <SelectTrigger
-            aria-label={t`Workflow`}
-            size="sm"
-            style={styles.workflow}
-            variant="ghost"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem label={everyWorkflow} value={all}>
-              {everyWorkflow}
-            </SelectItem>
-            {choices.map(({ value, label }) => (
-              <SelectItem key={value} label={label} value={value}>
-                {label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          <ComboboxEmpty>{t`No workflow found.`}</ComboboxEmpty>
+        </Combobox>
       </div>
       <PillTabs
         label={t`Status`}
@@ -324,7 +341,17 @@ const RunsLogRead = ({
             empty={
               filtered ? t`No runs match this filter.` : t`Nothing has run yet.`
             }
-            more={read.runs.data.next !== null}
+            older={
+              after === null
+                ? undefined
+                : {
+                    busy: more.busy,
+                    failure: more.failure,
+                    onShow: () => {
+                      void showOlder(after);
+                    },
+                  }
+            }
             names={{ people: named.people, me: identity.userId }}
             opened={opened}
             runs={shown}
@@ -414,12 +441,12 @@ const RunsPending = () => {
 export const Route = createFileRoute("/_shell/workflows/runs")({
   validateSearch: runsSearchOf,
   // Not read again while it stays: a run opened or closed beside the list,
-  // or a status chosen, which reads the list alone (RunsLogRead). As it is
+  // or a filter chosen, which reads the list alone (RunsLogRead). As it is
   // entered, and on an `invalidate` (Try again, an answer given), the
   // router's own rules: it is read again.
   shouldReload: ({ cause }) => (cause === "stay" ? false : undefined),
   pendingComponent: RunsPending,
-  // Nothing of the address: a status changed on the page reads the list on
+  // Nothing of the address: a filter changed on the page reads the list on
   // its own (RunsLogRead), never today's lanes again. A refresh runs the
   // loader, which reads the list for the address's status again too.
   loader: async ({ context: { core }, location }) => {

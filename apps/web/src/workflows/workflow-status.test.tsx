@@ -17,7 +17,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { PauseControl } from "./workflow-status.tsx";
+import { BarStatus, PauseControl, WorkflowStatus } from "./workflow-status.tsx";
 
 // Pausing a workflow from General in its Settings, against core's
 // workflowResources faked as core answers them: Pause asks first, saying
@@ -357,5 +357,55 @@ describe("pausing a workflow from its settings", () => {
         alert: undefined,
       },
     });
+  });
+});
+
+/** Where a workflow stands in words, live at `live` and shared with `who`, using `unapproved` things no admin approved. */
+const standing = (
+  live: number | null,
+  who: readonly string[],
+  unapproved = 0
+) => {
+  const host = document.createElement("div");
+  const shown = createRoot(host);
+  act(() => {
+    shown.render(
+      <I18nProvider i18n={i18n}>
+        <WorkflowStatus
+          admin={false}
+          blocked={null}
+          builder
+          live={live}
+          paused={false}
+          unapproved={unapproved}
+          who={who}
+        />
+        {" / "}
+        <BarStatus blocked={false} live={live} unapproved={unapproved} />
+      </I18nProvider>
+    );
+  });
+  const said = host.textContent;
+  act(() => {
+    shown.unmount();
+  });
+  return said;
+};
+
+describe("where a workflow stands, to its builders", () => {
+  it("is a draft until a version is live, then not shared until it is, and never live while it waits for an approval", () => {
+    expect([
+      standing(null, []),
+      standing(null, ["Finance"]),
+      standing(1, []),
+      standing(1, ["Finance"]),
+      standing(1, ["Finance"], 2),
+    ]).toStrictEqual([
+      "Draft / Draft",
+      "Draft / Draft",
+      "Not shared yet / Live",
+      "Finance uses it / Live",
+      "Can’t run until an admin approves what it uses / Needs approval",
+    ]);
   });
 });

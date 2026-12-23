@@ -25,6 +25,27 @@ export interface WorkflowApps {
 }
 
 /**
+ * The approval among `approvals` that serves `binding` of version `version`,
+ * by the rule core starts a run by (`approvalServing` in its
+ * binding-approvals.ts): of the same declaration, and a connection's only
+ * for the very version it was reviewed for.
+ */
+export const servingApproval = <Approval extends BindingApproval>(
+  binding: WorkflowVersionBinding,
+  version: number,
+  approvals: readonly Approval[]
+): Approval | undefined =>
+  approvals.find(
+    (each) =>
+      each.status === "active" &&
+      (each.kind !== "connector" || each.reviewedVersion === version) &&
+      each.alias === binding.alias &&
+      each.kind === binding.kind &&
+      each.contractId === binding.contractId &&
+      each.declarationHash === binding.fingerprint
+  );
+
+/**
  * The apps workflow `workflow` works in: the integrations whose
  * connections serve it, and the connector bindings of `currentVersion`
  * that no active approval for that version serves.

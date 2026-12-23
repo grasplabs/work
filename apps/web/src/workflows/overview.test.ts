@@ -31,9 +31,9 @@ const workflow = (
     createdAt: "2026-10-08T09:00:00.000Z",
   },
   waiting: 0,
-  unapproved: 0,
   failed: 0,
   handled: 12,
+  unapproved: 0,
   ...change,
 });
 
@@ -60,20 +60,22 @@ const connectionTo = (
     await read(session as never),
 });
 
-const overviewOf = async (core: Core, admin = false) =>
+const overviewOf = async (core: Core) =>
   await readOverview(
     connectionTo({
       workflows: { overview: core.overview },
+      organization: {
+        get: async () => await Promise.resolve({ inbox: "in@acme.test" }),
+      },
       workflowResources: {
         list: core.resources ?? (async () => await Promise.resolve([])),
       },
-    }),
-    { admin }
+    })
   );
 
 /** The rows read, as `name: phase`, in the page's order. */
-const phasesOf = async (core: Core, admin = false): Promise<string[]> => {
-  const read = await overviewOf(core, admin);
+const phasesOf = async (core: Core): Promise<string[]> => {
+  const read = await overviewOf(core);
   return read.state === "ready"
     ? read.data.map((row) => `${row.name}: ${row.phase}`)
     : [read.state];
@@ -96,13 +98,13 @@ describe(phaseOf, () => {
     ]).toStrictEqual(["needsYou", "needsYou"]);
   });
 
-  it("never runs while paused or while nothing can start it, and needs only an admin where a trigger waits for one", () => {
+  it("never runs while paused, and needs attention, never calling it live, while a live version can't run", () => {
     expect([
-      phaseOf({ live: true, ...quiet, paused: true }),
-      phaseOf({ live: true, ...quiet, blocked: "waiting" }),
-      phaseOf({ live: true, ...quiet, blocked: "waiting", admin: true }),
-      phaseOf({ live: true, ...quiet, blocked: "refused", admin: true }),
-    ]).toStrictEqual(["building", "building", "needsYou", "building"]);
+      phaseOf({ live: true, ...quiet, paused: true, blocked: true }),
+      phaseOf({ live: true, ...quiet, blocked: true }),
+      phaseOf({ live: true, ...quiet, unapproved: 1 }),
+      phaseOf({ live: false, ...quiet, blocked: true }),
+    ]).toStrictEqual(["building", "needsYou", "needsYou", "building"]);
   });
 });
 
@@ -136,13 +138,29 @@ const trigger = (
   ...change,
 });
 
+/** A workflow whose inbox is set up, and whose runs ask for nothing. */
+const known = {
+  inbox: "in@acme.test",
+  args: { type: "object", properties: {} },
+};
+
+/** The same, its runs asking for an `amount` of `type`. */
+const asks = (type: string) => ({
+  ...known,
+  args: {
+    type: "object",
+    properties: { amount: { type } },
+    required: ["amount"],
+  },
+});
+
 describe(workflowBlock, () => {
   it("is nothing while one of its enabled triggers can start it, or it has none", () => {
     expect([
-      workflowBlock([]),
-      workflowBlock([trigger()]),
-      workflowBlock([trigger({ start: "requested" }), trigger()]),
-      workflowBlock([trigger({ start: "requested", enabled: false })]),
+      workflowBlock([], known),
+      workflowBlock([trigger()], known),
+      workflowBlock([trigger({ start: "requested" }), trigger()], known),
+      workflowBlock([trigger({ start: "requested", enabled: false })], known),
     ]).toStrictEqual([null, null, null, null]);
   });
 
@@ -153,16 +171,37 @@ describe(workflowBlock, () => {
         trigger({ start: "revoked" }),
         trigger({ start: null }),
         trigger({ stopped: true }),
-      ].map((one) => workflowBlock([one])?.why)
+      ].map((one) => workflowBlock([one], known)?.why)
     ).toStrictEqual(["waiting", "refused", "refused", "refused"]);
+  });
+
+  it("says no email arrives without an inbox, and that a trigger doesn't fit what a run asks for, and claims neither where that isn't known", () => {
+    const mapped = trigger(
+      {},
+      {
+        kind: "email",
+        config: {
+          input: { fields: { amount: "/subject" }, defaults: {} },
+        },
+      }
+    );
+    expect([
+      workflowBlock([mapped], { ...asks("string"), inbox: null })?.why,
+      workflowBlock([mapped], asks("number"))?.why,
+      workflowBlock([mapped], asks("string")),
+      workflowBlock([mapped], { inbox: undefined, args: undefined }),
+    ]).toStrictEqual(["inboxless", "unmet", null, null]);
   });
 
   it("names the trigger an admin could allow, before one refused", () => {
     expect(
-      workflowBlock([
-        trigger({ start: "revoked" }),
-        trigger({ start: "requested" }, { kind: "schedule", config: null }),
-      ])
+      workflowBlock(
+        [
+          trigger({ start: "revoked" }),
+          trigger({ start: "requested" }, { kind: "schedule", config: null }),
+        ],
+        known
+      )
     ).toStrictEqual({ kind: "schedule", why: "waiting" });
   });
 });
@@ -229,10 +268,12 @@ describe("the Workflows page's rows", () => {
         phase: "building",
         paused: true,
         blocked: null,
+        unapproved: 0,
         triggers: null,
         role: null,
         process: "o2c",
         owner: "Ada Lovelace",
+        madeAt: null,
         runs: 12,
         version: 1,
         waiting: 0,
@@ -245,10 +286,12 @@ describe("the Workflows page's rows", () => {
         phase: "building",
         paused: false,
         blocked: null,
+        unapproved: 0,
         triggers: null,
         role: null,
         process: null,
         owner: null,
+        madeAt: null,
         runs: null,
         version: null,
         waiting: 0,
@@ -258,7 +301,7 @@ describe("the Workflows page's rows", () => {
     ]);
   });
 
-  it("carry what starts each, and stand blocked where none of it can, needing an admin reading them where a trigger waits for one", async () => {
+  it("carry what starts each, and stand blocked where none of it can, needing attention", async () => {
     const core: Core = {
       overview: async () =>
         await Promise.resolve([
@@ -303,7 +346,7 @@ describe("the Workflows page's rows", () => {
         ]),
     };
 
-    const read = await overviewOf(core, true);
+    const read = await overviewOf(core);
 
     expect({
       rows:
@@ -315,7 +358,6 @@ describe("the Workflows page's rows", () => {
               triggers,
             }))
           : read.state,
-      toUser: await phasesOf(core),
     }).toStrictEqual({
       rows: [
         {
@@ -347,12 +389,6 @@ describe("the Workflows page's rows", () => {
         },
         { name: "Ledger", phase: "running", blocked: null, triggers: [] },
         { name: "Refunds", phase: "running", blocked: null, triggers: null },
-      ],
-      toUser: [
-        "Archive: running",
-        "Ledger: running",
-        "Refunds: running",
-        "Intake: building",
       ],
     });
   });

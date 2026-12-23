@@ -5,8 +5,9 @@ import { msg } from "@lingui/core/macro";
 import type { TriggerBlock } from "./overview.ts";
 
 // Why a live workflow starts nothing, in one sentence, on its row and its
-// page: its trigger waits for an admin to allow it (by what it is), or it
-// can't start it at all (refused, stopped, its source deleted).
+// page: its trigger waits for an admin to allow it (by what it is), gets no
+// email, doesn't fill in what a run asks for, or can't start it at all
+// (refused, stopped, its source deleted).
 
 const waitingWords: Readonly<Record<TriggerKind, MessageDescriptor>> = {
   email: msg`Waiting for an admin to allow its email trigger`,
@@ -15,7 +16,15 @@ const waitingWords: Readonly<Record<TriggerKind, MessageDescriptor>> = {
   webhook: msg`Waiting for an admin to allow its webhook`,
 };
 
-export const triggerBlockText = (block: TriggerBlock, i18n: I18n): string =>
-  block.why === "waiting"
-    ? i18n._(waitingWords[block.kind])
-    : i18n._(msg`Its trigger can't start it`);
+const blockWords: Readonly<
+  Record<Exclude<TriggerBlock["why"], "waiting">, MessageDescriptor>
+> = {
+  inboxless: msg`Incoming email isn’t set up, so no email reaches it`,
+  unmet: msg`Its trigger doesn’t fit what it starts with`,
+  refused: msg`Its trigger can't start it`,
+};
+
+export const triggerBlockText = (
+  { kind, why }: TriggerBlock,
+  i18n: I18n
+): string => i18n._(why === "waiting" ? waitingWords[kind] : blockWords[why]);

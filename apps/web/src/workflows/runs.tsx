@@ -1,5 +1,4 @@
 import { aiProviderIdSchema, aiProviders } from "@grasp-os/shared/ai-providers";
-import { runsPageSize } from "@grasp-os/shared/workflows";
 import type {
   ListedRun,
   RunAiProviderWait,
@@ -8,7 +7,6 @@ import type {
 import { Button } from "@grasp-os/ui/components/button";
 import { Skeleton } from "@grasp-os/ui/components/skeleton";
 import { Text } from "@grasp-os/ui/components/text";
-import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   duration,
@@ -23,23 +21,24 @@ import { msg, ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 
+import { ErrorText } from "../error-text.tsx";
 import { formatSince } from "../format.ts";
 import { useSkeletonReveal } from "../frame/delayed-skeleton.ts";
 import { useMinute } from "../use-minute.ts";
 import { personOf } from "./activity-words.ts";
 import type { Names } from "./activity-words.ts";
 import type { OpenedRun } from "./run-panel.tsx";
-import { runStatusLabels } from "./run-status.ts";
+import { runSourceLabels, runStatusLabels } from "./run-status.ts";
 import { durationWords, ranWhen, tookMs } from "./runs-view.ts";
 import { exactlyWhen } from "./when-words.ts";
 
 // Runs as Workflows › Runs lists them: one calm row a run, at the sidebar's
 // and the chats window's size (14px, regular), on the page's own ground with
 // no box round it. A small mark says how it stands (red only where it
-// failed, amber where it waits for someone, the words in the mark for a
-// screen reader), then its workflow, who it ran for, how long it took and
+// failed, amber where it waits for someone), then its workflow, how it
+// stands and what started it in words, who it ran for, how long it took and
 // when it started, the figures set to the end in quiet ink. The row is its
 // run's link, which opens the run over the list (run-panel.tsx): under
 // the pointer it fills at once and lets go in a short fade, as a sidebar
@@ -47,7 +46,7 @@ import { exactlyWhen } from "./when-words.ts";
 // arrow keys go from row to row.
 // A run waiting for a decision the reader may answer has Decide beside its
 // name, its own press. Narrower than 36rem (beside the chat, on a phone),
-// a row is its mark, its name and when.
+// a row is its mark, its name and when, how it stands under its name.
 
 /** A run's status, in words, in the page's language. */
 const runStatusLabel = (status: RunStatus): string =>
@@ -85,19 +84,21 @@ export const WaitingForAiProvider = ({ wait }: { wait: RunAiProviderWait }) => {
 export const starterOf = (names: Names, userId: string): string =>
   userId === names.me ? i18n._(msg`You`) : personOf(names, userId);
 
-/** Under this width of the list, a row is its mark, its name and when. */
+/** Under this width of the list, a row is its mark, its name and when, how it stands under them. */
 const narrow = "@container (width < 36rem)";
 
 const look = stylex.create({
   // The list's width, which its columns follow.
   box: { containerType: "inline-size" },
   // The rows' columns, shared by every row (subgrid), so the figures line up:
-  // the mark, the name, who it ran for, how long it took, when it started. On
-  // a phone, the mark, the name and when.
+  // the mark, the name, how it stands and what started it, who it ran for,
+  // how long it took, when it started. On a phone, the mark, the name and
+  // when.
   list: {
     display: "grid",
     gridTemplateColumns: {
-      default: "auto minmax(0, 1fr) minmax(0, 12rem) auto auto",
+      default:
+        "auto minmax(0, 1fr) minmax(0, 17rem) minmax(0, 10rem) auto auto",
       [narrow]: "auto minmax(0, 1fr) auto",
     },
     margin: 0,
@@ -178,6 +179,13 @@ const look = stylex.create({
     textAlign: "end",
     fontVariantNumeric: "tabular-nums",
     whiteSpace: "nowrap",
+  },
+  // How it stands and what started it: a column of its own, or a line under
+  // the name.
+  stands: {
+    gridRow: { default: null, [narrow]: 2 },
+    gridColumn: { default: null, [narrow]: "2 / -1" },
+    fontSize: { default: null, [narrow]: font.textXs },
   },
   wide: { display: { default: null, [narrow]: "none" } },
   // The status mark: a small dot, filled where the run has ended, a ring
@@ -266,7 +274,7 @@ const marks: Readonly<
   cancelled: "stopped",
 };
 
-/** One run's row: its mark, its name, who it ran for, how long it took and when it started. */
+/** One run's row: its mark, its name, how it stands, who it ran for, how long it took and when it started. */
 const RunRow = ({
   run,
   names,
@@ -283,7 +291,7 @@ const RunRow = ({
 }) => {
   const { t } = useLingui();
   const took = tookMs(run);
-  const status = runStatusLabel(run.status);
+  const stands = useId();
   return (
     <li {...stylex.props(look.row, open && look.opened)}>
       <span
@@ -293,6 +301,7 @@ const RunRow = ({
       <span {...stylex.props(look.name)}>
         <Link
           aria-current={open ? "true" : undefined}
+          aria-describedby={stands}
           data-row-target=""
           from="/workflows/runs"
           replace
@@ -301,7 +310,6 @@ const RunRow = ({
           {...stylex.props(look.link)}
         >
           {workflows.get(run.workflowId) ?? run.name}
-          <span {...stylex.props(visuallyHidden)}>{`, ${status}`}</span>
         </Link>
         {run.decision === undefined ? null : (
           <Button asChild size="xs" style={look.above} variant="outline">
@@ -310,6 +318,9 @@ const RunRow = ({
             </Link>
           </Button>
         )}
+      </span>
+      <span id={stands} {...stylex.props(look.cell, look.stands)}>
+        {`${runStatusLabel(run.status)} · ${i18n._(runSourceLabels[run.source])}`}
       </span>
       <span {...stylex.props(look.cell, look.wide)}>
         {starterOf(names, run.startedBy.userId)}
@@ -351,6 +362,7 @@ export const RunsListLoading = () => {
             <Skeleton style={look.waitingName} />
             <span {...stylex.props(look.wide)} />
             <span {...stylex.props(look.wide)} />
+            <span {...stylex.props(look.wide)} />
             <Skeleton style={look.waitingWhen} />
           </span>
         ))}
@@ -359,22 +371,29 @@ export const RunsListLoading = () => {
   );
 };
 
+/** The runs after those shown, read as asked for. */
+export interface OlderRuns {
+  busy: boolean;
+  /** Why the last read of them failed. */
+  failure: string | undefined;
+  onShow: () => void;
+}
+
 /**
- * The runs, in the order core lists them (waiting runs first, then the
- * newest), every one core sent; `more` says core had more than it sends,
- * and a workflow filter narrows only that page. `empty` is what to say when there
- * are none.
+ * The runs, in the order core lists them (waiting runs first, then failed
+ * ones, then the newest), and the way to the ones after them (`older`),
+ * while there are any. `empty` is what to say when there are none.
  */
 export const RunsList = ({
   runs,
-  more,
+  older,
   names,
   workflows,
   empty,
   opened,
 }: {
   runs: readonly ListedRun[];
-  more: boolean;
+  older: OlderRuns | undefined;
   names: Names;
   workflows: ReadonlyMap<string, string>;
   empty: string;
@@ -417,7 +436,7 @@ export const RunsList = ({
   if (!hasRows) {
     return (
       <Text color="muted" size="sm">
-        {more ? t`No matches in the first ${runsPageSize} runs.` : empty}
+        {empty}
       </Text>
     );
   }
@@ -435,13 +454,33 @@ export const RunsList = ({
           />
         ))}
       </ul>
-      {more ? (
+      {older === undefined ? null : (
         <div {...stylex.props(look.more)}>
-          <Text color="muted" size="sm">
-            {t`Only the first ${runsPageSize} runs are included.`}
-          </Text>
+          <ErrorText>{older.failure}</ErrorText>
+          <Button
+            onClick={() => {
+              older.onShow();
+            }}
+            size="sm"
+            status={older.busy ? "loading" : "idle"}
+            variant="ghost"
+          >
+            {t`Show older runs`}
+          </Button>
         </div>
-      ) : null}
+      )}
     </div>
+  );
+};
+
+/** Under a workflow's newest runs: the way to all of them, which Workflow runs lists page by page. */
+export const OlderRunsLink = ({ workflow }: { workflow: string }) => {
+  const { t } = useLingui();
+  return (
+    <Button asChild size="sm" variant="ghost">
+      <Link search={{ workflow }} to="/workflows/runs">
+        {t`Find older runs`}
+      </Link>
+    </Button>
   );
 };

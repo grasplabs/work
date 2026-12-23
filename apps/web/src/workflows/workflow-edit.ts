@@ -1156,3 +1156,9 @@ export const callableMembers = (source: string): CallableMember[] => {
   }
   return members;
 };
+
+/** The contract of a workflow approval, which every release ships. */
+export const approvalContract = "grasp/approval";
+
+/** The contract of replies to a run's own mail, which every release ships. */
+export const emailReplyContract = "grasp/email-reply";

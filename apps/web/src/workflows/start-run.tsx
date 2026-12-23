@@ -1,12 +1,5 @@
-import { roleSchema } from "@grasp-os/shared/roles";
-import type {
-  WorkflowStartForm,
-  WorkflowStartPeople,
-} from "@grasp-os/shared/workflow-resources";
+import type { WorkflowStartForm } from "@grasp-os/shared/workflow-resources";
 import { Button } from "@grasp-os/ui/components/button";
-import { Checkbox } from "@grasp-os/ui/components/checkbox";
-import { Combobox, ComboboxEmpty } from "@grasp-os/ui/components/combobox";
-import type { ComboboxItems } from "@grasp-os/ui/components/combobox";
 import {
   Dialog,
   DialogBody,
@@ -18,51 +11,35 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@grasp-os/ui/components/dialog";
-import {
-  Field,
-  FieldDescription,
-  FieldLabel,
-} from "@grasp-os/ui/components/field";
-import { Input } from "@grasp-os/ui/components/input";
-import {
-  Select,
-  SelectContent,
-  SelectTrigger,
-  SelectValue,
-} from "@grasp-os/ui/components/select";
 import { Separator } from "@grasp-os/ui/components/separator";
 import { Text } from "@grasp-os/ui/components/text";
-import { Textarea } from "@grasp-os/ui/components/textarea";
 import { Icon, PlayIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
-import { useCallback, useEffect, useId, useState } from "react";
-import type { ReactElement } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { ComponentProps, ReactElement } from "react";
 
 import { changeFailureText } from "../core-dropped-error.ts";
 import { ErrorText } from "../error-text.tsx";
 import { failureText } from "../error-words.ts";
-import { formatList } from "../format.ts";
-import { roleLabel } from "../labels.ts";
-import { usePeopleApart } from "../people/people-apart.ts";
-import type { PeopleApart } from "../people/people-apart.ts";
-import { subjectKey } from "../people/people-teams-picker.tsx";
-import type { PeopleAndTeams } from "../people/people-teams-picker.tsx";
+import { useFocusLanding } from "../focus-landing.ts";
 import { useCore } from "../use-core.ts";
-import { inputSketchOf, startFieldsOf, startInputOf } from "./start-input.ts";
-import type {
-  StartField,
-  StartFieldProblem,
-  StartValues,
-} from "./start-input.ts";
+import { useStartPeople } from "./people-names.ts";
+import { PeopleUnread } from "./person-field.tsx";
+import { asksPerson, draftOf, shapeOfSchema } from "./sample-values.ts";
+import type { SampleFault } from "./sample-values.ts";
+import { InputFields } from "./trigger-input-fields.tsx";
+import { blankOf, fixedInputOf, fixedShapeOf } from "./trigger-inputs.ts";
+import type { FixedInput } from "./trigger-inputs.ts";
 import { isUnapprovedStart, ToApprovals } from "./unapproved-start.tsx";
 
 // Starting a workflow by hand from its page (GRA-1305), as the person
 // who presses Start: a run at the version core says a start runs, with a
 // form for its input from that version's schema
-// (`workflowResources.startForm`, start-input.ts). A field that takes a
+// (`workflowResources.startForm`), filled in as a schedule's input is
+// (trigger-inputs.ts), empty until someone types. A field that takes a
 // person is picked from the organization's people, teams and roles: core
 // gives the people and teams (`workflowResources.startPeople`, a read it
 // records) only once the dialog opens on such a form, never as the page
@@ -87,167 +64,58 @@ interface Started {
 export type RunFace = "icon" | "words";
 
 const styles = stylex.create({
-  form: { display: "grid", rowGap: space["4"] },
+  form: { display: "grid", rowGap: space["4"], outline: "none" },
+  // On its own line, whole however long: it says what is about to run.
+  name: { display: "block" },
 });
 
-/** What is said under a field whose value can't be sent. */
-const useProblemText = () => {
-  const { t } = useLingui();
-  return (problem: StartFieldProblem): string => {
-    if (problem === "missing") {
-      return t`Fill this in.`;
-    }
-    return problem === "integer" ? t`Type a whole number.` : t`Type a number.`;
-  };
+/** An input with nothing filled in. */
+const emptyInput = (args: WorkflowStartForm["args"]): FixedInput => {
+  const shape = fixedShapeOf(args);
+  // One nobody says the shape of is put together from named fields.
+  const named = shape.kind === "any" ? draftOf(shape, {}) : undefined;
+  return { draft: named ?? blankOf(shape), people: {} };
 };
 
 /**
- * Whom a field that takes a person may name, as a search's items: the
- * people (told apart from a namesake), the teams, and everyone with a
- * role, each under the key a start's input names it by (`subjectKey`). A
- * group with nobody in it (an organization without teams) has no heading.
+ * What the run starts with, filled in. Shown only while the dialog is
+ * open, so whom it may name is read as it opens on a form that asks for
+ * someone, or as a live update makes it one.
  */
-const usePickable = () => {
-  const { t } = useLingui();
-  return (people: PeopleAndTeams | null, apart: PeopleApart): ComboboxItems =>
-    [
-      {
-        type: "group" as const,
-        label: t`People`,
-        items: (people?.people ?? []).map((person) => ({
-          value: subjectKey({ type: "person", id: person.id }),
-          label: apart.named(person),
-        })),
-      },
-      {
-        type: "group" as const,
-        label: t`Teams`,
-        items: (people?.teams ?? []).map((team) => ({
-          value: subjectKey({ type: "team", id: team.id }),
-          label: team.name,
-        })),
-      },
-      {
-        type: "group" as const,
-        label: t`Roles`,
-        items: roleSchema.options.map((role) => {
-          const name = roleLabel(role);
-          return {
-            value: subjectKey({ type: "role", id: role }),
-            label: t`Everyone with the ${name} role`,
-          };
-        }),
-      },
-    ].filter((group) => group.items.length > 0);
-};
-
-/** One input field, as `field` asks for it. */
-const FieldInput = ({
-  field,
-  value,
-  people,
-  onChange,
-}: {
-  field: StartField;
-  value: string | boolean | undefined;
-  /** Whom a field that takes a person may name, as core gave them. */
-  people: PeopleAndTeams | null;
-  onChange: (value: string | boolean) => void;
+const StartFields = ({
+  workflow,
+  ...input
+}: Omit<ComponentProps<typeof InputFields>, "name" | "people"> & {
+  workflow: string;
 }) => {
   const { t } = useLingui();
-  const apart = usePeopleApart(people?.people ?? []);
-  const pickable = usePickable();
-  const text = typeof value === "string" ? value : "";
-  switch (field.kind) {
-    case "person": {
-      // Picked from the organization's people, teams and roles, as a
-      // search; emptying its words picks nobody again (the Combobox's
-      // own clearing). Core checks the start's input again.
-      return (
-        <Combobox
-          items={pickable(people, apart)}
-          onValueChange={(chosen) => {
-            onChange(chosen ?? "");
-          }}
-          placeholder={t`Search people, teams and roles`}
-          value={text === "" ? null : text}
-        >
-          <ComboboxEmpty>{t`Nobody has that name.`}</ComboboxEmpty>
-        </Combobox>
-      );
-    }
-    case "yes": {
-      return (
-        <Checkbox
-          checked={value === true}
-          onCheckedChange={(checked) => {
-            onChange(checked === true);
-          }}
-        />
-      );
-    }
-    case "choice": {
-      return (
-        <Select
-          items={field.choices}
-          onValueChange={(chosen) => {
-            onChange(chosen ?? "");
-          }}
-          value={text === "" ? null : text}
-        >
-          <SelectTrigger>
-            <SelectValue placeholder={t`Choose…`} />
-          </SelectTrigger>
-          <SelectContent />
-        </Select>
-      );
-    }
-    case "number": {
-      return (
-        <Input
-          inputMode={field.integer ? "numeric" : "decimal"}
-          onValueChange={(typed) => {
-            onChange(typed);
-          }}
-          value={text}
-        />
-      );
-    }
-    case "text": {
-      return (
-        <Input
-          onValueChange={(typed) => {
-            onChange(typed);
-          }}
-          value={text}
-        />
-      );
-    }
-    default: {
-      return field satisfies never;
-    }
-  }
-};
-
-/** Under an input typed as JSON: the fields the workflow's input takes, in one line. */
-export const ExpectedInput = ({ keys }: { keys: readonly string[] }) => {
-  const { t } = useLingui();
-  const fields = formatList(keys);
-  return <FieldDescription>{t`It takes ${fields}.`}</FieldDescription>;
+  const names = useStartPeople(workflow, asksPerson(shapeOfSchema(input.args)));
+  const shown = useRef<HTMLDivElement>(null);
+  // Try again goes with the names it brought.
+  useFocusLanding(names.regained, () => shown.current);
+  return (
+    <div ref={shown} tabIndex={-1} {...stylex.props(styles.form)}>
+      <PeopleUnread names={names} />
+      <InputFields
+        {...input}
+        name={t`What it starts with`}
+        people={names.people}
+      />
+    </div>
+  );
 };
 
 /**
- * The Run button, and the dialog it opens: `fields` as a form, or JSON
- * when they are undefined;
- * `start` starts the run with the input and the dialog's key, and says
- * what it started.
+ * The Run button, and the dialog it opens on `workflow`: a field for each
+ * part of `args`, those that take a person after them; `start` starts the
+ * run with the input and the dialog's key, and says what it started.
  */
 const StartDialog = ({
+  name,
   description,
   version,
-  fields,
-  sketch,
-  readPeople,
+  args,
+  workflow,
   start,
   onFiles,
   onOpenRun,
@@ -255,14 +123,14 @@ const StartDialog = ({
 }: {
   /** Opens a run beside the workflow's runs: "Open the run" once one started. */
   onOpenRun?: ((id: string) => void) | undefined;
+  /** What people call the workflow. */
+  name: string;
   description: string;
   /** The version the form is for: another one live, it starts afresh. */
   version: number;
-  fields: StartField[] | undefined;
-  /** The input's shape, to start the JSON from: none when the page can't know it. */
-  sketch?: { json: string; keys: string[] } | undefined;
-  /** Reads whom a field that takes a person may name, as the dialog opens on one. */
-  readPeople: () => Promise<PeopleAndTeams | null>;
+  /** The input it takes, as JSON Schema. */
+  args: WorkflowStartForm["args"];
+  workflow: string;
   start: (input: unknown, key: string) => Promise<Started>;
   /** Shows the workflow's What it may use, where a refused binding is approved. */
   onFiles?: (() => void) | undefined;
@@ -275,14 +143,9 @@ const StartDialog = ({
     message: "Run",
     context: "start a workflow's run by hand",
   });
-  const problemText = useProblemText();
   const [open, setOpen] = useState(false);
-  const [values, setValues] = useState<StartValues>({});
-  const [json, setJson] = useState(sketch?.json ?? "{}");
-  const [problem, setProblem] = useState<{
-    field: string;
-    problem: StartFieldProblem;
-  }>();
+  const [input, setInput] = useState(() => emptyInput(args));
+  const [fault, setFault] = useState<SampleFault>();
   const [failure, setFailure] = useState<string>();
   const [unapproved, setUnapproved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -291,45 +154,29 @@ const StartDialog = ({
   // input stays the same: a start whose answer was lost is answered
   // again, never made twice. Input changed since is another start.
   const [key, setKey] = useState<string>();
-  const [people, setPeople] = useState<PeopleAndTeams | null>(null);
   const [formFor, setFormFor] = useState(version);
   if (formFor !== version) {
     // Another version went live: its form starts afresh, in place, so an
     // open dialog stays open.
     setFormFor(version);
-    setValues({});
-    setJson(sketch?.json ?? "{}");
-    setProblem(undefined);
+    setInput(emptyInput(args));
+    setFault(undefined);
     setKey(undefined);
   }
-  const takesPerson = fields?.some(({ kind }) => kind === "person") === true;
-
-  const inputOf = ():
-    | { ok: true; input: unknown }
-    | { ok: false; failure?: string } => {
-    if (fields !== undefined) {
-      const taken = startInputOf(fields, values);
-      if (!taken.ok) {
-        setProblem({ field: taken.field, problem: taken.problem });
-        return { ok: false };
-      }
-      return { ok: true, input: taken.input };
-    }
-    try {
-      const parsed: unknown = JSON.parse(json);
-      return { ok: true, input: parsed };
-    } catch {
-      return { ok: false, failure: t`The input isn't JSON.` };
-    }
+  /** Takes the input as changed: another input is another start. */
+  const change = (next: FixedInput): void => {
+    setInput(next);
+    setFault(undefined);
+    setKey(undefined);
   };
 
   const submit = async (): Promise<void> => {
-    setProblem(undefined);
+    setFault(undefined);
     setFailure(undefined);
     setUnapproved(false);
-    const taken = inputOf();
+    const taken = fixedInputOf(args, input, { allowEmptyText: true });
     if (!taken.ok) {
-      setFailure(taken.failure);
+      setFault(taken.fault);
       return;
     }
     setBusy(true);
@@ -346,30 +193,6 @@ const StartDialog = ({
     setBusy(false);
   };
 
-  // Whom a field that takes a person may name: read only while open on a
-  // form that names someone (including if a live update adds one in place).
-  useEffect(() => {
-    let stopped = false;
-    if (open && takesPerson) {
-      const read = async (): Promise<void> => {
-        try {
-          const given = await readPeople();
-          if (!stopped) {
-            setPeople(given);
-          }
-        } catch (error) {
-          if (!stopped) {
-            setFailure(failureText(error));
-          }
-        }
-      };
-      void read();
-    }
-    return () => {
-      stopped = true;
-    };
-  }, [open, takesPerson, readPeople]);
-
   const formId = `${ids}-form`;
   const runId = started?.runId;
   return (
@@ -380,7 +203,7 @@ const StartDialog = ({
           setStarted(undefined);
           setFailure(undefined);
           setUnapproved(false);
-          setProblem(undefined);
+          setFault(undefined);
         }
       }}
       open={open}
@@ -400,62 +223,32 @@ const StartDialog = ({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t`Start a run`}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
+          <DialogDescription>
+            {/* A phone's bar has no room for it: said here, and read out with what a start does. */}
+            <Text as="span" color="default" style={styles.name} weight="medium">
+              {name}
+            </Text>{" "}
+            {description}
+          </DialogDescription>
         </DialogHeader>
         <DialogBody>
           <form
             id={formId}
+            // Each field says what is wrong with it, in the page's words.
+            noValidate
             onSubmit={(event) => {
               event.preventDefault();
               void submit();
             }}
             {...stylex.props(styles.form)}
           >
-            {fields === undefined ? (
-              <Field>
-                <FieldLabel>{t`Input, as JSON`}</FieldLabel>
-                <Textarea
-                  mono
-                  onValueChange={(typed) => {
-                    setJson(typed);
-                    setKey(undefined);
-                  }}
-                  spellCheck={false}
-                  value={json}
-                />
-                {sketch === undefined ? null : (
-                  <ExpectedInput keys={sketch.keys} />
-                )}
-              </Field>
-            ) : (
-              fields.map((field) => {
-                const { name } = field;
-                return (
-                  <Field
-                    {...(problem !== undefined && problem.field === name
-                      ? { "data-invalid": true }
-                      : {})}
-                    key={name}
-                  >
-                    <FieldLabel>
-                      {field.required ? name : t`${name} (optional)`}
-                    </FieldLabel>
-                    <FieldInput
-                      field={field}
-                      onChange={(value) => {
-                        setValues({ ...values, [name]: value });
-                        setKey(undefined);
-                      }}
-                      people={people}
-                      value={values[name]}
-                    />
-                    {problem !== undefined && problem.field === name ? (
-                      <ErrorText>{problemText(problem.problem)}</ErrorText>
-                    ) : null}
-                  </Field>
-                );
-              })
-            )}
+            <StartFields
+              args={args}
+              fault={fault}
+              onChange={change}
+              value={input}
+              workflow={workflow}
+            />
             <ErrorText>{failure}</ErrorText>
             {unapproved && onFiles !== undefined ? (
               <ToApprovals
@@ -506,6 +299,7 @@ const StartDialog = ({
  */
 export const StartIndependentRun = ({
   workflow,
+  name,
   live,
   onFiles,
   onOpenRun,
@@ -513,6 +307,8 @@ export const StartIndependentRun = ({
   face = "words",
 }: {
   workflow: string;
+  /** What people call it. */
+  name: string;
   /** The version live now: what Run starts is read again for each, in place, so a Run dialog already open stays open. None live, there is nothing to start. */
   live: number | null;
   onFiles?: () => void;
@@ -558,17 +354,6 @@ export const StartIndependentRun = ({
     };
   }, [core, workflow, live]);
 
-  const readPeople = useCallback(
-    async (): Promise<WorkflowStartPeople | null> =>
-      await core.withSession(
-        async (session) =>
-          await session.workflowResources.startPeople(workflow),
-        undefined,
-        { repeatable: true }
-      ),
-    [core, workflow]
-  );
-
   // In a toolbar, after a separator that stands only while it does.
   const placed = (button: ReactElement): ReactElement =>
     face === "icon" ? (
@@ -611,11 +396,11 @@ export const StartIndependentRun = ({
   }
   return placed(
     <StartDialog
-      description={t`Starts version ${version} as you, with the input you give it.`}
+      name={name}
+      description={t`Runs version ${version} for real, as you, with what you fill in here.`}
       version={version}
-      fields={startFieldsOf(form?.args)}
-      sketch={inputSketchOf(form?.args)}
-      readPeople={readPeople}
+      args={form?.args ?? null}
+      workflow={workflow}
       face={face}
       onFiles={onFiles}
       onOpenRun={onOpenRun}

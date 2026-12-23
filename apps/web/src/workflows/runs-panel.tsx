@@ -17,7 +17,6 @@ import {
   SidePanelHeader,
   SidePanelSection,
 } from "@grasp-os/ui/components/side-panel";
-import { Text } from "@grasp-os/ui/components/text";
 import { announce } from "@grasp-os/ui/lib/utils";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -34,9 +33,10 @@ import { NotLoadedState } from "../frame/page-states.tsx";
 import { DecisionCard } from "../inbox/decision-card.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import type { Names } from "./activity-words.ts";
-import { RunReadFailed, useStartedBy } from "./run-detail.tsx";
-import { useRunTitle } from "./run-page.tsx";
+import { NoRuns } from "./resource-runs.tsx";
+import { RunReadFailed, useRunPerson, useRunTitle } from "./run-detail.tsx";
 import { runStatusLabels, runToneOf } from "./run-status.ts";
+import { OlderRunsLink } from "./runs.tsx";
 
 // A workflow's runs beside its canvas, in the frame's page panel
 // (frame/page-panel.tsx), as the concept has them: what waits on the
@@ -97,7 +97,7 @@ const landingIn = (
 /** How many of its runs show before the rest are asked for. */
 const firstRuns = 10;
 
-/** A run as a row: when it started, who started it, and how it stands. */
+/** A run as a row: what started it and when, whom it acts for, and how it stands. */
 const RunRow = ({
   workflow,
   run,
@@ -109,8 +109,7 @@ const RunRow = ({
 }) => {
   const { t, i18n } = useLingui();
   const title = useRunTitle()(run);
-  const startedBy = useStartedBy(names);
-  const who = startedBy(run.principal);
+  const person = useRunPerson(names)(run);
   const ended = run.endedAt === null ? "" : formatSince(run.endedAt);
   return (
     <Item asChild size="sm">
@@ -122,14 +121,11 @@ const RunRow = ({
           <ItemTitle>{title}</ItemTitle>
           <ItemDescription>
             {run.endedAt === null
-              ? t({
-                  message: `By ${who}`,
-                  context: "who started a workflow run",
-                })
-              : t({
-                  message: `By ${who} · ended ${ended}`,
-                  context: "who started a workflow run, and when it ended",
-                })}
+              ? person
+              : `${person} · ${t({
+                  message: `Ended ${ended}`,
+                  context: "when a workflow run ended",
+                })}`}
           </ItemDescription>
         </ItemContent>
         <ItemActions>
@@ -161,21 +157,8 @@ const Runs = ({
     return <NotLoadedState heading="h3" page={runs} />;
   }
   if (runs.data.length === 0) {
-    return (
-      <ItemGroup aria-label={label}>
-        <Item size="sm">
-          <ItemContent>
-            <ItemDescription>
-              {own
-                ? t`You haven't run it yet. Only your own runs show here.`
-                : t`No runs yet.`}
-            </ItemDescription>
-          </ItemContent>
-        </Item>
-      </ItemGroup>
-    );
+    return <NoRuns of={own ? "own" : "live"} />;
   }
-  const newest = workflowRunsListed;
   const shown = all ? runs.data : runs.data.slice(0, firstRuns);
   const more = runs.data.length - shown.length;
   return (
@@ -197,10 +180,8 @@ const Runs = ({
         </Button>
       ) : null}
       {/* Core lists the newest runs only. */}
-      {all && runs.data.length >= newest ? (
-        <Text color="muted" size="sm">
-          {t`Only the newest ${newest} runs show here.`}
-        </Text>
+      {all && runs.data.length >= workflowRunsListed ? (
+        <OlderRunsLink workflow={workflow} />
       ) : null}
     </>
   );
@@ -235,6 +216,8 @@ export const WorkflowRunsPanel = ({
 }) => {
   const { t } = useLingui();
   const router = useRouter();
+  // Keep the space gained by collapsing navigation available to the canvas.
+  const [recentOpen, setRecentOpen] = useState(false);
   const content = useRef<HTMLDivElement>(null);
   const cards = useRef<HTMLDivElement>(null);
   const label = t({ message: "Runs", context: "a workflow's runs" });
@@ -282,7 +265,12 @@ export const WorkflowRunsPanel = ({
     void reread();
   };
   return (
-    <PagePanel label={label}>
+    <PagePanel
+      byRequest={builder}
+      label={label}
+      onOpenChange={builder ? setRecentOpen : undefined}
+      open={builder ? recentOpen : undefined}
+    >
       <SidePanel aria-label={label}>
         {/* Its title only: on the canvas Recent runs in the menu closes it, and
           in its sheet the sheet's own close does, on the row the head keeps. */}

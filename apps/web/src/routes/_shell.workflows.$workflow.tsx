@@ -63,7 +63,7 @@ import { loadFromCore, notLoaded, nullIfRefused } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 import type { Names } from "../workflows/activity-words.ts";
-import { catalogOf, useStepCatalog } from "../workflows/canvas/step-app.tsx";
+import { useStepCatalog } from "../workflows/canvas/step-app.tsx";
 import type { StepCatalog } from "../workflows/canvas/step-app.tsx";
 import { useLiveRuns } from "../workflows/live-runs.ts";
 import { workflowBlock } from "../workflows/overview.ts";
@@ -316,6 +316,7 @@ const WorkflowBar = ({
             admin={admin}
             builder={builder}
             blocked={live === null ? null : blocked}
+            name={label}
             paused={paused}
             view={view}
             waiting={waiting}
@@ -524,6 +525,7 @@ interface RunWays {
  */
 const runOf = (
   workflow: string,
+  name: string,
   live: number | null,
   ways: RunWays
 ): ((face: RunFace) => ReactNode) | undefined =>
@@ -533,6 +535,7 @@ const runOf = (
         <StartIndependentRun
           face={face}
           live={live}
+          name={name}
           workflow={workflow}
           {...ways}
         />
@@ -639,7 +642,7 @@ const WorkflowResourceView = ({
   const live = resource.currentVersion;
   const unpublished =
     builder && showsUnpublishedChanges(live, shared, members ?? []);
-  const run = runOf(resource.id, live, {
+  const run = runOf(resource.id, label, live, {
     onFiles: () => {
       open({ view: "settings", section: "files" });
     },
@@ -653,6 +656,7 @@ const WorkflowResourceView = ({
       builder={builder}
       live={live}
       paused={paused}
+      unapproved={undefined}
       who={members === undefined ? undefined : memberNames(members)}
     />
   );
@@ -826,6 +830,14 @@ const WorkflowResourcePage = () => {
       {...read}
       admin={isAdmin(identity.role)}
       back={back}
+      blocked={
+        read.triggers?.state === "ready"
+          ? workflowBlock(read.triggers.data, {
+              args: undefined,
+              inbox: undefined,
+            })
+          : null
+      }
       catalog={catalog}
       handedOver={chat}
       identity={identity}
@@ -870,7 +882,9 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
     // show their kind until it comes.
     const catalog = loadFromCore(core, async (session) => {
       const { entries } = await session.connections.catalog();
-      return catalogOf(entries);
+      return new Map(
+        entries.map((entry) => [`${entry.source}:${entry.id}`, entry])
+      );
     });
     // Every read at once, those of its builders and admins too: core
     // refuses a draft or kept state to anyone else, which reads as none
@@ -988,8 +1002,6 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
       // the same as none waiting.
       decisions: waiting,
       triggers,
-      blocked:
-        triggers?.state === "ready" ? workflowBlock(triggers.data) : null,
       people,
       catalog,
     };

@@ -172,6 +172,7 @@ const WorkflowPage = () => {
     <>
       <WorkflowMenu
         workflow="wf-invoices"
+        name="Invoices"
         view={undefined}
         admin={false}
         builder={true}

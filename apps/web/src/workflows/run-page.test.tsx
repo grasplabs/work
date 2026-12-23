@@ -7,6 +7,11 @@ import {
 } from "@grasp-os/shared/ids";
 import type { RunFileListing } from "@grasp-os/shared/run-files";
 import type { MemberRole } from "@grasp-os/shared/subject-members";
+import type {
+  DiagramTask,
+  TraceStep,
+  WorkflowRunTrace,
+} from "@grasp-os/shared/workflow-diagrams";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
@@ -70,7 +75,10 @@ const opened = async (
     decisions = {},
     initial = running,
     brainSources = {},
+    trace,
   }: {
+    /** What core says it did, step by step. */
+    trace?: Partial<WorkflowRunTrace>;
     initial?: WorkflowResourceRun;
     brainSources?: Readonly<Record<string, unknown>>;
     decision?: DecisionView;
@@ -83,6 +91,18 @@ const opened = async (
     run: async () => await Promise.resolve(current),
     get: async () => await Promise.resolve({ role }),
     runFiles: async () => await Promise.resolve(files),
+    runTrace: async (): Promise<WorkflowRunTrace> =>
+      await Promise.resolve({
+        runId: current.id,
+        version: current.version,
+        status: current.status,
+        diagram: { tasks: [] },
+        tasks: [],
+        steps: [],
+        truncated: false,
+        detailsRemoved: false,
+        ...trace,
+      }),
     terminateRun: async (workflow: string, run: string) => {
       await Promise.resolve();
       stopped.push({ workflow, run });
@@ -183,6 +203,58 @@ const pastDelay = async (): Promise<void> => {
   });
 };
 
+/** A step of the run's version, as its diagram has it. */
+const taskOf = (
+  id: string,
+  label: string | null,
+  kind = "call"
+): DiagramTask => ({
+  id,
+  label,
+  kind,
+  pointer: `/steps/${id}`,
+  detail: null,
+  guarded: false,
+  app: null,
+  scopes: [],
+});
+
+/** What the run did at `task`, as its journal has it. */
+const stepOf = (
+  ordinal: number,
+  task: string,
+  errorCode: string | null = null
+): TraceStep => ({
+  ordinal,
+  task,
+  item: null,
+  state: errorCode === null ? "reached" : "failed",
+  attempts: 1,
+  startedAt: "2026-10-30T09:00:00.000Z",
+  endedAt: "2026-10-30T09:00:00.000Z",
+  errorCode,
+});
+
+/** The run, failed with `code`. */
+const failedWith = (code: string): WorkflowResourceRun => ({
+  ...running,
+  source: "email",
+  status: "failed",
+  endedAt: "2026-10-30T09:00:12.000Z",
+  error: { code, message: "The task failed." },
+});
+
+/** What the page says of where it failed, and where that leads. */
+const failure = () => {
+  const alert = document.querySelector('[data-slot="alert"]');
+  return {
+    title: alert?.querySelector('[data-slot="alert-title"]')?.textContent,
+    leads: [...(alert?.querySelectorAll("a") ?? [])].map((link) =>
+      link.getAttribute("href")
+    ),
+  };
+};
+
 /** The answer the run waits for. */
 const waitingOn: DecisionView = {
   id: "decision-1",
@@ -244,6 +316,208 @@ describe("a run's page", () => {
       ["run-1", true],
       ["run-1", false],
     ]);
+  });
+
+  it("says first at which step a run failed, by its name on the canvas, and leads its builder to the way to mend it", async () => {
+    const tasks = [
+      taskOf("readMail", "Read the mail"),
+      taskOf("sendReply", null),
+    ];
+    await opened("builder", null, {
+      initial: failedWith("workflow.task_failed"),
+      trace: {
+        diagram: { tasks },
+        steps: [
+          stepOf(0, "readMail"),
+          stepOf(1, "sendReply", "workflow.step_failed"),
+        ],
+      },
+    });
+    const step = failure();
+    const steps = [
+      ...document.querySelectorAll('ol[aria-label="Steps"] li'),
+    ].map((line) => line.textContent);
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    await opened("builder", null, {
+      initial: failedWith("workflow.binding_unapproved"),
+    });
+
+    expect({ step, access: failure() }).toStrictEqual({
+      step: {
+        title: "It stopped at “Send reply”",
+        leads: ["/workflows/workflow-1"],
+      },
+      access: {
+        title: "It stopped before it finished",
+        leads: ["/workflows/workflow-1?view=settings&section=files"],
+      },
+    });
+    expect(steps[0]).toBe("Read the mail");
+    expect(steps[1]).toMatch(/^Send reply, Failed/u);
+  });
+
+  it("never names a step whose failure the workflow handled as where it stopped, but names the step that stops it on purpose", async () => {
+    const handled = {
+      diagram: {
+        tasks: [
+          taskOf("lookUp", "Look up the order"),
+          taskOf("tell", "Tell the team"),
+          taskOf("giveUp", "Stop: no order", "raise"),
+        ],
+      },
+      steps: [stepOf(0, "lookUp", "workflow.step_failed"), stepOf(1, "tell")],
+    };
+    await opened("builder", null, {
+      initial: failedWith("expression.failed"),
+      trace: handled,
+    });
+    const unknown = failure().title;
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    await opened("builder", null, {
+      initial: failedWith("orders.missing"),
+      trace: {
+        ...handled,
+        tasks: [{ task: "giveUp", state: "failed", attempts: 0 }],
+      },
+    });
+
+    expect({ unknown, raised: failure().title }).toStrictEqual({
+      unknown: "It stopped before it finished",
+      raised: "It stopped at “Stop: no order”",
+    });
+  });
+
+  it("draws the paths a run could take in the canvas's words, marking only the steps it ran", async () => {
+    const pause = (id: string): DiagramTask => ({
+      ...taskOf(id, null, "wait"),
+      detail: "1 second",
+    });
+    const ways = (yes: string | null, reply: string, other: string) => [
+      {
+        kind: "then" as const,
+        name: yes,
+        guarded: false,
+        tasks: [pause(reply)],
+      },
+      {
+        kind: "else" as const,
+        name: null,
+        guarded: false,
+        tasks: [pause(other)],
+      },
+    ];
+    await opened("builder", null, {
+      trace: {
+        diagram: {
+          tasks: [
+            {
+              ...taskOf("route", null, "if"),
+              scopes: ways(null, "greetAda", "greetOther"),
+            },
+            {
+              ...taskOf("sort", "Sort the mail", "if"),
+              scopes: ways("Invoice", "bookIt", "fileIt"),
+            },
+            pause("finished"),
+          ],
+        },
+        tasks: [
+          { task: "route", state: "reached", attempts: 0 },
+          { task: "greetAda", state: "reached", attempts: 1 },
+          // Its step still runs: the choice that holds it isn't done.
+          { task: "sort", state: "reached", attempts: 0 },
+          { task: "bookIt", state: "running", attempts: 1 },
+        ],
+      },
+    });
+    await press("Show the paths it could take");
+    const region = document.querySelector(
+      'section[aria-label="What the run of version 2 did"]'
+    );
+
+    expect(
+      [...(region?.querySelectorAll("li") ?? [])].map((step) => ({
+        step: step.getAttribute("aria-label"),
+        way: step.parentElement?.getAttribute("aria-label"),
+        says: [...step.querySelectorAll("span")]
+          .filter(
+            (each) =>
+              each.closest("li") === step && each.childElementCount === 0
+          )
+          .map((each) => each.textContent),
+      }))
+    ).toStrictEqual([
+      {
+        step: "Route",
+        way: null,
+        says: ["Route", "Yes or no, by a rule", "Yes", "No"],
+      },
+      {
+        step: "Greet ada",
+        way: "Yes",
+        says: ["Greet ada", "Done", "Wait · 1 second"],
+      },
+      {
+        step: "Greet other",
+        way: "No",
+        says: ["Greet other", "Wait · 1 second"],
+      },
+      {
+        step: "Sort the mail",
+        way: null,
+        says: [
+          "Sort the mail",
+          "Takes the first path that fits",
+          "Invoice",
+          "Otherwise",
+        ],
+      },
+      {
+        step: "Book it",
+        way: "Invoice",
+        says: ["Book it", "Running", "Wait · 1 second"],
+      },
+      {
+        step: "File it",
+        way: "Otherwise",
+        says: ["File it", "Wait · 1 second"],
+      },
+      {
+        step: "Finished",
+        way: null,
+        says: ["Finished", "Wait · 1 second"],
+      },
+    ]);
+  });
+
+  it("shows what a run returned at once, under what started it and whose access it has", async () => {
+    await opened("user", null, {
+      initial: {
+        ...running,
+        source: "email",
+        status: "completed",
+        endedAt: "2026-10-30T09:00:12.000Z",
+        result: { status: "Ready" },
+      },
+    });
+
+    expect(document.querySelector("h1")?.textContent).toMatch(
+      /^From an email · /u
+    );
+    expect(document.body.textContent).toContain(
+      "Took 12 seconds · Acts for you · Version 2"
+    );
+    expect(
+      [...document.querySelectorAll("section")].find((section) =>
+        section.textContent.startsWith("What it returned")
+      )?.textContent
+    ).toContain("Ready");
   });
 
   it("lets a builder stop a run that hasn't ended, after asking, and stops exactly that run", async () => {

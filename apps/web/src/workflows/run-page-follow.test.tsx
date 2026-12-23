@@ -268,29 +268,19 @@ const tryAgains = (): number =>
     (button) => button.textContent?.trim() === "Try again"
   ).length;
 
-/** Whether the page says `sentence` where its steps show, under their opener. */
+/** Whether the page says `sentence` where its steps show, under their heading. */
 const saidInSteps = (sentence: string): boolean => {
   const text = pageText();
   return (
     text.includes(sentence) &&
-    text.indexOf(sentence) > text.indexOf("Open its steps")
+    text.indexOf(sentence) > text.indexOf("Run steps")
   );
 };
 
-/** Opens or closes the run's steps (opened: once their read had ended). */
-const toggleSteps = async (): Promise<void> => {
+/** Once the run's steps, shown to its builders as the page opens, were first read. */
+const stepsRead = async (): Promise<void> => {
   await act(async () => {
-    buttonNamed("Open its steps")?.click();
-    await Promise.resolve();
-  });
-};
-
-/** Opens the run's steps, once their first read had ended. */
-const openSteps = async (): Promise<void> => {
-  const read = ends.steps + 1;
-  await act(async () => {
-    buttonNamed("Open its steps")?.click();
-    await endedTimes("steps", read);
+    await endedTimes("steps", 1);
   });
 };
 
@@ -505,7 +495,7 @@ describe("a run's page, following its run", () => {
   it("reads the steps one at a time: what asks while one is on its way reads once more after it", async () => {
     role = "builder";
     await opened(running);
-    await openSteps();
+    await stepsRead();
     // The next read of its steps held on its way, while the run is told
     // three times, each read and each asking for its steps.
     stepsGate = Promise.withResolvers();
@@ -528,30 +518,10 @@ describe("a run's page, following its run", () => {
     });
   });
 
-  it("opens and closes the steps without reading the run again or following it anew", async () => {
-    role = "builder";
-    await opened(running);
-    const before = { reads, follows };
-
-    await openSteps();
-    await toggleSteps();
-    await openSteps();
-
-    expect({
-      before,
-      after: { reads, follows },
-      steps: stepsBegun,
-    }).toStrictEqual({
-      before: { reads: 1, follows: 1 },
-      after: { reads: 1, follows: 1 },
-      steps: 2,
-    });
-  });
-
   it("shows the run's end though its steps are refused, says so where they show with no Try again, and no longer shows the steps read before", async () => {
     role = "builder";
     await opened(running);
-    await openSteps();
+    await stepsRead();
     const before = pageText().includes("The details of this run were removed");
     // No longer a builder of it.
     stepsRefusal = roleErrors.create("role.forbidden");
@@ -576,14 +546,14 @@ describe("a run's page, following its run", () => {
     });
   });
 
-  it("shows an ended run as ended and reads only its steps as they open, follows nothing, and says where they show that they can't be read, with no Try again", async () => {
+  it("shows an ended run as ended and reads its steps once, follows nothing, and says where they show that they can't be read, with no Try again", async () => {
     role = "builder";
     now = ended;
     // As a failed run of a version from before a format change.
     stepsRefusal = versionErrors.create("version.outdated");
     await opened(ended);
 
-    await openSteps();
+    await stepsRead();
 
     expect({
       reads,
@@ -609,7 +579,7 @@ describe("a run's page, following its run", () => {
     role = "builder";
     core = tabConnection();
     await opened(running);
-    await openSteps();
+    await stepsRead();
     // Its socket breaks under the read of its steps, and under the one
     // more it is safe to make, on the next connection.
     failingSteps = 2;

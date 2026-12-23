@@ -10,11 +10,13 @@ import {
   AlertDialogTrigger,
 } from "@grasp-os/ui/components/alert-dialog";
 import { Badge } from "@grasp-os/ui/components/badge";
+import type { BadgeVariant } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { Icon, PauseIcon, PlayIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { announce } from "@grasp-os/ui/lib/utils";
+import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
@@ -28,10 +30,11 @@ import type { TriggerBlock } from "./overview.ts";
 import { triggerBlockText } from "./trigger-block.ts";
 
 // Where an independent workflow stands, on its page: "Paused" while it is
-// paused; while its triggers can't start it, why (an admin is told where to
-// allow it); else, for its builders, in the words an App's bar has
-// (drafts/status-badge.tsx), "Only you see this" until a version is live
-// and shared, then who uses it; for anyone else, whether it is live. Beside
+// paused; while something it uses has no admin's approval, that it can't run
+// until then; while its triggers can't start it, why (an admin is told where
+// to allow it); else, for its builders, in the words an App's bar has
+// (drafts/status-badge.tsx), "Draft" until a version is live, "Not shared
+// yet" until it is shared, then who uses it; for anyone else, whether it is live. Beside
 // Run, for its builders, Pause while a version is live, or Resume while
 // paused (`workflowResources.pause`, `resume`).
 //
@@ -56,6 +59,7 @@ const styles = stylex.create({
 export const WorkflowStatus = ({
   live,
   paused,
+  unapproved,
   blocked,
   builder,
   admin,
@@ -64,6 +68,8 @@ export const WorkflowStatus = ({
   /** Its live version; null before the first. */
   live: number | null;
   paused: boolean;
+  /** How many of the things it uses no admin approved; undefined while that isn't known. */
+  unapproved: number | undefined;
   /** Why its triggers start nothing, if they can't; null where they can or aren't read. */
   blocked: TriggerBlock | null;
   /** Whether the reader builds it: they are told whom it is shared with. */
@@ -78,6 +84,13 @@ export const WorkflowStatus = ({
     return (
       <Badge dot variant="warning">
         {t({ message: "Paused", context: "a workflow someone paused" })}
+      </Badge>
+    );
+  }
+  if (live !== null && unapproved !== undefined && unapproved > 0) {
+    return (
+      <Badge dot variant="warning">
+        {t`Can’t run until an admin approves what it uses`}
       </Badge>
     );
   }
@@ -112,6 +125,49 @@ export const WorkflowStatus = ({
   ) : (
     <Badge variant="success">
       {t({ message: "Live", context: "how a workflow stands" })}
+    </Badge>
+  );
+};
+
+/**
+ * How it stands in the bar beside its name, in a word, for its builders:
+ * Live only while it can run. Paused, or while its triggers can't start it,
+ * the bar's menu says why (workflow-menu.tsx), so this says no more than
+ * that it is published.
+ */
+export const BarStatus = ({
+  live,
+  unapproved,
+  blocked,
+  style,
+}: {
+  /** Its live version; null before the first. */
+  live: number | null;
+  /** How many of the things it uses no admin approved; undefined while that isn't known. */
+  unapproved: number | undefined;
+  blocked: boolean;
+  style?: LayoutStyle;
+}) => {
+  const { t } = useLingui();
+  let words = t({ message: "Live", context: "how a workflow stands" });
+  let variant: BadgeVariant = "success";
+  if (live === null) {
+    words = t({ message: "Draft", context: "how a workflow stands" });
+    variant = "secondary";
+  } else if (unapproved !== undefined && unapproved > 0) {
+    words = t({ message: "Needs approval", context: "how a workflow stands" });
+    variant = "warning";
+  } else if (blocked || unapproved === undefined) {
+    words = t({ message: "Published", context: "how a workflow stands" });
+    variant = "secondary";
+  }
+  return (
+    <Badge
+      size="sm"
+      variant={variant}
+      {...(style === undefined ? {} : { style })}
+    >
+      {words}
     </Badge>
   );
 };

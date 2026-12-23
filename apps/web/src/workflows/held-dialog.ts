@@ -30,5 +30,9 @@ export const useHeldDialog = () => {
     });
     setOpen(false);
   };
-  return { open, handleOpenChange, hold };
+  /** Opens it from elsewhere than its own trigger, such as a menu. */
+  const show = (): void => {
+    setOpen(true);
+  };
+  return { open, show, handleOpenChange, hold };
 };

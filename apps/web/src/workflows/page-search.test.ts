@@ -40,8 +40,11 @@ describe("the workflows pages' addresses", () => {
   it("drops a status the runs log doesn't filter by, and keeps one it does", () => {
     expect({
       bad: searchAt("/page?status=nonsense", runsSearchOf),
-      good: searchAt("/page?status=failed", runsSearchOf),
-    }).toStrictEqual({ bad: {}, good: { status: "failed" } });
+      good: searchAt("/page?status=failed&workflow=w-1", runsSearchOf),
+    }).toStrictEqual({
+      bad: {},
+      good: { status: "failed", workflow: "w-1" },
+    });
   });
 
   it("opens a run beside the runs only with the workflow it is a run of", () => {
@@ -58,12 +61,18 @@ describe("the workflows pages' addresses", () => {
     expect({
       bad: searchAt("/page?view=bogus&section=bogus", workflowSearchOf),
       good: searchAt(
-        "/page?view=settings&section=triggers&chat=c-1",
+        "/page?view=settings&section=triggers&chat=c-1&step=send&testRun=r-1",
         workflowSearchOf
       ),
     }).toStrictEqual({
       bad: {},
-      good: { view: "settings", section: "triggers", chat: "c-1" },
+      good: {
+        view: "settings",
+        section: "triggers",
+        chat: "c-1",
+        step: "send",
+        testRun: "r-1",
+      },
     });
   });
 });

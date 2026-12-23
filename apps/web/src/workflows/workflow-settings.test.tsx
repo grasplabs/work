@@ -307,7 +307,7 @@ describe("a workflow's settings, through its page's address", () => {
       opened: section(),
       title: dialogTitle(),
       asked,
-      input: document.body.textContent.includes("supplierText"),
+      input: document.body.textContent.includes("SupplierText"),
     }).toStrictEqual({
       rows: [
         "When it runs: 1 trigger on",
@@ -364,7 +364,7 @@ describe("a workflow's settings, through its page's address", () => {
       "/workflows/workflow-1?view=settings&section=parameters",
       { failsFirst: true }
     );
-    const failed = !document.body.textContent.includes("supplierText");
+    const failed = !document.body.textContent.includes("SupplierText");
     await act(async () => {
       [...document.querySelectorAll("button")]
         .findLast((each) => each.textContent.includes("Try again"))
@@ -375,7 +375,7 @@ describe("a workflow's settings, through its page's address", () => {
     expect({
       failed,
       asked,
-      input: document.body.textContent.includes("supplierText"),
+      input: document.body.textContent.includes("SupplierText"),
     }).toStrictEqual({
       failed: true,
       asked: ["startForm workflow-1", "startForm workflow-1"],

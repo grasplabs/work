@@ -130,10 +130,12 @@ test("a builder sees the draft and someone who uses it the live version, recover
   await other.goto(`/workflows/${workflow}`);
   const used = canvasOf(other);
   await expect(used.step("File it")).toBeVisible(pageRead);
+  const theirRuns = other.getByRole("complementary", { name: "Runs" });
   await expect(
-    other
-      .getByRole("complementary", { name: "Runs" })
-      .getByText("You haven't run it yet. Only your own runs show here.")
+    theirRuns.getByText("You haven't run it yet", { exact: true })
+  ).toBeVisible();
+  await expect(
+    theirRuns.getByText("Only your own runs show here.", { exact: true })
   ).toBeVisible();
   await expect(
     used.diagram.getByRole("listitem", { name: "Say thanks" })
