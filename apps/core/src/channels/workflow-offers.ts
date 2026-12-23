@@ -33,6 +33,7 @@ import {
   decidedAgain,
   isStaleRefusal,
   liveVersionOf,
+  refusalWriter,
   refusedForNow,
   startWorkflow,
 } from "../workflow-starts.ts";
@@ -389,16 +390,35 @@ export const pressOffer = async (
       });
       return { line: "startRefused", workflow };
     }
+    const acting = actingIn(person, press.platform);
+    /** `requireActs`, its refusal recorded unless the start's already is. */
+    const requireActsHere = async (recorded: boolean) => {
+      try {
+        await requireActs(env, person.userId, press.platform);
+      } catch (error) {
+        const code = agentErrors.codeOf(error);
+        if (code === "agent.answers_only" && !recorded) {
+          const refuse = refusalWriter(
+            env,
+            acting.actor,
+            offer.workflowId,
+            "start"
+          );
+          await refuse({}, code);
+        }
+        throw error;
+      }
+    };
     // The version live as it is admitted, which the start checks the
     // input against; decided again while a decision goes stale.
     const start = await decidedAgain(async (lastDecision) => {
-      await requireActs(env, person.userId, press.platform);
+      await requireActsHere(false);
       try {
         return await startWorkflow(
           env,
           {
             type: "person",
-            person: actingIn(person, press.platform),
+            person: acting,
             offer: { ...chatRefOf(offer), id: offer.id },
           },
           offer.workflowId,
@@ -414,8 +434,9 @@ export const pressOffer = async (
         );
       } catch (error) {
         // Stale as he only answers here since: refused as that, for good.
+        // The last try's stale refusal is recorded already.
         if (isStaleRefusal(error)) {
-          await requireActs(env, person.userId, press.platform);
+          await requireActsHere(lastDecision);
         }
         throw error;
       }

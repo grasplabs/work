@@ -7,6 +7,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { PostableCard } from "chat";
 import { z } from "zod";
 
+import { declineInConnect } from "./agent-connections.ts";
 import { AgentConversation, deleteOutside } from "./agent-conversation.ts";
 import type {
   ConversationSurface,
@@ -34,12 +35,9 @@ import { channelLocales, say } from "./channels/words.ts";
 import type { ChannelLocale } from "./channels/words.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { answersAlone } from "./chat-turn.ts";
-import { memberOf } from "./connections.ts";
 import { ConversationObject } from "./conversation-object.ts";
-import { declineHeldAppCall } from "./held-app-calls.ts";
 import { modelFailureOf } from "./models.ts";
 import { packagesDecidedNote } from "./packages/requests.ts";
-import { declinePendingAction } from "./pending-actions.ts";
 import { personOfChannel } from "./personal-workspace.ts";
 import { requireActs } from "./stephen-reach.ts";
 import { retireUnseen } from "./unseen-memories.ts";
@@ -746,37 +744,43 @@ export class ChannelConversation extends ConversationObject {
 
   /**
    * Declines the writes `ids` of `where`'s person (`apps`: those to an App)
-   * as he only answers here, as a press on their card would (press.ts), so
-   * a turn that waits on one goes on. Throws what failed: the delivery is
-   * tried again, and with it those still waiting.
+   * as he only answers here, recorded as the system's, so a turn that waits
+   * on one goes on. By their ID alone, so one no longer a member is declined
+   * for too; one decided meanwhile stays as it was decided. Throws what
+   * failed: the delivery is tried again, and with it those still waiting.
    */
   async #declineUnoffered(
     where: Row,
     ids: readonly string[],
     apps: readonly string[]
   ): Promise<void> {
-    const member = await memberOf(this.ownEnv, where.userId);
-    if (member === null) {
-      return;
-    }
-    const { chatId } = this.conversation.ref();
-    const via = where.platform;
-    const unrun = "answersOnly";
+    const { userId, platform: via } = where;
+    const refused = { reason: "agent.answers_only", via };
+    /* oxlint-disable no-await-in-loop -- one at a time, each recorded */
     for (const id of ids) {
-      // oxlint-disable-next-line no-await-in-loop -- one at a time, each recorded
-      await (apps.includes(id)
-        ? declineHeldAppCall(
-            this.ownEnv,
-            member.identity,
-            { chatId, via },
-            id,
-            unrun
-          )
-        : declinePendingAction(this.ownEnv, member.identity, id, {
-            via,
-            unrun,
-          }));
+      if (!apps.includes(id)) {
+        if (await declineInConnect(this.ownEnv, userId, id, refused)) {
+          await this.conversation.heldDecided(userId, id, "answersOnly");
+        }
+        continue;
+      }
+      try {
+        const row = await this.conversation.decideHeldAppCall(
+          { userId, staff: false },
+          via,
+          id,
+          { confirm: false, refused },
+          Date.now()
+        );
+        await this.conversation.heldAppCallDecided(userId, row, "answersOnly");
+      } catch (error) {
+        // Decided meanwhile: whoever decided it told the chat.
+        if (agentErrors.codeOf(error) !== "agent.held_call_not_found") {
+          throw error;
+        }
+      }
     }
+    /* oxlint-enable no-await-in-loop */
   }
 
   /**

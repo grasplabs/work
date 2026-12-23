@@ -17,6 +17,7 @@ import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
   askIn,
   codeStep,
+  conversationIn,
   model,
   refusingCallsOf,
   says,
@@ -1269,6 +1270,45 @@ describe("a held write to an App in Teams", () => {
         waiting: [],
         titles: [],
         declined: [{ by: "system", why: "agent.answers_only", where: "teams" }],
+      });
+    }
+  );
+
+  it(
+    "is declined with the others once Stephen only answers in Teams, though its person cancels one of them meanwhile and an admin removes them",
+    slow,
+    async () => {
+      const held = await heldInTeams(undefined, {
+        first: writesNotes([`a-${unique()}`, `b-${unique()}`]),
+        later: [() => says("Nothing new to note.")],
+      });
+      const { userId } = held.person;
+      await answersOnlyInTeams();
+      // As the first is declined, its person cancels it and is removed.
+      await runInDurableObject(held.ownChat, (instance) => {
+        const chat = conversationIn(instance);
+        const decide = chat.decideHeldAppCall.bind(chat);
+        vi.spyOn(chat, "decideHeldAppCall").mockImplementationOnce(
+          async (person, via, id, decision, now) => {
+            await decide(person, via, id, { confirm: false }, now);
+            await env.DB.prepare("DELETE FROM members WHERE user_id = ?")
+              .bind(userId)
+              .run();
+            return await decide(person, via, id, decision, now);
+          }
+        );
+      });
+      await held.askAgain();
+
+      expect({
+        waiting: await held.waiting(),
+        declined: await declinedOn(held.app),
+      }).toStrictEqual({
+        waiting: [],
+        declined: [
+          { by: "person", why: undefined, where: undefined },
+          { by: "system", why: "agent.answers_only", where: "teams" },
+        ],
       });
     }
   );

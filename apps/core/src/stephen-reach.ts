@@ -329,8 +329,11 @@ export const requireActs = async (
 };
 
 /**
- * Whether `place` lets Stephen do things, as a statement runs: for one that
- * admits a change after `requireActs` let it through.
+ * Whether Stephen is on, `place` lets him do things and neither is set to
+ * nobody, as a statement runs: for one that admits a change after
+ * `requireActs` let it through. Whether the person is in the teams he is
+ * narrowed to, only `requireActs` checks.
  */
 export const actsAsItRuns = (place: string) =>
-  sql`NOT EXISTS (SELECT 1 FROM ${stephenPlaces} WHERE ${stephenPlaces.place} = ${place} AND ${stephenPlaces.acts} = 0)`;
+  sql`NOT EXISTS (SELECT 1 FROM ${stephenReach} WHERE ${stephenReach.id} = ${stephenId} AND (${stephenReach.on} = 0 OR ${stephenReach.who} = 'nobody'))
+    AND NOT EXISTS (SELECT 1 FROM ${stephenPlaces} WHERE ${stephenPlaces.place} = ${place} AND (${stephenPlaces.acts} = 0 OR ${stephenPlaces.who} = 'nobody'))`;

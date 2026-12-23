@@ -16,6 +16,7 @@ import {
 import { newTeam } from "./admin-teams.ts";
 import { codeStep, says } from "./agent-chat.ts";
 import { racingDb } from "./apps.ts";
+import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { anyNamesOf, greetingOf } from "./json-workflow-apps.ts";
 import { answeringProvider } from "./model-provider.ts";
@@ -47,6 +48,8 @@ watched();
 
 /** Signing people in and running a workflow can be slow on CI. */
 const setUpTime = { timeout: 120_000 };
+
+type Admin = Awaited<ReturnType<typeof signedInApi>>;
 
 /** A builder who owns workflows, as their session has them. */
 const owner = async (): Promise<Acting> => {
@@ -126,6 +129,16 @@ const pressStart = (person: TeamsPerson, offer: string) =>
     text: undefined,
     value: { actionId: "workflow.start", value: offer },
   });
+
+/** The refused starts of workflow `id`, as recorded: whose, and why. */
+const refusedStartsOf = async (id: string) => {
+  const logged = await allEvents();
+  return logged.flatMap(({ action, actor, detail, target }) =>
+    action === "workflow.start.refused" && target?.id === id
+      ? [{ actor, reason: detail.reason }]
+      : []
+  );
+};
 
 /** The runs of workflow `id`, by whom they act for. */
 const runsOf = async (id: string) => {
@@ -416,72 +429,120 @@ describe("a workflow its owner lets people ask for", setUpTime, () => {
       asked: after.filter((line) => line === answersOnly).length,
       offers: await offersIn(ann.teams.conversation),
       runs: await runsOf(workflow.id),
+      refused: await refusedStartsOf(workflow.id),
     }).toStrictEqual({
       pressed: answersOnly,
       // Once on the press, once under the answer.
       asked: 2,
       offers: [offer],
       runs: [],
+      refused: [
+        {
+          actor: { type: "person", userId: ann.userId, via: "teams" },
+          reason: "agent.answers_only",
+        },
+      ],
     });
   });
 
-  it("starts nothing, for good, when Stephen only answers from between its last try's decision and its admission", async () => {
-    const admin = await signedInApi(idp, "admin");
-    const ann = await member(idp, offersFirst, says("There's a card for it."));
-    const by = await owner();
-    const workflow = await sharedWorkflow(by, ann.userId, true);
-    await post(messageFrom(ann.teams, { text: "Run the greeting for Ada" }));
-    const [offer = ""] = await offersIn(ann.teams.conversation);
-    onTestFinished(async () => {
-      await env.DB.prepare("DELETE FROM stephen_places").run();
-    });
-    // The first two decisions go stale as someone is given a role in it.
-    const added = await Promise.all(
-      [1, 2].map(async () => {
-        const { userId } = await signedInApi(idp, "user");
-        return userId;
-      })
-    );
-    const press = {
-      offerId: offer,
-      userId: ann.userId,
-      platform: "teams",
-      threadId: ann.teams.conversation,
-      locale: "en",
-    } as const;
-    const racing = racingDb(
-      async () => {
-        const next = added.shift();
-        await (next === undefined
-          ? admin.api.connections.setStephenPlace(
-              "teams",
-              { who: "asStephen" },
-              false
-            )
-          : shareWorkflowResource(env, by, workflow.id, {
-              type: "person",
-              id: next,
-              role: "user",
-            }));
+  it.each<[string, (admin: Admin) => Promise<void>]>([
+    [
+      "only answers there",
+      async ({ api }) => {
+        await api.connections.setStephenPlace(
+          "teams",
+          { who: "asStephen" },
+          false
+        );
       },
-      /insert into "workflow_start_receipts"/iu,
-      3
-    );
-    const pressed = await pressOffer({ ...env, DB: racing }, press);
-    const again = await pressOffer(env, press);
+    ],
+    [
+      "reaches nobody there",
+      async ({ api }) => {
+        await api.connections.setStephenPlace("teams", { who: "nobody" }, true);
+      },
+    ],
+    [
+      "is off",
+      async ({ api }) => {
+        await api.connections.setStephenReach(false, { who: "everyone" });
+      },
+    ],
+    [
+      "reaches nobody",
+      async ({ api }) => {
+        await api.connections.setStephenReach(true, { who: "nobody" });
+      },
+    ],
+  ])(
+    "starts nothing, for good, when Stephen %s from between its last try's decision and its admission",
+    async (_when, turnOff) => {
+      const admin = await signedInApi(idp, "admin");
+      const ann = await member(
+        idp,
+        offersFirst,
+        says("There's a card for it.")
+      );
+      const by = await owner();
+      const workflow = await sharedWorkflow(by, ann.userId, true);
+      await post(messageFrom(ann.teams, { text: "Run the greeting for Ada" }));
+      const [offer = ""] = await offersIn(ann.teams.conversation);
+      onTestFinished(async () => {
+        await env.DB.prepare("DELETE FROM stephen_places").run();
+        await env.DB.prepare("DELETE FROM stephen_reach").run();
+      });
+      // The first two decisions go stale as someone is given a role in it.
+      const added = await Promise.all(
+        [1, 2].map(async () => {
+          const { userId } = await signedInApi(idp, "user");
+          return userId;
+        })
+      );
+      const press = {
+        offerId: offer,
+        userId: ann.userId,
+        platform: "teams",
+        threadId: ann.teams.conversation,
+        locale: "en",
+      } as const;
+      const racing = racingDb(
+        async () => {
+          const next = added.shift();
+          await (next === undefined
+            ? turnOff(admin)
+            : shareWorkflowResource(env, by, workflow.id, {
+                type: "person",
+                id: next,
+                role: "user",
+              }));
+        },
+        /insert into "workflow_start_receipts"/iu,
+        3
+      );
+      const pressed = await pressOffer({ ...env, DB: racing }, press);
+      const again = await pressOffer(env, press);
 
-    expect({
-      pressed,
-      again: again.line,
-      edits: added.length,
-      runs: await runsOf(workflow.id),
-    }).toStrictEqual({
-      pressed: { line: "answersOnly" },
-      again: "alreadyAnswered",
-      edits: 0,
-      runs: [],
-    });
-  });
+      expect({
+        pressed,
+        again: again.line,
+        edits: added.length,
+        runs: await runsOf(workflow.id),
+        refused: await refusedStartsOf(workflow.id),
+      }).toStrictEqual({
+        pressed: { line: "answersOnly" },
+        again: "alreadyAnswered",
+        edits: 0,
+        runs: [],
+        // Once, by the start that went stale on its last try.
+        refused: [
+          {
+            actor: { type: "person", userId: ann.userId, via: "teams" },
+            reason: "workflow.start_denied",
+          },
+        ],
+      });
+    }
+  );
 
   it("posts no card for an offer made just before Stephen only answers there, then or later", async () => {
     const admin = await signedInApi(idp, "admin");
