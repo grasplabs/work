@@ -1208,6 +1208,8 @@ describe("Settings › AI providers", () => {
     const listed = await api.list();
     const [created] = listed.providers;
     await replaceKey("Azure EU", pastedKey);
+    const afterFirst = await api.list();
+    const [replaced] = afterFirst.providers;
     await escape();
     await vi.waitFor(() => {
       expect(openDialog()).toBeNull();
@@ -1222,8 +1224,16 @@ describe("Settings › AI providers", () => {
       kept: "4,096",
       asked: [
         ["add", { ...endpoint, maxOutputTokens: 4096 }],
-        ["add", { ...endpoint, id: created?.id, maxOutputTokens: 4096 }],
-        ["add", { ...endpoint, id: created?.id }],
+        [
+          "add",
+          {
+            ...endpoint,
+            id: created?.id,
+            revision: created?.revision,
+            maxOutputTokens: 4096,
+          },
+        ],
+        ["add", { ...endpoint, id: created?.id, revision: replaced?.revision }],
       ],
     });
   });

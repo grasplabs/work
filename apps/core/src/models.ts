@@ -126,6 +126,7 @@ import {
   isPersonalChatModel,
   personalChatChoice,
   personalRouteFor,
+  readPersonalAiSettings,
 } from "./personal-ai.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { platformAi } from "./platform-ai.ts";
@@ -1166,8 +1167,23 @@ const checkDispatchAccess = async (
     return;
   }
   const { access, source, choice } = await readAiSettings(route.env);
+  let personalAllowed = access.personal;
+  if (
+    credential === "personal" &&
+    personalAllowed &&
+    route.via.kind !== "test"
+  ) {
+    const userId =
+      route.via.kind === "chosen" ? route.via.chatUserId : undefined;
+    if (userId === undefined) {
+      personalAllowed = false;
+    } else {
+      const settings = await readPersonalAiSettings(route.env, userId);
+      personalAllowed = settings.enabled;
+    }
+  }
   const allowed = {
-    personal: access.personal,
+    personal: personalAllowed,
     // No choice is left without access or a readable source.
     organization:
       route.via.kind === "test"

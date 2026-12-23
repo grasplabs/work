@@ -1196,6 +1196,7 @@ export const AiProvidersSettings = ({
                       await connect({
                         provider: provider.provider,
                         id: provider.id,
+                        revision: provider.revision,
                         label,
                         key,
                         baseUrl: provider.baseUrl ?? "",

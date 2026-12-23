@@ -132,6 +132,24 @@ const writePersonalSettings = async (
   }
 };
 
+/** Clears a member's Personal AI settings row once their last key is removed. */
+const clearPersonalSettings = async (
+  env: Env,
+  userId: string
+): Promise<void> => {
+  const db = drizzle(env.DB);
+  await auditedBatch(env, db, [
+    db
+      .delete(personalAiSettings)
+      .where(and(eq(personalAiSettings.userId, userId), memberMayAct(userId))),
+    outboxedIfChanged(db, {
+      actor: personalActor(userId),
+      action: "personal_ai.updated",
+      target: { type: "person", id: userId },
+    }),
+  ]);
+};
+
 export class PersonalAiRpc extends CoreRpcTarget implements PersonalAiApi {
   readonly #env: Env;
   readonly #check: SessionCheck;
@@ -182,28 +200,33 @@ export class PersonalAiRpc extends CoreRpcTarget implements PersonalAiApi {
       const starting = startingModelFor(listed);
       let addedModel = null;
       if (starting !== null) {
-        const existing = await drizzle(this.#env.DB)
-          .select({
-            enabled: personalAiSettings.enabled,
-            defaultModel: personalAiSettings.defaultModel,
-          })
-          .from(personalAiSettings)
-          .where(eq(personalAiSettings.userId, userId))
-          .get();
-        const keys = await this.#env.CONNECT.aiProviderKeys(
-          personalScope(userId)
-        ).catch(refused);
-        const currentDefaultValid =
-          existing?.defaultModel !== null &&
-          existing?.defaultModel !== undefined &&
-          findPersonalKeyForModel(keys, existing.defaultModel) !== undefined;
-        if (!currentDefaultValid) {
-          await writePersonalSettings(this.#env, userId, {
-            // First personal key turns Personal AI on; an explicitly paused user stays paused.
-            enabled: existing === undefined ? true : existing.enabled,
-            defaultModel: starting.model,
-          });
-          addedModel = starting;
+        try {
+          const existing = await drizzle(this.#env.DB)
+            .select({
+              enabled: personalAiSettings.enabled,
+              defaultModel: personalAiSettings.defaultModel,
+            })
+            .from(personalAiSettings)
+            .where(eq(personalAiSettings.userId, userId))
+            .get();
+          const keys = await this.#env.CONNECT.aiProviderKeys(
+            personalScope(userId)
+          );
+          const currentDefaultValid =
+            existing?.defaultModel !== null &&
+            existing?.defaultModel !== undefined &&
+            findPersonalKeyForModel(keys, existing.defaultModel) !== undefined;
+          if (!currentDefaultValid) {
+            await writePersonalSettings(this.#env, userId, {
+              // First personal key turns Personal AI on; an explicitly paused user stays paused.
+              enabled: existing === undefined ? true : existing.enabled,
+              defaultModel: starting.model,
+            });
+            addedModel = starting;
+          }
+        } catch {
+          // The key is already saved in Connect; let the page report that clearly.
+          throw aiProviderErrors.create("ai_provider.model_setup_failed");
         }
       }
       return { ...listed, addedModel, checked };
@@ -265,20 +288,20 @@ export class PersonalAiRpc extends CoreRpcTarget implements PersonalAiApi {
         this.#env.CONNECT.aiProviderKeys(personalScope(userId)).catch(refused),
         readPersonalAiSettings(this.#env, userId),
       ]);
+      if (keys.length === 0) {
+        await clearPersonalSettings(this.#env, userId);
+        return;
+      }
       const validDefault =
         settings.defaultModel !== null &&
         findPersonalKeyForModel(keys, settings.defaultModel) !== undefined
           ? settings.defaultModel
           : null;
-      const nextEnabled = keys.length === 0 ? false : settings.enabled;
-      if (
-        nextEnabled !== settings.enabled ||
-        validDefault !== settings.defaultModel
-      ) {
+      if (validDefault !== settings.defaultModel) {
         await writePersonalSettings(
           this.#env,
           userId,
-          { enabled: nextEnabled, defaultModel: validDefault },
+          { enabled: settings.enabled, defaultModel: validDefault },
           { allowRevoked: true }
         );
       }

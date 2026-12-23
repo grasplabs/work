@@ -43,7 +43,7 @@ import { errorName, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import { isAdmin, requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { and, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -74,7 +74,7 @@ import {
   outboxedIfChanged,
 } from "./audit-outbox.ts";
 import { activeMember } from "./auth/auth.ts";
-import { orgSettings } from "./db/core/schema.ts";
+import { orgSettings, providerHealth } from "./db/core/schema.ts";
 import { catalogModelsOf, parseModelRef } from "./model-catalog.ts";
 import { canStart, quoteModel } from "./model-meter.ts";
 import { nanosPerDollar } from "./model-prices.ts";
@@ -830,7 +830,25 @@ const removeProvider = async (
   revision: unknown
 ): Promise<void> => {
   await requireOwnAdminNow(env, by);
-  await removeSavedAiProviderKey(env, orgScope, actorOf(by), keyId, revision);
+  const removed = await removeSavedAiProviderKey(
+    env,
+    orgScope,
+    actorOf(by),
+    keyId,
+    revision
+  );
+  if (removed && typeof keyId === "string") {
+    // Drop any per-endpoint health row so a deleted custom endpoint never
+    // leaves stale health behind.
+    await drizzle(env.DB)
+      .delete(providerHealth)
+      .where(
+        and(
+          eq(providerHealth.provider, healthKeyOf("openai-compatible", keyId)),
+          eq(providerHealth.credential, "organization")
+        )
+      );
+  }
   // Its models go from the choice too, so none is offered or saved again.
   await pruneChoice(env, by);
 };

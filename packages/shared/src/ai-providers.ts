@@ -596,6 +596,8 @@ export const aiProviderAddSchema = z.discriminatedUnion("provider", [
     provider: z.literal("openai-compatible"),
     /** Present when replacing an existing endpoint's key; omitted to add a new endpoint. */
     id: aiKeyIdSchema.optional(),
+    /** Optional CAS revision when replacing an existing endpoint so stale tabs cannot overwrite concurrent metadata edits. */
+    revision: aiKeyRevisionSchema.optional(),
     label: aiEndpointLabelSchema,
     key: aiKeySchema,
     baseUrl: z.string().trim().min(1).max(aiBaseUrlMaxLength),

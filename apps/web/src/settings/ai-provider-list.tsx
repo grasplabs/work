@@ -296,12 +296,14 @@ const useKeyWords = () => {
 const KeyStatus = ({
   state,
   last,
+  showCheck,
   canCheck,
   onCheck,
   children,
 }: {
   state: KeyState;
   last: string;
+  showCheck: boolean;
   canCheck: boolean;
   onCheck: () => void;
   children: ReactNode;
@@ -309,6 +311,7 @@ const KeyStatus = ({
   const { t } = useLingui();
   const wordsOf = useKeyWords();
   const cannot = t`Name a model this endpoint serves first to check it.`;
+  const needsModel = showCheck && !canCheck;
   return (
     <div {...stylex.props(styles.keyStatus)}>
       <span {...stylex.props(styles.keyWords)}>
@@ -320,25 +323,29 @@ const KeyStatus = ({
             state.is === "failed" && styles.dotFailed
           )}
         />
-        <output {...stylex.props(canCheck && styles.keyText)}>
+        <output {...stylex.props(!needsModel && styles.keyText)}>
           <Text as="span" color="muted" size="sm">
-            {canCheck ? wordsOf(state, last) : cannot}
+            {needsModel ? cannot : wordsOf(state, last)}
           </Text>
         </output>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              aria-label={t`Check again`}
-              disabled={!canCheck || state.is === "checking"}
-              onClick={onCheck}
-              size="icon-sm"
-              variant="ghost"
-            >
-              <Icon icon={RefreshCwIcon} />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>{canCheck ? t`Check again` : cannot}</TooltipContent>
-        </Tooltip>
+        {showCheck ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                aria-label={t`Check again`}
+                disabled={!canCheck || state.is === "checking"}
+                onClick={onCheck}
+                size="icon-sm"
+                variant="ghost"
+              >
+                <Icon icon={RefreshCwIcon} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              {canCheck ? t`Check again` : cannot}
+            </TooltipContent>
+          </Tooltip>
+        ) : null}
       </span>
       {children}
     </div>
@@ -355,6 +362,7 @@ export interface SavedKeyOutcome {
 export type ConnectProviderFn = (request: {
   provider: OrganizationProviderId;
   id?: string;
+  revision?: string;
   label?: string;
   key: string;
   baseUrl: string;
@@ -473,10 +481,16 @@ const ManageKey = ({
   const last = provider.mask.replace("…", "");
   const state = checked ?? keyStateOf(statusOf(provider));
   const endpoint = provider.provider === "openai-compatible";
+  const [syncedRevision, setSyncedRevision] = useState(provider.revision);
   const [endpointLabel, setEndpointLabel] = useState(label);
   const [outputLimit, setOutputLimit] = useState(
     provider.maxOutputTokens ?? null
   );
+  if (syncedRevision !== provider.revision) {
+    setSyncedRevision(provider.revision);
+    setEndpointLabel(label);
+    setOutputLimit(provider.maxOutputTokens ?? null);
+  }
   const [savingMeta, setSavingMeta] = useState(false);
   const [metaError, setMetaError] = useState<string>();
   const [metaSaved, setMetaSaved] = useState(false);
@@ -575,11 +589,12 @@ const ManageKey = ({
           </span>
         </DialogTitle>
         <KeyStatus
-          canCheck={allowEdit && testModel !== null}
+          canCheck={testModel !== null}
           last={last}
           onCheck={() => {
             void recheck();
           }}
+          showCheck={allowEdit}
           state={state}
         >
           <HoldButton
@@ -1053,6 +1068,9 @@ export const submitProviderAdd = async (
       input.provider === "openai-compatible"
         ? {
             ...(input.id === undefined ? {} : { id: input.id }),
+            ...(input.revision === undefined
+              ? {}
+              : { revision: input.revision }),
             label: input.label ?? "",
           }
         : undefined

@@ -36,7 +36,7 @@ export const providerRequest = (
   key: string,
   baseUrl: string,
   outputLimit: number | null,
-  custom?: { id?: string; label: string }
+  custom?: { id?: string; revision?: string; label: string }
 ): AiProviderAdd => {
   if (provider !== "openai-compatible") {
     return { provider, key };
@@ -49,6 +49,7 @@ export const providerRequest = (
   return {
     provider,
     ...(custom?.id === undefined ? {} : { id: custom.id }),
+    ...(custom?.revision === undefined ? {} : { revision: custom.revision }),
     label,
     key,
     baseUrl,

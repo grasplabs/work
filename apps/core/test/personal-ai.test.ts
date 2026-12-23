@@ -79,10 +79,14 @@ describe("personal AI", { timeout: 60_000 }, () => {
       "role.forbidden"
     );
     await api.personalAi.remove(saved.id, saved.revision);
-    await expect(api.personalAi.list()).resolves.toMatchObject({
-      providers: [],
-      enabled: false,
-      defaultModel: null,
+    const afterRemove = await api.personalAi.list();
+    // Once access returns, adding a fresh provider turns Personal AI back on.
+    await commands.setAiAccess("personal", true);
+    await api.personalAi.add(openaiKey());
+    const afterReadd = await api.personalAi.list();
+    expect({ afterRemove, afterReadd }).toMatchObject({
+      afterRemove: { providers: [], enabled: false, defaultModel: null },
+      afterReadd: { enabled: true, defaultModel: featuredModels.openai[0] },
     });
   });
 

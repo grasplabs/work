@@ -442,6 +442,8 @@ const candidateOf = (env: Env, request: unknown) => {
   return {
     provider: data.provider,
     id: data.provider === "openai-compatible" ? data.id : undefined,
+    expectedRevision:
+      data.provider === "openai-compatible" ? data.revision : undefined,
     label: data.provider === "openai-compatible" ? data.label : null,
     key: data.key,
     baseUrl,
@@ -1317,7 +1319,8 @@ const revisionToReplace = async (
   env: Env,
   scope: AiProviderScope,
   provider: OrganizationProviderId,
-  id: string | undefined
+  id: string | undefined,
+  expectedRevision: string | undefined
 ): Promise<string | null> => {
   if (provider === "openai-compatible") {
     if (id === undefined) {
@@ -1334,7 +1337,10 @@ const revisionToReplace = async (
         )
       )
       .get();
-    if (current === undefined) {
+    if (
+      current === undefined ||
+      (expectedRevision !== undefined && current.revision !== expectedRevision)
+    ) {
       throw aiKeyErrors.create("ai_key.changed");
     }
     return current.revision;
@@ -1353,7 +1359,10 @@ export const checkAiProviderKey = async (
   request: unknown
 ): Promise<AiProviderKeyCheck> => {
   const scope = parseScope(rawScope);
-  const { provider, id, key, baseUrl } = candidateOf(env, request);
+  const { provider, id, expectedRevision, key, baseUrl } = candidateOf(
+    env,
+    request
+  );
   const url = organizationBase(provider, baseUrl);
   if (url === undefined) {
     throw aiKeyErrors.create("ai_key.endpoint_refused");
@@ -1375,7 +1384,13 @@ export const checkAiProviderKey = async (
   }
   // Read before the provider is asked: a key saved or removed while it
   // answers is then left as it is.
-  const replaces = await revisionToReplace(env, scope, provider, id);
+  const replaces = await revisionToReplace(
+    env,
+    scope,
+    provider,
+    id,
+    expectedRevision
+  );
   const probe = new Headers();
   if (provider === "anthropic") {
     probe.set("anthropic-version", "2023-06-01");
