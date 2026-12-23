@@ -5,43 +5,40 @@ import {
   agentTokenQuery,
   aiCredentialPlaceholder,
   aiGrantHeader,
-  decisionRouteOf,
-  decisionModelId,
   aiKeyErrors,
-  aiKeySavedAtSchema,
+  aiKeyIdSchema,
+  aiKeyRevisionSchema,
   aiProviderHost,
-  platformHostOf,
-  usualHostProviders,
   aiProviderIds,
   aiProviderKeySaveSchema,
   aiProviders,
+  aiProviderScopeSchema,
+  aiProviderUpdateSchema,
+  aiRefusedHeader,
+  decisionModelId,
+  decisionRouteOf,
   organizationProviderIdSchema,
   organizationProviderIds,
-  aiRefusedHeader,
+  platformHostOf,
+  usualHostProviders,
 } from "@grasp-os/shared/ai-providers";
 import type {
   AiProviderId,
   AiProviderKey,
   AiProviderKeyCheck,
-  AiProviderKeySave,
   AiProviderRoutes,
+  AiProviderScope,
   AiRefusal,
+  OrganizationProviderId,
 } from "@grasp-os/shared/ai-providers";
 import { auditActorSchema, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditActor, AuditEntry } from "@grasp-os/shared/audit";
 import { verifyModelGrant } from "@grasp-os/shared/capability";
 import type { ModelGrantClaims } from "@grasp-os/shared/capability";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
-import { identifierSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
-import {
-  personalAiProviderKeySaveSchema,
-  personalAiRevisionSchema,
-  personalAiUpdateSchema,
-} from "@grasp-os/shared/personal-ai";
-import type { PersonalAiProviderKey } from "@grasp-os/shared/personal-ai";
 import { boundedText } from "@grasp-os/shared/request-body";
-import { and, eq, like, sql } from "drizzle-orm";
+import { and, eq, isNull, like, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
@@ -50,11 +47,7 @@ import { z } from "zod";
 import { checkEndpoint } from "./ai-endpoint-guard.ts";
 import type { EndpointPolicy } from "./ai-endpoint-guard.ts";
 import { recordEventIf } from "./audit.ts";
-import {
-  aiProviderKeys,
-  auditOutbox,
-  personalAiProviderKeys,
-} from "./db/schema.ts";
+import { aiProviderKeys, auditOutbox } from "./db/schema.ts";
 import { decisionToken, forgetDecisionToken } from "./decision-token.ts";
 import { erasureBegan } from "./erased-people.ts";
 import { resealBatchSize, vaultFor } from "./vault.ts";
@@ -159,9 +152,51 @@ type ProviderClaims = Exclude<
 //   origin. Set anywhere it can't be taken, every fixed-provider request
 //   is refused rather than sent to the provider it was meant to avoid.
 
-/** The vault context a provider's key is sealed under: its row and destination. */
-const contextOf = (provider: AiProviderId, baseUrl: string | null): string =>
-  `ai-provider-key\n${provider}\n${baseUrl ?? ""}`;
+type KeyRow = typeof aiProviderKeys.$inferSelect;
+
+type KeyContextFields = Pick<
+  KeyRow,
+  | "id"
+  | "scope"
+  | "ownerUserId"
+  | "revision"
+  | "provider"
+  | "baseUrl"
+  | "maxOutputTokens"
+>;
+
+/**
+ * The vault context a key is sealed under: its ID, scope, owner, revision,
+ * provider, destination, and output limit. JSON tuple encoding prevents any
+ * ambiguity even with opaque user IDs or URLs; swapping rows across scopes,
+ * owners, endpoints, revisions, or destinations fails to open.
+ */
+const contextOf = ({
+  id,
+  scope,
+  ownerUserId,
+  revision,
+  provider,
+  baseUrl,
+  maxOutputTokens,
+}: KeyContextFields): string =>
+  `ai-provider-key\n${JSON.stringify([
+    id,
+    scope,
+    ownerUserId,
+    revision,
+    provider,
+    baseUrl,
+    maxOutputTokens,
+  ])}`;
+
+const parseScope = (scope: unknown): AiProviderScope =>
+  aiKeyErrors.parse("ai_key.invalid", aiProviderScopeSchema, scope);
+
+const inScope = (scope: AiProviderScope): SQL =>
+  scope.scope === "personal"
+    ? sql`${aiProviderKeys.scope} = 'personal' AND ${eq(aiProviderKeys.ownerUserId, scope.userId)}`
+    : sql`${aiProviderKeys.scope} = 'organization' AND ${isNull(aiProviderKeys.ownerUserId)}`;
 
 /** The shortest key whose end a mask shows. */
 const maskedFrom = 12;
@@ -269,31 +304,31 @@ const baseUrlOf = (
   return `${checked.url.origin}${checked.url.pathname.replace(/\/+$/u, "")}`;
 };
 
-/** Only an OpenAI-compatible endpoint has a base URL, and may have an output limit. */
+/** Only an OpenAI-compatible endpoint has a base URL, label, and optional output limit. */
 const checkedBaseUrl = (
   env: Env,
-  { provider, baseUrl, maxOutputTokens }: AiProviderKeySave
+  request: z.output<typeof aiProviderKeySaveSchema>
 ): string | null => {
-  if (
-    (provider === "openai-compatible") !== (baseUrl !== undefined) ||
-    (baseUrl === undefined && maxOutputTokens !== undefined)
-  ) {
-    throw aiKeyErrors.create("ai_key.invalid");
-  }
-  if (baseUrl === undefined) {
+  if (request.provider !== "openai-compatible") {
     return null;
   }
-  const checked = baseUrlOf(baseUrl, policyOf(env));
+  const checked = baseUrlOf(request.baseUrl, policyOf(env));
   if (checked === undefined) {
-    log.warn("ai.key_refused", { provider, reason: "endpoint" });
+    log.warn("ai.key_refused", {
+      provider: request.provider,
+      reason: "endpoint",
+    });
     throw aiKeyErrors.create("ai_key.endpoint_refused");
   }
   return checked;
 };
 
 /** A row as core may see it: never the key. */
-const keyOf = (row: typeof aiProviderKeys.$inferSelect): AiProviderKey => ({
+const keyOf = (row: KeyRow): AiProviderKey => ({
+  id: row.id,
   provider: organizationProviderIdSchema.parse(row.provider),
+  label: row.label,
+  revision: row.revision,
   mask: row.mask,
   baseUrl: row.baseUrl,
   ...(row.maxOutputTokens !== null && {
@@ -304,18 +339,55 @@ const keyOf = (row: typeof aiProviderKeys.$inferSelect): AiProviderKey => ({
 });
 
 /**
- * Who changes a key, as core names them: only ever a person, one of the
- * organization's own admins or Grasp staff (core checks that); never code.
+ * Who changes a key, as core names them: for organization keys, an admin or
+ * Grasp staff; for personal keys, only that owner themselves. Never code.
  */
-const changerOf = (by: unknown): AuditActor => {
+const changerOf = (scope: AiProviderScope, by: unknown): AuditActor => {
   const parsed = auditActorSchema.safeParse(by);
-  if (
-    !parsed.success ||
-    (parsed.data.type !== "person" && parsed.data.type !== "staff")
-  ) {
+  if (!parsed.success) {
+    throw aiKeyErrors.create("ai_key.invalid");
+  }
+  if (scope.scope === "personal") {
+    if (parsed.data.type !== "person" || parsed.data.userId !== scope.userId) {
+      throw aiKeyErrors.create("ai_key.invalid");
+    }
+    return parsed.data;
+  }
+  if (parsed.data.type !== "person" && parsed.data.type !== "staff") {
     throw aiKeyErrors.create("ai_key.invalid");
   }
   return parsed.data;
+};
+
+const auditEntryOf = (
+  scope: AiProviderScope,
+  actor: AuditActor,
+  verb: "added" | "replaced" | "updated" | "removed",
+  meta: { id: string; provider?: AiProviderId; baseUrl?: string | null }
+): AuditEntry => {
+  if (scope.scope === "personal") {
+    return {
+      actor,
+      action: `personal_ai.${verb}`,
+      target: { type: "person", id: scope.userId },
+    };
+  }
+  return {
+    actor,
+    action: `ai_provider.${verb}`,
+    target: { type: "ai_provider", id: meta.id },
+    detail: {
+      ...(meta.provider === undefined ? {} : { provider: meta.provider }),
+      ...(verb === "removed"
+        ? {}
+        : {
+            endpointHost:
+              meta.baseUrl === null || meta.baseUrl === undefined
+                ? null
+                : new URL(meta.baseUrl).hostname,
+          }),
+    },
+  };
 };
 
 /**
@@ -365,408 +437,434 @@ const candidateOf = (env: Env, request: unknown) => {
   if (!parsed.success) {
     throw aiKeyErrors.create("ai_key.invalid");
   }
-  const { provider, key, maxOutputTokens = null } = parsed.data;
-  const baseUrl = checkedBaseUrl(env, parsed.data);
-  return { provider, key, baseUrl, maxOutputTokens };
+  const { data } = parsed;
+  const baseUrl = checkedBaseUrl(env, data);
+  return {
+    provider: data.provider,
+    id: data.provider === "openai-compatible" ? data.id : undefined,
+    expectedRevision:
+      data.provider === "openai-compatible" ? data.revision : undefined,
+    label: data.provider === "openai-compatible" ? data.label : null,
+    key: data.key,
+    baseUrl,
+    maxOutputTokens:
+      data.provider === "openai-compatible"
+        ? (data.maxOutputTokens ?? null)
+        : null,
+  };
 };
 
+const currentRevisionCondition = (id: string, revision: string): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${aiProviderKeys} WHERE ${eq(aiProviderKeys.id, id)} AND ${eq(aiProviderKeys.revision, revision)})`;
+
 /**
- * Seals and keeps the organization's key for a provider, replacing the one
- * it had; for an OpenAI-compatible endpoint, with the base URL it goes to.
- * Recorded in `by`'s name, `ai_provider.added` or `ai_provider.replaced`
- * by whether it had one as the write ran, in the same batch.
+ * Seals and keeps a key for `scope` (organization or personal), replacing the
+ * matching first-party provider or matching custom endpoint `id` (or inserting
+ * a new custom endpoint when `id` is omitted). Audited in `by`'s name in the
+ * same batch. With `replaces`, writes only over that revision (or over none
+ * when null); otherwise fails with `ai_key.changed`.
  */
 export const saveAiProviderKey = async (
   env: Env,
+  rawScope: unknown,
   request: unknown,
   by: unknown,
   replaces?: unknown
 ): Promise<AiProviderKey> => {
-  const found = aiKeySavedAtSchema.nullable().optional().safeParse(replaces);
+  const scope = parseScope(rawScope);
+  const found = aiKeyRevisionSchema.nullable().optional().safeParse(replaces);
   if (!found.success) {
     throw aiKeyErrors.create("ai_key.invalid");
   }
-  const actor = changerOf(by);
-  const { provider, key, baseUrl, maxOutputTokens } = candidateOf(env, request);
+  const actor = changerOf(scope, by);
+  const candidate = candidateOf(env, request);
+  const { provider, label, key, baseUrl, maxOutputTokens } = candidate;
+  const ownerUserId = scope.scope === "personal" ? scope.userId : null;
+  if (
+    provider === "openai-compatible" &&
+    candidate.id === undefined &&
+    found.data !== undefined &&
+    found.data !== null
+  ) {
+    throw aiKeyErrors.create("ai_key.invalid");
+  }
+  if (
+    provider === "openai-compatible" &&
+    candidate.id !== undefined &&
+    found.data === null
+  ) {
+    throw aiKeyErrors.create("ai_key.invalid");
+  }
   const vault = await vaultFor(env);
   if (vault === undefined) {
     throw aiKeyErrors.create("ai_key.vault_unavailable");
   }
-  const sealed = await vault.seal(key, contextOf(provider, baseUrl));
-  const now = new Date();
   const db = drizzle(env.DB);
-  const had = sql`EXISTS (SELECT 1 FROM ${aiProviderKeys} WHERE ${aiProviderKeys.provider} = ${provider})`;
-  const entry = (action: string): AuditEntry => ({
-    actor,
-    action,
-    target: { type: "ai_provider", id: provider },
-    detail: {
-      provider,
-      endpointHost: baseUrl === null ? null : new URL(baseUrl).hostname,
-    },
-  });
-  const kept = {
-    sealed,
-    mask: maskOf(key),
-    baseUrl,
-    maxOutputTokens,
-  };
-  const insert = db
-    .insert(aiProviderKeys)
-    .values({ provider, ...kept, createdAt: now, updatedAt: now });
-  // `updatedAt` names a save for the compare-and-set of the next one and of
-  // a removal, so a replacement never keeps it, even in the same millisecond.
-  const replacing = {
-    ...kept,
-    updatedAt: sql`max(${now.getTime()}, ${aiProviderKeys.updatedAt} + 1)`,
-  };
-  /**
-   * Over the key of that save alone (`savedAt`), else over none: nothing is
-   * written, nor recorded, where someone saved or removed one since.
-   */
-  const writeOver = async (savedAt: number | null) => {
-    if (savedAt === null) {
-      const [_added, added] = await db.batch([
-        outboxedWhere(db, entry("ai_provider.added"), sql`NOT ${had}`),
-        insert.onConflictDoNothing().returning(),
-      ]);
-      return added;
-    }
-    const same = sql`${aiProviderKeys.provider} = ${provider} AND ${eq(aiProviderKeys.updatedAt, new Date(savedAt))}`;
-    const [_replaced, replaced] = await db.batch([
+  const now = new Date();
+  const mask = maskOf(key);
+  const newRevision = crypto.randomUUID();
+
+  const insertNew = async (id: string): Promise<KeyRow | undefined> => {
+    const sealed = await vault.seal(
+      key,
+      contextOf({
+        id,
+        scope: scope.scope,
+        ownerUserId,
+        revision: newRevision,
+        provider,
+        baseUrl,
+        maxOutputTokens,
+      })
+    );
+    const nowMs = now.getTime();
+    const write =
+      scope.scope === "personal"
+        ? db
+            .insert(aiProviderKeys)
+            .select(
+              sql`SELECT ${id}, ${scope.scope}, ${ownerUserId}, ${provider}, ${label}, ${newRevision}, ${sealed}, ${mask}, ${baseUrl}, ${maxOutputTokens}, ${nowMs}, ${nowMs} WHERE NOT ${erasureBegan(scope.userId)}`
+            )
+            .onConflictDoNothing()
+            .returning()
+        : db
+            .insert(aiProviderKeys)
+            .values({
+              id,
+              scope: scope.scope,
+              ownerUserId,
+              provider,
+              label,
+              revision: newRevision,
+              sealed,
+              mask,
+              baseUrl,
+              maxOutputTokens,
+              createdAt: now,
+              updatedAt: now,
+            })
+            .onConflictDoNothing()
+            .returning();
+    const [[written]] = await db.batch([
+      write,
       outboxedWhere(
         db,
-        entry("ai_provider.replaced"),
-        sql`EXISTS (SELECT 1 FROM ${aiProviderKeys} WHERE ${same})`
+        auditEntryOf(scope, actor, "added", { id, provider, baseUrl }),
+        currentRevisionCondition(id, newRevision)
       ),
-      db.update(aiProviderKeys).set(replacing).where(same).returning(),
-    ]);
-    return replaced;
-  };
-  /** Over whatever is there. */
-  const writeAnyway = async () => {
-    // Which event is decided by the row as the batch finds it, before
-    // the write: a concurrent save is one or the other, never both.
-    const [_added, _replaced, written] = await db.batch([
-      outboxedWhere(db, entry("ai_provider.added"), sql`NOT ${had}`),
-      outboxedWhere(db, entry("ai_provider.replaced"), had),
-      insert
-        .onConflictDoUpdate({
-          target: aiProviderKeys.provider,
-          set: replacing,
-        })
-        .returning(),
     ]);
     return written;
   };
+
+  const replaceExisting = async (
+    id: string,
+    expectedRevision: string | undefined
+  ): Promise<KeyRow | undefined> => {
+    const sealed = await vault.seal(
+      key,
+      contextOf({
+        id,
+        scope: scope.scope,
+        ownerUserId,
+        revision: newRevision,
+        provider,
+        baseUrl,
+        maxOutputTokens,
+      })
+    );
+    const where =
+      expectedRevision === undefined
+        ? and(
+            inScope(scope),
+            eq(aiProviderKeys.id, id),
+            eq(aiProviderKeys.provider, provider)
+          )
+        : and(
+            inScope(scope),
+            eq(aiProviderKeys.id, id),
+            eq(aiProviderKeys.provider, provider),
+            eq(aiProviderKeys.revision, expectedRevision)
+          );
+    const [[written]] = await db.batch([
+      db
+        .update(aiProviderKeys)
+        .set({
+          label,
+          revision: newRevision,
+          sealed,
+          mask,
+          baseUrl,
+          maxOutputTokens,
+          updatedAt: now,
+        })
+        .where(where)
+        .returning(),
+      outboxedWhere(
+        db,
+        auditEntryOf(scope, actor, "replaced", { id, provider, baseUrl }),
+        currentRevisionCondition(id, newRevision)
+      ),
+    ]);
+    return written;
+  };
+
   const row = await writing(provider, async () => {
-    const [written] =
-      found.data === undefined
-        ? await writeAnyway()
-        : await writeOver(found.data);
-    if (written === undefined) {
-      throw aiKeyErrors.create(
-        found.data === undefined ? "ai_key.failed" : "ai_key.changed"
+    // New OpenAI-compatible endpoint: always inserts a distinct row.
+    if (provider === "openai-compatible" && candidate.id === undefined) {
+      const written = await insertNew(crypto.randomUUID());
+      if (written === undefined) {
+        throw aiKeyErrors.create("ai_key.failed");
+      }
+      return written;
+    }
+    // Replacing a specific OpenAI-compatible endpoint by ID.
+    if (provider === "openai-compatible" && candidate.id !== undefined) {
+      const written = await replaceExisting(
+        candidate.id,
+        found.data ?? undefined
       );
+      if (written === undefined) {
+        throw aiKeyErrors.create("ai_key.changed");
+      }
+      return written;
+    }
+    // First-party provider: at most one per scope/owner.
+    if (found.data === null) {
+      const written = await insertNew(crypto.randomUUID());
+      if (written === undefined) {
+        const exists = await db
+          .select({ id: aiProviderKeys.id })
+          .from(aiProviderKeys)
+          .where(and(inScope(scope), eq(aiProviderKeys.provider, provider)))
+          .get();
+        throw aiKeyErrors.create(
+          exists === undefined ? "ai_key.failed" : "ai_key.changed"
+        );
+      }
+      return written;
+    }
+    if (found.data !== undefined) {
+      const current = await db
+        .select({ id: aiProviderKeys.id })
+        .from(aiProviderKeys)
+        .where(
+          and(
+            inScope(scope),
+            eq(aiProviderKeys.provider, provider),
+            eq(aiProviderKeys.revision, found.data)
+          )
+        )
+        .get();
+      if (current === undefined) {
+        throw aiKeyErrors.create("ai_key.changed");
+      }
+      const written = await replaceExisting(current.id, found.data);
+      if (written === undefined) {
+        throw aiKeyErrors.create("ai_key.changed");
+      }
+      return written;
+    }
+    // Unconditional save for a first-party provider: replace if present, else insert.
+    const current = await db
+      .select({ id: aiProviderKeys.id, revision: aiProviderKeys.revision })
+      .from(aiProviderKeys)
+      .where(and(inScope(scope), eq(aiProviderKeys.provider, provider)))
+      .get();
+    if (current !== undefined) {
+      const written = await replaceExisting(current.id, current.revision);
+      if (written === undefined) {
+        throw aiKeyErrors.create("ai_key.changed");
+      }
+      return written;
+    }
+    const written = await insertNew(crypto.randomUUID());
+    if (written === undefined) {
+      throw aiKeyErrors.create("ai_key.failed");
     }
     return written;
   });
-  log.info("ai.key_saved", { provider });
+  log.info("ai.key_saved", { provider, scope: scope.scope });
   return keyOf(row);
 };
 
 /**
- * Deletes the organization's key for a provider, recorded in `by`'s name
- * (`ai_provider.removed`) in the same batch when it had one; whether it
- * had one. With `savedAt`, only the key that save wrote: one saved again
- * since, by another admin meanwhile, is kept.
+ * Updates an OpenAI-compatible endpoint's label or output token limit without
+ * sending the key back through core. Re-seals the key under a fresh revision
+ * so grants bound to the previous revision or output limit expire immediately.
+ */
+export const updateAiProviderKey = async (
+  env: Env,
+  rawScope: unknown,
+  rawUpdate: unknown,
+  by: unknown
+): Promise<AiProviderKey | null> => {
+  const scope = parseScope(rawScope);
+  const actor = changerOf(scope, by);
+  const update = aiKeyErrors.parse(
+    "ai_key.invalid",
+    aiProviderUpdateSchema,
+    rawUpdate
+  );
+  if (update.label === undefined && update.maxOutputTokens === undefined) {
+    throw aiKeyErrors.create("ai_key.invalid");
+  }
+  return await writing(undefined, async () => {
+    const db = drizzle(env.DB);
+    const row = await db
+      .select()
+      .from(aiProviderKeys)
+      .where(
+        and(
+          inScope(scope),
+          eq(aiProviderKeys.id, update.id),
+          eq(aiProviderKeys.revision, update.revision)
+        )
+      )
+      .get();
+    if (row === undefined) {
+      return null;
+    }
+    if (row.provider !== "openai-compatible") {
+      throw aiKeyErrors.create("ai_key.invalid");
+    }
+    const vault = await vaultFor(env);
+    if (vault === undefined) {
+      throw aiKeyErrors.create("ai_key.vault_unavailable");
+    }
+    const key = await vault.open(row.sealed, contextOf(row));
+    const nextLabel = update.label ?? row.label;
+    const nextMaxOutputTokens =
+      update.maxOutputTokens === undefined
+        ? row.maxOutputTokens
+        : update.maxOutputTokens;
+    const newRevision = crypto.randomUUID();
+    const sealed = await vault.seal(
+      key,
+      contextOf({
+        id: row.id,
+        scope: row.scope,
+        ownerUserId: row.ownerUserId,
+        revision: newRevision,
+        provider: row.provider,
+        baseUrl: row.baseUrl,
+        maxOutputTokens: nextMaxOutputTokens,
+      })
+    );
+    const [[written]] = await db.batch([
+      db
+        .update(aiProviderKeys)
+        .set({
+          label: nextLabel,
+          maxOutputTokens: nextMaxOutputTokens,
+          revision: newRevision,
+          sealed,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            inScope(scope),
+            eq(aiProviderKeys.id, row.id),
+            eq(aiProviderKeys.revision, update.revision)
+          )
+        )
+        .returning(),
+      outboxedWhere(
+        db,
+        auditEntryOf(scope, actor, "updated", {
+          id: row.id,
+          provider: "openai-compatible",
+          baseUrl: row.baseUrl,
+        }),
+        currentRevisionCondition(row.id, newRevision)
+      ),
+    ]);
+    return written === undefined ? null : keyOf(written);
+  });
+};
+
+/**
+ * Deletes one key of `scope` by ID, recorded in `by`'s name in the same batch
+ * when it existed. With `revision`, only while that revision is still current.
  */
 export const removeAiProviderKey = async (
   env: Env,
-  provider: unknown,
+  rawScope: unknown,
+  rawId: unknown,
   by: unknown,
-  savedAt?: unknown
+  rawRevision?: unknown
 ): Promise<boolean> => {
-  const parsed = organizationProviderIdSchema.safeParse(provider);
-  const saved = aiKeySavedAtSchema.optional().safeParse(savedAt);
-  if (!parsed.success || !saved.success) {
-    throw aiKeyErrors.create("ai_key.invalid");
+  const scope = parseScope(rawScope);
+  const id = aiKeyErrors.parse("ai_key.invalid", aiKeyIdSchema, rawId);
+  const revision = aiKeyErrors.parse(
+    "ai_key.invalid",
+    aiKeyRevisionSchema.optional(),
+    rawRevision
+  );
+  const actor = changerOf(scope, by);
+  const db = drizzle(env.DB);
+  const existing = await db
+    .select({ provider: aiProviderKeys.provider })
+    .from(aiProviderKeys)
+    .where(and(inScope(scope), eq(aiProviderKeys.id, id)))
+    .get();
+  const provider = existing
+    ? organizationProviderIdSchema.safeParse(existing.provider).data
+    : undefined;
+  const where =
+    revision === undefined
+      ? and(inScope(scope), eq(aiProviderKeys.id, id))
+      : and(
+          inScope(scope),
+          eq(aiProviderKeys.id, id),
+          eq(aiProviderKeys.revision, revision)
+        );
+  if (where === undefined) {
+    return false;
   }
-  const actor = changerOf(by);
-  const byProvider = eq(aiProviderKeys.provider, parsed.data);
-  const which =
-    saved.data === undefined
-      ? byProvider
-      : sql`${byProvider} AND ${eq(aiProviderKeys.updatedAt, new Date(saved.data))}`;
   const removed = await writing(
-    parsed.data,
+    provider,
     async () =>
       await recordEventIf(
         env,
-        {
-          actor,
-          action: "ai_provider.removed",
-          target: { type: "ai_provider", id: parsed.data },
-          detail: { provider: parsed.data },
-        },
-        { from: aiProviderKeys, where: which },
-        [drizzle(env.DB).delete(aiProviderKeys).where(which)]
+        auditEntryOf(scope, actor, "removed", {
+          id,
+          ...(provider === undefined ? {} : { provider }),
+        }),
+        { from: aiProviderKeys, where },
+        [db.delete(aiProviderKeys).where(where)]
       )
   );
   log.info("ai.key_removed", {
-    provider: parsed.data,
+    provider,
+    scope: scope.scope,
     removed: removed ? 1 : 0,
   });
   return removed;
 };
 
-type PersonalKeyRow = typeof personalAiProviderKeys.$inferSelect;
-
-const isPersonalKey = (
-  row: typeof aiProviderKeys.$inferSelect
-): row is PersonalKeyRow => "userId" in row;
-
-/** The owner ID is opaque. Encode the tuple unambiguously, even with newlines. */
-const personalContext = ({
-  userId,
-  revision,
-  provider,
-  baseUrl,
-  maxOutputTokens,
-  model,
-  enabled,
-}: Omit<
-  PersonalKeyRow,
-  "createdAt" | "updatedAt" | "sealed" | "mask"
->): string =>
-  `personal-ai-provider-key\n${JSON.stringify([userId, revision, provider, baseUrl, maxOutputTokens, model, enabled])}`;
-
-const personalKeyOf = (row: PersonalKeyRow): PersonalAiProviderKey => ({
-  ...keyOf(row),
-  revision: row.revision,
-  model: row.model,
-  enabled: row.enabled,
-});
-
-const personalEvent = (userId: string, action: string): AuditEntry => ({
-  actor: { type: "person", userId },
-  action,
-  target: { type: "person", id: userId },
-});
-
-const currentKey = (userId: string, revision: string): SQL =>
-  sql`${personalAiProviderKeys.userId} = ${userId} AND ${personalAiProviderKeys.revision} = ${revision}`;
-
-export const personalAiProviderKey = async (
-  env: Env,
-  owner: unknown
-): Promise<PersonalAiProviderKey | null> => {
-  const userId = aiKeyErrors.parse("ai_key.invalid", identifierSchema, owner);
-  const row = await drizzle(env.DB)
-    .select()
-    .from(personalAiProviderKeys)
-    .where(eq(personalAiProviderKeys.userId, userId))
-    .get();
-  return row === undefined ? null : personalKeyOf(row);
-};
-
-/**
- * The revision is random even if two writes share a timestamp. The event
- * is conditional on this exact revision having been written in the batch.
- */
-const writePersonalKey = async (
-  env: Env,
-  value: Omit<
-    PersonalKeyRow,
-    "createdAt" | "updatedAt" | "sealed" | "mask" | "revision"
-  >,
-  key: string,
-  previous: string | null,
-  action: string
-): Promise<PersonalAiProviderKey | null> => {
-  const vault = await vaultFor(env);
-  if (!vault) {
-    throw aiKeyErrors.create("ai_key.vault_unavailable");
-  }
-  const revision = crypto.randomUUID();
-  const { userId, provider, baseUrl, maxOutputTokens, model, enabled } = value;
-  const sealed = await vault.seal(key, personalContext({ ...value, revision }));
-  const mask = maskOf(key);
-  const now = Date.now();
-  const db = drizzle(env.DB);
-  // Erasure drops the existing row atomically with marking the owner.
-  // Only an insert can recreate it, so it checks the mark itself.
-  const write =
-    previous === null
-      ? db
-          .insert(personalAiProviderKeys)
-          .select(sql`
-        SELECT ${userId}, ${revision}, ${provider}, ${sealed}, ${mask},
-          ${baseUrl}, ${maxOutputTokens}, ${model}, ${Number(enabled)},
-          ${now}, ${now}
-        WHERE NOT ${erasureBegan(userId)}`)
-          .onConflictDoNothing()
-          .returning()
-      : db
-          .update(personalAiProviderKeys)
-          .set({
-            revision,
-            provider,
-            sealed,
-            mask,
-            baseUrl,
-            maxOutputTokens,
-            model,
-            enabled,
-            updatedAt: new Date(now),
-          })
-          .where(currentKey(userId, previous))
-          .returning();
-  const [[row]] = await db.batch([
-    write,
-    outboxedWhere(
-      db,
-      personalEvent(userId, action),
-      sql`EXISTS (SELECT 1 FROM ${personalAiProviderKeys} WHERE ${currentKey(userId, revision)})`
-    ),
-  ]);
-  return row === undefined ? null : personalKeyOf(row);
-};
-
-export const savePersonalAiProviderKey = async (
-  env: Env,
-  request: unknown,
-  owner: unknown,
-  expected: unknown
-): Promise<PersonalAiProviderKey | null> => {
-  const userId = aiKeyErrors.parse("ai_key.invalid", identifierSchema, owner);
-  const revision = aiKeyErrors.parse(
-    "ai_key.invalid",
-    personalAiRevisionSchema.nullable(),
-    expected
-  );
-  const input = aiKeyErrors.parse(
-    "ai_key.invalid",
-    personalAiProviderKeySaveSchema,
-    request
-  );
-  const { provider, key, model, enabled } = input;
-  const baseUrl = checkedBaseUrl(env, input);
-  const maxOutputTokens =
-    input.provider === "openai-compatible"
-      ? (input.maxOutputTokens ?? null)
-      : null;
-  return await writing(
-    provider,
-    async () =>
-      await writePersonalKey(
-        env,
-        { userId, provider, baseUrl, maxOutputTokens, model, enabled },
-        key,
-        revision,
-        revision === null ? "personal_ai.added" : "personal_ai.replaced"
-      )
-  );
-};
-
-/**
- * A change that keeps the key never takes it back through core. It keeps
- * the output limit too, unless it names another, or null for none.
- */
-export const updatePersonalAiProviderKey = async (
-  env: Env,
-  owner: unknown,
-  revision: unknown,
-  model: unknown,
-  enabled: unknown,
-  maxOutputTokens?: unknown
-): Promise<PersonalAiProviderKey | null> => {
-  const userId = aiKeyErrors.parse("ai_key.invalid", identifierSchema, owner);
-  const change = aiKeyErrors.parse("ai_key.invalid", personalAiUpdateSchema, {
-    revision,
-    model,
-    enabled,
-    maxOutputTokens,
-  });
-  return await writing(undefined, async () => {
-    const row = await drizzle(env.DB)
-      .select()
-      .from(personalAiProviderKeys)
-      .where(currentKey(userId, change.revision))
-      .get();
-    if (!row) {
-      return null;
-    }
-    if (
-      row.provider !== "openai-compatible" &&
-      typeof change.maxOutputTokens === "number"
-    ) {
-      throw aiKeyErrors.create("ai_key.invalid");
-    }
-    const vault = await vaultFor(env);
-    if (!vault) {
-      throw aiKeyErrors.create("ai_key.vault_unavailable");
-    }
-    const key = await vault.open(row.sealed, personalContext(row));
-    return await writePersonalKey(
-      env,
-      {
-        userId,
-        provider: row.provider,
-        baseUrl: row.baseUrl,
-        maxOutputTokens:
-          change.maxOutputTokens === undefined
-            ? row.maxOutputTokens
-            : change.maxOutputTokens,
-        model: change.model,
-        enabled: change.enabled,
-      },
-      key,
-      change.revision,
-      "personal_ai.updated"
-    );
-  });
-};
-
-export const removePersonalAiProviderKey = async (
-  env: Env,
-  owner: unknown,
-  expected: unknown
-): Promise<boolean> => {
-  const userId = aiKeyErrors.parse("ai_key.invalid", identifierSchema, owner);
-  const revision = aiKeyErrors.parse(
-    "ai_key.invalid",
-    personalAiRevisionSchema,
-    expected
-  );
-  const where = currentKey(userId, revision);
-  return await writing(
-    undefined,
-    async () =>
-      await recordEventIf(
-        env,
-        personalEvent(userId, "personal_ai.removed"),
-        { from: personalAiProviderKeys, where },
-        [drizzle(env.DB).delete(personalAiProviderKeys).where(where)]
-      )
-  );
-};
-
-/** The organization's keys, as masks, in the providers' order. */
+/** The keys of `scope`, as masks, in provider order (then creation order for custom endpoints). */
 export const listAiProviderKeys = async (
-  env: Env
+  env: Env,
+  rawScope: unknown
 ): Promise<AiProviderKey[]> => {
-  const rows = await drizzle(env.DB).select().from(aiProviderKeys);
+  const scope = parseScope(rawScope);
+  const rows = await drizzle(env.DB)
+    .select()
+    .from(aiProviderKeys)
+    .where(inScope(scope));
   return rows
     .filter(
       (row) => organizationProviderIdSchema.safeParse(row.provider).success
     )
     .map(keyOf)
-    .toSorted(
-      (one, other) =>
+    .toSorted((one, other) => {
+      const byProvider =
         organizationProviderIds.indexOf(one.provider) -
-        organizationProviderIds.indexOf(other.provider)
-    );
+        organizationProviderIds.indexOf(other.provider);
+      return byProvider === 0
+        ? one.addedAt - other.addedAt || one.id.localeCompare(other.id)
+        : byProvider;
+    });
 };
 
 /** Grasp's own key for `provider`, if this deployment has one. */
@@ -786,9 +884,9 @@ const decisionSecretOf = (env: Env): string | undefined => {
     : undefined;
 };
 
-/** What core routes by: never a key. */
+/** What core routes organization and platform calls by: never a key. */
 export const aiProviderRoutes = async (env: Env): Promise<AiProviderRoutes> => {
-  const keys = await listAiProviderKeys(env);
+  const keys = await listAiProviderKeys(env, { scope: "organization" });
   const decision = decisionRouteOf(env);
   return {
     ...(decision &&
@@ -797,58 +895,57 @@ export const aiProviderRoutes = async (env: Env): Promise<AiProviderRoutes> => {
     !env.AI_NETWORK
       ? { decisionUrl: decision.url }
       : {}),
-    organization: keys.map(({ provider, baseUrl, maxOutputTokens }) => ({
-      provider,
-      baseUrl,
-      ...(maxOutputTokens !== undefined && { maxOutputTokens }),
-    })),
+    organization: keys.map(
+      ({ id, revision, provider, label, baseUrl, maxOutputTokens }) => ({
+        id,
+        revision,
+        provider,
+        label,
+        baseUrl,
+        ...(maxOutputTokens !== undefined && { maxOutputTokens }),
+      })
+    ),
     platform: aiProviderIds.filter(
       (provider) => platformKeyOf(env, provider) !== undefined
     ),
   };
 };
 
-/** An enabled key matching the grant, opened only in its original context. */
+/** A saved key matching the grant's exact scope, owner, ID, revision and provider, opened in its original context. */
 const savedKeyOf = async (
   env: Env,
-  claims: ProviderClaims
+  claims: Exclude<ProviderClaims, { credential: "platform" }>
 ): Promise<{ key: string; baseUrl: string | null } | undefined> => {
-  const { provider } = claims;
-  const db = drizzle(env.DB);
-  const row =
+  const scope: AiProviderScope =
     claims.credential === "personal"
-      ? await db
-          .select()
-          .from(personalAiProviderKeys)
-          .where(
-            and(
-              currentKey(claims.userId, claims.revision),
-              eq(personalAiProviderKeys.provider, provider),
-              eq(personalAiProviderKeys.enabled, true)
-            )
-          )
-          .get()
-      : await db
-          .select()
-          .from(aiProviderKeys)
-          .where(eq(aiProviderKeys.provider, provider))
-          .get();
+      ? { scope: "personal", userId: claims.userId }
+      : { scope: "organization" };
+  const row = await drizzle(env.DB)
+    .select()
+    .from(aiProviderKeys)
+    .where(
+      and(
+        inScope(scope),
+        eq(aiProviderKeys.id, claims.keyId),
+        eq(aiProviderKeys.revision, claims.revision),
+        eq(aiProviderKeys.provider, claims.provider)
+      )
+    )
+    .get();
   const vault = row === undefined ? undefined : await vaultFor(env);
   if (row === undefined || vault === undefined) {
     return undefined;
   }
   try {
     return {
-      key: await vault.open(
-        row.sealed,
-        isPersonalKey(row)
-          ? personalContext(row)
-          : contextOf(provider, row.baseUrl)
-      ),
+      key: await vault.open(row.sealed, contextOf(row)),
       baseUrl: row.baseUrl,
     };
   } catch (error) {
-    log.error("ai.key_unreadable", { provider, ...errorFields(error) });
+    log.error("ai.key_unreadable", {
+      provider: claims.provider,
+      ...errorFields(error),
+    });
     return undefined;
   }
 };
@@ -1218,11 +1315,54 @@ const refusalOf = async (
  * `replaces` is the save the key would take the place of, none where the
  * provider has no key, for `saveAiProviderKey`.
  */
+const revisionToReplace = async (
+  env: Env,
+  scope: AiProviderScope,
+  provider: OrganizationProviderId,
+  id: string | undefined,
+  expectedRevision: string | undefined
+): Promise<string | null> => {
+  if (provider === "openai-compatible") {
+    if (id === undefined) {
+      return null;
+    }
+    const current = await drizzle(env.DB)
+      .select({ revision: aiProviderKeys.revision })
+      .from(aiProviderKeys)
+      .where(
+        and(
+          inScope(scope),
+          eq(aiProviderKeys.id, id),
+          eq(aiProviderKeys.provider, provider)
+        )
+      )
+      .get();
+    if (
+      current === undefined ||
+      (expectedRevision !== undefined && current.revision !== expectedRevision)
+    ) {
+      throw aiKeyErrors.create("ai_key.changed");
+    }
+    return current.revision;
+  }
+  const current = await drizzle(env.DB)
+    .select({ revision: aiProviderKeys.revision })
+    .from(aiProviderKeys)
+    .where(and(inScope(scope), eq(aiProviderKeys.provider, provider)))
+    .get();
+  return current?.revision ?? null;
+};
+
 export const checkAiProviderKey = async (
   env: Env,
+  rawScope: unknown,
   request: unknown
 ): Promise<AiProviderKeyCheck> => {
-  const { provider, key, baseUrl } = candidateOf(env, request);
+  const scope = parseScope(rawScope);
+  const { provider, id, expectedRevision, key, baseUrl } = candidateOf(
+    env,
+    request
+  );
   const url = organizationBase(provider, baseUrl);
   if (url === undefined) {
     throw aiKeyErrors.create("ai_key.endpoint_refused");
@@ -1244,11 +1384,13 @@ export const checkAiProviderKey = async (
   }
   // Read before the provider is asked: a key saved or removed while it
   // answers is then left as it is.
-  const [current] = await drizzle(env.DB)
-    .select({ updatedAt: aiProviderKeys.updatedAt })
-    .from(aiProviderKeys)
-    .where(eq(aiProviderKeys.provider, provider));
-  const replaces = current?.updatedAt.getTime() ?? null;
+  const replaces = await revisionToReplace(
+    env,
+    scope,
+    provider,
+    id,
+    expectedRevision
+  );
   const probe = new Headers();
   if (provider === "anthropic") {
     probe.set("anthropic-version", "2023-06-01");
@@ -1813,19 +1955,12 @@ export const resealAiProviderKeys = async (env: Env): Promise<void> => {
     .from(aiProviderKeys)
     .where(like(aiProviderKeys.sealed, vault.sealedWithPrevious))
     .limit(resealBatchSize);
-  const personal = await db
-    .select()
-    .from(personalAiProviderKeys)
-    .where(like(personalAiProviderKeys.sealed, vault.sealedWithPrevious))
-    .limit(resealBatchSize);
-  for (const row of [...rows, ...personal]) {
+  for (const row of rows) {
     const parsed = organizationProviderIdSchema.safeParse(row.provider);
     if (!parsed.success) {
       continue;
     }
-    const context = isPersonalKey(row)
-      ? personalContext(row)
-      : contextOf(parsed.data, row.baseUrl);
+    const context = contextOf(row);
     let key: string;
     try {
       // oxlint-disable-next-line no-await-in-loop -- a small batch, in turn
@@ -1841,25 +1976,16 @@ export const resealAiProviderKeys = async (env: Env): Promise<void> => {
     }
     // oxlint-disable-next-line no-await-in-loop -- a small batch, in turn
     const sealed = await vault.seal(key, context);
-    const write = isPersonalKey(row)
-      ? db
-          .update(personalAiProviderKeys)
-          .set({ sealed })
-          .where(
-            and(
-              currentKey(row.userId, row.revision),
-              eq(personalAiProviderKeys.sealed, row.sealed)
-            )
-          )
-      : db
-          .update(aiProviderKeys)
-          .set({ sealed })
-          .where(
-            and(
-              eq(aiProviderKeys.provider, row.provider),
-              eq(aiProviderKeys.sealed, row.sealed)
-            )
-          );
+    const write = db
+      .update(aiProviderKeys)
+      .set({ sealed })
+      .where(
+        and(
+          eq(aiProviderKeys.id, row.id),
+          eq(aiProviderKeys.revision, row.revision),
+          eq(aiProviderKeys.sealed, row.sealed)
+        )
+      );
     // A database error can quote both copies of the sealed value.
     // oxlint-disable-next-line no-await-in-loop -- a small batch, in turn
     await writing(parsed.data, async () => await write);

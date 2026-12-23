@@ -394,6 +394,10 @@ export const actionWordList: readonly ActionWords[] = [
   { action: "personal_ai.removed", text: msg`Deleted a Personal AI key` },
   { action: "ai_provider.added", text: msg`Added an AI provider's key` },
   { action: "ai_provider.replaced", text: msg`Replaced an AI provider's key` },
+  {
+    action: "ai_provider.updated",
+    text: msg`Changed an AI provider's settings`,
+  },
   { action: "ai_provider.removed", text: msg`Deleted an AI provider's key` },
   { action: "ai_provider.tested", text: msg`Tested an AI provider's key` },
   {

@@ -3,11 +3,12 @@ import {
   compatibleOutputTokensMax,
   compatibleOutputTokensSchema,
   featuredModels,
+  parseCompatibleModelRef,
 } from "@grasp-os/shared/ai-providers";
 import type {
-  OrganizationProviderId,
-  AiProviderListed,
   AiProviderAdd,
+  AiProviderListed,
+  OrganizationProviderId,
 } from "@grasp-os/shared/ai-providers";
 import { Combobox, ComboboxEmpty } from "@grasp-os/ui/components/combobox";
 import type { ComboboxItems } from "@grasp-os/ui/components/combobox";
@@ -25,22 +26,36 @@ import { useLingui } from "@lingui/react/macro";
 import { formatNumber } from "../format.ts";
 import { controlStyles } from "./styles.ts";
 
-type ProviderModels = Pick<AiProviderListed, "provider" | "models">;
+type ProviderModels = Pick<
+  AiProviderListed,
+  "id" | "provider" | "label" | "models"
+>;
 
 export const providerRequest = (
   provider: OrganizationProviderId,
   key: string,
   baseUrl: string,
-  outputLimit: number | null
-): AiProviderAdd =>
-  provider === "openai-compatible"
-    ? {
-        provider,
-        key,
-        baseUrl,
-        ...(outputLimit === null ? {} : { maxOutputTokens: outputLimit }),
-      }
-    : { provider, key };
+  outputLimit: number | null,
+  custom?: { id?: string; revision?: string; label: string }
+): AiProviderAdd => {
+  if (provider !== "openai-compatible") {
+    return { provider, key };
+  }
+  const trimmedLabel = custom?.label.trim();
+  const label =
+    trimmedLabel !== undefined && trimmedLabel !== ""
+      ? trimmedLabel
+      : aiProviders[provider].label;
+  return {
+    provider,
+    ...(custom?.id === undefined ? {} : { id: custom.id }),
+    ...(custom?.revision === undefined ? {} : { revision: custom.revision }),
+    label,
+    key,
+    baseUrl,
+    ...(outputLimit === null ? {} : { maxOutputTokens: outputLimit }),
+  };
+};
 
 /** Whether an endpoint's output limit can be saved: none, for its own default, or one core takes. */
 export const isOutputLimit = (limit: number | null): boolean =>
@@ -99,9 +114,6 @@ export const useOrganizationAiDisabled = (graspAvailable: boolean): string => {
     : t`Organization AI is disabled. Contact Grasp support to restore it.`;
 };
 
-/** The prefix of an OpenAI-compatible endpoint's models, which the organization names. */
-export const compatiblePrefix = "openai-compatible/";
-
 /**
  * How each provider's keys start, shown in the key field so a person can
  * see they pasted the right kind; none where its keys have no fixed start
@@ -145,10 +157,35 @@ export const KeyInput = ({
   />
 );
 
+/** A model's display name: catalog name, or for a custom endpoint its model name (with endpoint label when ambiguous). */
+export const modelDisplayName = (
+  model: string,
+  providers: readonly Pick<AiProviderListed, "models">[],
+  customEndpoints?: readonly Pick<AiProviderListed, "id" | "label">[]
+): string => {
+  for (const provider of providers) {
+    const found = provider.models.find((each) => each.model === model);
+    if (found !== undefined) {
+      return found.name;
+    }
+  }
+  const custom = parseCompatibleModelRef(model);
+  if (custom === undefined) {
+    return model;
+  }
+  const endpoint = customEndpoints?.find(
+    (each) => each.id === custom.endpointId
+  );
+  return endpoint !== undefined && (customEndpoints?.length ?? 0) > 1
+    ? `${custom.modelName} (${endpoint.label})`
+    : custom.modelName;
+};
+
 /**
  * The models to choose from: the connected providers' main ones first
  * (`featuredModels`, core's own list of what most organizations choose),
- * then every other, by provider. `except` are left out.
+ * then every other, grouped by provider (or custom endpoint label). `except`
+ * are left out.
  */
 export const modelItems = (
   providers: readonly ProviderModels[],
@@ -158,10 +195,12 @@ export const modelItems = (
 ): ComboboxItems => {
   const modelsOf = (provider: ProviderModels) =>
     provider.provider === "openai-compatible"
-      ? named.map((model) => ({
-          model,
-          name: model.slice(compatiblePrefix.length),
-        }))
+      ? named.flatMap((model) => {
+          const parsed = parseCompatibleModelRef(model);
+          return parsed?.endpointId === provider.id
+            ? [{ model, name: parsed.modelName }]
+            : [];
+        })
       : provider.models;
   const recommended = providers.flatMap((provider) =>
     featuredModels[provider.provider].flatMap((model) => {
@@ -179,7 +218,7 @@ export const modelItems = (
       : [
           {
             type: "group" as const,
-            label: aiProviders[provider.provider].label,
+            label: provider.label,
             items: left.map(({ model, name }) => ({
               value: model,
               label: name,

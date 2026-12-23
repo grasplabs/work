@@ -30,10 +30,6 @@ import {
 import type { PackageRegistryApi } from "./packages.ts";
 import { codeSubjectSchema, permissionActionSchema } from "./permissions.ts";
 import type { CodeSubject, HeldContext, WorkContext } from "./permissions.ts";
-import type {
-  PersonalAiProviderKey,
-  PersonalAiProviderKeySave,
-} from "./personal-ai.ts";
 import { isRoutingHeader } from "./request-headers.ts";
 import { isAdmin, roleSchema } from "./roles.ts";
 import type { StephenReachApi } from "./stephen-reach.ts";
@@ -3517,31 +3513,6 @@ export interface WebSearchHit {
  */
 export interface ConnectApi
   extends PackageRegistryApi, ChannelApi, AiProviderConnectApi, WebhookApi {
-  /**
-   * Only core names the signed-in person. No listing across people, and
-   * no key is ever returned. Every write compares the expected revision
-   * (null when adding) and refuses a stale change or an erased owner.
-   */
-  personalAiProviderKey: (
-    userId: string
-  ) => Promise<PersonalAiProviderKey | null>;
-  savePersonalAiProviderKey: (
-    request: PersonalAiProviderKeySave,
-    userId: string,
-    revision: string | null
-  ) => Promise<PersonalAiProviderKey | null>;
-  updatePersonalAiProviderKey: (
-    userId: string,
-    revision: string,
-    model: string,
-    enabled: boolean,
-    /** As `PersonalAiUpdate` has it: null for none, left out to keep it. */
-    maxOutputTokens?: number | null
-  ) => Promise<PersonalAiProviderKey | null>;
-  removePersonalAiProviderKey: (
-    userId: string,
-    revision: string
-  ) => Promise<boolean>;
   webSearchPolicy: () => Promise<string | null>;
   webSearch: (request: WebSearchRequest) => Promise<WebSearchHit[]>;
   /**

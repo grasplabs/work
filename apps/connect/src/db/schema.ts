@@ -1144,42 +1144,52 @@ export const erasedPeople = sqliteTable("erased_people", {
 });
 
 /**
- * The organization's own key for each AI provider (ai-providers.ts),
- * sealed with the vault, bound to its provider and, for an
- * OpenAI-compatible endpoint, the base URL it goes to: a key moved to
- * another row, or a base URL changed in the database, doesn't open. Never
- * read back to core: only a mask showing at most the last four characters.
+ * Organization and personal AI provider keys (ai-providers.ts), sealed with
+ * the vault, bound to their ID, scope, owner, revision, provider, base URL
+ * and output token limit: a key moved to another row, owner, revision or
+ * destination doesn't open. At most one key per first-party provider per
+ * scope and owner; multiple OpenAI-compatible endpoints are allowed, each
+ * with its own stable UUID `id` and display `label`. Never read back to
+ * core: only a mask showing at most the last four characters.
  */
-export const aiProviderKeys = sqliteTable("ai_provider_keys", {
-  provider: text().primaryKey(),
-  sealed: text().notNull(),
-  mask: text().notNull(),
-  /** Only for an OpenAI-compatible endpoint: the base URL its key goes to. */
-  baseUrl: text("base_url"),
-  /** Only for an OpenAI-compatible endpoint; none for its own default. */
-  maxOutputTokens: integer("max_output_tokens"),
-  createdAt: timestamp("created_at").notNull(),
-  updatedAt: timestamp("updated_at").notNull(),
-});
-
-/**
- * One personal AI provider per person. Every change issues a fresh revision
- * for core's grants. The vault binds the key to its owner and revision as
- * well as its provider and destination.
- */
-export const personalAiProviderKeys = sqliteTable("personal_ai_provider_keys", {
-  userId: text("user_id").primaryKey(),
-  revision: text().notNull(),
-  provider: text().notNull(),
-  sealed: text().notNull(),
-  mask: text().notNull(),
-  baseUrl: text("base_url"),
-  maxOutputTokens: integer("max_output_tokens"),
-  model: text().notNull(),
-  enabled: integer({ mode: "boolean" }).notNull(),
-  createdAt: timestamp("created_at").notNull(),
-  updatedAt: timestamp("updated_at").notNull(),
-});
+export const aiProviderKeys = sqliteTable(
+  "ai_provider_keys",
+  {
+    id: text().primaryKey(),
+    scope: text({ enum: ["organization", "personal"] }).notNull(),
+    ownerUserId: text("owner_user_id"),
+    provider: text().notNull(),
+    /** Display name for an OpenAI-compatible endpoint; null for first-party providers. */
+    label: text(),
+    /** Fresh UUID on every save or metadata update; used for CAS and grants. */
+    revision: text().notNull(),
+    sealed: text().notNull(),
+    mask: text().notNull(),
+    /** Only for an OpenAI-compatible endpoint: the base URL its key goes to. */
+    baseUrl: text("base_url"),
+    /** Only for an OpenAI-compatible endpoint; none for its own default. */
+    maxOutputTokens: integer("max_output_tokens"),
+    createdAt: timestamp("created_at").notNull(),
+    updatedAt: timestamp("updated_at").notNull(),
+  },
+  (table) => [
+    check(
+      "ai_provider_keys_scope_owner",
+      sql`(scope = 'personal') = (owner_user_id IS NOT NULL)`
+    ),
+    check(
+      "ai_provider_keys_compatible_endpoint",
+      sql`(provider = 'openai-compatible') = (base_url IS NOT NULL AND label IS NOT NULL)`
+    ),
+    uniqueIndex("ai_provider_keys_org_provider_idx")
+      .on(table.provider)
+      .where(sql`scope = 'organization' AND provider <> 'openai-compatible'`),
+    uniqueIndex("ai_provider_keys_personal_provider_idx")
+      .on(table.ownerUserId, table.provider)
+      .where(sql`scope = 'personal' AND provider <> 'openai-compatible'`),
+    index("ai_provider_keys_owner_idx").on(table.ownerUserId),
+  ]
+);
 
 /** One short-lived credential, redeemable only by the chat that requested it. */
 export const chatSecrets = sqliteTable(

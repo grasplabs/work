@@ -1,6 +1,8 @@
 import {
   aiCredentialPlaceholder,
   aiGrantHeader,
+  aiKeyIdSchema,
+  aiKeyRevisionSchema,
   aiProviderHost,
   aiProviders,
   aiRefusedHeader,
@@ -8,12 +10,12 @@ import {
 import type {
   AiProviderId,
   DecisionRoute,
+  OrganizationProviderId,
   PlatformRoute,
 } from "@grasp-os/shared/ai-providers";
 import { signModelGrant } from "@grasp-os/shared/capability";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { identifierSchema } from "@grasp-os/shared/ids";
-import { personalAiRevisionSchema } from "@grasp-os/shared/personal-ai";
 import { z } from "zod";
 
 import { isRouteApi } from "./model-catalog.ts";
@@ -32,26 +34,40 @@ import type { TransportRoute } from "./model-transport.ts";
 // connect replaces. It runs on plain workerd as on Cloudflare: one service
 // binding.
 
-/** A personal key is always addressed to its owner and the exact saved version. */
+/** A personal key is always addressed to its owner, key ID and exact saved revision. */
 export const modelCredentialSchema = z.union([
   z.strictObject({ credential: z.enum(["organization", "platform"]) }),
   z.strictObject({
     credential: z.literal("personal"),
     userId: identifierSchema,
-    revision: personalAiRevisionSchema,
+    keyId: aiKeyIdSchema,
+    revision: aiKeyRevisionSchema,
   }),
 ]);
 export type ModelCredential = z.infer<typeof modelCredentialSchema>;
 
-/** Only the fields that bind a provider request to its key. */
-export const credentialOf = (target: ModelCredential): ModelCredential =>
-  target.credential === "personal"
+/** Only the fields that bind a turn to its payer (and for a person's key, its exact version). */
+export const credentialOf = (
+  target: Pick<ModelCredential, "credential"> & {
+    userId?: string;
+    keyId?: string;
+    revision?: string;
+  }
+): ModelCredential =>
+  target.credential === "personal" &&
+  target.userId !== undefined &&
+  target.keyId !== undefined &&
+  target.revision !== undefined
     ? {
-        credential: target.credential,
+        credential: "personal",
         userId: target.userId,
+        keyId: target.keyId,
         revision: target.revision,
       }
-    : { credential: target.credential };
+    : {
+        credential:
+          target.credential === "platform" ? "platform" : "organization",
+      };
 
 /** Whether both name the same payer, and for a person's key the same saved version. */
 export const sameCredential = (
@@ -59,22 +75,45 @@ export const sameCredential = (
   b: ModelCredential
 ): boolean =>
   a.credential === "personal" && b.credential === "personal"
-    ? a.userId === b.userId && a.revision === b.revision
+    ? a.userId === b.userId && a.keyId === b.keyId && a.revision === b.revision
     : a.credential === b.credential;
 
 /** Where an admitted call's requests go, and on whose key. */
-export type ConnectTarget = ModelCredential & {
-  provider: AiProviderId;
-  /** For an OpenAI-compatible endpoint, the base URL its key goes to. */
-  baseUrl: string | null;
-  /** The longest answer whoever added such an endpoint set for it, if they did. */
-  maxOutputTokens?: number;
-  /**
-   * For Grasp's own key: where its project's region sends the requests
-   * (`platformRouteOf`), in place of the provider's own host.
-   */
-  platform?: PlatformRoute;
-};
+export type ConnectTarget =
+  | {
+      credential: "platform";
+      provider: AiProviderId;
+      baseUrl: null;
+      maxOutputTokens?: number;
+      /**
+       * For Grasp's own key: where its project's region sends the requests
+       * (`platformRouteOf`), in place of the provider's own host.
+       */
+      platform?: PlatformRoute;
+    }
+  | {
+      credential: "organization";
+      keyId: string;
+      revision: string;
+      provider: OrganizationProviderId;
+      /** For an OpenAI-compatible endpoint, the base URL its key goes to. */
+      baseUrl: string | null;
+      /** The longest answer whoever added such an endpoint set for it, if they did. */
+      maxOutputTokens?: number;
+      platform?: undefined;
+    }
+  | {
+      credential: "personal";
+      userId: string;
+      keyId: string;
+      revision: string;
+      provider: OrganizationProviderId;
+      /** For an OpenAI-compatible endpoint, the base URL its key goes to. */
+      baseUrl: string | null;
+      /** The longest answer whoever added such an endpoint set for it, if they did. */
+      maxOutputTokens?: number;
+      platform?: undefined;
+    };
 
 /** The base URL `ref`'s requests go to, for `target`; none when it has none. */
 const baseUrlOf = (
@@ -252,6 +291,29 @@ const cutOffBy = (
  * get an answer for throws; one it refused before sending comes back as
  * its refusal.
  */
+const grantCredentialOf = (
+  target:
+    | ConnectTarget
+    | { credential: "platform"; provider: "vertex-decisions"; project: string }
+) => {
+  if (target.credential === "personal") {
+    return {
+      credential: "personal" as const,
+      userId: target.userId,
+      keyId: target.keyId,
+      revision: target.revision,
+    };
+  }
+  if (target.credential === "organization") {
+    return {
+      credential: "organization" as const,
+      keyId: target.keyId,
+      revision: target.revision,
+    };
+  }
+  return { credential: "platform" as const };
+};
+
 const sendThroughConnect = async (
   env: ConnectEnv,
   target:
@@ -263,7 +325,7 @@ const sendThroughConnect = async (
   method?: "GET"
 ): Promise<Response> => {
   const grant = await signModelGrant(env.CAPABILITY_SIGNING_KEY, {
-    ...credentialOf(target),
+    ...grantCredentialOf(target),
     provider: target.provider,
     host,
     request: providerRequest,

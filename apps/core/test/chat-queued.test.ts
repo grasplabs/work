@@ -160,24 +160,22 @@ const keptOf = async (
   );
 };
 
-/** Has `person` pay for their own chats on `ownModel` with a key of theirs: its revision. */
+/** Has `person` pay for their own chats on `ownModel` with a key of theirs. */
 const choosesOwnKey = async (
   person: Person,
   ownModel: string,
-  key = `test-personal-${crypto.randomUUID()}`,
-  replaces: string | null = null
-): Promise<string> => {
+  key = `test-personal-${crypto.randomUUID()}`
+): Promise<{ keyId: string; revision: string }> => {
   await adminCommands().setAiAccess("personal", true);
-  const saved = await person.api.personalAi.save(
-    {
-      provider: ownModel.startsWith("openai/") ? "openai" : "anthropic",
-      model: ownModel,
-      key,
-      enabled: true,
-    },
-    replaces
-  );
-  return saved.revision;
+  const saved = await person.api.personalAi.add({
+    provider: ownModel.startsWith("openai/") ? "openai" : "anthropic",
+    key,
+  });
+  await person.api.personalAi.setChoice({
+    enabled: true,
+    defaultModel: ownModel,
+  });
+  return { keyId: saved.id, revision: saved.revision };
 };
 
 describe("a question sent while the agent answers", slow, () => {
@@ -348,7 +346,7 @@ describe("a question sent while the agent answers", slow, () => {
       // Answered in the same script, as a key of Grasp's is.
       platformKeys: [key],
     });
-    const revision = await choosesOwnKey(ann, model, key);
+    await choosesOwnKey(ann, model, key);
     const chat = await startedChat(ann, "Capitals");
     const tab = await follow(ann, chat.id);
     try {
@@ -358,7 +356,7 @@ describe("a question sent while the agent answers", slow, () => {
       await vi.waitFor(() => {
         expect(tab.queued()).toStrictEqual(["Germany?"]);
       });
-      await choosesOwnKey(ann, model, undefined, revision);
+      await choosesOwnKey(ann, model);
       await expect(
         outcome(ann.api.chats.send(chat.id, { text: "Spain?", model }))
       ).resolves.toBe("agent.payer_changed");

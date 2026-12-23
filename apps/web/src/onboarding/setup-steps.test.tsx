@@ -122,6 +122,8 @@ const aiOf = ({ ready }: { ready: boolean }): AiReadiness => {
         ? [
             {
               ...anthropic,
+              id: "00000000-0000-4000-8000-000000000001",
+              revision: "00000000-0000-4000-8000-000000000011",
               mask: "…a3f2",
               baseUrl: null,
               addedAt: 0,

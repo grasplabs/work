@@ -165,7 +165,7 @@ const useConnect = (listing: AiProvidersListing | undefined) => {
             return;
           }
           try {
-            await session.aiProviders.remove(provider, added.updatedAt);
+            await session.aiProviders.remove(added.id, added.revision);
             takenBack = true;
           } catch {
             // Still saved, and said to be.
@@ -173,7 +173,7 @@ const useConnect = (listing: AiProvidersListing | undefined) => {
         };
         let answer: AiProviderTest;
         try {
-          answer = await session.aiProviders.test(provider, model);
+          answer = await session.aiProviders.test(added.id, model);
         } catch (error) {
           await takeBack();
           throw error;

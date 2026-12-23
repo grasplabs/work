@@ -94,8 +94,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   sync_picks: {
     none: "places of shared connections picked to sync, by connection ID",
   },
-  ai_provider_keys: { none: "the organization's own AI provider keys" },
-  personal_ai_provider_keys: { erased: "connect" },
+  ai_provider_keys: {
+    erased: "connect",
+    keeps: "the organization's own AI provider keys have no owner and stay",
+  },
   erased_people: {
     kept: "whose erasure began, by ID: what keeps connect from making anything of theirs again",
   },
@@ -128,6 +130,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
 export const reviewedPersonColumns: Readonly<
   Record<string, readonly string[]>
 > = {
+  ai_provider_keys: ["owner_user_id"],
   call_changes: ["on_behalf_of"],
   chat_secrets: ["user_id"],
   connection_tool_choices: ["chosen_by"],
@@ -147,6 +150,5 @@ export const reviewedPersonColumns: Readonly<
   idempotent_calls: ["on_behalf_of", "subject_id", "subject_type"],
   oauth_flows: ["user_id"],
   pending_actions: ["on_behalf_of", "subject_id", "subject_type"],
-  personal_ai_provider_keys: ["user_id"],
   suite_blocked_tools: ["blocked_by"],
 };

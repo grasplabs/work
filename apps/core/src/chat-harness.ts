@@ -3822,7 +3822,8 @@ export class ChatHarness {
     // key would otherwise reach the organization's provider, even for the
     // same model. Within a time, as the turn's end waits for it.
     const payer = await withinTime(
-      async () => await models(this.#env).chatPayer(open.scope),
+      async () =>
+        await models(this.#env).chatPayer(open.scope, open.question.model),
       payerReadMs
     );
     if (payer !== undefined && !sameCredential(payer, open.modelKey)) {

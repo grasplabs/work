@@ -365,7 +365,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     // Whose key pays for the message, read only once the test says.
     const payer = { held: false, asked: false };
     const restore = await setObjectEnv(object, {
-      CONNECT: connectBefore("personalAiProviderKey", async () => {
+      CONNECT: connectBefore("aiProviderKeys", async () => {
         payer.asked ||= payer.held;
         await vi.waitFor(
           () => {

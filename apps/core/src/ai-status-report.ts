@@ -25,7 +25,7 @@ import { errorResponse } from "./errors.ts";
 import { parseModelRef } from "./model-catalog.ts";
 import { graspAiMonth, platformSpend } from "./model-spend.ts";
 import type { PlatformSpendByPeriod } from "./model-spend.ts";
-import { providerHealthOf } from "./model-usage.ts";
+import { healthKeyOf, providerHealthOf } from "./model-usage.ts";
 import type { ProviderHealth } from "./model-usage.ts";
 
 // The organization's AI, for the admin alone: which providers it
@@ -46,11 +46,28 @@ import type { ProviderHealth } from "./model-usage.ts";
 const statusOf = (
   health: readonly ProviderHealth[],
   provider: AiProviderId,
-  kind: AiProviderStatus["kind"]
+  kind: AiProviderStatus["kind"],
+  liveCompatible?: ReadonlySet<string>
 ): AiProviderStatus => {
-  const found = health.find(
-    (row) => row.provider === provider && row.credential === kind
-  );
+  const matches = health.filter((row) => {
+    if (row.credential !== kind) {
+      return false;
+    }
+    if (provider === "openai-compatible" && kind === "organization") {
+      return liveCompatible?.has(row.provider) === true;
+    }
+    return row.provider === provider;
+  });
+  // Pick the most recently active row (preferring any currently failing endpoint).
+  const found =
+    matches
+      .filter((row) => row.failingClass !== null)
+      .toSorted((a, b) => (b.lastFailedAt ?? 0) - (a.lastFailedAt ?? 0))[0] ??
+    matches.toSorted(
+      (a, b) =>
+        Math.max(b.lastOkAt ?? 0, b.lastFailedAt ?? 0) -
+        Math.max(a.lastOkAt ?? 0, a.lastFailedAt ?? 0)
+    )[0];
   return {
     provider,
     kind,
@@ -98,7 +115,7 @@ const aiStatus = async (env: Env): Promise<AiStatusReport> => {
   const thisMonth = periodOf(now, 0);
   const lastMonth = periodOf(now, 1);
   const [keys, health, { choice, source }, spend, grasp] = await Promise.all([
-    env.CONNECT.aiProviderKeys(),
+    env.CONNECT.aiProviderKeys({ scope: "organization" }),
     providerHealthOf(env),
     readAiSettings(env),
     platformSpend(env, [thisMonth, lastMonth]),
@@ -108,12 +125,16 @@ const aiStatus = async (env: Env): Promise<AiStatusReport> => {
     choice?.defaultModel === null || choice === null
       ? undefined
       : parseModelRef(choice.defaultModel)?.provider;
-  const connected = keys
-    .map(({ provider }) => provider)
+  const connected = [...new Set(keys.map(({ provider }) => provider))]
     // Its default model's provider first; the rest as connect lists them.
     .toSorted(
       (one, other) => Number(other === chosen) - Number(one === chosen)
     );
+  const liveCompatible = new Set(
+    keys
+      .filter((key) => key.provider === "openai-compatible")
+      .map((key) => healthKeyOf("openai-compatible", key.id))
+  );
   const platform = health.flatMap(({ provider, credential }) => {
     const id = aiProviderIdSchema.safeParse(provider);
     return credential === "platform" && id.success ? [id.data] : [];
@@ -121,7 +142,7 @@ const aiStatus = async (env: Env): Promise<AiStatusReport> => {
   return {
     providers: [
       ...connected.map((provider) =>
-        statusOf(health, provider, "organization")
+        statusOf(health, provider, "organization", liveCompatible)
       ),
       ...platform.map((provider) => statusOf(health, provider, "platform")),
     ],

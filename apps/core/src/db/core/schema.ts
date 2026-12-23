@@ -5729,6 +5729,21 @@ export const personalAccounts = sqliteTable(
 );
 
 /**
+ * A member's Personal AI toggle and default model (personal-ai.ts,
+ * personal-ai-rpc.ts). Connect owns their keys; core owns whether Personal AI
+ * is active for their private web chats and which of their connected models
+ * is their default. Erased with their identity (person-erasure.ts).
+ */
+export const personalAiSettings = sqliteTable("personal_ai_settings", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  enabled: integer({ mode: "boolean" }).notNull(),
+  defaultModel: text("default_model"),
+  updatedAt: timestamp("updated_at").notNull(),
+});
+
+/**
  * The token the Brain knows each account on a copied reader list by
  * (source-readers.ts, GRA-1761), so the Brain never holds an address or an
  * object ID, and nor does this table: `key` is a keyed hash of the account

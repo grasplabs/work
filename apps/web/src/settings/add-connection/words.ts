@@ -35,6 +35,8 @@ export const useAddConnectionWords = () => {
     /** After the name's label: it may be left empty. */
     nameOptional: t`Optional`,
     nameNote: t`To tell this key from others.`,
+    endpointNamePlaceholder: t`e.g. Azure EU or Local vLLM`,
+    endpointNameMissing: t`Enter a name for this endpoint.`,
     address: t`Address`,
     addressPlaceholder: "https://models.example.com/v1",
     addressMissing: t`Enter your endpoint's address.`,

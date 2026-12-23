@@ -88,6 +88,15 @@ export interface ResponseRecord {
 export type ProviderHealth = typeof providerHealth.$inferSelect;
 
 /**
+ * Key for `provider_health.provider`: per-endpoint for OpenAI-compatible
+ * endpoints so two custom endpoints never overwrite each other's status.
+ */
+export const healthKeyOf = (provider: string, keyId?: string): string =>
+  provider === "openai-compatible" && keyId !== undefined
+    ? `${provider}:${keyId}`
+    : provider;
+
+/**
  * The upsert that notes `note` in its provider's health: when it last
  * worked or failed, and for a failure that shows something of the
  * provider, its class since the first failure of that class after the last

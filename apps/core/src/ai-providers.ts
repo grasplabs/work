@@ -1,16 +1,17 @@
 import {
   aiKeyErrors,
-  aiKeySavedAtSchema,
+  aiKeyIdSchema,
+  aiKeyRevisionSchema,
   aiModelChoiceSchema,
   aiProviderAddSchema,
   aiProviderErrors,
+  aiProviders,
+  aiProviderUpdateSchema,
   aiSmallModelSchema,
   aiSourceSchema,
   featuredModels,
   graspAi,
-  organizationProviderIdSchema,
   organizationProviderIds,
-  aiProviders,
   platformRouteOf,
   providerTroubles,
 } from "@grasp-os/shared/ai-providers";
@@ -26,20 +27,23 @@ import type {
   AiProviderModel,
   AiProviderRoutes,
   AiProvidersApi,
+  AiProviderScope,
   AiProvidersListing,
   AiProviderStatus,
   AiProviderTest,
+  AiProviderUpdate,
   AiSource,
   GraspAiListed,
   GraspChatsBlocked,
+  OrganizationProviderId,
 } from "@grasp-os/shared/ai-providers";
 import { actorOf } from "@grasp-os/shared/audit";
-import type { AuditEntry } from "@grasp-os/shared/audit";
+import type { AuditActor, AuditEntry } from "@grasp-os/shared/audit";
 import { errorName, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import { isAdmin, requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { and, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -61,6 +65,7 @@ import {
   organizationAiAllowed,
   readAiSettings,
   readStoredChoice,
+  routeMatchesRef,
 } from "./ai-model-choice.ts";
 import { drainConnectOutboxSoon } from "./audit-drains.ts";
 import {
@@ -69,12 +74,12 @@ import {
   outboxedIfChanged,
 } from "./audit-outbox.ts";
 import { activeMember } from "./auth/auth.ts";
-import { orgSettings } from "./db/core/schema.ts";
+import { orgSettings, providerHealth } from "./db/core/schema.ts";
 import { catalogModelsOf, parseModelRef } from "./model-catalog.ts";
 import { canStart, quoteModel } from "./model-meter.ts";
 import { nanosPerDollar } from "./model-prices.ts";
 import { graspAiMonth, spendMonth } from "./model-spend.ts";
-import { keyReplaced, providerHealthOf } from "./model-usage.ts";
+import { healthKeyOf, keyReplaced, providerHealthOf } from "./model-usage.ts";
 import type { ProviderHealth } from "./model-usage.ts";
 import { models } from "./models.ts";
 import { platformAi } from "./platform-ai.ts";
@@ -150,13 +155,18 @@ const requireOwnAdminNow = async (env: Env, by: Identity): Promise<void> => {
   }
 };
 
+/** The organization scope passed to Connect's unified AI key API. */
+const orgScope: AiProviderScope = { scope: "organization" };
+
 /** A provider's status from its recorded health, by the organization's key. */
 const statusOf = (
   health: readonly ProviderHealth[],
-  provider: AiProviderId
+  key: Pick<AiProviderKey, "id" | "provider">
 ): AiProviderStatus | null => {
+  const healthProvider = healthKeyOf(key.provider, key.id);
   const found = health.find(
-    (row) => row.provider === provider && row.credential === "organization"
+    (row) =>
+      row.provider === healthProvider && row.credential === "organization"
   );
   return found === undefined
     ? null
@@ -171,20 +181,53 @@ const statusOf = (
       };
 };
 
-/** A key connect keeps, as its admins see it. */
-const listed = (
+/**
+ * Shared formatter for a saved key (organization or personal), as settings
+ * pages see it. Custom endpoints show their chosen display `label`.
+ */
+export const listedAiProviderKey = (
   key: AiProviderKey,
-  health: readonly ProviderHealth[]
+  health: readonly ProviderHealth[],
+  modelsOf: (
+    provider: OrganizationProviderId
+  ) => AiProviderModel[] = catalogModelsOf
 ): AiProviderListed => ({
   ...key,
-  label: aiProviders[key.provider].label,
+  label:
+    key.provider === "openai-compatible" && key.label !== null
+      ? key.label
+      : aiProviders[key.provider].label,
   whereItRuns:
     key.baseUrl === null
       ? aiProviders[key.provider].whereItRuns
       : `${aiProviders[key.provider].whereItRuns}: ${new URL(key.baseUrl).hostname}`,
-  status: statusOf(health, key.provider),
-  models: catalogModelsOf(key.provider),
+  status: health.length === 0 ? null : statusOf(health, key),
+  models: modelsOf(key.provider),
 });
+
+/** Every provider an admin or member can add, with where it runs and its catalog models. */
+export const offeredAiProviders = (
+  modelsOf: (
+    provider: OrganizationProviderId
+  ) => AiProviderModel[] = catalogModelsOf
+): AiProvidersListing["offered"] =>
+  organizationProviderIds.map((provider) => ({
+    provider,
+    label: aiProviders[provider].label,
+    whereItRuns: aiProviders[provider].whereItRuns,
+    models: modelsOf(provider),
+  }));
+
+/** The first featured catalog model of `listedProvider`, or null for custom endpoints. */
+export const startingModelFor = (
+  listedProvider: Pick<AiProviderListed, "provider" | "models">
+): AiProviderModel | null => {
+  const { provider, models: offered } = listedProvider;
+  const first = featuredModels[provider].find((id) =>
+    offered.some(({ model }) => model === id)
+  );
+  return offered.find(({ model }) => model === first) ?? null;
+};
 
 /** Connect's refusal of a key, in the words of this API. */
 export const providerKeyRefusal = (error: unknown): Error => {
@@ -217,6 +260,152 @@ export const providerKeyRefusal = (error: unknown): Error => {
     error: error instanceof Error ? error.name : "unknown",
   });
   return aiProviderErrors.create("ai_provider.failed");
+};
+
+/**
+ * Shared check-then-save flow for both organization and personal keys:
+ * validates the payload, checks the key live with its provider via Connect,
+ * re-verifies authorization after the slow check, and commits with CAS on
+ * `check.replaces`.
+ */
+export const checkAndSaveAiProviderKey = async (
+  env: Env,
+  scope: AiProviderScope,
+  actor: AuditActor,
+  request: unknown,
+  recheckAuth: () => Promise<void>
+): Promise<{ saved: AiProviderKey; checked: boolean }> => {
+  const parsed = aiProviderAddSchema.safeParse(request);
+  if (!parsed.success) {
+    throw aiProviderErrors.create(
+      parsed.error.issues.some((issue) => issue.path[0] === "key")
+        ? "ai_provider.key_refused"
+        : "ai_provider.invalid"
+    );
+  }
+  const add = parsed.data;
+  let check: AiProviderKeyCheck;
+  try {
+    check = await env.CONNECT.checkAiProviderKey(scope, add);
+  } catch (error) {
+    throw providerKeyRefusal(error);
+  }
+  await recheckAuth();
+  let saved: AiProviderKey;
+  try {
+    saved = await env.CONNECT.saveAiProviderKey(
+      scope,
+      add,
+      actor,
+      check.replaces
+    );
+  } catch (error) {
+    throw providerKeyRefusal(error);
+  }
+  drainConnectOutboxSoon(env);
+  return { saved, checked: check.proven };
+};
+
+/** Shared metadata update for an OpenAI-compatible endpoint (label / output limit). */
+export const updateAiProviderKeyMetadata = async (
+  env: Env,
+  scope: AiProviderScope,
+  actor: AuditActor,
+  request: unknown
+): Promise<AiProviderKey> => {
+  const parsed = aiProviderUpdateSchema.safeParse(request);
+  if (!parsed.success) {
+    throw aiProviderErrors.create("ai_provider.invalid");
+  }
+  let saved: AiProviderKey | null;
+  try {
+    saved = await env.CONNECT.updateAiProviderKey(scope, parsed.data, actor);
+  } catch (error) {
+    throw providerKeyRefusal(error);
+  }
+  if (saved === null) {
+    throw aiProviderErrors.create("ai_provider.key_changed");
+  }
+  drainConnectOutboxSoon(env);
+  return saved;
+};
+
+/** Shared removal of one key by ID (with optional revision CAS). */
+export const removeSavedAiProviderKey = async (
+  env: Env,
+  scope: AiProviderScope,
+  actor: AuditActor,
+  keyId: unknown,
+  revision: unknown
+): Promise<boolean> => {
+  const parsedId = aiKeyIdSchema.safeParse(keyId);
+  const parsedRev = aiKeyRevisionSchema.optional().safeParse(revision);
+  if (!parsedId.success || !parsedRev.success) {
+    throw aiProviderErrors.create("ai_provider.invalid");
+  }
+  let removed: boolean;
+  try {
+    removed = await env.CONNECT.removeAiProviderKey(
+      scope,
+      parsedId.data,
+      actor,
+      parsedRev.data
+    );
+  } catch (error) {
+    throw providerKeyRefusal(error);
+  }
+  if (removed) {
+    drainConnectOutboxSoon(env);
+  }
+  return removed;
+};
+
+/** The model a test of `key` asks: the one named, or its provider's small model. */
+export const testModelForKey = (
+  key: Pick<AiProviderKey, "id" | "provider">,
+  model: string | undefined
+): string => {
+  const named = model ?? aiProviders[key.provider].smallModel;
+  const ref = named === undefined ? undefined : parseModelRef(named);
+  if (named === undefined || ref === undefined || !routeMatchesRef(key, ref)) {
+    throw aiProviderErrors.create("ai_provider.model_unavailable");
+  }
+  return named;
+};
+
+/** Shared live test call through the model gateway for one saved key (org or personal). */
+export const runAiProviderKeyTest = async (
+  env: Env,
+  target:
+    | { credential: "organization"; keyId: string }
+    | { credential: "personal"; userId: string; keyId: string },
+  key: Pick<AiProviderKey, "id" | "provider">,
+  actor: AuditActor,
+  model: string | undefined
+): Promise<AiProviderTest> => {
+  const asked = testModelForKey(key, model);
+  let outcome: AiProviderTest = { ok: true, model: asked };
+  try {
+    await models(env).providerTest(
+      {
+        model: asked,
+        purpose: "ai_provider.test",
+        trigger: actor,
+        work: { platform: "provider_test" },
+        input: testLine,
+        timeoutMs: testTimeoutMs,
+        providerRetries: false,
+      },
+      target
+    );
+  } catch (error) {
+    const code = modelErrors.codeOf(error);
+    if (code === undefined) {
+      throw error;
+    }
+    outcome = { ok: false, model: asked, code };
+  }
+  return outcome;
 };
 
 /**
@@ -318,7 +507,7 @@ const graspListed = async (
 /** The organization's providers, as its admins see them. */
 const listing = async (env: Env): Promise<AiProvidersListing> => {
   const [keys, health, settings, routes, month] = await Promise.all([
-    env.CONNECT.aiProviderKeys(),
+    env.CONNECT.aiProviderKeys(orgScope),
     providerHealthOf(env),
     readAiSettings(env),
     env.CONNECT.aiProviderRoutes(),
@@ -329,21 +518,11 @@ const listing = async (env: Env): Promise<AiProvidersListing> => {
     source: settings.source,
     grasp: await graspListed(env, routes, settings.grasp, month),
     providers: settings.access.organization
-      ? keys.map((key) => listed(key, health))
+      ? keys.map((key) => listedAiProviderKey(key, health))
       : [],
-    offered: settings.access.organization
-      ? organizationProviderIds.map((provider) => ({
-          provider,
-          label: aiProviders[provider].label,
-          whereItRuns: aiProviders[provider].whereItRuns,
-          models: catalogModelsOf(provider),
-        }))
-      : [],
-    // As it stands: never a model of a provider no longer connected.
-    choice: choiceOf(
-      keys.map(({ provider }) => provider),
-      settings.choice
-    ),
+    offered: settings.access.organization ? offeredAiProviders() : [],
+    // As it stands: never a model of a provider or endpoint no longer connected.
+    choice: choiceOf(keys, settings.choice),
     small: {
       chosen: settings.small,
       usable:
@@ -354,68 +533,42 @@ const listing = async (env: Env): Promise<AiProvidersListing> => {
   };
 };
 
-/** The model a test of `provider` asks: the one named, or its small model. */
-const testModelOf = (
-  provider: AiProviderId,
-  model: string | undefined
-): string => {
-  const named = model ?? aiProviders[provider].smallModel;
-  if (named === undefined || parseModelRef(named)?.provider !== provider) {
-    throw aiProviderErrors.create("ai_provider.model_unavailable");
-  }
-  return named;
-};
-
-/** One tiny call to the provider through the gateway, audited. */
+/** One tiny call to the connected key through the gateway, audited. */
 const testProvider = async (
   env: Env,
   by: Identity,
-  provider: unknown,
+  keyId: unknown,
   model: unknown
 ): Promise<AiProviderTest> => {
   await requireOwnAdminNow(env, by);
-  const parsedProvider = organizationProviderIdSchema.safeParse(provider);
+  const parsedKeyId = aiKeyIdSchema.safeParse(keyId);
   if (
-    !parsedProvider.success ||
+    !parsedKeyId.success ||
     (model !== undefined && typeof model !== "string")
   ) {
     throw aiProviderErrors.create("ai_provider.invalid");
   }
   const routes = await aiRoutesOf(env);
-  if (
-    !routes.organization.some(({ provider: id }) => id === parsedProvider.data)
-  ) {
+  const connected = routes.organization.find(
+    (route) => route.id === parsedKeyId.data
+  );
+  if (connected === undefined) {
     throw aiProviderErrors.create("ai_provider.not_connected");
   }
-  const asked = testModelOf(parsedProvider.data, model);
-  let outcome: AiProviderTest = { ok: true, model: asked };
-  try {
-    await models(env).providerTest(
-      {
-        model: asked,
-        purpose: "ai_provider.test",
-        trigger: actorOf(by),
-        work: { platform: "provider_test" },
-        input: testLine,
-        timeoutMs: testTimeoutMs,
-        providerRetries: false,
-      },
-      parsedProvider.data
-    );
-  } catch (error) {
-    const code = modelErrors.codeOf(error);
-    if (code === undefined) {
-      throw error;
-    }
-    outcome = { ok: false, model: asked, code };
-  }
+  const outcome = await runAiProviderKeyTest(
+    env,
+    { credential: "organization", keyId: connected.id },
+    connected,
+    actorOf(by),
+    model
+  );
   await keepAuditEvent(env, drizzle(env.DB), {
     actor: actorOf(by),
     action: "ai_provider.tested",
-    target: { type: "ai_provider", id: parsedProvider.data },
+    target: { type: "ai_provider", id: connected.id },
     detail: {
-      provider: parsedProvider.data,
-      model: asked,
+      provider: connected.provider,
+      model: outcome.model,
       ok: outcome.ok,
       code: outcome.ok ? null : outcome.code,
     },
@@ -555,12 +708,8 @@ const addStartingModel = async (
   by: Identity,
   listedProvider: AiProviderListed
 ): Promise<AiProviderModel | null> => {
-  const { provider, models: offered } = listedProvider;
-  const first = featuredModels[provider].find((id) =>
-    offered.some(({ model }) => model === id)
-  );
-  const starting = offered.find(({ model }) => model === first);
-  if (starting === undefined) {
+  const starting = startingModelFor(listedProvider);
+  if (starting === null) {
     return null;
   }
   const added = await reviseChoice(env, by, (choice, routes) => {
@@ -594,50 +743,47 @@ const addProvider = async (
   request: unknown
 ): Promise<AiProviderAdded> => {
   await requireOwnAdminNow(env, by);
-  const parsed = aiProviderAddSchema.safeParse(request);
-  if (!parsed.success) {
-    throw aiProviderErrors.create(
-      parsed.error.issues.some((issue) => issue.path[0] === "key")
-        ? "ai_provider.key_refused"
-        : "ai_provider.invalid"
-    );
-  }
-  const add = parsed.data;
-  let check: AiProviderKeyCheck;
+  const { saved, checked } = await checkAndSaveAiProviderKey(
+    env,
+    orgScope,
+    actorOf(by),
+    request,
+    async () => {
+      await requireOwnAdminNow(env, by);
+    }
+  );
   try {
-    check = await env.CONNECT.checkAiProviderKey(add);
-  } catch (error) {
-    throw providerKeyRefusal(error);
-  }
-  await requireOwnAdminNow(env, by);
-  let saved: AiProviderKey;
-  try {
-    // Only over the key the check found: a slow check overwrites nothing.
-    saved = await env.CONNECT.saveAiProviderKey(
-      add,
-      actorOf(by),
-      check.replaces
-    );
-  } catch (error) {
-    throw providerKeyRefusal(error);
-  }
-  drainConnectOutboxSoon(env);
-  try {
-    await keyReplaced(env, add.provider);
-    const provider = listed(saved, await providerHealthOf(env));
+    await keyReplaced(env, healthKeyOf(saved.provider, saved.id));
+    const provider = listedAiProviderKey(saved, await providerHealthOf(env));
     const addedModel = await addStartingModel(env, by, provider);
-    return { ...provider, addedModel, checked: check.proven };
+    return { ...provider, addedModel, checked };
   } catch (error) {
     // Connect already committed its key and audit. Never roll them back.
     // The error's name alone: nothing here quotes the key.
     log.error("ai_provider.model_setup_failed", {
-      provider: add.provider,
+      provider: saved.provider,
       errorName: errorName(error),
     });
     throw aiProviderErrors.create("ai_provider.model_setup_failed");
   } finally {
     await wakeAiWaits(env);
   }
+};
+
+/** Updates an OpenAI-compatible endpoint's label or output limit. */
+const updateProvider = async (
+  env: Env,
+  by: Identity,
+  request: unknown
+): Promise<AiProviderListed> => {
+  await requireOwnAdminNow(env, by);
+  const saved = await updateAiProviderKeyMetadata(
+    env,
+    orgScope,
+    actorOf(by),
+    request
+  );
+  return listedAiProviderKey(saved, await providerHealthOf(env));
 };
 
 /**
@@ -673,34 +819,35 @@ const setModels = async (
 };
 
 /**
- * Removes the provider's key from connect, which audits it in the same
- * write when it had one, in the admin's name. With `savedAt`, only the
- * key that save wrote: one another admin saved since is kept.
+ * Removes one key from connect, which audits it in the same write when it
+ * existed, in the admin's name. With `revision`, only while that revision is
+ * still current: one another admin updated since is kept.
  */
 const removeProvider = async (
   env: Env,
   by: Identity,
-  provider: unknown,
-  savedAt: unknown
+  keyId: unknown,
+  revision: unknown
 ): Promise<void> => {
   await requireOwnAdminNow(env, by);
-  const parsed = organizationProviderIdSchema.safeParse(provider);
-  const saved = aiKeySavedAtSchema.optional().safeParse(savedAt);
-  if (!parsed.success || !saved.success) {
-    throw aiProviderErrors.create("ai_provider.invalid");
-  }
-  let removed: boolean;
-  try {
-    removed = await env.CONNECT.removeAiProviderKey(
-      parsed.data,
-      actorOf(by),
-      saved.data
-    );
-  } catch (error) {
-    throw providerKeyRefusal(error);
-  }
-  if (removed) {
-    drainConnectOutboxSoon(env);
+  const removed = await removeSavedAiProviderKey(
+    env,
+    orgScope,
+    actorOf(by),
+    keyId,
+    revision
+  );
+  if (removed && typeof keyId === "string") {
+    // Drop any per-endpoint health row so a deleted custom endpoint never
+    // leaves stale health behind.
+    await drizzle(env.DB)
+      .delete(providerHealth)
+      .where(
+        and(
+          eq(providerHealth.provider, healthKeyOf("openai-compatible", keyId)),
+          eq(providerHealth.credential, "organization")
+        )
+      );
   }
   // Its models go from the choice too, so none is offered or saved again.
   await pruneChoice(env, by);
@@ -792,10 +939,17 @@ export class AiProvidersRpc extends CoreRpcTarget implements AiProvidersApi {
     );
   }
 
-  async test(provider: AiProviderId, model?: string): Promise<AiProviderTest> {
+  async update(request: AiProviderUpdate): Promise<AiProviderListed> {
     return await withPerson(
       this.#check,
-      async (person) => await testProvider(this.#env, person, provider, model)
+      async (person) => await updateProvider(this.#env, person, request)
+    );
+  }
+
+  async test(keyId: string, model?: string): Promise<AiProviderTest> {
+    return await withPerson(
+      this.#check,
+      async (person) => await testProvider(this.#env, person, keyId, model)
     );
   }
 
@@ -811,9 +965,9 @@ export class AiProvidersRpc extends CoreRpcTarget implements AiProvidersApi {
     });
   }
 
-  async remove(provider: AiProviderId, savedAt?: number): Promise<void> {
+  async remove(keyId: string, revision?: string): Promise<void> {
     await withPerson(this.#check, async (person) => {
-      await removeProvider(this.#env, person, provider, savedAt);
+      await removeProvider(this.#env, person, keyId, revision);
     });
   }
 

@@ -30,5 +30,8 @@ export const Route = createFileRoute("/_shell/settings/personal-ai")({
   component: PersonalAiPage,
   errorComponent: SettingsError,
   loader: async ({ context: { core } }) =>
-    await loadFromCore(core, async (session) => await session.personalAi.get()),
+    await loadFromCore(
+      core,
+      async (session) => await session.personalAi.list()
+    ),
 });

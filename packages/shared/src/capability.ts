@@ -1,6 +1,8 @@
 import { z } from "zod";
 
 import {
+  aiKeyIdSchema,
+  aiKeyRevisionSchema,
   aiProviderIdSchema,
   organizationProviderIdSchema,
 } from "./ai-providers.ts";
@@ -646,8 +648,8 @@ const providerGrant = z.strictObject({
   exp: z.int().nonnegative(),
   /** When connect cuts the request off, its stream too: the call's deadline. */
   notAfter: z.int().nonnegative(),
-  /** Whose key: the organization's own, or Grasp's for platform features. */
-  credential: z.enum(["organization", "platform"]),
+  /** Whose key: Grasp's for platform features (extended below for saved org/personal keys). */
+  credential: z.literal("platform"),
   provider: aiProviderIdSchema,
   /** The host the request goes to, lowercase. */
   host: z.string().min(1).max(253),
@@ -669,10 +671,17 @@ const providerGrant = z.strictObject({
 export const modelGrantClaimsSchema = z.union([
   providerGrant,
   providerGrant.extend({
+    credential: z.literal("organization"),
+    provider: organizationProviderIdSchema,
+    keyId: aiKeyIdSchema,
+    revision: aiKeyRevisionSchema,
+  }),
+  providerGrant.extend({
     credential: z.literal("personal"),
     provider: organizationProviderIdSchema,
     userId: identifierSchema,
-    revision: z.uuid(),
+    keyId: aiKeyIdSchema,
+    revision: aiKeyRevisionSchema,
   }),
   providerGrant.extend({
     provider: z.literal("vertex-decisions"),
@@ -693,7 +702,7 @@ export type ModelGrantScope = Pick<
   | "notAfter"
   | "body"
   | "method"
-> & { project?: string; userId?: string; revision?: string };
+> & { project?: string; userId?: string; keyId?: string; revision?: string };
 
 /** Makes the grant for one provider request, valid to start for {@link capabilityTtlMs}. */
 export const signModelGrant = async (
@@ -710,6 +719,7 @@ export const signModelGrant = async (
     notAfter: Math.min(scope.notAfter, now + modelGrantMaxStreamMs),
     credential: scope.credential,
     ...(scope.userId === undefined ? {} : { userId: scope.userId }),
+    ...(scope.keyId === undefined ? {} : { keyId: scope.keyId }),
     ...(scope.revision === undefined ? {} : { revision: scope.revision }),
     provider: scope.provider,
     host: scope.host.toLowerCase(),

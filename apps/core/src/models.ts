@@ -25,7 +25,6 @@ import {
   agentConversationPath,
   agentSignedUrlQuery,
   agentTokenQuery,
-  aiProviderIdSchema,
   aiProviders,
   platformRouteOf,
 } from "@grasp-os/shared/ai-providers";
@@ -79,6 +78,7 @@ import {
   graspAiOf,
   graspSmallModelOf,
   readAiSettings,
+  routeMatchesRef,
   smallModelOf,
   usableModels,
 } from "./ai-model-choice.ts";
@@ -116,9 +116,18 @@ import type {
 } from "./model-transport-connect.ts";
 import { failureOfResponse } from "./model-transport.ts";
 import type { TransportFailure, TransportRoute } from "./model-transport.ts";
-import { keepingProvenance, recordResponse } from "./model-usage.ts";
+import {
+  healthKeyOf,
+  keepingProvenance,
+  recordResponse,
+} from "./model-usage.ts";
 import type { ProviderNote, UsageRecord } from "./model-usage.ts";
-import { personalChatChoice } from "./personal-ai.ts";
+import {
+  isPersonalChatModel,
+  personalChatChoice,
+  personalRouteFor,
+  readPersonalAiSettings,
+} from "./personal-ai.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { platformAi } from "./platform-ai.ts";
 import { usualHostsOf } from "./platform-hosts.ts";
@@ -312,22 +321,22 @@ export const modelSettings = async (env: Env): Promise<ModelsNow> => {
   return { models: usableModels(routes, choice, source, grasp) };
 };
 
-/** A chat can use the enabled personal model alone, or the organization's list. */
+/** A chat can use the enabled personal models alone, or the organization's list. */
 export const chatModelSettings = async (env: Env, userId: string) => {
   const { routes, choice, source, grasp, access } = await routedBy(env);
-  const {
-    route: personal,
-    available,
-    invalid,
-  } = await personalChatChoice(env, userId, access);
+  const { active, available, invalid } = await personalChatChoice(
+    env,
+    userId,
+    access
+  );
   if (invalid === true) {
     return { models: [], personalAvailable: true, personalUnavailable: true };
   }
   return {
     models:
-      personal === undefined
+      active === undefined
         ? usableModels(routes, choice, source, grasp)
-        : [personal.model],
+        : active.models,
     ...(available ? { personalAvailable: true } : {}),
   };
 };
@@ -1158,8 +1167,23 @@ const checkDispatchAccess = async (
     return;
   }
   const { access, source, choice } = await readAiSettings(route.env);
+  let personalAllowed = access.personal;
+  if (
+    credential === "personal" &&
+    personalAllowed &&
+    route.via.kind !== "test"
+  ) {
+    const userId =
+      route.via.kind === "chosen" ? route.via.chatUserId : undefined;
+    if (userId === undefined) {
+      personalAllowed = false;
+    } else {
+      const settings = await readPersonalAiSettings(route.env, userId);
+      personalAllowed = settings.enabled;
+    }
+  }
   const allowed = {
-    personal: access.personal,
+    personal: personalAllowed,
     // No choice is left without access or a readable source.
     organization:
       route.via.kind === "test"
@@ -1818,13 +1842,16 @@ const healthOf = (
   if (credential === "personal") {
     return undefined;
   }
+  const healthProvider = healthKeyOf(provider, route.ref.endpointId);
   if (outcome !== "failed") {
-    return outcome === "cancelled" ? undefined : { provider, credential };
+    return outcome === "cancelled"
+      ? undefined
+      : { provider: healthProvider, credential };
   }
   const { failure } = sent;
   if (failure !== undefined) {
     return {
-      provider,
+      provider: healthProvider,
       credential,
       failed: {
         failure: failure.kind,
@@ -1837,7 +1864,7 @@ const healthOf = (
   }
   return troubleOf(route, sent, stopped) === "not_answering"
     ? {
-        provider,
+        provider: healthProvider,
         credential,
         failed: { failure: "provider_down", trouble: "not_answering" },
       }
@@ -2035,9 +2062,13 @@ const parseCall = <Schema extends z.ZodType>(
  * With `expectedKey`, whose key pays for the turn it belongs to, a call
  * goes on that payer's or nowhere (`admit`).
  */
+type ProviderTestTarget =
+  | { credential: "organization"; keyId: string }
+  | { credential: "personal"; userId: string; keyId: string };
+
 type Via =
   | { kind: "chosen"; chatUserId?: string; expectedKey?: ModelCredential }
-  | { kind: "test"; provider: ConnectTarget["provider"] }
+  | ({ kind: "test" } & ProviderTestTarget)
   | { kind: "opportunityMap" }
   | {
       kind: "small";
@@ -2265,18 +2296,55 @@ const personalRouting = async (
   via: Via,
   access: AiAccess
 ) => {
+  if (via.kind === "test" && via.credential === "personal") {
+    if (asked.model === undefined) {
+      throw modelErrors.create("model.invalid_call");
+    }
+    const call = { ...asked, model: asked.model };
+    const ref = parseModelRef(call.model);
+    if (!access.personal || ref === undefined) {
+      return await refuse(env, call, { code: "model.not_allowed" });
+    }
+    const keys = await env.CONNECT.aiProviderKeys({
+      scope: "personal",
+      userId: via.userId,
+    }).catch(() => {
+      throw modelErrors.create("model.failed");
+    });
+    const matched = keys.find(
+      (each) =>
+        each.id === via.keyId &&
+        routeMatchesRef(each, ref) &&
+        isPersonalChatModel(ref, each.provider)
+    );
+    if (matched === undefined) {
+      return await refuse(env, call, { code: "model.not_allowed" });
+    }
+    const target: ConnectTarget = {
+      credential: "personal",
+      userId: via.userId,
+      keyId: matched.id,
+      revision: matched.revision,
+      provider: matched.provider,
+      baseUrl: matched.baseUrl,
+      ...(matched.maxOutputTokens === undefined
+        ? {}
+        : { maxOutputTokens: matched.maxOutputTokens }),
+    };
+    return {
+      call,
+      ref,
+      routing: await connectRouting(env, call, ref, target, []),
+    };
+  }
   if (via.kind !== "chosen" || via.chatUserId === undefined) {
     return null;
   }
   const userId = via.chatUserId;
-  const { route: personal, invalid } = await personalChatChoice(
-    env,
-    userId,
-    access
-  );
+  const { active, invalid } = await personalChatChoice(env, userId, access);
   if (
     invalid === true ||
-    (personal === undefined && via.expectedKey?.credential === "personal")
+    (active === undefined && via.expectedKey?.credential === "personal")
   ) {
     if (asked.model === undefined) {
       throw modelErrors.create("model.personal_unavailable");
@@ -2287,19 +2355,29 @@ const personalRouting = async (
       { code: "model.personal_unavailable" }
     );
   }
-  if (personal === undefined) {
+  if (active === undefined) {
     return null;
   }
-  const call = { ...asked, model: asked.model ?? personal.model };
-  const ref = parseModelRef(call.model);
-  if (ref === undefined || call.model !== personal.model) {
+  const call = { ...asked, model: asked.model ?? active.defaultModel };
+  const personal = personalRouteFor(active, call.model);
+  if (personal === undefined) {
     return await refuse(env, call, { code: "model.not_allowed" });
   }
-  const target = { credential: "personal" as const, userId, ...personal };
+  const target: ConnectTarget = {
+    credential: "personal",
+    userId,
+    keyId: personal.id,
+    revision: personal.revision,
+    provider: personal.provider,
+    baseUrl: personal.baseUrl,
+    ...(personal.maxOutputTokens === undefined
+      ? {}
+      : { maxOutputTokens: personal.maxOutputTokens }),
+  };
   return {
     call,
-    ref,
-    routing: await connectRouting(env, call, ref, target, []),
+    ref: personal.ref,
+    routing: await connectRouting(env, call, personal.ref, target, []),
   };
 };
 
@@ -2314,21 +2392,34 @@ const organizationRouting = async (
   chosen: string[]
 ) => {
   const { routes } = settings;
-  const provider = aiProviderIdSchema.safeParse(ref?.provider).data;
-  const connected = routes.organization.find(
-    (route) => route.provider === provider
-  );
+  let connected: AiProviderRoutes["organization"][number] | undefined;
+  if (ref !== undefined) {
+    connected =
+      via.kind === "test" && via.credential === "organization"
+        ? routes.organization.find(
+            (route) => route.id === via.keyId && routeMatchesRef(route, ref)
+          )
+        : routes.organization.find((route) => routeMatchesRef(route, ref));
+  }
   const at = chosen.indexOf(call.model);
   if (
     !settings.access.organization ||
     (via.kind === "chosen" && at === -1) ||
-    (via.kind === "test" && provider !== via.provider) ||
     ref === undefined ||
     connected === undefined
   ) {
     return await refuse(env, call, { code: "model.not_allowed" });
   }
-  const target = { credential: "organization" as const, ...connected };
+  const target: ConnectTarget = {
+    credential: "organization",
+    keyId: connected.id,
+    revision: connected.revision,
+    provider: connected.provider,
+    baseUrl: connected.baseUrl,
+    ...(connected.maxOutputTokens === undefined
+      ? {}
+      : { maxOutputTokens: connected.maxOutputTokens }),
+  };
   return {
     call,
     ref,
@@ -4539,15 +4630,14 @@ export const models = (env: Env) => ({
     return await callModel(env, { ...call, model: turn.name }, held.via);
   },
   /**
-   * An admin's test of a provider the organization connected: a call to
-   * any of its models with the organization's key, whether or not chosen,
-   * metered and audited like any (ai-providers.ts).
+   * An admin's or member's test of a connected AI provider key: one tiny call
+   * to any model served by that key, metered and audited like any other.
    */
   providerTest: async (
     call: CallFields<undefined> & { model: string },
-    provider: ConnectTarget["provider"]
+    target: ProviderTestTarget
   ): Promise<ModelAnswer<undefined>> =>
-    await callModel(env, call, { kind: "test", provider }),
+    await callModel(env, call, { kind: "test", ...target }),
   agent: async (
     session: AgentSession,
     provenance: () => readonly string[] = () => [],
@@ -4558,20 +4648,34 @@ export const models = (env: Env) => ({
    * no person's key can pay, so nobody's choice there changes who does.
    */
   chatPayer: async (
-    scope: Omit<AgentScope, "runId">
+    scope: Omit<AgentScope, "runId">,
+    model?: string
   ): Promise<ModelCredential | undefined> => {
     if (!isPrivateWebChat(scope)) {
       return undefined;
     }
     const { access, source } = await readAiSettings(env);
     const { personId: userId } = scope;
-    const { route, invalid } = await personalChatChoice(env, userId, access);
+    const { active, invalid } = await personalChatChoice(env, userId, access);
     if (invalid === true) {
       throw modelErrors.create("model.personal_unavailable");
     }
-    return route === undefined
-      ? { credential: source === "grasp" ? "platform" : "organization" }
-      : { credential: "personal", userId, revision: route.revision };
+    if (active === undefined) {
+      return { credential: source === "grasp" ? "platform" : "organization" };
+    }
+    // Prefer the key serving `model` when the person still has it; otherwise
+    // fall back to their active default key so a turn on another provider or
+    // payer is refused cleanly as `agent.payer_changed`.
+    const route = personalRouteFor(active, model) ?? personalRouteFor(active);
+    if (route === undefined) {
+      throw modelErrors.create("model.personal_unavailable");
+    }
+    return {
+      credential: "personal",
+      userId,
+      keyId: route.id,
+      revision: route.revision,
+    };
   },
   /** Only a turn of the owner's private web chat can choose their key.
    * Neither the purpose nor the actor of an arbitrary call grants access. */

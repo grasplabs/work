@@ -1143,10 +1143,6 @@ msgstr "{label} ne répond plus depuis {since}."
 msgid "{label} refused that key. Check it in your provider’s console and paste it again."
 msgstr "{label} a refusé cette clé. Vérifiez-la dans la console de votre fournisseur et collez-la à nouveau."
 
-#: src/settings/ai-providers.tsx
-msgid "{label} refused this key"
-msgstr "{label} a refusé cette clé"
-
 #: src/frame/ui-words.tsx
 msgid "{label}, {current}. Switch to {next}"
 msgstr "{label}, {current}. Passer à {next}"
@@ -1453,10 +1449,6 @@ msgstr "{name} est connecté"
 #: src/settings/directory-reconnect.tsx
 msgid "{name} is connected again. Grasp reads it at its next daily read."
 msgstr "{name} est de nouveau connecté. Grasp le lira lors de sa prochaine lecture quotidienne."
-
-#: src/settings/ai-providers.tsx
-msgid "{name} is connected already."
-msgstr "{name} est déjà connecté."
 
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} is declined"
@@ -1800,6 +1792,10 @@ msgstr "{plus}, {minus}"
 #: src/home/home-card-head.tsx
 msgid "{provider} ({account})"
 msgstr "{provider} ({account})"
+
+#: src/settings/ai-provider-list.tsx
+msgid "{providerName} is connected already."
+msgstr "{providerName} est déjà connecté."
 
 #: src/workflows/binding-purposes.ts
 msgid "{purpose}: {alias}"
@@ -2987,6 +2983,11 @@ msgctxt "Grasp's AI is in use"
 msgid "Active"
 msgstr "Active"
 
+#: src/settings/personal-ai.tsx
+msgctxt "Personal AI is in use"
+msgid "Active"
+msgstr "Active"
+
 #: src/agents/agent-activity-panel.tsx
 #: src/agents/agent-page.tsx
 #: src/brain/interviews.tsx
@@ -3026,7 +3027,7 @@ msgstr "Finalement, commençons maintenant"
 #: src/drafts/share-access.tsx
 #: src/onboarding/leads-step.tsx
 #: src/onboarding/people-add.tsx
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 #: src/settings/directory-placement.tsx
 #: src/workflows/people-field.tsx
 msgid "Add"
@@ -3138,7 +3139,7 @@ msgstr "Ajouter une image"
 msgid "Add a place"
 msgstr "Ajouter un lieu"
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Add a provider"
 msgstr "Ajouter un fournisseur"
 
@@ -3569,7 +3570,6 @@ msgstr "Si vous ajoutez ce skill, les instructions restent privées même si vou
 #: src/drafts/publish-popover.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/billing-card.tsx
-#: src/settings/personal-ai.tsx
 msgid "Address"
 msgstr "Adresse"
 
@@ -3730,6 +3730,7 @@ msgstr "IA"
 msgid "AI isn't set up for your company yet. An admin can set it up in Settings › Organization AI."
 msgstr "L’IA n’est pas encore configurée pour votre entreprise. Un administrateur peut la configurer dans Paramètres › IA de l’organisation."
 
+#: src/settings/ai-provider-list.tsx
 #: src/settings/ai-providers.tsx
 msgid "AI providers"
 msgstr "Fournisseurs d’IA"
@@ -4858,8 +4859,7 @@ msgstr "Tel que l’autre système le nomme. Ce qu’il envoie avec devient les 
 msgid "As you may have heard, we’re working with Grasp to map out where we as an organization can work smarter with AI. Above all, we want to see where too much time now goes into manual work, retyping and recurring chores, so we can automate those things and have more time left for the work that really matters."
 msgstr "Comme vous l’avez peut-être déjà entendu, nous travaillons avec Grasp pour identifier où notre organisation peut travailler plus intelligemment avec l’IA. Nous voulons surtout voir où trop de temps part aujourd’hui dans le travail manuel, la ressaisie et les tâches récurrentes, afin de les automatiser et de garder plus de temps pour le travail qui compte vraiment."
 
-#: src/settings/ai-providers.tsx
-#: src/settings/personal-ai.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "As your endpoint names it, such as llama-3.3-70b"
 msgstr "Tel que votre point de terminaison le nomme, par exemple llama-3.3-70b"
 
@@ -5917,13 +5917,13 @@ msgstr "Ne peut pas s’exécuter tant qu’un administrateur n’a pas approuv�
 #: src/onboarding/people-add.tsx
 #: src/onboarding/place-picker.tsx
 #: src/settings/add-connection/words.ts
+#: src/settings/ai-provider-list.tsx
 #: src/settings/ai-providers.tsx
 #: src/settings/billing-card.tsx
 #: src/settings/erasures.tsx
 #: src/settings/event-sources.tsx
 #: src/settings/invitations.tsx
 #: src/settings/org-card.tsx
-#: src/settings/personal-ai.tsx
 #: src/settings/team-members-dialog.tsx
 #: src/settings/teams.tsx
 #: src/workflows/files-and-apps.tsx
@@ -6013,7 +6013,7 @@ msgid "Cc"
 msgstr "Cc"
 
 #: src/apps/app-workflows.tsx
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Change"
 msgstr "Modifier"
 
@@ -6217,6 +6217,10 @@ msgstr "A modifié l’accès aux fournisseurs d’IA"
 #: src/activity/audit-words.ts
 msgid "Changed an agent"
 msgstr "A modifié un agent"
+
+#: src/activity/audit-words.ts
+msgid "Changed an AI provider's settings"
+msgstr "A modifié les paramètres d’un fournisseur d’IA"
 
 #: src/activity/audit-words.ts
 msgid "Changed an App"
@@ -6466,10 +6470,6 @@ msgstr "Zone de chat"
 msgid "Chat name"
 msgstr "Nom du chat"
 
-#: src/settings/personal-ai.tsx
-msgid "Chat provider"
-msgstr "Fournisseur d’IA pour les discussions"
-
 #: src/chat/chat-window.tsx
 #: src/frame/app-sidebar.tsx
 msgid "Chats"
@@ -6507,7 +6507,7 @@ msgstr "Échanges avec Grasp"
 
 #: ../research/client/results.tsx
 #: src/brain/run-bookmark.tsx
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Check again"
 msgstr "Vérifier à nouveau"
@@ -6667,7 +6667,7 @@ msgid "Checking whether Grasp can be reached"
 msgstr "Vérification de la disponibilité de Grasp"
 
 #: src/home/home-corner.tsx
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Checking…"
 msgstr "Vérification…"
 
@@ -6711,6 +6711,10 @@ msgstr "Choisissez une connexion."
 msgid "Choose a date"
 msgstr "Choisissez une date"
 
+#: src/settings/personal-ai.tsx
+msgid "Choose a default model to continue using Personal AI, or switch back to your organization’s default."
+msgstr "Choisissez un modèle par défaut pour continuer à utiliser l’IA personnelle, ou revenez à l’option par défaut de votre organisation."
+
 #: src/workflows/connected-action.tsx
 msgid "Choose a file"
 msgstr "Choisissez un fichier"
@@ -6748,10 +6752,6 @@ msgstr "Choisissez une image PNG, JPEG ou WebP de 2 Mo et 4000 pixels de côté 
 #: src/error-words.ts
 msgid "Choose a PNG, JPEG or WebP image."
 msgstr "Choisissez une image PNG, JPEG ou WebP."
-
-#: src/settings/personal-ai.tsx
-msgid "Choose a provider"
-msgstr "Choisissez un fournisseur"
 
 #: src/onboarding/ai-choice.tsx
 msgid "Choose a provider."
@@ -7332,7 +7332,7 @@ msgstr "Confirmé. Continue."
 #: src/connections/request-app-dialog.tsx
 #: src/home/home-connect-more.tsx
 #: src/settings/add-connection/words.ts
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Connect"
 msgstr "Connecter"
 
@@ -7379,7 +7379,7 @@ msgstr "Connectez d’abord {missing}"
 #: src/home/home-preferences-parts.tsx
 #: src/onboarding/ai-choice.tsx
 #: src/settings/add-connection/words.ts
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Connect {name}"
 msgstr "Connecter {name}"
 
@@ -7506,7 +7506,7 @@ msgstr "connecté"
 #: src/agents/new-agent-steps.tsx
 #: src/brain/brain.ts
 #: src/settings/add-connection/words.ts
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Connected"
 msgstr "Connecté"
 
@@ -7559,6 +7559,7 @@ msgid "Connected for you"
 msgstr "Connecté pour vous"
 
 #: src/settings/ai-providers.tsx
+#: src/settings/personal-ai.tsx
 msgid "Connected providers"
 msgstr "Fournisseurs connectés"
 
@@ -7576,7 +7577,7 @@ msgid "Connected, nothing kept yet"
 msgstr "Connecté, rien de conservé pour l’instant"
 
 #: src/settings/add-connection/words.ts
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Connecting"
 msgstr "Connexion"
 
@@ -8528,6 +8529,10 @@ msgctxt "an accent colour"
 msgid "Default"
 msgstr "Par défaut"
 
+#: src/settings/personal-ai.tsx
+msgid "Default model"
+msgstr "Modèle par défaut"
+
 #: src/apps/app-settings.tsx
 msgctxt "an app's definition, exported as a file"
 msgid "Definition"
@@ -8550,7 +8555,6 @@ msgstr "Définition"
 #: src/chat/sidebar-chats.tsx
 #: src/settings/chat-accounts.tsx
 #: src/settings/event-sources.tsx
-#: src/settings/personal-ai.tsx
 #: src/settings/teams.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/step-inspector.tsx
@@ -8603,10 +8607,6 @@ msgstr "Supprimer définitivement"
 #: src/interview/closed.tsx
 msgid "Delete it"
 msgstr "Supprimer"
-
-#: src/settings/personal-ai.tsx
-msgid "Delete key"
-msgstr "Supprimer la clé"
 
 #: ../research/client/choose.tsx
 #: src/interview/closed.tsx
@@ -8662,10 +8662,6 @@ msgstr "Supprimer vos conversations dans les applications de chat ?"
 #: src/interview/closed.tsx
 msgid "Delete your interview?"
 msgstr "Supprimer votre entretien ?"
-
-#: src/settings/personal-ai.tsx
-msgid "Delete your Personal AI key?"
-msgstr "Supprimer votre clé d’IA personnelle ?"
 
 #: src/frame/ui-words.tsx
 msgctxt "a file"
@@ -9737,6 +9733,10 @@ msgstr "Pendant l’entretien"
 msgid "Dusk"
 msgstr "Crépuscule"
 
+#: src/settings/add-connection/words.ts
+msgid "e.g. Azure EU or Local vLLM"
+msgstr "par ex. Azure EU ou Local vLLM"
+
 #: src/home/home-preferences-dialog.tsx
 msgid "e.g. prep for my meetings"
 msgstr "p. ex. préparer mes réunions"
@@ -10088,6 +10088,10 @@ msgstr "Finie : {ended}"
 msgid "Ended a held write to an App nobody confirmed within a day"
 msgstr "A mis fin à une modification retenue dans une application que personne n’a confirmée en un jour"
 
+#: src/settings/ai-provider-list.tsx
+msgid "Endpoint"
+msgstr "Point de terminaison"
+
 #: src/workflows/canvas/action-picker.tsx
 #: src/workflows/canvas/kind-words.ts
 msgid "Ends the run as failed and says why."
@@ -10134,6 +10138,15 @@ msgstr "Saisissez un nom pour l’expéditeur."
 #: src/settings/teams.tsx
 msgid "Enter a name for the team."
 msgstr "Saisissez un nom pour l'équipe."
+
+#: src/settings/ai-provider-list.tsx
+msgid "Enter a name for this endpoint first, then paste the key again."
+msgstr "Saisissez d’abord un nom pour ce point de terminaison, puis collez de nouveau la clé."
+
+#: src/settings/add-connection/words.ts
+#: src/settings/ai-provider-list.tsx
+msgid "Enter a name for this endpoint."
+msgstr "Saisissez un nom pour ce point de terminaison."
 
 #: src/error-words.ts
 msgid "Enter a name of up to 100 characters on one line, with at least one letter or digit."
@@ -10371,7 +10384,7 @@ msgstr "Estimation fondée sur les prix catalogue. Votre facture peut être diff
 msgid "Estimated spend this month"
 msgstr "Dépenses estimées ce mois-ci"
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 #: src/settings/org-card.tsx
 msgid "European Union"
 msgstr "Union européenne"
@@ -11474,7 +11487,7 @@ msgstr "Cinq personnes ou plus ont demandé « {wording} » à Stephen et il ne 
 msgid "Fix it in the workflow"
 msgstr "Corriger dans le workflow"
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Fix the output token limit first, then paste the key again."
 msgstr "Corrigez d’abord la limite de tokens de sortie, puis collez à nouveau la clé."
 
@@ -11999,7 +12012,7 @@ msgstr "Abandonne après"
 msgid "Gives up after {time}"
 msgstr "Abandonne après {time}"
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Global"
 msgstr "Monde entier"
 
@@ -13229,11 +13242,7 @@ msgctxt "an app's settings section"
 msgid "History"
 msgstr "Historique"
 
-#: src/settings/personal-ai.tsx
-msgid "Hold to delete the key"
-msgstr "Maintenez pour supprimer la clé"
-
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Hold to remove the key"
 msgstr "Maintenez pour retirer la clé"
 
@@ -13587,10 +13596,6 @@ msgstr "Si cela dure, changez de fournisseur."
 #: src/workflows/step-inspector.tsx
 msgid "If no earlier path matches"
 msgstr "Si aucun chemin précédent ne convient"
-
-#: src/settings/personal-ai.tsx
-msgid "If Personal AI fails, your chats stop. Grasp won’t switch providers automatically."
-msgstr "Si l’IA personnelle ne fonctionne plus, vos discussions s’interrompent. Grasp ne change pas automatiquement de fournisseur."
 
 #: ../research/client/info.tsx
 msgid "If you agreed to an earlier version of these terms, the original rules for keeping your interview and anonymous statistics still apply."
@@ -14066,7 +14071,7 @@ msgstr "Il modifie les données de l’application : voir Ce qui change."
 msgid "It couldn't be read. Load the page again."
 msgstr "Impossible de le lire. Rechargez la page."
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "It didn't answer."
 msgstr "Il n’a pas répondu."
 
@@ -14205,11 +14210,11 @@ msgstr "Il reçoit les e-mails une fois le workflow publié et ceci approuvé. L
 msgid "It receives email once the workflow is published. Emails sent to it before that start nothing."
 msgstr "Il reçoit les e-mails une fois le workflow publié. Les e-mails qui lui sont envoyés avant ne lancent rien."
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "It refused the call."
 msgstr "Il a refusé l’appel."
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "It refused the key."
 msgstr "Il a refusé la clé."
 
@@ -14321,7 +14326,7 @@ msgstr "Il attend votre équipe, {team}, depuis {since}."
 msgid "It was a former member's account: remove Grasp's access in {app}'s admin settings."
 msgstr "C’était le compte d’un ancien membre : retirez l’accès de Grasp dans les réglages d’administration de {app}."
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "It was too busy and asked to wait."
 msgstr "Il était trop occupé et a demandé d’attendre."
 
@@ -14381,7 +14386,7 @@ msgstr "Son accès a expiré. Déconnectez-la, puis connectez l'app à nouveau."
 msgid "Its access ran out. Sign in again to keep it working."
 msgstr "Son accès a expiré. Reconnectez-vous pour qu’il continue de fonctionner."
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Its account is out of credit."
 msgstr "Le compte n’a plus de crédit."
 
@@ -14687,32 +14692,31 @@ msgstr "Gardé : {statement}"
 #: src/connections/connect-dialog.tsx
 #: src/onboarding/ai-choice.tsx
 #: src/settings/add-connection/words.ts
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 #: src/settings/paste-key.tsx
-#: src/settings/personal-ai.tsx
 #: src/workflows/kept-state.tsx
 msgid "Key"
 msgstr "Clé"
 
 #: src/onboarding/ai-choice.tsx
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Key …{last}"
 msgstr "Clé …{last}"
 
 #: src/onboarding/ai-choice.tsx
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Key …{last} · {region}"
 msgstr "Clé …{last} · {region}"
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Key accepted and saved."
 msgstr "Clé acceptée et enregistrée."
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Key accepted and saved. {model} is now in your chats."
 msgstr "Clé acceptée et enregistrée. {model} est maintenant dans vos discussions."
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Key ends in {last}"
 msgstr "La clé se termine par {last}"
 
@@ -14910,10 +14914,6 @@ msgstr "Laisser {label} vide"
 #: src/settings/ai-provider-fields.tsx
 msgid "Leave blank for the provider’s default. A low limit can cut answers short."
 msgstr "Laissez ce champ vide pour utiliser la valeur par défaut du fournisseur. Une limite basse peut tronquer les réponses."
-
-#: src/settings/personal-ai.tsx
-msgid "Leave blank to keep your saved key."
-msgstr "Laissez ce champ vide pour conserver la clé enregistrée."
 
 #: src/brain/opportunity-assessments.tsx
 msgid "Leave both minutes empty if you didn’t time this run."
@@ -15791,7 +15791,7 @@ msgstr "Crée un fichier que les étapes suivantes peuvent envoyer."
 #: src/apps/app-settings.tsx
 #: src/connections/app/words.ts
 #: src/connections/integration-item.tsx
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Manage"
 msgstr "Gérer"
 
@@ -15804,7 +15804,7 @@ msgstr "Gérer"
 msgid "Manage {app}"
 msgstr "Gérer {app}"
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Manage {label}"
 msgstr "Gérer {label}"
 
@@ -16140,7 +16140,6 @@ msgstr "Mode"
 #: src/activity/audit-event.tsx
 #: src/agents/agent-form.tsx
 #: src/settings/ai-providers.tsx
-#: src/settings/personal-ai.tsx
 msgid "Model"
 msgstr "Modèle"
 
@@ -16484,6 +16483,7 @@ msgstr "Moi-même"
 #: src/routes/_shell.settings.members.tsx
 #: src/routes/_shell.settings.profile.tsx
 #: src/settings/add-connection/words.ts
+#: src/settings/ai-provider-list.tsx
 #: src/settings/event-sources.tsx
 #: src/settings/org-card.tsx
 #: src/settings/profile-name.tsx
@@ -16498,9 +16498,9 @@ msgstr "Nom"
 msgid "Name (optional)"
 msgstr "Nom (facultatif)"
 
-#: src/settings/ai-providers.tsx
-msgid "Name a model it serves, under AI providers, to check it."
-msgstr "Indiquez sous Fournisseurs d’IA un modèle qu’il propose pour le vérifier."
+#: src/settings/ai-provider-list.tsx
+msgid "Name a model this endpoint serves first to check it."
+msgstr "Indiquez d’abord un modèle proposé par ce point de terminaison pour le vérifier."
 
 #: src/agents/agent-orb-picker.tsx
 msgid "Name and look"
@@ -16720,7 +16720,7 @@ msgstr "Nouveau dans cette conversation : {people}. Ajoutez ces personnes si ell
 msgid "New in this conversation: {people}. They get your reply too."
 msgstr "Nouveau dans cette conversation : {people}. Votre réponse leur sera aussi envoyée."
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "New key"
 msgstr "Nouvelle clé"
 
@@ -17716,7 +17716,7 @@ msgid "Not checked yet"
 msgstr "Pas encore vérifié"
 
 #: src/connections/app/words.ts
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 #: src/workflows/files-and-apps.tsx
 msgid "Not connected"
 msgstr "Non connectée"
@@ -17861,7 +17861,7 @@ msgid "Not receiving email"
 msgstr "Ne reçoit pas d’e-mails"
 
 #: src/routes/_shell.settings.members.tsx
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 #: src/settings/guests.tsx
 msgid "Not removed"
 msgstr "Non supprimé"
@@ -17987,7 +17987,7 @@ msgstr "Non coché"
 msgid "Not used by the live version"
 msgstr "Non utilisées par la version en service"
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Not used yet"
 msgstr "Pas encore utilisé"
 
@@ -18011,11 +18011,11 @@ msgstr "non valide"
 msgid "Not verified"
 msgstr "Non vérifié"
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Not working"
 msgstr "Ne fonctionne pas"
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Not working · {reason}"
 msgstr "Ne fonctionne pas · {reason}"
 
@@ -18709,8 +18709,7 @@ msgstr "Seuls ses créateurs modifient ces réglages."
 msgid "Only its builders open it, and its triggers don't fire, until it is shared with the team."
 msgstr "Seuls ses créateurs l’ouvrent, et ses déclencheurs ne se lancent pas, tant qu’il n’est pas partagé avec l’équipe."
 
-#: src/settings/ai-providers.tsx
-#: src/settings/personal-ai.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Only its last four characters are shown again."
 msgstr "Seuls ses quatre derniers caractères seront à nouveau affichés."
 
@@ -19570,7 +19569,7 @@ msgstr "Collez-en plusieurs à la fois, séparées par des virgules ou des ligne
 
 #: src/onboarding/ai-choice.tsx
 #: src/settings/add-connection/words.ts
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Paste the key."
 msgstr "Collez la clé."
 
@@ -19834,13 +19833,14 @@ msgid "Personal agents"
 msgstr "Agents personnels"
 
 #: src/routes/_shell.settings.personal-ai.tsx
+#: src/settings/personal-ai.tsx
 #: src/settings/sections.ts
 msgid "Personal AI"
 msgstr "IA personnelle"
 
 #: src/settings/personal-ai.tsx
-msgid "Personal AI is disabled for your organization, so your chats are paused. To continue, select “Use organization default” or delete your key."
-msgstr "L’IA personnelle est désactivée pour votre organisation. Vos discussions sont donc suspendues. Pour continuer, sélectionnez « Utiliser l’option par défaut de l’organisation » ou supprimez votre clé."
+msgid "Personal AI is disabled for your organization, so your chats are paused. To continue, select “Use organization default” or delete your keys."
+msgstr "L’IA personnelle est désactivée pour votre organisation, vos discussions sont donc en pause. Pour continuer, sélectionnez « Utiliser l’option par défaut de l’organisation » ou supprimez vos clés."
 
 #: src/settings/personal-ai.tsx
 msgid "Personal AI is disabled for your organization. Contact Grasp support to enable it."
@@ -19854,6 +19854,14 @@ msgstr "L’IA personnelle est indisponible. Vérifiez la configuration dans Par
 #: src/error-words.ts
 msgid "Personal AI is unavailable. Check your model or turn off Personal AI in Settings to use your organization’s default."
 msgstr "L’IA personnelle est indisponible. Vérifiez votre modèle ou désactivez l’IA personnelle dans les paramètres pour utiliser l’option par défaut de votre organisation."
+
+#: src/settings/personal-ai.tsx
+msgid "Personal AI providers"
+msgstr "Fournisseurs d’IA personnelle"
+
+#: src/settings/personal-ai.tsx
+msgid "Personal AI status"
+msgstr "Statut de l’IA personnelle"
 
 #: src/connections/connector-information.tsx
 msgid "Personal and company-wide"
@@ -20363,15 +20371,11 @@ msgstr "Instructions proposées"
 msgid "Proposed packages"
 msgstr "A proposé des paquets"
 
-#: src/settings/personal-ai.tsx
-msgid "Provider"
-msgstr "Fournisseur"
-
 #: src/settings/ai-provider-fields.tsx
 msgid "Provider default"
 msgstr "Valeur par défaut du fournisseur"
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Providers"
 msgstr "Fournisseurs"
 
@@ -21278,7 +21282,7 @@ msgstr "Relancée aujourd’hui"
 #: src/interview/transcript-looks.tsx
 #: src/interview/transcript.tsx
 #: src/routes/_shell.settings.members.tsx
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 #: src/settings/guests.tsx
 msgid "Remove"
 msgstr "Retirer"
@@ -21402,7 +21406,7 @@ msgstr "Retirez l’accès de Grasp dans les paramètres de {app}, parmi les app
 msgid "Remove it"
 msgstr "Retirer"
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Remove key"
 msgstr "Retirer la clé"
 
@@ -21430,7 +21434,7 @@ msgstr "Supprimer les espaces au début et à la fin"
 msgid "Remove table"
 msgstr "Supprimer la table"
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Remove the {label} key?"
 msgstr "Retirer la clé {label} ?"
 
@@ -21492,7 +21496,7 @@ msgid "removed"
 msgstr "retiré"
 
 #: src/routes/_shell.settings.members.tsx
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Removed"
 msgstr "Supprimé"
 
@@ -21575,7 +21579,7 @@ msgid "Removed."
 msgstr "Supprimée."
 
 #: src/routes/_shell.settings.members.tsx
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Removing"
 msgstr "Retrait en cours"
 
@@ -21643,7 +21647,7 @@ msgid "Replace"
 msgstr "Remplacer"
 
 #: src/onboarding/ai-choice.tsx
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Replace key"
 msgstr "Remplacer la clé"
 
@@ -22652,7 +22656,6 @@ msgid "Save assessment"
 msgstr "Enregistrer l’évaluation"
 
 #: src/brain/organize-spaces-dialog.tsx
-#: src/settings/personal-ai.tsx
 #: src/settings/team-members-dialog.tsx
 msgid "Save changes"
 msgstr "Enregistrer les modifications"
@@ -22676,6 +22679,10 @@ msgstr "Enregistrer en privé"
 #: src/chat/secret-request-card.tsx
 msgid "Save securely"
 msgstr "Enregistrer en toute sécurité"
+
+#: src/settings/ai-provider-list.tsx
+msgid "Save settings"
+msgstr "Enregistrer les paramètres"
 
 #: src/workflows/canvas/action-picker.tsx
 msgid "Save text as a file"
@@ -22744,10 +22751,6 @@ msgstr "A enregistré des instructions"
 msgid "Saved just now"
 msgstr "Enregistré à l’instant"
 
-#: src/settings/personal-ai.tsx
-msgid "Saved key"
-msgstr "Clé enregistrée"
-
 #: src/workflows/saved-ago.tsx
 msgid "Saved on {date}"
 msgstr "Enregistré le {date}"
@@ -22804,6 +22807,7 @@ msgstr "Enregistrement en cours…"
 #: src/brain/organize-spaces-dialog.tsx
 #: src/drafts/publish-popover.tsx
 #: src/interview/research.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Saving…"
 msgstr "Enregistrement…"
 
@@ -23736,6 +23740,10 @@ msgstr "Paramètres"
 #: src/routes/_shell.apps.$app_.settings.tsx
 msgid "Settings of {name}"
 msgstr "Réglages de {name}"
+
+#: src/settings/ai-provider-list.tsx
+msgid "Settings saved."
+msgstr "Paramètres enregistrés."
 
 #: src/apps/settings-rail.tsx
 msgid "Settings sections"
@@ -26847,6 +26855,7 @@ msgid "The key its server takes. Grasp keeps it sealed and never shows it again.
 msgstr "La clé que son serveur accepte. Grasp la conserve scellée et ne l’affiche plus jamais."
 
 #: src/settings/ai-providers.tsx
+#: src/settings/personal-ai.tsx
 msgid "The key was saved without a check."
 msgstr "La clé a été enregistrée sans vérification."
 
@@ -28207,10 +28216,6 @@ msgstr "Cet e-mail continue. Ouvrez-le dans votre boîte mail pour lire la suite
 msgid "This email wouldn't start the workflow"
 msgstr "Cet e-mail ne lancerait pas le workflow"
 
-#: src/settings/personal-ai.tsx
-msgid "This endpoint receives your key and chat data. Grasp can’t estimate its cost, so check with your provider."
-msgstr "Ce point de terminaison reçoit votre clé et les données de vos discussions. Grasp ne peut pas estimer son coût. Vérifiez-le auprès de votre fournisseur."
-
 #: src/workflows/trigger-add.tsx
 msgid "This event happens in one place, such as a shared drive or a pipeline. Enter its ID."
 msgstr "Cet événement se produit à un seul endroit, comme un espace de stockage partagé ou un pipeline. Saisissez son ID."
@@ -29281,10 +29286,6 @@ msgstr "À {first} +{others}"
 msgid "To add something by voice, first agree to US processing."
 msgstr "Pour ajouter quelque chose de vive voix, acceptez d’abord le traitement de votre voix aux États-Unis."
 
-#: src/settings/ai-providers.tsx
-msgid "To change only the output token limit, paste the current key again."
-msgstr "Pour modifier uniquement la limite de tokens de sortie, collez à nouveau la clé actuelle."
-
 #: src/brain/memories-page.tsx
 #: src/brain/memory-document.tsx
 msgctxt "what sources disagree on, waiting to be settled"
@@ -30001,7 +30002,7 @@ msgstr "Exécutions inachevées (arrêtées) et confirmations de décisions"
 msgid "Unit"
 msgstr "Unité"
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "United States"
 msgstr "États-Unis"
 
@@ -30251,7 +30252,7 @@ msgstr "Utilisez une adresse e-mail dans l’un des domaines avec lesquels votre
 msgid "Use an example"
 msgstr "Utiliser un exemple"
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Use an OpenAI-compatible endpoint"
 msgstr "Utiliser un point de terminaison compatible OpenAI"
 
@@ -31846,7 +31847,7 @@ msgstr "Où nous perdons le plus de temps"
 msgid "Where your documents live"
 msgstr "Où se trouvent vos documents"
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Wherever your endpoint runs"
 msgstr "Là où s’exécute votre endpoint"
 
@@ -32429,7 +32430,7 @@ msgstr "Workflows que l’application lance"
 msgid "Working"
 msgstr "En cours"
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgctxt "a provider's key works"
 msgid "Working"
 msgstr "Fonctionne"
@@ -32439,7 +32440,7 @@ msgctxt "a step's state"
 msgid "Working"
 msgstr "En cours"
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Working · key ends in {last}"
 msgstr "Fonctionne · la clé se termine par {last}"
 
@@ -33055,6 +33056,10 @@ msgstr "Vous avez atteint le nombre maximal de déclencheurs actifs. Supprimez-e
 msgid "You’ve reached this month’s Grasp AI limit of {limit}. It resets next month."
 msgstr "Vous avez atteint la limite de {limit} pour Grasp AI ce mois-ci. Elle sera réinitialisée le mois prochain."
 
+#: src/settings/personal-ai.tsx
+msgid "Your {label} key changed since you opened it, so nothing was deleted."
+msgstr "Votre clé {label} a changé depuis son ouverture ; rien n’a donc été supprimé."
+
 #: src/error-words.ts
 msgid "Your access changed while this was running. Try again."
 msgstr "Votre accès a changé pendant l’opération. Réessayez."
@@ -33172,8 +33177,8 @@ msgid "Your changes were only partly published. Publish again to finish."
 msgstr "Vos modifications n’ont été publiées qu’en partie. Publiez à nouveau pour terminer."
 
 #: src/settings/personal-ai.tsx
-msgid "Your chats use your organization’s default."
-msgstr "Vos discussions utilisent l’option par défaut de votre organisation."
+msgid "Your chats use your organization’s default. The Brain, apps, workflows, and background tasks always use your organization’s AI."
+msgstr "Vos discussions utilisent l’option par défaut de votre organisation. Le Brain, les apps, les workflows et les tâches en arrière-plan utilisent toujours l’IA de votre organisation."
 
 #: src/home/home-card.tsx
 msgctxt "a mail that needs a decision"
@@ -33324,6 +33329,10 @@ msgstr "Vos conversations sont en cours de suppression. S’il en reste, réessa
 msgid "Your conversations in chat apps"
 msgstr "Vos conversations dans les applications de chat"
 
+#: src/settings/personal-ai.tsx
+msgid "Your default model when Personal AI is active. You can switch between any of your connected models in chat."
+msgstr "Votre modèle par défaut lorsque l’IA personnelle est active. Vous pouvez basculer entre tous vos modèles connectés dans le chat."
+
 #: src/settings/directory-reads.tsx
 msgid "Your directory didn’t let Grasp list them, so nobody was suspended for an account deleted there. Connect the directory again with an admin account."
 msgstr "Votre annuaire n’a pas laissé Grasp les lister, personne n’a donc été suspendu pour un compte supprimé là-bas. Reconnectez l’annuaire avec un compte administrateur."
@@ -33345,8 +33354,7 @@ msgstr "Votre brouillon change ce avec quoi une exécution démarre. Modifiez ce
 msgid "Your email address"
 msgstr "Votre adresse e-mail"
 
-#: src/settings/ai-providers.tsx
-#: src/settings/personal-ai.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Your endpoint's model"
 msgstr "Modèle de votre point de terminaison"
 
@@ -33458,7 +33466,7 @@ msgstr "les comptes professionnels de votre organisation"
 msgid "Your own App"
 msgstr "Votre propre App"
 
-#: src/settings/ai-providers.tsx
+#: src/settings/ai-provider-list.tsx
 msgid "Your own endpoint"
 msgstr "Votre propre endpoint"
 
@@ -33492,8 +33500,12 @@ msgid "Your private link stops working and your interview is deleted. Backups ma
 msgstr "Votre lien privé ne fonctionnera plus et votre entretien sera supprimé. Une copie peut rester dans les sauvegardes pendant 30 jours maximum."
 
 #: src/settings/personal-ai.tsx
-msgid "Your provider charges your own account for your chats. The Brain can process your questions with your organization’s default AI. Apps, workflows, and background tasks use it too."
-msgstr "Votre fournisseur facture vos discussions sur votre propre compte. Le Brain peut traiter vos questions avec l’IA par défaut de votre organisation. Les applications, les workflows et les tâches en arrière-plan l’utilisent aussi."
+msgid "Your provider charges your own account for your chats. If Personal AI fails, your chats stop — Grasp won’t switch providers automatically."
+msgstr "Votre fournisseur facture vos discussions sur votre propre compte. Si l’IA personnelle échoue, vos discussions s’arrêtent — Grasp ne change pas de fournisseur automatiquement."
+
+#: src/settings/personal-ai.tsx
+msgid "Your provider charges your own account for your chats. The Brain, apps, workflows, and background tasks still use your organization’s AI."
+msgstr "Votre fournisseur facture vos discussions sur votre propre compte. Le Brain, les apps, les workflows et les tâches en arrière-plan continuent d’utiliser l’IA de votre organisation."
 
 #: src/settings/ai-providers.tsx
 msgid "Your provider keys stay saved, so you can switch back at any time."

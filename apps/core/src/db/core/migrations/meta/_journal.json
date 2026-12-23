@@ -2570,6 +2570,13 @@
       "when": 1797976997263,
       "tag": "0366_trigger_refusal_reasons",
       "breakpoints": true
+    },
+    {
+      "idx": 367,
+      "version": "6",
+      "when": 1798022081529,
+      "tag": "0367_personal_ai_settings",
+      "breakpoints": true
     }
   ]
 }

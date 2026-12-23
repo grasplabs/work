@@ -8,6 +8,7 @@ import type {
   AiAccess,
   AiModelChoiceNow,
   AiProviderId,
+  AiProviderRoute,
   AiProviderRoutes,
   AiSource,
 } from "@grasp-os/shared/ai-providers";
@@ -23,7 +24,7 @@ import {
   pricedModelsOf,
   smallModelFor,
 } from "./model-catalog.ts";
-import type { PricedModel } from "./model-catalog.ts";
+import type { ModelRef, PricedModel } from "./model-catalog.ts";
 
 // The organization's own AI providers, as core's model gateway routes by
 // them (models.ts): which providers it connected, from connect, which holds
@@ -257,53 +258,53 @@ export const graspSmallModelOf = (
 export const graspAiAvailable = (routes: AiProviderRoutes): boolean =>
   graspAiOf(routes, null) !== undefined;
 
-/** Whether `model` is one of `providers`. */
-const isModelOf = (
-  providers: readonly AiProviderId[],
+/** Whether `route` (one connected key/endpoint) can serve `ref`. */
+export const routeMatchesRef = (
+  route: Pick<AiProviderRoute, "id" | "provider">,
+  ref: ModelRef
+): boolean =>
+  ref.provider === "openai-compatible"
+    ? route.provider === "openai-compatible" && route.id === ref.endpointId
+    : route.provider === ref.provider;
+
+/** Whether `model` is served by one of `keys`. */
+export const isModelOf = (
+  keys: readonly Pick<AiProviderRoute, "id" | "provider">[],
   model: string
 ): boolean => {
   const ref = parseModelRef(model);
-  return (
-    ref !== undefined && providers.some((provider) => provider === ref.provider)
-  );
+  return ref !== undefined && keys.some((key) => routeMatchesRef(key, ref));
 };
 
-/** The providers the organization connected. */
-const connectedOf = (routes: AiProviderRoutes): AiProviderId[] =>
-  routes.organization.map(({ provider }) => provider);
-
-/** Whether `model` is one of a provider the organization connected. */
+/** Whether `model` is one of a provider or endpoint the organization connected. */
 export const isConnectedModel = (
   routes: AiProviderRoutes,
   model: string
-): boolean => isModelOf(connectedOf(routes), model);
+): boolean => isModelOf(routes.organization, model);
 
 /**
- * `choice` without the models of providers other than `providers`: its
- * default none when it was of one of them.
+ * `choice` without the models of providers or endpoints not in `keys`: its
+ * default none when it was of one removed.
  */
 export const choiceOf = (
-  providers: readonly AiProviderId[],
+  keys: readonly Pick<AiProviderRoute, "id" | "provider">[],
   choice: AiModelChoiceNow | null
 ): AiModelChoiceNow | null =>
   choice === null
     ? null
     : {
         defaultModel:
-          choice.defaultModel !== null &&
-          isModelOf(providers, choice.defaultModel)
+          choice.defaultModel !== null && isModelOf(keys, choice.defaultModel)
             ? choice.defaultModel
             : null,
-        fallbacks: choice.fallbacks.filter((model) =>
-          isModelOf(providers, model)
-        ),
+        fallbacks: choice.fallbacks.filter((model) => isModelOf(keys, model)),
       };
 
-/** The choice as it stands: each model of a provider still connected. */
+/** The choice as it stands: each model of a provider or endpoint still connected. */
 export const choiceNow = (
   routes: AiProviderRoutes,
   choice: AiModelChoiceNow | null
-): AiModelChoiceNow | null => choiceOf(connectedOf(routes), choice);
+): AiModelChoiceNow | null => choiceOf(routes.organization, choice);
 
 /**
  * The models the organization's calls may use, in order: its default,

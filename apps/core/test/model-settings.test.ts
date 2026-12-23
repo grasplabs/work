@@ -213,7 +213,7 @@ describe("model settings", { timeout: 60_000 }, () => {
     }).toStrictEqual({
       offered: [euModel, anthropic],
       settings: 1,
-      connect: ["aiProviderRoutes", "personalAiProviderKey"],
+      connect: ["aiProviderRoutes", "aiProviderKeys"],
     });
   });
 

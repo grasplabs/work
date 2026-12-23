@@ -397,7 +397,9 @@ describe("model calls", () => {
         { status, errorType },
         answer('{"line":"Never sent"}')
       );
-      const { workflow } = await greetingWorkflow(ada, admin, { model });
+      const { workflow } = await greetingWorkflow(ada, admin, {
+        model: provider.models[0] ?? model,
+      });
       const runId = await started(ada, workflow.id);
       const run = await ended(ada, workflow.id, runId);
       expect({
@@ -428,7 +430,9 @@ describe("model calls", () => {
             : { status, errorType, headers: { "retry-after": "1" } },
         { models: [model] }
       );
-      const { workflow } = await greetingWorkflow(ada, admin, { model });
+      const { workflow } = await greetingWorkflow(ada, admin, {
+        model: fake.models[0] ?? model,
+      });
       const runId = await started(ada, workflow.id);
       const held = await providerWaitOf(ada, workflow.id, runId);
       // The provider accepts requests again without an admin intervening.
