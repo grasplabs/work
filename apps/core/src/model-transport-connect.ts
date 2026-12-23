@@ -9,7 +9,6 @@ import {
 } from "@grasp-os/shared/ai-providers";
 import type {
   AiProviderId,
-  DecisionRoute,
   OrganizationProviderId,
   PlatformRoute,
 } from "@grasp-os/shared/ai-providers";
@@ -201,9 +200,7 @@ const stopLine = (): {
 };
 
 /** Cancels, unread, the answer to a request its caller stopped waiting for. */
-const cancelLate = async (
-  sent: Promise<Response> | Response
-): Promise<void> => {
+const cancelLate = async (sent: Promise<Response>): Promise<void> => {
   try {
     const late = await sent;
     await late.body?.cancel();
@@ -291,11 +288,7 @@ const cutOffBy = (
  * get an answer for throws; one it refused before sending comes back as
  * its refusal.
  */
-const grantCredentialOf = (
-  target:
-    | ConnectTarget
-    | { credential: "platform"; provider: "vertex-decisions"; project: string }
-) => {
+const grantCredentialOf = (target: ConnectTarget) => {
   if (target.credential === "personal") {
     return {
       credential: "personal" as const,
@@ -316,9 +309,7 @@ const grantCredentialOf = (
 
 const sendThroughConnect = async (
   env: ConnectEnv,
-  target:
-    | ConnectTarget
-    | { credential: "platform"; provider: "vertex-decisions"; project: string },
+  target: ConnectTarget,
   host: string,
   request: Request,
   { providerRequest, endsAt, signal }: SentBy,
@@ -331,9 +322,6 @@ const sendThroughConnect = async (
     request: providerRequest,
     notAfter: endsAt,
     body: await sha256HexOfBytes(await request.clone().arrayBuffer()),
-    ...(target.provider === "vertex-decisions"
-      ? { method: "POST", project: target.project }
-      : {}),
     ...(method === undefined ? {} : { method }),
   });
   signal?.throwIfAborted();
@@ -477,10 +465,6 @@ export const connectSocket = async (
   return socket;
 };
 
-/** The provider's own ID of a request, from its answer's headers. */
-const requestIdOf = (headers: Headers): string | undefined =>
-  headers.get("request-id") ?? headers.get("x-request-id") ?? undefined;
-
 /**
  * `model` answering as itself alone. For some Claude models pi names others
  * for Anthropic to answer with where the model declines, at other prices:
@@ -544,61 +528,3 @@ export const connectRoute = (
     },
   };
 };
-
-const members = (json: string) =>
-  json.replaceAll(/"(?:[^"\\]|\\.)*"/gu, "").split(":").length;
-
-/** Rebuild the SDK request with fixed headers before signing. No SDK key,
- * forwarding header or cookie crosses the binding. `onAnswer` hears the
- * status and the provider's request ID as soon as the headers come. */
-export const decisionFetch =
-  (
-    env: ConnectEnv,
-    route: DecisionRoute,
-    sent: SentBy,
-    onAnswer: (status: number, requestId: string | undefined) => void
-  ): typeof fetch =>
-  async (input, init) => {
-    const asked = new Request(input, init);
-    if (asked.url !== route.url || asked.method !== "POST") {
-      throw new ConnectUnansweredError();
-    }
-    const request = new Request(route.url, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${aiCredentialPlaceholder}`,
-        "content-type": "application/json",
-      },
-      body: await asked.arrayBuffer(),
-    });
-    const response = await sendThroughConnect(
-      env,
-      {
-        credential: "platform",
-        provider: "vertex-decisions",
-        project: route.project,
-      },
-      route.host,
-      request,
-      sent
-    );
-    onAnswer(response.status, requestIdOf(response.headers));
-    // A refusal ends the stage at the headers. Do not wait for, parse or
-    // attach a provider's error body (which may repeat the mail) to an error.
-    if (!response.ok) {
-      void cancelLate(response);
-      throw new ConnectUnansweredError();
-    }
-    // JSON.parse (including the SDK's parser) silently overwrites duplicate
-    // IDs. After validating JSON, count member separators outside strings
-    // before and after parsing. Escaped spellings of the same key count too.
-    const text = await response.text();
-    const parsed: unknown = JSON.parse(text);
-    if (members(text) !== members(JSON.stringify(parsed))) {
-      throw new ConnectUnansweredError();
-    }
-    const headers = new Headers(response.headers);
-    headers.delete("content-encoding");
-    headers.delete("content-length");
-    return new Response(text, { status: response.status, headers });
-  };

@@ -32,18 +32,6 @@ describe("core's local secrets", () => {
     ).toStrictEqual([]);
   });
 
-  it("defaults the pilot off and forwards only explicit overrides", () => {
-    const example = parseEnv(
-      readFileSync(path.join(core, ".dev.vars.example"), "utf-8")
-    );
-    expect([
-      example.HOME_DECISION_FILTER,
-      example.HOME_DECISION_POLICY,
-      coreDevVarArgs(""),
-      coreDevVarArgs("HOME_DECISION_FILTER=true"),
-    ]).toStrictEqual(["false", "", [], ["--var", "HOME_DECISION_FILTER:true"]]);
-  });
-
   it("passes the admin call secret as .dev.vars sets it, quoted or not, and nothing when it's unset or empty", () => {
     expect({
       plain: coreDevVarArgs("ADMIN_CALL_SECRET=a+b/c=\n"),

@@ -15,8 +15,6 @@ import {
   aiProviderScopeSchema,
   aiProviderUpdateSchema,
   aiRefusedHeader,
-  decisionModelId,
-  decisionRouteOf,
   organizationProviderIdSchema,
   organizationProviderIds,
   platformHostOf,
@@ -48,14 +46,8 @@ import { checkEndpoint } from "./ai-endpoint-guard.ts";
 import type { EndpointPolicy } from "./ai-endpoint-guard.ts";
 import { recordEventIf } from "./audit.ts";
 import { aiProviderKeys, auditOutbox } from "./db/schema.ts";
-import { decisionToken, forgetDecisionToken } from "./decision-token.ts";
 import { erasureBegan } from "./erased-people.ts";
 import { resealBatchSize, vaultFor } from "./vault.ts";
-
-type ProviderClaims = Exclude<
-  ModelGrantClaims,
-  { provider: "vertex-decisions" }
->;
 
 // The AI providers' credentials, and the one place a model request leaves
 // for a provider with one. Core's model gateway decides each call, audits
@@ -877,24 +869,10 @@ const platformKeyOf = (
   return typeof key === "string" && key.trim() !== "" ? key.trim() : undefined;
 };
 
-const decisionSecretOf = (env: Env): string | undefined => {
-  const secret = env.VERTEX_DECISION_SERVICE_ACCOUNT;
-  return typeof secret === "string" && secret.trim() !== ""
-    ? secret.trim()
-    : undefined;
-};
-
 /** What core routes organization and platform calls by: never a key. */
 export const aiProviderRoutes = async (env: Env): Promise<AiProviderRoutes> => {
   const keys = await listAiProviderKeys(env, { scope: "organization" });
-  const decision = decisionRouteOf(env);
   return {
-    ...(decision &&
-    decisionSecretOf(env) !== undefined &&
-    env.AI_PROVIDER_ORIGIN === undefined &&
-    !env.AI_NETWORK
-      ? { decisionUrl: decision.url }
-      : {}),
     organization: keys.map(
       ({ id, revision, provider, label, baseUrl, maxOutputTokens }) => ({
         id,
@@ -914,7 +892,7 @@ export const aiProviderRoutes = async (env: Env): Promise<AiProviderRoutes> => {
 /** A saved key matching the grant's exact scope, owner, ID, revision and provider, opened in its original context. */
 const savedKeyOf = async (
   env: Env,
-  claims: Exclude<ProviderClaims, { credential: "platform" }>
+  claims: Exclude<ModelGrantClaims, { credential: "platform" }>
 ): Promise<{ key: string; baseUrl: string | null } | undefined> => {
   const scope: AiProviderScope =
     claims.credential === "personal"
@@ -1040,7 +1018,7 @@ const isModelEndpoint = (
  */
 const isAgentTokenEndpoint = (
   url: URL,
-  claims: Pick<ProviderClaims, "provider" | "credential">,
+  claims: Pick<ModelGrantClaims, "provider" | "credential">,
   method: string
 ): boolean => {
   const { agentTokens, agentSignedUrls } = aiProviders[claims.provider];
@@ -1066,7 +1044,7 @@ const isAgentTokenEndpoint = (
 /** Whether `url` is a model endpoint a POST goes to, or an agent's token. */
 const isEndpoint = (
   url: URL,
-  claims: ProviderClaims,
+  claims: ModelGrantClaims,
   base: URL,
   method: string
 ): boolean =>
@@ -1094,7 +1072,7 @@ const organizationBase = (
 /** The key and where it may go, for `claims`; none when there is no key. */
 const destinationOf = async (
   env: Env,
-  claims: ProviderClaims
+  claims: ModelGrantClaims
 ): Promise<Destination | undefined> => {
   const { provider, credential } = claims;
   if (credential === "platform") {
@@ -1135,7 +1113,7 @@ const socketOpenMs = 10_000;
 const sendsToBase = (
   url: URL,
   base: URL,
-  claims: ProviderClaims,
+  claims: ModelGrantClaims,
   policy: EndpointPolicy
 ): boolean => {
   const { provider } = claims;
@@ -1467,7 +1445,7 @@ const storedContextFields = ["previous_response_id", "conversation"] as const;
  */
 const unstoredBody = (
   asked: ArrayBuffer,
-  claims: ProviderClaims,
+  claims: ModelGrantClaims,
   url: URL
 ): ArrayBuffer | Uint8Array | undefined => {
   if (
@@ -1548,107 +1526,26 @@ const stoppedBy = (
 /** Whether an HTTP status sends the client elsewhere. */
 const isRedirect = (status: number): boolean => status >= 300 && status < 400;
 
-// A valid grant must not become a general Google proxy. Only this model's
-// text input can leave, never a file, URI, alternate endpoint or SDK header.
-const decisionBody = z.strictObject({
-  model: z.literal(decisionModelId),
-  input: z.tuple([
-    z.strictObject({ type: z.literal("text"), text: z.string().min(1) }),
-  ]),
-  questions: z.record(
-    z.string(),
-    z.strictObject({ type: z.literal("noul"), instructions: z.string().min(1) })
-  ),
-});
-
-const sendDecision = async (
+/**
+ * Sends one provider request of a model call core's gateway decided, with
+ * the credential its grant names, or refuses it (`aiRefusedHeader`).
+ */
+export const modelFetch = async (
   env: Env,
-  request: Request,
-  claims: Extract<ModelGrantClaims, { provider: "vertex-decisions" }>,
-  stop: unknown
+  signingKeys: readonly string[],
+  request: unknown,
+  grant: unknown,
+  stop?: unknown
 ): Promise<Response> => {
-  const route = decisionRouteOf(env);
-  if (
-    !route ||
-    claims.project !== route.project ||
-    claims.host !== route.host ||
-    request.url !== route.url ||
-    env.AI_PROVIDER_ORIGIN !== undefined ||
-    env.AI_NETWORK !== undefined
-  ) {
-    return refused("endpoint", claims);
+  if (!(request instanceof Request)) {
+    return refused("method");
   }
-  if (request.method !== "POST") {
-    return refused("method", claims);
-  }
-  if (
-    request.headers.get("authorization") !== `Bearer ${aiCredentialPlaceholder}`
-  ) {
-    return refused("credential_header", claims);
-  }
-  const body = await request.arrayBuffer();
-  if ((await sha256HexOfBytes(body)) !== claims.body) {
-    return refused("body", claims);
-  }
+  let claims: ModelGrantClaims;
   try {
-    decisionBody.parse(JSON.parse(new TextDecoder().decode(body)));
+    claims = await verifyModelGrant(signingKeys, grant);
   } catch {
-    return refused("body", claims);
+    return refused("grant");
   }
-  const remaining = claims.notAfter - Date.now();
-  if (remaining <= 0) {
-    return refused("grant", claims);
-  }
-  const secret = decisionSecretOf(env);
-  if (secret === undefined) {
-    forgetDecisionToken();
-    return refused("no_credential", claims);
-  }
-  const stopped = stoppedBy(stop);
-  const signal = AbortSignal.any([
-    stopped.signal,
-    AbortSignal.timeout(remaining),
-  ]);
-  try {
-    let token: Awaited<ReturnType<typeof decisionToken>>;
-    try {
-      token = await decisionToken(secret, route.project, signal);
-      signal.throwIfAborted();
-    } catch {
-      // No token, so no request: the model was never asked, whatever failed.
-      return refused("no_credential", claims);
-    }
-    const response = await fetch(route.url, {
-      method: "POST",
-      body,
-      signal,
-      redirect: "manual",
-      headers: {
-        authorization: `Bearer ${token.value}`,
-        "content-type": "application/json",
-      },
-    });
-    if (response.status === 401 || response.status === 403) {
-      forgetDecisionToken(token);
-    }
-    if (isRedirect(response.status)) {
-      await response.body?.cancel();
-      return refused("redirect", claims);
-    }
-    return passedBack(response);
-  } catch {
-    return refused("unreachable", claims);
-  } finally {
-    stopped.release();
-  }
-};
-
-const sendProviderRequest = async (
-  env: Env,
-  request: Request,
-  claims: ProviderClaims,
-  stop: unknown
-): Promise<Response> => {
   // A POST, or the one other method its grant names.
   const method = claims.method ?? "POST";
   if (request.method !== method) {
@@ -1745,32 +1642,6 @@ const sendProviderRequest = async (
   return passedBack(answered);
 };
 
-/**
- * Sends one provider request of a model call core's gateway decided, with
- * the credential its grant names, or refuses it (`aiRefusedHeader`).
- */
-export const modelFetch = async (
-  env: Env,
-  signingKeys: readonly string[],
-  request: unknown,
-  grant: unknown,
-  stop?: unknown
-): Promise<Response> => {
-  if (!(request instanceof Request)) {
-    return refused("method");
-  }
-  let claims: ModelGrantClaims;
-  try {
-    claims = await verifyModelGrant(signingKeys, grant);
-  } catch {
-    return refused("grant");
-  }
-  if (claims.provider === "vertex-decisions") {
-    return await sendDecision(env, request, claims, stop);
-  }
-  return await sendProviderRequest(env, request, claims, stop);
-};
-
 /** Passes a message's `data` on to `to` while it is open; a closed socket drops it. */
 const passOn = (to: WebSocket, data: unknown): void => {
   if (!(typeof data === "string" || data instanceof ArrayBuffer)) {
@@ -1816,7 +1687,6 @@ export const modelSocket = async (
     return refused("grant");
   }
   if (
-    claims.provider === "vertex-decisions" ||
     request.method !== "GET" ||
     request.headers.get("upgrade")?.toLowerCase() !== "websocket"
   ) {

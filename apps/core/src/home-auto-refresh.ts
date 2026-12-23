@@ -16,20 +16,13 @@ import {
   daysAround,
   erasedSql,
   makeHomeBrief,
-  missingRestores,
   pruneBriefStates,
   setAsideAmong,
   standing,
 } from "./home-brief.ts";
 import { homeChoicesOf, usableConnectionsFor } from "./home-choices.ts";
 import { prepareCards } from "./home-drafts.ts";
-import { observeHomeShadow } from "./home-shadow.ts";
-import type { ShadowSample } from "./home-shadow.ts";
-import {
-  activeSmallModel,
-  HomeSpentError,
-  shadowEnabled,
-} from "./home-spend.ts";
+import { activeSmallModel, HomeSpentError } from "./home-spend.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 
 // The Home briefs refreshed in the background, on the clock task
@@ -89,19 +82,12 @@ const prepareFirst = async (
   now: Date
 ): Promise<void> => {
   try {
-    const { entries, restored } = await workspace(
+    const { entries } = await workspace(
       env,
       personalWorkspaceId(person.userId)
     ).homeBriefForFeed(person.userId);
-    // One brought back whose mail is gone is never prepared: it takes no turn.
-    const gone = await missingRestores(
-      env,
-      person,
-      entries.map(({ entry }) => entry),
-      restored
-    );
     const cards = entries.flatMap(({ id, entry, prepared, failedAt }) =>
-      entry.kind === "reply" && prepared === null && !gone.has(entry.key)
+      entry.kind === "reply" && prepared === null
         ? [
             {
               itemId: id,
@@ -185,7 +171,6 @@ export const autoRefreshHomeBrief = async (
     if (claimed.status === "busy" || claimed.status === "cooldown") {
       return { status: "reschedule", retryAt: claimed.retryAt };
     }
-    const shadow: ShadowSample = { candidates: [] };
     let published:
       | { status: "kept"; itemIds: string[] }
       | { status: "lapsed" | "changed" };
@@ -210,7 +195,6 @@ export const autoRefreshHomeBrief = async (
         {
           modelId,
           caller: "background",
-          ...(shadowEnabled(env) ? { shadow } : {}),
         }
       );
       published = await own.publishHomeBrief(
@@ -248,11 +232,6 @@ export const autoRefreshHomeBrief = async (
     // Someone erased meanwhile keeps none of it: their object then holds
     // no card for it to be kept on (workspace.ts `keepHomeCards`).
     await prepareFirst(env, resolved.identity, now);
-    // Only a published brief can be compared. Its cards, cache and drafts
-    // are already committed and never depend on an optional answer.
-    if (shadow.candidates.length) {
-      await observeHomeShadow(env, resolved.identity, shadow);
-    }
     return { status: "refreshed" };
   } catch (error) {
     log.warn("home.auto_refresh_failed", errorFields(error));

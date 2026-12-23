@@ -4332,7 +4332,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       { stub: object },
       {
         RUNTIME_PROFILE: "cloudflare",
-        CONNECT: testBinding("DECISION_CONNECT"),
+        CONNECT: testBinding("SEARCH_CONNECT"),
       },
       async () => {
         chat.provider.analysisReplies.push(

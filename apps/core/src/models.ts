@@ -87,7 +87,6 @@ import { keepAuditEvent } from "./audit-outbox.ts";
 import { allInOrder } from "./in-order.ts";
 import { adapterFor, catalogWindowOf, parseModelRef } from "./model-catalog.ts";
 import type { ModelRef } from "./model-catalog.ts";
-import { decideInbox } from "./model-decisions.ts";
 import {
   answerCapOf,
   canStart,
@@ -4643,8 +4642,6 @@ const isPrivateWebChat = (scope: Omit<AgentScope, "runId">): boolean =>
  * heard and audits it once it ended.
  */
 export const models = (env: Env) => ({
-  decide: async (call: Parameters<typeof decideInbox>[1]) =>
-    await decideInbox(env, call),
   call: async <Output = undefined>(
     call: ModelCall<Output>
   ): Promise<ModelAnswer<Output>> => await callModel(env, call),

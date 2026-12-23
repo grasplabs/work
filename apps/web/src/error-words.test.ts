@@ -571,7 +571,7 @@ const settingsCodes: [string, string][] = [
     "home.invalid_recipients": true,
     "home.recipient_not_allowed": true,
     "home.sender_required": true,
-    "home.filtered_unavailable": true,
+    "home.mail_gone": true,
     "home.thread_moved": true,
     "home.slot_taken": true,
     "home.calendar_unread": true,

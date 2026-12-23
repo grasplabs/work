@@ -13,9 +13,6 @@ catalogs:
       specifier: 1.0.0-rc.6
       version: 1.0.0-rc.6
   default:
-    '@ai-sdk/google':
-      specifier: 4.0.139
-      version: 4.0.139
     '@base-ui/react':
       specifier: 1.8.0
       version: 1.8.0
@@ -208,9 +205,6 @@ catalogs:
     '@vitest/expect':
       specifier: 5.1.2
       version: 5.1.2
-    ai:
-      specifier: 7.1.5
-      version: 7.1.5
     aws4fetch:
       specifier: 1.0.20
       version: 1.0.20
@@ -722,9 +716,6 @@ importers:
       drizzle-orm:
         specifier: 'catalog:'
         version: 0.45.3(@cloudflare/workers-types@5.20261201.1)(@opentelemetry/api@1.9.1)(kysely@0.29.6)
-      jose:
-        specifier: 'catalog:'
-        version: 6.2.12
       tldts:
         specifier: 'catalog:'
         version: 7.4.13
@@ -768,9 +759,6 @@ importers:
 
   apps/core:
     dependencies:
-      '@ai-sdk/google':
-        specifier: 'catalog:'
-        version: 4.0.139(zod@4.6.7)
       '@better-auth/sso':
         specifier: 'catalog:'
         version: 1.7.14(patch_hash=2f4a6640f0324bb2a4436c1ca6474eeeb40f06015f4f753a21ff48f94941960c)(@better-auth/core@1.7.14(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.4(zod@4.6.7))(jose@6.2.12)(kysely@0.29.6)(nanostores@1.5.3))(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-auth@1.7.14(@opentelemetry/api@1.9.1)(@tanstack/react-start@1.169.4(@types/node@26.6.2)(esbuild@0.28.2)(jiti@2.7.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@10.2.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1))(drizzle-kit@0.31.11)(drizzle-orm@0.45.3(@cloudflare/workers-types@5.20261201.1)(@opentelemetry/api@1.9.1)(kysely@0.29.6))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vitest@5.1.2))(better-call@1.4.4(zod@4.6.7))
@@ -831,9 +819,6 @@ importers:
       '@orama/orama':
         specifier: 'catalog:'
         version: 3.1.18
-      ai:
-        specifier: 'catalog:'
-        version: 7.1.5(zod@4.6.7)
       better-auth:
         specifier: 'catalog:'
         version: 1.7.14(@opentelemetry/api@1.9.1)(@tanstack/react-start@1.169.4(@types/node@26.6.2)(esbuild@0.28.2)(jiti@2.7.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@10.2.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1))(drizzle-kit@0.31.11)(drizzle-orm@0.45.3(@cloudflare/workers-types@5.20261201.1)(@opentelemetry/api@1.9.1)(kysely@0.29.6))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vitest@5.1.2)
@@ -11602,6 +11587,7 @@ snapshots:
       '@ai-sdk/provider': 4.0.40
       '@ai-sdk/provider-utils': 5.0.92(zod@4.6.7)
       zod: 4.6.7
+    optional: true
 
   '@ai-sdk/provider-utils@5.0.92(zod@4.6.7)':
     dependencies:

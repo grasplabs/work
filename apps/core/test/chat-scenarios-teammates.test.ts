@@ -951,7 +951,7 @@ describe("a chat with a teammate", slow, () => {
     await chooseOwnAi();
     const restore = await setObjectEnv(sessionOf(ann, chatId), {
       RUNTIME_PROFILE: "cloudflare",
-      CONNECT: testBinding("DECISION_CONNECT"),
+      CONNECT: testBinding("SEARCH_CONNECT"),
     });
     try {
       await ask(chats, chatId, "And now?");

@@ -24,25 +24,8 @@ export const devAdminCallSecret = (devVars: string): string | undefined => {
   return value === undefined || value === "" ? undefined : value;
 };
 
-/** Optional core `.dev.vars` keys that wrangler does not auto-load because they are not required secrets. */
-const optionalDevVars = [
-  "ADMIN_CALL_SECRET",
-  "VERTEX_DECISION_PROJECT",
-  "VERTEX_DECISION_APPROVED",
-  "HOME_DECISION_SHADOW",
-  "HOME_DECISION_FILTER",
-  "HOME_DECISION_POLICY",
-] as const;
-
 /** The `--var`s that give core what `devVars` sets and wrangler doesn't load. */
 export const coreDevVarArgs = (devVars: string): string[] => {
-  const parsed = parseEnv(devVars.replace(leadingBom, ""));
-  const args: string[] = [];
-  for (const name of optionalDevVars) {
-    const value = parsed[name];
-    if (value !== undefined && value !== "") {
-      args.push("--var", `${name}:${value}`);
-    }
-  }
-  return args;
+  const secret = devAdminCallSecret(devVars);
+  return secret === undefined ? [] : ["--var", `ADMIN_CALL_SECRET:${secret}`];
 };

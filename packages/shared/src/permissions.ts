@@ -322,9 +322,6 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // The documents' Google client (connect's providers.ts).
   "GOOGLE_DOCUMENTS_CLIENT_ID",
   "GOOGLE_DOCUMENTS_CLIENT_SECRET",
-  "HOME_DECISION_SHADOW",
-  "HOME_DECISION_FILTER",
-  "HOME_DECISION_POLICY",
   // A lower live-read budget, which tests set (core's src/app.ts).
   "LIVE_READ_LIMITS",
   "LOADER",
@@ -377,9 +374,6 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "TEST_QUOTA_LIMITS",
   "TOKEN_ENCRYPTION_KEY",
   "TOKEN_ENCRYPTION_KEY_PREVIOUS",
-  "VERTEX_DECISION_APPROVED",
-  "VERTEX_DECISION_PROJECT",
-  "VERTEX_DECISION_SERVICE_ACCOUNT",
   "LINKUP_API_KEY",
   "LINKUP_PROCESSING_POLICY",
   "WEB_SEARCH_DAILY_MILLIDOLLARS",

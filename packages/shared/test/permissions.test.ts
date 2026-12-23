@@ -120,12 +120,6 @@ describe("reserved binding names", () => {
     "MAIL_INBOX",
     "ENTRA_CLIENT_SECRET",
     "GOOGLE_CLIENT_SECRET",
-    "HOME_DECISION_SHADOW",
-    "HOME_DECISION_FILTER",
-    "HOME_DECISION_POLICY",
-    "VERTEX_DECISION_APPROVED",
-    "VERTEX_DECISION_PROJECT",
-    "VERTEX_DECISION_SERVICE_ACCOUNT",
   ])("refuses %s, which only the platform may use", (name) => {
     expect(bindingNameSchema.safeParse(name).success).toBeFalsy();
   });
