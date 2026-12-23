@@ -1,5 +1,5 @@
 import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
-import { chatHistoryPage, chatPlanSchema } from "@grasp-os/shared/chat";
+import { chatHistoryPage } from "@grasp-os/shared/chat";
 import type {
   ChatChannel,
   ChatMessage,
@@ -13,7 +13,12 @@ import { z } from "zod";
 import { resultRunId, textOf, withheldResult } from "./agent.ts";
 import { questionText } from "./chat-agent.ts";
 import { isSecretAnswer } from "./chat-entries.ts";
-import { chatMessageOf, planNameOf, savedOf } from "./chat-messages.ts";
+import {
+  chatMessageOf,
+  planNameOf,
+  proposedOf,
+  savedOf,
+} from "./chat-messages.ts";
 import type { SecretCards, ShownBody, ShownBuilt } from "./chat-messages.ts";
 import { saidMax, saidOf } from "./chat-search.ts";
 import { answers } from "./db/chat/schema.ts";
@@ -174,18 +179,13 @@ const callKey = (callId: string) => `tool-call:${callId}`;
  */
 const namedKey = "named";
 
-/** What the first plan `message` proposed (`proposePlan`) names the chat, if it is an answer that proposed one. */
+/** What the plan `message` proposed (`proposedOf`) names the chat, if it is an answer that proposed one. */
 const namedBy = (message: ShownBody): string | undefined => {
   if (message.role !== "assistant") {
     return undefined;
   }
-  for (const part of message.content) {
-    if (part.type === "toolCall" && part.name === "proposePlan") {
-      const plan = chatPlanSchema.safeParse(part.arguments);
-      return plan.success ? planNameOf(plan.data) : undefined;
-    }
-  }
-  return undefined;
+  const plan = proposedOf(message);
+  return plan === undefined ? undefined : planNameOf(plan);
 };
 
 /**

@@ -5,6 +5,7 @@ import type {
 } from "@grasp-os/shared/chat";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { Button } from "@grasp-os/ui/components/button";
+import { Markdown } from "@grasp-os/ui/components/markdown";
 import {
   Sheet,
   SheetBody,
@@ -28,11 +29,12 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { markMade } from "../apps/made-tip.ts";
 import { integrationKey } from "../connections/integrations.ts";
 import { formatList } from "../format.ts";
+import { AnswerLinks } from "./answer-words.tsx";
 import { PlanPreview, planButton } from "./app-plan-card.tsx";
 import { CardDisc, CardFoot } from "./chat-card.tsx";
 import { FailureLine } from "./failure-line.tsx";
@@ -47,6 +49,8 @@ import { MakeCard } from "./make-card.tsx";
 // own page), so the plan never promises what can't be built. What it lists
 // is the model's plain text, shown as text. Build it and Change plan
 // are the thread's (`actions`), only while the plan waits for the person.
+// A new App's plan is reviewed full size on the New app page while it waits
+// (apps/app-plan-view.tsx); any other, and one from before, in a sheet here.
 
 const styles = stylex.create({
   parts: {
@@ -110,6 +114,26 @@ const Need = ({ need }: { need: ChatPlanNeed }) => {
   );
 };
 
+/** The App first, then the workflow. */
+const kindOrder: Readonly<Record<ChatPlanKind, number>> = {
+  app: 0,
+  workflow: 1,
+};
+
+const inOrder = (parts: ChatPlanned["parts"]): ChatPlanned["parts"] =>
+  parts.toSorted((one, other) => kindOrder[one.kind] - kindOrder[other.kind]);
+
+/** What a plan is called: what it makes, by name. */
+export const planTitle = ({ parts }: ChatPlanned): string =>
+  formatList(inOrder(parts).map(({ name }) => name));
+
+/** Whether `need` is among `unmet`. */
+const isUnmet = (need: ChatPlanNeed, unmet: readonly ChatPlanNeed[]): boolean =>
+  unmet.some(
+    ({ source, provider }) =>
+      source === need.source && provider === need.provider
+  );
+
 /** One part of the plan: what it is, its name, what it does and what it still needs. */
 const Part = ({
   icon,
@@ -143,6 +167,37 @@ const Part = ({
   </li>
 );
 
+/**
+ * What Build it makes of `plan`, part by part, and who gets it, each part
+ * with the connections it still needs (`unmet`).
+ */
+export const PlanParts = ({
+  plan: { parts, who },
+  unmet,
+}: {
+  plan: ChatPlanned;
+  unmet: readonly ChatPlanNeed[];
+}) => (
+  <ul {...stylex.props(styles.parts)}>
+    {inOrder(parts).map((part) => (
+      <Part
+        does={part.does}
+        icon={part.kind === "app" ? LayoutGridIcon : RepeatIcon}
+        key={part.kind}
+        kind={<KindWords kind={part.kind} />}
+        name={part.name}
+        needs={(part.needs ?? []).filter((need) => isUnmet(need, unmet))}
+      />
+    ))}
+    <Part
+      does={<Trans>Try it first. Share it when it&apos;s ready.</Trans>}
+      icon={UsersIcon}
+      kind={<Trans>Who gets it</Trans>}
+      name={who}
+    />
+  </ul>
+);
+
 /** Opens `made`, what Build it made of the plan: its own page, with a chat of its own. */
 const OpenMade = ({ made: { kind, id } }: { made: ChatSubject }) => (
   <Button asChild size="sm" variant="outline">
@@ -164,19 +219,6 @@ const OpenMade = ({ made: { kind, id } }: { made: ChatSubject }) => (
   </Button>
 );
 
-/** The App first, then the workflow. */
-const kindOrder: Readonly<Record<ChatPlanKind, number>> = {
-  app: 0,
-  workflow: 1,
-};
-
-/** Whether `need` is among `unmet`. */
-const isUnmet = (need: ChatPlanNeed, unmet: readonly ChatPlanNeed[]): boolean =>
-  unmet.some(
-    ({ source, provider }) =>
-      source === need.source && provider === need.provider
-  );
-
 /**
  * The plan, as a card: its parts, with the connections each still needs
  * (`unmet`), who gets it, `actions` while it waits, and the way to what was
@@ -197,15 +239,24 @@ export const PlanCard = ({
     reason: string | undefined;
     failure: string | undefined;
     onChangePlan: () => void;
+    onReview: () => void;
     onBuild: () => Promise<void>;
   } | null;
 }) => {
   const { t } = useLingui();
-  const parts = plan.parts.toSorted(
-    (one, other) => kindOrder[one.kind] - kindOrder[other.kind]
-  );
-  const title = formatList(parts.map((part) => part.name));
-  const preview = parts.map((part) => part.does).join(" ");
+  const { markdown } = plan;
+  const title = planTitle(plan);
+  const preview = inOrder(plan.parts)
+    .map((part) => part.does)
+    .join(" ");
+  const reviewFullSize = markdown === undefined ? undefined : actions?.onReview;
+  /** `button`, which opens the plan: full size, else in the sheet. */
+  const reviews = (button: ReactElement) =>
+    reviewFullSize === undefined ? (
+      <SheetTrigger asChild>{button}</SheetTrigger>
+    ) : (
+      button
+    );
   const reasonId = useId();
   const [open, setOpen] = useState(false);
   const build =
@@ -238,15 +289,16 @@ export const PlanCard = ({
         label={t`Here's what Grasp will make`}
         waiting={actions !== null}
       >
-        <SheetTrigger asChild>
+        {reviews(
           <button
             type="button"
             aria-label={t`Review the plan: ${title}`}
+            onClick={reviewFullSize}
             {...planButton}
           >
             <PlanPreview compact preview={preview} title={title} />
           </button>
-        </SheetTrigger>
+        )}
         {actions !== null || made.length === 0 ? null : (
           <CardFoot>
             {made.map((each) => (
@@ -262,13 +314,11 @@ export const PlanCard = ({
               </Text>
             )}
             <CardFoot
-              tools={
-                <SheetTrigger asChild>
-                  <Button size="sm" variant="outline">
-                    <Trans>Review</Trans>
-                  </Button>
-                </SheetTrigger>
-              }
+              tools={reviews(
+                <Button onClick={reviewFullSize} size="sm" variant="outline">
+                  <Trans>Review</Trans>
+                </Button>
+              )}
             >
               <Button
                 onClick={() => {
@@ -295,29 +345,15 @@ export const PlanCard = ({
           </SheetTitle>
         </SheetHeader>
         <SheetBody>
-          <ul {...stylex.props(styles.parts)}>
-            {parts.map((part) => (
-              <Part
-                does={part.does}
-                icon={part.kind === "app" ? LayoutGridIcon : RepeatIcon}
-                key={part.kind}
-                kind={<KindWords kind={part.kind} />}
-                name={part.name}
-                // Once it is made, what it lacked is its own page's to say.
-                needs={
-                  actions === null
-                    ? noNeeds
-                    : (part.needs ?? []).filter((need) => isUnmet(need, unmet))
-                }
-              />
-            ))}
-            <Part
-              does={<Trans>Try it first. Share it when it&apos;s ready.</Trans>}
-              icon={UsersIcon}
-              kind={<Trans>Who gets it</Trans>}
-              name={plan.who}
-            />
-          </ul>
+          {/* Once it is made, what it lacked is its own page's to say. */}
+          <PlanParts plan={plan} unmet={actions === null ? noNeeds : unmet} />
+          {markdown === undefined ? null : (
+            <AnswerLinks>
+              <Markdown headingLevel={3} live="off">
+                {markdown}
+              </Markdown>
+            </AnswerLinks>
+          )}
           <FailureLine>{actions?.failure}</FailureLine>
         </SheetBody>
         <SheetFooter>

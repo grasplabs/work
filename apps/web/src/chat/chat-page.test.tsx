@@ -9,6 +9,7 @@ import type {
   ChatListUpdate,
   ChatMessage,
   ChatPlanApproval,
+  ChatPlanned,
   ChatQueued,
   ChatStop,
   ChatUpdate,
@@ -44,11 +45,11 @@ import { loadFromCore } from "../load-from-core.tsx";
 import { droppedUnder, withSessionOn } from "../test-core.ts";
 import { wordsOf } from "../test-words.ts";
 import { activeChat, forgetActiveChats, setActiveChat } from "./active-chat.ts";
-import { closeChat, openChat } from "./chat-layout.ts";
+import { closeChat, expandChat, openChat } from "./chat-layout.ts";
 import { LoadedChatPage } from "./chat-page.tsx";
 import { ChatPanel } from "./chat-panel.tsx";
 import { openedStarting, startOf, starting } from "./chat-starts.ts";
-import { slotOf } from "./chat-subject.ts";
+import { newAppSlot, slotOf } from "./chat-subject.ts";
 import { forgetKeptViews } from "./chat-watch.ts";
 import { draftFor, forgetDrafts } from "./drafts.ts";
 import {
@@ -145,6 +146,38 @@ const summaryOf = (id: string): ChatSummary => ({
   archived: false,
   about: null,
   planMode: false,
+});
+
+/** How the chat is laid out beside a page (chat-layout.ts), as this browser keeps it. */
+const chatLaidOut = () => {
+  const kept = localStorage.getItem("grasp.chat.layout") ?? "";
+  return {
+    open: kept.includes('"open":true'),
+    expanded: kept.includes('"expanded":true'),
+  };
+};
+
+/** What core's watch sends of a chat whose agent proposed `plan`, in message `id`. */
+const holding = (id: number, plan: ChatPlanned): ChatUpdate => ({
+  messages: [
+    {
+      id,
+      role: "assistant",
+      text: "",
+      code: [],
+      tools: [],
+      end: "done",
+      at: "2026-11-01T08:01:00.000Z",
+      planned: plan,
+    },
+  ],
+  partial: null,
+  running: false,
+  stopped: null,
+  cutOff: false,
+  checking: false,
+  waiting: null,
+  worked: [],
 });
 
 /**
@@ -312,8 +345,15 @@ const opened = async (
     path: "/apps/$app",
     component: () => null,
   });
+  const newApp = createRoute({
+    getParentRoute: () => shell,
+    path: "/apps/new",
+    component: () => null,
+  });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([shell.addChildren([page, apps, app])]),
+    routeTree: rootRoute.addChildren([
+      shell.addChildren([page, apps, app, newApp]),
+    ]),
     history: createMemoryHistory({ initialEntries: [`/chats/${first}`] }),
     context: { core },
   });
@@ -2403,6 +2443,11 @@ describe("a chat's own page", () => {
     await settled();
     await press(buttonNamed("Approve"));
     await settled();
+    // The chat was closed beside pages, and full screen when last open.
+    act(() => {
+      expandChat(true);
+      closeChat();
+    });
     await press(buttonNamed("Review"));
     await settled();
 
@@ -2411,11 +2456,69 @@ describe("a chat's own page", () => {
       asked,
       at: router.state.location.pathname,
       beside: activeChat(slotOf(about)),
+      // Where it is approved, beside the plan.
+      chat: chatLaidOut(),
     }).toStrictEqual({
       on: "true",
       asked: ["setMode chat-a default", "approvePlan chat-a call-plan 4"],
       at: "/apps/desk",
       beside: "chat-a",
+      chat: { open: true, expanded: false },
+    });
+  });
+
+  it("reviews a new App's plan on the New app page, beside the same chat, and one without its Markdown in a sheet here", async () => {
+    let send: ((update: ChatUpdate) => void) | undefined;
+    const planned = {
+      callId: "call-plan",
+      parts: [{ kind: "app" as const, name: "Desk", does: "Open questions." }],
+      who: "Just me",
+    };
+    const { router } = await opened(
+      "chat-a",
+      undefined,
+      async (_chatId, _after, onUpdate) => {
+        send = onUpdate;
+        onUpdate(holding(1, planned));
+        return await Promise.withResolvers<never>().promise;
+      }
+    );
+    await vi.waitFor(async () => {
+      await settled();
+      expect(buttonNamed("Review")).toBeDefined();
+    });
+    await press(buttonNamed("Review"));
+    const without = {
+      sheet: document
+        .querySelector('[role="dialog"]')
+        ?.textContent.includes("Just me"),
+      at: router.state.location.pathname,
+    };
+    await press(buttonLabelled("Close"));
+    act(() => {
+      closeChat();
+      send?.(
+        holding(2, {
+          ...planned,
+          callId: "call-again",
+          markdown: "A desk of questions.",
+        })
+      );
+    });
+    await settled();
+    await press(buttonNamed("Review"));
+    await settled();
+
+    expect({
+      without,
+      at: router.state.location.href,
+      beside: activeChat(newAppSlot),
+      chat: chatLaidOut(),
+    }).toStrictEqual({
+      without: { sheet: true, at: "/chats/chat-a" },
+      at: "/apps/new?chat=chat-a",
+      beside: "chat-a",
+      chat: { open: true, expanded: false },
     });
   });
 

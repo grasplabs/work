@@ -1,5 +1,9 @@
 // @vitest-environment happy-dom
-import type { ChatQuestion, ChatUpdate } from "@grasp-os/shared/chat";
+import type {
+  ChatMessage,
+  ChatQuestion,
+  ChatUpdate,
+} from "@grasp-os/shared/chat";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
@@ -15,14 +19,14 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   activeChat,
   forgetActiveChats,
   setActiveChat,
 } from "../chat/active-chat.ts";
-import { ChatFooter } from "../chat/chat-body.tsx";
+import { ChatConversation, ChatFooter } from "../chat/chat-body.tsx";
 import { newAppSlot } from "../chat/chat-subject.ts";
 import { ChatToggle } from "../chat/chat-toggle.tsx";
 import { draftFor } from "../chat/drafts.ts";
@@ -37,14 +41,29 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 await Promise.all([
   apps.options.component?.preload?.(),
   newApp.options.component?.preload?.(),
+  // What the page and its chat load on their own, so no test waits on it.
+  import("../chat/thread.tsx"),
+  import("./app-plan-view.tsx"),
 ]);
 
 let root: Root | undefined;
 
-// Only the docked workspace has its box in the panel.
+// Only the docked workspace has its thread and box in the panel.
 const Dock = () => {
   const chat = useGlobalChat();
-  return chat.stage.card ? <ChatFooter chat={chat} listening /> : null;
+  return chat.stage.card ? (
+    <>
+      <ChatConversation
+        chat={chat}
+        compact
+        focusBox={() => {
+          // The box is the footer's.
+        }}
+        seen={false}
+      />
+      <ChatFooter chat={chat} listening />
+    </>
+  ) : null;
 };
 
 const settle = async () => {
@@ -65,7 +84,20 @@ const show = async (
   const sent: { id: string; question: ChatQuestion }[] = [];
   let receive: ((update: ChatUpdate) => void) | undefined;
   const session = {
-    apps: { overview: async () => await Promise.resolve([]) },
+    apps: {
+      list: async () => await Promise.resolve([]),
+      overview: async () => await Promise.resolve([]),
+    },
+    workflowResources: { list: async () => await Promise.resolve([]) },
+    connections: {
+      catalog: async () =>
+        await Promise.resolve({
+          entries: [
+            { source: "native", id: "microsoft", name: "Microsoft 365" },
+          ],
+        }),
+      list: async () => await Promise.resolve([]),
+    },
     chats: {
       offered: async () => ({ models: await models, efforts: {} }),
       send: async (id: string, question: ChatQuestion) => {
@@ -173,6 +205,75 @@ const promptBox = () => {
   return box;
 };
 
+const at = "2026-11-11T09:01:00.000Z";
+
+/** The agent's reply that proposes an App by call `callId`, its plan saying `words`. */
+const proposed = (id: number, callId: string, words: string): ChatMessage => ({
+  id,
+  role: "assistant",
+  text: "",
+  code: [],
+  tools: [],
+  planned: {
+    callId,
+    parts: [
+      {
+        kind: "app",
+        name: "Quotes",
+        does: "Tracks quotes.",
+        needs: [{ source: "native", provider: "microsoft", name: "Outlook" }],
+      },
+    ],
+    who: "Sales",
+    markdown: `## What you'll get\n\n${words}`,
+  },
+  end: "done",
+  at,
+});
+
+/** What the person said. */
+const asked = (
+  id: number,
+  text: string,
+  more: Partial<Extract<ChatMessage, { role: "user" }>> = {}
+): ChatMessage => ({ id, role: "user", text, at, ...more });
+
+/** The page's chat holds `messages`, its agent done unless `running`. */
+const holds = async (
+  update: (next: ChatUpdate) => void,
+  messages: ChatMessage[],
+  running = false
+): Promise<void> => {
+  act(() => {
+    update({
+      messages,
+      partial: null,
+      running,
+      stopped: null,
+      cutOff: false,
+      checking: false,
+      waiting: null,
+      worked: [],
+    });
+  });
+  await settle();
+};
+
+/** The plan, full size over the page, while open. */
+const planView = (): HTMLElement | null =>
+  document.querySelector('section[aria-label="Plan"]');
+
+/** The plan once it shows: it loads on its own (lazy). */
+const planOpened = async (): Promise<HTMLElement> =>
+  await vi.waitFor(async () => {
+    await settle();
+    const view = planView();
+    if (view?.querySelector("h1") === null || view === null) {
+      throw new Error("No plan open");
+    }
+    return view;
+  });
+
 const submit = async () => {
   await act(async () => {
     promptBox().closest("form")?.requestSubmit();
@@ -187,6 +288,7 @@ describe("New app", () => {
       root?.unmount();
     });
     document.body.replaceChildren();
+    vi.unstubAllGlobals();
     forgetActiveChats();
     localStorage.clear();
     sessionStorage.clear();
@@ -352,6 +454,208 @@ describe("New app", () => {
     await settle();
     expect(wordsOf(document.body)).toContain("Review the plan in chat.");
     expect(sent).toHaveLength(0);
+  });
+
+  it("opens a plan by itself full size beside its chat, each revision too, and the canvas again on Back until Review", async () => {
+    const { update } = await show("/apps/new?chat=existing", "builder");
+    await holds(update, [proposed(1, "plan-1", "Oldest quotes first.")]);
+    const came = await planOpened();
+    await press("Back");
+    const back = { plan: planView(), page: wordsOf(document.body) };
+    await press("Review");
+    const again = await planOpened();
+    await press("Back");
+    await holds(update, [
+      proposed(1, "plan-1", "Oldest quotes first."),
+      asked(2, "Newest first."),
+      proposed(3, "plan-2", "Newest quotes first."),
+    ]);
+    const revised = await planOpened();
+
+    expect({
+      came: {
+        title: came.querySelector("h1")?.textContent,
+        says: wordsOf(came).includes("Oldest quotes first."),
+        parts: [...came.querySelectorAll("li")].map((each) => wordsOf(each)),
+        connects: came.querySelector('a[href^="/connectors"]') !== null,
+        chat: panel(),
+      },
+      back: {
+        plan: back.plan,
+        says: back.page.includes("Review the plan in chat."),
+      },
+      again: wordsOf(again).includes("Oldest quotes first."),
+      revised: {
+        newest: wordsOf(revised).includes("Newest quotes first."),
+        before: wordsOf(revised).includes("Oldest quotes first."),
+      },
+    }).toStrictEqual({
+      came: {
+        title: "Quotes",
+        says: true,
+        parts: [
+          expect.stringContaining("Tracks quotes."),
+          expect.stringContaining("Sales"),
+        ],
+        connects: true,
+        chat: "true",
+      },
+      back: { plan: null, says: true },
+      again: true,
+      revised: { newest: true, before: false },
+    });
+  });
+
+  it("keeps a plan closed by Back closed as its chat works and stops again", async () => {
+    const { update } = await show("/apps/new?chat=existing", "builder");
+    const messages = [proposed(1, "plan-1", "Oldest quotes first.")];
+    await holds(update, messages);
+    await planOpened();
+    await press("Back");
+    await holds(update, messages, true);
+    await holds(update, messages);
+
+    expect({
+      plan: planView(),
+      waits: wordsOf(document.body).includes("Review the plan in chat."),
+    }).toStrictEqual({ plan: null, waits: true });
+  });
+
+  it("opens no plan of a chat turned to because another's was open, straight or by way of a new one", async () => {
+    const { router, update } = await show("/apps/new?chat=first", "builder");
+    const turnTo = async (chat?: string) => {
+      await act(async () => {
+        await router.navigate({ to: "/apps/new", search: { chat } });
+      });
+      await settle();
+    };
+    // Its plan waits no more: the person said something since.
+    const movedOn = [
+      proposed(1, "plan-2", "Newest quotes first."),
+      asked(2, "Let me think."),
+    ];
+    await holds(update, [proposed(1, "plan-1", "Oldest quotes first.")]);
+    await planOpened();
+    await turnTo("second");
+    await holds(update, movedOn);
+    const straight = planView();
+    await turnTo("third");
+    await holds(update, [proposed(1, "plan-3", "Biggest quotes first.")]);
+    await planOpened();
+    await turnTo();
+    const fresh = planView();
+    await turnTo("fourth");
+    await holds(update, movedOn);
+
+    expect({
+      straight,
+      fresh,
+      after: planView(),
+      at: router.state.location.href,
+    }).toStrictEqual({
+      straight: null,
+      fresh: null,
+      after: null,
+      at: "/apps/new?chat=fourth",
+    });
+  });
+
+  it("asks the plan's chat to revise it by a comment on words picked in the plan, quoted", async () => {
+    const { sent, update } = await show("/apps/new?chat=existing", "builder");
+    await holds(update, [proposed(1, "plan-1", "Oldest quotes first.")]);
+    const plan = await planOpened();
+    const words = [...plan.querySelectorAll("p")].find(
+      (each) => each.textContent === "Oldest quotes first."
+    );
+    await act(async () => {
+      const range = document.createRange();
+      range.selectNodeContents(words ?? plan);
+      document.getSelection()?.removeAllRanges();
+      document.getSelection()?.addRange(range);
+      words?.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await settle();
+    const form = document.querySelector<HTMLFormElement>(
+      'form[aria-label="Comment on the plan"]'
+    );
+    const box = form?.querySelector("textarea");
+    await act(async () => {
+      if (box !== null && box !== undefined) {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          "value"
+        )?.set?.call(box, "Newest first instead.");
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      await Promise.resolve();
+    });
+    await act(async () => {
+      form?.requestSubmit();
+      await Promise.resolve();
+    });
+    await settle();
+
+    expect(
+      sent.map(({ id, question }) => ({
+        id,
+        text: question.text,
+        planMode: question.planMode,
+      }))
+    ).toStrictEqual([
+      {
+        id: "existing",
+        text: "> Oldest quotes first.\n\nNewest first instead.",
+        planMode: undefined,
+      },
+    ]);
+  });
+
+  it("shows the plan in the chat's place without room beside it, as on a phone, and the chat again on Back", async () => {
+    const { matchMedia } = globalThis;
+    vi.stubGlobal("matchMedia", (query: string) =>
+      query === "(max-width: 767px)"
+        ? Object.assign(new EventTarget(), { matches: true, media: query })
+        : matchMedia(query)
+    );
+    const { update } = await show("/apps/new?chat=existing", "builder");
+    await holds(update, [proposed(1, "plan-1", "Oldest quotes first.")]);
+    await planOpened();
+    const reviewing = panel();
+    await press("Back");
+
+    expect({
+      reviewing,
+      back: { plan: planView(), chat: panel() },
+    }).toStrictEqual({
+      reviewing: "false",
+      back: { plan: null, chat: "true" },
+    });
+  });
+
+  it("opens no plan the tool refused, nor one that is built", async () => {
+    const { update } = await show("/apps/new?chat=existing", "builder");
+    await holds(update, [
+      proposed(1, "plan-1", "Oldest quotes first."),
+      {
+        id: 2,
+        role: "result",
+        callId: "plan-1",
+        text: "Propose again within its parameters.",
+        failed: true,
+        at,
+      },
+    ]);
+    const refused = planView();
+    await holds(update, [
+      proposed(1, "plan-1", "Oldest quotes first."),
+      asked(2, "Build it", { built: { plan: "plan-1" } }),
+    ]);
+
+    expect({ refused, built: planView() }).toStrictEqual({
+      refused: null,
+      built: null,
+    });
   });
 
   it("takes a reader back to the Apps they can open", async () => {

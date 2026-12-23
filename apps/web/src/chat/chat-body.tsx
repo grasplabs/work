@@ -40,11 +40,11 @@ import { failureText } from "../error-words.ts";
 import { panelFoot } from "../frame/panels/open-margin.stylex.ts";
 import { notLoadedText } from "../load-from-core.tsx";
 import { setActiveChat, showPageChat } from "./active-chat.ts";
+import type { ChatSlot } from "./active-chat.ts";
 import type { ThreadAppPlan } from "./app-plan-card.tsx";
 import { openPlan, usePlanOpen } from "./app-plan.ts";
 import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
-import { closeChat } from "./chat-layout.ts";
 import { useChatScope } from "./chat-scope.ts";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
 import { newAppSlot, slotOf } from "./chat-subject.ts";
@@ -400,45 +400,48 @@ const quotesInto = (
       };
 
 /**
+ * Opens this chat's plan full size on the page it is reviewed on, whose own
+ * chat is in slot `at`, this chat beside it: `go` leads there from
+ * another page, as the chat's own.
+ */
+const reviewOn = (
+  { chatId, slot, roomBeside }: GlobalChat,
+  at: ChatSlot,
+  go: () => void
+): void => {
+  openPlan(at, roomBeside);
+  if (slot !== at) {
+    setActiveChat(chatId, at);
+    // On that page already, the dock turns to it here.
+    showPageChat(at);
+    go();
+  }
+};
+
+/**
  * What the thread's plan cards do in an App's chat (`ChatPlan`), with
  * whether its plan is open over the App's preview; nothing elsewhere.
- * Reviewed from another page, as the chat's own, the App's opens with it,
- * this chat beside it; without room beside, as on a phone, the chat makes
- * way for the plan.
  */
-const useThreadPlan = ({
-  chatId,
-  plan,
-  slot,
-  view,
-  composer,
-  roomBeside,
-}: GlobalChat): { appPlan?: ThreadAppPlan } => {
+const useThreadPlan = (chat: GlobalChat): { appPlan?: ThreadAppPlan } => {
+  const { plan, view, composer } = chat;
   const navigate = useNavigate();
-  const open = usePlanOpen(plan?.appId);
-  return plan === undefined
+  const at =
+    plan === undefined ? undefined : slotOf({ kind: "app", id: plan.appId });
+  const open = usePlanOpen(at);
+  return plan === undefined || at === undefined
     ? {}
     : {
         appPlan: {
           open,
           onReview: () => {
-            const { appId } = plan;
-            const ofApp = slotOf({ kind: "app", id: appId });
-            openPlan(appId);
-            if (slot !== ofApp) {
-              setActiveChat(chatId, ofApp);
-              // On the App's page already, the dock turns to it here.
-              showPageChat(ofApp);
+            reviewOn(chat, at, () => {
               void navigate({
                 to: "/apps/$app",
-                params: { app: appId },
+                params: { app: plan.appId },
                 // Where its builders change it, beside this chat.
                 search: { env: "draft" },
               });
-            }
-            if (!roomBeside) {
-              closeChat();
-            }
+            });
           },
           onApprove: async () => await plan.approve(),
           standing: plan.standing,
@@ -545,6 +548,7 @@ export const ChatConversation = ({
   const forYou = useForYou(chat);
   // What its App plan cards do, in an App's chat.
   const threadPlan = useThreadPlan(chat);
+  const navigate = useNavigate();
   // A subject's chat, while core finds it, or why it gave none.
   if (finding.searching || finding.failure !== undefined) {
     return finding.failure === undefined ? (
@@ -633,6 +637,11 @@ export const ChatConversation = ({
           model: composer.model,
           effort: composer.effort,
           onChangePlan: focusBox,
+          onReview: () => {
+            reviewOn(chat, newAppSlot, () => {
+              void navigate({ to: "/apps/new", search: { chat: chatId } });
+            });
+          },
         }}
         {...threadPlan}
         forYou={forYou}

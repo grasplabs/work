@@ -75,7 +75,12 @@ import {
   setActiveChat,
 } from "../chat/active-chat.ts";
 import { forgetPlans } from "../chat/app-plan.ts";
-import { closeChat, openChat, resetChatLayout } from "../chat/chat-layout.ts";
+import {
+  closeChat,
+  expandChat,
+  openChat,
+  resetChatLayout,
+} from "../chat/chat-layout.ts";
 import { useChatPanels } from "../chat/chat-panel.tsx";
 import { slotOf } from "../chat/chat-subject.ts";
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
@@ -975,6 +980,12 @@ const reviewed = async (): Promise<void> => {
     expect(planView()?.querySelector("h1")).toBeTruthy();
   });
 };
+
+/** Whether the chat covers the page, full screen. */
+const fullScreen = (): boolean =>
+  [...document.querySelectorAll("button")].some(
+    (each) => nameOf(each) === "Leave full screen"
+  );
 
 /** The box for a comment on words picked in the plan, while open. */
 const commentForm = (): HTMLFormElement | null =>
@@ -4108,9 +4119,16 @@ describe(AppWorkspace, () => {
       plan: planView() !== null,
       toggle: button("Plan").getAttribute("aria-pressed"),
     };
+    // The chat full screen, over the page, goes back beside it.
+    act(() => {
+      expandChat(true);
+    });
+    await settled();
+    const over = fullScreen();
     await reviewed();
     const view = planView();
     const reviewing = {
+      chatOver: { before: over, now: fullScreen() },
       title: view?.querySelector("h1")?.textContent,
       says: view?.textContent.includes("Overdue invoices, oldest first."),
       approvesIn: [...document.querySelectorAll("button")]
@@ -4129,6 +4147,7 @@ describe(AppWorkspace, () => {
         toggle: "true",
       },
       reviewing: {
+        chatOver: { before: true, now: false },
         title: "Late board",
         says: true,
         approvesIn: ["Plan: Late board"],

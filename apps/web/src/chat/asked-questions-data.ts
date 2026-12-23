@@ -6,24 +6,26 @@ import type {
 
 import { formatList } from "../format.ts";
 
-/**
- * What `reply` asked the person: nothing when the tool refused the call,
- * its result among `messages` failed (core's `refusedCallOf`).
- */
-export const askedOf = (
-  reply: ChatMessage | undefined,
+/** Whether a tool refused call `callId`: its result among `messages` failed (core's `refusedCallOf`). */
+export const isRefused = (
+  callId: string,
   messages: readonly ChatMessage[]
-): ChatAsked | undefined => {
-  if (reply?.role !== "assistant" || reply.asked === undefined) {
-    return undefined;
-  }
-  const { callId } = reply.asked;
-  const refused = messages.some(
+): boolean =>
+  messages.some(
     (message) =>
       message.role === "result" && message.failed && message.callId === callId
   );
-  return refused ? undefined : reply.asked;
-};
+
+/** What `reply` asked the person: nothing when the tool refused the call. */
+export const askedOf = (
+  reply: ChatMessage | undefined,
+  messages: readonly ChatMessage[]
+): ChatAsked | undefined =>
+  reply?.role !== "assistant" ||
+  reply.asked === undefined ||
+  isRefused(reply.asked.callId, messages)
+    ? undefined
+    : reply.asked;
 
 /**
  * The questions waiting for the person's answers: those the chat's latest

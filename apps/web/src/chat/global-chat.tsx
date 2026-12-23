@@ -505,7 +505,7 @@ const chatPlanOf = ({
           }
           const approved = await approve(chatId, standing, approval);
           if (approved) {
-            closePlan(appId);
+            closePlan(slotOf({ kind: "app", id: appId }));
           }
           return approved;
         },

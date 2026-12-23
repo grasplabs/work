@@ -14,20 +14,26 @@ import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { AnswerLinks } from "../chat/answer-words.tsx";
 import { PlanChanged } from "../chat/app-plan-card.tsx";
-import { latestPlanIn } from "../chat/app-plan.ts";
+import { latestPlanIn, planComment } from "../chat/app-plan.ts";
+import type { NewAppPlan } from "../chat/app-plan.ts";
+import { useUnmetNeeds } from "../chat/build-progress.tsx";
+import { openChat } from "../chat/chat-layout.ts";
 import { FailureLine } from "../chat/failure-line.tsx";
 import { useGlobalChat } from "../chat/global-chat.tsx";
+import { PlanParts, planTitle } from "../chat/plan-card.tsx";
 
-// An App's plan, full size over its preview (chat/app-plan.ts), while the
-// person reviews it: Back to the preview, and the plan's title. It is
-// approved in the chat beside it, on its card (chat/app-plan-card.tsx). The
-// plan is the newest the chat's agent wrote, so it follows each revision as
-// it comes. Words picked in it open a comment on them, sent to the App's
-// chat in Plan mode with the words quoted, for the agent to revise the plan
-// by.
+// An App's plan, full size over its page (chat/app-plan.ts), while the
+// person reviews it: a new App's over the New app page, a change's over the
+// App's preview. Back to the page, and the plan's title. It is built or
+// approved in the chat beside it, on its card (chat/plan-card.tsx,
+// app-plan-card.tsx). The plan is the newest the chat's agent wrote, so it
+// follows each revision as it comes. Words picked in it open a comment on
+// them, sent to the same chat with the words quoted, for the agent to
+// revise the plan by.
 
 const styles = stylex.create({
   view: {
@@ -231,26 +237,27 @@ const PlanComment = ({
 };
 
 /**
- * App `appId`'s plan, full size over its preview: the newest its chat's
- * agent wrote, with Back (`onBack`), to its chat where there is no room
- * beside the plan.
+ * A plan full size: its title, what stands under it (`lead`) and its
+ * Markdown, a comment on the words picked in it (`onComment`, answering
+ * whether core took it), and Back (`onBack`).
  */
-export const AppPlanView = ({
-  appId,
+const PlanCanvas = ({
+  plan,
+  lead,
+  revising,
+  onComment,
   onBack,
 }: {
-  appId: string;
+  /** None while there is none yet, which it says. */
+  plan: { title: string; markdown: string } | undefined;
+  lead: ReactNode;
+  /** Whether the agent writes it again now. */
+  revising: boolean;
+  onComment: ((quote: string, comment: string) => Promise<boolean>) | undefined;
   onBack: () => void;
 }) => {
   const { t } = useLingui();
-  const chat = useGlobalChat();
-  const { messages, running } = chat.view;
-  const plan = chat.plan?.appId === appId ? chat.plan : undefined;
-  const latest = plan === undefined ? undefined : latestPlanIn(messages);
-  // Core's word on it, once that is of this plan.
-  const kept = plan?.standing ?? undefined;
-  const standing =
-    kept !== undefined && kept.callId === latest?.callId ? kept : undefined;
+  const { composer } = useGlobalChat();
   const column = useRef<HTMLElement>(null);
   const [picked, setPicked] = useState<Picked>();
   // Whether core takes the comment on its way: until it answers, no other
@@ -292,14 +299,9 @@ export const AppPlanView = ({
       }
     };
   }, [picked]);
-  // Without room beside the plan, as on a phone, its chat made way for it.
   const goBack = async (): Promise<void> => {
-    if ((await taking.current) === false) {
-      return;
-    }
-    onBack();
-    if (!chat.roomBeside) {
-      chat.openAbout({ kind: "app", id: appId });
+    if ((await taking.current) !== false) {
+      onBack();
     }
   };
   return (
@@ -325,18 +327,18 @@ export const AppPlanView = ({
         <span {...stylex.props(styles.name)}>
           <Icon icon={ListChecksIcon} />
           <span {...stylex.props(styles.nameWords)}>
-            {latest === undefined
+            {plan === undefined
               ? t({
                   message: "Plan",
                   context: "what Grasp will build, before it builds it",
                 })
-              : latest.title}
+              : plan.title}
           </span>
         </span>
       </header>
       <div {...stylex.props(styles.scroll)}>
         <article ref={column} {...stylex.props(styles.column)}>
-          {latest === undefined ? (
+          {plan === undefined ? (
             <Text color="muted">
               <Trans>
                 There&apos;s no plan yet. Turn on Plan in the chat and say what
@@ -345,29 +347,27 @@ export const AppPlanView = ({
             </Text>
           ) : (
             <>
-              <Heading level={1}>{latest.title}</Heading>
-              {standing === undefined ? null : (
-                <PlanChanged standing={standing} />
-              )}
-              {running && plan?.on === true ? (
+              <Heading level={1}>{plan.title}</Heading>
+              {lead}
+              {revising ? (
                 <Text color="muted" size="sm">
                   <Trans>Grasp is revising the plan…</Trans>
                 </Text>
               ) : null}
               <AnswerLinks>
                 <Markdown headingLevel={2} live="off">
-                  {latest.markdown}
+                  {plan.markdown}
                 </Markdown>
               </AnswerLinks>
             </>
           )}
-          {plan === undefined ? null : (
+          {onComment === undefined ? null : (
             <PlanComment
               onClose={() => {
                 setPicked(undefined);
               }}
               onSend={async (on, comment) => {
-                taking.current = plan.comment(on.quote, comment);
+                taking.current = onComment(on.quote, comment);
                 const took = await taking.current;
                 taking.current = undefined;
                 if (took) {
@@ -377,11 +377,80 @@ export const AppPlanView = ({
                 return took;
               }}
               picked={picked}
-              why={chat.composer.failure}
+              why={composer.failure}
             />
           )}
         </article>
       </div>
     </section>
+  );
+};
+
+/**
+ * App `appId`'s plan of a change to it, over its preview: the newest its
+ * chat's agent wrote, with Back (`onBack`), to its chat where there is no
+ * room beside the plan.
+ */
+export const AppPlanView = ({
+  appId,
+  onBack,
+}: {
+  appId: string;
+  onBack: () => void;
+}) => {
+  const chat = useGlobalChat();
+  const { messages, running } = chat.view;
+  const plan = chat.plan?.appId === appId ? chat.plan : undefined;
+  const latest = plan === undefined ? undefined : latestPlanIn(messages);
+  // Core's word on it, once that is of this plan.
+  const kept = plan?.standing ?? undefined;
+  const standing =
+    kept !== undefined && kept.callId === latest?.callId ? kept : undefined;
+  return (
+    <PlanCanvas
+      lead={standing === undefined ? null : <PlanChanged standing={standing} />}
+      onBack={() => {
+        onBack();
+        // As on a phone, where its chat made way for it.
+        if (!chat.roomBeside) {
+          chat.openAbout({ kind: "app", id: appId });
+        }
+      }}
+      onComment={plan?.comment}
+      plan={latest}
+      revising={running && plan?.on === true}
+    />
+  );
+};
+
+/**
+ * The plan of a new App, over the New app page: what Build it makes, part
+ * by part, with the way to connect what a part still needs, then the plan
+ * in the agent's words. Back (`onBack`) as `AppPlanView`'s.
+ */
+export const NewAppPlanView = ({
+  plan,
+  onBack,
+}: {
+  plan: NewAppPlan;
+  onBack: () => void;
+}) => {
+  const { ask, view, roomBeside } = useGlobalChat();
+  const unmet = useUnmetNeeds(plan) ?? [];
+  return (
+    <PlanCanvas
+      lead={<PlanParts plan={plan} unmet={unmet} />}
+      onBack={() => {
+        onBack();
+        if (!roomBeside) {
+          openChat();
+        }
+      }}
+      onComment={async (quote, comment) =>
+        await ask(planComment(quote, comment))
+      }
+      plan={{ title: planTitle(plan), markdown: plan.markdown }}
+      revising={view.running}
+    />
   );
 };

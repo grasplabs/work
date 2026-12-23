@@ -13,6 +13,7 @@ import {
   chatSecretRequestSchema,
   shownVisibly,
   chatPlanSchema,
+  chatProposedPlanSchema,
   chatToolPreviewChars,
   scriptDescription,
   webSourceSchema,
@@ -236,12 +237,16 @@ export const planNameOf = ({ parts }: ChatPlan): string | undefined =>
 
 /**
  * The plan a response proposed (`proposePlan`), as the tool took it: its
- * first call the tool took; none when it proposed none.
+ * first call the tool took; none when it proposed none, or only in shapes
+ * the tool refused (the model was told why).
  */
-const plannedOf = (message: AssistantMessage): ChatPlanned | undefined => {
+export const proposedOf = (
+  message: AssistantMessage,
+  schema: typeof chatPlanSchema = chatProposedPlanSchema
+): ChatPlanned | undefined => {
   for (const part of message.content) {
     if (part.type === "toolCall" && part.name === "proposePlan") {
-      const plan = chatPlanSchema.safeParse(part.arguments);
+      const plan = schema.safeParse(part.arguments);
       if (plan.success) {
         return { callId: part.id, ...plan.data };
       }
@@ -249,6 +254,14 @@ const plannedOf = (message: AssistantMessage): ChatPlanned | undefined => {
   }
   return undefined;
 };
+
+/**
+ * The plan a response shows: the one it proposed, else an App's without
+ * its Markdown, which a chat from before plans had it holds. One the tool
+ * refused for that says so in its result.
+ */
+const plannedOf = (message: AssistantMessage): ChatPlanned | undefined =>
+  proposedOf(message) ?? proposedOf(message, chatPlanSchema);
 
 /**
  * The plan of a change to an App a response wrote in Plan mode

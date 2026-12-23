@@ -1,6 +1,7 @@
 import type { ChatMessage } from "@grasp-os/shared/chat";
 import type { ReactNode } from "react";
 
+import { plannedOf } from "./app-plan.ts";
 import { ChatCard } from "./chat-card.tsx";
 import { useGliding } from "./gliding.ts";
 
@@ -12,13 +13,13 @@ export const pendingCard = (
   if (running) {
     return undefined;
   }
-  const last = messages.findLast(({ role }) => role !== "result");
-  if (last?.role !== "assistant") {
-    return undefined;
-  }
-  return last.planned === undefined
+  const planned = plannedOf(
+    messages.findLast(({ role }) => role !== "result"),
+    messages
+  );
+  return planned === undefined
     ? undefined
-    : { kind: "planned", callId: last.planned.callId };
+    : { kind: "planned", callId: planned.callId };
 };
 
 /** The plan stays a named region when its actions go away. */

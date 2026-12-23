@@ -118,6 +118,30 @@ const besideWorkflow = /the workflow ".*?" \((?<found>[^)\s]+)\)/u;
 /** The App the agent plans for the contact list (`buildsApp`): its name. */
 export const appPlanned = "Sales contacts";
 
+/** That App's plan, how it lists the contacts said by `listed`. */
+const appPlanMarkdown = (listed: string): string =>
+  `## What you'll get
+
+One page where the sales team keeps its contacts. ${listed}
+
+## Data & connections
+
+- **Contacts**: each contact's name, up to 200 characters
+- No connection: everything stays in the App
+
+## Visual direction
+
+A calm list under one short form.
+
+## Technical approach
+
+- One page, with the list and the form
+- Everyone it is shared with reads and adds
+
+## Verification
+
+Add a contact in Preview: it shows in the list.`;
+
 /** What the agent says once it wrote the contact list (`buildsApp`). */
 export const appReady = "Your contact list is ready to try in the preview.";
 
@@ -540,10 +564,10 @@ const task = await tools.connectionsCall({ connection: "OFFICE", action: "me.tod
   },
   /**
    * A new App from New app: the agent proposes a page the team
-   * opens, and once the person says Build it, reads how an App's project
-   * is laid out in the deployment's docs, writes a contact list's files
-   * into its draft, and says it is ready to try. It never shares it: the
-   * builder does.
+   * opens, proposes it again on a comment, and once the person says
+   * Build it, reads how an App's project is laid out in the deployment's
+   * docs, writes a contact list's files into its draft, and says it is
+   * ready to try. It never shares it: the builder does.
    */
   buildsApp: {
     opener:
@@ -558,6 +582,18 @@ const task = await tools.connectionsCall({ connection: "OFFICE", action: "me.tod
           },
         ],
         who: "The sales team",
+        markdown: appPlanMarkdown("Every contact, by name."),
+      }),
+      calls("plansapp2", "proposePlan", {
+        parts: [
+          {
+            kind: "app",
+            name: appPlanned,
+            does: "Each contact's name, added from its page.",
+          },
+        ],
+        who: "The sales team",
+        markdown: appPlanMarkdown("Every contact, newest first."),
       }),
       calls("findsapp1", "readDocs", { path: "/guides/project" }),
       // Only once the docs answered with the page: a read that failed

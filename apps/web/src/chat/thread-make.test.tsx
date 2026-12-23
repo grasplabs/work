@@ -181,6 +181,9 @@ const thread = async (
           onChangePlan: () => {
             // The box is the panel's.
           },
+          onReview: () => {
+            // The New app page's plan view, proven there.
+          },
         }}
         chatId="chat-1"
         loaded

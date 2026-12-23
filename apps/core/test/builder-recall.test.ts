@@ -129,6 +129,7 @@ describe("Brain reads in builder and chat-then-build conversations", () => {
         },
       ],
       who: "Operations team",
+      markdown: "## What you'll get\n\nEvery depot, with its opening hours.",
     };
     const { stub, provider } = await personalChatsOf(
       builder.userId,

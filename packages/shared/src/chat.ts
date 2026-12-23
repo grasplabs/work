@@ -1179,36 +1179,66 @@ const planPartSchema = z
 export type ChatPlanPart = z.infer<typeof planPartSchema>;
 
 /**
- * A plan, as the agent proposes it (`proposePlan`): one or two parts, at
- * most one of each kind, and who gets it, in the person's words.
+ * How long the words of an App's plan may be (`proposePlan` for a new one,
+ * `writeAppPlan` for a change to one): a short title, and Markdown the
+ * person reads whole before they build or approve it.
  */
-export const chatPlanSchema = z.strictObject({
-  parts: z
-    .array(planPartSchema)
-    .min(1)
-    .max(chatPlanKinds.length)
-    .refine(
-      (parts) => new Set(parts.map(({ kind }) => kind)).size === parts.length,
-      { message: "A plan makes at most one App and one workflow" }
-    ),
-  who: askLine(chatMakeLimits.whoLength),
-});
+export const chatAppPlanLimits = {
+  titleLength: 120,
+  markdownLength: 12_000,
+} as const;
+
+/** An App's plan in Markdown, as the person reads it whole. */
+const planMarkdownSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(chatAppPlanLimits.markdownLength);
+
+/** Whether a plan of `parts` makes an App. */
+const makesApp = (parts: readonly ChatPlanPart[]): boolean =>
+  parts.some(({ kind }) => kind === "app");
+
+/**
+ * A plan, as a chat keeps it (`proposePlan`): one or two parts, at most
+ * one of each kind, who gets it, in the person's words, and, for one that
+ * makes an App, the whole plan in Markdown, which the person reviews full
+ * size. Build it makes the parts, never what the Markdown says.
+ */
+export const chatPlanSchema = z
+  .strictObject({
+    parts: z
+      .array(planPartSchema)
+      .min(1)
+      .max(chatPlanKinds.length)
+      .refine(
+        (parts) => new Set(parts.map(({ kind }) => kind)).size === parts.length,
+        { message: "A plan makes at most one App and one workflow" }
+      ),
+    who: askLine(chatMakeLimits.whoLength),
+    // An App's plan may lack it only because transcripts from before plans had it are never rewritten.
+    markdown: planMarkdownSchema.optional(),
+  })
+  .refine(({ parts, markdown }) => markdown === undefined || makesApp(parts), {
+    message: "A plan of a workflow alone has no `markdown`",
+    path: ["markdown"],
+  });
 export type ChatPlan = z.infer<typeof chatPlanSchema>;
+
+/** A plan as `proposePlan` takes it now: one that makes an App has its `markdown`. */
+export const chatProposedPlanSchema = chatPlanSchema.refine(
+  ({ parts, markdown }) => markdown !== undefined || !makesApp(parts),
+  {
+    message: "A plan with an App has the whole plan in `markdown`",
+    path: ["markdown"],
+  }
+);
 
 /** A plan the agent proposed: data, never commands, made only on Build it. */
 export interface ChatPlanned extends ChatPlan {
   /** The call that proposed it: what Build it names (`ChatBuild.plan`). */
   callId: string;
 }
-
-/**
- * How long a plan of a change to an App may be (`writeAppPlan`): a short
- * title, and Markdown the person reads whole before they approve it.
- */
-export const chatAppPlanLimits = {
-  titleLength: 120,
-  markdownLength: 12_000,
-} as const;
 
 /**
  * A plan of a change to an App, as the agent writes it in Plan mode
@@ -1218,7 +1248,7 @@ export const chatAppPlanLimits = {
  */
 export const chatAppPlanSchema = z.strictObject({
   title: z.string().trim().min(1).max(chatAppPlanLimits.titleLength),
-  markdown: z.string().trim().min(1).max(chatAppPlanLimits.markdownLength),
+  markdown: planMarkdownSchema,
 });
 export type ChatAppPlan = z.infer<typeof chatAppPlanSchema>;
 
