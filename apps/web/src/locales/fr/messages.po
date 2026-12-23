@@ -32620,6 +32620,10 @@ msgstr "Votre modèle de devis, peut-être ?"
 msgid "Your reaction wasn't saved. Try again."
 msgstr "Votre réaction n’a pas été enregistrée. Réessayez."
 
+#: src/chat/reactions.tsx
+msgid "Your reaction, {name}"
+msgstr "Votre réaction, {name}"
+
 #: src/home/home-reply-editor.tsx
 msgid "Your reply"
 msgstr "Votre réponse"

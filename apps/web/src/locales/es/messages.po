@@ -32620,6 +32620,10 @@ msgstr "¿Tu plantilla de presupuesto, quizá?"
 msgid "Your reaction wasn't saved. Try again."
 msgstr "Tu reacción no se guardó. Inténtalo de nuevo."
 
+#: src/chat/reactions.tsx
+msgid "Your reaction, {name}"
+msgstr "Tu reacción, {name}"
+
 #: src/home/home-reply-editor.tsx
 msgid "Your reply"
 msgstr "Tu respuesta"

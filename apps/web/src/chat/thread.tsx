@@ -1447,6 +1447,8 @@ interface AnswerContext extends StepContext {
   onContinue: (() => void) | undefined;
   /** The box shows how hard the model thinks, to choose a lower level. */
   thinkingControl: boolean;
+  /** The chat has ended: a reaction to its answers only shows. */
+  readOnly: boolean | undefined;
   /** Its thinking as a small picture, where it showed one. */
   card: ReactNode;
   build: ThreadBuild | undefined;
@@ -1914,6 +1916,7 @@ const AnswerFoot = ({
   copyText,
   retry,
   live,
+  readOnly,
   reaction: { answer, value, react },
   children,
 }: {
@@ -1922,6 +1925,8 @@ const AnswerFoot = ({
   retry: (() => void) | undefined;
   /** Whether it is still written: none of it can be pressed yet. */
   live: boolean;
+  /** Whether the person's reaction only shows. */
+  readOnly: boolean;
   /** The person's own, picked among the actions. */
   reaction: ReturnType<typeof useReaction>;
   /** What stands beside its actions: the web pages it stands on. */
@@ -1933,13 +1938,15 @@ const AnswerFoot = ({
     <div {...stylex.props(styles.foot)}>
       <MessageActions aria-label={t`Answer actions`}>
         <CopyButton aria-label={t`Copy the answer`} value={copyText} />
-        <ReactionPicker
-          onPick={(reaction) => {
-            void react(reaction);
-          }}
-          ref={picker}
-          value={value}
-        />
+        {readOnly ? null : (
+          <ReactionPicker
+            onPick={(reaction) => {
+              void react(reaction);
+            }}
+            ref={picker}
+            value={value}
+          />
+        )}
         {retry === undefined ? null : (
           <MessageAction aria-label={t`Ask again`} onClick={retry}>
             <Icon icon={RefreshCwIcon} />
@@ -1951,10 +1958,14 @@ const AnswerFoot = ({
       {live ? null : (
         <OwnReaction
           key={answer}
-          onRemove={() => {
-            picker.current?.focus();
-            void react(null);
-          }}
+          onRemove={
+            readOnly
+              ? undefined
+              : () => {
+                  picker.current?.focus();
+                  void react(null);
+                }
+          }
           value={value}
         />
       )}
@@ -2095,6 +2106,7 @@ const AnswerRow = ({
             status === "error" ? "" : withAddresses(copyText, found.ids)
           }
           live={turn.live}
+          readOnly={context.readOnly === true}
           reaction={reaction}
           retry={retry}
         >
@@ -2538,6 +2550,7 @@ export const ChatThread = ({
   onContinue,
   cutOffWhy,
   thinkingControl = false,
+  readOnly,
   compact = false,
   build,
   appPlan,
@@ -2596,6 +2609,8 @@ export const ChatThread = ({
    * answer that thought then says to choose a lower level there.
    */
   thinkingControl?: boolean;
+  /** Whether the chat has ended, and only shows: core takes no reaction in it. */
+  readOnly?: boolean;
   /** In the chat dock: across its width; full screen, a column in the middle. */
   compact?: boolean;
   /**
@@ -2726,6 +2741,7 @@ export const ChatThread = ({
           : undefined,
       onContinue: answersLastHere && lastFailed ? onContinue : undefined,
       thinkingControl,
+      readOnly,
       card: cardOf(turn),
       build,
       built,

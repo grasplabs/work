@@ -32620,6 +32620,10 @@ msgstr "Your quote template, perhaps?"
 msgid "Your reaction wasn't saved. Try again."
 msgstr "Your reaction wasn't saved. Try again."
 
+#: src/chat/reactions.tsx
+msgid "Your reaction, {name}"
+msgstr "Your reaction, {name}"
+
 #: src/home/home-reply-editor.tsx
 msgid "Your reply"
 msgstr "Your reply"

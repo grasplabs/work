@@ -920,14 +920,41 @@ describe("what Grasp's chat is about", () => {
 
   it("shows a saved setup as read-only history with an inert subject", async () => {
     setActiveChat(setup, "chat");
-    await opened("/reading/ledger");
-    expect(document.body.textContent).toContain(
+    const kept = firstOf(setup);
+    await opened("/reading/ledger", {
+      following: async () =>
+        await Promise.resolve({
+          ...kept,
+          messages: [
+            ...kept.messages,
+            {
+              id: 2,
+              role: "assistant",
+              text: "Scout is ready.",
+              rating: { value: "❤️" },
+              code: [],
+              tools: [],
+              end: "done",
+              at: "2026-11-01T08:00:05.000Z",
+            },
+          ],
+        }),
+    });
+    // Core takes no reaction in it: the one given before only shows.
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("❤️Your reaction, Love");
+    });
+    expect(
+      document.querySelector(
+        '[aria-label="React"], [aria-label^="Remove your reaction"]'
+      )
+    ).toBeNull();
+    const footer = document.querySelector('[data-slot="chat-footer"]');
+    expect(footer?.textContent).toContain(
       "This setup has ended. Open a new chat."
     );
-    expect(document.body.textContent).toContain("Scout");
-    expect(
-      document.querySelector('[data-slot="chat-footer"] [contenteditable]')
-    ).toBeNull();
+    expect(footer?.textContent).toContain("Scout");
+    expect(footer?.querySelector("[contenteditable]")).toBeNull();
   });
 
   it("keeps the label the person took away gone as the dock turns to the App's chat and back, and as they look at it live", async () => {

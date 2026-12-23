@@ -9,6 +9,7 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@grasp-os/ui/components/message-scroller";
+import { Text } from "@grasp-os/ui/components/text";
 import { Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
 import { focusRing, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
@@ -160,6 +161,8 @@ const styles = stylex.create({
   footerInColumn: {
     paddingInline: { default: space["4"], [PHONE]: space["3"] },
   },
+  // The label of what an ended setup was about keeps its own width.
+  ended: { alignItems: "flex-start" },
   // The box as wide as the foot it stands in, as #2503's: full screen and
   // on a chat's page, its column's width, never the box's own most.
   box: { maxWidth: "none" },
@@ -624,7 +627,7 @@ export const ChatConversation = ({
           void askAgain(chatId, lastQuestion);
         };
   const actions = ended
-    ? { onRetry: undefined }
+    ? { onRetry: undefined, readOnly: true }
     : {
         onRetry: retry === undefined ? undefined : whileAsked(view, retry),
         onContinue: continuesNow(view, pending)
@@ -747,11 +750,6 @@ export const boxOf = (
 ): HTMLElement | null | undefined =>
   body?.querySelector<HTMLElement>('[role="textbox"]');
 
-/**
- * The box to ask in, or the agent's questions in its place; dictating only
- * while the chat is seen (`listening`); `inColumn` in the chat's column
- * (`chatColumn`), as wide as its thread's words.
- */
 interface FooterProps {
   chat: GlobalChat;
   docked?: boolean;
@@ -875,14 +873,30 @@ const ActiveFooter = ({
   );
 };
 
+/**
+ * The box to ask in, or the agent's questions in its place; dictating only
+ * while the chat is seen (`listening`); `inColumn` in the chat's column
+ * (`chatColumn`), as wide as its thread's words. A setup that has ended
+ * says so instead.
+ */
 export const ChatFooter = (props: FooterProps) => {
-  const { chat } = props;
+  const { chat, inColumn = false } = props;
   const scope = useChatScope(chat);
   if (scope.bound?.kind === "agent") {
     return (
-      <div {...stylex.props(styles.footer)}>
+      <div
+        data-slot="chat-footer"
+        data-in-column={inColumn ? "" : undefined}
+        {...stylex.props(
+          styles.footer,
+          inColumn && styles.footerInColumn,
+          styles.ended
+        )}
+      >
         <BoundBadge bound={scope.bound} chatId={chat.chatId} />
-        <Trans>This setup has ended. Open a new chat.</Trans>
+        <Text size="sm">
+          <Trans>This setup has ended. Open a new chat.</Trans>
+        </Text>
       </div>
     );
   }

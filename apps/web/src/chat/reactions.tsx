@@ -8,6 +8,7 @@ import {
 } from "@grasp-os/ui/components/popover";
 import { toast } from "@grasp-os/ui/components/toast";
 import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
   duration,
   media,
@@ -86,6 +87,15 @@ const styles = stylex.create({
     transitionTimingFunction: duration.ease,
   },
   gone: { opacity: 0, transform: "scale(0.6)" },
+  // Where it only shows: as large as its button, with nothing to press.
+  kept: {
+    position: "relative",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: size.controlSm,
+    height: size.controlSm,
+  },
 });
 
 /** An emoji, centred as it is painted; its button carries the name. */
@@ -303,13 +313,16 @@ export const ReactionPicker = ({
   );
 };
 
-/** The person's own reaction, beside an answer's actions: a press takes it back. */
+/**
+ * The person's own reaction, beside an answer's actions: a press takes it
+ * back, or it only shows, where nothing can (no `onRemove`).
+ */
 export const OwnReaction = ({
   value,
   onRemove,
 }: {
   value: string | undefined;
-  onRemove: () => void;
+  onRemove: (() => void) | undefined;
 }) => {
   const { t } = useLingui();
   const names = useReactionNames();
@@ -334,14 +347,23 @@ export const OwnReaction = ({
       }}
       {...stylex.props(styles.own, value === undefined && styles.gone)}
     >
-      <Button
-        aria-label={t`Remove your reaction, ${name}`}
-        onClick={onRemove}
-        size="icon-sm"
-        variant="outline"
-      >
-        <Glyph emoji={shown} small />
-      </Button>
+      {onRemove === undefined ? (
+        <span {...stylex.props(styles.kept)}>
+          <Glyph emoji={shown} small />
+          <span {...stylex.props(visuallyHidden)}>
+            {t`Your reaction, ${name}`}
+          </span>
+        </span>
+      ) : (
+        <Button
+          aria-label={t`Remove your reaction, ${name}`}
+          onClick={onRemove}
+          size="icon-sm"
+          variant="outline"
+        >
+          <Glyph emoji={shown} small />
+        </Button>
+      )}
     </span>
   );
 };

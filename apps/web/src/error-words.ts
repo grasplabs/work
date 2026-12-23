@@ -51,7 +51,6 @@ const chatFileMax = chatFileMaxBytes / 1024 / 1024;
 /** The largest picture a chat takes, in MB, and in pixels on a side. */
 const pictureMax = chatPictureMaxBytes / 1024 / 1024;
 const picturePixels = chatPictureMaxPixels;
-/** The most agents of their own one person keeps. */
 /** The most files one message carries, and one chat keeps. */
 const filesPerMessage = chatFilesPerQuestionMax;
 const filesPerChat = chatFilesMax;

@@ -32620,6 +32620,10 @@ msgstr "Vielleicht Ihre Angebotsvorlage?"
 msgid "Your reaction wasn't saved. Try again."
 msgstr "Ihre Reaktion wurde nicht gespeichert. Versuchen Sie es erneut."
 
+#: src/chat/reactions.tsx
+msgid "Your reaction, {name}"
+msgstr "Deine Reaktion, {name}"
+
 #: src/home/home-reply-editor.tsx
 msgid "Your reply"
 msgstr "Ihre Antwort"
