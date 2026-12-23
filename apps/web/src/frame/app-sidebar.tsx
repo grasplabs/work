@@ -32,7 +32,6 @@ import { countOpenHomeItems, openWaitingItems } from "../home/home-items.ts";
 import { useWaitingFeed } from "../inbox/sidebar-inbox.tsx";
 import { groupedSectionsFor } from "../settings/sections.ts";
 import { workflowsWaitingIn } from "../workflows/nav-item.tsx";
-import { useWorkflowSection } from "../workflows/workflow-section.tsx";
 import { useKept } from "./frame-read.ts";
 import { HomeMark } from "./home-mark.tsx";
 import { PersonMenu } from "./person-menu.tsx";
@@ -46,7 +45,7 @@ import type { Outside } from "./way-out.tsx";
 // grasp/frame/grasp-sidebar.tsx): Home and Chat first, then the
 // Workspace sections and the person's recent chats; while a page of an
 // area with a navigation of its own is open (Settings, the Brain,
-// Integrations, one workflow), that area's level in their place; the
+// Integrations), that area's level in their place; the
 // person at the foot. An App keeps the main list: its workspace's views
 // stand in its own bar (apps/studio-views.tsx).
 
@@ -256,9 +255,7 @@ export const AppSidebar = ({
   const settingsSection = useSettingsSection(core, identity, outside);
   const brainSection = useBrainSection(identity, outside);
   const integrationsSection = useIntegrationsSection(outside);
-  const workflowSection = useWorkflowSection();
-  const section =
-    settingsSection ?? brainSection ?? workflowSection ?? integrationsSection;
+  const section = settingsSection ?? brainSection ?? integrationsSection;
   // On a phone the sidebar is a sheet over the page, and a full-screen chat
   // covers the page too: going anywhere from it closes both so the destination
   // page is in view.

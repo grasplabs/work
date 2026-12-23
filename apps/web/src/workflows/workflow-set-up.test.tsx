@@ -42,6 +42,7 @@ import { ChatPanel } from "../chat/chat-panel.tsx";
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import { Route } from "../routes/_shell.workflows.$workflow.tsx";
 import { wordsOf } from "../test-words.ts";
+import { loadExpressionParser } from "./workflow-edit.ts";
 
 // A new workflow Build it made, on its own page, while Grasp's agent builds
 // it in the chat docked beside it, as a new App's workspace shows it
@@ -299,20 +300,58 @@ const opened = async ({
   watch,
   shared = () => sharedAt(0),
   definition = () => definitionAt(0, false),
+  live = null,
+  edit,
 }: {
   role?: WorkflowResource["role"];
   watch: Watch;
   shared?: () => DraftRead;
   definition?: () => WorkflowDraft;
+  /** Its live version, shared with a team; null before the first. */
+  live?: number | null;
+  /** Core's save of its draft; refused unless given. */
+  edit?: (id: string, input: { source: string }) => Promise<WorkflowDraft>;
 }): Promise<void> => {
+  let title: string | null = null;
   const known = {
     workflowResources: {
-      get: async () => await Promise.resolve(resourceAs(role)),
+      get: async () =>
+        await Promise.resolve({
+          ...resourceAs(role),
+          currentVersion: live,
+          title,
+        }),
+      setTitle: async (_id: string, next: string) => {
+        title = next;
+        return await Promise.resolve({
+          ...resourceAs(role),
+          currentVersion: live,
+          title,
+        });
+      },
       draft: async () =>
         role === "builder"
           ? await Promise.resolve(definition())
           : await refused(),
       published: async () => await Promise.resolve(null),
+      edit,
+      members: {
+        list: async () =>
+          await Promise.resolve(
+            live === null
+              ? []
+              : [
+                  {
+                    type: "team",
+                    id: "finance",
+                    name: "Finance",
+                    role: "user",
+                    addedBy: "user-1",
+                    addedAt: "2026-10-20T08:00:00.000Z",
+                  },
+                ]
+          ),
+      },
     },
     drafts: {
       get: async () =>
@@ -427,6 +466,21 @@ const overCanvas = () => {
   };
 };
 
+const views = () =>
+  [...document.querySelectorAll('[data-slot="app-shell-header"] [aria-label]')]
+    .map((button) => button.getAttribute("aria-label"))
+    .filter((label) => ["Flow", "Runs", "Settings"].includes(label ?? ""));
+
+/** The workflow's name in the bar over the page, and whether it says Draft. */
+const inBar = () => ({
+  name: document.querySelector('[data-slot="title-edit"]')?.textContent,
+  draft: says("Draft"),
+});
+
+/** Whether the page says it has changes only its builders see. */
+const saysChanges = () =>
+  document.querySelector('section[aria-label="Unpublished changes"]') !== null;
+
 const settingUp = { settingUp: true, badge: true, canvas: false, empty: false };
 const drawn = { settingUp: false, badge: false, canvas: true, empty: false };
 /** Shown as it is: its empty canvas, which asks for the steps in the chat. */
@@ -525,7 +579,7 @@ describe("a new workflow's page while Grasp builds it", () => {
     }
   );
 
-  it("gives its builders the way back over its canvas only while the sidebar, which has it, is folded away", async () => {
+  it("keeps the workflow views in the studio bar when a builder folds the navigation", async () => {
     const { watch } = watchSending(
       afterwards({ messages: [answer("done")], worked: wrote(1) })
     );
@@ -534,7 +588,7 @@ describe("a new workflow's page while Grasp builds it", () => {
       shared: () => sharedAt(1),
       definition: () => definitionAt(1, true),
     });
-    const beside = overCanvas();
+    const beside = views();
     await acted(async () => {
       document.dispatchEvent(
         new KeyboardEvent("keydown", { key: "b", ctrlKey: true, bubbles: true })
@@ -545,16 +599,135 @@ describe("a new workflow's page while Grasp builds it", () => {
 
     expect({
       beside,
-      folded: overCanvas(),
+      folded: views(),
       sidebar: sidebarButton() !== undefined,
     }).toStrictEqual({
-      beside: { back: [], named: null, menu: true },
-      folded: {
-        back: ["Back to Workflows /workflows"],
-        named: "Invoices",
-        menu: true,
-      },
+      beside: ["Flow", "Runs", "Settings"],
+      folded: ["Flow", "Runs", "Settings"],
       sidebar: true,
+    });
+  });
+
+  it("is a draft in its bar until it is published, and is renamed there", async () => {
+    const { watch } = watchSending(
+      afterwards({ messages: [answer("done")], worked: wrote(1) })
+    );
+    await opened({
+      watch,
+      shared: () => sharedAt(1),
+      definition: () => definitionAt(1, true),
+    });
+    const before = inBar();
+    await acted(async () => {
+      document
+        .querySelector('[data-slot="title-edit"]')
+        ?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      await Promise.resolve();
+    });
+    const field = document.querySelector<HTMLInputElement>(
+      '[data-slot="title-field"]'
+    );
+    await acted(async () => {
+      if (field !== null) {
+        Reflect.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value"
+        )?.set?.call(field, "Supplier invoices");
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      await Promise.resolve();
+    });
+    await acted(async () => {
+      field?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+      );
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({ before, after: inBar() }).toStrictEqual({
+      before: { name: "Invoices", draft: true },
+      after: { name: "Supplier invoices", draft: true },
+    });
+  });
+
+  it("says a live workflow has changes from the first one saved on its canvas, though the watch tells of none, reading each draft no more than once for it", async () => {
+    await loadExpressionParser();
+    const { watch } = watchSending(update());
+    let revision = 0;
+    let { source } = definitionAt(1, true);
+    // How often core was asked for each: the draft shared, and its steps.
+    const reads = { shared: 0, steps: 0 };
+    await opened({
+      watch,
+      live: 1,
+      shared: () => {
+        reads.shared += 1;
+        return { ...sharedAt(revision), base: 1 };
+      },
+      definition: () => {
+        reads.steps += 1;
+        return { ...definitionAt(revision, true), source };
+      },
+      // Core tells the page's watch of nothing: `drafts.watch` is refused.
+      edit: async (_id, input) => {
+        revision += 1;
+        ({ source } = input);
+        return await Promise.resolve({
+          ...definitionAt(revision, true),
+          source,
+        });
+      },
+    });
+    const before = { changes: saysChanges(), ...reads };
+    await acted(async () => {
+      document
+        .querySelector<HTMLButtonElement>(
+          "li [data-slot='workflow-canvas-step']"
+        )
+        ?.click();
+      await Promise.resolve();
+    });
+    await settled();
+    await acted(async () => {
+      document
+        .querySelector<HTMLElement>("[aria-label='Step'] h2 button")
+        ?.click();
+      await Promise.resolve();
+    });
+    const title = document.querySelector<HTMLInputElement>(
+      "input[aria-label='Title']"
+    );
+    await acted(async () => {
+      if (title !== null) {
+        Reflect.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value"
+        )?.set?.call(title, "Wait a minute");
+        title.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      await Promise.resolve();
+    });
+    await acted(async () => {
+      title?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+      );
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      before: before.changes,
+      saved: revision,
+      after: saysChanges(),
+      sharedReads: reads.shared - before.shared,
+      stepReads: reads.steps - before.steps,
+    }).toStrictEqual({
+      before: false,
+      saved: 1,
+      after: true,
+      sharedReads: 1,
+      stepReads: 0,
     });
   });
 

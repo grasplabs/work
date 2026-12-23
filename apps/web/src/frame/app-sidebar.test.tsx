@@ -689,10 +689,9 @@ describe("the sidebar's rows", () => {
     });
   });
 
-  it("give a workflow's builder its own level, one row current on its canvas, Runs counted and Settings current with any of its dialogs open, and whoever only uses it the main list", async () => {
+  it("keeps Workflows current across a builder’s studio views and a reader’s canvas", async () => {
     const { go } = await sidebarOn("/workflows/built");
     await untilShown('[data-page="A workflow"]');
-    const level = named('nav[aria-label="Invoice approval\'s page"] a');
     const canvas = currentRows();
     await act(async () => {
       await go("/workflows/built", { view: "runs" });
@@ -707,16 +706,14 @@ describe("the sidebar's rows", () => {
     });
 
     expect({
-      level,
       canvas,
       runs,
       triggers,
       used: currentRows(),
     }).toStrictEqual({
-      level: ["Runs3 runs", "Settings"],
-      canvas: ["Invoice approval"],
-      runs: ["Runs3 runs"],
-      triggers: ["Settings"],
+      canvas: ["Workflows"],
+      runs: ["Workflows"],
+      triggers: ["Workflows"],
       used: ["Workflows"],
     });
   });

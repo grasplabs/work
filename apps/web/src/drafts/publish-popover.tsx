@@ -94,6 +94,15 @@ import {
 } from "../apps/workspace-search.ts";
 import { formatList } from "../format.ts";
 import { notLoadedText } from "../load-from-core.tsx";
+import {
+  PublishAnswers,
+  PublishFacts,
+  PublishNotes,
+  PublishStarts,
+  useUnfilled,
+  waitsForApproval,
+} from "../workflows/publish-facts.tsx";
+import type { PublishedWorkflow } from "../workflows/publish-facts.tsx";
 import type { Publishable, Review } from "./publish-review.ts";
 import type { Shared } from "./share-dialog.tsx";
 import { memberNames, membersKnown } from "./sharing.tsx";
@@ -197,15 +206,22 @@ const changesData = (changes: AppReview, i18n: I18n): boolean =>
   (changes.plan === null ? 0 : planLines(changes.plan, i18n).length) > 0 ||
   (changes.migrations?.length ?? 0) > 0;
 
-/** What stops the changes being published, the first few, and the way to fix it with Grasp. */
+/** What stops the changes being published, the first few, and the way to fix it: by hand where a field is empty, else with Grasp. */
 const Problems = ({
   problems,
+  workflow,
   onFix,
 }: {
   problems: readonly DraftProblem[];
+  workflow: PublishedWorkflow | undefined;
   onFix: () => void;
 }) => {
   const { t } = useLingui();
+  // The fields a workflow's steps still need, said by their names.
+  const unfilled = useUnfilled(workflow?.draft);
+  const wordsOf = ({ at }: DraftProblem): string | undefined =>
+    at === null ? undefined : unfilled.get(at);
+  const fills = problems.some((problem) => wordsOf(problem) !== undefined);
   const shown = problems.slice(0, 3);
   const count = problems.length;
   const more = count - shown.length;
@@ -219,21 +235,25 @@ const Problems = ({
       </AlertTitle>
       <AlertDescription>
         <ul aria-label={t`Problems`} {...stylex.props(styles.problems)}>
-          {shown.map(({ at, line, message }, index) => (
-            // A problem has no ID, and the same message may come twice.
-            <li key={index} {...stylex.props(styles.problem)}>
-              {at === null ? null : (
-                <Text as="span" color="muted" size="xs">
-                  <span {...stylex.props(styles.where)}>
-                    {line === null ? at : `${at}:${line}`}
-                  </span>
+          {shown.map((problem, index) => {
+            const { at, line, message } = problem;
+            const words = wordsOf(problem);
+            return (
+              // A problem has no ID, and the same message may come twice.
+              <li key={index} {...stylex.props(styles.problem)}>
+                {at === null || words !== undefined ? null : (
+                  <Text as="span" color="muted" size="xs">
+                    <span {...stylex.props(styles.where)}>
+                      {line === null ? at : `${at}:${line}`}
+                    </span>
+                  </Text>
+                )}
+                <Text as="span" size="xs">
+                  {words ?? message}
                 </Text>
-              )}
-              <Text as="span" size="xs">
-                {message}
-              </Text>
-            </li>
-          ))}
+              </li>
+            );
+          })}
           {more > 0 ? (
             <li>
               <Text as="span" color="muted" size="xs">
@@ -244,6 +264,11 @@ const Problems = ({
         </ul>
       </AlertDescription>
       <AlertAction>
+        {fills ? (
+          <Button onClick={workflow?.onFill} size="xs">
+            {t`Fill in the steps`}
+          </Button>
+        ) : null}
         <Button onClick={onFix} size="xs" variant="outline">
           <Icon icon={SparklesIcon} />
           {t`Fix with Grasp`}
@@ -325,15 +350,17 @@ const AppNotes = ({ changes }: { changes: AppReview }) => {
 /** What applies to the changes being published: an App's notes, and what stops them. */
 const ChangesNotes = ({
   review,
+  workflow,
   onFix,
 }: {
   review: Review;
+  workflow: PublishedWorkflow | undefined;
   onFix: () => void;
 }) => (
   <>
     {review.app === null ? null : <AppNotes changes={review.app} />}
     {review.passed || review.problems.length === 0 ? null : (
-      <Problems onFix={onFix} problems={review.problems} />
+      <Problems onFix={onFix} problems={review.problems} workflow={workflow} />
     )}
   </>
 );
@@ -666,6 +693,8 @@ interface PublishProps {
   /** Whom it is shared with, as the page read it. */
   members: MembersRead;
   publishable: Publishable;
+  /** The workflow, for what it says of one; none for an App. */
+  workflow: PublishedWorkflow | undefined;
   running: boolean;
   /** Whether a version is published as it is, with no changes to check (`versionToPublish`). */
   asIs: boolean;
@@ -686,10 +715,12 @@ interface PublishProps {
 
 /** What it says under where it stands, the same in either. */
 const PublishRows = ({
+  live,
   sheet,
   app,
   members,
   publishable,
+  workflow,
   running,
   asIs,
   draftRead,
@@ -703,6 +734,7 @@ const PublishRows = ({
   | "app"
   | "members"
   | "publishable"
+  | "workflow"
   | "running"
   | "asIs"
   | "draftRead"
@@ -710,17 +742,24 @@ const PublishRows = ({
   | "onReadAgain"
   | "onShare"
   | "onFix"
->) => {
+> & { live: number | null }) => {
   const { t, i18n } = useLingui();
-  const { read, review, unfinished, unsaved, again } = publishable;
+  const { changing, read, review, unfinished, unsaved, again } = publishable;
   const unread = typeof draftRead === "object" ? draftRead : undefined;
   return (
     <div {...stylex.props(styles.stack)}>
+      {changing && workflow !== undefined ? (
+        <>
+          <PublishAnswers workflow={workflow} />
+          <PublishStarts workflow={workflow} />
+        </>
+      ) : null}
       <Card padding="none" variant="outline">
         <ItemGroup separated>
           {app === undefined ? null : (
             <AddressRow link={app.link} onLink={onLink} />
           )}
+          {workflow === undefined ? null : <PublishFacts workflow={workflow} />}
           <AccessRow members={members} onRead={onReadAgain} onShare={onShare} />
         </ItemGroup>
       </Card>
@@ -745,8 +784,11 @@ const PublishRows = ({
         <CheckAgain onAgain={again}>{read.text}</CheckAgain>
       ) : null}
       {review === undefined ? null : (
-        <ChangesNotes onFix={onFix} review={review} />
+        <ChangesNotes onFix={onFix} review={review} workflow={workflow} />
       )}
+      {changing && workflow !== undefined ? (
+        <PublishNotes live={live} workflow={workflow} />
+      ) : null}
       {unfinished ? (
         <CheckAgain onAgain={again}>
           {t`Grasp couldn't finish checking your changes. Try again in a moment.`}
@@ -770,6 +812,7 @@ export const PublishPopover = ({
   app,
   members,
   publishable,
+  workflow,
   running,
   asIs,
   draftRead,
@@ -801,7 +844,25 @@ export const PublishPopover = ({
       </Heading>
     </>
   );
-  const means = says;
+  // First, not only among the notes below, which a small phone cuts off.
+  const means = (
+    <>
+      {says}
+      {changing &&
+      workflow !== undefined &&
+      waitsForApproval(live, workflow.draft) ? (
+        <Text
+          as="span"
+          color="default"
+          size={sheet ? "default" : "xs"}
+          style={styles.waits}
+          weight="medium"
+        >
+          {t`What you publish needs admin approval before it can run.`}
+        </Text>
+      ) : null}
+    </>
+  );
   const failed =
     failure === undefined ? null : (
       <Alert style={styles.failure} variant="destructive">
@@ -824,6 +885,7 @@ export const PublishPopover = ({
       app={app}
       members={members}
       publishable={publishable}
+      workflow={workflow}
       running={running}
       asIs={asIs}
       draftRead={draftRead}
@@ -831,6 +893,7 @@ export const PublishPopover = ({
       onReadAgain={onReadAgain}
       onShare={onShare}
       onFix={onFix}
+      live={live}
     />
   );
   // Focus starts on the panel: no control in it is the obvious first.

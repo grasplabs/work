@@ -1,29 +1,43 @@
 import { isRecord } from "@grasp-os/shared/json";
-import { Button } from "@grasp-os/ui/components/button";
+import { Field, FieldError } from "@grasp-os/ui/components/field";
 import { Input } from "@grasp-os/ui/components/input";
 import {
   NativeSelect,
   NativeSelectOption,
 } from "@grasp-os/ui/components/native-select";
+import { TagsInput } from "@grasp-os/ui/components/tags-input";
 import { Text } from "@grasp-os/ui/components/text";
-import { Icon, PlusIcon, XIcon } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import type { KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { ComponentProps, KeyboardEvent } from "react";
 
+import { useFocusLanding } from "../focus-landing.ts";
+import { humanized } from "./canvas/step-words.ts";
+import { AddButton, RemoveButton } from "./field-parts.tsx";
 import { keyFor } from "./readable-data.ts";
 
 // What an Ask AI step answers in, for its builders: its `returns`, an
 // object of named fields, a row each to rename, to give a kind (Text,
-// Number, Yes or no, a List of text) and to remove, and a row more to
-// add. Written as the format's compact descriptor (`{ "kind": "object",
+// Number, Yes or no, One of a set with its choices, a List of text) and
+// to remove, and a row more to add. Written as the format's compact descriptor (`{ "kind": "object",
 // "fields": { … } }`, @grasp-os/runtime's value-compact.ts): a kind picked
 // anew is that kind's plainest descriptor, keeping only whether the field
-// may be left out or empty; a field of another kind (a date, one of a
-// set) keeps its own until another is picked. While its rows are typed
+// may be left out or empty; a field of another kind (a date, a
+// file) keeps its own until another is picked. While its rows are typed
 // they are kept as a list, so two of one name, or one with none, read as
 // what they are rather than as one field.
+//
+// What a run starts with (`args`) is edited the same way, with more kinds
+// (`startKinds`): a person, a date and time, a file, and a list whose items
+// hold details of their own, each a row under it. A date and time is a
+// `timestamp`, which a wait can last until. A person is never left out: who
+// decides is picked from those a run always has.
+//
+// A name shows in words ("nextStep" as "Next step"), as everything that reads
+// the field names it, and is only written anew once it is typed over. Two
+// that read alike show as they are written, so they can be told apart.
 
 const styles = stylex.create({
   stack: { display: "flex", flexDirection: "column", gap: space["2"] },
@@ -37,9 +51,31 @@ const styles = stylex.create({
   },
   row: {
     display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr) 8rem auto",
+    // Alike, so a name keeps its room on a phone and in a list's details.
+    gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr) auto",
     alignItems: "center",
     gap: space["2"],
+  },
+  choices: { gridColumn: "1 / -1" },
+  // What each item of a list holds, set in under the list's name.
+  details: {
+    gridColumn: "1 / -1",
+    minWidth: 0,
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+    paddingInlineStart: space["3"],
+    borderInlineStartWidth: size.hairline,
+    borderInlineStartStyle: "solid",
+    borderInlineStartColor: colors.border,
+  },
+  // Why a row can't be saved, right under it.
+  why: {
+    gridColumn: "1 / -1",
+    color: colors.destructive,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    overflowWrap: "anywhere",
   },
 });
 
@@ -48,14 +84,53 @@ export interface OutputRow {
   key: string;
   name: string;
   type: unknown;
+  /** The details of each item, where it is a list of such: they stand for those `type` says. */
+  rows?: OutputRow[];
 }
 
-/** The kinds a row picks from, each by the descriptor's `kind` it writes. */
-const outputKinds = ["string", "number", "boolean", "array"] as const;
-type OutputKind = (typeof outputKinds)[number];
+/** The kinds an Ask AI step may answer in, each by the descriptor's `kind` it writes. */
+const answerKinds = ["string", "number", "boolean", "enum", "array"] as const;
+/** The kinds of what each item of a list holds. */
+const detailKinds = [
+  "string",
+  "number",
+  "boolean",
+  "enum",
+  "person",
+  "timestamp",
+] as const;
+/** The kinds of what a run starts with. */
+export const startKinds = [...detailKinds, "file", "array", "details"] as const;
+type OutputKind = (typeof startKinds)[number];
 
-const isOutputKind = (kind: string): kind is OutputKind =>
-  outputKinds.some((each) => each === kind);
+/** The kind a descriptor says, else any value. */
+const kindIn = (type: unknown): string =>
+  isRecord(type) && typeof type.kind === "string" ? type.kind : "json";
+
+/** The kind of `kinds` that `type` is; none where it is none of them. */
+const pickedKind = (
+  type: unknown,
+  kinds: readonly OutputKind[]
+): OutputKind | undefined => {
+  const kind =
+    isRecord(type) && type.kind === "array" && kindIn(type.item) === "object"
+      ? "details"
+      : undefined;
+  return (
+    kinds.find((each) => each === kind) ??
+    kinds.find((each) => each === kindIn(type))
+  );
+};
+
+/** `type` as the row named `name`, with a row for each detail of a list's items. */
+const rowOf = (key: string, name: string, type: unknown): OutputRow => {
+  const rows =
+    isRecord(type) && type.kind === "array"
+      ? // oxlint-disable-next-line no-use-before-define -- the two recurse
+        outputRowsOf(type.item)
+      : undefined;
+  return { key, name, type, ...(rows === undefined ? {} : { rows }) };
+};
 
 /** The rows of `returns`, where it is an object of named fields; none where it is any other value. */
 export const outputRowsOf = (returns: unknown): OutputRow[] | undefined => {
@@ -66,11 +141,9 @@ export const outputRowsOf = (returns: unknown): OutputRow[] | undefined => {
   ) {
     return undefined;
   }
-  return Object.entries(returns.fields).map(([name, type], index) => ({
-    key: `#${String(index)}`,
-    name,
-    type,
-  }));
+  return Object.entries(returns.fields).map(([name, type], index) =>
+    rowOf(`#${String(index)}`, name, type)
+  );
 };
 
 /** The rows as their field keeps them while they are typed. */
@@ -80,7 +153,9 @@ export const outputText = (rows: readonly OutputRow[]): string =>
 const isRow = (value: unknown): value is OutputRow =>
   isRecord(value) &&
   typeof value.key === "string" &&
-  typeof value.name === "string";
+  typeof value.name === "string" &&
+  (value.rows === undefined ||
+    (Array.isArray(value.rows) && value.rows.every((each) => isRow(each))));
 
 /** The rows `text` holds, or none where it doesn't hold rows. Outside the component, as `try` is. */
 export const outputRowsIn = (text: string): OutputRow[] | undefined => {
@@ -104,36 +179,101 @@ const unsafeNames: ReadonlySet<string> = new Set([
 /** The longest name a field may have (the runtime's `valueLimits.fieldNameLength`). */
 const longestName = 64;
 
-/** The fields `rows` make, by name, or why they don't: a row with no name, a name twice, or one no field may have. */
-export const fieldsOfRows = (
+/** The choices of a row that is one of a set. */
+const choicesOf = ({ type }: OutputRow): string[] =>
+  isRecord(type) && Array.isArray(type.values)
+    ? type.values.filter((each): each is string => typeof each === "string")
+    : [];
+
+/** Why a row can't be saved: no name, one no field may have, another row's, or a set with no choices. */
+export interface RowProblem {
+  readonly is: "unnamed" | "unfit" | "twice" | "unset";
+  readonly name: string;
+}
+
+/** What keeps each of `rows` from being saved, by its key: of two of one name, the later. */
+const rowProblems = (
   rows: readonly OutputRow[]
-):
-  | { fields: Record<string, unknown> }
-  | { unnamed: true }
-  | { twice: string }
-  | { unfit: string } => {
-  const fields: Record<string, unknown> = {};
+): ReadonlyMap<string, RowProblem> => {
+  const names = new Set<string>();
+  const problems = new Map<string, RowProblem>();
   for (const row of rows) {
     const name = row.name.trim();
+    let is: RowProblem["is"] | undefined;
     if (name === "") {
-      return { unnamed: true };
+      is = "unnamed";
+    } else if (unsafeNames.has(name) || name.length > longestName) {
+      is = "unfit";
+    } else if (names.has(name)) {
+      is = "twice";
+    } else if (kindIn(row.type) === "enum" && choicesOf(row).length === 0) {
+      is = "unset";
     }
-    if (unsafeNames.has(name) || name.length > longestName) {
-      return { unfit: name };
+    names.add(name);
+    if (is !== undefined) {
+      problems.set(row.key, { is, name });
     }
-    if (Object.hasOwn(fields, name)) {
-      return { twice: name };
-    }
-    fields[name] = row.type;
   }
-  return { fields };
+  return problems;
 };
 
-/** The kind a descriptor says, else any value. */
-const kindIn = (type: unknown): string =>
-  isRecord(type) && typeof type.kind === "string" ? type.kind : "json";
+/** The fields `rows` make, by name, or the first problem that keeps them from it. */
+export const fieldsOfRows = (
+  rows: readonly OutputRow[]
+): { fields: Record<string, unknown> } | { problem: RowProblem } => {
+  const [problem] = rowProblems(rows).values();
+  if (problem !== undefined) {
+    return { problem };
+  }
+  const fields: [string, unknown][] = [];
+  for (const { name, type, rows: details } of rows) {
+    if (details === undefined || !isRecord(type) || !isRecord(type.item)) {
+      fields.push([name.trim(), type]);
+      continue;
+    }
+    // What else the list and its items say of themselves stays.
+    const made = fieldsOfRows(details);
+    if ("problem" in made) {
+      return made;
+    }
+    fields.push([
+      name.trim(),
+      { ...type, item: { ...type.item, fields: made.fields } },
+    ]);
+  }
+  return { fields: Object.fromEntries(fields) };
+};
 
-/** `kind`'s plainest descriptor, as optional or nullable as `was`: a list is of text. */
+/** What is wrong with a row, and what to do, in one sentence: the same wherever rows are edited. */
+export const useRowWords = (): ((problem: RowProblem) => string) => {
+  const { t } = useLingui();
+  return ({ is, name }) => {
+    switch (is) {
+      case "unnamed": {
+        return t`Give each field a name.`;
+      }
+      case "unfit": {
+        return t`${name} can't name a field: choose another, of 64 characters at most.`;
+      }
+      case "twice": {
+        return t`Two fields are named ${name}: give each a name of its own.`;
+      }
+      case "unset": {
+        const field = humanized(name);
+        return t`Give ${field} at least one choice.`;
+      }
+      default: {
+        return is satisfies never;
+      }
+    }
+  };
+};
+
+/** What a field added anew is called, and takes. */
+const newName = "field";
+const newType = { kind: "string" };
+
+/** `kind`'s plainest descriptor, as optional or nullable as `was`: a list is of text, or of one detail to start from. */
 const descriptorFor = (
   kind: OutputKind,
   was: unknown
@@ -142,9 +282,31 @@ const descriptorFor = (
     ...(isRecord(was) && was.optional === true ? { optional: true } : {}),
     ...(isRecord(was) && was.nullable === true ? { nullable: true } : {}),
   };
-  return kind === "array"
-    ? { kind, item: { kind: "string" }, ...kept }
-    : { kind, ...kept };
+  switch (kind) {
+    case "array": {
+      return { kind, item: newType, ...kept };
+    }
+    case "details": {
+      const item = { kind: "object", fields: { [newName]: newType } };
+      return { kind: "array", item, ...kept };
+    }
+    case "enum": {
+      return { kind, values: [], ...kept };
+    }
+    case "person": {
+      return { kind };
+    }
+    case "string":
+    case "number":
+    case "boolean":
+    case "file":
+    case "timestamp": {
+      return { kind, ...kept };
+    }
+    default: {
+      return kind satisfies never;
+    }
+  }
 };
 
 /** A key no row of `rows` keeps. */
@@ -157,6 +319,12 @@ const nextKey = (rows: readonly OutputRow[]): string => {
   return `#${String(count)}`;
 };
 
+/** `name` as its field shows it: in words, unless another of `names` reads the same. */
+const nameWords = (name: string, names: readonly string[]): string =>
+  names.filter((each) => humanized(each) === humanized(name)).length > 1
+    ? name
+    : humanized(name);
+
 /** Enter in a name saves it, as a form of one field would. */
 const sendOnEnter = (onSave: () => void) => (event: KeyboardEvent) => {
   if (event.key === "Enter") {
@@ -166,68 +334,159 @@ const sendOnEnter = (onSave: () => void) => (event: KeyboardEvent) => {
 };
 
 /**
+ * A field's name, in words (`shown`) until it is typed over: as typed for as
+ * long as it is. Typed back to what it showed, it is the name it was. One
+ * just added (`fresh`) is there to be typed over.
+ */
+const FieldName = ({
+  name,
+  shown,
+  fresh,
+  onName,
+  onLeave,
+  ...rest
+}: Pick<
+  ComponentProps<typeof Input>,
+  "aria-describedby" | "aria-invalid" | "aria-label" | "readOnly"
+> & {
+  name: string;
+  shown: string;
+  fresh: boolean;
+  onName: (name: string) => void;
+  onLeave: () => void;
+}) => {
+  const [typing, setTyping] = useState<{
+    text: string;
+    name: string;
+    was: { name: string; shown: string };
+  }>();
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (fresh) {
+      input.current?.focus();
+      input.current?.select();
+    }
+  }, [fresh]);
+  // Another's name in its place shows, over what was typed.
+  const typed = typing?.name === name ? typing : undefined;
+  return (
+    <Input
+      {...rest}
+      onBlur={() => {
+        setTyping(undefined);
+        onLeave();
+      }}
+      onKeyDown={sendOnEnter(onLeave)}
+      onValueChange={(text: string) => {
+        const was = typed?.was ?? { name, shown };
+        const next = text === was.shown ? was.name : text;
+        setTyping({ text, name: next, was });
+        onName(next);
+      }}
+      ref={input}
+      value={typed?.text ?? shown}
+    />
+  );
+};
+
+/**
  * The fields an Ask AI step answers in, from `text` (its rows, as
  * `outputText` keeps them): a name typed is kept and saved as it is left
  * (`onLeave`) or on Enter; a kind picked, a field removed or added saves
- * at once (`onCommit`). `kindWords` names a kind no row picks from.
+ * at once (`onCommit`). `kindWords` names a kind no row picks from. Those of
+ * what a run starts with pick from `startKinds`, and a list's details stand
+ * under it, edited alike (`within`).
  */
 export const OutputFields = ({
   text,
+  kinds = answerKinds,
+  within = false,
   locked,
   kindWords,
+  empty,
+  flagged,
   onText,
   onLeave,
   onCommit,
 }: {
   text: string;
+  kinds?: readonly OutputKind[];
+  /** They are the details of a list's items. */
+  within?: boolean;
   locked: boolean;
   kindWords: (kind: string) => string;
+  empty?: string;
+  /** They couldn't be saved as they are: each row that keeps them from it is marked, and says why. */
+  flagged: boolean;
   onText: (text: string) => void;
   onLeave: () => void;
   onCommit: (text: string) => void;
 }) => {
   const { t } = useLingui();
+  const id = useId();
+  const wordsOf = useRowWords();
+  // The one just added, by its key.
+  const [added, setAdded] = useState<string>();
+  // With one taken out, focus stays among them: on what adds one.
+  const [removed, setRemoved] = useState<number>();
+  const adds = useRef<HTMLButtonElement>(null);
+  useFocusLanding(removed, () => adds.current);
   const rows = outputRowsIn(text) ?? [];
+  const names = rows.map((row) => row.name.trim());
+  const problems = flagged ? rowProblems(rows) : undefined;
   const words: Record<OutputKind, string> = {
     string: t({ message: "Text", context: "a kind of value" }),
     number: t({ message: "Number", context: "a kind of value" }),
     boolean: t({ message: "Yes or no", context: "a kind of value" }),
+    enum: t({ message: "One of a set", context: "a kind of value" }),
     array: t({ message: "List", context: "a kind of value" }),
+    person: t({ message: "Person", context: "a kind of value" }),
+    timestamp: t({ message: "Date and time", context: "a kind of value" }),
+    file: t({ message: "File", context: "a kind of value" }),
+    details: t({ message: "List of details", context: "a kind of value" }),
   };
   /** The rows with `key`'s changed by `change`. */
   const rowsWith = (
     key: string,
     change: (row: OutputRow) => OutputRow
   ): OutputRow[] => rows.map((row) => (row.key === key ? change(row) : row));
+  /** The rows with those of the details `key`'s items hold as `next` has them. */
+  const withDetails = (key: string, next: string): OutputRow[] =>
+    rowsWith(key, (row) => ({ ...row, rows: outputRowsIn(next) ?? [] }));
   const add = () => {
-    const name = keyFor("field", new Set(rows.map((row) => row.name)));
-    onCommit(
-      outputText([
-        ...rows,
-        { key: nextKey(rows), name, type: { kind: "string" } },
-      ])
-    );
+    const name = keyFor(newName, new Set(rows.map((row) => row.name)));
+    const key = nextKey(rows);
+    setAdded(key);
+    onCommit(outputText([...rows, { key, name, type: newType }]));
   };
   return (
     <div {...stylex.props(styles.stack)}>
       {rows.length === 0 ? (
         <Text color="muted" size="sm">
-          {t`It answers in no fields yet. Add the first.`}
+          {empty ?? t`It answers in no fields yet. Add the first.`}
         </Text>
       ) : (
         <ul {...stylex.props(styles.list)}>
-          {rows.map((row) => {
-            const kind = kindIn(row.type);
+          {rows.map((row, index) => {
+            const kind = pickedKind(row.type, kinds);
+            const problem = problems?.get(row.key);
+            // A set's is about its choices, any other about its name.
+            const misnamed = problem !== undefined && problem.is !== "unset";
+            const why = `${id}-${String(index)}`;
             const name =
-              row.name.trim() === "" ? t`the field with no name` : row.name;
+              row.name.trim() === ""
+                ? t`the field with no name`
+                : nameWords(row.name, names);
             return (
               <li key={row.key} {...stylex.props(styles.row)}>
-                <Input
+                <FieldName
+                  aria-describedby={misnamed ? why : undefined}
+                  aria-invalid={misnamed}
                   aria-label={t`Field name`}
-                  mono
-                  onBlur={onLeave}
-                  onKeyDown={sendOnEnter(onLeave)}
-                  onValueChange={(typed: string) => {
+                  fresh={row.key === added}
+                  name={row.name}
+                  onLeave={onLeave}
+                  onName={(typed) => {
                     onText(
                       outputText(
                         rowsWith(row.key, (each) => ({ ...each, name: typed }))
@@ -235,61 +494,121 @@ export const OutputFields = ({
                     );
                   }}
                   readOnly={locked}
-                  value={row.name}
+                  shown={nameWords(row.name, names)}
                 />
                 <NativeSelect
                   aria-label={t`Kind of ${name}`}
                   disabled={locked}
                   onChange={(event) => {
-                    const picked = event.target.value;
-                    if (isOutputKind(picked)) {
+                    const picked = kinds.find(
+                      (each) => each === event.target.value
+                    );
+                    if (picked !== undefined) {
                       onCommit(
                         outputText(
-                          rowsWith(row.key, (each) => ({
-                            ...each,
-                            type: descriptorFor(picked, each.type),
-                          }))
+                          rowsWith(row.key, (each) =>
+                            rowOf(
+                              each.key,
+                              each.name,
+                              descriptorFor(picked, each.type)
+                            )
+                          )
                         )
                       );
                     }
                   }}
-                  value={isOutputKind(kind) ? kind : "other"}
+                  value={kind ?? "other"}
                 >
-                  {outputKinds.map((each) => (
+                  {kinds.map((each) => (
                     <NativeSelectOption key={each} value={each}>
                       {words[each]}
                     </NativeSelectOption>
                   ))}
-                  {isOutputKind(kind) ? null : (
+                  {kind === undefined ? (
                     <NativeSelectOption value="other">
-                      {kindWords(kind)}
+                      {kindWords(kindIn(row.type))}
                     </NativeSelectOption>
-                  )}
+                  ) : null}
                 </NativeSelect>
-                <Button
-                  aria-label={t`Remove ${name}`}
-                  disabled={locked}
-                  onClick={() => {
-                    onCommit(
-                      outputText(rows.filter((each) => each.key !== row.key))
-                    );
-                  }}
-                  size="icon-sm"
-                  variant="ghost"
-                >
-                  <Icon icon={XIcon} />
-                </Button>
+                {/* A list's last detail is only changed: items of nothing say nothing. */}
+                {within && rows.length === 1 ? null : (
+                  <RemoveButton
+                    label={t`Remove ${name}`}
+                    locked={locked}
+                    onRemove={() => {
+                      setAdded(undefined);
+                      setRemoved((removed ?? 0) + 1);
+                      onCommit(
+                        outputText(rows.filter((each) => each.key !== row.key))
+                      );
+                    }}
+                  />
+                )}
+                {misnamed ? (
+                  <span id={why} role="alert" {...stylex.props(styles.why)}>
+                    {wordsOf(problem)}
+                  </span>
+                ) : null}
+                {kind === "enum" ? (
+                  <Field
+                    data-invalid={problem?.is === "unset"}
+                    style={styles.choices}
+                  >
+                    <TagsInput
+                      aria-label={t`Choices of ${name}`}
+                      disabled={locked}
+                      onValueChange={(values) => {
+                        onCommit(
+                          outputText(
+                            rowsWith(row.key, (each) => ({
+                              ...each,
+                              type: {
+                                ...(isRecord(each.type) ? each.type : {}),
+                                kind: "enum",
+                                values,
+                              },
+                            }))
+                          )
+                        );
+                      }}
+                      placeholder={t`Type a choice, then Enter`}
+                      value={choicesOf(row)}
+                    />
+                    {problem?.is === "unset" ? (
+                      <FieldError match>{wordsOf(problem)}</FieldError>
+                    ) : null}
+                  </Field>
+                ) : null}
+                {kind === "details" ? (
+                  <fieldset
+                    aria-label={t`Details of ${name}`}
+                    {...stylex.props(styles.details)}
+                  >
+                    <OutputFields
+                      flagged={flagged}
+                      kindWords={kindWords}
+                      kinds={detailKinds}
+                      locked={locked}
+                      onCommit={(next) => {
+                        onCommit(outputText(withDetails(row.key, next)));
+                      }}
+                      onLeave={onLeave}
+                      onText={(next) => {
+                        onText(outputText(withDetails(row.key, next)));
+                      }}
+                      text={outputText(row.rows ?? [])}
+                      within
+                    />
+                  </fieldset>
+                ) : null}
               </li>
             );
           })}
         </ul>
       )}
-      <span>
-        <Button disabled={locked} onClick={add} size="sm" variant="ghost">
-          <Icon icon={PlusIcon} />
-          {t`Add field`}
-        </Button>
-      </span>
+      <AddButton disabled={locked} onClick={add} ref={adds}>
+        {within ? t`Add detail` : t`Add field`}
+      </AddButton>
     </div>
   );
 };

@@ -72,11 +72,8 @@ export const resizeSideChat = async (chat: Locator, draft: string) => {
   await expect(box).toHaveText(draft);
 };
 
-/** A fresh workspace keeps the side chat closed until its builder opens it. */
-export const openSideChat = async (page: Page): Promise<Locator> => {
-  await page
-    .getByRole("button", { name: "Show or hide the chat", expanded: false })
-    .click();
+/** Wait for the dock to take its width before using a responsive toolbar. */
+export const dockedChat = async (page: Page): Promise<Locator> => {
   const chat = page.getByRole("region", { name: "Chat", exact: true });
   await expect(chat).toBeVisible();
   // The chat is visible while it is still taking its width. The page's
@@ -85,4 +82,12 @@ export const openSideChat = async (page: Page): Promise<Locator> => {
     page.locator('[data-panels="open"]').filter({ has: chat })
   ).toBeVisible();
   return chat;
+};
+
+/** A fresh workspace keeps the side chat closed until its builder opens it. */
+export const openSideChat = async (page: Page): Promise<Locator> => {
+  await page
+    .getByRole("button", { name: "Show or hide the chat", expanded: false })
+    .click();
+  return await dockedChat(page);
 };

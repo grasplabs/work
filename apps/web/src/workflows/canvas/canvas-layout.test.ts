@@ -5,17 +5,23 @@ import type {
 } from "@grasp-os/shared/workflow-diagrams";
 import { describe, expect, it } from "vite-plus/test";
 
-import { ARROW_STOP, END_ID, layoutOf } from "./canvas-layout.ts";
+import {
+  ARROW_STOP,
+  END_ID,
+  STAGE_HEAD,
+  layoutOf,
+  stackedSaves,
+} from "./canvas-layout.ts";
 import type { Box, CanvasLayout, LayoutOptions } from "./canvas-layout.ts";
 
 // Where a workflow's steps stand on its canvas, from core's diagram, left
-// to right in stages: every step drawn once, in a stage; no two stages
-// overlapping, however the ways nest (an `if`'s ways, a guard whose short
-// way stops beside a long one, a loop, a `try`'s recovery steps, inside a
-// way too, a way with no steps); every row inside its stage's panel and
-// every stage inside the box the canvas fits; no line running through a
-// stage; every line leaving and entering level; each way's port level with
-// its row; a line into each stage from what comes before it; and a way
+// to right in blocks: every step drawn once, a few to a block; no two
+// blocks overlapping, however the ways nest (an `if`'s ways, a guard whose
+// short way stops beside a long one, a loop, a `try`'s recovery steps,
+// inside a way too, a way with no steps); every card inside its block and
+// every block inside the box the canvas fits; no line running through a
+// block, turning back or bending at a corner; each way's port level with
+// its row; a line into each block from what comes before it; and a way
 // that stops goes on to nothing.
 
 const step = (
@@ -70,54 +76,85 @@ const inside = ([x, y]: [number, number], box: Box): boolean =>
 const numbers = (text: string) =>
   [...text.matchAll(/-?[\d.]+/gu)].map(([n]) => Number(n));
 
-/** A path's pieces: where it starts, then each line or curve's points. */
-const piecesOf = (d: string): [number, number][][] => {
-  const pieces: [number, number][][] = [];
-  for (const match of d.matchAll(/[MLC](?<a>[^MLC]*)/gu)) {
-    const values = numbers(match.groups?.a ?? "");
-    const points: [number, number][] = [];
-    for (let at = 0; at + 1 < values.length; at += 2) {
-      points.push([values[at] ?? 0, values[at + 1] ?? 0]);
-    }
-    pieces.push(points);
-  }
-  return pieces;
-};
-
-/** Points along a path, every few units. */
 type Point = [number, number];
 
-/** The point `t` of the way along a piece of a path from `from`: a line, or a curve's three points. */
-const pointOn = (from: Point, piece: Point[], t: number): Point => {
-  const [p1, p2, p3] = piece;
-  if (p1 === undefined) {
-    return from;
-  }
-  if (p2 === undefined || p3 === undefined) {
-    return [from[0] + (p1[0] - from[0]) * t, from[1] + (p1[1] - from[1]) * t];
-  }
-  const u = 1 - t;
-  const mix = (k: 0 | 1) =>
-    u * u * u * from[k] +
-    3 * u * u * t * p1[k] +
-    3 * u * t * t * p2[k] +
-    t * t * t * p3[k];
-  return [mix(0), mix(1)];
+/** A stretch of a line: straight, or round a circle's `radius` about `centre`. */
+interface Stretch {
+  from: Point;
+  to: Point;
+  arc?: { centre: Point; radius: number; sweep: number };
+}
+
+/** The circle of `radius` an arc from `from` to `to` runs round, clockwise if `sweep` (its short way). */
+const arcOf = (from: Point, to: Point, radius: number, sweep: number) => {
+  const [dx, dy] = [to[0] - from[0], to[1] - from[1]];
+  const chord = Math.hypot(dx, dy);
+  const off = Math.sqrt(Math.max(0, radius ** 2 - chord ** 2 / 4)) / chord;
+  const side = sweep === 1 ? 1 : -1;
+  const centre: Point = [
+    (from[0] + to[0]) / 2 - dy * off * side,
+    (from[1] + to[1]) / 2 + dx * off * side,
+  ];
+  return { centre, radius, sweep };
 };
 
-/** Points along a path, every fiftieth of each piece. */
-const along = (d: string): Point[] => {
-  const [first, ...rest] = piecesOf(d);
-  let from: Point = first?.[0] ?? [0, 0];
-  const points: Point[] = [];
-  for (const piece of rest) {
-    for (let at = 1; at < 50; at += 1) {
-      points.push(pointOn(from, piece, at / 50));
+/** A path's stretches, those with some length: only straight lines and circles are known. */
+const stretchesOf = (d: string): Stretch[] => {
+  const stretches: Stretch[] = [];
+  let from: Point = [0, 0];
+  for (const match of d.matchAll(/(?<kind>[A-Z])(?<values>[^A-Z]*)/gu)) {
+    const { kind = "", values = "" } = match.groups ?? {};
+    const all = numbers(values);
+    const to: Point = [all.at(-2) ?? 0, all.at(-1) ?? 0];
+    if (!["M", "L", "A"].includes(kind)) {
+      throw new Error(`${kind} is no line or circle`);
     }
-    from = piece.at(-1) ?? from;
+    if (kind !== "M" && Math.hypot(to[0] - from[0], to[1] - from[1]) > 0.01) {
+      stretches.push({
+        from,
+        to,
+        ...(kind === "A"
+          ? { arc: arcOf(from, to, all[0] ?? 0, all[4] ?? 0) }
+          : {}),
+      });
+    }
+    from = to;
   }
-  return points;
+  return stretches;
 };
+
+/** Which way a stretch runs at `point` on it, as a unit step. */
+const headingAt = ({ from, to, arc }: Stretch, point: Point): Point => {
+  if (arc === undefined) {
+    const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    return [(to[0] - from[0]) / length, (to[1] - from[1]) / length];
+  }
+  const side = arc.sweep === 1 ? 1 : -1;
+  return [
+    (-(point[1] - arc.centre[1]) / arc.radius) * side,
+    ((point[0] - arc.centre[0]) / arc.radius) * side,
+  ];
+};
+
+/** Points along a path, fifty to a stretch. */
+const along = (d: string): Point[] =>
+  stretchesOf(d).flatMap(({ from, to, arc }) =>
+    Array.from({ length: 51 }, (_, index): Point => {
+      const t = index / 50;
+      const point: Point = [
+        from[0] + (to[0] - from[0]) * t,
+        from[1] + (to[1] - from[1]) * t,
+      ];
+      if (arc === undefined) {
+        return point;
+      }
+      // Out from the middle of its circle, on to it.
+      const { centre, radius } = arc;
+      const [x, y] = [point[0] - centre[0], point[1] - centre[1]];
+      const out = radius / Math.hypot(x, y);
+      return [centre[0] + x * out, centre[1] + y * out];
+    })
+  );
 
 /** What's wrong with a layout, if anything, as words to compare. */
 const faultsOf = (
@@ -126,7 +163,12 @@ const faultsOf = (
 ): string[] => {
   const layout: CanvasLayout = layoutOf(diagram, options);
   const faults: string[] = [];
-  const all = [layout.start, ...layout.stages, { id: END_ID, ...layout.end }];
+  const all = [
+    layout.start,
+    ...layout.stages,
+    ...layout.loops,
+    { id: END_ID, ...layout.end },
+  ];
   const drawn = layout.cards.map(({ task }) => task.id).toSorted();
   if (drawn.join(",") !== idsOf(diagram.tasks).toSorted().join(",")) {
     faults.push(`drawn ${drawn.join(",")}`);
@@ -154,9 +196,18 @@ const faultsOf = (
       faults.push(`${stage.id} out of bounds`);
     }
   }
-  for (const card of layout.cards) {
-    if (!layout.stages.some(({ panel }) => within(card, panel))) {
-      faults.push(`${card.task.id} outside its panel`);
+  const drawnOn = [
+    ...layout.cards.map(({ task, ...box }) => ({ id: task.id, ...box })),
+    ...layout.groups.map(({ step: id, ...box }) => ({ id, ...box })),
+    ...layout.adds.map(({ after: id, ...box }) => ({ id, ...box })),
+  ];
+  for (const box of drawnOn) {
+    if (
+      !layout.stages.some((stage) =>
+        within(box, { ...stage, y: stage.y + STAGE_HEAD })
+      )
+    ) {
+      faults.push(`${box.id} outside its block`);
     }
   }
   for (const { id, d } of layout.lines) {
@@ -171,34 +222,87 @@ const faultsOf = (
   return faults;
 };
 
-/** What's wrong with how each line of `diagram` ends, if anything. */
-const endings = (diagram: WorkflowDiagram): string[] => {
-  const { lines, stages, end } = layoutOf(diagram);
-  const entries: [number, number][] = [
-    ...stages.map(({ x, y }): [number, number] => [x, y + 18]),
+/** Every block's place, from `from`'s. */
+const placesFrom = ({ stages }: CanvasLayout, from: Box | undefined) =>
+  stages.map(({ id, x, y }) => [id, x - (from?.x ?? 0), y - (from?.y ?? 0)]);
+
+/** The least a line's turn may measure from its middle. */
+const WIDE_TURN = 24;
+
+/** What's wrong with how each line of `diagram` runs, if anything. */
+const bends = (diagram: WorkflowDiagram): string[] => {
+  const { lines, loops, ports, stages, start, end } = layoutOf(diagram);
+  const entries: Point[] = [
+    ...stages.map(({ x, y }): Point => [x, y + STAGE_HEAD / 2]),
+    // What starts it goes on to the first step itself.
+    ...stages
+      .slice(0, 1)
+      .map(({ x }): Point => [x, start.y + start.height / 2]),
+    ...loops.map(({ x, y, height }): Point => [x, y + height / 2]),
     [end.port.x, end.port.y],
   ];
   return lines.flatMap(({ id, d }) => {
-    const pieces = piecesOf(d);
-    const last = pieces.at(-1) ?? [];
-    const [to] = last;
-    const from = pieces.at(-2)?.at(-1);
-    const into = entries.find(
-      ([x, y]) => to !== undefined && x - ARROW_STOP === to[0] && y === to[1]
-    );
+    const stretches = stretchesOf(d);
+    const [first] = stretches;
+    const last = stretches.at(-1);
     if (
-      last.length !== 1 ||
-      to === undefined ||
-      from === undefined ||
-      into === undefined
+      first === undefined ||
+      last === undefined ||
+      !ports.some(({ x, y }) => x === first.from[0] && y === first.from[1]) ||
+      !entries.some(
+        ([x, y]) => x - ARROW_STOP === last.to[0] && y === last.to[1]
+      )
     ) {
-      return [`${id} doesn't end straight, short of a stage`];
+      return [`${id} doesn't join a port to a block`];
     }
-    if (Math.abs(from[1] - to[1]) >= 0.001) {
-      return [`${id} ends on a slant`];
+    const faults: string[] = [];
+    let heading: Point = [1, 0];
+    for (const stretch of stretches) {
+      const starts = headingAt(stretch, stretch.from);
+      if (Math.hypot(starts[0] - heading[0], starts[1] - heading[1]) > 0.01) {
+        faults.push(`${id} bends at a corner`);
+      }
+      if (stretch.to[0] < stretch.from[0] - 0.01) {
+        faults.push(`${id} turns back`);
+      }
+      if (stretch.arc !== undefined && stretch.arc.radius < WIDE_TURN) {
+        faults.push(`${id} turns sharply`);
+      }
+      heading = headingAt(stretch, stretch.to);
     }
-    return to[0] - from[0] >= 6 ? [] : [`${id} ends on a short run`];
+    const turns = stretches.flatMap(({ arc }) => arc?.radius ?? []);
+    if (turns.some((radius, at) => at % 2 === 1 && radius !== turns[at - 1])) {
+      faults.push(`${id} turns out tighter or wider than in`);
+    }
+    // Its arrowhead sits on a level run.
+    if (last.arc !== undefined || last.to[0] - last.from[0] < 6) {
+      faults.push(`${id} ends on a curve`);
+    }
+    return faults;
   });
+};
+
+/** The least between two lines that go to different places. */
+const CLEAR_OF = 28;
+
+/** Which lines to different places cross or run close beside each other. */
+const tangles = (diagram: WorkflowDiagram, options?: LayoutOptions) => {
+  const { lines } = layoutOf(diagram, options);
+  const points = new Map(lines.map(({ id, d }) => [id, along(d)]));
+  return lines.flatMap((one, index) =>
+    lines
+      .slice(index + 1)
+      .filter(
+        (other) =>
+          other.to !== one.to &&
+          (points.get(one.id) ?? []).some(([x, y]) =>
+            (points.get(other.id) ?? []).some(
+              ([ox, oy]) => Math.hypot(ox - x, oy - y) < CLEAR_OF
+            )
+          )
+      )
+      .map((other) => `${one.id} by ${other.id}`)
+  );
 };
 
 const shapes: Record<string, WorkflowDiagram> = {
@@ -266,6 +370,65 @@ const shapes: Record<string, WorkflowDiagram> = {
       step("finish"),
     ],
   },
+  "a way that stops, beside one with no steps": {
+    tasks: [ifElse("route", [step("stop", "raise")], [])],
+  },
+  "two ways with no steps, low on a tall block": {
+    tasks: [
+      step("one"),
+      step("two"),
+      step("three"),
+      ifElse("route", [], []),
+      step("finish"),
+    ],
+  },
+  "a way with no steps over a short one, from low on a tall block": {
+    tasks: [
+      step("one"),
+      step("two"),
+      step("three"),
+      step("four"),
+      ifElse("route", [], [step("recall")]),
+    ],
+  },
+  "a short way over one with no steps, from low on a tall block": {
+    tasks: [
+      step("one"),
+      step("two"),
+      step("three"),
+      step("four"),
+      ifElse("route", [step("recall")], []),
+    ],
+  },
+  "five ways up and down, from a tall block": {
+    tasks: [
+      step("one"),
+      step("two"),
+      step("three"),
+      step("four"),
+      step("route", "if", [
+        scope("then", [], "Short"),
+        scope("then", [step("ada")], "One"),
+        scope("then", [step("bo"), step("cy"), step("di")], "Three"),
+        scope("then", [step("ed"), step("flo")], "Two"),
+        scope("else", [step("gus")]),
+      ]),
+      step("finish"),
+    ],
+  },
+  "two ways with no steps, straight to the End": {
+    tasks: [step("one"), ifElse("route", [], [])],
+  },
+  "two short ways, from low on a tall block": {
+    tasks: [
+      step("one"),
+      step("two"),
+      step("three"),
+      step("four"),
+      ifElse("route", [step("ada")], [step("bo"), step("cy")]),
+      step("finish"),
+    ],
+  },
   "ways that end the workflow, nested three deep": {
     tasks: [
       ifElse(
@@ -277,23 +440,95 @@ const shapes: Record<string, WorkflowDiagram> = {
   },
 };
 
-/** A place in the workflow's own list of steps. */
-const topAt = (index: number) => ({ step: null, path: "steps", index });
+/** How far each line into the End climbs, the first way's first. */
+const climbs = (tasks: DiagramTask[], options: LayoutOptions) => {
+  const { lines, end } = layoutOf({ tasks }, options);
+  return lines
+    .filter(({ to }) => to === END_ID)
+    .map(({ d }) => {
+      const levels = along(d).map(([, y]) => y);
+      return [
+        Math.max(...levels) - end.port.y,
+        end.port.y - Math.min(...levels),
+      ];
+    });
+};
 
-/** A place in one of `route`'s ways. */
-const routeAt = (path: string, index: number) => ({
-  step: "/steps/route",
-  path,
-  index,
-});
+/** What is drawn of `task`: its cards, the rules on rows, and each row by its step and way. */
+const rowsOf = (task: DiagramTask) => {
+  const { branches, cards, rules } = layoutOf({ tasks: [task] });
+  return {
+    cards: cards.map(({ task: { id } }) => id),
+    rules: rules.map(({ key }) => key),
+    rows: branches.map(({ step: on, scope: way }) => [
+      on,
+      way?.name ?? way?.kind,
+    ]),
+  };
+};
+
+/** Which of `tasks` stand on cards of their own, whether each is level with its way, and what is wrong with how they stand. */
+const standsOf = (tasks: DiagramTask[], options: LayoutOptions = {}) => {
+  const { stages, branches, cards, lines } = layoutOf({ tasks }, options);
+  const middleOf = (id: string) => {
+    const card = cards.find(({ task }) => task.id === id);
+    return card === undefined ? undefined : card.y + card.height / 2;
+  };
+  return {
+    bare: stages.filter(({ isBare }) => isBare).map(({ id }) => id),
+    blocks: stages
+      .filter(({ isBare }) => !isBare)
+      .map(({ id, last }) => [id, last]),
+    level: branches.every(({ port, scope: way }) =>
+      (way?.tasks ?? []).every(({ id }) => middleOf(id) === port.y)
+    ),
+    entered: stages
+      .filter(({ isBare, way }) => isBare && way !== null)
+      .every(({ id }) =>
+        lines.some(
+          ({ to, d }) =>
+            to === id && d.endsWith(` ${String(middleOf(id) ?? "")}`)
+        )
+      ),
+    overlaps: stages.flatMap((one, index) =>
+      stages
+        .slice(index + 1)
+        .filter(
+          (other) =>
+            one.x < other.x + other.width &&
+            other.x < one.x + one.width &&
+            one.y < other.y + other.height &&
+            other.y < one.y + one.height
+        )
+        .map(({ id }) => `${one.id} ${id}`)
+    ),
+    tangled: tangles({ tasks }, options),
+  };
+};
+
+/** How tall a branch's own card, the rule on its Yes and that row stand, and whether its line leaves level with it. */
+const yesOf = (tall: string[]) => {
+  const { cards, rules, branches } = layoutOf(
+    { tasks: [ifElse("route", [step("ada")], [step("other")])] },
+    { tall: new Set(tall) }
+  );
+  const [rule] = rules;
+  const [yes] = branches;
+  return {
+    card: cards[0]?.height,
+    rule: rule?.height ?? 0,
+    row: yes?.height ?? 0,
+    level: rule !== undefined && rule.y + rule.height / 2 === yes?.port.y,
+  };
+};
 
 describe("a workflow's canvas layout", () => {
-  it("draws every step once in a stage, no two stages overlapping, no line through a stage, all in the box the canvas fits", () => {
+  it("draws every step once on a block, no two blocks overlapping, no line through a block, all in the box the canvas fits, read or edited", () => {
     expect(
       Object.fromEntries(
         Object.entries(shapes).map(([name, diagram]) => [
           name,
-          faultsOf(diagram),
+          [...faultsOf(diagram), ...faultsOf(diagram, { adding: true })],
         ])
       )
     ).toStrictEqual(
@@ -342,8 +577,60 @@ describe("a workflow's canvas layout", () => {
     });
   });
 
-  it("puts each way's port level with its row on the stage's right edge, and every line leaves and enters level", () => {
-    const { branches, stages, lines } = layoutOf({
+  it("groups steps that follow each other a few to a block, a new one past five or once one branches", () => {
+    const { stages, cards } = layoutOf({
+      tasks: [
+        step("a"),
+        step("ask", "decide"),
+        step("reply", "waitForEvent"),
+        step("b"),
+        step("c"),
+        step("d"),
+        ifElse("approved", [step("yes")], []),
+        step("e"),
+      ],
+    });
+    expect(
+      stages.map(({ id, before }) => [
+        before?.id ?? null,
+        ...cards.filter(({ stage }) => stage === id).map(({ task }) => task.id),
+      ])
+    ).toStrictEqual([
+      [null, "a", "ask", "reply", "b", "c"],
+      ["c", "d", "approved"],
+      [null, "yes"],
+      ["approved", "e"],
+    ]);
+  });
+
+  it("ends a loop's steps in its next item, every way they end by, and goes on past the loop by a way of its own", () => {
+    const { lines, loops, branches } = layoutOf({
+      tasks: [each("loop", [ifElse("odd", [step("flag")], [])]), step("after")],
+    });
+    expect({
+      loops: loops.map(({ step: id }) => id),
+      ways: branches
+        .filter(({ step: id }) => id === "loop")
+        .map(({ scope: way }) => way?.kind ?? null),
+      into: lines
+        .filter(({ from }) => from !== "__start__")
+        .map(({ from, to, way }) => [from, to, way]),
+    }).toStrictEqual({
+      loops: ["loop"],
+      ways: ["each", null],
+      into: [
+        ["loop", "odd", "loop/0"],
+        ["odd", "flag", "odd/0"],
+        ["flag", "loop/next", null],
+        ["odd", "loop/next", "odd/1"],
+        ["loop", "after", "loop/1"],
+        ["after", END_ID, null],
+      ],
+    });
+  });
+
+  it("puts each way's port level with its row on the block's right edge", () => {
+    const { branches, stages } = layoutOf({
       tasks: [
         step("route", "if", [
           scope("then", [step("billing")], "Billing"),
@@ -354,42 +641,33 @@ describe("a workflow's canvas layout", () => {
       ],
     });
     const [stage] = stages;
-    const level = lines.every(({ d }) => {
-      const pieces = piecesOf(d);
-      const [start] = pieces[0] ?? [];
-      const last = pieces.at(-1) ?? [];
-      const end = last.at(-1);
-      // A curve's own handle beside each end; a straight piece is level.
-      const into = last.length === 3 ? last[1] : last[0];
-      const out = pieces[1]?.[0];
-      return (
-        start !== undefined &&
-        end !== undefined &&
-        out !== undefined &&
-        into !== undefined &&
-        out[1] === start[1] &&
-        into[1] === end[1]
-      );
-    });
-
-    expect({
-      ports: branches.map(
+    expect(
+      branches.map(
         ({ port, y, height, x, width }) =>
           port.y === y + height / 2 &&
           port.x === x + width &&
           port.x === (stage?.x ?? 0) + (stage?.width ?? 0)
-      ),
-      level,
-    }).toStrictEqual({ ports: [true, true, true], level: true });
+      )
+    ).toStrictEqual([true, true, true]);
   });
 
-  it("brings every line in on a straight, level run that stops short of the stage, where its arrowhead sits", () => {
+  it("never crosses two lines that go to different places, nor runs one close beside the other", () => {
     expect(
       Object.fromEntries(
         Object.entries(shapes).map(([name, diagram]) => [
           name,
-          endings(diagram),
+          [...tangles(diagram), ...tangles(diagram, { adding: true })],
         ])
+      )
+    ).toStrictEqual(
+      Object.fromEntries(Object.keys(shapes).map((name) => [name, []]))
+    );
+  });
+
+  it("runs every line from a port to a block straight or round wide circles, as wide in as out, never back and with no corner, its arrowhead on a level run just short of the block", () => {
+    expect(
+      Object.fromEntries(
+        Object.entries(shapes).map(([name, diagram]) => [name, bends(diagram)])
       )
     ).toStrictEqual(
       Object.fromEntries(Object.keys(shapes).map((name) => [name, []]))
@@ -411,11 +689,14 @@ describe("a workflow's canvas layout", () => {
       );
       return stage === undefined
         ? -1
-        : lines.filter(({ d }) =>
-            d.endsWith(
-              ` ${String(stage.x - ARROW_STOP)} ${String(stage.y + 36 / 2)}`
-            )
-          ).length;
+        : lines.filter(({ d }) => {
+            const [x, y] = stretchesOf(d).at(-1)?.to ?? [0, 0];
+            return (
+              x === stage.x - ARROW_STOP &&
+              y > stage.y &&
+              y < stage.y + stage.height
+            );
+          }).length;
     };
 
     expect(
@@ -455,11 +736,26 @@ describe("a workflow's canvas layout", () => {
       ).length;
     };
 
-    expect({ again: into("again"), file: into("file") }).toStrictEqual({
+    const early = layoutOf({
+      tasks: [
+        ifElse("check", [step("enough", "end")], [step("sum", "value")]),
+        step("file"),
+      ],
+    });
+
+    expect({
+      again: into("again"),
+      file: into("file"),
+      early: early.lines
+        .filter(({ to }) => to === "file")
+        .map(({ from }) => from),
+    }).toStrictEqual({
       // From `maybe` (skipped when its condition is false) and from `other`.
       again: 2,
       // From `keep` alone: `halt` always ends the run.
       file: 1,
+      // From `sum` alone: `enough` finishes the run.
+      early: ["sum"],
     });
   });
 
@@ -471,103 +767,368 @@ describe("a workflow's canvas layout", () => {
       ],
     });
     const last = layout.stages.find(({ last: id }) => id === "finish");
-    const intoEnd = layout.lines.filter(({ keys }) => keys.includes(END_ID));
+    const intoEnd = layout.lines.filter(({ to }) => to === END_ID);
     const empty = layoutOf({ tasks: [] });
 
     expect({
       right: layout.end.x > (last?.x ?? 0) + (last?.width ?? 0),
-      level: layout.end.port.y === (last?.y ?? 0) + 18,
-      intoEnd: intoEnd.map(({ keys }) => keys),
+      intoEnd: intoEnd.map(({ from, to }) => [from, to]),
       bounds: layout.bounds.right === layout.end.x + layout.end.width,
-      empty: empty.lines.map(({ keys }) => keys),
+      empty: empty.lines.map(({ from, to }) => [from, to]),
       emptyInsert: empty.inserts.map(({ at }) => at),
       emptyFaults: faultsOf({ tasks: [] }),
     }).toStrictEqual({
       right: true,
-      level: true,
       intoEnd: [["finish", END_ID]],
       bounds: true,
-      empty: [["start", END_ID]],
+      empty: [["__start__", END_ID]],
       emptyInsert: [{ step: null, path: "steps", index: 0 }],
       emptyFaults: [],
     });
   });
 
-  it("stops a stage whose last step always raises, with a foot that says so, and no line on", () => {
-    const halt = { ...step("halt", "raise"), detail: "order.missing" };
-    const layout = layoutOf({ tasks: [step("look"), halt] });
-    const [stage] = layout.stages;
+  it("stands the End level with the first way into it, which goes straight on, and the others join from under it", () => {
+    const five = ["a", "b", "c", "d", "e"].map((id) => step(id));
+    const flows: Record<string, DiagramTask[]> = {
+      "one step": [step("only")],
+      "a block of five": five,
+      "a step after a branch": [ifElse("route", [], []), step("last")],
+      "a way beside one that stops": [
+        ifElse("route", [step("stop", "raise")], []),
+      ],
+      "a loop": [each("loop", [step("ada")])],
+      "two ways, one with no steps": [ifElse("route", [step("ada")], [])],
+      "two ways with none, low in a block": [
+        ...five.slice(1),
+        ifElse("route", [], []),
+      ],
+      "no steps": [],
+    };
+    const seen = Object.entries(flows).flatMap(([name, tasks]) =>
+      [{}, { adding: true }, { tall: new Set(["only", "e", "last"]) }].map(
+        (options) => {
+          const [first, ...rest] = climbs(tasks, options);
+          return [
+            name,
+            first,
+            rest.every(([under = 0, over]) => under > 0 && over === 0),
+          ];
+        }
+      )
+    );
 
+    expect(seen).toStrictEqual(
+      Object.keys(flows).flatMap((name) =>
+        Array.from({ length: 3 }, () => [name, [0, 0], true])
+      )
+    );
+  });
+
+  it("stands what starts it level with the first step, as large as the End, and goes straight on to it", () => {
+    const flows: Record<string, DiagramTask[]> = {
+      "a step": [step("only"), step("next")],
+      "a branch": [ifElse("only", [step("ada")], [])],
+      "one under a condition": [{ ...step("only"), guarded: true }],
+      "no steps": [],
+    };
+    const seen = Object.entries(flows).flatMap(([name, tasks]) =>
+      [{}, { adding: true }, { tall: new Set(["only"]) }].map((options) => {
+        const { start, end, cards, lines } = layoutOf({ tasks }, options);
+        const to = cards[0] ?? end;
+        const line = lines.find(({ from }) => from === start.id);
+        return [
+          name,
+          start.width === end.width && start.height === end.height,
+          start.y + start.height / 2 - (to.y + to.height / 2),
+          stretchesOf(line?.d ?? "").every(
+            ({ from, to: on }) => from[1] === on[1]
+          ),
+        ];
+      })
+    );
+
+    expect(seen).toStrictEqual(
+      Object.keys(flows).flatMap((name) =>
+        Array.from({ length: 3 }, () => [name, true, 0, true])
+      )
+    );
+  });
+
+  it("reads down with no steps yet in a narrow frame: what starts it, where the first goes, the End, no wider than a block", () => {
+    const layout = layoutOf({ tasks: [] }, { adding: true, stacked: true });
+    const [insert] = layout.inserts;
+    const { start, end, bounds } = layout;
     expect({
-      stops: layout.stops.map(({ step: id, code }) => [id, code]),
-      inside: layout.stops.every((stop) =>
-        stage === undefined ? false : within(stop, stage.panel)
-      ),
-      lines: layout.lines.map(({ keys }) => keys),
+      wide: bounds.right - bounds.left === 288,
+      order:
+        insert !== undefined &&
+        start.y + start.height < insert.y &&
+        insert.y < end.y,
+      middle: [insert?.x, end.x + end.width / 2],
+      lines: layout.lines.map(({ from, to }) => [from, to]),
+      faults: faultsOf({ tasks: [] }, { adding: true, stacked: true }),
     }).toStrictEqual({
-      stops: [["halt", "order.missing"]],
-      inside: true,
-      // From what starts it, and nothing on to the End.
-      lines: [["start", "look"]],
+      wide: true,
+      order: true,
+      middle: [start.x + start.width / 2, start.x + start.width / 2],
+      lines: [["__start__", END_ID]],
+      faults: [],
     });
   });
 
-  it("draws a way with no steps as a quiet line straight on, and names each branching step's caption by its kind", () => {
+  it("stands what starts it over the first block in a narrow frame, one line straight down between them, the rest on to the right as ever", () => {
+    const diagram = shapes["nested ways and a loop"] ?? { tasks: [] };
+    const across = layoutOf(diagram, { adding: true });
+    const down = layoutOf(diagram, { adding: true, stacked: true });
+    const [first] = down.stages;
+    const [before] = across.stages;
+    const { start } = down;
+    const line = down.lines.find(({ from }) => from === start.id);
+    expect({
+      over:
+        first !== undefined &&
+        first.x + first.width / 2 === start.x + start.width / 2 &&
+        first.y > start.y + start.height,
+      line: [line?.to, line?.d.replaceAll(/[^A-Z]/gu, "")],
+      places: placesFrom(down, first),
+      faults: Object.values(shapes).flatMap((shape) =>
+        faultsOf(shape, { adding: true, stacked: true })
+      ),
+    }).toStrictEqual({
+      over: true,
+      line: ["outer", "ML"],
+      places: placesFrom(across, before),
+      faults: [],
+    });
+  });
+
+  it("takes as much less across, and more down, with what starts it over any steps", () => {
+    const saved = Object.values(shapes)
+      .filter(({ tasks }) => tasks.length > 0)
+      .map((shape) => {
+        const { bounds: across } = layoutOf(shape, { adding: true });
+        const { bounds } = layoutOf(shape, { adding: true, stacked: true });
+        return {
+          across: across.right - bounds.right,
+          down: across.bottom - bounds.bottom,
+        };
+      });
+
+    expect(saved).toStrictEqual(saved.map(() => stackedSaves));
+  });
+
+  it("goes on to nothing from a step that always raises", () => {
+    const { lines, adds } = layoutOf(
+      { tasks: [step("look"), step("halt", "raise")] },
+      { adding: true }
+    );
+    expect({
+      // From what starts it, and nothing on to the End.
+      lines: lines.map(({ from, to }) => [from, to]),
+      adds,
+    }).toStrictEqual({ lines: [["__start__", "look"]], adds: [] });
+  });
+
+  it("goes on to nothing past a stop, in its block or the next, nor past a branch whose every way stops, and keeps the steps after it to put right", () => {
+    const stop = (id: string) => step(id, "raise");
+    const four = ["a", "b", "c", "d"].map((id) => step(id));
+    const lists: Record<string, DiagramTask[]> = {
+      "in its block": [step("look"), stop("halt"), step("rest")],
+      "on to the next block": [...four, stop("halt"), step("rest")],
+      "on to a branch": [
+        step("look"),
+        stop("halt"),
+        ifElse("route", [step("ada")], []),
+        step("rest"),
+      ],
+      "a branch that always stops": [
+        ifElse("route", [stop("one")], [stop("two")]),
+        step("rest"),
+      ],
+      "inside a way": [
+        ifElse("route", [stop("halt"), step("rest")], []),
+        step("last"),
+      ],
+      "caught by its try": [
+        recovery("route", [stop("halt"), step("rest")], [step("ada")]),
+        step("last"),
+      ],
+      "only if its condition holds": [
+        { ...stop("halt"), guarded: true },
+        step("last"),
+      ],
+    };
+    const read = Object.entries(lists).map(([name, tasks]) => {
+      const { cards, lines, adds, gaps } = layoutOf(
+        { tasks },
+        { adding: true }
+      );
+      return [
+        name,
+        {
+          drawn: cards.length === idsOf(tasks).length,
+          on: lines.map(({ from, to }) => `${from} > ${to}`),
+          adds: adds.map(({ after }) => after),
+          between: gaps.map(({ id }) => id),
+        },
+      ];
+    });
+
+    expect(Object.fromEntries(read)).toStrictEqual({
+      "in its block": {
+        drawn: true,
+        on: ["__start__ > look"],
+        adds: [],
+        between: ["halt:gap"],
+      },
+      "on to the next block": {
+        drawn: true,
+        on: ["__start__ > a"],
+        adds: [],
+        between: ["b:gap", "c:gap", "d:gap", "halt:gap"],
+      },
+      // How the branch itself goes stays to be read; nothing goes on from it.
+      "on to a branch": {
+        drawn: true,
+        on: ["__start__ > look", "look > ada"],
+        adds: ["ada"],
+        between: ["halt:gap"],
+      },
+      "a branch that always stops": {
+        drawn: true,
+        on: ["__start__ > route", "route > one", "route > two"],
+        adds: [],
+        between: [],
+      },
+      "inside a way": {
+        drawn: true,
+        on: [
+          "__start__ > route",
+          "route > halt",
+          "route > last",
+          "last > __end__",
+        ],
+        adds: ["last"],
+        between: [],
+      },
+      "caught by its try": {
+        drawn: true,
+        on: [
+          "__start__ > route",
+          "route > halt",
+          "route > ada",
+          "ada > last",
+          "last > __end__",
+        ],
+        adds: ["ada", "last"],
+        between: [],
+      },
+      "only if its condition holds": {
+        drawn: true,
+        on: ["__start__ > halt", "halt > __end__"],
+        adds: ["last"],
+        between: ["last:gap"],
+      },
+    });
+  });
+
+  it("shows every way on from a branching step, one with no steps straight on from its own port: the ways it has, and the one the run takes that it has no steps for", () => {
     const layout = layoutOf({
       tasks: [
-        ifElse("route", [step("only")], []),
-        each("loop", [step("inside")]),
-        recovery("send", [step("post")], [step("tell")]),
+        step("check", "if", [scope("then", [step("only")])]),
+        step("guard", "try", [scope("try", [step("call")])]),
+        each("loop", []),
       ],
     });
-
+    const quiet = new Map(
+      layout.lines.filter(({ bypass }) => bypass).map((line) => [line.id, line])
+    );
     expect({
-      bypass: layout.lines
-        .filter(({ bypass }) => bypass)
-        .map(({ keys }) => keys),
-      headings: layout.headings.map(({ step: id, kind }) => [id, kind]),
+      ways: layout.branches.map(({ step: id, scope: way, add }) => [
+        id,
+        way?.kind ?? null,
+        add?.path ?? null,
+      ]),
+      quiet: [...quiet.values()].map(({ from, to }) => [from, to]),
     }).toStrictEqual({
-      bypass: [["route", "route/1", "loop"]],
-      headings: [
-        ["route", "if"],
-        ["loop", "forEach"],
-        ["send", "try"],
+      ways: [
+        ["check", "then", null],
+        ["check", "else", "else"],
+        ["guard", "try", null],
+        ["guard", "catch", "catch/do"],
+        ["loop", "each", "do"],
+        // Once it is done: no list to add a step to.
+        ["loop", null, null],
+      ],
+      quiet: [
+        ["check", "guard"],
+        ["guard", "loop"],
+        ["loop", END_ID],
       ],
     });
   });
 
-  it("puts a step added on a line where that line runs: the start of a way, the end of a way, or after the step its ways leave", () => {
+  it("goes straight on where no way has steps, with nothing to pass", () => {
+    const { lines, stages } = layoutOf({
+      tasks: [ifElse("route", [], []), step("finish")],
+    });
+    const [route, finish] = stages;
+    const on = lines.filter(({ to }) => to === "finish");
+    expect({
+      beside:
+        (finish?.x ?? 0) - (route?.x ?? 0) - (route?.width ?? 0) < 150 &&
+        finish?.y === route?.y,
+      // One sweep each, then the run they share.
+      turns: on.map(
+        ({ d }) => stretchesOf(d).filter(({ arc }) => arc !== undefined).length
+      ),
+    }).toStrictEqual({ beside: true, turns: [2, 2] });
+  });
+
+  it("puts a step added on a line where that line enters: before the block, after a branch once its ways meet, and at the end of a way that ends in one", () => {
     const layout = layoutOf(
       {
         tasks: [
           step("first"),
-          ifElse("route", [step("ada")], [step("bob")]),
+          ifElse(
+            "route",
+            [ifElse("inner", [step("ada")], [step("eve")])],
+            [step("bob")]
+          ),
           step("finish"),
         ],
       },
       { adding: true }
     );
-    expect(layout.inserts.map(({ at }) => at)).toStrictEqual([
-      // What starts it, into the first stage.
-      topAt(0),
-      // Each way's port, into its first step.
-      routeAt("then", 0),
-      routeAt("else", 0),
-      // Each way's own end, then where the ways meet: after `route`.
-      routeAt("then", 1),
-      routeAt("else", 1),
-      topAt(2),
-      // From `finish` into the End.
-      topAt(3),
-    ]);
     expect(
-      layout.inserts.every(({ lines: on }) =>
-        on.every((id) => layout.lines.some((line) => line.id === id))
-      )
-    ).toBeTruthy();
+      layout.inserts.map(({ at, lines: on }) => [at.path, at.index, on.length])
+    ).toStrictEqual([
+      // What starts it, into the first block; each way's port, into its first step.
+      ["steps", 0, 1],
+      ["then", 0, 1],
+      ["then", 0, 1],
+      ["else", 0, 1],
+      ["else", 0, 1],
+      // After `inner`, still on route's way, on either line; then where all meet.
+      ["then", 1, 1],
+      ["then", 1, 1],
+      ["steps", 2, 3],
+      // From `finish` into the End.
+      ["steps", 3, 1],
+    ]);
+    // Each on a line it is for.
+    const off = layout.inserts.filter(
+      ({ x, y, lines: on }) =>
+        !on.every((id) =>
+          along(layout.lines.find((line) => line.id === id)?.d ?? "").some(
+            ([px, py]) => Math.hypot(px - x, py - y) < 2
+          )
+        )
+    );
+    expect(off).toStrictEqual([]);
   });
 
-  it("keeps a gap between two rows of a stage, where a step goes between them, only while editing", () => {
+  it("keeps a gap between two cards of a block, where a step goes between them, only while editing", () => {
     const diagram = { tasks: [step("one"), step("two"), step("three")] };
 
     expect({
@@ -578,79 +1139,225 @@ describe("a workflow's canvas layout", () => {
     }).toStrictEqual({ reading: 0, editing: [1, 2] });
   });
 
-  it("keeps room for a row that adds a step at the foot of a stage that doesn't branch, and one that adds a way a branching step may hold but doesn't yet, only while editing", () => {
+  it("ends each block that doesn't branch in a row that adds a step, and gives a way with no steps its place for one, only while editing", () => {
     const diagram: WorkflowDiagram = {
       tasks: [
         step("route", "if", [scope("then", [step("ada")])]),
         step("finish"),
       ],
     };
-    const reading = layoutOf(diagram);
     const editing = layoutOf(diagram, { adding: true });
+    expect({
+      reading: layoutOf(diagram).adds.length,
+      editing: editing.adds.map(({ after, at }) => [after, at]),
+      way: editing.branches.map(({ add }) => add),
+    }).toStrictEqual({
+      reading: 0,
+      editing: [
+        ["ada", { step: "/steps/route", path: "then", index: 1 }],
+        ["finish", { step: null, path: "steps", index: 2 }],
+      ],
+      way: [null, { step: "/steps/route", path: "else", index: 0 }],
+    });
+  });
+
+  it("stands the row that adds a step as far from its block's foot as from its sides, as a card stands", () => {
+    const insets = Object.values(shapes).flatMap((diagram) => {
+      const { adds, cards, stages } = layoutOf(diagram, { adding: true });
+      return adds.map((add) => {
+        const block = stages.find(({ last }) => last === add.after);
+        const card = cards.find(({ task }) => task.id === add.after);
+        if (block === undefined || card === undefined) {
+          throw new Error(`No block ends in ${add.after}`);
+        }
+        const inset = card.x - block.x;
+        return {
+          left: add.x - block.x - inset,
+          right: block.x + block.width - (add.x + add.width) - inset,
+          foot: block.y + block.height - (add.y + add.height) - inset,
+        };
+      });
+    });
+
+    expect(insets.length).toBeGreaterThan(0);
+    expect(insets).toStrictEqual(
+      insets.map(() => ({ left: 0, right: 0, foot: 0 }))
+    );
+  });
+
+  it("gives the steps that say more a taller card, and nothing else moves in their row", () => {
+    const diagram = { tasks: [step("ask", "generate"), step("next")] };
+    const plain = layoutOf(diagram).cards;
+    const said = layoutOf(diagram, { tall: new Set(["ask"]) }).cards;
+    const grown = (said[0]?.height ?? 0) - (plain[0]?.height ?? 0);
+    expect(grown).toBeGreaterThan(0);
+    expect((said[1]?.y ?? 0) - (plain[1]?.y ?? 0)).toBe(grown);
+  });
+
+  it("gives a Yes with a long rule a taller row, its step's own card no taller", () => {
+    const [short, long] = [yesOf([]), yesOf(["route/path"])];
+    const grown = long.rule - short.rule;
+
+    expect(grown).toBeGreaterThan(0);
+    expect(long).toStrictEqual({
+      card: short.card,
+      rule: short.rule + grown,
+      row: short.row + grown,
+      level: true,
+    });
+  });
+
+  it("draws a choice between named paths as one card, each path a row, and only where nothing of it goes undrawn", () => {
+    const named = (
+      id: string,
+      name: string | null,
+      no: DiagramTask[]
+    ): DiagramTask =>
+      step(id, "if", [
+        scope("then", [step(`${id}Done`, "end")], name),
+        scope("else", no),
+      ]);
+    const last = named("second", "Second", [step("other", "end")]);
+    const nested = {
+      cards: ["first", "firstDone", "second", "secondDone", "other"],
+    };
 
     expect({
-      reading: [reading.adds.length, reading.addBranches.length],
-      editing: editing.adds.map(({ at }) => at),
-      branches: editing.addBranches.map(({ step: of, at }) => [of, at]),
-      full: layoutOf(
-        { tasks: [ifElse("both", [step("x")], [step("y")])] },
-        { adding: true }
-      ).addBranches.length,
-      faults: faultsOf(diagram, { adding: true }),
-    }).toStrictEqual({
-      reading: [0, 0],
-      editing: [
-        { step: "/steps/route", path: "then", index: 1 },
-        { step: null, path: "steps", index: 2 },
-      ],
-      branches: [["route", { step: "/steps/route", path: "else", index: 0 }]],
-      full: 0,
-      faults: [],
-    });
-  });
-
-  it("goes on past a step with no way of its own for it, so the stage after is never cut off", () => {
-    const layout = layoutOf({
-      tasks: [
-        step("check", "if", [scope("then", [step("stop", "raise")])]),
-        step("loop", "forEach", [scope("each", [step("fail", "raise")])]),
-        step("guard", "try", [scope("try", [step("call")])]),
-        step("after"),
-      ],
-    });
-    const into = (id: string) =>
-      layout.lines.filter(({ keys }) => keys.at(-1) === id).length;
-    expect([into("loop"), into("guard"), into("after")]).toStrictEqual([
-      1, 1, 2,
-    ]);
-    expect(
-      layout.lines
-        .filter(({ keys }) => keys.some((key) => key.endsWith("/past")))
-        .every(({ bypass }) => bypass)
-    ).toBeTruthy();
-  });
-
-  it("stands the `+` where one way meets the next stage on its line", () => {
-    const layout = layoutOf(
-      {
-        tasks: [
-          ifElse("route", [step("ada")], [step("stop", "raise")]),
-          step("finish"),
+      choice: rowsOf(named("first", "First", [last])),
+      unnamed: rowsOf(named("first", null, [last])),
+      "then an unnamed one": rowsOf(
+        named("first", "First", [named("second", null, [step("other", "end")])])
+      ),
+      "with a condition of its own": rowsOf(
+        named("first", "First", [{ ...last, guarded: true }])
+      ),
+      "with more beside it": rowsOf(
+        named("first", "First", [last, step("more")])
+      ).rules,
+    }).toMatchObject({
+      choice: {
+        cards: ["first", "firstDone", "secondDone", "other"],
+        rules: ["first/path", "second"],
+        rows: [
+          ["first", "First"],
+          ["first", "Second"],
+          ["first", "else"],
         ],
       },
-      { adding: true }
+      // A Yes has its rule on its row too, each on its own card.
+      unnamed: { ...nested, rules: ["first/path", "second/path"] },
+      "then an unnamed one": {
+        ...nested,
+        rules: ["first/path", "second/path"],
+      },
+      // Two choices, each with a first path of its own.
+      "with a condition of its own": {
+        ...nested,
+        rules: ["first/path", "second/path"],
+      },
+      "with more beside it": ["first/path", "second/path"],
+    });
+  });
+
+  it("runs a level line from each rule of a choice to its outcome's own card, and keeps the block of a path that does more", () => {
+    const named = (
+      id: string,
+      yes: DiagramTask[],
+      no: DiagramTask[]
+    ): DiagramTask =>
+      step(id, "if", [scope("then", yes, id), scope("else", no)]);
+    const choice = named(
+      "first",
+      [step("one", "end")],
+      [
+        named(
+          "second",
+          [step("two", "raise")],
+          [named("third", [step("three", "end")], [step("rest", "end")])]
+        ),
+      ]
     );
-    const meet = layout.inserts.find(
-      ({ id, lines: on }) => id.endsWith("#in") && on.length === 1
+    const more = named(
+      "first",
+      [step("look"), step("one", "end")],
+      [named("second", [step("two", "end")], [step("rest", "end")])]
     );
-    const line = layout.lines.find(({ id }) => id === meet?.lines[0]);
-    const points = piecesOf(line?.d ?? "").flat();
-    const nearest = Math.min(
-      ...points.map(([x, y]) =>
-        Math.hypot(x - (meet?.x ?? 0), y - (meet?.y ?? 0))
-      )
-    );
-    expect(meet).toBeDefined();
-    expect(nearest).toBeLessThan(40);
+    const clear = { entered: true, overlaps: [], tangled: [] };
+
+    expect({
+      alone: standsOf([choice], { adding: true }),
+      stacked: standsOf([choice], { stacked: true }).bare,
+      after: standsOf([step("look"), choice]),
+      more: standsOf([more], { adding: true }),
+    }).toStrictEqual({
+      alone: {
+        ...clear,
+        bare: ["one", "two", "three", "rest"],
+        blocks: [["first", "first"]],
+        level: true,
+      },
+      stacked: ["one", "two", "three", "rest"],
+      // In one block with the step before it, as any that branches.
+      after: {
+        ...clear,
+        bare: ["one", "two", "three", "rest"],
+        blocks: [["look", "first"]],
+        level: true,
+      },
+      more: {
+        ...clear,
+        bare: ["two", "rest"],
+        blocks: [
+          ["first", "first"],
+          ["look", "one"],
+        ],
+        level: false,
+      },
+    });
+  });
+
+  it("keeps a row to add a path before the way none leads to, Otherwise or No, with every line clear", () => {
+    const options = { adding: true, pathing: true };
+    const named = step("route", "if", [
+      scope("then", [step("one", "end")], "One"),
+      scope("else", [step("rest", "end")]),
+    ]);
+    const plain = ifElse("route", [step("ada")], [step("other")]);
+    const read = [named, plain].map((task) => {
+      const { addPaths, branches } = layoutOf({ tasks: [task] }, options);
+      const rows = [
+        ...branches.map(({ y, scope: way }) => ({ y, is: way?.kind })),
+        ...addPaths.map(({ y }) => ({ y, is: "add" })),
+      ].toSorted((one, other) => one.y - other.y);
+      return [rows.map(({ is }) => is), tangles({ tasks: [task] }, options)];
+    });
+
+    expect(read).toStrictEqual([
+      [["then", "add", "else"], []],
+      [["then", "add", "else"], []],
+    ]);
+  });
+
+  it("stands the End by what starts it where every way stops before it, clear of every block", () => {
+    for (const stacked of [false, true]) {
+      const { end, lines, stages, start } = layoutOf(
+        {
+          tasks: [ifElse("route", [step("one", "end")], [step("two", "end")])],
+        },
+        { stacked }
+      );
+      const isClear = [start, ...stages].every(
+        (box) =>
+          end.x >= box.x + box.width ||
+          end.x + end.width <= box.x ||
+          end.y >= box.y + box.height ||
+          end.y + end.height <= box.y
+      );
+      expect({
+        apart: end.apart,
+        into: lines.filter(({ to }) => to === END_ID),
+        isClear,
+      }).toStrictEqual({ apart: true, into: [], isClear: true });
+    }
   });
 });

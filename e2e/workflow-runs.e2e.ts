@@ -7,13 +7,14 @@ import { test } from "./csp.ts";
 import { apiOf, peopleIn } from "./people.ts";
 import type { Person } from "./people.ts";
 import { toastSaying } from "./said.ts";
+import { dockedChat } from "./side-chat.ts";
 
 // An independent workflow its builder publishes, runs, pauses and rolls
 // back. Its definition is written into its draft as Grasp's chat writes
 // it (here over the RPC, as a test sets up; people don't edit it by
 // hand). The workflow opens on its canvas, drawn from the draft every
-// builder shares, read only, with Run on the canvas's bar; its sidebar
-// has Runs and its Settings. Publish, in its bar, makes the draft the
+// builder shares, with Run on the canvas's bar and Runs and Settings
+// in the workspace bar. Publish, in its bar, makes the draft the
 // team's. A run opens on a page of its own. Its Settings pause it; its
 // History, a row of Settings, rolls back to a version. Making one with Grasp's chat
 // is workflow-drawn-decides.e2e.ts.
@@ -92,15 +93,11 @@ const written = async (
   }
 };
 
-/**
- * Opens row `name` of the workflow's own level of the sidebar on `page`:
- * Runs, which also says how many runs there are ("Runs 1 run"), or its
- * Settings.
- */
-const open = async (page: Page, name: string | RegExp): Promise<void> => {
+/** Switches views from the workflow's workspace bar. */
+const open = async (page: Page, name: "Runs" | "Settings"): Promise<void> => {
   await page
-    .getByRole("navigation", { name: /s page$/u })
-    .getByRole("link", { name, exact: true })
+    .getByRole("group", { name: "Views" })
+    .getByRole("button", { name, exact: true })
     .click(pageRead);
 };
 
@@ -151,7 +148,8 @@ const publish = async (
   // An earlier publish's toast gone first (it shows for a few seconds):
   // the one after this publish is then its own.
   await expect(published).toHaveCount(0, pageRead);
-  await publishIn(page).click();
+  await dockedChat(page);
+  await publishIn(page).click(pageRead);
   const dialog = page.getByRole("dialog", { name: /^Publish /u });
   await core.answerTo(["drafts", "publish"], async () => {
     // "Publish changes" once a version is live.
@@ -215,7 +213,7 @@ test("a builder sees every declared branch of the checked definition, a test run
   // Runs: the run of version 1, on its own page, with what it returned to
   // whoever started it, and each step its journal recorded laid over its
   // version's diagram, marking only the tasks it reached.
-  await open(page, /^Runs\b/u);
+  await open(page, "Runs");
   await page
     .getByRole("table", { name: "Runs" })
     .getByRole("row")

@@ -1,10 +1,15 @@
 import type { parseExpression } from "@grasp-os/runtime/check";
 import { isRecord } from "@grasp-os/shared/json";
 import {
+  formatLimits,
   reservedStepIds,
   stepIdPattern,
   stepListPaths,
 } from "@grasp-os/workflow-schema/format";
+import type { I18n } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+
+import { numbered, recordName } from "./canvas/step-words.ts";
 
 // Edits a builder makes on the canvas to a draft's workflow/1 text:
 // a step inserted into a list of steps, changed, duplicated or deleted.
@@ -200,6 +205,11 @@ const allSteps = (document: JsonRecord): JsonRecord[] => {
   return Array.isArray(steps) ? stepsIn(steps) : [];
 };
 
+/** Every step of `document`, those others hold too. */
+export const stepRecordsOf = (
+  document: JsonRecord
+): readonly Readonly<JsonRecord>[] => allSteps(document);
+
 /** The IDs every step of `document` has. */
 export const stepIdsOf = (document: JsonRecord): Set<string> =>
   new Set(
@@ -277,6 +287,12 @@ const baseOf = (step: NewStep): string => {
     case "raise": {
       return "stop";
     }
+    case "end": {
+      return "finish";
+    }
+    case "value": {
+      return "prepareData";
+    }
     case "call": {
       let name = "call";
       if (typeof step.action === "string") {
@@ -318,11 +334,232 @@ export const insertStep = (
   };
 };
 
-/** `source` without the step at `pointer`, and the steps it holds. */
+/** The contract of the workflow's own model, which every release ships (core's release-contracts.ts). */
+export const modelContract = "grasp/model-step";
+
+/** The contract of a person's approval, which every release ships (core's release-contracts.ts). */
+export const approvalContract = "grasp/approval";
+
+/** The contract of replies to a run's own mail, which every release ships, and the event it sends (core's release-contracts.ts). */
+export const emailReplyContract = "grasp/email-reply";
+export const emailReplyType = "grasp.email.reply";
+
+/** The contract of a run's own files, which every release ships (core's release-contracts.ts). */
+export const filesContract = "grasp/files";
+
+/** The aliases `insertAction` gives the approval, the replies and the files it declares, numbered where taken. */
+export const approvalAlias = "approval";
+const repliesAlias = "replies";
+const filesAlias = "runFiles";
+
+/** Whether `binding` says its `contract` and nothing more, as `insertAction` declares one. */
+const isBare = (binding: unknown, contract: string): boolean =>
+  isRecord(binding) &&
+  Object.keys(binding).length === 1 &&
+  binding.contract === contract;
+
+/** Whether `alias` is `base`, or `base` numbered. */
+const isAliasOf = (alias: string, base: string): boolean =>
+  alias.startsWith(base) && /^\d*$/u.test(alias.slice(base.length));
+
+/** Every expression `value` holds. */
+const expressionsIn = (value: unknown): string[] => {
+  if (Array.isArray(value)) {
+    return value.flatMap(expressionsIn);
+  }
+  if (!isRecord(value)) {
+    return [];
+  }
+  const expression = own(value, "$expr");
+  return typeof expression === "string"
+    ? [expression]
+    : Object.values(value).flatMap(expressionsIn);
+};
+
+/** Whether `expression` may read the reply address of `alias`: `inbox` with another's name is the one that can't. */
+const readsInbox = (expression: string, alias: string): boolean =>
+  [
+    ...expression.matchAll(/\binbox\b(?:\s*(?:\?\s*)?\.\s*(?<name>[\w$]+))?/gu),
+  ].some(({ groups }) => groups?.name === undefined || groups.name === alias);
+
+/** Whether `step` calls through files binding `alias`, keeps a file in it or attaches files from it. */
+const usesFiles = (step: JsonRecord, alias: string): boolean =>
+  [step.files, step.into, step.from].includes(alias);
+
+/**
+ * Drops from `document` each declaration that was there for the steps in
+ * `removed` alone, so a step added and deleted again leaves nothing to
+ * approve at Publish: only one just as `insertAction` makes it, which says
+ * nothing of its own. One nothing used before stays, as one with a title
+ * or another name does: those are someone's own. An app's action and an App's
+ * function are dropped whatever they are called: each is there to be
+ * called, and an admin would approve what no step calls any more.
+ */
+const dropLastUses = (
+  document: JsonRecord,
+  removed: readonly JsonRecord[]
+): void => {
+  const bindings = own(document, "bindings");
+  if (!isRecord(bindings)) {
+    return;
+  }
+  const { bindings: _bindings, ...rest } = document;
+  const left = allSteps(document);
+  const lost = (used: (step: JsonRecord) => boolean): boolean =>
+    removed.some(used) && !left.some(used);
+  if (
+    isBare(bindings.model, modelContract) &&
+    lost(({ type }) => type === "generate")
+  ) {
+    Reflect.deleteProperty(bindings, "model");
+  }
+  /** Drops the bare bindings of `kind` that `isLost`, and the kind with its last. */
+  const drop = (
+    kind: "decisions" | "events" | "files",
+    base: string,
+    contract: string,
+    isLost: (alias: string) => boolean
+  ): void => {
+    const held = own(bindings, kind);
+    if (!isRecord(held)) {
+      return;
+    }
+    const gone = Object.keys(held).filter(
+      (alias) =>
+        isAliasOf(alias, base) && isBare(held[alias], contract) && isLost(alias)
+    );
+    for (const alias of gone) {
+      Reflect.deleteProperty(held, alias);
+    }
+    if (gone.length > 0 && Object.keys(held).length === 0) {
+      Reflect.deleteProperty(bindings, kind);
+    }
+  };
+  drop("decisions", approvalAlias, approvalContract, (alias) =>
+    lost(({ decision }) => decision === alias)
+  );
+  drop("files", filesAlias, filesContract, (alias) =>
+    lost((step) => usesFiles(step, alias))
+  );
+  const connectors = own(bindings, "connectors");
+  if (isRecord(connectors)) {
+    const gone = Object.keys(connectors).filter((alias) =>
+      lost(({ connection }) => connection === alias)
+    );
+    for (const alias of gone) {
+      Reflect.deleteProperty(connectors, alias);
+    }
+    if (gone.length > 0 && Object.keys(connectors).length === 0) {
+      Reflect.deleteProperty(bindings, "connectors");
+    }
+  }
+  const apps = own(bindings, "apps");
+  if (isRecord(apps)) {
+    for (const [alias, binding] of Object.entries(apps)) {
+      const functions = isRecord(binding) ? binding.functions : undefined;
+      if (!isRecord(functions)) {
+        continue;
+      }
+      const gone = Object.keys(functions).filter((id) =>
+        lost((step) => step.app === alias && step.function === id)
+      );
+      for (const id of gone) {
+        Reflect.deleteProperty(functions, id);
+      }
+      if (gone.length > 0 && Object.keys(functions).length === 0) {
+        Reflect.deleteProperty(apps, alias);
+      }
+    }
+    if (Object.keys(apps).length === 0) {
+      Reflect.deleteProperty(bindings, "apps");
+    }
+  }
+  drop("events", repliesAlias, emailReplyContract, (alias) => {
+    const reads = (value: unknown) =>
+      expressionsIn(value).some((each) => readsInbox(each, alias));
+    const waits = ({ events }: JsonRecord) => events === alias;
+    return (
+      (removed.some(waits) || reads(removed)) &&
+      !(left.some(waits) || reads(rest))
+    );
+  });
+  if (Object.keys(bindings).length === 0) {
+    Reflect.deleteProperty(document, "bindings");
+  }
+};
+
+/**
+ * What the canvas opens the first path of choice `id` by: that path is the
+ * choice's own step, which `id` opens as a whole. No step's ID, which holds
+ * only letters and digits (as `START_ID`). What is asked of a delete takes it
+ * for a step's ID: the path alone, its choice staying.
+ */
+export const firstPathOf = (id: string): string => `${id}/path`;
+
+/** The step that what is open is of. */
+export const stepIdIn = (open: string): string => open.replace(/\/path$/u, "");
+
+/**
+ * The next rule of the choice between named paths `step` is of, if any: alone
+ * in the `else` of a branch with a named path, one too, and with no `if` of
+ * its own (canvas-layout.ts `choiceOf`).
+ */
+const nextRuleOf = (step: JsonRecord): JsonRecord | undefined => {
+  const no = own(step, "else");
+  const next: unknown = Array.isArray(no) ? no[0] : undefined;
+  return step.type === "if" &&
+    step.case !== undefined &&
+    Array.isArray(no) &&
+    no.length === 1 &&
+    isRecord(next) &&
+    next.type === "if" &&
+    next.case !== undefined &&
+    next.if === undefined
+    ? next
+    : undefined;
+};
+
+/** Whether a named path comes after the one `step` is the rule of. */
+export const hasNextPath = (step: Readonly<JsonRecord>): boolean =>
+  nextRuleOf(step) !== undefined;
+
+/** Whether step `id` is a later rule of a choice between named paths, drawn on its path's row. */
+export const isLaterRule = (document: JsonRecord, id: unknown): boolean =>
+  allSteps(document).some((step) => {
+    const next = nextRuleOf(step);
+    return next !== undefined && next.id === id;
+  });
+
+/** The steps that go as what `open` opens of `step` is deleted: it and all it holds; of a path of a choice, its own alone, as the paths after it stay. */
+const goingWith = (
+  document: JsonRecord,
+  step: JsonRecord,
+  open: unknown = step.id
+): JsonRecord[] =>
+  open !== step.id || isLaterRule(document, step.id)
+    ? stepsIn([{ ...step, else: [] }]).map((each) =>
+        each.id === step.id ? step : each
+      )
+    : stepsIn([step]);
+
+/**
+ * `source` without the step at `pointer`, the steps it holds, and what was
+ * declared for them alone (`dropLastUses`). A later rule of a choice goes with
+ * its own path: the paths after it take its place.
+ */
 export const deleteStep = (source: string, pointer: string): string => {
   const document = documentOf(source);
-  const { list, index } = stepAt(document, pointer);
-  list.splice(index, 1);
+  const { list, index, step } = stepAt(document, pointer);
+  const removed = goingWith(document, step);
+  const stays: unknown = isLaterRule(document, step.id)
+    ? own(step, "else")
+    : undefined;
+  list.splice(
+    index,
+    1,
+    ...(Array.isArray(stays) ? stays.filter((each) => isRecord(each)) : [])
+  );
+  dropLastUses(document, removed);
   return sourceOf(document);
 };
 
@@ -367,7 +604,7 @@ interface RootRead {
 }
 
 /** The name a member read reads (`.brief`, `["brief"]`), if a name. */
-const memberNameOf = (node: JsonRecord): string | undefined => {
+export const memberNameOf = (node: JsonRecord): string | undefined => {
   const { property } = node;
   if (!isRecord(property)) {
     return undefined;
@@ -521,6 +758,77 @@ const rootReads = (expression: string): RootRead[] => {
   return reads.toSorted((one, other) => one.start - other.start);
 };
 
+/** A parsed expression's node: its type, where it stands, and its parts. */
+export type ExpressionNode = JsonRecord & {
+  readonly type: string;
+  readonly start: number;
+  readonly end: number;
+};
+
+export const isExpressionNode = (value: unknown): value is ExpressionNode =>
+  isRecord(value) &&
+  typeof value.type === "string" &&
+  typeof value.start === "number" &&
+  typeof value.end === "number";
+
+/**
+ * `expression` as the format's parser reads it, with the nodes that stood
+ * in parentheses; none where it doesn't parse, or before the parser loaded.
+ */
+export const parsedExpression = (
+  expression: string
+): { node: ExpressionNode; parenthesized: ReadonlySet<object> } | undefined => {
+  const parsed = parse?.(expression, "js");
+  return parsed?.ok === true && isExpressionNode(parsed.node)
+    ? { node: parsed.node, parenthesized: parsed.parenthesized }
+    : undefined;
+};
+
+/** What a template (`` `${a} of ${b}` ``) puts among its words, each as it is written; none where `expression` isn't one. */
+export const templateReads = (expression: string): string[] | undefined => {
+  const node = parsedExpression(expression)?.node;
+  return node?.type === "TemplateLiteral" && Array.isArray(node.expressions)
+    ? node.expressions
+        .filter((each) => isExpressionNode(each))
+        .map(({ start, end }) => expression.slice(start, end))
+    : undefined;
+};
+
+/** What a node says apart from where it stands and how it is written. */
+const shapeOfNode = (node: ExpressionNode): string =>
+  JSON.stringify(node, (key, value: unknown): unknown => {
+    if (key === "operator" && (value === "===" || value === "!==")) {
+      return value.slice(0, 2);
+    }
+    // Where it stands and how it is written: left out.
+    const placed = ["start", "end", "raw", "range"].includes(key);
+    return placed ? undefined : value;
+  });
+
+const shapes = new Map<string, string | undefined>();
+
+/**
+ * What tells whether two expressions say the same: alike however they are
+ * spaced, quoted or put in parentheses, `===` read as `==`. None where it
+ * doesn't parse, or before the parser loaded.
+ */
+export const expressionShape = (expression: string): string | undefined => {
+  if (parse === undefined) {
+    return undefined;
+  }
+  if (!shapes.has(expression)) {
+    if (shapes.size > 2000) {
+      shapes.clear();
+    }
+    const parsed = parsedExpression(expression);
+    shapes.set(
+      expression,
+      parsed === undefined ? undefined : shapeOfNode(parsed.node)
+    );
+  }
+  return shapes.get(expression);
+};
+
 /** `expression` with its root reads of each key of `renamed` renamed. */
 const renamedIn = (
   expression: string,
@@ -575,8 +883,22 @@ const ownFields = (step: JsonRecord): JsonRecord => {
 };
 
 /** The step with ID `id` in `document`. */
-const stepWithId = (document: JsonRecord, id: string): JsonRecord | undefined =>
-  allSteps(document).find((step) => step.id === id);
+export const stepWithId = (
+  document: JsonRecord,
+  id: string
+): JsonRecord | undefined => allSteps(document).find((step) => step.id === id);
+
+/** The steps that hold step `id`, from the outside in; with `inside`, that step too. */
+export const stepAncestors = (
+  document: JsonRecord,
+  id: string,
+  inside = false
+): JsonRecord[] =>
+  allSteps(document).filter(
+    (step) =>
+      (inside || step.id !== id) &&
+      stepsIn([step]).some((each) => each.id === id)
+  );
 
 /** What `referencingSteps` and `fieldReaders` name the workflow's result by: its pointer, which no step ID can be. */
 export const workflowResult = "/result";
@@ -601,22 +923,41 @@ const readersWhere = (
 };
 
 /**
- * What reads step `stepId`, or a step it holds, by an expression: the
+ * What reads the step `open` opens, or a step it holds, by an expression: the
  * IDs of those steps outside it, then `workflowResult` when the
  * workflow's result does. What would break if it were deleted.
  */
-export const referencingSteps = (source: string, stepId: string): string[] => {
+export const referencingSteps = (source: string, open: string): string[] => {
   const document = documentOf(source);
-  const step = stepWithId(document, stepId);
+  const step = stepWithId(document, stepIdIn(open));
   if (step === undefined) {
     return [];
   }
-  const inside = stepsIn([step]);
+  const inside = goingWith(document, step, open);
   const ids = new Set(
     inside.flatMap((each) => (typeof each.id === "string" ? [each.id] : []))
   );
   return readersWhere(document, ({ name }) => ids.has(name), new Set(inside));
 };
+
+/**
+ * The steps that give the run's own reply address of event binding
+ * `alias` to what they call: whose mail a wait on it hears replies to.
+ */
+export const replyAddressSteps = (
+  document: JsonRecord,
+  alias: string
+): JsonRecord[] =>
+  parse === undefined
+    ? []
+    : allSteps(document).filter(
+        (step) =>
+          step.type === "call" &&
+          mentions(
+            ownFields(step),
+            ({ name, member }) => name === "inbox" && member === alias
+          )
+      );
 
 /**
  * A retry may follow an ID to a new position, but may only overwrite
@@ -639,11 +980,18 @@ export const requireSameTarget = (
     if (id === null) {
       return document;
     }
-    const matches = allSteps(document).filter((step) => step.id === id);
-    if (matches.length !== 1 || matches[0] === undefined) {
+    const [step, ...more] = allSteps(document).filter(
+      (each) => each.id === stepIdIn(id)
+    );
+    if (step === undefined || more.length > 0) {
       throw new StepEditError("The step is missing or ambiguous.");
     }
-    return matches[0];
+    if (id === step.id) {
+      return step;
+    }
+    // A choice's first path: those after it are no part of it.
+    const { else: _else, ...path } = step;
+    return path;
   };
   const before = record(original);
   const now = record(source);
@@ -657,7 +1005,11 @@ export const requireSameTarget = (
   if (changed) {
     throw new StepEditError("The draft changed at the edit.");
   }
-  if (id !== null && (fields === undefined || fields.includes("returns"))) {
+  if (
+    id !== null &&
+    (fields === undefined ||
+      fields.some((key) => key === "returns" || key === "value"))
+  ) {
     const seen = new Set(referencingSteps(original, id));
     if (referencingSteps(source, id).some((reader) => !seen.has(reader))) {
       throw new StepEditError("Another step now reads this step.");
@@ -681,33 +1033,173 @@ export const fieldReaders = (
     new Set()
   );
 
-/** `value` with every expression's reads of a key of `renamed` renamed. */
-const renameReads = (
+/** `value` with each of its expressions as `change` writes it. */
+const withExpressions = (
   value: unknown,
-  renamed: ReadonlyMap<string, string>
+  change: (expression: string) => string
 ): unknown => {
   if (Array.isArray(value)) {
-    return value.map((each) => renameReads(each, renamed));
+    return value.map((each) => withExpressions(each, change));
   }
   if (!isRecord(value)) {
     return value;
   }
   const expression = own(value, "$expr");
   if (typeof expression === "string") {
-    return { ...value, $expr: renamedIn(expression, renamed) };
+    return { ...value, $expr: change(expression) };
   }
   return Object.fromEntries(
     Object.entries(value).map(([key, each]) => [
       key,
-      renameReads(each, renamed),
+      withExpressions(each, change),
     ])
   );
+};
+
+/** The error label a step that stops the run stops it with. */
+const raisedCode = (step: JsonRecord): string | undefined => {
+  const error = step.type === "raise" ? step.error : undefined;
+  return isRecord(error) && typeof error.code === "string"
+    ? error.code
+    : undefined;
+};
+
+/** Every error label `document` has: those its steps stop with, and those a catch waits for, which a new one must not land in. */
+const errorCodesOf = (document: JsonRecord): Set<string> =>
+  new Set(
+    allSteps(document).flatMap((step) => {
+      const caught = isRecord(step.catch) ? step.catch.code : undefined;
+      return [raisedCode(step), caught].filter(
+        (code): code is string => typeof code === "string"
+      );
+    })
+  );
+
+/** An error label from `base` that is none of `taken`: `base`, else numbered, as the format has each step stop with its own. */
+const newErrorCode = (base: string, taken: ReadonlySet<string>): string => {
+  if (!taken.has(base)) {
+    return base;
+  }
+  // Room for its number within the longest label.
+  const stem = base.replace(/\d+$/u, "").slice(0, 90);
+  let count = 2;
+  while (taken.has(`${stem}${String(count)}`)) {
+    count += 1;
+  }
+  return `${stem}${String(count)}`;
+};
+
+const isErrorCode = (node: unknown): boolean =>
+  isRecord(node) &&
+  node.type === "MemberExpression" &&
+  isRecord(node.object) &&
+  node.object.type === "Identifier" &&
+  node.object.name === "error" &&
+  memberNameOf(node) === "code";
+
+/** `expression` with each label it compares `error.code` with as `codes` has it. */
+const comparedCodes = (
+  expression: string,
+  codes: ReadonlyMap<string, string>
+): string => {
+  const found: { start: number; end: number; code: string }[] = [];
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (const each of node) {
+        visit(each);
+      }
+      return;
+    }
+    if (!isRecord(node)) {
+      return;
+    }
+    if (node.type === "BinaryExpression") {
+      const { left, right } = node;
+      const compared = isErrorCode(left) ? right : left;
+      const code =
+        (isErrorCode(left) || isErrorCode(right)) &&
+        isExpressionNode(compared) &&
+        typeof compared.value === "string"
+          ? codes.get(compared.value)
+          : undefined;
+      if (code !== undefined && isExpressionNode(compared)) {
+        found.push({ start: compared.start, end: compared.end, code });
+      }
+    }
+    for (const each of Object.values(node)) {
+      visit(each);
+    }
+  };
+  visit(parsedExpression(expression)?.node);
+  let next = expression;
+  for (const { start, end, code } of found.toSorted(
+    (one, other) => other.start - one.start
+  )) {
+    next = `${next.slice(0, start)}${JSON.stringify(code)}${next.slice(end)}`;
+  }
+  return next;
+};
+
+/**
+ * Gives each step of `copy` that stops the run a label of its own, none of
+ * `taken`. Where a try of the copy caught its own copy's stop by that label,
+ * it catches the new one, so the copy handles its failures as the step it
+ * was made from does; nothing outside the copy changes.
+ */
+const freshCodes = (copy: JsonRecord, taken: Set<string>): void => {
+  const steps = stepsIn([copy]);
+  const fresh = new Map<JsonRecord, string>();
+  const was = new Map<JsonRecord, string>();
+  for (const step of steps) {
+    const code = raisedCode(step);
+    if (code !== undefined) {
+      const next = newErrorCode(code, taken);
+      taken.add(next);
+      was.set(step, code);
+      fresh.set(step, next);
+    }
+  }
+  for (const step of steps) {
+    if (!Array.isArray(step.try) || !isRecord(step.catch)) {
+      continue;
+    }
+    const codes = new Map(
+      stepsIn(step.try).flatMap((each): [string, string][] => {
+        const code = was.get(each);
+        const next = fresh.get(each);
+        return code === undefined || next === undefined ? [] : [[code, next]];
+      })
+    );
+    const { do: fallback, code, ...rules } = step.catch;
+    Object.assign(
+      step.catch,
+      withExpressions(rules, (each) => comparedCodes(each, codes))
+    );
+    if (typeof code === "string") {
+      step.catch.code = codes.get(code) ?? code;
+    }
+    // In place, as the steps it holds are renamed too.
+    for (const each of Array.isArray(fallback) ? stepsIn(fallback) : []) {
+      const { catch: caught, ...fields } = ownFields(each);
+      const change = (text: string) => comparedCodes(text, codes);
+      Object.assign(each, withExpressions(fields, change));
+      // A try there keeps the steps of its own fallback.
+      if (isRecord(each.catch)) {
+        Object.assign(each.catch, withExpressions(caught, change));
+      }
+    }
+  }
+  for (const [step, code] of fresh) {
+    step.error = { ...(isRecord(step.error) ? step.error : {}), code };
+  }
 };
 
 /**
  * `source` with a copy of the step at `pointer` right after it: every
  * step of the copy given a fresh ID, and the copy's own expressions read
- * its own steps by their new IDs.
+ * its own steps by their new IDs; a step of it that stops the run, a label
+ * of its own (`freshCodes`); and each that has a title, the next of that name
+ * no step has, so the two are told apart wherever they are moved.
  */
 export const duplicateStep = (source: string, pointer: string): Inserted => {
   const document = documentOf(source);
@@ -720,6 +1212,21 @@ export const duplicateStep = (source: string, pointer: string): Inserted => {
       const id = newStepId(each.id, taken);
       taken.add(id);
       renamed.set(each.id, id);
+    }
+  }
+  const names = new Set(allSteps(document).map(recordName));
+  for (const each of stepsIn([copy])) {
+    const { title } = each;
+    if (typeof title === "string" && title.trim() !== "") {
+      // A copy of "Review 2" is "Review 3", where "Review" is a step's name.
+      const stem = title.replace(/ \d+$/u, "");
+      const name = numbered(
+        // Room for the number, however long a title is.
+        (names.has(stem) ? stem : title).slice(0, formatLimits.titleLength - 5),
+        names
+      );
+      names.add(name);
+      each.title = name;
     }
   }
   const renameIds = (value: unknown): unknown => {
@@ -735,7 +1242,10 @@ export const duplicateStep = (source: string, pointer: string): Inserted => {
     const id = typeof value.id === "string" ? renamed.get(value.id) : undefined;
     return id === undefined ? value : { ...value, id };
   };
-  const fresh = renameReads(renameIds(copy), renamed);
+  freshCodes(copy, errorCodesOf(document));
+  const fresh = withExpressions(renameIds(copy), (expression) =>
+    renamedIn(expression, renamed)
+  );
   list.splice(index + 1, 0, fresh);
   const parent = pointer.slice(0, pointer.lastIndexOf("/"));
   return {
@@ -752,7 +1262,7 @@ export const duplicateStep = (source: string, pointer: string): Inserted => {
  */
 export const updateTop = (
   source: string,
-  fields: Readonly<Partial<Record<"result" | "returns", unknown>>>
+  fields: Readonly<Partial<Record<"args" | "result" | "returns", unknown>>>
 ): string => {
   const document = documentOf(source);
   for (const [key, value] of Object.entries(fields)) {
@@ -805,27 +1315,37 @@ export const pointerOf = (source: string, id: string): string => {
   return pointer;
 };
 
-/** The IDs of the step with ID `id` and of every step it holds. */
-export const stepIdsWithin = (source: string, id: string): string[] => {
-  const step = stepWithId(documentOf(source), id);
+/** `open` and the IDs of the other steps that go as what it opens is deleted; none once that is gone. */
+export const stepIdsWithin = (source: string, open: string): string[] => {
+  const document = documentOf(source);
+  const step = stepWithId(document, stepIdIn(open));
   return step === undefined
     ? []
-    : stepsIn([step]).flatMap((each) =>
-        typeof each.id === "string" ? [each.id] : []
-      );
+    : [
+        open,
+        ...goingWith(document, step, open).flatMap((each) =>
+          typeof each.id === "string" && each.id !== step.id ? [each.id] : []
+        ),
+      ];
 };
 
-/** What the action picker offers: a kind of step, or a call of a binding's member. */
+/** What a step does with the run's own files. */
+export type FileAction = "read" | "write" | "list" | "delete";
+
+/** What the action picker offers: a kind of step, or a call: of a binding's member, of the run's files, or of an action or function the workflow doesn't bind yet. */
 export type ActionChoice =
   | {
       readonly kind:
         | "generate"
+        | "recall"
         | "if"
         | "forEach"
         | "try"
         | "decide"
         | "wait"
         | "waitForEvent"
+        | "end"
+        | "value"
         | "raise";
     }
   | {
@@ -838,33 +1358,87 @@ export type ActionChoice =
       readonly alias: string;
       readonly function: string;
       readonly path: string;
+    }
+  | {
+      readonly kind: "files";
+      readonly action: FileAction;
+      /** What its step is called. */
+      readonly called: string;
+    }
+  | {
+      /** An app's action, by the contract core made of it (`prepareAction`). */
+      readonly kind: "action";
+      readonly contract: string;
+      /** What core calls the binding. */
+      readonly title: string;
+      readonly action: string;
+      readonly called: string;
+      /** It answers a file, which the run then keeps. */
+      readonly answersFile: boolean;
+    }
+  | {
+      /** A function of a Grasp App. */
+      readonly kind: "function";
+      readonly app: string;
+      /** The App's own title. */
+      readonly title: string;
+      readonly function: string;
+      readonly path: string;
+      readonly called: string;
     };
 
+/** A call of what the workflow may not bind yet: its binding and its step are made together (`insertAction`). */
+type NewCall = ActionChoice & { kind: "files" | "action" | "function" };
+
 /** The first alias `document` binds of `kind`. */
-const firstAlias = (
-  document: JsonRecord,
-  kind: "decisions" | "events"
-): string => {
+const firstAlias = (document: JsonRecord, kind: "decisions"): string => {
   const bindings = own(document, "bindings");
   const held = isRecord(bindings) ? own(bindings, kind) : undefined;
   return isRecord(held) ? (Object.keys(held)[0] ?? "") : "";
 };
 
-/** An event type a step of `document` already waits for on `events`. */
-const eventTypeOf = (
-  document: JsonRecord,
-  events: string
-): string | undefined => {
-  for (const step of allSteps(document)) {
-    if (step.type === "waitForEvent" && step.events === events) {
-      const raw: unknown = step.eventType;
-      const type: unknown = Array.isArray(raw) ? raw[0] : raw;
-      if (typeof type === "string" && type !== "") {
-        return type;
-      }
-    }
+/** An event a wait may take: the binding it comes through, and its type. */
+export interface EventChoice {
+  readonly alias: string;
+  readonly type: string;
+  /** What the binding is called: its title, else its alias. */
+  readonly holder: string;
+  /** A reply to the run's own mail. */
+  readonly reply: boolean;
+}
+
+/**
+ * The events the draft is known to take: replies to the run's own mail
+ * through each binding of that contract, and the types its steps already
+ * wait for through any other. Never a type nothing says a binding admits.
+ */
+export const eventChoices = (document: JsonRecord): EventChoice[] => {
+  const bindings = own(document, "bindings");
+  const events = isRecord(bindings) ? own(bindings, "events") : undefined;
+  if (!isRecord(events)) {
+    return [];
   }
-  return undefined;
+  const waits = allSteps(document).filter(
+    (step) => step.type === "waitForEvent"
+  );
+  return Object.entries(events).flatMap(([alias, binding]) => {
+    const reply = isRecord(binding) && binding.contract === emailReplyContract;
+    const holder =
+      isRecord(binding) && typeof binding.title === "string"
+        ? binding.title
+        : alias;
+    const types = reply
+      ? [emailReplyType]
+      : waits
+          .filter((step) => step.events === alias)
+          .flatMap((step): unknown[] =>
+            Array.isArray(step.eventType) ? step.eventType : [step.eventType]
+          )
+          .filter(
+            (type): type is string => typeof type === "string" && type !== ""
+          );
+    return [...new Set(types)].map((type) => ({ alias, type, holder, reply }));
+  });
 };
 
 /**
@@ -891,7 +1465,8 @@ export const lackFor = (
   if (choice.kind === "decide" && firstAlias(document, "decisions") === "") {
     return "decisions";
   }
-  if (choice.kind === "waitForEvent" && firstAlias(document, "events") === "") {
+  // A binding no step waits on says nothing of the types it admits.
+  if (choice.kind === "waitForEvent" && eventChoices(document).length === 0) {
     return "events";
   }
   return null;
@@ -902,12 +1477,12 @@ export const lackFor = (
  * text isn't a workflow or names no step there.
  */
 export const stepRecordAt = (
-  source: string,
+  source: string | JsonRecord,
   pointer: string
 ): Readonly<JsonRecord> | undefined => {
   let document: JsonRecord;
   try {
-    document = documentOf(source);
+    document = typeof source === "string" ? documentOf(source) : source;
   } catch {
     return undefined;
   }
@@ -990,14 +1565,170 @@ export const insertAtOf = (source: string, anchor: InsertAnchor): InsertAt => {
   throw new StepEditError("The steps around the new one moved.");
 };
 
+/** Every alias `document` binds, of any kind, and those that name the workflow's model and the Brain without one. */
+const aliasesTaken = (document: JsonRecord): Set<string> => {
+  const bindings = own(document, "bindings");
+  return new Set([
+    "ai",
+    "brain",
+    ...Object.values(isRecord(bindings) ? bindings : {}).flatMap((group) =>
+      isRecord(group) ? Object.keys(group) : []
+    ),
+  ]);
+};
+
+/** The bindings of `kind` in `document`, made where there are none. */
+const bindingsOf = (
+  document: JsonRecord,
+  kind: "connectors" | "files" | "apps"
+): JsonRecord => {
+  const bindings = isRecord(document.bindings) ? document.bindings : {};
+  document.bindings = bindings;
+  const held = isRecord(bindings[kind]) ? bindings[kind] : {};
+  bindings[kind] = held;
+  return held;
+};
+
+/** The files binding of `document`, the first it has, else one declared now. */
+const boundFiles = (document: JsonRecord): string => {
+  const taken = aliasesTaken(document);
+  const held = bindingsOf(document, "files");
+  const [first] = Object.keys(held);
+  if (first !== undefined) {
+    return first;
+  }
+  const alias = newStepId(filesAlias, taken);
+  held[alias] = { contract: filesContract };
+  return alias;
+};
+
+/**
+ * A call of `choice`, its binding declared in `document` unless it has it
+ * already: an action by its contract, a function by its App. A declaration
+ * asks for access and gives none: an admin approves it.
+ */
+const bindCall = (document: JsonRecord, choice: NewCall): NewStep => {
+  const title = choice.called.slice(0, formatLimits.titleLength);
+  if (choice.kind === "files") {
+    return {
+      type: "call",
+      title,
+      files: boundFiles(document),
+      action: choice.action,
+      args: {},
+    };
+  }
+  const taken = aliasesTaken(document);
+  if (choice.kind === "action") {
+    const held = bindingsOf(document, "connectors");
+    let alias = Object.keys(held).find((each) => {
+      const binding = held[each];
+      return isRecord(binding) && binding.contract === choice.contract;
+    });
+    if (alias === undefined) {
+      alias = newStepId(choice.title, taken);
+      held[alias] = { contract: choice.contract, title: choice.title };
+    }
+    return {
+      type: "call",
+      title,
+      connection: alias,
+      action: choice.action,
+      ...(choice.answersFile ? { into: boundFiles(document) } : {}),
+      args: {},
+    };
+  }
+  const held = bindingsOf(document, "apps");
+  let alias = Object.keys(held).find((each) => {
+    const binding = held[each];
+    return isRecord(binding) && binding.app === choice.app;
+  });
+  alias ??= newStepId(choice.title, taken);
+  const was = held[alias];
+  const binding: JsonRecord = isRecord(was) ? was : { app: choice.app };
+  held[alias] = {
+    ...binding,
+    functions: {
+      ...(isRecord(binding.functions) ? binding.functions : {}),
+      [choice.function]: choice.path,
+    },
+  };
+  return {
+    type: "call",
+    title,
+    app: alias,
+    function: choice.function,
+    args: {},
+  };
+};
+
+/** Whether `value` is details by name, no expression in their place. */
+const isDetails = (value: unknown): boolean =>
+  isRecord(value) && own(value, "$expr") === undefined;
+
+/** Whether `args` attach a file of the run, as an action that takes files is given each (`{ file: <its ID> }`). */
+const attachesFiles = (args: unknown): boolean => {
+  const held = isRecord(args) ? own(args, "attachments") : undefined;
+  return (
+    Array.isArray(held) &&
+    held.length > 0 &&
+    held.every(
+      (each) =>
+        isRecord(each) && Object.keys(each).length === 1 && "file" in each
+    )
+  );
+};
+
+/**
+ * `source` with step `id`'s call given the run's files to attach from once
+ * it attaches one, declared where the workflow hasn't, and none once it
+ * attaches none. Nothing else of it changes.
+ */
+export const withAttachedFiles = (source: string, id: string): string => {
+  const document = documentOf(source);
+  const step = stepWithId(document, id);
+  if (step?.type !== "call" || step.connection === undefined) {
+    return source;
+  }
+  const { args } = step;
+  if (step.from === undefined && attachesFiles(args)) {
+    step.from = boundFiles(document);
+    return sourceOf(document);
+  }
+  const held = isRecord(args) ? own(args, "attachments") : undefined;
+  const none =
+    (args === undefined || isDetails(args)) &&
+    (held === undefined || (Array.isArray(held) && held.length === 0));
+  if (step.from === undefined || !none) {
+    return source;
+  }
+  const was = { ...step };
+  Reflect.deleteProperty(step, "from");
+  dropLastUses(document, [was]);
+  return sourceOf(document);
+};
+
 /**
  * The step `choice` makes in `source`'s workflow, to fill in on its panel:
  * a branch with both its ways, a loop with no steps, a catch with none.
- * Where the workflow binds what the step needs, the first.
+ * Where the workflow binds what the step needs, the first. Its words are in
+ * the builder's language, and the draft's own from then on.
  */
-export const stepFor = (source: string, choice: ActionChoice): NewStep => {
+export const stepFor = (
+  source: string,
+  choice: Exclude<ActionChoice, NewCall>,
+  i18n: I18n
+): NewStep => {
   const document = documentOf(source);
   switch (choice.kind) {
+    case "recall": {
+      return {
+        type: "call",
+        brain: "brain",
+        action: "recall",
+        args: { question: "", budget: { tokens: 1500 } },
+      };
+    }
     case "generate": {
       return {
         type: "generate",
@@ -1028,7 +1759,7 @@ export const stepFor = (source: string, choice: ActionChoice): NewStep => {
         type: "decide",
         decision: firstAlias(document, "decisions"),
         recipients: ["role:admin"],
-        prompt: "Can this go ahead?",
+        prompt: i18n._(msg`Can this go ahead?`),
         input: {},
         timeout: "1 day",
       };
@@ -1037,19 +1768,30 @@ export const stepFor = (source: string, choice: ActionChoice): NewStep => {
       return { type: "wait", for: "1 hour" };
     }
     case "waitForEvent": {
-      const events = firstAlias(document, "events");
+      const choices = eventChoices(document);
+      const event = choices.find(({ reply }) => reply) ?? choices[0];
       return {
         type: "waitForEvent",
-        events,
-        eventType: eventTypeOf(document, events) ?? "event.received",
+        events: event?.alias ?? "",
+        eventType: event?.type ?? emailReplyType,
         timeout: "1 day",
       };
+    }
+    case "end": {
+      // What it gives back is what the workflow says it does (early-ends.ts).
+      return { type: "end" };
+    }
+    case "value": {
+      return { type: "value", value: {} };
     }
     case "raise": {
       return {
         type: "raise",
         // The workflow's own namespace: never one of the platform's (`workflow.*`).
-        error: { code: "run.stopped", message: "The run stopped here." },
+        error: {
+          code: newErrorCode("run.stopped", errorCodesOf(document)),
+          message: i18n._(msg`The run stopped here.`),
+        },
       };
     }
     case "connection": {
@@ -1157,8 +1899,1066 @@ export const callableMembers = (source: string): CallableMember[] => {
   return members;
 };
 
-/** The contract of a workflow approval, which every release ships. */
-export const approvalContract = "grasp/approval";
+/** Prepare a draft declaration, never an approval, together with the step that needs it. */
+export const insertAction = (
+  source: string,
+  target: InsertAt,
+  choice: ActionChoice,
+  i18n: I18n
+): Inserted => {
+  const lack = lackFor(source, choice);
+  const document = documentOf(source);
+  const bindings = isRecord(document.bindings) ? document.bindings : {};
+  if (lack !== null) {
+    const taken = aliasesTaken(document);
+    if (lack === "model") {
+      bindings.model = { contract: modelContract };
+    } else if (lack === "decisions") {
+      bindings.decisions = {
+        [newStepId(approvalAlias, taken)]: { contract: approvalContract },
+      };
+    } else {
+      bindings.events = {
+        ...(isRecord(bindings.events) ? bindings.events : {}),
+        [newStepId(repliesAlias, taken)]: { contract: emailReplyContract },
+      };
+    }
+    document.bindings = bindings;
+  }
+  // A call's binding and its step are one edit, so neither is there alone.
+  const step =
+    choice.kind === "files" ||
+    choice.kind === "action" ||
+    choice.kind === "function"
+      ? bindCall(document, choice)
+      : stepFor(sourceOf(document), choice, i18n);
+  return insertStep(sourceOf(document), target, step);
+};
 
-/** The contract of replies to a run's own mail, which every release ships. */
-export const emailReplyContract = "grasp/email-reply";
+/** The side of another step a moved one goes to, right beside it. */
+export type MoveSide = "before" | "after";
+
+/** Where a step moves from and to in their one list; refused where they are no longer in one. */
+const movedIn = (
+  document: JsonRecord,
+  id: string,
+  beside: string,
+  side?: MoveSide
+) => {
+  const source = sourceOf(document);
+  const from = stepAt(document, pointerOf(source, id));
+  const to = stepAt(document, pointerOf(source, beside));
+  if (from.list !== to.list) {
+    throw new StepEditError("The steps have moved to separate branches.");
+  }
+  const earlier = to.index < from.index;
+  const usual: MoveSide = earlier ? "before" : "after";
+  // Its place once it is out of the list, which moves up those after it.
+  const index =
+    (earlier ? to.index : to.index - 1) + ((side ?? usual) === "after" ? 1 : 0);
+  return { from, to: { ...to, index }, side: usual };
+};
+
+/** The side of `beside` that step `id` goes to when it takes its place in `source`: past it, from where it stands. */
+export const sideOf = (source: string, id: string, beside: string): MoveSide =>
+  movedIn(documentOf(source), id, beside).side;
+
+/** A step that reads another's result, by their IDs: it runs after it. */
+export interface RunsAfter {
+  readonly reader: string;
+  readonly read: string;
+}
+
+/**
+ * What keeps step `id` from moving to where `beside` is: of the steps it
+ * would pass, one it reads, or that reads it, themselves or by a step they
+ * hold. What a step in a branch, a loop or a try gives is read in there
+ * alone (the check's `workflow.unreadable`), so none outside reads it. Every
+ * other move only changes the order they run in.
+ */
+export const keptInOrder = (
+  source: string,
+  id: string,
+  beside: string,
+  side?: MoveSide
+): RunsAfter | undefined => {
+  const { from, to } = movedIn(documentOf(source), id, beside, side);
+  const earlier = to.index < from.index;
+  const passed = from.list
+    .slice(
+      Math.min(from.index + 1, to.index),
+      Math.max(from.index, to.index + 1)
+    )
+    .filter((step) => isRecord(step));
+  for (const step of passed) {
+    const [first, then] = earlier ? [step, from.step] : [from.step, step];
+    const reader = stepsIn([then]).find((each) =>
+      mentions(ownFields(each), ({ name }) => name === first.id)
+    );
+    if (reader !== undefined) {
+      return { reader: String(reader.id), read: String(first.id) };
+    }
+  }
+  return undefined;
+};
+
+/** Move a whole step, including its branches, inside its own list, to the place of `beside` or right on the given `side` of it; refused where it would run before what it reads (`keptInOrder`). */
+export const moveStep = (
+  source: string,
+  id: string,
+  beside: string,
+  side?: MoveSide
+): string => {
+  if (keptInOrder(source, id, beside, side) !== undefined) {
+    throw new StepEditError("A step would run before one it reads.");
+  }
+  const document = documentOf(source);
+  const { from, to } = movedIn(document, id, beside, side);
+  if (to.index === from.index) {
+    return source;
+  }
+  from.list.splice(from.index, 1);
+  from.list.splice(to.index, 0, from.step);
+  return sourceOf(document);
+};
+
+/** The rules of the choice between named paths that `step` opens, in the order a run asks them: itself, then each later one. */
+const rulesFrom = (step: JsonRecord): JsonRecord[] => {
+  const next = nextRuleOf(step);
+  return next === undefined ? [step] : [step, ...rulesFrom(next)];
+};
+
+/**
+ * `source` with a new path right before the Otherwise of the choice step `id`
+ * opens, and the ID of its rule. No run takes it until its builder gives it a
+ * rule, so every run goes as it did. A branch between Yes and No becomes a
+ * choice between named paths: its Yes the first, its No the Otherwise, under
+ * the name it had.
+ */
+export const addPath = (
+  source: string,
+  id: string,
+  i18n: I18n
+): { source: string; id: string } => {
+  const document = documentOf(source);
+  const { step } = stepAt(document, pointerOf(source, id));
+  if (step.type !== "if") {
+    throw new StepEditError(`${id} has no paths.`);
+  }
+  if (step.case === undefined) {
+    // With no title it would be called as its first path is.
+    step.title = recordName(step);
+    step.case = i18n._(msg`Yes`);
+  }
+  const rules = rulesFrom(step);
+  const last = rules.at(-1) ?? step;
+  const path = i18n._(
+    msg({ message: "Path", context: "one of the ways a workflow may go" })
+  );
+  const names = new Set([
+    ...allSteps(document).flatMap((each) =>
+      typeof each.case === "string"
+        ? [recordName(each), each.case]
+        : [recordName(each)]
+    ),
+    // Numbered by its place: after two paths comes Path 3, whatever they are called.
+    ...rules.slice(1).map((_rule, index) => `${path} ${String(index + 2)}`),
+  ]);
+  const made = newStepId("path", stepIdsOf(document));
+  last.else = [
+    {
+      id: made,
+      type: "if",
+      case: numbered(path, names),
+      condition: { $expr: "false" },
+      // oxlint-disable-next-line unicorn/no-thenable -- the if step's list
+      then: [],
+      else: own(last, "else") ?? [],
+    },
+  ];
+  return { source: sourceOf(document), id: made };
+};
+
+/** The path of rule `step` under the ID, the title and the `if` of `holder`. */
+const heldAs = (step: JsonRecord, holder: JsonRecord): JsonRecord => {
+  const { id: _id, title: _title, if: _if, ...path } = step;
+  const { id, title, if: guard } = holder;
+  return { id, title, if: guard, ...path };
+};
+
+/**
+ * `source` with path `from` of the choice step `id` opens moved to be path
+ * `to`, both counted from 0 without the Otherwise, which stays last. A path
+ * goes with its name, its rule and its steps. The choice's own ID, title and
+ * `if` stay on its first rule, so a path that becomes the first trades them
+ * with the one that was.
+ */
+export const movePath = (
+  source: string,
+  id: string,
+  from: number,
+  to: number
+): string => {
+  const document = documentOf(source);
+  const { list, index, step } = stepAt(document, pointerOf(source, id));
+  if (step.case === undefined || isLaterRule(document, id)) {
+    throw new StepEditError(`${id} opens no choice between named paths.`);
+  }
+  const rules = rulesFrom(step);
+  const moved = rules[from];
+  if (moved === undefined || rules[to] === undefined) {
+    throw new StepEditError("The paths changed since they were shown.");
+  }
+  if (from === to) {
+    return source;
+  }
+  const order = rules.toSpliced(from, 1).toSpliced(to, 0, moved);
+  const [first = step] = order;
+  let no = own(rules.at(-1) ?? step, "else");
+  let opens = step;
+  for (const rule of order.toReversed()) {
+    let path = rule;
+    if (rule === first) {
+      path = heldAs(rule, step);
+    } else if (rule === step) {
+      path = heldAs(rule, first);
+    }
+    opens = { ...path, else: no };
+    no = [opens];
+  }
+  list[index] = opens;
+  return sourceOf(document);
+};
+
+/**
+ * `source` without the first path of the choice step `id` opens, its steps and
+ * what was declared for them alone. The path after it becomes the first, under
+ * the choice's own ID, title and `if`; the others and the Otherwise stay.
+ * Refused where no path comes after it: a choice keeps one.
+ */
+export const deleteFirstPath = (source: string, id: string): string => {
+  const document = documentOf(source);
+  const { list, index, step } = stepAt(document, pointerOf(source, id));
+  const next = nextRuleOf(step);
+  if (next === undefined || isLaterRule(document, id)) {
+    throw new StepEditError(`${id} opens no choice between several paths.`);
+  }
+  const removed = goingWith(document, step, firstPathOf(id));
+  list[index] = heldAs(next, step);
+  dropLastUses(document, removed);
+  return sourceOf(document);
+};
+
+/** Whether a run always ends at `step`: a Stop or an early finish with no rule of its own, or a branch each way of which comes to one. */
+const alwaysStops = (step: JsonRecord): boolean => {
+  if (own(step, "if") !== undefined) {
+    return false;
+  }
+  return (
+    step.type === "raise" ||
+    step.type === "end" ||
+    (step.type === "if" &&
+      (["then", "else"] as const).every((way) => {
+        const list = own(step, way);
+        return (
+          Array.isArray(list) &&
+          list.some((each) => isRecord(each) && alwaysStops(each))
+        );
+      }))
+  );
+};
+
+/** Whether no run of `document` comes to its End: one of its own steps always ends it before. */
+export const endsBefore = (document: JsonRecord): boolean => {
+  const steps = own(document, "steps");
+  return (
+    Array.isArray(steps) &&
+    steps.some((each) => isRecord(each) && alwaysStops(each))
+  );
+};
+
+/**
+ * The steps of `document` that never run, those they hold too, by ID, each
+ * with the step before it in its list that always stops the run. What
+ * follows a try whose steps stop still runs: that is what it is for.
+ */
+export const neverRuns = (
+  document: JsonRecord
+): ReadonlyMap<string, Readonly<JsonRecord>> => {
+  const never = new Map<string, Readonly<JsonRecord>>();
+  const go = (list: readonly unknown[]): void => {
+    let stop: JsonRecord | undefined;
+    for (const step of list.filter((each) => isRecord(each))) {
+      if (stop !== undefined) {
+        for (const each of stepsIn([step])) {
+          never.set(String(each.id), stop);
+        }
+        continue;
+      }
+      for (const inner of listsIn(step)) {
+        go(inner);
+      }
+      stop = alwaysStops(step) ? step : undefined;
+    }
+  };
+  const steps = own(document, "steps");
+  go(Array.isArray(steps) ? steps : []);
+  return never;
+};
+
+/** What always stops the run (a Stop, or a branch each way of which does) that `after` leaves a step behind which `before` didn't, if it does. */
+export const strandedBy = (
+  before: string,
+  after: string
+): Readonly<JsonRecord> | undefined => {
+  const already = neverRuns(documentOf(before));
+  return [...neverRuns(documentOf(after))].find(
+    ([id]) => !already.has(id)
+  )?.[1];
+};
+
+/** What a rule may ask of a person's answer. */
+const answers = ["approved", "declined", "unanswered", "answered"] as const;
+
+export type Answer = (typeof answers)[number];
+
+/** A person's answer, read only once it is known to have come. */
+const answering =
+  (not: string, said: string) =>
+  (id: string, link: string): string[] => {
+    const yes = `${not}${id}.approved`;
+    const exact = `${id}.approved === ${said}`;
+    return [
+      `${id}${link}timedOut === false && ${yes}`,
+      ...[yes, exact].flatMap((answer) => [
+        `!${id}.timedOut && ${answer}`,
+        `${id}.timedOut === false && ${answer}`,
+      ]),
+      exact,
+      `${id}${link}approved === ${said}`,
+      // Alone, `!` also holds for an answer that never came: not declined.
+      ...(not === "" ? [yes, `${id}${link}approved`] : []),
+    ];
+  };
+
+/**
+ * Each way a rule asks what came of step `id`, the one this page writes
+ * first; `link` reads a step its own condition may skip (`?.`).
+ */
+export const answerWays: Record<
+  Answer,
+  (id: string, link: string) => string[]
+> = {
+  approved: answering("", "true"),
+  declined: answering("!", "false"),
+  unanswered: (id, link) => [
+    `${id}${link}timedOut`,
+    `${id}.timedOut`,
+    `${id}${link}timedOut === true`,
+    `${id}.timedOut === true`,
+  ],
+  answered: (id, link) => [
+    `${id}${link}timedOut === false`,
+    `${id}.timedOut === false`,
+    `!${id}.timedOut`,
+  ],
+};
+
+/** That what came of `step`, which asks for approval, is `answer`. */
+const answerText = (step: JsonRecord, answer: Answer): string => {
+  // A step its own condition skips is null, and approves nothing.
+  const link = step.if === undefined ? "." : "?.";
+  const [text = ""] = answerWays[answer](String(step.id), link);
+  return text;
+};
+
+/** That `step`, which asks for approval, was approved in time. */
+const approvedText = (step: JsonRecord): string => answerText(step, "approved");
+
+/** A branch called `title` on no answer to `step` in time: Yes where none came, No for what `declined` does. */
+const noReplyBranch = (
+  document: JsonRecord,
+  step: JsonRecord,
+  title: string,
+  declined: readonly unknown[]
+): JsonRecord => ({
+  id: newStepId("noReply", stepIdsOf(document)),
+  type: "if",
+  title,
+  condition: { $expr: answerText(step, "unanswered") },
+  // oxlint-disable-next-line unicorn/no-thenable -- the if step's list
+  then: [],
+  else: [...declined],
+});
+
+/**
+ * `source` with a branch called `title` right after the step with ID `id`,
+ * which asks for approval: Yes once it was approved in time, No for a
+ * refusal or no answer. Plain steps of the draft, both ways empty: what
+ * follows still runs either way, until its builder moves it into one. With
+ * `noReply`, its No holds a branch of that title, which tells no answer
+ * from a refusal.
+ */
+export const branchOnAnswer = (
+  source: string,
+  id: string,
+  title: string,
+  noReply?: string
+): Inserted => {
+  const document = documentOf(source);
+  const pointer = pointerOf(source, id);
+  const { list, index, step } = stepAt(document, pointer);
+  if (step.type !== "decide") {
+    throw new StepEditError(`${id} asks nobody.`);
+  }
+  const made = newStepId("approved", stepIdsOf(document));
+  list.splice(index + 1, 0, {
+    id: made,
+    type: "if",
+    title,
+    condition: { $expr: approvedText(step) },
+    // oxlint-disable-next-line unicorn/no-thenable -- the if step's list
+    then: [],
+    else:
+      noReply === undefined ? [] : [noReplyBranch(document, step, noReply, [])],
+  });
+  return {
+    source: sourceOf(document),
+    id: made,
+    pointer: `${pointer.slice(0, pointer.lastIndexOf("/"))}/${index + 1}`,
+  };
+};
+
+/** What a builder saw before moving steps: which follow, and where they would go. */
+export interface Seen {
+  readonly steps: readonly string[];
+  /** The step they follow, as far as it decides when they would run. */
+  readonly target: string;
+}
+
+/** What runs right after a step, and what keeps it there. */
+export interface Following {
+  /** The steps after it in its own list, by ID, in order. */
+  readonly steps: readonly {
+    readonly id: string;
+    readonly title: string | undefined;
+    /** Whether it never runs on a yes and without one alike: by its own rule, or as what runs before it ended the run for one of them. */
+    readonly ruled: boolean;
+  }[];
+  /** Whether a branch that reads whether it was approved follows, here or past what holds it: one on the comment, or on whether anyone answered, isn't one. */
+  readonly branched: boolean;
+  /** Whether steps past the branches and loops that hold it run on a yes and without one alike. */
+  readonly goesOn: boolean;
+  /** The branch on a yes right after a step that asks for approval, by ID, if one is there: what follows goes under it, never it under another. */
+  readonly into: string | undefined;
+  /** Whether what follows, past `into`, may go under Yes: all of it runs whatever the result says, and nothing outside reads it. */
+  readonly movable: boolean;
+  /** What reads their results from outside them, by ID, or `workflowResult`: they can't move under a way, which may not run. */
+  readonly readers: readonly string[];
+  /** The calls that change something and that no answer to a step that asks for approval holds back, by ID (`unheldOf`): none for any other step. */
+  readonly unheld: readonly string[];
+  readonly seen: Seen;
+}
+
+/** What may come of asking for approval: a yes, a no, or nobody in time. */
+type Outcome = "yes" | "no" | "unanswered";
+
+const everyOutcome: readonly Outcome[] = ["yes", "no", "unanswered"];
+
+const outcomesOf: Record<Answer, readonly Outcome[]> = {
+  approved: ["yes"],
+  declined: ["no"],
+  unanswered: ["unanswered"],
+  answered: ["yes", "no"],
+};
+
+/** The outcomes of step `id` that `text` holds for, where it is one of the ways one is asked for; none where it says anything else. */
+const askedFor = (text: string, id: string): readonly Outcome[] | undefined => {
+  const shape = expressionShape(text);
+  const answer = answers.find((each) =>
+    [".", "?."]
+      .flatMap((link) => answerWays[each](id, link))
+      .some((way) => expressionShape(way) === shape)
+  );
+  return answer === undefined ? undefined : outcomesOf[answer];
+};
+
+/** The parts of `text` that must all hold: itself, where it joins none with "and". */
+const partsOf = (text: string): string[] => {
+  const node = parsedExpression(text)?.node;
+  return node?.type === "LogicalExpression" &&
+    node.operator === "&&" &&
+    isExpressionNode(node.left) &&
+    isExpressionNode(node.right)
+    ? [node.left, node.right].flatMap(({ start, end }) =>
+        partsOf(text.slice(start, end))
+      )
+    : [text];
+};
+
+/**
+ * Of `from`, the outcomes of step `id` after which `condition` may come out
+ * as `holds`. Only the ways a rule asks for an answer tell them apart, alone
+ * or as one of the things that must all hold: with anything else, such as a
+ * comment, either may happen after each.
+ */
+const mayBe = (
+  condition: unknown,
+  holds: boolean,
+  id: string,
+  from: readonly Outcome[]
+): readonly Outcome[] => {
+  if (condition === undefined) {
+    return holds ? from : [];
+  }
+  const text =
+    isRecord(condition) && typeof condition.$expr === "string"
+      ? condition.$expr
+      : "";
+  const asked = askedFor(text, id);
+  if (asked !== undefined) {
+    return from.filter((outcome) => asked.includes(outcome) === holds);
+  }
+  return holds
+    ? from.filter((outcome) =>
+        partsOf(text).every(
+          (part) => askedFor(part, id)?.includes(outcome) !== false
+        )
+      )
+    : from;
+};
+
+/** An outcome ended by a Stop, with its error code where known. */
+interface Raised {
+  readonly outcome: Outcome;
+  readonly code: string | undefined;
+}
+
+/** What comes of a list of steps: those that may run on a yes and without one alike, the calls among them and in what they hold, the outcomes it may (and surely may) be left with, and those a Stop ends it for, which a Try around it may catch. */
+interface Walked {
+  readonly loose: ReadonlySet<JsonRecord>;
+  readonly calls: readonly JsonRecord[];
+  readonly left: readonly Outcome[];
+  readonly sure: readonly Outcome[];
+  readonly stopped: readonly Raised[];
+  readonly sureStopped: readonly Raised[];
+}
+
+/** The outcomes in any of `lists`, each once. */
+const anyOf = (...lists: readonly (readonly Outcome[])[]): readonly Outcome[] =>
+  everyOutcome.filter((outcome) =>
+    lists.some((list) => list.includes(outcome))
+  );
+
+/** The stopped outcomes in any of `lists`, each `(outcome, code)` once. */
+const allRaised = (
+  ...lists: readonly (readonly Raised[])[]
+): readonly Raised[] => {
+  const seen = new Set<string>();
+  const out: Raised[] = [];
+  for (const list of lists) {
+    for (const item of list) {
+      const key = `${item.outcome}:${item.code ?? ""}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(item);
+      }
+    }
+  }
+  return out;
+};
+
+/** Splits `stopped` into what a Try's `catch` matching `wanted` takes vs leaves for an outer Try. */
+const partitionRaised = (
+  stopped: readonly Raised[],
+  wanted: string | undefined
+): { matched: readonly Raised[]; unmatched: readonly Raised[] } => {
+  if (wanted === undefined) {
+    return { matched: stopped, unmatched: [] };
+  }
+  const matched: Raised[] = [];
+  const unmatched: Raised[] = [];
+  for (const item of stopped) {
+    if (item.code === undefined || item.code === wanted) {
+      matched.push(item);
+    } else {
+      unmatched.push(item);
+    }
+  }
+  return { matched, unmatched };
+};
+
+/** What a Try's `catch` takes from its `try`'s Stops: only matching error codes, keeping `when`-guarded catches out of `sure` (so Publish stays silent where `when` can't be proved). */
+const catchPlan = (
+  step: JsonRecord,
+  stopped: readonly Raised[],
+  sureStopped: readonly Raised[]
+) => {
+  const catchObj = own(step, "catch");
+  const wanted =
+    isRecord(catchObj) && typeof catchObj.code === "string"
+      ? catchObj.code
+      : undefined;
+  const hasWhen = isRecord(catchObj) && catchObj.when !== undefined;
+  const caught = childOf(catchObj, "do");
+  const may = partitionRaised(stopped, wanted);
+  const sure = partitionRaised(sureStopped, wanted);
+  return {
+    steps: Array.isArray(caught) ? caught : [],
+    matchedOutcomes: anyOf(may.matched.map(({ outcome }) => outcome)),
+    sureMatchedOutcomes: hasWhen
+      ? []
+      : anyOf(sure.matched.map(({ outcome }) => outcome)),
+    uncaught: allRaised(may.unmatched, ...(hasWhen ? [may.matched] : [])),
+    sureUncaught: sure.unmatched,
+  };
+};
+
+/**
+ * Goes through `steps` as a run may from the outcomes `from` of step `id`,
+ * by their own rules (`mayBe`), the ways of branches, Try/catch and what
+ * stops the run. A branch on the answer is what its ways hold; any other step
+ * is itself.
+ */
+const walk = (
+  steps: readonly unknown[],
+  id: string,
+  from: readonly Outcome[],
+  sureFrom: readonly Outcome[] = from
+): Walked => {
+  const loose = new Set<JsonRecord>();
+  const calls: JsonRecord[] = [];
+  let left = from;
+  let sure = sureFrom;
+  let stopped: readonly Raised[] = [];
+  let sureStopped: readonly Raised[] = [];
+  for (const each of steps.filter((step) => isRecord(step))) {
+    const runs = mayBe(each.if, true, id, left);
+    const sureRuns = mayBe(each.if, true, id, sure);
+    const either = runs.includes("yes") && runs.length > 1;
+    const sureEither = sureRuns.includes("yes") && sureRuns.length > 1;
+    const skips = mayBe(each.if, false, id, left);
+    const sureSkips = mayBe(each.if, false, id, sure);
+    if (each.type === "raise" || each.type === "end") {
+      // An early finish is the run's own return: no Try takes it back.
+      if (each.type === "raise") {
+        const code = raisedCode(each);
+        stopped = allRaised(
+          stopped,
+          runs.map((outcome) => ({ outcome, code }))
+        );
+        sureStopped = allRaised(
+          sureStopped,
+          sureRuns.map((outcome) => ({ outcome, code }))
+        );
+      }
+      left = skips;
+      sure = sureSkips;
+      continue;
+    }
+    if (each.type === "try") {
+      const tried = own(each, "try");
+      const inner = walk(Array.isArray(tried) ? tried : [], id, runs, sureRuns);
+      const plan = catchPlan(each, inner.stopped, inner.sureStopped);
+      const caught = walk(
+        plan.steps,
+        id,
+        plan.matchedOutcomes,
+        plan.sureMatchedOutcomes
+      );
+      calls.push(...inner.calls, ...caught.calls);
+      const onIt = mentions(each, ({ name }) => name === id);
+      if (onIt ? inner.loose.size > 0 || caught.loose.size > 0 : either) {
+        loose.add(each);
+      }
+      left = anyOf(skips, inner.left, caught.left);
+      sure = anyOf(sureSkips, inner.sure, caught.sure);
+      stopped = allRaised(stopped, plan.uncaught, caught.stopped);
+      sureStopped = allRaised(
+        sureStopped,
+        plan.sureUncaught,
+        caught.sureStopped
+      );
+      continue;
+    }
+    if (each.type !== "if") {
+      if (either) {
+        loose.add(each);
+      }
+      if (sureEither && each.type === "call") {
+        calls.push(each);
+      }
+      const held = own(each, "do");
+      calls.push(
+        ...walk(Array.isArray(held) ? held : [], id, runs, sureRuns).calls
+      );
+      continue;
+    }
+    const ways = (["then", "else"] as const).map((way) => {
+      const list = own(each, way);
+      return walk(
+        Array.isArray(list) ? list : [],
+        id,
+        mayBe(each.condition, way === "then", id, runs),
+        mayBe(each.condition, way === "then", id, sureRuns)
+      );
+    });
+    calls.push(...ways.flatMap((way) => way.calls));
+    const onIt = mentions(each.condition, ({ name }) => name === id);
+    if (onIt ? ways.some((way) => way.loose.size > 0) : either) {
+      loose.add(each);
+    }
+    left = anyOf(skips, ...ways.map((way) => way.left));
+    sure = anyOf(sureSkips, ...ways.map((way) => way.sure));
+    stopped = allRaised(stopped, ...ways.map((way) => way.stopped));
+    sureStopped = allRaised(sureStopped, ...ways.map((way) => way.sureStopped));
+  }
+  return { loose, calls, left, sure, stopped, sureStopped };
+};
+
+/** What the result of step `id` may reach among `steps`, by root name: itself, each step that reads it or runs by it, and so on. */
+const reachedBy = (
+  steps: readonly JsonRecord[],
+  id: string
+): ReadonlySet<string> => {
+  const names = new Set([id]);
+  let before = 0;
+  while (names.size > before) {
+    before = names.size;
+    for (const each of steps) {
+      if (mentions(ownFields(each), ({ name }) => names.has(name))) {
+        for (const held of stepsIn([each])) {
+          names.add(String(held.id));
+          if (held.state !== undefined) {
+            names.add("state");
+          }
+        }
+      }
+    }
+  }
+  return names;
+};
+
+/** Whether `step` ends the run, or holds a step that does. */
+const mayStop = (step: JsonRecord): boolean =>
+  stepsIn([step]).some(({ type }) => type === "raise" || type === "end");
+
+/** What decides whether `step`, or what it holds, runs. */
+const guardsOf = (step: JsonRecord): unknown[] => [
+  step.if,
+  ...(step.type === "if" ? [step.condition] : []),
+  ...(step.type === "forEach" ? [step.items, step.while] : []),
+];
+
+/** Whether call `step` only reads: the run's files or the Brain, whose actions are known by name. */
+const onlyReads = (step: JsonRecord): boolean =>
+  step.brain !== undefined ||
+  (step.files !== undefined &&
+    (step.action === "read" || step.action === "list"));
+
+/**
+ * Of `calls`, which may run on a yes to step `id` and without one alike, those
+ * its answer surely doesn't hold back, so Publish may say so. `later` is all
+ * that follows the step, `apart` what of it a run also comes to without
+ * asking. Left out is a call that:
+ * - only reads, or is given the answer itself: it records what was said;
+ * - runs by something else that may come from the answer, such as a choice
+ *   made in a comment, or comes after a stop that does;
+ * - runs by a rule of its own where the question may not have been asked:
+ *   the two may be each other's opposite.
+ */
+const unheldOf = (
+  document: JsonRecord,
+  id: string,
+  calls: readonly JsonRecord[],
+  later: readonly JsonRecord[],
+  apart: readonly JsonRecord[]
+): string[] => {
+  const steps = stepsIn(later);
+  const names = reachedBy(allSteps(document), id);
+  const reached = ({ name }: RootRead): boolean => names.has(name);
+  /** Whether it reads the answer in a way `mayBe` can't tell a yes by. */
+  const unclear = (guard: unknown): boolean => {
+    const text = isRecord(guard) ? guard.$expr : undefined;
+    return (
+      typeof text === "string" &&
+      askedFor(text, id) === undefined &&
+      partsOf(text).some(
+        (part) =>
+          askedFor(part, id) === undefined && rootReads(part).some(reached)
+      )
+    );
+  };
+  const isUnclear = (step: JsonRecord): boolean => guardsOf(step).some(unclear);
+  // `walk` takes no stop out of a loop.
+  const stop = steps.findIndex(
+    (step) =>
+      (isUnclear(step) && mayStop(step)) ||
+      (step.type === "forEach" &&
+        stepsIn([step]).some(
+          (each) => mayStop(each) && mentions(guardsOf(each), reached)
+        ))
+  );
+  const holders = [
+    ...steps.filter(isUnclear),
+    ...stepsIn(apart).filter(
+      (step) => step.type === "if" || step.if !== undefined
+    ),
+  ];
+  const left = new Set(holders.flatMap((step) => stepsIn([step])));
+  return calls
+    .filter(
+      (call) =>
+        !left.has(call) &&
+        (stop === -1 || steps.indexOf(call) < stop) &&
+        !onlyReads(call) &&
+        !mentions(
+          call.args,
+          ({ name, member }) => name === id && member !== "payload"
+        )
+    )
+    .map((call) => String(call.id));
+};
+
+/** What follows the steps that hold the one at `pointer`. */
+interface Past {
+  readonly steps: readonly JsonRecord[];
+  /** What of them a run also comes to where a rule around the step passed it by. */
+  readonly apart: readonly JsonRecord[];
+  readonly calls: readonly JsonRecord[];
+  /** Whether any run on a yes and without one alike. */
+  readonly goesOn: boolean;
+}
+
+/** Goes on from what comes of the rest of the step's own list (`here`), from the innermost holder out. */
+const pastOf = (document: JsonRecord, pointer: string, here: Walked): Past => {
+  const { id } = stepAt(document, pointer).step;
+  const steps: JsonRecord[] = [];
+  const apart: JsonRecord[] = [];
+  const calls: JsonRecord[] = [];
+  let { left, sure, stopped, sureStopped } = here;
+  let goesOn = false;
+  let skipped = false;
+  for (const { index: end, groups } of [
+    ...pointer.matchAll(/\/(?<place>\d+)(?=\/)/gu),
+  ].toReversed()) {
+    const place = `/${groups?.place ?? ""}`;
+    const holder = stepAt(document, `${pointer.slice(0, end)}${place}`);
+    // A Try goes on after a Stop among the steps it tries, unless its catch skips that code or ends the run.
+    if (pointer.startsWith("/try/", end + place.length)) {
+      const plan = catchPlan(holder.step, stopped, sureStopped);
+      const then = walk(
+        plan.steps,
+        String(id),
+        plan.matchedOutcomes,
+        plan.sureMatchedOutcomes
+      );
+      calls.push(...then.calls);
+      left = anyOf(left, then.left);
+      sure = anyOf(sure, then.sure);
+      stopped = allRaised(plan.uncaught, then.stopped);
+      sureStopped = allRaised(plan.sureUncaught, then.sureStopped);
+    }
+    const outer = holder.list
+      .slice(holder.index + 1)
+      .filter((each) => isRecord(each));
+    const found = walk(outer, String(id), left, sure);
+    ({ left, sure } = found);
+    stopped = allRaised(stopped, found.stopped);
+    sureStopped = allRaised(sureStopped, found.sureStopped);
+    goesOn ||= found.loose.size > 0;
+    steps.push(...outer);
+    calls.push(...found.calls);
+    skipped ||= holder.step.type === "if" || holder.step.if !== undefined;
+    if (skipped) {
+      apart.push(...outer);
+    }
+  }
+  return { steps, apart, calls, goesOn };
+};
+
+const followingIn = (document: JsonRecord, id: string): Following => {
+  const pointer = pointerOf(sourceOf(document), id);
+  const { list, index, step } = stepAt(document, pointer);
+  const after = list.slice(index + 1).filter((each) => isRecord(each));
+  const inside = stepsIn(after);
+  const ids = new Set(
+    inside.flatMap((each) => (typeof each.id === "string" ? [each.id] : []))
+  );
+  const reads = ({ name }: RootRead): boolean => name === id;
+  const branches = (each: JsonRecord): boolean =>
+    each.type === "if" && mentions(each.condition, reads);
+  /** Whether it asks anything of the result: whether anyone answered, too. */
+  const asks = (each: JsonRecord): boolean =>
+    mentions(each.if, reads) || branches(each);
+  // A branch's own two ways stand for a yes and a no.
+  const start: readonly Outcome[] =
+    step.type === "if"
+      ? (["then", "else"] as const).flatMap((way) => {
+          const held = own(step, way);
+          const from = way === "then" ? "yes" : "no";
+          return walk(Array.isArray(held) ? held : [], id, [from]).left;
+        })
+      : everyOutcome;
+  const here = walk(after, id, start);
+  const past = pastOf(document, pointer, here);
+  // What a run also comes to where the step was skipped.
+  const apart = step.if === undefined ? past.apart : [...after, ...past.steps];
+  const [first] = after;
+  const into =
+    step.type === "decide" &&
+    first?.type === "if" &&
+    first.if === undefined &&
+    isRecord(first.condition) &&
+    first.condition.$expr === approvedText(step)
+      ? String(first.id)
+      : undefined;
+  const moves = into === undefined ? after : after.slice(1);
+  const readers = readersWhere(
+    document,
+    ({ name }) => ids.has(name),
+    new Set(inside)
+  );
+  return {
+    steps: after.map((each) => ({
+      id: String(each.id),
+      title: typeof each.title === "string" ? each.title : undefined,
+      ruled: !here.loose.has(each),
+    })),
+    branched: [...after, ...past.steps].some(
+      (each) =>
+        each.type === "if" &&
+        mentions(
+          each.condition,
+          (read) => reads(read) && read.member === "approved"
+        )
+    ),
+    goesOn: past.goesOn,
+    into,
+    movable:
+      moves.length > 0 &&
+      moves.every((each) => here.loose.has(each) && !asks(each)) &&
+      readers.length === 0,
+    readers,
+    unheld:
+      step.type === "decide"
+        ? unheldOf(
+            document,
+            id,
+            [...here.calls, ...past.calls],
+            [...after, ...past.steps],
+            apart
+          )
+        : [],
+    seen: {
+      steps: after.map((each) => String(each.id)),
+      target: JSON.stringify([
+        step.type,
+        step.if,
+        ...(step.type === "if" ? [step.condition, step.then] : [into ?? null]),
+      ]),
+    },
+  };
+};
+
+/** What follows step `id` in `source` (`Following`). */
+export const followingSteps = (source: string, id: string): Following =>
+  followingIn(documentOf(source), id);
+
+/** Where the branch on a yes right after step `id`, which asks for approval, stands, where nothing in its No tells no answer from a refusal yet; none otherwise. */
+const undividedNo = (document: JsonRecord, id: string): string | undefined => {
+  const { into } = followingIn(document, id);
+  if (into === undefined) {
+    return undefined;
+  }
+  const pointer = pointerOf(sourceOf(document), into);
+  const no = own(stepAt(document, pointer).step, "else");
+  const divided =
+    Array.isArray(no) &&
+    no.some(
+      (each) =>
+        isRecord(each) &&
+        each.type === "if" &&
+        mentions(
+          each.condition,
+          ({ name, member }) => name === id && member === "timedOut"
+        )
+    );
+  return divided ? undefined : pointer;
+};
+
+/** Whether no answer to step `id` may get a way of its own (`partNoReply`): it has a time limit, and a refusal goes the same way now. */
+export const mayPartNoReply = (source: string, id: string): boolean => {
+  const document = documentOf(source);
+  const { step } = stepAt(document, pointerOf(source, id));
+  return (
+    typeof step.timeout === "string" && undividedNo(document, id) !== undefined
+  );
+};
+
+/**
+ * `source` with no answer to step `id` told from a refusal, by a branch
+ * called `title` in the No of the branch on its yes. What that No held is
+ * what a refusal does, as before; no answer starts with nothing to do.
+ */
+export const partNoReply = (
+  source: string,
+  id: string,
+  title: string
+): Inserted => {
+  const document = documentOf(source);
+  const branch = undividedNo(document, id);
+  if (branch === undefined) {
+    throw new StepEditError("The steps changed since they were shown.");
+  }
+  const { step } = stepAt(document, pointerOf(source, id));
+  const no = listAt(document, { step: branch, path: "else" });
+  const made = noReplyBranch(document, step, title, no);
+  no.splice(0, no.length, made);
+  return {
+    source: sourceOf(document),
+    id: String(made.id),
+    pointer: `${branch}/else/0`,
+  };
+};
+
+/**
+ * `source` with the steps that follow step `id` put under Yes: of the
+ * branch it is, or, for a step that asks for approval, of the branch on its
+ * yes right after it, at its end, or else of one called `title` added there
+ * (`branchOnAnswer`). They keep their order and
+ * their IDs, and what they read stays before them. `seen` is what their
+ * builder saw: refused when others follow by now, when the step they'd go
+ * under decides otherwise or holds something, as after someone else's
+ * write, or when something outside reads them, as they may not have run.
+ */
+export const underYes = (
+  source: string,
+  id: string,
+  seen: Seen,
+  title: string
+): Inserted => {
+  const before = followingSteps(source, id);
+  if (
+    seen.steps.length === 0 ||
+    JSON.stringify(before.seen) !== JSON.stringify(seen)
+  ) {
+    throw new StepEditError("The steps changed since they were shown.");
+  }
+  if (!before.movable) {
+    throw new StepEditError(
+      "Some act on the answer, or what they give is read outside them."
+    );
+  }
+  const asks = stepRecordAt(source, pointerOf(source, id))?.type === "decide";
+  const held = asks ? before.into : id;
+  const branch =
+    held === undefined
+      ? branchOnAnswer(source, id, title)
+      : { source, id: held, pointer: pointerOf(source, held) };
+  const document = documentOf(branch.source);
+  const { list, index } = stepAt(document, branch.pointer);
+  const yes = listAt(document, { step: branch.pointer, path: "then" });
+  yes.push(...list.splice(index + 1));
+  return { ...branch, source: sourceOf(document) };
+};

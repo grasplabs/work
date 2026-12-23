@@ -11,7 +11,7 @@ import { documentOf, listPathsOf } from "./workflow-edit.ts";
 // format's check takes it (check.ts in @grasp-os/workflow-schema): a step
 // sees the steps of its own list before it and of the lists around it
 // before those, never one nested in an earlier step's lists, which may not
-// have run; only a call, generate, decide or waitForEvent step has a
+// have run; only a call, generate, decide, waitForEvent or value step has a
 // result. Pure: it reads the draft's text and changes nothing.
 
 type JsonRecord = Record<string, unknown>;
@@ -22,6 +22,7 @@ const resultTypes: ReadonlySet<string> = new Set([
   "generate",
   "decide",
   "waitForEvent",
+  "value",
 ]);
 
 /** A name an expression reads with a dot; any other with brackets. */
@@ -114,7 +115,13 @@ const placeOf = (
   return undefined;
 };
 
-/** What a step that ran gives: a generate step's named fields one by one, else its whole result. */
+/** The names of the details a step prepares, in order; none where it prepares one value. */
+export const preparedNames = (value: unknown): string[] | undefined =>
+  isRecord(value) && !Object.hasOwn(value, "$expr")
+    ? Object.keys(value)
+    : undefined;
+
+/** What a step that ran gives: a generate step's named fields and a prepared step's details one by one, else its whole result. */
 const stepReadables = (step: JsonRecord): Readable[] => {
   const { id, title } = step;
   if (typeof id !== "string") {
@@ -125,6 +132,17 @@ const stepReadables = (step: JsonRecord): Readable[] => {
     id,
     title: typeof title === "string" && title.trim() !== "" ? title : undefined,
   };
+  const prepared =
+    step.type === "value" ? preparedNames(step.value) : undefined;
+  if (prepared !== undefined) {
+    // What each is, its value says (step-data.ts).
+    return prepared.map((name) => ({
+      source,
+      name,
+      kind: undefined,
+      expression: memberOf(id, name),
+    }));
+  }
   const fields = step.type === "generate" ? fieldsOf(step.returns) : [];
   if (fields.length > 0) {
     return fields.map(([name, descriptor]) => ({
