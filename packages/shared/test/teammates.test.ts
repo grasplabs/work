@@ -1,6 +1,20 @@
 import { describe, it, expect } from "vite-plus/test";
 
-import { teammateInputs } from "../src/teammates.ts";
+import { stripIgnorables } from "../src/chat.ts";
+import { teammateInputs, teammateText } from "../src/teammates.ts";
+import { tagged } from "./tagged-text.ts";
+
+describe("Teammate text", () => {
+  it("keeps joiners and selectors only in standard emoji and removes even flag tags", () => {
+    const emoji = "👩🏽\u200D💻 ❤\uFE0F 1\uFE0F\u20E3";
+    const hidden = "\u200B\u200C\u200D\uFE0F\u202E\u034F\u{E0101}\u3164";
+    const flag = `🏴${tagged("gbsct")}\u{E007F}`;
+    const text = `A${hidden}da ${emoji} ${flag}${tagged("hidden")}`;
+    expect(teammateText(60).parse(text)).toBe(`Ada ${emoji} 🏴`);
+    expect(teammateText(60).safeParse(hidden).success).toBeFalsy();
+    expect(stripIgnorables(text, "plain")).toBe("Ada 👩🏽💻 ❤ 1\u20E3 🏴");
+  });
+});
 
 const valid = (...files: { name: string; bytes: Uint8Array }[]) =>
   teammateInputs.assign.shape.files.safeParse(files).success;

@@ -28,15 +28,21 @@ import {
   rightsOf,
 } from "./teammate-access.ts";
 import type { Row } from "./teammate-access.ts";
+import { TeammateBlueprintsRpc } from "./teammate-blueprints.ts";
 import { pageOf, targetOf } from "./teammate-input.ts";
 
 export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
   readonly #env: Env;
   readonly #check: SessionCheck;
+  readonly #blueprints: TeammateBlueprintsRpc;
   constructor(env: Env, check: SessionCheck) {
     super();
     this.#env = env;
     this.#check = check;
+    this.#blueprints = new TeammateBlueprintsRpc(env, this.#run.bind(this));
+  }
+  get blueprints() {
+    return this.#blueprints;
   }
   async #run<I, T>(
     schema: z.ZodType<I>,

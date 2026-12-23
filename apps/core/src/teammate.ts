@@ -4,7 +4,7 @@ import { teammateActorSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { teammateErrors } from "@grasp-os/shared/teammates";
+import { cleanTeammateText, teammateErrors } from "@grasp-os/shared/teammates";
 import type {
   Card,
   Decision,
@@ -333,7 +333,7 @@ export class Teammate extends CoreObject {
     const result = page.finish(
       rows.map(({ version, body, created_at }) => ({
         version,
-        body,
+        body: cleanTeammateText(body),
         createdAt: iso(created_at),
       })),
       (item) => [item.version, ""]

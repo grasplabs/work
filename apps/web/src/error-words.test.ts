@@ -388,6 +388,8 @@ const settingsCodes: [string, string][] = [
     "directory.unknown_domain": false,
   }),
   ...personCodes(teammateErrors, {
+    // Sharing a Soul currently returns its own message.
+    "teammate.credential_found": false,
     "teammate.copied_by_other": true,
     "teammate.not_copied": true,
     "teammate.file_limit": true,

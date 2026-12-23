@@ -819,9 +819,9 @@ const notInAskLine = new RegExp(`[${unseenClass}\\p{Zl}\\p{Zp}]`, "u");
 /**
  * A standard emoji (Unicode's recommended sequences: `RGI_Emoji`), its
  * selectors, skin tones, joiners and tags included: text people read, so a
- * line that asks something may hold one. Only ask lines read it; what a
- * person confirms before it is sent (`shownVisibly`) shows every character
- * nobody sees, inside an emoji too.
+ * line that asks something may hold one. What a person confirms before
+ * it is sent (`shownVisibly`) shows every character nobody sees, inside
+ * an emoji too.
  *
  * `RGI_Emoji` needs the `v` flag, which not every browser the web build
  * targets has (Chrome 111, Firefox 114 and 115, Safari 16.4 to 16.6 lack
@@ -846,12 +846,48 @@ const emojiPattern = (source: string, flags: string): RegExp | null => {
   }
 };
 
-/** `line` with every standard emoji taken out, where the runtime can find them. */
-const withoutStandardEmoji = (line: string): string => {
+/** Finds every standard emoji; `null` as `standardEmoji` is. */
+const everyEmoji = (): RegExp | null => {
   if (standardEmoji === undefined) {
     standardEmoji = emojiPattern(String.raw`\p{RGI_Emoji}`, "gv");
   }
-  return standardEmoji === null ? line : line.replaceAll(standardEmoji, "");
+  return standardEmoji;
+};
+
+/** Remove standard emoji before checking an ask line's other characters. */
+const withoutStandardEmoji = (line: string): string => {
+  const emoji = everyEmoji();
+  return emoji === null ? line : line.replaceAll(emoji, "");
+};
+
+const ignorable = /\p{Default_Ignorable_Code_Point}/gu;
+const emojiFormatting = /\u{200D}|\u{FE0F}/u;
+
+/**
+ * Drop invisible instructions, including bidi controls and Unicode tags.
+ * Only a standard emoji can keep a joiner or emoji-style selector. Even
+ * a flag loses its tags. Plain text and engines without an emoji matcher
+ * drop every ignorable character.
+ */
+export const stripIgnorables = (
+  text: string,
+  mode: "plain" | "emoji"
+): string => {
+  const emoji =
+    mode === "emoji" && emojiFormatting.test(text) ? everyEmoji() : null;
+  if (emoji === null) {
+    return text.replaceAll(ignorable, "");
+  }
+  let visible = "";
+  let start = 0;
+  for (const match of text.matchAll(emoji)) {
+    visible += text.slice(start, match.index).replaceAll(ignorable, "");
+    visible += match[0].replaceAll(ignorable, (point: string) =>
+      emojiFormatting.test(point) ? point : ""
+    );
+    start = match.index + match[0].length;
+  }
+  return visible + text.slice(start).replaceAll(ignorable, "");
 };
 
 /** The most characters a reaction takes: over four times the longest standard emoji. */

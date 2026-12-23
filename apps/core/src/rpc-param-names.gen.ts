@@ -511,6 +511,12 @@ export const rpcParamNames: ParamNames = {
     "endedBy": [],
     "release": [],
   },
+  "TeammateBlueprintsRpc": {
+    "create": ["input"],
+    "list": ["input"],
+    "mark": ["input"],
+    "unmark": ["input"],
+  },
   "TeammatesRpc": {
     "assign": ["input"],
     "calendar": ["input"],

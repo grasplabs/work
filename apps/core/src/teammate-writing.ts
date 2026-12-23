@@ -7,6 +7,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { inTurn } from "@grasp-os/shared/shared-runs";
 import type { Turns } from "@grasp-os/shared/shared-runs";
 import {
+  cleanTeammateText,
   teammateErrors,
   referenceBytes,
   teammateText,
@@ -408,8 +409,8 @@ export const writeDraft = async (env: Env, work: Writing) => {
   const input = {
     context: {
       starter: setup.starter,
-      role: setup.role,
-      playbook: setup.playbook,
+      role: cleanTeammateText(setup.role),
+      playbook: cleanTeammateText(setup.playbook),
       instruction: work.instruction,
       audience,
       zone,

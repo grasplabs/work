@@ -38,7 +38,7 @@ export type StoreId = z.infer<typeof storeIdSchema>;
 export const appIdSchema = idSchema<"AppId">();
 export type AppId = z.infer<typeof appIdSchema>;
 
-/** A blueprint to create Apps from: random, or a built-in's folder name. */
+/** A blueprint: random for a publication, or a built-in App's folder name. */
 export const blueprintIdSchema = idSchema<"BlueprintId">();
 export type BlueprintId = z.infer<typeof blueprintIdSchema>;
 

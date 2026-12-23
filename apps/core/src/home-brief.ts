@@ -1,4 +1,5 @@
 import { selectSkills } from "@grasp-os/brain/skills";
+import { stripIgnorables } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   homeBriefFormat,
@@ -502,7 +503,7 @@ const listEvents = async (
  * five languages Grasp speaks, and one left in would hide a dot's
  * neighbour from `namesAddress`.
  */
-const unseen = /[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cs}]|[^\P{Cc}\s]/gu;
+const unseen = /[\p{Cf}\p{Cs}]|[^\P{Cc}\s]/gu;
 
 /**
  * A quotation mark of any script (the straight ones, every opening and
@@ -520,7 +521,7 @@ const quoteMark =
  * it and no quotation mark (`quoteMark`).
  */
 const plainLine = (text: string, most: number): string =>
-  text
+  stripIgnorables(text, "plain")
     .replaceAll(unseen, "")
     .replaceAll(quoteMark, "")
     .replaceAll(/\s+/gu, " ")

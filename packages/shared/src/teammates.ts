@@ -1,10 +1,22 @@
 import { z } from "zod";
 
-import { chatFileMaxBytes, chatFilesPerQuestionMax } from "./chat.ts";
+import {
+  chatFileMaxBytes,
+  chatFilesPerQuestionMax,
+  stripIgnorables,
+} from "./chat.ts";
+import { soulSchemaUrl } from "./definition-formats.ts";
 import { defineErrorFamily } from "./errors.ts";
-import { connectionIdSchema, identifierSchema } from "./ids.ts";
+import {
+  blueprintIdSchema,
+  connectionIdSchema,
+  identifierSchema,
+} from "./ids.ts";
+import type { BlueprintId } from "./ids.ts";
 
 export const teammateErrors = defineErrorFamily({
+  "teammate.credential_found":
+    "This looks like it contains a password or key. Remove it before sharing.",
   "teammate.copied_by_other":
     "This reply was copied again. Check which copy to send before continuing.",
   "teammate.not_copied": "Copy this version before marking it done.",
@@ -26,6 +38,10 @@ export const teammateErrors = defineErrorFamily({
     "Something changed since this was written. Redraft it first.",
   "teammate.unavailable": "This didn’t work just now. Try again.",
 });
+/** Safe on stored text too, without making older desks pass input validation again. */
+export const cleanTeammateText = (value: string) =>
+  stripIgnorables(value, "emoji").replaceAll("\r\n", "\n").trim();
+
 export const teammateText = (max: number, body = false) =>
   z
     .string()
@@ -35,12 +51,7 @@ export const teammateText = (max: number, body = false) =>
         !/[\p{Zl}\p{Zp}]/u.test(value) &&
         (body || !/[\p{Cc}]/u.test(value))
     )
-    .transform((value) =>
-      value
-        .replaceAll(/\p{Bidi_Control}/gu, "")
-        .replaceAll("\r\n", "\n")
-        .trim()
-    )
+    .transform(cleanTeammateText)
     .refine(
       (value) =>
         value.length > 0 &&
@@ -86,8 +97,24 @@ const shape = z.enum([
 ]);
 const starter = z.enum(["answers", "quotes", "demos"]);
 const outsideMail = z.enum(["review", "off"]);
-const profile = z.strictObject({ name, role, hue, shape, outsideMail });
-const setup = profile.extend({ starter, playbook });
+export const soulDefinitionSchema = z.strictObject({
+  $schema: z.literal(soulSchemaUrl),
+  name,
+  role,
+  hue,
+  shape,
+  starter,
+  description: teammateText(120),
+  playbook,
+});
+export type SoulDefinition = z.infer<typeof soulDefinitionSchema>;
+const profile = soulDefinitionSchema
+  .pick({ name: true, role: true, hue: true, shape: true })
+  .extend({ outsideMail });
+// Keep the field order used by the create request digest.
+const setup = profile.extend(
+  soulDefinitionSchema.pick({ starter: true, playbook: true }).shape
+);
 const sample = z.strictObject({ to: email, subject, message: task });
 const generation = z.int().positive();
 const key = z.strictObject({ teammateId: teammateIdSchema, generation });
@@ -113,7 +140,14 @@ const files = z
       referenceBytes
   );
 const person = identifierSchema;
+const blueprint = z.strictObject({ blueprint: blueprintIdSchema });
 export const teammateInputs = {
+  listBlueprints: page,
+  markBlueprint: key.extend(
+    soulDefinitionSchema.pick({ description: true, playbook: true }).shape
+  ),
+  unmarkBlueprint: blueprint,
+  createFromBlueprint: blueprint.extend({ key: z.uuidv4() }),
   list: page.extend({
     view: z.enum(["directory", "mine"]),
     query: z.string().max(255).optional(),
@@ -206,6 +240,8 @@ export type Profile = Public &
     rights: (keyof typeof teammateInputs)[];
     calendar: "none" | "active" | null;
     management: {
+      /** The edition a manager can withdraw, including one in an outdated format. */
+      blueprintId: BlueprintId | null;
       backupName: string | null;
       backupId: string | null;
       outsideMail: Setup["outsideMail"];
@@ -337,7 +373,23 @@ export interface List<T> {
 export interface Receipt {
   id: string;
 }
+/** Only the edition the owner explicitly shared. No desk or access settings. */
+export interface TeammateBlueprint {
+  id: BlueprintId;
+  teammateId: Key["teammateId"];
+  definition: SoulDefinition;
+  markedBy: string;
+  makerName: string;
+}
+export interface TeammateBlueprintsApi {
+  list: (input: Input<"listBlueprints">) => Promise<List<TeammateBlueprint>>;
+  /** Replaces any previous edition. The owner reviews and supplies the public text. */
+  mark: (input: Input<"markBlueprint">) => Promise<{ id: BlueprintId }>;
+  unmark: (input: Input<"unmarkBlueprint">) => Promise<void>;
+  create: (input: Input<"createFromBlueprint">) => Promise<Profile>;
+}
 export interface TeammatesApi {
+  readonly blueprints: TeammateBlueprintsApi;
   calendarOptions: (input: Input<"calendarOptions">) => Promise<
     List<{
       connectionId: string;
