@@ -2268,9 +2268,11 @@ export interface ChatsApi {
    * Reacts to an answer of the person's own chat, by its message's `id`,
    * with one emoji, which replaces the one before, or takes it back
    * (`null`). Kept with the chat, where only its person reads it: nobody
-   * else sees a reaction, and nothing learns from one. Audited without the
-   * emoji. Any other message, and anything but one emoji, is
-   * `agent.invalid_request`.
+   * else sees a reaction. The chat's agent is told with the person's next
+   * question, once, as the emoji they gave, changed or took back: a small
+   * sign, never an instruction or an approval; no turn starts for it.
+   * Audited without the emoji. Any other message, and anything but one
+   * emoji, is `agent.invalid_request`.
    */
   rate: (
     chatId: string,

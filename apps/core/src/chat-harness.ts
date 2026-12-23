@@ -129,6 +129,12 @@ import {
   shownBuiltSchema,
 } from "./chat-messages.ts";
 import type { ShownBody, ShownBuilt } from "./chat-messages.ts";
+import {
+  reactionsNoteText,
+  sameRating,
+  toldReactionsSchema,
+} from "./chat-reactions.ts";
+import type { Reaction, ToldReactions } from "./chat-reactions.ts";
 import { chatRefOf } from "./chat-ref.ts";
 import { viewedSubject } from "./chat-subjects.ts";
 import { answeredAtIn, messageIdOf } from "./chat-transcript.ts";
@@ -893,6 +899,7 @@ const questionInput = (
     | "plan"
     | "key"
   >,
+  reactions: readonly Reaction[],
   recall?: TurnRecall,
   connected?: string
 ) => ({
@@ -909,7 +916,8 @@ const questionInput = (
       built: question.built,
       plan: question.plan,
     },
-    connected
+    connected,
+    reactions.length === 0 ? undefined : reactionsNoteText(reactions)
   ),
   entry: {
     kind: questionKind,
@@ -945,6 +953,15 @@ const questionInput = (
       ...(question.built === undefined
         ? {}
         : { built: shownBuilt(question.built) }),
+      // Known to the model once this question is in the chat (`#keep`).
+      ...(reactions.length === 0
+        ? {}
+        : {
+            reactions: reactions.map(({ messageId, rating }) => ({
+              messageId,
+              rating: rating === null ? null : { ...rating },
+            })),
+          }),
       ...(recall === undefined
         ? {}
         : {
@@ -976,8 +993,9 @@ const questionKeySchema = z.string();
 /**
  * What a question's entry keeps besides its message: the files it carries,
  * what its Build it built, its recall's call, so the chat shows the recall
- * as a step of its own, the key its page sent it with (`key`), and
- * whether it was asked in Plan mode (`plan`). Each read on its own: one that doesn't
+ * as a step of its own, the key its page sent it with (`key`), whether it
+ * was asked in Plan mode (`plan`), and the reactions it told the model of
+ * (`reactions`). Each read on its own: one that doesn't
  * parse is left out alone, never the others with it. Only the shape this
  * code writes: nothing is released, so no older one is read.
  */
@@ -991,6 +1009,7 @@ export const questionDataOf = (
   queued?: true;
   key?: string;
   plan?: true;
+  reactions?: ToldReactions;
 } => {
   const field = (key: string): unknown =>
     typeof data === "object" && data !== null
@@ -1001,6 +1020,7 @@ export const questionDataOf = (
   const built = shownBuiltSchema.safeParse(field("built"));
   const recall = questionRecallSchema.safeParse(field("recall"));
   const key = questionKeySchema.safeParse(field("key"));
+  const reactions = toldReactionsSchema.safeParse(field("reactions"));
   return {
     files: files.success ? files.data : [],
     ...(mentions.success ? { mentions: mentions.data } : {}),
@@ -1009,6 +1029,7 @@ export const questionDataOf = (
     ...(field("queued") === true ? { queued: true as const } : {}),
     ...(key.success ? { key: key.data } : {}),
     ...(field("plan") === true ? { plan: true as const } : {}),
+    ...(reactions.success ? { reactions: reactions.data } : {}),
   };
 };
 
@@ -3103,25 +3124,30 @@ export class ChatHarness {
             )
           ),
     ]);
+    const reactions = continues
+      ? []
+      : await this.#reactionsWith(request.question);
     try {
       // A continue is pi's own: a run on the context as it is, answering
       // the tool results or the question the cut-off turn left.
-      const draft: SubmissionDraft = continues
-        ? { type: "continue", requestId: request.turnId }
-        : {
-            ...questionInput(
-              request.question,
-              recall,
-              changedConnections(messages, request.context.connected)
-            ),
-            requestId: request.turnId,
-            whenBusy: "reject",
-          };
+      const draft = async (tx: Tx): Promise<SubmissionDraft> =>
+        continues
+          ? { type: "continue", requestId: request.turnId }
+          : {
+              ...questionInput(
+                request.question,
+                await this.#stillUntold(tx, reactions),
+                recall,
+                changedConnections(messages, request.context.connected)
+              ),
+              requestId: request.turnId,
+              whenBusy: "reject",
+            };
       // A continue can read a fresh profile without adding a question.
       // Keep exactly what this turn received beside either submission, so
       // web search still checks it after the profile changes or disappears.
       return await this.#conversation.commit(async (tx) => {
-        const id = await this.#conversation.admit(tx, draft);
+        const id = await this.#conversation.admit(tx, await draft(tx));
         const { profile } = request.context;
         if (profile !== undefined) {
           await tx.appendEntry(ProfileEntry, this.#conversation.id, {
@@ -3136,6 +3162,73 @@ export class ChatHarness {
       }
       throw error;
     }
+  }
+
+  /**
+   * The reactions `question` has to tell the model of (chat-reactions.ts):
+   * none with a secret card's answer, which nobody wrote as a question.
+   */
+  async #reactionsWith({
+    key,
+  }: Pick<TurnRequest["question"], "key">): Promise<Reaction[]> {
+    return isSecretAnswer(key)
+      ? []
+      : await this.#host.transcript.reactionsToTell();
+  }
+
+  /**
+   * Those of `reactions` no question pi has already tells, as `tx` finds
+   * them: one queued, one placed that the chat doesn't show yet, or one it
+   * showed since they were read. So each is told once, however many
+   * questions are sent at once.
+   */
+  async #stillUntold(
+    tx: Tx,
+    reactions: readonly Reaction[]
+  ): Promise<Reaction[]> {
+    if (reactions.length === 0) {
+      return [];
+    }
+    const told = new Set<number>();
+    const tells = (kind: unknown, data: unknown): void => {
+      if (kind === questionKind) {
+        for (const { messageId } of questionDataOf(data).reactions ?? []) {
+          told.add(messageId);
+        }
+      }
+    };
+    const { items } = await tx.doc(InboxDoc, this.#conversation.id);
+    for (const { entry } of items) {
+      tells(entry?.kind, entry?.data);
+    }
+    const { after } = await tx.doc(ShownDoc);
+    let cursor: Cursor | undefined;
+    do {
+      // oxlint-disable-next-line no-await-in-loop -- page after page
+      const page = await tx.scanEntries(
+        {
+          conversationId: this.#conversation.id,
+          order: "ascending",
+          ...(after === null ? {} : { minEntryId: after }),
+        },
+        100,
+        cursor
+      );
+      for (const { id, kind, data } of page.items) {
+        // The chat shows it, so its ratings are kept as told already.
+        if (id !== after) {
+          tells(kind, data);
+        }
+      }
+      cursor = page.next;
+    } while (cursor !== undefined);
+    const untold = this.#host.transcript.untold();
+    return reactions.filter(({ messageId, before }) => {
+      const known = untold.get(messageId);
+      return (
+        !told.has(messageId) && known !== undefined && sameRating(known, before)
+      );
+    });
   }
 
   /**
@@ -3736,33 +3829,44 @@ export class ChatHarness {
       throw agentErrors.create("agent.payer_changed");
     }
     await Promise.allSettled(before);
+    const reactions = await this.#reactionsWith(question);
     // A failure may have settled the turn meanwhile.
     if (this.#active !== turnId) {
       return false;
     }
-    const input = questionInput(question);
     // Its mode is decided in the commit that queues it too, on the queue as
     // that commit finds it, so two sent at once are each decided on the
     // other's place in it.
-    const taken = await this.#admitUnlessStopped(turnId, async (tx) => ({
-      ...input,
-      // Shown as a question like any other; its answer's capture owes
-      // the one before it (`#showNew`).
-      entry: {
-        ...input.entry,
-        data: { ...input.entry.data, queued: true },
-      },
-      requestId,
-      whenBusy:
-        follows || (await this.#followsDecision(tx)) ? "followUp" : "steer",
-      // Kept through Send now's stop, which then places it (`sendNow`);
-      // every other stop withdraws it (`#halt`).
-      onAbort: "keep",
-    }));
+    const taken = await this.#admitUnlessStopped(turnId, async (tx) => {
+      const input = questionInput(
+        question,
+        await this.#stillUntold(tx, reactions)
+      );
+      return {
+        ...input,
+        // Shown as a question like any other; its answer's capture owes
+        // the one before it (`#showNew`).
+        entry: {
+          ...input.entry,
+          data: { ...input.entry.data, queued: true },
+        },
+        requestId,
+        whenBusy:
+          follows || (await this.#followsDecision(tx)) ? "followUp" : "steer",
+        // Kept through Send now's stop, which then places it (`sendNow`);
+        // every other stop withdraws it (`#halt`).
+        onAbort: "keep",
+      };
+    });
     if (!taken) {
       // After those pi held queued, which were sent before it.
       await this.#keepUnanswered();
-      await this.#keepAsUnanswered(requestId, question.text, input.entry.data);
+      // Not told to the model, so it tells no reactions either.
+      await this.#keepAsUnanswered(
+        requestId,
+        question.text,
+        questionInput(question, []).entry.data
+      );
     }
     return true;
   }

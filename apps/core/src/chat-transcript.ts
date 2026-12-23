@@ -7,6 +7,7 @@ import type {
   ShownMention,
 } from "@grasp-os/shared/chat";
 import { chatSubjectSchema } from "@grasp-os/shared/subject";
+import { eq } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
@@ -20,6 +21,8 @@ import {
   savedOf,
 } from "./chat-messages.ts";
 import type { SecretCards, ShownBody, ShownBuilt } from "./chat-messages.ts";
+import { knownRatingSchema, sameRating } from "./chat-reactions.ts";
+import type { Reaction, ToldReactions } from "./chat-reactions.ts";
 import { saidMax, saidOf } from "./chat-search.ts";
 import { answers } from "./db/chat/schema.ts";
 import { inList } from "./db/d1.ts";
@@ -87,6 +90,8 @@ export interface ShownMessage {
   queued?: true;
   /** A question asked in Plan mode. */
   plan?: true;
+  /** For a question: the reactions it told the model of (chat-reactions.ts). */
+  reactions?: ToldReactions;
 }
 
 /**
@@ -178,6 +183,13 @@ const callKey = (callId: string) => `tool-call:${callId}`;
  * before a later answer came is told it still.
  */
 const namedKey = "named";
+
+/**
+ * How the model knows the person reacted to an answer (`knownRatingSchema`),
+ * by the answer's message ID: kept only while their reaction is another now,
+ * so these are the reactions to tell it (`untold`).
+ */
+const untoldPrefix = "untold-reaction:";
 
 /** What the plan `message` proposed (`proposedOf`) names the chat, if it is an answer that proposed one. */
 const namedBy = (message: ShownBody): string | undefined => {
@@ -743,8 +755,9 @@ export class ChatTranscript {
   /**
    * Keeps what pi doesn't of the messages a sync shows now (chat-harness.ts
    * `#keep`): how long each response thought, and what the newest plan
-   * among them names the chat. Synchronous, so the sync keeps it in the
-   * transaction that moves how far the chat shows.
+   * among them names the chat, and that the model knows the reactions a
+   * question told it. Synchronous, so the sync keeps it in the transaction
+   * that moves how far the chat shows.
    */
   keep(shown: readonly ShownMessage[]): void {
     for (const each of shown) {
@@ -752,6 +765,9 @@ export class ChatTranscript {
       const named = namedBy(each.message);
       if (named !== undefined) {
         this.#kv.put(namedKey, named);
+      }
+      for (const { messageId, rating } of each.reactions ?? []) {
+        this.#known(messageId, rating);
       }
       if (each.thinkingMs !== undefined && each.message.role === "assistant") {
         this.#db
@@ -1003,15 +1019,79 @@ export class ChatTranscript {
   /**
    * Keeps how the chat's person reacted to answer `id` (`null`: not), for
    * an answer `isAnswer` found: synchronous, so the caller keeps it in one
-   * transaction with its audit.
+   * transaction with its audit. The model is told with their next question
+   * (`reactionsToTell`).
    */
   rate(id: number, rating: ChatRating | null): void {
+    // Reacted to before with no word to the model since: it still knows what it knew.
+    const untold = this.untold().get(id);
+    const known = untold === undefined ? this.#ratingOf(id) : untold;
     const set = { rating: rating?.value ?? null };
     this.#db
       .insert(answers)
       .values({ messageId: id, ...set })
       .onConflictDoUpdate({ target: answers.messageId, set })
       .run();
+    this.#known(id, known);
+  }
+
+  /** How the person reacted to answer `id`, as it stands now; null for not. */
+  #ratingOf(id: number): ChatRating | null {
+    const row = this.#db
+      .select()
+      .from(answers)
+      .where(eq(answers.messageId, id))
+      .get();
+    const value = row?.rating ?? null;
+    return value === null ? null : { value };
+  }
+
+  /** The model knows `rating` of answer `id`: to be told the one that stands where it is another. */
+  #known(id: number, rating: ChatRating | null): void {
+    const key = `${untoldPrefix}${id}`;
+    if (sameRating(rating, this.#ratingOf(id))) {
+      this.#kv.delete(key);
+    } else {
+      this.#kv.put(key, rating);
+    }
+  }
+
+  /**
+   * The answers whose reaction the model isn't told yet, by their message
+   * IDs, oldest first, each with the one it knows; null for none.
+   */
+  untold(): ReadonlyMap<number, ChatRating | null> {
+    return new Map(
+      [...this.#kv.list({ prefix: untoldPrefix })]
+        .map(
+          ([key, known]) =>
+            [
+              Number(key.slice(untoldPrefix.length)),
+              knownRatingSchema.parse(known),
+            ] as const
+        )
+        .toSorted(([a], [b]) => a - b)
+    );
+  }
+
+  /** The reactions the model isn't told yet (`untold`), with the question whose answer each is to. */
+  async reactionsToTell(): Promise<Reaction[]> {
+    const reactions: Reaction[] = [];
+    for (const [messageId, before] of this.untold()) {
+      // oxlint-disable-next-line no-await-in-loop -- few: those since the last question
+      const question = await this.#questionBefore(messageId);
+      const rating = this.#ratingOf(messageId);
+      // Unless put back as it was while the question was read.
+      if (!sameRating(before, rating)) {
+        reactions.push({
+          messageId,
+          ...(question === undefined ? {} : { question }),
+          before,
+          rating,
+        });
+      }
+    }
+    return reactions;
   }
 
   /**
