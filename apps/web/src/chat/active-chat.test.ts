@@ -68,6 +68,7 @@ describe(forgetChat, () => {
       ]);
       keepUnsent(draftKeyOf("ada", chatId, "chat"), {
         key: "key-1",
+        at: "2026-12-01T09:00:00.000Z",
         question: "Who owes us?",
         asked: "",
         chatId,
