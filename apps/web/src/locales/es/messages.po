@@ -3731,9 +3731,15 @@ msgctxt "what a workflow uses"
 msgid "AI"
 msgstr "IA"
 
+#: src/routes/_shell.settings.ai-providers.tsx
+#: src/routes/_shell.settings.billing.tsx
+#: src/settings/sections.ts
+msgid "AI and spend"
+msgstr "IA y gasto"
+
 #: src/error-words.ts
-msgid "AI isn't set up for your company yet. An admin can set it up in Settings › Organization AI."
-msgstr "La IA aún no está configurada para tu empresa. Un administrador puede configurarla en Ajustes › IA de la organización."
+msgid "AI isn't set up for your company yet. An admin can set it up in Settings › AI and spend."
+msgstr "La IA aún no está configurada para tu empresa. Un administrador puede configurarla en Ajustes › IA y gasto."
 
 #: src/settings/ai-providers.tsx
 msgid "AI providers"
@@ -6554,8 +6560,8 @@ msgid "Check open source packages for security risks"
 msgstr "Revisa los riesgos de seguridad de paquetes de código abierto"
 
 #: src/frame/ai-key-banner.tsx
-msgid "Check or replace it in Settings › Organization AI."
-msgstr "Revisa o sustituye la clave en Ajustes › IA de la organización."
+msgid "Check or replace it in Settings › AI and spend."
+msgstr "Revisa o sustituye la clave en Ajustes › IA y gasto."
 
 #: src/connections/descriptions.ts
 msgid "Check pipeline runs, logs, and data assets"
@@ -12235,8 +12241,8 @@ msgid "Grasp AI is unavailable. Contact Grasp support."
 msgstr "Grasp AI no está disponible. Contacta con el soporte de Grasp."
 
 #: src/error-words.ts
-msgid "Grasp AI isn't set up here yet. Check Settings › Organization AI."
-msgstr "Grasp AI aún no está configurada aquí. Revisa Ajustes › IA de la organización."
+msgid "Grasp AI isn't set up here yet. Check Settings › AI and spend."
+msgstr "Grasp AI aún no está configurada aquí. Revisa Ajustes › IA y gasto."
 
 #: src/connections/find-server.tsx
 msgid "Grasp already has a connector for this website: {name}."
@@ -19228,10 +19234,7 @@ msgid "Organization"
 msgstr "Organización"
 
 #: src/onboarding/ai-choice.tsx
-#: src/routes/_shell.settings.ai-providers.tsx
-#: src/routes/_shell.settings.billing.tsx
 #: src/settings/ai-providers.tsx
-#: src/settings/sections.ts
 msgid "Organization AI"
 msgstr "IA de la organización"
 
@@ -28690,8 +28693,8 @@ msgid "This request changed since you opened it. Reload the page, then decide."
 msgstr "Esta solicitud cambió desde que la abriste. Vuelve a cargar la página y decide después."
 
 #: src/error-words.ts
-msgid "This request could exceed your organization’s monthly Grasp AI limit. Try again later or check Settings › Organization AI."
-msgstr "Esta solicitud podría superar el límite mensual de Grasp AI de tu organización. Vuelve a intentarlo más tarde o revisa Ajustes › IA de la organización."
+msgid "This request could exceed your organization’s monthly Grasp AI limit. Try again later or check Settings › AI and spend."
+msgstr "Esta solicitud podría superar el límite mensual de Grasp AI de tu organización. Vuelve a intentarlo más tarde o revisa Ajustes › IA y gasto."
 
 #: src/error-words.ts
 msgid "This request could exceed your organization’s monthly Grasp AI limit. Try again later."
@@ -33103,8 +33106,8 @@ msgid "Your AI provider is busy. Trying again in {time}."
 msgstr "Tu proveedor de IA está saturado. Nuevo intento en {time}."
 
 #: src/error-words.ts
-msgid "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › Organization AI."
-msgstr "Tu proveedor de IA rechaza la clave de tu empresa. Un administrador puede revisarla o sustituirla en Ajustes › IA de la organización."
+msgid "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › AI and spend."
+msgstr "Tu proveedor de IA rechaza la clave de tu empresa. Un administrador puede revisarla o sustituirla en Ajustes › IA y gasto."
 
 #: src/error-words.ts
 msgid "Your AI settings changed since Grasp started this answer. Finish or stop it, then send your message again."

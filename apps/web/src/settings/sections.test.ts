@@ -1,7 +1,7 @@
 import { isRedirect } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 
-import { Route as organizationAi } from "../routes/_shell.settings.ai-providers.tsx";
+import { Route as aiAndSpend } from "../routes/_shell.settings.ai-providers.tsx";
 import { Route as settingsIndex } from "../routes/_shell.settings.index.tsx";
 import { Route as stephen } from "../routes/_shell.settings.stephen.tsx";
 import { Route as webhooks } from "../routes/_shell.workflows.webhooks.tsx";
@@ -19,7 +19,7 @@ const opens = (
     | typeof settingsIndex
     | typeof stephen
     | typeof webhooks
-    | typeof organizationAi,
+    | typeof aiAndSpend,
   role: "admin" | "builder" | "user"
 ): unknown => {
   try {
@@ -47,15 +47,15 @@ describe("Settings sections", () => {
     ).toStrictEqual(["account"]);
   });
 
-  it("lists Personal AI for eligible members and restricts Organization AI to admins", () => {
+  it("lists Personal AI for eligible members and restricts AI and spend to admins", () => {
     expect(ids({ role: "user", personalAvailable: true })).toContain(
       "personal-ai"
     );
     expect(ids({ role: "admin", personalAvailable: true })).toContain(
       "ai-providers"
     );
-    expect(opens(organizationAi, "user")).toBe("/settings/profile");
-    expect(opens(organizationAi, "admin")).toBeUndefined();
+    expect(opens(aiAndSpend, "user")).toBe("/settings/profile");
+    expect(opens(aiAndSpend, "admin")).toBeUndefined();
   });
 
   it("lists the person's own account first, its profile first in it", () => {

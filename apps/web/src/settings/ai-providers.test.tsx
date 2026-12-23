@@ -2135,7 +2135,7 @@ describe("Settings › AI providers", () => {
   });
 });
 
-/** Settings › Organization AI through its route, for an admin, core answering from `api`. */
+/** Settings › AI and spend through its route, for an admin, core answering from `api`. */
 const pageShown = async (
   api: ReturnType<typeof fakeAiProviders>["api"]
 ): Promise<void> => {
@@ -2199,7 +2199,7 @@ const pageShown = async (
   });
 };
 
-describe("Settings › Organization AI, as its route puts it together", () => {
+describe("Settings › AI and spend, as its route puts it together", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();

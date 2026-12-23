@@ -3731,9 +3731,15 @@ msgctxt "what a workflow uses"
 msgid "AI"
 msgstr "KI"
 
+#: src/routes/_shell.settings.ai-providers.tsx
+#: src/routes/_shell.settings.billing.tsx
+#: src/settings/sections.ts
+msgid "AI and spend"
+msgstr "KI und Kosten"
+
 #: src/error-words.ts
-msgid "AI isn't set up for your company yet. An admin can set it up in Settings › Organization AI."
-msgstr "Für Ihr Unternehmen ist noch keine KI eingerichtet. Ein Admin kann sie unter „Einstellungen › KI der Organisation“ einrichten."
+msgid "AI isn't set up for your company yet. An admin can set it up in Settings › AI and spend."
+msgstr "Für Ihr Unternehmen ist noch keine KI eingerichtet. Ein Admin kann sie unter „Einstellungen › KI und Kosten“ einrichten."
 
 #: src/settings/ai-providers.tsx
 msgid "AI providers"
@@ -6554,8 +6560,8 @@ msgid "Check open source packages for security risks"
 msgstr "Open-Source-Pakete auf Sicherheitsrisiken prüfen"
 
 #: src/frame/ai-key-banner.tsx
-msgid "Check or replace it in Settings › Organization AI."
-msgstr "Prüfen oder ersetzen Sie ihn unter „Einstellungen › KI der Organisation“."
+msgid "Check or replace it in Settings › AI and spend."
+msgstr "Prüfen oder ersetzen Sie ihn unter „Einstellungen › KI und Kosten“."
 
 #: src/connections/descriptions.ts
 msgid "Check pipeline runs, logs, and data assets"
@@ -12235,8 +12241,8 @@ msgid "Grasp AI is unavailable. Contact Grasp support."
 msgstr "Grasp AI ist nicht verfügbar. Wenden Sie sich an den Grasp-Support."
 
 #: src/error-words.ts
-msgid "Grasp AI isn't set up here yet. Check Settings › Organization AI."
-msgstr "Grasp AI ist hier noch nicht eingerichtet. Prüfen Sie die Einstellungen unter „Einstellungen › KI der Organisation“."
+msgid "Grasp AI isn't set up here yet. Check Settings › AI and spend."
+msgstr "Grasp AI ist hier noch nicht eingerichtet. Prüfen Sie die Einstellungen unter „Einstellungen › KI und Kosten“."
 
 #: src/connections/find-server.tsx
 msgid "Grasp already has a connector for this website: {name}."
@@ -19228,10 +19234,7 @@ msgid "Organization"
 msgstr "Organisation"
 
 #: src/onboarding/ai-choice.tsx
-#: src/routes/_shell.settings.ai-providers.tsx
-#: src/routes/_shell.settings.billing.tsx
 #: src/settings/ai-providers.tsx
-#: src/settings/sections.ts
 msgid "Organization AI"
 msgstr "KI der Organisation"
 
@@ -28690,8 +28693,8 @@ msgid "This request changed since you opened it. Reload the page, then decide."
 msgstr "Diese Anfrage hat sich geändert, seit Sie sie geöffnet haben. Laden Sie die Seite neu und entscheiden Sie dann."
 
 #: src/error-words.ts
-msgid "This request could exceed your organization’s monthly Grasp AI limit. Try again later or check Settings › Organization AI."
-msgstr "Diese Anfrage könnte das Monatslimit Ihrer Organisation für Grasp AI überschreiten. Versuchen Sie es später erneut oder prüfen Sie das Limit unter „Einstellungen › KI der Organisation“."
+msgid "This request could exceed your organization’s monthly Grasp AI limit. Try again later or check Settings › AI and spend."
+msgstr "Diese Anfrage könnte das Monatslimit Ihrer Organisation für Grasp AI überschreiten. Versuchen Sie es später erneut oder prüfen Sie das Limit unter „Einstellungen › KI und Kosten“."
 
 #: src/error-words.ts
 msgid "This request could exceed your organization’s monthly Grasp AI limit. Try again later."
@@ -33103,8 +33106,8 @@ msgid "Your AI provider is busy. Trying again in {time}."
 msgstr "Ihr KI-Anbieter ist ausgelastet. Neuer Versuch in {time}."
 
 #: src/error-words.ts
-msgid "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › Organization AI."
-msgstr "Ihr KI-Anbieter lehnt den Schlüssel Ihres Unternehmens ab. Ein Admin kann ihn unter „Einstellungen › KI der Organisation“ prüfen oder ersetzen."
+msgid "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › AI and spend."
+msgstr "Ihr KI-Anbieter lehnt den Schlüssel Ihres Unternehmens ab. Ein Admin kann ihn unter „Einstellungen › KI und Kosten“ prüfen oder ersetzen."
 
 #: src/error-words.ts
 msgid "Your AI settings changed since Grasp started this answer. Finish or stop it, then send your message again."

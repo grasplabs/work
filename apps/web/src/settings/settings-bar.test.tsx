@@ -83,8 +83,8 @@ const slow = (
   });
 
 /**
- * Settings, on `start`, beside the app's pages: Profile and Security,
- * sections that show at once; Teams and Apps, which read before they show
+ * Settings, on `start`, beside the app's pages: Profile, AI and spend and
+ * Security, sections that show at once; Teams and Apps, which read before they show
  * until their gate opens, each with its skeleton (`data-skeleton`);
  * Workspace, whose read fails; Billing, which leads on to Profile.
  */
@@ -119,6 +119,11 @@ const settingsOn = async (start: string) => {
             getParentRoute: () => settings,
             path: "profile",
             component: () => <p data-page="Profile">Profile</p>,
+          }),
+          createRoute({
+            getParentRoute: () => settings,
+            path: "ai-providers",
+            component: () => <p data-page="AI and spend">AI and spend</p>,
           }),
           slow(settings, "teams", "Teams", gates.teams.promise),
           createRoute({
@@ -182,6 +187,13 @@ describe("Settings' header", () => {
     });
     root = undefined;
     document.body.replaceChildren();
+  });
+
+  it("names the organization's AI page AI and spend, not after one of its AI sources", async () => {
+    await settingsOn("/settings/ai-providers");
+    await untilShown('[data-page="AI and spend"]');
+
+    expect(named()).toStrictEqual({ header: "AI and spend" });
   });
 
   it("names a section that reads first exactly when its skeleton shows, not before", async () => {

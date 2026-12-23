@@ -3,7 +3,7 @@ import * as stylex from "@stylexjs/stylex";
 
 // A region's flag, small, beside the words that name it: a language in
 // the language choice (Settings › Profile), a provider's region (Settings
-// › Organization AI). The drawings come from country-flag-icons, 3 by 2; this
+// › AI and spend). The drawings come from country-flag-icons, 3 by 2; this
 // rounds them to the system's corner and draws its edge inside them, so a
 // white flag keeps its rim on a white ground. Damsko has no flags (the
 // rename map's "flags → the product, country-flag-icons directly").
