@@ -766,10 +766,11 @@ const usePlaceholder = (
 ): { startsWith: string; placeholder: string } => {
   const { t } = useLingui();
   // Under a plan that waits for the person, the box is where to change it.
-  const startsWith =
-    pendingCard(view.messages, view.running) === undefined
-      ? words.placeholder
-      : t`Change something about the plan`;
+  if (pendingCard(view.messages, view.running) !== undefined) {
+    const change = t`Change something about the plan`;
+    return { startsWith: change, placeholder: change };
+  }
+  const { placeholder: startsWith } = words;
   if (bound?.kind !== "teammate") {
     return { startsWith, placeholder: startsWith };
   }

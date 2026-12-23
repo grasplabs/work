@@ -51,6 +51,16 @@ const styles = stylex.create({
     gap: space["2"],
     minWidth: 0,
   },
+  // A face and its name in the badge's one line: the name alone is cut.
+  teammate: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space["1"],
+    maxWidth: "100%",
+    height: "100%",
+    verticalAlign: "top",
+  },
+  name: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" },
 });
 
 /** One thing on the bar: of a kind, by ID and name. */
@@ -117,7 +127,10 @@ export const BoundBadge = ({
     return (
       <Badge asChild size="sm" variant="secondary">
         <RouterLink search={{ item: bound.id }} to="/teammates">
-          <TeammateAvatar look={bound.look} size="xs" /> {bound.name}
+          <span {...stylex.props(styles.teammate)}>
+            <TeammateAvatar look={bound.look} size="2xs" />
+            <span {...stylex.props(styles.name)}>{bound.name}</span>
+          </span>
         </RouterLink>
       </Badge>
     );

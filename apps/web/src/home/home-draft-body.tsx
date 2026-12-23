@@ -133,13 +133,15 @@ export const HomeDraftBody = ({
         writer={{ name, look: draft }}
         you={you}
       />
-      <div {...stylex.props(layout.foot)}>
-        <Button asChild size="sm" variant="ghost">
-          <Link {...desk}>
-            <Trans>Open {name}</Trans>
-          </Link>
-        </Button>
-      </div>
+      {gone ? null : (
+        <div {...stylex.props(layout.foot)}>
+          <Button asChild size="sm" variant="ghost">
+            <Link {...desk}>
+              <Trans>Open {name}</Trans>
+            </Link>
+          </Button>
+        </div>
+      )}
     </>
   );
 };

@@ -151,6 +151,8 @@ const styles = stylex.create({
 });
 
 const sizes = stylex.create({
+  /** Before a name on a small badge. */
+  "2xs": { width: "0.875rem", height: "0.875rem" },
   xs: { width: "1.25rem", height: "1.25rem" },
   sm: { width: "1.75rem", height: "1.75rem" },
   pick: { width: "2rem", height: "2rem" },

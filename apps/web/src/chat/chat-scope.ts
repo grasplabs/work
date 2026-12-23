@@ -72,9 +72,15 @@ const useReadOf = <T>(
         async (session) => await read(session, asked),
         left.signal
       );
-      if (answer.state === "ready" && answer.data !== null) {
-        setLast({ id: asked, data: answer.data });
+      // Out of reach says nothing new: what was read stays.
+      if (left.signal.aborted || answer.state === "offline") {
+        return;
       }
+      setLast(
+        answer.state === "ready" && answer.data !== null
+          ? { id: asked, data: answer.data }
+          : undefined
+      );
     };
     if (id !== undefined) {
       void load(id);
