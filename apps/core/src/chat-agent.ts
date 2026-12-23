@@ -685,10 +685,55 @@ const maskSkillArguments = (
  * note (pi summarizes the context as edited), so only `added`, the runs
  * withheld now, count. One that left no result in the chat counts too.
  *
- * Accepted residual: what the model wrote in a later turn, without reading
- * again, from its own earlier answer stays: that turn's reads were its
- * own. And nothing is withheld for a run that recorded no source.
+ * When a run is newly withheld (`added`), any later turn's assistant reply
+ * (and tool result) written while that run was still visible to the model
+ * may have copied or paraphrased it, so those replies are withheld too once
+ * as part of the same commit. Replies written in turns after the commit
+ * never saw the run and stay intact. Nothing is withheld for a run that
+ * recorded no source.
  */
+interface EditState {
+  after: boolean;
+  unanswered: boolean;
+  newlyWithheld: boolean;
+}
+
+const editMessage = (
+  message: Message,
+  withheld: ReadonlySet<string>,
+  added: ReadonlySet<string>,
+  skillCalls: ReadonlySet<string>,
+  state: EditState
+): Message => {
+  if (message.role === "user") {
+    const noted = withRunPartsNoted(message, withheld);
+    if (noted.read) {
+      state.after = true;
+      state.unanswered = true;
+      state.newlyWithheld ||= runsIn(message).some((id) => added.has(id));
+    }
+    return noted.message;
+  }
+  const run = resultRunId(message);
+  if (
+    message.role === "toolResult" &&
+    (state.after || (run !== undefined && withheld.has(run)))
+  ) {
+    state.after = true;
+    state.unanswered = true;
+    state.newlyWithheld ||= run !== undefined && added.has(run);
+    return {
+      ...message,
+      content: [{ type: "text", text: withheldResult }],
+    };
+  }
+  if (message.role === "assistant" && state.after) {
+    state.unanswered &&= !answers(message);
+    return withheldAssistant(message);
+  }
+  return maskSkillArguments(message, skillCalls);
+};
+
 const editsFor = (
   view: ContextView,
   withheld: ReadonlySet<string>,
@@ -697,52 +742,43 @@ const editsFor = (
 ): ContextEdit[] => {
   const edits: ContextEdit[] = [];
   const skillCalls = withheldSkillCalls(view, withheld);
-  const kept = new Set<string>();
+  const kept = new Set(
+    view.entries.flatMap((entry) => (entry.model ?? []).flatMap(runsIn))
+  );
+  const missingAdded = [...added].some((run) => !kept.has(run));
+  // Only runs after the latest ResetEntry can have fed into a CompactionEntry
+  // at `view.head` (or left a copy in post-reset turns).
+  const compactedAdded =
+    CompactionEntry.is(view.head) &&
+    missingAdded &&
+    (!cut.reset || cut.summarized.some((run) => added.has(run)));
   // Read as a note with no answer of the model's after it yet: the next
   // it writes read it, whatever question comes first.
-  let unanswered = cut.unanswered.some((run) => withheld.has(run));
-  let after = unanswered || cut.turn.some((run) => withheld.has(run));
+  const unanswered = cut.unanswered.some((run) => withheld.has(run));
+  const newlyWithheld =
+    compactedAdded ||
+    cut.unanswered.some((run) => added.has(run)) ||
+    cut.turn.some((run) => added.has(run));
+  const state: EditState = {
+    unanswered,
+    newlyWithheld,
+    after:
+      newlyWithheld || unanswered || cut.turn.some((run) => withheld.has(run)),
+  };
   for (const [index, entry] of view.entries.entries()) {
     if (startsTurn(entry)) {
-      after = unanswered;
-    }
-    for (const run of (entry.model ?? []).flatMap(runsIn)) {
-      kept.add(run);
+      state.after = state.unanswered || state.newlyWithheld;
     }
     const given = view.contributions[index] ?? [];
-    const messages: Message[] = [];
-    for (const message of given) {
-      const run = resultRunId(message);
-      if (message.role === "user") {
-        const noted = withRunPartsNoted(message, withheld);
-        if (noted.read) {
-          after = true;
-          unanswered = true;
-        }
-        messages.push(noted.message);
-      } else if (
-        message.role === "toolResult" &&
-        (after || (run !== undefined && withheld.has(run)))
-      ) {
-        after = true;
-        unanswered = true;
-        messages.push({
-          ...message,
-          content: [{ type: "text", text: withheldResult }],
-        });
-      } else if (message.role === "assistant" && after) {
-        unanswered &&= !answers(message);
-        messages.push(withheldAssistant(message));
-      } else {
-        messages.push(maskSkillArguments(message, skillCalls));
-      }
-    }
+    const messages = given.map((message) =>
+      editMessage(message, withheld, added, skillCalls, state)
+    );
     if (JSON.stringify(messages) !== JSON.stringify(given)) {
       edits.push({ target: entry.id, action: "replace", messages });
     }
   }
   const { head } = view;
-  if (CompactionEntry.is(head) && [...added].some((run) => !kept.has(run))) {
+  if (compactedAdded && head !== undefined) {
     edits.push({
       target: head.id,
       action: "replace",
@@ -760,6 +796,10 @@ interface CutRuns {
   turn: string[];
   /** Read after the model's last answer (`answers`), in that turn or before. */
   unanswered: string[];
+  /** Every run before the summary's cut back to the latest reset (if any). */
+  summarized: string[];
+  /** Whether a ResetEntry separates the summary from earlier history. */
+  reset: boolean;
 }
 
 /**
@@ -774,7 +814,12 @@ const cutRuns = async (
   view: ContextView,
   context: Context
 ): Promise<CutRuns> => {
-  const cut: CutRuns = { turn: [], unanswered: [] };
+  const cut: CutRuns = {
+    turn: [],
+    unanswered: [],
+    summarized: [],
+    reset: false,
+  };
   const [head, first] = view.entries;
   if (!CompactionEntry.is(head) || first === undefined) {
     return cut;
@@ -783,7 +828,7 @@ const cutRuns = async (
   let answered = false;
   let cursor: Cursor | undefined;
   do {
-    // oxlint-disable-next-line no-await-in-loop -- back to the turn's start and an answer
+    // oxlint-disable-next-line no-await-in-loop -- back to the turn's start and reset
     const page = await conversation.entries(
       { maxEntryId: first.id },
       50,
@@ -792,12 +837,14 @@ const cutRuns = async (
     );
     for (const entry of page.items) {
       if (ResetEntry.is(entry)) {
+        cut.reset = true;
         return cut;
       }
       if (entry.id !== first.id && entry.head === undefined) {
         for (const message of (entry.model ?? []).toReversed()) {
           answered ||= answers(message);
           const runs = runsIn(message);
+          cut.summarized.push(...runs);
           if (!started) {
             cut.turn.push(...runs);
           }
@@ -806,9 +853,6 @@ const cutRuns = async (
           }
         }
         started ||= startsTurn(entry);
-        if (started && answered) {
-          return cut;
-        }
       }
     }
     cursor = page.next;

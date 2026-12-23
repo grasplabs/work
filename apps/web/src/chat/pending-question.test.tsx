@@ -165,6 +165,39 @@ describe("a question core didn't take", () => {
     });
   });
 
+  it("restores legacy unsent questions saved with start.companyBrain and strips the retired field", () => {
+    const start = {
+      key: "6f1c1f0e-1c2b-4b4e-9d6e-0a7c4d3e2b1a",
+      title: "Legacy",
+    };
+    const question: PendingQuestion = {
+      ...pending,
+      chatId: "chat-legacy",
+      start,
+    };
+    askQuestion(question);
+    settleQuestion(question, refusal);
+    const key = localStorage.key(0);
+    if (key === null) {
+      throw new Error("Expected stored unsent question");
+    }
+    const raw = localStorage.getItem(key) ?? "";
+    localStorage.setItem(
+      key,
+      raw.replace(`"title":"Legacy"`, `"title":"Legacy","companyBrain":true`)
+    );
+
+    reloaded("ada");
+
+    expect({
+      questions: questionsIn("chat-legacy"),
+      start: startOf("chat-legacy"),
+    }).toStrictEqual({
+      questions: [{ ...question, owner: "", state: refusal }],
+      start,
+    });
+  });
+
   it("that carried files comes back as its words alone, to be taken back but not sent again without them", () => {
     const question: PendingQuestion = {
       ...pending,

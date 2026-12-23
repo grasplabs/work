@@ -1108,11 +1108,19 @@ export type ChatMake = z.infer<typeof chatMakeSchema>;
  * make (`make`), which it keeps. Like all a start says, kept as the chat is
  * made: a repeat changes none of it.
  */
-export const chatStartSchema = z.strictObject({
-  key: z.uuid(),
-  title: chatTitleSchema,
-  make: chatMakeSchema.optional(),
-});
+/**
+ * Legacy browser records and in-flight tabs from PR #4081 may still carry
+ * `companyBrain`; accept and strip it on parse while keeping `ChatStart` free
+ * of the retired field.
+ */
+export const chatStartSchema = z
+  .strictObject({
+    key: z.uuid(),
+    title: chatTitleSchema,
+    make: chatMakeSchema.optional(),
+    companyBrain: z.boolean().optional(),
+  })
+  .transform(({ companyBrain: _legacy, ...start }) => start);
 export type ChatStart = z.infer<typeof chatStartSchema>;
 
 /**

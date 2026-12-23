@@ -2243,4 +2243,65 @@ describe("what a chat writes once its recall handed over what the Brain kept of 
       });
     }
   );
+
+  it(
+    "withholds later-turn assistant copies of a revoked Brain source before allowing new holds",
+    slow,
+    async () => {
+      const topic = word();
+      const secret = word();
+      const fresh = `fresh-${unique()}`;
+      const notes = await notesChat(() => [says("Ready.")]);
+      const { person, admin, app, release, chat, ask, titles } = notes;
+      const teamId = await newTeam(admin, [person]);
+      await addSource(env, {
+        source: { producer: "upload", id: crypto.randomUUID() },
+        change: crypto.randomUUID(),
+        text: `Topic ${topic} has code ${secret}.`,
+        readers: { kind: "team", teamId },
+      });
+
+      // Turn 1: reads the team Brain source and replies with the secret.
+      const provider = await fakeProvider(
+        says(`The code is ${secret}.`),
+        says(`Repeating from earlier: ${secret}.`),
+        writesNote(app, release, fresh),
+        says("Saved fresh note.")
+      );
+      await ask(`What is the code for ${topic}?`);
+      // Turn 2 (before revocation): assistant copies the secret without reading again.
+      provider.analysisReplies.push(recallDecision("skip"));
+      await ask("Repeat that for me.");
+
+      // Revoke access before Turn 3.
+      await leaveTeam(teamId, person.userId);
+
+      // Turn 3: model must not see the secret from Turn 1 or Turn 2's copy,
+      // and a new clean write held in Turn 3 can be confirmed.
+      const beforeTurn3 = provider.requests.length;
+      provider.analysisReplies.push(recallDecision("skip"));
+      await ask("Save a fresh unrelated note.");
+      const turn3Requests = JSON.stringify(
+        provider.requests.slice(beforeTurn3).map(({ body }) => body)
+      );
+      const [held] = await heldCallsOf(person.api.chats, chat.id);
+      const confirmed = await outcome(
+        person.api.chats.confirmHeldCall(
+          chat.id,
+          held?.id ?? "",
+          held?.requestHash ?? ""
+        )
+      );
+
+      expect({
+        leakedToTurn3: turn3Requests.includes(secret),
+        confirmed,
+        written: await titles(),
+      }).toStrictEqual({
+        leakedToTurn3: false,
+        confirmed: "ok",
+        written: [fresh],
+      });
+    }
+  );
 });
