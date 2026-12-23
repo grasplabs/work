@@ -197,7 +197,12 @@ describe("Settings › Stephen", setUpTime, () => {
     }).toStrictEqual({
       changedBy: null,
       places: [null],
-      apps: [{ app: "bouwmakers" }, { app: "google" }, { app: "microsoft" }],
+      apps: [
+        { app: "bouwmakers" },
+        { app: "google" },
+        { app: "microsoft" },
+        { app: "sevdesk" },
+      ],
     });
   });
 

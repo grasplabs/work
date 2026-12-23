@@ -14247,6 +14247,10 @@ msgid "Look up contacts, ledger accounts, and bookkeeping"
 msgstr "Look up contacts, ledger accounts, and bookkeeping"
 
 #: src/connections/descriptions.ts
+msgid "Look up contacts, orders, receipts, and transactions"
+msgstr "Look up contacts, orders, receipts, and transactions"
+
+#: src/connections/descriptions.ts
 msgid "Look up contracts, bills, and journal entries"
 msgstr "Look up contracts, bills, and journal entries"
 
@@ -29190,6 +29194,10 @@ msgstr "What was sent is no longer kept, so you can only confirm that it happene
 msgid "What was sent is no longer kept."
 msgstr "What was sent is no longer kept."
 
+#: src/connections/connector-prompts.ts
+msgid "What was the balance of each of our bank accounts at the end of last month?"
+msgstr "What was the balance of each of our bank accounts at the end of last month?"
+
 #: src/workflows/insert-data.tsx
 msgid "What went wrong"
 msgstr "What went wrong"
@@ -29417,6 +29425,10 @@ msgstr "Which apps"
 msgid "Which Apps and agents hold permissions"
 msgstr "Which Apps and agents hold permissions"
 
+#: src/connections/connector-prompts.ts
+msgid "Which bank transactions from this month aren't booked yet?"
+msgstr "Which bank transactions from this month aren't booked yet?"
+
 #: src/connections/integrations-skeleton.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "Which connectors"
@@ -29473,6 +29485,10 @@ msgstr "Which projects are over budget, and by how much?"
 #: src/brain/brain-lists.tsx
 msgid "Which questions to show"
 msgstr "Which questions to show"
+
+#: src/connections/connector-prompts.ts
+msgid "Which quotes are still open, and what are they worth in all?"
+msgstr "Which quotes are still open, and what are they worth in all?"
 
 #: src/connections/connector-prompts.ts
 msgid "Which quotes are still waiting for an answer, and what are they worth in all?"
