@@ -370,7 +370,8 @@ const chunk = (fields: object) => ({
 });
 
 const chatCompletionEvents = (
-  answer: Answer
+  answer: Answer,
+  mistral = false
 ): (StreamEvent | StreamPause)[] => {
   const { text, inputTokens, outputTokens, pause, thinking, noUsage } = answer;
   const content = (part: string): StreamEvent =>
@@ -391,7 +392,19 @@ const chatCompletionEvents = (
             choices: [
               {
                 index: 0,
-                delta: { role: "assistant", reasoning_content: thinking.text },
+                delta: {
+                  role: "assistant",
+                  ...(mistral
+                    ? {
+                        content: [
+                          {
+                            type: "thinking",
+                            thinking: [{ type: "text", text: thinking.text }],
+                          },
+                        ],
+                      }
+                    : { reasoning_content: thinking.text }),
+                },
                 finish_reason: null,
               },
             ],
@@ -668,11 +681,14 @@ export const streamParts = (api: AiProviderApi, answer: Answer): string[] => {
       cut === undefined
         ? anthropicEvents(answer)
         : anthropicEvents(begun).slice(0, 3);
-  } else if (api === "openai-completions") {
+  } else if (api === "openai-completions" || api === "mistral-conversations") {
     events =
       cut === undefined
-        ? chatCompletionEvents(answer)
-        : chatCompletionEvents(begun).slice(0, 1);
+        ? chatCompletionEvents(answer, api === "mistral-conversations")
+        : chatCompletionEvents(begun, api === "mistral-conversations").slice(
+            0,
+            1
+          );
   } else {
     const all: (StreamEvent | StreamPause)[] = responsesEvents(
       cut === undefined ? answer : begun
@@ -704,13 +720,13 @@ export const streamText = (
 
 /** The events `answer` streams as, by the API the request's path names. */
 export const eventsFor = (
-  path: string,
+  url: string,
   answer: Answer
 ): (StreamEvent | StreamPause)[] | undefined => {
   const { cut } = answer;
   // An answer that breaks off: only the events up to its first text.
   const begun = { ...answer, text: answer.text.slice(0, cut), toolCalls: [] };
-  const { pathname } = new URL(path, "https://provider.test");
+  const { hostname, pathname } = new URL(url);
   if (pathname.endsWith(":streamGenerateContent")) {
     return geminiEvents(answer);
   }
@@ -720,9 +736,10 @@ export const eventsFor = (
       : anthropicEvents(begun).slice(0, 3);
   }
   if (pathname.endsWith("/chat/completions")) {
+    const mistral = hostname === "api.mistral.ai";
     return cut === undefined
-      ? chatCompletionEvents(answer)
-      : chatCompletionEvents(begun).slice(0, 1);
+      ? chatCompletionEvents(answer, mistral)
+      : chatCompletionEvents(begun, mistral).slice(0, 1);
   }
   if (pathname.endsWith("/responses")) {
     return responsesEvents(answer);

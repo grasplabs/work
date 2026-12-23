@@ -443,7 +443,7 @@ const providerCases: ProviderCase[] = [
   {
     provider: "mistral",
     model: "mistral/mistral-large-latest",
-    api: "openai-completions",
+    api: "mistral-conversations",
     host: "api.mistral.ai",
     path: "/v1/chat/completions",
     header: "authorization",
@@ -455,6 +455,15 @@ const providerCases: ProviderCase[] = [
     api: "openai-completions",
     host: "openrouter.ai",
     path: "/api/v1/chat/completions",
+    header: "authorization",
+    region: "us",
+  },
+  {
+    provider: "openrouter",
+    model: "openrouter/anthropic/claude-sonnet-5.5",
+    api: "anthropic-messages",
+    host: "openrouter.ai",
+    path: "/api/v1/messages?beta=true",
     header: "authorization",
     region: "us",
   },
@@ -3897,7 +3906,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
     });
   });
 
-  describe.each(providerCases)("the route to $provider", (each) => {
+  describe.each(providerCases)("the route to $model", (each) => {
     it("streams an answer, sending the key once, to the provider's own host only", async () => {
       const key = await connected(each);
       await plan(key, [answered(each.api, "Hello, Ada.")]);

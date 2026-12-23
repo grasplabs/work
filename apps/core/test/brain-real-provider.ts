@@ -20,7 +20,6 @@
  */
 import { z } from "zod";
 
-import { openAiDelta } from "../src/mistral-stream.ts";
 import type { BrainProvider } from "./brain-harness.ts";
 import type { StubTurn } from "./brain-stub-model.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
@@ -41,35 +40,43 @@ export interface ModelExchange {
   ms: number;
 }
 
+// This evaluation bridge requests a whole completion. Mistral can return
+// separate thinking and text chunks where OpenRouter sends two strings.
+const textPart = z.object({ type: z.literal("text"), text: z.string() });
+const completionContent = z.union([
+  z.string(),
+  z.array(
+    z.union([
+      textPart,
+      z.object({ type: z.literal("thinking"), thinking: z.array(textPart) }),
+    ])
+  ),
+]);
+
 const completionSchema = z.object({
   choices: z
     .array(
       z.object({
-        message: z
-          .record(z.string(), z.unknown())
-          .transform(openAiDelta)
-          .pipe(
-            z.object({
-              content: z.string().nullish(),
-              // What a reasoning model thought, which some (DeepSeek's) must
-              // be sent back on the assistant messages of later requests.
-              reasoning_content: z.string().nullish(),
-              tool_calls: z
-                .array(
-                  z.object({
-                    id: z.string().nullish(),
-                    function: z.object({
-                      name: z.string(),
-                      arguments: z.union([
-                        z.string(),
-                        z.record(z.string(), z.unknown()),
-                      ]),
-                    }),
-                  })
-                )
-                .nullish(),
-            })
-          ),
+        message: z.object({
+          content: completionContent.nullish(),
+          // What a reasoning model thought, which some (DeepSeek's) must
+          // be sent back on the assistant messages of later requests.
+          reasoning_content: z.string().nullish(),
+          tool_calls: z
+            .array(
+              z.object({
+                id: z.string().nullish(),
+                function: z.object({
+                  name: z.string(),
+                  arguments: z.union([
+                    z.string(),
+                    z.record(z.string(), z.unknown()),
+                  ]),
+                }),
+              })
+            )
+            .nullish(),
+        }),
         finish_reason: z.string().nullish(),
       })
     )
@@ -257,11 +264,32 @@ const anthropicReply = (raw: unknown): Replied => {
   };
 };
 
+const completionParts = (
+  content: z.infer<typeof completionContent>,
+  reasoning: string | null | undefined
+) => {
+  if (typeof content === "string") {
+    return { text: content, reasoning: reasoning ?? "" };
+  }
+  return {
+    text: content
+      .flatMap((part) => (part.type === "text" ? [part.text] : []))
+      .join(""),
+    reasoning: content
+      .flatMap((part) =>
+        part.type === "thinking" ? part.thinking.map(({ text }) => text) : []
+      )
+      .join(""),
+  };
+};
+
 export const completionReply = (raw: unknown): Replied => {
   const parsed = completionSchema.parse(raw);
   const [choice] = parsed.choices;
-  const text = choice?.message.content ?? "";
-  const reasoning = choice?.message.reasoning_content ?? "";
+  const { text, reasoning } = completionParts(
+    choice?.message.content ?? "",
+    choice?.message.reasoning_content
+  );
   const toolCalls = (choice?.message.tool_calls ?? []).map((call) => ({
     id: call.id ?? `call_${crypto.randomUUID()}`,
     name: call.function.name,

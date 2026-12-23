@@ -1043,12 +1043,14 @@ const sendsToBase = (
 ): boolean => {
   const { provider } = claims;
   const checked = checkEndpoint(url.href, policy);
-  // The query a model request may carry: exactly one its provider names
-  // (`queries`), none only where it names `""`. ElevenLabs's must be its
-  // own, so a line is never sent with logging left on. An agent's token is
-  // asked with the agent's ID alone (`agentTokenQuery`).
+  // Pi uses the Anthropic SDK for Messages both directly and through
+  // OpenRouter. Its fixed beta query belongs only to that endpoint.
+  const spec = aiProviders[provider];
   const query =
-    aiProviders[provider].queries.includes(url.search) ||
+    spec.queries.includes(url.search) ||
+    (spec.baseUrls["anthropic-messages"] !== undefined &&
+      url.pathname.endsWith("/v1/messages") &&
+      url.search === "?beta=true") ||
     isAgentTokenEndpoint(url, claims, claims.method ?? "POST");
   return (
     !("refused" in checked) &&
