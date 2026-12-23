@@ -635,6 +635,9 @@ export const ChatConversation = ({
         tools={view.tools}
         build={{
           model: composer.model,
+          ...(composer.credential === undefined
+            ? {}
+            : { credential: composer.credential }),
           effort: composer.effort,
           onChangePlan: focusBox,
           onReview: () => {

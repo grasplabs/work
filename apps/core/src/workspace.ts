@@ -1104,7 +1104,7 @@ export class Workspace extends CoreObject {
   async continueTurn(
     chatId: unknown,
     personId: string,
-    model: Pick<Question, "model" | "effort">
+    model: Pick<Question, "model" | "effort" | "credential">
   ): Promise<void> {
     const chat = this.#graspChat(chatId, personId);
     await this.#whileTaken(chat.id, async () => {
@@ -1124,7 +1124,7 @@ export class Workspace extends CoreObject {
   async askAgain(
     chatId: unknown,
     personId: string,
-    model: Pick<Question, "model" | "effort">
+    model: Pick<Question, "model" | "effort" | "credential">
   ): Promise<void> {
     const chat = this.#graspChat(chatId, personId);
     await this.#whileTaken(chat.id, async () => {

@@ -1,5 +1,9 @@
 import { parseCompatibleModelRef } from "@grasp-os/shared/ai-providers";
-import type { ModelEffort, ModelEfforts } from "@grasp-os/shared/models";
+import type {
+  ChatQuestionCredential,
+  ModelEffort,
+  ModelEfforts,
+} from "@grasp-os/shared/models";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -256,22 +260,59 @@ export const shortModelName = (model: string): string => {
   return words.length === 0 ? name : words.join(" ");
 };
 
+const customEndpointLabel = (
+  model: string,
+  endpointLabels?: Readonly<Record<string, string>>
+): string | undefined => {
+  if (endpointLabels === undefined) {
+    return undefined;
+  }
+  const parsed = parseCompatibleModelRef(model);
+  if (
+    parsed === undefined ||
+    !Object.hasOwn(endpointLabels, parsed.endpointId)
+  ) {
+    return undefined;
+  }
+  return endpointLabels[parsed.endpointId];
+};
+
 /**
  * `model`'s name among `models`, as the box's picker and its trigger say
  * it: its short name where no other offered model shares it; else its name
- * with its tag kept (`llama:8b` beside `llama:70b`); else its whole ID, so
- * no two of them ever read the same.
+ * with its tag kept (`llama:8b` beside `llama:70b`); else with its custom
+ * endpoint label (`Llama 3.3 70b · Azure EU`); else its whole ID, so no
+ * two of them ever read the same.
  */
 export const shownModelName = (
   model: string,
-  models: readonly string[]
+  models: readonly string[],
+  endpointLabels?: Readonly<Record<string, string>>
 ): string => {
   const sharing = (name: (each: string) => string): boolean =>
     models.some((each) => each !== model && name(each) === name(model));
   if (!sharing(shortModelName)) {
     return shortModelName(model);
   }
-  return sharing(modelName) ? model : modelName(model);
+  if (!sharing(modelName)) {
+    return modelName(model);
+  }
+  const shortWithEndpoint = (each: string): string => {
+    const label = customEndpointLabel(each, endpointLabels);
+    return label === undefined
+      ? shortModelName(each)
+      : `${shortModelName(each)} · ${label}`;
+  };
+  if (!sharing(shortWithEndpoint)) {
+    return shortWithEndpoint(model);
+  }
+  const withEndpoint = (each: string): string => {
+    const label = customEndpointLabel(each, endpointLabels);
+    return label === undefined
+      ? modelName(each)
+      : `${modelName(each)} · ${label}`;
+  };
+  return sharing(withEndpoint) ? model : withEndpoint(model);
 };
 
 /** Who makes `model`: the first part of its ID (`anthropic/…`). */
@@ -380,17 +421,94 @@ const ThinkingModel = ({
   );
 };
 
+const ModelMenuItems = ({
+  items,
+  allModels,
+  endpointLabels,
+  groupCredential,
+  activeModel,
+  activeCredential,
+  efforts,
+  effort,
+  onPick,
+  onLevel,
+}: {
+  items: readonly string[];
+  allModels: readonly string[];
+  endpointLabels?: Readonly<Record<string, string>> | undefined;
+  groupCredential: ChatQuestionCredential | undefined;
+  activeModel: string;
+  activeCredential: ChatQuestionCredential | undefined;
+  efforts: Readonly<Record<string, ModelEfforts>>;
+  effort: ModelEffort | undefined;
+  onPick: (
+    model: string,
+    credential: ChatQuestionCredential | undefined
+  ) => void;
+  onLevel:
+    | ((
+        model: string,
+        effort: ModelEffort,
+        credential?: ChatQuestionCredential
+      ) => void)
+    | undefined;
+}) =>
+  items.map((each) => {
+    const itemValue =
+      groupCredential === undefined ? each : `${groupCredential}:${each}`;
+    const chosen =
+      each === activeModel &&
+      (groupCredential === undefined || groupCredential === activeCredential);
+    const shown = shownModelName(each, allModels, endpointLabels);
+    const levels = levelsOf(efforts, each);
+    if (levels.length > 0 && onLevel !== undefined) {
+      return (
+        <ThinkingModel
+          chosen={chosen}
+          each={each}
+          effort={effort}
+          key={itemValue}
+          levels={levels}
+          shown={shown}
+          onLevel={(level) => {
+            onLevel(each, level, groupCredential);
+          }}
+          onPick={() => {
+            onPick(each, groupCredential);
+          }}
+        />
+      );
+    }
+    return (
+      <DropdownMenuRadioItem
+        closeOnSelect
+        icon={makerMark(makerOf(each))}
+        key={itemValue}
+        label={shown}
+        value={itemValue}
+      >
+        {shown}
+      </DropdownMenuRadioItem>
+    );
+  });
+
 /**
  * Which model answers the next question, and how hard it thinks first: a
  * quiet trigger with the model's short name, whose menu lists the models,
  * each with its maker's mark; one that thinks opens its levels beside it
- * (`ThinkingModel`), one that doesn't is a plain choice.
+ * (`ThinkingModel`), one that doesn't is a plain choice. When both Personal
+ * AI and Organization AI models are available, renders two clear sections so
+ * the user can switch per message without ambiguity.
  */
 const ModelPicker = ({
   inFooter,
   crowded,
   models,
+  personalModels,
+  organizationModels,
+  endpointLabels,
   model,
+  credential,
   onModel,
   efforts,
   effort,
@@ -400,18 +518,53 @@ const ModelPicker = ({
   /** More stands beside it: the mode, or the way back to the questions. */
   crowded: boolean;
   models: readonly string[];
+  personalModels?: readonly string[] | undefined;
+  organizationModels?: readonly string[] | undefined;
+  endpointLabels?: Readonly<Record<string, string>> | undefined;
   model: string;
-  onModel: (model: string) => void;
+  credential?: ChatQuestionCredential | undefined;
+  onModel: (model: string, credential?: ChatQuestionCredential) => void;
   efforts: Readonly<Record<string, ModelEfforts>>;
   effort: ModelEffort | undefined;
-  onEffort: ((model: string, effort: ModelEffort) => void) | undefined;
+  onEffort:
+    | ((
+        model: string,
+        effort: ModelEffort,
+        credential?: ChatQuestionCredential
+      ) => void)
+    | undefined;
 }) => {
   const { t } = useLingui();
   // Held here, as a model that thinks is picked from its submenu's trigger,
   // which closes nothing itself.
   const [open, setOpen] = useState(false);
-  const name = shownModelName(model, models);
+  const personal = personalModels ?? [];
+  const organization = organizationModels ?? [];
+  const grouped = personal.length > 0 && organization.length > 0;
+  const allModels = grouped
+    ? [...new Set([...personal, ...organization])]
+    : models;
+  const activeCredential: ChatQuestionCredential | undefined = grouped
+    ? (credential ?? "personal")
+    : undefined;
+  const shown = shownModelName(model, allModels, endpointLabels);
   const fold = foldOf(inFooter, crowded);
+  const handlePick = (
+    pickedModel: string,
+    pickedCredential: ChatQuestionCredential | undefined
+  ): void => {
+    onModel(pickedModel, pickedCredential);
+    setOpen(false);
+  };
+  let name = shown;
+  let triggerText = shown;
+  if (activeCredential === "personal") {
+    name = t`${shown} (Personal AI)`;
+    triggerText = t`${shown} · Personal`;
+  } else if (activeCredential === "organization") {
+    name = t`${shown} (Organization AI)`;
+    triggerText = t`${shown} · Organization`;
+  }
   return (
     <DropdownMenu onOpenChange={setOpen} open={open}>
       <PromptInputMenuChip
@@ -431,51 +584,83 @@ const ModelPicker = ({
         <span {...stylex.props(fold.mark)}>
           <Icon icon={makerMark(makerOf(model)) ?? SparklesIcon} />
         </span>
-        <span {...stylex.props(styles.modelName, fold.name)}>{name}</span>
+        <span {...stylex.props(styles.modelName, fold.name)}>
+          {triggerText}
+        </span>
       </PromptInputMenuChip>
       <DropdownMenuContent align="end" side="top">
-        <DropdownMenuRadioGroup
-          onValueChange={(next) => {
-            onModel(next);
-          }}
-          value={model}
-        >
-          <DropdownMenuLabel>{t`Models`}</DropdownMenuLabel>
-          {models.map((each) => {
-            const levels = levelsOf(efforts, each);
-            if (levels.length > 0 && onEffort !== undefined) {
-              return (
-                <ThinkingModel
-                  chosen={each === model}
-                  each={each}
-                  effort={effort}
-                  key={each}
-                  levels={levels}
-                  shown={shownModelName(each, models)}
-                  onLevel={(level) => {
-                    onEffort(each, level);
-                  }}
-                  onPick={() => {
-                    onModel(each);
-                    setOpen(false);
-                  }}
-                />
-              );
-            }
-            const shown = shownModelName(each, models);
-            return (
-              <DropdownMenuRadioItem
-                closeOnSelect
-                icon={makerMark(makerOf(each))}
-                key={each}
-                label={shown}
-                value={each}
-              >
-                {shown}
-              </DropdownMenuRadioItem>
-            );
-          })}
-        </DropdownMenuRadioGroup>
+        {grouped ? (
+          <>
+            <DropdownMenuRadioGroup
+              onValueChange={(next) => {
+                onModel(next.slice("personal:".length), "personal");
+              }}
+              value={
+                activeCredential === "personal" ? `personal:${model}` : null
+              }
+            >
+              <DropdownMenuLabel>{t`Personal AI`}</DropdownMenuLabel>
+              <ModelMenuItems
+                activeCredential={activeCredential}
+                activeModel={model}
+                allModels={allModels}
+                effort={effort}
+                efforts={efforts}
+                endpointLabels={endpointLabels}
+                groupCredential="personal"
+                items={personal}
+                onLevel={onEffort}
+                onPick={handlePick}
+              />
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuRadioGroup
+              onValueChange={(next) => {
+                onModel(next.slice("organization:".length), "organization");
+              }}
+              value={
+                activeCredential === "organization"
+                  ? `organization:${model}`
+                  : null
+              }
+            >
+              <DropdownMenuLabel>{t`Organization AI`}</DropdownMenuLabel>
+              <ModelMenuItems
+                activeCredential={activeCredential}
+                activeModel={model}
+                allModels={allModels}
+                effort={effort}
+                efforts={efforts}
+                endpointLabels={endpointLabels}
+                groupCredential="organization"
+                items={organization}
+                onLevel={onEffort}
+                onPick={handlePick}
+              />
+            </DropdownMenuRadioGroup>
+          </>
+        ) : (
+          <DropdownMenuRadioGroup
+            onValueChange={(next) => {
+              onModel(next);
+            }}
+            value={model}
+          >
+            <DropdownMenuLabel>{t`Models`}</DropdownMenuLabel>
+            <ModelMenuItems
+              activeCredential={undefined}
+              activeModel={model}
+              allModels={allModels}
+              effort={effort}
+              efforts={efforts}
+              endpointLabels={endpointLabels}
+              groupCredential={undefined}
+              items={models}
+              onLevel={onEffort}
+              onPick={handlePick}
+            />
+          </DropdownMenuRadioGroup>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -795,9 +980,17 @@ const BoxTools = ({
 interface ModelShown {
   models: readonly string[] | undefined;
   model: string | undefined;
-  onModel: ((model: string) => void) | undefined;
+  onModel:
+    | ((model: string, credential?: ChatQuestionCredential) => void)
+    | undefined;
   efforts: Readonly<Record<string, ModelEfforts>>;
-  onEffort: ((model: string, effort: ModelEffort) => void) | undefined;
+  onEffort:
+    | ((
+        model: string,
+        effort: ModelEffort,
+        credential?: ChatQuestionCredential
+      ) => void)
+    | undefined;
 }
 
 /** Whether the box shows the Model selector: models offered, one picked, and a way to pick. */
@@ -820,7 +1013,11 @@ const modelPicker = ({
   plan,
   before,
   models,
+  personalModels,
+  organizationModels,
+  endpointLabels,
   model,
+  credential,
   onModel,
   efforts,
   effort,
@@ -831,24 +1028,40 @@ const modelPicker = ({
   /** What the page puts in the row too. */
   before: ReactNode;
   models: readonly string[];
+  personalModels?: readonly string[] | undefined;
+  organizationModels?: readonly string[] | undefined;
+  endpointLabels?: Readonly<Record<string, string>> | undefined;
   model: string | undefined;
-  onModel: ((model: string) => void) | undefined;
+  credential?: ChatQuestionCredential | undefined;
+  onModel:
+    | ((model: string, credential?: ChatQuestionCredential) => void)
+    | undefined;
   efforts: Readonly<Record<string, ModelEfforts>>;
   effort: ModelEffort | undefined;
-  onEffort: ((model: string, effort: ModelEffort) => void) | undefined;
+  onEffort:
+    | ((
+        model: string,
+        effort: ModelEffort,
+        credential?: ChatQuestionCredential
+      ) => void)
+    | undefined;
 }) =>
   showsModelPicker({ models, model, onModel, efforts, onEffort }) &&
   model !== undefined &&
   onModel !== undefined ? (
     <ModelPicker
       inFooter={inFooter}
+      credential={credential}
       crowded={plan !== undefined || before !== undefined}
       effort={effort}
       efforts={efforts}
+      endpointLabels={endpointLabels}
       model={model}
       models={models}
       onEffort={onEffort}
       onModel={onModel}
+      organizationModels={organizationModels}
+      personalModels={personalModels}
     />
   ) : null;
 
@@ -1338,7 +1551,11 @@ export const Composer = ({
   mentions = noMentions,
   onMentions,
   models: offered,
+  personalModels,
+  organizationModels,
+  endpointLabels,
   model,
+  credential,
   onModel,
   efforts = noEfforts,
   effort,
@@ -1387,8 +1604,12 @@ export const Composer = ({
    * hasn't said which yet.
    */
   models?: readonly string[];
+  personalModels?: readonly string[];
+  organizationModels?: readonly string[];
+  endpointLabels?: Readonly<Record<string, string>>;
   model?: string;
-  onModel?: (model: string) => void;
+  credential?: ChatQuestionCredential;
+  onModel?: (model: string, credential?: ChatQuestionCredential) => void;
   /**
    * The efforts each of `models` takes (`chats.offered()`), the one the
    * question names, and what picks a model at an effort; none for a model
@@ -1397,7 +1618,11 @@ export const Composer = ({
    */
   efforts?: Readonly<Record<string, ModelEfforts>>;
   effort?: ModelEffort;
-  onEffort?: (model: string, effort: ModelEffort) => void;
+  onEffort?: (
+    model: string,
+    effort: ModelEffort,
+    credential?: ChatQuestionCredential
+  ) => void;
   /** Why core can't say which models there are, while it can't: a question held for them goes unsent. */
   unavailable?: string;
   personalUnavailable?: boolean;
@@ -1516,12 +1741,16 @@ export const Composer = ({
     inFooter: !compact,
     plan,
     before,
+    credential,
     effort,
     efforts,
+    endpointLabels,
     model,
     models,
     onEffort,
     onModel,
+    organizationModels,
+    personalModels,
   });
 
   const layout = style === undefined ? {} : { style };

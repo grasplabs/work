@@ -14,6 +14,7 @@ import { heldEditsSchema } from "./held-edits.ts";
 import type { HeldStart } from "./held-starts.ts";
 import { lazy } from "./lazy.ts";
 import type {
+  ChatQuestionCredential,
   ModelEffort,
   ModelErrorCode,
   ModelWait,
@@ -1297,6 +1298,8 @@ export interface ChatBuild {
   /** One of `ChatsApi.offered()`'s models, as a question names it. */
   model: string;
   effort?: ModelEffort;
+  /** Explicit payer when switching between Personal AI and Organization AI in chat. */
+  credential?: ChatQuestionCredential;
 }
 
 /** Approve, for a chat's plan of a change to its App (`ChatsApi.approvePlan`). */
@@ -1310,6 +1313,8 @@ export interface ChatPlanApproval {
   /** One of `ChatsApi.offered()`'s models, as a question names it. */
   model: string;
   effort?: ModelEffort;
+  /** Explicit payer when switching between Personal AI and Organization AI in chat. */
+  credential?: ChatQuestionCredential;
 }
 
 /** What Build it made, each by its ID and name. */
@@ -1875,6 +1880,12 @@ export interface ChatQuestion {
   /** One of `ChatsApi.offered()`'s models. */
   model: string;
   /**
+   * Explicit payer when a person with Personal AI enabled picks a Personal
+   * or Organization model directly in chat. Omitted defaults to Personal AI
+   * when active, otherwise Organization AI. Never falls back across payers.
+   */
+  credential?: ChatQuestionCredential;
+  /**
    * How hard the model thinks before it answers: one of the levels
    * `ChatsApi.offered()` lists for `model`; without one, its default
    * there. A level the model doesn't take becomes the next one up that it
@@ -2218,7 +2229,7 @@ export interface ChatsApi {
    */
   continueTurn: (
     chatId: string,
-    model: Pick<ChatQuestion, "model" | "effort">
+    model: Pick<ChatQuestion, "model" | "effort" | "credential">
   ) => Promise<void>;
   /**
    * Asks the chat's last question again, with `model` at `effort`, where a
@@ -2230,7 +2241,7 @@ export interface ChatsApi {
    */
   askAgain: (
     chatId: string,
-    model: Pick<ChatQuestion, "model" | "effort">
+    model: Pick<ChatQuestion, "model" | "effort" | "credential">
   ) => Promise<void>;
   /**
    * Stops the answer being written and has the agent take the questions

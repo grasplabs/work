@@ -1923,6 +1923,22 @@ msgstr "{share} van de vragen beantwoord · 30 dagen"
 msgid "{shown, plural, one {# connector shown} other {# connectors shown}}"
 msgstr "{shown, plural, one {# connector getoond} other {# connectoren getoond}}"
 
+#: src/chat/composer.tsx
+msgid "{shown} · Organization"
+msgstr "{shown} · Organisatie"
+
+#: src/chat/composer.tsx
+msgid "{shown} · Personal"
+msgstr "{shown} · Persoonlijk"
+
+#: src/chat/composer.tsx
+msgid "{shown} (Organization AI)"
+msgstr "{shown} (Organisatie-AI)"
+
+#: src/chat/composer.tsx
+msgid "{shown} (Personal AI)"
+msgstr "{shown} (Persoonlijke AI)"
+
 #: src/workflows/listed-count.tsx
 msgid "{shown} entries or more"
 msgstr "{shown} regels of meer"
@@ -19216,6 +19232,7 @@ msgstr "Of trek je terug: niets van wat je zei wordt nog gebruikt, en je kunt he
 msgid "Organization"
 msgstr "Organisatie"
 
+#: src/chat/composer.tsx
 #: src/onboarding/ai-choice.tsx
 #: src/routes/_shell.settings.ai-providers.tsx
 #: src/routes/_shell.settings.billing.tsx
@@ -19832,6 +19849,7 @@ msgstr "Persoonlijk — werkt alleen voor jou"
 msgid "Personal agents"
 msgstr "Persoonlijke agents"
 
+#: src/chat/composer.tsx
 #: src/routes/_shell.settings.personal-ai.tsx
 #: src/settings/personal-ai.tsx
 #: src/settings/sections.ts

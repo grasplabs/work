@@ -10,7 +10,11 @@ import { withinTime } from "@grasp-os/shared/deadline";
 import { internalErrors, isExpectedError } from "@grasp-os/shared/errors";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { modelEfforts, modelErrors } from "@grasp-os/shared/models";
+import {
+  chatQuestionCredentials,
+  modelEfforts,
+  modelErrors,
+} from "@grasp-os/shared/models";
 import type { ModelErrorCode } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Authority } from "@grasp-os/shared/permissions";
@@ -120,6 +124,7 @@ export const questionSchema = z.strictObject({
   /** `<provider>/<model>`, one the deployment allows; none for its default (a chat app's). */
   model: z.string().min(1).optional(),
   effort: z.enum(modelEfforts).optional(),
+  credential: z.enum(chatQuestionCredentials).optional(),
   /** The chat's files it carries (`attachFile`), each once. */
   files: z
     .array(z.uuid())

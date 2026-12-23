@@ -115,6 +115,10 @@ export interface ModelEfforts {
   default: ModelEffort | null;
 }
 
+/** Which payer a chat question explicitly routes to when a member has Personal AI active. */
+export const chatQuestionCredentials = ["personal", "organization"] as const;
+export type ChatQuestionCredential = (typeof chatQuestionCredentials)[number];
+
 /**
  * The models a question may name, the default first, and the efforts each
  * takes, read together (`ChatsApi.offered`).
@@ -125,6 +129,12 @@ export interface OfferedModels {
   /** Their enabled key is blocked or its model is no longer available. */
   personalUnavailable?: boolean;
   models: string[];
+  /** Present when Personal AI is active: the person's own models, default first. */
+  personalModels?: string[];
+  /** Present alongside `personalModels` when the organization also has usable models. */
+  organizationModels?: string[];
+  /** Human-readable labels for OpenAI-compatible endpoints, keyed by endpoint ID. */
+  endpointLabels?: Record<string, string>;
   efforts: Record<string, ModelEfforts>;
 }
 

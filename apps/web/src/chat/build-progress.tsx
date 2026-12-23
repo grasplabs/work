@@ -5,7 +5,10 @@ import type {
   ChatPlanNeed,
   ChatSummary,
 } from "@grasp-os/shared/chat";
-import type { ModelEffort } from "@grasp-os/shared/models";
+import type {
+  ChatQuestionCredential,
+  ModelEffort,
+} from "@grasp-os/shared/models";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { useLingui } from "@lingui/react/macro";
 import { useNavigate } from "@tanstack/react-router";
@@ -31,9 +34,10 @@ import { PlanCard } from "./plan-card.tsx";
 // made, whose own page has a chat of its own. That turn shows in the chat
 // as any other.
 
-/** What Build it asks with: the model and effort the box names, and the way to the box. */
+/** What Build it asks with: the model, optional payer, and effort the box names, and the way to the box. */
 export interface ThreadBuild {
   model: string | undefined;
+  credential?: ChatQuestionCredential | undefined;
   effort: ModelEffort | undefined;
   /** Takes the person to the box, to say what to change about the plan. */
   onChangePlan: () => void;
@@ -123,7 +127,7 @@ const usePlanActions = ({
   if (build === undefined) {
     return null;
   }
-  const { model, effort, onChangePlan, onReview } = build;
+  const { model, credential, effort, onChangePlan, onReview } = build;
   return {
     busy,
     disabled: !ready || busy || model === undefined,
@@ -141,6 +145,7 @@ const usePlanActions = ({
           plan: plan.callId,
           text: t`Build it`,
           model,
+          ...(credential === undefined ? {} : { credential }),
           ...(effort === undefined ? {} : { effort }),
         });
         return homeOf(summary, built);

@@ -1596,7 +1596,7 @@ export class ChatSession extends ConversationObject {
   async continueTurn(
     personId: string,
     listed: TurnListed,
-    model: Pick<Question, "model" | "effort">
+    model: Pick<Question, "model" | "effort" | "credential">
   ): Promise<void> {
     await this.conversation.ownChat(personId);
     const chat = await this.conversation.turnChat(personId);
@@ -1617,7 +1617,7 @@ export class ChatSession extends ConversationObject {
   async askAgain(
     personId: string,
     listed: TurnListed,
-    model: Pick<Question, "model" | "effort">
+    model: Pick<Question, "model" | "effort" | "credential">
   ): Promise<void> {
     await this.conversation.ownChat(personId);
     const chat = await this.conversation.turnChat(personId);

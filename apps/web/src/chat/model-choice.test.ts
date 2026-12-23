@@ -114,4 +114,48 @@ describe("the model and effort a question names", () => {
       resolveChoice(models, efforts, switchModel(efforts, shown, opus))
     ).toMatchObject({ model: opus, effort: "medium" });
   });
+
+  it("keeps Personal AI and Organization AI selections distinct even for the same model ID", () => {
+    const groups = { personal: [opus], organization: [opus, small] };
+    expect(resolveChoice([opus], efforts, {}, groups)).toStrictEqual({
+      model: opus,
+      credential: "personal",
+      effort: "medium",
+    });
+    const orgChoice = {
+      model: opus,
+      credential: "organization" as const,
+      effort: "high" as const,
+    };
+    const resolvedOrg = resolveChoice([opus], efforts, orgChoice, groups);
+    expect(resolvedOrg).toStrictEqual({
+      model: opus,
+      credential: "organization",
+      effort: "high",
+    });
+    expect(chosenEffort(resolvedOrg, orgChoice)).toBe("high");
+    expect(
+      switchModel(efforts, resolvedOrg, small, "organization")
+    ).toStrictEqual({
+      model: small,
+      credential: "organization",
+      effort: "high",
+    });
+  });
+
+  it("falls back to the default Personal AI model when a chosen organization model is removed", () => {
+    const groups = { personal: [opus], organization: [small] };
+    expect(
+      resolveChoice(
+        [opus],
+        efforts,
+        { model: large, credential: "organization", effort: "max" },
+        groups
+      )
+    ).toStrictEqual({
+      model: opus,
+      credential: "personal",
+      effort: "medium",
+    });
+  });
 });

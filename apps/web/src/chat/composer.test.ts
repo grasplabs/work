@@ -46,4 +46,17 @@ describe("a model's short name in the box", () => {
       "Opus 5.5",
     ]);
   });
+
+  it("disambiguates custom endpoints serving the same model name using their label", () => {
+    const firstId = "11111111-1111-4111-8111-111111111111";
+    const secondId = "22222222-2222-4222-8222-222222222222";
+    const first = `openai-compatible/${firstId}/llama-3.3-70b`;
+    const second = `openai-compatible/${secondId}/llama-3.3-70b`;
+    const offered = [first, second];
+    const labels = { [firstId]: "Azure EU", [secondId]: "Local vLLM" };
+
+    expect(
+      offered.map((each) => shownModelName(each, offered, labels))
+    ).toStrictEqual(["Llama 3.3 70b · Azure EU", "Llama 3.3 70b · Local vLLM"]);
+  });
 });
