@@ -26545,6 +26545,10 @@ msgstr "La vérification que vous êtes une personne a échoué. Réessayez."
 msgid "The checks, reviews and records the regulator expects from you."
 msgstr "Les contrôles, revues et registres que le régulateur attend de vous."
 
+#: src/connections/connection-tools.tsx
+msgid "The choices here are kept. They apply again once Team access is turned on."
+msgstr "Les choix faits ici sont conservés. Ils s’appliqueront à nouveau dès que l’Accès de l’équipe sera activé."
+
 #: src/connections/connect-dialog.tsx
 msgid "The client ID {app} shows for the app you registered."
 msgstr "L’ID client que {app} affiche pour l’application que vous avez enregistrée."
@@ -29819,6 +29823,11 @@ msgstr "A activé ou désactivé un type d’outil, ou modifié pour qui"
 #: src/activity/audit-words.ts
 msgid "Turned an agent on or off, or changed who may reach it"
 msgstr "A activé ou désactivé un agent, ou modifié qui peut le joindre"
+
+#: src/connections/app/words.ts
+msgctxt "state of one app"
+msgid "Turned off"
+msgstr "Désactivé"
 
 #: src/activity/audit-words.ts
 msgid "Turned Stephen on or off, or changed who may reach him"

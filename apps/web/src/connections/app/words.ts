@@ -40,6 +40,8 @@ export interface AppIntegrationWords {
   signedOut: string;
   stopped: string;
   notConnected: string;
+  /** In place of how its accounts stand: an admin turned Team access off, so no one can use it. */
+  turnedOff: string;
   /** Why a member sees no Connect: only an admin may connect the app. */
   adminConnects: string;
   /** What Grasp may do with the app's tools: the page's main card. */
@@ -202,6 +204,7 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     signedOut: t({ message: "Signed out", context: "state of one app" }),
     stopped: t({ message: "Stopped working", context: "state of one app" }),
     notConnected: t`Not connected`,
+    turnedOff: t({ message: "Turned off", context: "state of one app" }),
     adminConnects: t`An admin connects this`,
     mayDo: t`What Grasp may do`,
     usedBy: t`Used by`,

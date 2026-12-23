@@ -40,6 +40,7 @@ import {
 import {
   claimStatement,
   clockAt,
+  connectDrive,
   connectMicrosoft,
   connectSharedGoogle,
   docFile,
@@ -194,6 +195,82 @@ describe("a shared connection’s picked Google drives", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
+
+  it(
+    "reads nothing new, a person's own nor a shared one's, while an admin has the connector turned off, keeping what the Brain has, and what changed meanwhile once it is on again",
+    setUpTime,
+    async () => {
+      const [admin, member] = await Promise.all([
+        signedInApi(idp, "admin"),
+        signedInApi(idp, "user"),
+      ]);
+      const drive = `drive-${unique()}`;
+      const [ownBefore, sharedBefore] = [markerOf(), markerOf()];
+      const [ownAfter, sharedAfter] = [markerOf(), markerOf()];
+      const own = await connectDrive(member);
+      const ownHolds = async (text: string, version: string) => {
+        await driveHolds(own.subject, {
+          ...emptyDrive(),
+          owned: [docFile("mine", own.email, { version })],
+          contents: { mine: text },
+        });
+      };
+      await ownHolds(ownBefore, "1");
+      const shared = await connectSharedDrives(admin, {
+        [drive]: sharedBefore,
+      });
+      await chooseAudience(admin.api, shared.connectionId, {
+        kind: "team",
+        teamId: await newTeam(member.userId),
+      });
+      await pick(admin, shared.connectionId, [drive]);
+      await syncAll();
+      /** What the member finds, and whether connect reads each connection for the Brain. */
+      const seen = async () => ({
+        before: [
+          await finds(member.userId, ownBefore),
+          await finds(member.userId, sharedBefore),
+        ],
+        after: [
+          await finds(member.userId, ownAfter),
+          await finds(member.userId, sharedAfter),
+        ],
+        read: await Promise.all(
+          [own.connectionId, shared.connectionId].map(
+            async (connectionId) =>
+              (await connectDb()
+                .prepare(
+                  "SELECT 1 FROM event_sources WHERE connection_id = ? AND consumer = 'brain'"
+                )
+                .bind(connectionId)
+                .first()) !== null
+          )
+        ),
+      });
+      const on = await seen();
+      await admin.api.connections.setOffered("native", "google", false);
+      await ownHolds(ownAfter, "2");
+      await sharedDrivesHeld(shared.subject, { [drive]: sharedAfter }, "2");
+      await syncAll();
+      const off = await seen();
+      await admin.api.connections.setOffered("native", "google", true);
+      await syncAll();
+
+      expect({ on, off, onAgain: await seen() }).toStrictEqual({
+        on: { before: [true, true], after: [false, false], read: [true, true] },
+        off: {
+          before: [true, true],
+          after: [false, false],
+          read: [false, false],
+        },
+        onAgain: {
+          before: [false, false],
+          after: [true, true],
+          read: [true, true],
+        },
+      });
+    }
+  );
 
   it(
     "keeps a picked drive's files and audience through the migration, then follows only complete membership listings",

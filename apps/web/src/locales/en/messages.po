@@ -26545,6 +26545,10 @@ msgstr "The check that you’re a person didn’t pass. Try again."
 msgid "The checks, reviews and records the regulator expects from you."
 msgstr "The checks, reviews and records the regulator expects from you."
 
+#: src/connections/connection-tools.tsx
+msgid "The choices here are kept. They apply again once Team access is turned on."
+msgstr "The choices here are kept. They apply again once Team access is turned on."
+
 #: src/connections/connect-dialog.tsx
 msgid "The client ID {app} shows for the app you registered."
 msgstr "The client ID {app} shows for the app you registered."
@@ -29819,6 +29823,11 @@ msgstr "Turned a kind of tool on or off, or changed for whom"
 #: src/activity/audit-words.ts
 msgid "Turned an agent on or off, or changed who may reach it"
 msgstr "Turned an agent on or off, or changed who may reach it"
+
+#: src/connections/app/words.ts
+msgctxt "state of one app"
+msgid "Turned off"
+msgstr "Turned off"
 
 #: src/activity/audit-words.ts
 msgid "Turned Stephen on or off, or changed who may reach him"

@@ -803,7 +803,7 @@ export const startConnectorTrigger = async (
 };
 
 /** `triggerListeners`' rows, each once, in no order. */
-const triggerListenerRows = (env: Env) =>
+const triggerListenerRows = (env: Env, without: readonly string[] = []) =>
   drizzle(env.DB)
     .selectDistinct({
       type: triggerResources.eventType,
@@ -830,6 +830,7 @@ const triggerListenerRows = (env: Env) =>
         eq(permissions.status, "active"),
         eq(permissions.objectType, "connection"),
         eq(permissions.objectId, triggerResources.connectionId),
+        sql`${triggerResources.connectionId} NOT IN (SELECT value FROM json_each(${JSON.stringify(without)}))`,
         sql`${permissions.resource} IS ${triggerResources.connectionResource}`,
         // Only while its person may act, as each start checks: connect
         // stops reading for a suspended or departed person's triggers,
@@ -848,13 +849,15 @@ const triggerListenerRows = (env: Env) =>
  * the person it binds. A grant the trigger can't use (another part, or an
  * action its event doesn't carry) listens nowhere. Each listener once, in
  * a stable order, at most `limit`: many triggers listening at one place
- * take one of them, never the places of others.
+ * take one of them, never the places of others. None on the connections
+ * `without`.
  */
 export const triggerListeners = async (
   env: Env,
-  limit: number
+  limit: number,
+  without: readonly string[] = []
 ): Promise<EventListener[]> => {
-  const rows = await triggerListenerRows(env)
+  const rows = await triggerListenerRows(env, without)
     .orderBy(
       asc(triggerResources.connectionId),
       asc(triggerResources.eventType),

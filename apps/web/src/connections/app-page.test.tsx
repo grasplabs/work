@@ -405,6 +405,13 @@ const offersRemoval = async (
   return items.includes("Remove connector");
 };
 
+const leavePage = (): void => {
+  act(() => {
+    root?.unmount();
+  });
+  document.body.innerHTML = "";
+};
+
 describe("a connected app's page", () => {
   afterEach(() => {
     act(() => {
@@ -1297,6 +1304,50 @@ describe("a connected app's page", () => {
       said: "Team accessLet your team use HubSpot with their own accounts. When this is off, no one can use it in chats, Apps or workflows.",
       hidden: "false",
       offers: [["connector", "hubspot", false]],
+    });
+  });
+
+  /** What the page says and starts of a connected app, offered or turned off. */
+  const seenWhile = async (offered: boolean) => {
+    const app = { ...entry, offered };
+    await shown(connection, { app, view: "overview", skills: [report] });
+    const overview = {
+      subtitle: document.querySelector("header p")?.textContent,
+      connected:
+        document.querySelector('[data-slot="connected-action"]') !== null,
+      questions: document.querySelectorAll(
+        '[aria-label="Ask Grasp with HubSpot"] li button'
+      ).length,
+      startsSkill: (await openReport()) !== null,
+    };
+    leavePage();
+    await shown(connection, { app });
+    const keeps = document.body.textContent.includes(
+      "The choices here are kept. They apply again once Team access is turned on."
+    );
+    leavePage();
+    return { ...overview, keeps };
+  };
+
+  it("says on the overview that a connected app is turned off, and starts nothing with it, and in its settings that its choices are kept", async () => {
+    expect({
+      on: await seenWhile(true),
+      off: await seenWhile(false),
+    }).toStrictEqual({
+      on: {
+        subtitle: "Built-in·Other",
+        connected: true,
+        questions: 3,
+        startsSkill: true,
+        keeps: false,
+      },
+      off: {
+        subtitle: "Built-in·Other·Turned off",
+        connected: false,
+        questions: 0,
+        startsSkill: false,
+        keeps: true,
+      },
     });
   });
 

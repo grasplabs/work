@@ -1688,9 +1688,10 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    * Offers a catalog entry, or stops offering it (Team access on its
    * page): nobody, admins included, starts connecting an entry that isn't
    * offered (`connection.not_offered`), nor uses a connection to it, in a
-   * chat, on Home, in an App or in a workflow (`connect.not_offered`).
-   * Connections already made are kept, with their permissions, so offering
-   * it again is all it takes to use them again. Every entry is offered
+   * chat, on Home, in an App or in a workflow (`connect.not_offered`); the
+   * Brain reads nothing new of one. Connections already made are kept, with
+   * their permissions and what the Brain has of them, so offering it again
+   * is all it takes to use them again. Every entry is offered
    * until an admin says otherwise. Admins only; audited.
    */
   setOffered: (

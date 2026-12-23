@@ -26545,6 +26545,10 @@ msgstr "Die Prüfung, ob du ein Mensch bist, ist fehlgeschlagen. Versuch es erne
 msgid "The checks, reviews and records the regulator expects from you."
 msgstr "Die Prüfungen, Kontrollen und Nachweise, die die Aufsicht von Ihnen erwartet."
 
+#: src/connections/connection-tools.tsx
+msgid "The choices here are kept. They apply again once Team access is turned on."
+msgstr "Die Auswahl hier bleibt gespeichert. Sie gilt wieder, sobald der Teamzugriff eingeschaltet ist."
+
 #: src/connections/connect-dialog.tsx
 msgid "The client ID {app} shows for the app you registered."
 msgstr "Die Client-ID, die {app} für die App anzeigt, die Sie registriert haben."
@@ -29819,6 +29823,11 @@ msgstr "Eine Art Werkzeug ein- oder ausgeschaltet oder geändert, für wen"
 #: src/activity/audit-words.ts
 msgid "Turned an agent on or off, or changed who may reach it"
 msgstr "Einen Agenten ein- oder ausgeschaltet oder geändert, wer ihn erreichen darf"
+
+#: src/connections/app/words.ts
+msgctxt "state of one app"
+msgid "Turned off"
+msgstr "Ausgeschaltet"
 
 #: src/activity/audit-words.ts
 msgid "Turned Stephen on or off, or changed who may reach him"

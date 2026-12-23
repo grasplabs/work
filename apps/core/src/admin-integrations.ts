@@ -11,9 +11,9 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { connectionOwnersOf } from "./connection-owners.ts";
-import { entryKey, hiddenEntries } from "./connections.ts";
 import { permissions, users } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
+import { entryKey, hiddenEntries } from "./hidden-connectors.ts";
 import { connectorBindingsOf } from "./workflows/connection-workflows.ts";
 import { connectionsOfPermissions } from "./workflows/step-apps.ts";
 

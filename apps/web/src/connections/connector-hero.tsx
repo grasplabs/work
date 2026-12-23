@@ -18,6 +18,7 @@ import { useAskInChat } from "../chat/global-chat.tsx";
 import { useMarkTint } from "./app/mark-tint.ts";
 import { brands, isBrand } from "./brands.ts";
 import { promptsOf } from "./connector-prompts.ts";
+import { isTurnedOff } from "./integration-facts.ts";
 import type { Integration } from "./integrations.ts";
 import { logoGround } from "./logo-ground.ts";
 
@@ -340,11 +341,14 @@ const useTintOf = (integration: Pick<Integration, "id" | "logo">): string => {
   return read === undefined || read === neutral ? colors.pine : read;
 };
 
-/** The hero of a connector's page: three questions to ask of it on a wash of its colour. */
+/**
+ * The hero of a connector's page: three questions to ask of it on a wash of its colour, words
+ * alone while it is turned off, as no chat could use it.
+ */
 export const ConnectorHero = ({
   integration,
 }: {
-  integration: Pick<Integration, "id" | "key" | "name" | "logo" | "group">;
+  integration: Integration;
 }) => {
   const { t, i18n } = useLingui();
   const ask = useAskAbout(integration);
@@ -360,7 +364,7 @@ export const ConnectorHero = ({
         {questions.map((question) => (
           <li key={question}>
             <Question
-              ask={ask}
+              ask={isTurnedOff(integration) ? undefined : ask}
               integration={integration}
               question={question}
               tint={tint}

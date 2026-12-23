@@ -141,6 +141,7 @@ import {
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { errorResponse } from "./errors.ts";
+import { entryKey, hiddenAmong, hiddenEntries } from "./hidden-connectors.ts";
 import { spendMonth } from "./model-spend.ts";
 import { nativeTenants } from "./native-tool-classes.gen.ts";
 import {
@@ -417,10 +418,11 @@ export const onOrigin = (origin: string, path: string): URL | undefined => {
 // starting to connect it is refused and recorded, whoever asks. Nobody uses
 // a connection to it either: core signs no call of one, whoever makes it
 // (`requireOfferedUse`, asked where every capability is signed, bindings.ts
-// `capabilityFor`), and listens for no events on one
-// (workflows/connector-events.ts `listenersOf`). Hiding never touches the
-// connection itself, its account or the permissions on it, so all of it
-// works again once the entry is offered again; disconnecting is separate.
+// `capabilityFor`), takes no events from one (workflows/connector-events.ts)
+// and has the Brain read none (brain/sync.ts `brainConnections`). Hiding
+// never touches the connection itself, its account, the permissions on it
+// or what the Brain has of it, so all of it works again once the entry is
+// offered again; disconnecting is separate.
 
 /** The connector a page names by its ID, as it came over the wire. */
 const connectorNamed = (connector: unknown): string =>
@@ -446,27 +448,6 @@ const offerSchema = z.discriminatedUnion("source", [
     offered: z.boolean(),
   }),
 ]);
-
-/** A catalog entry's key, as the audit log names it. */
-export const entryKey = (source: CatalogSource, id: string): string =>
-  `${source}:${id}`;
-
-/** The keys of the entries an admin hid. */
-export const hiddenEntries = async (env: Env): Promise<Set<string>> => {
-  const rows = await drizzle(env.DB)
-    .select({
-      source: hiddenConnectors.source,
-      id: hiddenConnectors.connectorId,
-    })
-    .from(hiddenConnectors);
-  // A row of a source the catalog no longer has hides no entry.
-  return new Set(
-    rows.flatMap(({ source, id }) => {
-      const known = catalogSourceSchema.safeParse(source);
-      return known.success ? [entryKey(known.data, id)] : [];
-    })
-  );
-};
 
 /**
  * Which catalog entries `role`'s catalog lists (`listedTo`): every one to
@@ -525,22 +506,6 @@ const isHidden = async (
     )
     .get();
   return hidden !== undefined;
-};
-
-/** Those of the connections `ids` that are to an entry an admin hid. */
-export const hiddenAmong = async (
-  env: Env,
-  ids: readonly string[]
-): Promise<ReadonlySet<string>> => {
-  const hidden = await hiddenEntries(env);
-  // Nearly always nothing is hidden: connect isn't asked then.
-  const owners =
-    hidden.size === 0 ? [] : await connectionOwnersOf(env, [...new Set(ids)]);
-  return new Set(
-    owners.flatMap(({ id, source, provider }) =>
-      hidden.has(entryKey(source, provider)) ? [id] : []
-    )
-  );
 };
 
 /**

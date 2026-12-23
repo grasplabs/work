@@ -26545,6 +26545,10 @@ msgstr "De controle of je een mens bent is niet gelukt. Probeer het opnieuw."
 msgid "The checks, reviews and records the regulator expects from you."
 msgstr "De controles, beoordelingen en vastleggingen die de toezichthouder van je verwacht."
 
+#: src/connections/connection-tools.tsx
+msgid "The choices here are kept. They apply again once Team access is turned on."
+msgstr "De keuzes hier blijven bewaard. Ze gelden weer zodra Teamtoegang aanstaat."
+
 #: src/connections/connect-dialog.tsx
 msgid "The client ID {app} shows for the app you registered."
 msgstr "De client-ID die {app} toont voor de app die je hebt geregistreerd."
@@ -29819,6 +29823,11 @@ msgstr "Een soort tool aan- of uitgezet, of gewijzigd voor wie"
 #: src/activity/audit-words.ts
 msgid "Turned an agent on or off, or changed who may reach it"
 msgstr "Een agent aan- of uitgezet, of gewijzigd wie hem mag bereiken"
+
+#: src/connections/app/words.ts
+msgctxt "state of one app"
+msgid "Turned off"
+msgstr "Uitgeschakeld"
 
 #: src/activity/audit-words.ts
 msgid "Turned Stephen on or off, or changed who may reach him"

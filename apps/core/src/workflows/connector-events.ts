@@ -17,8 +17,8 @@ import type {
   DeliveredConnectorEvent,
 } from "@grasp-os/shared/workflows";
 
-import { hiddenAmong } from "../connections.ts";
 import { queriesPerInvocationMax } from "../db/d1.ts";
+import { hiddenAmong } from "../hidden-connectors.ts";
 import { classesOn } from "../tool-classes.ts";
 import { countedWork } from "./clock-batch.ts";
 import {
@@ -92,22 +92,40 @@ const listenerKey = (listener: EventListener): string =>
 
 /**
  * Every listener, each once, triggers' first, then waits', up to one past
- * `eventListenersMax`, so a caller sees whether some are left out.
+ * `eventListenersMax` of each read, so a caller sees whether some are left
+ * out. None on a connection whose entry an admin hid, and none left out for
+ * one: where hidden ones fill a read, it is made again without them.
  */
 const listenersUpToCap = async (env: Env): Promise<EventListener[]> => {
-  const [triggers, waits] = await Promise.all([
-    triggerListeners(env, eventListenersMax + 1),
-    waitListeners(env, eventListenersMax + 1),
-  ]);
-  const seen = new Set<string>();
-  return [...triggers, ...waits].filter((listener) => {
-    const key = listenerKey(listener);
-    if (seen.has(key)) {
-      return false;
+  const most = eventListenersMax + 1;
+  const without = new Set<string>();
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- a read again leaves out what the last found hidden
+    const [triggers, waits] = await Promise.all([
+      triggerListeners(env, most, [...without]),
+      waitListeners(env, most, [...without]),
+    ]);
+    const all = [...triggers, ...waits];
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    const hidden = await hiddenAmong(
+      env,
+      all.map(({ connection }) => connection)
+    );
+    if (hidden.size === 0 || (triggers.length < most && waits.length < most)) {
+      const seen = new Set<string>();
+      return all.filter((listener) => {
+        const key = listenerKey(listener);
+        if (hidden.has(listener.connection) || seen.has(key)) {
+          return false;
+        }
+        seen.add(key);
+        return true;
+      });
     }
-    seen.add(key);
-    return true;
-  });
+    for (const connection of hidden) {
+      without.add(connection);
+    }
+  }
 };
 
 /**
@@ -130,12 +148,7 @@ export const listenersOf = async (env: Env): Promise<EventListener[]> => {
       kept: eventListenersMax,
     });
   }
-  const told = all.slice(0, eventListenersMax);
-  const hidden = await hiddenAmong(
-    env,
-    told.map(({ connection }) => connection)
-  );
-  return told.filter(({ connection }) => !hidden.has(connection));
+  return all.slice(0, eventListenersMax);
 };
 
 /**
@@ -223,8 +236,9 @@ interface Read {
 //
 // A turn can start with 299 queries already spent. Allow the last turn
 // all of triggerStartQueries, including 64 bindings, fixed work and drains.
-// With five queries for listeners and event use and 190 for routing,
-// the alarm needs at most 5 + 299 + 320 + 190 = 814.
+// With six queries for listeners, hidden entries and event use and 190 for
+// routing, the alarm needs at most 6 + 299 + 320 + 190 = 815. Listeners read
+// again without hidden ones (`listenersUpToCap`) add three each time.
 
 /** The minute's share of an invocation's D1 queries, for trigger starts. */
 export const startQueries = (queriesPerInvocationMax * 3) / 10;
@@ -481,7 +495,8 @@ const routedAll = async (
  * refusals are gone; a put-off one is dropped (`expired`, audited by
  * connect with how many a connection), and one not yet triggered (a
  * backlog a day long) is put off once its triggers start, so the next
- * minute drops it the same way.
+ * minute drops it the same way. One on a connection whose entry an admin
+ * hid since it was read is dropped too (`done`).
  */
 export const pumpConnectorEvents = async (
   source: Env,
@@ -514,10 +529,24 @@ export const pumpConnectorEvents = async (
       .slice(0, eventsPerRun(env)),
     ...outboxed.filter(({ triggered }) => triggered),
   ]);
-  const read: Read[] = [];
+  const readable: Read[] = [];
   for (const each of taken) {
     if ("rejected" in each) {
       settled.rejected.push(each.outboxed.id);
+    } else {
+      readable.push(each);
+    }
+  }
+  // One read before an admin hid its connection's entry reaches nobody: it
+  // is settled as delivered, never kept for when the entry is offered again.
+  const hidden = await hiddenAmong(
+    env,
+    readable.map(({ read: { event } }) => event.connection)
+  );
+  const read: Read[] = [];
+  for (const each of readable) {
+    if (hidden.has(each.read.event.connection)) {
+      settled.done.push(each.outboxed.id);
     } else {
       read.push(each);
     }

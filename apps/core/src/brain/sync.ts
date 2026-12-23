@@ -80,6 +80,7 @@ import { insertWhere } from "../db/insert-where.ts";
 import type { InsertedRow } from "../db/insert-where.ts";
 import { workspace } from "../durable-objects.ts";
 import { ExtractorUnavailableError, localExtractor } from "../files/extract.ts";
+import { hiddenAmong } from "../hidden-connectors.ts";
 import { hasMailHistory, mailBodyMax } from "../home-mail-text.ts";
 import { nativeBrainSyncs } from "../native-tool-classes.gen.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
@@ -3111,10 +3112,14 @@ const pagesOf = (
  * to connect: each shared connection with an audience, none whose records
  * an erasure is erasing or a disconnect closed, and each person's own
  * connection connect listed this run (`personal`, from `refreshPersonal`:
- * active, their person's erasure not begun). Finish both listings before
- * naming anything: an interruption must never look like a revocation.
+ * active, their person's erasure not begun). None whose entry an admin hid:
+ * connect stops reading it, as it does any not named, while the Brain keeps
+ * what it has, and reads it from the start once the entry is offered again.
+ * Finish both listings before naming anything: an interruption must never
+ * look like a revocation.
  */
 const brainConnections = async (
+  env: Env,
   db: Database,
   budget: Budget,
   personal: ReadonlyMap<string, PersonalConnection>
@@ -3144,7 +3149,12 @@ const brainConnections = async (
         ? rows.at(-1)?.connectionId
         : undefined;
   } while (after !== undefined);
-  return [...named].toSorted(compareBrainConnections);
+  const hidden = await hiddenAmong(env, [...named], (calls) => {
+    spend(budget, calls);
+  });
+  return [...named]
+    .filter((connectionId) => !hidden.has(connectionId))
+    .toSorted(compareBrainConnections);
 };
 
 /** The row of `page`'s source, as SQL. */
@@ -4034,7 +4044,7 @@ const syncAtConnect = async (
   budget: Budget,
   personal: ReadonlyMap<string, PersonalConnection>
 ): Promise<AtConnect | undefined> => {
-  const connections = await brainConnections(db, budget, personal);
+  const connections = await brainConnections(env, db, budget, personal);
   spend(budget, 1);
   const dropped = await db
     .select({

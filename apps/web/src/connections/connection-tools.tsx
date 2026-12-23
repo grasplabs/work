@@ -39,6 +39,7 @@ import { isAllowed } from "./app/tools.ts";
 import { useAppIntegrationWords } from "./app/words.ts";
 import { canReconnect } from "./connect-dialog.tsx";
 import type { PageAudiences } from "./connection-audience.tsx";
+import { isTurnedOff } from "./integration-facts.ts";
 import type { Integration } from "./integrations.ts";
 import { loadBlocks, useChoicesOf } from "./tool-choice-reads.ts";
 import type { PageChoices } from "./tool-choice-reads.ts";
@@ -325,6 +326,16 @@ const BlockNotes = ({
       shown={offered - never}
     />
   );
+};
+
+/** While the app is turned off: that its choices stay, for once it is on again. */
+const KeptNote = ({ integration }: { integration: Integration }) => {
+  const { t } = useLingui();
+  return isTurnedOff(integration) ? (
+    <ToolsNote>
+      {t`The choices here are kept. They apply again once Team access is turned on.`}
+    </ToolsNote>
+  ) : null;
 };
 
 /** Why a connection's choices aren't shown: signed out, or not read. */
@@ -809,16 +820,19 @@ export const useConnectionTools = ({
       tools: blockToolsOf(saving.shown, integration.id, t`No longer offered`),
       editable: true,
       notes: (
-        <BlockNotes
-          listed={blocks}
-          name={integration.name}
-          reload={{
-            loading,
-            onTryAgain: () => {
-              void tryAgain(loadBlocksAgain);
-            },
-          }}
-        />
+        <>
+          <KeptNote integration={integration} />
+          <BlockNotes
+            listed={blocks}
+            name={integration.name}
+            reload={{
+              loading,
+              onTryAgain: () => {
+                void tryAgain(loadBlocksAgain);
+              },
+            }}
+          />
+        </>
       ),
       // Every tool a press changes, in one change: core blocks and lets
       // them through at once, and records it once.
@@ -862,10 +876,13 @@ export const useConnectionTools = ({
     return {
       ...shown,
       notes: (
-        <UnreadNote
-          account={account}
-          signsInAgain={canReconnect(connection, integration, identity)}
-        />
+        <>
+          <KeptNote integration={integration} />
+          <UnreadNote
+            account={account}
+            signsInAgain={canReconnect(connection, integration, identity)}
+          />
+        </>
       ),
     };
   }
@@ -875,7 +892,12 @@ export const useConnectionTools = ({
   if (choices.state !== "ready") {
     return {
       ...shown,
-      notes: <UnreadNote account={account} failed={choices} />,
+      notes: (
+        <>
+          <KeptNote integration={integration} />
+          <UnreadNote account={account} failed={choices} />
+        </>
+      ),
     };
   }
   const { id } = connection;
@@ -889,25 +911,28 @@ export const useConnectionTools = ({
     tools,
     editable: true,
     notes: (
-      <ChoiceNotes
-        admin={isAdmin(identity.role)}
-        busy={changing}
-        closed={openToNobody(connection, audiences)}
-        listed={choices.data}
-        name={integration.name}
-        reload={{
-          loading,
-          onTryAgain: () => {
-            void tryAgain(async () => await pageChoices.load(id));
-          },
-        }}
-        tools={tools}
-        onAllowReads={() => {
-          void changed(async (session) => {
-            await session.connections.allowReadTools(id);
-          });
-        }}
-      />
+      <>
+        <KeptNote integration={integration} />
+        <ChoiceNotes
+          admin={isAdmin(identity.role)}
+          busy={changing}
+          closed={openToNobody(connection, audiences)}
+          listed={choices.data}
+          name={integration.name}
+          reload={{
+            loading,
+            onTryAgain: () => {
+              void tryAgain(async () => await pageChoices.load(id));
+            },
+          }}
+          tools={tools}
+          onAllowReads={() => {
+            void changed(async (session) => {
+              await session.connections.allowReadTools(id);
+            });
+          }}
+        />
+      </>
     ),
     onToolsChange: async (changes) => {
       if (changes.length === 0) {
