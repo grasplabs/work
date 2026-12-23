@@ -875,6 +875,32 @@ const shows = () => ({
 const suggestionLink = () =>
   document.querySelector('a[href^="/brain/skills"]')?.getAttribute("href");
 
+/**
+ * Drains fake timers (such as Damsko's live-region announcement hold) before
+ * restoring real timers so `vi.useRealTimers()` never drops `sayNext` mid-queue
+ * and leaves announcements stuck for later tests.
+ */
+const restoreTimers = (): void => {
+  act(() => {
+    root?.unmount();
+  });
+  root = undefined;
+  for (let i = 0; i < 50 && vi.getTimerCount() > 0; i += 1) {
+    vi.advanceTimersToNextTimer();
+  }
+  vi.useRealTimers();
+};
+
+const namingTimers: Parameters<typeof vi.useFakeTimers>[0] = {
+  shouldAdvanceTime: true,
+  toFake: [
+    "setTimeout",
+    "clearTimeout",
+    "requestAnimationFrame",
+    "cancelAnimationFrame",
+  ],
+};
+
 describe("a chat's own page", () => {
   afterEach(async () => {
     act(() => {
@@ -1048,7 +1074,7 @@ describe("a chat's own page", () => {
   it("says a chat Chat's start opened is being named while its name is still its first words, then draws in the name the person's list brings, and names it as it stands when opened again", async () => {
     // The name drawn in is handed to the page's head on a clock of the
     // test's own, moved on by hand.
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers(namingTimers);
     try {
       // The name its start gave it, which core's reads and the person's
       // list say until core's own comes.
@@ -1081,12 +1107,12 @@ describe("a chat's own page", () => {
         again: { renamable: true, words: seed },
       });
     } finally {
-      vi.useRealTimers();
+      restoreTimers();
     }
   });
 
   it("keeps the first words when naming takes too long and accepts a later title", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers(namingTimers);
     try {
       const seed = summaryOf("chat-new").title;
       starting("chat-new", { key: crypto.randomUUID(), title: seed });
@@ -1106,7 +1132,7 @@ describe("a chat's own page", () => {
         named: { renamable: true, words: "Late invoices" },
       });
     } finally {
-      vi.useRealTimers();
+      restoreTimers();
     }
   });
 
@@ -1128,7 +1154,7 @@ describe("a chat's own page", () => {
   });
 
   it("opens Rename from the menu at once while the chat is still being named, keeps what is typed when core's name comes, and leaves the name as it stands on Escape", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers(namingTimers);
     try {
       const seed = summaryOf("chat-new").title;
       starting("chat-new", { key: crypto.randomUUID(), title: seed });
@@ -1184,7 +1210,7 @@ describe("a chat's own page", () => {
         renamed: [],
       });
     } finally {
-      vi.useRealTimers();
+      restoreTimers();
     }
   });
 
