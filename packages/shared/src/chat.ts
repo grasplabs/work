@@ -1169,34 +1169,41 @@ const planMarkdownSchema = z
   .min(1)
   .max(chatAppPlanLimits.markdownLength);
 
+/** Whether a plan of `parts` makes an App. */
+const makesApp = (parts: readonly ChatPlanPart[]): boolean =>
+  parts.some(({ kind }) => kind === "app");
+
 /**
  * A plan, as a chat keeps it (`proposePlan`): one or two parts, at most
  * one of each kind, who gets it, in the person's words, and, for one that
  * makes an App, the whole plan in Markdown, which the person reviews full
- * size. Build it makes the parts, never what the Markdown says. A chat from
- * before plans had it holds an App's plan without: it shows as its card.
+ * size. Build it makes the parts, never what the Markdown says.
  */
-export const chatPlanSchema = z.strictObject({
-  parts: z
-    .array(planPartSchema)
-    .min(1)
-    .max(chatPlanKinds.length)
-    .refine(
-      (parts) => new Set(parts.map(({ kind }) => kind)).size === parts.length,
-      { message: "A plan makes at most one App and one workflow" }
-    ),
-  who: askLine(chatMakeLimits.whoLength),
-  markdown: planMarkdownSchema.optional(),
-});
+export const chatPlanSchema = z
+  .strictObject({
+    parts: z
+      .array(planPartSchema)
+      .min(1)
+      .max(chatPlanKinds.length)
+      .refine(
+        (parts) => new Set(parts.map(({ kind }) => kind)).size === parts.length,
+        { message: "A plan makes at most one App and one workflow" }
+      ),
+    who: askLine(chatMakeLimits.whoLength),
+    // An App's plan may lack it only because transcripts from before plans had it are never rewritten.
+    markdown: planMarkdownSchema.optional(),
+  })
+  .refine(({ parts, markdown }) => markdown === undefined || makesApp(parts), {
+    message: "A plan of a workflow alone has no `markdown`",
+    path: ["markdown"],
+  });
 export type ChatPlan = z.infer<typeof chatPlanSchema>;
 
-/** A plan as `proposePlan` takes it now: with `markdown` where it makes an App, and only there. */
+/** A plan as `proposePlan` takes it now: one that makes an App has its `markdown`. */
 export const chatProposedPlanSchema = chatPlanSchema.refine(
-  ({ parts, markdown }) =>
-    parts.some(({ kind }) => kind === "app") === (markdown !== undefined),
+  ({ parts, markdown }) => markdown !== undefined || !makesApp(parts),
   {
-    message:
-      "A plan with an App has the whole plan in `markdown`, and a plan of a workflow alone has none",
+    message: "A plan with an App has the whole plan in `markdown`",
     path: ["markdown"],
   }
 );

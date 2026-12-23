@@ -1,7 +1,7 @@
 import { Button } from "@grasp-os/ui/components/button";
 import { Text } from "@grasp-os/ui/components/text";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { lazy, Suspense, useEffect, useEffectEvent } from "react";
+import { lazy, Suspense, useEffect, useEffectEvent, useRef } from "react";
 
 import {
   closePlan,
@@ -46,22 +46,32 @@ export const NewAppWorkspace = ({
   const { view, roomBeside } = useGlobalChat();
   const plan = planning ? newAppPlanIn(view.messages) : undefined;
   const planOpen = usePlanOpen(newAppSlot) && plan !== undefined;
-  // The plan that just came, or waits as the page opens: once each.
+  // The plan that just came, or waits as the page opens: once each, so one
+  // closed by Back stays closed as the chat works and stops again.
+  const opened = useRef<string>(undefined);
   const waits = pendingCard(view.messages, view.running)?.callId;
   const came = plan?.callId === waits ? waits : undefined;
-  const openCame = useEffectEvent(() => {
-    openPlan(newAppSlot, roomBeside);
+  const openCame = useEffectEvent((callId: string) => {
+    if (opened.current !== callId) {
+      opened.current = callId;
+      openPlan(newAppSlot, roomBeside);
+    }
   });
   useEffect(() => {
     if (came !== undefined) {
-      openCame();
+      openCame(came);
     }
   }, [came]);
+  // Every chat of this page has the same slot: none finds another's plan open.
   useEffect(
-    () => () => {
-      closePlan(newAppSlot);
-    },
-    []
+    () =>
+      chat === undefined
+        ? undefined
+        : () => {
+            closePlan(newAppSlot);
+            opened.current = undefined;
+          },
+    [chat]
   );
   return (
     <ItemShell

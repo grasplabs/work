@@ -359,6 +359,50 @@ describe("Make something", { timeout: 120_000 }, () => {
     });
   });
 
+  it("keeps, names the chat after and builds the plan the tool took of two in one answer, the first refused", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const refused = planStep({
+      parts: [{ ...pagePlan.parts[0], name: "Refused" }],
+      who: pagePlan.who,
+    });
+    const taken = planStep(pagePlan);
+    const { stub, newChat } = await personalChatsOf(
+      builder.userId,
+      {
+        ...refused,
+        toolCalls: [...(refused.toolCalls ?? []), ...(taken.toolCalls ?? [])],
+      },
+      says("It's ready to try."),
+      says("It's ready to try.")
+    );
+    const { chat } = await newChat();
+    const callId = taken.toolCalls?.[0]?.id ?? "";
+
+    await make(builder, chat.id, "Keep my questions.");
+    const messages = await messagesOf(stub, chat.id, builder.userId);
+    const { title } = await builder.api.chats.summary(chat.id);
+    const made = await builder.api.chats.build(chat.id, {
+      plan: callId,
+      text: "Build it",
+      model,
+    });
+    await idle(builder, chat.id);
+
+    expect({
+      planned: messages.flatMap((message) =>
+        message.role === "assistant" && message.planned !== undefined
+          ? [message.planned]
+          : []
+      ),
+      title,
+      app: made.app?.name,
+    }).toStrictEqual({
+      planned: [{ ...pagePlan, callId }],
+      title: "Desk",
+      app: "Desk",
+    });
+  });
+
   it("shows and builds an App's plan a chat holds without Markdown, from before plans had it", async () => {
     const builder = await signedInApi(idp, "builder");
     const { stub, newChat } = await personalChatsOf(

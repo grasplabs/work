@@ -41,6 +41,9 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 await Promise.all([
   apps.options.component?.preload?.(),
   newApp.options.component?.preload?.(),
+  // What the page and its chat load on their own, so no test waits on it.
+  import("../chat/thread.tsx"),
+  import("./app-plan-view.tsx"),
 ]);
 
 let root: Root | undefined;
@@ -81,7 +84,11 @@ const show = async (
   const sent: { id: string; question: ChatQuestion }[] = [];
   let receive: ((update: ChatUpdate) => void) | undefined;
   const session = {
-    apps: { overview: async () => await Promise.resolve([]) },
+    apps: {
+      list: async () => await Promise.resolve([]),
+      overview: async () => await Promise.resolve([]),
+    },
+    workflowResources: { list: async () => await Promise.resolve([]) },
     connections: {
       catalog: async () =>
         await Promise.resolve({
@@ -231,16 +238,17 @@ const asked = (
   more: Partial<Extract<ChatMessage, { role: "user" }>> = {}
 ): ChatMessage => ({ id, role: "user", text, at, ...more });
 
-/** The page's chat holds `messages`, its agent done. */
+/** The page's chat holds `messages`, its agent done unless `running`. */
 const holds = async (
   update: (next: ChatUpdate) => void,
-  messages: ChatMessage[]
+  messages: ChatMessage[],
+  running = false
 ): Promise<void> => {
   act(() => {
     update({
       messages,
       partial: null,
-      running: false,
+      running,
       stopped: null,
       cutOff: false,
       checking: false,
@@ -495,6 +503,60 @@ describe("New app", () => {
       back: { plan: null, says: true },
       again: true,
       revised: { newest: true, before: false },
+    });
+  });
+
+  it("keeps a plan closed by Back closed as its chat works and stops again", async () => {
+    const { update } = await show("/apps/new?chat=existing", "builder");
+    const messages = [proposed(1, "plan-1", "Oldest quotes first.")];
+    await holds(update, messages);
+    await planOpened();
+    await press("Back");
+    await holds(update, messages, true);
+    await holds(update, messages);
+
+    expect({
+      plan: planView(),
+      waits: wordsOf(document.body).includes("Review the plan in chat."),
+    }).toStrictEqual({ plan: null, waits: true });
+  });
+
+  it("opens no plan of a chat turned to because another's was open, straight or by way of a new one", async () => {
+    const { router, update } = await show("/apps/new?chat=first", "builder");
+    const turnTo = async (chat?: string) => {
+      await act(async () => {
+        await router.navigate({ to: "/apps/new", search: { chat } });
+      });
+      await settle();
+    };
+    // Its plan waits no more: the person said something since.
+    const movedOn = [
+      proposed(1, "plan-2", "Newest quotes first."),
+      asked(2, "Let me think."),
+    ];
+    await holds(update, [proposed(1, "plan-1", "Oldest quotes first.")]);
+    await planOpened();
+    await turnTo("second");
+    await holds(update, movedOn);
+    const straight = planView();
+    await turnTo("third");
+    await holds(update, [proposed(1, "plan-3", "Biggest quotes first.")]);
+    await planOpened();
+    await turnTo();
+    const fresh = planView();
+    await turnTo("fourth");
+    await holds(update, movedOn);
+
+    expect({
+      straight,
+      fresh,
+      after: planView(),
+      at: router.state.location.href,
+    }).toStrictEqual({
+      straight: null,
+      fresh: null,
+      after: null,
+      at: "/apps/new?chat=fourth",
     });
   });
 
