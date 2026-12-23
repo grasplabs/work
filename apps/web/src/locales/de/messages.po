@@ -1505,6 +1505,10 @@ msgstr "{name} hat keine verantwortliche Person"
 msgid "{name} has no owner. Nothing runs."
 msgstr "{name} hat keine verantwortliche Person. Es läuft nichts."
 
+#: src/teammates/profile.tsx
+msgid "{name} has your request."
+msgstr "{name} hat deine Anfrage."
+
 #: src/settings/directory-reads.tsx
 msgid "{name} hasn’t been read yet."
 msgstr "{name} wurde noch nicht abgeglichen."
@@ -1640,6 +1644,7 @@ msgid "{name} is writing. {ownerName} will check it."
 msgstr "{name} schreibt gerade. {ownerName} prüft es danach."
 
 #: src/teammates/draft-body.tsx
+#: src/teammates/profile.tsx
 msgid "{name} is writing…"
 msgstr "{name} schreibt gerade…"
 
@@ -27755,7 +27760,7 @@ msgstr "Sie verschwinden, für alle, die daran bauen. Der Verlauf in den Einstel
 
 #: src/teammates/left-behind.tsx
 msgid "They look after {all}. Without them that work pauses until you choose a new owner in Teammates."
-msgstr "Diese Person ist für {all} verantwortlich. Diese Arbeit pausiert, bis du unter „Teammitglieder“ eine neue verantwortliche Person wählst."
+msgstr "Diese Person ist für {all} verantwortlich. Diese Arbeit pausiert, bis du unter „Teammates“ eine neue verantwortliche Person wählst."
 
 #: src/apps/app-workspace.tsx
 msgid "They see it once you share it with them."
@@ -29233,7 +29238,7 @@ msgstr "Dieser Text ist zu lang für das Brain. Teilen Sie ihn in kleinere Teile
 
 #: src/teammates/draft-words.ts
 msgid "This text isn’t shown to you, as you can’t read what it was written from now."
-msgstr "Dieser Text wird Ihnen nicht angezeigt, weil Sie das, worauf er beruht, gerade nicht lesen können."
+msgstr "Dieser Text wird dir nicht angezeigt, weil du das, worauf er beruht, gerade nicht lesen kannst."
 
 #: src/teammates/draft-words.ts
 msgid "This text was removed, as what it was written from isn’t available any more."

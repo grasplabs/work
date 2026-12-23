@@ -1505,6 +1505,10 @@ msgstr "{name} has no owner"
 msgid "{name} has no owner. Nothing runs."
 msgstr "{name} has no owner. Nothing runs."
 
+#: src/teammates/profile.tsx
+msgid "{name} has your request."
+msgstr "{name} has your request."
+
 #: src/settings/directory-reads.tsx
 msgid "{name} hasn’t been read yet."
 msgstr "{name} hasn’t been read yet."
@@ -1640,6 +1644,7 @@ msgid "{name} is writing. {ownerName} will check it."
 msgstr "{name} is writing. {ownerName} will check it."
 
 #: src/teammates/draft-body.tsx
+#: src/teammates/profile.tsx
 msgid "{name} is writing…"
 msgstr "{name} is writing…"
 

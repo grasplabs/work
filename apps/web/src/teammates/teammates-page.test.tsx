@@ -32,9 +32,12 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { typeInPrompt } from "../chat/test-typing.ts";
+import { PageWithPanel } from "../frame/page-panel.tsx";
 import { person } from "../home/home-fixtures.ts";
 import { Route as teammatesRoute } from "../routes/_shell.teammates.tsx";
 import { tabOn } from "../test-core.ts";
+import { forget } from "./kept.ts";
 
 // Teammates at its address, over the tab's connection to a fake core at its
 // RPC session, which keeps two drafts as core does: what a draft says of
@@ -130,13 +133,15 @@ const fakeCore = () => {
   );
   const asked: Call[] = [];
   const failing = new Set<Call>();
+  /** What a call waits for before it answers, where a test holds it. */
+  const held = new Map<Call, Promise<null>>();
   const redrafts: Pick<
     Parameters<TeammatesApi["redraft"]>[0],
     "draftId" | "files" | "removeFiles"
   >[] = [];
   const called = async (call: Call) => {
     asked.push(call);
-    await Promise.resolve();
+    await held.get(call);
     if (failing.has(call)) {
       throw internalErrors.create("internal.unexpected");
     }
@@ -237,11 +242,17 @@ const fakeCore = () => {
       await called("undoDraft");
       return settle(draftId, null);
     },
+    update: async () => {
+      await called("update");
+      return profile;
+    },
   };
-  return { teammates, asked, failing, redrafts, change, settle, cardOf };
+  return { teammates, asked, failing, held, redrafts, change, settle, cardOf };
 };
 
 let root: Root | undefined;
+/** The tab's connection to core, which what a person writes is kept by. */
+let tab: ReturnType<typeof tabOn> | undefined;
 const pageText = (): string => document.body.textContent;
 /** Once `shown` holds: React shows what came in as each `act` ends. */
 const until = async (shown: () => void): Promise<void> => {
@@ -268,15 +279,61 @@ const field = (): HTMLTextAreaElement | null =>
   document.querySelector<HTMLTextAreaElement>(
     'textarea[aria-label="The reply"]'
   );
-const write = async (text: string): Promise<void> => {
+const writeIn = async (
+  into: HTMLInputElement | HTMLTextAreaElement | null,
+  text: string
+): Promise<void> => {
   await act(async () => {
-    const into = field();
     if (into !== null) {
       Object.getOwnPropertyDescriptor(
-        HTMLTextAreaElement.prototype,
+        Object.getPrototypeOf(into),
         "value"
       )?.set?.call(into, text);
       into.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    await Promise.resolve();
+  });
+};
+const write = async (text: string): Promise<void> => {
+  await writeIn(field(), text);
+};
+/** Opens what is behind the teammate, beside its page. */
+const openDetails = async (): Promise<void> => {
+  await until(() => {
+    expect(document.querySelector('[aria-label="Details"]')).not.toBeNull();
+  });
+  await act(async () => {
+    document
+      .querySelector<HTMLElement>('button[aria-label="Details"]')
+      ?.click();
+    await Promise.resolve();
+  });
+};
+/** The field a label with these words names. */
+const labelled = (words: string): Element | null => {
+  const label = [...document.querySelectorAll("label")].find(
+    ({ textContent }) => textContent.trim() === words
+  );
+  return label === undefined
+    ? null
+    : document.querySelector(`[id="${label.htmlFor}"]`);
+};
+const inputOf = (words: string): HTMLInputElement | null => {
+  const found = labelled(words);
+  return found instanceof HTMLInputElement ? found : null;
+};
+/** Whether the browser would ask before this page goes. */
+const asksToLeave = (): boolean =>
+  !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+/** Writes `text` in the box that gives a teammate work. */
+const give = async (text: string): Promise<void> => {
+  await until(() => {
+    expect(document.querySelector('[role="textbox"]')).not.toBeNull();
+  });
+  await act(async () => {
+    const box = document.querySelector('[role="textbox"]');
+    if (box !== null) {
+      typeInPrompt(box, text);
     }
     await Promise.resolve();
   });
@@ -288,6 +345,7 @@ const open = async (
   search: string
 ) => {
   const core = tabOn({ teammates });
+  tab = core;
   const top = createRootRoute({ component: Outlet });
   const shell = createRoute({
     getParentRoute: () => top,
@@ -314,7 +372,9 @@ const open = async (
     root.render(
       <I18nProvider i18n={i18n}>
         <SidebarProvider>
-          <RouterProvider router={router} />
+          <PageWithPanel>
+            <RouterProvider router={router} />
+          </PageWithPanel>
         </SidebarProvider>
       </I18nProvider>
     );
@@ -348,6 +408,11 @@ describe("teammates", () => {
       root?.unmount();
     });
     root = undefined;
+    // What a test wrote and gave nobody would have the browser ask in the next.
+    if (tab !== undefined) {
+      forget(tab, teammateId);
+      forget(tab, finn.teammateId);
+    }
     document.body.replaceChildren();
     vi.restoreAllMocks();
   });
@@ -644,6 +709,130 @@ describe("teammates", () => {
     ]);
     expect(core.asked).not.toContain("assign");
     expect(core.asked).not.toContain("dismissDraft");
+  });
+
+  it("adds files to the request that is there already once, however often it is pressed", async () => {
+    const core = fakeCore();
+    await open(core, at1);
+    await give("Jess asks");
+    await writeIn(inputOf("To"), "jess@client.example");
+    await writeIn(inputOf("Subject"), "Jess’s question");
+    const picker = document.querySelector<HTMLInputElement>(
+      'input[type="file"][aria-label="Add files"]'
+    );
+    Object.defineProperty(picker, "files", {
+      value: [new File(["Desk,EUR,450"], "new.csv")],
+    });
+    await act(async () => {
+      picker?.dispatchEvent(new Event("change", { bubbles: true }));
+      await Promise.resolve();
+    });
+    const { promise, resolve } = Promise.withResolvers<null>();
+    core.held.set("draft", promise);
+    core.asked.length = 0;
+    const send = document.querySelector<HTMLElement>(
+      'button[aria-label="Ask Ada for a draft"]'
+    );
+    await act(async () => {
+      send?.click();
+      send?.click();
+      await Promise.resolve();
+    });
+    expect(core.asked).toStrictEqual(["draft"]);
+    resolve(null);
+    await until(() => {
+      expect(buttonsNamed("Add new.csv to it")).toHaveLength(1);
+    });
+    const [add] = buttonsNamed("Add new.csv to it");
+    await act(async () => {
+      add?.click();
+      add?.click();
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(pageText()).toContain("Ada is writing…");
+    });
+    expect(core.redrafts.map(({ draftId }) => draftId)).toStrictEqual([
+      idOf(1),
+    ]);
+    expect(core.asked).not.toContain("assign");
+  });
+
+  it("keeps who was chosen as backup while core can't save it", async () => {
+    const core = fakeCore();
+    core.teammates.people = async () =>
+      await Promise.resolve(listOf([{ ...olga, email: null, teamNames: [] }]));
+    core.failing.add("update");
+    await open(core, at1);
+    await openDetails();
+    await until(() => {
+      expect(
+        document.querySelector(`option[value="${olga.userId}"]`)
+      ).not.toBeNull();
+    });
+    await act(async () => {
+      const select = labelled("Backup");
+      if (select instanceof HTMLSelectElement) {
+        select.value = olga.userId;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      await Promise.resolve();
+    });
+    await press("Let Olga Park check");
+    await until(() => {
+      expect(core.asked).toContain("update");
+      expect(buttonsNamed("Let Olga Park check")[0]?.disabled).toBeFalsy();
+    });
+    expect(labelled("Backup")).toMatchObject({ value: olga.userId });
+
+    core.failing.delete("update");
+    await press("Let Olga Park check");
+    await until(() => {
+      expect(buttonsNamed("Let Olga Park check")).toHaveLength(0);
+    });
+  });
+
+  it("asks before leaving only while a name or look is changed", async () => {
+    await open(fakeCore(), at1);
+    await openDetails();
+    await until(() => {
+      expect(inputOf("Name")?.value).toBe("Ada");
+    });
+    await writeIn(inputOf("Name"), "Ada ");
+    expect([asksToLeave(), inputOf("Name")?.value]).toStrictEqual([
+      true,
+      "Ada ",
+    ]);
+    await writeIn(inputOf("Name"), "Ada");
+    expect(asksToLeave()).toBeFalsy();
+  });
+
+  it("names nobody as who checks a request where its teammate has lost its owner", async () => {
+    const core = fakeCore();
+    const { ownerId: _, ...nobodys } = finn;
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        ...nobodys,
+        ownerId: null,
+        ownerName: null,
+        rights: ["assign"],
+        management: null,
+      });
+    core.teammates.assign = async () =>
+      await Promise.withResolvers<never>().promise;
+    await open(core, `?item=${finn.teammateId}`);
+    await give("Please answer jess@client.example about desks");
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('button[aria-label="Ask Finn for a draft"]')
+        ?.click();
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(pageText()).toContain("Finn is writing…");
+    });
+    expect(pageText()).not.toContain("will check it");
   });
 
   it("reads for a page only what that page shows", async () => {

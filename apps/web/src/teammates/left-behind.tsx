@@ -12,7 +12,7 @@ export const LeftBehind = ({ userId }: { userId: string }) => {
   const [names, setNames] = useState<readonly string[]>([]);
   const [unread, setUnread] = useState(false);
   useReadAgain(
-    async () => {
+    async (signal) => {
       try {
         const { items } = await readWithin(
           core,
@@ -23,10 +23,14 @@ export const LeftBehind = ({ userId }: { userId: string }) => {
               limit: 100,
             })
         );
-        setNames(items.map(({ name }) => name));
-        setUnread(false);
+        if (!signal.aborted) {
+          setNames(items.map(({ name }) => name));
+          setUnread(false);
+        }
       } catch {
-        setUnread(true);
+        if (!signal.aborted) {
+          setUnread(true);
+        }
       }
     },
     undefined,

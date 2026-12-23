@@ -249,14 +249,16 @@ const Backup = ({
             focusableWhenDisabled
             onClick={() => {
               void (async () => {
-                await change(
+                const saved = await change(
                   async (session) =>
                     await session.teammates.update({
                       ...keyOf(teammate),
                       backupId: next.person?.userId ?? null,
                     })
                 );
-                setNext(undefined);
+                if (saved !== undefined) {
+                  setNext(undefined);
+                }
               })();
             }}
             size="sm"
@@ -487,7 +489,7 @@ const Calendars = ({
   const { teammateId, generation, name } = teammate;
   const [options, setOptions] = useState<readonly Calendar[]>();
   const [unread, setUnread] = useState<string>();
-  const read = async () => {
+  const read = async (signal: AbortSignal) => {
     try {
       const all: Calendar[] = [];
       let cursor: string | undefined;
@@ -505,11 +507,15 @@ const Calendars = ({
         );
         all.push(...page.items);
         cursor = page.next ?? undefined;
-      } while (cursor !== undefined);
-      setOptions(all);
-      setUnread(undefined);
+      } while (cursor !== undefined && !signal.aborted);
+      if (!signal.aborted) {
+        setOptions(all);
+        setUnread(undefined);
+      }
     } catch (error) {
-      setUnread(changeFailureText(error));
+      if (!signal.aborted) {
+        setUnread(changeFailureText(error));
+      }
     }
   };
   useReadAgain(read, 60_000, `${teammateId} ${generation}`);
@@ -607,6 +613,18 @@ const Looks = ({ teammate }: { teammate: Profile }) => {
     ofTeammate(teammateId, "look")
   );
   const now = begun ?? { name, role, shape, hue };
+  /** Keeps what is changed; nothing once it is as it was, which leaving the page then doesn't ask about. */
+  const begin = (changed: Partial<typeof now>) => {
+    const next = { ...now, ...changed };
+    setBegun(
+      next.name === name &&
+        next.role === role &&
+        next.shape === shape &&
+        next.hue === hue
+        ? undefined
+        : next
+    );
+  };
   const same =
     now.name.trim() === name &&
     now.role.trim() === role &&
@@ -651,12 +669,7 @@ const Looks = ({ teammate }: { teammate: Profile }) => {
         <span {...stylex.props(styles.face)}>
           <TeammateAvatar look={now} size="lg" />
         </span>
-        <LookPicker
-          look={now}
-          onLook={(next) => {
-            setBegun({ ...now, ...next });
-          }}
-        />
+        <LookPicker look={now} onLook={begin} />
         <Field>
           <FieldLabel>
             <Trans>Name</Trans>
@@ -665,7 +678,7 @@ const Looks = ({ teammate }: { teammate: Profile }) => {
             autoComplete="off"
             maxLength={60}
             onValueChange={(next) => {
-              setBegun({ ...now, name: next });
+              begin({ name: next });
             }}
             readOnly={busy}
             value={now.name}
@@ -679,7 +692,7 @@ const Looks = ({ teammate }: { teammate: Profile }) => {
             autoComplete="off"
             maxLength={120}
             onValueChange={(next) => {
-              setBegun({ ...now, role: next });
+              begin({ role: next });
             }}
             readOnly={busy}
             value={now.role}

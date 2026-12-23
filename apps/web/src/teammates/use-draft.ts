@@ -40,16 +40,17 @@ export const useDraft = (
   const [failed, setFailed] = useState<string>();
   // Counts the reads and what was put, so an older read's answer is left.
   const last = useRef(0);
-  const readAgain = async () => {
+  const readAgain = async (signal: AbortSignal) => {
     last.current += 1;
     const mine = last.current;
+    const newest = () => mine === last.current && !signal.aborted;
     try {
       const read = await readWithin(
         core,
         async (session) =>
           await session.teammates.draft({ teammateId, generation, draftId })
       );
-      if (mine === last.current) {
+      if (newest()) {
         setCard(read);
         if (card !== undefined && card.state !== read.state) {
           if (read.state === "done" || read.state === "dismissed") {
@@ -62,7 +63,7 @@ export const useDraft = (
         setGone(false);
       }
     } catch (error) {
-      if (mine === last.current) {
+      if (newest()) {
         const why = failureText(error);
         const code = codeOf(error) ?? "";
         if (goneCodes.has(code)) {

@@ -41,7 +41,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { toText } from "@ui-sdk/react/token-input";
 import { useEffect, useId, useRef, useState } from "react";
-import type { Ref } from "react";
+import type { Ref, RefObject } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
@@ -289,10 +289,13 @@ interface Twin {
 /** Offered above the box where the request stands there already, and these are files for it. */
 const AlreadyThere = ({
   files,
+  busy,
   onAdd,
   onOpen,
 }: {
   files: readonly File[];
+  /** It is being sent, or the files added: neither is done twice. */
+  busy: boolean;
   onAdd: () => void;
   onOpen: () => void;
 }) => {
@@ -301,11 +304,16 @@ const AlreadyThere = ({
   return (
     <div {...stylex.props(fadeIn)}>
       <Suggestions aria-label={t`The existing request`}>
-        <Suggestion onClick={onAdd} suggestion={t`Add ${names} to it`}>
+        <Suggestion
+          disabled={busy}
+          onClick={onAdd}
+          suggestion={t`Add ${names} to it`}
+        >
           <Icon icon={PaperclipIcon} />
           {t`Add ${names} to it`}
         </Suggestion>
         <Suggestion
+          disabled={busy}
           onClick={onOpen}
           suggestion={t`Open the existing request`}
         />
@@ -346,6 +354,29 @@ const problemWith = ({ to, text }: Begun, name: string): string | undefined => {
     : undefined;
 };
 
+/**
+ * Runs `run`, unless another one `under` way still runs: whether it did what
+ * it is for. `under` is set before React shows `onBusy`, so two presses at
+ * once are one.
+ */
+const alone = async (
+  under: RefObject<boolean>,
+  onBusy: (busy: boolean) => void,
+  run: () => Promise<boolean>
+): Promise<boolean> => {
+  if (under.current) {
+    return false;
+  }
+  under.current = true;
+  onBusy(true);
+  try {
+    return await run();
+  } finally {
+    under.current = false;
+    onBusy(false);
+  }
+};
+
 /** A request as it is written: what there is of it, and what becomes of it. */
 const useRequest = ({
   teammate,
@@ -364,6 +395,8 @@ const useRequest = ({
   const last = instead === undefined ? lists?.files : undefined;
   const [problem, setProblem] = useState<string>();
   const [twin, setTwin] = useState<Twin>();
+  const [busy, setBusy] = useState(false);
+  const underWay = useRef(false);
   const begun = kept ?? blank(starter);
   const { files } = begun;
   const { asks: findsTimes } = useTimes(teammate);
@@ -454,9 +487,9 @@ const useRequest = ({
     return true;
   };
   /** Gives the files to the request that is there already, which is written again with them. */
-  const addToTwin = async () => {
+  const addToTwin = async (): Promise<boolean> => {
     if (twin === undefined) {
-      return;
+      return false;
     }
     const { draftId, revision, sources } = twin;
     try {
@@ -479,21 +512,23 @@ const useRequest = ({
     } catch (error) {
       // What was written and added here stays until it went.
       setProblem(changeFailureText(error));
-      return;
+      return false;
     }
     over();
     void tellDesks();
     onOpen(draftId);
+    return true;
   };
   return {
     begun,
     last,
     problem,
     twin,
+    busy,
     change,
     add,
-    submit,
-    addToTwin,
+    submit: async () => await alone(underWay, setBusy, submit),
+    addToTwin: async () => await alone(underWay, setBusy, addToTwin),
   };
 };
 
@@ -570,7 +605,7 @@ export const Composer = ({
   const core = useCore();
   const { teammateId, starter, name } = teammate;
   const sending = useSending(teammateId);
-  const { begun, last, problem, twin, change, add, submit, addToTwin } =
+  const { begun, last, problem, twin, busy, change, add, submit, addToTwin } =
     useRequest({ teammate, threads, instead, onOpen });
   const [inside, setInside] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -635,6 +670,7 @@ export const Composer = ({
     >
       {twin === undefined ? null : (
         <AlreadyThere
+          busy={busy}
           files={files}
           onAdd={() => {
             void addToTwin();
@@ -750,7 +786,10 @@ export const Composer = ({
             teammate={teammate}
           />
           <span {...stylex.props(styles.send)}>
-            <PromptInputSubmit aria-label={t`Ask ${name} for a draft`} />
+            <PromptInputSubmit
+              aria-label={t`Ask ${name} for a draft`}
+              status={busy ? "submitted" : "ready"}
+            />
           </span>
         </PromptInputFooter>
         <PromptInputNote>{problem}</PromptInputNote>

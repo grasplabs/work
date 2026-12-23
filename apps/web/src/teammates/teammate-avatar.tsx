@@ -116,7 +116,7 @@ const styles = stylex.create({
   },
   blinking: {
     animationName: { default: blink, [media.reducedMotion]: "none" },
-    animationTimingFunction: "ease-in-out",
+    animationTimingFunction: duration.easeInOut,
     animationIterationCount: "infinite",
   },
   lid: {

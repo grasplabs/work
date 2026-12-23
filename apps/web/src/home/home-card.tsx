@@ -55,7 +55,6 @@ export type CardOutcome =
       /** Who a reply went to, in words. */
       to?: string;
     }
-  /** A teammate's draft the person is done with, or put away. */
   /** A teammate's draft finished or dismissed; `by`: whoever did, where it wasn't this person. */
   | { kind: "checked"; card: TeammateCard; by?: string }
   /** A reply on its way to these, which core hasn't answered yet. */

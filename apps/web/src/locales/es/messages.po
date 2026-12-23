@@ -1505,6 +1505,10 @@ msgstr "{name} no tiene responsable"
 msgid "{name} has no owner. Nothing runs."
 msgstr "{name} no tiene responsable. No se ejecuta nada."
 
+#: src/teammates/profile.tsx
+msgid "{name} has your request."
+msgstr "{name} tiene tu petición."
+
 #: src/settings/directory-reads.tsx
 msgid "{name} hasn’t been read yet."
 msgstr "{name} aún no se ha leído."
@@ -1640,6 +1644,7 @@ msgid "{name} is writing. {ownerName} will check it."
 msgstr "{name} está escribiendo. {ownerName} lo revisará."
 
 #: src/teammates/draft-body.tsx
+#: src/teammates/profile.tsx
 msgid "{name} is writing…"
 msgstr "{name} está escribiendo…"
 

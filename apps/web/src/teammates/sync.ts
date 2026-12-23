@@ -1,5 +1,5 @@
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 // How what happens to a teammate's work reaches every place that shows it:
 // this page, the sidebar's count, Home, and the same in other windows. A
@@ -61,25 +61,26 @@ const inTurn = (read: () => Promise<void>) => {
  * window, and unless `everyMs` is none, every so often while the window
  * is seen, and as the person comes back to it or to the line. Given what
  * is read (`of`), it is read at once as well, and as soon as that is
- * something else.
+ * something else: the read under way then is `aborted`, and what it
+ * answers is of something no longer shown.
  */
 export const useReadAgain = (
-  read: () => Promise<void>,
+  read: (signal: AbortSignal) => Promise<void>,
   everyMs: number | undefined,
   of?: string
 ): void => {
   const again = useEffectEvent(read);
+  const current = useRef<ReturnType<typeof inTurn>>(undefined);
   useEffect(() => {
+    const over = new AbortController();
     const turns = inTurn(async () => {
-      await again();
+      if (!over.signal.aborted) {
+        await again(over.signal);
+      }
     });
+    current.current = turns;
     const run = () => {
       void turns.run();
-    };
-    const look = () => {
-      if (!turns.busy() && document.visibilityState === "visible") {
-        run();
-      }
     };
     const channel = new BroadcastChannel(channelName);
     channel.addEventListener("message", ({ data }) => {
@@ -88,22 +89,39 @@ export const useReadAgain = (
       }
     });
     here.add(turns.run);
+    const soon = of === undefined ? undefined : setTimeout(run, 0);
+    return () => {
+      over.abort();
+      clearTimeout(soon);
+      channel.close();
+      here.delete(turns.run);
+    };
+  }, [of]);
+  // How often it is read changes with what was read: that alone reads nothing.
+  useEffect(() => {
+    const run = () => {
+      void current.current?.run();
+    };
+    const look = () => {
+      if (
+        current.current?.busy() !== true &&
+        document.visibilityState === "visible"
+      ) {
+        run();
+      }
+    };
     const timer =
       everyMs === undefined ? undefined : setInterval(look, everyMs);
     if (everyMs !== undefined) {
       window.addEventListener("focus", run);
       window.addEventListener("online", run);
     }
-    const soon = of === undefined ? undefined : setTimeout(run, 0);
     return () => {
-      clearTimeout(soon);
-      channel.close();
-      here.delete(turns.run);
+      clearInterval(timer);
       window.removeEventListener("focus", run);
       window.removeEventListener("online", run);
-      clearInterval(timer);
     };
-  }, [everyMs, of]);
+  }, [everyMs]);
 };
 
 /** How often a page about teammates reads itself again while nothing is told, and while something is being written. */

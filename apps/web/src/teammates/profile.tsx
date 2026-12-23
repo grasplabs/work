@@ -44,6 +44,28 @@ const openNone = () => {
   // There is nothing here to open.
 };
 
+/** What becomes of a request just given, and who checks it, where someone does. */
+const Underway = ({
+  name,
+  ownerName,
+  sent,
+}: Pick<OpenTeammate, "name" | "ownerName"> & { sent: boolean }) => {
+  if (ownerName === null) {
+    return sent ? (
+      <Trans>{name} has your request.</Trans>
+    ) : (
+      <Trans>{name} is writing…</Trans>
+    );
+  }
+  return sent ? (
+    <Trans>{ownerName} will check it.</Trans>
+  ) : (
+    <Trans>
+      {name} is writing. {ownerName} will check it.
+    </Trans>
+  );
+};
+
 /** A colleague's teammate, for someone who may only give it work: who it is, whose, and what became of what they asked. */
 export const Profile = ({
   teammate,
@@ -129,13 +151,11 @@ export const Profile = ({
                     mood={each.status === "sent" ? "happy" : "working"}
                   />
                   <output {...stylex.props(look.small)}>
-                    {each.status === "sent" ? (
-                      <Trans>{ownerName} will check it.</Trans>
-                    ) : (
-                      <Trans>
-                        {name} is writing. {ownerName} will check it.
-                      </Trans>
-                    )}
+                    <Underway
+                      name={name}
+                      ownerName={ownerName}
+                      sent={each.status === "sent"}
+                    />
                   </output>
                 </div>
               </OnItsWay>

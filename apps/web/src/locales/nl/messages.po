@@ -1505,6 +1505,10 @@ msgstr "{name} heeft geen eigenaar"
 msgid "{name} has no owner. Nothing runs."
 msgstr "{name} heeft geen eigenaar. Er gebeurt niets."
 
+#: src/teammates/profile.tsx
+msgid "{name} has your request."
+msgstr "{name} heeft je verzoek."
+
 #: src/settings/directory-reads.tsx
 msgid "{name} hasn’t been read yet."
 msgstr "{name} is nog niet uitgelezen."
@@ -1640,6 +1644,7 @@ msgid "{name} is writing. {ownerName} will check it."
 msgstr "{name} is aan het schrijven. {ownerName} controleert het straks."
 
 #: src/teammates/draft-body.tsx
+#: src/teammates/profile.tsx
 msgid "{name} is writing…"
 msgstr "{name} is aan het schrijven…"
 
