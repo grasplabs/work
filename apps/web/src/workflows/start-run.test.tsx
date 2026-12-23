@@ -392,6 +392,53 @@ describe("starting a workflow by hand", () => {
     ]);
   });
 
+  it("lets an optional fixed literal field be added and removed again", async () => {
+    const { asked } = await shown(
+      () => (
+        <StartIndependentRun
+          name="Invoice review"
+          live={1}
+          workflow="workflow-1"
+        />
+      ),
+      {
+        version: 3,
+        args: {
+          type: "object",
+          properties: {
+            count: { type: "number" },
+            priority: { const: "urgent" },
+          },
+          required: ["count"],
+        },
+      }
+    );
+    await press("Run");
+    await type("Count", "1");
+    await press("Priority");
+    const addedText = said();
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Remove Priority"]'
+        )
+        ?.click();
+      await settled();
+    });
+    const canReAdd = button("Priority") !== undefined;
+    await press("Start the run");
+
+    expect({
+      showsValue: addedText.includes("urgent"),
+      canReAdd,
+      asked: asked.map(({ input }) => input),
+    }).toStrictEqual({
+      showsValue: true,
+      canReAdd: true,
+      asked: [{ count: 1 }],
+    });
+  });
+
   it("asks for an input that nests part by part, marks what is missing before core is asked, and sends exactly what was filled in", async () => {
     const { asked } = await shown(
       () => (

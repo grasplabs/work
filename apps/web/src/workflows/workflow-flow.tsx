@@ -1046,9 +1046,9 @@ const startsWithin = (
     ? undefined
     : (onSettingUp) => renderStarts({ ...at, onSettingUp });
 
-/** The workflow a test runs, once its draft passes. */
+/** The workflow a test runs, once its draft has a drawing. */
 const workflowForTest = (draft: WorkflowDraft, workflow?: string) =>
-  draft.diagram === null || draft.problems.length > 0 ? undefined : workflow;
+  draft.diagram === null ? undefined : workflow;
 /**
  * The Flow of a workflow, drawn from its draft, for its builders, with
  * `trigger`, the kind of its first trigger (null: by hand); `catalog`

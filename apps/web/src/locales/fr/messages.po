@@ -16895,6 +16895,7 @@ msgstr "Connectons maintenant les outils où votre équipe stocke ses fichiers e
 #: src/inbox/json-fields.tsx
 #: src/workflows/canvas/kind-words.ts
 #: src/workflows/run-result.tsx
+#: src/workflows/sample-fields.tsx
 #: src/workflows/test-answers.tsx
 #: src/workflows/test-draft.tsx
 msgid "No"
@@ -32691,6 +32692,7 @@ msgstr "A écrit ce qu’un workflow garde entre ses exécutions"
 #: src/workflows/canvas/kind-words.ts
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/run-result.tsx
+#: src/workflows/sample-fields.tsx
 #: src/workflows/test-answers.tsx
 #: src/workflows/test-draft.tsx
 #: src/workflows/workflow-edit.ts

@@ -188,8 +188,15 @@ const RunsLogRead = ({
   // run: a later change of filter, back to this one too, reads again, as
   // the runs may have moved on since.
   const taken = useRef<LogRead | null>(null);
-  const [read, setRead] = useState<{ key: string; runs: Loaded<RunsPage> }>();
+  const generation = useRef(0);
+  const [read, setRead] = useState<{
+    key: string;
+    generation: number;
+    runs: Loaded<RunsPage>;
+  }>();
   useEffect(() => {
+    generation.current += 1;
+    const currentGeneration = generation.current;
     const left = new AbortController();
     const filter = filterOf({ status, workflow });
     const fresh = taken.current !== log;
@@ -201,7 +208,7 @@ const RunsLogRead = ({
           ? await log.read
           : await readRuns(core, filter, left.signal);
       if (!left.signal.aborted) {
-        setRead({ key: shown, runs });
+        setRead({ key: shown, generation: currentGeneration, runs });
       }
     };
     void load();
@@ -212,10 +219,16 @@ const RunsLogRead = ({
   const more = useCoreAction();
   /** Reads the page after `from`, under the runs that end there. */
   const showOlder = async (from: string): Promise<void> => {
+    const filter = filterOf({ status, workflow });
+    const requestKey = JSON.stringify(filter);
+    const requestGeneration = read?.generation;
+    if (requestGeneration === undefined || read?.key !== requestKey) {
+      return;
+    }
     const page = await more.run(
       async (session) =>
         await listRuns(session, {
-          ...filterOf({ status, workflow }),
+          ...filter,
           after: from,
         })
     );
@@ -224,7 +237,12 @@ const RunsLogRead = ({
     }
     setRead((before) => {
       // Read again, or for another filter, meanwhile: these don't follow it.
-      if (before?.runs.state !== "ready" || before.runs.data.next !== from) {
+      if (
+        before?.runs.state !== "ready" ||
+        before.key !== requestKey ||
+        before.generation !== requestGeneration ||
+        before.runs.data.next !== from
+      ) {
         return before;
       }
       // A run that moved between the reads is listed once, where it was.

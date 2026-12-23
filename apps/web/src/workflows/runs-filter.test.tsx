@@ -99,6 +99,7 @@ const shown = async ({
   activity = null,
   pageSize = 100,
   at = "/workflows/runs",
+  onRuns,
 }: {
   runs?: ListedRun[];
   activity?: RunActivity | null;
@@ -106,6 +107,11 @@ const shown = async ({
   pageSize?: number;
   /** The address it opens at. */
   at?: string;
+  /** Optional custom handler for `workflows.runs` reads. */
+  onRuns?: (
+    filter: RunFilter,
+    fallback: () => Promise<RunsPage>
+  ) => Promise<RunsPage>;
 } = {}) => {
   const reads: RunFilter[] = [];
   const session = {
@@ -161,18 +167,23 @@ const shown = async ({
       // The runs its filter lets through, `pageSize` at a time.
       runs: async (filter: RunFilter): Promise<RunsPage> => {
         reads.push(filter);
-        await Promise.resolve();
-        const matched = runs.filter(
-          ({ status, workflowId }) =>
-            (filter.status === undefined || filter.status === status) &&
-            (filter.workflow === undefined || filter.workflow === workflowId)
-        );
-        const from = Number(filter.after ?? 0);
-        const to = from + pageSize;
-        return {
-          runs: matched.slice(from, to),
-          next: to < matched.length ? String(to) : null,
+        const fallback = async (): Promise<RunsPage> => {
+          await Promise.resolve();
+          const matched = runs.filter(
+            ({ status, workflowId }) =>
+              (filter.status === undefined || filter.status === status) &&
+              (filter.workflow === undefined || filter.workflow === workflowId)
+          );
+          const from = Number(filter.after ?? 0);
+          const to = from + pageSize;
+          return {
+            runs: matched.slice(from, to),
+            next: to < matched.length ? String(to) : null,
+          };
         };
+        return onRuns === undefined
+          ? await fallback()
+          : await onRuns(filter, fallback);
       },
     },
   };
@@ -330,5 +341,55 @@ describe("Workflows › Runs, filtered by status and workflow", () => {
     expect(panel?.textContent).toContain("Read <b>mail</b>");
     expect(panel?.textContent).toContain("Showing the first part of this run");
     expect(panel?.textContent).toContain("Only the person it ran for");
+  });
+
+  it("ignores a late older-runs response after switching filters even when both filters share the same cursor", async () => {
+    const failedFirst = runOf(
+      "run-failed-1",
+      "invoices",
+      "2026-12-05T09:00:01.000Z",
+      "failed"
+    );
+    const runningSecond = runOf(
+      "run-running-2",
+      "invoices",
+      "2026-12-05T08:30:00.000Z",
+      "running"
+    );
+    const failedThird = runOf(
+      "run-failed-3",
+      "invoices",
+      "2026-12-05T08:00:01.000Z",
+      "failed"
+    );
+    const staleOlder = Promise.withResolvers<RunsPage>();
+    await shown({
+      runs: [failedFirst, runningSecond, failedThird],
+      pageSize: 1,
+      onRuns: async (filter, fallback) => {
+        if (filter.status === undefined && filter.after === "1") {
+          return await staleOlder.promise;
+        }
+        return await fallback();
+      },
+    });
+    await turns(10);
+    expect(rows()).toStrictEqual(["run-failed-1"]);
+
+    // Start loading older runs under All (after: "1"), then switch to Failed
+    // which also has next: "1" on its first page.
+    await press(older());
+    await press(statusNamed("Failed"));
+    await turns(10);
+    expect(rows()).toStrictEqual(["run-failed-1"]);
+
+    // Late All older-runs response returns a running row: must not append to Failed.
+    await act(async () => {
+      staleOlder.resolve({ runs: [runningSecond], next: "2" });
+      await staleOlder.promise;
+    });
+    await turns(10);
+
+    expect(rows()).toStrictEqual(["run-failed-1"]);
   });
 });
