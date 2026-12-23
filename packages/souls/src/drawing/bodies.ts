@@ -141,7 +141,13 @@ const low: Record<LowForm, string> = {
     "M -47 -84 L -90 7 Q -95 17 -79 30 L -9 100 Q 0 108 9 100 L 79 30 Q 95 17 90 7 L 47 -84Z",
   tail: "M -47 -85 C -120 10 -24 108 116 93 Q 47 67 62 -8 Q 69 -52 42 -85Z",
 };
-const spans: Record<TallForm, number> = { column: 72, longneck: 105 };
+const spans: Record<TallForm, number> = {
+  column: 72,
+  longneck: 105,
+  mountain: 162,
+  square: 124,
+};
+const isTall = (form: Form): form is TallForm => form in spans;
 /** Where a low one's arms start. */
 const roots: Record<LowForm, readonly [x: number, y: number]> = {
   bell: [36, 52],
@@ -176,7 +182,7 @@ export type Body = {
   | { tall: true; form: TallForm }
 );
 export const bodyOf = (form: Form): Body => {
-  if (form === "column" || form === "longneck") {
+  if (isTall(form)) {
     const span = spans[form];
     return {
       tall: true,
@@ -305,14 +311,20 @@ export const paintAura = ([gold, , blue, violet]: Colours): HTMLCanvasElement =>
   });
 
 /** How far out a tall one's edge is. */
-export const EDGE = 66;
-/** The thin light down a tall one's right side, 40 by 220 round (EDGE + 5, 153); the left is its mirror. */
-export const paintEdge = (): HTMLCanvasElement =>
+export const edges: Record<TallForm, number> = {
+  column: 66,
+  longneck: 66,
+  mountain: 73,
+  square: 78,
+};
+/** The thin light down its right side, 40 by 220 round (its edge + 5, 153); the left is its mirror. */
+export const paintEdge = (form: TallForm): HTMLCanvasElement =>
   layer(40, 220, 2, (c) => {
-    c.translate(-EDGE - 5, -153);
+    const a = edges[form];
+    c.translate(-a - 5, -153);
     line(
       c,
-      `M ${EDGE} 52 Q ${EDGE + 20} 151 ${EDGE - 8} 254`,
+      `M ${a} 52 Q ${a + 20} 151 ${a - 8} 254`,
       grad(
         c,
         [0, 50, 0, 250],

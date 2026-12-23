@@ -10,6 +10,7 @@ import type {
   TeammatesApi,
 } from "@grasp-os/shared/teammates";
 import { teammateErrors } from "@grasp-os/shared/teammates";
+import type { WaitingFeed } from "@grasp-os/shared/waiting";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -132,6 +133,34 @@ const draftOf = (n: number, who: string): Card => ({
   copied: null,
   settled: null,
 });
+
+/** What waits on Anna: the draft to `who`, as Home's feed gives it. */
+const waitingOn = (n: number, who: string): WaitingFeed => {
+  const { to: contact, state: _, ...card } = draftOf(n, who);
+  return {
+    readAt: at,
+    items: [
+      {
+        kind: "teammateDraft",
+        id: `teammateDraft:${card.draftId}`,
+        at,
+        urgent: false,
+        waitsOn: { type: "person", userId: anna.userId },
+        verdicts: [],
+        draft: {
+          ...ada,
+          ...card,
+          contact,
+          state: "review",
+          reviewerRole: "owner",
+        },
+      },
+    ],
+    itemStates: {},
+    unread: [],
+    unreadNotifications: 0,
+  };
+};
 
 const listOf = <T,>(items: T[]): List<T> => ({ items, next: null });
 
@@ -350,12 +379,18 @@ const give = async (text: string): Promise<void> => {
   });
 };
 
-/** Teammates at `search`, over `core`. */
+/** Teammates at `search`, over `core`, with what `waits` on the person if core says. */
 const open = async (
   { teammates }: Pick<ReturnType<typeof fakeCore>, "teammates">,
-  search: string
+  search: string,
+  waits?: WaitingFeed
 ) => {
-  const core = tabOn({ teammates });
+  const core = tabOn({
+    teammates,
+    ...(waits === undefined
+      ? {}
+      : { waiting: { list: async () => await Promise.resolve(waits) } }),
+  });
   tab = core;
   const top = createRootRoute({ component: Outlet });
   const shell = createRoute({
@@ -903,6 +938,19 @@ describe("teammates", () => {
     await press("Try again");
     await until(() => {
       expect(pageText()).toContain("Be kind.");
+    });
+  });
+
+  it("leads from a teammate with a reply to check straight to that reply", async () => {
+    const { go } = await open(fakeCore(), "", waitingOn(2, "Liv"));
+    const theirs = 'a[aria-label="Ada, 1 ready for you"]';
+    await until(() => {
+      expect(document.querySelector(theirs)).not.toBeNull();
+    });
+    const href = document.querySelector(theirs)?.getAttribute("href") ?? "";
+    await go(href.replace("/teammates", ""));
+    await until(() => {
+      expect(field()?.value).toBe("Hello Liv");
     });
   });
 

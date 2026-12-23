@@ -44,15 +44,12 @@ export const PageBar = ({
   face,
   title,
   about,
-  back = true,
   actions,
 }: {
   face?: ReactNode;
   title: string;
   /** What else there is to say of it, after its name. */
   about?: ReactNode;
-  /** Whether it leads back to the first of these pages; not on that page itself. */
-  back?: boolean;
   actions?: ReactNode;
 }) => {
   const { t } = useLingui();
@@ -64,20 +61,18 @@ export const PageBar = ({
         back={{ label: t`Souls`, to: "/teammates" }}
         lead={
           <>
-            {back ? (
-              <BackPill
-                label={
-                  <span {...stylex.props(visuallyHidden)}>
-                    <Trans>Souls</Trans>
-                  </span>
-                }
-                render={(words) => (
-                  <Link aria-label={t`Back to Souls`} to="/teammates">
-                    {words}
-                  </Link>
-                )}
-              />
-            ) : null}
+            <BackPill
+              label={
+                <span {...stylex.props(visuallyHidden)}>
+                  <Trans>Souls</Trans>
+                </span>
+              }
+              render={(words) => (
+                <Link aria-label={t`Back to Souls`} to="/teammates">
+                  {words}
+                </Link>
+              )}
+            />
             {face === undefined ? null : (
               <span {...stylex.props(styles.face)}>{face}</span>
             )}

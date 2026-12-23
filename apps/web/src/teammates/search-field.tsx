@@ -8,10 +8,12 @@ import { Icon, SearchIcon } from "@grasp-os/ui/lib/icons";
 /** The line to look something up on, over the directory and the company. */
 export const SearchField = ({
   label,
+  placeholder = label,
   sought,
   onSeek,
 }: {
   label: string;
+  placeholder?: string;
   sought: string;
   onSeek: (sought: string) => void;
 }) => (
@@ -22,7 +24,7 @@ export const SearchField = ({
     <InputGroupInput
       aria-label={label}
       onValueChange={onSeek}
-      placeholder={label}
+      placeholder={placeholder}
       type="search"
       value={sought}
     />

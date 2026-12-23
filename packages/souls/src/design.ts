@@ -56,6 +56,18 @@ const places: Record<
   veil: { size: 0.885, x: -0.022, y: -0.006 },
 };
 
+/** Stephen, the one Soul everyone has. */
+export const stephen: SoulDesign = {
+  soul: "cairn",
+  colours: ["#e2ffff", "#90e0f7", "#6b7bfc", "#5237c7"],
+};
+
+/** One that isn't made yet: white, as it has no look of its own. */
+export const unmade: SoulDesign = {
+  soul: "sol",
+  colours: ["#ffffff", "#f4f5f7", "#e3e5ea", "#c9ccd5"],
+};
+
 export const designOf = ({ shape, hue }: Look) => ({
   soul: souls[shape],
   colours: palettes[hue],

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { designOf } from "@grasp-os/souls/design";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -85,7 +86,7 @@ describe("a Soul", () => {
     await show(
       <>
         <SoulHead look={{ shape: "drop", hue: "rose" }} />
-        <SoulFigure asleep look={look} size="hero" />
+        <SoulFigure asleep design={designOf(look)} size="hero" />
       </>
     );
     await untilShown('[data-slot="soul-head"] svg');

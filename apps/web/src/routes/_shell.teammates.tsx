@@ -12,6 +12,8 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@grasp-os/ui/components/empty";
+import { PageHeader } from "@grasp-os/ui/components/page-header";
+import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -20,10 +22,12 @@ import type { ReactNode } from "react";
 import { z } from "zod";
 
 import type { Session } from "../core.ts";
-import { CalmSkeleton } from "../frame/calm-page.tsx";
+import { calmPageStyles } from "../frame/calm-page-styles.ts";
+import { CalmPage, CalmSkeleton } from "../frame/calm-page.tsx";
+import { useFrameRead } from "../frame/frame-read.ts";
 import { PageNotLoaded } from "../frame/page-states.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
-import { useWaitingFeed } from "../inbox/sidebar-inbox.tsx";
+import { waitingFor } from "../inbox/sidebar-inbox.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import { Company } from "../teammates/company.tsx";
 import type { Person } from "../teammates/company.tsx";
@@ -33,14 +37,16 @@ import { Details, hasDetails } from "../teammates/details.tsx";
 import { Directory } from "../teammates/directory.tsx";
 import type { WaitingDraft } from "../teammates/draft-words.ts";
 import type { Mood } from "../teammates/look.ts";
-import { NewTeammate, Overview } from "../teammates/overview.tsx";
+import { Overview } from "../teammates/overview.tsx";
 import { PageBar } from "../teammates/page-bar.tsx";
 import { page as pageStyles } from "../teammates/page-styles.ts";
 import { listed, usePages } from "../teammates/pages.tsx";
 import type { Listed } from "../teammates/pages.tsx";
 import { usePeople } from "../teammates/person-select.tsx";
 import { Profile } from "../teammates/profile.tsx";
+import { SearchField } from "../teammates/search-field.tsx";
 import { usePageInStep } from "../teammates/sync.ts";
+import { useMediaQuery } from "../use-media-query.ts";
 
 interface Search {
   view?: "directory" | "company" | "new";
@@ -75,6 +81,9 @@ const validateSearch = (value: Record<string, unknown>): Search => {
   }
   return data;
 };
+
+/** With more Souls of their own than this a person looks for one, on a phone too. */
+const MANY = 5;
 
 /** Which page of Teammates is read, and for whom. */
 interface Asked {
@@ -246,11 +255,12 @@ const useDirectory = (first: Listed<Public>) =>
 /** What of the teammates' work waits on the person, as the frame last read it. */
 const useWaiting = () => {
   const { identity } = Route.useRouteContext();
-  const feed = useWaitingFeed(identity);
-  const drafts = (feed?.items ?? []).flatMap((item) =>
-    item.kind === "teammateDraft" ? [item.draft] : []
+  const { value: feed, failed } = useFrameRead(waitingFor(identity.role));
+  const items = (feed?.items ?? []).filter(
+    (item) => item.kind === "teammateDraft"
   );
-  return { feed, drafts, moodOf: moodFrom(drafts) };
+  const drafts = items.map(({ draft }) => draft);
+  return { feed, failed, items, drafts, moodOf: moodFrom(drafts) };
 };
 
 /** One whose work isn't the person's to see: who it is, and what they asked of it. */
@@ -367,7 +377,12 @@ const First = ({
   open,
   canCreate,
   you,
-}: Pick<Reader, "you"> & { open: Open<"overview">; canCreate: boolean }) => {
+  sought,
+}: Pick<Reader, "you"> & {
+  open: Open<"overview">;
+  canCreate: boolean;
+  sought: string;
+}) => {
   const mine = usePages(
     open.mine,
     ({ teammateId }) => teammateId,
@@ -375,7 +390,7 @@ const First = ({
   );
   const requests = useRequests(open.requests);
   const directory = useDirectory(open.directory);
-  const { feed, drafts, moodOf } = useWaiting();
+  const { feed, failed, items, moodOf } = useWaiting();
   const own = new Set(mine.items.map(({ teammateId }) => teammateId));
   return (
     <Overview
@@ -389,13 +404,15 @@ const First = ({
         ({ teammateId, ownerId }) => !own.has(teammateId) && ownerId !== you
       )}
       requests={requests.items.filter(({ teammateId }) => !own.has(teammateId))}
+      sought={sought}
       waiting={{
-        drafts,
+        items,
         failed:
-          feed === undefined ||
-          feed.unread.some(({ part }) => part === "teammates"),
+          failed ||
+          feed?.unread.some(({ part }) => part === "teammates") === true,
         more: feed?.teammateDrafts?.whole === false,
       }}
+      whole={mine.whole}
       you={you}
     />
   );
@@ -405,46 +422,90 @@ const First = ({
 const Views = ({
   open,
   canCreate,
-  children,
-}: {
+  you,
+  admin,
+}: Reader & {
   open: Open<"company" | "directory" | "overview">;
   canCreate: boolean;
-  children: ReactNode;
 }) => {
   const { t } = useLingui();
   const navigate = useNavigate();
-  const some =
-    open.view === "overview" &&
-    (open.mine.items.length > 0 || open.mine.unread === true);
+  const [sought, setSought] = useState("");
+  const phone = useMediaQuery("(width < 40rem)");
+  const search = (
+    <SearchField
+      label={t`Search your Souls`}
+      onSeek={setSought}
+      placeholder={t`Search`}
+      sought={sought}
+    />
+  );
+  const own = open.view === "overview" ? open.mine.items.length : 0;
   return (
-    <>
-      <PageBar
-        actions={canCreate && some ? <NewTeammate /> : undefined}
-        back={false}
+    <CalmPage>
+      <PageHeader
+        actions={
+          open.view === "overview" ? (
+            <>
+              {own > 0 && !phone ? (
+                <span {...stylex.props(pageStyles.search)}>{search}</span>
+              ) : null}
+              {canCreate ? (
+                <Button asChild>
+                  <Link search={{ view: "new" }} to="/teammates">
+                    <Icon icon={PlusIcon} />
+                    {t`New Soul`}
+                  </Link>
+                </Button>
+              ) : null}
+            </>
+          ) : undefined
+        }
+        style={calmPageStyles.heading}
         title={t`Souls`}
       />
-      <div {...stylex.props(pageStyles.scroll)}>
-        <div {...stylex.props(pageStyles.wide)}>
-          <PillTabs
-            label={t`Souls`}
-            onChange={(view) => {
-              void navigate({
-                to: "/teammates",
-                search: view === "overview" ? {} : { view },
-              });
-            }}
-            tabs={[
-              { value: "overview", label: t`My Souls` },
-              { value: "company", label: t`Company` },
-              { value: "directory", label: t`Directory` },
-            ]}
-            value={open.view}
-          >
-            <div {...stylex.props(pageStyles.view)}>{children}</div>
-          </PillTabs>
+      <PillTabs
+        label={t`Souls`}
+        onChange={(view) => {
+          void navigate({
+            to: "/teammates",
+            search: view === "overview" ? {} : { view },
+          });
+        }}
+        tabs={[
+          { value: "overview", label: t`My Souls` },
+          { value: "company", label: t`Company` },
+          { value: "directory", label: t`Directory` },
+        ]}
+        value={open.view}
+      >
+        <div {...stylex.props(pageStyles.view)}>
+          {open.view === "overview" ? (
+            <>
+              {/* On a phone there is no room beside the title, and few are found at a glance. */}
+              {phone && own > MANY ? search : null}
+              <First
+                canCreate={canCreate}
+                open={open}
+                sought={sought}
+                you={you}
+              />
+            </>
+          ) : null}
+          {open.view === "company" ? (
+            <ByPerson
+              admin={admin}
+              canCreate={canCreate}
+              open={open}
+              you={you}
+            />
+          ) : null}
+          {open.view === "directory" ? (
+            <Everyone canCreate={canCreate} open={open} you={you} />
+          ) : null}
         </div>
-      </div>
-    </>
+      </PillTabs>
+    </CalmPage>
   );
 };
 
@@ -480,19 +541,7 @@ const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
       <Nowhere />
     );
   }
-  return (
-    <Views canCreate={canCreate} open={open}>
-      {open.view === "overview" ? (
-        <First canCreate={canCreate} open={open} you={you} />
-      ) : null}
-      {open.view === "company" ? (
-        <ByPerson admin={admin} canCreate={canCreate} open={open} you={you} />
-      ) : null}
-      {open.view === "directory" ? (
-        <Everyone canCreate={canCreate} open={open} you={you} />
-      ) : null}
-    </Views>
-  );
+  return <Views admin={admin} canCreate={canCreate} open={open} you={you} />;
 };
 
 /** What on the page core may still be writing; `waiting`, what waits on the person, stands on the first page alone. */

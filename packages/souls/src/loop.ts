@@ -2,21 +2,25 @@ import { afresh, frame as paced, pace, spend } from "./drawing/pace.ts";
 import { onCard } from "./drawing/sheet.ts";
 
 // One loop for every Soul that moves on the page: only what is on screen is
-// stepped, nothing runs in a hidden tab (the browser holds the frames back)
-// and the loop ends with the last of them, or while there is no graphics card.
+// stepped, one at rest isn't, nothing runs in a hidden tab (the browser holds
+// the frames back) and the loop ends with the last of them, or while there is
+// no graphics card.
 
 /** Steps one Soul; `pointer` is where the mouse is, far off the page where there is none. */
 type Step = (seconds: number, pointer: { x: number; y: number }) => void;
 
 interface Actor {
   step: Step;
+  /** Whether it may be left as it is drawn now, where it doesn't move all the time. */
+  rests: (() => boolean) | undefined;
   /** The time it has not been stepped for yet. */
   owed: number;
 }
 
 const away = { x: -9999, y: -9999 };
 let pointer = away;
-const seen = new Set<Actor>();
+/** On screen, and not at rest. */
+const live = new Set<Actor>();
 let round = 0;
 let frame = 0;
 let last = 0;
@@ -28,35 +32,6 @@ const gone = () => {
   pointer = away;
 };
 
-const tick = (now: number) => {
-  const seconds = last === 0 ? 1 / 60 : Math.min(0.05, (now - last) / 1000);
-  last = now;
-  const from = performance.now();
-  // Under load a page full of Souls takes turns, half of them each frame. Not a stage with one or two.
-  round = 1 - round;
-  const half = pace.half && seen.size > 3;
-  let at = 0;
-  for (const actor of seen) {
-    at += 1;
-    actor.owed += seconds;
-    if (!half || at % 2 !== round) {
-      actor.step(actor.owed, pointer);
-      actor.owed = 0;
-    }
-  }
-  spend(performance.now() - from);
-  paced(now);
-  frame = requestAnimationFrame(tick);
-};
-
-let card = true;
-const run = () => {
-  if (card && seen.size > 0 && frame === 0) {
-    window.addEventListener("pointermove", moved, { passive: true });
-    document.addEventListener("pointerleave", gone);
-    frame = requestAnimationFrame(tick);
-  }
-};
 const end = () => {
   if (frame !== 0) {
     cancelAnimationFrame(frame);
@@ -65,6 +40,42 @@ const end = () => {
     afresh();
     window.removeEventListener("pointermove", moved);
     document.removeEventListener("pointerleave", gone);
+  }
+};
+
+const tick = (now: number) => {
+  const seconds = last === 0 ? 1 / 60 : Math.min(0.05, (now - last) / 1000);
+  last = now;
+  const from = performance.now();
+  // Under load a page full of Souls takes turns, half of them each frame. Not a stage with one or two.
+  round = 1 - round;
+  const half = pace.half && live.size > 3;
+  let at = 0;
+  for (const actor of live) {
+    at += 1;
+    actor.owed += seconds;
+    if (!half || at % 2 !== round) {
+      actor.step(actor.owed, pointer);
+      actor.owed = 0;
+      if (actor.rests?.() === true) {
+        live.delete(actor);
+      }
+    }
+  }
+  spend(performance.now() - from);
+  paced(now);
+  frame = requestAnimationFrame(tick);
+  if (live.size === 0) {
+    end();
+  }
+};
+
+let card = true;
+const run = () => {
+  if (card && live.size > 0 && frame === 0) {
+    window.addEventListener("pointermove", moved, { passive: true });
+    document.addEventListener("pointerleave", gone);
+    frame = requestAnimationFrame(tick);
   }
 };
 onCard((here) => {
@@ -77,12 +88,12 @@ onCard((here) => {
 });
 
 const enter = (actor: Actor) => {
-  seen.add(actor);
+  live.add(actor);
   run();
 };
 const leave = (actor: Actor) => {
-  seen.delete(actor);
-  if (seen.size === 0) {
+  live.delete(actor);
+  if (live.size === 0) {
     end();
   }
 };
@@ -103,25 +114,50 @@ const pose = (step: Step): (() => void) => {
   };
 };
 
+/** A Soul's place in the loop. */
+export interface Place {
+  leave: () => void;
+  /** Steps one at rest again, until it `rests` once more. */
+  wake: () => void;
+}
+
 /**
- * Runs `step` while `element` is on screen, until the returned function
- * runs. Under reduced motion it only takes its first pose.
+ * Runs `step` while `element` is on screen and, where it says when it
+ * `rests`, until then. Under reduced motion it only takes its first pose.
  */
-export const onStage = (element: Element, step: Step): (() => void) => {
+export const onStage = (
+  element: Element,
+  step: Step,
+  rests?: () => boolean
+): Place => {
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    return pose(step);
+    return {
+      leave: pose(step),
+      wake: () => {
+        // It stays in its pose.
+      },
+    };
   }
-  const actor: Actor = { step, owed: 0 };
+  const actor: Actor = { step, rests, owed: 0 };
+  let here = false;
   const watch = new IntersectionObserver(([entry]) => {
-    if (entry?.isIntersecting === true) {
+    here = entry?.isIntersecting === true;
+    if (here) {
       enter(actor);
     } else {
       leave(actor);
     }
   });
   watch.observe(element);
-  return () => {
-    watch.disconnect();
-    leave(actor);
+  return {
+    leave: () => {
+      watch.disconnect();
+      leave(actor);
+    },
+    wake: () => {
+      if (here) {
+        enter(actor);
+      }
+    },
   };
 };

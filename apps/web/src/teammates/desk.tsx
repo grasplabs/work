@@ -2,6 +2,7 @@ import type {
   Profile as OpenTeammate,
   Public as Teammate,
 } from "@grasp-os/shared/teammates";
+import { designOf } from "@grasp-os/souls/design";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Heading } from "@grasp-os/ui/components/heading";
 import {
@@ -71,7 +72,11 @@ const First = ({ teammate }: { teammate: OpenTeammate }) => {
   const { name, starter, state } = teammate;
   return (
     <div {...stylex.props(look.stack, styles.room)}>
-      <SoulFigure asleep={state === "paused"} look={teammate} size="hero" />
+      <SoulFigure
+        asleep={state === "paused"}
+        design={designOf(teammate)}
+        size="hero"
+      />
       <div {...stylex.props(look.stack, styles.words)}>
         <Heading level={2} size="lg">
           <Trans>What’s the first one?</Trans>

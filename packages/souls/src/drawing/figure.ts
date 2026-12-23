@@ -12,7 +12,7 @@ import { ask, leave, room } from "./sheet.ts";
 import type { Turn } from "./sheet.ts";
 import { tempers } from "./temper.ts";
 
-const { exp, max, min, round, sin, sqrt } = Math;
+const { abs, exp, max, min, round, sin, sqrt } = Math;
 /** Where it stands, from the top of its square. */
 const FOOT = (474 / 512) * 100;
 
@@ -107,6 +107,8 @@ const ORDER = ["wave", "look", "nod", "look", "clasp", "look"] as const;
 export interface Figure {
   /** The act under way. */
   readonly act: ActName | null;
+  /** It is drawn, and at ease: nothing plays, it looks at nobody and its eyes are open, or it sleeps. */
+  readonly settled: boolean;
   wave: () => void;
   /** Looks that way, from -1 to 1 each, as much as `on` says. */
   look: (x: number, y: number, on: number) => void;
@@ -145,6 +147,9 @@ export const mountFigure = (
   let side = 1;
   let until = asleep ? Infinity : 0.8 + seed * 1.3;
   let count = seed;
+  /** Since when no act is under way. */
+  let eased = -1;
+  let drawn = false;
   let wide = 0;
   let want = { x: 0, y: 0, on: 0 };
   const near = { x: 0, y: 0 };
@@ -190,6 +195,7 @@ export const mountFigure = (
         feel("calm");
       }
       act = null;
+      eased = t;
       until = t + 1.8 + chance() * 2.8;
     }
   };
@@ -249,12 +255,18 @@ export const mountFigure = (
       }
       paper.globalCompositeOperation = "copy";
       paper.drawImage(sheet, x, y, w, h, X, Y, w, h);
+      drawn = true;
       canvas.style.transform = `translate(${p.x * f}px,${p.y * f}px) rotate(${p.bank}rad) scale(${p.sx},${p.sy})`;
     },
   };
   return {
     get act() {
       return act;
+    },
+    get settled() {
+      const calm =
+        asleep || (p.open > 0.97 && abs(near.x) + abs(near.y) < 0.03);
+      return drawn && act === null && t > 0.4 && t - eased > 1.4 && calm;
     },
     wave: () => {
       if (!asleep) {

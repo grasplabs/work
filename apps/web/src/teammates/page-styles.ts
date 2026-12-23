@@ -35,11 +35,15 @@ export const page = stylex.create({
   },
   /** What one of the page's pills shows, its parts as far apart. */
   view: {
+    containerName: "agents",
+    containerType: "inline-size",
     display: "flex",
     flexDirection: "column",
     gap: space["6"],
-    marginBlockStart: space["6"],
+    marginBlockStart: { default: space["6"], [media.maxSm]: 0 },
   },
+  /** The search beside the first page's title. */
+  search: { width: "16rem" },
   /** The column of a thread: as wide as the box to write in, with room at its sides. */
   column: {
     boxSizing: "border-box",

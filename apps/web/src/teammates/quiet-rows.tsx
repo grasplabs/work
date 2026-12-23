@@ -1,0 +1,224 @@
+import { focusRingText } from "@grasp-os/ui/lib/styles";
+import {
+  colors,
+  duration,
+  font,
+  media,
+  radius,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
+import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
+import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
+import { Link } from "@tanstack/react-router";
+import type { LinkProps } from "@tanstack/react-router";
+import { useId } from "react";
+import type { ReactNode } from "react";
+
+import { formatNumber } from "../format.ts";
+import { SoulHead } from "../souls/soul-head.tsx";
+import { look } from "./look-styles.ts";
+import type { Look, Mood } from "./look.ts";
+
+// Rows on the page itself, no box or line, two beside each other where there
+// is room: a head, a name, one grey line, two lines of words, and at its end
+// what to do with it. On a phone a slim list: the head, the name and the
+// line, the whole row a press.
+
+/** Where a press leads. */
+export type Leads = Pick<LinkProps, "search" | "to">;
+
+const ONE = "@container agents (width < 44rem)";
+const INSET = "0.875rem";
+
+const styles = stylex.create({
+  section: { gap: space["3"] },
+  head: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space["4"],
+    minHeight: "1.5rem",
+  },
+  heading: {
+    display: "flex",
+    alignItems: "baseline",
+    gap: space["2"],
+    margin: 0,
+    fontSize: "1rem",
+    lineHeight: "1.5rem",
+    fontWeight: font.weightMedium,
+    color: colors.foreground,
+  },
+  count: {
+    fontWeight: font.weightNormal,
+    fontVariantNumeric: "tabular-nums",
+  },
+  all: {
+    color: { default: colors.mutedForeground, ":hover": colors.foreground },
+    textDecorationLine: "none",
+  },
+  rows: {
+    display: "grid",
+    gridTemplateColumns: {
+      default: "repeat(2, minmax(0, 1fr))",
+      [ONE]: "minmax(0, 1fr)",
+    },
+    columnGap: space["2"],
+    rowGap: { default: "0.375rem", [media.maxSm]: 0 },
+    marginInline: { default: `calc(-1 * ${INSET})`, [media.maxSm]: 0 },
+  },
+  row: {
+    position: "relative",
+    display: "grid",
+    gridTemplateColumns: "auto minmax(0, 1fr) auto",
+    columnGap: { default: space["4"], [media.maxSm]: space["3"] },
+    alignItems: { default: "start", [media.maxSm]: "center" },
+    minWidth: 0,
+    padding: { default: INSET, [media.maxSm]: 0 },
+    paddingBlock: { default: INSET, [media.maxSm]: space["2"] },
+    borderRadius: radius["2xl"],
+    cornerShape: radius.shape,
+    backgroundColor: {
+      default: "transparent",
+      ":hover": { default: null, [media.hover]: colors.accent },
+    },
+    transitionProperty: "background-color",
+    transitionDuration: motionVars.hover,
+    transitionTimingFunction: duration.ease,
+  },
+  title: {
+    margin: 0,
+    fontSize: "1rem",
+    lineHeight: "1.375rem",
+    color: colors.foreground,
+    textWrap: "balance",
+    overflowWrap: "anywhere",
+  },
+  // The name's link is the whole row.
+  link: {
+    color: "inherit",
+    textDecorationLine: "none",
+    "::after": {
+      content: '""',
+      position: "absolute",
+      inset: 0,
+      borderRadius: radius["2xl"],
+    },
+  },
+  meta: { margin: 0 },
+  words: {
+    margin: 0,
+    display: { default: "-webkit-box", [media.maxSm]: "none" },
+    WebkitBoxOrient: "vertical",
+    WebkitLineClamp: 2,
+    overflow: "hidden",
+    maxWidth: "58ch",
+    paddingBlockStart: space["2"],
+    fontSize: font.textBase,
+    lineHeight: font.textBaseLine,
+    textWrap: "balance",
+  },
+  // Over the name's link, so it is pressed on its own.
+  action: {
+    position: "relative",
+    zIndex: 1,
+    display: { default: "block", [media.maxSm]: "none" },
+  },
+});
+
+/** The way to the rest of what a section begins, at its heading's end. */
+export const SeeAll = ({ to }: { to: Leads }) => {
+  const { t } = useLingui();
+  return (
+    <Link
+      {...to}
+      {...stylex.props(look.small, look.medium, styles.all, focusRingText)}
+    >
+      {t`See all`}
+    </Link>
+  );
+};
+
+/** A heading with its quiet count, over the rows it names. */
+export const QuietSection = ({
+  name,
+  count,
+  end,
+  children,
+}: {
+  name: string;
+  /** Left out where it isn't known. */
+  count?: number | undefined;
+  end?: ReactNode;
+  children: ReactNode;
+}) => {
+  const id = useId();
+  return (
+    <section aria-labelledby={id} {...stylex.props(look.stack, styles.section)}>
+      <div {...stylex.props(styles.head)}>
+        <h2 id={id} {...stylex.props(styles.heading)}>
+          {name}
+          {count === undefined ? null : (
+            <span {...stylex.props(look.small, look.muted, styles.count)}>
+              {formatNumber(count)}
+            </span>
+          )}
+        </h2>
+        {end}
+      </div>
+      {children}
+    </section>
+  );
+};
+
+export const QuietRows = ({ children }: { children: ReactNode }) => (
+  <ul
+    // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
+    role="list"
+    {...stylex.props(look.list, styles.rows)}
+  >
+    {children}
+  </ul>
+);
+
+/** One of them; `to` is where a press on it leads, if anywhere. */
+export const QuietRow = ({
+  soul,
+  mood,
+  name,
+  meta,
+  words,
+  to,
+  action,
+}: {
+  soul: Look;
+  mood: Mood;
+  name: string;
+  meta: string;
+  words?: string | undefined;
+  to?: Leads | undefined;
+  action?: ReactNode;
+}) => (
+  <li data-soul-row="" {...stylex.props(styles.row)}>
+    <SoulHead look={soul} mood={mood} size="row" />
+    <div {...stylex.props(look.stack)}>
+      <h3 {...stylex.props(look.medium, styles.title)}>
+        {to === undefined ? (
+          name
+        ) : (
+          <Link {...to} {...stylex.props(styles.link, focusRingText)}>
+            {name}
+          </Link>
+        )}
+      </h3>
+      <p {...stylex.props(look.small, look.muted, styles.meta)}>{meta}</p>
+      {words === undefined || words === "" ? null : (
+        <p {...stylex.props(look.muted, styles.words)}>{words}</p>
+      )}
+    </div>
+    {action === undefined ? null : (
+      <span {...stylex.props(styles.action)}>{action}</span>
+    )}
+  </li>
+);

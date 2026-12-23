@@ -1,5 +1,4 @@
-import { designOf } from "@grasp-os/souls/design";
-import type { Look } from "@grasp-os/souls/design";
+import type { SoulDesign } from "@grasp-os/souls/draw";
 import { media } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
@@ -21,13 +20,13 @@ const styles = stylex.create({
 });
 
 export const PlainHead = ({
-  look,
+  colours,
   asleep = false,
 }: {
-  look: Look;
+  colours: SoulDesign["colours"];
   asleep?: boolean;
 }) => {
-  const [, light, middle] = designOf(look).colours;
+  const [, light, middle] = colours;
   // Its own: one in a part of the page that is hidden fills no other.
   const fill = useId();
   return (
