@@ -1,5 +1,6 @@
 import { brainOf } from "@grasp-os/brain/contract";
 import { chatIdSchema } from "@grasp-os/shared/ids";
+import { teammateIdSchema } from "@grasp-os/shared/teammates";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -12,9 +13,12 @@ import {
   brainReadsAreCompanyWide,
   brainVersionRead,
   encodeBrainPin,
+  erasedSources,
+  outsideReadOf,
   parseBrainPin,
   readableSources,
   skillReads,
+  untrustedBrainTextForWeb,
   webRead,
 } from "../src/history-access.ts";
 import type { Pin } from "../src/history-access.ts";
@@ -255,6 +259,47 @@ describe("Brain history pins", () => {
     await expect(
       brainReadsAreCompanyWide(env, userId, [valid, webRead])
     ).resolves.toBeTruthy();
+  });
+
+  it("takes a teammate's draft for outside text its reviewers alone read, and one of a teammate it can't ask about for neither read nor erased", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const pin = encodeBrainPin({
+      kind: "draft",
+      teammateId: teammateIdSchema.parse(`tm_${crypto.randomUUID()}`),
+      draftId: `tmdraft_${crypto.randomUUID()}`,
+      people: [userId],
+      address: null,
+    });
+    const away = {
+      ...env,
+      DB: new Proxy(env.DB, {
+        get: () => {
+          throw new Error("D1 is away");
+        },
+      }),
+    };
+    const checked = await readableSources(env, scopeFor(userId), [pin]);
+
+    expect({
+      outside: outsideReadOf(pin),
+      untrusted: untrustedBrainTextForWeb(pin),
+      companyWide: await brainReadsAreCompanyWide(env, userId, [pin]),
+      readable: checked.readable,
+      erased: await erasedSources(env, userId, [pin]),
+    }).toStrictEqual({
+      outside: { kind: "teammate" },
+      untrusted: true,
+      companyWide: false,
+      readable: new Set(),
+      erased: new Set(),
+    });
+    // An outage answers nothing: the turn is refused, never taken as cleared.
+    await expect(
+      readableSources(away, scopeFor(userId), [pin])
+    ).rejects.toThrow("D1 is away");
+    await expect(erasedSources(away, userId, [pin])).rejects.toThrow(
+      "D1 is away"
+    );
   });
 
   it("treats team Brain reads and Apps with team Brain grants as non-company-wide", async () => {

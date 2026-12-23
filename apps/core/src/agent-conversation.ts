@@ -88,7 +88,7 @@ import type {
 } from "./chat-held-calls.ts";
 import type { ShownBody } from "./chat-messages.ts";
 import { boundSubject, draftRevisionOf } from "./chat-subjects.ts";
-import { chatTeammate } from "./chat-teammate.ts";
+import { chatTeammate, reviewsIn } from "./chat-teammate.ts";
 import type { ChatTeammate } from "./chat-teammate.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { ChatTranscript, messageIdOf } from "./chat-transcript.ts";
@@ -3819,7 +3819,11 @@ export class AgentConversation {
           audience,
           personal,
           // What its prompt holds of the docs goes by it (chat-guides.ts).
-          context: { ...context, worked: this.workedNow().length > 0 },
+          context: {
+            ...context,
+            worked: this.workedNow().length > 0,
+            ...reviewsIn(teammate, personal),
+          },
         },
         () => {
           // What its person approved covers nothing more, unless this

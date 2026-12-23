@@ -82,6 +82,7 @@ import type {
   TurnContext,
 } from "./agent.ts";
 import { questionKind } from "./chat-entries.ts";
+import { teammateApi } from "./chat-teammate-tools.ts";
 import { codeRunHooks } from "./code-runs.ts";
 import { ChatSandbox } from "./codemode/chat-sandbox.ts";
 import { codemodeRemote, scriptCall } from "./codemode/sandbox-host.ts";
@@ -1359,13 +1360,18 @@ const roundTools = (tools: readonly ToolRegistration[]): ToolRegistration[] => {
   );
 };
 
+/** The API of the teammate the chat is with, for who checks its drafts. */
+const deskOf = ({ reviews }: TurnContext) =>
+  reviews === undefined ? [] : [teammateApi(reviews)];
+
 /**
  * A chat's agent for one turn, as a pi-durable extension: the instructions
  * and the chat's sections (each tagged by itself, as the model has always
  * read them), pi's code mode with scripts run in the person's sandbox
  * (codemode/sandbox-host.ts) and their runs (code-runs.ts), the chat's
  * capabilities as tools for scripts and the model as each says, the docs'
- * tools in a chat that builds, the thinking tool where it may,
+ * tools in a chat that builds, those that read a teammate's drafts for who
+ * checks them in their chat with it, the thinking tool where it may,
  * `askQuestions` in Grasp's own chat only (bounded in a chat "Make
  * something" started), `proposePlan` there for who builds, and the guards before every
  * request and compaction. A turn in Plan mode (`AgentScope.plan`) gets
@@ -1418,7 +1424,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     // The capabilities the model calls itself; a script's are each API's
     // own, in its namespace (`apiExtensions`).
     ...capabilityTools(
-      { env, apis, scope, runs, known },
+      { env, apis: [...apis, ...deskOf(agent.context)], scope, runs, known },
       (each) => !callableBy(each, "code")
     ),
     ...(agent.thinking === undefined ? [] : [agent.thinking]),

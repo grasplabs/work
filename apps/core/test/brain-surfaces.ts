@@ -5108,6 +5108,32 @@ export const coreProbes = {
       async () => await Promise.resolve(coreBrain.asQuestion("How long?"))
     ),
   ],
+  // Pure pin formatting: reshapes a caller-supplied pin, no store reads.
+  ledgerPinOf: async () => [
+    await answer(
+      "a memory pin",
+      async () =>
+        await Promise.resolve(
+          coreBrain.ledgerPinOf({
+            kind: "memory",
+            source: null,
+            position: null,
+            memoryId: "mem-1",
+            basis: {
+              writer: null,
+              learnedAt: 0,
+              speaker: { kind: "system" },
+              about: "ent-1",
+              object: null,
+            },
+            offset: null,
+            length: null,
+            digest: "0".repeat(64),
+            contested: false,
+          })
+        )
+    ),
+  ],
   recallHistoryLimit: async () => [
     await answer(
       "visible messages",

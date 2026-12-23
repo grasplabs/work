@@ -346,7 +346,12 @@ const candidatesOf = async (
   return [...passages, ...memories];
 };
 
-const ledgerPinOf = ({ memoryId, source, basis }: MemoryPin): PinnedMemory => ({
+/** A memory `readCompanyEvidence` found, as the erasure ledger and a chat's history name it. */
+export const ledgerPinOf = ({
+  memoryId,
+  source,
+  basis,
+}: MemoryPin): PinnedMemory => ({
   store: "shared",
   memory: memoryId,
   basis: { ...basis, source: source?.source ?? null },

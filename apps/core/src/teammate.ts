@@ -175,6 +175,20 @@ const withheld = (draft: Draft, ...why: Reason[]): Draft => ({
     ...stored<Reason[]>(draft.reasons, "array"),
   ]),
 });
+/**
+ * Whom what a chat reads of a draft is about, `also` of whoever's access or
+ * edit is in its text: erasing one of them takes it from the chat
+ * (history-access.ts `erasedDrafts`). An address only as its keyed hash.
+ */
+const aboutOf = (
+  draft: Parties,
+  ...also: (string | null | undefined)[]
+): { people: string[]; address: string | null } => ({
+  people: [...new Set([draft.author, draft.participant, ...also])].filter(
+    (person) => typeof person === "string"
+  ),
+  address: draft.contact_hash,
+});
 const isClosed = ({ state }: Draft) =>
   state === "done" || state === "dismissed";
 const actor = (row: Row) =>
@@ -775,10 +789,7 @@ export class Teammate extends CoreObject {
       )
       .toArray();
   }
-  async threads(
-    user: string,
-    key: Input<"threads">
-  ): ReturnType<TeammatesApi["threads"]> {
+  async #threads(user: string, key: Input<"threads">) {
     await live(this.env, user, key, "review");
     const page = pageOf(key);
     const rows = this.#sql
@@ -806,18 +817,32 @@ export class Teammate extends CoreObject {
       items: items
         .filter((row) => !hidden.has(row.id))
         .map((row) => ({
-          state: row.state,
-          failure: row.failure,
-          requester: personIn(people, row.author),
-          copied: copyOf(row, people),
-          ...deliveryOf(row, people),
-          threadId: row.thread_id,
-          subject: row.subject,
-          contact: row.contact,
-          draftId: row.id,
-          updatedAt: iso(row.updated_at),
+          about: aboutOf(row),
+          item: {
+            state: row.state,
+            failure: row.failure,
+            requester: personIn(people, row.author),
+            copied: copyOf(row, people),
+            ...deliveryOf(row, people),
+            threadId: row.thread_id,
+            subject: row.subject,
+            contact: row.contact,
+            draftId: row.id,
+            updatedAt: iso(row.updated_at),
+          },
         })),
     };
+  }
+  async threads(
+    user: string,
+    key: Input<"threads">
+  ): ReturnType<TeammatesApi["threads"]> {
+    const { next, items } = await this.#threads(user, key);
+    return { next, items: items.map(({ item }) => item) };
+  }
+  /** `threads` for a chat of `user`'s, each with whom it is about. For core alone. */
+  async threadsForChat(user: string, key: Input<"threads">) {
+    return await this.#threads(user, key);
   }
   async #covered(proof: Proof | null, key: Key, row: Row) {
     const { stillCovered } = await import("./teammate-calendar.ts");
@@ -836,6 +861,23 @@ export class Teammate extends CoreObject {
   async draft(user: string, key: Input<"draft">): Promise<Card> {
     const { card } = await this.#read(user, key, true);
     return card;
+  }
+  /**
+   * `draft` for a chat of `user`'s, its evidence checked but not read, with
+   * whom it is about and what the text it shows rests on. For core alone.
+   */
+  async draftForChat(user: string, key: Input<"draft">) {
+    const { card, shown } = await this.#read(user, key);
+    const proof = proofOf(shown);
+    return {
+      card,
+      about: aboutOf(
+        shown,
+        proof?.reader,
+        card.edit === undefined ? null : shown.decided_by
+      ),
+      pins: proof?.pins ?? [],
+    };
   }
   /**
    * Removes what a teammate wrote, with the pins it rests on, and nothing a
@@ -922,7 +964,7 @@ export class Teammate extends CoreObject {
     user: string,
     key: Input<"draft">,
     sources = false
-  ): Promise<{ card: Card; fresh: boolean }> {
+  ): Promise<{ card: Card; fresh: boolean; shown: Draft }> {
     const row = await live(this.env, user, key, "review");
     const draft = this.#draft(key.draftId);
     await this.#allowed(key, draft);
@@ -947,11 +989,13 @@ export class Teammate extends CoreObject {
     } else {
       this.#shown.set(`${user} ${draft.id}`, draft.revision);
     }
+    const shown = hidden ? withheld(draft, "withdrawn") : draft;
     return {
       fresh,
+      shown,
       card: Teammate.#card(
         row,
-        hidden ? withheld(draft, "withdrawn") : draft,
+        shown,
         { ...around, fresh },
         sources ? this.#files(draft, key.namesOnly) : [],
         evidence

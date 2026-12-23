@@ -58,6 +58,8 @@ export const dedicatedToolNames = [
   "editWorkflow",
   "searchDocs",
   "readDocs",
+  "teammateDesk",
+  "teammateDraft",
   rememberName,
   proposeAddMcpName,
   proposeConnectAppName,
