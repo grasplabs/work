@@ -1294,7 +1294,7 @@ describe("a connected app's page", () => {
       offers,
     }).toStrictEqual({
       name: "Team access",
-      said: "Team accessAllow team members to connect their own HubSpot account.",
+      said: "Team accessLet your team use HubSpot with their own accounts. When this is off, no one can use it in chats, Apps or workflows.",
       hidden: "false",
       offers: [["connector", "hubspot", false]],
     });

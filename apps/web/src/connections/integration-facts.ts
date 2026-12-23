@@ -59,8 +59,8 @@ export const sentenceOf = (integration: Integration): string => {
 
 /**
  * Why this person can't connect it, where no one can: an entry not
- * offered. That an admin connects it, the page says itself
- * (app-page.tsx).
+ * offered, which stops every use of the accounts connected to it too. That
+ * an admin connects it, the page says itself (app-page.tsx).
  */
 export const useWhyNoConnect = () => {
   const { t } = useLingui();
@@ -75,7 +75,9 @@ export const useWhyNoConnect = () => {
           ? t`It isn't offered to your company yet: offer it before connecting it.`
           : t`It isn't offered to your company.`;
       }
-      return t`It isn't offered any more, so no one can connect it again.`;
+      return isAdmin(identity.role)
+        ? t`This connector is turned off for your company, so no one can use it. Turn on Team access in its settings to use it again.`
+        : t`This connector is turned off for your company, so no one can use it. An admin can turn it on again.`;
     }
     return undefined;
   };

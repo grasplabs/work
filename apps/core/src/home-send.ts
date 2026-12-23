@@ -125,6 +125,7 @@ const maybeSent: ReadonlySet<ConnectErrorCode> = new Set<ConnectErrorCode>([
 
 /** What connect answers when the company or the person doesn't let Home send. */
 const sendingOff: ReadonlySet<ConnectErrorCode> = new Set<ConnectErrorCode>([
+  "connect.not_offered",
   "connect.class_off",
   "connect.tool_blocked",
   "connect.tool_off",

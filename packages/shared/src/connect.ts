@@ -1685,13 +1685,13 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    */
   catalog: () => Promise<OfferedCatalog>;
   /**
-   * Offers a catalog entry, or stops offering it: nobody starts connecting
-   * an entry that isn't offered (`connection.not_offered`), admins
-   * included, while connections already made go on, and permissions on
-   * them are still requested and granted (blueprint copies' too). One that
-   * needs reconnecting (`needs_reauth`) can't be until the entry is offered
-   * again. Every entry is offered until an admin says otherwise. Admins only;
-   * audited.
+   * Offers a catalog entry, or stops offering it (Team access on its
+   * page): nobody, admins included, starts connecting an entry that isn't
+   * offered (`connection.not_offered`), nor uses a connection to it, in a
+   * chat, on Home, in an App or in a workflow (`connect.not_offered`).
+   * Connections already made are kept, with their permissions, so offering
+   * it again is all it takes to use them again. Every entry is offered
+   * until an admin says otherwise. Admins only; audited.
    */
   setOffered: (
     source: CatalogSource,
@@ -4572,6 +4572,12 @@ export const connectErrors = defineErrorFamily({
   /** Or it can't be used here: not offered to this chat, or not its person's. */
   "connect.connection_not_found":
     "This connection no longer exists, or it can't be used here.",
+  /**
+   * Its catalog entry isn't offered (`ConnectionsApi.setOffered`), whoever
+   * calls: an admin turned Team access off on its page.
+   */
+  "connect.not_offered":
+    "This connector is turned off for your company, so nothing was done. An admin can turn on Team access on its page under Connectors.",
   "connect.connection_inactive":
     "This connection stopped working and needs to be connected again.",
   "connect.not_owner":

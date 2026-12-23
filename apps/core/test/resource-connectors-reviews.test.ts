@@ -307,6 +307,18 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
     });
   });
 
+  it("stop while an admin has the connector turned off, and serve again once it is on, under the same approval", async () => {
+    const mailer = await mailerApp();
+    const { connections } = mailer.admin.api;
+    await connections.setOffered("native", "microsoft", false);
+    const off = await call(mailer, "mail.inbox", {});
+    await connections.setOffered("native", "microsoft", true);
+    expect({
+      off: outcomeOf(off),
+      on: outcomeOf(await call(mailer, "mail.inbox", {})),
+    }).toStrictEqual({ off: { failed: "permission.unavailable" }, on: 0 });
+  });
+
   it("bind only a contract the connection serves, for tools it allows", async () => {
     const narrow = await mailerApp({
       tools: ["users.messages.list"],

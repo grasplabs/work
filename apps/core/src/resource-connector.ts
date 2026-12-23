@@ -270,6 +270,8 @@ const refusalOf = (error: unknown): unknown => {
   if (
     code === "connect.connection_not_found" ||
     code === "connect.connection_inactive" ||
+    // An admin turned its connector off.
+    code === "connect.not_offered" ||
     code === "connect.not_owner" ||
     code === "connect.action_not_found"
   ) {

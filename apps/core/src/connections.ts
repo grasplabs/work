@@ -414,13 +414,13 @@ export const onOrigin = (origin: string, path: string): URL | undefined => {
 // Which catalog entries are offered: every one, but those an admin hid
 // (`hidden_connectors`). Core decides it, as the only caller that starts a
 // flow at connect: a hidden entry isn't listed to anyone but admins, and
-// starting to connect it is refused and recorded, whoever asks. Hiding
-// never touches a connection already made; disconnecting it is separate.
-// Such a connection goes on as before: permissions on it are still
-// requested and granted (a blueprint copy's requests included), since
-// hiding is about what people connect, not what is connected. But one that
-// needs reconnecting (`needs_reauth`) can't be until the entry is offered
-// again, as reconnecting starts a flow.
+// starting to connect it is refused and recorded, whoever asks. Nobody uses
+// a connection to it either: core signs no call of one, whoever makes it
+// (`requireOfferedUse`, asked where every capability is signed, bindings.ts
+// `capabilityFor`), and listens for no events on one
+// (workflows/connector-events.ts `listenersOf`). Hiding never touches the
+// connection itself, its account or the permissions on it, so all of it
+// works again once the entry is offered again; disconnecting is separate.
 
 /** The connector a page names by its ID, as it came over the wire. */
 const connectorNamed = (connector: unknown): string =>
@@ -527,6 +527,36 @@ const isHidden = async (
   return hidden !== undefined;
 };
 
+/** Those of the connections `ids` that are to an entry an admin hid. */
+export const hiddenAmong = async (
+  env: Env,
+  ids: readonly string[]
+): Promise<ReadonlySet<string>> => {
+  const hidden = await hiddenEntries(env);
+  // Nearly always nothing is hidden: connect isn't asked then.
+  const owners =
+    hidden.size === 0 ? [] : await connectionOwnersOf(env, [...new Set(ids)]);
+  return new Set(
+    owners.flatMap(({ id, source, provider }) =>
+      hidden.has(entryKey(source, provider)) ? [id] : []
+    )
+  );
+};
+
+/**
+ * Refuses (`connect.not_offered`) any use of the connection `connectionId`
+ * while an admin hides its entry, whoever it is for, admins included.
+ */
+export const requireOfferedUse = async (
+  env: Env,
+  connectionId: string
+): Promise<void> => {
+  const hidden = await hiddenAmong(env, [connectionId]);
+  if (hidden.has(connectionId)) {
+    throw connectErrors.create("connect.not_offered");
+  }
+};
+
 /**
  * The connections among `listed`, what connect lists for the person, with
  * one of `statuses`, of entries an admin hasn't hidden: `active` ones are
@@ -553,7 +583,7 @@ export const offeredAmong = async (
  * (chat-connections.ts): their own personal ones and the shared ones, as
  * connect lists them, active, of entries an admin hasn't hidden. Hiding an
  * entry stops new requests for it and grants of those waiting, as it stops
- * new connections; what was granted before goes on, as above.
+ * new connections and every use of those made, as above.
  */
 export const offeredConnections = async (
   env: Env,

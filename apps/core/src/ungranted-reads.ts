@@ -5,7 +5,7 @@ import type { Authority } from "@grasp-os/shared/permissions";
 import { drizzle } from "drizzle-orm/d1";
 
 import { teamsOf } from "./auth/identity.ts";
-import { offeredToChat } from "./chat-connections.ts";
+import { listedToChat } from "./chat-connections.ts";
 import { audiencesRead } from "./connection-audiences.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import { readsOnly } from "./tool-classes.ts";
@@ -127,17 +127,17 @@ export const ungrantedConnection = async (
   connectionId: string,
   action: string
 ): Promise<{ owner: ConnectionOwner; readOnly: boolean }> => {
-  const [[owner], shared, offered] = await Promise.all([
+  const [[owner], shared, listed] = await Promise.all([
     connectionOwnersOf(env, [connectionId]),
     sharedFor(env, authority.onBehalfOf),
-    offeredToChat(env, { personId: authority.onBehalfOf }),
+    listedToChat(env, { personId: authority.onBehalfOf }),
   ]);
-  // Only one `list()` names: never a connection whose entry is hidden,
-  // though its ID is known, also as a held write is confirmed.
+  // Only one connect lists for them. One whose entry an admin hid passes
+  // here: signing its call refuses it, saying so (`requireOfferedUse`).
   if (
     authority.subject.type !== "agent" ||
     owner === undefined ||
-    !offered.some(({ id }) => id === connectionId) ||
+    !listed.some(({ id }) => id === connectionId) ||
     !readsWithoutGrant(owner, authority.onBehalfOf, shared)
   ) {
     throw connectErrors.create("connect.connection_not_found");
@@ -156,7 +156,7 @@ export const ungrantedConnection = async (
 
 /**
  * Refuses a call of `action` on the Home of the person `authority` acts
- * for unless `connectionId` is an active, offered connection of their own
+ * for unless `connectionId` is an active connection of their own
  * (`ownedBy`): a shared one is never reached from there, whatever its
  * audience. A lookup (no `press`) takes only a tool whose class reads.
  * Refused as `ungrantedConnection` refuses.
@@ -167,14 +167,14 @@ export const requireHomeConnection = async (
   connectionId: string,
   { action, press }: { action: string; press: boolean }
 ): Promise<void> => {
-  const [[owner], offered] = await Promise.all([
+  const [[owner], listed] = await Promise.all([
     connectionOwnersOf(env, [connectionId]),
-    offeredToChat(env, { personId: authority.onBehalfOf }),
+    listedToChat(env, { personId: authority.onBehalfOf }),
   ]);
   if (
     authority.subject.type !== "agent" ||
     owner === undefined ||
-    !offered.some(({ id }) => id === connectionId) ||
+    !listed.some(({ id }) => id === connectionId) ||
     !ownedBy(owner, authority.onBehalfOf)
   ) {
     throw connectErrors.create("connect.connection_not_found");

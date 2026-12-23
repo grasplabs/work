@@ -600,6 +600,8 @@ const outcomeOf = async (promise: Promise<unknown>): Promise<unknown> => {
 ownOutbox();
 
 describe("waits on a connection's events", () => {
+  const idp = mockIdp();
+
   it("hands a connection's event to the run waiting on its match alone, and keeps it for one that waits later", async () => {
     const admin = await person("admin");
     const connectionId = await connection();
@@ -969,6 +971,22 @@ describe("waits on a connection's events", () => {
       inbox: [],
       listened: [],
     });
+  });
+
+  it("listens for nothing on a connection whose connector an admin turned off, until it is on again", async () => {
+    const admin = await person("admin");
+    const { api } = await signedInApi(idp, "admin");
+    const mailing = await mailWorkflow(admin, await connection());
+    const before = await listenedAt(mailing.connectionId);
+    await api.connections.setOffered("native", "microsoft", false);
+    const off = await listenedAt(mailing.connectionId);
+    await api.connections.setOffered("native", "microsoft", true);
+
+    expect({
+      before: before.length,
+      off,
+      on: await listenedAt(mailing.connectionId),
+    }).toStrictEqual({ before: 1, off: [], on: before });
   });
 
   it("keeps nothing more once the last approval naming the connection is revoked, and hands what it kept to no run", async () => {

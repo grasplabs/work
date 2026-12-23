@@ -3898,10 +3898,6 @@ msgstr "Allow personal agents"
 msgid "Allow support access"
 msgstr "Allow support access"
 
-#: src/connections/app/words.ts
-msgid "Allow team members to connect their own {app} account."
-msgstr "Allow team members to connect their own {app} account."
-
 #: src/connections/connection-tools.tsx
 msgid "Allowed tools"
 msgstr "Allowed tools"
@@ -14140,10 +14136,6 @@ msgid "It is published"
 msgstr "It is published"
 
 #: src/connections/integration-facts.ts
-msgid "It isn't offered any more, so no one can connect it again."
-msgstr "It isn't offered any more, so no one can connect it again."
-
-#: src/connections/integration-facts.ts
 msgid "It isn't offered to your company yet: offer it before connecting it."
 msgstr "It isn't offered to your company yet: offer it before connecting it."
 
@@ -15050,6 +15042,14 @@ msgstr "Let whoever builds this workflow know: they can see where it stopped and
 #: src/agents/new-agent-steps.tsx
 msgid "Let your agent stay ahead"
 msgstr "Let your agent stay ahead"
+
+#: src/connections/app/words.ts
+msgid "Let your team use {app} with their own accounts. When this is off, no one can use it in chats, Apps or workflows."
+msgstr "Let your team use {app} with their own accounts. When this is off, no one can use it in chats, Apps or workflows."
+
+#: src/connections/app/words.ts
+msgid "Let your team use {app}. When this is off, no one can use it in chats, Apps or workflows."
+msgstr "Let your team use {app}. When this is off, no one can use it in chats, Apps or workflows."
 
 #: src/interview/start.tsx
 msgid "Let’s start"
@@ -23935,10 +23935,6 @@ msgstr "Shorter"
 msgid "Show"
 msgstr "Show"
 
-#: src/connections/app/words.ts
-msgid "Show {app} in Connectors for everyone at your company."
-msgstr "Show {app} in Connectors for everyone at your company."
-
 #: src/chat/approval-parts.tsx
 msgid "Show {rest} more"
 msgstr "Show {rest} more"
@@ -28071,6 +28067,18 @@ msgstr "This connection now uses a different account than when this was asked, s
 #: src/error-words.ts
 msgid "This connection stopped working and needs to be connected again."
 msgstr "This connection stopped working and needs to be connected again."
+
+#: src/connections/integration-facts.ts
+msgid "This connector is turned off for your company, so no one can use it. An admin can turn it on again."
+msgstr "This connector is turned off for your company, so no one can use it. An admin can turn it on again."
+
+#: src/connections/integration-facts.ts
+msgid "This connector is turned off for your company, so no one can use it. Turn on Team access in its settings to use it again."
+msgstr "This connector is turned off for your company, so no one can use it. Turn on Team access in its settings to use it again."
+
+#: src/error-words.ts
+msgid "This connector is turned off for your company, so nothing was done. An admin can turn on Team access on its page under Connectors."
+msgstr "This connector is turned off for your company, so nothing was done. An admin can turn on Team access on its page under Connectors."
 
 #: src/error-words.ts
 msgid "This connector isn't available."

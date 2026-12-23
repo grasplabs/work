@@ -160,6 +160,8 @@ const categories: Readonly<Record<string, ErrorCategory>> = {
   "permission.denied": "authorization",
   "data.access_denied": "authorization",
   "permission.unavailable": "authorization",
+  // An admin turned the connector off: trying again never fixes it.
+  "connect.not_offered": "authorization",
   "permission.not_allowed": "contract",
   "permission.budget_busy": "operational",
   "permission.rate_limited": "operational",

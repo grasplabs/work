@@ -26,6 +26,7 @@ import { exports } from "cloudflare:workers";
 import { z } from "zod";
 
 import type { ConnectionBinding } from "./connection-binding.ts";
+import { requireOfferedUse } from "./connections.ts";
 import { authorize, grantedPermissions } from "./permissions.ts";
 import { mailboxesFor } from "./shared-mailboxes.ts";
 import { classesOn, requireToolClassOn } from "./tool-classes.ts";
@@ -85,8 +86,8 @@ export interface CallGrant {
 
 /**
  * The capability for one call already allowed (`signedCall`, or with no
- * grant `signedUngrantedCall`): its context checked, its class on for the
- * person, then signed.
+ * grant `signedUngrantedCall`): its context checked, its connector offered,
+ * its class on for the person, then signed.
  */
 const capabilityFor = async (
   env: Env,
@@ -108,6 +109,9 @@ const capabilityFor = async (
   // The context is checked first: a call from a chat or App that isn't
   // there is refused as that, whatever its class.
   await requireWorkContext(env, authority, context);
+  // Then the admin's word over every use of the connector: no chat, Home,
+  // App or workflow, and no confirmation of a held call, gets past it.
+  await requireOfferedUse(env, connection.connectionId);
   // The chat's agent may call only the classes the company turned on for
   // its person: one that is off never reaches connect (tool-classes.ts).
   const classed = await requireToolClassOn(

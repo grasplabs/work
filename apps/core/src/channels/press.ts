@@ -365,6 +365,7 @@ const stopReasons: Readonly<Record<string, PressLine>> = {
   "connect.server_unsupported": "stoppedUnsupported",
   "connect.connection_inactive": "stoppedConnection",
   "connect.connection_not_found": "stoppedConnection",
+  "connect.not_offered": "stoppedNotAllowed",
   "connect.class_off": "stoppedNotAllowed",
   "connect.class_unknown": "stoppedNotAllowed",
   "connect.tool_blocked": "stoppedNotAllowed",

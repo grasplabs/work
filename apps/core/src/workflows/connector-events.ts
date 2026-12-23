@@ -17,6 +17,7 @@ import type {
   DeliveredConnectorEvent,
 } from "@grasp-os/shared/workflows";
 
+import { hiddenAmong } from "../connections.ts";
 import { queriesPerInvocationMax } from "../db/d1.ts";
 import { classesOn } from "../tool-classes.ts";
 import { countedWork } from "./clock-batch.ts";
@@ -116,7 +117,9 @@ const listenersUpToCap = async (env: Env): Promise<EventListener[]> => {
  * listening for them (and says so in the audit log), while everyone else
  * goes on hearing their events. A wait whose run reaches it past that is
  * refused (`listened`); one whose listener is left out later times out,
- * and telling its run's owner is GRA-2474's.
+ * and telling its run's owner is GRA-2474's. None on a connection whose
+ * entry an admin hid: connect reads nothing there, so no trigger starts on
+ * it and no wait hears it until the entry is offered again.
  */
 export const listenersOf = async (env: Env): Promise<EventListener[]> => {
   const all = await listenersUpToCap(env);
@@ -127,7 +130,12 @@ export const listenersOf = async (env: Env): Promise<EventListener[]> => {
       kept: eventListenersMax,
     });
   }
-  return all.slice(0, eventListenersMax);
+  const told = all.slice(0, eventListenersMax);
+  const hidden = await hiddenAmong(
+    env,
+    told.map(({ connection }) => connection)
+  );
+  return told.filter(({ connection }) => !hidden.has(connection));
 };
 
 /**
@@ -215,8 +223,8 @@ interface Read {
 //
 // A turn can start with 299 queries already spent. Allow the last turn
 // all of triggerStartQueries, including 64 bindings, fixed work and drains.
-// With four queries for listeners and event use and 190 for routing,
-// the alarm needs at most 4 + 299 + 320 + 190 = 813.
+// With five queries for listeners and event use and 190 for routing,
+// the alarm needs at most 5 + 299 + 320 + 190 = 814.
 
 /** The minute's share of an invocation's D1 queries, for trigger starts. */
 export const startQueries = (queriesPerInvocationMax * 3) / 10;
