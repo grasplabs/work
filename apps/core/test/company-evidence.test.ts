@@ -168,6 +168,17 @@ describe("company evidence", () => {
       state: "changed",
       evidence: [],
     });
+    // "changed" is only said to who may read it, never where that is unknown.
+    await expect(
+      check(userId, evidence, {
+        ...env,
+        BRAIN_STORE: namespaceFailing(
+          env.BRAIN_STORE,
+          "readableVersions",
+          () => true
+        ),
+      })
+    ).resolves.toStrictEqual({ state: "unavailable", evidence: [] });
     await eraseSource(env, {
       source: source.source,
       readers: everyone,

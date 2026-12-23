@@ -251,17 +251,16 @@ const pinAccessOf = async (
     ) {
       return record ? "unavailable" : "withdrawn";
     }
+    // "changed" says they can read it, which only a full answer tells.
+    if (!withheld || !allowed || !live) {
+      return "unavailable";
+    }
     // The store judges a memory's quote against each new version of its
     // source, in the transaction that adds it. An edit that keeps the
     // quote keeps the memory current.
-    if (
-      pin.kind === "passage" &&
-      live &&
-      live.get(key) !== pin.source.version
-    ) {
-      return "changed";
-    }
-    return withheld && allowed && live ? memory : "unavailable";
+    return pin.kind === "passage" && live.get(key) !== pin.source.version
+      ? "changed"
+      : memory;
   };
   return { denied, about };
 };

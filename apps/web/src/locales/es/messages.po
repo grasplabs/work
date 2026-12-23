@@ -5472,6 +5472,10 @@ msgid "Brought back a dismissed opportunity"
 msgstr "Recuperó una oportunidad descartada"
 
 #: src/activity/audit-words.ts
+msgid "Brought back a teammate draft"
+msgstr "Se recuperó el borrador de un compañero"
+
+#: src/activity/audit-words.ts
 msgid "Brought back an archived chat"
 msgstr "Recuperó un chat archivado"
 
@@ -7147,6 +7151,10 @@ msgstr "Confirmado por el consejo"
 msgid "Confirmed by you"
 msgstr "Confirmado por ti"
 
+#: src/activity/audit-words.ts
+msgid "Confirmed copying a teammate draft"
+msgstr "Se confirmó la copia del borrador de un compañero"
+
 #: src/chat/chat-body.tsx
 msgid "Confirmed. Carry on."
 msgstr "Confirmado. Continúa."
@@ -7599,6 +7607,10 @@ msgstr "Copenhague"
 #: src/workflows/step-inspector.tsx
 msgid "Copied"
 msgstr "Copiado"
+
+#: src/activity/audit-words.ts
+msgid "Copied a teammate draft"
+msgstr "Se copió el borrador de un compañero"
 
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
@@ -15465,6 +15477,10 @@ msgstr "Marcar como hecho: ya te has ocupado"
 msgid "Mark selected as sent"
 msgstr "Marcar la selección como enviada"
 
+#: src/activity/audit-words.ts
+msgid "Marked a teammate draft as done"
+msgstr "Se marcó como terminado el borrador de un compañero"
+
 #: src/home/home-page.tsx
 msgid "Marked as done"
 msgstr "Marcado como hecho"
@@ -20954,6 +20970,14 @@ msgstr "Eliminó con una versión las conexiones HTTP, que Grasp ya no tiene"
 #: src/activity/audit-words.ts
 msgid "Removed the organization's logo"
 msgstr "Quitó el logotipo de la organización"
+
+#: src/activity/audit-words.ts
+msgid "Removed the text of a teammate draft"
+msgstr "Se eliminó el texto del borrador de un compañero"
+
+#: src/activity/audit-words.ts
+msgid "Removed the text of teammate drafts"
+msgstr "Se eliminó el texto de borradores de un compañero"
 
 #: src/activity/audit-words.ts
 msgid "Removed the third-party app connections, which Grasp no longer has, with a release"

@@ -110,6 +110,7 @@ interface Draft extends Record<string, SqlStorageValue> {
   task: string;
   files: string;
   audience: "member" | "former" | "outside";
+  suggest_times: number;
   author: string | null;
   participant: string | null;
   sync_version: number;
@@ -184,7 +185,7 @@ const actor = (row: Row) =>
   });
 const joined =
   "t.contact,t.contact_hash,t.subject,t.audience,t.person_id participant,m.person_id author from drafts d join threads t on d.thread_id=t.id join messages m on m.id=d.message_id";
-const fields = `select d.*,m.files,m.body task,${joined}`;
+const fields = `select d.*,m.files,m.suggest_times,m.body task,${joined}`;
 const summary = `select d.id,d.thread_id,d.message_id,d.state,d.revision,d.failure,d.body is not null written,d.sync_version,d.updated_at,d.copied_at,d.copied_by,d.copied_edited,${joined}`;
 /** A draft as a list of them has it. */
 export type Summary = Parties &
@@ -647,13 +648,6 @@ export class Teammate extends CoreObject {
       const writer = actor(row);
       trigger = writer;
       const { writeDraft } = await import("./teammate-writing.ts");
-      const suggestTimes =
-        this.#sql
-          .exec<{ suggest_times: number }>(
-            "select suggest_times from messages where thread_id=?",
-            draft.thread_id
-          )
-          .one().suggest_times === 1;
       result = await writeDraft(this.env, {
         reader,
         initiator: by,
@@ -677,7 +671,7 @@ export class Teammate extends CoreObject {
         task: draft.task,
         audience: draft.audience,
         files: stored<Reference[]>(draft.files, "array"),
-        suggestTimes,
+        suggestTimes: draft.suggest_times === 1,
         sample: false,
         check,
         bookVersion: book.version,
@@ -824,7 +818,7 @@ export class Teammate extends CoreObject {
   #removeText(draft: Pick<Draft, "id" | "audience">, why: Reason) {
     const now = Date.now();
     this.#sql.exec(
-      "update drafts set body=null,proof=null,state=case when state='writing' then 'review' else state end,job=null,lease_until=null,revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",
+      "update drafts set body=null,proof=null,failure=null,failure_code=null,state=case when state='writing' then 'review' else state end,job=null,lease_until=null,revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",
       this.#version(),
       now,
       now,
@@ -941,13 +935,12 @@ export class Teammate extends CoreObject {
     key: Key,
     row: Row,
     draft: Draft,
-    by: string | null = null
+    by: string | null = null,
+    closed = isClosed(draft)
   ): Promise<Around> {
     const writing = await import("./teammate-writing.ts");
     const proof = proofOf(draft);
-    const covered = isClosed(draft)
-      ? proof
-      : await this.#covered(proof, key, row);
+    const covered = closed ? proof : await this.#covered(proof, key, row);
     return {
       previews: writing.previews,
       proof: covered ?? proof,
@@ -1216,7 +1209,14 @@ export class Teammate extends CoreObject {
         return refuse("changed");
       }
       // Read before it is done: after that, nothing may fail and say it wasn't.
-      const around = await this.#around(key, profile, draft, by.userId);
+      // One brought back is in review again, its times checked as there.
+      const around = await this.#around(
+        key,
+        profile,
+        draft,
+        by.userId,
+        isClosed(draft) && action !== "undo"
+      );
       const now = Date.now();
       const state = {
         redraft: "writing",
@@ -1611,7 +1611,7 @@ export class Teammate extends CoreObject {
               lookup
             );
             this.#sql.exec(
-              "update drafts set state=case when state='writing' then 'review' else state end,job=null,lease_until=null,body=null,proof=null,copied_by=null,copied_at=null,copied_edited=null,reasons=?,revision=revision+1,sync_version=?,sync_due=?,updated_at=? where id=?",
+              "update drafts set state=case when state='writing' then 'review' else state end,job=null,lease_until=null,body=null,proof=null,failure=null,failure_code=null,copied_by=null,copied_at=null,copied_edited=null,reasons=?,revision=revision+1,sync_version=?,sync_due=?,updated_at=? where id=?",
               JSON.stringify([
                 "changed",
                 item.audience === "outside" ? "outside" : "internal",

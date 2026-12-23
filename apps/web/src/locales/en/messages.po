@@ -5472,6 +5472,10 @@ msgid "Brought back a dismissed opportunity"
 msgstr "Brought back a dismissed opportunity"
 
 #: src/activity/audit-words.ts
+msgid "Brought back a teammate draft"
+msgstr "Brought back a teammate draft"
+
+#: src/activity/audit-words.ts
 msgid "Brought back an archived chat"
 msgstr "Brought back an archived chat"
 
@@ -7147,6 +7151,10 @@ msgstr "Confirmed by the board"
 msgid "Confirmed by you"
 msgstr "Confirmed by you"
 
+#: src/activity/audit-words.ts
+msgid "Confirmed copying a teammate draft"
+msgstr "Confirmed copying a teammate draft"
+
 #: src/chat/chat-body.tsx
 msgid "Confirmed. Carry on."
 msgstr "Confirmed. Carry on."
@@ -7599,6 +7607,10 @@ msgstr "Copenhagen"
 #: src/workflows/step-inspector.tsx
 msgid "Copied"
 msgstr "Copied"
+
+#: src/activity/audit-words.ts
+msgid "Copied a teammate draft"
+msgstr "Copied a teammate draft"
 
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
@@ -15465,6 +15477,10 @@ msgstr "Mark done: you took care of it"
 msgid "Mark selected as sent"
 msgstr "Mark selected as sent"
 
+#: src/activity/audit-words.ts
+msgid "Marked a teammate draft as done"
+msgstr "Marked a teammate draft as done"
+
 #: src/home/home-page.tsx
 msgid "Marked as done"
 msgstr "Marked as done"
@@ -20954,6 +20970,14 @@ msgstr "Removed the HTTP connections, which Grasp no longer has, with a release"
 #: src/activity/audit-words.ts
 msgid "Removed the organization's logo"
 msgstr "Removed the organization's logo"
+
+#: src/activity/audit-words.ts
+msgid "Removed the text of a teammate draft"
+msgstr "Removed the text of a teammate draft"
+
+#: src/activity/audit-words.ts
+msgid "Removed the text of teammate drafts"
+msgstr "Removed the text of teammate drafts"
 
 #: src/activity/audit-words.ts
 msgid "Removed the third-party app connections, which Grasp no longer has, with a release"

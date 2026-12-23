@@ -27,7 +27,28 @@ export const actionWordList: readonly ActionWords[] = [
   { action: "teammate.erased", text: msg`Deleted a teammate` },
   { action: "teammate.assigned", text: msg`Assigned work to a teammate` },
   { action: "teammate.draft.written", text: msg`Prepared a teammate draft` },
+  { action: "teammate.draft.copied", text: msg`Copied a teammate draft` },
+  {
+    action: "teammate.draft.copy_confirmed",
+    text: msg`Confirmed copying a teammate draft`,
+  },
+  {
+    action: "teammate.draft.finished",
+    text: msg`Marked a teammate draft as done`,
+  },
   { action: "teammate.draft.dismissed", text: msg`Dismissed a teammate draft` },
+  {
+    action: "teammate.draft.undone",
+    text: msg`Brought back a teammate draft`,
+  },
+  {
+    action: "teammate.draft.erased",
+    text: msg`Removed the text of a teammate draft`,
+  },
+  {
+    action: "teammate.drafts.erased",
+    text: msg`Removed the text of teammate drafts`,
+  },
   {
     action: "teammate.draft.redrafted",
     text: msg`Asked for a new teammate draft`,

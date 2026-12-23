@@ -60,7 +60,7 @@ CREATE TABLE `teammates` (
 CREATE UNIQUE INDEX `teammates_create_key_unique` ON `teammates` (`create_key`);--> statement-breakpoint
 CREATE INDEX `teammates_owner_id_state_id_idx` ON `teammates` (`owner_id`,`state`,`id`);--> statement-breakpoint
 CREATE INDEX `teammates_backup_id_state_id_idx` ON `teammates` (`backup_id`,`state`,`id`);--> statement-breakpoint
-CREATE INDEX `teammates_state_name_id_idx` ON `teammates` (`state`,`name`,`id`);
+CREATE INDEX `teammates_state_name_id_idx` ON `teammates` (`state`,`name`,`id`);--> statement-breakpoint
 UPDATE org_settings SET kind='member_teammates' WHERE kind='own_agents';
 --> statement-breakpoint
 UPDATE apps SET link=NULL WHERE link='teammates';
@@ -83,13 +83,17 @@ BEGIN
     );
 END;
 --> statement-breakpoint
+-- The generation goes first: each consent's audit event names the one that
+-- follows the loss, as the teammate's own event does. So it does in teammate_ban.
 CREATE TRIGGER teammate_member_role AFTER UPDATE OF role ON members
 WHEN NEW.role='guest' AND OLD.role!='guest' AND NEW.organization_id='organization'
 BEGIN
+  UPDATE teammates SET generation=generation+1, updated_at=unixepoch()*1000
+    WHERE owner_id=NEW.user_id OR backup_id=NEW.user_id;
   UPDATE permissions SET status='revoked', revoked_at=unixepoch()*1000
     WHERE subject_type='teammate' AND status!='revoked' AND
       (requested_by=NEW.user_id OR subject_id IN (SELECT id FROM teammates WHERE owner_id=NEW.user_id));
-  UPDATE teammates SET generation=generation+1, updated_at=unixepoch()*1000,
+  UPDATE teammates SET
     backup_id=NULL, state=CASE WHEN owner_id=NEW.user_id THEN 'paused' ELSE state END,
     owner_id=CASE WHEN owner_id=NEW.user_id THEN NULL ELSE owner_id END
     WHERE owner_id=NEW.user_id OR backup_id=NEW.user_id;
@@ -107,10 +111,12 @@ BEGIN
     FROM teammate_erasures WHERE kind='person' AND lookup=NEW.id
   ON CONFLICT(teammate_id,kind,lookup) DO UPDATE SET phase='pending',
     operation_id=excluded.operation_id, next_at=excluded.next_at, attempts=0, completed_at=NULL;
+  UPDATE teammates SET generation=generation+1, updated_at=unixepoch()*1000
+    WHERE owner_id=NEW.id OR backup_id=NEW.id;
   UPDATE permissions SET status='revoked', revoked_at=unixepoch()*1000
     WHERE subject_type='teammate' AND status!='revoked' AND
       (requested_by=NEW.id OR subject_id IN (SELECT id FROM teammates WHERE owner_id=NEW.id));
-  UPDATE teammates SET generation=generation+1, updated_at=unixepoch()*1000,
+  UPDATE teammates SET
     backup_id=NULL, state=CASE WHEN owner_id=NEW.id THEN 'paused' ELSE state END,
     owner_id=CASE WHEN owner_id=NEW.id THEN NULL ELSE owner_id END
     WHERE owner_id=NEW.id OR backup_id=NEW.id;

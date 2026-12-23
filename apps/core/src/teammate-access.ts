@@ -361,6 +361,12 @@ export const createProfile = async (
     );
   let row = await existing();
   if (row === undefined) {
+    // Before the teammate's object is made: a refusal leaves nothing behind.
+    // The insert below asks again, as part of the write.
+    const { admin, canCreate } = await rightsOf(env, by.userId);
+    if (owner === by.userId ? !canCreate : !admin) {
+      return refuse("forbidden");
+    }
     const id = teammateIdSchema.parse(`tm_${crypto.randomUUID()}`);
     const edges = [
       ...(await personEdges(env, owner)),
@@ -469,6 +475,26 @@ const interruptedBy = (row: Row, profile: Profile, outsideMail: string) => {
     ? "outside"
     : null;
 };
+/**
+ * The edges of whom a change names, and of the owner it puts to work again:
+ * someone suspended since they were named never keeps the others from pausing
+ * a teammate or turning its mail off.
+ */
+const newEdges = async (
+  env: Env,
+  row: Row,
+  to: { ownerId: string | null; backupId: string | null; state: Row["state"] }
+): Promise<Edge[]> => {
+  const starts = to.state === "active" && row.state !== "active";
+  const named = [
+    to.ownerId === row.owner_id && !starts ? null : to.ownerId,
+    to.backupId === row.backup_id ? null : to.backupId,
+  ].filter((user) => user !== null);
+  const edges = await Promise.all(
+    named.map(async (user) => await personEdges(env, user))
+  );
+  return edges.flat();
+};
 export const changeProfile = async (
   env: Env,
   by: Identity,
@@ -509,10 +535,7 @@ export const changeProfile = async (
   ) {
     return { profile: profileOf(row, user), interrupt: null };
   }
-  const edges = [
-    ...(ownerId === null ? [] : await personEdges(env, ownerId)),
-    ...(backupId === null ? [] : await personEdges(env, backupId)),
-  ];
+  const edges = await newEdges(env, row, { ownerId, backupId, state });
   await checkAddresses(env, row.id, edges);
   const event = eventFor(
     actorOf(by),

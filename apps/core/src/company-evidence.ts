@@ -30,11 +30,13 @@ export const checkCompanyEvidence = async (
 ): Promise<{ state: Check; evidence: Evidence[] }> => {
   try {
     const results = await companyEvidenceAs(env, readerId, { pins });
+    // The most restrictive first: "changed" still shows what was written,
+    // so it never stands for a pin whose access couldn't be told.
     for (const state of [
       "erased",
       "withdrawn",
-      "changed",
       "unavailable",
+      "changed",
     ] as const) {
       if (results.includes(state)) {
         return { state, evidence: [] };

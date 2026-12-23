@@ -377,13 +377,10 @@ export const writeDraft = async (env: Env, work: Writing) => {
     reader,
     JSON.stringify({ customerMail: { subject, request: task } })
   );
-  // A redraft can repeat facts from the previous answer. Keep the pins it
-  // cited even if the latest recall ranks other sources higher.
+  // A redraft can repeat any fact the previous answer was given, cited or
+  // not. It rests on all of its pins, whatever the latest recall ranks.
   const { previous } = work;
-  const inputs = [
-    ...found.map((item) => item.pin),
-    ...(previous?.pins.filter((_, i) => previous.cited.includes(i + 1)) ?? []),
-  ];
+  const inputs = [...found.map((item) => item.pin), ...(previous?.pins ?? [])];
   const pins = [
     ...new Map(inputs.map((pin) => [JSON.stringify(pin), pin])).values(),
   ];

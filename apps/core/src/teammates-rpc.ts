@@ -103,10 +103,12 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
       const page = pageOf(key);
       const mine = key.view === "mine";
       const sort = mine ? sql`created_at` : sql`lower(name)`;
+      // While its owner is suspended only admins find it (`live`).
+      const found = sql`(owner_id is null or ${eligible(sql`teammates.owner_id`)} or ${eligible(by.userId, true)})`;
       const rows = await drizzle(this.#env.DB).all<
         Row & { sort: string | number }
       >(
-        sql`select *,${names},${sort} sort from teammates where state!='erased' and ${mine ? sql`(owner_id=${by.userId} or backup_id=${by.userId})` : sql`1`} and ${key.ownerId === undefined ? sql`1` : sql`owner_id=${key.ownerId}`} and instr(lower(name||' '||role||' '||coalesce(owner_name,'')),lower(${key.query ?? ""})) and (${sort},id)>(${page.at ?? (mine ? 0 : "")},${page.id}) order by sort,id limit ${page.limit + 1}`
+        sql`select *,${names},${sort} sort from teammates where state!='erased' and ${found} and ${mine ? sql`(owner_id=${by.userId} or backup_id=${by.userId})` : sql`1`} and ${key.ownerId === undefined ? sql`1` : sql`owner_id=${key.ownerId}`} and instr(lower(name||' '||role||' '||coalesce(owner_name,'')),lower(${key.query ?? ""})) and (${sort},id)>(${page.at ?? (mine ? 0 : "")},${page.id}) order by sort,id limit ${page.limit + 1}`
       );
       const result = page.finish(rows, (item) => [item.sort, item.id]);
       await rightsOf(this.#env, by.userId);

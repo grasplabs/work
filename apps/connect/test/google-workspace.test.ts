@@ -1576,6 +1576,29 @@ describe("the Google Workspace connector's Calendar tools", () => {
     expect(requests()).toMatchObject([
       { method: "GET", path: "/calendar/v3/calendars/primary/events" },
     ]);
+
+    // A failure stays its own, and what it may not ask is on the record.
+    google.failNext(503, {});
+    const down = await outcome(exports.default.call({ ...read, capability }));
+    const more = await outcome(
+      exports.default.call({ ...read, capability, typedAddresses: [invoices] })
+    );
+    const events = await audit.events();
+    expect({
+      down,
+      more,
+      recorded: events
+        .filter(({ action }) => action === "connection.call")
+        .map(({ detail }) => [detail.outcome, detail.reason]),
+    }).toStrictEqual({
+      down: "connect.server_unavailable",
+      more: "connect.invalid",
+      recorded: [
+        ["ok", undefined],
+        ["failed", "connect.server_unavailable"],
+        ["refused", "connect.invalid"],
+      ],
+    });
   });
 
   it("list a range of events in UTC, page by page", async () => {

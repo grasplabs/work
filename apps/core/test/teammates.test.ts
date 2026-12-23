@@ -17,6 +17,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { banStatements, liftStatement } from "../src/auth/bans.ts";
 import { addSource, eraseSource, sourceKeyOf } from "../src/brain/index.ts";
+import { readCompanyEvidence } from "../src/company-evidence.ts";
 import { teammateObject } from "../src/durable-objects.ts";
 import { busySpans } from "../src/home-calls.ts";
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
@@ -126,6 +127,12 @@ const disagree = async (value: string, id?: string) => {
 };
 
 const idp = mockIdp();
+/** How the last writing of a draft went. */
+const lastTry = ({ body, failure, failureCode }: Card) => [
+  body,
+  failure,
+  failureCode,
+];
 /** What a draft's reader has of it: its text, why it waits and if it can be copied. */
 const shown = ({ body: text, reviewReason, actions }: Card) => ({
   text,
@@ -280,6 +287,30 @@ describe("Teammates", () => {
     expect(fresh.items).toContainEqual(
       expect.objectContaining({ connectionId: share, status: "available" })
     );
+
+    // Its owner leaves: what goes with them names the same generation as that.
+    const renewed = await participant.calendar({
+      teammateId,
+      generation: added.generation,
+      share,
+    });
+    const lost = await auditedDuring(
+      async () => await admin.api.members.remove(owner.userId)
+    );
+    expect(
+      lost
+        .filter(({ action }) => action === "teammate.changed")
+        .map(({ detail }) => [detail.field, detail.generation])
+    ).toStrictEqual(
+      expect.arrayContaining([
+        ["calendar", renewed.generation + 1],
+        ["owner", renewed.generation + 1],
+      ])
+    );
+    await admin.api.teammates.erase({
+      teammateId,
+      generation: renewed.generation + 1,
+    });
   });
 
   it("removes a derived answer when its company passage is erased and never offers the private match", async () => {
@@ -677,14 +708,27 @@ describe("Teammates", () => {
     await setStart("2000-01-01T10:00:00Z");
     const history = await api.threads(key);
     const stale = await api.draft({ ...key, draftId });
-    expect({ receipt: history.items[0]?.copied, stale }).toMatchObject({
+    // Brought back, its times are looked at again, not as while it was settled.
+    const dismissed = await api.dismissDraft({
+      ...key,
+      draftId,
+      revision: stale.revision,
+    });
+    const undone = await api.undoDraft({
+      ...key,
+      draftId,
+      revision: dismissed.revision,
+    });
+    const old = {
+      body,
+      copied: { edited: true },
+      reviewReason: "changed",
+      actions: ["dismissDraft", "finishDraft", "redraft"],
+    };
+    expect({ receipt: history.items[0]?.copied, stale, undone }).toMatchObject({
       receipt: { edited: true },
-      stale: {
-        body,
-        copied: { edited: true },
-        reviewReason: "changed",
-        actions: ["dismissDraft", "finishDraft", "redraft"],
-      },
+      stale: old,
+      undone: old,
     });
     await setStart(card.slots[0]?.start ?? "");
     const later = await api.assign({
@@ -1409,6 +1453,12 @@ describe("Desk review", () => {
         change: crypto.randomUUID(),
       });
     await say(body, everyone);
+    await addSource(env, {
+      source: newSource(),
+      readers: everyone,
+      text: "Danburite cartons hold a dozen, however they are shipped.",
+      change: crypto.randomUUID(),
+    });
     await fakeProvider(
       answerFor(body, "en", { cited: [1] }),
       answerFor("Written again.")
@@ -1423,11 +1473,19 @@ describe("Desk review", () => {
     const draft = { teammateId, generation, draftId: receipt.draftId ?? "" };
     const current = shown(await reviewed(api, draft));
 
-    const restore = await setObjectEnv(teammateObject(env, teammateId), {
-      BRAIN_STORE: namespaceFailing(env.BRAIN_STORE, "readCurrent", () => true),
-    });
-    const unavailable = await outcome(api.draft(draft));
-    await restore();
+    const unread = async () => {
+      const restore = await setObjectEnv(teammateObject(env, teammateId), {
+        BRAIN_STORE: namespaceFailing(
+          env.BRAIN_STORE,
+          "readCurrent",
+          () => true
+        ),
+      });
+      const read = await outcome(api.draft(draft));
+      await restore();
+      return read;
+    };
+    const unavailable = await unread();
     const after = shown(await api.draft(draft));
 
     // Narrowed to a team, nobody reads it as the company's any more.
@@ -1452,6 +1510,8 @@ describe("Desk review", () => {
     });
     await say("Danburite ships in green cartons.", everyone);
     const changed = shown(await api.draft(draft));
+    // One changed, the other can't be told: the first never speaks for it.
+    const mixed = await unread();
 
     await eraseSource(env, { source, readers: everyone, reason: "deleted" });
     const gone = await api.draft(draft);
@@ -1467,6 +1527,7 @@ describe("Desk review", () => {
       uncopied,
       answers: [dismissed.body, undone.body],
       changed,
+      mixed,
       gone: shown(gone),
       again,
     }).toStrictEqual({
@@ -1477,9 +1538,68 @@ describe("Desk review", () => {
       uncopied: "teammate.conflict",
       answers: [null, null],
       changed: { text: body, reason: "changed", copies: false },
+      mixed: "teammate.unavailable",
       gone: { text: null, reason: "erased", copies: false },
       again: { text: "Written again.", reason: "missing", copies: true },
     });
+  });
+
+  it("rests a redraft on all its first draft was written from, cited or not", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const everyone = { kind: "everyone" } as const;
+    const tell = async (text: string) =>
+      await addSource(env, {
+        source: newSource(),
+        readers: everyone,
+        text,
+        change: crypto.randomUUID(),
+      });
+    await tell("Hambergite ships by rail.");
+    const { source } = await tell("Pezzottaite was bought in Antananarivo.");
+    const extra = await readCompanyEvidence(env, owner.userId, "Pezzottaite");
+    await fakeProvider(answerFor("By rail.", "en", { cited: [1] }));
+    const { draftId } = await api.assign({
+      teammateId,
+      generation,
+      ...work,
+      task: "How is Hambergite shipped?",
+      key: crypto.randomUUID(),
+    });
+    const draft = { teammateId, generation, draftId: draftId ?? "" };
+    const first = await reviewed(api, draft);
+    const object = teammateObject(env, teammateId);
+    // It was given one more, which it didn't cite and no search finds again.
+    await runInDurableObject(object, (_, { storage }) => {
+      storage.sql.exec(
+        "update drafts set proof=json_insert(proof,'$.pins[#]',json(?)) where id=?",
+        JSON.stringify(extra[0]?.pin),
+        draft.draftId
+      );
+    });
+    await fakeProvider(answerFor("By rail, again."));
+    await api.redraft({ ...draft, revision: first.revision });
+    const second = await reviewed(api, draft);
+    // Nor does one that fails leave its reason on a draft without its text.
+    await fakeProvider(
+      ...Array.from({ length: 8 }, () => ({
+        status: 401,
+        errorType: "authentication_error",
+      }))
+    );
+    await api.redraft({ ...draft, revision: second.revision });
+    const failed = await reviewed(api, draft);
+    await eraseSource(env, { source, readers: everyone, reason: "deleted" });
+    const gone = await api.draft(draft);
+    expect([second, failed, gone].map(lastTry)).toStrictEqual([
+      ["By rail, again.", null, null],
+      ["By rail, again.", "writing", "model.provider_key_failed"],
+      [null, null, null],
+    ]);
   });
 
   it.each(["leaves", "is erased"] as const)(
@@ -2684,20 +2804,52 @@ describe("Desk recovery", () => {
       assign: await outcome(
         incoming.assign({ ...key, ...work, key: crypto.randomUUID() })
       ),
+      listed: await Promise.all(
+        [incoming, backup.api.teammates].map(async (api) => {
+          const { items } = await api.list({
+            view: "directory",
+            ownerId: owner.userId,
+          });
+          return items.length;
+        })
+      ),
     };
     await db.batch([
       liftStatement(db, "directory", whom, new Date()).statement,
     ]);
     const after = await outcome(backup.api.teammates.threads(key));
+    // Its backup's suspension keeps its owner from nothing.
+    await db.batch([
+      ...banStatements(
+        db,
+        "directory",
+        sql`select ${backup.userId}`,
+        new Date()
+      ).statements,
+    ]);
+    const { name, role, hue, shape } = setup;
+    const profile = { name, role, hue, shape, outsideMail: "off" } as const;
+    const { update } = owner.api.teammates;
+    await update({ ...key, state: "paused" });
+    await update({ teammateId, generation: 3, profile });
+    await update({ teammateId, generation: 4, state: "active" });
+    const { management } = await incoming.get({ teammateId });
     await admin.api.members.remove(owner.userId);
     const kept = [owner.userId, "active", backup.userId];
-    expect({ during, after, removed: await roles() }).toStrictEqual({
+    expect({
+      during,
+      after,
+      outsideMail: management?.outsideMail,
+      removed: await roles(),
+    }).toStrictEqual({
       during: {
         roles: kept,
         backup: "teammate.not_found",
         assign: "teammate.not_found",
+        listed: [1, 0],
       },
       after: "ok",
+      outsideMail: "off",
       removed: [null, "paused", null],
     });
   });
@@ -2710,13 +2862,22 @@ describe("Desk recovery", () => {
       key: crypto.randomUUID(),
     });
     const unknown = teammateIdSchema.parse(`tm_${crypto.randomUUID()}`);
+    const other = await signedInApi(idp, "user");
     const answers = await Promise.all([
       outcome(api.teammates.threads({ teammateId, generation: 1 })),
       outcome(api.teammates.threads({ teammateId: unknown, generation: 1 })),
+      // Nor for one that a member may not make for someone else.
+      outcome(
+        api.teammates.create({
+          ...setup,
+          ownerId: other.userId,
+          key: crypto.randomUUID(),
+        })
+      ),
     ]);
     const after = await listDurableObjectIds(env.TEAMMATES);
     expect([answers, after.length]).toStrictEqual([
-      ["ok", "teammate.not_found"],
+      ["ok", "teammate.not_found", "teammate.forbidden"],
       before.length + 1,
     ]);
   });

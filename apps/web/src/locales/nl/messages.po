@@ -5472,6 +5472,10 @@ msgid "Brought back a dismissed opportunity"
 msgstr "Een afgewezen kans teruggehaald"
 
 #: src/activity/audit-words.ts
+msgid "Brought back a teammate draft"
+msgstr "Concept van een teamgenoot teruggehaald"
+
+#: src/activity/audit-words.ts
 msgid "Brought back an archived chat"
 msgstr "Een gearchiveerde chat teruggehaald"
 
@@ -7147,6 +7151,10 @@ msgstr "Bevestigd door de directie"
 msgid "Confirmed by you"
 msgstr "Door jou bevestigd"
 
+#: src/activity/audit-words.ts
+msgid "Confirmed copying a teammate draft"
+msgstr "Kopiëren van een concept van een teamgenoot bevestigd"
+
 #: src/chat/chat-body.tsx
 msgid "Confirmed. Carry on."
 msgstr "Bevestigd. Ga verder."
@@ -7599,6 +7607,10 @@ msgstr "Kopenhagen"
 #: src/workflows/step-inspector.tsx
 msgid "Copied"
 msgstr "Gekopieerd"
+
+#: src/activity/audit-words.ts
+msgid "Copied a teammate draft"
+msgstr "Concept van een teamgenoot gekopieerd"
 
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
@@ -15465,6 +15477,10 @@ msgstr "Afvinken: je hebt het geregeld"
 msgid "Mark selected as sent"
 msgstr "Markeer selectie als verstuurd"
 
+#: src/activity/audit-words.ts
+msgid "Marked a teammate draft as done"
+msgstr "Concept van een teamgenoot als klaar gemarkeerd"
+
 #: src/home/home-page.tsx
 msgid "Marked as done"
 msgstr "Gemarkeerd als afgehandeld"
@@ -20954,6 +20970,14 @@ msgstr "De HTTP-verbindingen, die Grasp niet meer heeft, met een release verwijd
 #: src/activity/audit-words.ts
 msgid "Removed the organization's logo"
 msgstr "Heeft het logo van de organisatie verwijderd"
+
+#: src/activity/audit-words.ts
+msgid "Removed the text of a teammate draft"
+msgstr "Tekst van een concept van een teamgenoot verwijderd"
+
+#: src/activity/audit-words.ts
+msgid "Removed the text of teammate drafts"
+msgstr "Tekst van concepten van een teamgenoot verwijderd"
 
 #: src/activity/audit-words.ts
 msgid "Removed the third-party app connections, which Grasp no longer has, with a release"
