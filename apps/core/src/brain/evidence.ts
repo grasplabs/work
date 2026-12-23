@@ -356,7 +356,7 @@ const settledAccessOf = async (
     if (failure && erased(pin)) {
       return "erased";
     }
-    return failure === "withdrawn" && !ledger ? "unavailable" : failure;
+    return failure && !ledger ? "unavailable" : failure;
   };
 };
 

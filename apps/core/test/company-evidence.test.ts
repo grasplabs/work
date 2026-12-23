@@ -384,6 +384,14 @@ describe("company evidence", () => {
       state: "changed",
       evidence: [],
     });
+    // "changed" leaves a draft readable, so it is never said while the
+    // ledger can't tell whether the memory was erased.
+    await expect(
+      check(userId, fact, {
+        ...env,
+        BRAIN_STORE: namespaceFailing(env.BRAIN_STORE, "erasedOf", () => true),
+      })
+    ).resolves.toStrictEqual({ state: "unavailable", evidence: [] });
   });
 
   it("only withdraws what was narrowed to a team, and calls it erased once it is", async () => {
