@@ -22,6 +22,7 @@ import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import {
   checkCompanyEvidence,
   readCompanyEvidence,
+  verifyCompanyEvidence,
 } from "../src/company-evidence.ts";
 import type { Evidence } from "../src/company-evidence.ts";
 import { namespaceFailing, storeCallHeld } from "./brain-erasures-failing.ts";
@@ -49,12 +50,24 @@ const add = async (
 const read = async (id: string, question: string) =>
   await readCompanyEvidence(env, id, question);
 
-const check = async (id: string, evidence: Evidence[], host = env) =>
-  await checkCompanyEvidence(
-    host,
-    id,
-    evidence.map(({ pin }) => pin)
-  );
+const pinsOf = (evidence: Evidence[]) => evidence.map(({ pin }) => pin);
+
+/** `host`, but no source's text can be read. */
+const withoutFiles = (host = env): Env => ({
+  ...host,
+  BRAIN_STORE: namespaceFailing(host.BRAIN_STORE, "readCurrent", () => true),
+});
+
+/** The state told without the text, asked where reading any would fail. */
+const verified = async (id: string, evidence: Evidence[], host = env) =>
+  await verifyCompanyEvidence(withoutFiles(host), id, pinsOf(evidence));
+
+/** What the whole check says, which the one that reads no text must agree with. */
+const check = async (id: string, evidence: Evidence[], host = env) => {
+  const checked = await checkCompanyEvidence(host, id, pinsOf(evidence));
+  await expect(verified(id, evidence, host)).resolves.toBe(checked.state);
+  return checked;
+};
 
 const stateOf = async (id: string, evidence: Evidence[]) => {
   const { state } = await check(id, evidence);
@@ -154,15 +167,10 @@ describe("company evidence", () => {
     const source = await add("Tanzanite costs €20.");
     const evidence = await read(userId, "Tanzanite");
     await expect(
-      check(userId, evidence, {
-        ...env,
-        BRAIN_STORE: namespaceFailing(
-          env.BRAIN_STORE,
-          "readCurrent",
-          () => true
-        ),
-      })
+      checkCompanyEvidence(withoutFiles(), userId, pinsOf(evidence))
     ).resolves.toStrictEqual({ state: "unavailable", evidence: [] });
+    // Whoever needs no text isn't held up by it.
+    await expect(verified(userId, evidence)).resolves.toBe("current");
     await add("Tanzanite costs €25.", everyone, source.source);
     await expect(check(userId, evidence)).resolves.toStrictEqual({
       state: "changed",
@@ -487,16 +495,24 @@ describe("company evidence", () => {
     const gone = await read(userId, "Sinhalite");
     expect([kept.length, gone.length]).toStrictEqual([1, 1]);
     await eraseSource(env, { source, readers: everyone, reason: "deleted" });
-    const failing = {
-      ...env,
-      BRAIN_STORE: namespaceFailing(env.BRAIN_STORE, "readCurrent", () => true),
-    };
-    await expect(check(userId, kept, failing)).resolves.toMatchObject({
-      state: "unavailable",
-    });
     await expect(
-      check(userId, [...kept, ...gone], failing)
+      checkCompanyEvidence(withoutFiles(), userId, pinsOf(kept))
+    ).resolves.toMatchObject({ state: "unavailable" });
+    await expect(
+      checkCompanyEvidence(withoutFiles(), userId, pinsOf([...kept, ...gone]))
     ).resolves.toStrictEqual({ state: "erased", evidence: [] });
+    await expect(check(userId, [...kept, ...gone])).resolves.toStrictEqual({
+      state: "erased",
+      evidence: [],
+    });
+    // Not being told whether the rest was erased says so of all of it.
+    await add("Vauxite costs €99.", everyone, kept[0]?.pin.source?.source);
+    await expect(
+      check(userId, [...kept, ...gone], {
+        ...env,
+        BRAIN_STORE: namespaceFailing(env.BRAIN_STORE, "erasedOf", () => true),
+      })
+    ).resolves.toStrictEqual({ state: "unavailable", evidence: [] });
   });
 
   it("only withdraws evidence from a member who left, though its source is erased", async () => {

@@ -139,7 +139,8 @@ export const publicOf = (row: Row): Public => ({
   ownerId: row.owner_id,
   state: row.state,
 });
-export const names = sql`(select name from users where id=teammates.owner_id) owner_name,(select name from users where id=teammates.backup_id) backup_name,exists(select 1 from permissions p where p.subject_type='teammate' and p.subject_id=teammates.id and p.requested_by=teammates.owner_id and p.status='active') calendar`;
+export const ownerName = sql`(select name from users where id=teammates.owner_id) owner_name`;
+export const names = sql`${ownerName},(select name from users where id=teammates.backup_id) backup_name,exists(select 1 from permissions p where p.subject_type='teammate' and p.subject_id=teammates.id and p.requested_by=teammates.owner_id and p.status='active') calendar`;
 /**
  * The teammate `key` names, for `user` with the right `need` to it.
  * `active`: only one that works now, refused while it is paused; with
@@ -336,7 +337,15 @@ export const standing = async (
   user: string,
   drafts: (Parties & { id: string; teammateId: string })[],
   people: (string | null)[]
-) => {
+): Promise<{
+  hidden: ReadonlySet<string>;
+  reviews: ReadonlySet<string>;
+  people: People;
+}> => {
+  // Nothing to show asks nothing: how Home finds most people's list.
+  if (drafts.length === 0) {
+    return { hidden: new Set(), reviews: new Set(), people: new Map() };
+  }
   const edges = JSON.stringify(
     drafts.flatMap((draft) =>
       edgesOf(draft).map(({ kind, lookup }) => [
@@ -356,7 +365,7 @@ export const standing = async (
     id: string;
     name: string;
   }>(
-    sql`select 'draft' what,value->>0 id,'' name from json_each(${edges}) where exists(select 1 from teammate_erasures where teammate_id=value->>1 and kind=value->>2 and lookup=value->>3 and phase!='touched') or exists(select 1 from person_erasures where case value->>2 when 'person' then user_id else email_hash end=value->>3)
+    sql`select 'draft' what,value->>0 id,'' name from json_each(${edges}) where exists(select 1 from teammate_erasures where teammate_id=value->>1 and kind=value->>2 and lookup=value->>3 and phase!='touched') or (value->>2='person' and exists(select 1 from person_erasures where user_id=value->>3)) or (value->>2='address' and exists(select 1 from person_erasures where email_hash=value->>3))
     union all select 'teammate',id,'' from teammates where id in (select value from json_each(${desks})) and state='active' and (owner_id=${user} or backup_id=${user}) and ${eligible(user)} and ${eligible(sql`teammates.owner_id`)}
     union all select 'person',id,name from users where id in (select value from json_each(${asked})) and ${eligible(sql`users.id`)}`
   );

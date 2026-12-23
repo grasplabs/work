@@ -15,6 +15,13 @@
       "when": 1798015719764,
       "tag": "0001_draft_mail",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798041057510,
+      "tag": "0002_smooth_moira_mactaggert",
+      "breakpoints": true
     }
   ]
 }

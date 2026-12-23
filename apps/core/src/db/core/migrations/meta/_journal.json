@@ -2598,6 +2598,13 @@
       "when": 1798037073490,
       "tag": "0370_teammate_blueprints",
       "breakpoints": true
+    },
+    {
+      "idx": 371,
+      "version": "6",
+      "when": 1798041020050,
+      "tag": "0371_milky_puma",
+      "breakpoints": true
     }
   ]
 }

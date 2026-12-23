@@ -127,7 +127,12 @@ export const users = sqliteTable(
   },
   // The removed people, newest first (person-erasure.ts), and those whose
   // disconnect the clock retries (members.ts), without reading everyone.
-  (table) => [index("users_ban_idx").on(table.banReason, table.bannedAt)]
+  (table) => [
+    index("users_ban_idx").on(table.banReason, table.bannedAt),
+    // Who has an address, whatever its case: asked of every teammate's
+    // reply and each contact erased (teammate-input.ts, teammate-access.ts).
+    index("users_lower_email_idx").on(sql`lower(email)`),
+  ]
 );
 
 /** A signed-in browser. The cookie holds the token; revoking deletes the row. */
