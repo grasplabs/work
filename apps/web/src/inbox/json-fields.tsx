@@ -26,7 +26,9 @@ const styles = stylex.create({
   wide: { gridColumn: "1 / -1" },
   value: {
     minWidth: 0,
-    margin: 0,
+    marginBlockStart: space["1"],
+    marginBlockEnd: 0,
+    marginInline: 0,
     fontVariantNumeric: "tabular-nums",
     whiteSpace: "pre-wrap",
   },
@@ -41,7 +43,7 @@ const styles = stylex.create({
   },
 });
 
-/** The longest text that still stands beside another field. */
+/** The longest text, of one line, that still stands beside another field. */
 const shortText = 36;
 
 const camelBreak = /(?<before>[a-z0-9])(?<after>[A-Z])/gu;
@@ -77,12 +79,12 @@ const fieldsOf = (value: Fields): [string, Json][] =>
 /** Whether a value is a fact read at a glance, which shares its line with another. */
 const isShort = (value: Json): boolean =>
   typeof value === "string"
-    ? value.length <= shortText
+    ? value.length <= shortText && !value.includes("\n")
     : value === null ||
       typeof value !== "object" ||
       Object.keys(value).length === 0;
 
-/** A value as text: yes or no, a number, words, what is nested on one line. */
+/** A value as text: yes or no, a number, words, what is nested on one line, a dash where there is nothing. */
 const useValueText = () => {
   const { t } = useLingui();
   const text = (value: Json): string => {
@@ -90,7 +92,7 @@ const useValueText = () => {
       return "–";
     }
     if (typeof value === "string") {
-      return value;
+      return value.trim() === "" ? "–" : value;
     }
     if (typeof value === "number") {
       return String(value);
@@ -99,16 +101,19 @@ const useValueText = () => {
       return value ? t`Yes` : t`No`;
     }
     if (isObject(value)) {
-      return fieldsOf(value)
-        .map(([key, each]) => `${fieldLabel(key)}: ${text(each)}`)
-        .join("; ");
+      const fields = fieldsOf(value);
+      return fields.length === 0
+        ? "–"
+        : fields
+            .map(([key, each]) => `${fieldLabel(key)}: ${text(each)}`)
+            .join("; ");
     }
-    return formatList(value.map(text));
+    return value.length === 0 ? "–" : formatList(value.map(text));
   };
   return text;
 };
 
-/** A value as it is read: a list as bullets, anything else as text, a dash where there is none. */
+/** A value as it is read: a list as bullets, anything else as text. */
 const Value = ({ value }: { value: Json }) => {
   const text = useValueText();
   return (
@@ -120,7 +125,7 @@ const Value = ({ value }: { value: Json }) => {
           ))}
         </ul>
       ) : (
-        text(value) || "–"
+        text(value)
       )}
     </Text>
   );
