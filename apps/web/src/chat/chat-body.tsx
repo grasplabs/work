@@ -454,23 +454,22 @@ const useThreadPlan = (chat: GlobalChat): { appPlan?: ThreadAppPlan } => {
       };
 };
 
-const TurnFailure = ({
-  chat,
-  stopped,
-  retry,
-}: {
-  chat: GlobalChat;
-  stopped: string | null;
-  retry: (() => void) | undefined;
-}) => {
-  const { failure } = chat;
-  return failure === undefined && stopped === null ? null : (
+/**
+ * Why the turn failed or stopped, for the end of the thread; null when
+ * neither, as the thread gives any element a row, even one that draws nothing.
+ */
+const turnFailureOf = (
+  { failure, view }: GlobalChat,
+  stopped: string | null,
+  retry: (() => void) | undefined
+): ReactNode =>
+  failure === undefined && stopped === null ? null : (
     <div {...stylex.props(styles.stack)}>
       <FailureLine>{failure}</FailureLine>
       <FailureLine>{stopped ?? undefined}</FailureLine>
       {/* A question stopped before the first answer can be asked again
           here when it cannot be continued. */}
-      {stopped !== null && asksAgain(chat.view) && retry !== undefined ? (
+      {stopped !== null && asksAgain(view) && retry !== undefined ? (
         <div>
           <Button
             // It goes as the question runs again: the box takes the focus.
@@ -485,7 +484,6 @@ const TurnFailure = ({
       ) : null}
     </div>
   );
-};
 
 /**
  * What the person asked here that core has no copy of yet, drawn at once:
@@ -686,7 +684,7 @@ export const ChatConversation = ({
         greeting={greeting}
         tools={view.tools}
       >
-        <TurnFailure chat={chat} stopped={stopped} retry={retry} />
+        {turnFailureOf(chat, stopped, retry)}
       </ChatThread>
     </Suspense>
   );

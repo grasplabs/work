@@ -546,6 +546,36 @@ describe("what Grasp's chat is about", () => {
     });
   });
 
+  it("ends the thread at its last message while nothing went wrong", async () => {
+    const first = firstOf(own);
+    await opened(`/chats/${own}`, {
+      following: async () =>
+        await Promise.resolve({
+          ...first,
+          messages: [
+            ...first.messages,
+            {
+              id: 2,
+              role: "assistant",
+              text: "Hello, how can I help?",
+              code: [],
+              tools: [],
+              end: "done",
+              at: "2026-11-01T08:00:01.000Z",
+            },
+          ],
+        }),
+    });
+    const rows = document.querySelectorAll(
+      '[data-slot="message-scroller-item"]'
+    );
+
+    expect([...rows].map((row) => row.textContent !== "")).toStrictEqual([
+      true,
+      true,
+    ]);
+  });
+
   it("says what the person has open with each question of their own chat, until they take its label away: then none does, until they open another App", async () => {
     const { sent, go } = await opened("/reading/invoices");
     const open = labels();
