@@ -16,6 +16,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { ChatBar } from "../chat/chat-bar.tsx";
 import { FloatingSidebarTrigger } from "./app-frame.tsx";
 import {
   HeaderPresenceProvider,
@@ -223,6 +224,23 @@ describe("FloatingSidebarTrigger, HeaderPresenceProvider, and PageCrumbs", () =>
       opened: "true",
       closed: { count: 1, bar: true },
     });
+  });
+
+  it("stands the sidebar toggle on a chat's own bar, in reach only while the sidebar is away", async () => {
+    const bar = <ChatBar menu={undefined}>Late invoices</ChatBar>;
+    await renderRoute(bar, { sidebarOpen: false });
+    const folded = reachedTriggers();
+
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    await renderRoute(bar, { sidebarOpen: true });
+
+    expect(
+      folded.map((each) => each.closest("header")?.textContent)
+    ).toStrictEqual(["Late invoices"]);
+    expect(reachedTriggers()).toHaveLength(0);
   });
 
   it("hands the sidebar toggle to the page when folded or over a phone chat", async () => {

@@ -14,6 +14,15 @@
 @import "@grasp-os/ui/styles/themes.css";
 @import "@grasp-os/ui/styles/fonts.css";
 
+/* On a phone every page's bar is as high as a chat's, whose parts stand on
+ * pills (chat/chat-bar.tsx): the sidebar's button is on the same spot
+ * everywhere, so nothing moves as a chat opens. */
+@media (width < 40rem) {
+  :root {
+    --damsko-app-shell-bar: 3.5rem;
+  }
+}
+
 /* A gesture starting on chat controls can reach the window even when
  * the log has no more rows. Only the chat owns the page's scroll. */
 :root:has([data-slot="chat-page"], [data-slot="chat-panel"][data-open]),
