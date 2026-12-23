@@ -104,7 +104,7 @@ const slow = { timeout: 60_000 };
 
 /**
  * A chat of `person`'s whose code read `marker` from a source of a team of
- * theirs alone, and showed it: `erase` erases that source for good, as its
+ * theirs alone, and showed it, answered with `said`: `erase` erases that source for good, as its
  * producer's deletion does; `withdraw` takes the person's access to it.
  */
 const chatThatRead = async (
@@ -113,6 +113,7 @@ const chatThatRead = async (
 ) => {
   const topic = word();
   const marker = word();
+  const said = `It says ${word()}.`;
   const source: SourceRef = { producer: "upload", id: crypto.randomUUID() };
   const readers: SourceReaders = {
     kind: "team",
@@ -130,7 +131,7 @@ const chatThatRead = async (
     codeStep(
       `return (await tools.brainRecall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" | ");`
     ),
-    says("Noted."),
+    says(said),
     ...after
   );
   // A question of no word runs no recall before it: only the code reads.
@@ -141,6 +142,7 @@ const chatThatRead = async (
     chatId,
     tab,
     marker,
+    said,
     provider,
     erase: async () => {
       await eraseSource(env, { source, readers, reason: "deleted" });
@@ -156,6 +158,10 @@ const chatThatRead = async (
     },
   };
 };
+
+/** How many questions' reactions the model's last request told, the whole chat's. */
+const toldReactions = ({ requests }: FakeProvider): number =>
+  sentText(requests.slice(-1)).split("<reactions>").length - 1;
 
 /** Whether what `tab` shows holds `text` anywhere. */
 const shows = (tab: Tab, text: string): boolean =>
@@ -245,11 +251,14 @@ describe("live connections beside historical evidence", slow, () => {
 describe("what a chat read, once erased or no longer readable", slow, () => {
   it("is sent to no tab and no model after, the tab open meanwhile included once the chat is opened again", async () => {
     const ann = await member(idp);
-    const chat = await chatThatRead(ann, says("Ok."));
+    const chat = await chatThatRead(ann, says("Ok."), says("Sure."));
     const before = {
       shown: shows(chat.tab, chat.marker),
       sent: sentText(chat.provider.requests).includes(chat.marker),
     };
+    // A reaction to the answer made from it tells the model none of it.
+    const rated = chat.tab.lastAnswer();
+    await ann.api.chats.rate(chat.chatId, rated, { value: "👍" });
 
     await chat.erase();
     const taken = chat.tab.taken();
@@ -266,6 +275,10 @@ describe("what a chat read, once erased or no longer readable", slow, () => {
     await ask(ann.api.chats, chat.chatId, "And what else?");
     await answered(opened, "And what else?");
     await answered(chat.tab, "And what else?");
+    await ann.api.chats.rate(chat.chatId, rated, { value: "👎" });
+    await ask(ann.api.chats, chat.chatId, "And now?");
+    await answered(opened, "And now?");
+    await answered(chat.tab, "And now?");
     await vi.waitFor(
       async () => {
         await expect(listedOf(ann)).resolves.toStrictEqual([
@@ -284,33 +297,50 @@ describe("what a chat read, once erased or no longer readable", slow, () => {
         chat.tab.received(taken).includes(chat.marker),
         opened.received().includes(chat.marker),
       ],
-      sentSince: sent().includes(chat.marker),
+      sentSince: [chat.marker, chat.said].some((words) =>
+        sent().includes(words)
+      ),
+      reactions: toldReactions(chat.provider),
     }).toStrictEqual({
       before: { shown: true, sent: true },
       opened: withheldResult,
       open: withheldResult,
       receivedSince: [false, false],
       sentSince: false,
+      reactions: 2,
     });
   });
 
   it("is shown on to its person once their access to it is withdrawn, as they read it while they could, but sent to no model again", async () => {
     const ann = await member(idp);
-    const chat = await chatThatRead(ann, says("Ok."));
+    const chat = await chatThatRead(ann, says("Ok."), says("Sure."));
     const before = sentText(chat.provider.requests).includes(chat.marker);
+    const rated = chat.tab.lastAnswer();
+    await ann.api.chats.rate(chat.chatId, rated, { value: "👍" });
 
     await chat.withdraw();
     const sent = sentFromNow(chat.provider);
     await ask(ann.api.chats, chat.chatId, "And what else?");
     await answered(chat.tab, "And what else?");
+    await ann.api.chats.rate(chat.chatId, rated, { value: "👎" });
+    await ask(ann.api.chats, chat.chatId, "And now?");
+    await answered(chat.tab, "And now?");
     const opened = await openTabElsewhere(ann, chat.chatId);
     await settled(opened);
 
     expect({
       before,
       shown: [shows(chat.tab, chat.marker), shows(opened, chat.marker)],
-      sentSince: sent().includes(chat.marker),
-    }).toStrictEqual({ before: true, shown: [true, true], sentSince: false });
+      sentSince: [chat.marker, chat.said].some((words) =>
+        sent().includes(words)
+      ),
+      reactions: toldReactions(chat.provider),
+    }).toStrictEqual({
+      before: true,
+      shown: [true, true],
+      sentSince: false,
+      reactions: 2,
+    });
   });
 
   it("is taken from a tab that was slow to take its updates when it landed, the tab ending as one opened after", async () => {
@@ -358,7 +388,7 @@ describe("what a chat read, once erased or no longer readable", slow, () => {
       opened: [
         { role: "user", text: "?" },
         { role: "result", text: withheldResult },
-        { role: "assistant", text: "Noted." },
+        { role: "assistant", text: chat.said },
         { role: "user", text: "…" },
         { role: "assistant", text: "A second answer." },
       ],

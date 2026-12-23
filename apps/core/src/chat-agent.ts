@@ -395,9 +395,10 @@ const partRunOf = (
 /**
  * A question as the model reads it: the person's words, what it is about
  * (`aboutNotes`: its subject and mentions), the note of the files it
- * carries, each picture's line, and what the recall before it found,
- * each a part. Kept with the question, so a summary of the chat keeps
- * what each question was about too. A picture itself is never kept here:
+ * carries, each picture's line, the reactions it tells of
+ * (chat-reactions.ts), and what the recall before it found, each a part.
+ * Kept with the question, so a summary of the chat keeps what each
+ * question was about too. A picture itself is never kept here:
  * each request shows it after its line (`withPictures`).
  */
 export const questionContent = (
@@ -405,7 +406,8 @@ export const questionContent = (
   files: readonly { id: string; type: string }[],
   recall?: { runId: string; text: string },
   about: QuestionAbout = {},
-  connected?: string
+  connected?: string,
+  reactions?: string
 ): UserMessage["content"] => [
   { type: "text", text },
   ...aboutNotes(about).map((note) => ({ type: "text" as const, text: note })),
@@ -418,6 +420,9 @@ export const questionContent = (
   ...(connected === undefined
     ? []
     : [{ type: "text" as const, text: connected }]),
+  ...(reactions === undefined
+    ? []
+    : [{ type: "text" as const, text: reactions }]),
   ...(recall === undefined
     ? []
     : [runPart("recall", recall.runId, recall.text)]),

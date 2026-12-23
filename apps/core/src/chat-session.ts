@@ -1229,7 +1229,8 @@ export class ChatSession extends ConversationObject {
   /**
    * Keeps how `personId` reacted to answer `messageId` of their own chat
    * (`null`: not), audited as `by`'s: anything but an answer of the chat
-   * is refused.
+   * is refused. No turn starts for it: the model is told with their next
+   * question (chat-reactions.ts).
    */
   async rate(
     personId: string,

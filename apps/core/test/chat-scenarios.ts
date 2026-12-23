@@ -216,6 +216,16 @@ export const openTab = async (chats: Chats, chatId: string) => {
     /** The messages the tab shows, by who said them and their words. */
     shown: (): Shown[] =>
       view.messages.filter((message) => !ofRecall(message)).map(shownOf),
+    /** The ID of the last answer the tab shows, as its page rates it by. */
+    lastAnswer: (): number => {
+      const answer = view.messages.findLast(
+        (message) => message.role === "assistant" && !ofRecall(message)
+      );
+      if (answer === undefined) {
+        throw new Error("The tab shows no answer");
+      }
+      return answer.id;
+    },
     /** What the tab shows being written now; null for nothing. */
     writing: (): string | null => view.partial?.text ?? null,
     /** Whether the tab shows the agent at work, and why it stopped short. */
