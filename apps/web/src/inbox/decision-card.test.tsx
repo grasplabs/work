@@ -101,7 +101,10 @@ const settle = async (): Promise<void> => {
  * decision its page's loader gives, `asked` at first, as the decision's
  * own page does; `give` loads the page again on another.
  */
-const shown = async (api: Readonly<Record<string, unknown>>) => {
+const shown = async (
+  api: Readonly<Record<string, unknown>>,
+  showSource?: boolean
+) => {
   const core = {
     withSession: async <T,>(
       action: (session: { decisions: typeof api }) => Promise<T>
@@ -113,7 +116,9 @@ const shown = async (api: Readonly<Record<string, unknown>>) => {
     getParentRoute: () => rootRoute,
     path: "/",
     loader: () => given,
-    component: () => <DecisionCard decision={page.useLoaderData()} />,
+    component: () => (
+      <DecisionCard decision={page.useLoaderData()} showSource={showSource} />
+    ),
   });
   const router = createRouter({
     routeTree: rootRoute.addChildren([page]),
@@ -224,6 +229,21 @@ describe("a decision's card, its ask withheld while it is open", () => {
     root = undefined;
     document.body.replaceChildren();
     vi.useRealTimers();
+  });
+
+  it("names the workflow it comes from, unless the place around it already does", async () => {
+    await shown({});
+    const alone = document.body.textContent.includes("invoices");
+    act(() => {
+      root?.unmount();
+    });
+    await shown({}, false);
+
+    expect({
+      alone,
+      named: document.body.textContent.includes("invoices"),
+      about: seen().about,
+    }).toStrictEqual({ alone: true, named: false, about: true });
   });
 
   it("shows the decision as core serves it now once an approval is refused: the prompt gone, the note, Decline alone", async () => {

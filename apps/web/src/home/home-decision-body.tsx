@@ -156,6 +156,8 @@ export const HomeDecisionBody = ({
         renderFoot={(answers) => <CardFoot act={act}>{answers}</CardFoot>}
         held={act.busy}
         level={3}
+        // The card's own title names the workflow already.
+        showSource={false}
         onAnswered={(said) => {
           act.settled(said, "answered");
         }}
