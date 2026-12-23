@@ -454,29 +454,33 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
    * Makes chat `chatId`, which `start` names, unless that start made it
    * already: its builder role, and whether its person may chat with the
    * teammate it is with, checked only for a new one, before it is made, so
-   * a refused start leaves no chat behind.
+   * a refused start leaves no chat behind. That teammate, where it was
+   * checked here, so the question that starts the chat needn't again.
    */
   async #start(
     person: Identity,
     chatId: ChatId,
     start: ChatStart
-  ): Promise<void> {
+  ): Promise<ChatAbout | undefined> {
     if (start.make?.kind === "agent") {
       throw agentErrors.create("agent.invalid_request");
     }
     const chats = this.#chatsOf(person.userId);
-    if (!(await chats.chatStartedWith(chatId, person.userId, start.key))) {
-      if (start.make !== undefined) {
-        requireBuilder(person);
-      }
-      if (start.about !== undefined) {
-        await this.#aboutOf(person, start.about);
-      }
-      await chats.startChat(chatId, person.userId, {
-        ...start,
-        by: actorOf(person),
-      });
+    if (await chats.chatStartedWith(chatId, person.userId, start.key)) {
+      return undefined;
     }
+    if (start.make !== undefined) {
+      requireBuilder(person);
+    }
+    const about =
+      start.about === undefined
+        ? undefined
+        : await this.#aboutOf(person, start.about);
+    await chats.startChat(chatId, person.userId, {
+      ...start,
+      by: actorOf(person),
+    });
+    return about;
   }
 
   async offered(scope?: "organization"): Promise<OfferedModels> {
@@ -818,11 +822,13 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
           const id =
             start === undefined ? await this.#idOf(chatId) : chatIdOf(chatId);
           const chats = this.#chatsOf(person.userId);
+          let checked: ChatAbout | undefined;
           if (start !== undefined) {
-            await this.#start(person, id, {
+            const found = await this.#start(person, id, {
               ...start,
               ...(named?.kind === "teammate" ? { about: named } : {}),
             });
+            checked = named?.kind === "teammate" ? found : undefined;
             // Made: its page may follow it now, while its question is set up.
             made();
           }
@@ -836,7 +842,8 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
             return;
           }
           const [about, mentions] = await Promise.all([
-            named === undefined ? undefined : this.#aboutOf(person, named),
+            checked ??
+              (named === undefined ? undefined : this.#aboutOf(person, named)),
             picked === undefined || picked.length === 0
               ? undefined
               : mentionsOf(this.#env, person, id, picked),

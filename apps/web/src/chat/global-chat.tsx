@@ -185,7 +185,8 @@ const useChatWords = (): ChatWords => {
 /**
  * What a question asked now says the person has open, in their own chat
  * (`slot`) beside a page about something: that, until they say not to
- * (`tells`); nothing the chat is about already (`binding`), nor in a
+ * (`tells`); nothing the chat is about already (`binding`), nor in a chat
+ * with a teammate, who only answers and works on nothing here, nor in a
  * subject's own slot, whose questions say it themselves.
  */
 const viewingOf = (
@@ -194,7 +195,12 @@ const viewingOf = (
   tells: boolean,
   { binding }: ChatView
 ): ChatSubject | undefined => {
-  if (slot !== "chat" || page === undefined || !tells) {
+  if (
+    slot !== "chat" ||
+    page === undefined ||
+    !tells ||
+    binding?.about?.kind === "teammate"
+  ) {
     return undefined;
   }
   const about = workedOn(binding?.about);

@@ -51,7 +51,8 @@ import { setup } from "./teammate-review.ts";
 // erased or paused, or whose owner is suspended, goes on answering, or the
 // assistant answers in its place; a name or a playbook closes its note and passes for the
 // platform's own words; the playbook is lost once the chat is summarized,
-// or told twice; a chat with one shows among the person's ordinary chats,
+// or told twice; what the person has open is told before it, so a cache
+// loses it with the next question; a teammate builds; a chat with one shows among the person's ordinary chats,
 // or to someone else.
 
 const idp = mockIdp();
@@ -135,6 +136,13 @@ const partsIn = (request: SentRequest | undefined): string[] => {
   });
   return parts;
 };
+
+/** The names of the tools `request` offered the model. */
+const toolsIn = (request: SentRequest | undefined): string[] =>
+  z
+    .object({ tools: z.array(z.object({ name: z.string() })) })
+    .parse(request?.body)
+    .tools.map(({ name }) => name);
 
 /** Every note of a teammate `request` carried. */
 const notesIn = (request: SentRequest | undefined): string[] =>
@@ -289,6 +297,56 @@ describe("a chat with a teammate", slow, () => {
       afterEdit: [noteOf(nameOf(ann), "Never promise a date.")],
       id: false,
       closings: [["</playbook>", "</teammate>"]],
+    });
+  });
+
+  it("is offered nothing to build with, also for who builds, and is told whom it is before what they have open", async () => {
+    const ann = await signedInApi(idp, "builder");
+    const { id: desk } = await ann.api.apps.create({
+      name: `Desk ${unique()}`,
+    });
+    const finn = await finnOf(ann, {});
+    const provider = await answeringProvider(() => says("Noted."));
+    const { chats } = ann.api;
+    await settled(await openTab(chats, await startChat(chats, "Hi?")));
+    const chatId = await startChat(chats, "Who are you?", {
+      about: finn.about,
+      viewing: { kind: "app", id: desk },
+    });
+    const tab = await openTab(chats, chatId);
+    await settled(tab);
+    await ask(chats, chatId, "And now?");
+    await answered(tab, "And now?");
+    const [ordinary, first, second] = provider.requests;
+    const building = ["proposePlan", "readDocs", "searchDocs"];
+    const builds = (request: SentRequest | undefined) => ({
+      tools: building.filter((name) => toolsIn(request).includes(name)),
+      // Its instructions on what to read before it builds (agent-docs.ts).
+      docs: JSON.stringify(bodyOf(request).system).includes("readDocs"),
+    });
+    const parts = partsIn(first);
+    const note = noteOf(nameOf(ann), setup.playbook);
+    const upToNote = parts.slice(0, parts.indexOf(note) + 1);
+
+    expect({
+      ordinary: builds(ordinary),
+      first: builds(first),
+      second: builds(second),
+      told: notesIn(first),
+      openAfter: parts.slice(upToNote.length).join("\n").includes(desk),
+      openBefore: upToNote.join("\n").includes(desk),
+      // What the next request starts with is what this one did.
+      same: partsIn(second).slice(0, upToNote.length),
+      kept: await keeps(ann, chatId, setup.playbook),
+    }).toStrictEqual({
+      ordinary: { tools: building, docs: true },
+      first: { tools: [], docs: false },
+      second: { tools: [], docs: false },
+      told: [note],
+      openAfter: true,
+      openBefore: false,
+      same: upToNote,
+      kept: false,
     });
   });
 
