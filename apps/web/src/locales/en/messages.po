@@ -16860,6 +16860,7 @@ msgstr "Next, let’s connect the tools where your team stores files, notes, and
 #: src/inbox/json-fields.tsx
 #: src/workflows/canvas/kind-words.ts
 #: src/workflows/run-result.tsx
+#: src/workflows/sample-fields.tsx
 #: src/workflows/test-answers.tsx
 #: src/workflows/test-draft.tsx
 msgid "No"
@@ -32602,6 +32603,7 @@ msgstr "Wrote what a workflow keeps between its runs"
 #: src/workflows/canvas/kind-words.ts
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/run-result.tsx
+#: src/workflows/sample-fields.tsx
 #: src/workflows/test-answers.tsx
 #: src/workflows/test-draft.tsx
 #: src/workflows/workflow-edit.ts

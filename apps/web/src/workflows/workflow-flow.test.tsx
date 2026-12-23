@@ -2270,25 +2270,33 @@ describe("a workflow's Flow", () => {
 
   it("draws a step that still needs details, says so on its card and above the canvas, and opens it", async () => {
     const draft = draftOf(4, ["greet", "send"]);
-    await shown(
-      <WorkflowFlow
-        catalog={new Map()}
-        draft={{
-          ...draft,
-          problems: [
-            {
-              code: "call.missing_input",
-              message: "`send` needs `subject`.",
-              pointer: "/steps/1/args/subject",
-              remedy: "Give it a value, or one from an earlier step.",
-            },
-          ],
-        }}
-        store={storeOf(draft).store}
-        trigger={null}
-        workflow="workflow-1"
-      />
-    );
+    const flow = createRootRoute({
+      component: () => (
+        <WorkflowFlow
+          catalog={new Map()}
+          draft={{
+            ...draft,
+            problems: [
+              {
+                code: "call.missing_input",
+                message: "`send` needs `subject`.",
+                pointer: "/steps/1/args/subject",
+                remedy: "Give it a value, or one from an earlier step.",
+              },
+            ],
+          }}
+          store={storeOf(draft).store}
+          trigger={null}
+          workflow="workflow-1"
+        />
+      ),
+    });
+    const router = createRouter({
+      routeTree: flow,
+      history: createMemoryHistory(),
+      context: { core: {} },
+    });
+    await shown(<RouterProvider router={router} />);
     const above = "“Send” needs a few details before you can test or publish.";
     const said = document.body.textContent.includes(above);
     const cards = ["Greet", "Send"].map((name) =>
@@ -2308,9 +2316,124 @@ describe("a workflow's Flow", () => {
     }).toStrictEqual({
       said: true,
       cards: [false, true],
-      tests: 0,
+      tests: 1,
       open: "true",
       still: false,
+    });
+  });
+
+  it("keeps entered test samples mounted while a draft temporarily has problems and disables running until fixed", async () => {
+    const valid = {
+      ...draftOf(4, ["greet", "send"]),
+      source: JSON.stringify({
+        args: { kind: "object", fields: { email: { kind: "string" } } },
+        steps: [
+          { id: "greet", type: "wait", for: "1 day" },
+          { id: "send", type: "wait", for: "1 day" },
+        ],
+      }),
+    };
+    const broken = {
+      ...valid,
+      revision: 5,
+      problems: [
+        {
+          code: "call.missing_input",
+          message: "`send` needs `subject`.",
+          pointer: "/steps/1/args/subject",
+          remedy: "Give it a value, or one from an earlier step.",
+        },
+      ],
+    };
+    const fixed = { ...valid, revision: 6 };
+    const Harness = () => {
+      const [current, setCurrent] = useState(valid);
+      return (
+        <>
+          <button
+            onClick={() => {
+              setCurrent(broken);
+            }}
+            type="button"
+          >
+            Break draft
+          </button>
+          <button
+            onClick={() => {
+              setCurrent(fixed);
+            }}
+            type="button"
+          >
+            Fix draft
+          </button>
+          <WorkflowFlow
+            catalog={new Map()}
+            draft={current}
+            store={storeOf(valid).store}
+            trigger={null}
+            workflow="workflow-1"
+          />
+        </>
+      );
+    };
+    const flow = createRootRoute({ component: Harness });
+    const router = createRouter({
+      routeTree: flow,
+      history: createMemoryHistory(),
+      context: { core: {} },
+    });
+    await shown(<RouterProvider router={router} />);
+    await pressSaying("Test");
+    const fieldSelector = '[data-slot="popover-content"] :is(input, textarea)';
+    const emailField = document.querySelector<
+      HTMLInputElement | HTMLTextAreaElement
+    >(fieldSelector);
+    await act$(() => {
+      if (emailField !== null) {
+        Reflect.getOwnPropertyDescriptor(
+          Reflect.getPrototypeOf(emailField) ?? {},
+          "value"
+        )?.set?.call(emailField, "ada@acme.test");
+        emailField.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+
+    // Draft temporarily gains a problem: TestDraft stays mounted, disables Run, and notes why.
+    await pressSaying("Break draft");
+    const whileBroken = {
+      stillOpen:
+        document.querySelector('[data-slot="popover-content"]') !== null,
+      notReady: document.body.textContent.includes("Not ready to test"),
+      runDisabled: [...document.querySelectorAll("button")].find((button) =>
+        button.textContent.includes("Run example")
+      )?.disabled,
+      keptValue: document.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+        fieldSelector
+      )?.value,
+    };
+
+    // Once fixed, Run re-enables with the entered sample still intact.
+    await pressSaying("Fix draft");
+    const afterFixed = {
+      runDisabled: [...document.querySelectorAll("button")].find((button) =>
+        button.textContent.includes("Run example")
+      )?.disabled,
+      keptValue: document.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+        fieldSelector
+      )?.value,
+    };
+
+    expect({ whileBroken, afterFixed }).toStrictEqual({
+      whileBroken: {
+        stillOpen: true,
+        notReady: true,
+        runDisabled: true,
+        keptValue: "ada@acme.test",
+      },
+      afterFixed: {
+        runDisabled: false,
+        keptValue: "ada@acme.test",
+      },
     });
   });
 

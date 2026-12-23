@@ -151,4 +151,55 @@ describe("what a call answers, detail by detail", () => {
       { kind: "string", nullable: true },
     ]);
   });
+
+  it("carries looseness through Prepare data steps that copy an app's answer or list", () => {
+    const source = JSON.stringify({
+      steps: [
+        { id: "find", type: "call", connection: "shop", action: "get" },
+        { id: "copied", type: "value", value: { $expr: "find" } },
+        { id: "copiedAgain", type: "value", value: { $expr: "copied" } },
+        { id: "copiedLines", type: "value", value: { $expr: "find.lines" } },
+        {
+          id: "eachCopied",
+          type: "forEach",
+          items: { $expr: "copiedLines" },
+          do: [{ id: "innerCopied", type: "wait", for: "1 day" }],
+        },
+        {
+          id: "wrapped",
+          type: "value",
+          value: {
+            order: { $expr: "find" },
+            lines: { $expr: "find.lines" },
+            total: { $expr: "find.total" },
+          },
+        },
+        { id: "last", type: "wait", for: "1 day" },
+      ],
+    });
+    const data = stepDataAt(source, null, false, answer(order));
+    const inner = stepDataAt(source, "innerCopied", false, answer(order));
+
+    expect({
+      atEnd: [
+        "copied",
+        "copiedAgain",
+        "copiedLines",
+        "wrapped.order",
+        "wrapped.lines",
+        "wrapped.total",
+      ].map((expression) => givenType(dataOf(data, expression))),
+      loopItem: givenType(dataOf(inner, "item")),
+    }).toStrictEqual({
+      atEnd: [
+        { kind: "json" },
+        { kind: "json" },
+        { kind: "array", item: { kind: "json" } },
+        { kind: "json" },
+        { kind: "array", item: { kind: "json" } },
+        { kind: "number" },
+      ],
+      loopItem: { kind: "json" },
+    });
+  });
 });

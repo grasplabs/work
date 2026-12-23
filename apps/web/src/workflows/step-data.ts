@@ -368,7 +368,7 @@ const readDocument = (source: string): JsonRecord | undefined => {
 const preparedType = (
   value: unknown,
   before: readonly StepData[]
-): Pick<StepData, "type" | "maybe"> => {
+): Pick<StepData, "type" | "maybe" | "loose"> => {
   const kind = typeof value;
   if (kind === "string" || kind === "number" || kind === "boolean") {
     return { type: { kind }, maybe: false };
@@ -448,13 +448,14 @@ const stepItems = (
       each.name !== undefined && isRecord(step.value)
         ? step.value[each.name]
         : step.value;
-    const { type, maybe } = preparedType(value, before);
+    const { type, maybe, loose } = preparedType(value, before);
     items = [
       {
         ...base,
         kind: kindIn(type),
         type,
         maybe,
+        ...(loose === true ? { loose: true } : {}),
         ...(each.name === undefined ? { known: "value" } : {}),
       },
     ];

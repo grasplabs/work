@@ -777,7 +777,10 @@ const Parts = ({
     <div {...stylex.props(styles.stack)}>
       {shape.fields.map((field) => {
         const held = fields[field.name];
-        if (held === undefined || field.shape.kind === "fixed") {
+        if (
+          held === undefined ||
+          (field.shape.kind === "fixed" && field.shape.spare === undefined)
+        ) {
           return null;
         }
         const label = fieldLabel(field.name);
@@ -848,6 +851,26 @@ const Parts = ({
   );
 };
 
+/** A fixed literal value in words for an optional fixed field. */
+const fixedValueText = (
+  value: unknown,
+  locale: string,
+  words: { empty: string; yes: string; no: string }
+): string => {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (typeof value === "number") {
+    return numberText(value, locale);
+  }
+  if (typeof value === "boolean") {
+    return value ? words.yes : words.no;
+  }
+  return value === null || value === undefined
+    ? words.empty
+    : JSON.stringify(value);
+};
+
 /** One value and its name: a line, a switch, a list, a group or one built by hand. */
 const ValueField = ({
   shape,
@@ -860,7 +883,7 @@ const ValueField = ({
   onChange,
 }: ValueProps) => {
   const problemWords = useProblemWords();
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const start = useStart();
   const wrong =
     fault !== undefined && samePath(fault.path, path)
@@ -916,6 +939,22 @@ const ValueField = ({
         {clearToNull}
       </div>
     );
+  if (shape.kind === "fixed") {
+    return withClear(
+      <div {...stylex.props(styles.head)}>
+        <Text size="sm" weight="medium">
+          {label}
+        </Text>
+        <Text color="muted" size="sm">
+          {fixedValueText(shape.value, i18n.locale, {
+            empty: emptyWord,
+            yes: t`Yes`,
+            no: t`No`,
+          })}
+        </Text>
+      </div>
+    );
+  }
   if (typeof draft === "boolean") {
     return withClear(
       <Line beside disabled={disabled} label={label} wrong={wrong}>
