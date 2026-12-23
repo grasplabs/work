@@ -509,15 +509,44 @@ describe("the sidebar's rows", () => {
       await go("/brain");
     });
     const brain = currentRows();
-    // A part of the Brain, as its row leads there.
+    // A part of the Brain, as its row leads there: that row is the current one.
+    const [partRow] = reachable('a[href^="/brain?space="]');
     const part = new URL(
-      reachable('a[href^="/brain?space="]')[0]?.getAttribute("href") ?? "",
+      partRow?.getAttribute("href") ?? "",
       "https://grasp.test"
     );
     await act(async () => {
       await go("/brain", Object.fromEntries(part.searchParams));
     });
-    const region = currentRows();
+    // The current row is that part's own row (opened, its pages under it),
+    // named as the part. The tree remounts as it opens, so the part's link
+    // is found again in the row now current.
+    const partLink = `a[href="${part.pathname}${part.search}"]`;
+    const currentRow = reachable('[aria-current="page"]');
+    const shownPart = currentRow
+      .map((row) => (row.matches(partLink) ? row : row.querySelector(partLink)))
+      .find((link) => link !== null);
+    const space = {
+      current: currentRow.map(
+        (row) => row.matches(partLink) || row.querySelector(partLink) !== null
+      ),
+      label:
+        shownPart === undefined || shownPart === null ? "" : heard(shownPart),
+    };
+    // A deleted part's address, and the old map's, show the overview: the Brain's row.
+    await act(async () => {
+      await go("/brain", { space: "group-deleted" });
+    });
+    const deletedSpace = currentRows();
+    await act(async () => {
+      await go("/brain", { region: "parietal" });
+    });
+    const oldRegion = currentRows();
+    // The sources' space, as a note's crumb leads there: the tree leaves it out, Sources is current.
+    await act(async () => {
+      await go("/brain", { space: "stem" });
+    });
+    const stem = currentRows();
     await act(async () => {
       await go("/apps/invoices", { view: "code" });
     });
@@ -534,7 +563,10 @@ describe("the sidebar's rows", () => {
       opportunities,
       kind,
       brain,
-      region: region.length,
+      space,
+      deletedSpace,
+      oldRegion,
+      stem,
       appCode,
       agent: currentRows(),
     }).toStrictEqual({
@@ -543,7 +575,10 @@ describe("the sidebar's rows", () => {
       opportunities: ["Opportunities"],
       kind: ["Chat"],
       brain: ["Brain"],
-      region: 1,
+      space: { current: [true], label: "Company4" },
+      deletedSpace: ["Brain"],
+      oldRegion: ["Brain"],
+      stem: ["Sources"],
       appCode: ["Apps"],
       agent: ["Agents"],
     });
