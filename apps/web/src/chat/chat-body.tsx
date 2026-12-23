@@ -755,6 +755,29 @@ interface FooterProps {
   inColumn?: boolean;
 }
 
+/**
+ * What the empty box says: what it starts with, and what it says now. The
+ * name of a teammate the chat is with comes from core a moment later, when
+ * the person may be typing, so it never starts the box afresh.
+ */
+const usePlaceholder = (
+  { words, view }: GlobalChat,
+  bound: ChatScope["bound"]
+): { startsWith: string; placeholder: string } => {
+  const { t } = useLingui();
+  // Under a plan that waits for the person, the box is where to change it.
+  if (pendingCard(view.messages, view.running) !== undefined) {
+    const change = t`Change something about the plan`;
+    return { startsWith: change, placeholder: change };
+  }
+  const { placeholder: startsWith } = words;
+  if (bound?.kind !== "teammate") {
+    return { startsWith, placeholder: startsWith };
+  }
+  const { name } = bound;
+  return { startsWith, placeholder: t`Message ${name}…` };
+};
+
 const ActiveFooter = ({
   chat,
   docked,
@@ -788,11 +811,7 @@ const ActiveFooter = ({
     composer.models === undefined,
     composer.busy
   );
-  // Under a plan that waits for the person, the box is where to change it.
-  const placeholder =
-    pendingCard(view.messages, view.running) === undefined
-      ? words.placeholder
-      : t`Change something about the plan`;
+  const { startsWith, placeholder } = usePlaceholder(chat, bound);
   const answer = answerUnderWay(view);
   // When the running turn began: its question's time.
   const turnSince = view.running
@@ -860,10 +879,10 @@ const ActiveFooter = ({
         label={words.title}
         onAnswer={async (text) => await ask(text)}
         // The box's editor takes its placeholder and its words as it
-        // starts: another placeholder, or another chat's draft (whose
+        // starts: other words to start with, or another chat's draft (whose
         // mentions may differ in the same words), starts it afresh; the
         // chat a question made from this draft keeps it, and its cursor.
-        key={`${box} ${placeholder}`}
+        key={`${box} ${startsWith}`}
         placeholder={placeholder}
         {...(answer === undefined ? {} : { answer })}
       />

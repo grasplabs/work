@@ -1,5 +1,6 @@
 import type { Card } from "@grasp-os/shared/teammates";
 import type { TeammateDraftItem } from "@grasp-os/shared/waiting";
+import { Button } from "@grasp-os/ui/components/button";
 import {
   Collapsible,
   CollapsibleContent,
@@ -9,7 +10,7 @@ import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
@@ -78,6 +79,10 @@ export const HomeDraftBody = ({
   const { teammateId, draftId, name, reviewerRole, ownerName, requester } =
     draft;
   const { card, gone } = read;
+  const desk = {
+    to: "/teammates",
+    search: { item: teammateId, draft: draftId },
+  } as const;
   return (
     <>
       <div ref={top} {...stylex.props(layout.stack, layout.edge, styles.asked)}>
@@ -115,10 +120,7 @@ export const HomeDraftBody = ({
       <DraftBody
         draftId={draftId}
         onAnew={() => {
-          void navigate({
-            to: "/teammates",
-            search: { item: teammateId, draft: draftId },
-          });
+          void navigate(desk);
         }}
         onSettled={onSettled}
         read={read}
@@ -131,6 +133,15 @@ export const HomeDraftBody = ({
         writer={{ name, look: draft }}
         you={you}
       />
+      {gone ? null : (
+        <div {...stylex.props(layout.foot)}>
+          <Button asChild size="sm" variant="ghost">
+            <Link {...desk}>
+              <Trans>Open {name}</Trans>
+            </Link>
+          </Button>
+        </div>
+      )}
     </>
   );
 };

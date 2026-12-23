@@ -19,6 +19,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link as RouterLink } from "@tanstack/react-router";
 import type { ComponentProps, MouseEvent, ReactNode } from "react";
 
+import { TeammateAvatar } from "../teammates/teammate-avatar.tsx";
 import { showPageChat } from "./active-chat.ts";
 import type { NamedWork } from "./builds.tsx";
 import type { ChatBound, ChatScope } from "./chat-scope.ts";
@@ -50,6 +51,16 @@ const styles = stylex.create({
     gap: space["2"],
     minWidth: 0,
   },
+  // A face and its name in the badge's one line: the name alone is cut.
+  teammate: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space["1"],
+    maxWidth: "100%",
+    height: "100%",
+    verticalAlign: "top",
+  },
+  name: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" },
 });
 
 /** One thing on the bar: of a kind, by ID and name. */
@@ -104,7 +115,7 @@ const WorkedLink = ({
   );
 };
 
-/** What the chat is about: a label that stays, a link to it from anywhere else. */
+/** What the chat is about, or the teammate it is with: a label that stays, a link to it from anywhere else. */
 export const BoundBadge = ({
   bound,
   chatId,
@@ -112,6 +123,18 @@ export const BoundBadge = ({
   bound: ChatBound;
   chatId: string | undefined;
 }) => {
+  if (bound.kind === "teammate") {
+    return (
+      <Badge asChild size="sm" variant="secondary">
+        <RouterLink search={{ item: bound.id }} to="/teammates">
+          <span {...stylex.props(styles.teammate)}>
+            <TeammateAvatar look={bound.look} size="2xs" />
+            <span {...stylex.props(styles.name)}>{bound.name}</span>
+          </span>
+        </RouterLink>
+      </Badge>
+    );
+  }
   const icon = marks[bound.kind];
   return bound.here || bound.kind === "agent" || bound.id === undefined ? (
     <Badge icon={icon} size="sm" variant="secondary">
