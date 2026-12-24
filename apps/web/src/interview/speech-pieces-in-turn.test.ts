@@ -21,6 +21,8 @@ import { reachFakeInterview } from "./test-interview.ts";
 //
 // - Every sentence of a long line asked for at once, so the voice refuses
 //   the ones past what it takes at a time, and they are read, not heard.
+// - A piece begun before the one it follows is over, or never: after one
+//   whose sound broke off, or once the line was stopped.
 
 const bodySchema = z.looseObject({ text: z.string() });
 
@@ -31,9 +33,42 @@ let asked: {
   answer: PromiseWithResolvers<Response>;
 }[] = [];
 
+/** The pieces played, in turn: how many so far, whether each was stopped, and `ends`, which ends the last. */
+let played: { stopped: boolean; ends: () => void }[] = [];
+
 class FakeAudioContext {
   state = "suspended";
   readonly destination = {};
+
+  // oxlint-disable-next-line class-methods-use-this -- as the browser's own has it
+  async decodeAudioData() {
+    return await Promise.resolve({ duration: 1 });
+  }
+
+  // oxlint-disable-next-line class-methods-use-this -- as the browser's own has it
+  createBufferSource() {
+    const events = new EventTarget();
+    const sound = {
+      stopped: false,
+      ends: () => {
+        events.dispatchEvent(new Event("ended"));
+      },
+    };
+    return {
+      buffer: null,
+      connect: () => {
+        // Nothing is heard here.
+      },
+      addEventListener: events.addEventListener.bind(events),
+      start: () => {
+        played.push(sound);
+      },
+      stop: () => {
+        sound.stopped = true;
+        sound.ends();
+      },
+    };
+  }
 
   createAnalyser() {
     return {
@@ -59,9 +94,32 @@ const settled = async (): Promise<void> => {
   }
 };
 
+/** A piece as core's stream answers it: its sound, then its words, unless it breaks off before them. */
+const said = (word: string, { breaksOff = false } = {}): Response => {
+  const lines = [
+    { audio: btoa("sound") },
+    { words: [{ text: word, startMs: 0, endMs: 100 }] },
+  ].map((event) => new TextEncoder().encode(`${JSON.stringify(event)}\n`));
+  return new Response(
+    new ReadableStream({
+      pull: (controller) => {
+        const line = lines.shift();
+        if (line === undefined) {
+          controller.close();
+        } else if (breaksOff && lines.length === 0) {
+          controller.error(new Error("The connection is gone."));
+        } else {
+          controller.enqueue(line);
+        }
+      },
+    })
+  );
+};
+
 describe("a line said in pieces", () => {
   beforeEach(() => {
     asked = [];
+    played = [];
     vi.stubGlobal("AudioContext", FakeAudioContext);
     vi.stubGlobal(
       "fetch",
@@ -101,11 +159,14 @@ describe("a line said in pieces", () => {
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
     stopSpeaking();
+    // Each one answered lets the next waiting its turn be asked, until none is left for the test after.
     for (const { answer } of asked) {
       answer.resolve(new Response(null, { status: 503 }));
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await settled();
     }
-    await settled();
     setSound(false);
     releaseInterview();
     leaveInterview();
@@ -129,5 +190,44 @@ describe("a line said in pieces", () => {
       atOnce: ["One.", "Two."],
       thenAsked: ["One.", "Two.", "Three."],
     });
+  });
+
+  it("is heard a piece at a time, each once the one before is over, also after one whose sound broke off", async () => {
+    vi.useFakeTimers();
+    const { over } = sayInPieces(
+      "First. Second.",
+      { tone: null },
+      { done: true }
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    asked[0]?.answer.resolve(said("First.", { breaksOff: true }));
+    asked[1]?.answer.resolve(said("Second."));
+    await vi.advanceTimersByTimeAsync(10_000);
+    const before = played.length;
+    played[0]?.ends();
+    await vi.advanceTimersByTimeAsync(10_000);
+    const after = played.length;
+    played[1]?.ends();
+    await over;
+
+    expect({ before, after }).toStrictEqual({ before: 1, after: 2 });
+  });
+
+  it("falls silent once stopped, and goes no further", async () => {
+    vi.useFakeTimers();
+    const { over } = sayInPieces(
+      "Third. Fourth.",
+      { tone: null },
+      { done: true }
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    asked[0]?.answer.resolve(said("Third."));
+    asked[1]?.answer.resolve(said("Fourth."));
+    await vi.advanceTimersByTimeAsync(0);
+    stopSpeaking();
+    await over;
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(played.map(({ stopped }) => stopped)).toStrictEqual([true]);
   });
 });

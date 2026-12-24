@@ -254,7 +254,7 @@ const joinedBytes = (pieces: Uint8Array[]): Uint8Array<ArrayBuffer> => {
 /**
  * A line as core's stream holds it: its audio, decoded once it is all
  * here, with the voice's own timing of its words. None when no sound came
- * at all, or the browser can't play it.
+ * at all.
  */
 const streamedClip = async (
   text: string,
@@ -319,7 +319,7 @@ const fetchClip = async (text: string, voicing: Voicing): Promise<Clip> => {
     }
     return (await streamedClip(text, response.body, made)) ?? reading;
   } catch {
-    // No connection: the words still light up.
+    // No connection, or audio the browser can't play: the words still light up.
     return reading;
   }
 };

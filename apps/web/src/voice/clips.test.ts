@@ -36,29 +36,51 @@ const linesAsked = () => {
   };
 };
 
+/** What is asked for when a fourth line comes in `turns` turns after a place came free, with one waiting for it. */
+const askedAfter = async (turns: number): Promise<string[]> => {
+  const { asked, get, comes } = linesAsked();
+  for (const key of ["one", "two", "three"]) {
+    void get(key);
+  }
+  comes("one");
+  for (let turn = 0; turn < turns; turn += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one turn after the other
+    await Promise.resolve();
+  }
+  void get("four");
+  for (let turn = 0; turn < 10; turn += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await Promise.resolve();
+  }
+  return asked;
+};
+
 describe("lines fetched ahead", () => {
   it("go two at a time, each once, and the next as one comes", async () => {
     const { asked, get, comes } = linesAsked();
     const first = get("one");
-    const rest = [get("two"), get("three"), get("four"), get("one")];
+    const rest = [get("two"), get("three"), get("one")];
     const atOnce = [...asked];
     comes("one");
     await first;
-    // Asked just as a place comes free: the one that waited has it.
-    rest.push(get("five"));
     comes("two");
-    await rest[0];
-    const later = [...asked];
-    for (const key of ["three", "four"]) {
-      comes(key);
-    }
-    await Promise.all(rest.slice(0, 4));
+    comes("three");
+    await Promise.all(rest);
 
-    expect({ atOnce, later, all: asked }).toStrictEqual({
+    expect({ atOnce, all: asked }).toStrictEqual({
       atOnce: ["one", "two"],
-      later: ["one", "two", "three", "four"],
-      all: ["one", "two", "three", "four", "five"],
+      all: ["one", "two", "three"],
     });
+  });
+
+  it("never go three at a time, whenever one is asked for as a place comes free", async () => {
+    const each = await Promise.all(
+      Array.from({ length: 10 }, async (_, turns) => await askedAfter(turns))
+    );
+
+    expect(new Set(each.map((asked) => asked.join(" ")))).toStrictEqual(
+      new Set(["one two three"])
+    );
   });
 
   it("let the line about to be said go first, whether it waits its turn or is new", async () => {
