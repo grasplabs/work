@@ -170,8 +170,23 @@ export const soulYesSchema = setup
   .pick({ hue: true, shape: true })
   .extend({ messageId: z.int().positive() });
 export type SoulYes = z.infer<typeof soulYesSchema>;
-const sample = z.strictObject({ to: email, subject, message: task });
 const generation = z.int().positive();
+const sample = z.strictObject({ to: email, subject, message: task });
+/** What a new teammate can be tried on, held to what a request is. */
+export const sampleSchema = sample;
+/** One mail of the person's own, as `TeammatesApi.trial` names it. */
+const trialMail = z.strictObject({
+  id: z.string().min(1).max(1000),
+  version: generation,
+});
+/**
+ * How far back the mails go that a new teammate is tried on (`trial`), in
+ * days. Whoever writes how one works learns from older ones only: tried on
+ * a mail whose answer it learned from, it would look better than it is.
+ */
+export const trialDays = 7;
+/** Most of them. */
+export const trialMailsMax = 4;
 const key = z.strictObject({ teammateId: teammateIdSchema, generation });
 const page = z.strictObject({
   cursor: z.string().max(4096).optional(),
@@ -218,8 +233,10 @@ export const teammateInputs = {
   }),
   rehearse: z.union([
     z.strictObject({ setup, sample }),
+    z.strictObject({ setup, mail: trialMail }),
     key.extend({ bookVersion: generation, sample }),
   ]),
+  trial: z.strictObject({ setup }),
   update: z.union([
     key.extend({ profile }),
     key.extend({ backupId: person.nullable() }),
@@ -289,6 +306,19 @@ export type Starter = Setup["starter"];
 export type Shape = Setup["shape"];
 export type Hue = Setup["hue"];
 export type Sample = z.infer<typeof sample>;
+/** A mail the person answered themselves, that a new teammate can be tried on. */
+export interface TrialMail {
+  /** Names it to `rehearse`. */
+  mail: z.infer<typeof trialMail>;
+  /** When it came in. */
+  at: string;
+  /** Who wrote it, by name where their mail gives one. */
+  from: string;
+  subject: string;
+  message: string;
+  /** What the person wrote back. */
+  yours: string;
+}
 export type Key = z.infer<typeof key>;
 export type Decision = z.infer<typeof decision>;
 export type Public = Omit<Setup, "playbook" | "outsideMail"> &
@@ -325,7 +355,7 @@ export interface Slot {
 export interface Preview {
   name: string | null;
   index: number;
-  kind: "passage" | "memory" | "reference" | "skill";
+  kind: "passage" | "memory" | "reference" | "found" | "skill";
   excerpt: string;
   cited: boolean;
 }
@@ -334,13 +364,15 @@ export interface Preview {
  * changed: what it was written from says something else now.
  * withdrawn: whoever asks may not read what it was written from now, so its
  * text isn't shown to them. erased: that is gone for good, or its owner is,
- * and the text went with it.
+ * and the text went with it. lookup: what the company's skill has looked up
+ * for it wasn't answered.
  */
 export type Reason =
   | "changed"
   | "withdrawn"
   | "erased"
   | "availability"
+  | "lookup"
   | "conflict"
   | "missing"
   | "outside"
@@ -535,7 +567,21 @@ export interface TeammatesApi {
   >;
   get: (input: Input<"get">) => Promise<Profile>;
   create: (input: Input<"create">) => Promise<Profile>;
+  /**
+   * What `setup` would write, with nothing made, sent or kept: to a message
+   * typed for it (`sample`), or to one of the person's own mails (`mail`,
+   * from `trial`), from only the facts Grasp knew when that came in, and
+   * the company's skill as it is now.
+   */
   rehearse: (input: Input<"rehearse">) => Promise<RehearsalResult>;
+  /**
+   * The mails to try a new teammate on before there is one: the latest its
+   * person answered themselves, of the last {@link trialDays} days, that ask
+   * for what it would write, each with their answer. From their own
+   * mailboxes that are on for Home; none where nothing fits. Each is then
+   * asked of `rehearse`, by itself.
+   */
+  trial: (input: Input<"trial">) => Promise<TrialMail[]>;
   update: (input: Input<"update">) => Promise<Profile>;
   erase: (input: Key) => Promise<Receipt>;
   eraseContact: (input: Input<"eraseContact">) => Promise<Receipt>;
