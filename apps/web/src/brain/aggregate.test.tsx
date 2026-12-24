@@ -10,7 +10,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useState } from "react";
 import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -74,6 +74,40 @@ const shown = async (node: ReactElement): Promise<void> => {
     );
     await router.load();
   });
+};
+
+/** The statements `before`, the last of them opened, and `after` once its button is pressed. */
+const Shrinking = ({
+  before,
+  after,
+}: {
+  before: Statement[];
+  after: Statement[];
+}) => {
+  const [rows, setRows] = useState(before);
+  return (
+    <>
+      <button
+        onClick={() => {
+          setRows(after);
+        }}
+        type="button"
+      >
+        Remove the rest
+      </button>
+      <StatementsByKind
+        activeId={before.at(-1)?.id}
+        kern={{
+          interviewed: [],
+          counts: rows.map(({ kind }) => ({ kind, count: 1 })),
+        }}
+        rows={rows.map((each) => ({
+          statement: each,
+          place: { source: interviews, context: [], own: 0 },
+        }))}
+      />
+    </>
+  );
 };
 
 /** Each statement's line on the page, and what is said under it. */
@@ -167,6 +201,23 @@ describe("what the Brain page says of the interviews", () => {
       opinion: true,
       claim: [true, false],
       words: opinion.text,
+    });
+  });
+
+  it("shows the kind that is left once the last statement of the one shown was removed", async () => {
+    const tool = statement("st-tool", "Zendesk holds every ticket.");
+    const blocker: Statement = {
+      ...statement("st-blocker", "Tickets wait for days."),
+      kind: "blocker",
+    };
+    await shown(<Shrinking after={[tool]} before={[tool, blocker]} />);
+    const before = lines().map(({ id }) => id);
+    act(() => {
+      document.querySelector("button")?.click();
+    });
+    expect({ before, after: lines().map(({ id }) => id) }).toStrictEqual({
+      before: [blocker.id],
+      after: [tool.id],
     });
   });
 

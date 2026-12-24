@@ -36,6 +36,7 @@ import { colors, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { folded } from "../folded.ts";
@@ -311,7 +312,10 @@ export const BrainList = <Row extends ListRow>({
   const all = groups.flatMap((group) => group.rows);
   // A choice the address names that this list doesn't have shows every row.
   const chosen = options.find((option) => option.value === search.show);
-  const query = folded(search.q ?? "").trim();
+  // The box holds what is typed: the address, which follows a moment
+  // later, only says what a reload or a link starts from.
+  const [typed, setTyped] = useState(search.q ?? "");
+  const query = folded(typed).trim();
   const headings = groups.some((group) => group.name !== undefined);
   // A row is found by every word shown with it, its group's heading too where headings show.
   const words = new Map(
@@ -361,6 +365,7 @@ export const BrainList = <Row extends ListRow>({
                     <InputGroupInput
                       aria-label={t`Search this list`}
                       onValueChange={(value) => {
+                        setTyped(value);
                         onSearch({
                           ...(chosen === undefined
                             ? {}
@@ -370,7 +375,7 @@ export const BrainList = <Row extends ListRow>({
                       }}
                       placeholder={t`Search this list`}
                       type="search"
-                      value={search.q ?? ""}
+                      value={typed}
                     />
                     <InputGroupClear aria-label={t`Clear search`} />
                   </InputGroup>
@@ -386,7 +391,7 @@ export const BrainList = <Row extends ListRow>({
                       }
                       onSearch({
                         ...(next === "all" ? {} : { show: next }),
-                        ...(search.q === undefined ? {} : { q: search.q }),
+                        ...(typed === "" ? {} : { q: typed }),
                       });
                     }}
                     size="default"
@@ -424,6 +429,7 @@ export const BrainList = <Row extends ListRow>({
                 <EmptyContent>
                   <Button
                     onClick={() => {
+                      setTyped("");
                       onSearch({});
                     }}
                     size="sm"

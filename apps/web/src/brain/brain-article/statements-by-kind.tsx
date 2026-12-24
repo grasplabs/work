@@ -45,13 +45,17 @@ export const StatementsByKind = ({
   const box = useRef<HTMLDivElement>(null);
   const kindOf = (id: string | undefined) =>
     rows.find((row) => row.statement.id === id)?.statement.kind;
-  const [tab, setTab] = useState(kindOf(activeId) ?? kern.counts[0]?.kind);
+  const [chosen, setChosen] = useState(kindOf(activeId));
+  // A kind whose last statement went gives way to the first.
+  const tab = (
+    kern.counts.find(({ kind }) => kind === chosen) ?? kern.counts[0]
+  )?.kind;
   const [opened, setOpened] = useState(activeId);
   if (activeId !== opened) {
     setOpened(activeId);
     const kind = kindOf(activeId);
     if (kind !== undefined) {
-      setTab(kind);
+      setChosen(kind);
     }
   }
   useEffect(() => {
@@ -72,7 +76,7 @@ export const StatementsByKind = ({
         {tab === undefined ? null : (
           <PillTabs
             label={t`Kinds of statements`}
-            onChange={setTab}
+            onChange={setChosen}
             style={styles.kinds}
             tabs={kern.counts.map(({ kind, count }) => ({
               value: kind,

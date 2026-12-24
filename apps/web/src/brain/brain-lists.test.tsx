@@ -14,7 +14,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { messages as german } from "../locales/de/messages.po";
 import { Route as sectionRoute } from "../routes/_shell.brain.sections.$sectionId.tsx";
@@ -602,6 +602,21 @@ describe("the Brain's lists", () => {
         ],
       },
     });
+  });
+
+  it("holds and finds what is typed while the address hasn't followed yet", async () => {
+    const router = await listOn("/brain/sections/sources", testWorkspace());
+    await untilShown("table");
+    vi.spyOn(router, "navigate").mockReturnValue(
+      Promise.withResolvers<never>().promise
+    );
+    await type("SEEN");
+
+    expect({
+      typed:
+        document.querySelector<HTMLInputElement>("input[type=search]")?.value,
+      count: countShown(),
+    }).toStrictEqual({ typed: "SEEN", count: 1 });
   });
 
   it("finds rows by the words they show, keeps the search in the address, and says so when nothing matches", async () => {
