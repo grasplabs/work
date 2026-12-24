@@ -9,7 +9,7 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { noEmbedders, noHandOvers } from "./quiet-host.ts";
+import { tick } from "./quiet-host.ts";
 
 // Memories drawn from a source whose readers change (store.ts
 // `changeReaders`, GRA-1761): a memory is read only by a reader of both its
@@ -56,12 +56,9 @@ const ticks = async (times = 3): Promise<void> => {
   for (let run = 0; run < times; run += 1) {
     clock += 60_000;
     // oxlint-disable-next-line no-await-in-loop -- one run at a time
-    await shared().work({
+    await tick(shared(), {
       ask,
       at: new Date(clock),
-      embedders: noEmbedders,
-      handOvers: noHandOvers,
-      contextTokens: null,
     });
   }
 };

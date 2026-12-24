@@ -41,7 +41,7 @@ import type { BrainStore } from "../src/store.ts";
 import { workParksMax } from "../src/work.ts";
 import { called } from "./entity-helpers.ts";
 import { lookupContexts } from "./memory-contexts.ts";
-import { noEmbedders, noHandOvers, quietAsk, tick } from "./quiet-host.ts";
+import { tick } from "./quiet-host.ts";
 import { copyOf, restore as putBack } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
 
@@ -2090,12 +2090,8 @@ describe("exports and restores", () => {
       await failing.heal();
       for (let ticks = 1; ticks <= 3; ticks += 1) {
         // oxlint-disable-next-line no-await-in-loop -- a tick at a time
-        await shared().work({
-          ask: quietAsk,
+        await tick(shared(), {
           at: new Date(Date.now() + ticks * 3_600_000),
-          embedders: noEmbedders,
-          handOvers: noHandOvers,
-          contextTokens: null,
         });
       }
       const left = await keysUnder(`exports/${id}/`);
@@ -3037,12 +3033,8 @@ describe("exports and restores", () => {
           priority: "conversation",
         },
       });
-      await shared().work({
+      await tick(shared(), {
         ask: drawing,
-        at: new Date(),
-        embedders: noEmbedders,
-        handOvers: noHandOvers,
-        contextTokens: null,
       });
       /** What a done export `id` holds of the memories drawn from `source`. */
       const drawnIn = async (id: string) => {

@@ -11,12 +11,13 @@ import type {
   ProposalSettle,
   SkillProposal,
 } from "@grasp-os/brain/contract";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { tagged, taggedShown } from "../../shared/test/tagged-text.ts";
-import { noEmbedders, noHandOvers } from "./quiet-host.ts";
+import { workRequest } from "./quiet-host.ts";
 import { kill } from "./store-copy.ts";
 
 let person = "";
@@ -51,14 +52,13 @@ const tick = async (
   picked: readonly string[] = [],
   at = new Date()
 ): Promise<void> => {
-  await own().work({
-    ask,
-    at,
-    embedders: noEmbedders,
-    handOvers: noHandOvers,
-    contextTokens: null,
-    proposalSources: async () => await Promise.resolve([...picked]),
-  });
+  await own().work(
+    workRequest({
+      ask,
+      at,
+      proposalSources: async () => await Promise.resolve([...picked]),
+    })
+  );
 };
 
 /** What drafts here are queued for, in the host's words. */
@@ -99,17 +99,7 @@ const exampleRun = async (result = "Sent the report.") =>
   await sourceOf(`Workflow run completed.\n\n${result}`);
 
 /** A proposal's key: a SHA-256, as hex. */
-const keyOf = async (): Promise<string> =>
-  [
-    ...new Uint8Array(
-      await crypto.subtle.digest(
-        "SHA-256",
-        new TextEncoder().encode(crypto.randomUUID())
-      )
-    ),
-  ]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
+const keyOf = async (): Promise<string> => await sha256Hex(crypto.randomUUID());
 
 /** Queues a draft under `key`, then ticks with `ask`, the host picking `sources`. */
 const propose = async (
@@ -811,17 +801,15 @@ describe("skill proposals", () => {
     });
     const picked = Promise.withResolvers<boolean>();
     const waiting = draftingModel();
-    const drawing = own().work({
-      ask: waiting.ask,
-      at: new Date(),
-      embedders: noEmbedders,
-      handOvers: noHandOvers,
-      contextTokens: null,
-      proposalSources: async () => {
-        picked.resolve(true);
-        return await Promise.resolve([third]);
-      },
-    });
+    const drawing = own().work(
+      workRequest({
+        ask: waiting.ask,
+        proposalSources: async () => {
+          picked.resolve(true);
+          return await Promise.resolve([third]);
+        },
+      })
+    );
     await picked.promise;
     // Whenever the erasure lands, the model is never asked: before the
     // read, the run can't be read; after it, the draft is stopped. The

@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
 import type { Store } from "./export-reads.ts";
-import { noEmbedders, noHandOvers } from "./quiet-host.ts";
+import { tick } from "./quiet-host.ts";
 import { copyOf } from "./store-copy.ts";
 
 const fleet = (): Store => env.FLEET_STORE.getByName("brain");
@@ -70,9 +70,7 @@ describe("host vocabularies", () => {
         speaker: { kind: "outside" },
       },
     });
-    await open().work({
-      at: new Date(),
-      contextTokens: null,
+    await tick(open(), {
       ask: async ({ purpose }) => {
         await Promise.resolve();
         const proposal = {
@@ -103,8 +101,6 @@ describe("host vocabularies", () => {
           ),
         };
       },
-      embedders: noEmbedders,
-      handOvers: noHandOvers,
     });
     const verify = async () => {
       const card = await open().readCard({ reader, entity });

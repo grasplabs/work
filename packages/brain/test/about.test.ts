@@ -13,7 +13,6 @@ import {
   unique,
 } from "./entity-helpers.ts";
 
-// Await rejected RPCs as plain promises so only the assertion handles them.
 // A shared audience must never admit private facts, even if a caller
 // leaves the group out or tries the separate instructions entrypoint.
 const about = syncEvent("2026-12-01T10:00:00Z", "Review");

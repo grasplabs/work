@@ -31,7 +31,7 @@ export const noEmbedders: Embedders = {
 };
 
 /** A host that hands nothing over. */
-export const noHandOvers: HandOvers = {
+const noHandOvers: HandOvers = {
   handOver: async (sources) => {
     await Promise.resolve();
     return sources.map(() => ({ kind: "nothing" as const }));

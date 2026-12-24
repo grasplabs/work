@@ -37,6 +37,7 @@ import { BrainStore } from "../src/store.ts";
 import { called, readableIds } from "./entity-helpers.ts";
 import { tick } from "./quiet-host.ts";
 import { countRowsRead } from "./rows-read.ts";
+import { copyOf, kill, restore } from "./store-copy.ts";
 
 /** The floor of the model core ships, which its recalls by meaning carry. */
 const floor = shippedModel.meaningFloor;
@@ -92,97 +93,6 @@ const tablesOf = async (store: Store): Promise<string[]> =>
       .toArray()
       .map(({ name }) => name)
   );
-
-/** Kills the store, as a crash, a restart or a restore would. */
-const kill = async (store: Store): Promise<void> => {
-  try {
-    await runInDurableObject(store, (_instance, state) => {
-      state.abort("Killed by the test");
-    });
-  } catch {
-    // The kill ends the call it was made in.
-  }
-};
-
-/** A row of a table. */
-type Row = Record<string, SqlStorageValue>;
-
-/** Every table's schema and rows, and every index's and trigger's schema: a backup. */
-interface Copy {
-  tables: { name: string; created: string; virtual: boolean; rows: Row[] }[];
-  others: string[];
-}
-
-/** Tables a table of the store makes itself (the word indexes' pages). */
-const madeByAnother = /^(?:sqlite_|(?:chunk|memory|skill)_(?:words|stems)_)/u;
-
-/** A copy of all `store` holds, as a backup taken now. */
-const copyOf = async (store: Store): Promise<Copy> =>
-  await runInDurableObject(store, (_instance, state) => {
-    const { sql } = state.storage;
-    const tables = sql
-      .exec<{ name: string; sql: string }>(
-        `SELECT name, sql FROM sqlite_master WHERE type = 'table'
-        AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\'`
-      )
-      .toArray()
-      .filter(({ name }) => !madeByAnother.test(name))
-      .map(({ name, sql: created }) => {
-        const virtual = created.startsWith("CREATE VIRTUAL TABLE");
-        return {
-          name,
-          created,
-          virtual,
-          rows: sql
-            .exec<Row>(
-              virtual
-                ? `SELECT rowid AS rowid, * FROM "${name}"`
-                : `SELECT * FROM "${name}"`
-            )
-            .toArray(),
-        };
-      });
-    const others = sql
-      .exec<{ sql: string | null }>(
-        "SELECT sql FROM sqlite_master WHERE type IN ('index', 'trigger') ORDER BY type"
-      )
-      .toArray()
-      .flatMap(({ sql: created }) => (created === null ? [] : [created]));
-    return { tables, others };
-  });
-
-/**
- * `copy` put back in place of all `store` holds, as a restore of its
- * storage would, the bucket untouched, and the store killed, as a restore
- * restarts it.
- */
-const restore = async (store: Store, copy: Copy): Promise<void> => {
-  await runInDurableObject(store, async (_instance, state) => {
-    await state.storage.deleteAll();
-    const { sql } = state.storage;
-    state.storage.transactionSync(() => {
-      // Rows go back table by table: their references hold at the end.
-      sql.exec("PRAGMA defer_foreign_keys = ON");
-      for (const { created } of copy.tables) {
-        sql.exec(created);
-      }
-      for (const { name, rows } of copy.tables) {
-        for (const row of rows) {
-          const columns = Object.keys(row);
-          sql.exec(
-            `INSERT INTO "${name}" (${columns.map((column) => `"${column}"`).join(", ")})
-            VALUES (${columns.map(() => "?").join(", ")})`,
-            ...Object.values(row)
-          );
-        }
-      }
-      for (const created of copy.others) {
-        sql.exec(created);
-      }
-    });
-  });
-  await kill(store);
-};
 
 /** R2's call `name` on the host's bucket, as the store would make it. */
 const r2 = async (name: string, args: unknown[]): Promise<unknown> => {

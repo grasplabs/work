@@ -25,12 +25,7 @@ import {
 } from "../src/contract.ts";
 import { blockSize, compactTails, repackDue } from "../src/vectors.ts";
 import { repackPerTick } from "../src/work.ts";
-import {
-  noEmbedders,
-  noHandOvers,
-  quietAsk,
-  workRequest,
-} from "./quiet-host.ts";
+import { noEmbedders, workRequest } from "./quiet-host.ts";
 import { countRowsRead } from "./rows-read.ts";
 
 /** The floor of the model core ships, which its recalls by meaning carry. */
@@ -915,13 +910,7 @@ describe("recall by meaning", () => {
     switched.failing = false;
     await store().eraseSource({ source: crowd.source, reason: "deleted" });
     const erased = await found();
-    await store().work({
-      ask: quietAsk,
-      at: new Date(),
-      embedders: noEmbedders,
-      handOvers: noHandOvers,
-      contextTokens: null,
-    });
+    await store().work(workRequest());
     const ticked = await found();
 
     expect({ before, failed, hidden, erased, ticked }).toStrictEqual({

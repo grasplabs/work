@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { BrainStore } from "../src/store.ts";
-import { noHandOvers, quietAsk } from "./quiet-host.ts";
+import { workRequest } from "./quiet-host.ts";
 import { countRowsRead } from "./rows-read.ts";
 
 // What erasing a group costs the store (GRA-1812; the threat model and
@@ -162,13 +162,7 @@ const rowsLettingGo = async (
       );
     }
     // oxlint-disable-next-line no-await-in-loop -- one tick after the other
-    await store.work({
-      ask: quietAsk,
-      at: new Date(),
-      embedders: refusing,
-      handOvers: noHandOvers,
-      contextTokens: null,
-    });
+    await store.work(workRequest({ embedders: refusing }));
   }
   const rowsReadBy = await countRowsRead(store);
   const replaced = await rowsReadBy(

@@ -37,7 +37,7 @@ import {
 } from "../src/extraction.ts";
 import type { BrainStore } from "../src/store.ts";
 import { workParkedMs } from "../src/work.ts";
-import { noEmbedders, noHandOvers } from "./quiet-host.ts";
+import { workRequest } from "./quiet-host.ts";
 import { copyOf, restore as restoreStore } from "./store-copy.ts";
 
 type Store = DurableObjectStub<BrainStore>;
@@ -99,13 +99,7 @@ const tick = async (
   store: Store = shared()
 ): Promise<void> => {
   clock += minutes * 60_000;
-  await store.work({
-    ask,
-    at: new Date(clock),
-    embedders: noEmbedders,
-    handOvers: noHandOvers,
-    contextTokens,
-  });
+  await store.work(workRequest({ ask, at: new Date(clock), contextTokens }));
 };
 
 /** The calls that held `token`: their purpose and role. */
@@ -2243,13 +2237,7 @@ describe("extracting memories", () => {
         });
       });
       try {
-        await store.work({
-          ask: askBatch,
-          at: new Date(clock),
-          embedders: noEmbedders,
-          handOvers: noHandOvers,
-          contextTokens: null,
-        });
+        await store.work(workRequest({ ask: askBatch, at: new Date(clock) }));
       } finally {
         await runInDurableObject(store, (instance) => {
           Reflect.deleteProperty(instance, field);
@@ -2982,13 +2970,7 @@ describe("extracting memories", () => {
     // As the person's own store's alarm runs a tick: its host's model,
     // embedders and window; no hand-overs, which only the shared store
     // queues.
-    await store.work({
-      ask,
-      at: new Date(clock),
-      embedders: noEmbedders,
-      handOvers: noHandOvers,
-      contextTokens: null,
-    });
+    await store.work(workRequest({ ask, at: new Date(clock) }));
     const reader = { person, groups: [] };
     const {
       entities: [entity],
@@ -4912,13 +4894,7 @@ describe("extracting memories", () => {
     });
     const tickOwn = async () => {
       clock += 60_000;
-      await store.work({
-        ask,
-        at: new Date(clock),
-        embedders: noEmbedders,
-        handOvers: noHandOvers,
-        contextTokens: null,
-      });
+      await store.work(workRequest({ ask, at: new Date(clock) }));
     };
     await tickOwn();
     const reader = { person, groups: [] };
@@ -5141,23 +5117,11 @@ describe("extracting memories", () => {
       for (let round = 0; round < 3; round += 1) {
         clock += 60_000;
         // oxlint-disable-next-line no-await-in-loop -- the run, then the erasure carried through
-        await own.work({
-          ask,
-          at: new Date(clock),
-          embedders: noEmbedders,
-          handOvers: noHandOvers,
-          contextTokens: null,
-        });
+        await own.work(workRequest({ ask, at: new Date(clock) }));
       }
       await Promise.all(asked);
       clock += 60_000;
-      await own.work({
-        ask,
-        at: new Date(clock),
-        embedders: noEmbedders,
-        handOvers: noHandOvers,
-        contextTokens: null,
-      });
+      await own.work(workRequest({ ask, at: new Date(clock) }));
       const written = await runInDurableObject(
         own,
         (_instance, state) =>
