@@ -1,33 +1,7 @@
-import type { BrainTask } from "./fixtures/brain-tasks.ts";
 /**
- * How a stand-in model reads what reached it: the turn a harness asks for
- * (`StubTurn`), a request's strings and transcript, and what came back
- * since the question, for Stephen's stub and experiment E02. The Brain
- * baseline's stand-in model, which searched Knowledge, went with that
- * reach (GRA-1735).
+ * What a model was sent, read from a request as it went to the provider: its
+ * strings, its transcript, and what came back since the question.
  */
-
-/** What the harness is asking the agent for right now. */
-export type StubTurn =
-  | {
-      phase: "prior";
-      /**
-       * Searches Knowledge for this first, as the agent arm does, then
-       * notes what was said: an earlier turn that reads.
-       */
-      reads?: string;
-    }
-  | {
-      phase: "question";
-      task: BrainTask;
-      /** The agent arm: no sources given, so it searches for them. */
-      searches: boolean;
-      /** The trial's arm or control, for a provider that reports by arm. */
-      arm?: string;
-    };
-
-/** Sections each search reads, in the agent arm as in the full-text arm. */
-export const searchedSections = 5;
 
 /** A code result's value, when it returned a string: as the model reads it. */
 const returnedText = (text: string): string => {
@@ -179,11 +153,6 @@ export interface TranscriptPart {
   text: string;
   /** For a tool result: the call that returned it. */
   call?: string;
-  /**
-   * For a tool result: what the Knowledge reads made while its call's
-   * step ran returned, the only text that can back evidence in it.
-   */
-  backing?: readonly string[];
 }
 
 /**

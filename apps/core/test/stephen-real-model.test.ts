@@ -2,11 +2,11 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { parseModelRef } from "../src/model-catalog.ts";
-import { charged } from "./brain-harness.ts";
 import { realProvider } from "./brain-real-provider.ts";
 import type { ModelExchange } from "./brain-real-provider.ts";
 import { stephenCases } from "./fixtures/stephen-cases.ts";
 import { mockIdp } from "./idp.ts";
+import { charged } from "./model-usage.ts";
 import { realProviderTakes } from "./real-providers.ts";
 import { runStephenEval, setUpStephenCompany } from "./stephen-harness.ts";
 import type { StephenProvider } from "./stephen-stub.ts";
@@ -14,8 +14,7 @@ import { testBinding } from "./test-env.ts";
 
 // Stephen's eval against a real model (GRA-720), on request only:
 // vite.stephen-model.config.ts says how to run it. The harness runs as in
-// CI; only the provider differs, the Brain baseline's real one
-// (brain-real-provider.ts): the provider's own API, with the real key the
+// CI; only the provider differs (brain-real-provider.ts): the provider's own API, with the real key the
 // run was given (`STEPHEN_MODEL_KEY`), the model the run names the one the
 // organization chose. No case starts once the run spent its budget
 // (`budgetMicros`); the provider key's own spend limit is the hard cap.
@@ -59,7 +58,7 @@ const realModel =
         ...(current.phase === "idle" ? {} : { caseId: current.item.id }),
         ...(current.phase === "judge" ? { judging: true } : {}),
       });
-    })(() => ({ phase: "prior" }));
+    });
 
 const idp = mockIdp();
 
