@@ -117,23 +117,24 @@ const tearingSession = async (torn: number) => {
 // nothing matches fails the test, and core releases a subscription when
 // the test closes it or ends.
 
+/** The revision and the titles a push of `notes.list` shows. */
+const shownBy = (push: unknown) => {
+  const { revision, result } = pushOfNotes.parse(push);
+  return { revision, titles: result.value.items.map(({ title }) => title) };
+};
+
 describe("a test session's live queries", { timeout: 120_000 }, () => {
   it("push a subscription's snapshots one at a time, each newer than the last and holding every note before it", async () => {
     const { release, opened } = await session();
-    // A page that takes its time over the first push and none over the
-    // rest: one pushed before the first was taken would be recorded before
-    // it.
-    const recorded: { revision: number; titles: string[] }[] = [];
-    let takes = 1000;
+    // A page that takes its first push only once every note is written:
+    // none of the rest is handed to it meanwhile.
+    const recorded: ReturnType<typeof shownBy>[] = [];
+    const taken = Promise.withResolvers<null>();
+    let handed = 0;
     const onSnapshot = async (push: unknown): Promise<void> => {
-      const took = takes;
-      takes = 0;
-      await scheduler.wait(took);
-      const { revision, result } = pushOfNotes.parse(push);
-      recorded.push({
-        revision,
-        titles: result.value.items.map(({ title }) => title),
-      });
+      handed += 1;
+      await taken.promise;
+      recorded.push(shownBy(push));
     };
     await opened.subscribe(
       "note-owner",
@@ -141,18 +142,38 @@ describe("a test session's live queries", { timeout: 120_000 }, () => {
       onSnapshot,
       () => null
     );
+    // Another follower of the same query, offered each push after the held
+    // one: what it has, the held one was offered.
+    const other = follower();
+    await opened.subscribe(
+      "note-owner",
+      requestFor(release, "notes.list", { pagination: {} }),
+      other.onSnapshot,
+      other.onLost
+    );
+    await vi.waitFor(
+      () => {
+        expect(handed).toBe(1);
+      },
+      { timeout: 10_000 }
+    );
     const titles = ["One", "Two", "Three", "Four", "Five", "Six"];
     for (const title of titles) {
-      // One write after another, each past the manager's gathering
-      // window, so each is read and pushed while the page takes its time.
-      // oxlint-disable-next-line no-await-in-loop -- see above
+      // oxlint-disable-next-line no-await-in-loop -- one write after another
       await opened.call(
         "note-owner",
         requestFor(release, "notes.create", { title })
       );
-      // oxlint-disable-next-line no-await-in-loop -- see above
-      await scheduler.wait(70);
+      // oxlint-disable-next-line no-await-in-loop -- each read and pushed on its own
+      await vi.waitFor(
+        () => {
+          expect(JSON.stringify(other.pushes)).toContain(title);
+        },
+        { timeout: 10_000 }
+      );
     }
+    const handedMeanwhile = handed;
+    taken.resolve(null);
     await vi.waitFor(
       () => {
         expect(recorded.at(-1)?.titles).toHaveLength(titles.length);
@@ -160,15 +181,22 @@ describe("a test session's live queries", { timeout: 120_000 }, () => {
       { timeout: 10_000 }
     );
 
-    const outOfOrder = recorded.filter((snapshot, index) => {
-      const before = recorded[index - 1];
-      return (
-        before !== undefined &&
-        (snapshot.revision <= before.revision ||
-          !before.titles.every((title) => snapshot.titles.includes(title)))
-      );
+    // What each follower took, in order: the held one its first push and
+    // the latest, the other its first and one for each write.
+    const outOfOrder = [recorded, other.pushes.map(shownBy)].flatMap((shown) =>
+      shown.filter((snapshot, index) => {
+        const before = shown[index - 1];
+        return (
+          before !== undefined &&
+          (snapshot.revision <= before.revision ||
+            !before.titles.every((title) => snapshot.titles.includes(title)))
+        );
+      })
+    );
+    expect({ handedMeanwhile, outOfOrder }).toStrictEqual({
+      handedMeanwhile: 1,
+      outOfOrder: [],
     });
-    expect(outOfOrder).toStrictEqual([]);
     await opened.close();
   });
 
