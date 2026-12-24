@@ -3,8 +3,9 @@ import {
   featuredModels,
 } from "@grasp-os/shared/ai-providers";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import { personalChatChoice } from "../src/personal-ai.ts";
 import { adminCommands } from "./admin-command.ts";
 import { aiProvidersControlUrl, compatibleHost } from "./ai-providers-fake.ts";
 import type { PlannedReply } from "./ai-providers-fake.ts";
@@ -88,6 +89,47 @@ describe("personal AI", { timeout: 60_000 }, () => {
       afterRemove: { providers: [], enabled: false, defaultModel: null },
       afterReadd: { enabled: true, defaultModel: featuredModels.openai[0] },
     });
+  });
+
+  it("logs what kind of error keeps a choice from being read or set up, never its words", async () => {
+    await adminCommands().setAiAccess("personal", true);
+    const { api, userId } = await signedInApi(idp, "user");
+    const warned = vi.spyOn(console, "warn").mockReturnValue();
+    const failed = vi.spyOn(console, "error").mockReturnValue();
+    onTestFinished(() => {
+      warned.mockRestore();
+      failed.mockRestore();
+    });
+    const words = "what the person typed";
+    const down: Env = {
+      ...env,
+      CONNECT: new Proxy(env.CONNECT, {
+        get: () => () => {
+          throw new RangeError(words);
+        },
+      }),
+    };
+    const read = await outcome(
+      personalChatChoice(down, userId, { personal: true, organization: true })
+    );
+    await env.DB.prepare(
+      `CREATE TRIGGER personal_ai_down BEFORE INSERT ON personal_ai_settings BEGIN SELECT RAISE(ABORT, '${words}'); END`
+    ).run();
+    onTestFinished(async () => {
+      await env.DB.prepare("DROP TRIGGER personal_ai_down").run();
+    });
+    const added = await outcome(api.personalAi.add(openaiKey()));
+
+    const lines = [...warned.mock.calls, ...failed.mock.calls].flat();
+    expect({ read, added, lines }).toMatchObject({
+      read: "model.failed",
+      added: "ai_provider.model_setup_failed",
+      lines: [
+        { event: "personal_ai.choice_unread", errorName: "RangeError" },
+        { event: "ai_provider.model_setup_failed", scope: "personal" },
+      ],
+    });
+    expect(JSON.stringify(lines)).not.toContain(words);
   });
 
   it("keeps a revoked personal choice visible until its owner explicitly pauses it", async () => {

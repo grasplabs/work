@@ -5,6 +5,7 @@ import type {
   AiProviderRoute,
   OrganizationProviderId,
 } from "@grasp-os/shared/ai-providers";
+import { errorName, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -145,7 +146,8 @@ export const personalChatChoice = async (
       env.CONNECT.aiProviderKeys({ scope: "personal", userId }),
       readPersonalAiSettings(env, userId),
     ]);
-  } catch {
+  } catch (error) {
+    log.warn("personal_ai.choice_unread", { errorName: errorName(error) });
     // An unreadable choice must never silently move a chat to another provider.
     throw modelErrors.create("model.failed");
   }
