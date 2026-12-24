@@ -25219,10 +25219,6 @@ msgstr "{name} overgeslagen"
 msgid "Skipped, may still hold data"
 msgstr "Overgeslagen, kan nog gegevens bevatten"
 
-#: src/error-words.ts
-msgid "Skipped: another path of the workflow finished first."
-msgstr "Overgeslagen: een ander pad van de workflow was eerder klaar."
-
 #: src/frame/ui-words.tsx
 msgctxt "what a carousel's slide is"
 msgid "slide"

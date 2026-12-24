@@ -884,18 +884,6 @@ export interface ResourceRunMemory {
 }
 
 /**
- * When run `row`'s lineage started, in ms: its root's admission, which its
- * waits are bounded by.
- */
-const lineageStartOf = async (env: Env, row: RunRow): Promise<number> => {
-  const root = row.rootRunId === null ? row : await runOf(env, row.rootRunId);
-  if (root === undefined) {
-    throw new Error(`Run ${row.id}'s lineage root has no record`);
-  }
-  return root.createdAt.getTime();
-};
-
-/**
  * What an activation of run `runId` loads, checked against each other and
  * the pin: its row, its receipt's input and frozen parameters, its
  * version's sealed build (the identity it was admitted for) and contract.
@@ -917,7 +905,6 @@ const loadedRun = async (
   if (!unended.includes(row.status)) {
     throw new Error(`Run ${runId} has ended: ${row.status}`);
   }
-  const lineageStartedAt = await lineageStartOf(env, row);
   const receipt = await receiptOf(env, runId);
   if (
     receipt?.manifestHash !== pin.manifest ||
@@ -949,9 +936,6 @@ const loadedRun = async (
       params: jsonObjectSchema.parse(JSON.parse(receipt.params)),
       state,
       createdAt: row.createdAt.getTime(),
-      rootRunId: row.rootRunId ?? runId,
-      depth: row.depth,
-      lineageStartedAt,
       build,
       calling,
       maxModelCalls,
@@ -1061,21 +1045,6 @@ export interface HostedActivation {
     | "fixture";
 }
 
-/** What one activation of a sealed build's run runs (`sealedActivation`). */
-export interface SealedActivation {
-  readonly run: HostedSealedRun;
-  /** Its version's output schema's descriptor (`acceptedOutput`). */
-  readonly output: string;
-  /** Whose share of the sandbox its isolate takes, and of the attempts running at once. */
-  readonly owner: string;
-  /**
-   * Its lineage, which admits each attempt (quotas.ts); or, for a run an
-   * App's test started, the test's own admission, which counts nothing of
-   * the organization's (`HostedActivation.admission`).
-   */
-  readonly admission: HostedActivation["admission"];
-}
-
 /**
  * What a run whose code ended as `result` fails with, if it failed: what
  * its code reported as the build may fail it (a raise it seals, a failure
@@ -1096,8 +1065,12 @@ const codeFailure = (
 };
 
 /**
- * Runs one activation of a sealed build's run, `activation.run`: its
- * modules (`modules`, its verified build's: `sealedRunModules`) in an
+ * Runs one activation of `activation.run`, whatever started it: an
+ * independent workflow's run, a test run of a draft at one revision (its
+ * calls answered from its start's fixtures, its waits held short:
+ * `calling.candidate`, `maxSleepMs`), or a run an App's test started (its
+ * calls served by its test: `calling.fixture`). Its modules (`modulesOf`,
+ * its verified build's but in tests) run in an
  * isolate of its own, on the run host as a sealed run (sealed-run.ts),
  * whose sent calls and model calls its object keeps across activations
  * (run-object.ts). It fails with the refusal that caught its isolate
@@ -1107,13 +1080,14 @@ const codeFailure = (
  * recorded and audited as any run's (`projectResourceRun`). Answers the
  * run's output, once it matches its version's output schema.
  */
-export const sealedActivation = async (
+export const runActivation = async (
   env: Env,
   engineStep: RunStep,
   memory: ResourceRunMemory,
-  { run, output, owner, admission }: SealedActivation,
-  modules: () => Record<string, string>
+  { run: hosted, output, owner, admission }: HostedActivation,
+  modulesOf: (run: HostedSealedRun) => Record<string, string> = sealedRunModules
 ): Promise<unknown> => {
+  const run = sealedRunFrom(hosted);
   const { runId } = run;
   const { modelSends } = memory;
   if (modelSends === undefined) {
@@ -1162,7 +1136,7 @@ export const sealedActivation = async (
     {
       owner,
       mainModule: sealedMainModule,
-      modules: async () => await Promise.resolve(modules()),
+      modules: async () => await Promise.resolve(modulesOf(run)),
       attemptHostMethods,
     },
     {
@@ -1195,44 +1169,6 @@ export const sealedActivation = async (
     throw namedError(failed.name, failed.message, failed.code);
   }
   return acceptedOutput(output, result.ok ? result.value : undefined);
-};
-
-/**
- * `activation` as the run host runs it (`sealedActivation`), whatever
- * started it: an independent workflow's run, a test run of a draft at
- * one revision (its calls answered from its start's fixtures, its waits held
- * short: `calling.candidate`, `maxSleepMs`), or a run an App's test started
- * (its calls served by its test: `calling.fixture`).
- */
-export const sealedActivationOf = ({
-  run,
-  output,
-  owner,
-  admission,
-}: HostedActivation): SealedActivation => ({
-  run: sealedRunFrom(run),
-  output,
-  owner,
-  admission,
-});
-
-/**
- * Runs one activation of `activation.run` (an independent workflow's run,
- * a run an App's test started, fixture-runs.ts, or a test run of its draft at
- * one revision, candidate-runs.ts): the build's generated module in an
- * isolate of its own on the run host (`sealedActivation`).
- * Answers the run's output, once it matches its version's output schema.
- */
-export const runActivation = async (
-  env: Env,
-  engineStep: RunStep,
-  memory: ResourceRunMemory,
-  activation: HostedActivation
-): Promise<unknown> => {
-  const sealed = sealedActivationOf(activation);
-  return await sealedActivation(env, engineStep, memory, sealed, () =>
-    sealedRunModules(sealed.run)
-  );
 };
 
 /**
