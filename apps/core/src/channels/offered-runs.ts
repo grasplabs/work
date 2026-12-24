@@ -5,8 +5,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { chatWorkflowOffers } from "../db/core/schema.ts";
 import { inertInMessage } from "./inert.ts";
 import { teamsAdapter } from "./teams.ts";
-import { channelLocales, say } from "./words.ts";
-import type { ChannelLocale } from "./words.ts";
+import { channelLocaleOf, say } from "./words.ts";
 
 // A run a press on one of Stephen's cards started (workflow-offers.ts),
 // told where it was pressed once it ends, and how: kept apart from the
@@ -32,9 +31,6 @@ const endLine = (
     }
   }
 };
-
-const localeOf = (locale: string | null): ChannelLocale =>
-  channelLocales.find((each) => each === locale) ?? "en";
 
 /**
  * Tells where its offer was pressed that run `run` ended, and how, once:
@@ -72,7 +68,7 @@ export const tellOfferedRunEnd = async (
       await adapter.postMessage(
         offer.threadId,
         // The workflow's name as the line shows it, inert (inert.ts).
-        say(line, localeOf(offer.locale), {
+        say(line, channelLocaleOf(offer.locale), {
           workflow: inertInMessage("teams")(offer.workflowName),
         })
       );

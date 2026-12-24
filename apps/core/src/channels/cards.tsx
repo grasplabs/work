@@ -485,11 +485,10 @@ export interface HeldWriteView {
   state: WriteState;
 }
 
-/**
- * What the turn read that other people wrote, which the card warns about:
- * mail, or a company record named by where it is.
- */
-export type ReadCheck = { read: "mail" } | { read: "record"; where: string };
+/** What the turn read that other people wrote, which the card warns about. */
+export interface ReadCheck {
+  read: "mail";
+}
 
 /**
  * A press refused at a write before anything of it was taken, as a
@@ -613,14 +612,6 @@ const fieldWhole = (platform: string, label: string, value: string) =>
     convertEmojiPlaceholders(value, "slack").length <=
     slackFieldChars;
 
-/** The card's warning about what the turn read, in the person's language. */
-const checkLine = (check: ReadCheck, locale: ChannelLocale, room: Room) =>
-  check.read === "mail"
-    ? say("checkMail", locale)
-    : say("checkRecord", locale, {
-        where: fit(check.where, maxTitleChars, room).text,
-      });
-
 /**
  * What a press on a card of `writes` carries (`Press`): each write's id
  * and hash, a write to an App's with its chat, and what the card warns of.
@@ -724,7 +715,7 @@ const laidOut = ({
   // A press that names more than a button carries can't be on the card.
   const pressFits = press.length <= buttonValueChars;
   room.left -= sizeOf(press);
-  const warning = check === undefined ? null : checkLine(check, locale, room);
+  const warning = check === undefined ? null : say("checkMail", locale);
   let whole = shown.length === writes.length && pressFits;
   const steps = shown.map((write, index) => {
     const title = fit(write.title, maxTitleChars, room);
@@ -1131,7 +1122,7 @@ const rememberedKind = {
 
 /**
  * A memory the agent saved of what the person said in their direct
- * message (remembered.ts), as the notice in Grasp's own chat shows it:
+ * message (undo.ts), as the notice in Grasp's own chat shows it:
  * what the Brain kept, whole, in as many sections as it takes, cut as
  * written and each piece made inert after the cut (`piecesOf`, inert.ts),
  * as the model wrote some of it; whether it says how he should act for

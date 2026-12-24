@@ -109,7 +109,7 @@ import { teamsAdapter, verifiedTeamsRequest } from "./teams.ts";
 import type { TeamsKeys } from "./teams.ts";
 import { pressUndo } from "./undo.ts";
 import { inDirectory, teamsMembers, writerOf } from "./who.ts";
-import { channelLocales, say } from "./words.ts";
+import { channelLocaleOf, say } from "./words.ts";
 import type { ChannelLocale } from "./words.ts";
 import { pressOffer } from "./workflow-offers.ts";
 import type { PressLine } from "./workflow-offers.ts";
@@ -232,12 +232,6 @@ type Activity = z.infer<typeof activitySchema>;
 /** Every field of an activity the door took, to send on as Teams sent it. */
 const activityFieldsSchema = z.looseObject({});
 
-/** The language `locale` (`nl-NL`, `de`) names, or English. */
-const localeOf = (locale: string | undefined): ChannelLocale => {
-  const language = locale?.split("-")[0]?.toLowerCase();
-  return channelLocales.find((each) => each === language) ?? "en";
-};
-
 /** Where a member asked in a chat others share, as the door hands it on. */
 export interface SharedPlace {
   kind: "group" | "channel";
@@ -350,7 +344,7 @@ const sendLine = async (
     serviceUrl: activity.serviceUrl,
     conversationType: activity.conversation.conversationType,
   });
-  const locale = localeOf(activity.locale);
+  const locale = channelLocaleOf(activity.locale);
   const origin = signInConfig(env)?.origin;
   try {
     await adapter.postMessage(
@@ -1204,7 +1198,7 @@ export const channelResponse = async (
       platform,
       thread.id,
       userId,
-      localeOf(activity.locale)
+      channelLocaleOf(activity.locale)
     );
     await takeOn({
       platform,
@@ -1222,7 +1216,7 @@ export const channelResponse = async (
     platform,
     userId,
     state,
-    locale: localeOf(activity.locale),
+    locale: channelLocaleOf(activity.locale),
     inDirect: place?.kind === "direct",
   });
   // A thumb on one of his answers: kept on the request it is for, only
@@ -1237,7 +1231,7 @@ export const channelResponse = async (
       rating: event.actionId === helpfulAction ? "up" : "down",
     });
     if (rated) {
-      await event.thread.post(say("rated", localeOf(activity.locale)));
+      await event.thread.post(say("rated", channelLocaleOf(activity.locale)));
     }
   });
   // A group chat's or channel's: only ever one that @mentioned the bot,

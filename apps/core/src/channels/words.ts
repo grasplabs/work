@@ -15,19 +15,18 @@ import type { InterviewLocale } from "@grasp-os/shared/onboarding";
 export const channelLocales = interviewLocales;
 export type ChannelLocale = InterviewLocale;
 
+/** The one of them that `locale` (`nl-NL`, `de`) names, or English. */
+export const channelLocaleOf = (
+  locale: string | null | undefined
+): ChannelLocale => {
+  const language = locale?.split("-")[0]?.toLowerCase();
+  return channelLocales.find((each) => each === language) ?? "en";
+};
+
 /** One line, in each language. */
 type Line = Readonly<Record<ChannelLocale, string>>;
 
 const lines = {
-  /** When someone first opens a chat with him. */
-  welcome: {
-    en: "Hi! I'm here to help with your work. Ask me anything, and I'll answer from what your company shared with Grasp. I never change anything until you confirm it on a card.",
-    nl: "Hoi! Ik help je met je werk. Vraag me wat je wilt, dan antwoord ik vanuit wat je bedrijf met Grasp heeft gedeeld. Ik verander nooit iets voordat je het op een kaart bevestigt.",
-    de: "Hallo! Ich helfe Ihnen bei Ihrer Arbeit. Fragen Sie mich, was Sie möchten, und ich antworte aus dem, was Ihr Unternehmen mit Grasp geteilt hat. Ich ändere nie etwas, bevor Sie es auf einer Karte bestätigen.",
-    fr: "Bonjour ! Je suis là pour vous aider dans votre travail. Posez-moi vos questions, et je réponds à partir de ce que votre entreprise a partagé avec Grasp. Je ne modifie jamais rien avant que vous l’ayez confirmé sur une carte.",
-    es: "¡Hola! Estoy aquí para ayudarte con tu trabajo. Pregúntame lo que quieras y te responderé a partir de lo que tu empresa ha compartido con Grasp. Nunca cambio nada hasta que lo confirmes en una tarjeta.",
-  },
-
   // Who may not talk to him: each gets one line, and nothing they sent is
   // read.
 
@@ -379,14 +378,6 @@ const lines = {
     fr: "Pour préparer cela, j’ai lu des e-mails écrits par d’autres personnes. Vérifiez chaque valeur avant de confirmer.",
     es: "Para preparar esto, he leído correos que escribieron otras personas. Revisa cada valor antes de confirmar.",
   },
-  /** The turn read a company record others can change, named by `where`. */
-  checkRecord: {
-    en: "To prepare this, I read {where}, where other people can make changes too. Check every value before you confirm.",
-    nl: "Om dit voor te bereiden, heb ik {where} gelezen, waarin ook anderen wijzigingen kunnen maken. Controleer elke waarde voordat je bevestigt.",
-    de: "Um das vorzubereiten, habe ich {where} gelesen, wo auch andere Änderungen vornehmen können. Prüfen Sie jeden Wert, bevor Sie bestätigen.",
-    fr: "Pour préparer cela, j’ai lu {where}, où d’autres personnes peuvent aussi faire des modifications. Vérifiez chaque valeur avant de confirmer.",
-    es: "Para preparar esto, he leído {where}, donde otras personas también pueden hacer cambios. Revisa cada valor antes de confirmar.",
-  },
   /**
    * A write to an App, held because the chat used something only the
    * person can read (held-app-calls.ts): what it calls, in which App.
@@ -716,7 +707,7 @@ const lines = {
   },
 
   // A memory he saved of what the person said in their direct message
-  // (channels/remembered.ts): a notice of it, with Undo, then what Undo
+  // (channels/undo.ts): a notice of it, with Undo, then what Undo
   // did, as the notice in Grasp's own chat says it. `{statement}`, `{about}`
   // and `{value}` are as the Brain kept them.
 

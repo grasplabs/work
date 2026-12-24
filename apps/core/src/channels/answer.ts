@@ -33,7 +33,7 @@ import {
 } from "./stephen-requests.ts";
 import type { Heard } from "./stephen-requests.ts";
 import { teamsAdapter } from "./teams.ts";
-import { channelLocales, languageOf, say } from "./words.ts";
+import { channelLocaleOf, languageOf, say } from "./words.ts";
 import type { ChannelLocale } from "./words.ts";
 import { postOffers } from "./workflow-offers.ts";
 
@@ -139,13 +139,8 @@ export const lineFor = (error: unknown): RefusedLine => {
 const rawSchema = z.object({ locale: z.string().max(64).optional() });
 
 /** The language the person's app is set to, if the platform said. */
-export const appLocale = (raw: unknown): ChannelLocale => {
-  const language = rawSchema
-    .safeParse(raw)
-    .data?.locale?.split("-")[0]
-    ?.toLowerCase();
-  return channelLocales.find((each) => each === language) ?? "en";
-};
+export const appLocale = (raw: unknown): ChannelLocale =>
+  channelLocaleOf(rawSchema.safeParse(raw).data?.locale);
 
 /** How a request whose turn was refused or failed ended (stephen-requests.ts). */
 export const endOfLine: Readonly<Record<RefusedLine, "stopped" | "failed">> = {
