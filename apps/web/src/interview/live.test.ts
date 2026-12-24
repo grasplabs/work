@@ -373,6 +373,19 @@ const join = async (on = handlers().on) => {
   return live;
 };
 
+/** A conversation whose summary they changed, his answer to that no question, still up for them to read. */
+const changedSummary = async () => {
+  const talk = await joined();
+  talk.options.onMessage?.(lineOf("agent", "Hi Tim."));
+  talk.options.onMessage?.(lineOf("user", "I lead finance."));
+  await talk.options.clientTools?.[partFunction]?.({ part: "readback" });
+  talk.options.onMessage?.(lineOf("agent", summaryLine));
+  talk.options.onMessage?.(lineOf("user", "It's monthly, not weekly."));
+  talk.options.onMessage?.(lineOf("agent", "Got it, I've added that."));
+  talk.page.reading = true;
+  return talk;
+};
+
 describe("the live interview with the ElevenLabs agent", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -560,6 +573,27 @@ describe("the live interview with the ElevenLabs agent", () => {
       unanswered: unanswered.ends,
       corrected: corrected.ends,
     }).toStrictEqual({ unanswered: ["stopped"], corrected: ["stopped"] });
+  });
+
+  it("agrees nothing for them when the conversation ends on their silence over a summary they changed: paused when he hangs up, opened again when it dropped", async () => {
+    const heard = await changedSummary();
+    heard.options.onMessage?.(lineOf("user", "..."));
+    heard.options.onDisconnect?.({ reason: "agent" });
+    const unheard = await changedSummary();
+    const dropped = await changedSummary();
+    await vi.advanceTimersByTimeAsync(200_000);
+    unheard.options.onDisconnect?.({ reason: "agent" });
+    dropped.options.onDisconnect?.({
+      reason: "error",
+      message: "Connection lost",
+      context: new CloseEvent("close"),
+    });
+
+    expect([heard.ends, unheard.ends, dropped.ends]).toStrictEqual([
+      ["stopped"],
+      ["stopped"],
+      ["ended"],
+    ]);
   });
 
   it("pauses when they decline his opening question or agree only to stop", async () => {

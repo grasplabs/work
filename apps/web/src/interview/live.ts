@@ -486,6 +486,8 @@ export const joinAgent = async (
   /** Their turns without words in a row, and when they last said or typed anything. */
   let quietTurns = 0;
   let heardAt = performance.now();
+  /** When his summary was last up for them to read: their quiet counts from there. */
+  let readAt = heardAt;
   let quietWatch: number | undefined;
   let firstLineTimer: number | undefined;
   const listenForAgent = () => {
@@ -506,12 +508,9 @@ export const joinAgent = async (
     ending ??= "stopped";
     endNotThem?.();
   };
-  /** A turn of theirs without words: after a few, it stops for now. */
+  /** A turn of theirs without words: after a few, it stops for now, but never over his summary. */
   const heardNothing = (): void => {
-    if (on.reading()) {
-      return;
-    }
-    quietTurns += 1;
+    quietTurns = on.reading() ? 1 : quietTurns + 1;
     if (quietTurns >= quietTurnsMost) {
       stopQuiet();
     }
@@ -808,12 +807,17 @@ export const joinAgent = async (
             return;
           }
           if (begun() && details.reason === "agent") {
-            if (summaryAt !== null && turns > summaryAt) {
+            if (
+              summaryAt !== null &&
+              turns > summaryAt &&
+              performance.now() - heardAt <= quietMostMs
+            ) {
               // He summed it up, they answered, he said goodbye and ended it: the interview is through.
               on.finished();
             } else {
-              // He hung up before any summary (a timeout of the agent's, or it broke off): never
-              // the end of the interview, nor anything agreed to. It waits for them, paused.
+              // He hung up before any summary (a timeout of the agent's, or it broke off), or long
+              // after their last word: never the end of the interview, nor anything agreed to.
+              // It waits for them, paused.
               endAs("stopped");
             }
             return;
@@ -874,8 +878,11 @@ export const joinAgent = async (
     // Counted from when they were done with his summary, not while they read it.
     quietWatch = window.setInterval(() => {
       if (on.reading()) {
-        heardAt = performance.now();
-      } else if (!closed && performance.now() - heardAt > quietMostMs) {
+        readAt = performance.now();
+      } else if (
+        !closed &&
+        performance.now() - Math.max(heardAt, readAt) > quietMostMs
+      ) {
         stopQuiet();
       }
     }, 5000);
