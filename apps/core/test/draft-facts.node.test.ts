@@ -375,6 +375,27 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ).toStrictEqual([{ why: "nowhere", shown: "€23,456" }]);
   });
 
+  it("takes no number of a file that came with the mail for how many was asked", () => {
+    const given: Given = {
+      ours: ["A desk costs €49.50."],
+      mail: ["How much are 3 desks?"],
+      files: ["order.csv", "3; desk\n4; chair\n15%\n€80"],
+      outside: [],
+    };
+    expect(
+      unfoundedIn(
+        "Three desks at €49.50 come to €148.50, not the €80 you name.",
+        given
+      )
+    ).toStrictEqual([]);
+    expect(
+      unfoundedIn("At €49.50 each that is €198.00, less 15%.", given)
+    ).toStrictEqual([
+      { why: "outsider", shown: "15%" },
+      { why: "nowhere", shown: "€198.00" },
+    ]);
+  });
+
   it("names each thing once, however often the draft says it", () => {
     expect(
       unfoundedIn("It costs €99. Yes, €99, in 6 weeks.", desk)

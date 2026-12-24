@@ -598,7 +598,8 @@ const givenIn = (
     ...toldBy(evidence, false),
     ...saidIn(files.filter(({ added }) => added)),
   ].filter((text) => typeof text === "string"),
-  mail: [subject, task, ...saidIn(files.filter(({ added }) => !added))],
+  mail: [subject, task],
+  files: saidIn(files.filter(({ added }) => !added)),
   outside: toldBy(evidence, true),
   around: [
     to,
