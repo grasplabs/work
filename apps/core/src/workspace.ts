@@ -702,16 +702,17 @@ export class Workspace extends CoreObject {
   }
 
   /**
-   * Makes the chat `start` names, `personId`'s with ID `chatId`, as the
-   * question that starts it goes (`send`, `attachFile`), unless that start
-   * made it already: a repeat of it, from a page that never heard, or a
-   * second tab, finds it, and changes none of it. Anything else is
-   * refused as if there were no such chat (`agent.chat_not_found`): an ID
-   * that isn't a UUID, a chat there already (the person's own too, which
-   * a start never takes over or makes over), a deleted one
-   * (`deleted_chats`), or a start key that made another chat. Another
-   * person's chat is never here: whatever is kept of a chat elsewhere is
-   * keyed by its ref (`ChatRef`), this workspace's and its ID.
+   * Makes `personId`'s chat `chatId`, as the question that starts it goes
+   * (`send`, `attachFile`), unless the start with `key` made it already: a
+   * repeat of it, from a page that never heard, or a second tab, finds it,
+   * and changes none of it. Refused as if there were no such chat
+   * (`agent.chat_not_found`): an ID that isn't a UUID, a person whose
+   * workspace this isn't, a chat there already (the person's own too,
+   * which a start never takes over or makes over), a deleted one
+   * (`deleted_chats`), and a start key that made another chat. One to make
+   * an agent is `agent.invalid_request`. Another person's chat is never
+   * here: whatever is kept of a chat elsewhere is keyed by its ref
+   * (`ChatRef`), this workspace's and its ID.
    *
    * The platform's assistant (`chatAgentId`) answers in it, acting for the
    * person. Never refused for what their storage holds: its row is under
