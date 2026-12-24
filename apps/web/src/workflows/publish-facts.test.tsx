@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
 import type { WorkflowDraft } from "@grasp-os/shared/workflow-resources";
 import { i18n } from "@lingui/core";
@@ -221,6 +222,21 @@ describe("what Publish says of a workflow", () => {
           task({ id: "hear", kind: "waitForEvent" }),
           task({ id: "write", builtin: "files" }),
           task({ id: "recall", builtin: "brain" }),
+          // Any colleague may give a Soul work: no admin approves it.
+          task({
+            id: "write",
+            builtin: "teammate",
+            app: {
+              kind: "teammate",
+              teammateId: teammateIdSchema.parse(
+                "tm_00000000-0000-4000-8000-000000000001"
+              ),
+              name: "Ada",
+              hue: "leaf",
+              shape: "oval",
+            },
+          }),
+          task({ id: "unnamed", builtin: "teammate" }),
         ],
       },
     });
@@ -228,7 +244,7 @@ describe("what Publish says of a workflow", () => {
       "people’s decisions, events it waits for, files, and the Brain";
 
     expect(document.body.textContent).toContain(
-      "What it usesPeople’s decisions, events it waits for, files, and the Brain"
+      "What it usesPeople’s decisions, events it waits for, files, the Brain, Ada, and a Soul"
     );
     expect(notes()).toBe(
       `Using ${uses} requires admin approval after you publish.`

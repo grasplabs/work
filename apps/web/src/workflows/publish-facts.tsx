@@ -174,16 +174,16 @@ const useUses = (
     } else if (task.kind === "waitForEvent") {
       add(words.events, true);
     } else if (task.kind === "call") {
-      if (task.builtin === undefined) {
-        const appName = stepAppOf(task.app, catalog)?.name;
-        if (appName === undefined) {
-          add(
-            t({ message: "connected apps", context: "what a workflow uses" }),
-            true
-          );
-        } else {
-          add(appName, false);
-        }
+      const appName = stepAppOf(task.app, catalog)?.name;
+      if (appName !== undefined) {
+        add(appName, false);
+      } else if (task.builtin === undefined) {
+        add(
+          t({ message: "connected apps", context: "what a workflow uses" }),
+          true
+        );
+      } else if (task.builtin === "teammate") {
+        add(t({ message: "a Soul", context: "what a workflow uses" }), true);
       } else {
         add(words[task.builtin], true);
       }

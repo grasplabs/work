@@ -28,6 +28,7 @@ import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { signedInApi, unique } from "./sign-in.ts";
+import { setup as soul } from "./teammate-review.ts";
 import {
   checkerDown,
   idleStep,
@@ -437,6 +438,17 @@ describe("the agent building an independent workflow", () => {
       key: judge,
       kind: "model",
     });
+    const soulCalled = async (called: string) => {
+      const { teammateId, generation } = await admin.api.teammates.create({
+        ...soul,
+        name: called,
+        key: crypto.randomUUID(),
+      });
+      return { teammateId, generation };
+    };
+    const atWork = await soulCalled("Ada");
+    const paused = await soulCalled("Bo");
+    await admin.api.teammates.update({ ...paused, state: "paused" });
     const definition = JSON.stringify({
       $schema: workflowSchemaUrl,
       args: objectSchema({ claim: { kind: "string" } }),
@@ -465,6 +477,7 @@ describe("the agent building an independent workflow", () => {
       const paused = await tools.workflowBuildEditStep({ workflow: created.id, operation: { kind: "insert", list: "/steps", index: 0, id: "settle", step: { type: "wait", for: "1 second" } }, revision: renamed.revision });
       return {
         catalog: catalog.contracts.filter(({ key }) => key === ${JSON.stringify(judge)}),
+        souls: catalog.souls,
         problems: paused.problems,
         steps: JSON.parse(paused.source).steps.map(({ id, title }) => [id, title ?? null]),
         revision: paused.revision,
@@ -553,6 +566,7 @@ describe("the agent building an independent workflow", () => {
           : [],
     }).toStrictEqual({
       catalog: [{ key: judge, kind: "model" }],
+      souls: [{ teammateId: atWork.teammateId, name: "Ada", role: soul.role }],
       problems: [],
       steps: [
         ["settle", null],

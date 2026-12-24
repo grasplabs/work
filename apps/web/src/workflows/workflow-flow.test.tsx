@@ -1860,6 +1860,7 @@ describe("a workflow's Flow", () => {
     const { saved, store } = storeOf(draft);
     const actions: ActionSource = {
       seen: () => null,
+      souls: async () => await Promise.resolve([]),
       list: async () =>
         await Promise.resolve({
           actions: [
@@ -1952,6 +1953,7 @@ describe("a workflow's Flow", () => {
     const asked: unknown[] = [];
     const actions: ActionSource = {
       seen: () => null,
+      souls: async () => await Promise.resolve([]),
       list: async () => await Promise.resolve({ actions: [], apps: [] }),
       functions: async () => await Promise.resolve([]),
       prepare: async () => await Promise.reject(new Error("Not asked here")),

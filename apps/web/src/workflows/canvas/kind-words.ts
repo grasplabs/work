@@ -90,6 +90,12 @@ export const useStepLine = (): ((
       return t`Takes the first path that fits`;
     }
     const { line } = kindOf(task.kind);
+    if (task.builtin === "teammate") {
+      return lineWith(
+        app?.name ?? t({ message: "A Soul", context: "a workflow step" }),
+        t({ message: "Writes a draft", context: "what a Soul does in a step" })
+      );
+    }
     if (task.detail === null) {
       return app?.name ?? line;
     }

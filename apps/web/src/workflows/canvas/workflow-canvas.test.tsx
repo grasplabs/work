@@ -1810,6 +1810,7 @@ describe("a workflow's canvas", () => {
         step("approve", "decide"),
         { ...step("search", "call"), builtin: "brain" },
         { ...step("open", "call"), builtin: "files" },
+        { ...step("write", "call"), builtin: "teammate" },
         step("send", "call"),
         reads,
         step("pause", "wait"),
@@ -1818,7 +1819,7 @@ describe("a workflow's canvas", () => {
       ],
     });
     const groups = [
-      ["ask", "approve", "search", "open"],
+      ["ask", "approve", "search", "open", "write"],
       ["send", "read"],
       ["pause", "loop", "finish"],
     ].map((ids) => [...new Set(ids.map(colourOf))]);

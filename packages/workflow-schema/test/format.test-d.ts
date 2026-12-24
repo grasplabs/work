@@ -11,7 +11,7 @@ expectTypeOf<Expression>().toEqualTypeOf<{ $expr: string }>();
 // @ts-expect-error -- no key but `$expr`
 const _withOther: Expression = { $expr: "args.who", other: 1 };
 
-// What `aliasedBindings` holds by alias: never an App's.
+// What `aliasedBindings` holds by alias: never an App's, nor a Soul's.
 expectTypeOf<AliasedBinding["kind"]>().toEqualTypeOf<
   "connectors" | "decisions" | "events" | "files" | "brain"
 >();

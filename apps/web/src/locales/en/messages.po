@@ -2877,6 +2877,16 @@ msgctxt "what an opportunity could become"
 msgid "A skill"
 msgstr "A skill"
 
+#: src/workflows/publish-facts.tsx
+msgctxt "what a workflow uses"
+msgid "a Soul"
+msgstr "a Soul"
+
+#: src/workflows/canvas/kind-words.ts
+msgctxt "a workflow step"
+msgid "A Soul"
+msgstr "A Soul"
+
 #: ../research/client/interview.tsx
 msgid "A spoken interview about your work"
 msgstr "A spoken interview about your work"
@@ -3620,6 +3630,10 @@ msgstr "Add what to look for. Without a question, this step searches for nothing
 #: src/workflows/canvas/step-summaries.ts
 msgid "Add what to prepare"
 msgstr "Add what to prepare"
+
+#: src/workflows/canvas/step-summaries.ts
+msgid "Add what to write"
+msgstr "Add what to write"
 
 #: src/binding-approvals.tsx
 msgid "Add who answers"
@@ -5054,6 +5068,11 @@ msgstr "Ask {owner} to remove Grasp's access in {app}'s settings for connected a
 msgctxt "a workflow step"
 msgid "Ask a person"
 msgstr "Ask a person"
+
+#: src/workflows/canvas/action-picker.tsx
+msgctxt "a workflow step"
+msgid "Ask a Soul"
+msgstr "Ask a Soul"
 
 #: src/connections/descriptions.ts
 msgid "Ask about sales calls and deals"
@@ -6991,6 +7010,10 @@ msgstr "Choose a PNG, JPEG or WebP image."
 #: src/onboarding/ai-choice.tsx
 msgid "Choose a provider."
 msgstr "Choose a provider."
+
+#: src/workflows/soul-picker.tsx
+msgid "Choose a Soul"
+msgstr "Choose a Soul"
 
 #: src/settings/directory-placement.tsx
 msgid "Choose a team"
@@ -15580,6 +15603,10 @@ msgstr "Loading your results…"
 msgid "Loading your skills…"
 msgstr "Loading your skills…"
 
+#: src/workflows/canvas/action-picker.tsx
+msgid "Loading your Souls…"
+msgstr "Loading your Souls…"
+
 #: src/activity/audit-log.tsx
 #: src/chat/mention-panel.tsx
 #: src/drafts/publish-popover.tsx
@@ -17569,6 +17596,14 @@ msgstr "No skills yet"
 #: src/teammates/overview.tsx
 msgid "No Soul fits. Try other words."
 msgstr "No Soul fits. Try other words."
+
+#: src/workflows/soul-picker.tsx
+msgid "No Soul takes work now."
+msgstr "No Soul takes work now."
+
+#: src/workflows/canvas/action-picker.tsx
+msgid "No Soul takes work yet."
+msgstr "No Soul takes work yet."
 
 #: src/brain/organize-spaces-dialog.tsx
 msgid "No spaces yet. Add a space to organize your teams."
@@ -25037,6 +25072,11 @@ msgstr "Sort my unread Gmail by what needs me, and draft short replies to the th
 msgid "Soul"
 msgstr "Soul"
 
+#: src/workflows/soul-picker.tsx
+msgctxt "who writes"
+msgid "Soul"
+msgstr "Soul"
+
 #: src/activity/audit-log.tsx
 #: src/activity/pending.tsx
 #: src/frame/app-sidebar.tsx
@@ -25639,6 +25679,7 @@ msgstr "Subject"
 
 #: src/chat/call-body.tsx
 #: src/home/home-held-write-body.tsx
+#: src/workflows/step-inspector.tsx
 msgctxt "an email's field"
 msgid "Subject"
 msgstr "Subject"
@@ -29080,6 +29121,10 @@ msgid "This run can't wait for that event: Grasp already listens for as many eve
 msgstr "This run can't wait for that event: Grasp already listens for as many events as it can. Ask an admin to remove triggers or approvals nobody uses, then run it again."
 
 #: src/error-words.ts
+msgid "This run couldn't ask its Soul: it was deleted, or nobody checks its work now. Choose another Soul in the workflow."
+msgstr "This run couldn't ask its Soul: it was deleted, or nobody checks its work now. Choose another Soul in the workflow."
+
+#: src/error-words.ts
 msgid "This run couldn't use the App it calls: the App isn't published, no longer has what the workflow uses, or the person it runs for can't open it."
 msgstr "This run couldn't use the App it calls: the App isn't published, no longer has what the workflow uses, or the person it runs for can't open it."
 
@@ -29167,6 +29212,10 @@ msgstr "This run visited too many items across its loops. Ask Grasp in the chat 
 msgid "This run was stopped by a Grasp update. Start the workflow again."
 msgstr "This run was stopped by a Grasp update. Start the workflow again."
 
+#: src/error-words.ts
+msgid "This run works for someone who can't give a Soul work. Have a colleague start the workflow, or set up what starts it again."
+msgstr "This run works for someone who can't give a Soul work. Have a colleague start the workflow, or set up what starts it again."
+
 #: src/workflows/step-inspector.tsx
 msgid "This run's files"
 msgstr "This run's files"
@@ -29220,6 +29269,10 @@ msgstr "This skill has no instructions yet."
 #: src/error-words.ts
 msgid "This skill or version no longer exists."
 msgstr "This skill or version no longer exists."
+
+#: src/workflows/soul-picker.tsx
+msgid "This Soul doesn't take work now. Choose another."
+msgstr "This Soul doesn't take work now. Choose another."
 
 #: src/error-words.ts
 msgid "This Soul has no owner. Choose one first."
@@ -29662,6 +29715,7 @@ msgstr "To"
 #: src/home/home-held-write-body.tsx
 #: src/home/home-mail-envelope.tsx
 #: src/teammates/composer.tsx
+#: src/workflows/step-inspector.tsx
 msgctxt "an email's field"
 msgid "To"
 msgstr "To"
@@ -32062,6 +32116,10 @@ msgstr "What to show of the traces"
 msgid "What to talk about"
 msgstr "What to talk about"
 
+#: src/workflows/step-inspector.tsx
+msgid "What to write"
+msgstr "What to write"
+
 #: src/teammates/overview.tsx
 msgid "What waits couldn’t be read just now."
 msgstr "What waits couldn’t be read just now."
@@ -33076,9 +33134,19 @@ msgstr "Write your message first."
 msgid "Write your reply first, then send it."
 msgstr "Write your reply first, then send it."
 
+#: src/workflows/canvas/kind-words.ts
+#: src/workflows/step-inspector.tsx
+msgctxt "what a Soul does in a step"
+msgid "Writes a draft"
+msgstr "Writes a draft"
+
 #: src/workflows/workflow-settings.tsx
 msgid "Writes a model may steer:"
 msgstr "Writes a model may steer:"
+
+#: src/workflows/canvas/action-picker.tsx
+msgid "Writes an email someone checks first."
+msgstr "Writes an email someone checks first."
 
 #: src/teammates/jobs.ts
 msgid "Writes quotes from your prices"
@@ -34164,6 +34232,14 @@ msgstr "Your sign-up didn’t reach Grasp Research. Check your connection and tr
 #: src/chat/mention-panel.tsx
 msgid "Your skills couldn't be loaded."
 msgstr "Your skills couldn't be loaded."
+
+#: src/workflows/canvas/action-picker.tsx
+msgid "Your Souls couldn't be loaded."
+msgstr "Your Souls couldn't be loaded."
+
+#: src/workflows/soul-picker.tsx
+msgid "Your Souls couldn't be loaded. Open this step again."
+msgstr "Your Souls couldn't be loaded. Open this step again."
 
 #: src/onboarding/company-step.tsx
 msgid "Your staff list is in"

@@ -107,6 +107,21 @@ const shape = z.enum([
 ]);
 const starter = z.enum(["answers", "quotes", "demos"]);
 const outsideMail = z.enum(["review", "off"]);
+/**
+ * What a workflow asks of a teammate (`grasp.teammate`, core's
+ * workflows/teammate-calls.ts): whom to write to, about what, and what to
+ * say. Its files and its calendar stay a person's to give.
+ */
+export const teammateDraftRequestSchema = z.strictObject({
+  to: email,
+  subject,
+  task,
+});
+/** What it answers: the draft it began, and the address of its page. */
+export const teammateDraftAnswerSchema = z.strictObject({
+  id: draftId,
+  url: z.url(),
+});
 export const soulDefinitionSchema = z.strictObject({
   $schema: z.literal(soulSchemaUrl),
   name,

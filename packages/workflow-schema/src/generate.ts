@@ -3,6 +3,7 @@ import { runtimeNames } from "@grasp-os/runtime/check";
 import { validatorSource } from "@grasp-os/runtime/definition";
 import type { Duration } from "@grasp-os/runtime/workflow";
 import type { Json } from "@grasp-os/shared/json";
+import { teammateIdSchema } from "@grasp-os/shared/teammates";
 import { durationMs } from "@grasp-os/shared/workflow-durations";
 import { z } from "zod";
 
@@ -152,6 +153,9 @@ import type {
 //   (`workflow.call_denied`, `workflow.app_function_unavailable`), which
 //   no catch mistakes for the App's own answer; publication refuses a
 //   function the App no longer gives.
+// - A Soul the document doesn't name (`ctx.teammates.<alias>.draft`). The
+//   sealed `grasp.teammate` call carries the Soul's ID, the document's: the
+//   isolate names only the alias and the action, and never hears the ID.
 // - A path becoming code. A path is held to an App's function path
 //   (`functionPathPattern`: identifiers, so never `__proto__`), each
 //   segment a member after a dot; the IDs are literals.
@@ -373,6 +377,8 @@ class Generator {
   /** The actions each files and brain binding's steps take. */
   readonly #files = new Map<string, Set<string>>();
   readonly #brain = new Map<string, Set<string>>();
+  /** What each Soul's steps ask of it. */
+  readonly #teammates = new Map<string, Set<string>>();
   /** Each App's functions its steps call, member path to function ID. */
   readonly #apps = new Map<string, Map<string, string>>();
   #ai = false;
@@ -602,6 +608,25 @@ class Generator {
         .split(".")
         .map((segment) => memberOf(segment))
         .join("")}`;
+    } else if ("teammate" in step) {
+      const declared =
+        this.#workflow.document.bindings?.teammates?.[step.teammate];
+      if (declared === undefined) {
+        throw new Error(`No Soul binding ${step.teammate}`);
+      }
+      const { code, template } = this.#value(step.args, pointer);
+      args = code;
+      call = {
+        name: "grasp.teammate",
+        binding: step.teammate,
+        teammate: teammateIdSchema.parse(declared.teammate),
+        operation: step.action,
+        arguments: template,
+      };
+      const asked = this.#teammates.get(step.teammate) ?? new Set<string>();
+      asked.add(step.action);
+      this.#teammates.set(step.teammate, asked);
+      member = `ctx.teammates${memberOf(step.teammate)}${memberOf(step.action)}`;
     } else {
       const { code, template } = this.#value(step.args, pointer);
       args = code;
@@ -631,7 +656,7 @@ class Generator {
   #resourceCall(
     step: Exclude<
       Extract<Step, { type: "call" }>,
-      { connection: string } | { app: string }
+      { connection: string } | { app: string } | { teammate: string }
     >,
     args: Template
   ): { call: SealedCall; member: string } {
@@ -1224,6 +1249,7 @@ class Generator {
     for (const [kind, held] of [
       ["files", this.#files],
       ["brain", this.#brain],
+      ["teammates", this.#teammates],
     ] as const) {
       if (held.size > 0) {
         kinds.push([

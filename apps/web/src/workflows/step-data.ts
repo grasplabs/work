@@ -356,6 +356,13 @@ const answerData = (
   return [...inside, whole];
 };
 
+/** What a Soul answers: the draft it began, and its page's address. */
+const draftOutput = {
+  type: "object",
+  properties: { id: { type: "string" }, url: { type: "string" } },
+  required: ["id", "url"],
+};
+
 const readDocument = (source: string): JsonRecord | undefined => {
   try {
     return documentOf(source);
@@ -462,7 +469,7 @@ const stepItems = (
   } else if (step.brain === undefined) {
     items = answerData(
       { ...base, type: undefined },
-      called.get(id)?.output,
+      step.teammate === undefined ? called.get(id)?.output : draftOutput,
       step.into !== undefined
     );
   } else {

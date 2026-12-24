@@ -22,6 +22,7 @@ import {
 } from "@grasp-os/shared/run-files";
 import { valueDepth } from "@grasp-os/shared/value-depth";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
+import type { TeammateAction } from "@grasp-os/workflow-schema/format";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -61,6 +62,7 @@ import {
   keepFile,
 } from "./run-files.ts";
 import type { FilesAnswer, FilesCallOperation } from "./run-files.ts";
+import { callTeammate, candidateTeammateAnswer } from "./teammate-calls.ts";
 
 // The effects of a run of an independent workflow's sealed build
 // (platform specification 13.6): its `grasp.connector` and `grasp.model`
@@ -149,6 +151,17 @@ export interface AppCall {
   readonly arguments: Json;
 }
 
+/**
+ * A run's request of a Soul (teammate-calls.ts), as its host builds it: the
+ * Soul by its ID, the sealed call's, and what it is asked.
+ */
+export interface TeammateCall {
+  readonly name: "grasp.teammate";
+  readonly teammate: string;
+  readonly operation: TeammateAction;
+  readonly arguments: Json;
+}
+
 /** A task's call, its arguments built by the host (sealed-run.ts, `#sent`). */
 export type BuiltCall =
   | {
@@ -197,10 +210,12 @@ export type BuiltCall =
    * App's definition gives it, through the workflow's own grant on it,
    * never a catalog binding (app-calls.ts, GRA-1663).
    */
-  | AppCall;
+  | AppCall
+  /** A draft asked of a Soul, as any colleague may: no grant, no binding. */
+  | TeammateCall;
 
 /** A call made through a catalog binding its start froze. */
-type BoundBuiltCall = Exclude<BuiltCall, AppCall>;
+type BoundBuiltCall = Exclude<BuiltCall, AppCall | TeammateCall>;
 
 /** The binding kind each call goes through. */
 const kindOf = {
@@ -907,6 +922,9 @@ const candidateAnswer = async (
     const { candidateAppAnswer } = await import("./app-calls.ts");
     return await candidateAppAnswer(env, run, answer, call);
   }
+  if (call.name === "grasp.teammate") {
+    return candidateTeammateAnswer(call, answer);
+  }
   const binding = bindings.get(call.binding);
   if (binding?.kind !== kindOf[call.name]) {
     throw workflowResourceErrors.create("workflow.call_denied");
@@ -1099,6 +1117,43 @@ const madeAppCall = async (
 };
 
 /**
+ * Asks a Soul for a draft (teammate-calls.ts), as task `task` of `run`, for
+ * `effect`, with its receipts as every call of a run leaves them. They name
+ * the Soul by its ID, never what it was asked.
+ */
+const madeTeammateCall = async (
+  env: Env,
+  run: CallingRun,
+  task: string,
+  call: TeammateCall,
+  effect: Effect
+): Promise<Json> => {
+  const receipt = (outcome: string): AuditEntry =>
+    callReceipt(
+      run,
+      { task, call: call.name, key: effect.key },
+      { teammate: receiptId(call.teammate) },
+      outcome
+    );
+  try {
+    // What the run recalled leaves with the request.
+    await requireResourceRunEvidenceReadable(env, run);
+    await audited(env, receipt("started"));
+    const output = await callTeammate(env, run, call, effect);
+    await receiptKept(env, run, task, receipt("done"));
+    return output;
+  } catch (error) {
+    await receiptKept(
+      env,
+      run,
+      task,
+      receipt(isExpectedError(error) ? error.code : "internal.unexpected")
+    );
+    throw error;
+  }
+};
+
+/**
  * Makes `call`, a task's named call with its arguments built, as task
  * `task` of `run`, for `effect`: through the binding its start froze for
  * the call's alias, once the authority behind it was decided again
@@ -1134,6 +1189,9 @@ export const makeCall = async (
   }
   if (call.name === "grasp.app") {
     return await madeAppCall(env, run, task, call, effect);
+  }
+  if (call.name === "grasp.teammate") {
+    return await madeTeammateCall(env, run, task, call, effect);
   }
   const binding = run.bindings.get(call.binding);
   if (binding?.kind !== kindOf[call.name]) {

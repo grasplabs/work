@@ -34,6 +34,7 @@ import {
   pointerJoin,
   resultStepTypes,
   guardNamesOf,
+  idAliases,
 } from "./format.ts";
 import type {
   CatalogBinding,
@@ -768,18 +769,21 @@ const bindingFor = (
   const declared = Object.hasOwn(walk.bindings, alias)
     ? walk.bindings[alias]
     : undefined;
-  // An App's binding is none `bindingsOf` returns, but holds its alias
-  // all the same: none of these steps calls it. (One a binding shares is
-  // refused as a duplicate alias already.)
-  if (
-    declared === undefined &&
-    Object.hasOwn(walk.document.bindings?.apps ?? {}, alias)
-  ) {
+  // An App's binding or a Soul's is none `bindingsOf` returns, but holds its
+  // alias all the same: none of these steps calls it. (One a binding shares
+  // is refused as a duplicate alias already.)
+  const byId =
+    declared === undefined
+      ? idAliases(walk.document.bindings ?? {}).find(
+          (held) => held.alias === alias
+        )
+      : undefined;
+  if (byId !== undefined) {
     problem(
       walk,
       pointer,
       "workflow.binding_kind",
-      `\`${alias}\` is an App binding; this step calls ${kinds.join(" or ")}.`,
+      `\`${alias}\` is ${byId.kind === "apps" ? "an App" : "a Soul"} binding; this step calls ${kinds.join(" or ")}.`,
       `Name a binding under \`bindings.${under}\`.`
     );
     return undefined;
@@ -1002,6 +1006,23 @@ const checkAppCall = (
   }
 };
 
+/** A Soul's draft: the Soul declared under `bindings.teammates`. */
+const checkTeammateCall = (
+  walk: Walk,
+  step: Extract<Step, { type: "call"; teammate: string }>,
+  pointer: string
+): void => {
+  if (!Object.hasOwn(walk.document.bindings?.teammates ?? {}, step.teammate)) {
+    problem(
+      walk,
+      join(pointer, "teammate"),
+      "workflow.unknown_binding",
+      `No Soul binding is named \`${step.teammate}\`.`,
+      "Declare the Soul under `bindings.teammates`, or name one that is."
+    );
+  }
+};
+
 /**
  * Refuses two functions of one App binding whose paths are one
  * member, or one a member of the other (`notes` and `notes.create`), as
@@ -1012,10 +1033,12 @@ const checkAppCall = (
 const checkAppMembers = (walk: Walk): void => {
   const apps = walk.document.bindings?.apps ?? {};
   const aliasOf = new Map<string, string>();
-  // What a test run answers: each binding of every other kind (`model`
-  // among them), and each App function, so a workflow that publishes can
-  // always be test-run.
-  const bound = Object.keys(walk.bindings).length;
+  // What a test run answers: each binding of every other kind (`model` and
+  // the Souls among them), and each App function, so a workflow that
+  // publishes can always be test-run.
+  const bound =
+    Object.keys(walk.bindings).length +
+    Object.keys(walk.document.bindings?.teammates ?? {}).length;
   let count = bound;
   for (const [alias, { app, functions }] of Object.entries(apps)) {
     count += Object.keys(functions).length;
@@ -1125,6 +1148,8 @@ const checkCall = (
     bindingFor(walk, step.brain, ["brain"], "brain", join(pointer, "brain"));
   } else if ("app" in step) {
     checkAppCall(walk, step, pointer);
+  } else {
+    checkTeammateCall(walk, step, pointer);
   }
   checkDuration(walk, step.timeout, join(pointer, "timeout"));
   checkValue(walk, step.args, join(pointer, "args"), place, connection);
@@ -1578,7 +1603,8 @@ const checkAliases = (walk: Walk): void => {
   const aliased = aliasedBindings(bindings);
   // The schema bounds each kind; the run binds them all together, and the
   // host looks up no more contracts than this for one document.
-  const count = aliased.length + seen.size;
+  const count =
+    aliased.length + Object.keys(bindings.teammates ?? {}).length + seen.size;
   if (count > formatLimits.bindings) {
     problem(
       walk,
@@ -1588,11 +1614,7 @@ const checkAliases = (walk: Walk): void => {
       "Drop the bindings its steps don't use, or split the workflow."
     );
   }
-  const apps = Object.keys(bindings.apps ?? {}).map((alias) => ({
-    kind: "apps",
-    alias,
-  }));
-  for (const { kind, alias } of [...apps, ...aliased]) {
+  for (const { kind, alias } of [...idAliases(bindings), ...aliased]) {
     if (seen.has(alias) || alias === aiAlias) {
       problem(
         walk,

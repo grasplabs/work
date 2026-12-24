@@ -90,6 +90,24 @@
             "additionalProperties": false
           }
         },
+        "teammates": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "teammate": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "teammate"
+            ],
+            "additionalProperties": false
+          }
+        },
         "connectors": {
           "type": "object",
           "propertyNames": {
@@ -706,6 +724,9 @@
                 "type": "string"
               },
               "app": {
+                "type": "string"
+              },
+              "teammate": {
                 "type": "string"
               },
               "function": {

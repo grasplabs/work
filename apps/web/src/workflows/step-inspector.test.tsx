@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { isRecord } from "@grasp-os/shared/json";
+import { teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
 import { checkWorkflow } from "@grasp-os/workflow-schema/check";
 import { i18n } from "@lingui/core";
@@ -18,12 +19,15 @@ import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { untilShown } from "../test-dom.ts";
 import { KeepUnsaved } from "./autosave.tsx";
+import type { Soul } from "./souls.ts";
 import {
   EndInspector,
   StepInspector,
   TriggerInspector,
 } from "./step-inspector.tsx";
 import type { EndFields } from "./step-inspector.tsx";
+import { ActionsProvider } from "./workflow-actions.ts";
+import type { ActionSource } from "./workflow-actions.ts";
 import {
   branchOnAnswer,
   documentOf,
@@ -156,6 +160,7 @@ const Harness = ({
   onBranch,
   onPartNoReply,
   onUnderYes,
+  onSoul,
 }: {
   workflow?: string;
   /** Whether core refuses this save. */
@@ -167,6 +172,7 @@ const Harness = ({
   onBranch?: (title: string, noReply?: string) => void;
   onPartNoReply?: (title: string) => void;
   onUnderYes?: (seen: Seen, title: string) => void;
+  onSoul?: (soul: Soul) => void;
   task: DiagramTask;
   /** What it is opened by, where that isn't the step's ID. */
   open?: string;
@@ -204,6 +210,7 @@ const Harness = ({
         branch: onBranch,
         partNoReply: onPartNoReply,
         underYes: onUnderYes,
+        askSoul: onSoul,
         readers,
         locked: false,
         confirming: false,
@@ -442,13 +449,13 @@ const withStep = (
   const steps: unknown[] = Array.isArray(draft.steps) ? draft.steps : [];
   return JSON.stringify({
     ...draft,
-    ...more,
     bindings: {
       model: { contract: "grasp/model-step" },
       decisions: { approval: { contract: "grasp/approval" } },
       events: { replies: { contract: "grasp/email-reply" } },
       connectors: { mail: { contract: "mail.x@1" } },
     },
+    ...more,
     steps: [
       ...steps.map((each) =>
         isRecord(each) && each.id === "check"
@@ -823,6 +830,34 @@ const endHint = async (finish: Record<string, unknown>) => {
   );
   return /set it in .+? first/u.exec(document.body.textContent)?.[0];
 };
+
+/** A Soul who takes work, told from others by `n`. */
+const soul = (n: number, name: string): Soul => ({
+  teammateId: teammateIdSchema.parse(
+    `tm_00000000-0000-4000-8000-00000000000${String(n)}`
+  ),
+  name,
+  role: "Answer Writer",
+  hue: "leaf",
+  shape: "oval",
+});
+
+/** The draft with a step that asks `ada` for a draft, last. */
+const asking = (ada: Soul) =>
+  withStep(
+    {
+      id: "draft",
+      type: "call",
+      teammate: "ada",
+      action: "draft",
+      args: { task: { $expr: "args.customer" } },
+    },
+    { bindings: { teammates: { ada: { teammate: ada.teammateId } } } }
+  );
+
+/** What the panel says its step still needs. */
+const needs = () =>
+  /Still needed before it can run: [^.]*/u.exec(document.body.textContent)?.[0];
 
 describe("a panel of the canvas", () => {
   beforeAll(async () => {
@@ -2677,6 +2712,81 @@ describe("a panel of the canvas", () => {
         },
       ],
       said: true,
+    });
+  });
+
+  it("asks a Soul: another at a pick, whom to write to and what in words or data, and what is still needed by name", async () => {
+    const [ada, max] = [soul(1, "Ada"), soul(2, "Max")];
+    const saved: Record<string, unknown>[] = [];
+    const asked: string[] = [];
+    let there = [ada, max];
+    const actions: ActionSource = {
+      seen: () => null,
+      list: async () => await Promise.reject(new Error("Not asked here")),
+      souls: async () => await Promise.resolve(there),
+      functions: async () => await Promise.reject(new Error("Not asked here")),
+      prepare: async () => await Promise.reject(new Error("Not asked here")),
+      input: async () => await Promise.reject(new Error("Not asked here")),
+    };
+    const page = (key: string) => (
+      <I18nProvider i18n={i18n}>
+        <ActionsProvider value={actions}>
+          <Harness
+            key={key}
+            initial={asking(ada)}
+            onSoul={({ name }) => {
+              asked.push(name);
+            }}
+            saved={saved}
+            task={taskOf("draft", "call", 3)}
+          />
+        </ActionsProvider>
+      </I18nProvider>
+    );
+    await shown(null);
+    await draw(page("there"));
+    const chosen = document.querySelector("[role='combobox']")?.textContent;
+    const first = needs();
+    await typeInto(textbox("To"), "ben@acme.test");
+    await leave(textbox("To"));
+    await typeInto(textbox("Subject"), "Your order");
+    await leave(textbox("Subject"));
+    const filled = needs();
+    await typeInto(textbox("Subject"), " ");
+    await leave(textbox("Subject"));
+    await act$(() => {
+      document.querySelector<HTMLElement>("[role='combobox']")?.click();
+    });
+    await pick("Max");
+    // Deleted or paused since: the step says so, and another can be chosen.
+    there = [max];
+    await draw(page("gone"));
+    const gone = document.querySelector("[data-slot='field-error']");
+
+    expect({
+      chosen,
+      first,
+      filled,
+      asked,
+      saved,
+      gone: gone?.textContent,
+    }).toStrictEqual({
+      chosen: "Ada",
+      first: "Still needed before it can run: To and Subject",
+      filled: undefined,
+      asked: ["Max"],
+      gone: "This Soul doesn't take work now. Choose another.",
+      saved: [
+        { args: { task: { $expr: "args.customer" }, to: "ben@acme.test" } },
+        {
+          args: {
+            task: { $expr: "args.customer" },
+            to: "ben@acme.test",
+            subject: "Your order",
+          },
+        },
+        { args: { task: { $expr: "args.customer" }, to: "ben@acme.test" } },
+      ],
     });
   });
 

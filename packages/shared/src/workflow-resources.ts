@@ -209,6 +209,10 @@ export const workflowResourceErrors = defineErrorFamily({
     "This run couldn't use the App it calls: the App isn't published, no longer has what the workflow uses, or the person it runs for can't open it.",
   "workflow.app_call_failed":
     "This run failed because the App it uses ran into a problem.",
+  "workflow.teammate_unavailable":
+    "This run couldn't ask its Soul: it was deleted, or nobody checks its work now. Choose another Soul in the workflow.",
+  "workflow.teammate_no_person":
+    "This run works for someone who can't give a Soul work. Have a colleague start the workflow, or set up what starts it again.",
   "workflow.decision_timed_out": "Nobody answered in time, so the run stopped.",
   "workflow.model_call_limit": `This run stopped because it reached the limit of ${platformLimits.lineageModelRequests} AI requests per run.`,
   "workflow.paused":

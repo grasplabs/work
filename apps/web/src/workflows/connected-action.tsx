@@ -364,18 +364,11 @@ const Control = (props: ControlProps) => {
 /** What a field is known by among the others. */
 const keyOf = ({ path }: ActionField): string => path.join("/");
 
-/** What the action can't do without and isn't given yet, by name. */
-const Missing = ({
-  fields,
-  value,
-}: {
-  fields: readonly ActionField[];
-  value: unknown;
-}) => {
+/** What a step can't do without and isn't given yet, by name. */
+export const Missing = ({ labels }: { labels: readonly string[] }) => {
   const { t } = useLingui();
-  const missing = missingIn(fields, value).map(({ label }) => label);
-  const names = formatList(missing);
-  return missing.length === 0 ? null : (
+  const names = formatList([...labels]);
+  return labels.length === 0 ? null : (
     <Text color="muted" size="sm">
       {t`Still needed before it can run: ${names}.`}
     </Text>
@@ -431,7 +424,7 @@ const Fields = ({
           value={valueAt(value, field.path)}
         />
       ))}
-      <Missing fields={fields} value={value} />
+      <Missing labels={missingIn(fields, value).map(({ label }) => label)} />
       {rest.length === 0 ? null : (
         <DropdownMenu>
           <DropdownMenuTrigger asChild disabled={locked}>
@@ -552,7 +545,9 @@ export const ActionFields = ({
     <>
       {why}
       <ValueEditor {...plain} value={value ?? {}} />
-      {fields === undefined ? null : <Missing fields={fields} value={value} />}
+      {fields === undefined ? null : (
+        <Missing labels={missingIn(fields, value).map(({ label }) => label)} />
+      )}
       {access}
     </>
   );

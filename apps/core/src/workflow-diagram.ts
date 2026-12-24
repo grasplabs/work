@@ -22,10 +22,11 @@ import type {
 // the reader's to know or not: `drawnFor` (workflows/step-apps.ts)
 // says, and the diagram only carries it.
 
-/** The app each `call` step acts in, by the alias it names: a connection's, an App's. */
+/** The app each `call` step acts in, by the alias it names: a connection's, an App's, a Soul's. */
 export interface StepApps {
   connections: ReadonlyMap<string, DiagramApp>;
   apps: ReadonlyMap<string, DiagramApp>;
+  teammates: ReadonlyMap<string, DiagramApp>;
 }
 
 /** The app `step` acts in, where `known` says. */
@@ -35,6 +36,9 @@ const appOf = (step: Step, known: StepApps): DiagramApp | null => {
   }
   if ("connection" in step) {
     return known.connections.get(step.connection) ?? null;
+  }
+  if ("teammate" in step) {
+    return known.teammates.get(step.teammate) ?? null;
   }
   return "app" in step ? (known.apps.get(step.app) ?? null) : null;
 };
@@ -46,6 +50,9 @@ const builtinOf = (step: Step): Pick<DiagramTask, "builtin"> => {
   }
   if ("brain" in step) {
     return { builtin: "brain" };
+  }
+  if ("teammate" in step) {
+    return { builtin: "teammate" };
   }
   return "files" in step ? { builtin: "files" } : {};
 };
@@ -69,7 +76,7 @@ const detailOf = (step: Step, apps: AppsOf): string | null => {
         const path = apps?.[step.app]?.functions[step.function];
         return `${step.app} · ${path ?? step.function}`;
       }
-      return `${step.brain} · ${step.action}`;
+      return `${"brain" in step ? step.brain : step.teammate} · ${step.action}`;
     }
     case "generate": {
       return "ai";

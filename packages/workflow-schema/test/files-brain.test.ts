@@ -11,7 +11,8 @@ import { checked, fileSteps, withFiles } from "./fixtures.ts";
 // and the action the document names, both sealed; a file's ID is the
 // only thing an expression gives, and the host looks it up by the run's
 // own; `into` and `from` name files bindings alone, sealed, and the
-// code names the same.
+// code names the same. A Soul asked for a draft is the document's, by its
+// ID: the code names its alias alone.
 
 /** A node of a parsed module, as this file reads it. */
 interface Node {
@@ -401,6 +402,106 @@ describe("generating calls on the run's files and the Brain", () => {
       files: {
         attachment: { into: "runFiles", from: null },
         forwarded: { into: null, from: "runFiles" },
+      },
+    });
+  });
+});
+
+const ada = "tm_00000000-0000-4000-8000-000000000001";
+
+const theSoul = { ada: { teammate: ada } };
+
+const asked = {
+  id: "reply",
+  type: "call",
+  teammate: "ada",
+  action: "draft",
+  args: {
+    to: "ben@acme.test",
+    subject: "Your order",
+    task: { $expr: "listed.length + ' files came in'" },
+  },
+};
+
+/** `withFiles(...steps)` binding Souls `teammates`, Ada unless given. */
+const withSouls = (
+  steps: unknown[],
+  teammates: Record<string, unknown> = theSoul
+) => {
+  const document = withFiles(...steps);
+  return { ...document, bindings: { ...document.bindings, teammates } };
+};
+
+describe("asking a Soul for a draft", () => {
+  it("takes one draft of a Soul the document binds by its ID, and refuses any other", () => {
+    expect(
+      codesOf({
+        asked: withSouls([listed, asked]),
+        // A later step reads its answer.
+        read: withSouls([
+          listed,
+          asked,
+          { id: "kept", type: "value", value: { $expr: "reply.url" } },
+        ]),
+        unbound: withSouls([listed, { ...asked, teammate: "max" }]),
+        otherKind: withSouls([listed, { ...asked, teammate: "handbook" }]),
+        soulAsBrain: withSouls([{ ...recalled, brain: "ada" }]),
+        otherAction: withSouls([listed, { ...asked, action: "send" }]),
+        twoMembers: withSouls([listed, { ...asked, brain: "handbook" }]),
+        notAnId: withSouls([listed, asked], { ada: { teammate: "Ada" } }),
+        sharedAlias: withSouls([listed, { ...asked, teammate: "mail" }], {
+          mail: { teammate: ada },
+        }),
+        sensitive: withSouls([
+          {
+            ...asked,
+            args: { ...asked.args, task: { $expr: "params.token" } },
+          },
+        ]),
+      })
+    ).toStrictEqual({
+      asked: "ok",
+      read: "ok",
+      unbound: { "/steps/6/teammate": "workflow.unknown_binding" },
+      otherKind: { "/steps/6/teammate": "workflow.unknown_binding" },
+      soulAsBrain: { "/steps/5/brain": "workflow.binding_kind" },
+      otherAction: { "/steps/6/action": "workflow.unknown_action" },
+      twoMembers: { "/steps/6": "workflow.call_kind" },
+      notAnId: { "/bindings/teammates/ada/teammate": "workflow.invalid_name" },
+      sharedAlias: { "/bindings/connectors/mail": "workflow.duplicate_alias" },
+      sensitive: { "/steps/5/args/task/$expr": "workflow.sensitive" },
+    });
+  });
+
+  it("calls it by its alias, and seals its ID and its arguments as a template", () => {
+    const { source, tasks } = generateWorkflow(
+      checked(withSouls([listed, asked]))
+    );
+
+    expect({
+      call: callsOf(source).reply,
+      bindings: bindingsOf(source),
+      named: source.includes(ada),
+      task: tasks.find(({ id }) => id === "reply"),
+    }).toMatchObject({
+      call: { member: "ctx.teammates.ada.draft" },
+      bindings: { teammates: { ada: ["draft"] } },
+      named: false,
+      task: {
+        kind: "call",
+        call: {
+          name: "grasp.teammate",
+          binding: "ada",
+          teammate: ada,
+          operation: "draft",
+          arguments: {
+            object: [
+              ["subject", { literal: "Your order" }],
+              ["task", { slot: aSlot }],
+              ["to", { literal: "ben@acme.test" }],
+            ],
+          },
+        },
       },
     });
   });

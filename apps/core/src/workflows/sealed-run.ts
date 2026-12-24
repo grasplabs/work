@@ -423,6 +423,10 @@ import { engineStepOf } from "./sealed-steps.ts";
 //   file's ID, type, size and SHA-256, never its name or content. A write
 //   writes under the step's key, so an attempt, a round or a replay that
 //   writes again answers the file the first wrote, never a second one.
+// - A Soul the build didn't seal (`grasp.teammate`). The isolate names it
+//   by its alias, held to the task's sealed call; the Soul's ID is that
+//   call's alone. Whether the run's person may ask it is decided as the
+//   call is made (workflows/teammate-calls.ts).
 // - The Brain reached past what the build seals (`grasp.brain`,
 //   `ctx.brain.<alias>.recall`, `.skills.select`, `.skills.read`). The
 //   permission and the action are sealed; a call reads, under the
@@ -707,6 +711,7 @@ type BoundCall = Extract<
     name:
       | "grasp.connector"
       | "grasp.app"
+      | "grasp.teammate"
       | "grasp.model"
       | "grasp.files"
       | "grasp.brain";
@@ -729,7 +734,8 @@ const callTemplateOf = (call: SealedCall): CallTemplate | undefined => {
   switch (call.name) {
     case "grasp.connector":
     case "grasp.files":
-    case "grasp.brain": {
+    case "grasp.brain":
+    case "grasp.teammate": {
       return { call, operation: call.operation, arguments: call.arguments };
     }
     // An App's function: the isolate names it by its stable ID alone; its
@@ -3062,6 +3068,23 @@ class SealedRun implements SealedRunKind {
             name: "grasp.app",
             app: call.app,
             function: call.function,
+            arguments: value,
+          },
+          effect
+        );
+      }
+      case "grasp.teammate": {
+        // The Soul by the ID the build seals. The effect's key is its
+        // step's, the same in every attempt, so a retry answers the draft
+        // the first one asked for (workflows/teammate-calls.ts).
+        return await makeCall(
+          this.#env,
+          calling,
+          task.id,
+          {
+            name: call.name,
+            teammate: call.teammate,
+            operation: call.operation,
             arguments: value,
           },
           effect

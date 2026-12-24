@@ -47,6 +47,7 @@ export type {
   ParamMetadata,
   RunFile,
   StepOptions,
+  TeammateActions,
   WorkflowConfig,
   WorkflowCtx,
   WorkflowDefinition,

@@ -144,11 +144,13 @@ export const isSensitive = (param: Param): boolean => param.sensitive !== false;
  * are the run's own files and `brain` the Brain, which a `call` step
  * reaches as `ctx.files.<alias>` and `ctx.brain.<alias>`; `apps` are Apps
  * whose queries and mutations it calls, each by the App's ID and each
- * function's stable ID (`AppBinding`).
+ * function's stable ID (`AppBinding`); `teammates` are the Souls it asks
+ * for a draft, each by its ID (`TeammateBinding`).
  */
 const bindingKinds = [
   "model",
   "apps",
+  "teammates",
   "connectors",
   "decisions",
   "events",
@@ -170,7 +172,7 @@ export const brainDefaultAlias = "brain";
 
 /** A binding held by alias: its kind, its alias, and what the host binds. */
 export interface AliasedBinding {
-  readonly kind: Exclude<BindingKind, "model" | "apps">;
+  readonly kind: Exclude<BindingKind, "model" | "apps" | "teammates">;
   readonly alias: string;
   readonly binding: CatalogBinding;
 }
@@ -189,7 +191,8 @@ const held = (
 
 /**
  * Every binding `bindings` holds by alias, in the order of their kinds:
- * all but `model`, whose alias is fixed (`aiAlias`).
+ * all but `model`, whose alias is fixed (`aiAlias`), and those by ID, which
+ * bind nothing of the catalog (`idAliases`).
  */
 export const aliasedBindings = (bindings: Bindings): AliasedBinding[] => [
   ...held("connectors", bindings.connectors, "connector"),
@@ -198,6 +201,17 @@ export const aliasedBindings = (bindings: Bindings): AliasedBinding[] => [
   ...held("files", bindings.files, "files"),
   ...held("brain", bindings.brain, "brain"),
 ];
+
+/**
+ * The aliases `bindings` gives what it names by ID, never by a contract of
+ * the catalog: its Apps and its Souls.
+ */
+export const idAliases = (
+  bindings: Bindings
+): { readonly kind: "apps" | "teammates"; readonly alias: string }[] =>
+  (["apps", "teammates"] as const).flatMap((kind) =>
+    Object.keys(bindings[kind] ?? {}).map((alias) => ({ kind, alias }))
+  );
 
 /**
  * A binding as the host binds it: its catalog kind, its contract and its
@@ -240,6 +254,14 @@ export type FilesAction = (typeof filesActions)[number];
 /** The Brain calls available to a workflow, as named under `ctx.brain.<alias>`. */
 export const brainActions = workflowBrainActions;
 export type BrainAction = (typeof brainActions)[number];
+
+/**
+ * What a `call` step asks of a Soul (`ctx.teammates.<alias>.<action>`): to
+ * write a draft (`{ to, subject, task }`: `{ id, url }`), which waits on its
+ * desk for its person.
+ */
+export const teammateActions = ["draft"] as const;
+export type TeammateAction = (typeof teammateActions)[number];
 
 export type StepType = Step["type"];
 

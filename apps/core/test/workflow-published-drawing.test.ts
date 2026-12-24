@@ -28,6 +28,7 @@ import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { appConnection } from "./mail-connection.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
+import { setup as soul } from "./teammate-review.ts";
 import { connectDb } from "./test-env.ts";
 import { publishAs, publishDefinition } from "./workflow-publishing.ts";
 
@@ -525,10 +526,14 @@ describe("a step's app in a workflow's drawing", () => {
     });
   });
 
-  it("tells a call to the Brain or the run's files from one to an app it can't name, in the draft and live", async () => {
+  it("tells a call to the Brain, the run's files or a Soul, by its name, from one to an app it can't name, in the draft and live", async () => {
     const by = await connectingAdmin(idp);
     const reader = await signedInApi(idp, "user");
     const [files, mail] = [`files-${unique()}`, `mail-${unique()}`];
+    const { teammateId } = await reader.api.teammates.create({
+      ...soul,
+      key: crypto.randomUUID(),
+    });
     await publishCatalogContract(env, by.identity, {
       key: files,
       kind: "files",
@@ -559,6 +564,7 @@ describe("a step's app in a workflow's drawing", () => {
         bindings: {
           files: { runFiles: { contract: files } },
           connectors: { mail: { contract: mail } },
+          teammates: { ada: { teammate: teammateId } },
         },
         steps: [
           {
@@ -582,6 +588,13 @@ describe("a step's app in a workflow's drawing", () => {
             action: "list",
             args: {},
           },
+          {
+            id: "drafted",
+            type: "call",
+            teammate: "ada",
+            action: "draft",
+            args: { to: "ben@acme.test", subject: "Hello", task: "Say hello." },
+          },
         ],
       })
     );
@@ -598,6 +611,18 @@ describe("a step's app in a workflow's drawing", () => {
       ["asked", "call", null, "brain"],
       ["kept", "call", null, "files"],
       ["mailed", "call", null, undefined],
+      [
+        "drafted",
+        "call",
+        {
+          kind: "teammate",
+          teammateId,
+          name: soul.name,
+          hue: soul.hue,
+          shape: soul.shape,
+        },
+        "teammate",
+      ],
     ];
 
     expect({

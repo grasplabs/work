@@ -161,6 +161,19 @@ const published = sql`${eligible(sql`b.marked_by`)}
   and exists(select 1 from teammates t where t.id=b.teammate_id and t.owner_id=b.marked_by and t.state='active')`;
 export const ownerName = sql`(select name from users where id=teammates.owner_id) owner_name`;
 export const names = sql`${ownerName},(select json_object('id',b.id,'description',json_extract(b.definition,'$.description')) from blueprints b where b.teammate_id=teammates.id and ${published}) shared,(select name from users where id=teammates.backup_id) backup_name,exists(select 1 from permissions p where p.subject_type='teammate' and p.subject_id=teammates.id and p.requested_by=teammates.owner_id and p.status='active') calendar`;
+/** The teammates colleagues find now, of `ids` alone where given: one whose owner is suspended is found by nobody (`live`). */
+export const teammatesNow = async (
+  env: Env,
+  ids?: readonly string[]
+): Promise<Public[]> => {
+  if (ids?.length === 0) {
+    return [];
+  }
+  const rows = await drizzle(env.DB).all<Row>(
+    sql`select *,${names} from teammates where state!='erased' and (owner_id is null or ${eligible(sql`teammates.owner_id`)}) and ${ids === undefined ? sql`1` : sql`id in (select value from json_each(${JSON.stringify(ids)}))`} order by lower(name),id`
+  );
+  return rows.map(publicOf);
+};
 /**
  * The teammate `key` names, for `user` with the right `need` to it.
  * `active`: only one that works now, refused while it is paused; with

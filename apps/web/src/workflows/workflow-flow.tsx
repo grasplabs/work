@@ -114,6 +114,7 @@ import {
   StepEditError,
   addPath,
   anchorOf,
+  askSoul,
   branchOnAnswer,
   callableMembers,
   deleteFirstPath,
@@ -1531,6 +1532,9 @@ export const WorkflowFlow = ({
               const made = partNoReply(source, task.id, title);
               return { source: made.source, made: made.id };
             });
+          },
+          askSoul: (soul) => {
+            later((source) => ({ source: askSoul(source, task.id, soul) }));
           },
           underYes: (moving, title) => {
             later((source) => {

@@ -41,6 +41,7 @@ import {
   personEdges,
   personIn,
   refuse,
+  reviewsTeammate,
   standing,
   touch,
 } from "./teammate-access.ts";
@@ -415,9 +416,15 @@ export class Teammate extends CoreObject {
       refuse("not_found");
     }
   }
+  /**
+   * `by`'s work for the teammate, or, with `run`, a workflow run's for them
+   * (workflows/teammate-calls.ts): the draft its step asked for, once for
+   * each key, never one someone asked for beside it.
+   */
   async assign(
-    by: Identity,
-    input: Input<"assign">
+    by: Pick<Identity, "userId" | "email" | "staff">,
+    input: Input<"assign">,
+    run?: { workflow: string; run: string }
   ): ReturnType<TeammatesApi["assign"]> {
     const { teammateId, generation, subject, task, suggestTimes } = input;
     const key = { teammateId, generation };
@@ -460,10 +467,11 @@ export class Teammate extends CoreObject {
           draftId: string;
           request_key: string;
         }>(
-          "select m.id,m.input_hash,d.id draftId,m.request_key from messages m join drafts d on d.message_id=m.id where m.request_key=?1 or (m.person_id=?2 and m.input_hash=?3 and (d.state='writing' or (d.state='review' and d.failure is null))) order by m.request_key=?1 desc limit 1",
+          "select m.id,m.input_hash,d.id draftId,m.request_key from messages m join drafts d on d.message_id=m.id where m.request_key=?1 or (?4 and m.person_id=?2 and m.input_hash=?3 and (d.state='writing' or (d.state='review' and d.failure is null))) order by m.request_key=?1 desc limit 1",
           request,
           by.userId,
-          hash
+          hash,
+          Number(run === undefined)
         )
         .toArray();
       if (prior) {
@@ -518,7 +526,12 @@ export class Teammate extends CoreObject {
       const draftId = `tmdraft_${crypto.randomUUID()}`;
       const now = Date.now();
       this.#commit(
-        eventFor(actorOf(by), key, "assigned", { draftId, origin: "form" }),
+        eventFor(actorOf(by), key, "assigned", {
+          draftId,
+          ...(run === undefined
+            ? { origin: "form" }
+            : { origin: "workflow", ...run }),
+        }),
         () => {
           this.#sql.exec(
             "insert into threads(id,contact,contact_hash,person_id,audience,subject) values(?,?,?,?,?,?)",
@@ -568,8 +581,9 @@ export class Teammate extends CoreObject {
     return {
       id: job.id,
       existing: job.existing,
+      // A run is told which it asked for; the ID opens nothing by itself.
       draftId:
-        row.owner_id === by.userId || row.backup_id === by.userId
+        run !== undefined || reviewsTeammate(row, by.userId)
           ? job.draftId
           : null,
     };

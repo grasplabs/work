@@ -10,6 +10,7 @@ import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
 import { numbered, recordName } from "./canvas/step-words.ts";
+import type { Soul } from "./souls.ts";
 
 // Edits a builder makes on the canvas to a draft's workflow/1 text:
 // a step inserted into a list of steps, changed, duplicated or deleted.
@@ -391,9 +392,9 @@ const usesFiles = (step: JsonRecord, alias: string): boolean =>
  * `removed` alone, so a step added and deleted again leaves nothing to
  * approve at Publish: only one just as `insertAction` makes it, which says
  * nothing of its own. One nothing used before stays, as one with a title
- * or another name does: those are someone's own. An app's action and an App's
- * function are dropped whatever they are called: each is there to be
- * called, and an admin would approve what no step calls any more.
+ * or another name does: those are someone's own. An app's action, an App's
+ * function and a Soul are dropped whatever they are called: each is there to
+ * be called, and an admin would approve what no step calls any more.
  */
 const dropLastUses = (
   document: JsonRecord,
@@ -441,16 +442,22 @@ const dropLastUses = (
   drop("files", filesAlias, filesContract, (alias) =>
     lost((step) => usesFiles(step, alias))
   );
-  const connectors = own(bindings, "connectors");
-  if (isRecord(connectors)) {
-    const gone = Object.keys(connectors).filter((alias) =>
-      lost(({ connection }) => connection === alias)
+  for (const [kind, key] of [
+    ["connectors", "connection"],
+    ["teammates", "teammate"],
+  ] as const) {
+    const held = own(bindings, kind);
+    if (!isRecord(held)) {
+      continue;
+    }
+    const gone = Object.keys(held).filter((alias) =>
+      lost((step) => step[key] === alias)
     );
     for (const alias of gone) {
-      Reflect.deleteProperty(connectors, alias);
+      Reflect.deleteProperty(held, alias);
     }
-    if (gone.length > 0 && Object.keys(connectors).length === 0) {
-      Reflect.deleteProperty(bindings, "connectors");
+    if (gone.length > 0 && Object.keys(held).length === 0) {
+      Reflect.deleteProperty(bindings, kind);
     }
   }
   const apps = own(bindings, "apps");
@@ -1332,7 +1339,7 @@ export const stepIdsWithin = (source: string, open: string): string[] => {
 /** What a step does with the run's own files. */
 export type FileAction = "read" | "write" | "list" | "delete";
 
-/** What the action picker offers: a kind of step, or a call: of a binding's member, of the run's files, or of an action or function the workflow doesn't bind yet. */
+/** What the action picker offers: a kind of step, or a call: of a binding's member, of the run's files, or of an action, a function or a Soul the workflow doesn't bind yet. */
 export type ActionChoice =
   | {
       readonly kind:
@@ -1385,10 +1392,18 @@ export type ActionChoice =
       readonly function: string;
       readonly path: string;
       readonly called: string;
+    }
+  | {
+      /** A draft of a Soul's. */
+      readonly kind: "teammate";
+      readonly teammate: Pick<Soul, "teammateId" | "name">;
+      readonly called: string;
     };
 
 /** A call of what the workflow may not bind yet: its binding and its step are made together (`insertAction`). */
-type NewCall = ActionChoice & { kind: "files" | "action" | "function" };
+type NewCall = ActionChoice & {
+  kind: "files" | "action" | "function" | "teammate";
+};
 
 /** The first alias `document` binds of `kind`. */
 const firstAlias = (document: JsonRecord, kind: "decisions"): string => {
@@ -1580,7 +1595,7 @@ const aliasesTaken = (document: JsonRecord): Set<string> => {
 /** The bindings of `kind` in `document`, made where there are none. */
 const bindingsOf = (
   document: JsonRecord,
-  kind: "connectors" | "files" | "apps"
+  kind: "connectors" | "files" | "apps" | "teammates"
 ): JsonRecord => {
   const bindings = isRecord(document.bindings) ? document.bindings : {};
   document.bindings = bindings;
@@ -1602,10 +1617,30 @@ const boundFiles = (document: JsonRecord): string => {
   return alias;
 };
 
+/** What `document` calls `soul`, declared now where it isn't yet. */
+const boundSoul = (
+  document: JsonRecord,
+  { teammateId, name }: Pick<Soul, "teammateId" | "name">
+): string => {
+  const taken = aliasesTaken(document);
+  const held = bindingsOf(document, "teammates");
+  const known = Object.keys(held).find((each) => {
+    const binding = held[each];
+    return isRecord(binding) && binding.teammate === teammateId;
+  });
+  if (known !== undefined) {
+    return known;
+  }
+  const alias = newStepId(name, taken);
+  held[alias] = { teammate: teammateId };
+  return alias;
+};
+
 /**
  * A call of `choice`, its binding declared in `document` unless it has it
- * already: an action by its contract, a function by its App. A declaration
- * asks for access and gives none: an admin approves it.
+ * already: an action by its contract, a function by its App, a draft by its
+ * Soul. A declaration asks for access and gives none: an admin approves it,
+ * but a Soul's, which any colleague may give work.
  */
 const bindCall = (document: JsonRecord, choice: NewCall): NewStep => {
   const title = choice.called.slice(0, formatLimits.titleLength);
@@ -1615,6 +1650,15 @@ const bindCall = (document: JsonRecord, choice: NewCall): NewStep => {
       title,
       files: boundFiles(document),
       action: choice.action,
+      args: {},
+    };
+  }
+  if (choice.kind === "teammate") {
+    return {
+      type: "call",
+      title,
+      teammate: boundSoul(document, choice.teammate),
+      action: "draft",
       args: {},
     };
   }
@@ -1660,6 +1704,39 @@ const bindCall = (document: JsonRecord, choice: NewCall): NewStep => {
     function: choice.function,
     args: {},
   };
+};
+
+/** `source` with step `id` asking `soul` instead; the one it asked goes with its last step. */
+export const askSoul = (
+  source: string,
+  id: string,
+  soul: Pick<Soul, "teammateId" | "name">
+): string => {
+  const document = documentOf(source);
+  const step = stepWithId(document, id);
+  if (step?.teammate === undefined) {
+    throw new StepEditError("The step no longer asks a Soul.");
+  }
+  const was = { ...step };
+  step.teammate = boundSoul(document, soul);
+  dropLastUses(document, [was]);
+  return sourceOf(document);
+};
+
+/** The ID of the Soul step `step` of `document` asks, where it asks one it declares. */
+export const soulAsked = (
+  step: Readonly<JsonRecord>,
+  document: Readonly<JsonRecord>
+): string | undefined => {
+  const { bindings } = document;
+  const held = isRecord(bindings) ? bindings.teammates : undefined;
+  const binding =
+    isRecord(held) && typeof step.teammate === "string"
+      ? own(held, step.teammate)
+      : undefined;
+  return isRecord(binding) && typeof binding.teammate === "string"
+    ? binding.teammate
+    : undefined;
 };
 
 /** Whether `value` is details by name, no expression in their place. */
@@ -1929,7 +2006,8 @@ export const insertAction = (
   const step =
     choice.kind === "files" ||
     choice.kind === "action" ||
-    choice.kind === "function"
+    choice.kind === "function" ||
+    choice.kind === "teammate"
       ? bindCall(document, choice)
       : stepFor(sourceOf(document), choice, i18n);
   return insertStep(sourceOf(document), target, step);

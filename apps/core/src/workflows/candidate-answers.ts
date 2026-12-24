@@ -11,7 +11,7 @@ import type { SealedTask } from "@grasp-os/workflow-schema/sealed";
 // binding's alias, or `<alias>/<function ID>` for an App function. Keys are
 // only ever built from the build's own tasks, never taken apart. No two
 // mean the same: aliases, function IDs and step IDs hold no `/`, and an
-// App's alias is no other binding's (`workflow.duplicate_alias`).
+// App's or a Soul's alias is no other binding's (`workflow.duplicate_alias`).
 
 type Fixtures<Result> = Readonly<Record<string, { readonly result: Result }>>;
 

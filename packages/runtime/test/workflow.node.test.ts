@@ -157,6 +157,7 @@ const engineOf = ({
       ai: binding("ai"),
       runFiles: binding("runFiles"),
       handbook: binding("handbook"),
+      ada: binding("ada"),
       notes: binding("notes"),
     },
     do: async (name, _options, fn) => await journaled(name, fn),
@@ -438,6 +439,8 @@ const probes: readonly (readonly string[])[] = [
   ["files", "__proto__"],
   ["brain", "handbook"],
   ["brain", "constructor"],
+  ["teammates", "ada"],
+  ["teammates", "__proto__"],
   ["constructor"],
   ["toString"],
 ];
@@ -628,7 +631,7 @@ describe("a workflow's ctx", () => {
     });
   });
 
-  it("calls files and Brain actions through their binding, and sends a connection's files bindings only when it names them", async () => {
+  it("calls files and Brain actions, and a Soul, through their binding, and sends a connection's files bindings only when it names them", async () => {
     const workflow = defineWorkflow({
       bindings: {
         connectors: {
@@ -636,6 +639,7 @@ describe("a workflow's ctx", () => {
         },
         files: { runFiles: ["read"] },
         brain: { handbook: ["recall", "skills.read"] },
+        teammates: { ada: ["draft"] },
       },
       handler: async (ctx) => {
         await ctx.connections.mail.readAttachment(
@@ -655,6 +659,10 @@ describe("a workflow's ctx", () => {
         await ctx.brain.handbook.skills.read(
           { skill: { scope: "grasp", name: "refunds", version: 2 } },
           { step: "howTo" }
+        );
+        await ctx.teammates.ada.draft(
+          { to: "ben@acme.test", subject: "Refund", task: "Say yes" },
+          { step: "reply" }
         );
         return null;
       },
@@ -685,6 +693,11 @@ describe("a workflow's ctx", () => {
         binding: "handbook",
         operation: "skills.read",
         args: { skill: { scope: "grasp", name: "refunds", version: 2 } },
+      },
+      {
+        binding: "ada",
+        operation: "draft",
+        args: { to: "ben@acme.test", subject: "Refund", task: "Say yes" },
       },
     ]);
   });

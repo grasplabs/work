@@ -33,7 +33,7 @@ import type { WorkflowBindings } from "./workflow.ts";
 //
 // | call | parts, and what each records |
 // | --- | --- |
-// | a connection's action, a files or Brain action, the model | `task`: `{ output }`, or `{ output, state }` |
+// | a connection's action, a files or Brain action, a Soul's, the model | `task`: `{ output }`, or `{ output, state }` |
 // | a decision | `enter`: `{ recipients, prompt, input }`; `task`: the decision opened; `task#ask`; `task#asked`: when; `task#answer`: the wait |
 // | an event wait | `enter`, with a match only: `{ key }`; `task`: the wait (`engine.listen`) |
 // | a sleep | `task`: the sleep |
@@ -333,8 +333,8 @@ export const journaledCtx = (
   );
 
   /**
-   * The members of each files binding: exactly the actions its steps
-   * take, each a call of that action through its alias.
+   * The members of each files binding, and of each Soul: exactly the
+   * actions its steps take, each a call of that action through its alias.
    */
   const actionMembers = (
     held: Readonly<Record<string, readonly string[]>> | undefined
@@ -346,6 +346,7 @@ export const journaledCtx = (
       ])
     );
   const files = actionMembers(bindings.files);
+  const teammates = actionMembers(bindings.teammates);
   // The Brain's actions by path: `skills.select` as `skills.select`.
   const brain = membersOf(
     Object.entries(bindings.brain ?? {}).map(([alias, actions]) => [
@@ -528,6 +529,7 @@ export const journaledCtx = (
     ["events", events],
     ["files", files],
     ["brain", brain],
+    ["teammates", teammates],
     ["ai", ai],
     ["sleep", sleep],
     ["sleepUntil", sleepUntil],

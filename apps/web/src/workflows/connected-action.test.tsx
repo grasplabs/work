@@ -60,6 +60,7 @@ const opened = async (first: unknown, readable = true) => {
   const values: unknown[] = [];
   const actions: ActionSource = {
     seen: () => null,
+    souls: async () => await Promise.resolve([]),
     list: async () => await Promise.resolve({ actions: [], apps: [] }),
     functions: async () => await Promise.resolve([]),
     prepare: async () => await Promise.reject(new Error("Not asked here")),

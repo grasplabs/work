@@ -75,6 +75,7 @@ import {
 } from "./canvas/step-words.ts";
 import { useStartWords } from "./canvas/workflow-canvas.tsx";
 import { conditionIn } from "./conditions.ts";
+import { Missing } from "./connected-action.tsx";
 import { awaitedOf } from "./event-field.tsx";
 import { AddButton } from "./field-parts.tsx";
 import { DataPicker, useKindWords, useStepData } from "./insert-data.tsx";
@@ -91,6 +92,8 @@ import {
 import { popup } from "./popup.styles.ts";
 import { insertAt, preparedNames, withEntry } from "./readable-data.ts";
 import type { Caret } from "./readable-data.ts";
+import { SoulPicker } from "./soul-picker.tsx";
+import type { Soul } from "./souls.ts";
 import { dataOf, givenType, replyAliases } from "./step-data.ts";
 import {
   FieldEditor,
@@ -125,6 +128,7 @@ import {
   mayPartNoReply,
   neverRuns,
   pointerOf,
+  soulAsked,
   stepRecordsOf,
   updateStep,
   workflowResult,
@@ -367,7 +371,11 @@ type Part =
   /** Where each answer goes, once a branch does: a row that opens. */
   | { part: "ways"; id: string }
   /** What runs after a branch whichever way it goes. */
-  | { part: "after"; id: string };
+  | { part: "after"; id: string }
+  /** Which Soul it asks. */
+  | { part: "soul"; id: string }
+  /** What it can't do without and isn't given yet, by name. */
+  | { part: "missing"; id: string; labels: string[] };
 
 /** A kind's panel: what it is decided by, the rest of what defines it, each in a row that opens, and what More options holds before what every step has. */
 interface KindParts {
@@ -460,11 +468,20 @@ const useCallWords = (): ((
     if (step.type !== "call") {
       return "";
     }
-    let name = app?.name ?? humanized(textOf(step.connection ?? step.app));
+    let name =
+      app?.name ??
+      humanized(textOf(step.connection ?? step.app ?? step.teammate));
     if (step.brain !== undefined) {
       name = t`Brain`;
     } else if (step.files !== undefined) {
       name = t`This run's files`;
+    }
+    if (step.teammate !== undefined) {
+      const does = t({
+        message: "Writes a draft",
+        context: "what a Soul does in a step",
+      });
+      return `${name} · ${does}`;
     }
     // A search of the Brain is known by the question it asks.
     const searches = step.brain !== undefined && step.action === "recall";
@@ -620,6 +637,38 @@ const formulaOrWords = (
     ? { look: "formula" as const }
     : {}),
 });
+
+/** The words of `name` among what a call is given (`args`), as `formulaOrWords` has a step's own. */
+const argOf = (
+  step: StepRecord,
+  name: string,
+  data: readonly ShownData[],
+  {
+    empty = "keep",
+    ...rest
+  }: Pick<FieldOf, "label"> &
+    Omit<Partial<FieldOf>, "empty"> & {
+      /** Left blank, whether it is still given. */
+      empty?: "remove" | "keep";
+    }
+): FieldOf => {
+  const heldBy = ({ args }: StepRecord) => ({ [name]: recordOf(args)?.[name] });
+  const field = formulaOrWords(heldBy(step), name, data, rest);
+  return {
+    ...field,
+    key: `args.${name}`,
+    read: (each) => field.read(heldBy(each)),
+    write: (text, each) => {
+      const written =
+        text.trim() === "" && empty === "remove"
+          ? { fields: { [name]: undefined } }
+          : field.write(text, heldBy(each));
+      return "invalid" in written
+        ? written
+        : { fields: { args: merged(each.args, written.fields) } };
+    },
+  };
+};
 
 /** Writes one part of how a failed try is made again. */
 const retryPart =
@@ -886,52 +935,69 @@ const useKindParts = (): ((
     };
   };
   /** A search of the Brain: the question, and the rest it is given in More options. */
-  const recall = (step: StepRecord, { data }: KindContext): KindParts => {
-    const asked = recordOf(step.args) ?? {};
-    const held = { question: asked.question };
-    const {
-      read: readWords,
-      write: writeWords,
-      ...shown
-    } = formulaOrWords(held, "question", data, { label: t`What to look for` });
-    return {
-      essentials: [
-        fieldPart({
-          ...shown,
-          key: "args.question",
+  const recall = (step: StepRecord, { data }: KindContext): KindParts => ({
+    essentials: [
+      fieldPart(
+        argOf(step, "question", data, {
+          label: t`What to look for`,
           description: t`Asks what everyone in the company may read, in plain words.`,
           blank: t`Add what to look for. Without a question, this step searches for nothing.`,
-          read: (each) =>
-            readWords({ question: recordOf(each.args)?.question }),
-          write: (text, each) => {
-            const args = recordOf(each.args) ?? {};
-            const written = writeWords(text, { question: args.question });
-            return "invalid" in written
-              ? written
-              : { fields: { args: { ...args, ...written.fields } } };
-          },
-        }),
+        })
+      ),
+    ],
+    more: [
+      fieldPart({
+        key: "args",
+        label: t`Everything it's given`,
+        look: "value",
+        ...jsonField("args", undefined, badJson),
+      }),
+      fieldPart(timeout),
+    ],
+  });
+  /** A draft of a Soul's: who writes, to whom, about what and what to say. */
+  const draft = (step: StepRecord, { data }: KindContext): KindParts => {
+    const given = [
+      {
+        name: "to",
+        label: t({ message: "To", context: "an email's field" }),
+        rows: 1,
+      },
+      {
+        name: "subject",
+        label: t({ message: "Subject", context: "an email's field" }),
+        rows: 1,
+      },
+      { name: "task", label: t`What to write`, rows: 2 },
+    ];
+    const args = recordOf(step.args);
+    return {
+      essentials: [
+        { part: "soul", id: "soul" },
+        ...given.map(({ name, label, rows }) =>
+          fieldPart(argOf(step, name, data, { label, rows, empty: "remove" }))
+        ),
+        {
+          part: "missing",
+          id: "missing",
+          labels: given
+            .filter(({ name }) => args?.[name] === undefined)
+            .map(({ label }) => label),
+        },
       ],
-      more: [
-        fieldPart({
-          key: "args",
-          label: t`Everything it's given`,
-          look: "value",
-          ...jsonField("args", undefined, badJson),
-        }),
-        fieldPart(timeout),
-      ],
+      more: [fieldPart(timeout)],
     };
   };
   const call = (step: StepRecord, context: KindContext): KindParts => {
-    // Worked out as a whole by a formula, what it's given has no question
-    // of its own to write: it shows as the value it is.
-    if (
-      step.brain !== undefined &&
-      step.action === "recall" &&
-      (step.args === undefined || isDetails(step.args))
-    ) {
-      return recall(step, context);
+    // Worked out as a whole by a formula, what it's given has no words of
+    // its own to write: it shows as the value it is.
+    if (step.args === undefined || isDetails(step.args)) {
+      if (step.brain !== undefined && step.action === "recall") {
+        return recall(step, context);
+      }
+      if (step.teammate !== undefined) {
+        return draft(step, context);
+      }
     }
     const facts: KeyValueItem[] = [];
     if (typeof step.into === "string") {
@@ -956,8 +1022,8 @@ const useKindParts = (): ((
         fieldPart({
           key: "args",
           label: t`What it's given`,
-          // What the Brain takes is Grasp's own; any other says what it asks for.
-          ...(step.brain === undefined
+          // What the Brain or a Soul takes is Grasp's own; any other says what it asks for.
+          ...(step.brain === undefined && step.teammate === undefined
             ? { look: "action", call: callOf(step, context.document) }
             : { look: "value", empty: t`Nothing yet.` }),
           ...jsonField("args", undefined, badJson),
@@ -1781,6 +1847,10 @@ interface FormState {
   onBranch: ((apart: boolean) => void) | undefined;
   /** Gives no answer in time a way of its own in the branch that is there; none where it has one, or none can come. */
   onPartNoReply: (() => void) | undefined;
+  /** The name of the Soul it asks, as it was drawn. */
+  soul: string | undefined;
+  /** Asks another Soul. */
+  onSoul: (soul: Soul) => void;
   /** What follows it whichever way it goes. */
   after: After;
   /** The fields that show as text, by key. */
@@ -2179,6 +2249,8 @@ const PartsForm = ({
     isRead,
     onBranch,
     onPartNoReply,
+    soul,
+    onSoul,
     after,
     ...shared
   } = state;
@@ -2222,6 +2294,20 @@ const PartsForm = ({
             return (
               <AfterBranch after={after} key={part.id} locked={shared.locked} />
             );
+          }
+          case "soul": {
+            return (
+              <SoulPicker
+                asked={soulAsked(step, shared.document)}
+                key={part.id}
+                known={soul}
+                locked={shared.locked}
+                onSoul={onSoul}
+              />
+            );
+          }
+          case "missing": {
+            return <Missing key={part.id} labels={part.labels} />;
           }
           case "shape": {
             return (
@@ -2278,6 +2364,10 @@ const PartsForm = ({
   );
 };
 
+/** The name of the Soul `task` asks, as it was drawn. */
+const soulOf = ({ app }: DiagramTask): string | undefined =>
+  app?.kind === "teammate" ? app.name : undefined;
+
 /** The fields of a list of parts. */
 const fieldsIn = (parts: readonly Part[]): FieldOf[] =>
   parts.flatMap((part) => (part.part === "field" ? [part.field] : []));
@@ -2294,6 +2384,8 @@ export interface StepEdits {
   partNoReply?: (title: string) => void;
   /** Puts the steps that follow it, as `seen`, under Yes: its own, or that of a branch called `title` on its answer (`underYes`). */
   underYes?: (seen: Seen, title: string) => void;
+  /** Has it ask another Soul (`askSoul`). */
+  askSoul?: (soul: Soul) => void;
   /** The steps that read it, by name, which deleting it would break. */
   readers: readonly string[];
   locked: boolean;
@@ -2607,6 +2699,12 @@ export const StepInspector = ({
               doing.partNoReply?.(t`No reply in time?`);
             });
           },
+    soul: soulOf(task),
+    onSoul: (soul) => {
+      autosave.handleAfter(() => {
+        doing.askSoul?.(soul);
+      });
+    },
     written: asText.keys,
     onWritten: asText.show,
     isShown: (key) =>
