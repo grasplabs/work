@@ -254,6 +254,8 @@ const runningKey = "running";
  * offers Continue for it before pi is opened again.
  */
 const cutOffKey = "cutOff";
+/** Whether what cut it off passes by itself (`TurnShown.passes`). */
+const passesKey = "passes";
 
 /**
  * Why its last turn stopped short (`ChatHost.show`, `ChatState.stopped`),
@@ -633,6 +635,7 @@ export class AgentConversation {
       stopped:
         stoppedSchema.safeParse(ctx.storage.kv.get(stoppedKey)).data ?? null,
       cutOff: ctx.storage.kv.get(cutOffKey) === true,
+      passes: ctx.storage.kv.get(passesKey) === true,
       held: ctx.storage.kv.get<number>(heldKey) ?? 0,
       checking: false,
     };
@@ -684,6 +687,7 @@ export class AgentConversation {
         }
         if (now.cutOff !== undefined) {
           this.#ctx.storage.kv.put(cutOffKey, now.cutOff);
+          this.#ctx.storage.kv.put(passesKey, now.passes === true);
           void this.#surface.tellList?.();
         }
         // Settled: what it ended in is the surface's to show.
@@ -3262,12 +3266,14 @@ export class AgentConversation {
    * starts one, that asks nothing new, its person's last question the one
    * it goes on from, and it may change only what that turn might
    * (`#turnScope`). Never queued, as pi never queues a continue: refused
-   * while a turn is under way, or when the last wasn't cut off.
+   * while a turn is under way, or when the last wasn't cut off. With a
+   * routine's `key` nobody is there, as for its question (`isRoutineKey`).
    */
   async continueTurn(
     chat: TurnChat,
     listed: TurnListed,
     model: Pick<Question, "model" | "effort" | "credential">,
+    key?: string,
     ended?: TurnEnded
   ): Promise<void> {
     const last = await this.transcript.lastQuestion();
@@ -3279,7 +3285,7 @@ export class AgentConversation {
       chat,
       listed,
       { ...model, text: last.text },
-      { goesOn: "continue" },
+      { goesOn: "continue", key },
       started,
       ended
     );
@@ -3589,6 +3595,7 @@ export class AgentConversation {
           targets: bothTargets(before?.targets, this.binding.targets(made)),
           approved: approval,
           // One its person continues or asks again has no key: they are there.
+          // One a routine continues has the routine's.
           unattended: ownTurnOf(key) !== undefined,
         }),
         ...(over === undefined ? {} : { planOver: over }),

@@ -177,7 +177,12 @@ import {
   modelCredentialSchema,
   sameCredential,
 } from "./model-transport-connect.ts";
-import { inputTokens, modelFailureOf, models } from "./models.ts";
+import {
+  failurePasses,
+  inputTokens,
+  modelFailureOf,
+  models,
+} from "./models.ts";
 import type { AdmittedSession, AgentModel } from "./models.ts";
 import type { PendingWrite, PendingWriteRow } from "./pending-write.ts";
 import { isChannelWorkspace } from "./personal-workspace.ts";
@@ -357,6 +362,8 @@ export interface TurnShown {
   stopped: ChatStop | null;
   /** Whether the chat's last turn ended cut off (`cutOffIn`). */
   cutOff: boolean;
+  /** Whether what cut it off passes by itself (models.ts `failurePasses`). */
+  passes: boolean;
 }
 
 /** One question of a chat, as its Workspace hands it over. */
@@ -3089,41 +3096,50 @@ export class ChatHarness {
     // Where a continue's own entries begin: after the chat's newest now.
     const newest = continues ? await this.#newest() : undefined;
     const last = continues ? await this.#lastTurnInput() : undefined;
-    const counted: TurnRequest =
-      request.scope.unattended === true
-        ? { ...request, spentBefore: await this.#spent() }
-        : request;
-    const kept: TurnRequest = continues
-      ? { ...counted, continues: { ...counted.continues, after: newest?.id } }
-      : counted;
     // Keep the prior accepted turn durably on `TurnDoc.previous` while this
     // turn is claimed and not yet submitted to pi, so a failure or restart
     // before submission restores what a continue or ask-again is held to.
     const before = await this.#harness.snapshot(TurnDoc, context);
-    const beforeId =
-      before === undefined ? undefined : requestOf(before)?.turnId;
+    const prior = before === undefined ? undefined : requestOf(before);
+    const beforeId = prior?.turnId;
+    // A continue counts on from where the turn it picks up began.
+    const counted: TurnRequest =
+      request.scope.unattended === true
+        ? {
+            ...request,
+            spentBefore: continues ? prior?.spentBefore : await this.#spent(),
+          }
+        : request;
+    const kept: TurnRequest = continues
+      ? { ...counted, continues: { ...counted.continues, after: newest?.id } }
+      : counted;
     const beforeAccepted =
       beforeId !== undefined &&
       (await this.submissionFor(beforeId)) !== undefined;
     await this.#conversation.commit(async (tx) => {
       // The turn's record, before anything else of it: a fresh one.
       const turn = await tx.doc(TurnDoc);
+      const was = requestOf(turn);
+      const prevId = was?.turnId;
       // A continue only of a turn cut off, checked in the commit that
       // claims the turn after it; one a restart cut off before its submit
-      // holds the record already, claimed as that check allowed.
+      // holds the record already, claimed as that check allowed. With nobody
+      // there (a routine's) only of one nobody was there for either: what its
+      // person asked is theirs to go on with, whatever their object kept of it.
       if (
         continues &&
-        requestOf(turn)?.turnId !== request.turnId &&
-        !cutOffIn(
-          turn,
-          await tx.doc(StoppedDoc),
-          await tx.doc(LiveDoc, this.#conversation.id),
-          last
-        )
+        prevId !== request.turnId &&
+        ((request.scope.unattended === true &&
+          was?.scope.unattended !== true) ||
+          !cutOffIn(
+            turn,
+            await tx.doc(StoppedDoc),
+            await tx.doc(LiveDoc, this.#conversation.id),
+            last
+          ))
       ) {
         throw agentErrors.create("agent.nothing_to_continue");
       }
-      const prevId = requestOf(turn)?.turnId;
       if (prevId !== request.turnId) {
         if (prevId === undefined) {
           turn.previous = null;
@@ -5481,9 +5497,20 @@ export class ChatHarness {
   async #showCutOff(running: boolean): Promise<void> {
     const cutOff = !running && (await this.cutOff());
     if (cutOff !== this.#told.cutOff) {
-      this.#host.show({ cutOff });
+      this.#host.show({ cutOff, passes: cutOff && (await this.#passes()) });
       this.#told.cutOff = cutOff;
     }
+  }
+
+  /** Whether what cut the last turn off passes by itself (models.ts `failurePasses`). */
+  async #passes(): Promise<boolean> {
+    const live = await this.#harness.snapshot(
+      LiveDoc,
+      this.#conversation.id,
+      context
+    );
+    const failed = live?.runFailure;
+    return failed?.reason === "model_error" && failurePasses(failed.detail);
   }
 
   /**

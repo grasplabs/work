@@ -1,3 +1,4 @@
+import { chatIdSchema } from "@grasp-os/shared/ids";
 import { routinesOnMax } from "@grasp-os/shared/routines";
 import { teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { Key as TeammateKey } from "@grasp-os/shared/teammates";
@@ -9,9 +10,14 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
+import { askedLeadText } from "../src/agent.ts";
 import { addSource } from "../src/brain/index.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { chatRequestKeys, routines } from "../src/db/workspace/schema.ts";
+import {
+  chatRequestKeys,
+  chats as chatRows,
+  routines,
+} from "../src/db/workspace/schema.ts";
 import { workspace } from "../src/durable-objects.ts";
 import {
   codeStep,
@@ -206,6 +212,43 @@ const readingEight = async (ann: Person, answer: string) => {
   );
   return { chatId, provider, tab, why };
 };
+
+/**
+ * Until `person`'s object was told that a routine's answer was cut off by
+ * what passes, for the `times`th time: the last message of its chat, after
+ * `last`, that of the time before.
+ */
+const cutOff = async (person: Person, times: number, last = 0) =>
+  await vi.waitFor(
+    async () => {
+      const { message, ...now } = await runInDurableObject(
+        own(person),
+        (_instance, state) => {
+          const db = drizzle(state.storage);
+          const claim = db.select().from(routines).get()?.claim;
+          const chat = db.select().from(chatRows).get();
+          const marked = (what: string) =>
+            state.storage.kv.get(`${what}:${chat?.id}`) === true;
+          return {
+            goesOn: claim?.goesOn,
+            tries: claim?.tries,
+            running: marked("running"),
+            passes: marked("passes"),
+            message: chat?.lastMessageId ?? 0,
+          };
+        }
+      );
+      expect(now).toStrictEqual({
+        goesOn: true,
+        tries: times,
+        running: false,
+        passes: true,
+      });
+      expect(message).toBeGreaterThan(last);
+      return message;
+    },
+    { timeout: 20_000, interval: 50 }
+  );
 
 describe("a routine", slow, () => {
   it("asks its person's words in a new chat, once for all the times it missed, and Home tells of the answer until its chat is opened", async () => {
@@ -636,7 +679,323 @@ describe("a routine", slow, () => {
     });
   });
 
-  it("says that it asks its person something back", async () => {
+  describe("whose answer is cut off as the AI is down", () => {
+    const down: ProviderReply = { status: 529, errorType: "overloaded_error" };
+    const step: ProviderReply = { ...codeStep("return 1 + 1;"), text: "So." };
+
+    it("goes on where it stopped once the AI is back, with nobody there, and tells Home of nothing before", async () => {
+      const ann = await member(idp);
+      const provider = await fakeProvider(step, down, down, says("Two."));
+      const { chats } = await routineOf(ann);
+      await own(ann).askRoutines(Date.now() + 2 * day);
+      const first = await cutOff(ann, 1);
+      const early = await homeOf(ann);
+      await own(ann).askRoutines(Date.now() + minute + 1000);
+      await cutOff(ann, 2, first);
+      const still = await homeOf(ann);
+      await own(ann).askRoutines(Date.now() + 3 * minute + 1000);
+      const news = await told(ann);
+
+      const sent = provider.requests.map((request) => sentText([request]));
+      expect({
+        early,
+        still,
+        news,
+        chats: await chats(),
+        asked: sent.map((text) => text.split(said.task).length - 1),
+        remembers: provider.requests.map((request) =>
+          offered(request).includes("remember")
+        ),
+      }).toMatchObject({
+        early: [],
+        still: [],
+        news: { state: "done" },
+        chats: [{ title: said.name }],
+        asked: [1, 1, 1, 1],
+        remembers: [false, false, false, false],
+      });
+    });
+
+    it("holds what it writes for others once it goes on, and what a Soul it asks then writes", async () => {
+      const ann = await signedInApi(idp, "builder");
+      const { app, release } = await liveNotes(ann);
+      await requestGranted(idp, ann, {
+        subject: { type: "agent", agentId: chatAgentId },
+        object: { type: "app", appId: app },
+        actions: ["read", "write"],
+        binding: `NOTES_${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+      });
+      const { teammateId } = await ann.api.teammates.create({
+        ...setup,
+        name: "Mia",
+        key: crypto.randomUUID(),
+      });
+      const lead: ProviderReply[] = [
+        step,
+        down,
+        toolStep("askSoul", { soul: "Mia", task: "Add a note" }),
+        writesNote(app, release, "The routine's"),
+        says("Both wait."),
+      ];
+      const asked: ProviderReply[] = [
+        writesNote(app, release, "The Soul's"),
+        says("It waits."),
+      ];
+      await answeringProvider((requests) =>
+        JSON.stringify(requests.at(-1)?.body).includes(askedLeadText)
+          ? asked.shift()
+          : lead.shift()
+      );
+      const { chats } = await routineOf(ann);
+      await own(ann).askRoutines(Date.now() + 2 * day);
+      await cutOff(ann, 1);
+      await own(ann).askRoutines(Date.now() + minute + 1000);
+      await told(ann);
+      const [mine] = await chats();
+      const [there] = await ann.api.chats.listForSubject({
+        kind: "teammate",
+        id: teammateId,
+      });
+
+      expect({
+        notes: await noteTitles(ann.userId, app, release),
+        left: [lead.length, asked.length],
+        routine: await heldCallsOf(ann.api.chats, mine?.id ?? ""),
+        soul: await heldCallsOf(ann.api.chats, there?.id ?? ""),
+      }).toMatchObject({
+        notes: [],
+        left: [0, 0],
+        routine: [{ appId: app, function: "notes.create" }],
+        soul: [{ appId: app, function: "notes.create" }],
+      });
+    });
+
+    it("says that it stopped after four more tries, and asks again the next time", async () => {
+      const ann = await member(idp);
+      const provider = await fakeProvider(
+        down,
+        down,
+        down,
+        down,
+        down,
+        says("None today.")
+      );
+      await routineOf(ann);
+      const due = Date.now() + 2 * day;
+      await own(ann).askRoutines(due);
+      let last = 0;
+      for (const tries of [1, 2, 3, 4]) {
+        // oxlint-disable-next-line no-await-in-loop -- one try after another
+        last = await cutOff(ann, tries, last);
+        // oxlint-disable-next-line no-await-in-loop -- see above
+        await own(ann).askRoutines(Date.now() + 15 * minute + 1000);
+      }
+      const news = await told(ann);
+      await own(ann).askRoutines(Date.now() + 60 * minute);
+      const asked = provider.requests.length;
+      await own(ann).askRoutines(due + day);
+
+      expect({ news, asked }).toMatchObject({
+        news: { state: "stopped" },
+        asked: 5,
+      });
+      await vi.waitFor(
+        async () => {
+          await expect(homeOf(ann)).resolves.toMatchObject([{ state: "done" }]);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+    });
+
+    it.each<{
+      how: string;
+      leaves: (
+        ann: Person,
+        routine: Awaited<ReturnType<typeof routineOf>>
+      ) => unknown;
+    }>([
+      {
+        how: "its person switched it off",
+        leaves: async (ann, { id }) => {
+          await ann.api.teammates.routines.switch({ id, on: false });
+        },
+      },
+      {
+        how: "its Soul is paused",
+        leaves: async (ann, { key }) => {
+          await ann.api.teammates.update({ ...key, state: "paused" });
+        },
+      },
+      {
+        how: "its person went on with it",
+        leaves: async (ann, { chats }) => {
+          const [chat] = await chats();
+          const chatId = chat?.id ?? "";
+          await ann.api.chats.continueTurn(chatId, { model });
+          await vi.waitFor(async () => {
+            const [now] = await chats();
+            expect(now).toMatchObject({ running: false, unread: true });
+          });
+          // Read, it is no news to them any more, and still theirs.
+          await ann.api.chats.markRead(chatId);
+        },
+      },
+    ])("leaves it once $how", async ({ leaves }) => {
+      const ann = await member(idp);
+      const provider = await fakeProvider(down, down, says("Never said."));
+      const routine = await routineOf(ann);
+      await own(ann).askRoutines(Date.now() + 2 * day);
+      await cutOff(ann, 1);
+      await leaves(ann, routine);
+      const before = provider.requests.length;
+      await own(ann).askRoutines(Date.now() + 15 * minute + 1000);
+      await own(ann).askRoutines(Date.now() + 15 * minute + 2000);
+
+      expect(provider.requests).toHaveLength(before);
+    });
+
+    it("waits out an outage that comes long after the one before as it did that one", async () => {
+      const ann = await member(idp);
+      const provider = await fakeProvider(down, step, down, says("Two."));
+      await routineOf(ann);
+      await own(ann).askRoutines(Date.now() + 2 * day);
+      const first = await cutOff(ann, 1);
+      // It worked for an hour since.
+      await runInDurableObject(own(ann), (_instance, { storage }) => {
+        const db = drizzle(storage);
+        const claim = db.select().from(routines).get()?.claim;
+        if (claim) {
+          db.update(routines)
+            .set({ claim: { ...claim, at: claim.at - 60 * minute } })
+            .run();
+        }
+      });
+      await own(ann).askRoutines(Date.now());
+      await cutOff(ann, 2, first);
+      const asked = provider.requests.length;
+      await own(ann).askRoutines(Date.now() + minute);
+      const early = provider.requests.length;
+      await own(ann).askRoutines(Date.now() + 3 * minute + 1000);
+
+      await expect(told(ann)).resolves.toMatchObject({ state: "done" });
+      expect({ asked, early }).toStrictEqual({ asked: 3, early: 3 });
+    });
+
+    it("stops for good once it cost 5 dollars, also with what it cost before the outage", async () => {
+      const ann = await member(idp);
+      // ~3 dollars each at the model's list price: under 5 alone, past 5 for two.
+      const part = { ...codeStep("return 1;"), outputTokens: 200_000 };
+      const provider = await fakeProvider(
+        part,
+        down,
+        part,
+        says("Never asked.")
+      );
+      const { chats } = await routineOf(ann);
+      await own(ann).askRoutines(Date.now() + 2 * day);
+      await cutOff(ann, 1);
+      await own(ann).askRoutines(Date.now() + minute + 1000);
+      const news = await told(ann);
+      const [chat] = await chats();
+      const tab = await openTab(ann.api.chats, chat?.id ?? "");
+      await vi.waitFor(
+        () => {
+          expect(tab.cutOff()).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      for (const later of [3, 7, 15, 60]) {
+        // oxlint-disable-next-line no-await-in-loop -- one time after another
+        await own(ann).askRoutines(Date.now() + later * minute + 1000);
+      }
+
+      expect({
+        news,
+        why: tab.state().stopped,
+        chats: await chats(),
+        requests: provider.requests.length,
+      }).toMatchObject({
+        news: { state: "stopped" },
+        why: { code: "agent.turn_spent" },
+        chats: [{ running: false }],
+        requests: 3,
+      });
+    });
+
+    it.each([
+      { how: "once they switched it off and on", lost: false },
+      // It keeps so only after the chat took their question.
+      { how: "where their object lost that they asked there", lost: true },
+    ])(
+      "leaves its person's own question in that chat, also $how",
+      async ({ lost }) => {
+        const ann = await member(idp);
+        const provider = await fakeProvider(
+          says("Two new orders."),
+          down,
+          says("None then.")
+        );
+        const { id, chats } = await routineOf(ann);
+        await own(ann).askRoutines(Date.now() + 2 * day);
+        await told(ann);
+        const [chat] = await chats();
+        await ann.api.chats.send(chat?.id ?? "", {
+          key: crypto.randomUUID(),
+          text: "And yesterday?",
+          model,
+        });
+        await ann.api.teammates.routines.switch({ id, on: false });
+        await ann.api.teammates.routines.switch({ id, on: true });
+        await vi.waitFor(
+          async () => {
+            const passes = await runInDurableObject(
+              own(ann),
+              (_instance, state) => state.storage.kv.get(`passes:${chat?.id}`)
+            );
+            expect(passes).toBeTruthy();
+          },
+          { timeout: 20_000, interval: 50 }
+        );
+        // Read, and told of once more by its chat, it is still theirs.
+        await ann.api.chats.markRead(chat?.id ?? "");
+        const forgot = await runInDurableObject(
+          own(ann),
+          (_instance, { storage }) =>
+            lost && storage.kv.delete(`taken:${chat?.id}`)
+        );
+        expect(forgot).toBe(lost);
+        await runInDurableObject(own(ann), (instance) => {
+          instance.chatChanged(
+            {
+              workspaceId: personalWorkspaceId(ann.userId),
+              chatId: chatIdSchema.parse(chat?.id),
+            },
+            null,
+            [],
+            { running: false, cutOff: true, passes: true }
+          );
+        });
+        await own(ann).askRoutines(Date.now() + 2 * minute);
+        await own(ann).askRoutines(Date.now() + 15 * minute);
+
+        // Their next question is the next thing the chat asks.
+        await ann.api.chats.send(chat?.id ?? "", {
+          key: crypto.randomUUID(),
+          text: "And on Monday?",
+          model,
+        });
+        await vi.waitFor(
+          () => {
+            expect(sentText(provider.requests)).toContain("And on Monday?");
+          },
+          { timeout: 20_000, interval: 50 }
+        );
+        expect(provider.requests).toHaveLength(3);
+      }
+    );
+  });
+
+  it("says that it asks its person something back, though they looked", async () => {
     const ann = await member(idp);
     await fakeProvider(
       toolStep("askQuestions", {
@@ -649,10 +1008,14 @@ describe("a routine", slow, () => {
         ],
       })
     );
-    await routineOf(ann);
+    const { chats } = await routineOf(ann);
     await own(ann).askRoutines(Date.now() + 2 * day);
+    const asked = await told(ann);
+    const [chat] = await chats();
+    await ann.api.chats.markRead(chat?.id ?? "");
 
-    await expect(told(ann)).resolves.toMatchObject({ state: "asks" });
+    expect(asked).toMatchObject({ state: "asks" });
+    await expect(homeOf(ann)).resolves.toStrictEqual([asked]);
   });
 
   it("ends a long reading of files at the same 5 dollars, keeps what it read, and its person goes on from there", async () => {

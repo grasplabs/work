@@ -25,6 +25,8 @@ import { busySpans } from "../src/home-calls.ts";
 import { availableTimes } from "../src/teammate-calendar.ts";
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
 import { draftsShown, waitingDrafts } from "../src/teammate-lists.ts";
+import { patiently } from "../src/teammate-tries.ts";
+import type { Hold } from "../src/teammate-tries.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   says,
@@ -117,6 +119,34 @@ const lastTry = ({ body, failure, failureCode }: Card) => [
   failure,
   failureCode,
 ];
+/** Lets `ms` go by for what the teammate still has to write, and wakes it. */
+const afterMs = async (
+  teammateId: Parameters<typeof teammateObject>[1],
+  ms: number
+) => {
+  const desk = teammateObject(env, teammateId);
+  await runInDurableObject(desk, (_instance, { storage }) => {
+    const hold = storage.kv.get<Hold>("hold");
+    if (hold !== undefined) {
+      storage.kv.put<Hold>("hold", {
+        ...hold,
+        since: hold.since - ms,
+        until: Math.max(hold.until - ms, Date.now() - 1000),
+      });
+    }
+    storage.sql.exec(
+      "update drafts set updated_at=updated_at-? where state='writing'",
+      ms
+    );
+  });
+  await runDurableObjectAlarm(desk);
+};
+/** An organization's key its provider refuses, however often it is asked. */
+const refusedKey = async () =>
+  await answeringProvider(() => ({
+    status: 401,
+    errorType: "authentication_error",
+  }));
 type Look = Pick<Public, "shape" | "hue" | "variant">;
 const lookOf = ({ shape, hue, variant }: Look): Look => ({
   shape,
@@ -272,6 +302,7 @@ describe("Teammates", () => {
     });
     const key = { teammateId, generation };
     const request = { ...key, ...work, key: crypto.randomUUID() };
+    await fakeProvider(answerFor("Our terms."));
     const receipt = await admin.api.teammates.assign(request);
     const repeated = await admin.api.teammates.assign(request);
     const hidden = await outcome(admin.api.teammates.threads(key));
@@ -1116,6 +1147,7 @@ describe("Teammates", () => {
     )
       .bind(admin.userId)
       .run();
+    await fakeProvider(...desks.map(() => answerFor("Our terms.")));
     await Promise.all(
       desks.map(
         async (key) =>
@@ -2103,19 +2135,14 @@ describe("Desk review", () => {
     await api.redraft({ ...draft, revision: first.revision });
     const second = await reviewed(api, draft);
     // Nor does one that fails leave its reason on a draft without its text.
-    await fakeProvider(
-      ...Array.from({ length: 8 }, () => ({
-        status: 401,
-        errorType: "authentication_error",
-      }))
-    );
+    await fakeProvider({ status: 400, errorType: "invalid_request_error" });
     await api.redraft({ ...draft, revision: second.revision });
     const failed = await reviewed(api, draft);
     await eraseSource(env, { source, readers: everyone, reason: "deleted" });
     const gone = await api.draft(draft);
     expect([second, failed, gone].map(lastTry)).toStrictEqual([
       ["By rail, again.", null, null],
-      ["By rail, again.", "writing", "model.provider_key_failed"],
+      ["By rail, again.", "writing", "model.request_refused"],
       [null, null, null],
     ]);
   });
@@ -2203,7 +2230,7 @@ describe("Desk review", () => {
     });
   });
 
-  it("keeps nothing of a first draft whose evidence is erased while the model writes it", async () => {
+  it("keeps nothing of a first draft whose evidence is erased while the model writes it, and writes it once more without", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
     const { teammateId, generation } = await api.create({
@@ -2217,7 +2244,10 @@ describe("Desk review", () => {
       text: "Painite ships by mule.",
       change: crypto.randomUUID(),
     });
-    const provider = await answeringProvider(async () => {
+    const provider = await answeringProvider(async ({ length }) => {
+      if (length > 1) {
+        return answerFor("I’ll find out.");
+      }
       await eraseSource(env, { source, readers, reason: "deleted" });
       return answerFor("By mule.", "en", { cited: [1] });
     });
@@ -2235,10 +2265,16 @@ describe("Desk review", () => {
     });
 
     expect({
-      told: JSON.stringify(provider.requests[0]?.body).includes("by mule"),
+      told: provider.requests.map(({ body }) =>
+        JSON.stringify(body).includes("by mule")
+      ),
       body: card.body,
       failure: card.failure,
-    }).toStrictEqual({ told: true, body: null, failure: "writing" });
+    }).toStrictEqual({
+      told: [true, false],
+      body: "I’ll find out.",
+      failure: null,
+    });
   });
 
   it("reads the files of a first draft's evidence once, however often it is checked after", async () => {
@@ -2555,7 +2591,7 @@ describe("Desk review", () => {
     }).toStrictEqual({ outcome: "written", today: true });
   });
 
-  it("sends the model nothing once evidence is erased while the calendar is looked up", async () => {
+  it("sends the model nothing of evidence that is erased while the calendar is looked up", async () => {
     const owner = await signedInApi(idp, "user");
     const gmail = await ownGmail(owner);
     const connectionId = connectionIdSchema.parse(gmail.connectionId);
@@ -2611,8 +2647,10 @@ describe("Desk review", () => {
         return name === "call"
           ? async (...given: unknown[]) => {
               await Promise.all([current.promise, readable.promise]);
-              await eraseSource(env, { source, readers, reason: "deleted" });
-              order.push("erased");
+              if (order.length === 0) {
+                await eraseSource(env, { source, readers, reason: "deleted" });
+                order.push("erased");
+              }
               return await call(...given);
             }
           : call;
@@ -2634,7 +2672,7 @@ describe("Desk review", () => {
     });
     const provider = await answeringProvider(() => {
       order.push("asked");
-      return answerFor("An hour.", "en", { cited: [1] });
+      return answerFor("I’ll find out.");
     });
     try {
       const { draftId } = await api.assign({
@@ -2652,14 +2690,14 @@ describe("Desk review", () => {
       });
       expect({
         order,
-        requests: provider.requests.length,
+        told: JSON.stringify(provider.requests[0]?.body).includes(
+          "last an hour"
+        ),
         body: card.body,
-        failure: card.failure,
       }).toStrictEqual({
-        order: ["erased"],
-        requests: 0,
-        body: null,
-        failure: "writing",
+        order: ["erased", "asked"],
+        told: false,
+        body: "I’ll find out.",
       });
     } finally {
       await restore();
@@ -2762,19 +2800,15 @@ describe("Desk review", () => {
     }
   );
 
-  it("says when it was the AI model that couldn't write, until it is asked again", async () => {
+  it("waits for a key that works and says so, and gives a redraft its old text back before long", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
     const { teammateId, generation } = await api.create({
       ...setup,
       key: crypto.randomUUID(),
     });
-    const refused = Array.from({ length: 8 }, () => ({
-      status: 401,
-      errorType: "authentication_error",
-    }));
     const why = "model.provider_key_failed";
-    await fakeProvider(answerFor("First."));
+    await refusedKey();
     const receipt = await api.assign({
       teammateId,
       generation,
@@ -2782,24 +2816,42 @@ describe("Desk review", () => {
       key: crypto.randomUUID(),
     });
     const draft = { teammateId, generation, draftId: receipt.draftId ?? "" };
-    const first = await reviewed(api, draft);
-    await fakeProvider(...refused);
-    await api.redraft({ ...draft, revision: first.revision });
-    const failed = await reviewed(api, draft);
+    const waits = { state: "writing", failure: null, failureCode: why };
+    await vi.waitFor(async () => {
+      await expect(api.draft(draft)).resolves.toMatchObject(waits);
+    });
+    const day = 24 * 60 * 60_000;
+    await afterMs(teammateId, 6 * day);
+    await vi.waitFor(async () => {
+      await expect(api.draft(draft)).resolves.toMatchObject(waits);
+    });
     const rehearsed = await api.rehearse({
       setup,
       sample: { to: work.to, subject: work.subject, message: work.task },
     });
+    await fakeProvider(answerFor("First."));
+    await afterMs(teammateId, 60 * 60_000);
+    const first = await reviewed(api, draft);
+
+    await refusedKey();
+    await api.redraft({ ...draft, revision: first.revision });
+    await vi.waitFor(async () => {
+      await expect(api.draft(draft)).resolves.toMatchObject(waits);
+    });
+    await afterMs(teammateId, 15 * 60_000);
+    const failed = await reviewed(api, draft);
     const asked = await api.requests({});
     // Whoever asked still has a reply on its way: the first one stands.
-    expect({ failed, rehearsed, asked: asked.items }).toMatchObject({
-      failed: { body: "First.", failure: "writing", failureCode: why },
+    expect({ first, rehearsed, failed, asked: asked.items }).toMatchObject({
+      first: { body: "First.", failure: null, failureCode: null },
       rehearsed: { outcome: "unavailable", code: why },
+      failed: { body: "First.", failure: "writing", failureCode: why },
       asked: [{ state: "checking" }],
     });
     await fakeProvider(answerFor("Second."));
     const again = await api.redraft({ ...draft, revision: failed.revision });
-    expect(again).toMatchObject({ failure: null, failureCode: null });
+    expect(again).toMatchObject({ failure: null });
+    await afterMs(teammateId, 60 * 60_000);
     await expect(reviewed(api, draft)).resolves.toMatchObject({
       body: "Second.",
       failure: null,
@@ -2879,6 +2931,7 @@ describe("Desk review", () => {
           lineFor("12 eiken bureaus", 12, ["Eiken bureau", "€ 1.234,56"], ";"),
         ],
       }),
+      says("invalid"),
       says("invalid")
     );
     const receipt = await asker.api.teammates.assign({
@@ -3172,6 +3225,51 @@ describe("Desk review", () => {
     const place = (field: string) => system.indexOf(`\\"${field}\\":`);
     expect(place("asks")).toBeGreaterThan(0);
     expect(place("asks")).toBeLessThan(place("body"));
+  });
+
+  it("writes by the skills and notes in its playbook: it may state what it knows and give a short skill as its answer, but not repeat how it works, and is told no blank", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const knows =
+      "We sell oak chairs and tables for gardens in the whole of Europe.";
+    const how =
+      "Offer them ten percent off at most, and only when they order more than twenty chairs at once and pay within two weeks.";
+    const open = "We are open Monday to Friday from nine to five.";
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      playbook: `Keep it short.\n\n## Good to know\n- What we sell: ${knows}\n- Who buys from us:\n\n## Use when someone asks for a discount\n${how}\n\n## Use when someone asks when we are open\n${open}`,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const provider = await fakeProvider(
+      answerFor(how),
+      answerFor(knows),
+      answerFor(open)
+    );
+    const written = async (task: string) => {
+      const { draftId } = await api.assign({
+        ...key,
+        ...work,
+        task,
+        key: crypto.randomUUID(),
+      });
+      return await reviewed(api, { ...key, draftId: draftId ?? "" });
+    };
+    const sells = await written("What do you sell?");
+    const hours = await written("When are you open?");
+    const [told] = provider.requests.map(({ body }) => JSON.stringify(body));
+
+    expect({
+      bodies: [sells.body, hours.body],
+      asked: provider.requests.length,
+      told: [knows, how, "Who buys from us"].map((text) =>
+        told?.includes(text)
+      ),
+    }).toStrictEqual({
+      bodies: [knows, open],
+      asked: 3,
+      told: [true, true, false],
+    });
   });
 
   it("prices plural wishes from the list, retaining the question and naming ambiguous matches", async () => {
@@ -3750,7 +3848,7 @@ describe("Desk recovery", () => {
     });
   });
 
-  it("keeps a reply across cosmetic and backup changes and stops a changed role immediately", async () => {
+  it("keeps a reply across cosmetic and backup changes and begins it again for a changed role", async () => {
     const owner = await signedInApi(idp, "user");
     const backup = await signedInApi(idp, "user");
     const api = owner.api.teammates;
@@ -3766,7 +3864,11 @@ describe("Desk recovery", () => {
     ).resolves.toBe("teammate.member_contact");
     const first = pausedReply(answerFor("Original."), 3);
     const second = pausedReply(answerFor("Stale."), 3);
-    await fakeProvider(first.reply, second.reply, answerFor("Replacement."));
+    const provider = await fakeProvider(
+      first.reply,
+      second.reply,
+      answerFor("Replacement.")
+    );
     const receipt = await api.assign({
       ...work,
       ...key,
@@ -3816,28 +3918,21 @@ describe("Desk recovery", () => {
         profile: { ...profile, role: "A different role" },
       });
       key.generation = next.generation;
-      await expect(api.draft({ ...key, draftId })).resolves.toMatchObject({
-        state: "review",
-        failure: "writing",
-        body: "Original.",
-        reasons: ["changed", "missing", "outside"],
-        actions: ["dismissDraft", "redraft"],
+      await expect(reviewed(api, { ...key, draftId })).resolves.toMatchObject({
+        body: "Replacement.",
+        failure: null,
       });
     } finally {
       second.release();
     }
-    const retry = await api.assign({
-      ...work,
-      ...key,
-      key: crypto.randomUUID(),
-    });
-    expect(retry.id).not.toBe(receipt.id);
-    await expect(
-      reviewed(api, { ...key, draftId: retry.draftId ?? "" })
-    ).resolves.toMatchObject({ body: "Replacement." });
+    expect(
+      provider.requests.map(({ body }) =>
+        JSON.stringify(body).includes("A different role")
+      )
+    ).toStrictEqual([false, false, true]);
   });
 
-  it("expires an interrupted assignment and stops its replacement immediately on transfer", async () => {
+  it("ends an assignment begun too often, and has the next one wait through a transfer", async () => {
     const owner = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
     const api = owner.api.teammates;
@@ -3848,20 +3943,23 @@ describe("Desk recovery", () => {
     const key = { teammateId, generation };
     const paused = pausedReply(answerFor("Private answer."), 3);
     const replacement = pausedReply(answerFor("Late replacement."), 3);
-    await fakeProvider(paused.reply, replacement.reply);
-    const receipt = await api.assign({
-      ...key,
-      ...work,
-      key: crypto.randomUUID(),
-      files: [attachment("Desk,EUR,42")],
-    });
-    const draftId = receipt.draftId ?? "";
+    await fakeProvider(paused.reply, replacement.reply, answerFor("Kept."));
+    const assign = async (text: string) => {
+      const receipt = await api.assign({
+        ...key,
+        ...work,
+        key: crypto.randomUUID(),
+        files: [attachment(text)],
+      });
+      return receipt.draftId ?? "";
+    };
+    const draftId = await assign("Desk,EUR,42");
     await paused.reached;
     const desk = teammateObject(env, teammateId);
     try {
       await runInDurableObject(desk, (_instance, state) => {
         state.storage.sql.exec(
-          "update drafts set lease_until=0 where id=?",
+          "update drafts set lease_until=0,job=json_set(job,'$.tries',5) where id=?",
           draftId
         );
       });
@@ -3886,7 +3984,7 @@ describe("Desk recovery", () => {
           },
         })
       );
-      await api.redraft({ ...key, draftId, revision: 2 });
+      const nextId = await assign("Chair,EUR,12");
       await replacement.reached;
       const transfer = await auditedDuring(
         async () =>
@@ -3909,25 +4007,37 @@ describe("Desk recovery", () => {
       await expect(outcome(api.draft({ ...key, draftId }))).resolves.toBe(
         "teammate.forbidden"
       );
-      const card = await admin.api.teammates.draft({
+      const held = {
         teammateId,
         generation: next.generation,
-        draftId,
+        draftId: nextId,
+      };
+      await vi.waitFor(async () => {
+        await expect(admin.api.teammates.draft(held)).resolves.toMatchObject({
+          state: "writing",
+          failureCode: "teammate.paused",
+          body: null,
+          sources: [{ name: "prices.csv", excerpt: "Chair,EUR,12" }],
+        });
       });
-      expect(card).toMatchObject({
-        state: "review",
-        revision: 4,
-        failure: "writing",
-        body: null,
-        sources: [{ name: "prices.csv", excerpt: "Desk,EUR,42" }],
+      const woken = await admin.api.teammates.update({
+        teammateId,
+        generation: next.generation,
+        state: "active",
       });
+      await expect(
+        reviewed(admin.api.teammates, {
+          ...held,
+          generation: woken.generation,
+        })
+      ).resolves.toMatchObject({ body: "Kept.", failure: null });
     } finally {
       replacement.release();
       paused.release();
     }
   });
 
-  it("writes two at a time, the longest waiting first, and the rest after a restart", async () => {
+  it("writes eight at a time, a redraft before what waits longest, and begins again what a restart cut off", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
     const { teammateId, generation } = await api.create({
@@ -3935,14 +4045,6 @@ describe("Desk recovery", () => {
       key: crypto.randomUUID(),
     });
     const key = { teammateId, generation };
-    const first = pausedReply(answerFor("Lost."), 3);
-    const second = pausedReply(answerFor("Lost."), 3);
-    const provider = await fakeProvider(
-      first.reply,
-      second.reply,
-      answerFor("Third."),
-      answerFor("Fourth.")
-    );
     const assign = async (subject: string) => {
       const { draftId } = await api.assign({
         ...key,
@@ -3952,58 +4054,574 @@ describe("Desk recovery", () => {
       });
       return { ...key, draftId: draftId ?? "" };
     };
+    await fakeProvider(answerFor("Early."));
+    const early = await assign("Early");
+    const { revision } = await reviewed(api, early);
+
+    const held = Array.from({ length: 8 }, () =>
+      pausedReply(answerFor("Lost."), 3)
+    );
+    const [first] = held;
+    const provider = await answeringProvider(
+      ({ length }) => held[length - 1]?.reply ?? answerFor("Written.")
+    );
+    const askedFor = (words: string) =>
+      provider.requests.findIndex(({ body }) =>
+        JSON.stringify(body).includes(words)
+      );
+    const drafts = [];
     try {
-      const lost = [await assign("First")];
-      await first.reached;
-      lost.push(await assign("Second"));
-      await second.reached;
-      const third = await assign("Third");
-      const fourth = await assign("Fourth");
-      const waiting = await api.draft(third);
+      for (let at = 1; at <= 8; at += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- they wait in this order
+        drafts.push(await assign(`Terms ${at}`));
+      }
+      await Promise.all(held.map(async ({ reached }) => await reached));
+      const ninth = await assign("Ninth");
+      await api.redraft({ ...early, revision, instruction: "Be shorter." });
+      drafts.push(ninth, early);
+      const waiting = await api.draft(ninth);
       expect([waiting.state, provider.requests.length]).toStrictEqual([
         "writing",
-        2,
+        8,
       ]);
+      first?.release();
+      await vi.waitFor(() => {
+        expect([askedFor("Be shorter."), askedFor("Ninth")]).toStrictEqual([
+          8, 9,
+        ]);
+      });
+      await expect(reviewed(api, ninth)).resolves.toMatchObject({
+        body: "Written.",
+      });
+
       await restartObject(teammateObject(env, teammateId));
-      const desk = teammateObject(env, teammateId);
-      await runDurableObjectAlarm(desk);
-      const written = await Promise.all([
-        reviewed(api, third),
-        reviewed(api, fourth),
-      ]);
-      expect(new Set(written.map(({ body }) => body))).toStrictEqual(
-        new Set(["Third.", "Fourth."])
+      await runDurableObjectAlarm(teammateObject(env, teammateId));
+      const written = await Promise.all(
+        drafts.map(async (draft) => await reviewed(api, draft))
       );
-      // Those it was writing are over once their time is.
-      await runInDurableObject(desk, (_instance, state) => {
-        state.storage.sql.exec(
-          "update drafts set lease_until=0 where state='writing'"
+      // Only the one whose answer came before the restart has it.
+      expect(written.filter(({ body }) => body === "Lost.")).toHaveLength(1);
+      expect(written.map(({ failure }) => failure)).toStrictEqual(
+        drafts.map(() => null)
+      );
+    } finally {
+      for (const { release } of held) {
+        release();
+      }
+    }
+  });
+
+  it("asks a provider that is down for one draft at a time, and writes all once it answers", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const down = await answeringProvider(() => ({ status: 503 }));
+    const drafts = await Promise.all(
+      ["First", "Second", "Third"].map(async (subject) => {
+        const { draftId } = await api.assign({
+          ...key,
+          ...work,
+          subject,
+          key: crypto.randomUUID(),
+        });
+        return { ...key, draftId: draftId ?? "" };
+      })
+    );
+    const allWait = async (requests: number) => {
+      await vi.waitFor(async () => {
+        const cards = await Promise.all(
+          drafts.map(async (draft) => await api.draft(draft))
         );
+        expect({
+          requests: down.requests.length,
+          cards: cards.map(({ state, failureCode }) => [state, failureCode]),
+        }).toStrictEqual({
+          requests,
+          cards: drafts.map(() => ["writing", "model.provider_unavailable"]),
+        });
       });
-      await runDurableObjectAlarm(desk);
-      const cards = await Promise.all(
-        lost.map(async (draft) => await api.draft(draft))
-      );
-      const { items } = await api.requests({});
+    };
+    await vi.waitFor(() => {
+      expect(down.requests.length).toBeGreaterThan(0);
+    });
+    await allWait(down.requests.length);
+    const asked = down.requests.length;
+    // Before its minute is over nothing is asked, and after that once.
+    await afterMs(teammateId, 30_000);
+    await allWait(asked);
+    await afterMs(teammateId, 30_000);
+    await allWait(asked + 1);
+    await fakeProvider(...drafts.map(() => answerFor("Written.")));
+    await afterMs(teammateId, 120_000);
+    const written = await Promise.all(
+      drafts.map(async (draft) => await reviewed(api, draft))
+    );
+    expect(written.map(lastTry)).toStrictEqual(
+      drafts.map(() => ["Written.", null, null])
+    );
+  });
+
+  it("goes by a playbook saved while it writes, and waits while it is paused", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const first = pausedReply(answerFor("By the old playbook."), 3);
+    const second = pausedReply(answerFor("While paused."), 3);
+    const provider = await fakeProvider(
+      first.reply,
+      second.reply,
+      answerFor("Written.")
+    );
+    const { draftId } = await api.assign({
+      ...key,
+      ...work,
+      key: crypto.randomUUID(),
+    });
+    const draft = { ...key, draftId: draftId ?? "" };
+    try {
+      await first.reached;
+      await api.savePlaybook({
+        ...key,
+        version: 1,
+        body: "Always greet by name.",
+      });
+      await second.reached;
+      const paused = await api.update({ ...key, state: "paused" });
+      draft.generation = paused.generation;
+      await vi.waitFor(async () => {
+        await expect(api.draft(draft)).resolves.toMatchObject({
+          state: "writing",
+          failureCode: "teammate.paused",
+        });
+      });
+      const woken = await api.update({
+        teammateId,
+        generation: paused.generation,
+        state: "active",
+      });
+      draft.generation = woken.generation;
+      const card = await reviewed(api, draft);
       expect({
-        cards,
-        asked: items.map(({ subject, state }) => [subject, state]),
-      }).toMatchObject({
-        cards: [
-          { state: "review", failure: "writing", body: null },
-          { state: "review", failure: "writing", body: null },
-        ],
-        asked: [
-          ["Fourth", "checking"],
-          ["Third", "checking"],
-          ["Second", "failed"],
-          ["First", "failed"],
-        ],
-      });
+        body: card.body,
+        playbooks: provider.requests.map(({ body }) =>
+          JSON.stringify(body).includes("Always greet by name.")
+        ),
+      }).toStrictEqual({ body: "Written.", playbooks: [false, true, true] });
     } finally {
       first.release();
       second.release();
     }
+  });
+
+  it("gives the next its turn where a redraft always fails", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const assign = async (subject: string) => {
+      const { draftId } = await api.assign({
+        ...key,
+        ...work,
+        subject,
+        key: crypto.randomUUID(),
+      });
+      return { ...key, draftId: draftId ?? "" };
+    };
+    await fakeProvider(answerFor("Early."));
+    const early = await assign("Early");
+    const { revision } = await reviewed(api, early);
+    await answeringProvider((requests) =>
+      JSON.stringify(requests.at(-1)?.body).includes("Be shorter.")
+        ? { status: 500, errorType: "api_error" }
+        : answerFor("Written.")
+    );
+    await api.redraft({ ...early, revision, instruction: "Be shorter." });
+    const next = await assign("Next");
+    // Each time the hold is over, one of them is tried.
+    await vi.waitFor(async () => {
+      await afterMs(teammateId, 60_000);
+      const { state } = await api.draft(next);
+      expect(state).toBe("review");
+    }, 20_000);
+    const cards = [await api.draft(next), await api.draft(early)];
+    expect(cards.map(({ body, state }) => [body, state])).toStrictEqual([
+      ["Written.", "review"],
+      ["Early.", "writing"],
+    ]);
+  });
+
+  it("writes what was cut off twice with nothing beside it", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const assign = async (subject: string) => {
+      const { draftId } = await api.assign({
+        ...key,
+        ...work,
+        subject,
+        key: crypto.randomUUID(),
+      });
+      return { ...key, draftId: draftId ?? "" };
+    };
+    const held = Array.from({ length: 3 }, () =>
+      pausedReply(answerFor("Lost."), 3)
+    );
+    const again = pausedReply(answerFor("Alone."), 3);
+    const provider = await fakeProvider(
+      ...held.map(({ reply }) => reply),
+      again.reply,
+      answerFor("Alone."),
+      answerFor("Alone.")
+    );
+    try {
+      const drafts = [
+        await assign("One"),
+        await assign("Two"),
+        await assign("Three"),
+      ];
+      await Promise.all(held.map(async ({ reached }) => await reached));
+      const desk = teammateObject(env, teammateId);
+      await runInDurableObject(desk, (_instance, { storage }) => {
+        storage.sql.exec(
+          "update drafts set lease_until=0,job=json_set(job,'$.tries',2) where state='writing'"
+        );
+      });
+      await runDurableObjectAlarm(desk);
+      await again.reached;
+      expect(provider.requests).toHaveLength(4);
+      again.release();
+      const written = await Promise.all(
+        drafts.map(async (draft) => await reviewed(api, draft))
+      );
+      expect(written.map(({ body }) => body)).toStrictEqual([
+        "Alone.",
+        "Alone.",
+        "Alone.",
+      ]);
+    } finally {
+      for (const { release } of [...held, again]) {
+        release();
+      }
+    }
+  });
+
+  it("keeps an answer it was given while the database doesn't answer", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const answer = pausedReply(answerFor("Paid for."), 3);
+    const provider = await fakeProvider(answer.reply);
+    const { draftId } = await api.assign({
+      ...key,
+      ...work,
+      key: crypto.randomUUID(),
+    });
+    await answer.reached;
+    let failed = 0;
+    const restore = await setObjectEnv(teammateObject(env, teammateId), {
+      DB: steppedDb([
+        [
+          /./u,
+          async () => {
+            await Promise.resolve();
+            failed += 1;
+            throw new Error("D1_ERROR: Network connection lost.");
+          },
+        ],
+      ]),
+    });
+    try {
+      answer.release();
+      await vi.waitFor(() => {
+        expect(failed).toBeGreaterThan(0);
+      });
+    } finally {
+      await restore();
+    }
+    const card = await reviewed(api, { ...key, draftId: draftId ?? "" });
+    expect([lastTry(card), provider.requests.length]).toStrictEqual([
+      ["Paid for.", null, null],
+      1,
+    ]);
+  });
+
+  it("lets its reviewer dismiss what is still being written", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const late = pausedReply(answerFor("Too late."), 3);
+    await fakeProvider(late.reply, answerFor("Next."));
+    const assign = async (subject: string) => {
+      const { draftId } = await api.assign({
+        ...key,
+        ...work,
+        subject,
+        key: crypto.randomUUID(),
+      });
+      return { ...key, draftId: draftId ?? "" };
+    };
+    const draft = await assign("Not needed");
+    try {
+      await late.reached;
+      const { actions, revision } = await api.draft(draft);
+      const dismissed = await api.dismissDraft({ ...draft, revision });
+      late.release();
+      await reviewed(api, await assign("Next"));
+      const back = await api.undoDraft({
+        ...draft,
+        revision: dismissed.revision,
+      });
+      expect({
+        actions,
+        state: dismissed.state,
+        back: [back.state, ...lastTry(back)],
+        offers: back.actions,
+      }).toStrictEqual({
+        actions: ["dismissDraft"],
+        state: "dismissed",
+        back: ["review", null, "writing", null],
+        offers: ["dismissDraft", "redraft"],
+      });
+    } finally {
+      late.release();
+    }
+  });
+
+  it("refuses a dismissal with a conflict when the draft expires while it reads", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const held = pausedReply(answerFor("Late."), 3);
+    await fakeProvider(held.reply);
+    const { draftId } = await api.assign({
+      ...key,
+      ...work,
+      key: crypto.randomUUID(),
+    });
+    const draft = { ...key, draftId: draftId ?? "" };
+    const desk = teammateObject(env, teammateId);
+    let restore: (() => Promise<void>) | undefined;
+    try {
+      await held.reached;
+      let expire: (() => Promise<void>) | undefined;
+      await runInDurableObject(desk, (instance, { storage }) => {
+        expire = async () => {
+          storage.sql.exec(
+            "update drafts set lease_until=0,job=json_set(job,'$.tries',5) where id=?",
+            draft.draftId
+          );
+          await instance.alarm();
+        };
+      });
+      restore = await setObjectEnv(desk, {
+        DB: steppedDb([
+          [
+            /^select id,name from users where id in/u,
+            async (run) => {
+              const names = await run();
+              const once = expire;
+              expire = undefined;
+              await once?.();
+              return names;
+            },
+          ],
+        ]),
+      });
+      let result: string | undefined;
+      const events = await auditedDuring(async () => {
+        result = await outcome(api.dismissDraft({ ...draft, revision: 1 }));
+      });
+      const current = await api.draft(draft);
+      expect({
+        result,
+        dismissedEvents: events.filter(
+          ({ action }) => action === "teammate.draft.dismissed"
+        ).length,
+        state: current.state,
+        revision: current.revision,
+        last: lastTry(current),
+      }).toStrictEqual({
+        result: "teammate.conflict",
+        dismissedEvents: 0,
+        state: "review",
+        revision: 2,
+        last: [null, "writing", "teammate.unavailable"],
+      });
+    } finally {
+      held.release();
+      await restore?.();
+    }
+  });
+
+  it("keeps a waiting draft's wake time fixed while other work is done on the Soul", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    await fakeProvider(answerFor("Ready."));
+    const assign = async (subject: string, to = work.to) => {
+      const { draftId } = await api.assign({
+        ...key,
+        ...work,
+        to,
+        subject,
+        key: crypto.randomUUID(),
+      });
+      return { ...key, draftId: draftId ?? "" };
+    };
+    const first = await assign("Ready");
+    const ready = await reviewed(api, first);
+    await answeringProvider(() => ({ status: 503 }));
+    const waiting = await assign("Waiting");
+    await vi.waitFor(async () => {
+      await expect(api.draft(waiting)).resolves.toMatchObject({
+        state: "writing",
+        failureCode: "model.provider_unavailable",
+      });
+    });
+    const listed = await api.threads(key);
+    expect(
+      listed.items.find(({ draftId }) => draftId === waiting.draftId)?.waiting
+    ).toBeTruthy();
+    const desk = teammateObject(env, teammateId);
+    const fixedUntil = Date.now() + 30_000;
+    await runInDurableObject(desk, (_instance, { storage }) => {
+      const hold = storage.kv.get<Hold>("hold");
+      if (hold !== undefined) {
+        storage.kv.put<Hold>("hold", { ...hold, until: fixedUntil });
+      }
+    });
+    await api.dismissDraft({ ...first, revision: ready.revision });
+    await vi.waitFor(async () => {
+      const alarm = await runInDurableObject(
+        desk,
+        async (_instance, { storage }) => await storage.getAlarm()
+      );
+      expect(alarm).toBe(fixedUntil);
+    });
+    // A kept redraft under a longer hold still wakes at its quarter-hour expiry.
+    const undone = await api.undoDraft({
+      ...first,
+      revision: ready.revision + 1,
+    });
+    const longHold: Hold = {
+      kind: "provider",
+      since: Date.now(),
+      until: Date.now() + 30 * 60_000,
+      times: 1,
+      code: "model.rate_limited",
+    };
+    await runInDurableObject(desk, (_instance, { storage }) => {
+      storage.sql.exec("update meta set prepare_until=null");
+      storage.kv.put<Hold>("hold", longHold);
+    });
+    await api.redraft({ ...first, revision: undone.revision });
+    await vi.waitFor(async () => {
+      const state = await runInDurableObject(
+        desk,
+        async (_instance, { storage }) => {
+          const row = storage.sql
+            .exec<{ updated_at: number }>(
+              "select updated_at from drafts where id=?",
+              first.draftId
+            )
+            .one();
+          return {
+            alarm: await storage.getAlarm(),
+            updatedAt: row.updated_at,
+          };
+        }
+      );
+      const expireAt = Math.max(state.updatedAt, longHold.since) + 15 * 60_000;
+      expect(state.alarm).toBe(expireAt);
+      expect(state.alarm).toBeLessThan(longHold.until);
+    });
+  });
+
+  it("stops an erased contact's writer so the next waiting draft starts, and aborts patiently", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const stuck = pausedReply(answerFor("Gone."), 3);
+    const provider = await fakeProvider(stuck.reply, answerFor("Next."));
+    const assign = async (subject: string, to: string) => {
+      const { draftId } = await api.assign({
+        ...key,
+        ...work,
+        to,
+        subject,
+        key: crypto.randomUUID(),
+      });
+      return draftId ?? "";
+    };
+    const firstId = await assign("Gone", "gone@client.example");
+    const desk = teammateObject(env, teammateId);
+    try {
+      await stuck.reached;
+      await runInDurableObject(desk, (_instance, { storage }) => {
+        storage.sql.exec(
+          "update drafts set job=json_set(job,'$.alone',json('true')) where id=?",
+          firstId
+        );
+      });
+      const secondId = await assign("Next", "keep@client.example");
+      expect(provider.requests).toHaveLength(1);
+      await api.eraseContact({ ...key, address: "gone@client.example" });
+      await cleanupTeammates(env, new Date());
+      const second = await reviewed(api, { ...key, draftId: secondId });
+      expect(second.body).toBe("Next.");
+    } finally {
+      stuck.release();
+    }
+    const controller = new AbortController();
+    const tried = Promise.withResolvers<boolean>();
+    let calls = 0;
+    const waiting = patiently(async () => {
+      await Promise.resolve();
+      calls += 1;
+      tried.resolve(true);
+      throw new Error("D1_ERROR: Network connection lost.");
+    }, controller.signal);
+    await tried.promise;
+    // Let patiently enter scheduler.wait before aborting it.
+    await scheduler.wait(10);
+    controller.abort();
+    await expect(waiting).rejects.toMatchObject({ name: "AbortError" });
+    expect(calls).toBe(1);
   });
 
   it("keeps a teammate with its owner through a suspension, for admins alone meanwhile, and not past a removal", async () => {

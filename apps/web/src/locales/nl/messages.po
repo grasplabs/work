@@ -1742,6 +1742,10 @@ msgid "{name} was switched off"
 msgstr "{name} is uitgezet"
 
 #: src/teammates/draft-body.tsx
+msgid "{name} writes this as soon as that is resolved."
+msgstr "{name} schrijft dit zodra dat is opgelost."
+
+#: src/teammates/draft-body.tsx
 msgid "{name}, {when}"
 msgstr "{name}, {when}"
 
@@ -9594,6 +9598,7 @@ msgid "Dismiss"
 msgstr "Sluiten"
 
 #: src/teammates/checking.tsx
+#: src/teammates/draft-body.tsx
 msgctxt "a draft nobody will use"
 msgid "Dismiss"
 msgstr "Niet gebruiken"
@@ -18999,6 +19004,10 @@ msgstr "Zodra het team van Grasp de dag met je heeft gepland,"
 msgid "Once it has a version, it can be copied."
 msgstr "Zodra ze een versie heeft, kan ze gekopieerd worden."
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "Once the whole company has this skill, a Soul may tell a customer the lines that start with > word for word. The rest it says in its own words."
+msgstr "Zodra het hele bedrijf deze skill heeft, mag een Soul de regels die met > beginnen woord voor woord aan een klant vertellen. De rest zegt die in eigen woorden."
+
 #: src/brain/opportunity-assessments.tsx
 msgid "Once you publish an improved version, you can track its runs here apart from version {linked}."
 msgstr "Zodra je een verbeterde versie publiceert, kun je de uitvoeringen ervan hier los van versie {linked} volgen."
@@ -24945,6 +24954,10 @@ msgctxt "a skill's miniature sheet"
 msgid "Skill · v{version}"
 msgstr "Skill · v{version}"
 
+#: src/teammates/sources.tsx
+msgid "Skill: {name}"
+msgstr "Skill: {name}"
+
 #: src/brain/skills-page.tsx
 #: src/chat/mentions.tsx
 #: src/connections/app-page.tsx
@@ -26855,6 +26868,10 @@ msgstr "Het AI-model heeft het druk."
 #: src/error-words.ts
 msgid "The AI model is busy. Try again in a few minutes."
 msgstr "Het AI-model heeft het druk. Probeer het over een paar minuten opnieuw."
+
+#: src/teammates/draft-body.tsx
+msgid "The AI model isn’t answering right now."
+msgstr "Het AI-model reageert nu niet."
 
 #: src/error-words.ts
 msgid "The AI model isn't responding, probably because of an outage. Try again later."

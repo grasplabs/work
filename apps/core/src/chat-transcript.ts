@@ -230,7 +230,8 @@ export type ChatListed = z.infer<typeof chatListedSchema>;
  * (`Workspace.chatChanged`): whether one runs, whether it waits on its
  * person's decision on a change instead, whether it waits on another
  * answer of theirs (`AskKind`), which no other list of what waits on them
- * holds, whether the last one ended cut off (`ChatState.cutOff`), and a
+ * holds, whether the last one ended cut off (`ChatState.cutOff`), by what
+ * passes by itself (`TurnShown.passes`) or not, and a
  * title for its first question with the seed it replaces; and what the chat
  * is about (null for nothing in particular, left out until that is decided)
  * and whether it is in Plan mode (chat-binding.ts).
@@ -240,6 +241,7 @@ export const turnToldSchema = z.strictObject({
   waiting: z.boolean().optional(),
   asks: z.boolean().optional(),
   cutOff: z.boolean().optional(),
+  passes: z.boolean().optional(),
   title: z
     .strictObject({ seed: z.string(), title: z.string().min(1) })
     .optional(),
