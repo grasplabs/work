@@ -1,4 +1,6 @@
+import { bindingErrors } from "@grasp-os/shared/binding-approvals";
 import type {
+  AppBindingsReview,
   BindingApproval,
   BindingApprovalInput,
   BindingSubject,
@@ -43,6 +45,7 @@ export interface BindingConnectSession {
     grant: (id: string, reviewed: GrantReview) => PromiseLike<Permission>;
   };
   bindingApprovals: {
+    review: (app: string) => PromiseLike<AppBindingsReview>;
     approve: (
       subject: BindingSubject,
       approval: BindingApprovalInput
@@ -350,6 +353,22 @@ export const findMatchingBrainPermission = (
   return matches.find(({ status }) => status === "active") ?? matches[0];
 };
 
+/**
+ * Refuses, as the approval itself would (`binding.conflict`), once another
+ * than the one shown serves `alias`: before a permission is granted, which
+ * would stay with the App though nothing it declares uses it.
+ */
+const requireAsShown = async (
+  session: BindingConnectSession,
+  { appId, alias, approval }: ConnectBrainParams
+): Promise<void> => {
+  const { resources } = await session.bindingApprovals.review(appId);
+  const now = resources.find((resource) => resource.alias === alias);
+  if ((now?.approval?.id ?? null) !== approval) {
+    throw bindingErrors.create("binding.conflict");
+  }
+};
+
 /** Parameters for 1-click admin Grant & Bind of a connector resource. */
 export interface ConnectConnectorParams {
   appId: string;
@@ -381,6 +400,7 @@ export const connectConnectorResource = async (
   if (toolNames.length === 0) {
     throw new Error(`No declared actions for ${alias}`);
   }
+  await requireAsShown(session, params);
   const existing = await session.permissions.list({ type: "app", appId });
   let permission = findMatchingConnectorPermission(
     existing,
@@ -433,6 +453,7 @@ export const connectBrainResource = async (
   params: ConnectBrainParams
 ): Promise<{ permission: Permission; approval: BindingApproval }> => {
   const { appId, version, alias, approval } = params;
+  await requireAsShown(session, params);
   const existing = await session.permissions.list({ type: "app", appId });
   let permission = findMatchingBrainPermission(existing);
   if (permission === undefined) {

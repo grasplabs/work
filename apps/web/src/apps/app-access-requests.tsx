@@ -72,7 +72,7 @@ import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
-import type { AppAccess } from "./app-access.ts";
+import type { AccessNames, AppAccess } from "./app-access.ts";
 import { buildsApp } from "./app-role.ts";
 import { nextBindingName } from "./binding-connect.ts";
 import { brainGrantName } from "./brain-grant-name.ts";
@@ -99,7 +99,10 @@ interface Connectable {
 }
 
 /** The connections the App may ask for, each by its integration and account. */
-const connectablesOf = ({ connections, catalog }: AppAccess): Connectable[] =>
+const connectablesOf = (
+  { connections }: AppAccess,
+  { catalog }: AccessNames
+): Connectable[] =>
   integrationsOf(catalog ?? [], connections).flatMap((integration) =>
     integration.connections
       .filter(({ status }) => status !== "disconnected")
@@ -126,7 +129,7 @@ const styles = stylex.create({
 const objectName = (
   { object, workflowNames }: Permission,
   connections: readonly Connectable[],
-  teams: AppAccess["teams"],
+  teams: AccessNames["teams"],
   words: { connection: string }
 ): string => {
   switch (object.type) {
@@ -383,12 +386,14 @@ const RequestsView = ({
   app,
   version,
   access,
+  names,
   asks,
   decides,
 }: {
   app: string;
   version: number | null;
   access: AppAccess;
+  names: AccessNames;
   /** Whether the person may ask: not on an archived App. */
   asks: boolean;
   /** Whether the person may approve requests inline (org admin, not archived). */
@@ -398,9 +403,9 @@ const RequestsView = ({
   const router = useRouter();
   const { busy, failure, run } = useCoreAction();
   const [asking, setAsking] = useState(false);
-  const { permissions, teams } = access;
+  const { permissions } = access;
   const requested = permissions.filter(({ status }) => status === "requested");
-  const connections = connectablesOf(access);
+  const connections = connectablesOf(access, names);
   const refresh = async (): Promise<void> => {
     // `sync` waits for the page's reads, so the controls stay off until then.
     await router.invalidate({ sync: true });
@@ -461,7 +466,12 @@ const RequestsView = ({
                   return (
                     <TableRow key={permission.id}>
                       <TableCell rowHeader>
-                        {objectName(permission, connections, teams, unnamed)}
+                        {objectName(
+                          permission,
+                          connections,
+                          names.teams,
+                          unnamed
+                        )}
                       </TableCell>
                       <TableCell wrap>
                         {formatList(permission.actions)}
@@ -524,10 +534,12 @@ const RequestsView = ({
 export const AppAccessRequests = ({
   app,
   access,
+  names,
   decides = false,
 }: {
   app: ViewedApp;
   access: AppAccess;
+  names: AccessNames;
   decides?: boolean;
 }) => {
   const builds = buildsApp(app);
@@ -537,6 +549,7 @@ export const AppAccessRequests = ({
       app={app.id}
       asks={builds && !app.archived}
       decides={decides && !app.archived}
+      names={names}
       version={app.currentVersion}
     />
   ) : null;

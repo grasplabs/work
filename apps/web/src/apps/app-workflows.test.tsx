@@ -19,7 +19,9 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { AppWorkflows } from "./app-workflows.tsx";
+import { Read } from "./app-read.tsx";
+import { AppWorkflows, readAppWorkflows } from "./app-workflows.tsx";
+import { useAppRead } from "./use-app-read.ts";
 
 // The workflows an App starts, on its Resources tab, against core's
 // `workflowResources`, `drafts` and `apps.define` as the page reaches them
@@ -154,6 +156,15 @@ const settled = async (): Promise<void> => {
   });
 };
 
+const Workflows = ({ app }: { app: ViewedApp }) => {
+  const read = useAppRead(app.id, readAppWorkflows);
+  return (
+    <Read part="connections" read={read}>
+      {(held) => <AppWorkflows app={app} {...held} />}
+    </Read>
+  );
+};
+
 const shown = async (
   session: ReturnType<typeof fakeWorkflows>["session"],
   { app = ledger } = {}
@@ -164,7 +175,7 @@ const shown = async (
     ): Promise<T> => await run(session),
   };
   const rootRoute = createRootRoute({
-    component: () => <AppWorkflows app={app} />,
+    component: () => <Workflows app={app} />,
   });
   const router = createRouter({
     routeTree: rootRoute,
@@ -322,23 +333,16 @@ describe("The workflows an App starts, for its builders", () => {
     }).toStrictEqual({ told: true, drafted: false });
   });
 
-  it("shows an archived App's bindings without changing them, and none to who doesn't build it", async () => {
+  it("shows an archived App's bindings without changing them", async () => {
     const archived = fakeWorkflows();
     await shown(archived.session, { app: { ...ledger, archived: true } });
-    const kept = {
+
+    expect({
       listed: listed(),
       changes: button("Change") !== undefined,
-    };
-    unmount();
-    const user = fakeWorkflows();
-    await shown(user.session, { app: { ...ledger, role: "user" } });
-
-    expect({ kept, userAsked: user.asked }).toStrictEqual({
-      kept: {
-        listed: [["summary", "Summarise the week"]],
-        changes: false,
-      },
-      userAsked: [],
+    }).toStrictEqual({
+      listed: [["summary", "Summarise the week"]],
+      changes: false,
     });
   });
 });

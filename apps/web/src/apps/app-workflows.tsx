@@ -48,9 +48,6 @@ import type { Session } from "../core.ts";
 import { noChatWork, useDraft } from "../drafts/use-draft.ts";
 import { formatDateTime } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
-import { Read } from "./app-read.tsx";
-import { buildsApp } from "./app-role.ts";
-import { useAppRead } from "./use-app-read.ts";
 
 // The workflows an App starts, on the App's Resources tab, for its
 // builders (`workflowResources.appBindings`, which core lets them read
@@ -307,7 +304,16 @@ const BindingsView = ({
   );
 };
 
-const readBindings = async (session: Session, app: string) => {
+/** An App's bindings, and the workflows to name them by. */
+export interface AppBindingsRead {
+  bindings: AppWorkflowBinding[];
+  workflows: WorkflowResource[];
+}
+
+export const readAppWorkflows = async (
+  session: Session,
+  app: string
+): Promise<AppBindingsRead> => {
   const [bindings, workflows] = await Promise.all([
     session.workflowResources.appBindings(app),
     session.workflowResources.list(),
@@ -315,25 +321,21 @@ const readBindings = async (session: Session, app: string) => {
   return { bindings, workflows };
 };
 
-const BuilderWorkflows = ({ app }: { app: ViewedApp }) => {
+/** The workflows an App binds, for its builders. */
+export const AppWorkflows = ({
+  app,
+  bindings,
+  workflows,
+}: AppBindingsRead & { app: ViewedApp }) => {
   // The draft a change goes into, followed as builders write it.
   const { draft } = useDraft({ kind: "app", id: app.id }, noChatWork);
-  const read = useAppRead(app.id, readBindings);
   return (
-    <Read part="workflows" read={read}>
-      {({ bindings, workflows }) => (
-        <BindingsView
-          app={app.id}
-          bindings={bindings}
-          changes={!app.archived}
-          revision={draft?.revision}
-          workflows={workflows}
-        />
-      )}
-    </Read>
+    <BindingsView
+      app={app.id}
+      bindings={bindings}
+      changes={!app.archived}
+      revision={draft?.revision}
+      workflows={workflows}
+    />
   );
 };
-
-/** The workflows an App binds, for its builders. */
-export const AppWorkflows = ({ app }: { app: ViewedApp }) =>
-  buildsApp(app) ? <BuilderWorkflows app={app} /> : null;

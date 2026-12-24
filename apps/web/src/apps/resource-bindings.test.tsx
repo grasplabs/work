@@ -288,6 +288,37 @@ const shownConnector = async ({
   } = { requests: [], grants: [], approvals: [] };
   const permissions: Permission[] = [];
   let connected = false;
+  const reviewNow = (): ResourcesPage["review"] => ({
+    app,
+    version: 1,
+    resources: [
+      connected
+        ? {
+            ...mailResource,
+            state: "served",
+            approval: {
+              ...bound,
+              id: "binding-mail",
+              alias: "mail",
+              kind: "connector",
+              target: {
+                kind: "connector",
+                permissionId: permissionIdSchema.parse("perm-1"),
+                contract: "google-workspace.gmail.users.messages@1",
+              },
+              label: {
+                connection: {
+                  name: "Google Workspace",
+                  account: connections[0]?.accountName ?? null,
+                },
+                teams: null,
+              },
+            },
+          }
+        : mailResource,
+    ],
+    undeclared: [],
+  });
   const session = {
     permissions: {
       list: async () => await Promise.resolve([...permissions]),
@@ -331,6 +362,7 @@ const shownConnector = async ({
       },
     },
     bindingApprovals: {
+      review: async () => await Promise.resolve(reviewNow()),
       approve: async (
         to: BindingSubject,
         input: BindingApprovalInput
@@ -362,37 +394,7 @@ const shownConnector = async ({
   };
   const page = createRootRoute({
     loader: (): ResourcesPage => ({
-      review: {
-        app,
-        version: 1,
-        resources: [
-          connected
-            ? {
-                ...mailResource,
-                state: "served",
-                approval: {
-                  ...bound,
-                  id: "binding-mail",
-                  alias: "mail",
-                  kind: "connector",
-                  target: {
-                    kind: "connector",
-                    permissionId: permissionIdSchema.parse("perm-1"),
-                    contract: "google-workspace.gmail.users.messages@1",
-                  },
-                  label: {
-                    connection: {
-                      name: "Google Workspace",
-                      account: connections[0]?.accountName ?? null,
-                    },
-                    teams: null,
-                  },
-                },
-              }
-            : mailResource,
-        ],
-        undeclared: [],
-      },
+      review: reviewNow(),
       pending: connected ? [] : pending,
       teams: new Map(),
       connections,

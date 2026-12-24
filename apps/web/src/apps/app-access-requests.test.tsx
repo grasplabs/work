@@ -16,7 +16,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { AppAccessRequests } from "./app-access-requests.tsx";
-import { readAppAccess } from "./app-access.ts";
+import { readAccessNames, readAppAccess } from "./app-access.ts";
 import { Read } from "./app-read.tsx";
 import { useAppRead } from "./use-app-read.ts";
 
@@ -153,10 +153,19 @@ const settled = async (): Promise<void> => {
 
 const Requests = ({ app, decides }: { app: ViewedApp; decides: boolean }) => {
   const access = useAppRead(app.id, readAppAccess);
+  const names = useAppRead(app.id, readAccessNames);
+  if (names?.state !== "ready") {
+    return null;
+  }
   return (
     <Read part="connections" read={access}>
       {(held) => (
-        <AppAccessRequests access={held} app={app} decides={decides} />
+        <AppAccessRequests
+          access={held}
+          app={app}
+          decides={decides}
+          names={names.data}
+        />
       )}
     </Read>
   );
@@ -338,6 +347,24 @@ describe("Asking for access for an App, for its builders", () => {
         ],
       }
     );
+  });
+
+  it("suggests a name the App has no other access under", async () => {
+    const { session } = fakeCore({
+      waiting: [
+        waitingFor(
+          "hubspot_sales_acme_test",
+          { type: "connection", connectionId: "connection-1" },
+          ["HUBSPOT_LIST_DEALS"]
+        ),
+      ],
+    });
+    await shown(session);
+
+    await press(button("Ask for access"));
+    await choose("Connection", "HubSpot · sales@acme.test");
+
+    expect(bindingOf()).toBe("HUBSPOT_SALES_ACME_TEST_2");
   });
 
   it("lists a request for the Brain or a workflow by what it reaches, never by its type", async () => {
