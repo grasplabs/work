@@ -29159,8 +29159,8 @@ msgid "This month’s Grasp AI limit of {limit} is already reached. Requests usi
 msgstr "Das Limit von {limit} für Grasp AI ist für diesen Monat bereits erreicht. Anfragen über Grasp AI werden erst nächsten Monat wieder verarbeitet."
 
 #: src/error-words.ts
-msgid "This name is still used by another workflow, a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it."
-msgstr "Dieser Name wird noch von einem anderen Workflow, einem Auslöser, einer App oder einer nicht abgeschlossenen Ausführung verwendet. Sie können ihn freigeben, sobald ihn nichts mehr nutzt."
+msgid "This name is still used by a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it."
+msgstr "Dieser Name wird noch von einem Auslöser, einer App oder einer nicht abgeschlossenen Ausführung verwendet. Sie können ihn freigeben, sobald ihn nichts mehr nutzt."
 
 #: src/brain/opportunities-page.tsx
 msgid "This needs {systems}."
@@ -29818,8 +29818,8 @@ msgid "This workflow asks: {names}"
 msgstr "Dieser Workflow fragt: {names}"
 
 #: src/error-words.ts
-msgid "This workflow can't be deleted: another workflow or a trigger still uses it."
-msgstr "Dieser Workflow kann nicht gelöscht werden: Ein anderer Workflow oder ein Auslöser nutzt ihn noch."
+msgid "This workflow can't be deleted: a trigger, an App or a run still uses it."
+msgstr "Dieser Workflow kann nicht gelöscht werden: Ein Auslöser, eine App oder eine Ausführung nutzt ihn noch."
 
 #: src/error-words.ts
 msgid "This workflow can't start until an admin approves what it uses. Ask an admin to approve it under the workflow's Settings › What it may use."

@@ -1732,8 +1732,8 @@ export const sdkResourceBindings = sqliteTable(
     schemaHash: text("schema_hash").notNull(),
     manifestHash: text("manifest_hash").notNull(),
     /**
-     * The contract key the binding's source named, as the host resolved
-     * it (a workflow's `namespace/name/semver`).
+     * The host catalog key the binding's source named, as the host resolved
+     * it.
      */
     contractId: text("contract_id"),
   },
@@ -4870,11 +4870,11 @@ export const workflowResourceRunControlKeys = sqliteTable(
 );
 
 /**
- * The host catalog of contracts independent workflows bind besides each
- * other (spec 13.2; src/workflow-catalog.ts): connector, model, decision
- * and event contracts, among others, each published once by an admin and
- * never changed, so a key always names the same descriptors. `contract` is the
- * canonical JSON a workflow's validation reads; `fingerprint` its SHA-256.
+ * The host catalog of contracts independent workflows bind (spec 13.2;
+ * src/workflow-catalog.ts): connector, model, decision and event contracts,
+ * among others, each published once by an admin and never changed, so a key
+ * always names the same descriptors. `contract` is the canonical JSON a
+ * workflow's validation reads; `fingerprint` its SHA-256.
  */
 export const workflowCatalogContracts = sqliteTable(
   "workflow_catalog_contracts",

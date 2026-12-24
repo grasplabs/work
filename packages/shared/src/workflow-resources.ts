@@ -94,7 +94,7 @@ export const workflowResourceErrors = defineErrorFamily({
   "workflow.name_unreleasable":
     "Only a deleted workflow's name can be freed up.",
   "workflow.name_pinned":
-    "This name is still used by another workflow, a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it.",
+    "This name is still used by a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it.",
   "workflow.name_busy":
     "Something kept changing while the name was being freed up. Try again in a moment.",
   "workflow.definition_invalid":
@@ -104,7 +104,7 @@ export const workflowResourceErrors = defineErrorFamily({
   "workflow.version_not_live":
     "Only the published version of a workflow can be started.",
   "workflow.resource_bound":
-    "This workflow can't be deleted: another workflow or a trigger still uses it.",
+    "This workflow can't be deleted: a trigger, an App or a run still uses it.",
   "workflow.resource_busy":
     "Something changed this workflow while it was being deleted. Try again.",
   "workflow.resource_limit":

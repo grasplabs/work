@@ -1,17 +1,24 @@
 import { env } from "cloudflare:workers";
 
+import { isDrainQuery } from "../src/audit-outbox.ts";
+
 /** SQL that only reads. */
 const readsOnly = /^\s*select\b/iu;
 
 /**
  * Whether a batch of `statements` writes: holds any statement but a
  * `select`, by the SQL D1's statement keeps (`statement`). A check reads
- * in a batch too (app-access.ts `appRoleReads`): only the write races.
+ * in a batch too (app-access.ts `appRoleReads`): only the write races. Nor
+ * is the drain an earlier write started in the background one
+ * (`isDrainQuery`), which lands whenever it does.
  */
 export const writes = (statements: readonly D1PreparedStatement[]): boolean =>
   statements.some((statement) => {
     const query: unknown = Reflect.get(statement, "statement");
-    return typeof query !== "string" || !readsOnly.test(query);
+    return (
+      typeof query !== "string" ||
+      !(readsOnly.test(query) || isDrainQuery(query))
+    );
   });
 
 /**
