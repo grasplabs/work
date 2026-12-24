@@ -35,7 +35,9 @@
 # more to merge (December 2026).
 #
 # A full run runs everything at once: every test project, every journey,
-# the builds. Only `check`, and the e2e jobs and release-checks on
+# the builds. One exception: a queue run whose change can't reach core
+# leaves core's tests out, which each shard works out for itself
+# (scripts/test-reach.ts). Only `check`, and the e2e jobs and release-checks on
 # e2e-build's stack and release, wait for another job: a plan job ahead of
 # the tests (which projects a change reaches) cost 45 s on every run's
 # critical path (November 2026). A nightly run on main runs it all again:
@@ -318,6 +320,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The merge commit and its first parent, what the change is
+          # compared with (GRASP_CHANGED_SINCE, below).
+          fetch-depth: 2
       # pnpm's store, and Chromium for the app kit's browser checks, only
       # where a test needs them: the first shard holds every such file
       # (scripts/test-shards.ts, `runsInFirstShard`). The rest restore
@@ -399,6 +404,11 @@ jobs:
         # 10 ended a slow shard whose tests still passed (December 2026).
         timeout-minutes: 12
         env:
+          # In the merge queue, core's tests are left out when nothing the
+          # change touches can reach them (scripts/test-reach.ts): its
+          # shards then end in seconds. The nightly run and one by hand
+          # name no base, and run every test.
+          GRASP_CHANGED_SINCE: ${{ github.event_name == 'merge_group' && 'HEAD^1' || '' }}
           # Below the step's timeout, so the reporter says what still runs
           # before the step is killed.
           GRASP_STALL_REPORT_AFTER_MINUTES: 8
