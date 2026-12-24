@@ -172,8 +172,8 @@ export const ChatPage = ({
   // Opened by Chat's start as it started the chat: its title comes in
   // (chat-title.tsx), never its first question shown and then swapped.
   // Its names newest first: renamed since or named once a turn ended, as
-  // the page loaded it, and as the person's list has it.
-  const titled = useTitleStage(chatId, [summary?.title, title, listed?.title]);
+  // the person's list has it, and as the page loaded it.
+  const titled = useTitleStage(chatId, [summary?.title, listed?.title, title]);
   const { stage } = titled;
   const name = soul?.name ?? titled.name ?? words.title;
   const {
