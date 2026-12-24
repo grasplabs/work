@@ -163,7 +163,6 @@ const styles = stylex.create({
     translate: { default: null, [NARROW]: `0 ${space["5"]}` },
     transitionDuration: { default: null, [NARROW]: motionVars.leave },
   },
-  gone: { display: "none" },
   handleAway: { visibility: "hidden" },
   // Inside a panel of the group, a box the card fills, margins and all.
   fit: {
