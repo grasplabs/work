@@ -335,6 +335,11 @@
     "since": "2026-12-24"
   },
   {
+    "path": "src/components/questionnaire.tsx",
+    "reason": "The next question takes the focus in the moment it is drawn, not a frame after it was asked for: that frame could come first, and the focus was lost with the question that went.",
+    "since": "2026-12-24"
+  },
+  {
     "path": "src/components/section-header.tsx",
     "reason": "Group section titles over cards (such as Team members and Not in a team) step down from semibold to medium weight for a calmer platform-wide typography hierarchy.",
     "since": "2026-12-10"

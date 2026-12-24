@@ -11,7 +11,7 @@ import {
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { AskOrCompose, answersText, pendingAsk } from "./asked-questions.tsx";
 import type { AskAnswer } from "./asked-questions.tsx";
@@ -478,6 +478,42 @@ describe("questions in place of the box", () => {
       typing: true,
       inBox: "textbox",
     });
+  });
+
+  it("gives the cursor to the next question once that shows, however soon a frame comes", async () => {
+    await placed();
+    choice("Daily").focus();
+    const taken: { question: string; shows: boolean }[] = [];
+    const hears = ({ target }: Event) => {
+      if (target instanceof HTMLFieldSetElement) {
+        taken.push({
+          question: target.querySelector("p")?.textContent ?? "",
+          shows: target.closest("[hidden]") === null,
+        });
+      }
+    };
+    document.addEventListener("focusin", hears);
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+      ],
+    });
+    act(() => {
+      choice("Daily").dispatchEvent(
+        new KeyboardEvent("keydown", { key: "1", bubbles: true })
+      );
+    });
+    // The next question's turn and some frames, all before React draws it.
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    vi.useRealTimers();
+    document.removeEventListener("focusin", hears);
+
+    expect(taken).toStrictEqual([{ question: "To whom?", shows: true }]);
   });
 
   it("takes the person's own words, alone or beside what they picked", async () => {

@@ -1106,20 +1106,23 @@ export const Questionnaire = ({
     setFailed(false);
   };
 
-  // Focus goes to the item shown, once it is drawn.
-  const focusItem = (name: string) => {
-    requestAnimationFrame(() => {
-      entries.get(name)?.element.focus();
-    });
-  };
+  // Focus goes to the item shown, in the moment it is drawn: a frame after it was asked for can
+  // come before that, and an item that is still hidden takes no focus.
+  const takesFocus = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (active !== null && takesFocus.current === active) {
+      takesFocus.current = null;
+      entries.get(active)?.element.focus();
+    }
+  }, [active, entries]);
   const go = (name: string) => {
     setWent(order.indexOf(name) < at ? "back" : "onward");
     setMoving(null);
     if (item === undefined) {
       setHeld(name);
     }
+    takesFocus.current = name;
     onItemChange?.(name);
-    focusItem(name);
   };
   // An item that cannot go on yet: marked, and focus on its first answer.
   const stop = (name: string) => {
