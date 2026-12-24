@@ -1090,7 +1090,7 @@ describe("Grasp Research sessions", () => {
       expected: settings,
       settings: {
         ...settings,
-        dailyLimit: 2,
+        dailyLimit: 4,
         publicRegistration: true,
         versions: [invite.version],
       },

@@ -104,7 +104,8 @@ export const emailLimitKeys = async (email: string, ip: string | null) => ({
 });
 
 // A public attempt has an address, staff's own invitations none. Sign-ups
-// take at most half of the day's emails, so they never use up the staff's.
+// take at most half of the day's emails, rounded up, so that from a limit of
+// two on some are left for staff.
 //
 // Every accepted public attempt costs the same IP and daily quota. Otherwise
 // the next 429 would reveal whether staff recently invited this recipient.
