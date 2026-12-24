@@ -816,8 +816,14 @@ export const SkillsPage = ({
 
   const overviewNow = useEffectEvent(() => overview);
   const firstRead = useEffectEvent((page: Page, before: typeof overview) => {
-    // Unless an action read the page meanwhile, which is newer.
-    showPage(overview === before ? page : { ...page, overview });
+    // An action read the page meanwhile, which is newer: that stays.
+    if (overview !== before) {
+      if (unread === undefined) {
+        openRequested(proposals);
+      }
+      return;
+    }
+    showPage(page);
     if (page.proposed.state === "ready") {
       openRequested(page.proposed.data);
     }

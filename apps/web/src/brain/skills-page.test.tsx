@@ -980,6 +980,38 @@ describe("the skills page", () => {
     });
   });
 
+  it("keeps what an action read of the page when the page's first read is refused after it", async () => {
+    const late = Promise.withResolvers<boolean>();
+    let proposalsRead = late.promise;
+    await shown({
+      admin: false,
+      savedSkill: { name: "expenses", version: 1, description: "Receipts" },
+      beforeProposals: async () => await proposalsRead,
+      // The first read to be let go of is the save's own.
+      proposalRefusals: [2],
+      proposed: [proposalOf("a".repeat(64), "monthly-report")],
+    });
+    proposalsRead = Promise.resolve(true);
+    await press(buttons("New skill")[0]);
+    await inDialog("Edit as SKILL.md");
+    await enter(
+      "SKILL.md",
+      "---\nname: expenses\ndescription: Receipts\n---\nKeep them."
+    );
+    await inDialog("Save");
+    await closeDialog();
+    await act(async () => {
+      late.resolve(true);
+      await late.promise;
+    });
+    await settle();
+
+    expect({
+      listed: !!card("Monthly report"),
+      again: buttons("Try again").length,
+    }).toStrictEqual({ listed: true, again: 0 });
+  });
+
   it("shows the page as read again once a linked draft is done with, after a read that failed", async () => {
     await shown({
       admin: true,
