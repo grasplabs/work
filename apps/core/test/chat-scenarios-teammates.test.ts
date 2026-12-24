@@ -1,7 +1,7 @@
 import type { ChatListUpdate } from "@grasp-os/shared/chat";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatAbout } from "@grasp-os/shared/subject";
-import type { Card, Input } from "@grasp-os/shared/teammates";
+import type { Card, Input, Tally } from "@grasp-os/shared/teammates";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { sql } from "drizzle-orm";
@@ -56,7 +56,13 @@ import {
 import type { SentRequest } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
 import { outcome, refusal, signedInApi, unique } from "./sign-in.ts";
-import { answerFor, reviewed, setup, work } from "./teammate-review.ts";
+import {
+  answerFor,
+  reviewed,
+  setup,
+  tallyFor,
+  work,
+} from "./teammate-review.ts";
 import { testBinding } from "./test-env.ts";
 
 // A chat with a teammate (`ChatBinding.about`), from the page's call to
@@ -74,7 +80,8 @@ import { testBinding } from "./test-env.ts";
 // or to someone else; a colleague is offered its drafts; someone who
 // checked them reads one after they no longer may; a file's text comes with one;
 // asked how its work went, it counts what a list left out as nothing, a
-// changed draft as one used as it was written, or one that was erased.
+// changed draft as one used as it was written, or one that was erased, or
+// says it did nothing once an owner's leaving took what it wrote.
 
 const idp = mockIdp();
 guardNetwork();
@@ -637,7 +644,7 @@ describe("a chat with a teammate", slow, () => {
     });
   });
 
-  it("tells its owner and its backup what became of its drafts, however few of them it lists, and counts none that was erased", async () => {
+  it("tells who checks it what became of its drafts, however few of them it lists: none of a customer who was erased, and that nobody can tell any more of what else was", async () => {
     const [ann, ben] = [await member(idp), await member(idp)];
     const finn = await finnOf(ann, { backup: ben });
     const { teammates } = ann.api;
@@ -718,35 +725,22 @@ describe("a chat with a teammate", slow, () => {
         .parse(JSON.parse(result?.text ?? "")).returned;
       return { latest: threads.map(({ became }) => became), tally };
     };
-    /** What its page has. */
-    const counted = async () => {
-      const { generation: now } = await teammates.get({ teammateId });
-      const { tally } = await teammates.threads({
+    const counted = async (person: Person) => {
+      const { generation: now } = await person.api.teammates.get({
         teammateId,
-        generation: now,
-        state: "closed",
       });
-      return tally;
+      return await tallyFor(person.userId, { teammateId, generation: now });
     };
-    const told = {
-      owner: await asked(ann),
-      backup: await asked(ben),
-      month: await asked(ann, 30),
-      page: await counted(),
+    /** Waits until `person` is told `expected`, once all that hung on who left is gone. */
+    const soon = async (person: Person, expected: Tally) => {
+      await vi.waitFor(
+        async () => {
+          await cleanupTeammates(env, new Date());
+          await expect(counted(person)).resolves.toStrictEqual(expected);
+        },
+        { timeout: 20_000, interval: 200 }
+      );
     };
-    await finn.eraseContact(left);
-    await cleanupTeammates(env, new Date());
-    const withoutCustomer = await counted();
-    await removeMember(ben);
-    await eraseMember(ben);
-    await vi.waitFor(
-      async () => {
-        await cleanupTeammates(env, new Date());
-        await expect(counted()).resolves.not.toStrictEqual(withoutCustomer);
-      },
-      { timeout: 20_000, interval: 200 }
-    );
-
     const week = {
       days: 7,
       asWritten: 2,
@@ -754,22 +748,47 @@ describe("a chat with a teammate", slow, () => {
       unused: 1,
       noAnswer: 1,
       unwritten: 1,
+      unknown: 0,
     };
+    const told = {
+      owner: await asked(ann),
+      backup: await asked(ben),
+      month: await asked(ann, 30),
+    };
+    await finn.eraseContact(left);
+    await cleanupTeammates(env, new Date());
+    const withoutCustomer = await counted(ann);
+    await removeMember(ben);
+    await eraseMember(ben);
+    // Whoever changed that one is gone, and with them that it was changed.
+    await soon(ann, { ...week, asWritten: 1, changed: 1, unknown: 1 });
+    // Another owns it now, and its first owner goes, with all it wrote on
+    // their access: how many there were still counts.
+    const cara = await member(idp);
+    const { generation: last } = await teammates.get({ teammateId });
+    await teammates.update({
+      teammateId,
+      generation: last,
+      ownerId: cara.userId,
+    });
+    await removeMember(ann);
+    await soon(cara, {
+      ...week,
+      asWritten: 0,
+      changed: 0,
+      unused: 0,
+      noAnswer: 0,
+      unknown: 5,
+    });
+
     const latest = ["unwritten", "noAnswer"];
-    expect({
-      told,
-      withoutCustomer,
-      withoutBackup: await counted(),
-    }).toStrictEqual({
+    expect({ told, withoutCustomer }).toStrictEqual({
       told: {
         owner: { latest, tally: week },
         backup: { latest, tally: week },
         month: { latest, tally: { ...week, days: 30, asWritten: 3 } },
-        page: week,
       },
       withoutCustomer: { ...week, asWritten: 1 },
-      // Whoever changed that one is gone, and with them that it was changed.
-      withoutBackup: { ...week, asWritten: 1, changed: 1 },
     });
   });
 

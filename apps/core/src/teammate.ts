@@ -891,7 +891,7 @@ export class Teammate extends CoreObject {
       )
       .toArray();
   }
-  async #threads(user: string, key: Input<"threads">, days = 7) {
+  async #threads(user: string, key: Input<"threads">, days?: number) {
     await live(this.env, user, key, "review");
     const page = pageOf(key);
     const settled = Number(key.state === "closed");
@@ -933,9 +933,7 @@ export class Teammate extends CoreObject {
       next,
       ...(unchecked && { unread: true as const }),
       ...(key.state === "closed" &&
-        key.cursor === undefined && {
-          tally: tallyOf(this.#sql, shown, days),
-        }),
+        days !== undefined && { tally: tallyOf(this.#sql, shown, days) }),
       items: items
         .filter((row) => !hidden.has(row.id))
         .map((row) => ({
@@ -964,8 +962,12 @@ export class Teammate extends CoreObject {
     const { items, ...list } = await this.#threads(user, key);
     return { ...list, items: items.map(({ item }) => item) };
   }
-  /** `threads` for a chat of `user`'s, each with whom it is about, what became of it and whether a workflow asked for it. For core alone. */
-  async threadsForChat(user: string, key: Input<"threads">, days?: number) {
+  /**
+   * `threads` for a chat of `user`'s, each with whom it is about, what became
+   * of it and whether a workflow asked for it, and beside the closed ones
+   * what became of all closed in the last `days`. For core alone.
+   */
+  async threadsForChat(user: string, key: Input<"threads">, days = 7) {
     return await this.#threads(user, key, days);
   }
   async #covered(proof: Proof | null, key: Key, row: Row) {

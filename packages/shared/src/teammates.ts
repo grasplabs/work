@@ -441,8 +441,10 @@ export type Became =
   | "unused"
   /** Dismissed, and it had said that nobody waits for an answer. */
   | "noAnswer"
-  /** Dismissed with nothing written: it couldn't be, or wasn't yet. */
-  | "unwritten";
+  /** Dismissed with nothing written, as it couldn't be. */
+  | "unwritten"
+  /** Nobody can say any more: what tells it was erased since. */
+  | "unknown";
 /** What became of the drafts settled in the last `days`, each counted once. */
 export type Tally = Record<Became, number> & { days: number };
 export interface Receipt {
@@ -505,8 +507,6 @@ export interface TeammatesApi {
     }> & {
       /** Some are left out: whether the person may see them couldn't be checked just now. */
       unread?: true;
-      /** With the first page of the closed ones. */
-      tally?: Tally;
     }
   >;
   draft: (input: Input<"draft">) => Promise<Card>;

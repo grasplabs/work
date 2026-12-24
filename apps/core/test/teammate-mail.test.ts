@@ -29,6 +29,7 @@ import {
   lineFor,
   reviewed,
   setup,
+  tallyFor,
   work,
 } from "./teammate-review.ts";
 
@@ -207,7 +208,8 @@ describe("Approving a teammate's reply to be sent", () => {
   });
 
   it("keeps the winning edit across restart and sends only those words once", async () => {
-    const { api, gmail, input, stub, alarm, draft, key } = await fixture();
+    const { api, gmail, owner, input, stub, alarm, draft, key } =
+      await fixture();
     const head = await logHead();
     const edits = [
       {
@@ -233,7 +235,7 @@ describe("Approving a teammate's reply to be sent", () => {
     await alarm();
     await alarm();
     await expect(gmail.sent()).resolves.toMatchObject([winner]);
-    const { tally } = await api.threads({ ...key, state: "closed" });
+    const tally = await tallyFor(owner.userId, key);
     expect({ ...(await api.draft(draft)), tally }).toMatchObject({
       body,
       edit: winner,
@@ -366,7 +368,7 @@ describe("Approving a teammate's reply to be sent", () => {
     const inList = await listed(draft);
     const events = await eventsAfter(head);
     const done = await api.draft(draft);
-    const { tally } = await api.threads({ ...key, state: "closed" });
+    const tally = await tallyFor(owner.userId, key);
     expect({ ...done, inList, tally }).toMatchObject({
       inList: "done",
       state: "done",

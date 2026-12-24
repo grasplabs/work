@@ -16,17 +16,19 @@ export const ofWorkflows =
   "(m.workflow is null or m.workflow in (select value from json_each(?)))";
 
 /**
- * What became of draft `d`, as one thing, so that counts add up. Null while
- * it is open, and once nobody can say any more: its text was erased since,
- * or whoever copied it was, and with them whether they had changed it.
+ * What became of draft `d`, as one thing, so that counts add up: null while
+ * it is open. Nobody can say any more (`unknown`) once its text was erased,
+ * as an owner's leaving does, or whoever copied it was, and with them
+ * whether they had changed it.
  */
 export const became = `case
   when d.settled_at is null then null
   when d.body is null and d.failure is 'writing' then 'unwritten'
-  when d.proof is null then null
+  when d.proof is null then 'unknown'
   when d.state='dismissed' then iif(json_extract(d.proof,'$.noReplyReason') is null,'unused','noAnswer')
   when json_extract(d.mail,'$.state')='sent' then iif(json_extract(d.mail,'$.edited'),'changed','asWritten')
-  when d.copied_edited is not null then iif(d.copied_edited,'changed','asWritten') end`;
+  when d.copied_edited is not null then iif(d.copied_edited,'changed','asWritten')
+  else 'unknown' end`;
 
 /** What became of the drafts settled in the last `days`, of those `ofWorkflows` lets through. */
 export const tallyOf = (
@@ -42,10 +44,11 @@ export const tallyOf = (
     unused: 0,
     noAnswer: 0,
     unwritten: 0,
+    unknown: 0,
   };
   // Whatever was settled since has changed since too, which the index goes by.
   for (const { became: what, n } of sql.exec<{
-    became: Became | null;
+    became: Became;
     n: number;
   }>(
     `select ${became} became,count(*) n from drafts d join messages m on m.id=d.message_id
@@ -54,9 +57,7 @@ export const tallyOf = (
     since,
     JSON.stringify(workflows)
   )) {
-    if (what !== null) {
-      tally[what] = n;
-    }
+    tally[what] = n;
   }
   return tally;
 };
