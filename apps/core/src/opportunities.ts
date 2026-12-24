@@ -145,6 +145,10 @@ const rangeOf = (
 const weekly = (value: number, per: "week" | "month") =>
   per === "week" ? value : value / weeksPerMonth;
 
+/** Whether `count` a week, at `minutes` each when known, is one person's working week at most. */
+const fitsAWeek = (count: number, minutes: number | null): boolean =>
+  (count * (minutes ?? 0)) / minutesPerHour <= weekHoursMost;
+
 /**
  * How many come in a week for the whole team, as much as can be told: a lead's (or anyone's)
  * count for the whole team first. Without one, each person's own count: the middle of them times
@@ -176,7 +180,11 @@ const sizedOf = (
     if (mine === undefined || doers === null) {
       return null;
     }
-    const cases = weekly(middleOf(mine.low, mine.high) * doers, mine.per);
+    const each = weekly(middleOf(mine.low, mine.high), mine.per);
+    if (!fitsAWeek(each, minutes)) {
+      return null;
+    }
+    const cases = each * doers;
     return {
       cases,
       range: rangeOf(
@@ -188,10 +196,8 @@ const sizedOf = (
       countFrom: null,
     };
   }
-  const fits = own.filter(
-    (count) =>
-      (count.weekly * (count.minutes ?? minutes ?? 0)) / minutesPerHour <=
-      weekHoursMost
+  const fits = own.filter((count) =>
+    fitsAWeek(count.weekly, count.minutes ?? minutes)
   );
   if (fits.length === 0) {
     return null;

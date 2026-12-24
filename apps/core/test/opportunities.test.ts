@@ -1252,7 +1252,9 @@ describe("opportunities", { timeout: 120_000 }, () => {
     const ids = await team(seven);
     await mapped(ids);
     await told(ids);
-    await agree(ids.sam, [fact("s1", "step", "Answers the phone.")]);
+    const sam = await agree(ids.sam, [
+      fact("s1", "step", "Answers the phone."),
+    ]);
     const reply = fiveToldReply(ids);
     if (!("text" in reply)) {
       throw new Error("A drawing is a text reply.");
@@ -1273,25 +1275,43 @@ describe("opportunities", { timeout: 120_000 }, () => {
       wrong: -1,
       ...given,
     }));
-    await answering(
-      [{ ...reply, text: JSON.stringify({ ...drawn, numbers }) }],
-      async () => await onboardingStore(env).drawNext()
-    );
+    const draw = async () =>
+      await answering(
+        [{ ...reply, text: JSON.stringify({ ...drawn, numbers }) }],
+        async () => await onboardingStore(env).drawNext()
+      );
+    await draw();
     await intake(ids, [zendeskClaim]);
-    const own = await onboardingStore(env).ownCountsOfWorkflows();
     const { api } = await signedInApi(idp, "admin");
-    const { tickets } = await ticketsOf(api, ids);
-    expect({
-      own: own[tickets?.routine ?? ""],
-      casesPerWeek: tickets?.casesPerWeek,
-      hoursPerWeek: tickets?.hoursPerWeek,
-    }).toStrictEqual({
-      own: [
-        { weekly: 350, minutes: null },
-        { weekly: 350, minutes: 30 },
+    const sizeNow = async () => {
+      const { tickets } = await ticketsOf(api, ids);
+      const { routine = "", casesPerWeek, hoursPerWeek } = tickets ?? {};
+      const own = await onboardingStore(env).ownCountsOfWorkflows();
+      return { own: own[routine], casesPerWeek, hoursPerWeek };
+    };
+    const checked = await sizeNow();
+    // Drawn anew, the counts wait for the next check, and the drawing of
+    // before still stands.
+    await agree(
+      ids.sam,
+      [
+        fact("s1", "step", "Answers the phone."),
+        fact("s2", "step", "Closes the ticket once answered."),
       ],
-      casesPerWeek: null,
-      hoursPerWeek: null,
+      sam
+    );
+    await draw();
+
+    expect({ checked, drawnAnew: await sizeNow() }).toStrictEqual({
+      checked: {
+        own: [
+          { weekly: 350, minutes: null },
+          { weekly: 350, minutes: 30 },
+        ],
+        casesPerWeek: null,
+        hoursPerWeek: null,
+      },
+      drawnAnew: { own: undefined, casesPerWeek: null, hoursPerWeek: null },
     });
   });
 
