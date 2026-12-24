@@ -774,6 +774,7 @@ export const scriptedAnswer = (body: unknown): Answer | undefined => {
   ) {
     return says(
       JSON.stringify({
+        asks: [{ ask: "Subscription details", sources: [], open: true }],
         language: "en",
         body: "Which subscription do you want to move?",
         cited: [],
@@ -781,7 +782,6 @@ export const scriptedAnswer = (body: unknown): Answer | undefined => {
         lines: [],
         uncounted: [],
         noReplyReason: null,
-        missing: "Subscription details",
       })
     );
   }

@@ -1,4 +1,4 @@
-import { ROOM, createArrival } from "@grasp-os/souls/arrival";
+import { createArrival } from "@grasp-os/souls/arrival";
 import type { Scene } from "@grasp-os/souls/arrival";
 import type { Entrance, LookName, SoulDesign } from "@grasp-os/souls/draw";
 import { duration } from "@grasp-os/ui/lib/tokens.stylex";
@@ -6,15 +6,13 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useEffectEvent, useRef } from "react";
 
 // What is round a Soul as it comes in on its page: the room it is in, which
-// takes on what it feels, its shadow and its likeness on the floor, and the
-// dust in the air. All of it follows the same camera as the Soul itself, and
+// takes on what it feels, and the dust in the air. It follows the same camera
+// as the Soul itself, whose shadow and light on the floor are its own, and
 // ends as the page's own stage under it.
 
-/** One of the units everything in the room is measured in: ROOM of them is how high it is. */
-const UNIT = "(var(--room) / 500)";
-/** So many of them, from where the Soul stands. */
-const across = (units: number) => `calc(var(--home) + ${units} * ${UNIT})`;
-const units = (count: number) => `calc(${count} * ${UNIT})`;
+/** The room is this high in the units everything in it is measured in. */
+const ROOM = 500;
+const units = (count: number) => `calc(${count} * var(--room) / ${ROOM})`;
 /** How far the night goes on past the stage's sides, for a camera further off, and past its top and bottom. */
 const BEYOND = 5;
 const OVER = 120;
@@ -58,51 +56,8 @@ const styles = stylex.create({
     willChange: "opacity",
     backgroundImage: `radial-gradient(${units(620)} ${units(400)} at ${LIT} ${units(370)}, color-mix(in oklab, var(--felt) 70%, transparent), transparent 78%), radial-gradient(${units(1200)} ${units(230)} at ${LIT} ${units(645)}, color-mix(in oklab, var(--felt) 60%, transparent), transparent 72%)`,
   },
-  trail: (light: string) => ({
-    position: "absolute",
-    insetInlineStart: across(-10),
-    insetBlockStart: units(-300),
-    width: units(20),
-    height: units(600),
-    opacity: 0,
-    filter: `blur(${units(9)})`,
-    backgroundImage: `linear-gradient(transparent, color-mix(in oklab, ${light}, #fff 40%))`,
-  }),
-  ring: (light: string) => ({
-    position: "absolute",
-    insetInlineStart: across(-150),
-    insetBlockStart: units(446),
-    boxSizing: "border-box",
-    width: units(304),
-    height: units(70),
-    borderWidth: units(2),
-    borderStyle: "solid",
-    borderColor: "rgb(255 255 255 / 80%)",
-    borderRadius: "50%",
-    boxShadow: `0 0 ${units(34)} ${units(8)} ${light}, inset 0 0 ${units(34)} ${units(4)} ${light}`,
-    opacity: 0,
-  }),
-  // Where the camera ends, it is the page's own.
-  shadow: {
-    position: "absolute",
-    insetInlineStart: across(-121.5),
-    insetBlockStart: units(461),
-    width: units(243),
-    height: units(33.3),
-    opacity: 0,
-    backgroundImage:
-      "radial-gradient(closest-side, rgb(10 6 24 / 80%), transparent)",
-  },
-  likeness: {
-    position: "absolute",
-    insetInlineStart: across(-280),
-    insetBlockStart: units(-36),
-    width: units(560),
-    height: units(560),
-    opacity: 0,
-    filter: `blur(${units(3)})`,
-    maskImage: "linear-gradient(transparent 62%, #000 93%)",
-  },
+  /** Where the Soul stands. */
+  home: { position: "absolute", insetInlineStart: "var(--home)" },
   dust: { display: "block", width: "100%", height: "100%" },
 });
 
@@ -124,11 +79,7 @@ const dust = (() => {
 /** One for so many units of the room's width. */
 const APART = 26;
 
-const drawDust = (
-  air: HTMLCanvasElement,
-  home: number,
-  { t, camera, pose: { light, ring } }: Scene
-) => {
+const drawDust = (air: HTMLCanvasElement, home: number, { t, near }: Scene) => {
   const paper = air.getContext("2d");
   const { clientWidth, clientHeight } = air;
   if (paper === null || clientHeight === 0) {
@@ -149,22 +100,18 @@ const drawDust = (
   paper.setTransform(unit, 0, 0, unit, 0, 0);
   paper.clearRect(0, 0, wide, ROOM);
   paper.fillStyle = "#fff";
-  // What comes down on the floor blows it away.
-  const push = ring > 0 ? Math.exp(-ring * 2.2) * ring * 260 : 0;
+  // It comes up with the night.
+  const light = Math.min(1, t / 1.4);
   for (const mote of dust.slice(0, Math.round(wide / APART))) {
-    const zoom = 1 + (camera.near - 1) * mote.near;
-    let x = mote.x * wide + Math.sin(t * 0.4 + mote.beat) * 14;
-    let y = (((mote.y - t * mote.pace) % ROOM) + ROOM) % ROOM;
-    const [dx, dy] = [x - at, y - 470];
-    const far = Math.hypot(dx, dy) || 1;
-    x += (dx / far) * push * mote.near;
-    y += (dy / far) * push * mote.near;
+    const zoom = 1 + (near - 1) * mote.near;
+    const x = mote.x * wide + Math.sin(t * 0.4 + mote.beat) * 14;
+    const y = (((mote.y - t * mote.pace) % ROOM) + ROOM) % ROOM;
     paper.globalAlpha =
       (0.16 + 0.3 * Math.abs(Math.sin(t * 0.7 + mote.beat))) * light;
     paper.beginPath();
     paper.arc(
       at + (x - at) * zoom,
-      ROOM / 2 + (y - camera.y) * zoom,
+      ROOM / 2 + (y - ROOM / 2) * zoom,
       (0.7 + mote.near * 0.8) * Math.sqrt(zoom),
       0,
       7
@@ -175,59 +122,36 @@ const drawDust = (
 
 /** Everything it moves. */
 interface Parts {
+  room: HTMLElement;
   back: HTMLElement;
-  world: HTMLElement;
-  trail: HTMLElement;
-  ring: HTMLElement;
-  shadow: HTMLElement;
-  likeness: HTMLCanvasElement;
+  home: HTMLElement;
   air: HTMLCanvasElement;
 }
-/** Where across the stage the Soul stands, in px: over the middle of its shadow. */
-const homeOf = ({ offsetLeft, offsetWidth }: HTMLElement) =>
-  offsetLeft + offsetWidth / 2;
+/** Up to where the words beside the Soul go, in px; none where they stand over it. */
+export const wordsBeside = (room: HTMLElement): number | undefined => {
+  const words = room.parentElement?.querySelector<HTMLElement>(
+    ":scope > [data-words]"
+  );
+  if (
+    words === null ||
+    words === undefined ||
+    words.offsetTop + words.offsetHeight <= room.offsetTop
+  ) {
+    return undefined;
+  }
+  return words.offsetLeft + words.offsetWidth;
+};
 
-/** Shows one frame of it, `drawn` the Soul in that. */
-const paint = (
-  { back, world, trail, ring, shadow, likeness, air }: Parts,
-  scene: Scene,
-  drawn: HTMLCanvasElement
-) => {
-  const {
-    camera: { near, roll, y },
-    pose,
-    on,
-  } = scene;
+/** Shows one frame of it. */
+const paint = ({ back, home, air }: Parts, scene: Scene) => {
+  const { near, on } = scene;
   // The room is further away than the Soul, so it moves less.
   back.style.opacity = `${on}`;
-  back.style.transform = `scale(${1 + (near - 1) * 0.45}) translateY(${units((ROOM / 2 - y) * 0.55)})`;
-  world.style.transform = `scale(${near}) rotate(${roll}rad) translateY(${units(ROOM / 2 - y)})`;
-  const high = Math.max(0, -pose.y);
-  const close =
-    (1 / (1 + high / 90)) * Math.max(0, 1 - Math.max(0, pose.y) / 120);
-  shadow.style.opacity = `${0.6 * close}`;
-  shadow.style.transform = `translateX(${units(pose.x)}) scaleX(${(1 - 0.45 * pose.ball) * (1 + high / 500)})`;
-  const ran = Math.min(1, Math.max(0, pose.ring / 0.9));
-  ring.style.opacity = `${pose.ring > 0 ? (1 - ran) ** 2 * 0.9 : 0}`;
-  ring.style.transform = `scale(${0.15 + 2.6 * (1 - (1 - ran) ** 3)})`;
-  trail.style.opacity = `${pose.trail}`;
-  trail.style.transform = `translateY(${units(pose.y)})`;
-  // About where it stands, or about its middle as a ball.
-  const pivot = 474 - 123 * pose.ball;
-  likeness.style.opacity = `${0.3 * close * on}`;
-  likeness.style.transformOrigin = `50% ${pivot / 5.12}%`;
-  likeness.style.transform = `translate(${units(pose.x)}, ${units((474 - pivot) * 1.09375 - pose.y)}) scale(${pose.sx}, ${-pose.sy})`;
+  back.style.transform = `scale(${Math.max(1, 1 + (near - 1) * 0.35)})`;
   air.style.opacity = `${on}`;
-  // Neither is to be seen any more.
-  if (on === 0) {
-    return;
+  if (on > 0) {
+    drawDust(air, home.offsetLeft, scene);
   }
-  const paper = likeness.getContext("2d");
-  if (paper !== null) {
-    paper.globalCompositeOperation = "copy";
-    paper.drawImage(drawn, 0, 0, likeness.width, likeness.height);
-  }
-  drawDust(air, homeOf(shadow), scene);
 };
 
 export const SoulArrival = ({
@@ -248,12 +172,9 @@ export const SoulArrival = ({
   onEnd: () => void;
 }) => {
   const [, light, middle, deep] = colours;
+  const room = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLDivElement>(null);
-  const world = useRef<HTMLDivElement>(null);
-  const trail = useRef<HTMLSpanElement>(null);
-  const ring = useRef<HTMLSpanElement>(null);
-  const shadow = useRef<HTMLSpanElement>(null);
-  const likeness = useRef<HTMLCanvasElement>(null);
+  const home = useRef<HTMLSpanElement>(null);
   const air = useRef<HTMLCanvasElement>(null);
   const ready = useEffectEvent(onReady);
   const start = useEffectEvent(onStart);
@@ -261,23 +182,17 @@ export const SoulArrival = ({
 
   useEffect(() => {
     if (
+      room.current === null ||
       back.current === null ||
-      world.current === null ||
-      trail.current === null ||
-      ring.current === null ||
-      shadow.current === null ||
-      likeness.current === null ||
+      home.current === null ||
       air.current === null
     ) {
       return;
     }
     const parts: Parts = {
+      room: room.current,
       back: back.current,
-      world: world.current,
-      trail: trail.current,
-      ring: ring.current,
-      shadow: shadow.current,
-      likeness: likeness.current,
+      home: home.current,
       air: air.current,
     };
     // Two lights take turns, so the room goes from one feeling to the next without a cut.
@@ -286,15 +201,14 @@ export const SoulArrival = ({
     ready(
       createArrival(soul, {
         size: () => ({
-          wide: parts.world.clientWidth,
-          high: parts.world.clientHeight,
-          home: homeOf(parts.shadow),
+          wide: parts.room.clientWidth,
+          high: parts.room.clientHeight,
+          over: parts.room.offsetTop,
+          home: parts.home.offsetLeft,
+          words: wordsBeside(parts.room),
         }),
         air: (colour, much, quick) => {
-          next?.style.setProperty(
-            "--felt",
-            `rgb(${colour.map((part) => part * 255).join(" ")})`
-          );
+          next?.style.setProperty("--felt", colour);
           next?.animate(
             { opacity: much },
             {
@@ -313,8 +227,8 @@ export const SoulArrival = ({
         start: () => {
           start();
         },
-        show: (scene, drawn) => {
-          paint(parts, scene, drawn);
+        show: (scene) => {
+          paint(parts, scene);
         },
         end: () => {
           end();
@@ -327,6 +241,7 @@ export const SoulArrival = ({
     <>
       <div
         aria-hidden="true"
+        ref={room}
         {...stylex.props(styles.room, !seen && styles.unseen)}
       >
         <div ref={back} {...stylex.props(styles.near)}>
@@ -336,17 +251,7 @@ export const SoulArrival = ({
           <span data-mood="" {...stylex.props(styles.light, styles.mood)} />
           <span data-mood="" {...stylex.props(styles.light, styles.mood)} />
         </div>
-        <div ref={world} {...stylex.props(styles.near)}>
-          <span ref={trail} {...stylex.props(styles.trail(light))} />
-          <span ref={ring} {...stylex.props(styles.ring(light))} />
-          <span ref={shadow} {...stylex.props(styles.shadow)} />
-          <canvas
-            height={280}
-            ref={likeness}
-            width={280}
-            {...stylex.props(styles.likeness)}
-          />
-        </div>
+        <span ref={home} {...stylex.props(styles.home)} />
       </div>
       <div
         aria-hidden="true"

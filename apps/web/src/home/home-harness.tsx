@@ -65,6 +65,7 @@ import { countOpenHomeItems } from "./home-items.ts";
 // second Home after teardown. The words of a Soul's answer have a chunk too.
 await homeRoute.options.component?.preload?.();
 await import("./home-answer.tsx");
+await import("@grasp-os/souls/home");
 
 /** Whether `verdict` settles `item`, as core takes it by its kind's own ID. */
 const settles = (item: WaitingItem, verdict: WaitingVerdict): boolean => {

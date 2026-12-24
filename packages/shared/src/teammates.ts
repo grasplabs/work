@@ -1,10 +1,6 @@
 import { z } from "zod";
 
-import {
-  chatFileMaxBytes,
-  chatFilesPerQuestionMax,
-  stripIgnorables,
-} from "./chat.ts";
+import { chatFileMaxBytes, stripIgnorables } from "./chat.ts";
 import { soulSchemaUrl } from "./definition-formats.ts";
 import { defineErrorFamily } from "./errors.ts";
 import {
@@ -83,6 +79,9 @@ const name = teammateText(60);
 const role = teammateText(120);
 const subject = teammateText(255);
 const playbook = teammateText(20_000, true);
+/** The longest reply a reviewer may copy or send, without what stands under it, in code points. */
+export const replyTextMax = 20_000;
+const reply = teammateText(replyTextMax, true);
 // An ordinary long mail, whole.
 const task = teammateText(16_000, true);
 const email = z.email().max(254).toLowerCase();
@@ -187,9 +186,11 @@ const file = z.strictObject({
   bytes: z.instanceof(Uint8Array),
 });
 export const referenceBytes = chatFileMaxBytes;
+/** Most files one draft is written from: all of them are read together. */
+export const referencesMax = 5;
 const files = z
   .array(file)
-  .max(chatFilesPerQuestionMax)
+  .max(referencesMax)
   .refine(
     (items) =>
       items.reduce((sum, item) => sum + item.bytes.byteLength, 0) <=
@@ -256,7 +257,7 @@ export const teammateInputs = {
     from: z.email().max(254),
     to: email,
     subject,
-    text: playbook,
+    text: reply,
   }),
   undoSend: decision,
   resolveSend: decision.extend({ outcome: z.enum(["sent", "not_sent"]) }),
@@ -267,14 +268,16 @@ export const teammateInputs = {
     // Zero-based among this revision's references, before appending files.
     removeFiles: z
       .array(z.int().nonnegative())
-      .max(chatFilesPerQuestionMax)
+      .max(referencesMax)
       .refine((indexes) => new Set(indexes).size === indexes.length)
       .optional(),
   }),
   finishDraft: copy,
   undoDraft: decision,
-  confirmCopy: copy.extend({ edited: z.boolean() }),
-  copyDraft: copy.extend({ body: playbook }),
+  // The whole text on the clipboard: `copyDraft`'s body with the prices or
+  // times under it, so longer than one may be.
+  confirmCopy: copy.extend({ text: teammateText(40_000, true) }),
+  copyDraft: copy.extend({ body: reply }),
 };
 export type Input<K extends keyof typeof teammateInputs> = z.output<
   (typeof teammateInputs)[K]
@@ -320,7 +323,7 @@ export interface Slot {
 export interface Preview {
   name: string | null;
   index: number;
-  kind: "passage" | "memory" | "reference";
+  kind: "passage" | "memory" | "reference" | "skill";
   excerpt: string;
   cited: boolean;
 }
@@ -363,6 +366,8 @@ export type Request = Pick<
   subject: string;
   at: string;
   state: "writing" | "checking" | "done" | "dismissed" | "failed";
+  /** Held back until a problem passes or its Soul wakes. */
+  waiting?: true;
   checker: Person | null;
 };
 export interface Mailbox {
@@ -378,9 +383,20 @@ export type Delivery = { edited?: true } & (
       code: NonNullable<ReturnType<typeof teammateErrors.codeOf>>;
     }
 );
+/** Something in a draft its reviewer has to look at before it is used. */
+export interface Note {
+  /**
+   * nowhere: it stands in nothing the writer was given. outsider: only
+   * someone outside the company says so. done: it says that something was
+   * done, and whoever wrote it only writes.
+   */
+  why: "nowhere" | "outsider" | "done";
+  /** The words of the draft it is about. */
+  shown: string;
+}
 export type Card = Decision & {
-  /** The whole message as its reviewer last approved it, in place of `body` and `block`, which stay as they were written. */
-  edit?: { subject: string; text: string };
+  /** The whole message as its reviewer last approved or copied it, in place of `body` and `block`, which stay as they were written. `copied`: it was copied, not approved. */
+  edit?: { subject: string; text: string; copied?: true };
   delivery?: Delivery;
   approvedBy?: Person | null;
   requester: Person | null;
@@ -391,6 +407,8 @@ export type Card = Decision & {
   workflow?: { id: string; name: string } | null;
   requestedAt: string;
   copied: { by: Person; at: string; edited: boolean } | null;
+  /** An edited copy was made, though its wording isn't kept any more. */
+  copiedEdited?: true;
   settled: { by: Person | null; at: string } | null;
   /** What each words of the request were priced as, and the row of which file (as in removeFiles) gave the price. */
   lines: {
@@ -437,9 +455,13 @@ export type Card = Decision & {
   block: string;
   missing: string | null;
   noReplyReason: string | null;
+  notes: Note[];
   reasons: Reason[];
   failure: "writing" | "prices" | null;
-  /** Why it couldn't be written, where the AI model said so: a code of `modelErrors`. */
+  /**
+   * Why it couldn't be written, or, while it is being written, what it waits
+   * for: a code of `modelErrors` or `teammateErrors`.
+   */
   failureCode: string | null;
   sources: Preview[];
   slots: Slot[];
@@ -465,6 +487,8 @@ export interface List<T> {
 export type Became =
   /** Sent or copied as it was written. */
   | "asWritten"
+  /** Sent or copied as it was written, once a person had asked for another try. */
+  | "askedAgain"
   /** Sent or copied once a person had changed it. */
   | "changed"
   /** Dismissed. */
@@ -481,7 +505,7 @@ export interface Receipt {
   id: string;
 }
 export interface TeammateBlueprintsApi {
-  /** Replaces any previous edition. The owner reviews and supplies the public text. */
+  /** Replaces any previous edition. The owner reviews and supplies the public text; its notes go as blanks (`playbookToShare`). */
   mark: (input: Input<"markBlueprint">) => Promise<{ id: BlueprintId }>;
   unmark: (input: Input<"unmarkBlueprint">) => Promise<void>;
   create: (input: Input<"createFromBlueprint">) => Promise<Profile>;
@@ -526,6 +550,8 @@ export interface TeammatesApi {
       delivery?: Delivery;
       approvedBy?: Person | null;
       state: Card["state"];
+      /** Held back until a problem passes or its Soul wakes. */
+      waiting?: true;
       failure: Card["failure"];
       requester: Card["requester"];
       copied: Card["copied"];

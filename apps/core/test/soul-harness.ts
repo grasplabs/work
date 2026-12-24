@@ -77,11 +77,19 @@ export const careful =
     const lacking = needs.filter((need) => !given.includes(need));
     if (lacking.length > 0) {
       return answerFor("I would have to guess.", lang, {
-        missing: `Never reached the writer: ${lacking.join("; ")}`,
+        asks: [
+          {
+            ask: `Never reached the writer: ${lacking.join("; ")}`,
+            sources: [],
+            open: true,
+          },
+        ],
       });
     }
     return answerFor(reply, lang, {
-      missing: missing ?? null,
+      ...(missing === undefined
+        ? {}
+        : { asks: [{ ask: missing, sources: [], open: true }] }),
       cited: evidence
         .filter(({ text }) => standing(text, needs).length > 0)
         .map(({ index }) => index),
@@ -221,7 +229,7 @@ export const soulDeskOf = (
           instruction,
         });
         const { revision } = await reviewed(api.teammates, draft);
-        const { seenCopy } = await api.teammates.copyDraft({
+        const { seenCopy, text } = await api.teammates.copyDraft({
           ...draft,
           revision,
           seenCopy: null,
@@ -231,7 +239,7 @@ export const soulDeskOf = (
           ...draft,
           revision,
           seenCopy,
-          edited: true,
+          text,
         });
         return await api.teammates.finishDraft({
           ...draft,
