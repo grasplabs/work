@@ -16,7 +16,8 @@ import type { StepError } from "./sealed-isolate.ts";
 //   go of (`execution.stale_attempt`) and an effect whose outcome is
 //   unknown (its category `uncertain`, connect's `outcome_unknown`, and
 //   a call that runs its effect once, or a connector call, that ran out
-//   of time), and a step whose call took effect before it failed, are
+//   of time, or a Soul asked for a draft that failed with no code of
+//   ours), and a step whose call took effect before it failed, are
 //   never `catchable`: a run whose code goes on past one is refused
 //   (sealed-run.ts), whatever its catches say. A wait, a pause or a
 //   cancellation isn't a failure at all: the engine never settles the
@@ -188,6 +189,16 @@ export const failureOf = (
   const timedOut =
     error.name === "TimeoutError" || code === "function.deadline_exceeded";
   if (timedOut && task.kind === "call" && timesOutUnknown.has(task.call.name)) {
+    return uncatchable;
+  }
+  // Nor is that of a Soul asked for a draft known where none of our codes
+  // says it took nothing (`tookNothing`, teammate-calls.ts): the host gives
+  // such a failure the unexpected one (`forIsolate`, host.ts).
+  if (
+    (code === undefined || code === unexpectedCode) &&
+    task.kind === "call" &&
+    task.call.name === "grasp.teammate"
+  ) {
     return uncatchable;
   }
   const caughtCode =

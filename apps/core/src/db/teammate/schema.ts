@@ -67,6 +67,9 @@ export const messages = sqliteTable(
   },
   (t) => [
     index("messages_input_hash_person_id_idx").on(t.inputHash, t.personId),
+    index("messages_workflow_idx")
+      .on(t.workflow)
+      .where(sql`workflow is not null`),
     check(
       "messages_valid_0",
       sql`suggest_times in (0,1) and json_valid(files)`

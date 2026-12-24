@@ -79,6 +79,22 @@ const asking = (soul: string, to = inside, pause = false) =>
     ],
   });
 
+/** A step `id` that asks the Soul for a draft about `id`. */
+const askingStep = (id: string) => ({
+  id,
+  type: "call",
+  teammate: "ada",
+  action: "draft",
+  args: { to: inside, subject: id, task: "Hello" },
+});
+
+/** Suspends someone, or no longer. */
+const suspend = async (userId: string, on: boolean) => {
+  await env.DB.prepare("update users set banned=? where id=?")
+    .bind(Number(on), userId)
+    .run();
+};
+
 /** Someone's Soul, a colleague's workflow, and what publishing `source` of it says. */
 const setUp = async () => {
   await answeringProvider(() => answerFor("It leaves today."));
@@ -236,6 +252,14 @@ const askedFor = async (
   const id = z.string().parse(draftId);
   await reviewed(owner.api.teammates, { ...key, draftId: id });
   return id;
+};
+
+/** Every subject on the desk `read` answers, and whether it says some are left out. */
+const listedOn = async (
+  read: ReturnType<Person["api"]["teammates"]["threads"]>
+) => {
+  const { items, unread } = await read;
+  return { subjects: items.map(({ subject }) => subject), unread };
 };
 
 /** What `reader`'s Home has of the drafts they check, and of a Soul they took over. */
@@ -469,8 +493,12 @@ describe("a workflow asking a Soul for a draft", () => {
         ],
       ]),
     });
-    const timedOut = await asked(runId, inside, "Hello", held);
-    await restore();
+    let timedOut = "";
+    try {
+      timedOut = await asked(runId, inside, "Hello", held);
+    } finally {
+      await restore();
+    }
     const kept = [timedOut, memory.modelSends.count()];
     const first = await asked(runId, inside, "Hello", held);
     const again = await asked(runId, inside, "Hello", held);
@@ -496,6 +524,65 @@ describe("a workflow asking a Soul for a draft", () => {
       counted: 1,
       drafts: 1,
     });
+  });
+
+  it("stops a run whose Soul failed without saying why, though a catch would ask for another draft", async () => {
+    const set = await setUp();
+    const { owner, builder, key, workflow } = set;
+    await set.publish(
+      JSON.stringify({
+        $schema: workflowSchemaUrl,
+        args: { kind: "object", fields: { message: { kind: "string" } } },
+        returns: { kind: "object", fields: { done: { kind: "string" } } },
+        result: { done: "yes" },
+        bindings: { teammates: { ada: { teammate: key.teammateId } } },
+        steps: [
+          {
+            id: "guard",
+            type: "try",
+            try: [askingStep("first")],
+            catch: { do: [askingStep("second")] },
+          },
+        ],
+      })
+    );
+    // Every try of the first ask: the engine tries it twice more, for the same draft.
+    const tries = 3;
+    let reached = 0;
+    const restore = await setObjectEnv(teammateObject(env, key.teammateId), {
+      DB: steppedDb([
+        [
+          /^select 1 ok from teammates/u,
+          async (run) => {
+            reached += 1;
+            if (reached <= tries) {
+              throw new Error("Something broke");
+            }
+            return await run();
+          },
+        ],
+      ]),
+    });
+    try {
+      const { status } = await ended(
+        set,
+        await started(builder, workflow, "Hello")
+      );
+
+      expect({
+        status,
+        reached,
+        desk: await listedOn(
+          owner.api.teammates.threads({ ...key, limit: 20 })
+        ),
+      }).toStrictEqual({
+        status: "failed",
+        reached: tries,
+        desk: { subjects: [], unread: undefined },
+      });
+    } finally {
+      await restore();
+    }
   });
 
   it("asks a Soul renamed while it is asked all the same", async () => {
@@ -546,6 +633,7 @@ describe("a workflow asking a Soul for a draft", () => {
     const set = await setUp();
     const { owner, key } = set;
     const { api } = owner;
+    const backup = await signedInApi(idp, "user");
     const sources = await holdingShared(set);
     const own = async (subject: string) => {
       const { draftId } = await api.teammates.assign({
@@ -571,7 +659,11 @@ describe("a workflow asking a Soul for a draft", () => {
     await own("After");
     await sources.readBy("team");
     const seen = await home(owner);
-    const desk = await api.teammates.threads({ ...key, limit: 20 });
+    await env.DB.prepare("update teammates set backup_id=? where id=?")
+      .bind(backup.userId, key.teammateId)
+      .run();
+    const page = { ...key, limit: 20 };
+    const desk = await listedOn(api.teammates.threads(page));
 
     const restore = await setObjectEnv(teammateObject(env, key.teammateId), {
       CONNECT: connectBefore("connectionOwners", async () => {
@@ -579,33 +671,66 @@ describe("a workflow asking a Soul for a draft", () => {
         throw new Error("Connect can't be reached");
       }),
     });
-    const out = {
-      home: await home(owner),
-      opened: await outcome(api.teammates.draft({ ...key, draftId: hidden })),
-    };
-    await restore();
+    let { generation } = key;
+    let out: Record<string, unknown> = {};
+    try {
+      out = {
+        home: await home(owner),
+        desk: await listedOn(api.teammates.threads(page)),
+        closed: await listedOn(
+          api.teammates.threads({ ...page, state: "closed" })
+        ),
+        opened: await outcome(api.teammates.draft({ ...key, draftId: hidden })),
+      };
+      // Its owner may not act: its backup's Home shows none of its drafts either.
+      await suspend(owner.userId, true);
+      out = { ...out, backup: await home(backup) };
+      await suspend(owner.userId, false);
+      // Its owner paused it: Home shows none of its drafts, so none is unread.
+      ({ generation } = await api.teammates.update({
+        ...key,
+        state: "paused",
+      }));
+      out = { ...out, paused: await home(owner) };
+    } finally {
+      await restore();
+    }
 
     const next = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
-    await admin.api.teammates.update({ ...key, ownerId: next.userId });
+    await admin.api.teammates.update({
+      ...key,
+      generation,
+      ownerId: next.userId,
+    });
     await cleanupTeammates(env, new Date());
 
     const both = { drafts: ["After", "Before"], handedOver: [] };
+    const none = {
+      drafts: [],
+      handedOver: [],
+      counted: { toCheck: 0, whole: true },
+      unread: [],
+    };
     expect({
       seen,
-      desk: desk.items.map(({ subject }) => subject),
+      desk,
       out,
       next: await home(next),
     }).toStrictEqual({
       seen: { ...both, counted: { toCheck: 2, whole: true }, unread: [] },
-      desk: ["After", "Before"],
+      desk: { subjects: ["After", "Before"], unread: undefined },
       out: {
         home: {
           ...both,
           counted: { toCheck: 2, whole: false },
           unread: [{ part: "teammates", code: "teammate.unavailable" }],
         },
+        desk: { subjects: ["After", "Before"], unread: true },
+        closed: { subjects: [], unread: undefined },
         opened: "teammate.unavailable",
+        backup: none,
+        paused: none,
       },
       next: {
         drafts: [],

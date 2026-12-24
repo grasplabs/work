@@ -84,7 +84,7 @@ describe("a step's failure, as a catch sees it", () => {
     });
   });
 
-  it("never lets a catch take a timeout of a call that runs its effect once, of a connector call or of a Soul asked for a draft", () => {
+  it("never lets a catch take a timeout of a call that runs its effect once or of a connector call, nor any failure of a Soul asked for a draft that may have made it", () => {
     const timeouts = [
       { name: "TimeoutError", message: "" },
       { name: "Error", message: "", code: "function.deadline_exceeded" },
@@ -107,8 +107,8 @@ describe("a step's failure, as a catch sees it", () => {
         arguments: { literal: null },
       },
     };
-    // A Soul that ran out of time may have the draft on its desk: a catch
-    // would ask another for a second one.
+    // A Soul that ran out of time, or failed with no code of ours, may have
+    // the draft on its desk: a catch would ask another for a second one.
     const soul: SealedTask = {
       ...connector,
       call: {
@@ -126,6 +126,12 @@ describe("a step's failure, as a catch sees it", () => {
         failureOf({ name: "TimeoutError", message: "" }, of, false)
       )
     ).toStrictEqual([{ catchable: false }, { catchable: false }]);
+    expect(
+      [undefined, "internal.unexpected", "teammate.paused"].map(
+        (code) =>
+          failureOf({ name: "Error", message: "", code }, soul, false).catchable
+      )
+    ).toStrictEqual([false, false, true]);
   });
 
   it("hands a catch the failure's code and the platform's words, never the step's own message", () => {

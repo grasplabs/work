@@ -891,12 +891,13 @@ export class Teammate extends CoreObject {
     const page = pageOf(key);
     const settled = Number(key.state === "closed");
     // First which of them `user` may see, so that a page is full of those.
-    const { shown } = await workflowsShown(
+    const { shown, unchecked } = await workflowsShown(
       this.env,
       user,
       this.#sql
         .exec<Pick<Draft, "workflow">>(
-          "select distinct m.workflow from drafts d join messages m on m.id=d.message_id where (d.settled_at is not null)=?",
+          // The `+` finds each message's own draft, not every settled one.
+          "select distinct m.workflow from messages m where m.workflow is not null and exists(select 1 from drafts d where d.message_id=m.id and +(d.settled_at is not null)=?)",
           settled
         )
         .toArray()
@@ -925,6 +926,7 @@ export class Teammate extends CoreObject {
     await live(this.env, user, key, "review");
     return {
       next,
+      ...(unchecked && { unread: true as const }),
       items: items
         .filter((row) => !hidden.has(row.id))
         .map((row) => ({
@@ -949,8 +951,8 @@ export class Teammate extends CoreObject {
     user: string,
     key: Input<"threads">
   ): ReturnType<TeammatesApi["threads"]> {
-    const { next, items } = await this.#threads(user, key);
-    return { next, items: items.map(({ item }) => item) };
+    const { items, ...list } = await this.#threads(user, key);
+    return { ...list, items: items.map(({ item }) => item) };
   }
   /** `threads` for a chat of `user`'s, each with whom it is about and whether a workflow asked for it. For core alone. */
   async threadsForChat(user: string, key: Input<"threads">) {

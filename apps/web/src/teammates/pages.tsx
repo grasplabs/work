@@ -17,9 +17,9 @@ import { tellDesks } from "./sync.ts";
 
 const styles = stylex.create({ unread: { flexWrap: "wrap" } });
 
-/** The first page of a list as the route read it. */
+/** A page of a list as it was read. */
 export interface Listed<T> extends List<T> {
-  /** Core couldn't give it just now: none in it doesn't mean none. */
+  /** Core couldn't give it, or all of it, just now: none in it doesn't mean none. */
   unread?: true;
 }
 
@@ -68,7 +68,7 @@ export const Unread = ({ children }: { children?: ReactNode }) => (
 interface More<T> {
   /** The first page these follow. */
   after: Listed<T>;
-  pages: List<T>[];
+  pages: Listed<T>[];
 }
 
 /**
@@ -79,7 +79,7 @@ interface More<T> {
 export const usePages = <T,>(
   first: Listed<T>,
   idOf: (item: T) => string,
-  load: (api: TeammatesApi, cursor: string) => Promise<List<T>>,
+  load: (api: TeammatesApi, cursor: string) => Promise<Listed<T>>,
   /** What the button for the next page says, where more isn't further down. */
   words?: ReactNode
 ) => {
@@ -87,7 +87,7 @@ export const usePages = <T,>(
   const { run, failure, busy } = useCoreAction();
   const follow = async (from: List<T>, count: number) => {
     await run(async (session) => {
-      const pages: List<T>[] = [];
+      const pages: Listed<T>[] = [];
       let { next } = from;
       while (pages.length < count && next !== null) {
         // oxlint-disable-next-line no-await-in-loop -- each page names the next
@@ -119,7 +119,7 @@ export const usePages = <T,>(
       }),
   ];
   const last = more.pages.at(-1) ?? first;
-  const unread = first.unread === true;
+  const unread = [first, ...more.pages].some((page) => page.unread === true);
   const further =
     last.next === null ? null : (
       <>
@@ -139,6 +139,8 @@ export const usePages = <T,>(
     );
   return {
     items,
+    /** The next page, whether or not some of what was read is missing. */
+    further,
     /** The way to the rest: the next page, or the list itself where it couldn't be read. */
     button: unread ? <Unread /> : further,
     unread,

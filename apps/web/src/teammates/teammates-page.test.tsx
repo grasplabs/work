@@ -577,6 +577,13 @@ const open = async (
 const at1 = `?item=${teammateId}&draft=${idOf(1)}`;
 const at2 = `?item=${teammateId}&draft=${idOf(2)}`;
 
+/** How often the desk says that some of it couldn't be read, its ways to what came before, and whether its work is there. */
+const deskShown = () => ({
+  unread: pageText().split("This couldn’t be read just now.").length - 1,
+  earlier: buttonsNamed("Show earlier").length,
+  work: ["Jess", "Liv"].every((who) => pageText().includes(who)),
+});
+
 describe("teammates", () => {
   beforeEach(() => {
     vi.spyOn(navigator.clipboard, "write").mockResolvedValue();
@@ -1502,6 +1509,41 @@ describe("teammates", () => {
     await press("Try again");
     await until(() => {
       expect(pageText()).not.toContain("This couldn’t be read just now.");
+    });
+  });
+
+  it("says once that some of a Soul's work couldn't be read, on any page of it, beside the way to what came before", async () => {
+    const core = fakeCore();
+    core.settle(idOf(2), anna);
+    const answers = core.teammates.threads;
+    let out = true;
+    // The open work has two pages, and so has the closed.
+    core.teammates.threads = async (input) => {
+      const page = await answers?.(input);
+      const { cursor, state } = input;
+      return {
+        items: cursor === undefined ? (page?.items ?? []) : [],
+        next: cursor === undefined ? (state ?? "open") : null,
+        ...(out && cursor === "open" ? { unread: true as const } : {}),
+      };
+    };
+    await open(core, at1);
+    await until(() => {
+      expect(deskShown()).toStrictEqual({ unread: 0, earlier: 1, work: true });
+    });
+    await press("Show earlier");
+    // The open work ends there, some of it unread; the closed goes on.
+    await until(() => {
+      expect(deskShown()).toStrictEqual({ unread: 1, earlier: 1, work: true });
+    });
+    await press("Show earlier");
+    await until(() => {
+      expect(deskShown()).toStrictEqual({ unread: 1, earlier: 0, work: true });
+    });
+    out = false;
+    await press("Try again");
+    await until(() => {
+      expect(deskShown()).toStrictEqual({ unread: 0, earlier: 0, work: true });
     });
   });
 });

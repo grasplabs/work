@@ -1,0 +1,1 @@
+CREATE INDEX `messages_workflow_idx` ON `messages` (`workflow`) WHERE workflow is not null;

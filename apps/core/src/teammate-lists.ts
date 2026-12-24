@@ -9,8 +9,10 @@ import { teammateObject } from "./durable-objects.ts";
 import {
   copyOf,
   digest,
+  handedTo,
   ownerName,
   personIn,
+  reviewedBy,
   standing,
   workflowsShown,
 } from "./teammate-access.ts";
@@ -77,11 +79,11 @@ const summariesOf = async (env: Env, rows: Desk[]) => {
 /**
  * Which drafts that wait on `user`'s teammates they may be shown, as a
  * condition on `teammate_drafts d`, so that a page or a count is of those
- * alone. `any`: something waits at all.
+ * alone. `any`: they may be shown one.
  */
 export const draftsShown = async (env: Env, user: string) => {
   const waiting = await drizzle(env.DB).all<{ workflow: string | null }>(
-    sql`select distinct d.workflow from teammates join teammate_drafts d on teammates.id=d.teammate_id where (owner_id=${user} or backup_id=${user}) and d.state in ('review','writing')`
+    sql`select distinct d.workflow from teammates join teammate_drafts d on teammates.id=d.teammate_id where (${reviewedBy(user)} or ${handedTo(user)}) and d.state in ('review','writing')`
   );
   const { shown, unchecked } = await workflowsShown(
     env,
@@ -89,7 +91,7 @@ export const draftsShown = async (env: Env, user: string) => {
     waiting.map(({ workflow }) => workflow)
   );
   return {
-    any: waiting.length > 0,
+    any: shown.length > 0 || waiting.some(({ workflow }) => workflow === null),
     where: sql`d.state in ('review','writing') and (d.workflow is null or d.workflow in (select value from json_each(${JSON.stringify(shown)})))`,
     unchecked,
   };
@@ -108,7 +110,7 @@ export const waitingDrafts = async (
   // Nothing to show asks nothing more: how Home finds most people's list.
   const rows = any
     ? await drizzle(env.DB).all<Desk>(
-        sql`select ${desk},d.updated_at at from teammates join teammate_drafts d on teammates.id=d.teammate_id where (owner_id=${user} or backup_id=${user}) and teammates.state='active' and ${where} order by d.state,d.updated_at,d.draft_id limit ${shownMost + 1}`
+        sql`select ${desk},d.updated_at at from teammates join teammate_drafts d on teammates.id=d.teammate_id where ${reviewedBy(user)} and ${where} order by d.state,d.updated_at,d.draft_id limit ${shownMost + 1}`
       )
     : [];
   const { found, failure } = await summariesOf(env, rows.slice(0, shownMost));
