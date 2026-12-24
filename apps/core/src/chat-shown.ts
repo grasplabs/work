@@ -213,7 +213,7 @@ const turnKinds: ReadonlySet<string> = new Set([
  * How the chat ends a turn stopped before the model said anything, at
  * `timestamp`: core's own.
  */
-export const cancelledMessage = (timestamp: number): AssistantMessage => ({
+const cancelledMessage = (timestamp: number): AssistantMessage => ({
   role: "assistant",
   content: [],
   api: coreMessageProvider,
