@@ -169,7 +169,7 @@ export const appCodeTarget = serverTarget(
 const connectorTarget = serverTarget({}, new Set(sdkEntries));
 
 /**
- * What the check reads of the kit (build.ts `typeChunks`): the type
+ * What the check reads of the kit (build-kit-types.ts `typeChunks`): the type
  * chunks and the libraries they name, one file's UTF-8 after another in
  * one blob, where each is in it (`[offset, length]` by its path under
  * `/node_modules`), and where each module App code may import by name
