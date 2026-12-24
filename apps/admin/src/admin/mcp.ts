@@ -70,6 +70,7 @@ import {
   ADMIN_MCP_INSTRUCTIONS,
   ADMIN_TOOLS,
   callAdminTool,
+  severalFit,
 } from "@grasp-os/shared/admin/admin-tools";
 import type { AdminToolAnswer } from "@grasp-os/shared/admin/admin-tools";
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
@@ -153,25 +154,32 @@ export interface AdminMcpOptions {
 }
 
 /**
- * The one client whose id or whole name, as the admin has them, is `asked`,
- * so no other's core is asked or records a read. Undefined for anything
- * looser (a part of a name, a name two share, or one only its core has):
- * telling those apart takes reading them all.
+ * The one client whose id, or else whole name, as the admin has them, is
+ * `asked`, so no other's core is asked or records a read; or why it can't
+ * be told, for a name two share or one that has left. Undefined for
+ * anything looser (a part of a name, or one only its core has): finding
+ * that takes reading them all.
  */
 const oneAsked = (
   rows: readonly GridRow[],
   asked: unknown
-): GridRow | undefined => {
+): GridRow | string | undefined => {
   if (typeof asked !== "string") {
     return undefined;
   }
   const wanted = asked.trim().toLowerCase();
-  const fits = rows.filter(
-    ({ id, name, status }) =>
-      status !== "offboarded" &&
-      (id.toLowerCase() === wanted || name.toLowerCase() === wanted)
-  );
-  return fits.length === 1 ? fits[0] : undefined;
+  const byId = rows.filter(({ id }) => id.toLowerCase() === wanted);
+  const fits =
+    byId.length > 0
+      ? byId
+      : rows.filter(({ name }) => name.toLowerCase() === wanted);
+  const [one] = fits;
+  if (fits.length > 1) {
+    return severalFit(fits.map(({ id }) => id));
+  }
+  return one?.status === "offboarded"
+    ? `Organization ${one.id} is offboarded.`
+    : one;
 };
 
 /**
@@ -271,6 +279,9 @@ const serverFor = (
     });
     const grid = await pipelineRead(env, token, { kind: "grid" });
     const one = oneAsked(grid, input.organization);
+    if (typeof one === "string") {
+      return toolError(one);
+    }
     const { views, apps, unanswered } = await viewsNow(
       env,
       staff,

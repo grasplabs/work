@@ -192,6 +192,17 @@ const dailyDigestCall = () =>
     ),
   });
 
+/** What `brief` answers a staff member of the organization named `organization`. */
+const briefOn = async (organization: string) => {
+  const { answer } = await asStaff(
+    rpc("tools/call", { name: "brief", arguments: { organization } })
+  );
+  return {
+    text: answer.result?.content?.[0]?.text ?? "",
+    failed: answer.result?.isError ?? false,
+  };
+};
+
 describe("the admin's MCP", () => {
   useStoreSecrets({ deployer: token });
   // Only each test's own clients are read, and only its own calls audited.
@@ -418,6 +429,43 @@ describe("the admin's MCP", () => {
         failed: true,
         read: [0, 0],
       },
+    });
+  });
+
+  it("never answers as another organization for a name two share, or one that has left", async () => {
+    const acme = await liveClient();
+    acme.core.admin = readySnapshot("Acme");
+    const twin = await liveClient();
+    twin.core.unhealthy = 1000;
+
+    await db
+      .update(clients)
+      .set({ name: acme.name })
+      .where(eq(clients.id, twin.clientId));
+    const shared = await briefOn(acme.name);
+    // Its whole name is a part of the live one's.
+    await db
+      .update(clients)
+      .set({ name: acme.name.slice(0, -1), status: "offboarded" })
+      .where(eq(clients.id, twin.clientId));
+    const left = await briefOn(acme.name.slice(0, -1));
+
+    expect({
+      shared: {
+        failed: shared.failed,
+        both: [acme, twin].every(({ clientId }) =>
+          shared.text.includes(clientId)
+        ),
+      },
+      left,
+      read: acme.core.adminReaders,
+    }).toStrictEqual({
+      shared: { failed: true, both: true },
+      left: {
+        text: `Organization ${twin.clientId} is offboarded.`,
+        failed: true,
+      },
+      read: [],
     });
   });
 

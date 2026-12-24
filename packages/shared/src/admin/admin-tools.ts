@@ -566,6 +566,10 @@ export const adminDocument = (
     .trim();
 };
 
+/** What a tool answers when several organizations fit what was asked: their ids. */
+export const severalFit = (ids: readonly string[]): string =>
+  `More than one organization fits: ${ids.join(", ")}. Name one by its id.`;
+
 /** The organization a tool was asked about: by id, else by its name or a part of it, when only one fits. */
 export const findOrganization = (
   views: readonly AdminView[],
@@ -589,7 +593,7 @@ export const findOrganization = (
     return only;
   }
   if (like.length > 1) {
-    return `More than one organization fits: ${like.map((view) => view.org.id).join(", ")}. Name one by its id.`;
+    return severalFit(like.map((view) => view.org.id));
   }
   return `No organization fits. There are: ${views.map((view) => view.org.id).join(", ")}.`;
 };
