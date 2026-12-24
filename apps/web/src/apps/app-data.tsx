@@ -961,7 +961,7 @@ const useRecordPages = (
   const idle = !busy && failure === undefined;
   const first = live !== undefined && records === undefined && idle && !stale;
   // Read again in place: the records shown stay until the new ones land.
-  const anew = readFor !== reads && idle;
+  const anew = live !== undefined && readFor !== reads && idle;
   useReadWhenDue(first || anew, async () => {
     setReadFor(reads);
     await load(null);
