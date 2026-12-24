@@ -5356,6 +5356,10 @@ msgstr "A demandé une app qui n’est pas encore proposée"
 msgid "asked for by the agent, in their chat"
 msgstr "demandé par l’agent, dans son chat"
 
+#: src/chat/thread.tsx
+msgid "Asked from another chat"
+msgstr "Demandé depuis un autre chat"
+
 #: src/home/home-held-write-body.tsx
 msgid "Asked in a chat on {where} at {time}."
 msgstr "Demandé dans une discussion sur {where} à {time}."

@@ -1518,8 +1518,8 @@ export class AgentConversation {
    * How turn `turnId` stands, for the chat of `personId`'s that asked it
    * (chat-ask-soul.ts): `works` until it ended, whatever it waits on; then
    * its last words, empty for none, whether it was cut off before it was
-   * done, whether by what passes by itself, what they rest on, and what the
-   * turn cost, in US dollars.
+   * done, why, where core knows, and whether by what passes by itself; what
+   * they rest on, and what the turn cost, in US dollars.
    */
   async answerTo(
     personId: string,
@@ -1529,6 +1529,7 @@ export class AgentConversation {
     | {
         text: string;
         cut: boolean;
+        why: string | null;
         passes: boolean;
         rests: Rests;
         usd: number;
@@ -1560,18 +1561,19 @@ export class AgentConversation {
     const end = next === -1 ? answers.length : next;
     const answer = from === -1 ? undefined : answers[end - 1];
     // As pi has it: what the chat shows of it comes a moment later.
-    const { cutOff, passes, usd } = await this.work(async (harness) => ({
+    const { cutOff, passes, ended } = await this.work(async (harness) => ({
       cutOff: await harness.cutOff(),
       passes: await harness.passes(),
-      usd: await harness.spentIn(turnId),
+      ended: (await harness.askedEnd(turnId)) ?? { why: null, usd: 0 },
     }));
-    const cut = cutOff && answer !== undefined && end === answers.length;
+    const last = answer !== undefined && end === answers.length;
     return {
       text: answer?.text ?? "",
-      cut,
-      passes: cut && passes,
+      cut: ended.why !== null || (cutOff && last),
+      why: ended.why,
+      passes: cutOff && last && passes,
       rests: this.#restsOn("everything"),
-      usd,
+      usd: ended.usd,
     };
   }
 

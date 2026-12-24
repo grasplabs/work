@@ -892,6 +892,36 @@ const CaptureDoc = defineDocFamily<TurnCapture, TurnCapture>({
   checkpointWhen: () => true,
 });
 
+/** What a turn another chat of its person's asked came to, for that chat (chat-ask-soul.ts). */
+interface AskedEnd extends JsonObject {
+  /** What it cost, in US dollars. */
+  usd: number;
+  /** Why it stopped short, in core's own words; null when it didn't. */
+  why: string | null;
+}
+
+/**
+ * Kept as such a turn settles (`#settle`), by its turn's ID: who asked may
+ * look only once its person has said something else there, whose turn takes
+ * its place in `TurnDoc`.
+ */
+const AskedEndDoc = defineDocFamily<AskedEnd, AskedEnd>({
+  kind: "grasp.asked-end",
+  version: 1,
+  scope: "session",
+  family: true,
+  initial: (end) => end,
+  checkpointWhen: () => true,
+});
+
+/** Why a turn that ended as `end` stopped short, for the chat that asked it. */
+const whyShort = (end: TurnEnd | undefined): string | null => {
+  if (end?.stopped !== undefined) {
+    return turnStopError(end.stopped).message;
+  }
+  return end?.outcome === "cancelled" ? "The person stopped it there." : null;
+};
+
 /**
  * What a sequential tool of the turn's may ask its person, by the signal it
  * sleeps on. pi sleeps the tool itself, so its ordinary result (a search's
@@ -2779,6 +2809,7 @@ export class ChatHarness {
     // read up to, later, in the background (`#record`).
     const newest = end === undefined ? undefined : await this.#newest();
     const upTo = newest?.id;
+    const asked = await this.#askedEndOf(turnId, end);
     const settled = await this.#conversation.commit(async (tx) => {
       const turn = await tx.doc(TurnDoc);
       const settling = requestOf(turn);
@@ -2800,6 +2831,9 @@ export class ChatHarness {
         };
         await tx.doc(CaptureDoc, turnId, owed);
         turn.captureOwed = true;
+      }
+      if (asked !== undefined) {
+        await tx.doc(AskedEndDoc, turnId, asked);
       }
       return { request: settling, waitedMs: turn.waitedMs };
     }, context);
@@ -4860,6 +4894,22 @@ export class ChatHarness {
       (sum, { cost }) => sum + cost.total,
       0
     );
+  }
+
+  /** What turn `turnId` comes to as it settles with `end`, where another chat asked it. */
+  async #askedEndOf(
+    turnId: string,
+    end: TurnEnd | undefined
+  ): Promise<AskedEnd | undefined> {
+    const request = await this.#requestNow();
+    return isAskedKey(request?.question.key)
+      ? { usd: await this.spentIn(turnId), why: whyShort(end) }
+      : undefined;
+  }
+
+  /** What the settled turn `turnId`, which another chat asked, came to (`AskedEndDoc`): none for one pi never had. */
+  async askedEnd(turnId: string): Promise<Readonly<AskedEnd> | undefined> {
+    return await this.#harness.snapshot(AskedEndDoc, turnId, context);
   }
 
   /**

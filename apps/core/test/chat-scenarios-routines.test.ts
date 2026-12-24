@@ -12,6 +12,7 @@ import { z } from "zod";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { askedLeadText } from "../src/agent.ts";
 import { addSource } from "../src/brain/index.ts";
+import { ChatSession } from "../src/chat-session.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import {
   chatRequestKeys,
@@ -196,6 +197,48 @@ const cutOff = async (person: Person, times: number, last = 0) =>
     },
     { timeout: 20_000, interval: 50 }
   );
+
+/** `ann`'s routine asked, whose Soul asks others of hers: the names of those. */
+const askingRoutine = async (ann: Person, ...names: string[]) => {
+  const { chats } = await routineOf(ann);
+  const souls: TeammateKey[] = [];
+  for (const name of names) {
+    const key = crypto.randomUUID();
+    souls.push(
+      // oxlint-disable-next-line no-await-in-loop -- one after another
+      await ann.api.teammates.create({ ...setup, name, key })
+    );
+  }
+  await own(ann).askRoutines(Date.now() + 2 * day);
+  return {
+    /** The chat of Soul `at` of them, once it is there. */
+    chatOf: async (at: number) =>
+      await vi.waitFor(
+        async () => {
+          const id = z.string().parse(souls[at]?.teammateId);
+          const [chat] = await ann.api.chats.listForSubject({
+            kind: "teammate",
+            id,
+          });
+          return z.string().parse(chat?.id);
+        },
+        { timeout: 20_000, interval: 50 }
+      ),
+    /** Why the routine's own turn stopped, once it did. */
+    why: async () => {
+      await told(ann);
+      const [chat] = await chats();
+      const tab = await openTab(ann.api.chats, chat?.id ?? "");
+      await vi.waitFor(
+        () => {
+          expect(tab.cutOff()).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      return tab.state().stopped;
+    },
+  };
+};
 
 describe("a routine", slow, () => {
   it("asks its person's words in a new chat, once for all the times it missed, and Home tells of the answer until its chat is opened", async () => {
@@ -505,6 +548,87 @@ describe("a routine", slow, () => {
       requests: 2,
       why: { code: "agent.turn_spent" },
     });
+  });
+
+  it("lets each Soul at work at once spend its own 5 dollars, and asks nothing more itself after", async () => {
+    const ann = await member(idp);
+    const dear = { ...codeStep("return 1;"), outputTokens: 1_000_000 };
+    const both = ["Mia", "Noor"].map((soul) =>
+      toolStep("askSoul", { soul, task: "Count the orders." })
+    );
+    const provider = await fakeProvider(
+      {
+        ...says(""),
+        toolCalls: both.flatMap(({ toolCalls = [] }) => toolCalls),
+      },
+      dear,
+      dear,
+      says("Never asked.")
+    );
+    const routine = await askingRoutine(ann, "Mia", "Noor");
+
+    await expect(routine.why()).resolves.toMatchObject({
+      code: "agent.turn_spent",
+    });
+    expect(provider.requests).toHaveLength(3);
+  });
+
+  it("counts what a Soul it asked cost, also where its person stopped that one", async () => {
+    const ann = await member(idp);
+    // ~3 dollars each at the model's list price: past 5 only with the Soul's.
+    const part = { ...codeStep("return 1;"), outputTokens: 200_000 };
+    const cut = pausedReply(says("Never finished."), 0);
+    const provider = await fakeProvider(
+      part,
+      toolStep("askSoul", { soul: "Mia", task: "Count the orders." }),
+      part,
+      cut.reply,
+      says("Never asked.")
+    );
+    const routine = await askingRoutine(ann, "Mia");
+    await cut.reached;
+    await ann.api.chats.cancel(await routine.chatOf(0));
+
+    await expect(routine.why()).resolves.toMatchObject({
+      code: "agent.turn_spent",
+    });
+    cut.release();
+    expect(provider.requests).toHaveLength(4);
+  });
+
+  it("counts what a Soul it asked cost, also where its person said something else there before the answer was taken", async () => {
+    const ann = await member(idp);
+    const provider = await fakeProvider(
+      toolStep("askSoul", { soul: "Mia", task: "Count the orders." }),
+      { ...says("Seven."), outputTokens: 1_000_000 },
+      says("You're welcome."),
+      says("Never asked.")
+    );
+    // Told by a flag, never a promise: the chat's object runs in its own context.
+    const late = { heard: false };
+    // oxlint-disable-next-line typescript/unbound-method -- called with the object it ran on
+    const { answerTo } = ChatSession.prototype;
+    using _answering = vi
+      .spyOn(ChatSession.prototype, "answerTo")
+      .mockImplementation(async function hold(this: ChatSession, ...given) {
+        while (!late.heard) {
+          // oxlint-disable-next-line no-await-in-loop -- until the test says
+          await scheduler.wait(20);
+        }
+        return await answerTo.apply(this, given);
+      });
+    const routine = await askingRoutine(ann, "Mia");
+    const there = await routine.chatOf(0);
+    const tab = await openTab(ann.api.chats, there);
+    await settled(tab);
+    await ask(ann.api.chats, there, "Thanks!");
+    await answered(tab, "Thanks!");
+    late.heard = true;
+
+    await expect(routine.why()).resolves.toMatchObject({
+      code: "agent.turn_spent",
+    });
+    expect(provider.requests).toHaveLength(3);
   });
 
   it("keeps counting what a routine's turn spent through a restart in the middle, and stops at 5 dollars", async () => {

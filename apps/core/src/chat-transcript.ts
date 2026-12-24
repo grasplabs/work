@@ -1303,6 +1303,9 @@ export class ChatTranscript {
       if (message === undefined) {
         return [];
       }
+      if (message.role === "user" && each.handed !== undefined) {
+        return [{ ...message, fromChat: true }];
+      }
       if (
         (message.role === "user" || message.role === "unanswered") &&
         each.mentions !== undefined
