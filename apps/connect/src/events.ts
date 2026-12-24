@@ -1282,6 +1282,13 @@ const takeSource = async (
   return taken.length > 0;
 };
 
+/** That `source` is still leased by the read that took it at `now`, so no other's lease is undone. */
+const leasedAt = (source: EventSource, now: number): SQL =>
+  and(
+    eq(eventSources.id, source.id),
+    eq(eventSources.pollAt, new Date(now + readLeaseMs))
+  ) ?? sql`0`;
+
 /** Whether a read holds the source now (`takeSource`), rather than it waiting for its turn. */
 const heldSql = (now: number): SQL =>
   sql`(${eventSources.leasedUntil} IS NOT NULL
@@ -2399,7 +2406,7 @@ const readSource = async (
       await db
         .update(eventSources)
         .set({ pollAt: source.pollAt })
-        .where(eq(eventSources.id, source.id));
+        .where(leasedAt(source, now));
       return 0;
     }
     await keepRead(
@@ -2417,7 +2424,7 @@ const readSource = async (
       await db
         .update(eventSources)
         .set({ pollAt: source.pollAt })
-        .where(eq(eventSources.id, source.id));
+        .where(leasedAt(source, now));
       return 0;
     }
     if (
@@ -2583,12 +2590,7 @@ const readSyncSource = async (
   if (!(await takeSource(env.DB, source, now))) {
     return 0;
   }
-  // The source as this read leased it: no other read's lease is undone.
-  const leased =
-    and(
-      eq(eventSources.id, source.id),
-      eq(eventSources.pollAt, new Date(now + readLeaseMs))
-    ) ?? sql`0`;
+  const leased = leasedAt(source, now);
   const dueAgain = db
     .update(eventSources)
     .set({ pollAt: source.pollAt })
@@ -2811,7 +2813,7 @@ const primeSource = async (
       await db
         .update(eventSources)
         .set({ pollAt: source.pollAt })
-        .where(eq(eventSources.id, source.id));
+        .where(leasedAt(source, now));
       return;
     }
     if (
