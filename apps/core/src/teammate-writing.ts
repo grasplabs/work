@@ -243,7 +243,7 @@ export const sourcesOf = (
     count: given + (skill === null ? 0 : 1),
   };
 };
-/** What was looked up, a line for each record. */
+/** What was looked up, a line for each record: a line break in one, which a customer may have typed, starts none. */
 const linesOf = ({ records }: Pick<Found, "records">) =>
   records
     .map((record) =>
@@ -253,6 +253,7 @@ const linesOf = ({ records }: Pick<Found, "records">) =>
             `${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`
         )
         .join(", ")
+        .replaceAll(/\s+/gu, " ")
     )
     .join("\n");
 /** What a card shows of what `sourcesOf` numbers. */

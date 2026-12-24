@@ -32,6 +32,12 @@ import { resourceRunFor, runOf } from "./workflows/resource-runs.ts";
 //   workflow that writes that on the records. Core can't tell it from the
 //   record's own address, so the guide says it to who builds the workflow,
 //   and an admin approves the skill with that version in it.
+// - One customer told about another they share a name with: a workflow that
+//   finds the customer by address, and then the orders by something the
+//   customer can set there, such as a name, puts the right address on the
+//   wrong orders. It has to go on by the app's own ID. Core can't hold it to
+//   that: an app may call its ID anything, and orders found by it may state
+//   no address to compare. So the guide says this too.
 // - A lookup that changes something: the workflow does nothing but read, as
 //   its version was sealed, and only the version an admin approved starts.
 //   Connect refuses a change at the call itself too (`readOnly`).
