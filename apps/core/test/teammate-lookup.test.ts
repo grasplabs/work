@@ -15,7 +15,6 @@ import { chatAgentId } from "../src/agent-scope.ts";
 import { teammateObject } from "../src/durable-objects.ts";
 import { encodeBrainPin, readableSources } from "../src/history-access.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { instructions } from "../src/teammate-lessons.ts";
 import { lookUp } from "../src/teammate-lookup.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
@@ -36,9 +35,11 @@ import {
   answerFor,
   askedLine,
   copyOut,
+  isLook,
   reviewed,
   rewrite,
   setup,
+  teachesNothing,
   watched,
   work,
 } from "./teammate-review.ts";
@@ -1044,12 +1045,12 @@ describe("a skill that looks things up", () => {
     await watched(key);
     const looks: string[] = [];
     await answeringProvider((requests) => {
-      const asked = JSON.stringify(requests.at(-1)?.body);
-      if (!asked.includes(instructions.slice(0, 60))) {
+      const body = requests.at(-1)?.body;
+      if (!isLook(body)) {
         return answerFor("It is on its way.", "en", { cited: [1] });
       }
-      looks.push(asked);
-      return says(JSON.stringify({ rule: null, replaces: null, from: [] }));
+      looks.push(JSON.stringify(body));
+      return teachesNothing;
     });
     const { draftId } = await ask();
     const api = builder.api.teammates;
@@ -1085,11 +1086,11 @@ describe("a skill that looks things up", () => {
     const look = pausedReply(taught(next), 3);
     const looks = [taught(line), look.reply, taught(next)];
     await answeringProvider((requests) => {
-      const request = JSON.stringify(requests.at(-1)?.body);
-      return request.includes(instructions.slice(0, 60))
+      const body = requests.at(-1)?.body;
+      return isLook(body)
         ? looks.shift()
         : answerFor("It is on its way.", "en", {
-            cited: request.includes("sugilites") ? [1] : [],
+            cited: JSON.stringify(body).includes("sugilites") ? [1] : [],
           });
     });
     const api = builder.api.teammates;

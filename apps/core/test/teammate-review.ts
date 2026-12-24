@@ -5,6 +5,7 @@ import { expect, vi } from "vite-plus/test";
 
 import { teammateObject } from "../src/durable-objects.ts";
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
+import { instructions } from "../src/teammate-lessons.ts";
 import { says } from "./agent-chat.ts";
 import type { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
@@ -48,6 +49,13 @@ export const answerFor = (
       ...more,
     })
   );
+/** Whether the model is asked what a correction teaches, not for a reply. */
+export const isLook = (body: unknown) =>
+  JSON.stringify(body).includes(instructions.slice(0, 60));
+/** The model's answer to that: nothing. */
+export const teachesNothing = says(
+  JSON.stringify({ rule: null, replaces: null, from: [] })
+);
 /** A quote's line as the model proposes it, priced by a row of these cells. */
 export const lineFor = (
   asked: string,
