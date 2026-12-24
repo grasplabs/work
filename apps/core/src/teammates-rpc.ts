@@ -219,6 +219,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
           trigger: actorOf(by),
           provenance: [],
           setup,
+          to: sample.to,
           task: sample.message,
           subject: sample.subject,
           audience,

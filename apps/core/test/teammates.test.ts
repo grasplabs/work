@@ -18,6 +18,7 @@ import { z } from "zod";
 
 import { banStatements, liftStatement } from "../src/auth/bans.ts";
 import { addSource, eraseSource, sourceKeyOf } from "../src/brain/index.ts";
+import { dayInWords } from "../src/company-day.ts";
 import { readCompanyEvidence } from "../src/company-evidence.ts";
 import { teammateObject } from "../src/durable-objects.ts";
 import { busySpans } from "../src/home-calls.ts";
@@ -118,6 +119,48 @@ const shown = ({ body: text, reasons, actions }: Card) => ({
   reason: reasons[0],
   copies: actions.includes("copyDraft"),
 });
+
+/** What the company knows of a customer, from a document everyone may read. */
+const knownCustomer = async (
+  name: string,
+  email: string,
+  facts: readonly (readonly [string, string])[]
+) => {
+  const { source, version } = await addSource(env, {
+    source: newSource(),
+    readers: { kind: "everyone" },
+    text: facts.map(([, statement]) => statement).join(" "),
+    change: crypto.randomUUID(),
+  });
+  await sharedStore().addMemories({
+    reader: { person: null, groups: ["company"] },
+    change: crypto.randomUUID(),
+    access: { kind: "audience", group: "company" },
+    entities: [
+      {
+        key: "customer",
+        kind: "customer",
+        names: [name],
+        identifiers: [{ type: "email", value: email }],
+      },
+    ],
+    memories: facts.map(([attribute, statement]) => ({
+      about: "customer",
+      type: "fact",
+      attribute,
+      value: statement,
+      statement,
+      speaker: { kind: "system" },
+      basis: {
+        kind: "source",
+        source: sourceKeyOf(source),
+        version,
+        quote: statement,
+      },
+    })),
+  });
+  return source;
+};
 
 describe("Teammates", () => {
   it("deduplicates creation, protects the book and keeps opt-out independent of existing work", async () => {
@@ -2009,6 +2052,97 @@ describe("Desk review", () => {
         { name: "Hiddenite Ltd", excerpt: kept },
         { name: "prices.csv", excerpt: "Hiddenite,EUR,80" },
       ])
+    );
+  });
+
+  it("knows whom it answers and what day it is, and finds what the company knows of them, however long their mail", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const address = "buyer@painite.example";
+    const theirs = [
+      ["payment_term", "Painite Trading pays within sixty days."],
+      ["form_of_address", "Painite Trading is written to formally."],
+      ["account_manager", "Mila looks after Painite Trading."],
+    ] as const;
+    const sources = [
+      await knownCustomer("Painite Trading", address, theirs),
+      await knownCustomer("Benitoite Works", "desk@benitoite.example", [
+        ["payment_term", "Benitoite Works pays within ten days."],
+      ]),
+    ];
+    const provider = await fakeProvider(
+      answerFor("One."),
+      answerFor("Two."),
+      answerFor("Three.")
+    );
+    const asked = {
+      to: address,
+      subject: "Invoice",
+      task: "When do I have to pay this one?",
+    };
+    const days = [dayInWords(new Date(), "UTC")];
+    const { task: message, ...mail } = asked;
+    await api.rehearse({ setup, sample: { ...mail, message } });
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    for (const task of [message, `${message} ${"Thanks. ".repeat(400)}`]) {
+      // oxlint-disable-next-line no-await-in-loop -- the provider answers in order
+      const { draftId } = await api.assign({
+        ...key,
+        ...work,
+        ...asked,
+        task,
+        key: crypto.randomUUID(),
+      });
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await reviewed(api, { ...key, draftId: draftId ?? "" });
+    }
+    days.push(dayInWords(new Date(), "UTC"));
+    // Other tests' requests would find them.
+    for (const source of sources) {
+      // oxlint-disable-next-line no-await-in-loop -- two
+      await eraseSource(env, {
+        source,
+        readers: { kind: "everyone" },
+        reason: "deleted",
+      });
+    }
+    const inputs = provider.requests.map(({ body }) => {
+      const { messages } = z
+        .object({
+          messages: z.tuple([
+            z.object({ content: z.tuple([z.object({ text: z.string() })]) }),
+          ]),
+        })
+        .parse(body);
+      return z
+        .object({
+          context: z.object({ today: z.string() }),
+          data: z.object({
+            to: z.string(),
+            evidence: z.array(z.object({ text: z.string() })),
+          }),
+        })
+        .parse(JSON.parse(messages[0].content[0].text));
+    });
+
+    expect(
+      inputs.map(({ context, data }) => ({
+        to: data.to,
+        today: days.includes(context.today),
+        known: theirs.every(([, fact]) =>
+          data.evidence.some(({ text }) => text === fact)
+        ),
+      }))
+    ).toStrictEqual(
+      Array.from({ length: 3 }, () => ({
+        to: address,
+        today: true,
+        known: true,
+      }))
     );
   });
 
