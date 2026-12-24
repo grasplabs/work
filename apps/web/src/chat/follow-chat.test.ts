@@ -262,11 +262,11 @@ const delivered = async (): Promise<void> => {
 };
 
 /**
- * Following a chat whose first six watches fail with `failure`, the page's
+ * Following a chat whose first `failing` watches fail with `failure`, the page's
  * callback let go of each time, as Cap'n Web does: how many it took, what
  * the page heard, and how many it still held once stopped.
  */
-const triedThrough = async (failure: () => Error) => {
+const triedThrough = async (failure: () => Error, failing = 6) => {
   const heard: ("failed" | "followed")[] = [];
   let held = 0;
   let tries = 0;
@@ -275,7 +275,7 @@ const triedThrough = async (failure: () => Error) => {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     watchedOver(Promise.resolve(true), async (onUpdate) => {
       tries += 1;
-      if (tries <= 6) {
+      if (tries <= failing) {
         onUpdate[Symbol.dispose]();
         throw failure();
       }
@@ -410,6 +410,11 @@ describe("following a chat across a dropped connection", () => {
       failing: await triedThrough(() =>
         internalErrors.create("internal.unexpected")
       ),
+      // Both within its first four tries: the callbacks let go of then don't end the follow that took.
+      twice: await triedThrough(
+        () => internalErrors.create("internal.unexpected"),
+        2
+      ),
       refused: await triedThrough(() =>
         agentErrors.create("agent.chat_not_found")
       ),
@@ -420,6 +425,7 @@ describe("following a chat across a dropped connection", () => {
         heard: ["failed", "failed", "failed", "followed"],
         held: 0,
       },
+      twice: { tries: 3, heard: ["followed"], held: 0 },
       refused: { tries: 1, heard: ["failed"], held: 0 },
     });
   });

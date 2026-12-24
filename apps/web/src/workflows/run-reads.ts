@@ -175,7 +175,7 @@ export const followRunReads = <T>(
       unfollow();
     },
     retry: () => {
-      // A follow that failed for good is followed anew with the read.
+      // A follow that couldn't start is followed anew with the read.
       unfollow();
       readNow();
     },
