@@ -45,6 +45,10 @@ const empty: ChatList = {
   searchComplete: true,
 };
 
+/** The names of the chats past its pages. */
+const pastTitles = ({ past }: ChatList) =>
+  [...past.values()].map(({ title }) => title);
+
 const ids = (list: ChatList) => list.chats.map(({ id }) => id);
 
 /** The person's chat `id-<n>`, active n minutes before noon, so it stands nth. */
@@ -78,6 +82,33 @@ const changes = (
 });
 
 describe("the person's list as the tab puts it together", () => {
+  it("keeps what core says of a chat past its pages apart, until its page is read or it leaves", () => {
+    const all = many(chatListPage + 2);
+    const [older, oldest] = all.slice(chatListPage);
+    if (older === undefined || oldest === undefined) {
+      throw new Error("No chats past the first page");
+    }
+    const first = applyListUpdate(empty, firstOf(all));
+    const pushed = applyListUpdate(
+      first,
+      changes([{ ...older, title: "Renamed" }, oldest])
+    );
+    const left = applyListUpdate(pushed, changes([], [oldest.id]));
+    const paged = applyPage(left, [older], []);
+
+    expect({
+      pushed: pastTitles(pushed),
+      held: pushed.chats.length,
+      left: pastTitles(left),
+      paged: pastTitles(paged),
+    }).toStrictEqual({
+      pushed: ["Renamed", oldest.title],
+      held: chatListPage,
+      left: ["Renamed"],
+      paged: [],
+    });
+  });
+
   it("takes the first page, then each change in the list's order, and drops what left it", () => {
     const first = applyListUpdate(empty, {
       kind: "first",

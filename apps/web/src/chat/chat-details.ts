@@ -99,7 +99,11 @@ export const useChatSummary = (
   running: boolean
 ): ChatSummary | undefined => {
   const core = useCore();
-  const listed = useChatList().chats.find(({ id }) => id === chatId)?.title;
+  const { chats, past } = useChatList();
+  const listed =
+    chatId === undefined
+      ? undefined
+      : (past.get(chatId) ?? chats.find(({ id }) => id === chatId))?.title;
   const [read, setRead] = useState<ChatSummary>();
   useEffect(() => {
     // Only while that chat is the one read: a rename answered after the

@@ -52,9 +52,9 @@ export interface ChatList {
    */
   edge?: ChatListPlace;
   /**
-   * The chats after the last of `chats` that the sidebar shows all the
-   * same (pinned), by ID, each read on its own (`usePastChats`) and
-   * changed as core pushes it.
+   * Chats after the last of `chats`, by ID: each core pushed since the
+   * first page, and those the sidebar shows all the same (pinned), read
+   * on their own (`usePastChats`).
    */
   past: ReadonlyMap<string, ChatSummary>;
   /**
@@ -111,7 +111,7 @@ const withChats = (
 
 /**
  * `list`'s chats past its edge, with `chats` in place of what it had of
- * each: without `removed`, and those `held` in the list itself now.
+ * each: without `removed`, and without those `held` in the list itself now.
  */
 const pastWith = (
   list: ChatList,
@@ -119,14 +119,9 @@ const pastWith = (
   chats: readonly ChatSummary[] = [],
   removed: readonly string[] = []
 ): ChatList["past"] => {
-  if (list.past.size === 0) {
-    return list.past;
-  }
   const past = new Map(list.past);
   for (const chat of chats) {
-    if (past.has(chat.id)) {
-      past.set(chat.id, chat);
-    }
+    past.set(chat.id, chat);
   }
   for (const id of [...held.map((chat) => chat.id), ...removed]) {
     past.delete(id);
@@ -366,8 +361,9 @@ const readMore = (followed: Watch): void => {
 
 /**
  * Reads chat `id`, which the list holds no page of, into its `past`; one
- * core has no more, or that was archived, has left the list (`gone`). One
- * that couldn't be read is read again as the list next changes.
+ * core has no more, or that was archived, has left the list (`gone`). What
+ * core pushed of it meanwhile is newer, and stays. One that couldn't be
+ * read is read again as the list next changes.
  */
 const readPast = async (followed: Watch, id: string): Promise<void> => {
   const { started, reading } = followed;
@@ -394,7 +390,11 @@ const readPast = async (followed: Watch, id: string): Promise<void> => {
   const { list } = followed;
   if (chat === null || chat.archived) {
     changed(followed, { ...list, gone: new Set([...list.gone, id]) });
-  } else if (!list.chats.some((each) => each.id === id)) {
+  } else if (
+    !list.past.has(id) &&
+    !list.gone.has(id) &&
+    !list.chats.some((each) => each.id === id)
+  ) {
     changed(followed, { ...list, past: new Map(list.past).set(id, chat) });
   }
 };
