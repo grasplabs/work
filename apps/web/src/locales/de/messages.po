@@ -883,6 +883,10 @@ msgstr "{day} um {time}"
 msgid "{day} of {days}"
 msgstr "{day} von {days}"
 
+#: src/home/home-mail-words.ts
+msgid "{days, plural, one {# day} other {# days}}"
+msgstr "{days, plural, one {# Tag} other {# Tage}}"
+
 #: src/settings/audit-archive.tsx
 msgctxt "how long something is kept"
 msgid "{days, plural, one {# day} other {# days}}"
@@ -891,6 +895,10 @@ msgstr "{days, plural, one {# Tag} other {# Tage}}"
 #: src/workflows/trigger-arrivals.tsx
 msgid "{days, plural, one {Nothing recorded in the last day. Emails returned to their sender aren't shown.} other {Nothing recorded in the last # days. Emails returned to their sender aren't shown.}}"
 msgstr "{days, plural, one {Am letzten Tag wurde nichts erfasst. An den Absender zurückgesendete E-Mails werden nicht angezeigt.} other {In den letzten # Tagen wurde nichts erfasst. An den Absender zurückgesendete E-Mails werden nicht angezeigt.}}"
+
+#: src/home/home-mail-words.ts
+msgid "{days, plural, one {Waiting for # day} other {Waiting for # days}}"
+msgstr "{days, plural, one {Wartet seit # Tag} other {Wartet seit # Tagen}}"
 
 #: src/brain/opportunities-page.tsx
 msgid "{decisions, plural, one {This work was marked as solved on {date}. It stays off Home until that decision is undone.} other {This work was marked as solved # times, most recently on {date}. It stays off Home until all those decisions are undone.}}"
@@ -2742,6 +2750,10 @@ msgstr "Eine neue Datei wird in einem geteilten Laufwerk erstellt"
 #: src/apps/field-editor.tsx
 msgid "A new record starts as"
 msgstr "Ein neuer Datensatz beginnt mit"
+
+#: src/chat/soul-card.tsx
+msgid "A new Soul: {name}"
+msgstr "Ein neuer Soul: {name}"
 
 #: src/onboarding/people-add.tsx
 msgid "A new team"
@@ -13600,6 +13612,7 @@ msgstr "Stunden noch nicht bekannt"
 msgid "How {about} is compared"
 msgstr "Wie {about} verglichen wird"
 
+#: src/chat/soul-card.tsx
 #: src/teammates/details.tsx
 msgid "How {name} works"
 msgstr "So arbeitet {name}"
@@ -16042,6 +16055,10 @@ msgstr "Hauptmenü"
 msgid "Main model"
 msgstr "Hauptmodell"
 
+#: src/chat/soul-card.tsx
+msgid "Make {name}"
+msgstr "{name} erstellen"
+
 #: src/routes/_shell.settings.members.tsx
 msgid "Make {name} an admin?"
 msgstr "{name} zum Admin machen?"
@@ -16619,6 +16636,10 @@ msgstr "Weitere Optionen"
 #: src/brain/work-knowledge.tsx
 msgid "More people are asked about it in the next interviews."
 msgstr "In den nächsten Interviews werden mehr Menschen danach gefragt."
+
+#: src/settings/ai-spend.tsx
+msgid "More Souls spent less."
+msgstr "Weitere Souls haben weniger ausgegeben."
 
 #: src/inbox/conflict-detail.tsx
 msgid "More sources say something else. Memories shows them all."
@@ -19229,6 +19250,7 @@ msgstr "{app} öffnen"
 
 #: src/chat/connector-proposal-card.tsx
 #: src/chat/picture-view.tsx
+#: src/chat/soul-card.tsx
 #: src/connections/connector-form.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-draft-body.tsx
@@ -19553,6 +19575,10 @@ msgstr "oder"
 msgctxt "between two rules"
 msgid "or"
 msgstr "oder"
+
+#: src/chat/soul-card.tsx
+msgid "Or say in the chat what should be different."
+msgstr "Oder sagen Sie im Chat, was anders sein soll."
 
 #: src/onboarding/company-step.tsx
 msgid "Or use a staff list"
@@ -22057,6 +22083,10 @@ msgstr "Eine Paketanfrage ersetzt"
 #: src/activity/audit-words.ts
 msgid "Replaced an AI provider's key"
 msgstr "Den Schlüssel eines KI-Anbieters ersetzt"
+
+#: src/settings/ai-spend.tsx
+msgid "Replies {replies}, chats and routines {chats}"
+msgstr "Antworten {replies}, Chats und Routinen {chats}"
 
 #: src/chat/talk-bubble.tsx
 #: src/home/home-mail-compose.tsx
@@ -25010,6 +25040,10 @@ msgstr "Jemand hat es inzwischen geändert. Sehen Sie sich den Verlauf noch einm
 #: src/error-words.ts
 msgid "Someone changed this data at the same time. Try again."
 msgstr "Jemand hat diese Daten gleichzeitig geändert. Versuchen Sie es erneut."
+
+#: src/chat/soul-card.tsx
+msgid "Someone checks each mail to people outside the company."
+msgstr "Jede E-Mail an Personen außerhalb des Unternehmens wird von jemandem geprüft."
 
 #: src/error-words.ts
 msgid "Someone connected an account while this connector was being removed, so it's still here. Try removing it again."

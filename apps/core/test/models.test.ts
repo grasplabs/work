@@ -268,6 +268,53 @@ describe("model gateway", { timeout: 30_000 }, () => {
     });
   });
 
+  it("has a call that asks one thing once keep nothing of its question in the provider's cache, only its instructions", async () => {
+    const once = { system: "Greet people.", input: "Say hello." };
+    const talk = {
+      system: "Greet people.",
+      messages: [
+        { role: "user" as const, content: "I'm Ada." },
+        { role: "assistant" as const, content: "Hi!" },
+        { role: "user" as const, content: "Say hello." },
+      ],
+    };
+    const bodies: unknown[] = [];
+    for (const model of [opus, sol]) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another
+      const { provider, providerEnv } = await withProvider(
+        [answer("Hello."), answer("Hello.")],
+        { models: [model] }
+      );
+      for (const asked of [once, talk]) {
+        // oxlint-disable-next-line no-await-in-loop -- one after another
+        await models(providerEnv).call({
+          ...asked,
+          model,
+          purpose: "workflow.step",
+          trigger: newPerson(),
+          work: work(),
+        });
+      }
+      bodies.push(...provider.requests.map(({ body }) => body));
+    }
+    const marked = { cache_control: { type: "ephemeral" } };
+    const [claudeOnce, claudeTalk, gptOnce, gptTalk] = bodies;
+    expect(claudeOnce).toMatchObject({ system: [marked] });
+    expect(claudeOnce).toHaveProperty("messages", [
+      { role: "user", content: [{ type: "text", text: "Say hello." }] },
+    ]);
+    // The next turn of a conversation reads what this one kept.
+    expect(claudeTalk).toMatchObject({
+      system: [marked],
+      messages: [{}, {}, { content: [marked] }],
+    });
+    // Without it, OpenAI keeps all up to the end of the question by itself.
+    expect(gptOnce).toHaveProperty("prompt_cache_options", {
+      mode: "explicit",
+    });
+    expect(gptTalk).not.toHaveProperty("prompt_cache_options");
+  });
+
   it("sends Mistral only the fields its chat completions take, or it refuses the request", async () => {
     // A model with a maximum of its own, so the request carries a cap.
     const body = await sentAt(mistralLarge, "high");

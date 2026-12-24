@@ -31,6 +31,14 @@ export const mailTime = (iso: string, now: Date): string => {
     : formatDayMonth(at);
 };
 
+/** For how many days a mail waits for the person's answer, in the place of when it came. */
+export const waitedWords = (days: number): string =>
+  plural(days, { one: "Waiting for # day", other: "Waiting for # days" });
+
+/** The same wait where a narrow row has no room for the full sentence. */
+export const waitedShortWords = (days: number): string =>
+  plural(days, { one: "# day", other: "# days" });
+
 /** Who a mail is from, or to when the person sent it themself: "To Sophie". */
 export const whoOf = ({
   from: name,

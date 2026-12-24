@@ -153,6 +153,23 @@ const profile = soulDefinitionSchema
 const setup = profile.extend(
   soulDefinitionSchema.pick({ starter: true, playbook: true }).shape
 );
+/**
+ * A Soul the agent of a chat proposes (core's agent-propose-soul.ts): all
+ * of a new one but its look, which the page gives it and the yes brings
+ * (`soulYesSchema`), and what it may send outside the company, which is
+ * never the agent's to say: a person checks it all, as of any new one.
+ */
+export const soulProposalSchema = setup.omit({
+  hue: true,
+  shape: true,
+  outsideMail: true,
+});
+export type SoulProposal = z.infer<typeof soulProposalSchema>;
+/** That yes (`ChatsApi.makeSoul`): the message whose card shows it, and its look. */
+export const soulYesSchema = setup
+  .pick({ hue: true, shape: true })
+  .extend({ messageId: z.int().positive() });
+export type SoulYes = z.infer<typeof soulYesSchema>;
 const sample = z.strictObject({ to: email, subject, message: task });
 const generation = z.int().positive();
 const key = z.strictObject({ teammateId: teammateIdSchema, generation });
@@ -280,6 +297,8 @@ export type Public = Omit<Setup, "playbook" | "outsideMail"> &
      */
     shared: { id: BlueprintId; description: string } | null;
   };
+/** The Soul a yes made of a proposal, as it looks now it is made. */
+export type SoulMade = Pick<Public, "teammateId" | "hue" | "shape">;
 export type Profile = Public &
   Key & {
     rights: (keyof typeof teammateInputs)[];

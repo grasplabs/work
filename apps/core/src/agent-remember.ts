@@ -16,7 +16,7 @@ import {
 import { z } from "zod";
 
 import { rememberName } from "./agent-messages.ts";
-import { chatAuthority, chatContext } from "./agent-scope.ts";
+import { chatAuthority, chatWork } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import {
   memoryChoices,
@@ -221,7 +221,7 @@ export const statedByThem = async (
   /** The turn it is proposed in, whose key pays (`models(env).smallInTurn`). */
   turn: AdmittedSession | null = null
 ): Promise<boolean> => {
-  const authority = chatAuthority(scope);
+  const work = chatWork(scope);
   const { output } = await models(env).smallInTurn(turn, {
     effort: "low",
     system: checkInstructions,
@@ -245,8 +245,8 @@ export const statedByThem = async (
     }),
     schema: checkSchema,
     purpose: "brain.memory.check",
-    trigger: delegateActorOf(authority, scope.via),
-    work: { authority, context: chatContext(scope) },
+    trigger: delegateActorOf(work.authority, scope.via),
+    work,
   });
   return output?.theirs;
 };

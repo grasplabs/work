@@ -883,6 +883,10 @@ msgstr "{day} a las {time}"
 msgid "{day} of {days}"
 msgstr "{day} de {days}"
 
+#: src/home/home-mail-words.ts
+msgid "{days, plural, one {# day} other {# days}}"
+msgstr "{days, plural, one {# día} other {# días}}"
+
 #: src/settings/audit-archive.tsx
 msgctxt "how long something is kept"
 msgid "{days, plural, one {# day} other {# days}}"
@@ -891,6 +895,10 @@ msgstr "{days, plural, one {# día} other {# días}}"
 #: src/workflows/trigger-arrivals.tsx
 msgid "{days, plural, one {Nothing recorded in the last day. Emails returned to their sender aren't shown.} other {Nothing recorded in the last # days. Emails returned to their sender aren't shown.}}"
 msgstr "{days, plural, one {No se ha registrado nada en el último día. Los correos devueltos al remitente no se muestran.} other {No se ha registrado nada en los últimos # días. Los correos devueltos al remitente no se muestran.}}"
+
+#: src/home/home-mail-words.ts
+msgid "{days, plural, one {Waiting for # day} other {Waiting for # days}}"
+msgstr "{days, plural, one {Espera desde hace # día} other {Espera desde hace # días}}"
 
 #: src/brain/opportunities-page.tsx
 msgid "{decisions, plural, one {This work was marked as solved on {date}. It stays off Home until that decision is undone.} other {This work was marked as solved # times, most recently on {date}. It stays off Home until all those decisions are undone.}}"
@@ -2742,6 +2750,10 @@ msgstr "Se crea un archivo nuevo en una unidad compartida"
 #: src/apps/field-editor.tsx
 msgid "A new record starts as"
 msgstr "Un registro nuevo empieza como"
+
+#: src/chat/soul-card.tsx
+msgid "A new Soul: {name}"
+msgstr "Un nuevo Soul: {name}"
 
 #: src/onboarding/people-add.tsx
 msgid "A new team"
@@ -13600,6 +13612,7 @@ msgstr "Horas aún desconocidas"
 msgid "How {about} is compared"
 msgstr "Cómo se compara {about}"
 
+#: src/chat/soul-card.tsx
 #: src/teammates/details.tsx
 msgid "How {name} works"
 msgstr "Cómo trabaja {name}"
@@ -16042,6 +16055,10 @@ msgstr "Principal"
 msgid "Main model"
 msgstr "Modelo principal"
 
+#: src/chat/soul-card.tsx
+msgid "Make {name}"
+msgstr "Crear a {name}"
+
 #: src/routes/_shell.settings.members.tsx
 msgid "Make {name} an admin?"
 msgstr "¿Hacer administrador a {name}?"
@@ -16619,6 +16636,10 @@ msgstr "Más opciones"
 #: src/brain/work-knowledge.tsx
 msgid "More people are asked about it in the next interviews."
 msgstr "En las próximas entrevistas se preguntará a más personas."
+
+#: src/settings/ai-spend.tsx
+msgid "More Souls spent less."
+msgstr "Más Souls gastaron menos."
 
 #: src/inbox/conflict-detail.tsx
 msgid "More sources say something else. Memories shows them all."
@@ -19229,6 +19250,7 @@ msgstr "Abrir {app}"
 
 #: src/chat/connector-proposal-card.tsx
 #: src/chat/picture-view.tsx
+#: src/chat/soul-card.tsx
 #: src/connections/connector-form.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-draft-body.tsx
@@ -19553,6 +19575,10 @@ msgstr "o"
 msgctxt "between two rules"
 msgid "or"
 msgstr "o"
+
+#: src/chat/soul-card.tsx
+msgid "Or say in the chat what should be different."
+msgstr "O di en el chat qué debería ser distinto."
 
 #: src/onboarding/company-step.tsx
 msgid "Or use a staff list"
@@ -22057,6 +22083,10 @@ msgstr "Reemplazó una solicitud de paquetes"
 #: src/activity/audit-words.ts
 msgid "Replaced an AI provider's key"
 msgstr "Sustituyó la clave de un proveedor de IA"
+
+#: src/settings/ai-spend.tsx
+msgid "Replies {replies}, chats and routines {chats}"
+msgstr "Respuestas {replies}, chats y rutinas {chats}"
 
 #: src/chat/talk-bubble.tsx
 #: src/home/home-mail-compose.tsx
@@ -25010,6 +25040,10 @@ msgstr "Alguien lo cambió mientras tanto. Vuelve a mirar su historial y luego i
 #: src/error-words.ts
 msgid "Someone changed this data at the same time. Try again."
 msgstr "Alguien cambió estos datos al mismo tiempo. Vuelve a intentarlo."
+
+#: src/chat/soul-card.tsx
+msgid "Someone checks each mail to people outside the company."
+msgstr "Alguien revisa cada correo a personas de fuera de la empresa."
 
 #: src/error-words.ts
 msgid "Someone connected an account while this connector was being removed, so it's still here. Try removing it again."

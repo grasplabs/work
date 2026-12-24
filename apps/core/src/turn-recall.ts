@@ -6,8 +6,7 @@ import { modelErrors } from "@grasp-os/shared/models";
 
 import {
   auditToolCall,
-  chatAuthority,
-  chatContext,
+  chatWork,
   endedBy,
   recordToolCall,
 } from "./agent-scope.ts";
@@ -158,7 +157,7 @@ export const recallModel =
   }): RecallModel =>
   async ({ system, input, schema }, signal) => {
     try {
-      const authority = chatAuthority(scope);
+      const work = chatWork(scope);
       const { output, truncated } = await models(env).smallInTurn(session, {
         effort: "low",
         system,
@@ -170,9 +169,9 @@ export const recallModel =
         // Some providers count reasoning against the same output budget.
         maxTokens: 2048,
         purpose: analysisPurpose,
-        trigger: delegateActorOf(authority, scope.via),
+        trigger: delegateActorOf(work.authority, scope.via),
         provenance: [...provenance],
-        work: { authority, context: chatContext(scope) },
+        work,
         signal,
       });
       return truncated ? undefined : output;

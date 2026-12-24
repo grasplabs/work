@@ -5410,10 +5410,10 @@ export const modelUsage = sqliteTable(
     /** What asked: its trigger's type (`person`, `agent`, `workflow`, `system`). */
     triggerType: text("trigger_type").notNull(),
     /**
-     * The agent or teammate that asked, distinguished by trigger type.
-     * Null for every other trigger, and for
-     * rows written before agents were told apart, which were all the
-     * organization's one agent's.
+     * The agent or teammate that asked, distinguished by trigger type; for
+     * a chat with a Soul, the Soul, asked through the assistant. Null for
+     * every other trigger, and for rows written before agents were told
+     * apart, which were all the organization's one agent's.
      */
     agentId: text("agent_id"),
     /** The workflow it was made for: an App's, in its App, or an independent one (no App). */

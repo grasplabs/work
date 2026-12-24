@@ -131,12 +131,14 @@ describe("the docs the chat's agent builds from", () => {
       tools: ["searchDocs", "readDocs"].every((name) =>
         one.tools.includes(name)
       ),
-      // The instructions, cached on their own; the chat's APIs (pi's code
-      // mode section: the tools its scripts call), memory and skills after
-      // them, cached for the chat.
+      // The instructions and the chat's APIs (pi's code mode section: the
+      // tools its scripts call), cached on their own; memory, skills and
+      // whose chat it is after them, cached for the chat.
       cached: one.cached,
-      sharedEnds: shared?.text.endsWith("</code>"),
-      ownHasApis: own?.text.includes("Tools scripts can call"),
+      sharedEnds: shared?.text.endsWith("</codemode>"),
+      sharedHasApis: shared?.text.includes("Tools scripts can call"),
+      ownHasPerson: own?.text.includes("<person>"),
+      sharedHasPerson: shared?.text.includes("<person>"),
       samePrefix: two.blocks[0]?.text === shared?.text,
     }).toStrictEqual({
       guides: [
@@ -147,7 +149,9 @@ describe("the docs the chat's agent builds from", () => {
       tools: true,
       cached: [true, true],
       sharedEnds: true,
-      ownHasApis: true,
+      sharedHasApis: true,
+      ownHasPerson: true,
+      sharedHasPerson: false,
       samePrefix: true,
     });
   });
@@ -182,7 +186,7 @@ describe("the docs the chat's agent builds from", () => {
       told: [app, workflow, connector].every(
         ({ blocks }) => blocks[0]?.text === plain.blocks[0]?.text
       ),
-      toldEnds: told?.text.endsWith("</code>"),
+      toldEnds: told?.text.endsWith("</codemode>"),
       guidesAlone:
         guide?.text.startsWith("<guides>") === true &&
         guide.text.endsWith("</guides>"),
