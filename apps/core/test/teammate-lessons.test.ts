@@ -310,12 +310,14 @@ describe("a line a correction teaches", () => {
     const again = await teach("b@example.com");
     const other = await teach("c@example.com");
     const yes = { ...key, draftId: other.draftId, ...second };
+    const before = await asks(api, key, { to: "before@example.com" });
     await api.learn({ ...yes, keep: true });
     const early = await asks(api, key, { to: "early@example.com" });
     const kept = await api.playbook(key);
     await api.learn({ ...yes, keep: false });
     const undone = await api.playbook(key);
-    // Written without the words they put back.
+    // Written from the very words they put back, and written without them.
+    const from = await outcome(copy(api, before));
     const without = await outcome(copy(api, early));
     const waits = await asks(api, key, { to: "d@example.com" });
     const open = await teach("e@example.com");
@@ -325,6 +327,7 @@ describe("a line a correction teaches", () => {
     expect({
       no: no.lesson,
       late,
+      from,
       without,
       again: again.lesson,
       open: open.lesson,
@@ -332,6 +335,7 @@ describe("a line a correction teaches", () => {
     }).toMatchObject({
       no: first,
       late: "teammate.conflict",
+      from: "ok",
       without: "teammate.conflict",
       again: undefined,
       open: third,

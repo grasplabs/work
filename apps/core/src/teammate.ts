@@ -500,15 +500,16 @@ export class Teammate extends CoreObject {
   /**
    * Whether what was written from `version` of the playbook still stands:
    * only one its owner typed since takes that away, or old words they put
-   * back, never a learned line.
+   * back, never a learned line, nor a change they took back again.
    */
   #stands(version: number | undefined): boolean {
-    const { typed } = this.#sql
-      .exec<{ typed: number }>(
-        "select max(version) typed from playbook_versions where learned=0"
+    const [written] = this.#sql
+      .exec<{ stands: number }>(
+        "select version>=(select max(version) from playbook_versions where learned=0) or body=(select body from playbook_versions order by version desc limit 1) stands from playbook_versions where version=?",
+        version ?? null
       )
-      .one();
-    return version !== undefined && version >= typed;
+      .toArray();
+    return written?.stands === 1;
   }
   /** What the teammate asks its owner now, one line at a time. */
   #asks(): (Lesson & Pick<Taught, "from"> & { draftId: string }) | undefined {

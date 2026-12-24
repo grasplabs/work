@@ -19,6 +19,10 @@ const styles = stylex.create({
   root: { gap: space["2"], padding: space["4"] },
   rule: { margin: 0, overflowWrap: "anywhere" },
   said: { flexWrap: "wrap" },
+  // Always there, so what came of the answer is said; before that it takes no gap.
+  answer: {
+    marginInlineEnd: { default: null, ":empty": `calc(-1 * ${space["2"]})` },
+  },
 });
 
 /** A line of the playbook that a correction taught, asked about under the work it was made to. */
@@ -84,7 +88,7 @@ export const useLesson = (
         </p>
       )}
       <div {...stylex.props(look.row, styles.said)}>
-        <output {...stylex.props(look.small, look.muted)}>
+        <output {...stylex.props(look.small, look.muted, styles.answer)}>
           {answered?.keep === true ? (
             <Trans>{name} does this from now on.</Trans>
           ) : null}
