@@ -92,7 +92,9 @@ const toldOf = (error: unknown): unknown => {
   if (code === "teammate.conflict") {
     return teammateErrors.create("teammate.unavailable");
   }
-  return code === "teammate.forbidden" || code === "teammate.invalid"
+  return code === "teammate.forbidden" ||
+    code === "teammate.invalid" ||
+    code === "teammate.address_refused"
     ? workflowResourceErrors.create("workflow.call_invalid", {
         issues: ["arguments.to: A Soul can't write to this address."],
       })

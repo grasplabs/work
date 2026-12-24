@@ -357,11 +357,26 @@ describe("Approving a teammate's reply to be sent", () => {
     await env.DB.prepare("update users set email=? where id=?")
       .bind(elsewhere, backup.userId)
       .run();
-    await expect(answered(elsewhere)).resolves.toBe("teammate.invalid");
+    await expect(answered(elsewhere)).resolves.toBe("teammate.address_refused");
     await env.DB.prepare("update users set email_verified=1 where id=?")
       .bind(backup.userId)
       .run();
     await expect(answered(elsewhere)).resolves.toBe("ok");
+  });
+
+  it("says that it is the address, when a colleague has left", async () => {
+    const { api, backup } = await fixture();
+    const admin = await signedInApi(idp, "admin");
+    const { email } = await backup.api.whoami();
+    await admin.api.members.remove(backup.userId);
+    await expect(
+      outcome(
+        api.rehearse({
+          setup,
+          sample: { to: email, subject: work.subject, message: work.task },
+        })
+      )
+    ).resolves.toBe("teammate.address_refused");
   });
 
   it("says that sending is off where there is a mailbox that may not send", async () => {

@@ -1,4 +1,6 @@
 import { fromBase64Url, toBase64Url } from "@grasp-os/shared/encoding";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import {
@@ -8,7 +10,7 @@ import {
 } from "./erased-people.ts";
 import { companyAddresses } from "./home-calls.ts";
 import { mailInbox, mailDomain } from "./mail.ts";
-import { refuse, rightsOf } from "./teammate-access.ts";
+import { eligible, refuse } from "./teammate-access.ts";
 
 export const targetOf = async (
   env: Env,
@@ -22,7 +24,7 @@ export const targetOf = async (
     domain === mailDomain(env) ||
     (await isErasedEmail(env, address))
   ) {
-    return refuse("invalid");
+    return refuse("address_refused");
   }
   const { results } = await env.DB.prepare(
     "select id,email_verified from users where lower(email)=? limit 2"
@@ -30,16 +32,22 @@ export const targetOf = async (
     .bind(address)
     .all<{ id: string; email_verified: number }>();
   if (results.length > 1) {
-    return refuse("invalid");
+    return refuse("address_refused");
   }
   const [user] = results;
   if (user) {
     // An account from outside is a colleague's only once its address is
     // proven. At the company's own domains mail stays in the company.
     if (!user.email_verified && !companyAddresses(env, [])(address)) {
-      return refuse("invalid");
+      return refuse("address_refused");
     }
-    await rightsOf(env, user.id);
+    const may = await drizzle(env.DB).get<{ may: number }>(
+      sql`select ${eligible(user.id)} as may`
+    );
+    // Somebody who left, or was suspended.
+    if (!may?.may) {
+      return refuse("address_refused");
+    }
   } else if (policy === "off") {
     return refuse("outside_off");
   }
