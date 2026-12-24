@@ -185,7 +185,6 @@ export const cardOf = (
   unreadableFiles: [],
   missing: null,
   noReplyReason: null,
-  reviewReason: "missing",
   reasons: [],
   failureCode: null,
   sources: [],

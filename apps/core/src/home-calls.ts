@@ -93,6 +93,8 @@ interface HomeTool {
 /** What a person's own connections offer Home now: only those they left on. */
 export interface HomeReach {
   authority: Authority;
+  /** Their own connections as connect holds them, those off for Home too. */
+  owners: readonly ConnectionOwner[];
   /** The connections that are on for Home. */
   connections: ReadonlySet<string>;
   /**
@@ -252,6 +254,7 @@ export const homeReachOf = async (
   );
   return {
     authority,
+    owners: theirs,
     connections: new Set(owners.map(({ id }) => id)),
     own: new Set([
       ...[...ownAddressesOf(person.userId, theirs).values()].flatMap((each) => [

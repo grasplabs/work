@@ -71,12 +71,19 @@ import type { DecisionsRpc } from "./decisions/rpc.ts";
 import { workspace } from "./durable-objects.ts";
 import type { HeldStartsRpc } from "./held-starts-rpc.ts";
 import { refreshHomeFirst } from "./home-auto-refresh.ts";
-import { expired, keepHomeLanguage } from "./home-brief.ts";
+import { expired } from "./home-brief.ts";
 import { suiteOf } from "./home-calls.ts";
-import { shownEntry, shownPrepared } from "./home-choices.ts";
+import {
+  homeChoicesOf,
+  ownAmong,
+  shownEntry,
+  shownPrepared,
+  suiteProductOf,
+} from "./home-choices.ts";
 import { withDueFollowUps } from "./home-follow-ups.ts";
 import { withStandingDrafts } from "./home-knowledge.ts";
 import { withMeetingMail, withMeetingPrep } from "./home-meeting-prep.ts";
+import { keepHomeLanguage } from "./home-refresh.ts";
 import { clearReplyFiles } from "./home-send.ts";
 import { modelSettings } from "./models.ts";
 import { waitingNotifications, withinRole } from "./notifications.ts";
@@ -89,7 +96,6 @@ import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import type { SkillsRpc } from "./skills-rpc.ts";
 import { classesOn } from "./tool-classes.ts";
-import { ownedBy } from "./ungranted-reads.ts";
 import type { UnknownOutcomesRpc } from "./unknown-outcomes.ts";
 
 // What waits on a person, in one feed (@grasp-os/shared/waiting). It
@@ -842,29 +848,14 @@ const parts: Parts = {
       ]
     );
 
-    // Personal active connections of unhidden entries only (`ownedBy` +
-    // `offeredAmong`, the same rule Home preferences and the brief use):
-    // shared connections, another person's connections, disconnected ones,
-    // admin-hidden entries and connections needing re-auth (`signInAgain`)
-    // are excluded.
-    const offered = await offeredAmong(env, listed);
-    const offeredIds = new Set(
-      offered
-        .filter((connection) => ownedBy(connection, person.userId))
-        .map(({ id }) => id)
+    // Their own active connections of unhidden entries alone, as in all of
+    // Home: not one to sign in to again (`signInAgain`).
+    const ownActive = ownAmong(await offeredAmong(env, listed), person.userId);
+    const { enabledConnectionIds: enabledIds } = homeChoicesOf(
+      keptPrefs,
+      ownActive
     );
-    const ownActive = new Map<string, ListedConnection>(
-      listed
-        .filter((connection) => offeredIds.has(connection.id))
-        .map((connection) => [connection.id, connection])
-    );
-    const enabledIds =
-      keptPrefs.version === 0
-        ? [...ownActive.keys()]
-        : keptPrefs.preferences.enabledConnectionIds.filter((id) =>
-            ownActive.has(id)
-          );
-    const enabledSet = new Set(enabledIds);
+    const enabledSet = new Set<string>(enabledIds);
     const now = Date.now();
     const entries = await withStandingDrafts(
       env,
@@ -897,7 +888,7 @@ const parts: Parts = {
         state,
         sending: sendingOf(
           entry,
-          ownActive.get(entry.cites[0]?.connectionId ?? ""),
+          entry.cites[0] && ownActive.get(entry.cites[0].connectionId),
           classes.includes("reach-others")
         ),
       })
@@ -973,7 +964,6 @@ const parts: Parts = {
       brief: {
         making: keptBrief.making,
         canMake: settings.models.length > 0,
-        madeAt: keptBrief.brief?.madeAt ?? null,
         muteRuleCount: keptPrefs.preferences.muteRules.length,
         syncIssues,
       },
@@ -1085,45 +1075,6 @@ const connectionOf = (item: WaitingItem): string | undefined => {
   }
 };
 
-/** Product-specific source mark for a brief item on a native suite, else its catalog source. */
-const briefSourceOf = (
-  item: BriefItem,
-  connection: ListedConnection,
-  fallback: HomeItemSource
-): HomeItemSource => {
-  if (connection.source === "native" && connection.provider === "google") {
-    return item.entry.kind === "meeting"
-      ? {
-          id: "google-calendar",
-          name: "Google Calendar",
-          logo: null,
-          account: connection.accountName,
-        }
-      : {
-          id: "gmail",
-          name: "Gmail",
-          logo: null,
-          account: connection.accountName,
-        };
-  }
-  if (connection.source === "native" && connection.provider === "microsoft") {
-    return item.entry.kind === "meeting"
-      ? {
-          id: "microsoft",
-          name: "Outlook Calendar",
-          logo: null,
-          account: connection.accountName,
-        }
-      : {
-          id: "outlook",
-          name: "Outlook",
-          logo: null,
-          account: connection.accountName,
-        };
-  }
-  return fallback;
-};
-
 /**
  * `items`, each connector's with the connection it is about as the person
  * may see it (`source`), read only when one is among them. Where the
@@ -1171,10 +1122,10 @@ const withSources = async (
         return item;
       }
       if (item.kind === "brief") {
-        const connection = byId.get(connectionId);
-        return connection === undefined
+        const suite = suiteProductOf(item.entry, byId.get(connectionId) ?? {});
+        return suite === null
           ? { ...item, source: base }
-          : { ...item, source: briefSourceOf(item, connection, base) };
+          : { ...item, source: { ...base, ...suite, logo: null } };
       }
       return { ...item, source: base };
     });

@@ -5,8 +5,15 @@ import type {
 } from "@grasp-os/shared/home-preferences";
 import { homeSkillLimits } from "@grasp-os/shared/home-skills";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeAll, describe, expect, it } from "vite-plus/test";
+import {
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from "vite-plus/test";
 import { z } from "zod";
 
 import {
@@ -148,6 +155,11 @@ const dueWith = async (mail: Mail): Promise<Person> => {
   )
     .bind(person.userId, Date.now())
     .run();
+  onTestFinished(async () => {
+    await env.DB.prepare("DELETE FROM home_brief_due WHERE user_id = ?")
+      .bind(person.userId)
+      .run();
+  });
   return person;
 };
 
@@ -2976,6 +2988,53 @@ describe("a mail card on Home", slow, () => {
     });
   });
 
+  it("keeps a mail of theirs that comes back weeks ahead, and nothing else that old, while nothing refreshes Home", async () => {
+    const back = new Date(Date.now() + 60 * aDay * 60_000).toISOString();
+    await homeModel({
+      triage: (asked) => {
+        const mails = z.array(z.object({ id: z.string() })).default([]);
+        const { threads, sentByYou } = z
+          .object({ threads: mails, sentByYou: mails })
+          .parse(partOf(asked, "data"));
+        return {
+          cards: [
+            ...threads.map(({ id }) => triaged(id)),
+            ...sentByYou.map(({ id }) =>
+              triaged(id, { followUpOn: back.slice(0, 10) })
+            ),
+          ],
+        };
+      },
+      draft: () => ({}),
+    });
+    const { person, gmail } = await someoneWith([contract]);
+    await gmail.receive({
+      thread: "t-permit",
+      from: gmail.mailbox,
+      to: "bob@customer.test",
+      subject: "Permit",
+      body: "Will you have the permit by then?",
+      ago: 3 * aDay,
+    });
+    await person.api.home.makeBrief();
+    const keptNow = async () => {
+      const kept = await objectOf(person).homeBriefThreads(person.userId);
+      return kept.flatMap(({ entry }) => entry?.subject ?? []).toSorted();
+    };
+    const before = await keptNow();
+    await runInDurableObject(objectOf(person), (_instance, { storage }) => {
+      storage.sql.exec(
+        "UPDATE home_brief_threads SET updated_at = updated_at - ?",
+        20 * aDay * 60_000
+      );
+    });
+
+    expect([before, await keptNow()]).toStrictEqual([
+      ["Contract", "Permit"],
+      ["Permit"],
+    ]);
+  });
+
   it("says no more of a thread they reminded in until someone else writes there, though a second mail before the day is the last word", async () => {
     const asked = z.object({
       sentByYou: z.array(z.object({ id: z.string(), subject: z.string() })),
@@ -3708,7 +3767,8 @@ describe("a mail card on Home", slow, () => {
     const refreshed = async (mail: Mail, next: typeof answer) => {
       answer = next;
       await gmail.receive(mail);
-      const { brief } = await person.api.home.makeBrief();
+      await person.api.home.makeBrief();
+      const { brief } = await objectOf(person).homeBrief(person.userId);
       return brief?.entries.flatMap((entry) =>
         entry.kind === "reply"
           ? [[entry.text, entry.related.map(({ subject }) => subject)]]

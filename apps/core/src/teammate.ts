@@ -317,11 +317,11 @@ export class Teammate extends CoreObject {
     const [row] = this.#sql.exec<Draft>(`${fields} where d.id=?`, id).toArray();
     return row ?? refuse("not_found");
   }
-  /** The files of the request a draft answers; with `namesOnly`, without their text. */
-  #files({ message_id }: Pick<Draft, "message_id">, namesOnly = false) {
+  /** The files of the request a draft answers. */
+  #files({ message_id }: Pick<Draft, "message_id">) {
     const { files } = this.#sql
       .exec<{ files: string }>(
-        `select ${namesOnly ? "(select json_group_array(json_set(value,'$.text','')) from json_each(files))" : "files"} files from messages where id=?`,
+        "select files from messages where id=?",
         message_id
       )
       .one();
@@ -1115,7 +1115,7 @@ export class Teammate extends CoreObject {
         row,
         shown,
         { ...around, fresh },
-        sources ? this.#files(draft, key.namesOnly) : [],
+        sources ? this.#files(draft) : [],
         evidence
       ),
     };
@@ -1293,7 +1293,6 @@ export class Teammate extends CoreObject {
       ...(edit === undefined ? {} : { edit }),
       ...deliveryOf(draft, people),
       ...Teammate.#written(proof),
-      reviewReason: reasons[0] ?? "missing",
       reasons,
       failure: draft.failure,
       failureCode: draft.failure_code,

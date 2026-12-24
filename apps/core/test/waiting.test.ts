@@ -1030,11 +1030,8 @@ describe("what waits", slow, () => {
     const meetingKey = `event:${connId}/ev-1`;
     const mailKey = `mail:${connId}/${await sha256Hex("thread-1")}`;
     const sharedKey = `event:${sharedId}/ev-shared`;
-    const nowIso = "2027-03-27T08:00:00.000Z";
     const [meetingId = "", mailId = ""] = await keepBriefFor(alice, {
       format: homeBriefFormat,
-      madeAt: nowIso,
-      since: "2027-03-13T08:00:00.000Z",
       entries: [
         {
           kind: "meeting",
@@ -1086,7 +1083,6 @@ describe("what waits", slow, () => {
         },
       ],
       sources: [],
-      unreachable: 0,
     });
 
     const aliceFeed = await alice.api.waiting.list();
@@ -1166,8 +1162,6 @@ describe("what waits", slow, () => {
       .run();
     const refreshedIds = await keepBriefFor(alice, {
       format: homeBriefFormat,
-      madeAt: "2027-03-28T07:00:00.000Z",
-      since: "2027-03-14T07:00:00.000Z",
       entries: [
         {
           kind: "meeting",
@@ -1200,7 +1194,6 @@ describe("what waits", slow, () => {
         },
       ],
       sources: [],
-      unreachable: 0,
     });
     const afterRefresh = await alice.api.waiting.list();
 
@@ -1336,8 +1329,6 @@ describe("what waits", slow, () => {
     const keptMailKey = `mail:${myId}/${await sha256Hex("thread-keep")}`;
     await keepBriefFor(person, {
       format: homeBriefFormat,
-      madeAt: "2027-03-27T08:00:00.000Z",
-      since: "2027-03-13T08:00:00.000Z",
       entries: [
         {
           kind: "meeting",
@@ -1421,15 +1412,7 @@ describe("what waits", slow, () => {
         { connectionId: caughtUpId, unreadAt: new Date(now).toISOString() },
         { connectionId: freshId, unreadAt: new Date(now).toISOString() },
         { connectionId: crmId, unreadAt: new Date(now).toISOString() },
-      ].map((source) => ({
-        ...source,
-        name: "Google Workspace",
-        items: 0,
-        synced: true,
-        more: false,
-        meetingsLeft: 0,
-      })),
-      unreachable: 0,
+      ],
     });
     await seedSyncSource({
       connectionId: missedId,
@@ -1543,8 +1526,6 @@ describe("what waits", slow, () => {
     const mailKey = `mail:${connId}/${await sha256Hex("t-mute")}`;
     const [meetingId = "", itemId = ""] = await keepBriefFor(person, {
       format: homeBriefFormat,
-      madeAt: "2027-03-27T08:00:00.000Z",
-      since: "2027-03-13T08:00:00.000Z",
       entries: [
         {
           kind: "meeting",
@@ -1579,7 +1560,6 @@ describe("what waits", slow, () => {
         },
       ],
       sources: [],
-      unreachable: 0,
     });
 
     // Calendar meetings cannot be muted via muteSimilar (rules apply to mail only).

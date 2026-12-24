@@ -159,8 +159,6 @@ export const mailFor = async (
   const at = now.toISOString();
   const brief: HomeBrief = homeBriefSchema.parse({
     format: homeBriefFormat,
-    madeAt: at,
-    since: new Date(now.getTime() - 24 * 60 * 60_000).toISOString(),
     entries: mails.map(({ about, key }, index) => ({
       kind: "reply",
       key,
@@ -191,7 +189,6 @@ export const mailFor = async (
       messages: 1,
     })),
     sources: [],
-    unreachable: 0,
   });
   await inWorkspace(person, [
     {

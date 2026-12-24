@@ -112,9 +112,9 @@ const lastTry = ({ body, failure, failureCode }: Card) => [
   failureCode,
 ];
 /** What a draft's reader has of it: its text, why it waits and if it can be copied. */
-const shown = ({ body: text, reviewReason, actions }: Card) => ({
+const shown = ({ body: text, reasons, actions }: Card) => ({
   text,
-  reason: reviewReason,
+  reason: reasons[0],
   copies: actions.includes("copyDraft"),
 });
 
@@ -356,7 +356,7 @@ describe("Teammates", () => {
       await expect(api.draft({ ...key, draftId })).resolves.toMatchObject({
         body: null,
         state: "review",
-        reviewReason: "erased",
+        reasons: ["erased", "outside"],
         sources: [{ name: "prices.csv", excerpt: "Box,EUR,3", cited: false }],
         actions: ["dismissDraft", "redraft"],
       });
@@ -711,7 +711,7 @@ describe("Teammates", () => {
     const old = {
       body,
       copied: { edited: true },
-      reviewReason: "changed",
+      reasons: ["changed", "missing", "outside"],
       actions: ["dismissDraft", "finishDraft", "redraft"],
     };
     expect({ receipt: history.items[0]?.copied, stale, undone }).toMatchObject({
@@ -746,7 +746,7 @@ describe("Teammates", () => {
         after.timesUntil,
         after.body,
       ],
-      removed: [removed.body, removed.reviewReason, removed.actions],
+      removed: [removed.body, removed.reasons, removed.actions],
       offersTimes: revoked.offersTimes,
       offered: publicView.offersTimes,
       private: publicView.calendar,
@@ -759,7 +759,11 @@ describe("Teammates", () => {
       ],
       offered: true,
       private: null,
-      removed: [body, "changed", ["dismissDraft", "finishDraft", "redraft"]],
+      removed: [
+        body,
+        ["changed", "missing", "outside"],
+        ["dismissDraft", "finishDraft", "redraft"],
+      ],
       offersTimes: false,
     });
   });
@@ -1140,16 +1144,8 @@ describe("Desk review", () => {
       key: crypto.randomUUID(),
     });
     await reviewed(api, { ...key, draftId: second.draftId ?? "" });
-    // A look at it again leaves the text of its files out.
-    const look = await api.draft({
-      ...key,
-      draftId: card.draftId,
-      namesOnly: true,
-    });
-    const file = { name: "prices.csv", cited: false };
-    expect([card.sources, look.sources]).toMatchObject([
-      [{ ...file, excerpt: "Private order A19542" }],
-      [{ ...file, excerpt: "" }],
+    expect(card.sources).toMatchObject([
+      { name: "prices.csv", cited: false, excerpt: "Private order A19542" },
     ]);
     expect(JSON.stringify(provider.requests[0]?.body)).toContain(
       "Private order A19542"
@@ -1391,7 +1387,7 @@ describe("Desk review", () => {
         state: "review",
         body,
         copied: confirmed.copied,
-        reviewReason: "changed",
+        reasons: ["changed", "missing", "outside"],
         actions: ["dismissDraft", "finishDraft", "redraft"],
       },
       anew: "teammate.conflict",
@@ -1507,7 +1503,7 @@ describe("Desk review", () => {
     expect(erased).toMatchObject({
       body: null,
       task: "How is Tanzanite shipped?",
-      reviewReason: "erased",
+      reasons: ["erased", "outside"],
       sources: [],
       copied,
       actions: ["dismissDraft", "finishDraft", "redraft"],
@@ -3050,7 +3046,7 @@ describe("Desk recovery", () => {
         state: "review",
         failure: "writing",
         body: "Original.",
-        reviewReason: "changed",
+        reasons: ["changed", "missing", "outside"],
         actions: ["dismissDraft", "redraft"],
       });
     } finally {

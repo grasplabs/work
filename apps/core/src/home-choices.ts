@@ -1,7 +1,8 @@
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type { ConnectionSummary } from "@grasp-os/shared/connect";
 import { homePreferencesLimits } from "@grasp-os/shared/home-preferences";
 import type {
   ChoosableConnection,
+  HomeBriefEntry,
   HomePreferences,
   HomePreferencesView,
   HomePrepared,
@@ -29,58 +30,51 @@ export interface BriefUsableConnection extends ChoosableConnection {
   provider?: string;
 }
 
-/** The connections `person` may have Home read now, by ID. */
-export const usableConnectionsFor = async (
-  env: Env,
-  connectionPerson: ConnectionPerson,
+/** Of `offered` (`offeredConnections`), those of `userId`'s own: all their Home could use, by ID. */
+export const ownAmong = <C extends ConnectionSummary>(
+  offered: readonly C[],
   userId: string
-): Promise<Map<string, BriefUsableConnection>> => {
-  const offered = await offeredConnections(env, connectionPerson);
-  return new Map(
+): Map<ConnectionId, C> =>
+  new Map(
     offered.flatMap((connection) => {
-      const id = connectionIdSchema.safeParse(connection.id);
-      return id.success && ownedBy(connection, userId)
-        ? [
-            [
-              id.data,
-              {
-                id: id.data,
-                name: connection.name,
-                account: connection.accountName,
-                source: connection.source,
-                provider: connection.provider,
-              },
-            ] as const,
-          ]
+      const { data: id } = connectionIdSchema.safeParse(connection.id);
+      return id !== undefined && ownedBy(connection, userId)
+        ? [[id, connection] as const]
         : [];
     })
   );
-};
 
 /** The connections `person` may have Home read now, by ID. */
 export const usableBy = async (
   env: Env,
   person: Identity
-): Promise<Map<string, BriefUsableConnection>> =>
-  await usableConnectionsFor(env, await personOf(env, person), person.userId);
+): Promise<Map<ConnectionId, BriefUsableConnection>> => {
+  const offered = await offeredConnections(env, await personOf(env, person));
+  return new Map(
+    [...ownAmong(offered, person.userId)].map(
+      ([id, { name, accountName, source, provider }]) => [
+        id,
+        { id, name, account: accountName, source, provider },
+      ]
+    )
+  );
+};
 
 /**
- * What Home reads for a person: before their first save (version 0),
- * every connection of their own they may use now; after it, what they kept,
- * and an empty list is none.
+ * What Home reads for a person, of the connections they may use now
+ * (`usable`): before their first save (version 0), all of them; after it,
+ * what they kept, and an empty list is none.
  */
 export const homeChoicesOf = (
-  kept: HomePreferencesView,
-  usable: ReadonlyMap<string, ChoosableConnection>
-): HomePreferences =>
-  kept.version === 0
-    ? {
-        ...kept.preferences,
-        enabledConnectionIds: [...usable.values()]
-          .map(({ id }) => id)
-          .slice(0, homePreferencesLimits.maxConnections),
-      }
-    : kept.preferences;
+  { preferences, version }: HomePreferencesView,
+  usable: ReadonlyMap<ConnectionId, unknown>
+): HomePreferences => ({
+  ...preferences,
+  enabledConnectionIds:
+    version === 0
+      ? [...usable.keys()].slice(0, homePreferencesLimits.maxConnections)
+      : preferences.enabledConnectionIds.filter((id) => usable.has(id)),
+});
 
 /** The connections of a person's own, and which of them Home may use. */
 export interface HomeConnections {
@@ -90,28 +84,51 @@ export interface HomeConnections {
   enabled: ReadonlySet<ConnectionId>;
 }
 
+/** What a person's Home may use, with their choices and the version kept. */
+export interface HomeChoices extends HomeConnections {
+  choices: HomePreferences;
+  version: number;
+}
+
 /**
- * Which connections `person`'s Home may use now. Throws when their choices
- * can't be read: never taken for every connection.
+ * What `person`'s Home may use now. Throws when their choices can't be
+ * read: never taken for every connection.
  */
 export const homeConnectionsOf = async (
   env: Env,
   person: Identity
-): Promise<HomeConnections> => {
+): Promise<HomeChoices> => {
   const [kept, usable] = await Promise.all([
     workspace(env, personalWorkspaceId(person.userId)).homePreferences(
       person.userId
     ),
     usableBy(env, person),
   ]);
+  const choices = homeChoicesOf(kept, usable);
   return {
     usable,
-    enabled: new Set(
-      homeChoicesOf(kept, usable).enabledConnectionIds.filter((id) =>
-        usable.has(id)
-      )
-    ),
+    enabled: new Set(choices.enabledConnectionIds),
+    choices,
+    version: kept.version,
   };
+};
+
+/** The product `entry` came from at a mail and calendar suite, null at any other connection. */
+export const suiteProductOf = (
+  { kind }: HomeBriefEntry,
+  { source, provider }: { source?: string; provider?: string }
+): { id: string; name: string } | null => {
+  if (source === "native" && provider === "google") {
+    return kind === "meeting"
+      ? { id: "google-calendar", name: "Google Calendar" }
+      : { id: "gmail", name: "Gmail" };
+  }
+  if (source === "native" && provider === "microsoft") {
+    return kind === "meeting"
+      ? { id: "microsoft", name: "Outlook Calendar" }
+      : { id: "outlook", name: "Outlook" };
+  }
+  return null;
 };
 
 /**

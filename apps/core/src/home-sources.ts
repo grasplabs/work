@@ -62,11 +62,6 @@ export const homeSourceUses = (
     }
     return keys;
   };
-  for (const { item, sources, count } of reads) {
-    if (count) {
-      add(item, count, sources);
-    }
-  }
   for (const entry of brief.entries) {
     add(entry.key, "entry", entrySources(entry));
   }
@@ -85,48 +80,20 @@ export const homeSourceUses = (
   return uses;
 };
 
-/** Remove each affected thread from its count once, even when several
- * messages were erased. Never subtract for a cached but uncounted card. */
+/** `brief` without the entries and connections that `removed` rested on. */
 export const withoutHomeSources = (
   brief: HomeBrief,
   removed: Use[]
 ): HomeBrief => {
-  const entries = new Set<string>();
-  const connections = new Set<string>();
-  const counts = new Map<
-    string,
-    { items: Set<string>; meetingsLeft: Set<string> }
-  >();
-  for (const { source, kind, item } of removed) {
-    if (kind === "entry") {
-      entries.add(item);
-    } else if (kind === "connection") {
-      connections.add(item);
-    } else if (kind !== "decision") {
-      const [id = ""] = source.slice("sync:".length).split("/");
-      const counted = counts.get(id) ?? {
-        items: new Set<string>(),
-        meetingsLeft: new Set<string>(),
-      };
-      counted[kind].add(item);
-      counts.set(id, counted);
-    }
-  }
+  const gone = (kind: Use["kind"]) =>
+    new Set(removed.flatMap((use) => (use.kind === kind ? [use.item] : [])));
+  const entries = gone("entry");
+  const connections = gone("connection");
   return {
     ...brief,
     entries: brief.entries.filter(({ key }) => !entries.has(key)),
-    sources: brief.sources
-      .filter(({ connectionId }) => !connections.has(connectionId))
-      .map((source) => {
-        const lost = counts.get(source.connectionId);
-        return {
-          ...source,
-          items: Math.max(0, source.items - (lost?.items.size ?? 0)),
-          meetingsLeft: Math.max(
-            0,
-            source.meetingsLeft - (lost?.meetingsLeft.size ?? 0)
-          ),
-        };
-      }),
+    sources: brief.sources.filter(
+      ({ connectionId }) => !connections.has(connectionId)
+    ),
   };
 };

@@ -786,11 +786,11 @@ describe("a workflow asking a Soul for a draft", () => {
     expect({
       hidden,
       cleaned: events.filter(({ action }) => action.endsWith("draft.erased")),
-      cleared: [cleared.body, cleared.reviewReason],
+      cleared: [cleared.body, cleared.reasons],
     }).toStrictEqual({
       hidden: Array.from({ length: 4 }, () => "teammate.not_found"),
       cleaned: [],
-      cleared: [null, "erased"],
+      cleared: [null, ["erased", "outside"]],
     });
   });
 
@@ -865,7 +865,7 @@ describe("a workflow asking a Soul for a draft", () => {
         subject: "",
         task: "",
         body: null,
-        reviewReason: "withdrawn",
+        reasons: ["withdrawn", "missing", "outside"],
         sources: [],
         actions: ["dismissDraft"],
       },

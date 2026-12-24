@@ -127,6 +127,16 @@ const gmailConnection = async (
 const objectOf = (person: Person) =>
   workspace(env, personalWorkspaceId(person.userId));
 
+/** The brief `person`'s object keeps, and whether one is being made. */
+const keptOf = async (person: Person) =>
+  await objectOf(person).homeBrief(person.userId);
+
+/** `person` presses Look again: the brief it leaves. */
+const lookAgain = async (person: Person) => {
+  await person.api.home.makeBrief();
+  return await keptOf(person);
+};
+
 /** The organization works in `timeZone`. */
 const worksIn = async (timeZone: string): Promise<void> => {
   await env.DB.prepare("UPDATE organizations SET time_zone = ?1")
@@ -292,6 +302,12 @@ const shownFrom = (view: { brief: HomeBrief | null }): string[] =>
       )
     ),
   ].toSorted();
+
+/** The connections a brief read, in order of their IDs. */
+const readFrom = (view: { brief: HomeBrief | null }): string[] =>
+  (view.brief?.sources ?? [])
+    .map(({ connectionId }) => connectionId)
+    .toSorted();
 
 /** What core told the model in `request`: the JSON between its `<data>` tags. */
 const dataOf = (request: SentRequest | undefined) => {
@@ -632,7 +648,7 @@ const dueSince = async (minutes: number, body?: string) => {
     ...person,
     /** Whether their Home was refreshed, and since when it is due. */
     home: async () => {
-      const { brief } = await person.api.home.brief();
+      const { brief } = await keptOf(person);
       const due = await env.DB.prepare(
         "SELECT due_at AS dueAt FROM home_brief_due WHERE user_id = ?"
       )
@@ -694,7 +710,7 @@ describe("a person's Home brief", slow, () => {
       })
     );
     const own = objectOf(me);
-    const { brief } = await me.api.home.makeBrief();
+    const { brief } = await lookAgain(me);
     const cached = await own.homeBriefThreads(userId);
     const itemIds = await own.homeItemIds(
       userId,
@@ -779,7 +795,6 @@ describe("a person's Home brief", slow, () => {
       published,
       making: after.making,
       entries: after.brief?.entries,
-      count: after.brief?.sources[0]?.items,
       decisions: await own.homeBriefThreads(userId),
       cards: keptCards.map(({ entry, claimed }) => [entry.key, claimed]),
       late: await own.claimHomeCards(userId, "late", claims),
@@ -797,7 +812,6 @@ describe("a person's Home brief", slow, () => {
       published: { status: "lapsed" },
       making: false,
       entries: [remaining.entry],
-      count: 1,
       decisions: cached.filter(
         ({ threadKey }) => threadKey === remaining.entry.key
       ),
@@ -870,7 +884,7 @@ describe("a person's Home brief", slow, () => {
       decisions: [],
     });
     await receive(3);
-    const next = await me.api.home.makeBrief();
+    const next = await lookAgain(me);
     expect(next.brief?.entries[0]?.cites[0]?.key).toContain(`sync:${gmail}/2/`);
     await own.eraseHomeSources(userId, { source: `sync:${before}` });
     await expect(own.homeBrief(userId)).resolves.toStrictEqual({
@@ -890,7 +904,7 @@ describe("a person's Home brief", slow, () => {
       const key = await aMail(me, id);
       await briefing(() => plainAnswer);
       const own = objectOf(me);
-      const { brief } = await me.api.home.makeBrief();
+      const { brief } = await lookAgain(me);
       const cached = await own.homeBriefThreads(userId);
       expect(cached).toHaveLength(1);
       await own.claimHomeBrief(userId, "old");
@@ -921,12 +935,14 @@ describe("a person's Home brief", slow, () => {
       ]);
       expect({
         entries: snapshot.brief?.entries,
-        counts: snapshot.brief?.sources.map(({ items }) => items),
+        sources: snapshot.brief?.sources.map(
+          ({ connectionId }) => connectionId
+        ),
         making: snapshot.making,
         decisions,
       }).toStrictEqual({
         entries: [],
-        counts: erasure === "message" ? [0] : [],
+        sources: erasure === "message" ? [id] : [],
         making: false,
         decisions: [],
       });
@@ -1069,30 +1085,22 @@ describe("a person's Home brief", slow, () => {
       event(start, "Planning")
     );
     await briefing(() => answering({ threads: [] }));
-    const { brief } = await me.api.home.makeBrief();
+    const { brief } = await lookAgain(me);
     const own = objectOf(me);
     const decisions = await own.homeBriefThreads(userId);
-    expect({
-      verdicts: decisions.map(({ verdict }) => verdict),
-      counts: brief?.sources.map(({ items }) => items),
-    }).toStrictEqual({ verdicts: ["ignore"], counts: [1, 1] });
+    expect(decisions.map(({ verdict }) => verdict)).toStrictEqual(["ignore"]);
     await own.eraseHomeSources(userId, { source: key });
     const after = await own.homeBrief(userId);
     expect({
       entries: after.brief?.entries,
-      counts: after.brief?.sources.map(({ items }) => items),
       decisions: await own.homeBriefThreads(userId),
     }).toStrictEqual({
       entries: brief?.entries,
-      counts: [0, 1],
       decisions: [],
     });
     await own.eraseHomeSources(userId, { source: meeting });
     const cleared = await own.homeBrief(userId);
-    expect({
-      entries: cleared.brief?.entries,
-      counts: cleared.brief?.sources.map(({ items }) => items),
-    }).toStrictEqual({ entries: [], counts: [0, 0] });
+    expect(cleared.brief?.entries).toStrictEqual([]);
   });
 
   it("uses one word search for a full calendar and none for internal meetings alone", async () => {
@@ -1333,11 +1341,6 @@ describe("a person's Home brief", slow, () => {
     });
     expect({
       entries: brief.entries,
-      sources: brief.sources.map(({ items, synced: s, more }) => ({
-        items,
-        synced: s,
-        more,
-      })),
       asked: asked().length,
     }).toStrictEqual({
       entries: [
@@ -1359,7 +1362,6 @@ describe("a person's Home brief", slow, () => {
         ),
         meeting(sundayLate, "Flight home", "2027-03-28T21:30:00.000Z"),
       ],
-      sources: [{ items: 5, synced: true, more: false }],
       asked: 0,
     });
   });
@@ -1557,7 +1559,6 @@ describe("a person's Home brief", slow, () => {
       // Bob's thread: how many of its messages were read.
       counted: told.threads[1]?.messages,
       relation: told.threads[1]?.relation,
-      sources: first.sources.map(({ items, more }) => ({ items, more })),
     }).toStrictEqual({
       entries: [
         {
@@ -1624,11 +1625,6 @@ describe("a person's Home brief", slow, () => {
         colleague: false,
         calendarAttendee: false,
       },
-      // Gmail's spoof, Bob's request and the locally settled mailing.
-      sources: [
-        { items: 3, more: false },
-        { items: 1, more: false },
-      ],
     });
   });
 
@@ -2202,9 +2198,9 @@ describe("a person's Home brief", slow, () => {
     expect(published.status).toBe("kept");
     const feed = await me.api.waiting.list();
     expect({
-      madeAt: feed.brief?.madeAt,
+      unread: feed.unread,
       entries: feed.items.filter((item) => item.kind === "brief"),
-    }).toStrictEqual({ madeAt: first.brief.madeAt, entries: [] });
+    }).toStrictEqual({ unread: [], entries: [] });
   });
 
   it("shares the scan and shortlist across three mailboxes and drains protected work beyond the first page", async () => {
@@ -2256,16 +2252,14 @@ describe("a person's Home brief", slow, () => {
       for (const decision of result.threadDecisions) {
         cache.set(decision.threadKey, decision);
       }
-      return result.brief.sources.map((source) => source.more);
     };
-    const pending = await refresh();
+    await refresh();
     const first = dataOf(asked()[0]).threads.map(({ subject }) => subject);
     expect({
-      pending,
       // 48 mail texts and two skill reads.
       read: brain.filter((call) => call === "readVersion").length,
       settled: cache.size,
-    }).toStrictEqual({ pending: [true, false, false], read: 50, settled: 12 });
+    }).toStrictEqual({ read: 50, settled: 12 });
     expect(first).toStrictEqual(
       expect.arrayContaining([
         "Assigned to you 64",
@@ -2273,22 +2267,19 @@ describe("a person's Home brief", slow, () => {
         "Assigned to you 66",
       ])
     );
-    for (let turn = 1; turn < 5; turn += 1) {
+    for (let turn = 1; turn < 6; turn += 1) {
       // oxlint-disable-next-line no-await-in-loop -- pass the last refresh's decisions to the next
       await refresh();
     }
-    const last = await refresh();
     const told = asked().flatMap((request) =>
       dataOf(request).threads.map(({ subject }) => subject)
     );
     expect({
-      last,
       calls: asked().length,
       unique: new Set(told).size,
       count: told.length,
       settled: cache.size,
     }).toStrictEqual({
-      last: [false, false, false],
       calls: 6,
       unique: 67,
       count: 67,
@@ -2390,12 +2381,9 @@ describe("a person's Home brief", slow, () => {
     expect(after.brief.entries.map((entry) => entry.key)).toContain(
       before.brief.entries[0]?.key
     );
-    expect({
-      more: after.brief.sources.every((source) => source.more),
-      unavailable: after.brief.sources.filter(
-        (source) => source.unreadAt !== null
-      ).length,
-    }).toStrictEqual({ more: true, unavailable: 7 });
+    expect(
+      after.brief.sources.filter((source) => source.unreadAt !== null)
+    ).toHaveLength(7);
     expect({
       pages: brain.filter((call) => call === "listAbout").length,
       // 48 mail + 48 event texts and two skill reads.
@@ -2410,7 +2398,7 @@ describe("a person's Home brief", slow, () => {
     }).toStrictEqual({
       // 48 listAbout + 98 readVersion + 2 listSkillCards (shared and personal).
       brain: 148,
-      connect: 7,
+      connect: 6,
       accountChecks: 1,
     });
   });
@@ -2693,15 +2681,10 @@ describe("a person's Home brief", slow, () => {
 
     expect({
       entries: brief.entries,
-      sources: brief.sources.map(({ items, synced: s }) => ({
-        items,
-        synced: s,
-      })),
       asked: asked().length,
       chosen,
     }).toStrictEqual({
       entries: [],
-      sources: [{ items: 0, synced: false }],
       asked: 0,
       chosen: "home.connection_not_accessible",
     });
@@ -2729,7 +2712,7 @@ describe("a person's Home brief", slow, () => {
     });
     const first = await outcome(me.api.home.makeBrief());
     const cached = await objectOf(me).homeBriefThreads(me.userId);
-    const next = await me.api.home.makeBrief();
+    const next = await lookAgain(me);
     expect({ first, cached, shown: shownFrom(next) }).toStrictEqual({
       first: "home.brief_failed",
       cached: [],
@@ -2737,7 +2720,7 @@ describe("a person's Home brief", slow, () => {
     });
   });
 
-  it("reads a chosen connection only while they can still use it, and says which have nothing synced", async () => {
+  it("reads a chosen connection only while they can still use it", async () => {
     const me = await signedInApi(idp, "user");
     const { id: mine } = await connectorConnection([], me.userId);
     const { id: lost } = await connectorConnection([], me.userId);
@@ -2752,24 +2735,13 @@ describe("a person's Home brief", slow, () => {
       .run();
     await briefing(() => allWait);
 
-    const made = await me.api.home.makeBrief();
+    const made = await lookAgain(me);
 
     expect({
-      sources: made.brief?.sources.map(
-        ({ connectionId, items, synced: s }) => ({
-          connectionId,
-          items,
-          synced: s,
-        })
-      ),
-      unreachable: made.brief?.unreachable,
+      sources: made.brief?.sources.map(({ connectionId }) => connectionId),
       shown: shownFrom(made),
     }).toStrictEqual({
-      sources: [
-        { connectionId: mine, items: 1, synced: true },
-        { connectionId: empty, items: 0, synced: false },
-      ],
-      unreachable: 1,
+      sources: [mine, empty],
       shown: [mine],
     });
   });
@@ -2788,26 +2760,19 @@ describe("a person's Home brief", slow, () => {
       .bind(lost)
       .run();
     await briefing(() => allWait);
-    const readFrom = (
-      made: Awaited<ReturnType<typeof me.api.home.makeBrief>>
-    ) =>
-      (made.brief?.sources ?? [])
-        .map(({ connectionId }) => connectionId)
-        .toSorted();
-
     const shown = await me.api.home.preferences();
-    const unsaved = await me.api.home.makeBrief();
+    const unsaved = await lookAgain(me);
     const saved = await me.api.home.setPreferences(shown.preferences, 0);
     // Added after their first save: off until they switch it on.
     const { id: later } = await connectorConnection([], me.userId);
     await aMail(me, later);
     const afterSave = await me.api.home.preferences();
-    const keptRead = await me.api.home.makeBrief();
+    const keptRead = await lookAgain(me);
     await me.api.home.setPreferences(
       { ...shown.preferences, enabledConnectionIds: [] },
       saved.version
     );
-    const noneRead = await me.api.home.makeBrief();
+    const noneRead = await lookAgain(me);
 
     const both = [gmail, outlook].toSorted();
     expect({
@@ -2820,7 +2785,6 @@ describe("a person's Home brief", slow, () => {
         },
       },
       unsaved: readFrom(unsaved),
-      unreachable: unsaved.brief?.unreachable,
       saved,
       afterSave: afterSave.preferences.enabledConnectionIds.toSorted(),
       keptRead: readFrom(keptRead),
@@ -2836,7 +2800,6 @@ describe("a person's Home brief", slow, () => {
         version: 0,
       },
       unsaved: both,
-      unreachable: 0,
       saved: { preferences: shown.preferences, version: 1 },
       afterSave: both,
       keptRead: both,
@@ -2874,8 +2837,8 @@ describe("a person's Home brief", slow, () => {
     });
 
     const pressed = await outcome(core.authenticate().home.makeBrief());
-    const after = await me.api.home.brief();
-    const again = await me.api.home.makeBrief();
+    const after = await keptOf(me);
+    const again = await lookAgain(me);
 
     expect({
       pressed,
@@ -2883,12 +2846,12 @@ describe("a person's Home brief", slow, () => {
       again: { shown: shownFrom(again), sources: again.brief?.sources },
     }).toStrictEqual({
       pressed: "home.preferences_changed",
-      after: { brief: null, making: false, canMake: true },
+      after: { brief: null, making: false },
       again: { shown: [], sources: [] },
     });
   });
 
-  it("lists the earliest meetings in their own room when invitations flood a calendar, keeps the mail that waits, reads a bounded number of texts, and says how many more it found", async () => {
+  it("lists the earliest meetings in their own room when invitations flood a calendar, keeps the mail that waits, and reads a bounded number of texts", async () => {
     const me = await signedInApi(idp, "user");
     const { id: flooded } = await connectorConnection([], me.userId);
     const { id: allDay } = await connectorConnection([], me.userId);
@@ -2966,20 +2929,12 @@ describe("a person's Home brief", slow, () => {
         .filter(({ kind }) => kind === "meeting")
         .map(({ text }) => text),
       replies: brief.entries.filter(({ kind }) => kind === "reply").length,
-      sources: brief.sources.map(({ items, meetingsLeft }) => ({
-        items,
-        meetingsLeft,
-      })),
     }).toStrictEqual({
       meetings: [
         "Board meeting",
         ...Array.from({ length: 11 }, (_, index) => `Holiday ${index + 30}`),
       ],
       replies: 1,
-      sources: [
-        { items: 2, meetingsLeft: 60 },
-        { items: 11, meetingsLeft: 19 },
-      ],
     });
   });
 
@@ -3044,7 +2999,8 @@ describe("a person's Home brief", slow, () => {
         CONNECT: countedService(env.CONNECT, calls.connect) as Env["CONNECT"],
       };
       const { core } = await openRpc(me.session, { coreEnv: counted });
-      const view = await core.authenticate().home.makeBrief();
+      await core.authenticate().home.makeBrief();
+      const view = await keptOf(me);
       return { view, ...calls };
     };
 
@@ -3294,7 +3250,6 @@ describe("a person's Home brief", slow, () => {
       cites: one.brief.entries
         .flatMap(({ cites }) => cites.map(({ key }) => key))
         .toSorted(),
-      more: one.brief.sources[0]?.more,
       changedDecision: one.threadDecisions.find(
         ({ threadKey }) => threadKey === prior.threadDecisions[0]?.threadKey
       ),
@@ -3303,7 +3258,6 @@ describe("a person's Home brief", slow, () => {
     }).toStrictEqual({
       told: ["marker-kept"],
       cites: [kept, changed].toSorted(),
-      more: true,
       changedDecision: undefined,
       none: [],
       asked: 2,
@@ -3338,7 +3292,7 @@ describe("a person's Home brief", slow, () => {
     });
 
     const pressed = await outcome(core.authenticate().home.makeBrief());
-    const after = await me.api.home.brief();
+    const after = await keptOf(me);
 
     expect({
       pressed,
@@ -3370,14 +3324,14 @@ describe("a person's Home brief", slow, () => {
       forget: await outcome(objectOf(me).forgetHome(admin.userId, ["brief"])),
     };
 
-    const mine = await me.api.home.brief();
+    const mine = await keptOf(me);
 
     expect({
-      admins: await admin.api.home.brief(),
+      admins: await keptOf(admin),
       forged,
       mine: firstLine(mine),
     }).toStrictEqual({
-      admins: { brief: null, making: false, canMake: true },
+      admins: { brief: null, making: false },
       forged: {
         read: "auth.unauthenticated",
         claim: "auth.unauthenticated",
@@ -3389,13 +3343,12 @@ describe("a person's Home brief", slow, () => {
     });
   });
 
-  it("reads a brief kept in an earlier shape as none, for the person to make again", async () => {
+  it("reads a brief kept in an earlier shape as none, made again by hand or in the background, and keeps none of it once a mail in it is erased", async () => {
     const me = await signedInApi(idp, "user");
     const { id: mail } = await connectorConnection([], me.userId);
-    await aMail(me, mail);
-    await choosing(me, [mail]);
+    const source = await aMail(me, mail);
     await briefing(() => plainAnswer);
-    const made = await me.api.home.makeBrief();
+    const made = await lookAgain(me);
     // Before structured facts, the brief and its thread cache could both
     // contain names and links obtained from display text.
     const before = await objectOf(me).homeBriefThreads(me.userId);
@@ -3413,12 +3366,18 @@ describe("a person's Home brief", slow, () => {
     expect({
       before: before.length,
       after: await objectOf(me).homeBriefThreads(me.userId),
-      view: await me.api.home.brief(),
+      view: await keptOf(me),
     }).toStrictEqual({
       before: 1,
       after: [],
-      view: { brief: null, making: false, canMake: true },
+      view: { brief: null, making: false },
     });
+    await objectOf(me).eraseHomeSources(me.userId, { source });
+    const left = await leftIn(me);
+    expect(left.map(({ brief }) => brief)).toStrictEqual([null]);
+    await expect(
+      objectOf(me).claimAutoHomeBrief(me.userId, "background")
+    ).resolves.toStrictEqual({ status: "claimed" });
   });
 
   it("runs once for two presses at once, and the second is told it is being made", async () => {
@@ -3443,19 +3402,19 @@ describe("a person's Home brief", slow, () => {
     const second = await outcome(me.api.home.makeBrief());
     const during = await me.api.home.brief();
     answer(true);
-    const made = await first;
+    await first;
 
     expect({
       second,
-      during: during.making,
-      made: firstLine(made),
-      after: made.making,
+      during,
+      made: firstLine(await keptOf(me)),
+      after: await me.api.home.brief(),
       asked: asked().length,
     }).toStrictEqual({
       second: "home.brief_running",
-      during: true,
+      during: { making: true },
       made: "Quiet week check-in",
-      after: false,
+      after: { making: false },
       asked: 1,
     });
   });
@@ -3476,7 +3435,7 @@ describe("a person's Home brief", slow, () => {
         homeBriefClaimMs + 1
       );
     });
-    const lapsed = await me.api.home.makeBrief();
+    const lapsed = await lookAgain(me);
 
     expect({ whileHeld, lapsed: firstLine(lapsed) }).toStrictEqual({
       whileHeld: "home.brief_running",
@@ -3493,7 +3452,7 @@ describe("a person's Home brief", slow, () => {
     await briefing(() =>
       fail ? { status: 400, errorType: "invalid_request_error" } : plainAnswer
     );
-    const last = await me.api.home.makeBrief();
+    const last = await lookAgain(me);
     // A new email arrives so the next brief actually calls the failing model instead of hitting cache.
     await aMail(me, mail);
     fail = true;
@@ -3502,7 +3461,7 @@ describe("a person's Home brief", slow, () => {
 
     expect({
       failed: failed.startsWith("model.") || failed === "home.brief_failed",
-      kept: await me.api.home.brief(),
+      kept: await keptOf(me),
     }).toStrictEqual({ failed: true, kept: last });
   });
 
@@ -3514,13 +3473,17 @@ describe("a person's Home brief", slow, () => {
       "DELETE FROM org_settings WHERE kind = 'ai_models'"
     ).run();
 
-    const view = await me.api.home.brief();
+    const { brief: said } = await me.api.waiting.list();
     const pressed = await outcome(me.api.home.makeBrief());
 
-    expect({ view, pressed, after: await me.api.home.brief() }).toStrictEqual({
-      view: { brief: null, making: false, canMake: false },
+    expect({
+      canMake: said?.canMake,
+      pressed,
+      after: await keptOf(me),
+    }).toStrictEqual({
+      canMake: false,
       pressed: "model.no_provider",
-      after: { brief: null, making: false, canMake: false },
+      after: { brief: null, making: false },
     });
   });
 
@@ -3552,11 +3515,11 @@ describe("a person's Home brief", slow, () => {
           );
         });
         summary = "Made by the run that took over.";
-        const made = await me.api.home.makeBrief();
+        const made = await lookAgain(me);
         other = firstLine(made);
       }, noStep)
     );
-    const afterLapsed = await me.api.home.brief();
+    const afterLapsed = await keptOf(me);
     // A run that kept its brief, while another run's claim was taken.
     summary = "Made by the run whose check failed.";
     const ownKept = await ranAs(
@@ -3572,15 +3535,15 @@ describe("a person's Home brief", slow, () => {
       other,
       afterLapsed: firstLine(afterLapsed),
       ownKept,
-      afterOwn: await me.api.home.brief(),
+      afterOwn: await keptOf(me),
       row: left.map(({ claim, brief }) => ({ claim, brief })),
     }).toStrictEqual({
-      lapsed: "internal.unexpected",
+      lapsed: "home.brief_failed",
       other: "Made by the run that took over.",
       afterLapsed: "Made by the run that took over.",
-      ownKept: "internal.unexpected",
+      ownKept: "home.brief_failed",
       // Its own brief went; the other run's claim stays.
-      afterOwn: { brief: null, making: true, canMake: true },
+      afterOwn: { brief: null, making: true },
       row: [{ claim: "another-run", brief: null }],
     });
   });
@@ -3638,7 +3601,7 @@ describe("a person's Home brief", slow, () => {
         state.storage.sql.exec("DELETE FROM home_brief_threads");
       });
       // oxlint-disable-next-line no-await-in-loop -- one brief at a time
-      const { brief } = await me.api.home.makeBrief();
+      const { brief } = await lookAgain(me);
       made.push([asked, brief?.entries.map(({ text }) => text) ?? []]);
     }
 
@@ -3688,11 +3651,11 @@ describe("a person's Home brief", slow, () => {
 
     expect({
       pressed,
-      after: await me.api.home.brief(),
+      after: await keptOf(me),
       left: await leftIn(me),
     }).toStrictEqual({
       pressed: "home.brief_failed",
-      after: { brief: null, making: false, canMake: true },
+      after: { brief: null, making: false },
       left: [],
     });
   });
@@ -4462,9 +4425,9 @@ describe("a person's Home brief", slow, () => {
       });
     });
 
-    const first = await me.api.home.makeBrief();
+    const first = await lookAgain(me);
     // Look again with no new mail: unchanged threads hit cache with 0 LLM calls.
-    const second = await me.api.home.makeBrief();
+    const second = await lookAgain(me);
     const callsAfterUnchanged = asked().length;
     // A new message arrives in the Gmail thread: title and summary update.
     await synced(
@@ -4480,7 +4443,7 @@ describe("a person's Home brief", slow, () => {
         sent: false,
       })
     );
-    const third = await me.api.home.makeBrief();
+    const third = await lookAgain(me);
     expect({
       callsAfterUnchanged,
       callsAfterNewMail: asked().length,
@@ -4735,7 +4698,7 @@ describe("a person's Home brief", slow, () => {
       });
     });
 
-    const made = await me.api.home.makeBrief();
+    const made = await lookAgain(me);
     const bySubject = new Map(
       (made.brief?.entries ?? []).flatMap((entry) =>
         entry.kind === "reply" ? [[entry.subject ?? "", entry] as const] : []
@@ -4918,7 +4881,7 @@ describe("a person's Home brief", slow, () => {
       })
     );
 
-    const made = await me.api.home.makeBrief();
+    const made = await lookAgain(me);
     const sent = dataOf(asked()[0]);
     const reply = made.brief?.entries.find((entry) => entry.kind === "reply");
 
@@ -5002,9 +4965,9 @@ describe("a person's Home brief", slow, () => {
     });
 
     // Pass 1: both threads sent to the model (1 reply, 1 ignore cached).
-    const first = await me.api.home.makeBrief();
+    const first = await lookAgain(me);
     // Pass 2: no changes -> 0 LLM calls; cached reply stays, cached ignore stays skipped.
-    const second = await me.api.home.makeBrief();
+    const second = await lookAgain(me);
     const callsAfterSecond = asked().length;
 
     // Pass 3: one new thread arrives -> ONLY the 1 new thread is sent to the model.
@@ -5021,7 +4984,7 @@ describe("a person's Home brief", slow, () => {
         sent: false,
       })
     );
-    const third = await me.api.home.makeBrief();
+    const third = await lookAgain(me);
     const thirdSentSubjects = dataOf(asked().at(-1)).threads.map(
       ({ subject }) => subject
     );
@@ -5081,7 +5044,7 @@ describe("a person's Home brief", slow, () => {
     });
   });
 
-  it("pulls live delta mail on Look again, and when that fails keeps the brief, as old as it was and saying which connection couldn't be read", async () => {
+  it("pulls live delta mail on Look again, and when that fails keeps the brief, saying which connection couldn't be read", async () => {
     const me = await signedInApi(idp, "user");
     const mine = "ruben@acme.test";
     const gmail = await gmailConnection(me.userId, mine);
@@ -5189,7 +5152,8 @@ describe("a person's Home brief", slow, () => {
       },
     });
 
-    const liveMade = await liveCore.authenticate().home.makeBrief();
+    await liveCore.authenticate().home.makeBrief();
+    const liveMade = await keptOf(me);
 
     // Now simulate connect delta sync throwing: Look again MUST still succeed with existing Brain state.
     const { core: failingDeltaCore } = await openRpc(me.session, {
@@ -5211,19 +5175,18 @@ describe("a person's Home brief", slow, () => {
         }),
       },
     });
-    const fallbackMade = await failingDeltaCore.authenticate().home.makeBrief();
+    await failingDeltaCore.authenticate().home.makeBrief();
+    const fallbackMade = await keptOf(me);
     const unreadOf = ({ brief }: typeof liveMade) =>
       brief?.sources.map(({ unreadAt }) => unreadAt !== null);
 
     expect({
       unread: [unreadOf(liveMade), unreadOf(fallbackMade)],
-      sameAge: fallbackMade.brief?.madeAt === liveMade.brief?.madeAt,
       deltaCalls,
       liveTitles: liveMade.brief?.entries.map(({ text }) => text),
       fallbackTitles: fallbackMade.brief?.entries.map(({ text }) => text),
     }).toStrictEqual({
       unread: [[false], [true]],
-      sameAge: true,
       deltaCalls: 1,
       liveTitles: ["Answer Dan on launch"],
       fallbackTitles: ["Answer Dan on launch"],
@@ -5371,7 +5334,7 @@ describe("a person's Home brief", slow, () => {
       )
     );
     await drainDueHomeBriefs(env);
-    const optOutBrief = await optOut.api.home.brief();
+    const optOutBrief = await keptOf(optOut);
     const optOutDueLeft = await env.DB.prepare(
       "SELECT count(*) AS count FROM home_brief_due WHERE user_id = ?"
     )
@@ -5393,7 +5356,7 @@ describe("a person's Home brief", slow, () => {
     const t0 = new Date();
     const callsInsideSync = asked().length;
     await drainDueHomeBriefs(env, () => t0);
-    const afterFirstAuto = await me.api.home.brief();
+    const afterFirstAuto = await keptOf(me);
     const callsAfterFirstAuto = asked().length;
 
     // Second incoming mail 1 minute later (during 5-min cooldown): `drainDueHomeBriefs`
@@ -5411,7 +5374,7 @@ describe("a person's Home brief", slow, () => {
     );
     const tDuringCooldown = new Date(t0.getTime() + 60_000);
     await drainDueHomeBriefs(env, () => tDuringCooldown);
-    const afterDebounced = await me.api.home.brief();
+    const afterDebounced = await keptOf(me);
     const callsAfterDebounced = asked().length;
     const rescheduledRow = await env.DB.prepare(
       "SELECT due_at AS dueAt FROM home_brief_due WHERE user_id = ?"
@@ -5424,11 +5387,11 @@ describe("a person's Home brief", slow, () => {
       t0.getTime() + homeBriefAutoMinIntervalMs + 1000
     );
     await drainDueHomeBriefs(env, () => tAfterCooldown);
-    const afterCooldownDrain = await me.api.home.brief();
+    const afterCooldownDrain = await keptOf(me);
     const callsAfterCooldownDrain = asked().length;
 
     // Manual "Look again" is NOT blocked even right after an auto-refresh cooldown starts.
-    const manualDuringCooldown = await me.api.home.makeBrief();
+    const manualDuringCooldown = await lookAgain(me);
     const callsAfterManual = asked().length;
 
     // A third mail marks Home due; the clock drains it while Look again
@@ -5451,7 +5414,7 @@ describe("a person's Home brief", slow, () => {
       .bind(me.userId)
       .first<number>("markedAt");
     drainDuringBrief = true;
-    const manualRacingDrain = await me.api.home.makeBrief();
+    const manualRacingDrain = await lookAgain(me);
     const callsAfterRace = asked().length;
     const rowAfterRace = await env.DB.prepare(
       "SELECT due_at AS dueAt, marked_at AS markedAt FROM home_brief_due WHERE user_id = ?"
@@ -5987,7 +5950,7 @@ describe("a person's Home brief", slow, () => {
     await mail(2);
     const afterSecondMail = await row();
     await drainDueHomeBriefs(env);
-    const { brief } = await person.api.home.brief();
+    const { brief } = await keptOf(person);
 
     expect(afterSecondMail?.dueAt).toBe(since);
     expect(afterSecondMail?.markedAt).toBeGreaterThan(since);

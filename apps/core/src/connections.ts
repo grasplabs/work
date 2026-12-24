@@ -503,11 +503,11 @@ export const requireOfferedUse = async (
  * connected again, which a hidden entry's can't (above). For a caller
  * that needs that list itself too, so connect is asked once.
  */
-export const offeredAmong = async (
+export const offeredAmong = async <C extends ConnectionSummary>(
   env: Env,
-  listed: readonly ConnectionSummary[],
+  listed: readonly C[],
   statuses: readonly ("active" | "needs_reauth")[] = ["active"]
-): Promise<ConnectionSummary[]> => {
+): Promise<C[]> => {
   const hidden = await hiddenEntries(env);
   return listed.filter(
     (connection) =>
