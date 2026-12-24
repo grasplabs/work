@@ -25,6 +25,7 @@ import {
   storedEvent,
 } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
+import { teamsOf } from "./auth/identity.ts";
 import {
   brainSyncSources,
   connectionAudiences,
@@ -112,6 +113,28 @@ export const audiencesRead = (db: DrizzleD1Database) =>
     // past the bound of groups leaves out the same places each read
     // (brain/readers.ts `readerGroupsOf`).
     .orderBy(connectionAudiences.connectionId);
+
+/**
+ * The shared connections whose audience holds `personId` now: everyone,
+ * or a team they are in. One read of the audiences, as the Brain reads
+ * them (`audiencesRead`: none of a connection being erased or closed), and
+ * one of their teams.
+ */
+export const sharedFor = async (
+  env: Env,
+  personId: string
+): Promise<ReadonlySet<string>> => {
+  const [audiences, memberTeams] = await Promise.all([
+    audiencesRead(drizzle(env.DB)),
+    teamsOf(env, personId),
+  ]);
+  const theirs = new Set(memberTeams.map(({ id }) => id));
+  return new Set(
+    audiences.flatMap(({ connectionId, teamId }) =>
+      teamId === null || theirs.has(teamId) ? [connectionId] : []
+    )
+  );
+};
 
 /**
  * Of `audiences`, those of a connection connect holds as active now, read

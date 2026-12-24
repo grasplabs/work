@@ -1,5 +1,6 @@
 import { waitingOf } from "@grasp-os/shared/chat";
 import type { ChatHeldStep, ChatWaits } from "@grasp-os/shared/chat";
+import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { Bubble, BubbleContent } from "@grasp-os/ui/components/bubble";
 import { Button } from "@grasp-os/ui/components/button";
 import { MessageSkeleton } from "@grasp-os/ui/components/message";
@@ -51,6 +52,7 @@ import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
 import type { ChatScope } from "./chat-scope.ts";
 import { useChatScope } from "./chat-scope.ts";
+import { useSaidBefore } from "./chat-soul.ts";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
 import { newAppSlot, slotOf } from "./chat-subject.ts";
 import { useFollowedChat, useOlder } from "./chat-watch.ts";
@@ -59,12 +61,13 @@ import { FailureLine } from "./failure-line.tsx";
 import type { ChatView } from "./follow-chat.ts";
 import { askOfferOf } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
+import { MadeTalk } from "./made-talk.tsx";
 import { pendingCard } from "./make-card.tsx";
 import { unavailableText } from "./models-unavailable.tsx";
 import { isUnsent, taken, useQuestions } from "./pending-question.ts";
 import type { PendingQuestion, UnsentQuestion } from "./pending-question.ts";
 import { quoteOf, withQuote } from "./quote.ts";
-import { reading, readingStyles } from "./reading.stylex.ts";
+import { reading, readingStyles, threadTop } from "./reading.stylex.ts";
 import type { SoulAsking } from "./soul-asks.tsx";
 import { ChatSources } from "./sources.tsx";
 import { StarterTip, useStarterReason } from "./starter-tip.tsx";
@@ -93,10 +96,19 @@ const styles = stylex.create({
   // Over the box, as far in as the thread's rows put their words
   // (MessageScrollerItem), and clear of its line (soul-line.tsx).
   greeting: {
-    justifyContent: "flex-end",
     boxSizing: "border-box",
+    flexShrink: 0,
     paddingInline: space["4"],
-    paddingBlockEnd: space["12"],
+    // All of a long talk can be read clear of a bar over it.
+    paddingBlock: `${threadTop.room} ${space["12"]}`,
+  },
+  // From its end up, and there it stays as more is said.
+  standing: {
+    display: "flex",
+    flexDirection: "column-reverse",
+    flexGrow: 1,
+    minHeight: 0,
+    overflowY: "auto",
   },
   centre: {
     display: "flex",
@@ -575,10 +587,52 @@ const Hello = ({ name }: { name: string }) => (
 const greeterOver = (
   { view, empty, soul }: GlobalChat,
   pending: PendingQuestion | undefined
-): string | undefined =>
-  view.loaded || empty || pending?.told.about !== undefined
-    ? soul?.name
-    : undefined;
+): Soul | undefined =>
+  view.loaded || empty || pending?.told.about !== undefined ? soul : undefined;
+
+/** What stands over the box before the chat has a thread. */
+export const Standing = ({
+  compact = false,
+  children,
+}: {
+  compact?: boolean;
+  children: ReactNode;
+}) => (
+  <div {...stylex.props(styles.standing)}>
+    <div {...stylex.props(styles.greeting, !compact && readingStyles.column)}>
+      {children}
+    </div>
+  </div>
+);
+
+/** The chat's foot, in its column, for a box of its own. */
+export const Foot = ({ children }: { children: ReactNode }) => (
+  <div {...stylex.props(chatColumn.foot, readingStyles.column)}>
+    <div
+      data-in-column=""
+      data-slot="chat-footer"
+      {...stylex.props(styles.footer, styles.footerInColumn)}
+    >
+      {children}
+    </div>
+  </div>
+);
+
+/** What comes before the first question to `soul`: how it was made, for who comes from there, or that it is there. */
+const Greeting = ({
+  chatId,
+  soul,
+}: {
+  chatId: string | undefined;
+  soul: Soul;
+}) => {
+  const said = useSaidBefore(chatId);
+  return said === undefined ? (
+    <Hello name={soul.name} />
+  ) : (
+    <MadeTalk said={said} soul={soul} />
+  );
+};
 
 /**
  * What the Soul the chat is with waits for: asked in its bubble, not in the
@@ -647,15 +701,11 @@ const NothingAsked = ({
   chat: GlobalChat;
   compact: boolean;
 }) => (
-  <div
-    {...stylex.props(
-      styles.grow,
-      styles.greeting,
-      !compact && readingStyles.column
+  <Standing compact={compact}>
+    {chat.soul === undefined ? null : (
+      <Greeting chatId={chat.chatId} soul={chat.soul} />
     )}
-  >
-    {chat.soul === undefined ? null : <Hello name={chat.soul.name} />}
-  </div>
+  </Standing>
 );
 
 /**
@@ -804,7 +854,11 @@ export const ChatConversation = ({
         sourceNames={sourceNames}
         held={heldStepsOf(view.waits)}
         changeWaits={changeWaitsIn(view.waits)}
-        greeting={greeter === undefined ? undefined : <Hello name={greeter} />}
+        greeting={
+          greeter === undefined ? undefined : (
+            <Greeting chatId={chatId} soul={greeter} />
+          )
+        }
         tools={view.tools}
       >
         {turnFailureOf(chat, stopped, retry)}

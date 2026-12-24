@@ -65,6 +65,9 @@ const generated = [
   // The Snowball project's own stemmers, as its release ships them
   // (scripts/brain-snowball.ts).
   "packages/brain/src/snowball/**",
+  // The Souls' engine, byte for byte as its own repository has it, so that
+  // the next of it can be copied over this one.
+  "packages/souls/src/engine/**",
   // What Damsko's token generator writes, which Damsko keeps from its own
   // formatter too: packages/ui holds them byte for byte (scripts/ui-sync.ts).
   "packages/ui/src/styles/**",
@@ -326,7 +329,8 @@ export default defineConfig({
       {
         // Seen once per person, so they may take longer to delight: the
         // onboarding, the interview and setup. How a Soul first arrives is
-        // seen once per Soul in a window.
+        // seen once per Soul in a window, and what flies while one is made
+        // once per Soul.
         files: [
           "apps/web/src/onboarding/**",
           "apps/web/src/interview/**",
@@ -334,6 +338,7 @@ export default defineConfig({
           "apps/web/src/routes/interview*",
           "apps/web/src/routes/setup*",
           "apps/web/src/frame/onboarding-frame.tsx",
+          "apps/web/src/teammates/flying-words.ts",
           "apps/web/src/teammates/soul-arrival.tsx",
         ],
         rules: { "grasp/no-slow-motion": "off" },

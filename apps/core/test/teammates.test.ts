@@ -1128,7 +1128,7 @@ describe("Teammates", () => {
     });
   });
 
-  it("de-identifies departing assigners across only their three Desks and preserves the customer queue", async () => {
+  it("de-identifies departing assigners across only their three Desks before their address can be released, and preserves the customer queue", async () => {
     const admin = await signedInApi(idp, "admin");
     const member = await signedInApi(idp, "user");
     const api = admin.api.teammates;
@@ -1194,14 +1194,20 @@ describe("Teammates", () => {
     )
       .bind(member.userId)
       .first<number>("n");
+    const address = String(member.person.email);
     expect({
       affected,
       identity: pending.areas.find((area) => area.area === "identity")?.state,
       connect: pending.areas.find((area) => area.area === "connect")?.state,
+      // Their part of the staff list is done: only the Desks hold the address.
+      interview: pending.areas.find((area) => area.area === "interview")?.state,
+      release: await outcome(admin.api.members.releaseAddress(address)),
     }).toStrictEqual({
       affected: 3,
       identity: "complete",
       connect: "complete",
+      interview: "complete",
+      release: "member.release_erasing",
     });
     await cleanupTeammates(env, new Date());
     await runMinuteTasks();
@@ -1218,9 +1224,11 @@ describe("Teammates", () => {
       actions: ["dismissDraft"],
     });
     const state = await admin.api.members.erasure(member.userId);
-    expect(
-      state.erasure?.areas.find((area) => area.area === "teammates")?.state
-    ).toBe("complete");
+    expect({
+      teammates: state.erasure?.areas.find((area) => area.area === "teammates")
+        ?.state,
+      release: await admin.api.members.releaseAddress(address),
+    }).toStrictEqual({ teammates: "complete", release: { released: true } });
   });
 
   it("keeps all-day events on both company midnights when clocks change", () => {
@@ -3221,6 +3229,51 @@ describe("Desk review", () => {
     const place = (field: string) => system.indexOf(`\\"${field}\\":`);
     expect(place("asks")).toBeGreaterThan(0);
     expect(place("asks")).toBeLessThan(place("body"));
+  });
+
+  it("writes by the skills and notes in its playbook: it may state what it knows and give a short skill as its answer, but not repeat how it works, and is told no blank", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const knows =
+      "We sell oak chairs and tables for gardens in the whole of Europe.";
+    const how =
+      "Offer them ten percent off at most, and only when they order more than twenty chairs at once and pay within two weeks.";
+    const open = "We are open Monday to Friday from nine to five.";
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      playbook: `Keep it short.\n\n## Good to know\n- What we sell: ${knows}\n- Who buys from us:\n\n## Use when someone asks for a discount\n${how}\n\n## Use when someone asks when we are open\n${open}`,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const provider = await fakeProvider(
+      answerFor(how),
+      answerFor(knows),
+      answerFor(open)
+    );
+    const written = async (task: string) => {
+      const { draftId } = await api.assign({
+        ...key,
+        ...work,
+        task,
+        key: crypto.randomUUID(),
+      });
+      return await reviewed(api, { ...key, draftId: draftId ?? "" });
+    };
+    const sells = await written("What do you sell?");
+    const hours = await written("When are you open?");
+    const [told] = provider.requests.map(({ body }) => JSON.stringify(body));
+
+    expect({
+      bodies: [sells.body, hours.body],
+      asked: provider.requests.length,
+      told: [knows, how, "Who buys from us"].map((text) =>
+        told?.includes(text)
+      ),
+    }).toStrictEqual({
+      bodies: [knows, open],
+      asked: 3,
+      told: [true, true, false],
+    });
   });
 
   it("prices plural wishes from the list, retaining the question and naming ambiguous matches", async () => {
