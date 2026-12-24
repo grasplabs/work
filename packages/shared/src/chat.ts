@@ -30,6 +30,7 @@ import type { Role } from "./roles.ts";
 import type { RoutineAnswer, RoutineAsk } from "./routines.ts";
 import { chatTeammateSchema } from "./subject.ts";
 import type { ChatAbout, ChatSubject, ChatSubjectKind } from "./subject.ts";
+import type { SoulMade, SoulProposal, SoulYes } from "./teammates.ts";
 import type { ThinkingStep } from "./thinking.ts";
 import { uploadTypes } from "./uploads.ts";
 
@@ -160,7 +161,8 @@ const seedMaxLength = 80;
  * (core's chat-titles.ts), so the page and core must make the same seed,
  * and it must be the title the chat keeps of it:
  * - its first line trimmed, as `chatTitleSchema` keeps it (a space before
- *   the next line, the `\r` of a `\r\n`);
+ *   the next line, the `\r` of a `\r\n`), without a leading quote mark
+ *   (`> `);
  * - well-formed: SQLite keeps a lone half of a two-unit character as
  *   bytes it reads back as three replacement characters;
  * - past {@link seedMaxLength} units, its first 79 with "…", or 78 when
@@ -170,7 +172,10 @@ const seedMaxLength = 80;
  *   part until the title replaces it.
  */
 export const seedTitleOf = (question: string): string => {
-  const line = (question.trim().split("\n")[0] ?? "").trim().toWellFormed();
+  const line = (question.trim().split("\n")[0] ?? "")
+    .trim()
+    .replace(/^>\s+/u, "")
+    .toWellFormed();
   if (line.length <= seedMaxLength) {
     return line;
   }
@@ -1125,10 +1130,15 @@ export type ChatAsk = z.infer<typeof chatAskSchema>;
  * (`proposePlan`): a page the team opens (an App), something that runs on
  * its own (a workflow), or both, each with a name and one plain sentence,
  * the connections each needs, and who gets it. Nothing new is made until
- * the person says Build it (`ChatsApi.build`).
+ * the person says Build it (`ChatsApi.build`). A Soul it asks a little
+ * more about, one question at a time and {@link chatMakeLimits.soulQuestions}
+ * in all (what it does, how the person does that, when it asks them first,
+ * its name), then proposes it (`proposeSoul`), and makes it on a yes
+ * (`ChatsApi.makeSoul`).
  */
 export const chatMakeLimits = {
   questions: 2,
+  soulQuestions: 4,
   nameLength: 100,
   sentenceLength: 300,
   whoLength: 100,
@@ -1142,9 +1152,12 @@ export const chatMakeLimits = {
 export const chatPlanKinds = ["app", "workflow"] as const;
 export type ChatPlanKind = (typeof chatPlanKinds)[number];
 
+/** What a chat can be started to make: what a plan makes, or a Soul. */
+export const chatMakeKinds = [...chatPlanKinds, "soul"] as const;
+
 /** What a chat was started to make. Agent setup survives only in history. */
 export const chatMakeSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.enum(chatPlanKinds) }),
+  z.strictObject({ kind: z.enum(chatMakeKinds) }),
   z.strictObject({
     kind: z.literal("agent"),
     toolClasses: z
@@ -1296,6 +1309,14 @@ export type ChatAppPlan = z.infer<typeof chatAppPlanSchema>;
 export interface ChatAppPlanned extends ChatAppPlan {
   /** The call that wrote it: each revision is a call of its own. */
   callId: string;
+}
+
+/** A Soul the agent proposed (`proposeSoul`): data, never commands, made only on a yes. */
+export interface ChatSoul extends SoulProposal {
+  /** The call that proposed it. */
+  callId: string;
+  /** What the yes made of it; none while it waits for one. */
+  made?: SoulMade;
 }
 
 /**
@@ -1476,6 +1497,11 @@ export type ChatMessage =
        * Review and Approve.
        */
       appPlan?: ChatAppPlanned;
+      /**
+       * The Soul it proposed, if it ended its response proposing one
+       * (`proposeSoul`): shown as a card with a yes.
+       */
+      soul?: ChatSoul;
       end: ChatReplyEnd;
       /** It stopped to call something: the turn goes on with what comes of it. */
       calls?: true;
@@ -2368,6 +2394,18 @@ export interface ChatsApi {
    * refused (`agent.plan_needs_connection`), with nothing made.
    */
   build: (chatId: string, build: ChatBuild) => Promise<ChatBuilt>;
+  /**
+   * Yes to the Soul the chat's agent proposed last, named by the message
+   * whose card shows it, with the look that card gave it: makes it theirs,
+   * exactly as the card shows it, as `teammates.create` does, and tells the
+   * agent, which starts no turn. One proposal makes one Soul, however often
+   * it is said yes to and in however many tabs: the first look stands, and
+   * every yes is answered with what was made. Refused as that is
+   * (`teammate.forbidden`), with nothing made; and for a proposal the chat
+   * doesn't hold, or that a later one took the place of
+   * (`teammate.conflict`).
+   */
+  makeSoul: (chatId: string, yes: SoulYes) => Promise<SoulMade>;
   /**
    * Stops the agent's work on the chat; `false` when there was none. The
    * questions queued meanwhile (`ChatUpdate.queued`) stay in the chat, not

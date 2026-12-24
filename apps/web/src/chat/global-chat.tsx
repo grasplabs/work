@@ -79,6 +79,7 @@ import { emptyView } from "./follow-chat.ts";
 import type { ChatView } from "./follow-chat.ts";
 import type { BoxMention } from "./mentions.tsx";
 import { useNotSent, usePending } from "./pending-question.ts";
+import { quoteOf, withQuote } from "./quote.ts";
 import type { SourceName } from "./sources.tsx";
 import { useAsk } from "./use-ask.ts";
 import type { AskOptions } from "./use-ask.ts";
@@ -791,22 +792,31 @@ export type GlobalChat = ReturnType<typeof useGlobalChatValue>;
 /**
  * The question offered above the chat's box, for the box to show: added
  * after the person's own words (and their mentions after theirs), never in
- * their place; gone once added or let go. None while nothing is offered.
+ * their place, what each quotes before both; gone once added or let go.
+ * None while nothing is offered.
  */
 export const askOfferOf = (chat: GlobalChat): AskOffer | undefined => {
   const { offeredAsk: offered, setOfferedAsk: setOffered, composer } = chat;
   if (offered === undefined || noProviderIn(chat)) {
     return undefined;
   }
+  const { quote, words } = quoteOf(offered.text);
   return {
-    text: offered.text,
+    text: words,
     label: offered.label,
     onAdd: () => {
-      const own = composer.text.trimEnd();
+      const own = quoteOf(composer.text);
+      const before = own.words.trimEnd();
       if (offered.mentions !== undefined) {
         composer.onMentions([...composer.mentions, ...offered.mentions]);
       }
-      composer.onText(own === "" ? offered.text : `${own}\n\n${offered.text}`);
+      composer.onText(
+        withQuote(
+          before === "" ? words : `${before}\n\n${words}`,
+          own.quote,
+          quote
+        )
+      );
       setOffered(undefined);
     },
     onDismiss: () => {

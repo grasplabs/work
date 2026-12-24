@@ -638,11 +638,17 @@ export interface PlacedMemory extends StoredMemoryPlace {
   object: string | null;
 }
 
+/** A readable memory of a store, with the name it gave its subject (`ReadableMemory`). */
+export interface ReadablePlacedMemory extends PlacedMemory {
+  aboutName: string | null;
+}
+
 /**
  * Of `memories`, those the member `personId` may read now and their
  * writer has not retired, as the store judges it (`readableMemories`):
  * read with the teams core counts them in now, in the order given and
- * each once, with the entities the reader sees now. One a newer memory ended, or
+ * each once, with the entities the reader sees now and the name each
+ * memory gave its subject. One a newer memory ended, or
  * whose time is over, stays, as an older version of a source does. As
  * far as `reach` goes, as the recall that handed them read: below
  * `person`, no memory of their own store is readable, as that store is
@@ -664,7 +670,7 @@ export const readableMemoriesAs = async (
     about,
     history,
   }: { reach?: Reach; about?: EntityId; history?: HistoryRead } = {}
-): Promise<PlacedMemory[]> => {
+): Promise<ReadablePlacedMemory[]> => {
   const asked = checked(memoryPlacesSchema, memories);
   if (asked.length === 0) {
     return [];
@@ -749,11 +755,18 @@ export const recalledMemoryPin = (memory: RecalledMemory): PinnedMemory => ({
 /** A memory an answer rests on, with its source as core names it. */
 export const memoryPin = (
   store: MemoryStore,
-  { memory, source, ...basis }: ErasedMemory
+  { memory, source, writer, learnedAt, speaker, about, object }: ErasedMemory
 ): PinnedMemory => ({
   store,
   memory,
-  basis: { ...basis, source: source === null ? null : sourceRefOf(source) },
+  basis: {
+    source: source === null ? null : sourceRefOf(source),
+    writer,
+    learnedAt,
+    speaker,
+    about,
+    object,
+  },
 });
 
 export const pinnedMemorySchema = z.strictObject({

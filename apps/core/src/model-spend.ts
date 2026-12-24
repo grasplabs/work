@@ -5,6 +5,7 @@ import { log } from "@grasp-os/shared/log";
 import type {
   ModelMonthSpend,
   PersonalMonthSpend,
+  SoulMonthSpend,
 } from "@grasp-os/shared/models";
 import { modelSpendListed } from "@grasp-os/shared/models";
 import type { Authority } from "@grasp-os/shared/permissions";
@@ -31,6 +32,7 @@ import {
   graspAiMonths,
   modelUsage,
   orgSettings,
+  teammates,
   workflowResourceRuns,
   workflowResources,
 } from "./db/core/schema.ts";
@@ -49,7 +51,8 @@ export interface SpendInput {
    */
   lineage?: { rootRunId: string; workflowId: string };
   work?:
-    | { authority: Authority }
+    /** `teammate`: the Soul the chat it is made for is with. */
+    | { authority: Authority; teammate?: string | undefined }
     | { onboarding: true }
     | {
         platform:
@@ -107,7 +110,10 @@ export const spendMonth = (
 export interface SpendKeys {
   personId: string | null;
   triggerType: string;
-  /** The agent or teammate that asked, identified by trigger type. */
+  /**
+   * The agent or teammate that asked; for a chat with a Soul, that Soul,
+   * though the assistant answers in it.
+   */
   agentId: string | null;
   workflowAppId: string | null;
   workflowId: string | null;
@@ -121,12 +127,15 @@ export interface SpendKeys {
  * core's host sets, never App code: a workflow's run by its `lineage`.
  */
 export const spendKeysOf = (input: SpendInput): SpendKeys => {
-  const { trigger, lineage, binding } = input;
+  const { trigger, work, lineage, binding } = input;
   const teammate = trigger.type === "teammate" ? trigger.teammateId : null;
+  const chatsWith =
+    work !== undefined && "authority" in work ? work.teammate : undefined;
   return {
     personId: spendPersonOf(input) ?? null,
     triggerType: trigger.type,
-    agentId: trigger.type === "agent" ? trigger.agentId : teammate,
+    agentId:
+      trigger.type === "agent" ? (chatsWith ?? trigger.agentId) : teammate,
     workflowAppId: null,
     workflowId: lineage?.workflowId ?? null,
     runId: lineage?.rootRunId ?? null,
@@ -332,8 +341,40 @@ const monthDayBuckets = async (db: D1Database, month: string, now: Date) => {
 };
 
 /**
+ * What each Soul cost in `month` on the organization's keys, most first:
+ * the replies it wrote, and the chats people had with it, its routines
+ * among them. Sums only: who asked is never told, as a Soul one colleague
+ * uses would show what that colleague does. An erased Soul has no name
+ * left and isn't listed. At most one more than are listed.
+ */
+const soulSpend = async (
+  db: DrizzleD1Database,
+  month: string
+): Promise<SoulMonthSpend[]> => {
+  const spent = sql<number>`sum(${modelUsage.cost})`;
+  const rows = await db
+    .select({
+      teammateId: teammates.id,
+      name: teammates.name,
+      amount: spent,
+      replies: sql<number>`sum(case when ${eq(modelUsage.triggerType, "teammate")} then ${modelUsage.cost} else 0 end)`,
+    })
+    .from(modelUsage)
+    .innerJoin(teammates, eq(teammates.id, modelUsage.agentId))
+    .where(and(organizationIn(month), isNotNull(teammates.name)))
+    .groupBy(teammates.id)
+    .orderBy(desc(spent), teammates.id)
+    .limit(modelSpendListed + 1);
+  return rows.flatMap(({ name, amount, replies, ...soul }) =>
+    // Never expected: the query keeps only Souls with a name.
+    name === null ? [] : [{ ...soul, name, amount, replies }]
+  );
+};
+
+/**
  * What the models cost in `month` on the organization's keys: the
- * deployment's total, each of the company's days', chat's, and the
+ * deployment's total, each of the company's days', chat's without the
+ * Souls', what the Souls that cost most did (`soulSpend`), and the
  * workflows that spent most (at most `modelSpendListed`), an App's and an
  * independent one's alike, each with its name and its App's where core
  * still has them, and its runs started in the month: for admins to read
@@ -353,16 +394,18 @@ export const monthSpend = async (
     now
   );
   const spent = sql<number>`sum(${modelUsage.cost})`;
-  const [byDay, rows] = await Promise.all([
+  const [byDay, rows, souls] = await Promise.all([
     // One pass over the month's rows: at most 32, each day's spend and
     // its chat's; the total and chat's are their sums.
     db
       .select({
         day,
         amount: spent,
-        chat: sql<number>`sum(case when ${inArray(modelUsage.purpose, [chatTurnPurpose, chatTitlePurpose])} then ${modelUsage.cost} else 0 end)`,
+        // A chat with a Soul counts with that Soul, below.
+        chat: sql<number>`sum(case when ${inArray(modelUsage.purpose, [chatTurnPurpose, chatTitlePurpose])} and ${isNull(teammates.id)} then ${modelUsage.cost} else 0 end)`,
       })
       .from(modelUsage)
+      .leftJoin(teammates, eq(teammates.id, modelUsage.agentId))
       .where(organizationIn(month))
       .groupBy(day),
     // One more than are listed, to tell whether any are left out.
@@ -377,6 +420,7 @@ export const monthSpend = async (
       .groupBy(modelUsage.workflowAppId, modelUsage.workflowId)
       .orderBy(desc(spent))
       .limit(modelSpendListed + 1),
+    soulSpend(db, month),
   ]);
   const listed = rows
     .slice(0, modelSpendListed)
@@ -413,6 +457,8 @@ export const monthSpend = async (
       runs: runs.get(workflowKey(workflow)) ?? 0,
     })),
     more: rows.length > modelSpendListed,
+    souls: souls.slice(0, modelSpendListed),
+    moreSouls: souls.length > modelSpendListed,
   };
 };
 

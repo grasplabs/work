@@ -112,6 +112,9 @@ import { resealBatchSize, vaultFor } from "./vault.ts";
 //   Grasp's key to OpenAI goes with `store: false`, set here whatever core
 //   sent, and one that names a stored response or conversation to build
 //   on is refused.
+// - A chat kept by Anthropic on any key, outside zero data retention and
+//   with no way to delete it: every request to Anthropic whose
+//   `anthropic-beta` header names a message threads beta is refused.
 // - A request left running, and billing, after core gave up on it: core
 //   tells connect to stop it (`modelFetch`'s `stop`) as soon as its caller
 //   cancels, even before the provider answered, and connect stops any at
@@ -1436,6 +1439,28 @@ const storingPaths: ReadonlySet<string> = new Set([
 const storedContextFields = ["previous_response_id", "conversation"] as const;
 
 /**
+ * Whether a request asks Anthropic for message threads: one of the betas its
+ * `anthropic-beta` header lists starts with `message-threads`. Anthropic wants
+ * that header on every request of a thread, so it alone decides, and no large
+ * body has to be parsed.
+ */
+const asksForAnthropicThreads = (
+  provider: AiProviderId,
+  headers: Headers
+): boolean => {
+  if (provider !== "anthropic") {
+    return false;
+  }
+  const beta = headers.get("anthropic-beta");
+  if (beta === null) {
+    return false;
+  }
+  return beta
+    .split(",")
+    .some((value) => value.trim().toLowerCase().startsWith("message-threads"));
+};
+
+/**
  * The body to send: on Grasp's own key to OpenAI, with `store: false`
  * whatever core sent, so nothing of one client's is kept where another
  * holding the same key could read it; `undefined` for one that names a
@@ -1580,6 +1605,9 @@ export const modelFetch = async (
     key,
     sending.forwardedHost
   );
+  if (asksForAnthropicThreads(claims.provider, headers)) {
+    return refused("stored", claims);
+  }
   const startedAt = Date.now();
   const asked = await request.arrayBuffer();
   if ((await sha256HexOfBytes(asked)) !== claims.body) {

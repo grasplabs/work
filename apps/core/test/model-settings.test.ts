@@ -434,6 +434,8 @@ describe("model settings", { timeout: 60_000 }, () => {
         },
       ],
       more: true,
+      souls: [],
+      moreSouls: false,
       days: {
         dates: unspentTo(month, daysBegun).map(({ date }) => date),
         sum: micros(spend.total),

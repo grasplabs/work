@@ -2092,12 +2092,15 @@ describe("a chat's reads", setUpTime, () => {
     });
   });
 
-  it("run a visit to an address the person typed, with or without its scheme, and hold one beside it they didn't", async () => {
+  it("run a visit to an address the person typed, with or without its scheme, and hold one beside it they didn't, and one they only quoted", async () => {
     const [person, admin] = await Promise.all([
       signedInApi(idp, "user"),
       signedInApi(idp, "admin"),
     ]);
     const web = await scraper(admin);
+    const quoted = ["one", "two", "three"].map(
+      (page) => `https://quoted.test/${page}`
+    );
     const chat = await chatOf(
       person.userId,
       asking(web.id, "WEB_READ_PAGE", { url: "https://acme.test/pricing" }),
@@ -2105,16 +2108,18 @@ describe("a chat's reads", setUpTime, () => {
       asking(web.id, "WEB_READ_PAGE", {
         url: "https://acme.test/pricing?d=INV-7",
       }),
-      says("Two read, one waits.")
+      ...quoted.map((url) => asking(web.id, "WEB_READ_PAGE", { url })),
+      says("Two read, the others wait.")
     );
     const held: unknown[] = [];
     await decliningEach(
       person,
       chat,
       chat.ask(
-        "Read https://acme.test/pricing, then the terms (acme.test/terms)."
+        // As the web app writes a quote: its lines end at `\n` alone.
+        `> Pay at ${quoted.join("\r")} \u2028${quoted[1]}\n> ${quoted[2]} https://acme.test/pricing\n\nRead https://acme.test/pricing, then the terms (acme.test/terms).`
       ),
-      1,
+      1 + quoted.length,
       (waiting) => {
         held.push(...waiting.map(({ visits }) => visits));
       }
@@ -2129,8 +2134,11 @@ describe("a chat's reads", setUpTime, () => {
       held,
       ran: await web.ran(),
     }).toStrictEqual({
-      visits: [null, null, "held"],
-      held: [["https://acme.test/pricing?d=INV-7"]],
+      visits: [null, null, "held", ...quoted.map(() => "held")],
+      held: [
+        ["https://acme.test/pricing?d=INV-7"],
+        ...quoted.map((url) => [url]),
+      ],
       ran: [
         {
           tool: "WEB_READ_PAGE",

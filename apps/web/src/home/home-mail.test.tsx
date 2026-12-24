@@ -257,6 +257,11 @@ const strip = () =>
 const marked = (): (string | null)[] =>
   [...staged().querySelectorAll("mark")].map((mark) => mark.textContent);
 
+/** What the chat's box holds: the person's words, and the quote over them. */
+const chatAsks = () => ({
+  words: document.querySelector('[role="textbox"]')?.textContent,
+  quoted: document.querySelector('[data-slot="quoted"]')?.textContent,
+});
 const replyText = () => staged().querySelector("textarea")?.value;
 const stripButtons = () =>
   [...strip().querySelectorAll("button")].map(
@@ -612,6 +617,41 @@ describe("Home's mail", () => {
       urgent: [true, false, false],
       from: "anna@acme.test",
       to: ["lena@client.test"],
+    });
+  });
+
+  it("puts a mail that has waited three working days first and says how long it has waited in place of its date", async () => {
+    const newer = briefReply("1", "Newer question", {
+      priority: 2,
+      sentAt: "2026-11-17T08:15:00.000Z",
+      prepared: preparedReply({ revision: "one" }),
+    });
+    const waiting = briefReply("2", "Waiting question", {
+      priority: 4,
+      sentAt: "2026-11-12T09:01:00.000Z",
+      prepared: preparedReply({ revision: "two" }),
+    });
+    await openHome({ items: [newer, waiting], brief: canMake });
+    const [first, second] = draftRows();
+    const head = toggle(first);
+    const spoken = [...(head?.querySelectorAll("span") ?? [])]
+      .filter((span) => span.getAttribute("aria-hidden") !== "true")
+      .map((span) => span.textContent);
+    const narrow = [...(head?.querySelectorAll('[aria-hidden="true"]') ?? [])]
+      .map((span) => span.textContent)
+      .filter(Boolean);
+    expect({
+      rows: draftRows().map((row) => row.getAttribute("aria-label")),
+      waited: spoken.includes("Waiting for 5 days"),
+      narrow,
+      showsDate: head?.textContent.includes("Nov 12"),
+      secondWaits: toggle(second)?.textContent.includes("Waiting for"),
+    }).toStrictEqual({
+      rows: ["Waiting question", "Newer question"],
+      waited: true,
+      narrow: ["5 days"],
+      showsDate: false,
+      secondWaits: false,
     });
   });
 
@@ -2185,9 +2225,9 @@ describe("Home's mail", () => {
       });
       expect(buttonIn(staged(), "Send")).toBeUndefined();
       await press(buttonIn(staged(), "Answer in chat"));
-      expect(document.querySelector('[role="textbox"]')?.textContent).toContain(
-        ask
-      );
+      const { words, quoted } = chatAsks();
+      expect(words).toBe("Help me answer this mail.");
+      expect(quoted).toContain(ask);
       expect(asked.replies).toHaveLength(0);
     }
   );
@@ -2420,9 +2460,9 @@ describe("Home's mail", () => {
     );
     expect(staged().querySelector("textarea")).toBeNull();
     await press(buttonIn(staged(), "Answer in chat"));
-    const text = document.querySelector('[role="textbox"]')?.textContent;
-    expect(text).toContain(ask);
-    expect(text).not.toContain("Tuesday works.");
+    const { quoted } = chatAsks();
+    expect(quoted).toContain(ask);
+    expect(quoted).not.toContain("Tuesday works.");
   });
 
   it("prepares a conversation that went on anew, and says the person's words were for the one before", async () => {
@@ -2868,19 +2908,23 @@ describe("Home's mail", () => {
     });
   });
 
-  it("asks in the chat about the reply as it stands", async () => {
+  it("asks in the chat about the reply as it stands: the question alone is the person's, all of the mail and the reply a quote", async () => {
     const mail = briefReply("1", "Send the contract", {
-      prepared: preparedReply({ reply: "Attached." }),
+      subject: "Renewal, see a.example/x",
+      prepared: preparedReply({ reply: "Hi Lena,\n\nAttached." }),
     });
     await openHome({ items: [mail], brief: canMake, models: ["claude"] });
     await press(await rareAction(staged(), "Adjust in chat"));
 
-    const box = document.querySelector('[role="textbox"]')?.textContent ?? "";
-    expect(
-      [
-        "Help me adjust my reply to Lena de Vries about “Renewal contract”.",
+    expect(chatAsks()).toStrictEqual({
+      words: "Help me adjust my reply.",
+      quoted: [
+        "About: Lena de Vries · Renewal, see a.example/x",
+        "Lena asks you to send the signed PDF before Friday.",
+        "This is my reply so far:",
+        "Hi Lena,",
         "Attached.",
-      ].every((part) => box.includes(part))
-    ).toBeTruthy();
+      ].join("\n\n"),
+    });
   });
 });

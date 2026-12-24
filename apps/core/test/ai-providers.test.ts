@@ -2930,7 +2930,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
       });
     });
 
-    it("reads as not answering once an answer breaks off or its deadline passes with it still out, whatever the request is charged", async () => {
+    it("reads as not answering once an answer breaks off or its deadline passes with nothing back, whatever the request is charged, and never for an answer slower than its call", async () => {
       const key = await connected(anthropicCase);
       const whole = answered("anthropic-messages", "Fine.");
       const sse = "sse" in whole ? whole.sse : "";
@@ -2939,6 +2939,19 @@ describe("AI providers", { timeout: 60_000 }, () => {
         // The answer begins, and stops partway.
         { sse: sse.slice(0, Math.floor(sse.length / 2)) },
         answered("anthropic-messages", "Fine again."),
+        // The answer begins, and is still coming when the call's time is up.
+        {
+          hold: streamText("anthropic-messages", {
+            text: "Slow",
+            inputTokens: 1000,
+            outputTokens: 100,
+            cut: 3,
+          }),
+        },
+        // An answer the call can't use, and its second request gets none in
+        // the time the first left it.
+        answered("anthropic-messages", "Not what was asked."),
+        { hang: true },
         { hang: true },
       ]);
       const { admin: by } = await admin();
@@ -2953,16 +2966,40 @@ describe("AI providers", { timeout: 60_000 }, () => {
       );
       const afterBreak = await showsNow();
       await models(env).call(await callOf(anthropicCase.model));
-      const late = await outcome(
+      const slow = await outcome(
         models(env).call(await callOf(anthropicCase.model, { timeoutMs: 500 }))
       );
-      const afterTimeout = await showsNow();
+      const afterSlow = await showsNow();
+      const slowAgain = await outcome(
+        models(env).call({
+          ...(await callOf(anthropicCase.model, { timeoutMs: 1000 })),
+          schema: z.object({ city: z.string() }),
+        })
+      );
+      const afterSlowAgain = await showsNow();
+      const silent = await outcome(
+        models(env).call(await callOf(anthropicCase.model, { timeoutMs: 500 }))
+      );
+      const afterSilent = await showsNow();
 
-      expect({ broke, afterBreak, late, afterTimeout }).toStrictEqual({
+      expect({
+        broke,
+        afterBreak,
+        slow,
+        afterSlow,
+        slowAgain,
+        afterSlowAgain,
+        silent,
+        afterSilent,
+      }).toStrictEqual({
         broke: "model.provider_unavailable",
         afterBreak: "not_answering",
-        late: "model.provider_unavailable",
-        afterTimeout: "not_answering",
+        slow: "model.timeout",
+        afterSlow: null,
+        slowAgain: "model.timeout",
+        afterSlowAgain: null,
+        silent: "model.provider_unavailable",
+        afterSilent: "not_answering",
       });
     });
   });
