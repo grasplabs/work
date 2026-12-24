@@ -48,6 +48,10 @@ const ada: Member = {
   suspension: null,
 };
 
+/** Someone the directory places, and a team of theirs. */
+const boris = { userId: "boris", name: "Boris", email: "boris@acme.test" };
+const sales = { id: "team-sales", name: "Sales" };
+
 const nobodyToPlace: DirectoryPlacement = {
   unplaced: [],
   movers: [],
@@ -87,9 +91,13 @@ const refusing = (code: string): string[] => {
 const shown = ({
   teams = [{ id: "team-sales", name: "Sales", memberIds: ["ada"] }],
   answered = Promise.resolve(true),
+  placement = nobodyToPlace,
+  staff = false,
 }: {
   teams?: OrganizationTeam[];
   answered?: Promise<boolean>;
+  placement?: DirectoryPlacement;
+  staff?: boolean;
 } = {}) => {
   const session = {
     members: {
@@ -98,7 +106,7 @@ const shown = ({
         return [...teams];
       },
       list: async () => await Promise.resolve([ada]),
-      directoryPlacement: async () => await Promise.resolve(nobodyToPlace),
+      directoryPlacement: async () => await Promise.resolve(placement),
     },
   };
   const core = {
@@ -111,7 +119,7 @@ const shown = ({
   const shell = createRoute({
     getParentRoute: () => top,
     id: "_shell",
-    beforeLoad: () => ({ identity: { userId: "me", role: "admin" } }),
+    beforeLoad: () => ({ identity: { userId: "me", role: "admin", staff } }),
   });
   const pageAt = {
     id: "/settings/teams",
@@ -358,6 +366,61 @@ describe("Settings › Members › Teams", () => {
     }).toStrictEqual({
       waiting: { busy: "Loading…", teams: false, router: "pending" },
       answered: { busy: false, teams: true, router: "idle" },
+    });
+  });
+
+  it("shows Grasp's staff the teams as they are, with nothing to change them by", async () => {
+    await shownRead({
+      staff: true,
+      teams: [
+        { id: "team-sales", name: "Sales", memberIds: ["ada"] },
+        { id: "team-legal", name: "Legal", memberIds: [] },
+      ],
+      placement: {
+        unplaced: [{ ...boris, department: "Legal", departmentTeam: null }],
+        movers: [
+          {
+            ...boris,
+            department: "Legal",
+            departmentTeam: null,
+            team: sales,
+          },
+        ],
+        pins: [
+          { ...boris, team: sales, kept: true, pinnedAt: ada.joinedAt },
+          {
+            ...boris,
+            team: { id: "team-legal", name: "Legal" },
+            kept: false,
+            pinnedAt: ada.joinedAt,
+          },
+        ],
+      },
+    });
+    const page = document.body.textContent ?? "";
+
+    expect({
+      teams: ["Sales", "Legal", "Ada", "No one yet"].filter(
+        (words) => !page.includes(words)
+      ),
+      said: page.includes("Only the company's own admins can change teams."),
+      // Nor are they told to place or move anyone.
+      told: ["Add each to one", "until you move them"].filter((words) =>
+        page.includes(words)
+      ),
+      placed: [...document.querySelectorAll("li, [role=listitem]")].filter(
+        (row) => wordsOf(row).includes("Boris")
+      ).length,
+      // What core itself takes from them: letting the directory decide.
+      buttons: [...document.querySelectorAll<HTMLElement>("button")].map(
+        wordsOf
+      ),
+    }).toStrictEqual({
+      teams: [],
+      said: true,
+      told: [],
+      placed: 4,
+      buttons: ["Let the directory decide"],
     });
   });
 

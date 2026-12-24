@@ -17591,6 +17591,10 @@ msgid "No one takes part yet"
 msgstr "Personne ne participe encore"
 
 #: src/settings/teams.tsx
+msgid "No one yet"
+msgstr "Personne pour l’instant"
+
+#: src/settings/teams.tsx
 msgid "No one yet: open it to add people"
 msgstr "Personne pour l’instant : ouvrez-la pour ajouter des personnes"
 
@@ -18633,6 +18637,10 @@ msgid "Nothing right now."
 msgstr "Rien pour l’instant."
 
 #: src/settings/directory-placement.tsx
+msgid "Nothing shared with a team reaches them yet."
+msgstr "Rien de ce qui est partagé avec une équipe ne leur parvient encore."
+
+#: src/settings/directory-placement.tsx
 msgid "Nothing shared with a team reaches them yet. Add each to one, and the directory keeps your choice."
 msgstr "Rien de ce qui est partagé avec une équipe ne leur parvient encore. Ajoutez chacun à une équipe, et l’annuaire garde votre choix."
 
@@ -19154,6 +19162,10 @@ msgstr "Seulement les créateurs de l’App"
 #: src/error-words.ts
 msgid "Only the App's owner or an admin can remove this App."
 msgstr "Seul le propriétaire de l’application ou un administrateur peut la supprimer."
+
+#: src/settings/teams.tsx
+msgid "Only the company's own admins can change teams."
+msgstr "Seuls les administrateurs de l’entreprise peuvent modifier les équipes."
 
 #: src/workflows/event-field.tsx
 #: src/workflows/step-inspector.tsx
@@ -27955,6 +27967,10 @@ msgstr "Son commentaire"
 #: src/error-words.ts
 msgid "Their data is still being erased. Try again in a minute."
 msgstr "Ses données sont encore en cours d’effacement. Réessayez dans une minute."
+
+#: src/settings/directory-placement.tsx
+msgid "Their department in the directory no longer fills this team."
+msgstr "Leur service dans l’annuaire n’est plus rattaché à cette équipe."
 
 #: src/settings/directory-placement.tsx
 msgid "Their department in the directory no longer fills this team. They stay until you move them."

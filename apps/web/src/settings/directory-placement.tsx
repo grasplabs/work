@@ -205,10 +205,12 @@ const AddToTeam = ({
 
 /** Members who may act and are in no team. */
 const Unplaced = ({
+  canChange,
   people,
   teams,
   onChanged,
 }: {
+  canChange: boolean;
   people: readonly UnplacedMember[];
   teams: readonly OrganizationTeam[];
   onChanged: () => Promise<void>;
@@ -225,7 +227,11 @@ const Unplaced = ({
           {plural(count, { one: "# to place", other: "# to place" })}
         </Badge>
       }
-      description={t`Nothing shared with a team reaches them yet. Add each to one, and the directory keeps your choice.`}
+      description={
+        canChange
+          ? t`Nothing shared with a team reaches them yet. Add each to one, and the directory keeps your choice.`
+          : t`Nothing shared with a team reaches them yet.`
+      }
       label={t`Not in a team`}
       title={t`Not in a team`}
     >
@@ -233,7 +239,9 @@ const Unplaced = ({
         <PersonRow
           key={person.userId}
           actions={
-            <AddToTeam onChanged={onChanged} person={person} teams={teams} />
+            canChange ? (
+              <AddToTeam onChanged={onChanged} person={person} teams={teams} />
+            ) : null
           }
           person={person}
         >
@@ -285,10 +293,12 @@ const TakeOff = ({
 
 /** Members in a team the read made that their department no longer fills. */
 const Movers = ({
+  canChange,
   movers,
   teams,
   onChanged,
 }: {
+  canChange: boolean;
   movers: readonly DirectoryMover[];
   teams: readonly OrganizationTeam[];
   onChanged: () => Promise<void>;
@@ -305,7 +315,11 @@ const Movers = ({
           {plural(count, { one: "# to check", other: "# to check" })}
         </Badge>
       }
-      description={t`Their department in the directory no longer fills this team. They stay until you move them.`}
+      description={
+        canChange
+          ? t`Their department in the directory no longer fills this team. They stay until you move them.`
+          : t`Their department in the directory no longer fills this team.`
+      }
       label={t`Team doesn’t match the directory`}
       title={t`Team doesn’t match the directory`}
     >
@@ -315,14 +329,20 @@ const Movers = ({
           <PersonRow
             key={`${mover.userId} ${mover.team.id}`}
             actions={
-              <>
-                <TakeOff
-                  onChanged={onChanged}
-                  person={mover}
-                  team={mover.team}
-                />
-                <AddToTeam onChanged={onChanged} person={mover} teams={teams} />
-              </>
+              canChange ? (
+                <>
+                  <TakeOff
+                    onChanged={onChanged}
+                    person={mover}
+                    team={mover.team}
+                  />
+                  <AddToTeam
+                    onChanged={onChanged}
+                    person={mover}
+                    teams={teams}
+                  />
+                </>
+              ) : null
             }
             person={mover}
           >
@@ -345,9 +365,11 @@ const Movers = ({
  * make, so releasing it would change nothing.
  */
 const PinRow = ({
+  canChange,
   pin,
   onChanged,
 }: {
+  canChange: boolean;
   pin: TeamPin;
   onChanged: () => Promise<void>;
 }) => {
@@ -381,17 +403,11 @@ const PinRow = ({
       <ErrorText>{failure}</ErrorText>
     </>
   );
+  const takeOff = canChange ? (
+    <TakeOff onChanged={onChanged} person={pin} team={pin.team} />
+  ) : null;
   return (
-    <PersonRow
-      actions={
-        pin.kept ? (
-          <TakeOff onChanged={onChanged} person={pin} team={pin.team} />
-        ) : (
-          release
-        )
-      }
-      person={pin}
-    >
+    <PersonRow actions={pin.kept ? takeOff : release} person={pin}>
       {pin.kept ? (
         <Trans>
           Kept in {team} by hand since {date}.
@@ -407,9 +423,11 @@ const PinRow = ({
 
 /** Every hand pin on a member tied to the directory. */
 const Pins = ({
+  canChange,
   pins,
   onChanged,
 }: {
+  canChange: boolean;
   pins: readonly TeamPin[];
   onChanged: () => Promise<void>;
 }) => {
@@ -425,6 +443,7 @@ const Pins = ({
     >
       {pins.map((pin) => (
         <PinRow
+          canChange={canChange}
           key={`${pin.userId} ${pin.team.id}`}
           onChanged={onChanged}
           pin={pin}
@@ -440,17 +459,30 @@ const Pins = ({
  * change): mounted there with one line.
  */
 export const DirectoryPlacementSections = ({
+  canChange,
   placement,
   teams,
   onChanged,
 }: {
+  /** Whether they may add people to teams and take them off. */
+  canChange: boolean;
   placement: DirectoryPlacement;
   teams: readonly OrganizationTeam[];
   onChanged: () => Promise<void>;
 }) => (
   <>
-    <Unplaced onChanged={onChanged} people={placement.unplaced} teams={teams} />
-    <Movers movers={placement.movers} onChanged={onChanged} teams={teams} />
-    <Pins onChanged={onChanged} pins={placement.pins} />
+    <Unplaced
+      canChange={canChange}
+      onChanged={onChanged}
+      people={placement.unplaced}
+      teams={teams}
+    />
+    <Movers
+      canChange={canChange}
+      movers={placement.movers}
+      onChanged={onChanged}
+      teams={teams}
+    />
+    <Pins canChange={canChange} onChanged={onChanged} pins={placement.pins} />
   </>
 );
