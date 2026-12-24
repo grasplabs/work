@@ -18,8 +18,6 @@ interface Fact {
   key: string;
   /** The time a bare dot number ("9.00", "16.30") can also mean. */
   asTime?: string;
-  /** That it is the day of a date in figures ("2026-12-09"). */
-  isDay?: true;
   /** As it stands in the text. */
   shown: string;
   /** What it comes to, for what can be reckoned with. */
@@ -180,7 +178,7 @@ const patterns: [RegExp, Read][] = [
   [
     /(?<!\d)(?:(?<year>\d{4})[-/.]\d{1,2}[-/.](?<day>\d{1,2})|(?<first>\d{1,2})(?<mark>[-/.])\d{1,2}\k<mark>(?<last>\d{4}|\d{2}))(?!\d)/gu,
     (_, { year, day, first, last = "" }) => [
-      { kind: "other", key: numberKey(day ?? first ?? ""), isDay: true },
+      { kind: "other", key: numberKey(day ?? first ?? "") },
       { kind: "other", key: year ?? (last.length === 4 ? last : `20${last}`) },
     ],
   ],
@@ -360,14 +358,14 @@ const addsUp = (
   );
 };
 
-/** Up to eight words between "ik heb" and what was done: Dutch and German put them there. */
-const between = String.raw`(?:[\s,]+[\p{L}\p{N}'’€$£%.-]+){0,8}?`;
+/** Up to eight words between "ik heb" and what was done: Dutch and German put them there, and a "not" too. */
+const between = String.raw`(?:[\s,]+(?!(?:niet|nooit|geen|nicht|nie|kein\p{L}{0,2})(?!\p{L}))[\p{L}\p{N}'’€$£%.-]+){0,8}?`;
 /** "I refunded you", in five languages: a teammate only writes, so it did nothing of the kind. */
 const saysDone = new RegExp(
   [
-    String.raw`(?:I|we)(?:['’]ve| have)?(?:\s+(?:just|already|now|also))?\s+(?:refunded|paid|sent|booked|scheduled|cancell?ed|changed|updated|added|ordered|reserved|registered|transferred|moved|created|fixed|arranged)`,
-    String.raw`(?:ik heb|heb ik|we hebben|wij hebben|hebben we|hebben wij)${between}[\s,]+(?:terugbetaald|betaald|overgemaakt|verstuurd|gestuurd|geboekt|ingepland|geannuleerd|gewijzigd|aangepast|toegevoegd|besteld|gereserveerd|ingeschreven|verplaatst|geregeld|aangemaakt)`,
-    String.raw`(?:ich habe|habe ich|wir haben|haben wir)${between}[\s,]+(?:erstattet|bezahlt|überwiesen|gesendet|geschickt|gebucht|eingeplant|storniert|geändert|angepasst|hinzugefügt|bestellt|reserviert|angemeldet|verschoben|erledigt|angelegt)`,
+    String.raw`(?:I|we)(?:['’]ve| have)?(?:\s+(?:just|already|now|also|successfully|fully)){0,2}\s+(?:refunded|credited|issued|processed|paid|sent|shipped|emailed|booked|scheduled|cancell?ed|changed|updated|added|ordered|reserved|registered|transferred|moved|created|fixed|arranged)`,
+    String.raw`(?:ik heb|heb ik|we hebben|wij hebben|hebben we|hebben wij)${between}[\s,]+(?:terugbetaald|teruggestort|teruggeboekt|betaald|overgemaakt|verstuurd|verzonden|opgestuurd|gestuurd|gemaild|opgezegd|geboekt|ingepland|geannuleerd|gewijzigd|aangepast|toegevoegd|besteld|gereserveerd|ingeschreven|verplaatst|geregeld|aangemaakt)`,
+    String.raw`(?:ich habe|habe ich|wir haben|haben wir)${between}[\s,]+(?:erstattet|zurückerstattet|zurückgezahlt|bezahlt|überwiesen|gesendet|versendet|geschickt|verschickt|gekündigt|gebucht|eingeplant|storniert|geändert|angepasst|hinzugefügt|bestellt|reserviert|angemeldet|verschoben|erledigt|angelegt)`,
     String.raw`(?:he|hemos)\s+(?:devuelto|reembolsado|pagado|transferido|enviado|reservado|programado|cancelado|cambiado|modificado|añadido|pedido|registrado|movido|arreglado|creado)`,
     String.raw`(?:j['’]ai|nous avons)(?:\s+(?:déjà|bien|aussi))?\s+(?:remboursé|payé|viré|envoyé|réservé|planifié|annulé|changé|modifié|ajouté|commandé|inscrit|déplacé|réglé|créé)`,
   ]
@@ -375,6 +373,35 @@ const saysDone = new RegExp(
     .join("|"),
   "iu"
 );
+
+/** The months in those languages, in full and as they are cut short. */
+const month = ["en", "de", "nl", "es", "fr"]
+  .flatMap((language) =>
+    (["long", "short"] as const).flatMap((length) => {
+      const format = new Intl.DateTimeFormat(language, {
+        month: length,
+        timeZone: "UTC",
+      });
+      return Array.from({ length: 12 }, (_, at) =>
+        format.format(Date.UTC(2026, at, 1)).replace(".", "")
+      );
+    })
+  )
+  .join("|");
+/** A day with its month: "14 days" and "2 desks" are none. */
+const dated = new RegExp(
+  [
+    String.raw`(?<!\d)(?<day>\d{1,2})(?:\.|st|nd|rd|th|er)?\s+(?:(?:of|de)\s+)?(?:${month})(?!\p{L})`,
+    String.raw`(?<!\p{L})(?:${month})\.?\s+(?<after>\d{1,2})(?!\d)`,
+    String.raw`(?<!\d)\d{4}[-/.]\d{1,2}[-/.](?<last>\d{1,2})(?!\d)`,
+    String.raw`(?<!\d)(?<first>\d{1,2})(?<mark>[-/.])\d{1,2}\k<mark>\d{2,4}(?!\d)`,
+  ].join("|"),
+  "giu"
+);
+const daysIn = (text: string): string[] =>
+  [...seen(text).matchAll(dated)].map(({ groups = {} }) =>
+    numberKey(groups.day ?? groups.after ?? groups.last ?? groups.first ?? "")
+  );
 
 /** What the writer of a draft was given, by whose word it is. */
 export interface Given {
@@ -406,9 +433,9 @@ const valuesOf = (
 
 /**
  * What a reply may not take from the mail or an app alone: where to pay or
- * click, and what comes off. A date, an amount or a number of the customer's own is in
- * nearly every good reply ("the 300 euros you ask for"), so naming those
- * would teach a person to skip the line.
+ * click, and what comes off. A date, an amount or a number of the customer's
+ * own is in nearly every good reply ("the 300 euros you ask for"), so naming
+ * those would teach a person to skip the line.
  */
 const theirsAlone = new Set<Fact["kind"]>(["link", "account", "percent"]);
 
@@ -462,20 +489,29 @@ export const unfoundedIn = (
     return why === null ? [] : [{ why, shown: fact.shown }];
   });
   // A sentence that names a day or a number of the company's tells what the
-  // evidence says ("We sent it on 9 December"). Of an app's, only the day of a
-  // date does, and none the mail names too: an order's number, price and
-  // counts stand in its record whatever was done.
+  // evidence says ("We sent it on 9 December"). Of an app's, only a day does:
+  // an order's number, price and counts stand in its record whatever was done.
+  // What the mail or its files name proves nothing, nor does an amount, or a
+  // small number that is no day: a price list has the one, and "within 14
+  // days" the other.
   const asked = knownIn([...mail, ...files]);
-  const days = new Set(
-    app.flatMap(factsOf).flatMap(({ key, isDay }) => (isDay ? [key] : []))
-  );
+  // Of its files only the days: a list of any length holds every number.
+  const askedDays = new Set([...knownIn(mail), ...files.flatMap(daysIn)]);
+  const days = new Set([...ours, ...app].flatMap(daysIn));
+  const provesDay = (day: string) => days.has(day) && !askedDays.has(day);
   const proves = (fact: Fact) =>
-    inKnown(fact, company) ||
-    (fact.kind === "other" && days.has(fact.key) && !inKnown(fact, asked));
+    fact.kind !== "money" &&
+    fact.kind !== "percent" &&
+    !(Number(fact.key) <= 31) &&
+    inKnown(fact, company) &&
+    !inKnown(fact, asked);
   const claims = seen(draft)
     .split(/(?<=[.!?])\s+|\n+/u)
     .filter(
-      (sentence) => saysDone.test(sentence) && !factsOf(sentence).some(proves)
+      (sentence) =>
+        saysDone.test(sentence) &&
+        !daysIn(sentence).some(provesDay) &&
+        !factsOf(sentence).some(proves)
     )
     .map((sentence): Note => ({
       why: "done",

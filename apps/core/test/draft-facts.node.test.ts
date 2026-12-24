@@ -34,6 +34,18 @@ const companies = {
   },
 } satisfies Record<string, Given>;
 
+/** A customer who wants an order undone, with a list that holds every number. */
+const refund: Given = {
+  ours: [
+    "A desk costs €49.50. Returns within 14 days. Money is back in 3 to 5 working days.",
+    "Order 10234: invoice 2231.",
+  ],
+  mail: ["Please cancel order 10234 of 11 December and refund me."],
+  files: ["list.csv", "1; 2; 3; 4; 5; 6; 7; 8; 9; 10"],
+  outside: [],
+  app: ["number: 10234, status: sent, sent: 2026-12-09, items: 2 desks"],
+};
+
 /** Good replies in five languages, each with one fact that a writer could get wrong. */
 const replies: [string, keyof typeof companies, string, [string, string]][] = [
   [
@@ -519,6 +531,55 @@ describe("what in a draft stands in nothing its writer was given", () => {
     expect(
       unfoundedIn("We sent the 2 desks on 9 December.", given)
     ).toStrictEqual([]);
+  });
+
+  it.each([
+    // The terms of the company and its price list say nothing of what was done.
+    "We have refunded you, and it reaches you within 14 days",
+    "I refunded €49.50 to you",
+    "We hebben het geld teruggestort, binnen 3 tot 5 werkdagen staat het erop",
+    // Nor does a number of the company's own evidence that the mail asks about.
+    "We have successfully cancelled order 10234",
+    "Wir haben die Bestellung 10234 storniert",
+    // Nor how many there are in a record, or a day the mail names itself.
+    "We have cancelled your 2 desks",
+    "We hebben de bestelling van 11 december geannuleerd",
+  ])("takes none of the company's figures for proof of %j", (claim) => {
+    expect(unfoundedIn(`${claim}.`, refund)).toStrictEqual([
+      { why: "done", shown: claim },
+    ]);
+  });
+
+  it.each([
+    "We sent order 10234 on 9 December.",
+    "We shipped it on December 9th, and you have 14 days to return it.",
+    "We hebben de bestelling op 9 december verzonden.",
+    "Wir haben die Bestellung am 9. Dezember verschickt.",
+    "Hemos enviado el pedido el 9 de diciembre.",
+    "Nous avons envoyé la commande le 09/12/2026.",
+    "We sent you invoice 2231 for it.",
+    "We hebben bestelling 10234 nog niet geannuleerd.",
+    "Wir haben die Bestellung noch nicht storniert.",
+  ])("says nothing of %j, which the evidence says or nobody did", (honest) => {
+    expect(unfoundedIn(honest, refund)).toStrictEqual([]);
+  });
+
+  it("takes no count for a day, and nothing a file of the mail's names for proof", () => {
+    const given = {
+      ...refund,
+      ours: [...refund.ours, "Order 20881 of 14 December."],
+      files: ["Please cancel order 20881 of 2026-12-14."],
+    };
+    for (const claim of [
+      "We sent the desks on 2 December",
+      "We have cancelled order 20881",
+      "We have cancelled the order of 14 December",
+    ]) {
+      expect(unfoundedIn(`${claim}.`, given)).toContainEqual({
+        why: "done",
+        shown: claim,
+      });
+    }
   });
 
   it("reads a text made to be slow as fast as any other", () => {
