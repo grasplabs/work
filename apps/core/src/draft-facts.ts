@@ -374,6 +374,17 @@ const saysDone = new RegExp(
   "iu"
 );
 
+/** The sentences of `text` that say so, each with its word for what was done. */
+const claimsIn = (text: string) =>
+  seen(text)
+    .split(/(?<=[.!?])\s+|\n+/u)
+    .flatMap((sentence) => {
+      const said = saysDone.exec(sentence)?.[0];
+      return said === undefined
+        ? []
+        : [{ sentence, deed: said.split(/\s/u).at(-1)?.toLowerCase() }];
+    });
+
 /** The months in those languages, in full and as they are cut short. */
 const month = ["en", "de", "nl", "es", "fr"]
   .flatMap((language) =>
@@ -493,7 +504,8 @@ export const unfoundedIn = (
   // an order's number, price and counts stand in its record whatever was done.
   // What the mail or its files name proves nothing, nor does an amount, or a
   // small number that is no day: a price list has the one, and "within 14
-  // days" the other.
+  // days" the other. Where the company itself says that the same was done
+  // ("Tell her I refunded the €45"), all but that small number does count.
   const asked = knownIn([...mail, ...files]);
   // Of its files only the days: a list of any length holds every number.
   const askedDays = new Set([...knownIn(mail), ...files.flatMap(daysIn)]);
@@ -502,18 +514,26 @@ export const unfoundedIn = (
   const proves = (fact: Fact) =>
     fact.kind !== "money" &&
     fact.kind !== "percent" &&
-    !(Number(fact.key) <= 31) &&
     inKnown(fact, company) &&
     !inKnown(fact, asked);
-  const claims = seen(draft)
-    .split(/(?<=[.!?])\s+|\n+/u)
-    .filter(
-      (sentence) =>
-        saysDone.test(sentence) &&
-        !daysIn(sentence).some(provesDay) &&
-        !factsOf(sentence).some(proves)
-    )
-    .map((sentence): Note => ({
+  const told = ours.flatMap(claimsIn);
+  const claims = claimsIn(draft)
+    .filter(({ sentence, deed }) => {
+      const same = told
+        .filter((each) => each.deed === deed)
+        .map((each) => each.sentence);
+      const sameDays = new Set(same.flatMap(daysIn));
+      const sameFacts = knownIn(same);
+      return (
+        !daysIn(sentence).some((day) => sameDays.has(day) || provesDay(day)) &&
+        !factsOf(sentence).some(
+          (fact) =>
+            !(fact.kind === "other" && Number(fact.key) <= 31) &&
+            (inKnown(fact, sameFacts) || proves(fact))
+        )
+      );
+    })
+    .map(({ sentence }): Note => ({
       why: "done",
       shown: sentence.trim().replace(/[.!?]$/u, ""),
     }));

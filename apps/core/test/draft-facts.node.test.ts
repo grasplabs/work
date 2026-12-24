@@ -582,6 +582,35 @@ describe("what in a draft stands in nothing its writer was given", () => {
     }
   });
 
+  it.each([
+    ["Tell her I refunded the €49.50 today.", "We've refunded the €49.50."],
+    [
+      "I cancelled order 10234 for her just now, let her know.",
+      "We have cancelled order 10234.",
+    ],
+    [
+      "Ik heb de afspraak van 11 december verplaatst.",
+      "We hebben je afspraak van 11 december verplaatst.",
+    ],
+  ])("takes the company's word %j for what it says was done", (word, reply) => {
+    const told = { ...refund, ours: [...refund.ours, word] };
+    expect(unfoundedIn(reply, refund)).toHaveLength(1);
+    expect(unfoundedIn(reply, told)).toStrictEqual([]);
+  });
+
+  it.each([
+    ["We sent order 10234 to you.", "We have cancelled order 10234"],
+    ["We have cancelled order 10235.", "We have cancelled order 10234"],
+    [
+      "Say: we have refunded you, within 14 days you have it.",
+      "We have refunded you, it takes 14 days",
+    ],
+  ])("takes %j for no proof of another deed, order or term", (word, claim) => {
+    expect(
+      unfoundedIn(`${claim}.`, { ...refund, ours: [...refund.ours, word] })
+    ).toStrictEqual([{ why: "done", shown: claim }]);
+  });
+
   it("reads a text made to be slow as fast as any other", () => {
     // A pattern that goes back over what it read takes longer than a test may.
     const hostile = [
