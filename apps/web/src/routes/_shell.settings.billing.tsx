@@ -9,7 +9,7 @@ import { NotLoadedState } from "../frame/page-states.tsx";
 import { PageSkeletonSettings } from "../frame/skeletons/settings.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import { BillingCard } from "../settings/billing-card.tsx";
-import { useQueuedSave } from "../settings/queued-save.ts";
+import type { SaveBilling } from "../settings/billing-card.tsx";
 import { ReadOnlyRow } from "../settings/read-only-row.tsx";
 import {
   RowAlert,
@@ -17,6 +17,8 @@ import {
   SettingsError,
   SettingsGroup,
 } from "../settings/section.tsx";
+import { useAgentChange } from "../settings/use-agent-change.ts";
+import { useSavedSwitch } from "../use-saved-switch.ts";
 
 // Settings → Billing, for admins: the billing details as a card at its
 // head (settings/billing-card.tsx), their form in a dialog from its one
@@ -54,9 +56,19 @@ const BillingPage = () => {
   const { t } = useLingui();
   const page = Route.useLoaderData();
   const billing = page.state === "ready" ? page.data.billing : noBilling;
-  const { failure, save } = useQueuedSave(
-    billing,
-    async (session, next) => await session.orgSettings.updateBilling(next)
+  const { busy, failure, change } = useAgentChange();
+  const save: SaveBilling = async (changed, report) =>
+    await change(
+      async (session) => await session.orgSettings.updateBilling(changed),
+      report
+    );
+  const invoices = useSavedSwitch(
+    billing.emailInvoices,
+    async (emailInvoices) => await save({ emailInvoices })
+  );
+  const receipts = useSavedSwitch(
+    billing.emailReceipts,
+    async (emailReceipts) => await save({ emailReceipts })
   );
   if (page.state !== "ready") {
     return (
@@ -79,11 +91,9 @@ const BillingPage = () => {
             label={t`Email invoices`}
           >
             <Switch
-              checked={billing.emailInvoices}
+              {...invoices}
               aria-label={t`Email invoices`}
-              onCheckedChange={(emailInvoices) => {
-                void save({ emailInvoices });
-              }}
+              readOnly={busy}
             />
           </SettingRow>
           <SettingRow
@@ -91,11 +101,9 @@ const BillingPage = () => {
             label={t`Email payment receipts`}
           >
             <Switch
-              checked={billing.emailReceipts}
+              {...receipts}
               aria-label={t`Email payment receipts`}
-              onCheckedChange={(emailReceipts) => {
-                void save({ emailReceipts });
-              }}
+              readOnly={busy}
             />
           </SettingRow>
         </FieldGroup>

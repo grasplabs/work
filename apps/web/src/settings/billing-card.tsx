@@ -1,4 +1,7 @@
-import type { BillingSettings } from "@grasp-os/shared/org-settings";
+import type {
+  BillingChange,
+  BillingSettings,
+} from "@grasp-os/shared/org-settings";
 import { Alert } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -34,9 +37,10 @@ import type { IdentityCardFact } from "./identity-card.tsx";
 // library's Identity card: who is billed in the serif, and the address, the
 // VAT number and the billing email as small tags, each only when there is
 // one; with nothing on file, one quiet line. Its one button opens the
-// details as a form in a Dialog, saved whole through core
+// details as a form in a Dialog, saved through core
 // (`orgSettings.updateBilling`) with Save, as the library's Forms pattern
-// has it, in the page's one queue of billing saves (queued-save.ts). No cover: on this card it would only decorate.
+// has it: only the details changed in it, so what another admin changed
+// meanwhile stays. No cover: on this card it would only decorate.
 
 const styles = stylex.create({
   fields: { display: "grid", gap: space["4"] },
@@ -51,16 +55,16 @@ const keptAs = (text: string): string | null => {
 /** The longest each detail may be, as core takes them (`billingSettingsSchema`). */
 const longest = { email: 254, company: 120, address: 500, vatNumber: 14 };
 
-/** Saves a change to the billing details in the page's queue; whether core took it. */
+/** Saves the billing details `change` names; whether core took it. */
 export type SaveBilling = (
-  change: Partial<BillingSettings>,
+  change: BillingChange,
   report?: (reason: string) => void
 ) => Promise<boolean>;
 
-/** The billing details as a form in a Dialog, saved whole with Save. */
+/** The billing details as a form in a Dialog, saved with Save. */
 const EditBilling = ({
   billing,
-  save: queued,
+  save: saveChange,
 }: {
   billing: BillingSettings;
   save: SaveBilling;
@@ -68,12 +72,16 @@ const EditBilling = ({
   const { t } = useLingui();
   const [failure, setFailure] = useState<string>();
   const dialog = useHeldDialog();
+  // The details as the dialog opened on them.
+  const [opened, setOpened] = useState(billing);
   const [email, setEmail] = useState(billing.email ?? "");
   const [company, setCompany] = useState(billing.company ?? "");
   const [address, setAddress] = useState(billing.address ?? "");
   const [vatNumber, setVatNumber] = useState(billing.vatNumber ?? "");
   // Each opening starts from what core keeps.
   const reset = (): void => {
+    setOpened(billing);
+    setFailure(undefined);
     setEmail(billing.email ?? "");
     setCompany(billing.company ?? "");
     setAddress(billing.address ?? "");
@@ -81,12 +89,20 @@ const EditBilling = ({
   };
   const save = async (): Promise<void> => {
     setFailure(undefined);
-    const done = await queued(
+    const typed = {
+      email: keptAs(email),
+      company: keptAs(company),
+      address: keptAs(address),
+      vatNumber: keptAs(vatNumber),
+    };
+    const done = await saveChange(
       {
-        email: keptAs(email),
-        company: keptAs(company),
-        address: keptAs(address),
-        vatNumber: keptAs(vatNumber),
+        ...(typed.email !== opened.email && { email: typed.email }),
+        ...(typed.company !== opened.company && { company: typed.company }),
+        ...(typed.address !== opened.address && { address: typed.address }),
+        ...(typed.vatNumber !== opened.vatNumber && {
+          vatNumber: typed.vatNumber,
+        }),
       },
       setFailure
     );
@@ -180,7 +196,6 @@ export const BillingCard = ({
   save,
 }: {
   billing: BillingSettings;
-  /** The page's queue of billing saves (`useQueuedSave`). */
   save: SaveBilling;
 }) => {
   const { t } = useLingui();

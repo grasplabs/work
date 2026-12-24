@@ -14,13 +14,13 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { BillingCard } from "./billing-card.tsx";
-import { useQueuedSave } from "./queued-save.ts";
+import type { SaveBilling } from "./billing-card.tsx";
+import { useAgentChange } from "./use-agent-change.ts";
 
 // Settings › Billing as its page puts it together: the billing details'
-// card and its dialog, and a billing email's switch, every change saved
-// whole through one queue, against core's `orgSettings` as the page
-// reaches it over RPC, faked: it keeps what it is sent, and the page's
-// next read answers with it.
+// card and its dialog, and a billing email's switch, against core's
+// `orgSettings` as the page reaches it over RPC, faked: it keeps the
+// details a change names, and the page's next read answers with them.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -47,11 +47,14 @@ const first: BillingSettings = {
   emailReceipts: false,
 };
 
-/** The card and an Email invoices switch on `billing`, saved through the one queue. */
+/** The card and an Email invoices switch on `billing`, as the page saves them. */
 const Page = ({ billing }: { billing: BillingSettings }) => {
-  const { save } = useQueuedSave(billing, async (session, next) => {
-    await session.orgSettings.updateBilling(next);
-  });
+  const { change } = useAgentChange();
+  const save: SaveBilling = async (changed, report) =>
+    await change(
+      async (session) => await session.orgSettings.updateBilling(changed),
+      report
+    );
   return (
     <>
       <BillingCard billing={billing} save={save} />
@@ -68,13 +71,19 @@ const Page = ({ billing }: { billing: BillingSettings }) => {
 };
 
 /** The page on what `kept` holds. */
-const shown = async (): Promise<{ kept: () => BillingSettings }> => {
+const shown = async (): Promise<{
+  kept: () => BillingSettings;
+  /** Another admin's change, which this page hasn't read. */
+  changedElsewhere: (change: Partial<BillingSettings>) => void;
+}> => {
   let kept = first;
   const orgSettings = {
     billing: async (): Promise<BillingSettings> => await Promise.resolve(kept),
     // As core answers: the details as it keeps them now.
-    updateBilling: async (next: BillingSettings): Promise<BillingSettings> => {
-      kept = next;
+    updateBilling: async (
+      change: Partial<BillingSettings>
+    ): Promise<BillingSettings> => {
+      kept = { ...kept, ...change };
       return await Promise.resolve(kept);
     },
   };
@@ -104,7 +113,12 @@ const shown = async (): Promise<{ kept: () => BillingSettings }> => {
     await router.load();
   });
   await settled();
-  return { kept: () => kept };
+  return {
+    kept: () => kept,
+    changedElsewhere: (change) => {
+      kept = { ...kept, ...change };
+    },
+  };
 };
 
 /** An element's words as a screen reader hears them: what is hidden from it left out. */
@@ -194,6 +208,22 @@ describe("Settings › Billing", () => {
       company: kept().company,
       emailInvoices: kept().emailInvoices,
     }).toStrictEqual({ company: "Acme BV", emailInvoices: false });
+  });
+
+  it("saves only the details changed in the dialog, so another admin's change meanwhile stays", async () => {
+    const { kept, changedElsewhere } = await shown();
+
+    await press("Edit billing information");
+    changedElsewhere({ email: "finance@acme.test", emailReceipts: true });
+    await company("Acme BV");
+    await press("Save");
+
+    expect(kept()).toStrictEqual({
+      ...first,
+      company: "Acme BV",
+      email: "finance@acme.test",
+      emailReceipts: true,
+    });
   });
 
   it("saves the VAT number and billing email from the dialog, and shows them on the card as core keeps them", async () => {

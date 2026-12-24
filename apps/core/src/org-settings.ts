@@ -2,6 +2,7 @@ import { appsShareSiteWith } from "@grasp-os/shared/app-addresses";
 import { actorOf } from "@grasp-os/shared/audit";
 import { log } from "@grasp-os/shared/log";
 import {
+  billingChangeSchema,
   billingSettingsSchema,
   noBilling,
   orgSettingsErrors,
@@ -10,8 +11,8 @@ import {
 } from "@grasp-os/shared/org-settings";
 import type {
   AppsAddressSettings,
+  BillingChange,
   BillingSettings,
-  BillingSettingsInput,
   OrgSettingsApi,
   SignInSettings,
   StaffAccessSettings,
@@ -47,14 +48,16 @@ import {
 // audited, staff-audit.ts), but for Grasp's staff access, which only the
 // organization's own admins change: staff never decide whether they may
 // be here. A change writes only while the admin still is one and the
-// value differs, with its audit event in the same batch, naming the
-// fields that changed, never their values (an address or an email is the
+// setting is as it was read, with its audit event in the same batch, naming
+// the fields that changed, never their values (an address or an email is the
 // client's business, not the log's).
 
 /** A kind of setting: its row, how it is checked, and what it is until set. */
 interface Kind<T> {
   key: "billing" | "member_teammates" | typeof staffAccessKind;
   schema: z.ZodType<T>;
+  /** What a change of it may name: the whole of it, or some of its fields. */
+  change: z.ZodType<Partial<T>>;
   fallback: T;
   unreadable?: T;
   invalid:
@@ -66,6 +69,7 @@ interface Kind<T> {
 const memberCreation: Kind<{ on: boolean }> = {
   key: "member_teammates",
   schema: staffAccessSettingsSchema,
+  change: staffAccessSettingsSchema,
   fallback: { on: true },
   unreadable: { on: false },
   invalid: "org_settings.member_teammates_invalid",
@@ -73,6 +77,7 @@ const memberCreation: Kind<{ on: boolean }> = {
 const billing: Kind<BillingSettings> = {
   key: "billing",
   schema: billingSettingsSchema,
+  change: billingChangeSchema,
   fallback: noBilling,
   invalid: "org_settings.billing_invalid",
 };
@@ -80,22 +85,27 @@ const billing: Kind<BillingSettings> = {
 const staffAccess: Kind<StaffAccessSettings> = {
   key: staffAccessKind,
   schema: staffAccessSettingsSchema,
+  change: staffAccessSettingsSchema,
   fallback: staffAccessDefault,
   invalid: "org_settings.staff_access_invalid",
 };
 
 /**
- * A setting as stored, checked again as it is read: one that no longer
- * parses (a rule tightened since it was saved) reads as unset, and says so
- * in the logs, rather than handing a page what it can't show.
+ * A setting as stored, and its row's own text, checked again as it is
+ * read: one that no longer parses (a rule tightened since it was saved)
+ * reads as unset, and says so in the logs, rather than handing a page what
+ * it can't show.
  */
-const readSetting = async <T>(env: Env, kind: Kind<T>): Promise<T> => {
+const storedSetting = async <T>(
+  env: Env,
+  kind: Kind<T>
+): Promise<{ text: string | undefined; setting: T }> => {
   const [row] = await drizzle(env.DB)
     .select({ value: orgSettings.value })
     .from(orgSettings)
     .where(eq(orgSettings.kind, kind.key));
   if (row === undefined) {
-    return kind.fallback;
+    return { text: undefined, setting: kind.fallback };
   }
   let value: unknown;
   try {
@@ -106,9 +116,15 @@ const readSetting = async <T>(env: Env, kind: Kind<T>): Promise<T> => {
   const parsed = kind.schema.safeParse(value);
   if (!parsed.success) {
     log.warn("org_settings.unreadable", { kind: kind.key });
-    return kind.unreadable ?? kind.fallback;
+    return { text: row.value, setting: kind.unreadable ?? kind.fallback };
   }
-  return parsed.data;
+  return { text: row.value, setting: parsed.data };
+};
+
+/** A setting as it is now. */
+const readSetting = async <T>(env: Env, kind: Kind<T>): Promise<T> => {
+  const { setting } = await storedSetting(env, kind);
+  return setting;
 };
 
 /** Admins read the settings, Grasp staff included; nobody else does. */
@@ -130,11 +146,23 @@ const changedFields = (before: object, next: object): string => {
     .toSorted()
     .join(",");
 };
+
+/** Refuses `by` unless they are an admin still, now. */
+const requireStillAdmin = async (env: Env, by: Identity): Promise<void> => {
+  const still = await drizzle(env.DB).get<{ admin: number }>(
+    sql`SELECT ${activeMember(env, by.userId, ["admin"])} AS admin`
+  );
+  if (still.admin !== 1) {
+    throw roleErrors.create("role.forbidden");
+  }
+};
+
 /**
- * Replaces a setting with `input`, checked, while `by` is an admin (Grasp's
- * staff access: one of the organization's own): in one batch, the write
- * (only while it differs and they still are an admin) and its audit event,
- * recorded only when it wrote.
+ * Changes the fields of a setting that `input`, checked, names, while `by`
+ * is an admin (Grasp's staff access: one of the organization's own): in one
+ * batch, the write (only over the very setting the change was made to, and
+ * while they still are an admin) and its audit event, recorded only when it
+ * wrote. Another change that came first is read, and this one made over it.
  */
 const saveSetting = async <T extends object>(
   env: Env,
@@ -146,17 +174,21 @@ const saveSetting = async <T extends object>(
     log.warn("org_settings.refused", { actor: by.userId, kind: kind.key });
     throw roleErrors.create("role.forbidden");
   }
-  const parsed = kind.schema.safeParse(input);
+  const parsed = kind.change.safeParse(input);
   if (!parsed.success) {
     throw orgSettingsErrors.create(kind.invalid);
   }
-  const next = parsed.data;
-  const before = await readSetting(env, kind);
+  const { text, setting: before } = await storedSetting(env, kind);
+  const next = { ...before, ...parsed.data };
   const value = JSON.stringify(next);
+  const fields = changedFields(before, next);
+  if (value === text || (text === undefined && fields === "")) {
+    await requireStillAdmin(env, by);
+    return next;
+  }
   const now = Date.now();
   const db = drizzle(env.DB);
-  // A row only while the person is still an admin; written only while it
-  // differs, so the same save twice records one change.
+  // A row only while the person is still an admin.
   const whileAdmin = db
     .select({
       kind: sql<string>`${kind.key}`.as("kind"),
@@ -172,26 +204,23 @@ const saveSetting = async <T extends object>(
       .onConflictDoUpdate({
         target: orgSettings.kind,
         set: { value, updatedAt: new Date(now) },
-        setWhere: sql`${orgSettings.value} <> ${value}`,
+        // None was there as it was read: the one there now came first.
+        setWhere: text === undefined ? sql`false` : eq(orgSettings.value, text),
       }),
     outboxedIfChanged(db, {
       actor: actorOf(by),
       action: `org_settings.${kind.key}.updated`,
       target: { type: "organization", id: organizationId },
-      detail: { fields: changedFields(before, next) },
+      detail: { fields },
     }),
   ]);
-  if (written.meta.changes === 0) {
-    // Nothing written: it already was so, or they stopped being an admin
-    // since their session was checked.
-    const still = await db.get<{ admin: number }>(
-      sql`SELECT ${activeMember(env, by.userId, ["admin"])} AS admin`
-    );
-    if (still.admin !== 1) {
-      throw roleErrors.create("role.forbidden");
-    }
+  if (written.meta.changes > 0) {
+    return next;
   }
-  return await readSetting(env, kind);
+  // They stopped being an admin since their session was checked, or
+  // another change came first.
+  await requireStillAdmin(env, by);
+  return await saveSetting(env, by, kind, input);
 };
 
 /**
@@ -285,7 +314,7 @@ export class OrgSettingsRpc extends CoreRpcTarget implements OrgSettingsApi {
     });
   }
 
-  async updateBilling(input: BillingSettingsInput): Promise<BillingSettings> {
+  async updateBilling(input: BillingChange): Promise<BillingSettings> {
     return await withPerson(
       this.#check,
       async (by) => await saveSetting(this.#env, by, billing, input)
