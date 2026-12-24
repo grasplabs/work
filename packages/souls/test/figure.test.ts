@@ -59,6 +59,37 @@ describe("a figure", () => {
     expect(onDrawn).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    { card: "a graphics card", took: 1, least: 100, most: 121 },
+    {
+      card: "none, where a picture takes long",
+      took: 100,
+      least: 10,
+      most: 20,
+    },
+  ])(
+    "leaves the page time of its own with $card",
+    async ({ took, least, most }) => {
+      const one = mount({});
+      comeIntoView();
+      await pass(200, { step, until: () => one.drawn });
+      const paper = canvas.getContext("2d");
+      if (paper === null) {
+        throw new Error("Nothing to paint on.");
+      }
+      // Every picture takes so much of the page's time.
+      const clock = performance.now.bind(performance);
+      let spent = 0;
+      vi.spyOn(performance, "now").mockImplementation(() => clock() + spent);
+      const paints = vi.spyOn(paper, "drawImage").mockImplementation(() => {
+        spent += took;
+      });
+      await pass(120, { step });
+      expect(paints.mock.calls.length).toBeGreaterThanOrEqual(least);
+      expect(paints.mock.calls.length).toBeLessThanOrEqual(most);
+    }
+  );
+
   it("stands there at once where it doesn't come in after all", async () => {
     const one = mount({ ground: "stage" });
     comeIntoView();

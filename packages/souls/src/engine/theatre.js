@@ -56,7 +56,7 @@ const LEVELS = [step(1, [8, 4]), step(1, [4, 1]), step(2, [3, 1]), step(3, [1, 1
 const QUICK = [step(1, [8, 4]), step(1, [4, 1]), step(2, [8, 4], 1, 2), step(2, [4, 1], 1, 2), step(4, [3, 1], 1, 2), step(8, [1, 1], 1, 2), step(8, [1, 1], 0.8, 2), step(8, [1, 1], 0.6, 2)];
 const now_ = () => (pace.keeper.best < 11 ? QUICK : LEVELS)[pace.keeper.level];
 // count: the frames so far. busy, load: whether somebody performs, and how many are painted, more or less.
-const pace = { keeper: createKeeper({ levels: LEVELS.length }), every: 1, beat: 1, moments: [8, 4], count: 0, frame: -1, spare: 0, longest: 0, cost: 0, busy: false, load: 0 };
+const pace = { keeper: createKeeper({ levels: LEVELS.length }), every: 1, beat: 1, moments: [8, 4], count: 0, frame: -1, spare: 0, free: 0, longest: 0, cost: 0, busy: false, load: 0 };
 export const fine = () => now_().fine;
 function begin(others, first, busy) {
   const now = document.timeline?.currentTime ?? performance.now();
@@ -196,6 +196,8 @@ function flush() {
   }
   // Taken away a moment ago, and nobody has said so yet: a picture now would be an empty one.
   if (painter.lost()) return;
+  const rest = pace.free - performance.now();
+  if (rest > 0 && rest <= REST) return wait();
   let others = 0;
   for (const p of asked) if (!p.first) others++;
   begin(others, asked.size > others, [...asked].some((p) => p.first && (p.busy?.() ?? true)));
@@ -285,9 +287,13 @@ function spread(jobs) {
   return [right, y + row];
 }
 const LARGEST = 6e6; // so many pixels in one go, and no more
+const HEAVY = 25; // where one go takes so many milliseconds there is no graphics card, and it is the page's own time
+const REST = 250; // so many milliseconds are left to the page after one at most: the very first also makes ready what all of them share
 /** Paints all that is waiting, and hands every picture to the canvas it is for. */
 function finish() {
-  if (round.length) watch(true);
+  if (!round.length) return;
+  watch(true);
+  const from = performance.now();
   while (round.length) {
     let n = 0;
     for (let area = 0; n < round.length && (n === 0 || area + round[n].w * round[n].h < LARGEST); n++) area += round[n].w * round[n].h;
@@ -324,6 +330,9 @@ function finish() {
       then?.();
     }
   }
+  // The page has as much time for itself then as this took, before anybody is painted again: else whatever else is on it stands still.
+  const now = performance.now();
+  if (now - from > HEAVY) pace.free = now + Math.min(now - from, REST);
 }
 
 const brush = {
