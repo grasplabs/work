@@ -15,6 +15,7 @@ import {
 import { Button } from "@grasp-os/ui/components/button";
 import { Progress } from "@grasp-os/ui/components/progress";
 import { Spinner } from "@grasp-os/ui/components/spinner";
+import { toast } from "@grasp-os/ui/components/toast";
 import {
   colors,
   font,
@@ -26,29 +27,27 @@ import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouteContext, useRouter } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import type { AnyRouter } from "@tanstack/react-router";
+import { createContext, use, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import { failureText } from "../error-words.ts";
-import { formatList } from "../format.ts";
 import { onItsWay } from "../newer-build.ts";
 import { useCore } from "../use-core.ts";
-import { useBrainData } from "./brain-data.ts";
-import { forgetEffect } from "./forget-effect.ts";
 
 // Taking something out of the brain, the same way wherever it is offered
 // (the prototype's `components/brain-forget.tsx`): it asks first and says
 // what goes with it, from core's preview, since it can't be brought back.
 // After the yes a card at the foot of the page counts five seconds down
-// with a way to take it back; only then does core take it out. Leaving the
-// page within those seconds does it at once: the yes was given.
+// with a way to take it back; only then does core take it out. The Brain's
+// layout holds it (`ForgetProvider`), so it counts on from page to page of
+// the Brain. Leaving the Brain, or a yes to something else, does it at
+// once: the yes was given.
 
 /** How long a removal can be taken back before it is real, in seconds. */
 const graceSeconds = 5;
-
-/** How many notes the question names before it counts the rest. */
-const notesNamed = 4;
 
 const styles = stylex.create({
   // Each thing the question says on a line of its own.
@@ -110,38 +109,42 @@ interface Asking {
 interface Going {
   target: BrainForgetTarget;
   left: number;
-  failure?: string;
 }
 
-/** What the question says goes with it, once core said. */
-const EffectLines = ({
-  asking,
-  preview,
-}: {
-  asking: Asking;
-  preview: BrainForgetPreview;
-}) => {
-  const { t } = useLingui();
-  const { workspace, brain } = useBrainData();
-  const effect = forgetEffect(workspace, brain, asking.target, preview);
-  const named = formatList(effect.notes.slice(0, notesNamed));
-  const more = effect.notes.length - notesNamed;
-  return (
-    <>
-      {"source" in asking.target && effect.statements > 0 ? (
-        <span {...stylex.props(styles.line)}>
-          {t`${plural(effect.statements, { one: "# thing that was said in it goes with it.", other: "# things that were said in it go with it." })}`}
-        </span>
-      ) : null}
-      {effect.notes.length > 0 ? (
-        <span {...stylex.props(styles.line)}>
-          {more > 0
-            ? t`These notes rest on nothing else and go too: ${named} and ${more} more.`
-            : t`These notes rest on nothing else and go too: ${named}.`}
-        </span>
-      ) : null}
-    </>
+/** Whether the page of the source `target` names is the one open. */
+const isOpen = (router: AnyRouter, target: BrainForgetTarget): boolean =>
+  "source" in target &&
+  router.state.matches.some(
+    ({ routeId, params }) =>
+      routeId === "/_shell/brain/$noteId" &&
+      "noteId" in params &&
+      params.noteId === target.source
   );
+
+/**
+ * Takes `target` out of the brain for good, then reads the brain again as
+ * core has it now, taken out or not. Where core didn't, a toast says so,
+ * whichever page is open by then. Once a source is gone its page is too:
+ * back to the brain, if it is still the one open.
+ */
+const takeOut = async (
+  core: CoreConnection,
+  router: AnyRouter,
+  target: BrainForgetTarget
+): Promise<void> => {
+  let gone = true;
+  try {
+    await core.withSession(
+      async (session) => await session.brain.forget(target)
+    );
+  } catch (error) {
+    gone = false;
+    toast.error(changeFailureText(error));
+  }
+  await router.invalidate({ sync: true });
+  if (gone && isOpen(router, target)) {
+    await router.navigate({ to: "/brain" });
+  }
 };
 
 /** Whether the question still waits for core to say what goes with it. */
@@ -151,96 +154,66 @@ const readingPreview = (asking: Asking | null): boolean =>
   asking.failure === undefined;
 
 /** The card at the foot of the page while a removal can still be taken back. */
-const UndoCard = ({
-  going,
-  onUndo,
-  onClose,
-}: {
-  going: Going;
-  onUndo: () => void;
-  onClose: () => void;
-}) => {
+const UndoCard = ({ going, onUndo }: { going: Going; onUndo: () => void }) => {
   const { t } = useLingui();
   return (
     <output {...stylex.props(styles.card)}>
       <span {...stylex.props(styles.head)}>
         <span {...stylex.props(styles.said)}>
-          {going.failure ?? <Trans>Removed from the brain</Trans>}
+          <Trans>Removed from the brain</Trans>
         </span>
-        {going.failure === undefined ? (
-          <Button onClick={onUndo} size="sm" variant="ghost">
-            {t({
-              message: "Undo",
-              context: "take a removal back before it happens",
-            })}
-          </Button>
-        ) : (
-          <Button onClick={onClose} size="sm" variant="ghost">
-            {t`Close`}
-          </Button>
-        )}
+        <Button onClick={onUndo} size="sm" variant="ghost">
+          {t({
+            message: "Undo",
+            context: "take a removal back before it happens",
+          })}
+        </Button>
       </span>
-      {going.failure === undefined ? (
-        <Progress
-          aria-label={t`Time left to undo`}
-          size="sm"
-          value={(going.left / graceSeconds) * 100}
-        />
-      ) : null}
+      <Progress
+        aria-label={t`Time left to undo`}
+        size="sm"
+        value={(going.left / graceSeconds) * 100}
+      />
     </output>
   );
 };
 
-/**
- * One way to take things out of the brain, for a page: `ask` opens the
- * question for a target, named `what`; `element` is the question and the
- * undo card, to render once on the page. `onGone` runs once core took it
- * out.
- */
-export const useForget = (
-  onGone?: (target: BrainForgetTarget) => void
-): {
-  ask: (target: BrainForgetTarget, what: string) => void;
-  element: ReactNode;
-} => {
+type Ask = (target: BrainForgetTarget, what: string) => void;
+
+const ForgetContext = createContext<Ask | null>(null);
+
+/** Opens the question that takes a target, named `what`, out of the brain, on any page of the Brain. */
+export const useForget = (): Ask => {
+  const ask = use(ForgetContext);
+  if (ask === null) {
+    throw new Error("useForget is for the Brain's pages, inside its layout");
+  }
+  return ask;
+};
+
+/** Holds the question and the removal on its way for the Brain's pages, `children`. */
+export const ForgetProvider = ({ children }: { children: ReactNode }) => {
   const { t } = useLingui();
   const core = useCore();
   const router = useRouter();
   const [asking, setAsking] = useState<Asking | null>(null);
   const [going, setGoing] = useState<Going | null>(null);
-  // What was said yes to and not yet taken out: taken out at once when the page goes.
+  // What was said yes to and not yet taken out.
   const pending = useRef<BrainForgetTarget | null>(null);
-  const gone = useRef(onGone);
-  useEffect(() => {
-    gone.current = onGone;
-  }, [onGone]);
 
+  // A second at a time; after the last one it is taken out.
   useEffect(() => {
-    /** Takes `target` out of the brain for good, then reads the brain again. */
-    const commit = async (target: BrainForgetTarget): Promise<void> => {
-      pending.current = null;
-      try {
-        await core.withSession(
-          async (session) => await session.brain.forget(target)
-        );
-      } catch (error) {
-        setGoing({ target, left: 0, failure: changeFailureText(error) });
-        return;
-      }
-      setGoing(null);
-      await router.invalidate({ sync: true });
-      gone.current?.(target);
-    };
-    // A second at a time; after the last one it is taken out.
     const timer =
-      going === null || going.failure !== undefined
+      going === null
         ? undefined
         : setTimeout(() => {
             if (going.left > 1) {
               setGoing({ ...going, left: going.left - 1 });
               return;
             }
-            void commit(going.target);
+            pending.current = null;
+            setGoing(null);
+            void takeOut(core, router, going.target);
           }, 1000);
     return () => {
       clearTimeout(timer);
@@ -249,20 +222,19 @@ export const useForget = (
 
   // Counting down to a removal: no navigation loads the page anew
   // meanwhile (newer-build.ts), which would skip the removal below.
-  const counting = going !== null && going.failure === undefined;
+  const counting = going !== null;
   useEffect(() => (counting ? onItsWay() : undefined), [counting]);
 
-  // The page goes while a removal is on its way: it happens now.
+  // The Brain is left while a removal is on its way: it happens now.
   useEffect(
     () => () => {
       const target = pending.current;
       if (target !== null) {
-        void core.withSession(
-          async (session) => await session.brain.forget(target)
-        );
+        pending.current = null;
+        void takeOut(core, router, target);
       }
     },
-    [core]
+    [core, router]
   );
 
   /** Reads what goes with `target` from core, into the question while it still asks about it. */
@@ -282,14 +254,31 @@ export const useForget = (
     setAsking((now) => (now?.target === target ? { ...now, ...said } : now));
   };
 
-  const ask = (target: BrainForgetTarget, what: string): void => {
+  const ask: Ask = (target, what) => {
     setAsking({ target, what });
     void preview(target);
   };
 
+  /** The yes to `target`; one still counting down is taken out now. */
+  const remove = (target: BrainForgetTarget): void => {
+    if (pending.current !== null) {
+      void takeOut(core, router, pending.current);
+    }
+    pending.current = target;
+    setGoing({ target, left: graceSeconds });
+    setAsking(null);
+  };
+
   const what = asking?.what ?? "";
-  const element = (
-    <>
+  /** What was said in a source, which goes with it. */
+  const said =
+    asking !== null && "source" in asking.target
+      ? (asking.preview?.statements ?? [])
+      : [];
+  return (
+    // oxlint-disable-next-line react/jsx-no-constructed-context-values -- compiled
+    <ForgetContext value={ask}>
+      {children}
       <AlertDialog
         onOpenChange={(open) => {
           if (!open) {
@@ -310,9 +299,11 @@ export const useForget = (
                     was.
                   </Trans>
                 </span>
-                {asking?.preview === undefined ? null : (
-                  <EffectLines asking={asking} preview={asking.preview} />
-                )}
+                {said.length > 0 ? (
+                  <span {...stylex.props(styles.line)}>
+                    {t`${plural(said.length, { one: "# thing that was said in it goes with it.", other: "# things that were said in it go with it." })}`}
+                  </span>
+                ) : null}
                 {asking?.failure === undefined ? null : (
                   <span {...stylex.props(styles.failure)}>
                     {asking.failure}
@@ -330,12 +321,9 @@ export const useForget = (
             <AlertDialogAction
               disabled={asking?.preview === undefined}
               onClick={() => {
-                if (asking?.preview === undefined) {
-                  return;
+                if (asking?.preview !== undefined) {
+                  remove(asking.target);
                 }
-                pending.current = asking.target;
-                setGoing({ target: asking.target, left: graceSeconds });
-                setAsking(null);
               }}
               variant="destructive"
             >
@@ -347,16 +335,12 @@ export const useForget = (
       {going === null ? null : (
         <UndoCard
           going={going}
-          onClose={() => {
-            setGoing(null);
-          }}
           onUndo={() => {
             pending.current = null;
             setGoing(null);
           }}
         />
       )}
-    </>
+    </ForgetContext>
   );
-  return { ask, element };
 };

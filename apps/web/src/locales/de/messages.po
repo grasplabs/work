@@ -114,7 +114,7 @@ msgstr "{0, plural, one {# Seite} other {# Seiten}}"
 msgid "{0, plural, one {# team} other {# teams}}"
 msgstr "{0, plural, one {# Team} other {# Teams}}"
 
-#. placeholder {0}: effect.statements
+#. placeholder {0}: said.length
 #: src/brain/forget.tsx
 msgid "{0, plural, one {# thing that was said in it goes with it.} other {# things that were said in it go with it.}}"
 msgstr "{0, plural, one {# Aussage daraus geht mit.} other {# Aussagen daraus gehen mit.}}"
@@ -7360,7 +7360,6 @@ msgstr "Client-Secret"
 msgid "Clock in, request time off, and look up colleagues"
 msgstr "Einstempeln, Urlaub beantragen und Kollegen nachschlagen"
 
-#: src/brain/forget.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/mention-panel.tsx
 #: src/chat/picture-view.tsx
@@ -28086,14 +28085,6 @@ msgstr "Diese Dateien liegen nicht in dem Konto, mit dem sich Ihr Unternehmen be
 #: src/error-words.ts
 msgid "These instructions are too long. Shorten them."
 msgstr "Diese Anweisungen sind zu lang. Kürzen Sie sie."
-
-#: src/brain/forget.tsx
-msgid "These notes rest on nothing else and go too: {named} and {more} more."
-msgstr "Diese Notizen stützen sich auf nichts anderes und gehen mit: {named} und {more} weitere."
-
-#: src/brain/forget.tsx
-msgid "These notes rest on nothing else and go too: {named}."
-msgstr "Diese Notizen stützen sich auf nichts anderes und gehen mit: {named}."
 
 #: src/teammates/checking.tsx
 msgid "These prices don’t go together: {items}. Keep one price for each product, all in one currency."
