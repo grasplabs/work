@@ -213,6 +213,8 @@ export const workflowResourceErrors = defineErrorFamily({
     "This run couldn't ask its Soul: it was deleted, or nobody checks its work now. Choose another Soul in the workflow.",
   "workflow.teammate_no_person":
     "This run works for someone who can't give a Soul work. Have a colleague start the workflow, or set up what starts it again.",
+  "workflow.teammate_may_not_read":
+    "The people who check this Soul's drafts may not see what this workflow read. Choose a Soul of somebody who may.",
   "workflow.decision_timed_out": "Nobody answered in time, so the run stopped.",
   "workflow.model_call_limit": `This run stopped because it reached the limit of ${platformLimits.lineageModelRequests} AI requests per run.`,
   "workflow.paused":
@@ -1169,7 +1171,9 @@ export interface WorkflowDraft {
   problems: WorkflowDefinitionProblem[];
   /**
    * Null while a problem of the text leaves nothing sound to draw. A call
-   * that only lacks an input (`call.missing_input`), or an early end part of
+   * that only lacks an input or an address (`call.missing_input`,
+   * `call.invalid_address`) or a Soul at work
+   * (`workflow.teammate_unavailable`), or an early end part of
    * its result (`end.missing_result`), is drawn, to be given it.
    */
   diagram: WorkflowDiagram | null;

@@ -92,6 +92,10 @@ const delivery = nullable(
   { description: "How sending it stands; null when it isn't being sent." }
 );
 const failure = nullable(oneOf(["writing", "prices"]));
+const byWorkflow = bool({
+  description:
+    "A workflow running for the requester asked for it, not the requester themselves.",
+});
 
 /** The tools that read the desk of teammate `teammateId`, the one the chat is with. */
 export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
@@ -115,6 +119,7 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
             state,
             subject: str(),
             requester: nullable(str()),
+            byWorkflow,
             to: nullable(str()),
             updatedAt: str(),
             delivery,
@@ -139,11 +144,12 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
                 draftPins(teammateId, item.draftId, item.requester, about)
               ),
               answer: {
-                threads: items.map(({ item }) => ({
+                threads: items.map(({ item, byWorkflow: automatic }) => ({
                   draftId: item.draftId,
                   state: item.state,
                   subject: item.subject,
                   requester: item.requester?.name ?? null,
+                  byWorkflow: automatic,
                   to: item.contact,
                   updatedAt: item.updatedAt,
                   delivery: item.delivery?.state ?? null,
@@ -169,6 +175,7 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
         subject: str(),
         to: nullable(str()),
         requester: nullable(str()),
+        byWorkflow,
         task: str(),
         body: nullable(str()),
         missing: nullable(str()),
@@ -207,6 +214,7 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
                 subject: card.edit?.subject ?? card.subject,
                 to: card.to,
                 requester: card.requester?.name ?? null,
+                byWorkflow: card.workflow !== undefined,
                 task: card.task,
                 body: card.edit?.text ?? written,
                 missing: card.missing,

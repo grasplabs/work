@@ -571,7 +571,7 @@ const useSoulRows = (
         },
       };
     }),
-    states: souls.length === 0 ? [say(t`No Soul takes work yet.`)] : [],
+    states: souls.length === 0 ? [say(t`No Soul takes work now.`)] : [],
   };
 };
 
@@ -860,8 +860,9 @@ const useRows = ({
           };
         });
   };
-  /** How far a search of every App is, said under what it found: none once each was read. */
-  const searching: Row[] = [];
+  /** How far a search of the Souls and of every App is, said under what it found: none once each was read. */
+  const searching: Row[] =
+    known && !Array.isArray(reading.souls) ? [...souls.states] : [];
   if (list.apps.some(({ id }) => reading.functions[id] === undefined)) {
     searching.push({
       value: "searching",
@@ -1160,10 +1161,12 @@ export const ActionPicker = ({
     if (actions === undefined) {
       return;
     }
+    const seen = actions.soulsSeen() ?? undefined;
+    setReading((now) => ({ ...now, souls: seen }));
     const answer = await settled(actions.souls);
     setReading((now) => ({
       ...now,
-      souls: "error" in answer ? "failed" : answer.value,
+      souls: "error" in answer ? (seen ?? "failed") : answer.value,
     }));
   };
   const readFunctions = async (app: CallableApp): Promise<void> => {
@@ -1221,6 +1224,8 @@ export const ActionPicker = ({
     setFailure(undefined);
     if (next?.kind === "app") {
       void readFunctions(next.app);
+    } else if (next?.kind === "souls") {
+      void readSouls();
     }
   };
   const all = useRows({
@@ -1300,6 +1305,10 @@ export const ActionPicker = ({
         items={items}
         onAction={pick}
         onInputValueChange={(text) => {
+          // A search of everything begins: within an app, it is of that app.
+          if (browsing && text.trim() !== "") {
+            void readSouls();
+          }
           setQuery(text);
           setFailure(undefined);
         }}
@@ -1347,7 +1356,6 @@ export const ActionPicker = ({
       show();
       setOnly(undefined);
       void read();
-      void readSouls();
     }
   };
   return (

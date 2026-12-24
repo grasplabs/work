@@ -2,6 +2,7 @@ import type { Card, Profile as OpenTeammate } from "@grasp-os/shared/teammates";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Heading } from "@grasp-os/ui/components/heading";
+import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import { focusRingInset } from "@grasp-os/ui/lib/styles";
 import {
@@ -14,6 +15,7 @@ import {
 import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
@@ -66,13 +68,29 @@ const styles = stylex.create({
   work: { gap: space["3"] },
 });
 
+/** After who asked, the workflow that did, for whoever may open it. */
+export const AskingWorkflow = ({ workflow }: Pick<Card, "workflow">) =>
+  workflow ? (
+    <>
+      {" · "}
+      <TextLink asChild>
+        <Link params={{ workflow: workflow.id }} to="/workflows/$workflow">
+          {workflow.name}
+        </Link>
+      </TextLink>
+    </>
+  ) : null;
+
 /** What was asked, as it was asked: the customer's message or the person's own words. */
 export const Asked = ({
   who,
+  workflow,
   at,
   text,
 }: {
   who: string;
+  /** The workflow that asked, where whoever reads this may open it. */
+  workflow?: Card["workflow"];
   at: string;
   text: string;
 }) => {
@@ -85,7 +103,10 @@ export const Asked = ({
       <span
         {...stylex.props(look.row, look.tiny, look.muted, styles.askedHead)}
       >
-        <span>{who}</span>
+        <span>
+          {who}
+          <AskingWorkflow workflow={workflow} />
+        </span>
         <time dateTime={at}>{mailTime(at, now)}</time>
       </span>
       <Folded text={withoutGaps(text)} />
@@ -176,7 +197,8 @@ const OpenWork = ({
         <Asked
           at={card.requestedAt}
           text={card.task}
-          who={whoAsked(card.requester, you)}
+          who={whoAsked(card, you)}
+          workflow={card.workflow}
         />
       )}
       <article aria-label={t`Reply to ${whom}`} {...stylex.props(surface.tray)}>

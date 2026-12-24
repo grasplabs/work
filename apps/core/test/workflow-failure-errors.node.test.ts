@@ -1,3 +1,4 @@
+import { teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { SealedTask } from "@grasp-os/workflow-schema/sealed";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -83,7 +84,7 @@ describe("a step's failure, as a catch sees it", () => {
     });
   });
 
-  it("never lets a catch take a timeout of a call that runs its effect once, or of a connector call", () => {
+  it("never lets a catch take a timeout of a call that runs its effect once, of a connector call or of a Soul asked for a draft", () => {
     const timeouts = [
       { name: "TimeoutError", message: "" },
       { name: "Error", message: "", code: "function.deadline_exceeded" },
@@ -106,9 +107,25 @@ describe("a step's failure, as a catch sees it", () => {
         arguments: { literal: null },
       },
     };
+    // A Soul that ran out of time may have the draft on its desk: a catch
+    // would ask another for a second one.
+    const soul: SealedTask = {
+      ...connector,
+      call: {
+        name: "grasp.teammate",
+        binding: "ada",
+        teammate: teammateIdSchema.parse(
+          "tm_00000000-0000-4000-8000-000000000001"
+        ),
+        operation: "draft",
+        arguments: { literal: null },
+      },
+    };
     expect(
-      failureOf({ name: "TimeoutError", message: "" }, connector, false)
-    ).toStrictEqual({ catchable: false });
+      [connector, soul].map((of) =>
+        failureOf({ name: "TimeoutError", message: "" }, of, false)
+      )
+    ).toStrictEqual([{ catchable: false }, { catchable: false }]);
   });
 
   it("hands a catch the failure's code and the platform's words, never the step's own message", () => {
@@ -152,6 +169,15 @@ describe("a step's failure, as a catch sees it", () => {
         { name: "Error", code: "workflow.task_data_invalid" },
         task
       ),
+      // A Soul that is gone or may not write there stays so; one that is
+      // paused may be woken.
+      soul: [
+        "workflow.teammate_unavailable",
+        "workflow.teammate_no_person",
+        "teammate.outside_off",
+        "teammate.excluded",
+        "teammate.paused",
+      ].filter((code) => retries({ name: "Error", code }, task)),
       modelTimedOut: retries({ name: "TimeoutError" }, modelTask),
       // Nothing was sent: a provider's rate limit, or room taken by runs
       // under way.
@@ -171,6 +197,7 @@ describe("a step's failure, as a catch sees it", () => {
       formatNoLongerRun: false,
       denied: false,
       invalid: false,
+      soul: ["teammate.paused"],
       modelTimedOut: false,
       modelRateLimited: true,
       modelBudgetBusy: true,

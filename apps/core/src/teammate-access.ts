@@ -18,6 +18,7 @@ import type {
   Public,
   Setup,
 } from "@grasp-os/shared/teammates";
+import { workflowLabel } from "@grasp-os/shared/workflow-resources";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -40,6 +41,7 @@ import { derivedHmacKey } from "./derived-keys.ts";
 import { teammateObject } from "./durable-objects.ts";
 import { emailHashOf, emailKeyVersion } from "./erased-people.ts";
 import { outdated } from "./versions.ts";
+import { workflowRoleSql } from "./workflow-roles.ts";
 
 export const refuse = (
   code:
@@ -340,6 +342,20 @@ export const personIn = (
 ): Card["requester"] => {
   const name = userId === null ? undefined : people.get(userId);
   return userId === null || name === undefined ? null : { userId, name };
+};
+/** The workflow `id` as `user` may open it, by its role in it now; null where they can't, or it is gone. */
+export const workflowSeenBy = async (
+  env: Env,
+  user: string,
+  id: string
+): Promise<NonNullable<Card["workflow"]> | null> => {
+  const [found] = await drizzle(env.DB).all<{
+    name: string;
+    title: string | null;
+  }>(
+    sql`select name,title from workflow_resources where id=${id} and deleted_at is null and ${workflowRoleSql(env, user, id)}`
+  );
+  return found === undefined ? null : { id, name: workflowLabel(found) };
 };
 /** Who copied it last, as a card shows it. */
 export const copyOf = (

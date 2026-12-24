@@ -349,8 +349,8 @@ const problemWith = ({ to, text }: Begun, name: string): string | undefined => {
   if (!isAddress(to.trim())) {
     return tr`This email address isn’t complete yet.`;
   }
-  return Array.from(text.trim(), (point) => point).length > 4000
-    ? tr`This is too long. Keep it under 4,000 characters, or add it as a file.`
+  return Array.from(text.trim(), (point) => point).length > 16_000
+    ? tr`This is too long. Keep it under 16,000 characters, or add it as a file.`
     : undefined;
 };
 

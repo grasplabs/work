@@ -843,14 +843,14 @@ const soul = (n: number, name: string): Soul => ({
 });
 
 /** The draft with a step that asks `ada` for a draft, last. */
-const asking = (ada: Soul) =>
+const asking = (ada: Soul, args?: unknown) =>
   withStep(
     {
       id: "draft",
       type: "call",
       teammate: "ada",
       action: "draft",
-      args: { task: { $expr: "args.customer" } },
+      args: args ?? { task: { $expr: "args.customer" } },
     },
     { bindings: { teammates: { ada: { teammate: ada.teammateId } } } }
   );
@@ -2722,18 +2722,19 @@ describe("a panel of the canvas", () => {
     let there = [ada, max];
     const actions: ActionSource = {
       seen: () => null,
+      soulsSeen: () => null,
       list: async () => await Promise.reject(new Error("Not asked here")),
       souls: async () => await Promise.resolve(there),
       functions: async () => await Promise.reject(new Error("Not asked here")),
       prepare: async () => await Promise.reject(new Error("Not asked here")),
       input: async () => await Promise.reject(new Error("Not asked here")),
     };
-    const page = (key: string) => (
+    const page = (key: string, args?: unknown) => (
       <I18nProvider i18n={i18n}>
         <ActionsProvider value={actions}>
           <Harness
             key={key}
-            initial={asking(ada)}
+            initial={asking(ada, args)}
             onSoul={({ name }) => {
               asked.push(name);
             }}
@@ -2762,15 +2763,26 @@ describe("a panel of the canvas", () => {
     there = [max];
     await draw(page("gone"));
     const gone = document.querySelector("[data-slot='field-error']");
+    const goneSaid = gone?.textContent;
+    // Given all it takes by one formula: who is asked still shows, and a
+    // Soul nobody can name is never called by what its workflow calls it.
+    there = [ada];
+    await draw(page("formula", { $expr: "args" }));
+    const formula = {
+      chosen: document.querySelector("[role='combobox']")?.textContent,
+      unnamed: document.body.textContent.includes("A Soul · Writes a draft"),
+    };
 
     expect({
+      formula,
       chosen,
       first,
       filled,
       asked,
       saved,
-      gone: gone?.textContent,
+      gone: goneSaid,
     }).toStrictEqual({
+      formula: { chosen: "Ada", unnamed: true },
       chosen: "Ada",
       first: "Still needed before it can run: To and Subject",
       filled: undefined,

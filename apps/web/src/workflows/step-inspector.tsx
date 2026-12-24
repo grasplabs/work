@@ -60,9 +60,10 @@ import { z } from "zod";
 
 import { copyText } from "../copy.ts";
 import { formatList } from "../format.ts";
+import { isAddress } from "../home/home-recipients.ts";
 import { Unsaved, stepPlace, useAutosave } from "./autosave.tsx";
 import type { Outcome } from "./autosave.tsx";
-import { useStepLine, useWayWords } from "./canvas/kind-words.ts";
+import { useSoulLine, useStepLine, useWayWords } from "./canvas/kind-words.ts";
 import { stepAppOf } from "./canvas/step-app.tsx";
 import type { StepApp, StepCatalog } from "./canvas/step-app.tsx";
 import { kindIconOf, Mark, toneOf } from "./canvas/step-mark.tsx";
@@ -464,24 +465,19 @@ const useCallWords = (): ((
   app: StepApp | undefined
 ) => string) => {
   const { t } = useLingui();
+  const soulLine = useSoulLine();
   return (step, app) => {
     if (step.type !== "call") {
       return "";
     }
-    let name =
-      app?.name ??
-      humanized(textOf(step.connection ?? step.app ?? step.teammate));
+    if (step.teammate !== undefined) {
+      return soulLine(app?.name);
+    }
+    let name = app?.name ?? humanized(textOf(step.connection ?? step.app));
     if (step.brain !== undefined) {
       name = t`Brain`;
     } else if (step.files !== undefined) {
       name = t`This run's files`;
-    }
-    if (step.teammate !== undefined) {
-      const does = t({
-        message: "Writes a draft",
-        context: "what a Soul does in a step",
-      });
-      return `${name} · ${does}`;
     }
     // A search of the Brain is known by the question it asks.
     const searches = step.brain !== undefined && step.action === "recall";
@@ -981,7 +977,15 @@ const useKindParts = (): ((
           part: "missing",
           id: "missing",
           labels: given
-            .filter(({ name }) => args?.[name] === undefined)
+            .filter(({ name }) => {
+              const value = args?.[name];
+              return (
+                value === undefined ||
+                (name === "to" &&
+                  typeof value === "string" &&
+                  !isAddress(value))
+              );
+            })
             .map(({ label }) => label),
         },
       ],
@@ -1019,6 +1023,9 @@ const useKindParts = (): ((
         ...(facts.length === 0
           ? []
           : [{ part: "facts" as const, id: "call", items: facts }]),
+        ...(step.teammate === undefined
+          ? []
+          : [{ part: "soul" as const, id: "soul" }]),
         fieldPart({
           key: "args",
           label: t`What it's given`,

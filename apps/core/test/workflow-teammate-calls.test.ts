@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { workflowDraft, editWorkflowDraft } from "../src/workflow-editor.ts";
+import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import {
   candidateRunFor,
@@ -12,7 +13,7 @@ import {
 } from "../src/workflows/candidate-runs.ts";
 import { mockIdp } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
-import { moduleOf, ranAs } from "./sealed-run-harness.ts";
+import { memoryOfTest, moduleOf, ranAs } from "./sealed-run-harness.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {
   auditedDuring,
@@ -40,6 +41,7 @@ const idp = mockIdp();
 type Person = Awaited<ReturnType<typeof signedInApi>>;
 
 const inside = "ben@acme.test";
+const outside = "customer@example.com";
 
 /** A workflow that has Soul `soul` answer what came in; with `pause`, an hour later. */
 const asking = (soul: string, to = inside, pause = false) =>
@@ -101,6 +103,18 @@ const setUp = async () => {
 
 type SetUp = Awaited<ReturnType<typeof setUp>>;
 
+/** Its owner changes the Soul's profile: its next generation. */
+const reprofiled = async (
+  { owner, key }: SetUp,
+  change: { name?: string; outsideMail?: "off" }
+) => {
+  const { name, role, hue, shape, outsideMail } = setup;
+  return await owner.api.teammates.update({
+    ...key,
+    profile: { name, role, hue, shape, outsideMail, ...change },
+  });
+};
+
 const started = async (
   by: Pick<Person, "api">,
   workflow: string,
@@ -131,13 +145,22 @@ const ended = async (
   );
 
 /** The step's call as run `runId`'s code makes it, in an activation of its own: its draft's ID, or the code it failed with. */
-const asked = async (runId: string, to: string, message: string) => {
+const asked = async (
+  runId: string,
+  to: string,
+  message: string,
+  held: Pick<
+    NonNullable<Parameters<typeof ranAs>[2]>,
+    "maxModelCalls" | "memory"
+  > = {}
+) => {
   const args = JSON.stringify({ to, subject: "Your order", task: message });
   const { ended: end } = await ranAs(
     runId,
     moduleOf(
       `return await step.do("reply", { key: "task", description: "reply" }, async () => ({ output: await env.ada.call("draft", ${args}) }));`
-    )
+    ),
+    held
   );
   return z
     .union([
@@ -224,14 +247,66 @@ describe("a workflow asking a Soul for a draft", () => {
     });
   });
 
-  it("answers the first draft to a step made again, whatever became of it, and another run its own", async () => {
+  it("says on its page that a workflow asked, naming it to whoever may open it, and takes a long mail whole", async () => {
+    const set = await setUp();
+    const { owner, builder, acting, key, workflow } = set;
+    await set.publish(asking(key.teammateId));
+    const mail = "x".repeat(16_000);
+    const run = await ended(set, await started(builder, workflow, mail));
+    const { id: draftId } = z.object({ id: z.string() }).parse(run.result);
+    const theirs = await reviewed(owner.api.teammates, { ...key, draftId });
+    await shareWorkflowResource(env, acting, workflow, {
+      type: "person",
+      id: owner.userId,
+      role: "user",
+    });
+    const shared = await owner.api.teammates.draft({ ...key, draftId });
+    const byHand = await owner.api.teammates.assign({
+      ...key,
+      to: inside,
+      subject: "Your order",
+      task: "Where is my order?",
+      files: [],
+      suggestTimes: false,
+      key: crypto.randomUUID(),
+    });
+    const own = await reviewed(owner.api.teammates, {
+      ...key,
+      draftId: z.string().parse(byHand.draftId),
+    });
+
+    expect({
+      whole: theirs.task === mail,
+      closed: theirs.workflow,
+      open: shared.workflow,
+      byHand: own.workflow,
+    }).toStrictEqual({
+      whole: true,
+      closed: null,
+      open: {
+        id: workflow,
+        name: z
+          .string()
+          .parse(
+            await env.DB.prepare(
+              "SELECT name FROM workflow_resources WHERE id=?"
+            )
+              .bind(workflow)
+              .first("name")
+          ),
+      },
+      byHand: undefined,
+    });
+  });
+
+  it("answers the first draft to a step made again, whatever became of it or of the Soul, and another run its own", async () => {
     const set = await setUp();
     const { owner, builder, key, workflow } = set;
     const message = "Where is my order?";
-    await set.publish(asking(key.teammateId, inside, true));
+    await set.publish(asking(key.teammateId, outside, true));
     const runId = await started(builder, workflow, message);
-    const first = await asked(runId, inside, message);
-    const again = await asked(runId, inside, message);
+    const first = await asked(runId, outside, message);
+    const again = await asked(runId, outside, message);
     const { revision } = await reviewed(owner.api.teammates, {
       ...key,
       draftId: first,
@@ -241,18 +316,87 @@ describe("a workflow asking a Soul for a draft", () => {
       draftId: first,
       revision,
     });
-    const afterwards = await asked(runId, inside, message);
-    const drafts = await draftsOf(key.teammateId);
+    const dismissed = await asked(runId, outside, message);
     // The very same words from another run are another mail to answer.
     const other = await asked(
       await started(builder, workflow, message),
-      inside,
+      outside,
       message
     );
+    // It takes nothing new now, but this it did take.
+    const { generation } = await reprofiled(set, { outsideMail: "off" });
+    await owner.api.teammates.update({ ...key, generation, state: "paused" });
+    const paused = await asked(runId, outside, message);
 
-    expect({ again, afterwards, drafts, apart: other !== first }).toStrictEqual(
-      { again: first, afterwards: first, drafts: 1, apart: true }
+    expect({
+      again,
+      dismissed,
+      paused,
+      apart: other !== first,
+      drafts: await draftsOf(key.teammateId),
+    }).toStrictEqual({
+      again: first,
+      dismissed: first,
+      paused: first,
+      apart: true,
+      drafts: 2,
+    });
+  });
+
+  it("counts a draft as one of the run's model calls, once however often its step is made again, and asks for none past the limit", async () => {
+    const set = await setUp();
+    const { builder, key, workflow } = set;
+    await set.publish(asking(key.teammateId, inside, true));
+    const runId = await started(builder, workflow, "Hello");
+    const memory = memoryOfTest();
+    const held = { memory, maxModelCalls: 1 };
+    const first = await asked(runId, inside, "Hello", held);
+    const again = await asked(runId, inside, "Hello", held);
+    const past = await asked(
+      await started(builder, workflow, "Hello"),
+      inside,
+      "Hello",
+      held
     );
+
+    expect({
+      again,
+      past,
+      counted: memory.modelSends.count(),
+      drafts: await draftsOf(key.teammateId),
+    }).toStrictEqual({
+      again: first,
+      past: "workflow.model_call_limit",
+      counted: 1,
+      drafts: 1,
+    });
+  });
+
+  it("asks a Soul renamed while it is asked all the same", async () => {
+    const set = await setUp();
+    const { owner, builder, key, workflow } = set;
+    await set.publish(asking(key.teammateId, inside, true));
+    const runId = await started(builder, workflow, "Hello");
+    // Its next generation, once its draft is on the desk and before it answers.
+    await env.DB.prepare(
+      `create trigger renamed_meanwhile after insert on teammate_drafts when new.teammate_id='${key.teammateId}' begin update teammates set generation=generation+1,name='Grace' where id=new.teammate_id and name<>'Grace'; end`
+    ).run();
+    try {
+      const draftId = await asked(runId, inside, "Hello");
+      const { items } = await owner.api.teammates.list({ view: "mine" });
+
+      expect({
+        now: items.map(({ name }) => name),
+        made: draftId.startsWith("tmdraft_"),
+        drafts: await draftsOf(key.teammateId),
+      }).toStrictEqual({
+        now: ["Grace"],
+        made: true,
+        drafts: 1,
+      });
+    } finally {
+      await env.DB.prepare("drop trigger renamed_meanwhile").run();
+    }
   });
 
   it.each<
@@ -289,18 +433,8 @@ describe("a workflow asking a Soul for a draft", () => {
     [
       "it may no longer write outside",
       {
-        to: "customer@example.com",
-        change: async ({ owner, key }) =>
-          await owner.api.teammates.update({
-            ...key,
-            profile: {
-              name: setup.name,
-              role: setup.role,
-              hue: setup.hue,
-              shape: setup.shape,
-              outsideMail: "off",
-            },
-          }),
+        to: outside,
+        change: async (set) => await reprofiled(set, { outsideMail: "off" }),
         code: "teammate.outside_off",
       },
     ],
@@ -404,16 +538,19 @@ describe("a workflow asking a Soul for a draft", () => {
     const unsaid = await refusal(
       set.publish(source.replace(/"to":"[^"]*",/u, ""))
     );
+    const misspelt = await refusal(
+      set.publish(asking(key.teammateId, "ben at acme"))
+    );
     const nobody = await refusal(
       set.publish(asking("tm_00000000-0000-4000-8000-000000000000"))
     );
     await owner.api.teammates.update({ ...key, state: "paused" });
     const paused = await refusal(set.publish(source));
 
-    const gone =
-      "workflow.teammate_unavailable /bindings/teammates/ada/teammate";
-    expect([unsaid, nobody, paused].map(problemsOf)).toStrictEqual([
+    const gone = "workflow.teammate_unavailable /steps/0/teammate";
+    expect([unsaid, misspelt, nobody, paused].map(problemsOf)).toStrictEqual([
       ["call.missing_input /steps/0/args/to"],
+      ["call.invalid_address /steps/0/args/to"],
       [gone],
       [gone],
     ]);

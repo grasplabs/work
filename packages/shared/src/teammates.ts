@@ -81,7 +81,8 @@ const name = teammateText(60);
 const role = teammateText(120);
 const subject = teammateText(255);
 const playbook = teammateText(20_000, true);
-const task = teammateText(4000, true);
+// An ordinary long mail, whole.
+const task = teammateText(16_000, true);
 const email = z.email().max(254).toLowerCase();
 const hue = z.enum([
   "espresso",
@@ -358,6 +359,11 @@ export type Card = Decision & {
   delivery?: Delivery;
   approvedBy?: Person | null;
   requester: Person | null;
+  /**
+   * On work a step of a workflow asked for, for `requester`: the workflow,
+   * or null for a reader who can't open it.
+   */
+  workflow?: { id: string; name: string } | null;
   requestedAt: string;
   copied: { by: Person; at: string; edited: boolean } | null;
   settled: { by: Person | null; at: string } | null;

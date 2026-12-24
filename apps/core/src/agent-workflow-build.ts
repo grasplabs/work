@@ -273,7 +273,8 @@ export class WorkflowBuildApi extends RunApi {
    * the canvas offers too (workflow-actions.ts), each to be prepared for
    * its contract. Only those found are handed over: a connector's are its
    * server's words, which mark the chat (`noteOutsideText`). And the Souls
-   * at work, which any colleague sees. A workflow binds no other workflow.
+   * at work, which any colleague sees, and Grasp's staff don't. A workflow
+   * binds no other workflow.
    */
   async catalog(find?: string): Promise<{
     contracts: CatalogContractTerms[];
@@ -286,7 +287,7 @@ export class WorkflowBuildApi extends RunApi {
         const [contracts, actions, souls] = await Promise.all([
           catalogContractTerms(this.env, by),
           find === undefined ? [] : this.#found(by, find),
-          teammatesNow(this.env),
+          by.staff ? [] : teammatesNow(this.env),
         ]);
         // A connector's server wrote what its tools are called and do.
         await this.#toldTools(
@@ -700,7 +701,7 @@ expression that skips it (its result is then \`null\`).
   alias, \`function\` an ID it lists; its result is what the function returns).
   \`{ teammate, action: "draft", args: { to, subject, task }, timeout? }\` asks a Soul (\`teammate\` a teammates binding's alias) to write
   a mail in its own way: \`to\` one email address, \`subject\` one line of at most 255 characters, \`task\` what to write or answer,
-  at most 4,000 characters, so cut a long mail short (\`(args.text ?? "").slice(0, 3000)\`). Use it, not a \`generate\` step, when the person
+  at most 16,000 characters. Use it, not a \`generate\` step, when the person
   wants one of their Souls to write. It sends nothing: the draft waits on the Soul's desk for its owner, and the run goes on with
   \`{ id, url }\`, the draft's ID and its page's address, never its text. It needs no approval. The Soul must be at work, and may write
   outside the company only where its owner lets it;

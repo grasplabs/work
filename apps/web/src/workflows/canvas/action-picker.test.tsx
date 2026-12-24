@@ -83,11 +83,20 @@ const linear: CatalogEntry = {
   toolCount: null,
 };
 
+const ada: Soul = {
+  teammateId: teammateIdSchema.parse("tm_00000000-0000-4000-8000-000000000001"),
+  name: "Ada",
+  role: "Answer Writer",
+  hue: "leaf",
+  shape: "oval",
+};
+
 const opened = async (more: Partial<ActionSource> = {}) => {
   const picked: ActionChoice[] = [];
   const prepared: string[] = [];
   const actions: ActionSource = {
     seen: () => null,
+    soulsSeen: () => null,
     souls: async () => await Promise.resolve([]),
     list: async () => await Promise.resolve(catalog),
     functions: async () =>
@@ -295,15 +304,6 @@ describe("the action picker", () => {
   });
 
   it("lists the Souls that take work, found by name and by role, and asks the one chosen", async () => {
-    const ada: Soul = {
-      teammateId: teammateIdSchema.parse(
-        "tm_00000000-0000-4000-8000-000000000001"
-      ),
-      name: "Ada",
-      role: "Answer Writer",
-      hue: "leaf",
-      shape: "oval",
-    };
     const { picked } = await opened({
       souls: async () => await Promise.resolve([ada]),
     });
@@ -322,18 +322,65 @@ describe("the action picker", () => {
   });
 
   it.each([
-    ["none", [], "No Soul takes work yet."],
-    ["failed", "failed", "Try againYour Souls couldn't be loaded."],
-  ] as const)("says so in place of the Souls: %s", async (_, souls, said) => {
-    await opened({
-      souls: async () =>
-        souls === "failed"
-          ? await Promise.reject(new Error("Gone"))
-          : await Promise.resolve(souls),
-    });
-    await choose("Ask a Soul");
+    ["none", [], "No Soul takes work now.", []],
+    [
+      "failed",
+      "failed",
+      "Try againYour Souls couldn't be loaded.",
+      ["Try againYour Souls couldn't be loaded."],
+    ],
+  ] as const)(
+    "says so in place of the Souls, and under a search: %s",
+    async (_, souls, said, searched) => {
+      await opened({
+        souls: async () =>
+          souls === "failed"
+            ? await Promise.reject(new Error("Gone"))
+            : await Promise.resolve(souls),
+      });
+      await choose("Ask a Soul");
+      const inside = words();
+      await choose("All steps");
+      await search("zebra");
 
-    expect(words()).toStrictEqual(["All steps", said]);
+      expect({ inside, searched: words() }).toStrictEqual({
+        inside: ["All steps", said],
+        searched,
+      });
+    }
+  );
+
+  it("reads the Souls once they are asked for, says so to a search meanwhile, and shows those read last until then", async () => {
+    let seen: Soul[] | null = null;
+    let read = Promise.withResolvers<Soul[]>();
+    let reads = 0;
+    await opened({
+      soulsSeen: () => seen,
+      souls: async () => {
+        reads += 1;
+        return await read.promise;
+      },
+    });
+    const before = reads;
+    await search("ada");
+    const loading = words();
+    await act$(() => {
+      seen = [ada];
+      read.resolve([ada]);
+    });
+    const found = words();
+    await search("");
+    read = Promise.withResolvers();
+    await choose("Ask a Soul");
+    const again = words();
+    read.resolve([]);
+
+    expect({ before, loading, found, again }).toStrictEqual({
+      before: 0,
+      loading: ["Loading your Souls…"],
+      found: ["AdaAnswer Writer"],
+      again: ["All steps", "AdaAnswer Writer"],
+    });
   });
 
   it("finds an action by what it is for, and an app that isn't connected as just that", async () => {

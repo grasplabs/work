@@ -27,7 +27,13 @@ import { workedOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
-import { signedInApi, unique } from "./sign-in.ts";
+import {
+  signedIn,
+  signedInApi,
+  staffPerson,
+  unique,
+  whoami,
+} from "./sign-in.ts";
 import { setup as soul } from "./teammate-review.ts";
 import {
   checkerDown,
@@ -626,6 +632,18 @@ describe("the agent building an independent workflow", () => {
       ungranted: { draft: "number" },
       user: { draft: unavailable },
     });
+  });
+
+  it("names no Soul to one of Grasp's staff, as anywhere else", async () => {
+    const colleague = await signedInApi(idp, "user");
+    await colleague.api.teammates.create({ ...soul, key: crypto.randomUUID() });
+    const { userId } = await whoami(
+      await signedIn(idp, "grasp-staff", staffPerson())
+    );
+    const { workflowBuild } = await buildingApisIn(await chatOf(userId));
+    const { souls } = await workflowBuild.catalog();
+
+    expect(souls).toStrictEqual([]);
   });
 
   it("does nothing to a workflow its person has no role in", async () => {

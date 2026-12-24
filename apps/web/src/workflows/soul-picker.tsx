@@ -53,7 +53,11 @@ export const SoulPicker = ({
       left = true;
     };
   }, []);
-  const choices = souls === undefined || souls === "failed" ? [] : souls;
+  // Until these are read, those read last.
+  const choices =
+    souls === undefined || souls === "failed"
+      ? (actions?.soulsSeen() ?? [])
+      : souls;
   const isThere = choices.some(({ teammateId }) => teammateId === asked);
   let problem: string | undefined;
   if (souls === "failed") {

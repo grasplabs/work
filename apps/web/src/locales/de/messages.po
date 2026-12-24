@@ -2954,6 +2954,18 @@ msgctxt "what an opportunity could become"
 msgid "A workflow"
 msgstr "Ein Workflow"
 
+#: src/teammates/draft-words.ts
+msgid "A workflow asked"
+msgstr "Angefragt von einem Workflow"
+
+#: src/teammates/draft-words.ts
+msgid "A workflow asked on behalf of {name}"
+msgstr "Von einem Workflow im Namen von {name} angefragt"
+
+#: src/teammates/draft-words.ts
+msgid "A workflow asked on your behalf"
+msgstr "Von einem Workflow in deinem Namen angefragt"
+
 #: src/workflows/workflow-rows.tsx
 msgid "A workflow does repeated work for you: it reads, drafts and asks people when it needs a yes."
 msgstr "Ein Workflow übernimmt wiederkehrende Arbeit für Sie: Er liest, entwirft und fragt Personen, wenn er ein Ja braucht."
@@ -7057,6 +7069,10 @@ msgstr "Wählen Sie ein Bild mit höchstens 512 KB."
 #: src/teammates/foot.tsx
 msgid "Choose an owner"
 msgstr "Verantwortliche Person wählen"
+
+#: src/workflows/publish-facts.tsx
+msgid "Choose another Soul in “{step}”"
+msgstr "Wählen Sie in „{step}“ einen anderen Soul"
 
 #: src/workflows/schedule-fields.tsx
 msgid "Choose at least one day."
@@ -12132,6 +12148,10 @@ msgstr "Liest den Text einer PDF- oder Textdatei aus."
 #: src/routes/setup.tsx
 msgid "Getting started"
 msgstr "Erste Schritte"
+
+#: src/workflows/publish-facts.tsx
+msgid "Give “{field}” in “{step}” a whole email address"
+msgstr "Geben Sie bei „{field}“ in „{step}“ eine vollständige E-Mail-Adresse an"
 
 #: src/workflows/output-fields.tsx
 msgid "Give {field} at least one choice."
@@ -17597,13 +17617,10 @@ msgstr "Noch keine Skills"
 msgid "No Soul fits. Try other words."
 msgstr "Kein Soul passt. Versuche andere Wörter."
 
+#: src/workflows/canvas/action-picker.tsx
 #: src/workflows/soul-picker.tsx
 msgid "No Soul takes work now."
 msgstr "Kein Soul nimmt gerade Arbeit an."
-
-#: src/workflows/canvas/action-picker.tsx
-msgid "No Soul takes work yet."
-msgstr "Noch nimmt kein Soul Arbeit an."
 
 #: src/brain/organize-spaces-dialog.tsx
 msgid "No spaces yet. Add a space to organize your teams."
@@ -27297,6 +27314,10 @@ msgstr "Die Pakete sind freigegeben. Mach weiter."
 msgid "The passage around it"
 msgstr "Die Passage drumherum"
 
+#: src/error-words.ts
+msgid "The people who check this Soul's drafts may not see what this workflow read. Choose a Soul of somebody who may."
+msgstr "Wer die Entwürfe dieses Souls prüft, darf nicht sehen, was dieser Workflow gelesen hat. Wählen Sie einen Soul von jemandem, der es darf."
+
 #: src/apps/access-view.tsx
 #: src/apps/draft-changes.tsx
 msgid "the person in {field}"
@@ -28759,8 +28780,8 @@ msgid "This is sample text."
 msgstr "Das ist ein Beispieltext."
 
 #: src/teammates/composer.tsx
-msgid "This is too long. Keep it under 4,000 characters, or add it as a file."
-msgstr "Das ist zu lang. Bleib unter 4.000 Zeichen oder füge es als Datei hinzu."
+msgid "This is too long. Keep it under 16,000 characters, or add it as a file."
+msgstr "Das ist zu lang. Bleib unter 16.000 Zeichen oder füge es als Datei hinzu."
 
 #: src/teammates/draft-body.tsx
 msgid "This is what {name} wrote:"
@@ -32132,6 +32153,10 @@ msgstr "Was auf Sie wartet"
 msgid "What was added was left out: no more can be written"
 msgstr "Was hinzukam, wurde weggelassen: mehr passt nicht hinein"
 
+#: src/home/home-draft-body.tsx
+msgid "What was asked"
+msgstr "Was angefragt wurde"
+
 #: src/brain/opportunities-page.tsx
 msgid "What was described and what was seen use the same systems."
 msgstr "Beschriebenes und Gesehenes nutzen dieselben Systeme."
@@ -33135,7 +33160,6 @@ msgid "Write your reply first, then send it."
 msgstr "Schreiben Sie zuerst Ihre Antwort und senden Sie sie dann."
 
 #: src/workflows/canvas/kind-words.ts
-#: src/workflows/step-inspector.tsx
 msgctxt "what a Soul does in a step"
 msgid "Writes a draft"
 msgstr "Schreibt einen Entwurf"

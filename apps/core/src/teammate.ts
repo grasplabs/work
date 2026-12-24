@@ -17,15 +17,18 @@ import type {
   Receipt,
   TeammatesApi,
 } from "@grasp-os/shared/teammates";
+import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { wakeFor } from "./alarms.ts";
+import { mayReadWorkflowData } from "./app-provenance.ts";
 import type { Check, Evidence } from "./company-evidence.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import migrations from "./db/teammate/migrations/migrations.js";
 import { CoreObject } from "./durable-objects.ts";
+import { normalizedEmail } from "./erased-people.ts";
 import { ObjectOutbox } from "./object-outbox.ts";
 import {
   checkAddresses,
@@ -44,6 +47,7 @@ import {
   reviewsTeammate,
   standing,
   touch,
+  workflowSeenBy,
 } from "./teammate-access.ts";
 import type { Parties, People, Row } from "./teammate-access.ts";
 import { deliveryOf, isLocked, mailOf } from "./teammate-delivery.ts";
@@ -122,6 +126,8 @@ interface Draft extends Record<string, SqlStorageValue>, MailRow {
   audience: "member" | "former" | "outside";
   suggest_times: number;
   author: string | null;
+  /** The workflow that asked for it, for its author. */
+  workflow: string | null;
   participant: string | null;
   sync_version: number;
 }
@@ -144,6 +150,7 @@ interface Around {
   /** What it was written from still holds. */
   fresh: boolean;
   people: People;
+  workflow?: Card["workflow"];
   /** Who it is shown to. */
   user: string;
 }
@@ -200,7 +207,7 @@ const actor = (row: Row) =>
     generation: row.generation,
   });
 const joined =
-  "t.contact,t.contact_hash,t.subject,t.audience,t.person_id participant,m.person_id author from drafts d join threads t on d.thread_id=t.id join messages m on m.id=d.message_id";
+  "t.contact,t.contact_hash,t.subject,t.audience,t.person_id participant,m.person_id author,m.workflow from drafts d join threads t on d.thread_id=t.id join messages m on m.id=d.message_id";
 // Never the request's files, up to 512 KB of text: who shows or writes from
 // them reads them (`#files`).
 const fields = `select d.*,m.suggest_times,m.body task,${joined}`;
@@ -223,6 +230,7 @@ export type Summary = Parties &
     | "sync_version"
     | "thread_id"
     | "updated_at"
+    | "workflow"
   > & { written: number };
 export class Teammate extends CoreObject {
   readonly #sql = this.ctx.storage.sql;
@@ -405,7 +413,7 @@ export class Teammate extends CoreObject {
       return { version };
     });
   }
-  async #allowed(key: Key, draft: Parties, active = false) {
+  async #allowed(key: Pick<Key, "teammateId">, draft: Parties, active = false) {
     const edges = edgesOf(draft);
     if (
       edges.length &&
@@ -417,40 +425,91 @@ export class Teammate extends CoreObject {
     }
   }
   /**
+   * The draft that `request` made, or an open one that `twinOf` asked for in
+   * the very same words (`hash`).
+   */
+  async #madeFor(
+    teammateId: Key["teammateId"],
+    request: string,
+    hash: string,
+    twinOf: string | null
+  ) {
+    const [prior] = this.#sql
+      .exec<{
+        id: string;
+        input_hash: string;
+        draftId: string;
+        request_key: string;
+      }>(
+        "select m.id,m.input_hash,d.id draftId,m.request_key from messages m join drafts d on d.message_id=m.id where m.request_key=?1 or (m.person_id=?2 and m.input_hash=?3 and (d.state='writing' or (d.state='review' and d.failure is null))) order by m.request_key=?1 desc limit 1",
+        request,
+        twinOf,
+        hash
+      )
+      .toArray();
+    if (prior === undefined) {
+      return null;
+    }
+    const { id, draftId } = prior;
+    const existing = prior.request_key !== request;
+    if (!existing && prior.input_hash !== hash) {
+      return refuse("conflict");
+    }
+    await this.#allowed({ teammateId }, this.#draft(draftId));
+    return { id, draftId, existing };
+  }
+  /**
    * `by`'s work for the teammate, or, with `run`, a workflow run's for them
    * (workflows/teammate-calls.ts): the draft its step asked for, once for
-   * each key, never one someone asked for beside it.
+   * each key, never one someone asked for beside it. A run looked at no form,
+   * so it gives no generation and takes the teammate as it is.
    */
   async assign(
     by: Pick<Identity, "userId" | "email" | "staff">,
-    input: Input<"assign">,
+    input: Omit<Input<"assign">, "generation"> & Partial<Key>,
     run?: { workflow: string; run: string }
   ): ReturnType<TeammatesApi["assign"]> {
-    const { teammateId, generation, subject, task, suggestTimes } = input;
-    const key = { teammateId, generation };
-    const check = async () => {
-      await live(this.env, by.userId, key, "public", true);
-    };
-    const row = await live(this.env, by.userId, key, "public", true);
-    if (suggestTimes && row.starter !== "demos") {
-      return refuse("invalid");
-    }
-    const target = await targetOf(this.env, by, input.to, row.outside_mail);
-    const { references } = await import("./teammate-writing.ts");
-    const files = await references(this.env, input.files, check);
+    const { teammateId, subject, task, suggestTimes } = input;
+    const seen = { teammateId, generation: input.generation };
+    const check = async () =>
+      await live(this.env, by.userId, seen, "public", true);
     const request = await digest(this.env, [
       "assign",
       by.userId,
       teammateId,
       input.key,
     ]);
-    const hash = await digest(this.env, [
-      target.address,
-      subject,
-      task,
-      files.map((file) => [file.name, file.digest]),
-      suggestTimes,
-    ]);
+    const hashOf = async (files: readonly Reference[]) =>
+      await digest(this.env, [
+        normalizedEmail(input.to),
+        subject,
+        task,
+        files.map((file) => [file.name, file.digest]),
+        suggestTimes,
+      ]);
+    if (run !== undefined) {
+      // What its step made already stands, whatever the teammate takes now.
+      await live(this.env, by.userId, seen);
+      const made = await this.#madeFor(
+        teammateId,
+        request,
+        await hashOf([]),
+        null
+      );
+      if (made !== null) {
+        return made;
+      }
+    }
+    const row = await check();
+    if (suggestTimes && row.starter !== "demos") {
+      return refuse("invalid");
+    }
+    const target = await targetOf(this.env, by, input.to, row.outside_mail);
+    const { references } = await import("./teammate-writing.ts");
+    const files = await references(this.env, input.files, async () => {
+      await check();
+    });
+    const hash = await hashOf(files);
     const edges = [
       ...(await personEdges(this.env, by.userId)),
       ...(target.person === null
@@ -458,33 +517,30 @@ export class Teammate extends CoreObject {
         : await personEdges(this.env, target.person)),
     ];
     const job = await this.#serial(async () => {
-      await check();
+      const { generation, owner_id: owner, backup_id: backup } = await check();
       await checkAddresses(this.env, teammateId, edges);
-      const [prior] = this.#sql
-        .exec<{
-          id: string;
-          input_hash: string;
-          draftId: string;
-          request_key: string;
-        }>(
-          "select m.id,m.input_hash,d.id draftId,m.request_key from messages m join drafts d on d.message_id=m.id where m.request_key=?1 or (?4 and m.person_id=?2 and m.input_hash=?3 and (d.state='writing' or (d.state='review' and d.failure is null))) order by m.request_key=?1 desc limit 1",
-          request,
-          by.userId,
-          hash,
-          Number(run === undefined)
-        )
-        .toArray();
-      if (prior) {
-        if (prior.request_key === request && prior.input_hash !== hash) {
-          return refuse("conflict");
+      const made = await this.#madeFor(
+        teammateId,
+        request,
+        hash,
+        run === undefined ? by.userId : null
+      );
+      if (made !== null) {
+        return { ...made, fresh: false };
+      }
+      if (run !== undefined) {
+        // What the run hands over is read by whoever checks the draft. These
+        // are of `generation`, which the write below still finds or refuses.
+        const may = await Promise.all(
+          [owner, backup].map(
+            async (person) =>
+              person === null ||
+              (await mayReadWorkflowData(this.env, run.workflow, person))
+          )
+        );
+        if (may.includes(false)) {
+          throw workflowResourceErrors.create("workflow.teammate_may_not_read");
         }
-        await this.#allowed(key, this.#draft(prior.draftId));
-        return {
-          id: prior.id,
-          draftId: prior.draftId,
-          fresh: false,
-          existing: prior.request_key !== request,
-        };
       }
       if (
         this.#sql
@@ -494,7 +550,7 @@ export class Teammate extends CoreObject {
           )
           .toArray().length
       ) {
-        return refuse("forbidden");
+        return refuse("excluded");
       }
       if (
         target.person === null &&
@@ -519,14 +575,14 @@ export class Teammate extends CoreObject {
           sql`select 1 ok from teammates where id=${teammateId} and generation=${generation} and state='active' and ${guard} and (select id from users where lower(email)=${target.address}) is ${target.person}`
         )) === undefined
       ) {
-        return refuse("forbidden");
+        return refuse("conflict");
       }
       const id = `tmmsg_${crypto.randomUUID()}`;
       const thread = `tmthread_${crypto.randomUUID()}`;
       const draftId = `tmdraft_${crypto.randomUUID()}`;
       const now = Date.now();
       this.#commit(
-        eventFor(actorOf(by), key, "assigned", {
+        eventFor(actorOf(by), { teammateId, generation }, "assigned", {
           draftId,
           ...(run === undefined
             ? { origin: "form" }
@@ -543,12 +599,14 @@ export class Teammate extends CoreObject {
             subject
           );
           this.#sql.exec(
-            "insert into messages(id,thread_id,request_key,input_hash,person_id,body,files,suggest_times) values(?,?,?,?,?,?,?,?)",
+            "insert into messages(id,thread_id,request_key,input_hash,person_id,workflow,run,body,files,suggest_times) values(?,?,?,?,?,?,?,?,?,?)",
             id,
             thread,
             request,
             hash,
             by.userId,
+            run?.workflow ?? null,
+            run?.run ?? null,
             task,
             JSON.stringify(files),
             Number(suggestTimes)
@@ -577,7 +635,7 @@ export class Teammate extends CoreObject {
       this.ctx.waitUntil(this.#writeWaiting());
       await this.#project(job.draftId);
     }
-    await live(this.env, by.userId, key);
+    await live(this.env, by.userId, seen);
     return {
       id: job.id,
       existing: job.existing,
@@ -832,6 +890,7 @@ export class Teammate extends CoreObject {
         .filter((row) => !hidden.has(row.id))
         .map((row) => ({
           about: aboutOf(row),
+          byWorkflow: row.workflow !== null,
           item: {
             state: row.state,
             failure: row.failure,
@@ -854,7 +913,7 @@ export class Teammate extends CoreObject {
     const { next, items } = await this.#threads(user, key);
     return { next, items: items.map(({ item }) => item) };
   }
-  /** `threads` for a chat of `user`'s, each with whom it is about. For core alone. */
+  /** `threads` for a chat of `user`'s, each with whom it is about and whether a workflow asked for it. For core alone. */
   async threadsForChat(user: string, key: Input<"threads">) {
     return await this.#threads(user, key);
   }
@@ -1057,6 +1116,9 @@ export class Teammate extends CoreObject {
         draft.decided_by,
         user,
       ]),
+      ...(draft.workflow === null
+        ? {}
+        : { workflow: await workflowSeenBy(this.env, user, draft.workflow) }),
       user,
     };
   }
@@ -1157,7 +1219,7 @@ export class Teammate extends CoreObject {
   static #card(
     row: Row,
     draft: Draft,
-    { previews, people, user, ...around }: Around,
+    { previews, people, user, workflow, ...around }: Around,
     files: Reference[],
     evidence: Evidence[] = []
   ): Card {
@@ -1189,6 +1251,7 @@ export class Teammate extends CoreObject {
       failure: draft.failure,
       failureCode: draft.failure_code,
       requester: personIn(people, draft.author),
+      ...(workflow === undefined ? {} : { workflow }),
       requestedAt: iso(draft.created_at),
       copied,
       settled:

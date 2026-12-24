@@ -72,6 +72,19 @@ export const useKindWords = (): ((kind: string) => KindWords) => {
   return (kind) => words[kind] ?? { line: kind };
 };
 
+/** What a step that asks a Soul says under its name; `soul` is the Soul's, where it is known. */
+export const useSoulLine = (): ((soul: string | undefined) => string) => {
+  const { t } = useLingui();
+  return (soul) => {
+    const kind = soul ?? t({ message: "A Soul", context: "a workflow step" });
+    const detail = t({
+      message: "Writes a draft",
+      context: "what a Soul does in a step",
+    });
+    return t`${kind} · ${detail}`;
+  };
+};
+
 /**
  * A step's quiet line, never a name only its definition reads: the app it
  * acts in (`app`, else as the workflow calls it) and what it does there,
@@ -83,6 +96,7 @@ export const useStepLine = (): ((
 ) => string) => {
   const { t } = useLingui();
   const kindOf = useKindWords();
+  const soulLine = useSoulLine();
   /** What acts, or what kind of step it is, and what it does. */
   const lineWith = (kind: string, detail: string) => t`${kind} · ${detail}`;
   return (task, app) => {
@@ -91,10 +105,7 @@ export const useStepLine = (): ((
     }
     const { line } = kindOf(task.kind);
     if (task.builtin === "teammate") {
-      return lineWith(
-        app?.name ?? t({ message: "A Soul", context: "a workflow step" }),
-        t({ message: "Writes a draft", context: "what a Soul does in a step" })
-      );
+      return soulLine(app?.name);
     }
     if (task.detail === null) {
       return app?.name ?? line;

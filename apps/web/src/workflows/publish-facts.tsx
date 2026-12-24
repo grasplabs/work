@@ -613,9 +613,10 @@ export const PublishNotes = ({
 };
 
 /**
- * The fields the steps of `draft` still need, each in words by where the
- * draft's check places it (`call.missing_input`, `end.missing_result`): the
- * step by its name on the canvas, the field by its own.
+ * What the steps of `draft` still need, each in words by where the draft's
+ * check places it (`call.missing_input`, `call.invalid_address`,
+ * `end.missing_result`, `workflow.teammate_unavailable`): the step by its
+ * name on the canvas, the field by its own.
  */
 export const useUnfilled = (
   draft: PublishedWorkflow["draft"]
@@ -629,7 +630,9 @@ export const useUnfilled = (
     (draft?.problems ?? []).flatMap(({ code, pointer }) => {
       const holders: Record<string, string> = {
         "call.missing_input": "args",
+        "call.invalid_address": "args",
         "end.missing_result": "result",
+        "workflow.teammate_unavailable": "teammate",
       };
       const holder = holders[code];
       const task =
@@ -642,6 +645,9 @@ export const useUnfilled = (
         return [];
       }
       const step = stepName(task);
+      if (holder === "teammate") {
+        return [[pointer, t`Choose another Soul in “${step}”`] as const];
+      }
       const path = pointer.slice(`${task.pointer}/${holder}/`.length);
       if (path === "") {
         return [[pointer, t`Choose what “${step}” gives back`] as const];
@@ -652,6 +658,14 @@ export const useUnfilled = (
           humanized(part.replaceAll("~1", "/").replaceAll("~0", "~"))
         )
         .join(" › ");
+      if (code === "call.invalid_address") {
+        return [
+          [
+            pointer,
+            t`Give “${field}” in “${step}” a whole email address`,
+          ] as const,
+        ];
+      }
       return [[pointer, t`Fill in “${field}” in “${step}”`] as const];
     })
   );

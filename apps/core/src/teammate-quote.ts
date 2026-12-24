@@ -333,6 +333,7 @@ const spanOf = (task: string, words: string, taken: Span[]): Span | null => {
   if (words === "") {
     return null;
   }
+  const numbers = numbersOf(task);
   for (
     let start = task.indexOf(words);
     start !== -1;
@@ -344,7 +345,7 @@ const spanOf = (task: string, words: string, taken: Span[]): Span | null => {
       /[\p{L}\p{N}]{2}/u.test(task.slice(end - 1, end + 1)) ||
       // "10-15 chairs" are not 15.
       (/^\d/u.test(words) && /\d\s*[-–/]\s*$/u.test(task.slice(0, start))) ||
-      numbersOf(task).some(
+      numbers.some(
         ({ index, value }) =>
           (index < start && index + value.length > start) ||
           (index < end && index + value.length > end)
@@ -529,14 +530,15 @@ const unanswered = (
   for (const { start, end } of spans) {
     rest = rest.slice(0, start) + " ".repeat(end - start) + rest.slice(end);
   }
-  const words = [...rest.matchAll(/\p{L}[\p{L}\p{M}]*/gu)].map(
-    ([word]) => word
+  // Each word once, folded before the rows: a list may have thousands.
+  const words = [...new Set(rest.match(/\p{L}[\p{L}\p{M}]*/gu))].map(
+    (word) => ({ word, fold: folded(word) })
   );
   for (const row of rows) {
     const product = wordsOf(priced(row)?.item ?? "");
     if (!asked.some((each) => holds(row.words, each, near))) {
-      const found = product.map((each) =>
-        words.find((word) => same(folded(word), each))
+      const found = product.map(
+        (each) => words.find(({ fold }) => same(fold, each))?.word
       );
       if (found.length > 0 && found.every((word) => word !== undefined)) {
         left.push(found.join(" "));

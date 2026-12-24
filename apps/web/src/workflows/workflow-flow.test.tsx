@@ -1860,6 +1860,7 @@ describe("a workflow's Flow", () => {
     const { saved, store } = storeOf(draft);
     const actions: ActionSource = {
       seen: () => null,
+      soulsSeen: () => null,
       souls: async () => await Promise.resolve([]),
       list: async () =>
         await Promise.resolve({
@@ -1953,6 +1954,7 @@ describe("a workflow's Flow", () => {
     const asked: unknown[] = [];
     const actions: ActionSource = {
       seen: () => null,
+      soulsSeen: () => null,
       souls: async () => await Promise.resolve([]),
       list: async () => await Promise.resolve({ actions: [], apps: [] }),
       functions: async () => await Promise.resolve([]),
@@ -2270,59 +2272,61 @@ describe("a workflow's Flow", () => {
     });
   });
 
-  it("draws a step that still needs details, says so on its card and above the canvas, and opens it", async () => {
-    const draft = draftOf(4, ["greet", "send"]);
-    const flow = createRootRoute({
-      component: () => (
-        <WorkflowFlow
-          catalog={new Map()}
-          draft={{
-            ...draft,
-            problems: [
-              {
-                code: "call.missing_input",
-                message: "`send` needs `subject`.",
-                pointer: "/steps/1/args/subject",
-                remedy: "Give it a value, or one from an earlier step.",
-              },
-            ],
-          }}
-          store={storeOf(draft).store}
-          trigger={null}
-          workflow="workflow-1"
-        />
-      ),
-    });
-    const router = createRouter({
-      routeTree: flow,
-      history: createMemoryHistory(),
-      context: { core: {} },
-    });
-    await shown(<RouterProvider router={router} />);
-    const above = "“Send” needs a few details before you can test or publish.";
-    const said = document.body.textContent.includes(above);
-    const cards = ["Greet", "Send"].map((name) =>
-      card(name)?.textContent.includes("Fill in its details")
-    );
-    const tests = [...document.querySelectorAll("button")].filter((button) =>
-      button.textContent.startsWith("Test")
-    );
-    await pressSaying("Fill in");
+  it.each([
+    ["an input", "call.missing_input", "/steps/1/args/subject"],
+    ["a Soul at work", "workflow.teammate_unavailable", "/steps/1/teammate"],
+  ])(
+    "draws a step that still needs %s, says so on its card and above the canvas, and opens it",
+    async (_, code, pointer) => {
+      const draft = draftOf(4, ["greet", "send"]);
+      const flow = createRootRoute({
+        component: () => (
+          <WorkflowFlow
+            catalog={new Map()}
+            draft={{
+              ...draft,
+              problems: [
+                { code, message: "It can't run yet.", pointer, remedy: "" },
+              ],
+            }}
+            store={storeOf(draft).store}
+            trigger={null}
+            workflow="workflow-1"
+          />
+        ),
+      });
+      const router = createRouter({
+        routeTree: flow,
+        history: createMemoryHistory(),
+        context: { core: {} },
+      });
+      await shown(<RouterProvider router={router} />);
+      const above =
+        "“Send” needs a few details before you can test or publish.";
+      const said = document.body.textContent.includes(above);
+      const cards = ["Greet", "Send"].map((name) =>
+        card(name)?.textContent.includes("Fill in its details")
+      );
+      const tests = [...document.querySelectorAll("button")].filter((button) =>
+        button.textContent.startsWith("Test")
+      );
+      await pressSaying("Fill in");
 
-    expect({
-      said,
-      cards,
-      tests: tests.length,
-      open: card("Send")?.getAttribute("aria-pressed"),
-      still: document.body.textContent.includes(above),
-    }).toStrictEqual({
-      said: true,
-      cards: [false, true],
-      tests: 1,
-      open: "true",
-      still: false,
-    });
-  });
+      expect({
+        said,
+        cards,
+        tests: tests.length,
+        open: card("Send")?.getAttribute("aria-pressed"),
+        still: document.body.textContent.includes(above),
+      }).toStrictEqual({
+        said: true,
+        cards: [false, true],
+        tests: 1,
+        open: "true",
+        still: false,
+      });
+    }
+  );
 
   it("keeps entered test samples mounted while a draft temporarily has problems and disables running until fixed", async () => {
     const valid = {

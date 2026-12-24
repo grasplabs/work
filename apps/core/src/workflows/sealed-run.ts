@@ -225,8 +225,8 @@ import { engineStepOf } from "./sealed-steps.ts";
 //   later attempt fails as the one that sent it did, and one that
 //   provably billed nothing may be sent again); a connector's is keyed in
 //   connect under its step's key.
-// - A run past what it may spend. Its model calls, its actions' included,
-//   are held to its ceiling (`maxModelCalls`) as they go out, counted in
+// - A run past what it may spend. Its model calls, its actions' and each
+//   draft it asks a Soul for included, are held to its ceiling (`maxModelCalls`) as they go out, counted in
 //   the run's object across activations (run-object.ts, `modelSendsIn`),
 //   so a replay spends nothing its earlier activations spent; each call is
 //   one of its lineage's host calls; its attempts are admitted as its
@@ -2813,11 +2813,10 @@ class SealedRun implements SealedRunKind {
     );
   }
 
-  /** Check before auditing and again synchronously with the send mark. */
-  #requireModelSend(attempt: StepAttempt, key: string): void {
-    let sent;
+  /** What the run keeps of the call under `key`, if it counted one. */
+  #sendOf(attempt: StepAttempt, key: string) {
     try {
-      sent = this.#memory.modelSends.sent(key);
+      return this.#memory.modelSends.sent(key);
     } catch (error) {
       if (
         isExpectedError(error) &&
@@ -2827,17 +2826,27 @@ class SealedRun implements SealedRunKind {
       }
       throw error;
     }
-    if (sent) {
-      const error = triedBefore(sent.failure ?? leftOpen);
-      attempt.final = error;
-      throw error;
-    }
+  }
+
+  /** Throws once the run made every model call it may. */
+  #requireModelCallLeft(): void {
     const { maxModelCalls } = this.run;
     if (this.#memory.modelSends.count() >= maxModelCalls) {
       throw workflowResourceErrors.create("workflow.model_call_limit", {
         limit: maxModelCalls,
       });
     }
+  }
+
+  /** Check before auditing and again synchronously with the send mark. */
+  #requireModelSend(attempt: StepAttempt, key: string): void {
+    const sent = this.#sendOf(attempt, key);
+    if (sent) {
+      const error = triedBefore(sent.failure ?? leftOpen);
+      attempt.final = error;
+      throw error;
+    }
+    this.#requireModelCallLeft();
   }
 
   /** Throws unless `attempt` still holds its lease, nothing awaited. */
@@ -3076,7 +3085,8 @@ class SealedRun implements SealedRunKind {
       case "grasp.teammate": {
         // The Soul by the ID the build seals. The effect's key is its
         // step's, the same in every attempt, so a retry answers the draft
-        // the first one asked for (workflows/teammate-calls.ts).
+        // the first one asked for (workflows/teammate-calls.ts). A model
+        // writes it, so it counts as one of the run's model calls, once.
         return await makeCall(
           this.#env,
           calling,
@@ -3087,7 +3097,15 @@ class SealedRun implements SealedRunKind {
             operation: call.operation,
             arguments: value,
           },
-          effect
+          {
+            ...effect,
+            sending: () => {
+              if (this.#sendOf(attempt, effect.key) === undefined) {
+                this.#requireModelCallLeft();
+                this.#memory.modelSends.keep(effect.key, attempt.leaseId);
+              }
+            },
+          }
         );
       }
       case "grasp.files": {

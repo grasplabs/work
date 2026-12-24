@@ -369,17 +369,18 @@ The step takes the action `draft`.
   "args": {
     "to": { "$expr": "args.from" },
     "subject": "Your order",
-    "task": { "$expr": "'Answer this mail: ' + args.text.slice(0, 3000)" }
+    "task": { "$expr": "'Answer this mail: ' + args.text" }
   }
 }
 ```
 
-`to` is one email address, `subject` one line of up to 255 characters and `task` what to write or answer, up to 4,000 characters. A longer value fails the step, so cut a long mail short as above. The step answers `{ id, url }`, the draft's ID and the address of its page.
+`to` is one email address, `subject` one line of up to 255 characters and `task` what to write or answer, up to 16,000 characters. A longer value fails the step. The step answers `{ id, url }`, the draft's ID and the address of its page.
 
 - **Nothing is sent.** The run goes on as soon as the Soul has the work, before the draft is written. The draft waits on the Soul's desk until its owner or their backup approves it. The run never reads its text.
-- **The run's person asks.** The Soul gets the work from the person the run acts for, under the rule for giving it work on its page. Any colleague may, so there is nothing to grant. A run for someone who isn't a colleague fails with `workflow.teammate_no_person`.
+- **The run's person asks.** The Soul gets the work from the person the run acts for, and the draft says that a workflow asked on their behalf. It is under the rule for giving it work on its page. Any colleague may, so there is nothing to grant. A run for someone who isn't a colleague fails with `workflow.teammate_no_person`.
+- **Who checks it must be allowed to read it.** The Soul's owner and their backup read what the step hands over. Each must be able to read everything the workflow may have read, such as a personal mailbox that starts it, or the step fails with `workflow.teammate_may_not_read`.
 - **The Soul must be at work.** A workflow that names a paused or deleted Soul can't be tested or published. If the Soul is paused later the step fails with `teammate.paused`, and if it is deleted with `workflow.teammate_unavailable`. An address outside the company needs a Soul whose owner lets it write outside.
-- **One draft per step.** A retry, a resume or a replay answers the draft made the first time. In a `forEach`, each item gets its own.
+- **One draft per step.** A retry, a resume or a replay answers the draft made the first time. Each draft counts as one of the run's AI requests. In a `forEach`, each item gets its own.
 - **Test runs ask nobody.** They answer the step with your sample and leave the desk alone.
 
 A workflow that answers incoming mail asks for a draft for every mail that starts it. Each trigger starts at most 60 runs an hour, and the Soul's owner can pause it at any time.

@@ -53,6 +53,12 @@ const draft: WorkflowDraft = {
       remedy: "Give it a value, or one from an earlier step.",
     },
     {
+      code: "call.invalid_address",
+      message: "`note` writes to something that is no email address.",
+      pointer: "/steps/1/then/1/args/to",
+      remedy: "",
+    },
+    {
       code: "end.missing_result",
       message: "`finish` needs `totalPaid`.",
       pointer: "/steps/1/then/2/result/totalPaid",
@@ -63,6 +69,12 @@ const draft: WorkflowDraft = {
       message: "`finish` needs `result`.",
       pointer: "/steps/1/then/2/result",
       remedy: "Give it a value, or one from an earlier step.",
+    },
+    {
+      code: "workflow.teammate_unavailable",
+      message: "`reply` asks a Soul that is paused or no longer there.",
+      pointer: "/steps/1/then/3/teammate",
+      remedy: "",
     },
     {
       code: "definition.other",
@@ -91,6 +103,7 @@ const draft: WorkflowDraft = {
                 app: { kind: "app", title: "Orders" },
               }),
               task({ id: "finish", kind: "end", pointer: "/steps/1/then/2" }),
+              task({ id: "reply", pointer: "/steps/1/then/3" }),
             ],
           },
         ],
@@ -383,7 +396,7 @@ describe("what Publish says of a workflow", () => {
     ]);
   });
 
-  it("names each field still to fill in by its step and its own name, and nothing else the check found", () => {
+  it("names each field still to fill in by its step and its own name, a step whose Soul takes no work, and nothing else the check found", () => {
     shown(null);
 
     expect(
@@ -393,8 +406,10 @@ describe("what Publish says of a workflow", () => {
         "/steps/1/then/0/args/reply~1to/address",
         "Fill in “Reply/to › Address” in “Send reply”",
       ],
+      ["/steps/1/then/1/args/to", "Give “To” in “Note” a whole email address"],
       ["/steps/1/then/2/result/totalPaid", "Fill in “Total paid” in “Finish”"],
       ["/steps/1/then/2/result", "Choose what “Finish” gives back"],
+      ["/steps/1/then/3/teammate", "Choose another Soul in “Reply”"],
     ]);
   });
 });

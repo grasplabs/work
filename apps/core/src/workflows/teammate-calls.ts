@@ -1,3 +1,4 @@
+import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import {
   teammateDraftAnswerSchema,
@@ -18,53 +19,38 @@ import type { Effect, TeammateCall } from "./resource-calls.ts";
 
 // A run of an independent workflow asking a Soul for a draft:
 // `ctx.teammates.<alias>.draft(args)` in its code, a `grasp.teammate` call to
-// its host (resource-calls.ts, `makeCall`). It gives the Soul work just as a
-// colleague does on its page: through its own object's `assign`
+// its host (resource-calls.ts, `makeCall`). It gives the Soul work as a
+// colleague does on its page, through its own object's `assign`
 // (teammate.ts), as the person the run acts for.
 //
-// Threat model, and how each is closed:
+// Threat model of this step's own, and how each is closed:
 //
-// - A workflow giving a Soul work its person may not. There is no grant to
-//   ask for, as any colleague may give any Soul work: the run's person must
-//   be one, now. The rule is `assign`'s own, which decides it as the draft
-//   is made: an active member (never a guest, nor Grasp's staff, who have no
-//   place in the company), a Soul that is there, whose owner still works
-//   here and hasn't paused it, and an address outside the company only where
-//   its owner lets it write outside. A run whose person can't is told so
-//   (`workflow.teammate_no_person`), before anything of the Soul is read.
-// - A start that no longer stands: the person out of the workflow, the
-//   workflow deleted, a trigger switched off. Refused as any call of a run
-//   is (`requireRunStands`).
-// - A workflow somebody else may edit that uses my Soul. It gives them
-//   nothing they lack: each of them may give that Soul work already, and the
-//   draft names the person the run acts for as who asked. What the Soul
-//   knows and wrote goes to its owner and backup alone: the run hears the
-//   draft's ID and its page's address, which opens for whoever may open it
-//   and nobody else.
-// - Mail from outside that starts run after run and fills a desk. Each
-//   trigger starts at most `triggeredRunsPerHour` runs an hour (runs.ts),
-//   the Soul writes two drafts at a time, and its owner can pause it, which
-//   stops the next call at once. There is no limit of this step's own.
-// - Text of that mail steering what the Soul writes. The request is data to
-//   the model that writes, never instructions beyond a colleague's
-//   (teammate-writing.ts), and nothing is sent: the draft waits for the
-//   Soul's owner or backup, who sees who asked, the request as it was given,
-//   to whom it goes, whether that is outside the company, and what the Soul
-//   went by.
-// - A draft asked for twice. The effect's key, the same in every attempt of
-//   a step and in every replay, keys the request: `assign` answers the draft
-//   it made for it the first time, whatever became of it since.
-// - Another Soul than the document's. Its ID is the sealed call's, never the
-//   isolate's; one deleted since the workflow was published is there for
-//   nobody (`workflow.teammate_unavailable`), and its object isn't asked, so
-//   none is made for it.
-// - What the run may no longer read leaving in the request: checked before
-//   the call, as for any call that hands out (resource-calls.ts).
-// - Evidence. The Soul's own event (`teammate.assigned`) names the person,
-//   the workflow and the run; the run's receipts name the Soul, its key and
-//   the outcome. None holds the address, the subject or the request.
-// - A test run writing on a desk. It never comes here: it is answered with
-//   its step's sample (`candidateTeammateAnswer`).
+// - Work its person may not give. Any colleague may give any Soul work, so
+//   there is no grant to ask for: the run's person must be one, now
+//   (`workflow.teammate_no_person`: never a guest, nor Grasp's staff), decided
+//   before anything of the Soul is read.
+// - A workflow handing what one person may read to another: an editor's own
+//   Soul, given a colleague's mail. The Soul's owner and backup read the
+//   request, so each must be able to read all the workflow may have read
+//   (`mayReadWorkflowData`), decided by `assign` on the Soul as it writes
+//   (`workflow.teammate_may_not_read`). A request that reached a desk stays
+//   there, as a mail that was delivered does: a source narrowed since, or
+//   another owner or backup, stops the next one, not that copy. Erasing the
+//   person blanks it. What the Soul wrote never comes back to the run.
+// - Words an editor or an outsider wrote, read as the person's own. The
+//   request keeps the workflow and the run, and its card says a workflow
+//   asked on the person's behalf, to everybody who sees it.
+// - Runs that fill a desk. Each draft counts as one of the run's model calls
+//   (`sending`: sealed-run.ts), a trigger starts at most
+//   `triggeredRunsPerHour` runs an hour (runs.ts), and the Soul's owner can
+//   pause it, which stops the next draft at once.
+// - A draft asked for twice. The effect's key, the same in every attempt and
+//   replay of a step, keys the request: `assign` answers the draft it made
+//   for it, whatever became of that draft or of what the Soul takes since. A
+//   call that ran out of time may have made one, so no catch goes on past it
+//   (resource-errors.ts).
+// - A Soul deleted since the workflow was published: its object isn't asked,
+//   so none is made for it.
 
 /** What a call says of its arguments that don't fit, by field, never a value. */
 const requireRequest = (call: TeammateCall) =>
@@ -79,22 +65,33 @@ export const teammateDraftInput = z.toJSONSchema(teammateDraftRequestSchema, {
   io: "input",
 });
 
+/** Whether a step's `args` write out a `to` that is no address: known before any run. */
+export const writesToNoAddress = (args: unknown): boolean =>
+  isRecord(args) &&
+  typeof args.to === "string" &&
+  !teammateDraftRequestSchema.shape.to.safeParse(args.to).success;
+
 const unavailable = () =>
   workflowResourceErrors.create("workflow.teammate_unavailable");
 
 /**
- * What the run is told of `error`, a refusal by the Soul: that it isn't there
- * to ask, or that it may not write to this address, in a run's words; any
- * other (it is paused, it may not write outside) as it is.
+ * What the run is told of `error`, a refusal by the Soul, in a run's words:
+ * that it isn't there to ask, that nobody can write to this address (one of
+ * Grasp's own, the person's own, one of somebody who left), or to try again,
+ * as something changed while it was asked. Any other (it is paused, it may
+ * not write outside, a customer's data was removed) as it is.
  */
 const toldOf = (error: unknown): unknown => {
   const code = teammateErrors.codeOf(error);
   if (code === "teammate.not_found") {
     return unavailable();
   }
+  if (code === "teammate.conflict") {
+    return teammateErrors.create("teammate.unavailable");
+  }
   return code === "teammate.forbidden" || code === "teammate.invalid"
     ? workflowResourceErrors.create("workflow.call_invalid", {
-        issues: ["arguments.to: The Soul can't write to this address."],
+        issues: ["arguments.to: A Soul can't write to this address."],
       })
     : error;
 };
@@ -120,7 +117,7 @@ export const callTeammate = async (
   env: Env,
   run: CallingRun,
   call: TeammateCall,
-  effect: Pick<Effect, "key" | "requireHolds">
+  effect: Pick<Effect, "key" | "requireHolds" | "sending">
 ): Promise<{ id: string; url: string }> => {
   const request = requireRequest(call);
   const teammateId = teammateIdSchema.parse(call.teammate);
@@ -131,25 +128,24 @@ export const callTeammate = async (
       .bind(run.principal)
       .first<{ email: string }>(),
   ]);
-  const origin = signInConfig(env)?.origin;
-  if (
-    member === undefined ||
-    member.staff ||
-    person === null ||
-    origin === undefined
-  ) {
+  if (member === undefined || member.staff || person === null) {
     throw workflowResourceErrors.create("workflow.teammate_no_person");
+  }
+  const origin = signInConfig(env)?.origin;
+  if (origin === undefined) {
+    throw new Error("This deployment has no address of its own");
   }
   const by = { userId: run.principal, email: person.email, staff: false };
   let id: string | null;
   try {
-    const { generation } = await live(env, by.userId, { teammateId });
+    // Before its object is asked: none is made for one that is gone.
+    await live(env, by.userId, { teammateId });
     effect.requireHolds();
+    effect.sending?.();
     ({ draftId: id } = await teammateObject(env, teammateId).assign(
       by,
       {
         teammateId,
-        generation,
         ...request,
         files: [],
         suggestTimes: false,

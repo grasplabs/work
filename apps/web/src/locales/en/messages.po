@@ -2954,6 +2954,18 @@ msgctxt "what an opportunity could become"
 msgid "A workflow"
 msgstr "A workflow"
 
+#: src/teammates/draft-words.ts
+msgid "A workflow asked"
+msgstr "A workflow asked"
+
+#: src/teammates/draft-words.ts
+msgid "A workflow asked on behalf of {name}"
+msgstr "A workflow asked on behalf of {name}"
+
+#: src/teammates/draft-words.ts
+msgid "A workflow asked on your behalf"
+msgstr "A workflow asked on your behalf"
+
 #: src/workflows/workflow-rows.tsx
 msgid "A workflow does repeated work for you: it reads, drafts and asks people when it needs a yes."
 msgstr "A workflow does repeated work for you: it reads, drafts and asks people when it needs a yes."
@@ -7057,6 +7069,10 @@ msgstr "Choose an image of at most 512 KB."
 #: src/teammates/foot.tsx
 msgid "Choose an owner"
 msgstr "Choose an owner"
+
+#: src/workflows/publish-facts.tsx
+msgid "Choose another Soul in “{step}”"
+msgstr "Choose another Soul in “{step}”"
 
 #: src/workflows/schedule-fields.tsx
 msgid "Choose at least one day."
@@ -12132,6 +12148,10 @@ msgstr "Gets the text of a PDF or text file."
 #: src/routes/setup.tsx
 msgid "Getting started"
 msgstr "Getting started"
+
+#: src/workflows/publish-facts.tsx
+msgid "Give “{field}” in “{step}” a whole email address"
+msgstr "Give “{field}” in “{step}” a whole email address"
 
 #: src/workflows/output-fields.tsx
 msgid "Give {field} at least one choice."
@@ -17597,13 +17617,10 @@ msgstr "No skills yet"
 msgid "No Soul fits. Try other words."
 msgstr "No Soul fits. Try other words."
 
+#: src/workflows/canvas/action-picker.tsx
 #: src/workflows/soul-picker.tsx
 msgid "No Soul takes work now."
 msgstr "No Soul takes work now."
-
-#: src/workflows/canvas/action-picker.tsx
-msgid "No Soul takes work yet."
-msgstr "No Soul takes work yet."
 
 #: src/brain/organize-spaces-dialog.tsx
 msgid "No spaces yet. Add a space to organize your teams."
@@ -27297,6 +27314,10 @@ msgstr "The packages are approved. Carry on."
 msgid "The passage around it"
 msgstr "The passage around it"
 
+#: src/error-words.ts
+msgid "The people who check this Soul's drafts may not see what this workflow read. Choose a Soul of somebody who may."
+msgstr "The people who check this Soul's drafts may not see what this workflow read. Choose a Soul of somebody who may."
+
 #: src/apps/access-view.tsx
 #: src/apps/draft-changes.tsx
 msgid "the person in {field}"
@@ -28759,8 +28780,8 @@ msgid "This is sample text."
 msgstr "This is sample text."
 
 #: src/teammates/composer.tsx
-msgid "This is too long. Keep it under 4,000 characters, or add it as a file."
-msgstr "This is too long. Keep it under 4,000 characters, or add it as a file."
+msgid "This is too long. Keep it under 16,000 characters, or add it as a file."
+msgstr "This is too long. Keep it under 16,000 characters, or add it as a file."
 
 #: src/teammates/draft-body.tsx
 msgid "This is what {name} wrote:"
@@ -32132,6 +32153,10 @@ msgstr "What waits on you"
 msgid "What was added was left out: no more can be written"
 msgstr "What was added was left out: no more can be written"
 
+#: src/home/home-draft-body.tsx
+msgid "What was asked"
+msgstr "What was asked"
+
 #: src/brain/opportunities-page.tsx
 msgid "What was described and what was seen use the same systems."
 msgstr "What was described and what was seen use the same systems."
@@ -33135,7 +33160,6 @@ msgid "Write your reply first, then send it."
 msgstr "Write your reply first, then send it."
 
 #: src/workflows/canvas/kind-words.ts
-#: src/workflows/step-inspector.tsx
 msgctxt "what a Soul does in a step"
 msgid "Writes a draft"
 msgstr "Writes a draft"

@@ -261,6 +261,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "workflow.app_function_unavailable": msg`This run couldn't use the App it calls: the App isn't published, no longer has what the workflow uses, or the person it runs for can't open it.`,
   "workflow.teammate_unavailable": msg`This run couldn't ask its Soul: it was deleted, or nobody checks its work now. Choose another Soul in the workflow.`,
   "workflow.teammate_no_person": msg`This run works for someone who can't give a Soul work. Have a colleague start the workflow, or set up what starts it again.`,
+  "workflow.teammate_may_not_read": msg`The people who check this Soul's drafts may not see what this workflow read. Choose a Soul of somebody who may.`,
   "workflow.app_call_failed": msg`This run failed because the App it uses ran into a problem.`,
   "workflow.decision_timed_out": msg`Nobody answered in time, so the run stopped.`,
   "workflow.model_call_limit": msg`This run stopped because it reached the limit of ${aiRequestsMax} AI requests per run.`,

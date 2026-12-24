@@ -34,6 +34,8 @@ export interface ActionSource {
   readonly list: () => Promise<ActionList>;
   /** The Souls a step may ask for a draft. */
   readonly souls: () => Promise<readonly Soul[]>;
+  /** Those read last, shown while they are read again: none before a first read. */
+  readonly soulsSeen: () => readonly Soul[] | null;
   /** What an App's functions are, for whoever may use it. */
   readonly functions: (app: string) => Promise<readonly WorkflowAppFunction[]>;
   /** The contract a binding names `action` by. It gives no access. */
@@ -59,6 +61,7 @@ export const coreActions = (core: CoreConnection): ActionSource => {
     return made;
   }
   let seen: ActionList | null = null;
+  let soulsSeen: readonly Soul[] | null = null;
   // A contract never changes, so what one asks for is read once.
   const inputs = new Map<string, WorkflowActionInput>();
   const read: ActionSource = {
@@ -74,7 +77,11 @@ export const coreActions = (core: CoreConnection): ActionSource => {
       seen = { actions, apps };
       return seen;
     },
-    souls: async () => await readSouls(core),
+    souls: async () => {
+      soulsSeen = await readSouls(core);
+      return soulsSeen;
+    },
+    soulsSeen: () => soulsSeen,
     functions: async (app) =>
       await core.withSession(
         async (session) => await session.workflowResources.appFunctions(app)

@@ -26,12 +26,14 @@ import {
   requestPermission,
   revokePermission,
 } from "../src/permissions.ts";
+import { createProfile } from "../src/teammate-access.ts";
 import {
   createTriggerResource,
   listConnectionEvents,
   listWorkflowTriggers,
   setTriggerEnabled,
 } from "../src/trigger-resources.ts";
+import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { pauseWorkflow, resumeWorkflow } from "../src/workflow-pause.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { listenersOf } from "../src/workflows/connector-events.ts";
@@ -57,8 +59,10 @@ import {
   ownOutbox,
 } from "./connector-outbox.ts";
 import { interleaving } from "./d1-interleaving.ts";
+import { answeringProvider } from "./model-provider.ts";
 import { configuredLimits } from "./quota-limits.ts";
 import { outcome, unique } from "./sign-in.ts";
+import { answerFor, setup } from "./teammate-review.ts";
 import { connectDb } from "./test-env.ts";
 import { mailContract } from "./workflow-calls.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
@@ -792,6 +796,92 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       notTheirDeals: "workflow.resource_invalid",
       disconnected: "workflow.resource_invalid",
       unknown: "workflow.resource_invalid",
+    });
+  });
+
+  it("hand a personal mailbox's mail to a Soul only where all who check its drafts may read that mailbox, whoever wrote the workflow", async () => {
+    await answeringProvider(() => answerFor("It leaves today."));
+    const ann = await person("admin");
+    const mallory = await person("builder");
+    const mailbox = await connection({ owner: ann.userId });
+    const workflow = await createWorkflowResource(
+      env,
+      mallory,
+      `reply-${unique()}`
+    );
+    await shareWorkflowResource(env, mallory, workflow.id, {
+      type: "person",
+      id: ann.userId,
+      role: "user",
+    });
+    /** A Soul of `owner`'s, checked by `backupId` too, that the workflow asks from now on. */
+    const asksSoulOf = async (owner: Identity, backupId?: string) => {
+      const { teammateId } = await createProfile(env, owner, {
+        ...setup,
+        key: crypto.randomUUID(),
+        ...(backupId === undefined ? {} : { backupId }),
+      });
+      await publishDefinition(
+        env,
+        mallory,
+        workflow.id,
+        JSON.stringify({
+          ...filingDefinition,
+          bindings: { teammates: { ada: { teammate: teammateId } } },
+          steps: [
+            {
+              id: "reply",
+              type: "call",
+              teammate: "ada",
+              action: "draft",
+              args: {
+                to: "ben@acme.test",
+                subject: "Your order",
+                task: { $expr: "args.subject" },
+              },
+            },
+          ],
+        })
+      );
+      return teammateId;
+    };
+    const editors = await asksSoulOf(mallory);
+    const trigger = await connectorTrigger(ann, workflow.id, mailbox);
+    /** What a mail to Ann's mailbox comes to, and how many drafts Soul `soul` has then. */
+    const mailed = async (soul: string) => {
+      await delivered(mailEvent(mailbox, { owner: ann.userId }));
+      const runs = await runsOf(trigger.id);
+      const run = await vi.waitFor(
+        async () => {
+          const found = await resourceRunFor(
+            env,
+            ann,
+            workflow.id,
+            runs.at(-1)?.id
+          );
+          expect(found.endedAt).not.toBeNull();
+          return found;
+        },
+        { timeout: 30_000, interval: 100 }
+      );
+      const drafts = await env.DB.prepare(
+        "SELECT count(*) AS count FROM teammate_drafts WHERE teammate_id = ?"
+      )
+        .bind(soul)
+        .first("count");
+      return [run.error?.code ?? run.status, drafts];
+    };
+
+    expect({
+      editors: await mailed(editors),
+      owners: await mailed(await asksSoulOf(ann)),
+      withTheEditorAsBackup: await mailed(
+        await asksSoulOf(ann, mallory.userId)
+      ),
+    }).toStrictEqual({
+      editors: ["workflow.teammate_may_not_read", 0],
+      owners: ["completed", 1],
+      withTheEditorAsBackup: ["workflow.teammate_may_not_read", 0],
     });
   });
 
