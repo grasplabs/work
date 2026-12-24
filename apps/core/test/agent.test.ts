@@ -576,6 +576,31 @@ describe("chat agent turns", () => {
     });
   });
 
+  it("leaves no copy of a chat with Anthropic: each request carries the chat itself", async () => {
+    // Not a bare greeting on the first turn, which takes a lower thinking
+    // effort and would start a new thread on the next turn anyway.
+    const { ask, provider } = await newChat(says("One."), says("Two."));
+
+    await ask("First question.");
+    await ask("Second question.");
+
+    expect(
+      provider.requests.map(({ url, headers, body }) => ({
+        path: new URL(url).pathname,
+        thread: z.looseObject({}).parse(body).thread,
+        features: headers.get("anthropic-beta")?.includes("threads") ?? false,
+        first: JSON.stringify(body).includes('"First question."'),
+      }))
+    ).toStrictEqual(
+      ["First question.", "Second question."].map(() => ({
+        path: "/v1/messages",
+        thread: undefined,
+        features: false,
+        first: true,
+      }))
+    );
+  });
+
   it("stops acting for a person who has left", async () => {
     const { personId, provider, ask } = await newChat(says("Hi."));
     await env.DB.prepare("DELETE FROM members WHERE user_id = ?")
