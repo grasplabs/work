@@ -8,13 +8,13 @@ import { toHex } from "@grasp-os/shared/encoding";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { minTeamShown } from "@grasp-os/shared/onboarding";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { memberFrom, memberReads } from "../auth/identity.ts";
-import { organizationId } from "../auth/membership-sql.ts";
-import { retiredTeamIds, teams } from "../db/core/schema.ts";
+import { activeMember, organizationId } from "../auth/membership-sql.ts";
+import { retiredTeamIds, teamMembers, teams } from "../db/core/schema.ts";
+import { inList } from "../db/d1.ts";
 import { derivedHmacKey } from "../derived-keys.ts";
 import { sharedPersonErasureSchema } from "./erasure.ts";
 import type { ReaderEnv } from "./readers.ts";
@@ -118,6 +118,34 @@ const whoOf = async (
 ): Promise<string> => await macOf(whoKey, JSON.stringify([personId, team]));
 
 /**
+ * The teams of each of `people` who may act now, by their ID; nothing for
+ * anyone else. One statement however many people: the clock's drain of
+ * connect's outbox asks it for each batch (audit-drains.ts).
+ */
+const teamsOfMembers = async (
+  env: Pick<Env, "DB" | "SIGN_IN">,
+  people: readonly string[]
+): Promise<Map<string, string[]>> => {
+  const rows = await drizzle(env.DB)
+    .select({ person: teamMembers.userId, team: teams.id })
+    .from(teamMembers)
+    .innerJoin(teams, eq(teams.id, teamMembers.teamId))
+    .where(
+      and(
+        inList(teamMembers.userId, people),
+        eq(teams.organizationId, organizationId),
+        activeMember(env, teamMembers.userId)
+      )
+    );
+  return new Map(
+    [...Map.groupBy(rows, ({ person }) => person)].map(([person, held]) => [
+      person,
+      held.map(({ team }) => team),
+    ])
+  );
+};
+
+/**
  * Keeps `steps` as the Brain's events, one per team each person is in
  * now that has at least `minTeamShown` current members: safe to repeat,
  * as each is kept once by its key and team. Server-side, for producers
@@ -128,16 +156,9 @@ export const recordEvents = async (
   steps: readonly ObservedStep[]
 ): Promise<void> => {
   const observed = checked(z.array(observedStepSchema), steps);
-  const db = drizzle(env.DB);
-  const teamsOf = new Map<string, string[]>();
-  for (const personId of new Set(observed.map((step) => step.personId))) {
-    // oxlint-disable-next-line no-await-in-loop -- one person at a time
-    const [membership, memberTeams] = await db.batch(
-      memberReads(env, db, personId)
-    );
-    const member = memberFrom(personId, membership, memberTeams);
-    teamsOf.set(personId, member?.teams.map(({ id }) => id) ?? []);
-  }
+  const teamsOf = await teamsOfMembers(env, [
+    ...new Set(observed.map(({ personId }) => personId)),
+  ]);
   const large = await teamsOfAtLeast(
     env.DB,
     [...new Set([...teamsOf.values()].flat())],

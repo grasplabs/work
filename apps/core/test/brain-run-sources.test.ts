@@ -1971,6 +1971,19 @@ describe("a person's run results as their own store serves them", () => {
     });
   });
 
+  it("answers for more runs than fit in one value of the database's", async () => {
+    const owner = await builder();
+    const run = await endedRun(owner, await sharedWorkflow(owner, word()));
+    const gone = Array.from({ length: 60_000 }, () => crypto.randomUUID());
+
+    const lost = await withheldRunsOf(env, owner.userId, [...gone, run]);
+
+    expect({
+      withheld: lost.size,
+      readable: !lost.has(run),
+    }).toStrictEqual({ withheld: gone.length, readable: true });
+  });
+
   it("keeps readable runs when their connections together exceed one snapshot", async () => {
     const owner = await builder();
     const first = await sharedWorkflow(owner, word());

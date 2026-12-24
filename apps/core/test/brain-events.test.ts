@@ -662,4 +662,24 @@ describe("the Brain's events", setUpTime, () => {
       mostBound: Math.max(...bound) < 10,
     }).toStrictEqual({ kept: ["deals.update"], mostBound: true });
   });
+
+  it("asks the database as often for a batch of many people as for one", async () => {
+    const [first = "", ...others] = await membersOf(minTeamShown);
+    const five = await newTeam(first, ...others);
+    const one = countingBinds();
+    await recordEvents({ ...env, DB: one.db }, [stepBy(first, "deals.update")]);
+    const many = countingBinds();
+    await recordEvents(
+      { ...env, DB: many.db },
+      others.map((person) => stepBy(person, "deals.read"))
+    );
+
+    expect({
+      kept: await stepsOf(five),
+      asked: many.bound.length,
+    }).toStrictEqual({
+      kept: ["deals.update", ...others.map(() => "deals.read")],
+      asked: one.bound.length,
+    });
+  });
 });
