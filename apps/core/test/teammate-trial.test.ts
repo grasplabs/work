@@ -91,7 +91,8 @@ describe("a new teammate's trial", slow, () => {
   it("shows what came in and what the person sent back, and tells no model their answer", async () => {
     const { api, person } = await someoneWith(answered(asked));
     const provider = await fakeProvider(
-      picks(0),
+      // The only one, named twice.
+      picks(0, 0),
       answerFor("Let me check the date for you.")
     );
     const shown: TrialMail[] = [];
