@@ -232,8 +232,7 @@ import {
 //   frame refuses, nor a getter's answer), is an address the page made of a
 //   file (`URL.createObjectURL`, which this script keeps the file of until
 //   the page lets go of it: never `data:`, `javascript:`, `http:` or another
-//   document's `blob:`), no larger than core lets an App's file be and its
-//   name no longer, with no target but `_self`, no key held, and the
+//   document's `blob:`), with no target but `_self`, no key held, and the
 //   person's own click or one made while the person acts in the frame itself
 //   (its transient activation, after a press, key or click in it since it
 //   last lost the focus: Chromium counts an act on Grasp's page, one site
@@ -245,7 +244,8 @@ import {
 //   file, read as the click starts, goes to Grasp's page a task later, once
 //   the page's own listeners heard the click, and only if none cancelled it,
 //   as a browser would follow it. Grasp's page saves it for the person's act
-//   in the frame, one file for one act, as it saves the App's, as plain
+//   in the frame, one file for one act and no larger than core lets an
+//   App's file be, or says it is too large, as it saves the App's, as plain
 //   bytes under the page's name made safe (the frontend's page-saves.ts).
 //   Nothing the page changes on the click's way changes what is saved, and
 //   it may let go of the address (`URL.revokeObjectURL`) as soon as its
@@ -318,14 +318,6 @@ interface FrameConfig {
   readonly mark: string;
   readonly build?: string;
   readonly preload: readonly { address: string; integrity: string }[];
-  /** A file the page made itself, as Grasp's page saves it (`downloadOf`). */
-  readonly madeFiles: MadeFileLimits;
-}
-
-/** How large a file the page made may be, and how long its name. */
-interface MadeFileLimits {
-  readonly bytes: number;
-  readonly nameLength: number;
 }
 
 /** Trusted Types, which TypeScript's DOM types don't declare yet. */
@@ -1024,9 +1016,6 @@ const mapGet: (this: Map<string, Blob>, address: string) => Blob | undefined =
 const mapSet = Map.prototype.set;
 const mapDelete = Map.prototype.delete;
 const sizeOf = getterOf(Blob.prototype, "size");
-// What core lets a file the page made be (`FrameConfig.madeFiles`), once the
-// page runs: none before.
-let madeLimits: MadeFileLimits = { bytes: 0, nameLength: 0 };
 const { trim, indexOf } = String.prototype;
 const cutText = String.prototype.slice;
 /**
@@ -1074,8 +1063,8 @@ lock(URL, "revokeObjectURL", {
  * its target none or `_self`, the click with no key held (`event`, none
  * for `click()`), and the person's (`trusted`, a click the browser made)
  * or made while the person acts in the frame, the first since their
- * click (`canSave`). Within the file limits core set (`madeLimits`). Null
- * otherwise.
+ * click (`canSave`). Null otherwise. How large it may be is Grasp's page's
+ * to say, which can tell the person.
  */
 const downloadOf = (
   link: unknown,
@@ -1099,8 +1088,6 @@ const downloadOf = (
     if (
       file === undefined ||
       name === null ||
-      sizeOf(file) > madeLimits.bytes ||
-      name.length > madeLimits.nameLength ||
       !(
         target === null ||
         target === "" ||
@@ -1675,7 +1662,6 @@ const isRuntime = (value: unknown): value is FrameRuntime =>
  * hands it (`start`), the entry with its key, and the page's run.
  */
 const runFrame = (bundle: FrameConfig): void => {
-  madeLimits = bundle.madeFiles;
   // What the entry uses, taken before any code of the page's runs: none of
   // it read through a prototype the page's code could fill, nor one
   // another frame of this address beside it on the page could, which

@@ -158,8 +158,11 @@ export const pictureTarget = (
     }
     return { ok: true, value: await reads.answerOf(reference.name) };
   },
-  reported: () => {
-    problem();
+  reported: (kind) => {
+    // What a page logs or warns of, it handled itself, as the preview has it.
+    if (kind === "error" || kind === "rejection") {
+      problem();
+    }
     return { appVersion: version };
   },
   decide: refused,

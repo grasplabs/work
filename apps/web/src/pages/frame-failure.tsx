@@ -119,6 +119,8 @@ const noFix: ReadonlySet<FailureReason> = new Set([
   "no-address",
   "unreviewed",
   "corrupt",
+  "not-running",
+  "disconnected",
 ]);
 
 /** Whether Grasp can fix an App whose frame failed with `reason`. */
