@@ -5,7 +5,7 @@ export default defineConnector({
   // credits, by Tavily's credits page.
   id: "tavily",
   name: "Tavily",
-  catalog: { category: "AI", tags: ["Web search"] },
+  catalog: { category: "Data and analytics", tags: ["Web search"] },
   mcp: {
     url: "https://mcp.tavily.com/mcp",
     registration: "dcr",

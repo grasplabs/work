@@ -76,7 +76,7 @@ For a connector with its own tools, declare `hosts`, `auth` and `tools`. Optiona
 Every built-in connector requires a `catalog` entry that controls how people find it in Integrations. Omit `catalog` on client connectors built in Grasp.
 
 - `category` sets the primary filter, such as `"Projects and tasks"`.
-- `tags` optionally lists search terms, such as `["Issue tracking", "Engineering"]`.
+- `tags` optionally lists what people search for, such as `["Issue tracking", "Source control"]`. Take them from `CatalogTag`, and add one there only when no tag says it already.
 - `products` optionally lists product names people search for, such as Outlook finding Microsoft 365.
 
 Store `logo.png` (up to 40 KiB) in the built-in connector's directory. Grasp ships it with the web app. A built-in connector without one shows the first letter of its name. For a vendor MCP server, logo lookup defaults to the public registrable domain of `mcp.url`. Set optional top-level `domain` to a bare brand domain (such as `"linear.app"`) when the brand differs from the MCP host. Grasp uses `domain` only to fetch the logo through Logo.dev. It grants no network access and does not affect sign-in.
@@ -130,7 +130,7 @@ const host = "api.acme-billing.test";
 export default defineConnector({
   id: "acme-billing",
   name: "Acme Billing",
-  catalog: { category: "Finance and accounting", tags: ["Billing"] },
+  catalog: { category: "Finance and accounting", tags: ["Accounting"] },
   hosts: [host],
   base: "/v1",
   auth: auth.apiKey({
@@ -180,7 +180,7 @@ const merge = tool({
 export default defineConnector({
   id: "acme-billing",
   name: "Acme Billing",
-  catalog: { category: "Finance and accounting", tags: ["Billing"] },
+  catalog: { category: "Finance and accounting", tags: ["Accounting"] },
   hosts: ["api.acme-billing.test"],
   base: "/v1",
   auth: auth.apiKey({

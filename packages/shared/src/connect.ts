@@ -41,7 +41,7 @@ export {
 } from "./company-tool-classes.ts";
 export type { CompanyToolClass } from "./company-tool-classes.ts";
 export { catalogGroups } from "./connect-names.ts";
-export type { CatalogGroup } from "./connect-names.ts";
+export type { CatalogGroup, CatalogTag } from "./connect-names.ts";
 
 /**
  * One call from core to connect, over the service binding: an action on a
