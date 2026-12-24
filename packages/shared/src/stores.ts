@@ -3,7 +3,7 @@ import { z } from "zod";
 import { fileLimits } from "./app-file-limits.ts";
 import { auditActorSchema } from "./audit.ts";
 import { defineErrorFamily } from "./errors.ts";
-import { identifierSchema, storeIdSchema } from "./ids.ts";
+import { sha256Schema, identifierSchema, storeIdSchema } from "./ids.ts";
 import type { Json } from "./json.ts";
 import { platformLimits } from "./platform-limits.ts";
 import {
@@ -101,9 +101,6 @@ export const patchMaxUnset = 64;
 
 /** A record's ID: minted by the store, opaque to everyone else. */
 export const recordIdSchema = identifierSchema;
-
-/** The SHA-256 of the schema a commit was checked against, in hex. */
-const schemaHashSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
 /**
  * Whether `value` is JSON a store keeps, at most `documentMaxDepth` deep
@@ -210,9 +207,6 @@ const storeWriteSchema = z.discriminatedUnion("op", [
     id: recordIdSchema,
   }),
 ]);
-
-/** A SHA-256, in hex. */
-const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/u);
 
 /**
  * What a mutation's receipt is scoped to, besides its store and key: the
@@ -379,7 +373,7 @@ export const commitSchema = z
      */
     actor: auditActorSchema,
     roles: writerRolesSchema,
-    schemaHash: schemaHashSchema,
+    schemaHash: sha256Schema,
     receipt: heldSchema,
     stagedAt: z.number().int().min(0),
     readSet: readSetSchema.default({}),

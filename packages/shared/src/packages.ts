@@ -9,7 +9,7 @@ import {
 } from "./dependencies.ts";
 import { sha256Hex } from "./encoding.ts";
 import { defineErrorFamily } from "./errors.ts";
-import { appIdSchema } from "./ids.ts";
+import { sha256Schema, appIdSchema } from "./ids.ts";
 import { canonicalJson } from "./json.ts";
 
 // npm packages as the registry has them. Core asks connect for a
@@ -873,8 +873,6 @@ export const packageFileName = (entry: string): string =>
  * read each other's other shape. A new shape is the next number.
  */
 export const packageBuilderContract = 7;
-
-export const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/u);
 
 /**
  * What a file of an approved package's build may be, by its extension,

@@ -47,6 +47,7 @@
 import { z } from "zod";
 
 import { toHex } from "./encoding.ts";
+import { sha256Schema } from "./ids.ts";
 import { releaseIdSchema } from "./release-id.ts";
 
 /**
@@ -117,13 +118,12 @@ export const observabilitySchema = z.strictObject({
   traces: z.strictObject({ enabled: z.boolean().optional() }).optional(),
 });
 
-const sha256 = z.string().regex(/^[0-9a-f]{64}$/u);
 const assetHash = z.string().regex(/^[0-9a-f]{32}$/u);
 const size = z.int().nonnegative();
 
 const fileRef = z.strictObject({
   name: z.string(),
-  sha256,
+  sha256: sha256Schema,
   size,
   r2Key: z.string(),
 });

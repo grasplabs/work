@@ -15,6 +15,7 @@ import type { CompanyToolClass, ToolClass } from "./connect.ts";
 import { fromBase64Url, sha256Hex, toBase64Url } from "./encoding.ts";
 import { defineErrorFamily } from "./errors.ts";
 import {
+  sha256Schema,
   connectionIdSchema,
   identifierSchema,
   permissionIdSchema,
@@ -61,8 +62,8 @@ const macContext = "grasp-os capability v1\n";
 /** An approved resource binding, as a held call pins it. */
 export const heldBindingSchema = z.strictObject({
   id: identifierSchema,
-  declarationHash: z.string().regex(/^[0-9a-f]{64}$/u),
-  fingerprint: z.string().regex(/^[0-9a-f]{64}$/u),
+  declarationHash: sha256Schema,
+  fingerprint: sha256Schema,
 });
 export type HeldBinding = z.infer<typeof heldBindingSchema>;
 
@@ -276,10 +277,23 @@ const macKey = async (secret: string, usage: MacUsage): Promise<CryptoKey> => {
   );
 };
 
-const macInput = (
-  payload: string,
-  context: string = macContext
-): Uint8Array<ArrayBuffer> => new TextEncoder().encode(`${context}${payload}`);
+const macInput = (payload: string, context: string): Uint8Array<ArrayBuffer> =>
+  new TextEncoder().encode(`${context}${payload}`);
+
+/** The token that carries `claims`, its MAC made under `context` (`readPayload` reads it). */
+const signPayload = async (
+  secret: string,
+  claims: object,
+  context: string
+): Promise<string> => {
+  const payload = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)));
+  const mac = await crypto.subtle.sign(
+    "HMAC",
+    await macKey(secret, "sign"),
+    macInput(payload, context)
+  );
+  return `${payload}.${toBase64Url(new Uint8Array(mac))}`;
+};
 
 /**
  * Makes the capability for one call, valid for {@link capabilityTtlMs}.
@@ -319,13 +333,7 @@ export const signCapability = async (
     classesOn: [...scope.classesOn],
   };
   capabilityClaimsSchema.parse(claims);
-  const payload = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)));
-  const mac = await crypto.subtle.sign(
-    "HMAC",
-    await macKey(secret, "sign"),
-    macInput(payload)
-  );
-  return `${payload}.${toBase64Url(new Uint8Array(mac))}`;
+  return await signPayload(secret, claims, macContext);
 };
 
 const invalid = (reason: "malformed" | "mac" | "expired" | "scope") =>
@@ -563,13 +571,7 @@ export const signWebGrant = async (
     expiresAt: now + webLifetimeMs,
     deadline: now + webLifetimeMs,
   };
-  const payload = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)));
-  const mac = await crypto.subtle.sign(
-    "HMAC",
-    await macKey(secret, "sign"),
-    macInput(payload, webContext)
-  );
-  return `${payload}.${toBase64Url(new Uint8Array(mac))}`;
+  return await signPayload(secret, claims, webContext);
 };
 
 export const verifyWebGrant = async (
@@ -635,13 +637,7 @@ export const signWebIcon = async (
   url: string
 ): Promise<string> => {
   const claims = webIconClaims.parse({ aud: "connect.web-icon", url });
-  const payload = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)));
-  const mac = await crypto.subtle.sign(
-    "HMAC",
-    await macKey(secret, "sign"),
-    macInput(payload, webIconContext)
-  );
-  return `${payload}.${toBase64Url(new Uint8Array(mac))}`;
+  return await signPayload(secret, claims, webIconContext);
 };
 
 /** The icon's address, if core signed it; throws `capability.invalid` otherwise. */
@@ -703,7 +699,7 @@ const providerGrant = z.strictObject({
    * core signed for, so a grant taken elsewhere can't carry another
    * request to the provider within its few seconds.
    */
-  body: z.string().regex(/^[\da-f]{64}$/u),
+  body: sha256Schema,
   /**
    * The request's method where it isn't POST: the GET that asks for an
    * agent's conversation token, whose body is empty. Absent for every
@@ -764,13 +760,7 @@ export const signModelGrant = async (
     body: scope.body,
     ...(scope.method === undefined ? {} : { method: scope.method }),
   });
-  const payload = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)));
-  const mac = await crypto.subtle.sign(
-    "HMAC",
-    await macKey(secret, "sign"),
-    macInput(payload, modelGrantContext)
-  );
-  return `${payload}.${toBase64Url(new Uint8Array(mac))}`;
+  return await signPayload(secret, claims, modelGrantContext);
 };
 
 /**

@@ -15,13 +15,13 @@ import {
   isExpectedError,
   requestErrors,
 } from "@grasp-os/shared/errors";
+import { sha256Schema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
 import {
   appFunctionPath,
-  artifactSchema,
   pageBuildHeader,
   pageLiveProtocol,
   pageEnterPath,
@@ -396,7 +396,7 @@ const frameRunOf = async (
     target === undefined ||
     mac === undefined ||
     more.length > 0 ||
-    !artifactSchema.safeParse(artifact).success
+    !sha256Schema.safeParse(artifact).success
   ) {
     return undefined;
   }
@@ -1531,7 +1531,7 @@ const savedBuildOf = async (
   const until = url.searchParams.get("until") ?? "";
   const mac = url.searchParams.get("mac") ?? "";
   if (
-    !artifactSchema.safeParse(artifact).success ||
+    !sha256Schema.safeParse(artifact).success ||
     !markedVersion.test(version) ||
     !savedUntil.test(until) ||
     Number(until) < Date.now()

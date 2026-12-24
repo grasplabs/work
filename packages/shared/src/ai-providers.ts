@@ -1006,10 +1006,6 @@ export interface AiProvidersApi {
   setSource: (source: AiSource) => Promise<void>;
 }
 
-/** A key core hands connect to keep, for an organization or a person. */
-export const aiProviderKeySaveSchema = aiProviderAddSchema;
-export type AiProviderKeySave = AiProviderAdd;
-
 /** Why connect refused to keep a key. */
 export const aiKeyErrors = defineErrorFamily({
   "ai_key.invalid": "This isn't a valid key for this AI provider.",
@@ -1049,7 +1045,7 @@ export interface AiProviderConnectApi {
    */
   checkAiProviderKey: (
     scope: AiProviderScope,
-    request: AiProviderKeySave
+    request: AiProviderAdd
   ) => Promise<AiProviderKeyCheck>;
   /**
    * Seals and keeps a key for `scope`, replacing the matching provider (or
@@ -1060,7 +1056,7 @@ export interface AiProviderConnectApi {
    */
   saveAiProviderKey: (
     scope: AiProviderScope,
-    request: AiProviderKeySave,
+    request: AiProviderAdd,
     by: AuditActor,
     replaces?: string | null
   ) => Promise<AiProviderKey>;

@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { sha256Hex } from "./encoding.ts";
 import { defineErrorFamily } from "./errors.ts";
+import { sha256Schema } from "./ids.ts";
 import type { VoiceOpen, VoiceSessionJoin } from "./interview-voice.ts";
 import { canonicalJson } from "./json.ts";
 import { interviewerSchema } from "./onboarding.ts";
@@ -381,9 +382,6 @@ export const participationNotice = {
     "company.team_work_and_anonymous_views;grasp.company_wide_interview_ratings",
 } as const;
 
-/** A fact's revision: the SHA-256 (hex) of exactly what was read back and what the record keeps. */
-export const interviewRevisionSchema = z.string().regex(/^[0-9a-f]{64}$/u);
-
 /**
  * The revision of a fact as it stands: what approving it binds to. Any
  * change to its kind, to what was read back, to what the record keeps or
@@ -413,7 +411,7 @@ export const factRevision = async ({
 /** One fact as read back and approved: which, at which revision. */
 export const approvedFactSchema = z.strictObject({
   id: interviewFactSchema.shape.id,
-  revision: interviewRevisionSchema,
+  revision: sha256Schema,
 });
 export type ApprovedFact = z.output<typeof approvedFactSchema>;
 

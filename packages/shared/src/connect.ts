@@ -21,6 +21,7 @@ import type { CodedError } from "./errors.ts";
 import { heldEditsSchema, inputPathSchema } from "./held-edits.ts";
 import { hrProviderSchema } from "./hr.ts";
 import {
+  sha256Schema,
   chatIdSchema,
   connectionIdSchema,
   identifierMaxLength,
@@ -817,7 +818,7 @@ const connectorVersionRefSchema = z.strictObject({
  * since, is not approved.
  */
 export const approveConnectorVersionSchema = connectorVersionRefSchema.extend({
-  codeSha256: z.string().regex(/^[0-9a-f]{64}$/u),
+  codeSha256: sha256Schema,
 });
 export type ApproveConnectorVersion = z.input<
   typeof approveConnectorVersionSchema
@@ -2703,14 +2704,12 @@ export interface PendingAction {
   binding: HeldBinding | "unreadable" | null;
 }
 
-const inputHashSchema = z.string().regex(/^[0-9a-f]{64}$/u);
-
 /** Runs a held action its person confirmed, with core's capability for it. */
 export const confirmActionSchema = z.strictObject({
   capability: z.unknown(),
   person: connectionPersonSchema,
   id: z.uuid(),
-  inputHash: inputHashSchema,
+  inputHash: sha256Schema,
   /**
    * The fields the person changed on its card in their own chat, put in the
    * input `inputHash` names as it is taken: what runs is what they saw.

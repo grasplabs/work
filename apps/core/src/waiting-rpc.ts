@@ -9,7 +9,10 @@ import type {
   UnknownOutcomeCursor,
 } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
-import { noHomePreferences } from "@grasp-os/shared/home-preferences";
+import {
+  noHomePreferences,
+  briefItemIdPattern,
+} from "@grasp-os/shared/home-preferences";
 import type { HomeBriefEntry } from "@grasp-os/shared/home-preferences";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { pageLanguages } from "@grasp-os/shared/page-limits";
@@ -18,7 +21,6 @@ import type { Permission } from "@grasp-os/shared/permissions";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
-  briefItemIdPattern,
   dismissItemSchema,
   homeItemIdSchema,
   homeItemLimits,

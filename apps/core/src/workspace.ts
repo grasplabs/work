@@ -29,6 +29,7 @@ import {
   homePreferencesVersionSchema,
   keptHomePreferencesVersionSchema,
   noHomePreferences,
+  briefItemIdPattern,
 } from "@grasp-os/shared/home-preferences";
 import type {
   HomeBrief,
@@ -53,10 +54,7 @@ import type {
 } from "@grasp-os/shared/routines";
 import type { ChatAbout } from "@grasp-os/shared/subject";
 import { teammateIdSchema } from "@grasp-os/shared/teammates";
-import {
-  briefItemIdPattern,
-  teammateChatNewsMs,
-} from "@grasp-os/shared/waiting";
+import { teammateChatNewsMs } from "@grasp-os/shared/waiting";
 import type { TeammateChatNews } from "@grasp-os/shared/waiting";
 import {
   and,
