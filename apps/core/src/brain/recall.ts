@@ -116,7 +116,7 @@ const recallRequestAs = async (
   const reach = reachOf(recall);
   const [member, meaning] = await Promise.all([
     memberGroupsOf(env, personId, sources === "sdk" ? "sdk" : reach),
-    asOf === undefined ? meaningOf(env, question) : {},
+    asOf === undefined ? (recall.meaning ?? meaningOf(env, question)) : {},
   ]);
   const reader = readerFor(member, reach, teams);
   const company =

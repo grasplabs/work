@@ -81,6 +81,22 @@ export abstract class ConversationObject extends CoreObject {
     return await this.conversation.recordRunReads(...args);
   }
 
+  async restsOn(...args: Parameters<AgentConversation["restsOn"]>) {
+    return await this.conversation.restsOn(...args);
+  }
+
+  async takeOver(...args: Parameters<AgentConversation["takeOver"]>) {
+    return await this.conversation.takeOver(...args);
+  }
+
+  async answerTo(...args: Parameters<AgentConversation["answerTo"]>) {
+    return await this.conversation.answerTo(...args);
+  }
+
+  async soulAnswered(...args: Parameters<AgentConversation["soulAnswered"]>) {
+    await this.conversation.soulAnswered(...args);
+  }
+
   async noteOutsideText(
     ...args: Parameters<AgentConversation["noteOutsideText"]>
   ) {

@@ -5,8 +5,9 @@ import {
   asQuestion,
   companyEvidenceAs,
   companyEvidenceStatesAs,
+  meaningOf,
 } from "./brain/index.ts";
-import type { Check, Evidence, Pin } from "./brain/index.ts";
+import type { Check, Evidence, Pin, Recall } from "./brain/index.ts";
 
 export type { Check, Evidence, Pin } from "./brain/index.ts";
 
@@ -35,14 +36,20 @@ export const toldOf = ({ pin, text, title, about }: Evidence) => ({
   text,
 });
 
+/** `question`'s vector, once for every search a draft makes of it. */
+export const meaningFor = async (env: Env, question: string) =>
+  await meaningOf(env, asQuestion(question));
+
 /** The subject and task or newest request, supplied together as question. */
 export const readCompanyEvidence = async (
   env: Env,
   readerId: string,
-  question: string
+  question: string,
+  meaning?: Recall["meaning"]
 ): Promise<Evidence[]> => {
   const results = await companyEvidenceAs(env, readerId, {
     question: asQuestion(question),
+    meaning,
   });
   if (results.includes("unavailable")) {
     throw new Error("Company evidence could not be checked");
