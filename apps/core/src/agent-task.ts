@@ -46,7 +46,7 @@ export const showSteps = defineTool({
   callers: ["model"],
   outputLimits: resultLimits,
   description:
-    'Shows the person the steps of long work and which are done. Call it before you start, and with the whole list again whenever one is done or the plan changes. Cover all they asked for, and say in a step how far you are ("Read the offers, 12 of 40"). Tick off only what is done.',
+    'Shows the person the steps of long work and which are done. Call it before you start, and with the whole list again whenever one is done or the plan changes. Cover all they asked for, and say in a step how far you are ("Read the offers, 12 of 40"). Tick off only what is done; `waits` marks a step that waits for their yes.',
   parameters: stepsParameters(),
   prepareArguments: (args) => taken(showStepsName, chatStepsSchema, args),
   execute: async ({ steps }) => {
@@ -79,16 +79,24 @@ export const writeDocument = defineTool({
     }),
 });
 
-/** What the model is told when it answers with steps still open. */
-export const stepsOpenText =
-  "Your list still has steps open, so the person hasn't got your last response. Do those steps now. What only the person can decide, ask with askQuestions. A step you can't do: tick it off, and say in your answer that you couldn't and why. Then answer again, whole. Grasp tells you this, not the person.";
+/**
+ * What the model is told when it answers with steps still `open`, by their
+ * place in its list: never their words, which may say what it read, and
+ * would stay here once that is withheld.
+ */
+export const stepsOpenText = (open: readonly number[]): string =>
+  `Steps of your list are still open (${open.join(", ")}), so the person hasn't got your last response. Do them now. One that waits for their yes: show the list again with \`waits\` on it. What only they can decide, ask with askQuestions. One you can't do: take it off the list, and say in your answer that you couldn't and why. Then answer again, whole. Grasp tells you this, not the person.`;
 
-/** Whether the steps the turn showed last still hold one that isn't done: read back to its question. */
-export const stepsOpen = async (
+/**
+ * The steps still open in the list the turn showed last, by their place in
+ * it (from 1), read back to its question: neither done nor waiting for the
+ * person. None where it showed none.
+ */
+export const openSteps = async (
   api: Pick<HookApi, "entries">,
   startsTurn: (entry: EntryRecord) => boolean,
   context: Context
-): Promise<boolean> => {
+): Promise<number[]> => {
   let cursor: Cursor | undefined;
   do {
     // oxlint-disable-next-line no-await-in-loop -- newest first, back to the question
@@ -100,7 +108,7 @@ export const stepsOpen = async (
     );
     for (const entry of page.items) {
       if (startsTurn(entry)) {
-        return false;
+        return [];
       }
       const [message] = entry.model ?? [];
       if (
@@ -109,10 +117,12 @@ export const stepsOpen = async (
         !message.isError
       ) {
         const shown = chatStepsSchema.safeParse(message.details);
-        return shown.success && shown.data.steps.some(({ done }) => !done);
+        return (shown.data?.steps ?? []).flatMap(({ done, waits }, at) =>
+          done || waits === true ? [] : [at + 1]
+        );
       }
     }
     cursor = page.next;
   } while (cursor !== undefined);
-  return false;
+  return [];
 };

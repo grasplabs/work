@@ -49,7 +49,7 @@ const replies = (
 const result = (
   id: number,
   callId: string,
-  more: { failed?: boolean; done?: number } = {}
+  more: { failed?: boolean; done?: number; waits?: number } = {}
 ): ChatMessage => ({
   id,
   role: "result",
@@ -60,10 +60,13 @@ const result = (
   ...(more.done === undefined
     ? {}
     : {
-        steps: ["Read the offers", "Compare them"].map((text, index) => ({
-          text,
-          done: index < (more.done ?? 0),
-        })),
+        steps: ["Read the offers", "Ask for the mailbox", "Compare them"].map(
+          (text, index) => ({
+            text,
+            done: index < (more.done ?? 0),
+            ...(index === more.waits ? { waits: true } : {}),
+          })
+        ),
       }),
 });
 
@@ -136,7 +139,7 @@ describe("work that takes a while, in its chat", () => {
         replies(2, ""),
         result(3, "call-1", { done: 0 }),
         replies(4, ""),
-        result(5, "call-2", { done: 1 }),
+        result(5, "call-2", { done: 1, waits: 1 }),
       ],
       true
     );
@@ -145,6 +148,7 @@ describe("work that takes a while, in its chat", () => {
       steps.map((step) => [step.textContent, step.getAttribute("aria-current")])
     ).toStrictEqual([
       ["Read the offers, Done", null],
+      ["Ask for the mailbox, Waiting for you", null],
       ["Compare them", "step"],
     ]);
   });

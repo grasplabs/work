@@ -6,6 +6,8 @@ import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
+import { Aside } from "./answer-steps.tsx";
+
 // The steps of work that takes a while (`showSteps`), over the line of
 // what Grasp does: one list, which ticks as the agent shows it again. It
 // stays once the answer is there, with what a stop left open.
@@ -57,10 +59,12 @@ export const TaskSteps = ({
   if (steps === undefined) {
     return null;
   }
-  const now = live ? steps.findIndex(({ done }) => !done) : -1;
+  const now = live
+    ? steps.findIndex((step) => !step.done && step.waits !== true)
+    : -1;
   return (
     <ol aria-label={t`Steps`} {...stylex.props(styles.steps)}>
-      {steps.map(({ text, done }, at) => (
+      {steps.map(({ text, done, waits }, at) => (
         <li
           key={at}
           aria-current={at === now ? "step" : undefined}
@@ -73,6 +77,9 @@ export const TaskSteps = ({
             {text}
             {done ? (
               <span {...stylex.props(visuallyHidden)}>{`, ${t`Done`}`}</span>
+            ) : null}
+            {!done && waits === true ? (
+              <Aside>{t`Waiting for you`}</Aside>
             ) : null}
           </span>
         </li>

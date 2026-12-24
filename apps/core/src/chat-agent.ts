@@ -59,8 +59,8 @@ import {
 } from "./agent-propose-connector.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import {
+  openSteps,
   showSteps,
-  stepsOpen,
   stepsOpenText,
   writeDocument,
 } from "./agent-task.ts";
@@ -1512,14 +1512,18 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
           // restart neither loses nor repeats it, a question queued
           // meanwhile goes first, a stop ends it, and its next request
           // passes every check any request does.
-          // So does one that answers with steps of its own list still open.
+          // So does one that ended by itself with steps of its own list
+          // still open; one cut off in its words is read as far as it came.
           onYield: async (answer, api, context) => {
-            const cut = leftUnfinished(answer);
-            return (cut || (await stepsOpen(api, startsTurn, context))) &&
+            const open =
+              answer.stopReason === "stop"
+                ? await openSteps(api, startsTurn, context)
+                : [];
+            return (leftUnfinished(answer) || open.length > 0) &&
               (await mayGoOn(api, context))
               ? {
                   kind: "continue" as const,
-                  continue: cut ? goOnText : stepsOpenText,
+                  continue: open.length > 0 ? stepsOpenText(open) : goOnText,
                 }
               : undefined;
           },

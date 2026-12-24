@@ -1302,7 +1302,7 @@ export const chatStepsLimits = { steps: 12, textLength: 120 } as const;
 /**
  * The steps of work that takes a while, as the agent shows them while it
  * does them (`showSteps`): all of them each time, in order, each with
- * whether it is done.
+ * whether it is done, or `waits` for the person's yes.
  */
 export const chatStepsSchema = z.strictObject({
   steps: z
@@ -1310,9 +1310,10 @@ export const chatStepsSchema = z.strictObject({
       z.strictObject({
         text: z.string().trim().min(1).max(chatStepsLimits.textLength),
         done: z.boolean(),
+        waits: z.boolean().optional(),
       })
     )
-    .min(2)
+    .min(1)
     .max(chatStepsLimits.steps),
 });
 export type ChatSteps = z.infer<typeof chatStepsSchema>["steps"];

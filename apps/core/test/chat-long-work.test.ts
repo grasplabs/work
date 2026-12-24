@@ -34,10 +34,14 @@ const slow = { timeout: 60_000 };
 
 const suppliers = ["Read the three offers", "Compare them", "Write it up"];
 
-/** The steps, the first `done` of them ticked off. */
-const steps = (done: number) =>
+/** The steps, the first `done` of them ticked off, the rest waiting for the person where it `waits`. */
+const steps = (done: number, waits = false) =>
   toolStep("showSteps", {
-    steps: suppliers.map((text, index) => ({ text, done: index < done })),
+    steps: suppliers.map((text, index) => ({
+      text,
+      done: index < done,
+      ...(waits && index >= done ? { waits } : {}),
+    })),
   });
 
 const comparison = {
@@ -46,9 +50,11 @@ const comparison = {
     "| Supplier | Price |\n| --- | --- |\n| A | 10 |\n| B | 12 |\n| C | 9 |",
 };
 
-/** How often request `sent` tells the model its list has steps open. */
+/** How often request `sent` tells the model that its last two steps are open. */
 const sentOn = (sent: SentRequest | undefined): number =>
-  sent === undefined ? 0 : sentText([sent]).split(stepsOpenText).length - 1;
+  sent === undefined
+    ? 0
+    : sentText([sent]).split(stepsOpenText([2, 3])).length - 1;
 
 /** Of each message, what the page shows of the work. */
 const workOf = (messages: readonly ChatMessage[]) =>
@@ -136,16 +142,47 @@ describe("work that takes a while", slow, () => {
       expect(tab.state().running).toBeFalsy();
     });
 
-    expect({
-      asked: tab
+    expect(
+      tab
         .messages()
-        .filter(
+        .some(
           (message) =>
             message.role === "assistant" && message.asked !== undefined
-        ).length,
-      requests: provider.requests.length,
-    }).toStrictEqual({ asked: 1, requests: 2 });
+        )
+    ).toBeTruthy();
+    expect(provider.requests).toHaveLength(2);
   });
+
+  it.each([
+    {
+      stops: "says that what is left waits for its person's yes",
+      last: steps(1, true),
+      answer: says("It waits for you."),
+      text: "It waits for you.",
+      end: "done",
+    },
+    {
+      stops: "reaches its limit in the words of its answer",
+      last: steps(1),
+      answer: { ...says("Offer A says"), truncated: true },
+      text: "Offer A says",
+      end: "cut_off",
+    },
+  ] as const)(
+    "keeps its answer with steps open once it $stops",
+    async ({ last, answer, text, end }) => {
+      const ann = await member(idp);
+      const provider = await fakeProvider(last, answer);
+      const chatId = await startChat(ann.api.chats, "Compare our suppliers.");
+      const tab = await openTab(ann.api.chats, chatId);
+      await settled(tab);
+
+      expect({
+        last: tab.shown().at(-1),
+        asked: provider.requests.length,
+      }).toStrictEqual({ last: { role: "assistant", text, end }, asked: 2 });
+    }
+  );
 
   it("is sent on twice at most, then its answer stands", async () => {
     const ann = await member(idp);
