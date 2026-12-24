@@ -180,7 +180,6 @@ const opened = async (
       directory: async () => await Promise.resolve(null),
       directoryAccounts: async () => await Promise.resolve([]),
       documentPlaces: async () => await Promise.resolve(null),
-      review: async () => await Promise.resolve({ differences: [], mapped: 0 }),
       place: async () => await Promise.resolve({ done: flowScreens(flow) }),
       flow: async () => await Promise.resolve(flow),
       behind: async () => await Promise.resolve(true),

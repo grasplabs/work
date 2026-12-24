@@ -100,7 +100,6 @@ const data: SetupData = {
   places: null,
   sendingDomain: "mail.example.test",
   onGo: true,
-  review: { differences: [], mapped: 0 },
   choices: noChoices,
   signIn: ["microsoft"],
   ai: null,

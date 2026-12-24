@@ -5,7 +5,7 @@ import type {
   InterviewSaved,
 } from "@grasp-os/shared/interview-links";
 import type { FactTag } from "@grasp-os/shared/interview-turn";
-import type { Roster, SettleChoice } from "@grasp-os/shared/onboarding";
+import type { Roster } from "@grasp-os/shared/onboarding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -932,14 +932,12 @@ describe("the work as drawn", () => {
     {
       why: "",
       told: ["lisa", "tim", "bram"],
-      holds: null,
       counted: false,
       state: "complete",
     },
     {
       why: "place",
       told: ["lisa", "tim", "bram"],
-      holds: null,
       counted: false,
       state: "variants",
     },
@@ -947,29 +945,12 @@ describe("the work as drawn", () => {
     {
       why: "conflict",
       told: ["lisa", "tim", "bram"],
-      holds: null,
       counted: false,
       state: "blocked",
-    },
-    // Or until the admin settles it: both ways kept, or one that holds.
-    {
-      why: "conflict",
-      told: ["lisa", "tim", "bram"],
-      holds: "both",
-      counted: false,
-      state: "variants",
-    },
-    {
-      why: "conflict",
-      told: ["lisa", "tim", "bram"],
-      holds: "other",
-      counted: false,
-      state: "complete",
     },
     {
       why: "",
       told: ["lisa", "tim"],
-      holds: null,
       counted: false,
       state: "mapping",
     },
@@ -977,26 +958,23 @@ describe("the work as drawn", () => {
     {
       why: "",
       told: ["lisa", "tim"],
-      holds: null,
       counted: true,
       state: "complete",
     },
     {
       why: "conflict",
       told: ["lisa", "tim", "bram"],
-      holds: null,
       counted: true,
       state: "blocked",
     },
   ] satisfies {
     why: string;
     told: string[];
-    holds: SettleChoice | null;
     counted: boolean;
     state: string;
   }[])(
-    "is known as $state when $told.length of three told it, a step told two ways for '$why', settled as $holds, counted by hand $counted",
-    ({ why, told, holds, counted, state }) => {
+    "is known as $state when $told.length of three told it, a step told two ways for '$why', counted by hand $counted",
+    ({ why, told, counted, state }) => {
       const drawn = drawnOf(
         {
           steps: [
@@ -1026,7 +1004,6 @@ describe("the work as drawn", () => {
         told,
         doers: ["lisa", "tim", "bram"],
         lead: null,
-        holds,
         counted,
       });
       expect(known.state).toBe(state);

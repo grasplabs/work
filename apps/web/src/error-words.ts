@@ -609,7 +609,6 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "onboarding.nudged_today": msg`This team got your reminder today already. You can remind it again tomorrow.`,
   "onboarding.nobody_to_nudge": msg`Nobody in this team is waiting for a reminder: nobody was asked yet, or everyone has finished.`,
   "onboarding.no_mail": msg`Grasp sends no email here, so it can't send this reminder.`,
-  "onboarding.no_difference": msg`Nothing about this task needs settling.`,
   "speech.limited": msg`Spoken answers are used up for today. Keep reading; the voice is back tomorrow.`,
   "speech.busy": msg`The voice is busy. Try again in a moment.`,
   "speech.unavailable": msg`Spoken answers aren't set up for your company yet.`,

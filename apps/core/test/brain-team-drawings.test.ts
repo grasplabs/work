@@ -232,7 +232,7 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     });
   });
 
-  it("use nothing of a map once its team has no lead: a former lead's map, its line moved to only counted anonymously, reaches no interview, drawing or review (GRA-1987)", async () => {
+  it("use nothing of a map once its team has no lead: a former lead's map, its line moved to only counted anonymously, reaches no interview or drawing (GRA-1987)", async () => {
     const { ids } = await drawnTeam();
     await intakeOf(ids, [zendeskClaim]);
     await handOverNow();
@@ -279,15 +279,12 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
       [ticketsReply(ids)],
       async () => await store.drawNext()
     );
-    const review = await store.review();
     expect({
       asked: await askedOf(ids.mia),
       prompts: drawn.requests.some(({ body }) =>
         holdsMapWords(JSON.stringify(body))
       ),
-      review: holdsMapWords(JSON.stringify(review)),
-      mapped: review.mapped,
-    }).toStrictEqual({ asked: "", prompts: false, review: false, mapped: 0 });
+    }).toStrictEqual({ asked: "", prompts: false });
   });
 
   it("give every member each piece of work's drawing, and take it out as a lead's withdrawal commits, every erasure failing, before core's clock", async () => {

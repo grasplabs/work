@@ -4,11 +4,7 @@ import type {
   OnboardingDirectoryAccount,
 } from "@grasp-os/shared/directory";
 import type { OnboardingPlaces } from "@grasp-os/shared/document-places";
-import type {
-  LinkToSend,
-  OnboardingReview,
-  OnboardingView,
-} from "@grasp-os/shared/onboarding";
+import type { LinkToSend, OnboardingView } from "@grasp-os/shared/onboarding";
 import type { SetupChoices } from "@grasp-os/shared/onboarding-choices";
 import type { OnboardingDocument } from "@grasp-os/shared/onboarding-documents";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -49,8 +45,6 @@ export interface SetupData {
   sendingDomain: string | null;
   /** Whether the company's Grasp opens only on Grasp's go: past the last screen, the admin waits for it too. */
   onGo: boolean;
-  /** The steps people told two ways and nobody could explain, and how much of the work is mapped. */
-  review: OnboardingReview;
   /** What the admin chose about what Grasp may connect. */
   choices: SetupChoices;
   /** The IdPs the company's people sign in with, by provider id: a suite's is its provider's. */

@@ -18,7 +18,7 @@ export const WEIGHTS = {
   leadsHeard: 15,
   /** The share of everyone else interviewed. */
   everyoneHeard: 15,
-  /** Review items settled and baselines confirmed, half each. */
+  /** The share of the work that is known. */
   review: 10,
 } as const;
 

@@ -4,11 +4,7 @@ import type {
   OnboardingDirectoryAccount,
 } from "@grasp-os/shared/directory";
 import type { OnboardingPlaces } from "@grasp-os/shared/document-places";
-import type {
-  LinkToSend,
-  OnboardingReview,
-  OnboardingView,
-} from "@grasp-os/shared/onboarding";
+import type { LinkToSend, OnboardingView } from "@grasp-os/shared/onboarding";
 import type { SetupChoices } from "@grasp-os/shared/onboarding-choices";
 import type { OnboardingDocument } from "@grasp-os/shared/onboarding-documents";
 import {
@@ -467,8 +463,6 @@ interface Loaded {
   links: LinkToSend[];
   documents: OnboardingDocument[];
   choices: SetupChoices;
-  /** The steps people told two ways and nobody could explain, and how much of the work is mapped. */
-  review: OnboardingReview;
   /** The organization's name, as the message to the team is addressed; null when it has none. */
   company: string | null;
   directory: OnboardingDirectory | null;
@@ -543,7 +537,6 @@ export const Route = createFileRoute("/setup")({
         directory,
         directoryAccounts,
         places,
-        review,
         ai,
         place,
         flow,
@@ -557,7 +550,6 @@ export const Route = createFileRoute("/setup")({
         session.onboarding.directory(),
         session.onboarding.directoryAccounts(),
         session.onboarding.documentPlaces(),
-        session.onboarding.review(),
         aiReadinessOf(session),
         session.onboarding.place(),
         session.onboarding.flow(),
@@ -572,7 +564,6 @@ export const Route = createFileRoute("/setup")({
         directory,
         directoryAccounts,
         places,
-        review,
         ai,
         place,
         flow,

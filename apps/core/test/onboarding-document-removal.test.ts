@@ -6,7 +6,6 @@ import type {
 import type { FactTag } from "@grasp-os/shared/interview-turn";
 import type { Roster } from "@grasp-os/shared/onboarding";
 import type { SessionApi } from "@grasp-os/shared/rpc";
-import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -405,28 +404,6 @@ const ticketsOf = async (teamId: string) => {
   return works.find(({ name }) => name === "handling new tickets");
 };
 
-/** Tickets drawn naming `word`, from what Max said: the team and the tickets. */
-const ticketsNaming = async (word: string) => {
-  const ids = await team();
-  await toldAll(ids, `Tickets arrive in Zendesk and ${word}.`);
-  await answering(
-    [ticketsReply(ids, word)],
-    async () => await onboardingStore(env).drawNext()
-  );
-  const tickets = await ticketsOf(ids.team);
-  if (tickets?.drawn === undefined || tickets.drawn === null) {
-    throw new Error("The tickets weren't drawn");
-  }
-  return { ids, tickets: { id: tickets.id, drawnAt: tickets.drawn.at } };
-};
-
-/** Runs `sql` with `values` in the onboarding store's own database. */
-const inStore = async (sql: string, ...values: SqlStorageValue[]) => {
-  await runInDurableObject(onboardingStore(env), (_object, state) => {
-    state.storage.sql.exec(sql, ...values);
-  });
-};
-
 describe(
   "a document shared in the onboarding, as it is removed",
   { timeout: 180_000 },
@@ -664,38 +641,6 @@ describe(
         left: [],
         drewAgainWith: false,
       });
-    });
-  }
-);
-
-describe(
-  "what was drawn, as a work is drawn again",
-  { timeout: 120_000 },
-  () => {
-    eachAloneInTheStore();
-
-    it("drops a work's checked difference when the work is drawn again", async () => {
-      const word = sentinelOf();
-      const { ids, tickets } = await ticketsNaming(word);
-      // A difference checked in the drawing, naming the word.
-      await inStore(
-        "INSERT INTO checked_differences (work, drawn_at, way, other, at) VALUES (?, ?, ?, ?, ?)",
-        tickets.id,
-        tickets.drawnAt,
-        `It arrives in ${word}.`,
-        "It arrives by mail.",
-        new Date().toISOString()
-      );
-      const before = await onboardingTablesWith(word);
-
-      await onboardingStore(env).drawWorkAgain(tickets.id, { type: "system" });
-      await drawAll(ids, "Zendesk", word);
-      const after = await onboardingTablesWith(word);
-
-      expect({
-        before: before.includes("checked_differences"),
-        after: after.includes("checked_differences"),
-      }).toStrictEqual({ before: true, after: false });
     });
   }
 );

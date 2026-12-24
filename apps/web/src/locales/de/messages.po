@@ -18591,10 +18591,6 @@ msgctxt "an event's or a task's field"
 msgid "Notes"
 msgstr "Notizen"
 
-#: src/error-words.ts
-msgid "Nothing about this task needs settling."
-msgstr "Bei dieser Aufgabe ist nichts zu klären."
-
 #: src/brain/brain-overview.tsx
 msgid "Nothing added yet"
 msgstr "Noch nichts hinzugefügt"
