@@ -139,7 +139,7 @@ const ibansIn = (text: string) =>
 
 /** The code of a country, or of a zone such as North America, after what calls abroad (ITU-T E.164). */
 const abroad =
-  /^(?:\+|00)(?:[17]|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58]|\d{3})/u;
+  /^(?:\+|00)(?:[17]|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58]|\d{3})(?=0?\d{7})/u;
 /**
  * A phone number as it is dialled at home, without the 0 before it, so that
  * "+31 6 …" is "06-…". One of eleven figures or more that begins with neither
@@ -206,9 +206,9 @@ const patterns: [RegExp, Read][] = [
     ],
   ],
   // Unbroken; from a "+" or 0, in groups of any size; or in groups of two to four.
-  // It never begins in "10 000 - 20 000": three figures behind a figure are thousands.
+  // At least eight figures, and never "10 000 - 20 000" or "10 000-20 000".
   [
-    /(?<![\p{L}\d]|\p{L}-|\d (?=\d{3}(?!\d)))(?:[+0]\d{8,14}|\(?[+0]\d{1,4}\)?(?: ?\(?\d{1,5}(?!\d)\)?)?[ /\p{Pd}]{0,3}(?:\d{7,12}|\d(?:[ -]?\d){4,12})|\(?\d{1,4}\)?(?:[ -]\(?\d{2,4}\)?){2,5})(?!\d)/gu,
+    /(?<![\p{L}\d]|\p{L}-|\d (?=\d{3}(?!\d)))(?=(?:[+ /\p{Pd}().]{0,4}\d){8})(?:[+0]\d{8,14}|\(?[+0]\d{1,4}\)?(?: ?\(\d{1,5}\)[ /\p{Pd}]{0,3}|[ /\p{Pd}]{1,3}(?:\(?\d{1,5}(?!\d)\)?[ /\p{Pd}]{0,3})?)(?:\d{7,12}|\d(?:[ -]?\d){4,12})|\(\d{1,4}\) \d{2,4}[ -]\d{2,4}|\d{1,4}(?<sep>[ -])\d{2,4}(?:\k<sep>\d{2,4}){1,4})(?!\d)/gu,
     dialled,
   ],
   [

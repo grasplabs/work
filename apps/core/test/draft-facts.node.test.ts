@@ -342,19 +342,37 @@ describe("what in a draft stands in nothing its writer was given", () => {
   });
 
   it("takes no two numbers with a dash between them for a phone number", () => {
-    const given = {
-      ours: ["We print 10 000 - 30 000 a day."],
-      mail: [],
-      outside: [],
-    };
-    expect(unfoundedIn("We print 10 000 - 30 000 a day.", given)).toStrictEqual(
-      []
-    );
+    for (const source of [
+      "We print 10 000 - 30 000 a day.",
+      "We print 10 000-30 000 a day.",
+    ]) {
+      const given = { ours: [source], mail: [], outside: [] };
+      expect(
+        unfoundedIn("We print 10 000 to 30 000 a day.", given)
+      ).toStrictEqual([]);
+      expect(
+        unfoundedIn("We print 10 000 - 20 000 a day.", given).map(
+          ({ why }) => why
+        )
+      ).toStrictEqual(["nowhere"]);
+    }
+  });
+
+  it("never strips a short zero-padded reference down to a price", () => {
     expect(
-      unfoundedIn("We print 10 000 - 20 000 a day.", given).map(
-        ({ why }) => why
-      )
-    ).toStrictEqual(["nowhere"]);
+      unfoundedIn("We refund €250.", {
+        ours: ["Order 0049250."],
+        mail: [],
+        outside: [],
+      })
+    ).toStrictEqual([{ why: "nowhere", shown: "€250" }]);
+    expect(
+      unfoundedIn("That costs €23,456.", {
+        ours: ["Part 0012-3456."],
+        mail: [],
+        outside: [],
+      })
+    ).toStrictEqual([{ why: "nowhere", shown: "€23,456" }]);
   });
 
   it("names each thing once, however often the draft says it", () => {
