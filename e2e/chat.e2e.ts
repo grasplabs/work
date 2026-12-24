@@ -854,6 +854,10 @@ test("a reader scrolls from either margin and the question rail while the chat c
     await header.evaluate((el) => el.getBoundingClientRect().top)
   );
   await expect.poll(async () => await overBox(log)).toBe(0);
+  // There the bar's parts stand over the column, each on a pill: rows are
+  // gone at their height.
+  await page.mouse.wheel(0, 10_000);
+  await expect(log).toHaveCSS("mask-image", /rgba\(0, 0, 0, 0\) 48px/u);
 });
 
 test("a person opens a chat begun on an earlier day whose new answer fits the window, lands at its end, and follows the next answer as it comes", async ({
