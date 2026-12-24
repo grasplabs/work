@@ -50,8 +50,7 @@ describe("work shared across requests", () => {
 
   it("starts one replacement for an abandoned run, however many wait on it", async () => {
     // Another request's build, abandoned: it never notes an end, and its
-    // time is up already. The replacement's time is long next to its own
-    // wait, so the waiters share it however late their timers run.
+    // time is up already.
     const longMs = 1000;
     const runs = new Map<string, SharedRun<string>>([
       ["build", { started: Date.now() - longMs, abandonAfterMs: longMs }],
@@ -218,8 +217,7 @@ describe("work shared across requests", () => {
       start,
       giveUp.signal
     );
-    // Its lease lost while it waits on the abandoned build: at once, as a
-    // pause here could, on a busy machine, outlast the build's time.
+    // Its lease lost while it waits on the abandoned build.
     giveUp.abort(new Error("lost its lease"));
     let first: string;
     try {
@@ -252,8 +250,7 @@ describe("work shared across requests", () => {
       started: now - 2 * abandonAfterMs - 1,
       abandonAfterMs,
     });
-    // Abandoned, but a waiter may still be about to follow its link: for a
-    // minute yet, however long the call below takes to look.
+    // Abandoned, but a waiter may still be about to follow its link.
     runs.set("just abandoned", {
       started: now - 60_000 - 1,
       abandonAfterMs: 60_000,
@@ -277,12 +274,6 @@ describe("work shared across requests", () => {
     });
   });
 });
-
-/** A read that takes a moment. */
-const reading = async (): Promise<string> => {
-  await sleep(1);
-  return "read";
-};
 
 describe("work run in turn", () => {
   beforeEach(() => {
@@ -353,13 +344,22 @@ describe("work run in turn", () => {
       await sleep(5);
       throw new Error("The read failed");
     });
-    const next = inTurn(turns, abandonAfterMs * 10, reading);
+    const started = Date.now();
+    const next = inTurn(
+      turns,
+      abandonAfterMs * 10,
+      async () => await Promise.resolve(Date.now() - started)
+    );
 
-    await expect(
-      run(Promise.allSettled([failing, next]))
-    ).resolves.toStrictEqual([
-      { status: "rejected", reason: new Error("The read failed") },
-      { status: "fulfilled", value: "read" },
-    ]);
+    const [failed, waited] = await run(Promise.allSettled([failing, next]));
+    expect(failed).toStrictEqual({
+      status: "rejected",
+      reason: new Error("The read failed"),
+    });
+    // Told of the failure, not waiting until its time is up.
+    expect(waited).toMatchObject({ status: "fulfilled" });
+    expect("value" in waited ? waited.value : Infinity).toBeLessThan(
+      abandonAfterMs
+    );
   });
 });

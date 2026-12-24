@@ -13,7 +13,7 @@ import { Markdown } from "../src/components/markdown.tsx";
 // headings, fences, HTML blocks, footnotes, indentation), from a fixed
 // seed. Whatever the guard
 // lets through must render with the kit's Markdown (Streamdown, its block
-// splitter marked and its remark pipeline) without throwing or hanging;
+// splitter marked and its remark pipeline) without throwing;
 // what the kit's own error boundary catches counts as a failure too.
 
 /** A small seeded generator (Park and Miller's): the same texts on every run. */

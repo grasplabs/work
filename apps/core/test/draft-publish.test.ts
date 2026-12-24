@@ -260,11 +260,16 @@ export default appTest(schema, {
 });
 `;
 
-/** What `run` answers while the file store refuses every write. */
+/**
+ * What `run` answers while the file store refuses every write but a
+ * version's files: a publish commits its version, and then fails to build it.
+ */
 const withoutFiles = async <T>(run: () => Promise<T>): Promise<T> => {
   const put = env.FILES.put.bind(env.FILES);
-  Reflect.set(env.FILES, "put", async () => {
-    await Promise.resolve();
+  Reflect.set(env.FILES, "put", async (...args: Parameters<typeof put>) => {
+    if (args[0].includes("/trees/")) {
+      return await put(...args);
+    }
     throw new Error("R2 is unavailable");
   });
   try {
@@ -685,11 +690,24 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
       async () => await outcome(other.api.drafts.publish(subject, revision))
     );
 
+    const versions = await env.DB.prepare(
+      "SELECT version FROM app_versions WHERE app_id = ?"
+    )
+      .bind(app)
+      .all();
     expect({
       failed: failed !== "ok",
+      versions: versions.results,
+      live: await liveOf(builder, app),
       files: await builder.api.drafts.files(subject),
       preview: await outcome(builder.api.apps.preview.open(app)),
-    }).toStrictEqual({ failed: true, files, preview: "ok" });
+    }).toStrictEqual({
+      failed: true,
+      versions: [{ version: 1 }],
+      live: null,
+      files,
+      preview: "ok",
+    });
   });
 
   it("discards back to the base the draft stores, never onto a version a publish built and never made live", async () => {
