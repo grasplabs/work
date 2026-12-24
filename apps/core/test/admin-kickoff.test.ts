@@ -18,7 +18,6 @@ import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { mockIdp } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
-import { kickoffBriefOf } from "./onboarding-state.ts";
 import { auditedDuring, keepStaffOut, routed, signedInApi } from "./sign-in.ts";
 import { adminCallSecret } from "./test-env.ts";
 
@@ -374,7 +373,7 @@ describe("the kickoff from Grasp's admin", { timeout: 60_000 }, () => {
       });
       return { ...seen, events };
     });
-    const brief = await kickoffBriefOf(onboardingStore(env));
+    const brief = await onboardingStore(env).interviewBrief();
     const view = adminKickoffViewSchema.parse(result.body);
     const states = Object.fromEntries(
       view.fields.map(({ field, state }) => [field, state])
@@ -440,7 +439,7 @@ describe("the kickoff from Grasp's admin", { timeout: 60_000 }, () => {
         answer: "Nederlands en Engels",
       });
     });
-    const brief = await kickoffBriefOf(onboardingStore(env));
+    const brief = await onboardingStore(env).interviewBrief();
     expect({
       answered: events.map(({ action, actor }) => ({ action, actor })),
       read: read.map(({ action, actor }) => ({ action, actor })),

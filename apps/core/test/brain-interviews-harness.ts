@@ -536,15 +536,15 @@ export const promptsHold = (
 ) => requests.some(({ body }) => JSON.stringify(body).includes(word));
 
 /** The piece of work `person`'s interview asks them about, in their team's language. */
-export const askedOf = async (person: string): Promise<string | undefined> => {
+export const askedOf = async (person: string): Promise<string> => {
   const context = await turnOf(person);
-  return context?.work;
+  return context.work;
 };
 
 /** What a turn of `person`'s interview knows already (`TurnContext.known`). */
 export const knownTo = async (person: string): Promise<string> => {
   const context = await turnOf(person);
-  return context?.known ?? "";
+  return context.known;
 };
 
 /** What the tickets' drawing left open, as staff read it; null without a drawing. */

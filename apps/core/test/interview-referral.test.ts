@@ -72,16 +72,16 @@ describe("work someone says isn't theirs", () => {
       read: requests.length,
       ticketsBy: after.find(({ id }) => id === tickets.id)?.doers.toSorted(),
       rotaBy: after.find(({ id }) => id === rota.id)?.doers.includes(ids.max),
-      maxAsked: maxContext?.work,
-      maxKnows: maxContext?.known.includes(
+      maxAsked: maxContext.work,
+      maxKnows: maxContext.known.includes(
         "said the work they were asked about is not theirs"
       ),
-      pimAsked: pimContext?.work,
+      pimAsked: pimContext.work,
       pimHearsMax: [
         "Pim handles the new tickets",
         "Max plans the rota",
         "not theirs",
-      ].filter((words) => (pimContext?.known ?? "").includes(words)),
+      ].filter((words) => pimContext.known.includes(words)),
       logged: entries.map(({ about, named }) => [about, named]),
     }).toStrictEqual({
       read: 1,

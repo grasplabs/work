@@ -8,7 +8,6 @@ import { env } from "cloudflare:workers";
 
 import { mailState, queueMail } from "../src/mail-outbox.ts";
 import type { MailState, MailToQueue } from "../src/mail-outbox.ts";
-import { kickoffBrief } from "../src/onboarding/kickoff.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 
 /** A store, as a test reaches it. */
@@ -44,12 +43,6 @@ export const queued = async (
   await runInDurableObject(store, (_instance, state) =>
     queueMail(state.storage.sql, mail)
   );
-
-/** What the kickoff gives Stephen's context: empty before it is in. */
-export const kickoffBriefOf = async (store: Store): Promise<string> => {
-  const { reading, answers } = await store.kickoff();
-  return kickoffBrief(reading, answers, []);
-};
 
 /** What a call on an interview answered; a refusal is thrown. */
 const valueOf = <T>(

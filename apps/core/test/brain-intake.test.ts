@@ -132,8 +132,10 @@ const typesOf = (records: readonly { type: string }[]): string[] =>
   [...new Set(records.map(({ type }) => type))].toSorted();
 
 /** The types of the records that rest on `person`'s interview. */
-const restsOn = async (person: string): Promise<string[]> =>
-  typesOf(await sentFor(person));
+const restsOn = async (person: string): Promise<string[]> => {
+  const sent = await sentFor(person);
+  return sent.map(({ type }) => type);
+};
 
 describe(
   "what the onboarding learned, in the brain",

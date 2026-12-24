@@ -279,7 +279,7 @@ const byText = (one: string, other: string): number => one.localeCompare(other);
 const asksOf = async (ids: Ids): Promise<string> => {
   const context = await turnOf(ids.mo);
   return (
-    context?.known
+    context.known
       .split("\n")
       .find((line) => line.startsWith("Nobody has said yet")) ?? ""
   );

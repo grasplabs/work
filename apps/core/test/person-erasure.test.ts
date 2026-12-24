@@ -2154,11 +2154,11 @@ describe("erasing a person", () => {
     await leadIs(others);
     const leading = await turnOf(others);
     expect({
-      lead: led?.lead,
-      leadTerms: led?.terms.includes(""),
-      team: leading?.known.includes("a team of 2"),
-      named: leading?.known.includes("by name and job"),
-      terms: leading?.terms.includes(""),
+      lead: led.lead,
+      leadTerms: led.terms.includes(""),
+      team: leading.known.includes("a team of 2"),
+      named: leading.known.includes("by name and job"),
+      terms: leading.terms.includes(""),
     }).toStrictEqual({
       lead: null,
       leadTerms: false,
@@ -2209,7 +2209,7 @@ describe("erasing a person", () => {
     }).toStrictEqual({ entry: [{ email: "" }], opened: 0, corrected: 0 });
   });
 
-  it("closes the link of an entry erased before any went out: it opens for nobody, staff read no link of theirs and can't start, delete or remind one, and no link, reminder or mail goes to it", async () => {
+  it("closes the link of an entry erased before any went out: it opens for nobody, staff read no link of theirs and can't start or remind one, and no link, reminder or mail goes to it", async () => {
     const { admin, person } = await removedPerson();
     const email = String(person.person.email);
     const { theirs, others, roster } = await onTheList(
