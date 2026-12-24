@@ -2066,6 +2066,62 @@ describe("a chat's own page", () => {
     }).toStrictEqual({ box: true, named: true });
   });
 
+  it("leaves the answers before alone while the next one is written, word by word", async () => {
+    let read = 0;
+    const steps = [
+      {
+        callId: "call-1",
+        tool: "searchBrain",
+        codeBefore: 0,
+        get input() {
+          read += 1;
+          return { question: "order" };
+        },
+      },
+    ];
+    const first = [message(1, "user"), message(2, "assistant")].map((each) =>
+      each.role === "assistant" ? { ...each, tools: steps } : each
+    );
+    const watching = Promise.withResolvers<(next: ChatUpdate) => void>();
+    const update = { ...answering([]), partial: null };
+    await opened("long", undefined, async (_id, _after, onUpdate) => {
+      watching.resolve(onUpdate);
+      onUpdate({ ...update, messages: [...first, message(3, "user")] });
+      return await Promise.withResolvers<never>().promise;
+    });
+    const push = await watching.promise;
+    const write = async (from: number, text: string) => {
+      await act(async () => {
+        push({
+          ...update,
+          messages: [],
+          partial: {
+            from,
+            text,
+            code: [],
+            tools: [],
+            reasoning: { from: 0, text: "" },
+          },
+        });
+        await Promise.resolve();
+      });
+    };
+    const before = read;
+    await write(0, "It leaves");
+    await write(9, " on Monday");
+    await write(19, " and arrives soon.");
+    expect(before).toBeGreaterThan(0);
+    expect(read).toBe(before);
+    await act(async () => {
+      push({ ...update, messages: [message(4, "assistant")], running: false });
+      await Promise.resolve();
+    });
+    await vi.waitFor(async () => {
+      await settled();
+      expect(threadLog().textContent).toContain("Answer 4");
+    });
+  });
+
   it("opens at the question when an answer finished on Apps and the person returns to the same chat", async () => {
     const chat = await followedThread("away", "running");
     await chat.leave();
