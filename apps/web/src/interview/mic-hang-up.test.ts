@@ -80,6 +80,7 @@ describe("the microphone let go of while it is asked for", () => {
   afterEach(() => {
     hangUp();
     Reflect.deleteProperty(navigator, "mediaDevices");
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -102,13 +103,14 @@ describe("the microphone let go of while it is asked for", () => {
     });
   });
 
-  it("stops every track of a microphone given when nothing can listen to it", async () => {
-    vi.stubGlobal(
-      "AudioContext",
-      vi.fn(() => {
-        throw new Error("No more audio contexts.");
-      })
-    );
+  it("lets go of all of a microphone given when nothing can listen to it", async () => {
+    vi.spyOn(
+      FakeAudioContext.prototype,
+      "createMediaStreamSource"
+    ).mockImplementation(() => {
+      throw new Error("Nothing to listen with.");
+    });
+    const closed = vi.spyOn(FakeAudioContext.prototype, "close");
     const reached = reachMic();
     const tracks = [trackOf(), trackOf()];
     asked[0]?.resolve(streamOf(tracks));
@@ -116,11 +118,13 @@ describe("the microphone let go of while it is asked for", () => {
     expect({
       reached: await reached,
       stopped: tracks.map(({ stop }) => stop.mock.calls.length),
+      closed: closed.mock.calls.length,
       held: micStream(),
       problem: micProblem() !== null,
     }).toStrictEqual({
       reached: false,
       stopped: [1, 1],
+      closed: 1,
       held: null,
       problem: true,
     });

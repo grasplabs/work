@@ -20,6 +20,7 @@ import { CoreConnection } from "../core-connection.ts";
 import type { SessionEnded } from "../core-connection.ts";
 import { Route as rootRoute } from "../routes/__root.tsx";
 import { coreStandIn } from "../test-core.ts";
+import { isHeld } from "./kept.ts";
 import { interviewsRoute } from "./route.tsx";
 import {
   askedNames,
@@ -264,5 +265,21 @@ describe("the interviews' page for an account no interview went to", () => {
     await until(() => text().includes("Pick your language"), "their interview");
 
     expect(askedNames(asked)).toStrictEqual(["open", "open"]);
+  });
+
+  it("holds no interview that opens once the page is gone", async () => {
+    const slowly = Promise.withResolvers<InterviewSession>();
+    const { asked } = await shown(
+      { open: async () => await slowly.promise },
+      "Opening your conversation"
+    );
+    await until(() => asked.length > 0, "the ask");
+    unmounted();
+    vi.useFakeTimers();
+    slowly.resolve(session);
+    // Its answer comes through.
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(isHeld()).toBeFalsy();
   });
 });
