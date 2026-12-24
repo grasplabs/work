@@ -1,5 +1,5 @@
-import { agentPalettes, paletteOfFace } from "@grasp-os/shared/agents";
-import type { AgentFace, AgentPalette } from "@grasp-os/shared/agents";
+import { agentPalettes } from "@grasp-os/shared/agents";
+import type { AgentPalette } from "@grasp-os/shared/agents";
 
 // An agent of old is a small head (orb-icon.ts), in one colour of its
 // own. Its palette is kept in the agent's `face`, as `orb-<palette>`
@@ -8,8 +8,7 @@ import type { AgentFace, AgentPalette } from "@grasp-os/shared/agents";
 // it. A new agent's palette is never evergreen, the first agent's, nor
 // moon's slate, which is too near the grey an Orb sleeps in.
 
-export { agentPalettes, faceOf } from "@grasp-os/shared/agents";
-export type { AgentFace, AgentPalette } from "@grasp-os/shared/agents";
+export type { AgentPalette } from "@grasp-os/shared/agents";
 
 /**
  * The colour each palette's head is drawn in: the hue of the Grasp colour it
@@ -55,7 +54,3 @@ const hashOf = (seed: string): number => {
  */
 export const paletteFrom = (seed: string): AgentPalette =>
   newPalettes[hashOf(seed) % newPalettes.length] ?? "meadow";
-
-/** The palette an agent's `face` keeps. */
-export const paletteOf = ({ face }: { face: AgentFace }): AgentPalette =>
-  paletteOfFace(face);
