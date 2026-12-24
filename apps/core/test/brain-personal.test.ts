@@ -385,7 +385,7 @@ describe("personal recall and replay", () => {
       },
       "person"
     );
-    const { memory: pinnedId, ...evidence } = basis;
+    const { memory: pinnedId, aboutName: _, ...evidence } = basis;
     const pin = encodeBrainPin({
       kind: "memory",
       reach: "person",
