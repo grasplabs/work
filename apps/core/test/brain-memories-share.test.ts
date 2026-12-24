@@ -790,6 +790,12 @@ describe("sharing a memory of a person's own", () => {
     expect(taken).not.toBeNull();
   });
 
+  it("refuses a take-back by someone who is no longer a member", async () => {
+    await expect(
+      unpublishAs(env, `gone-${crypto.randomUUID()}`, crypto.randomUUID())
+    ).rejects.toMatchObject({ code: "permission.person_inactive" });
+  });
+
   it("keeps both company shares when a team's directory distinguishes customers", async () => {
     const [anna, ben] = await Promise.all([
       signedInApi(idp, "user"),
