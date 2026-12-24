@@ -154,8 +154,8 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   {
     name: "home.auto_refresh",
     period: "minute",
-    run: async (env, at) => {
-      await drainDueHomeBriefs(env, new Date(at));
+    run: async (env) => {
+      await drainDueHomeBriefs(env);
     },
   },
   // Decisions on the company's skills whose outcome the Brain hasn't given

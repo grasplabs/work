@@ -1,11 +1,11 @@
 import { homeBriefLimits } from "@grasp-os/shared/home-preferences";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { and, asc, eq, lte, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gt, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { memberOf } from "./connections.ts";
-import { homeBriefDue } from "./db/core/schema.ts";
+import { accounts, homeBriefDue } from "./db/core/schema.ts";
 import { holds } from "./db/d1.ts";
 import { workspace } from "./durable-objects.ts";
 import {
@@ -246,42 +246,68 @@ export const autoRefreshHomeBrief = async (
   }
 };
 
+/** Most due rows taken in one run. */
+const rowsPerRun = 100;
 /**
- * Most full Home briefs refreshed in a single `home.auto_refresh` minute tick.
- * Sized for wall-time safety inside `clockLeaseMs` and model-cost pacing (each
- * brief takes up to `briefTimeoutMs` and under 420 subrequests (home-brief.ts), a small
- * share of Cloudflare's 10,000 Workers Paid default / 1,000,000 admin-configured
- * limit — see `shared-reads.ts`).
+ * How many people are refreshed at once: a slow one holds up only their own
+ * lane. No more, as the company's model provider limits what it answers at a
+ * time.
  */
-const autoRefreshBriefsPerTick = 8;
-/** Most due rows inspected per tick so ineligible/cooldown skips do not starve ready users. */
-const autoRefreshBatchMax = 25;
+const lanes = 10;
+/**
+ * Nobody new is started after this much of a run, so the last brief
+ * (`briefTimeoutMs`) and its replies end inside the clock's lease
+ * (`clockLeaseMs`).
+ */
+const startForMs = 2 * 60 * 1000;
+/** Whoever signed in longer ago than this is away: Friday's sign-in covers Monday. */
+const awayAfterMs = 4 * 24 * 60 * 60 * 1000;
 
 /**
- * Clock task `home.auto_refresh`: drains due rows from `home_brief_due` in
- * FIFO order (`due_at ASC`), bounded to `maxBriefs` full brief refreshes per
- * minute tick. Users in their 5-minute cooldown or with a brief already running
- * are rescheduled in place (`due_at = max(due_at, retryAt)`) so mail arriving
- * during cooldown is never dropped; completed rows are deleted conditionally on
- * `marked_at = row.markedAt` so mail arriving mid-refresh stays queued without
- * ever pushing an already-queued user to the back of the line. Both change
- * only the mark this tick read.
+ * Clock task `home.auto_refresh`: refreshes the Homes due in
+ * `home_brief_due`, the longest due first, of people who are there. The row
+ * of someone away stays as it is, due as they sign in again. Someone in
+ * their 5-minute cooldown, or whose brief is being made already, is put off
+ * in place, so mail that came meanwhile is never dropped. Each refresh runs
+ * in that person's own object (workspace.ts `refreshHome`): every clock task
+ * shares this invocation, and what it may ask of D1. `clock` says what time
+ * it is.
  */
 export const drainDueHomeBriefs = async (
   env: Env,
-  now: Date = new Date(),
-  maxBriefs: number = autoRefreshBriefsPerTick
+  clock: () => Date = () => new Date()
 ): Promise<void> => {
   const db = drizzle(env.DB);
+  const started = clock();
   const due = await db
     .select({
       userId: homeBriefDue.userId,
       markedAt: homeBriefDue.markedAt,
     })
     .from(homeBriefDue)
-    .where(lte(homeBriefDue.dueAt, now))
-    .orderBy(asc(homeBriefDue.dueAt))
-    .limit(autoRefreshBatchMax);
+    .where(
+      and(
+        lte(homeBriefDue.dueAt, started),
+        // Every sign-in moves this on. A session doesn't tell: its row goes
+        // as the person signs out, or once it is read after its end.
+        exists(
+          db
+            .select({ id: accounts.id })
+            .from(accounts)
+            .where(
+              and(
+                eq(accounts.userId, homeBriefDue.userId),
+                gt(
+                  accounts.updatedAt,
+                  new Date(started.getTime() - awayAfterMs)
+                )
+              )
+            )
+        )
+      )
+    )
+    .orderBy(asc(homeBriefDue.dueAt), asc(homeBriefDue.markedAt))
+    .limit(rowsPerRun);
   if (due.length === 0) {
     return;
   }
@@ -289,38 +315,87 @@ export const drainDueHomeBriefs = async (
   if (modelId === undefined) {
     return;
   }
-  let briefsRun = 0;
-  for (const { userId, markedAt } of due) {
-    if (briefsRun >= maxBriefs) {
-      log.info("home.auto_refresh_tick_capped", {
-        pending: due.length,
-        briefsRun,
-      });
-      return;
+  const outcomeOf = async (userId: string): Promise<AutoRefreshOutcome> => {
+    try {
+      return await workspace(env, personalWorkspaceId(userId)).refreshHome(
+        userId,
+        modelId,
+        clock()
+      );
+    } catch (error) {
+      // Their object broke off, as at a deploy: later again, behind the rest.
+      log.warn("home.auto_refresh_broke_off", errorFields(error));
+      return {
+        status: "reschedule",
+        retryAt: clock().getTime() + homeBriefAutoMinIntervalMs,
+      };
     }
-    // oxlint-disable-next-line no-await-in-loop -- one person at a time within tick bound
-    const outcome = await autoRefreshHomeBrief(env, userId, now, modelId);
-    // The mark this tick read alone: sync moves `marked_at` on with every
+  };
+  /** Refreshes one person's Home and settles their row. */
+  const refresh = async ({
+    userId,
+    markedAt,
+  }: (typeof due)[number]): Promise<void> => {
+    const outcome = await outcomeOf(userId);
+    // The mark this run read alone: sync moves `marked_at` on with every
     // mark (brain/sync.ts `marksHomeDue`), so a row marked since stays due
     // as it was.
     const observed = and(
       eq(homeBriefDue.userId, userId),
       eq(homeBriefDue.markedAt, markedAt)
     );
-    if (outcome.status === "reschedule") {
-      // oxlint-disable-next-line no-await-in-loop -- preserve queued refresh until cooldown/claim clears
-      await db
-        .update(homeBriefDue)
-        .set({
-          dueAt: sql`max(${homeBriefDue.dueAt}, ${outcome.retryAt})`,
-        })
-        .where(observed);
-    } else {
-      // oxlint-disable-next-line no-await-in-loop -- one person at a time
-      await db.delete(homeBriefDue).where(observed);
-      if (outcome.status !== "ineligible") {
-        briefsRun += 1;
+    await (outcome.status === "reschedule"
+      ? db
+          .update(homeBriefDue)
+          .set({
+            dueAt: sql`max(${homeBriefDue.dueAt}, ${outcome.retryAt})`,
+          })
+          .where(observed)
+      : db.delete(homeBriefDue).where(observed));
+  };
+  const lastStart = started.getTime() + startForMs;
+  const lane = async (): Promise<void> => {
+    while (clock().getTime() < lastStart) {
+      const next = due.shift();
+      if (next === undefined) {
+        return;
       }
+      // oxlint-disable-next-line no-await-in-loop -- one person at a time in each lane
+      await refresh(next);
     }
+  };
+  const ended = await Promise.allSettled(Array.from({ length: lanes }, lane));
+  if (due.length > 0) {
+    log.info("home.auto_refresh_run_full", { pending: due.length });
+  }
+  // Only now: a run that failed is over for the clock, which starts the next.
+  const failed = ended.find(({ status }) => status === "rejected");
+  if (failed?.status === "rejected") {
+    throw failed.reason;
+  }
+};
+
+/**
+ * Puts `userId`'s Home at the front of the line, as they look at it. Only
+ * one that is due: one put off for its cooldown waits it out. Never fails
+ * what they look at.
+ */
+export const refreshHomeFirst = async (
+  env: Env,
+  userId: string
+): Promise<void> => {
+  try {
+    await drizzle(env.DB)
+      .update(homeBriefDue)
+      .set({ dueAt: new Date(0) })
+      .where(
+        and(
+          eq(homeBriefDue.userId, userId),
+          gt(homeBriefDue.dueAt, new Date(0)),
+          lte(homeBriefDue.dueAt, new Date())
+        )
+      );
+  } catch (error) {
+    log.warn("home.refresh_first_failed", errorFields(error));
   }
 };

@@ -316,7 +316,8 @@ export const conversation = (
     : chatSession(env, ref);
 
 /**
- * A workspace's object (workspace.ts): its chats and their agent. Never a
+ * A workspace's object (workspace.ts): its chats and their agent. Within
+ * that object's own work (`withOwnObject`), the object itself. Never a
  * chat app conversation's workspace, which no Workspace object is.
  */
 export const workspace = (
@@ -324,7 +325,7 @@ export const workspace = (
   id: WorkspaceId
 ) => {
   requireNoChannel(id);
-  return inJurisdiction(env, env.WORKSPACES).getByName(id);
+  return objectNamed(env, env.WORKSPACES, id);
 };
 
 /** How many times a call to an object is made, should a restart break it. */

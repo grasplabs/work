@@ -1,7 +1,8 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { homeItemState } from "./db/core/schema.ts";
+import { inList } from "./db/d1.ts";
 
 /**
  * Of mail cards `cards`, by item ID and when their latest message came,
@@ -26,7 +27,12 @@ export const setAsideAmong = async (
       updatedAt: homeItemState.updatedAt,
     })
     .from(homeItemState)
-    .where(eq(homeItemState.userId, userId));
+    .where(
+      and(
+        eq(homeItemState.userId, userId),
+        inList(homeItemState.itemId, [...cameLast.keys()])
+      )
+    );
   return new Set(
     states
       .filter(({ itemId, status, snoozeUntil, updatedAt }) => {
