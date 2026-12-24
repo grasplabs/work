@@ -88,6 +88,7 @@ import type { ActionColumn } from "./action-rows.tsx";
 import { Choice } from "./choice.tsx";
 import { CommandMenu } from "./command-menu.tsx";
 import { CommandFailure, useCommand } from "./commands.tsx";
+import { plural } from "./words.ts";
 
 const styles = stylex.create({
   // The page's parts, a step further apart than the lines within each.
@@ -175,10 +176,6 @@ const settlerWords: Record<Settler, string> = {
 
 /** So many of so many. */
 const of = (count: number, total: number): string => `${count} of ${total}`;
-
-/** One for one, many for the rest. */
-const plural = (count: number, one: string, other: string): string =>
-  count === 1 ? one : other;
 
 /**
  * What a piece of work still lacks, in words. Known or not, the count is

@@ -7,31 +7,12 @@ import { aiProviderIdSchema, aiProviders } from "@grasp-os/shared/ai-providers";
 import type { ProviderTrouble } from "@grasp-os/shared/ai-providers";
 import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
 
+import { agoWords } from "./words.ts";
+
 /** A provider's name for people, from its id as the core sent it: the id itself for one this admin doesn't know. */
 export const providerName = (provider: string): string => {
   const known = aiProviderIdSchema.safeParse(provider);
   return known.success ? aiProviders[known.data].label : provider;
-};
-
-const minuteMs = 60 * 1000;
-const hourMs = 60 * minuteMs;
-const dayMs = 24 * hourMs;
-
-/** How long before `now` `at` was, in a few words: "5 min ago". */
-export const agoWords = (at: number, now: number): string => {
-  const since = Math.max(0, now - at);
-  if (since < minuteMs) {
-    return "just now";
-  }
-  if (since < hourMs) {
-    return `${String(Math.floor(since / minuteMs))} min ago`;
-  }
-  if (since < dayMs) {
-    const hours = Math.floor(since / hourMs);
-    return `${String(hours)} ${hours === 1 ? "hour" : "hours"} ago`;
-  }
-  const days = Math.floor(since / dayMs);
-  return `${String(days)} ${days === 1 ? "day" : "days"} ago`;
 };
 
 /** When `at` was, in UTC: "14:02" today, "29 Oct, 14:02" before. */

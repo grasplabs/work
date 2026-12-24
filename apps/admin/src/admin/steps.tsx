@@ -82,7 +82,12 @@ import { Kickoff } from "./kickoff.tsx";
 import { NeedsHere, stepNeeds } from "./onboarding-needs.tsx";
 import { OpportunityDeck } from "./opportunity-deck.tsx";
 import { sectionTo } from "./sections.ts";
-import { formatDate, stageWords } from "./words.ts";
+import {
+  counted,
+  formatDate,
+  knowledgeSourceWords,
+  stageWords,
+} from "./words.ts";
 
 const styles = stylex.create({
   // The steps' tabs, then the open step's parts, a step further apart than the lines within each.
@@ -138,10 +143,6 @@ const styles = stylex.create({
     backgroundColor: colors.foreground,
   },
 });
-
-/** `count` and the thing it counts: one for one, many for the rest. */
-const counted = (count: number, one: string, other: string): string =>
-  `${count} ${count === 1 ? one : other}`;
 
 /** The date `day` days after the organization's team was told. */
 const dayDate = (view: OrgView, day: number): string =>
@@ -556,21 +557,6 @@ const KnowledgeDots = ({
   );
 };
 
-/** Each place what Grasp knows comes from, by name. */
-const knowledgeWords: Record<
-  OrgView["knowledge"]["sources"][number]["source"],
-  string
-> = {
-  vision: "First conversation and research",
-  directory: "Staff directory from sign-in",
-  sources: "Connected document sources",
-  documents: "Uploaded documents",
-  leadsKnown: "Team leads from HR platform",
-  leadsHeard: "Team leads interviewed",
-  everyoneHeard: "Team members interviewed",
-  review: "Completed workflow maps",
-};
-
 /** While the company has paused its interviews: core lets nobody open or save one. */
 const pausedLine =
   "Interviews are paused by the organization. Nobody can open or continue an interview until they resume.";
@@ -686,7 +672,7 @@ const Opens = ({
               weight: { label: "Maximum" },
             }}
             data={knowledge.sources.map((each) => ({
-              place: knowledgeWords[each.source],
+              place: knowledgeSourceWords[each.source],
               points: each.points,
               weight: each.weight,
             }))}

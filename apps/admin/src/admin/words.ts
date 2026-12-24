@@ -14,6 +14,7 @@ import {
   mayInvite,
 } from "@grasp-os/shared/admin/onboarding-admin";
 import type {
+  Agreed,
   ContractState,
   KnowledgeSource,
   LinkState,
@@ -252,6 +253,69 @@ export const formatList = (items: string[]): string =>
 export const plural = (count: number, one: string, other: string): string =>
   count === 1 ? one : other;
 
+/** `count` and the noun for it: "1 thing", "2 things". */
+export const counted = (count: number, one: string, other: string): string =>
+  `${count} ${plural(count, one, other)}`;
+
+/** `text` with its first letter a capital, as a sentence starts. */
+export const capitalized = (text: string): string =>
+  `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+
+const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+
+/** How long ago `at` was at `now`: "just now", "5 minutes ago", "yesterday". */
+export const agoWords = (at: number, now: number): string => {
+  const minutes = Math.floor((now - at) / 60_000);
+  if (minutes < 1) {
+    return "just now";
+  }
+  if (minutes < 60) {
+    return relative.format(-minutes, "minute");
+  }
+  const hours = Math.floor(minutes / 60);
+  return hours < 24
+    ? relative.format(-hours, "hour")
+    : relative.format(-Math.floor(hours / 24), "day");
+};
+
+/** How long until `at` from `now`: "in 20 minutes", "in 3 hours", "in 2 days". */
+export const untilWords = (at: number, now: number): string => {
+  const minutes = Math.max(1, Math.round((at - now) / 60_000));
+  if (minutes < 60) {
+    return `in ${counted(minutes, "minute", "minutes")}`;
+  }
+  const hours = Math.round(minutes / 60);
+  return hours < 36
+    ? `in ${counted(hours, "hour", "hours")}`
+    : `in ${Math.round(hours / 24)} days`;
+};
+
+/** Today in the browser's own calendar: YYYY-MM-DD. */
+export const localToday = (): string => {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+};
+
+/** Each agreement by name. */
+export const agreementWords: Record<keyof Agreed, string> = {
+  processing: "Data processing agreement",
+  assessment: "Risk assessment",
+  council: "Works council",
+};
+
+/** What staff read when an organization's core didn't take a request, by why. */
+export const coreRefusalWords = {
+  not_deployed:
+    "This organization’s Grasp isn’t deployed yet or can’t be reached.",
+  shut_out:
+    "Grasp staff access is turned off for this organization. An organization admin can re-enable it in settings.",
+  refused: "This organization’s Grasp rejected the request.",
+  not_answered:
+    "This organization’s Grasp didn’t respond. Try again in a moment.",
+} as const;
+
 /** The steps of an onboarding. */
 export const stageWords: Record<Stage, string> = {
   conversation: "First conversation",
@@ -277,18 +341,6 @@ export const contractWords: Record<ContractState, string> = {
   draft: "Draft",
   sent: "Sent, unsigned",
   signed: "Signed",
-};
-
-/** What each source of what Grasp knows about a company is (`knowledge-words.ts`). */
-export const knowledgeWords: Record<KnowledgeSource, string> = {
-  vision: "First conversation and research",
-  directory: "Team directory from sign-in",
-  sources: "Connected document sources",
-  documents: "Uploaded documents",
-  leadsKnown: "Team leads from HR platform",
-  leadsHeard: "Team leads interviewed",
-  everyoneHeard: "Team members interviewed",
-  review: "Mapped workflows",
 };
 
 /** How many things the first conversation left open, to ask the sponsor. */
@@ -572,7 +624,7 @@ export const reviewProblemWords: Record<ReviewProblem, string> = {
 export const talkedWords = (count: number, total: number): string =>
   `${count} of ${total} talked`;
 
-/** What each source of what Grasp knows about a company is (the prototype's `knowledge-words.ts`). */
+/** What each source of what Grasp knows about a company is. */
 export const knowledgeSourceWords: Record<KnowledgeSource, string> = {
   vision: "First conversation and research",
   directory: "Team directory from sign-in",

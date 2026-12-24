@@ -8,6 +8,8 @@
  */
 import { use, useDeferredValue, useEffect, useState } from "react";
 
+import { agoWords } from "./words.ts";
+
 /** A value a loader has, or will have. */
 export type Deferred<T> = T | PromiseLike<T>;
 
@@ -85,23 +87,6 @@ export const useSettled = <T,>(value: Deferred<T>): T =>
 
 /** How often the words of an `Ago` are worked out again. */
 const agoEveryMs = 30_000;
-
-const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
-
-/** How long ago `at` was at `now`, in words: just now, or minutes, hours or days ago. */
-export const agoWords = (at: number, now: number): string => {
-  const minutes = Math.floor((now - at) / 60_000);
-  if (minutes < 1) {
-    return "just now";
-  }
-  if (minutes < 60) {
-    return relative.format(-minutes, "minute");
-  }
-  const hours = Math.floor(minutes / 60);
-  return hours < 24
-    ? relative.format(-hours, "hour")
-    : relative.format(-Math.floor(hours / 24), "day");
-};
 
 /** How long ago `at` was, kept up to date while it shows. */
 export const Ago = ({ at }: { at: string }) => {

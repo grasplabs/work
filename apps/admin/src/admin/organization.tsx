@@ -90,7 +90,7 @@ import type { Deferred } from "./settled.tsx";
 import { standingOfView, standingTones, standingWords } from "./standing.ts";
 import type { Standing } from "./standing.ts";
 import { organizationOf, unreadWhy, whyUnread } from "./views.ts";
-import { plural } from "./words.ts";
+import { capitalized, plural } from "./words.ts";
 
 const styles = stylex.create({
   // Where the organization stands, over every section: its Badge, then its facts.
@@ -371,10 +371,6 @@ const SectionLoading = () => (
     <Skeleton style={styles.skeletonTable} variant="rectangular" />
   </div>
 );
-
-/** `text` with its first letter a capital, as a sentence starts. */
-const capitalized = (text: string): string =>
-  `${text.slice(0, 1).toUpperCase()}${text.slice(1)}`;
 
 /**
  * When what the page shows was read, and a way to read it again: a line
