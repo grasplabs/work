@@ -2,7 +2,7 @@
 // this puts body, arms and head where they belong. Adapted from Visi 0.2.0 (MIT, see LICENSE-visi.txt).
 import type { ArmPose } from "./arm.ts";
 import {
-  EDGE,
+  edges,
   bodyOf,
   distances,
   paintAura,
@@ -129,14 +129,14 @@ export const createPlayer = (
   const body = bodyOf(form);
   const { tall, span } = body;
   const top = tops[crown] ?? 133;
-  const sy = (408 * 0.36) / (top + 133);
+  const sy = (408 * (soul === "cairn" ? 0.26 : 0.36)) / (top + 133);
   const headH = sy * 266;
   const faceY = -200 + sy * top;
   const widest = crown === "cloud" ? 169 : 184;
   const names = {
     body: `body ${form}${colours.join(",")}`,
     aura: `aura ${colours.join(",")}`,
-    edge: "edge",
+    edge: `edge ${form}`,
     far: `far ${form}`,
     outline: `outline ${crown}`,
   };
@@ -227,7 +227,7 @@ export const createPlayer = (
     [names.far, () => distances(body)] as const,
     [names.body, () => paintBody(body, colours)] as const,
     [names.aura, () => paintAura(colours)] as const,
-    ...(tall ? [[names.edge, paintEdge] as const] : []),
+    ...(body.tall ? [[names.edge, () => paintEdge(body.form)] as const] : []),
   ];
   const bodyReady = (): boolean =>
     needs.every(([name, make]) => {
@@ -363,7 +363,14 @@ export const createPlayer = (
         B[4] + B[2] * up,
         B[5] + B[3] * up,
       ];
-      stamp(at, texture(names.edge, paintEdge), EDGE - 15, 43, 40, 220);
+      stamp(
+        at,
+        texture(names.edge, () => paintEdge(body.form)),
+        edges[body.form] - 15,
+        43,
+        40,
+        220
+      );
     }
     light(
       B,

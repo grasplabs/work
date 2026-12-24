@@ -20,32 +20,27 @@ import { readWaitingFeed } from "./read-waiting.ts";
 
 /**
  * Core's feed of what waits on whoever is signed in on `core`, as someone
- * of `role`; none when core couldn't say any of it (the count then shows
- * nothing rather than claim nothing waits). Who that is, the connection
- * says (`shellStatus`): the same person for the connection's life, though
- * the role it last heard may be older or newer than the frame's.
+ * of `role`. Throws when core couldn't say any of it: the count then keeps
+ * what it showed, or shows nothing, rather than claim nothing waits
+ * (frame-read.ts). Who that is, the connection says (`shellStatus`): the
+ * same person for the connection's life, though the role it last heard may
+ * be older or newer than the frame's.
  */
 const readFeed = async (
   core: CoreConnection,
   role: Role
-): Promise<WaitingFeed | undefined> => {
-  let signedIn: Identity | undefined;
-  try {
-    ({ identity: signedIn } = await shellStatus(core));
-  } catch {
-    // Core couldn't be reached: say nothing.
-    return undefined;
+): Promise<WaitingFeed> => {
+  const { identity: signedIn } = await shellStatus(core);
+  const feed =
+    signedIn === undefined ? undefined : await readWaitingFeed(core, { role });
+  if (
+    feed?.state !== "ready" ||
+    // Nothing read and something unread.
+    (feed.data.items.length === 0 && feed.data.unread.length > 0)
+  ) {
+    throw new Error("What waits couldn't be read.");
   }
-  if (signedIn === undefined) {
-    return undefined;
-  }
-  const feed = await readWaitingFeed(core, { role });
-  if (feed.state !== "ready") {
-    return undefined;
-  }
-  const { items, unread } = feed.data;
-  // Nothing read and something unread: core couldn't say, so say nothing.
-  return items.length === 0 && unread.length > 0 ? undefined : feed.data;
+  return feed.data;
 };
 
 /**
@@ -53,10 +48,10 @@ const readFeed = async (
  * an admin is shown (the permission requests they decide) is read afresh,
  * at once, for someone whose role changed.
  */
-const waitingReads = new Map<Role, FrameRead<WaitingFeed | undefined>>();
+const waitingReads = new Map<Role, FrameRead<WaitingFeed>>();
 
 /** The frame's read of what waits on someone of `role`: Home keeps it with its own read. */
-export const waitingFor = (role: Role): FrameRead<WaitingFeed | undefined> => {
+export const waitingFor = (role: Role): FrameRead<WaitingFeed> => {
   let read = waitingReads.get(role);
   if (read === undefined) {
     read = {

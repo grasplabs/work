@@ -1,18 +1,13 @@
 import type { Request as OwnRequest } from "@grasp-os/shared/teammates";
-import { Badge } from "@grasp-os/ui/components/badge";
-import { focusRing } from "@grasp-os/ui/lib/styles";
-import { colors, radius, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link } from "@tanstack/react-router";
 
 import { SoulHead } from "../souls/soul-head.tsx";
-import { useMinute } from "../use-minute.ts";
-import { useCopied, useRequestStands, useStands } from "./draft-words.ts";
-import type { WaitingDraft } from "./draft-words.ts";
+import { useRequestStands } from "./draft-words.ts";
 import { look } from "./look-styles.ts";
 
-// Work as rows, wherever it isn't open: the teammate's face, what it is
+// Work as rows on the page of a colleague's teammate: its face, what it is
 // about and for whom, and how it stands.
 
 const styles = stylex.create({
@@ -21,9 +16,6 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["3"],
     paddingBlock: space["3"],
-    textDecorationLine: "none",
-    borderRadius: radius.lg,
-    cornerShape: radius.shape,
   },
   item: {
     borderBlockEndWidth: size.hairline,
@@ -32,62 +24,6 @@ const styles = stylex.create({
   },
   words: { gap: "0.125rem" },
 });
-
-/** The drafts that wait on the person, each a press from where it is checked. */
-export const WaitingRows = ({
-  drafts,
-  you,
-}: {
-  drafts: readonly WaitingDraft[];
-  you: string;
-}) => {
-  const { t } = useLingui();
-  const now = useMinute();
-  const copied = useCopied();
-  const stands = useStands();
-  return (
-    <ul
-      // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
-      role="list"
-      {...stylex.props(look.list)}
-    >
-      {drafts.map((draft) => {
-        const { teammateId, draftId, name, subject, contact, state } = draft;
-        const { words, variant } = stands(draft);
-        const who = copied(draft, you, now);
-        return (
-          <li key={draftId} {...stylex.props(styles.item)}>
-            <Link
-              search={{ item: teammateId, draft: draftId }}
-              to="/teammates"
-              {...stylex.props(look.press, look.lights, styles.row, focusRing)}
-            >
-              <SoulHead
-                look={draft}
-                mood={state === "writing" ? "working" : "watching"}
-              />
-              <span {...stylex.props(look.stack, look.grow, styles.words)}>
-                <span {...stylex.props(look.line, look.small, look.medium)}>
-                  {subject}
-                </span>
-                <span {...stylex.props(look.line, look.tiny, look.muted)}>
-                  {contact === null ? name : t`${name}, to ${contact}`}
-                </span>
-              </span>
-              {who === undefined ? (
-                <Badge dot variant={variant}>
-                  {words}
-                </Badge>
-              ) : (
-                <span {...stylex.props(look.tiny, look.muted)}>{who}</span>
-              )}
-            </Link>
-          </li>
-        );
-      })}
-    </ul>
-  );
-};
 
 /** What the person asked of teammates, and how each stands. */
 export const RequestRows = ({

@@ -1,4 +1,5 @@
 import type { Input } from "@grasp-os/shared/teammates";
+import { designOf } from "@grasp-os/souls/design";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Collapsible,
@@ -224,7 +225,7 @@ const Meet = ({
   return (
     <>
       <div {...stylex.props(styles.stage)}>
-        <SoulFigure look={drawn} size="hero" />
+        <SoulFigure design={designOf(drawn)} size="hero" />
         <LookPicker
           look={drawn}
           onLook={(next) => {

@@ -1,6 +1,5 @@
-import { designOf } from "@grasp-os/souls/design";
-import type { Look } from "@grasp-os/souls/design";
-import type { Figure } from "@grasp-os/souls/draw";
+import type { Figure, SoulDesign } from "@grasp-os/souls/draw";
+import type { Place } from "@grasp-os/souls/loop";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef } from "react";
 
@@ -10,8 +9,9 @@ import { useSeed } from "./soul-head.tsx";
 import { usePointed } from "./use-pointed.ts";
 
 // A Soul's whole figure, alive where it is what the page is about: it
-// breathes, looks to the pointer, and waves when it is pointed at. Under
-// reduced motion it stands still, and paused it sleeps.
+// breathes, looks to the pointer, and waves when it is pointed at. In a line
+// it stands still until someone there is pointed at. Under reduced motion it
+// always does, and paused it sleeps.
 
 const styles = stylex.create({
   box: {
@@ -28,6 +28,8 @@ const styles = stylex.create({
 const sizes = stylex.create({
   card: { width: "11rem", height: "11rem" },
   hero: { width: "15rem", height: "15rem" },
+  /** As large as the box it is put in. */
+  fill: { width: "100%", height: "100%" },
 });
 
 /** How far off the pointer still turns its head, in px. */
@@ -35,30 +37,51 @@ const NEAR = 420;
 
 const clamp = (value: number) => Math.max(-1, Math.min(1, value));
 
+/** What one in a line does as others there are pointed at. */
+export interface InLine {
+  /** The one of them that is pointed at. */
+  chosen: boolean;
+  /** Which way another stands that is, from -1 to 1; none where none is. */
+  toward: number | undefined;
+}
+
 export const SoulFigure = ({
-  look,
+  design,
   asleep = false,
   size,
+  inLine,
 }: {
-  look: Look;
+  design: SoulDesign;
   /** Paused: it stands there in grey, its eyes shut. */
   asleep?: boolean;
   size: keyof typeof sizes;
+  inLine?: InLine;
 }) => {
-  const { shape, hue } = look;
+  const { soul, colours } = design;
   const box = useRef<HTMLSpanElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const standing = useRef<Figure>(null);
+  const place = useRef<Place>(null);
   const pointed = usePointed(box);
   const plain = usePlain();
   // Never 0, from which it would do the same thing for ever.
   const seed = 1 + (useSeed() % 11);
+  const stands = inLine !== undefined;
+  const waves = inLine?.chosen ?? pointed;
+  const toward = inLine?.toward;
+  /** As it is now, for the loop to read. */
+  const now = useRef({ pointed, toward });
 
   useEffect(() => {
-    if (pointed && standing.current?.act !== "wave") {
+    now.current = { pointed, toward };
+    place.current?.wake();
+  }, [pointed, toward]);
+  useEffect(() => {
+    if (waves && standing.current?.act !== "wave") {
       standing.current?.wave();
+      place.current?.wake();
     }
-  }, [pointed]);
+  }, [waves]);
 
   useEffect(() => {
     let gone = false;
@@ -70,12 +93,13 @@ export const SoulFigure = ({
       if (gone || drawing === null || at === null || around === null) {
         return;
       }
-      const figure = drawing.mountFigure(at, designOf({ shape, hue }), {
-        seed,
-        asleep,
-      });
+      const figure = drawing.mountFigure(
+        at,
+        { soul, colours },
+        { seed, asleep }
+      );
       standing.current = figure;
-      const leave = drawing.onStage(at, (seconds, pointer) => {
+      const toPointer = (pointer: { x: number; y: number }) => {
         const { left, top, width, height } = around.getBoundingClientRect();
         const x = pointer.x - (left + width / 2);
         const y = pointer.y - (top + height * 0.3);
@@ -85,12 +109,31 @@ export const SoulFigure = ({
           clamp(y / 260),
           far < NEAR ? 1 - (far / NEAR) * 0.5 : 0
         );
-        figure.step(seconds);
-      });
+      };
+      const staged = drawing.onStage(
+        at,
+        (seconds, pointer) => {
+          const { pointed: over, toward: side } = now.current;
+          if (!stands || over) {
+            toPointer(pointer);
+          } else {
+            figure.look(side ?? 0, 0, side === undefined ? 0 : 1);
+          }
+          figure.step(seconds);
+        },
+        stands
+          ? () =>
+              !now.current.pointed &&
+              now.current.toward === undefined &&
+              figure.settled
+          : undefined
+      );
+      place.current = staged;
       stop = () => {
-        leave();
+        staged.leave();
         figure.stop();
         standing.current = null;
+        place.current = null;
       };
     };
     // Back from the plain head, its canvas is a new one.
@@ -101,7 +144,7 @@ export const SoulFigure = ({
       gone = true;
       stop?.();
     };
-  }, [shape, hue, seed, asleep, plain]);
+  }, [soul, colours, seed, asleep, stands, plain]);
 
   return (
     <span
@@ -112,7 +155,7 @@ export const SoulFigure = ({
     >
       {plain ? (
         <span {...stylex.props(styles.plain)}>
-          <PlainHead asleep={asleep} look={look} />
+          <PlainHead asleep={asleep} colours={colours} />
         </span>
       ) : (
         <canvas ref={canvas} {...stylex.props(styles.canvas)} />

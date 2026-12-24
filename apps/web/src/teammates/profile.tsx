@@ -2,6 +2,7 @@ import type {
   Profile as OpenTeammate,
   Request as OwnRequest,
 } from "@grasp-os/shared/teammates";
+import { designOf } from "@grasp-os/souls/design";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { MessageScrollerProvider } from "@grasp-os/ui/components/message-scroller";
 import { Text } from "@grasp-os/ui/components/text";
@@ -112,7 +113,7 @@ export const Profile = ({
               >
                 <SoulFigure
                   asleep={state === "paused"}
-                  look={teammate}
+                  design={designOf(teammate)}
                   size="card"
                 />
                 <div {...stylex.props(look.stack, styles.words)}>

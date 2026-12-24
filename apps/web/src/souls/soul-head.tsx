@@ -87,6 +87,11 @@ const sizes = stylex.create({
   sm: { width: "1.75rem", height: "1.75rem" },
   pick: { width: "2rem", height: "2rem" },
   md: { width: "2.5rem", height: "2.5rem" },
+  /** Beside a name and two lines of words; smaller on a phone. */
+  row: {
+    width: { default: "3.25rem", [media.maxSm]: "2.5rem" },
+    height: { default: "3.25rem", [media.maxSm]: "2.5rem" },
+  },
   lg: { width: "3.5rem", height: "3.5rem" },
 });
 
@@ -112,13 +117,13 @@ const useSide = (box: RefObject<HTMLElement | null>): number => {
   return side;
 };
 
-/** Each head acts at its own moment. */
+/** Each head acts at its own moment. Never 0, from which it would do the same thing for ever. */
 export const useSeed = (): number => {
   let seed = 7;
   for (const letter of useId()) {
     seed = (seed * 31 + (letter.codePointAt(0) ?? 0)) % 9973;
   }
-  return seed;
+  return seed + 1;
 };
 
 /** The head in motion, over its still: it starts as the still is, and ends as it. */
@@ -179,7 +184,7 @@ const MovingHead = ({
       moving.current = head;
       let ready = false;
       let shown = false;
-      const leave = drawing.onStage(at, (seconds) => {
+      const { leave } = drawing.onStage(at, (seconds) => {
         if (ready) {
           head.step(shown ? seconds : 0);
         } else {
@@ -332,7 +337,7 @@ export const SoulHead = ({
   const { shape, hue } = look;
   let head = null;
   if (plain) {
-    head = <PlainHead asleep={asleep} look={look} />;
+    head = <PlainHead asleep={asleep} colours={designOf(look).colours} />;
   } else if (side > 0) {
     head = asleep ? (
       <Sleeping look={look} pointed={pointed} side={side} stays={!tried} />

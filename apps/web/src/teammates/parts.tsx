@@ -134,7 +134,8 @@ export const Heroes = ({ owner }: { owner?: string | undefined }) => (
     {...stylex.props(look.list, styles.heroes)}
   >
     {useJobs().map(({ starter, name, about, look: drawn }) => {
-      const [, light, middle, deep] = designOf(drawn).colours;
+      const design = designOf(drawn);
+      const [, light, middle, deep] = design.colours;
       return (
         <li key={starter}>
           <Link
@@ -152,7 +153,7 @@ export const Heroes = ({ owner }: { owner?: string | undefined }) => (
               focusRing
             )}
           >
-            <SoulFigure look={drawn} size="card" />
+            <SoulFigure design={design} size="card" />
             <span {...stylex.props(look.stack, styles.heroWords)}>
               <span {...stylex.props(look.medium)}>{name}</span>
               <span {...stylex.props(look.small)}>{about}</span>

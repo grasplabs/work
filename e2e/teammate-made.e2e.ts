@@ -24,11 +24,10 @@ test("an owner makes a teammate, gives it a message and checks, copies and finis
   const reply = "Which subscription do you want to move?";
   const own = "Which plan do you want to move?";
 
-  // Nothing yet: what a teammate is, and the three to choose from.
+  // Nobody yet but Stephen, and one still to be made beside him.
   await page.goto("/teammates");
-  await expect(
-    main.getByText("A Soul writes replies for you. You check and send them.")
-  ).toBeVisible();
+  const line = main.getByRole("list", { name: "My Souls" });
+  await line.getByRole("link", { name: "New Soul", exact: true }).click();
   await main.getByRole("link", { name: "Ada" }).click();
   await expect(
     main.getByRole("heading", { name: "Hi, I’m Ada." })
@@ -66,7 +65,13 @@ test("an owner makes a teammate, gives it a message and checks, copies and finis
   ).toBeAttached();
   // The link to it, for when its customer is gone.
   await page.goto("/teammates");
-  const row = main.getByRole("link", { name: /Subscription transfer/u });
+  await expect(
+    line.getByRole("link", { name: "Ada, 1 ready for you" })
+  ).toBeVisible();
+  const row = main.getByRole("link", {
+    name: "Subscription transfer",
+    exact: true,
+  });
   await expect(row).toBeVisible();
   const theirs = await row.evaluate((link: HTMLAnchorElement) => link.href);
   await page.goto("/inbox");
@@ -124,7 +129,14 @@ test("an owner makes a teammate, gives it a message and checks, copies and finis
   await press("Dismiss");
   await expect(main.getByText("Dismissed", { exact: true })).toBeVisible();
   await page.goto("/teammates");
-  await expect(main.getByText("Nothing to check right now.")).toBeVisible();
+  await expect(
+    line.getByRole("link", { name: "Ada, Answer Writer" })
+  ).toBeVisible();
+  // Where the window is too low for the whole page, it scrolls.
+  await page.setViewportSize({ width: 390, height: 400 });
+  const hers = main.getByRole("heading", { name: "Ada", exact: true });
+  await hers.scrollIntoViewIfNeeded();
+  await expect(hers).toBeInViewport({ ratio: 1 });
 
   // The customer's data goes: a link to their reply says so, and shows no one else's.
   await page.setViewportSize({ width: 1280, height: 720 });

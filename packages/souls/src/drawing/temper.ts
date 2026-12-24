@@ -1,5 +1,5 @@
 import type { ActName } from "./acts.ts";
-import type { SoulName } from "./build.ts";
+import type { HeadName, SoulName } from "./build.ts";
 
 // How each Soul carries itself: as a head, which acts are its own, which it
 // shares, how fast it lives and how long it rests; as a figure, how its arms
@@ -58,10 +58,10 @@ const lively = figure({
   shy: 0.1,
 });
 
-export const tempers: Record<
-  SoulName,
-  { head: HeadTemper; figure: FigureTemper }
-> = {
+export const tempers: Record<SoulName, { figure: FigureTemper }> &
+  Record<HeadName, { head: HeadTemper }> = {
+  cairn: { figure: even },
+  sol: { figure: even },
   veil: {
     head: head(["inspect"], ["ponder", "inspect", "rock", "aha"], 1.06, 0.6),
     figure: figure(

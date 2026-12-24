@@ -2,7 +2,7 @@
 // them. Each Soul has acts of its own.
 import { acts, blink } from "./acts.ts";
 import type { ActName, HeadPose, Ways } from "./acts.ts";
-import type { SoulName } from "./build.ts";
+import type { HeadName } from "./build.ts";
 import { createFeeling } from "./feeling.ts";
 import type { Numbers } from "./head.ts";
 import type { Box, Matrix } from "./numbers.ts";
@@ -15,7 +15,7 @@ import { tempers } from "./temper.ts";
 const { ceil, cos, floor, max, min, round, sin } = Math;
 const TAU = Math.PI * 2;
 // Narrow at this size, a head gets eyes as much smaller and closer: never much over half its width.
-const EYES: Record<SoulName, number> = {
+const EYES: Record<HeadName, number> = {
   reed: 0.6,
   bud: 0.72,
   kite: 0.72,
@@ -25,9 +25,9 @@ const EYES: Record<SoulName, number> = {
   drift: 0.92,
   veil: 0.93,
 };
-const SMALL: Partial<Record<SoulName, number>> = { puff: 1.55, flare: 1.2 };
+const SMALL: Partial<Record<HeadName, number>> = { puff: 1.55, flare: 1.2 };
 // So that all read equally big.
-const SIZE: Partial<Record<SoulName, number>> = {
+const SIZE: Partial<Record<HeadName, number>> = {
   flare: 0.82,
   reed: 0.9,
   drift: 1.12,
@@ -102,7 +102,7 @@ export interface Head {
 
 /** Its turn on the sheet (sheet.ts): drawn at twice the size it is shown at, facing up, and turned from there. */
 const turnOf = (
-  soul: SoulName,
+  soul: HeadName,
   player: Player,
   poseNow: () => HeadPose,
   out: HeadPaper
@@ -231,7 +231,7 @@ const turnOf = (
 
 /** `lids`: how far open its eyes are, 0 to 1. It faces front and holds still until `live(true)`. */
 export const mountHead = (
-  design: SoulDesign,
+  design: SoulDesign & { soul: HeadName },
   { seed = 5, lids = 1 }: { seed?: number; lids?: number } = {}
 ): Head => {
   const { soul } = design;

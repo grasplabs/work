@@ -2,13 +2,14 @@ import { useEffect, useState } from "react";
 import type { RefObject } from "react";
 
 /**
- * Whether the person points at a Soul, or at the whole link, button or choice
- * it stands in, or has moved there by keyboard.
+ * Whether the person points at a Soul, or at the whole link, button, choice
+ * or row (`data-soul-row`) it stands in, or has moved there by keyboard.
  */
 export const usePointed = (box: RefObject<HTMLElement | null>): boolean => {
   const [pointed, setPointed] = useState(false);
   useEffect(() => {
-    const host = box.current?.closest("a, button, label") ?? box.current;
+    const host =
+      box.current?.closest("a, button, label, [data-soul-row]") ?? box.current;
     const heard = new AbortController();
     const { signal } = heard;
     const on = () => {

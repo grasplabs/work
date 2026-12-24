@@ -9,29 +9,35 @@ const SAMPLES = 512;
 /** The Souls there are, by the name of their figure. */
 export type SoulName =
   | "bud"
+  | "cairn"
   | "drift"
   | "flare"
   | "kite"
   | "peach"
   | "puff"
   | "reed"
+  | "sol"
   | "veil";
+/** Those also shown by their head alone. */
+export type HeadName = Exclude<SoulName, "cairn" | "sol">;
 
 /** What stands on a head, or what it is where nothing does. */
 export type Crown =
+  | "block"
   | "capsule"
   | "cloud"
   | "curl"
   | "facet"
   | "flame"
   | "pebble"
+  | "small"
   | "sprig"
   | "wing";
 
 /** The bodies that stand low and have arms. */
 export type LowForm = "bell" | "orb" | "prism" | "puff" | "tail" | "taper";
 /** Those that stand tall and have none. */
-export type TallForm = "column" | "longneck";
+export type TallForm = "column" | "longneck" | "mountain" | "square";
 export type Form = LowForm | TallForm;
 
 type Model = "big" | "block" | "capsule" | "drop" | "pebble" | "small";
@@ -41,6 +47,8 @@ export const souls: Record<
   SoulName,
   readonly [crown: Crown, form: Form, model: Model, eyed: Model]
 > = {
+  cairn: ["small", "mountain", "small", "small"],
+  sol: ["block", "square", "block", "block"],
   reed: ["capsule", "column", "capsule", "capsule"],
   drift: ["pebble", "longneck", "pebble", "pebble"],
   peach: ["curl", "orb", "big", "big"],
@@ -149,19 +157,27 @@ const curve = (points: readonly Pair[]): ((down: number) => number) => {
 };
 
 const SPAN = 0.7;
-/** `neck`: how wide it is where the head stands, if not as wide as its first point. */
-const body = (points: readonly Pair[], neck = points[0]?.[1] ?? 0) => {
+/**
+ * `neck`: how wide it is where the head stands, if not as wide as its first
+ * point. `shoulders`: how much of its width beyond that it has.
+ */
+const body = (
+  points: readonly Pair[],
+  neck = points[0]?.[1] ?? 0,
+  shoulders = 1
+) => {
   const at = curve(points);
   const widths = Array.from({ length: SAMPLES }, (_, i) =>
     at(SPAN * (1 - i / (SAMPLES - 1)))
   );
   const drawn = nth(widths, SAMPLES - 1);
   const most = max(...widths);
-  const own = widths.map(
-    (width) =>
+  const own = widths.map((width) => {
+    const moved =
       width +
-      (neck - drawn) * (1 - min(1, max(0, (width - drawn) / (most - drawn))))
-  );
+      (neck - drawn) * (1 - min(1, max(0, (width - drawn) / (most - drawn))));
+    return neck + (moved - neck) * shoulders;
+  });
   return { widths: own, widest: max(...own) };
 };
 export type BodyShape = ReturnType<typeof body>;
@@ -176,6 +192,30 @@ export const bodies: Record<TallForm | "slight" | "taper", BodyShape> = {
       [0.7, 0.18],
     ],
     0.045
+  ),
+  mountain: body(
+    [
+      [0, 0.058],
+      [0.025, 0.066],
+      [0.07, 0.24],
+      [0.14, 0.335],
+      [0.3, 0.385],
+      [0.7, 0.4],
+    ],
+    0.058,
+    0.9
+  ),
+  square: body(
+    [
+      [0, 0.05],
+      [0.03, 0.05],
+      [0.05, 0.085],
+      [0.085, 0.29],
+      [0.125, 0.338],
+      [0.3, 0.35],
+      [0.7, 0.35],
+    ],
+    0.047
   ),
   longneck: body([
     [0, 0.03],
@@ -200,10 +240,15 @@ export const bodies: Record<TallForm | "slight" | "taper", BodyShape> = {
     [0.7, 0.2],
   ]),
 };
-const frameOf = (form: Form): keyof typeof bodies =>
-  form === "column" || form === "longneck" || form === "taper"
-    ? form
-    : "slight";
+type Frame = keyof typeof bodies;
+const isFrame = (form: string): form is Frame => form in bodies;
+const frameOf = (form: Form): Frame => (isFrame(form) ? form : "slight");
+/** How deep a head sinks into the body it was made with. */
+const sinks: Partial<Record<Frame, Partial<Record<Model, number>>>> = {
+  mountain: { small: 0.045 },
+  slight: { big: 0.035 },
+  square: { block: 0.01 },
+};
 
 const widthAt = (
   { half, widths }: Pick<HeadShape, "half" | "widths">,
@@ -234,11 +279,9 @@ export const buildOf = (soul: SoulName, spacing: number) => {
   const fit = min(own.wide / from.wide, own.half / from.half);
   const round =
     (asin(min(1, own.eyes.x / widthAt(own, own.eyes.y))) * 180) / PI;
-  // How deep a head sinks into the body it was made with.
-  const sinks = model === "big" && frame === "slight" ? 0.035 : 0.03;
   return {
     ...own,
-    top: min(-own.half + sinks, own.pivot),
+    top: min(-own.half + (sinks[frame]?.[model] ?? 0.03), own.pivot),
     widest: bodies[frame].widest,
     /** How far it turns its head, in degrees: no eye goes out of sight. */
     turn: min(38, 63 - round),
