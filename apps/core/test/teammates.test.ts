@@ -120,6 +120,13 @@ const shown = ({ body: text, reasons, actions }: Card) => ({
   copies: actions.includes("copyDraft"),
 });
 
+/** Stores the organization's time zone: one no admin could save, too. */
+const storeZone = async (timeZone: string | null) => {
+  await env.DB.prepare("update organizations set time_zone=?1")
+    .bind(timeZone)
+    .run();
+};
+
 /** What the company knows of a customer, from a document everyone may read. */
 const knownCustomer = async (
   name: string,
@@ -2073,42 +2080,69 @@ describe("Desk review", () => {
     const provider = await fakeProvider(
       answerFor("One."),
       answerFor("Two."),
-      answerFor("Three.")
+      answerFor("Three."),
+      answerFor("Four.")
     );
     const asked = {
       to: address,
       subject: "Invoice",
       task: "When do I have to pay this one?",
     };
-    const days = [dayInWords(new Date(), "UTC")];
-    const { task: message, ...mail } = asked;
-    await api.rehearse({ setup, sample: { ...mail, message } });
-    const { teammateId, generation } = await api.create({
-      ...setup,
-      key: crypto.randomUUID(),
-    });
-    const key = { teammateId, generation };
-    for (const task of [message, `${message} ${"Thanks. ".repeat(400)}`]) {
-      // oxlint-disable-next-line no-await-in-loop -- the provider answers in order
-      const { draftId } = await api.assign({
-        ...key,
-        ...work,
-        ...asked,
-        task,
+    // A time zone on a different calendar day than UTC, so a UTC day fails.
+    const now = new Date();
+    const zone =
+      dayInWords(now, "Pacific/Kiritimati") === dayInWords(now, "UTC")
+        ? "Pacific/Niue"
+        : "Pacific/Kiritimati";
+    const previousZone = await env.DB.prepare(
+      "select time_zone from organizations"
+    ).first<string | null>("time_zone");
+    const days: string[] = [];
+    const utcDays: string[] = [];
+    let fallback: Awaited<ReturnType<typeof api.rehearse>>;
+    try {
+      await storeZone(zone);
+      days.push(dayInWords(new Date(), zone));
+      const { task: message, ...mail } = asked;
+      await api.rehearse({ setup, sample: { ...mail, message } });
+      const { teammateId, generation } = await api.create({
+        ...setup,
         key: crypto.randomUUID(),
       });
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      await reviewed(api, { ...key, draftId: draftId ?? "" });
-    }
-    days.push(dayInWords(new Date(), "UTC"));
-    // Other tests' requests would find them.
-    for (const source of sources) {
-      // oxlint-disable-next-line no-await-in-loop -- two
-      await eraseSource(env, {
-        source,
-        readers: { kind: "everyone" },
-        reason: "deleted",
+      const key = { teammateId, generation };
+      for (const task of [message, `${message} ${"Thanks. ".repeat(400)}`]) {
+        // oxlint-disable-next-line no-await-in-loop -- the provider answers in order
+        const { draftId } = await api.assign({
+          ...key,
+          ...work,
+          ...asked,
+          task,
+          key: crypto.randomUUID(),
+        });
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await reviewed(api, { ...key, draftId: draftId ?? "" });
+      }
+      days.push(dayInWords(new Date(), zone));
+      // A stored zone the runtime no longer knows gives UTC, not a failed draft.
+      await storeZone("Mars/Olympus");
+      utcDays.push(dayInWords(new Date(), "UTC"));
+      fallback = await api.rehearse({
+        ...key,
+        bookVersion: 1,
+        sample: { ...mail, message },
       });
+      utcDays.push(dayInWords(new Date(), "UTC"));
+    } finally {
+      await storeZone(previousZone);
+      // Other tests' requests would find them.
+      for (const source of sources) {
+        // oxlint-disable-next-line no-await-in-loop -- two
+        await eraseSource(env, {
+          source,
+          readers: { kind: "everyone" },
+          reason: "deleted",
+        });
+      }
     }
     const inputs = provider.requests.map(({ body }) => {
       const { messages } = z
@@ -2130,7 +2164,7 @@ describe("Desk review", () => {
     });
 
     expect(
-      inputs.map(({ context, data }) => ({
+      inputs.slice(0, 3).map(({ context, data }) => ({
         to: data.to,
         today: days.includes(context.today),
         known: theirs.every(([, fact]) =>
@@ -2144,6 +2178,10 @@ describe("Desk review", () => {
         known: true,
       }))
     );
+    expect({
+      outcome: fallback.outcome,
+      today: utcDays.includes(inputs[3]?.context.today ?? ""),
+    }).toStrictEqual({ outcome: "written", today: true });
   });
 
   it("sends the model nothing once evidence is erased while the calendar is looked up", async () => {
@@ -3704,6 +3742,35 @@ describe("Desk recovery", () => {
     } finally {
       paused.release();
     }
+    // Rehearsing a saved Soul refuses a forgotten address too, before writing
+    // and if forgotten while the model answers; an unsaved one has no such list.
+    const forgotten = "forgotten@example.com";
+    const sample = {
+      to: forgotten,
+      subject: work.subject,
+      message: work.task,
+    };
+    const provider = await answeringProvider(async () => {
+      await api.eraseContact({ ...key, address: forgotten });
+      return answerFor("Should not be shown.");
+    });
+    const midFlight = await api.rehearse({ ...key, bookVersion: 1, sample });
+    const refused = await outcome(
+      api.rehearse({ ...key, bookVersion: 1, sample })
+    );
+    await fakeProvider(answerFor("Allowed before saving."));
+    const unsaved = await api.rehearse({ setup, sample });
+    expect({
+      midFlight: midFlight.outcome,
+      refused,
+      requests: provider.requests.length,
+      unsaved: unsaved.outcome,
+    }).toStrictEqual({
+      midFlight: "unavailable",
+      refused: "teammate.excluded",
+      requests: 1,
+      unsaved: "written",
+    });
   });
 
   it("scrubs every page of book authors and keeps a customer answer when its backup leaves", async () => {

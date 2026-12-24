@@ -27,7 +27,7 @@ import type {
 import { nextScheduledRun } from "@grasp-os/shared/workflows";
 import { z } from "zod";
 
-import { dayInWords, organizationTimeZone } from "./company-day.ts";
+import { companyDayZone, dayInWords } from "./company-day.ts";
 import {
   checkCompanyEvidence,
   readCompanyEvidence,
@@ -437,7 +437,7 @@ const questionOf = ({ to, subject, instruction, task }: Writing) => {
 export const writeDraft = async (env: Env, work: Writing) => {
   const { reader, setup, to, task, subject, files, check, audience } = work;
   await check();
-  const zone = await organizationTimeZone(env.DB);
+  const zone = await companyDayZone(env.DB);
   const [found, { availability, offered, actor, stillCovered }] =
     await allInOrder([
       readCompanyEvidence(env, reader, questionOf(work)),
