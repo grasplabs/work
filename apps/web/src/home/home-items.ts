@@ -1,3 +1,7 @@
+import {
+  replyPressing,
+  replyWaitedDays,
+} from "@grasp-os/shared/home-preferences";
 import { dismissibleWaitingKinds } from "@grasp-os/shared/waiting";
 import type {
   HomeItemSource,
@@ -6,6 +10,7 @@ import type {
   WaitingItem,
 } from "@grasp-os/shared/waiting";
 
+import { dayOnClock } from "../day-on-clock.ts";
 import type { Directory } from "../directory.ts";
 import type { WaitingRead } from "../inbox/read-waiting.ts";
 import type { Target } from "../inbox/target-link.tsx";
@@ -68,6 +73,8 @@ export interface HomeItem {
   at: string;
   /** Something stops until it is settled. */
   urgent: boolean;
+  /** For how many days a mail waits for the person's answer, once that is too long (`waitedDays`). */
+  waited: number | undefined;
   /** The connection it is about; none for Grasp's own. */
   source: HomeItemSource | undefined;
   /** Where it can be opened. */
@@ -98,15 +105,27 @@ const orderBucket = ({ urgent, subject }: HomeItem): number => {
   return subject.entry.kind === "meeting" ? 1 : 2;
 };
 
-/** How pressing a mail is, 1 the most; 0 for anything else. */
-const pressing = ({ subject }: HomeItem): number =>
+/** For how many days a mail waits for the person's answer on the device's clock, once that is too long. */
+const waitedDays = (subject: WaitingItem, readAt: string): number | undefined =>
   subject.kind === "brief" && subject.entry.kind === "reply"
-    ? subject.entry.priority
+    ? replyWaitedDays(
+        subject.entry,
+        dayOnClock(subject.entry.latestAt),
+        dayOnClock(readAt)
+      )
+    : undefined;
+
+/** How pressing a mail is, 1 the most, and at least 2 once it has waited too long; 0 for anything else. */
+const pressing = ({ subject, waited }: HomeItem): number =>
+  subject.kind === "brief" && subject.entry.kind === "reply"
+    ? replyPressing(subject.entry.priority, waited)
     : 0;
 
 /**
  * Urgent first, then soonest meetings, then mail with the most pressing
- * first, then newest, then by title: Home's own order.
+ * first, and of those as pressing the one that has waited too long, the
+ * longest first, or it would sink under each new one; then newest, then by
+ * title: Home's own order.
  */
 export const homeOrder = (a: HomeItem, b: HomeItem): number => {
   const bucket = orderBucket(a) - orderBucket(b);
@@ -118,6 +137,7 @@ export const homeOrder = (a: HomeItem, b: HomeItem): number => {
   }
   return (
     pressing(a) - pressing(b) ||
+    (b.waited ?? 0) - (a.waited ?? 0) ||
     b.at.localeCompare(a.at) ||
     a.title.localeCompare(b.title)
   );
@@ -165,6 +185,7 @@ const homeItemOf = (
     (subject.kind === "brief" &&
       subject.entry.kind === "reply" &&
       subject.entry.priority === 1),
+  waited: waitedDays(subject, feed.readAt),
   source: subject.source,
   dismissible: dismissibleWaitingKinds.has(subject.kind),
   state: feed.itemStates[subject.id],
