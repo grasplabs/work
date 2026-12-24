@@ -40,7 +40,10 @@ export type Writer =
   /** Someone Grasp doesn't know on this platform. */
   | { kind: "unknown" };
 
-/** Whose accounts name the client's own people by Entra object id: their sign-in, and their directory. */
+/**
+ * Whose accounts name the client's own people by Entra object id: their
+ * sign-in, and their directory.
+ */
 const theirProviders = [providerIds.entra, directoryProviderId];
 
 /** Whether an account is from its person's own sign-in, not the directory. */

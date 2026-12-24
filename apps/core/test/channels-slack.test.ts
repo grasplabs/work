@@ -48,6 +48,32 @@ watched();
 
 const refused = { status: 401, text: "Unauthorized", handed: [] };
 
+/** The door's env, in which `reading` reads what the state keeps under `key`. */
+const envReading = (
+  key: string,
+  reading: (get: () => Promise<string | null>) => Promise<string | null>
+): Env => ({
+  ...env,
+  CHAT_STATE: new Proxy(env.CHAT_STATE, {
+    get: (namespace, member): unknown =>
+      member === "getByName"
+        ? (name: string) => {
+            const stub = namespace.getByName(name);
+            return name === `key:${key}`
+              ? {
+                  get: async () => await reading(async () => await stub.get()),
+                  setIfNotExists: async (json: string, ttlMs?: number) =>
+                    await stub.setIfNotExists(json, ttlMs),
+                  delete: async () => {
+                    await stub.delete();
+                  },
+                }
+              : stub;
+          }
+        : Reflect.get(namespace, member),
+  }),
+});
+
 describe("a request Slack didn't sign for the client's app", () => {
   it("is refused unsigned, signed with another secret, or changed after signing", async () => {
     const { slackUser } = await linkedPerson(idp);
@@ -335,30 +361,12 @@ describe("who gets in from Slack", () => {
     // before it takes it away, until the others have been handed on.
     const read = Promise.withResolvers<null>();
     const others = Promise.withResolvers<null>();
-    const held: Env = {
-      ...env,
-      CHAT_STATE: new Proxy(env.CHAT_STATE, {
-        get: (namespace, member): unknown =>
-          member === "getByName"
-            ? (name: string) => {
-                const stub = namespace.getByName(name);
-                return name === `key:door:slack:kept:${slackUser}`
-                  ? {
-                      get: async () => {
-                        const kept = await stub.get();
-                        read.resolve(null);
-                        await others.promise;
-                        return kept;
-                      },
-                      delete: async () => {
-                        await stub.delete();
-                      },
-                    }
-                  : stub;
-              }
-            : Reflect.get(namespace, member),
-      }),
-    };
+    const held = envReading(`door:slack:kept:${slackUser}`, async (get) => {
+      const kept = await get();
+      read.resolve(null);
+      await others.promise;
+      return kept;
+    });
     const question = (nth: number) => {
       const message = messageFrom(slackUser, { channel });
       message.event.text = `Question ${nth}`;
@@ -404,8 +412,15 @@ describe("who gets in from Slack", () => {
     const first = post(message, { doorEnv });
     await checking.promise;
     await expect(post(message)).rejects.toThrow("still being checked");
-    resent.resolve(null);
-    await expect(first).rejects.toThrow("Failed query");
+    // Another reads the mark only once the check has failed.
+    const late = post(message, {
+      doorEnv: envReading(`door:slack:${message.event_id}`, async (get) => {
+        resent.resolve(null);
+        await expect(first).rejects.toThrow("Failed query");
+        return await get();
+      }),
+    });
+    await expect(late).rejects.toThrow("still being checked");
     const again = await post(message);
     expect(again.handed.map((each) => each.userId)).toStrictEqual([userId]);
   });

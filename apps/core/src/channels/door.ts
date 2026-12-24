@@ -16,7 +16,8 @@
  *   taken once: the door keeps each message's id for a day, before
  *   anything else, so a resend sends no second line and costs no second
  *   token. Only one whose checks failed is forgotten, for its resend to be
- *   taken; a resend during them is refused, to be sent again. The Chat SDK dedupes again for its handlers.
+ *   taken; a resend during them is refused, to be sent again. The Chat
+ *   SDK dedupes again for its handlers.
  * - A flood from one person. Messages are limited per sender, by the id
  *   the platform verified, before anything is looked up; past the limit
  *   they are dropped, with one line a minute to say so.
@@ -195,7 +196,9 @@ const takenOnce = async <T>(
   take: () => Promise<T>
 ): Promise<T | undefined> => {
   if (!(await state.setIfNotExists(key, "checking", checkingTtlMs))) {
-    if ((await state.get(key)) === "checking") {
+    const mark = await state.get(key);
+    // None: the check it came during has just failed.
+    if (mark === null || mark === "checking") {
       throw new Error("This message is still being checked");
     }
     return undefined;
@@ -217,14 +220,6 @@ const takenOnce = async <T>(
  */
 const messages = new TokenBuckets(messageRate);
 const told = new TokenBuckets(toldRate);
-
-/**
- * The clock the door's limits count by: the real one. A test that sends
- * one person's many messages in a row moves this one on
- * (test/permission-probing.ts), not the whole clock, which also dates the
- * grant core signs for each model call, which connect checks by its own.
- */
-export const doorClock = { now: (): number => Date.now() };
 
 /** The lines the door sends: each instead of reading what was sent. */
 type DoorLine =
@@ -675,11 +670,9 @@ const letIn = async (
   // Teams always says who wrote by their object id; without one, nobody
   // can be known.
   const sender = activity.from.aadObjectId ?? `id:${activity.from.id}`;
-  if (!messages.take(`teams:${sender}`, doorClock.now())) {
+  if (!messages.take(`teams:${sender}`)) {
     log.info("channel.limited", { platform: "teams" });
-    return told.take(`teams:${sender}`, doorClock.now())
-      ? { line: "tooFast" }
-      : {};
+    return told.take(`teams:${sender}`) ? { line: "tooFast" } : {};
   }
   if (activity.from.aadObjectId === undefined) {
     return { line: "otherCompany" };
@@ -864,7 +857,7 @@ const slackPressResponse = async (
     true,
     seenTtlMs
   );
-  if (!first || !messages.take(`slack:${user.id}`, doorClock.now())) {
+  if (!first || !messages.take(`slack:${user.id}`)) {
     return acknowledged;
   }
   const writer = await writerOf(env, "slack", user.id);
@@ -880,7 +873,6 @@ const slackPressResponse = async (
     adapters: { slack: slackAdapter(env) },
     state,
     logger: "silent",
-    concurrency: "concurrent",
   });
   // Slack names no language a person reads: in English, as its lines are.
   onPresses(env, chat, {
@@ -965,11 +957,9 @@ const slackGate = async (
   state: StateAdapter,
   event: SlackEvent & { user: string }
 ): Promise<{ line?: DoorLine; link?: true; userId?: string }> => {
-  if (!messages.take(`slack:${event.user}`, doorClock.now())) {
+  if (!messages.take(`slack:${event.user}`)) {
     log.info("channel.limited", { platform: "slack" });
-    return told.take(`slack:${event.user}`, doorClock.now())
-      ? { line: "tooFast" }
-      : {};
+    return told.take(`slack:${event.user}`) ? { line: "tooFast" } : {};
   }
   // A direct message only as Slack names one, both ways it does: its
   // event's type and its conversation's id. A group DM (`mpim`) or a
