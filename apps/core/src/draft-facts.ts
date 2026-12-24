@@ -341,6 +341,8 @@ export interface Given {
   mail: readonly string[];
   /** Evidence somebody outside the company may have written. */
   outside: readonly string[];
+  /** What the reply is written around, such as the day and its reader: it may name that, which proves nothing it says was done. */
+  around?: readonly string[];
 }
 
 /** What the facts of these kinds come to, each value once. */
@@ -366,12 +368,13 @@ const theirsAlone = new Set<Fact["kind"]>(["link", "account", "percent"]);
 /** What in `draft` its writer wasn't given by the company, each once, as it stands there. */
 export const unfoundedIn = (
   draft: string,
-  { ours, mail, outside }: Given
+  { ours, mail, outside, around = [] }: Given
 ): Note[] => {
   const facts = factsOf(draft);
   const own = knownIn(ours);
   const theirs = knownIn(mail);
   const others = knownIn(outside);
+  const nameable = knownIn(around);
   const known = facts.filter(({ key }) => own.has(key));
   const parts = {
     prices: valuesOf(["money"], known),
@@ -386,6 +389,7 @@ export const unfoundedIn = (
   const whyNot = ({ kind, key, value }: Fact): Note["why"] | null => {
     if (
       own.has(key) ||
+      nameable.has(key) ||
       (kind === "money" && value !== undefined && addsUp(value, parts))
     ) {
       return null;

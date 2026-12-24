@@ -267,6 +267,33 @@ describe("what in a draft stands in nothing its writer was given", () => {
     }
   );
 
+  it("lets a reply name its day, its reader and an offered time, none of which proves that something was done", () => {
+    const given = {
+      ours: [],
+      mail: [],
+      outside: [],
+      around: [
+        "Thursday, 24 December 2026",
+        "customer@example.com",
+        "Tuesday, 5 January 2027 at 14:00",
+      ],
+    };
+    const said = (draft: string) => unfoundedIn(draft, given);
+
+    expect(
+      said(
+        "It is 24 December 2026. This goes to customer@example.com. Does 5 January at 14:00 suit you?"
+      )
+    ).toStrictEqual([]);
+    for (const claim of [
+      "I refunded you on Thursday, 24 December 2026",
+      "I sent the invoice to customer@example.com",
+      "We booked you for 5 January at 14:00",
+    ]) {
+      expect(said(`${claim}.`)).toStrictEqual([{ why: "done", shown: claim }]);
+    }
+  });
+
   it("names each thing once, however often the draft says it", () => {
     expect(
       unfoundedIn("It costs €99. Yes, €99, in 6 weeks.", desk)

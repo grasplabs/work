@@ -545,18 +545,20 @@ const givenIn = (
 ): Given => ({
   // Not its earlier reply: what it made up then is no fact now.
   ours: [
-    to,
     instruction,
     setup.role,
     setup.playbook,
-    today,
-    timesUntil,
-    ...slots.map(({ local }) => local),
     ...toldBy(evidence, false),
     ...files.flatMap(({ name, text }) => [name, text]),
   ].filter((text) => typeof text === "string"),
   mail: [subject, task],
   outside: toldBy(evidence, true),
+  around: [
+    to,
+    today,
+    ...(timesUntil === null ? [] : [timesUntil]),
+    ...slots.map(({ local }) => local),
+  ],
 });
 /** What of `notes` stands in nothing the writer was given. */
 const nowhereIn = (notes: Note[]) =>
