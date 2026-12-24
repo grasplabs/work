@@ -88,7 +88,7 @@ const styles = stylex.create({
   sender: { alignItems: "baseline", display: "flex", minWidth: 0 },
   needs: {
     flexShrink: 0,
-    maxWidth: "55%",
+    maxWidth: "70%",
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "pre",
