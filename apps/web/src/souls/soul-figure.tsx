@@ -77,7 +77,7 @@ export const SoulFigure = ({
   const reduced = useReducedMotion();
   // Never 0, from which it would do the same thing for ever.
   const seed = 1 + (useSeed() % 11);
-  const stands = still || reduced || inLine !== undefined;
+  const stands = still || inLine !== undefined;
   const waves = inLine?.chosen ?? pointed;
   const toward = inLine?.toward;
   /** As it is now, for the loop to read. */
@@ -103,7 +103,7 @@ export const SoulFigure = ({
   });
   /** Another figure, as its look changed, goes on where the one before it was. */
   const takeOver = useEffectEvent((figure: Figure) => {
-    if (entrance !== undefined) {
+    if (entrance !== undefined && !reduced) {
       figure.enter(entrance);
     }
   });
@@ -153,12 +153,17 @@ export const SoulFigure = ({
             tell();
           }
         },
-        stands || asleep
-          ? () =>
-              (asleep ||
-                (!now.current.pointed && now.current.toward === undefined)) &&
-              figure.settled
-          : undefined
+        {
+          rests:
+            stands || asleep
+              ? () =>
+                  (asleep ||
+                    (!now.current.pointed &&
+                      now.current.toward === undefined)) &&
+                  figure.settled
+              : undefined,
+          still: reduced,
+        }
       );
       place.current = staged;
       stop = () => {
@@ -176,7 +181,7 @@ export const SoulFigure = ({
       gone = true;
       stop?.();
     };
-  }, [soul, colours, seed, asleep, stands, plain]);
+  }, [soul, colours, seed, asleep, stands, reduced, plain]);
 
   return (
     <span
