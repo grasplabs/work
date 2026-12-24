@@ -658,10 +658,11 @@ export class AgentConversation {
       picture: async (fileId, maxBytes) =>
         await this.#surface.picture?.(fileId, maxBytes),
       show: (now) => {
-        Object.assign(this.shown, now);
+        // Before `Object.assign`, so `keepStopped` sees whether it changed.
         if (now.stopped !== undefined) {
           this.keepStopped(now.stopped);
         }
+        Object.assign(this.shown, now);
         this.#surface.changed();
         // Whether a turn runs is what its person's list shows too.
         if (now.running !== undefined) {
@@ -2867,19 +2868,22 @@ export class AgentConversation {
     if ((await this.factsOrNone()) === undefined) {
       throw agentErrors.create("agent.chat_not_found");
     }
-    // The next question starts: why the last one stopped is shown no more,
-    // nor the step whose decision the last one read.
-    this.keepStopped(null);
+    // The next question starts: the step whose decision the last one read
+    // is shown no more.
     const decided = this.#decided();
     if (decided !== undefined && decided.turnId !== request.turnId) {
       this.#ctx.storage.kv.delete(decidedKey);
       this.#bump("held");
-    } else {
-      this.#surface.changed();
     }
     let accepted = false;
-    const onTaken = () => {
+    const onTaken = (fresh: boolean) => {
       accepted = true;
+      // Once pi has a new question, why the last one stopped is shown no
+      // more; a retry of one pi already holds keeps its own reason.
+      if (fresh && this.shown.stopped !== null) {
+        this.keepStopped(null);
+        this.#surface.changed();
+      }
       taken?.();
     };
     for (let failures = 0; ; failures += 1) {
@@ -4000,6 +4004,9 @@ export class AgentConversation {
 
   /** Sets why the last turn stopped (`shown.stopped`), kept beside `cutOffKey`. */
   keepStopped(stopped: ChatStop | null): void {
+    if (this.erased() || (stopped === null && this.shown.stopped === null)) {
+      return;
+    }
     this.shown.stopped = stopped;
     if (stopped === null) {
       this.#ctx.storage.kv.delete(stoppedKey);
@@ -4274,13 +4281,19 @@ export class AgentConversation {
         return;
       }
       const name = this.#ctx.id.name ?? "";
+      const running = this.#ctx.storage.kv.get(runningKey);
       // Kept first: the next open settles the turn as the Workspace shows it.
       this.#ctx.storage.kv.put(lostKey, true);
       this.#ctx.storage.kv.put(runningKey, false);
       this.shown.running = false;
-      this.keepStopped(
-        turnStopReason(this.ref().chatId, agentErrors.create("agent.turn_lost"))
-      );
+      if (running === true || typeof running === "string") {
+        this.keepStopped(
+          turnStopReason(
+            this.ref().chatId,
+            agentErrors.create("agent.turn_lost")
+          )
+        );
+      }
       this.#surface.changed();
       log.error("chat.gave_up", {
         chatSession: name,

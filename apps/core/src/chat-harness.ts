@@ -2382,7 +2382,7 @@ export class ChatHarness {
    */
   async run(
     request: TurnRequest,
-    taken?: () => void,
+    taken?: (fresh: boolean) => void,
     admitted?: AdmittedSession
   ): Promise<TurnEnd> {
     if (isAgentSetup(request)) {
@@ -2406,7 +2406,7 @@ export class ChatHarness {
    */
   async #follow(
     request: TurnRequest,
-    taken?: () => void,
+    taken?: (fresh: boolean) => void,
     admitted?: AdmittedSession
   ): Promise<TurnEnd> {
     const taking = this.#taking;
@@ -2512,11 +2512,11 @@ export class ChatHarness {
    */
   async #take(
     request: TurnRequest,
-    taken?: () => void,
+    taken?: (fresh: boolean) => void,
     admitted?: AdmittedSession
   ): Promise<TurnEnd> {
-    const submission = await this.#question(request, admitted);
-    taken?.();
+    const { submission, fresh } = await this.#question(request, admitted);
+    taken?.(fresh);
     // After the submit: a stop that came before it was kept, and one that
     // comes after it stops the run itself. A stopped turn takes no question
     // queued into it: one sent meanwhile is asked on its own.
@@ -2696,7 +2696,7 @@ export class ChatHarness {
   async #question(
     request: TurnRequest,
     admitted?: AdmittedSession
-  ): Promise<Submission> {
+  ): Promise<{ submission: Submission; fresh: boolean }> {
     const placed = await this.submissionFor(request.turnId);
     try {
       const id = placed?.id ?? (await this.#submit(request, admitted));
@@ -2704,7 +2704,7 @@ export class ChatHarness {
       if (submission === undefined) {
         throw new Error(`Turn ${request.turnId} has no submission`);
       }
-      return submission;
+      return { submission, fresh: placed === undefined };
     } catch (error) {
       await this.#settle(request.turnId);
       throw error;
