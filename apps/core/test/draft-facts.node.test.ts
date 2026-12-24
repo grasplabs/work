@@ -112,7 +112,7 @@ const replies: [string, keyof typeof companies, string, [string, string]][] = [
 
 const desk: Given = {
   ours: [
-    "Delivery of the Zelkova desk takes 12 working days. The Zelkova desk costs EUR 1.250,00. Returns within 30 days, form R-17. Opening hours 9:00 to 17:30. Repairs: service@noordkade.example or www.noordkade.example/repairs. Order 4471 leaves on 14 January 2027. Members get 5% off. We answer within two days, on weekdays from 8-20 h. A demo takes fifteen minutes, a visit 2.5 hours.",
+    "Delivery of the Zelkova desk takes 12 working days. The Zelkova desk costs EUR 1.250,00. Returns within 30 days, form R-17. Opening hours 9:00 to 17:30. Repairs: service@noordkade.example or www.noordkade.example/repairs. Order 4471 leaves on 14 January 2027. Members get 5% off. We answer within two days, on weekdays from 8-20 h. A demo takes fifteen minutes, a visit 2.5 hours. In Hamburg +49 40 55501432, in New York 212-555-0142.",
   ],
   mail: [
     "Hello, I ordered 3 desks on 2 December, order 4471, for 2.400 euros at Kade 18. I want 40% off. Can you ring me at 16:00 on 020-555-0142? Pay me back on NL02 ABNA 0123 4567 89, see https://pay.zelkova.example.",
@@ -181,6 +181,9 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ["Schicken Sie uns das Formular R-71.", "nowhere", "R-71"],
     ["Ring us on 020-555-0199.", "nowhere", "020-555-0199"],
     ["Ring us on 0031 (0)20 5550199.", "nowhere", "0031 (0)20 5550199"],
+    // Right but for its city.
+    ["Ring us on 030 55501432.", "nowhere", "030 55501432"],
+    ["Ring us on +1 312 555 0142.", "nowhere", "+1 312 555 0142"],
     ["Use form R-0123-4471.", "nowhere", "R-0123"],
     ["We are open until 7 pm.", "nowhere", "7 pm"],
     ["As an apology you get 10% off.", "nowhere", "10%"],
@@ -322,6 +325,8 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ["+45 55 50 14 32", "55501432"],
     ["+351 21 555 0142", "21 555 0142"],
     ["+1 (212) 555-0142", "212-555-0142"],
+    ["49 30 5550 1432", "030 55501432"],
+    ["31 20 555 0142", "020-5550142"],
   ])("knows a phone number from abroad and at home: %s, %s", (one, other) => {
     for (const [ours, draft] of [
       [one, other],

@@ -142,16 +142,17 @@ const abroad =
   /^(?:\+|00)(?:[17]|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58]|\d{3})/u;
 /**
  * A phone number as it is dialled at home, without the 0 before it, so that
- * "+31 6 …" is "06-…". Nine figures tell one, also where the "+" is left out.
+ * "+31 6 …" is "06-…". One of eleven figures or more that begins with neither
+ * a "+" nor a 0 has left the "+" out.
  */
 const dialled: Read = (shown) => [
   {
     kind: "other",
     key: shown
       .replaceAll(/[^+\d]/gu, "")
+      .replace(/^(?=[1-9]\d{10})/u, "+")
       .replace(abroad, "")
-      .replace(/^0/u, "")
-      .slice(-9),
+      .replace(/^0/u, ""),
   },
 ];
 
