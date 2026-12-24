@@ -103,13 +103,13 @@ export const emptyView: ChatView = {
   older: false,
 };
 
-/** `kept` with `added` merged by ID, oldest first, the latest core keeps. */
+/** `kept` with `added` merged by ID, oldest first, the latest core keeps; the same list while nothing is added. */
 const mergedTools = (
-  kept: readonly ChatToolEvent[],
+  kept: ChatToolEvent[],
   added: readonly ChatToolEvent[] | undefined
 ): ChatToolEvent[] => {
   if (added === undefined || added.length === 0) {
-    return [...kept];
+    return kept;
   }
   const byId = new Map(kept.map((event) => [event.id, event]));
   for (const event of added) {
@@ -137,13 +137,17 @@ export const applyUpdate = (view: ChatView, update: ChatUpdate): ChatView => {
   const replaced = new Map(
     (update.replaced ?? []).map((message) => [message.id, message] as const)
   );
+  const added = update.messages.filter(({ id }) => id > last);
   return {
-    messages: [
-      ...(replaced.size === 0
+    // The same list for each word of an answer: the thread works its rows
+    // out again only for another.
+    messages:
+      replaced.size === 0 && added.length === 0
         ? kept
-        : kept.map((message) => replaced.get(message.id) ?? message)),
-      ...update.messages.filter(({ id }) => id > last),
-    ],
+        : [
+            ...kept.map((message) => replaced.get(message.id) ?? message),
+            ...added,
+          ],
     partial: applyPartial(view.partial, update.partial),
     tools: mergedTools(view.tools, update.tools),
     running: update.running,

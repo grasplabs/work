@@ -70,6 +70,7 @@ import {
 } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
+import type { ThinkingOf } from "../brain/thinking/play.ts";
 import { formatDateTime, formatDuration, formatList } from "../format.ts";
 import { useAdmin } from "../use-admin.ts";
 import { useToday } from "../use-minute.ts";
@@ -133,6 +134,7 @@ import { StarterTip } from "./starter-tip.tsx";
 import { thinkingCueOf } from "./thinking-cue.ts";
 import { latestThoughtTitle } from "./thoughts.ts";
 import { turnsOf, workedFor } from "./turns.ts";
+import type { Turn } from "./turns.ts";
 import {
   citedAnswer,
   siteOf,
@@ -1069,17 +1071,16 @@ const wordsAsked = ({
 }): string => bubbleText(quoteOf(text).words, files);
 
 /**
- * The thread's rows: each question, then its replies as one answer, the
- * reply being written joined to it. A question asked again
- * after it was stopped or failed is drawn once, as the references draw a
- * retry: its new answer follows the one that stopped, under it. The
- * questions a stop withdrew, one block under the stop's answer.
+ * The thread's rows: each question, then its replies as one answer. A
+ * question asked again after it was stopped or failed is drawn once, as the
+ * references draw a retry: its new answer follows the one that stopped,
+ * under it. The questions a stop withdrew, one block under the stop's
+ * answer. With whether the last question was asked again (`again`) and has
+ * no reply yet.
  */
 const rowsOf = (
-  messages: readonly ChatMessage[],
-  partial: ChatPartial | null,
-  live: boolean
-): Row[] => {
+  messages: readonly ChatMessage[]
+): { rows: readonly Row[]; again: boolean } => {
   const rows: Row[] = [];
   // Asked again: its answer starts a row of its own, never joined to the
   // answer that stopped.
@@ -1113,18 +1114,26 @@ const rowsOf = (
       again = false;
     }
   }
-  if (!live) {
-    return rows;
-  }
-  // Grasp works on the last question: its answer goes on, or begins.
+  return { rows, again };
+};
+
+/**
+ * `said`, the thread's rows, while Grasp works on the last question: its
+ * answer goes on, or begins, the reply being written (`partial`) joined to
+ * it. Every other row is the very one it was.
+ */
+const withLive = (
+  { rows: said, again }: ReturnType<typeof rowsOf>,
+  messages: readonly ChatMessage[],
+  partial: ChatPartial | null
+): Row[] => {
+  const rows = [...said];
   const withdrawn = withdrawnOff(rows);
   const last = rows.at(-1);
   const message = messages.findLast((each) => each.role === "user");
   const question = message === undefined ? undefined : wordsAsked(message);
   if (!again && last?.kind === "answer") {
-    last.partial = partial;
-    last.live = true;
-    last.question = question;
+    rows.splice(-1, 1, { ...last, partial, live: true, question });
   } else {
     const asked = lastAsked(rows);
     rows.push({
@@ -1143,13 +1152,12 @@ const rowsOf = (
 };
 
 /**
- * Where Grasp stands on the chat's questions: the answer being written,
- * once it shows its first thoughts, words or code; what it does on the
- * last question while it works; and how long it worked on every other, by
- * the ID of its first reply.
+ * Where Grasp stands on the last question: the answer being written,
+ * once it shows its first thoughts, words or code; and what it does on it
+ * while it works.
  */
 const progressOf = (
-  messages: readonly ChatMessage[],
+  turns: readonly Turn[],
   partial: ChatPartial | null,
   running: boolean
 ): {
@@ -1157,7 +1165,6 @@ const progressOf = (
   doing: WorkState | undefined;
   /** The code step being written or run: the newest answer's last. */
   step: ChatCode | undefined;
-  worked: ReadonlyMap<number, number>;
 } => {
   const shown =
     partial !== null &&
@@ -1167,7 +1174,6 @@ const progressOf = (
       partial.reasoning.trim() !== "")
       ? partial
       : null;
-  const turns = turnsOf(messages);
   const current = running ? turns.at(-1) : undefined;
   const replies = current?.replies ?? [];
   const ran = new Set(current?.results.map(({ callId }) => callId));
@@ -1177,7 +1183,6 @@ const progressOf = (
       ? signOf({ partial: shown, replies, ran: (id) => ran.has(id) })
       : undefined,
     step: (shown ?? replies.at(-1))?.code.at(-1),
-    worked: workedFor(turns),
   };
 };
 
@@ -1482,6 +1487,9 @@ interface AnswerContext extends StepContext {
   /** What the chat read, under its words: the last answer's alone, once it is done. */
   sources: ReactNode;
 }
+
+/** What the thread gives an answer's row, which adds what is the row's own. */
+type RowContext = Omit<AnswerContext, "card" | "results" | "running">;
 
 /** What follows a stored reply: the plan, App plan or connector cards it proposed. */
 const AnswerAfter = ({
@@ -2244,10 +2252,10 @@ const withForYou = (items: Row[], forYou: ReactNode): Row[] => {
  * the run waits on that decision, and answers them after it.
  */
 const waitsOnDecision = (
-  rows: Row[],
+  rows: readonly Row[],
   waits: boolean,
   running: boolean
-): Row[] => {
+): readonly Row[] => {
   if (!waits || running) {
     return rows;
   }
@@ -2331,7 +2339,7 @@ const pendingMessage = ({ text, files, at, mentions }: PendingQuestion) => ({
  * Anything queued since (a turn gone on) comes after them.
  */
 const withLast = (
-  rows: Row[],
+  rows: readonly Row[],
   pending: PendingQuestion | undefined,
   live: { running: boolean; partial: ChatPartial | null },
   queuedRows: Row[],
@@ -2600,6 +2608,130 @@ const GreetingRow = ({
     <MessageScrollerItem aside>{greeting}</MessageScrollerItem>
   );
 
+/** Whether `turn` proposed the App's plan that stands, the one whose card acts. */
+const holdsPlan = (
+  { replies }: AnswerTurn,
+  plan: ThreadAppPlan | undefined
+): boolean => {
+  const standing = plan?.standing?.callId;
+  return (
+    standing !== undefined &&
+    replies.some(({ appPlan }) => appPlan?.callId === standing)
+  );
+};
+
+/**
+ * One row of the log. Everything it is drawn from stays the same while
+ * another answer is written, so none before that one is drawn again for
+ * each of its words, however long the chat.
+ */
+const ThreadRow = ({
+  chatId,
+  row,
+  context,
+  own,
+  thinking,
+  queuedAfter,
+  queuedBefore,
+}: {
+  chatId: string;
+  row: Row;
+  /** What an answer is drawn from; none for any other row. */
+  context: RowContext | undefined;
+  /** What stands in place of that where Grasp works on it, and where it can be acted on. */
+  own: Partial<RowContext> | undefined;
+  /** What an answer showed of Grasp's thinking, if it did. */
+  thinking: ThinkingOf | undefined;
+  /** Whether the row before it is queued too, and the one after it. */
+  queuedAfter: boolean;
+  queuedBefore: boolean;
+}) => (
+  <MessageScrollerItem
+    messageId={row.id}
+    scrollAnchor={
+      row.kind === "question" ||
+      (row.kind === "pending" && !row.question.queues) ||
+      (row.kind === "answer" && row.again === true)
+    }
+  >
+    {/* One element for both, so core's copy takes the place of the question
+      on its way and nothing of it is drawn anew. */}
+    {row.kind === "question" || row.kind === "pending" ? (
+      <Question chatId={chatId} {...questionOf(row)} />
+    ) : null}
+    {row.kind === "answer" && context !== undefined ? (
+      <AnswerRow
+        context={{
+          ...context,
+          ...own,
+          results: new Map(
+            row.results.map((result) => [result.callId, result])
+          ),
+          running: row.live,
+          card:
+            thinking === undefined ? undefined : (
+              // Nothing until the card is there, nor where it can't be drawn.
+              <Suspense fallback={null}>
+                <ThinkingCard
+                  chatId={chatId}
+                  live={row.live}
+                  thinking={thinking}
+                />
+              </Suspense>
+            ),
+        }}
+        turn={row}
+      />
+    ) : null}
+    {row.kind === "unanswered" ? (
+      <div {...stylex.props(styles.unanswered)}>
+        {row.messages.map((message) => (
+          <Question
+            asked={undefined}
+            chatId={chatId}
+            key={message.id}
+            message={message}
+            unanswered
+          />
+        ))}
+      </div>
+    ) : null}
+    {row.kind === "queued" ? (
+      <QueuedQuestion
+        chatId={chatId}
+        row={row}
+        style={[
+          queuedAfter && styles.queuedAfter,
+          queuedBefore && styles.queuedBefore,
+        ]}
+      />
+    ) : null}
+    {row.kind === "after" ? row.children : null}
+  </MessageScrollerItem>
+);
+
+/** What the chat's messages say: worked out again as one comes, never for a word of an answer. */
+const useSaid = (messages: readonly ChatMessage[], running: boolean) => {
+  const answerThinking = useAnswerThinking(messages, running);
+  const turns = turnsOf(messages);
+  return {
+    ...lastAnswerOf(messages),
+    ...rowsOf(messages),
+    answerThinking,
+    turns,
+    /** How long Grasp worked on each question, by the ID of its first reply. */
+    worked: workedFor(turns),
+    recovered: recoveredSteps(messages),
+    built: new Map(
+      messages.flatMap((message) =>
+        message.role === "user" && message.built !== undefined
+          ? [[message.built.plan, message.built] as const]
+          : []
+      )
+    ),
+  };
+};
+
 const scrollerKeyFor = (
   position: ReturnType<typeof openingPosition>,
   unreadOpen = 0
@@ -2734,21 +2866,25 @@ export const ChatThread = ({
   /** What the Soul does now. */
   const [works, setWorks] = useState<string>();
   const workingLabelOf = useWorkingLabel();
-  const { lastAnswer, answersLast, lastFailed } = lastAnswerOf(messages);
-  const { shown, doing, step, worked } = progressOf(messages, partial, running);
+  const said = useSaid(messages, running);
+  const { answerThinking, lastAnswer, answersLast, lastFailed } = said;
+  const { worked, recovered, built } = said;
+  const { shown, doing, step } = progressOf(said.turns, partial, running);
   const file = readingFileOf({ doing, step, tools, messages });
-  const answerThinking = useAnswerThinking(messages, running);
-  const rows = rowsOf(messages, shown, answersAbove(running, pending));
+  const rows = answersAbove(running, pending)
+    ? withLive(said, messages, shown)
+    : said.rows;
   const liveRow = rows.findLast(
     (row): row is AnswerTurn => row.kind === "answer" && row.live
   );
   const lastAnswerRow = rows.findLast(
     (row): row is AnswerTurn => row.kind === "answer"
   );
-  const liveThinking =
-    liveRow?.replies[0] === undefined
+  const thinkingOf = ({ replies }: AnswerTurn): ThinkingOf | undefined =>
+    replies[0] === undefined
       ? undefined
-      : answerThinking.byReply.get(liveRow.replies[0].id);
+      : answerThinking.byReply.get(replies[0].id);
+  const liveThinking = liveRow && thinkingOf(liveRow);
   const fallback = workingLabelOf(
     doing ?? "thinking",
     file,
@@ -2765,31 +2901,40 @@ export const ChatThread = ({
     checking || modelWait !== null || liveThinking === undefined
       ? fallback
       : thinkingStep;
-  const recovered = recoveredSteps(messages);
   // The plan that waits for the person, if one does.
   const waiting = pendingCard(messages, running)?.callId;
-  const built = new Map(
-    messages.flatMap((message) =>
-      message.role === "user" && message.built !== undefined
-        ? [[message.built.plan, message.built] as const]
-        : []
-    )
-  );
-  const cardOf = (turn: AnswerTurn): ReactNode => {
-    const id = turn.replies[0]?.id;
-    const thinking =
-      id === undefined ? undefined : answerThinking.byReply.get(id);
-    if (thinking === undefined || id === undefined) {
+  // What every answer is drawn from, and all that one at rest is. It goes to
+  // the rows as it is: spread in `ownOf`, the React Compiler would make it
+  // anew for each word, and with it every row.
+  const rest: RowContext = {
+    chatId,
+    soul,
+    onWorks: setWorks,
+    sourceNames,
+    recovered,
+    held,
+    tools,
+    worked,
+    thinkingControl,
+    readOnly,
+    built,
+    waiting,
+    thinkingOnly: false,
+    opening: false,
+    workingLabel: "",
+    checking: false,
+    modelWaits: false,
+    onRetry: undefined,
+    onContinue: undefined,
+    build: undefined,
+    appPlan: undefined,
+    sources: undefined,
+  };
+  const ownOf = (turn: AnswerTurn): Partial<RowContext> | undefined => {
+    const isLast = turn.id === lastAnswerRow?.id;
+    if (!turn.live && !isLast && !holdsPlan(turn, appPlan)) {
       return undefined;
     }
-    // Nothing until the card is there, nor where it can't be drawn.
-    return (
-      <Suspense fallback={null}>
-        <ThinkingCard chatId={chatId} live={turn.live} thinking={thinking} />
-      </Suspense>
-    );
-  };
-  const contextOf = (turn: AnswerTurn): AnswerContext => {
     // It holds the answer to the last question, done: what is asked again,
     // or continued, under it alone. A turn cut off after it is continued
     // after the thread, never asked again under it.
@@ -2799,34 +2944,18 @@ export const ChatThread = ({
       answersLast &&
       turn.replies.includes(lastAnswer);
     return {
-      chatId,
-      soul,
-      onWorks: setWorks,
-      results: new Map(turn.results.map((result) => [result.callId, result])),
-      sourceNames,
-      recovered,
-      held,
-      tools,
-      running: turn.live,
       ...pureThought(doing, liveThinking !== undefined),
       workingLabel,
       checking: turn.live && checking,
       modelWaits: turn.live && modelWait !== null,
-      worked,
       onRetry:
         answersLastHere && (lastFailed || onContinue === undefined)
           ? onRetry
           : undefined,
       onContinue: answersLastHere && lastFailed ? onContinue : undefined,
-      thinkingControl,
-      readOnly,
-      card: cardOf(turn),
       build,
-      built,
-      waiting,
       appPlan,
-      sources:
-        turn.id === lastAnswerRow?.id && !turn.live ? sources : undefined,
+      sources: isLast && !turn.live ? sources : undefined,
     };
   };
   const logId = useId();
@@ -2894,53 +3023,22 @@ export const ChatThread = ({
                 />
                 <GreetingRow greeting={greeting} key="greeting" older={older} />
                 {loaded
-                  ? items.slice(0, last).map((row, index) => (
-                      <MessageScrollerItem
-                        key={row.id}
-                        messageId={row.id}
-                        scrollAnchor={
-                          row.kind === "question" ||
-                          (row.kind === "pending" && !row.question.queues) ||
-                          (row.kind === "answer" && row.again === true)
-                        }
-                      >
-                        {/* One element for both, so core's copy takes the
-                          place of the question on its way and nothing of it
-                          is drawn anew. */}
-                        {row.kind === "question" || row.kind === "pending" ? (
-                          <Question chatId={chatId} {...questionOf(row)} />
-                        ) : null}
-                        {row.kind === "answer" ? (
-                          <AnswerRow context={contextOf(row)} turn={row} />
-                        ) : null}
-                        {row.kind === "unanswered" ? (
-                          <div {...stylex.props(styles.unanswered)}>
-                            {row.messages.map((message) => (
-                              <Question
-                                asked={undefined}
-                                chatId={chatId}
-                                key={message.id}
-                                message={message}
-                                unanswered
-                              />
-                            ))}
-                          </div>
-                        ) : null}
-                        {row.kind === "queued" ? (
-                          <QueuedQuestion
-                            chatId={chatId}
-                            row={row}
-                            style={[
-                              items[index - 1]?.kind === "queued" &&
-                                styles.queuedAfter,
-                              items[index + 1]?.kind === "queued" &&
-                                styles.queuedBefore,
-                            ]}
-                          />
-                        ) : null}
-                        {row.kind === "after" ? row.children : null}
-                      </MessageScrollerItem>
-                    ))
+                  ? items
+                      .slice(0, last)
+                      .map((row, index) => (
+                        <ThreadRow
+                          chatId={chatId}
+                          context={row.kind === "answer" ? rest : undefined}
+                          key={row.id}
+                          own={row.kind === "answer" ? ownOf(row) : undefined}
+                          queuedAfter={items[index - 1]?.kind === "queued"}
+                          queuedBefore={items[index + 1]?.kind === "queued"}
+                          row={row}
+                          thinking={
+                            row.kind === "answer" ? thinkingOf(row) : undefined
+                          }
+                        />
+                      ))
                   : loadingPairs.map((key) => (
                       <MessageScrollerItem key={key}>
                         <div {...stylex.props(styles.pair)}>
