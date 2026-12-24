@@ -8920,6 +8920,10 @@ msgstr "Einen dem Unternehmen angebotenen Agenten abgelehnt"
 msgid "Declined by {name} on {date}."
 msgstr "Abgelehnt von {name} am {date}."
 
+#: src/workflows/today-lanes.tsx
+msgid "Declined in {left} s"
+msgstr "Abgelehnt in {left} s"
+
 #: src/home/home-action-body.tsx
 #: src/home/home-held-write-body.tsx
 msgid "Declined on its own at {endsAt}."
@@ -12711,7 +12715,7 @@ msgid "Grasp can’t say how far it got just now. It goes on all the same."
 msgstr "Grasp kann gerade nicht sagen, wie weit es ist. Es läuft trotzdem weiter."
 
 #: src/error-words.ts
-msgid "Grasp can't show what this asks, so you can only reject it."
+msgid "Grasp can't show what this asks, so you can only decline it."
 msgstr "Grasp kann nicht anzeigen, was hier gefragt wird, daher können Sie es nur ablehnen."
 
 #: src/error-words.ts
@@ -20186,7 +20190,7 @@ msgid "people’s decisions"
 msgstr "Entscheidungen von Personen"
 
 #: src/brain/opportunity-figures.tsx
-msgid "Percentages include all runs started since tracking began. A review counts once per run when someone approves or rejects a step."
+msgid "Percentages include all runs started since tracking began. A review counts once per run when someone approves or declines a step."
 msgstr "Die Prozentwerte umfassen alle Ausführungen seit Beginn der Verfolgung. Eine Prüfung zählt einmal pro Ausführung, wenn jemand einen Schritt genehmigt oder ablehnt."
 
 #: src/activity/type-labels.ts
@@ -21673,10 +21677,6 @@ msgstr "Ablehnen"
 #: src/frame/ui-words.tsx
 msgid "Rejected"
 msgstr "Abgelehnt"
-
-#: src/workflows/today-lanes.tsx
-msgid "Rejected in {left} s"
-msgstr "Abgelehnt in {left} s"
 
 #: src/settings/erasures.tsx
 msgid "Release address…"
@@ -32383,7 +32383,7 @@ msgid "What this decision asks can't be shown right now."
 msgstr "Was diese Entscheidung fragt, kann gerade nicht angezeigt werden."
 
 #: src/inbox/decision-confirmation.tsx
-msgid "What this decision asks is withheld, so you can only reject it."
+msgid "What this decision asks is withheld, so you can only decline it."
 msgstr "Was diese Entscheidung fragt, wird zurückgehalten. Sie können sie daher nur ablehnen."
 
 #: src/error-words.ts

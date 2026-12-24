@@ -8920,6 +8920,10 @@ msgstr "Een aan het bedrijf aangeboden agent afgewezen"
 msgid "Declined by {name} on {date}."
 msgstr "Afgewezen door {name} op {date}."
 
+#: src/workflows/today-lanes.tsx
+msgid "Declined in {left} s"
+msgstr "Afgewezen over {left} s"
+
 #: src/home/home-action-body.tsx
 #: src/home/home-held-write-body.tsx
 msgid "Declined on its own at {endsAt}."
@@ -12711,7 +12715,7 @@ msgid "Grasp can’t say how far it got just now. It goes on all the same."
 msgstr "Grasp kan nu niet zeggen hoe ver het is. Het gaat toch door."
 
 #: src/error-words.ts
-msgid "Grasp can't show what this asks, so you can only reject it."
+msgid "Grasp can't show what this asks, so you can only decline it."
 msgstr "Grasp kan niet tonen wat hier gevraagd wordt, dus je kunt het alleen afwijzen."
 
 #: src/error-words.ts
@@ -20186,7 +20190,7 @@ msgid "people’s decisions"
 msgstr "beslissingen van mensen"
 
 #: src/brain/opportunity-figures.tsx
-msgid "Percentages include all runs started since tracking began. A review counts once per run when someone approves or rejects a step."
+msgid "Percentages include all runs started since tracking began. A review counts once per run when someone approves or declines a step."
 msgstr "De percentages omvatten alle uitvoeringen die zijn gestart sinds het volgen begon. Een beoordeling telt één keer per uitvoering wanneer iemand een stap goedkeurt of afwijst."
 
 #: src/activity/type-labels.ts
@@ -21673,10 +21677,6 @@ msgstr "Afwijzen"
 #: src/frame/ui-words.tsx
 msgid "Rejected"
 msgstr "Afgewezen"
-
-#: src/workflows/today-lanes.tsx
-msgid "Rejected in {left} s"
-msgstr "Afgewezen over {left} s"
 
 #: src/settings/erasures.tsx
 msgid "Release address…"
@@ -32383,7 +32383,7 @@ msgid "What this decision asks can't be shown right now."
 msgstr "Wat deze beslissing vraagt, kan nu niet worden getoond."
 
 #: src/inbox/decision-confirmation.tsx
-msgid "What this decision asks is withheld, so you can only reject it."
+msgid "What this decision asks is withheld, so you can only decline it."
 msgstr "Wat deze beslissing vraagt, wordt achtergehouden. Je kunt haar daarom alleen afwijzen."
 
 #: src/error-words.ts

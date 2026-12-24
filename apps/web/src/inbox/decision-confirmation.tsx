@@ -47,7 +47,7 @@ export const WithheldAskNote = ({
 }) => {
   const { t } = useLingui();
   return withheld === "revoked"
-    ? t`What this decision asks is withheld, so you can only reject it.`
+    ? t`What this decision asks is withheld, so you can only decline it.`
     : t`What this decision asks can't be shown right now, so it can't be answered yet. Try again in a moment.`;
 };
 

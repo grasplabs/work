@@ -214,7 +214,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "decision.not_found": msg`This decision no longer exists.`,
   "decision.forbidden": msg`You aren't one of the people asked to answer this.`,
   "decision.closed": msg`This no longer needs an answer: someone answered it, it expired, or the run ended.`,
-  "decision.withheld": msg`Grasp can't show what this asks, so you can only reject it.`,
+  "decision.withheld": msg`Grasp can't show what this asks, so you can only decline it.`,
   "decision.asking_paused": msg`You can't confirm an answer right now. Reload the page to answer again.`,
   "workflow.name_taken": msg`Another workflow has this name, or a deleted workflow still holds it. Choose another name.`,
   "workflow.name_unreleasable": msg`Only a deleted workflow's name can be freed up.`,

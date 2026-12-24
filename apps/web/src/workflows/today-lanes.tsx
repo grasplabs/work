@@ -715,7 +715,7 @@ const WaitsOnYou = ({ run }: { run: LaneRun }) => {
         <span {...stylex.props(styles.count)}>
           {held.value.response.approved
             ? t`Approved in ${left} s`
-            : t`Rejected in ${left} s`}
+            : t`Declined in ${left} s`}
         </span>
         <Button onClick={undo} ref={undoButton} size="sm" variant="outline">
           <Trans context="take an answer back before it counts">Undo</Trans>
