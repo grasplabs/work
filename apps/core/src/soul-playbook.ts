@@ -62,7 +62,7 @@ export const kindsOfWork =
   "`quotes`: prices from a price list. `demos`: replies that offer free times. `answers`: any other reply.";
 
 const system = `You set up a new Soul: a colleague of the person's own, who drafts one kind of reply for them. They answered a few short questions about it. Make of that the role, the kind of work and the playbook they would be glad to have written themselves.
-role is its job in two to five good words, in the person's language, as on a business card: "Supplier follow-up" for "i keep nagging suppliers about dates". Everybody in the company reads it.
+role is its job in two to five good words, in the person's language, as on a business card: "House viewings" for "people who want to come and see a house". Everybody in the company reads it.
 starter is its kind of work. ${kindsOfWork} Where picked names one, they chose it themselves: answer that one. Where it is null, choose what this Soul does nearly always, and \`answers\` in doubt. With \`quotes\`, Grasp finds the prices in the price list that comes with a request and puts them under the reply: the Soul matches products and quantities, and never writes a price itself. With \`demos\`, Grasp puts free times of its owner's calendar under the reply: the Soul never writes a date or a time itself, and never says that something is booked.
 ${playbookGuide}
 said is what the person answered, and alone says how they want it. Where they were clear, do as they say. Where they were short, think through what the work asks for.
