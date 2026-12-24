@@ -37,7 +37,13 @@ import type { HomeItem } from "./home-items.ts";
 import { isMail } from "./home-mail-stack.ts";
 import type { MailItem } from "./home-mail-stack.ts";
 import { layout, prose } from "./home-mail-styles.ts";
-import { mailTime, markOf, receiptWords, whoOf } from "./home-mail-words.ts";
+import {
+  mailTime,
+  markOf,
+  receiptWords,
+  waitedWords,
+  whoOf,
+} from "./home-mail-words.ts";
 import type { MailMark } from "./home-mail-words.ts";
 import { keptOriginal, readOriginal } from "./home-originals.ts";
 import { HomeSourceBadge } from "./home-source-badge.tsx";
@@ -215,7 +221,9 @@ export const MailLines = ({
       </span>
       <span {...stylex.props(styles.tail)}>
         <Text as="span" color="muted" size="xs">
-          {mailTime(entry.latestAt, now)}
+          {item.waited === undefined
+            ? mailTime(entry.latestAt, now)
+            : waitedWords(item.waited)}
         </Text>
         {end}
       </span>

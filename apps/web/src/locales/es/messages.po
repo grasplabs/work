@@ -892,6 +892,10 @@ msgstr "{days, plural, one {# día} other {# días}}"
 msgid "{days, plural, one {Nothing recorded in the last day. Emails returned to their sender aren't shown.} other {Nothing recorded in the last # days. Emails returned to their sender aren't shown.}}"
 msgstr "{days, plural, one {No se ha registrado nada en el último día. Los correos devueltos al remitente no se muestran.} other {No se ha registrado nada en los últimos # días. Los correos devueltos al remitente no se muestran.}}"
 
+#: src/home/home-mail-words.ts
+msgid "{days, plural, one {Waiting for # day} other {Waiting for # days}}"
+msgstr "{days, plural, one {Espera desde hace # día} other {Espera desde hace # días}}"
+
 #: src/brain/opportunities-page.tsx
 msgid "{decisions, plural, one {This work was marked as solved on {date}. It stays off Home until that decision is undone.} other {This work was marked as solved # times, most recently on {date}. It stays off Home until all those decisions are undone.}}"
 msgstr "{decisions, plural, one {Esta tarea se marcó como resuelta el {date}. No aparecerá en Inicio hasta que se deshaga esa decisión.} other {Esta tarea se ha marcado como resuelta # veces, la última el {date}. No aparecerá en Inicio hasta que se deshagan todas esas decisiones.}}"
