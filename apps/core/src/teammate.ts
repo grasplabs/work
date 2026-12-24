@@ -247,6 +247,15 @@ interface Look {
   gone: Gone;
   found: Check;
 }
+/** Refuses to have `card` written again where it can't be, or while nobody can say who may read what was looked up (`found`), as what was written would be lost. */
+const requireRedraft = (card: Card | undefined, found: Check) => {
+  if (card?.actions.includes("redraft") !== true) {
+    refuse("changed");
+  }
+  if (found === "unavailable") {
+    refuse("unavailable");
+  }
+};
 /** Whether whoever's access `draft` was written with is `gone`: what was written is, with them. */
 const ownerGone = (draft: Draft, gone: Gone) =>
   gone.has(proofOf(draft)?.reader ?? null);
@@ -2264,8 +2273,8 @@ export class Teammate extends CoreObject {
       ) {
         return refuse("conflict");
       }
-      if (redraft && previous?.card.actions.includes("redraft") !== true) {
-        return refuse("changed");
+      if (redraft) {
+        requireRedraft(previous?.card, look.found);
       }
       const now = Date.now();
       const state = {

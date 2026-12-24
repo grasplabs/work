@@ -281,6 +281,61 @@ const outcomeOf = async (...asked: Parameters<typeof shared>) => {
   return came;
 };
 
+/** A draft with what was looked up in it, and the right of its `backup` to read that, which `lose` ends and `regain` gives back. */
+const readByBackup = async (parcels: string) => {
+  const { builder, admin, backup } = await people();
+  const teamId = await newTeam(admin, [builder, backup]);
+  const shopped = await shop(builder, admin, { audience: { teamId } });
+  await shopped.app.answers({ FIND_ORDERS: finds() });
+  await approved(builder, admin, shopped, parcels);
+  await shopped.app.answers({ FIND_ORDERS: finds(order("Shipped")) });
+  const { key, ask } = await soulOf(builder, backup, parcels);
+  await fakeProvider(
+    answerFor("Your order 10234 has shipped.", "en", { cited: [1] })
+  );
+  const { draftId } = await ask();
+  const desk = teammateObject(env, key.teammateId);
+  // Its copy in D1 follows by itself: no trip of what is done here.
+  await expect
+    .poll(async () => {
+      const kept = await runInDurableObject(desk, (_obj, state) =>
+        state.storage.sql
+          .exec("select sync_due is null settled from drafts")
+          .one()
+      );
+      return kept.settled;
+    })
+    .toBe(1);
+  const { DB: database } = env;
+  const change = async (query: string) =>
+    await database.prepare(query).bind(teamId, backup.userId).run();
+  let ahead: (() => Promise<void>) | undefined;
+  const restore = await setObjectEnv(desk, {
+    DB: interruptedDb(async () => {
+      await ahead?.();
+    }),
+  });
+  onTestFinished(restore);
+  return {
+    api: backup.api.teammates,
+    backup,
+    desk,
+    draft: { ...key, draftId },
+    key,
+    shopped,
+    lose: async () =>
+      await change("delete from team_members where team_id=? and user_id=?"),
+    regain: async () =>
+      await change(
+        "insert into team_members(id,team_id,user_id) values(lower(hex(randomblob(16))),?,?)"
+      ),
+    /** Runs `next` ahead of each trip the teammate makes to core's database. */
+    aheadOfEach: (next?: () => Promise<void>) => {
+      ahead = next;
+    },
+  };
+};
+
 describe("a skill that looks things up", () => {
   it("is shared only once its workflow surely reads, and finds nothing for an address nobody has", async () => {
     const [builder, admin] = [
@@ -984,316 +1039,180 @@ describe("a skill that looks things up", () => {
     ).rejects.toThrow("stop");
   });
 
-  it("shows, copies, approves, sends and dismisses nothing of a looked-up draft once its workflow closes, however late", async () => {
-    const { builder, admin, backup } = await people();
+  it("shows whoever may no longer read it nothing of it, however late, and does what they ask without it", async () => {
+    const { api, draft, lose, regain, aheadOfEach } =
+      await readByBackup("redberyls");
+    /** What `act` gives where the right ends ahead of each trip in turn, and at last where it never does. */
+    const lostAheadOfEach = async (act: () => Promise<string | null>) => {
+      const given: (string | null)[] = [];
+      for (let lost = true; lost;) {
+        let trips = 0;
+        lost = false;
+        aheadOfEach(async () => {
+          trips += 1;
+          if (trips === given.length + 1) {
+            lost = true;
+            await lose();
+          }
+        });
+        // oxlint-disable-next-line no-await-in-loop -- one try at a time
+        given.push(await act());
+        aheadOfEach();
+        if (lost) {
+          // oxlint-disable-next-line no-await-in-loop
+          await regain();
+        }
+      }
+      return given;
+    };
+    const opened = await lostAheadOfEach(async () => {
+      const { body } = await api.draft(draft);
+      return body;
+    });
+    const card = await api.draft(draft);
+    const { seenCopy, text: copied } = await api.copyDraft({
+      ...pressed(card),
+      body: card.body ?? "",
+    });
+    await lose();
+    const { revision } = card;
+    const confirmed = await api.confirmCopy({
+      ...draft,
+      revision,
+      seenCopy,
+      text: copied,
+    });
+    await regain();
+    const forgotten = await api.dismissDraft({ ...draft, revision });
+    await api.undoDraft({ ...draft, revision: forgotten.revision });
+    const again = await api.draft(draft);
+    await lose();
+    const dismissed = await api.dismissDraft({
+      ...draft,
+      revision: again.revision,
+    });
+
+    // Who may is asked right after, in the last trip there is.
+    expect(opened.length).toBeGreaterThan(3);
+    expect(new Set(opened.slice(0, -2))).toStrictEqual(new Set([null]));
+    expect({
+      whole: opened.at(-1),
+      confirmed: [confirmed.copied !== null, confirmed.body],
+      // They have to open it again first.
+      forgotten: [forgotten.state, forgotten.body],
+      again: again.body,
+      dismissed: [dismissed.state, dismissed.body],
+    }).toStrictEqual({
+      whole: "Your order 10234 has shipped.",
+      confirmed: [true, null],
+      forgotten: ["dismissed", null],
+      again: "Your order 10234 has shipped.",
+      dismissed: ["dismissed", null],
+    });
+  });
+
+  it("copies, approves and sends nothing for whoever may no longer read it once the app has answered again", async () => {
     await reachingOthers(true);
+    const { api, backup, desk, draft, key, shopped, ...right } =
+      await readByBackup("tanzanites");
+    const { lose, regain, aheadOfEach } = right;
     const gmail = await ownGmail(backup);
-    const teamId = await newTeam(admin, [builder, backup]);
-    const shopped = await shop(builder, admin, { audience: { teamId } });
-    await shopped.app.answers({ FIND_ORDERS: finds() });
-    await approved(builder, admin, shopped, "redberyls");
-    await shopped.app.answers({ FIND_ORDERS: finds(order("Shipped")) });
-    const { key, ask } = await soulOf(builder, backup, "redberyls");
-    await answeringProvider(() =>
-      answerFor("Your order 10234 has shipped.", "en", { cited: [1] })
-    );
-    const created = await ask();
-    const draft = { ...key, draftId: created.draftId };
-    const stub = () => teammateObject(env, key.teammateId);
-    const api = backup.api.teammates;
     const [box] = await api.mailboxes(key);
     if (box === undefined) {
       throw new Error("Missing Gmail");
     }
-    const { DB: database } = env;
-    const take = async () =>
-      await database
-        .prepare("delete from team_members where team_id=? and user_id=?")
-        .bind(teamId, backup.userId)
-        .run();
-    const giveBack = async () =>
-      await database
-        .prepare(
-          "insert or ignore into team_members(id,team_id,user_id) values(?,?,?)"
-        )
-        .bind(crypto.randomUUID(), teamId, backup.userId)
-        .run();
-    const storedOf = async (id: string) =>
-      await runInDurableObject(stub(), (_obj, state) =>
-        state.storage.sql
-          .exec<{
-            revision: number;
-            mail: string | null;
-            settled: number;
-          }>(
-            "select revision,json_extract(mail,'$.state') mail,sync_due is null settled from drafts where id=?",
-            id
-          )
-          .one()
-      );
-    const stored = async () => await storedOf(draft.draftId);
-    const settledOf = async (id: string) => {
-      await vi.waitFor(
-        async () => {
-          const row = await storedOf(id);
-          if (row.settled !== 1) {
-            throw new Error("not settled");
-          }
-        },
-        { timeout: 30_000 }
-      );
-    };
-    const atRest = async () => {
-      await settledOf(draft.draftId);
-    };
-    await atRest();
-
-    let ahead: (() => Promise<void>) | undefined;
-    const restore = await setObjectEnv(stub(), {
-      DB: interruptedDb(async () => {
-        await ahead?.();
-      }),
-    });
-    onTestFinished(restore);
-
-    /** Runs `act` with membership revoked ahead of every DB trip in turn. */
-    const race = async <T, Prep = undefined>(
-      prepare: () => Promise<Prep>,
-      beforeRevoke: (prep: Prep) => Promise<boolean>,
-      act: (prep: Prep) => Promise<T>,
-      afterEach: (out: T) => Promise<void> = async () => {
-        await Promise.resolve();
-      }
-    ) => {
-      const pre: T[] = [];
-      let post = 0;
-      for (let trip = 1; ; trip += 1) {
-        // oxlint-disable-next-line no-await-in-loop -- one try at a time
-        const prep = await prepare();
-        let passed = 0;
-        let revoked = false;
-        let stillBefore = false;
-        ahead = async () => {
-          passed += 1;
-          if (passed === trip) {
-            revoked = true;
-            stillBefore = await beforeRevoke(prep);
-            await take();
-          }
-        };
-        let out: T;
-        try {
-          // oxlint-disable-next-line no-await-in-loop
-          out = await act(prep);
-        } finally {
-          ahead = undefined;
-          // oxlint-disable-next-line no-await-in-loop
-          await giveBack();
+    /** What `act` gives where the right ends once the app was asked again. */
+    const lostOnceAsked = async <Given>(act: () => Promise<Given>) => {
+      const before = await shopped.app.ran();
+      let lost = false;
+      aheadOfEach(async () => {
+        const calls = await shopped.app.ran();
+        if (!lost && calls.length > before.length) {
+          lost = true;
+          await lose();
         }
-        // oxlint-disable-next-line no-await-in-loop
-        await afterEach(out);
-        // oxlint-disable-next-line no-await-in-loop
-        await atRest();
-        if (!revoked) {
-          return { pre, post, whole: out };
-        }
-        if (stillBefore) {
-          pre.push(out);
-        } else {
-          post += 1;
-        }
-      }
+      });
+      const given = await act();
+      aheadOfEach();
+      await regain();
+      return { lost, given };
     };
-
-    // 1. Opening
-    const opened = await race(
-      async () => await Promise.resolve(null),
-      async () => await Promise.resolve(true),
-      async () => {
-        const card = await api.draft(draft);
-        return card.body;
-      }
-    );
-
-    // 4. Dismissing (after having been shown the draft)
-    const dismissed = await race(
-      async () => await api.draft(draft),
-      async (card) => {
-        const row = await stored();
-        return row.revision === card.revision;
-      },
-      async (card) => {
-        const after = await api.dismissDraft({
-          ...draft,
-          revision: card.revision,
-        });
-        return after.body;
-      },
-      async () => {
-        const now = await stored();
-        await api.undoDraft({ ...draft, revision: now.revision });
-      }
-    );
-
-    // 2. Copying
-    const copied = await race(
-      async () => await api.draft(draft),
-      async () => await Promise.resolve(true),
-      async (card) =>
+    const card = await api.draft(draft);
+    const approve = async () =>
+      await api.approveSend({
+        ...pressed(card),
+        from: box.from,
+        connectionId: box.connectionId,
+        to: work.to,
+        subject: card.subject,
+        text: card.body ?? "",
+      });
+    const copying = await lostOnceAsked(
+      async () =>
         await outcome(
           api.copyDraft({ ...pressed(card), body: card.body ?? "" })
         )
     );
+    const approving = await lostOnceAsked(async () => await outcome(approve()));
+    await approve();
+    const sending = await lostOnceAsked(async () => {
+      await runInDurableObject(desk, (_obj, state) => {
+        state.storage.sql.exec("update drafts set mail_due=0");
+      });
+      await runDurableObjectAlarm(desk);
+      return await runInDurableObject(desk, (_obj, state) =>
+        state.storage.sql
+          .exec(
+            "select json_extract(mail,'$.state') state,json_extract(mail,'$.code') code from drafts"
+          )
+          .one()
+      );
+    });
 
-    // 3. Approving
-    const approvedRace = await race(
-      async () => await api.draft(draft),
-      async () => {
-        const row = await stored();
-        return row.mail !== "queued";
+    expect({ copying, approving, sending }).toStrictEqual({
+      copying: { lost: true, given: "teammate.changed" },
+      approving: { lost: true, given: "teammate.changed" },
+      sending: {
+        lost: true,
+        given: { state: "refused", code: "teammate.changed" },
       },
-      async (card) =>
-        await outcome(
-          api.approveSend({
-            ...pressed(card),
-            from: box.from,
-            connectionId: box.connectionId,
-            to: work.to,
-            subject: card.subject,
-            text: card.body ?? "",
-          })
-        ),
-      async () => {
-        const now = await stored();
-        if (now.mail === "queued") {
-          await api.undoSend({ ...draft, revision: now.revision });
-        }
-      }
-    );
+    });
+    await expect(gmail.sent()).resolves.toStrictEqual([]);
+  });
 
-    // Also confirmCopy and undoSend after being shown and losing access:
-    // both still succeed, return no text, and forget `#shown`.
-    const beforeCopy = await api.draft(draft);
-    const { seenCopy, text: copiedText } = await api.copyDraft({
-      ...pressed(beforeCopy),
-      body: beforeCopy.body ?? "",
+  it("goes on from what it wrote, or not at all, where nobody can say for a moment who may read it", async () => {
+    const { api, desk, draft } = await readByBackup("painites");
+    const { revision } = await api.draft(draft);
+    const provider = await fakeProvider(answerFor("Hi. It has shipped."));
+    let asked = 0;
+    const restore = await setObjectEnv(desk, {
+      CONNECT: new Proxy(env.CONNECT, {
+        get: (target, name): unknown => {
+          if (name !== "connectionOwners") {
+            return Reflect.get(target, name);
+          }
+          asked += 1;
+          // As it is read it can, and right before it is written again it can't.
+          return asked === 2
+            ? async () => {
+                await Promise.resolve();
+                throw new Error("connect is unreachable");
+              }
+            : Reflect.get(target, name);
+        },
+      }),
     });
-    await take();
-    const confirmed = await api.confirmCopy({
-      ...draft,
-      revision: beforeCopy.revision,
-      seenCopy,
-      text: copiedText,
-    });
-    await giveBack();
-    const afterForgot = await api.dismissDraft({
-      ...draft,
-      revision: confirmed.revision,
-    });
-    await api.undoDraft({ ...draft, revision: afterForgot.revision });
-    const beforeUndo = await api.draft(draft);
-    const queuedForUndo = await api.approveSend({
-      ...pressed(beforeUndo),
-      seenCopy: beforeUndo.copied?.at ?? null,
-      from: box.from,
-      connectionId: box.connectionId,
-      to: work.to,
-      subject: beforeUndo.subject,
-      text: beforeUndo.body ?? "",
-    });
-    await take();
-    const undone = await api.undoSend({
-      ...draft,
-      revision: queuedForUndo.revision,
-    });
-    await giveBack();
-    await atRest();
+    onTestFinished(restore);
+    const redraft = async () =>
+      await outcome(
+        api.redraft({ ...draft, revision, instruction: "Say hi." })
+      );
+    const tried = [await redraft(), await redraft()];
+    await reviewed(api, draft);
 
-    // 5. Sending (if a trip already sent it — on the final `live` trip — ask a fresh draft)
-    let sending = draft;
-    const sentRace = await race(
-      async () => {
-        const current = await storedOf(sending.draftId);
-        if (current.mail === "sent") {
-          const next = await ask(" Please check again.");
-          sending = { ...key, draftId: next.draftId };
-          await settledOf(sending.draftId);
-        }
-        const card = await api.draft(sending);
-        await api.approveSend({
-          ...pressed(card),
-          seenCopy: card.copied?.at ?? null,
-          from: box.from,
-          connectionId: box.connectionId,
-          to: work.to,
-          subject: card.subject,
-          text: card.body ?? "",
-        });
-        await settledOf(sending.draftId);
-        await runInDurableObject(stub(), (_obj, state) => {
-          state.storage.sql.exec(
-            "update drafts set mail_due=0 where mail_due is not null"
-          );
-        });
-        return sending.draftId;
-      },
-      async (id) => {
-        const row = await storedOf(id);
-        return row.mail === "queued";
-      },
-      async (id) => {
-        await runDurableObjectAlarm(stub());
-        const row = await storedOf(id);
-        return row.mail;
-      },
-      async () => {
-        await settledOf(sending.draftId);
-      }
-    );
-
-    const sentMail = await gmail.sent();
-    const refusals = new Set(["teammate.conflict", "teammate.changed"]);
-    // In each act, only the final `live` trip runs after `#mayReadFound`.
-    expect({
-      tried: [
-        opened.pre.length > 1,
-        copied.pre.length > 1,
-        approvedRace.pre.length > 1,
-        dismissed.pre.length > 1,
-        sentRace.pre.length > 1,
-      ],
-      opened: opened.pre.slice(0, -1).filter((body) => body !== null),
-      openedWhole: opened.whole,
-      copied: copied.pre.slice(0, -1).filter((res) => !refusals.has(res)),
-      copiedWhole: copied.whole,
-      approved: approvedRace.pre
-        .slice(0, -1)
-        .filter((res) => !refusals.has(res)),
-      approvedWhole: approvedRace.whole,
-      dismissed: dismissed.pre.slice(0, -1).filter((body) => body !== null),
-      dismissedWhole: dismissed.whole,
-      confirmedBody: confirmed.body,
-      forgotShown: afterForgot.body,
-      undoneBody: undone.body,
-      sent: sentRace.pre.slice(0, -1).filter((state) => state !== "refused"),
-      sentWhole: sentRace.whole,
-      gmailSent: sentMail.length,
-    }).toStrictEqual({
-      tried: [true, true, true, true, true],
-      opened: [],
-      openedWhole: "Your order 10234 has shipped.",
-      copied: [],
-      copiedWhole: "ok",
-      approved: [],
-      approvedWhole: "ok",
-      dismissed: [],
-      dismissedWhole: "Your order 10234 has shipped.",
-      confirmedBody: null,
-      forgotShown: null,
-      undoneBody: null,
-      sent: [],
-      sentWhole: "sent",
-      gmailSent: 2 + sentRace.post,
-    });
-  }, 300_000);
+    expect(tried).toStrictEqual(["teammate.unavailable", "ok"]);
+    expect(told(provider).map(({ previous }) => previous)).toStrictEqual([
+      "Your order 10234 has shipped.",
+    ]);
+  });
 });
