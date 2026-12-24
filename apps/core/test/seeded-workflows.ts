@@ -150,6 +150,11 @@ const seeded = async (
     ];
   });
   await env.DB.batch(statements);
+  onTestFinished(async () => {
+    await env.DB.prepare(kind.cleared)
+      .bind(seededAt, seededAt - made.length)
+      .run();
+  });
   if (type === "app") {
     await aroundTrigger(
       "apps_current_published",
@@ -161,11 +166,6 @@ const seeded = async (
       )
     );
   }
-  onTestFinished(async () => {
-    await env.DB.prepare(kind.cleared)
-      .bind(seededAt, seededAt - made.length)
-      .run();
-  });
   return {
     subjects: made.map(({ id, name }) => ({ id, name })),
     grants,
