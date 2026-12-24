@@ -1,5 +1,5 @@
 import { eventsKeptMs } from "./contract.ts";
-import type { NewEvent } from "./contract.ts";
+import type { NewEvent, ObservedRoutine } from "./contract.ts";
 import { jsonSlices, sqliteStringMaxBytes } from "./sql-lists.ts";
 
 // Events: what happened, as small records, used only to find routines.
@@ -56,6 +56,35 @@ export const tagSlices = (tags: readonly string[]): string[] =>
 /** An hour, in milliseconds: what an event's time is kept to. */
 export const eventHourMs = 60 * 60 * 1000;
 
+/** What a read of all events found, for its minimum of people, and when. */
+interface RoutinesSeen {
+  minPeople: number;
+  at: number;
+  routines: ObservedRoutine[];
+}
+
+/**
+ * Each store's last read of its events (routines-observed.ts), in memory
+ * alone. Any event deleted drops it, so what an erasure, an expiry or a
+ * retired team takes away shows in the next read.
+ */
+export const routinesSeen = new WeakMap<SqlStorage, RoutinesSeen>();
+
+/** Deletes the events `where` names: the one way any leaves the table. */
+const deleteEvents = (
+  sql: SqlStorage,
+  where: string,
+  ...bindings: SqlStorageValue[]
+): void => {
+  const { rowsWritten } = sql.exec(
+    `DELETE FROM events WHERE ${where}`,
+    ...bindings
+  );
+  if (rowsWritten > 0) {
+    routinesSeen.delete(sql);
+  }
+};
+
 /**
  * The store under the host's key `keyId`, in the caller's transaction:
  * when it last saw another, every event and closed person tag is deleted first,
@@ -73,7 +102,7 @@ const underKey = (sql: SqlStorage, keyId: string): void => {
     return;
   }
   if (kept !== undefined) {
-    sql.exec("DELETE FROM events");
+    deleteEvents(sql, "true");
     sql.exec("DELETE FROM closed_event_tags WHERE who NOT GLOB 'group:*'");
   }
   sql.exec(
@@ -131,7 +160,7 @@ export const expireEvents = (
   now: number
 ): string | null => {
   storage.transactionSync(() => {
-    storage.sql.exec("DELETE FROM events WHERE at < ?", now - eventsKeptMs);
+    deleteEvents(storage.sql, "at < ?", now - eventsKeptMs);
     storage.sql.exec(
       "DELETE FROM closed_event_tags WHERE at < ? AND who NOT GLOB 'group:*'",
       now - eventsKeptMs
@@ -149,8 +178,9 @@ export const retireEventTeams = (
   storage.transactionSync(() => {
     if (teams.length > 0) {
       const listed = JSON.stringify(teams);
-      storage.sql.exec(
-        "DELETE FROM events WHERE team IN (SELECT value FROM json_each(?))",
+      deleteEvents(
+        storage.sql,
+        "team IN (SELECT value FROM json_each(?))",
         listed
       );
       // Keep permanent tags outside the expiry index's range as they accumulate.
@@ -181,10 +211,7 @@ export const eraseEventsIn = (
 ): void => {
   underKey(sql, keyId);
   for (const listed of tagSlices(who)) {
-    sql.exec(
-      "DELETE FROM events WHERE who IN (SELECT value FROM json_each(?))",
-      listed
-    );
+    deleteEvents(sql, "who IN (SELECT value FROM json_each(?))", listed);
     sql.exec(
       `INSERT INTO closed_event_tags (who, at)
       SELECT value, ? FROM json_each(?)

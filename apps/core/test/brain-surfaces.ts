@@ -670,6 +670,19 @@ const eventOf = (team: string, step: string) => ({
   at: new Date().toISOString(),
 });
 
+/**
+ * Has the shared store work the routines out anew at its next read: it
+ * answers as of its last one for an hour, but not once an event is deleted.
+ */
+const routinesReadAnew = async (): Promise<void> => {
+  const team = `team:${crypto.randomUUID()}`;
+  await store().addEvents({
+    keyId: await eventKeyId(),
+    events: [eventOf(team, "deals.read")],
+  });
+  await store().retireEventTeams([team]);
+};
+
 /** A source no one added. */
 const missingSource = (): SourceRef => ({
   producer: "upload",
@@ -5435,6 +5448,7 @@ export const coreProbes = {
         ])
       )
     );
+    await routinesReadAnew();
     return [
       before,
       await answer(
@@ -12575,6 +12589,7 @@ export const storeProbes = {
         ])
       ),
     });
+    await routinesReadAnew();
     return [
       before,
       await answer(
