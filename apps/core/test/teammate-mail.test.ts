@@ -207,7 +207,7 @@ describe("Approving a teammate's reply to be sent", () => {
   });
 
   it("keeps the winning edit across restart and sends only those words once", async () => {
-    const { api, gmail, input, stub, alarm, draft } = await fixture();
+    const { api, gmail, input, stub, alarm, draft, key } = await fixture();
     const head = await logHead();
     const edits = [
       {
@@ -233,10 +233,12 @@ describe("Approving a teammate's reply to be sent", () => {
     await alarm();
     await alarm();
     await expect(gmail.sent()).resolves.toMatchObject([winner]);
-    await expect(api.draft(draft)).resolves.toMatchObject({
+    const { tally } = await api.threads({ ...key, state: "closed" });
+    expect({ ...(await api.draft(draft)), tally }).toMatchObject({
       body,
       edit: winner,
       delivery: { state: "sent", edited: true },
+      tally: { asWritten: 0, changed: 1 },
     });
     const events = await eventsAfter(head);
     expect(
@@ -353,7 +355,8 @@ describe("Approving a teammate's reply to be sent", () => {
   });
 
   it("sends a new plain Gmail message after restart and closes the same Home item", async () => {
-    const { api, gmail, owner, input, stub, alarm, draft } = await fixture();
+    const { api, gmail, owner, input, stub, alarm, draft, key } =
+      await fixture();
     await gmail.setSignature("Never append this");
     const head = await logHead();
     const queued = await api.approveSend(input);
@@ -363,12 +366,14 @@ describe("Approving a teammate's reply to be sent", () => {
     const inList = await listed(draft);
     const events = await eventsAfter(head);
     const done = await api.draft(draft);
-    expect({ ...done, inList }).toMatchObject({
+    const { tally } = await api.threads({ ...key, state: "closed" });
+    expect({ ...done, inList, tally }).toMatchObject({
       inList: "done",
       state: "done",
       delivery: { state: "sent" },
       body,
       actions: [],
+      tally: { asWritten: 1, changed: 0 },
     });
     await expect(outcome(api.undoDraft(decision(done)))).resolves.toBe(
       "teammate.conflict"

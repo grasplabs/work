@@ -7,6 +7,7 @@ import { modelErrors } from "@grasp-os/shared/models";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { cleanTeammateText, teammateErrors } from "@grasp-os/shared/teammates";
 import type {
+  Became,
   Card,
   Decision,
   Input,
@@ -55,6 +56,7 @@ import type { Parties, People, Row } from "./teammate-access.ts";
 import { deliveryOf, isLocked, mailOf } from "./teammate-delivery.ts";
 import type { Mail, MailRow, Outcome } from "./teammate-delivery.ts";
 import { isOutside, targetOf, pageOf } from "./teammate-input.ts";
+import { became, ofWorkflows, tallyOf } from "./teammate-tally.ts";
 import type { previews, Proof, Reference } from "./teammate-writing.ts";
 
 // These columns are written only after validating the corresponding model result
@@ -217,7 +219,7 @@ const joined =
 // Never the request's files, up to 512 KB of text: who shows or writes from
 // them reads them (`#files`).
 const fields = `select d.*,m.suggest_times,m.body task,${joined}`;
-const summary = `select d.id,d.thread_id,d.message_id,d.state,d.revision,d.failure,d.body is not null written,d.sync_version,d.updated_at,d.copied_at,d.copied_by,d.copied_edited,json_remove(d.mail,'$.edit') mail,d.mail_due,d.decided_by,${joined}`;
+const summary = `select d.id,d.thread_id,d.message_id,d.state,d.revision,d.failure,d.body is not null written,d.sync_version,d.updated_at,d.copied_at,d.copied_by,d.copied_edited,json_remove(d.mail,'$.edit') mail,d.mail_due,d.decided_by,${became} became,${joined}`;
 /** A draft as a list of them has it. */
 export type Summary = Parties &
   MailRow &
@@ -238,7 +240,7 @@ export type Summary = Parties &
     | "thread_id"
     | "updated_at"
     | "workflow"
-  > & { written: number };
+  > & { became: Became | null; written: number };
 export class Teammate extends CoreObject {
   readonly #sql = this.ctx.storage.sql;
   readonly #outbox: ObjectOutbox;
@@ -889,7 +891,7 @@ export class Teammate extends CoreObject {
       )
       .toArray();
   }
-  async #threads(user: string, key: Input<"threads">) {
+  async #threads(user: string, key: Input<"threads">, days = 7) {
     await live(this.env, user, key, "review");
     const page = pageOf(key);
     const settled = Number(key.state === "closed");
@@ -908,7 +910,7 @@ export class Teammate extends CoreObject {
     );
     const rows = this.#sql
       .exec<Summary & Record<string, SqlStorageValue>>(
-        `${summary} where (d.settled_at is not null)=? and (m.workflow is null or m.workflow in (select value from json_each(?))) and (d.updated_at,d.id)<(?,?) order by d.updated_at desc,d.id desc limit ?`,
+        `${summary} where (d.settled_at is not null)=? and ${ofWorkflows} and (d.updated_at,d.id)<(?,?) order by d.updated_at desc,d.id desc limit ?`,
         settled,
         JSON.stringify(shown),
         page.at ?? Number.MAX_SAFE_INTEGER,
@@ -930,10 +932,15 @@ export class Teammate extends CoreObject {
     return {
       next,
       ...(unchecked && { unread: true as const }),
+      ...(key.state === "closed" &&
+        key.cursor === undefined && {
+          tally: tallyOf(this.#sql, shown, days),
+        }),
       items: items
         .filter((row) => !hidden.has(row.id))
         .map((row) => ({
           about: aboutOf(row),
+          became: row.became,
           byWorkflow: row.workflow !== null,
           item: {
             state: row.state,
@@ -957,9 +964,9 @@ export class Teammate extends CoreObject {
     const { items, ...list } = await this.#threads(user, key);
     return { ...list, items: items.map(({ item }) => item) };
   }
-  /** `threads` for a chat of `user`'s, each with whom it is about and whether a workflow asked for it. For core alone. */
-  async threadsForChat(user: string, key: Input<"threads">) {
-    return await this.#threads(user, key);
+  /** `threads` for a chat of `user`'s, each with whom it is about, what became of it and whether a workflow asked for it. For core alone. */
+  async threadsForChat(user: string, key: Input<"threads">, days?: number) {
+    return await this.#threads(user, key, days);
   }
   async #covered(proof: Proof | null, key: Key, row: Row) {
     const { stillCovered } = await import("./teammate-calendar.ts");

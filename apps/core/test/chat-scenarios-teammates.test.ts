@@ -1,7 +1,7 @@
 import type { ChatListUpdate } from "@grasp-os/shared/chat";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatAbout } from "@grasp-os/shared/subject";
-import type { Input } from "@grasp-os/shared/teammates";
+import type { Card, Input } from "@grasp-os/shared/teammates";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { sql } from "drizzle-orm";
@@ -14,7 +14,12 @@ import { addSource, eraseSource } from "../src/brain/index.ts";
 import type { SourceRef } from "../src/brain/index.ts";
 import { withheldSummary } from "../src/chat-agent.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { chatSession, workspace } from "../src/durable-objects.ts";
+import {
+  chatSession,
+  teammateObject,
+  workspace,
+} from "../src/durable-objects.ts";
+import { cleanupTeammates } from "../src/teammate-cleanup.ts";
 import {
   activeTurnIn,
   model,
@@ -67,7 +72,9 @@ import { testBinding } from "./test-env.ts";
 // or told twice; what the person has open is told before it, so a cache
 // loses it with the next question; a teammate builds; a chat with one shows among the person's ordinary chats,
 // or to someone else; a colleague is offered its drafts; someone who
-// checked them reads one after they no longer may; a file's text comes with one.
+// checked them reads one after they no longer may; a file's text comes with one;
+// asked how its work went, it counts what a list left out as nothing, a
+// changed draft as one used as it was written, or one that was erased.
 
 const idp = mockIdp();
 guardNetwork();
@@ -94,6 +101,8 @@ type Asked = Partial<Pick<typeof work, "subject" | "task" | "to">> & {
   by?: Person;
   /** What the Brain found that its answer cites, by number. */
   cited?: number[];
+  /** Why it says that nobody waits for an answer. */
+  noReplyReason?: string;
 };
 
 /** `owner`'s teammate Finn, its playbook `playbook`, and how they change it. */
@@ -150,9 +159,11 @@ const finnOf = async (
      */
     draft: async (
       body: string,
-      { by = owner, cited = [], ...asked }: Asked = {}
+      { by = owner, cited = [], noReplyReason, ...asked }: Asked = {}
     ) => {
-      await fakeProvider(answerFor(body, "en", { cited }));
+      await fakeProvider(
+        answerFor(body, "en", { cited, noReplyReason: noReplyReason ?? null })
+      );
       await by.api.teammates.assign({
         ...work,
         ...asked,
@@ -167,6 +178,14 @@ const finnOf = async (
     },
   };
 };
+
+/** What an act on `card` names. */
+const decision = ({ teammateId, generation, draftId, revision }: Card) => ({
+  teammateId,
+  generation,
+  draftId,
+  revision,
+});
 
 /** What `request` sent the model: its instructions and its messages. */
 const bodyOf = (request: SentRequest | undefined) =>
@@ -587,7 +606,11 @@ describe("a chat with a teammate", slow, () => {
         {
           tool: "teammateDesk",
           isError: false,
-          returned: { threads: [shared], more: false, unread: false },
+          returned: {
+            threads: [{ ...shared, became: null }],
+            more: false,
+            unread: false,
+          },
         },
         {
           tool: "teammateDraft",
@@ -611,6 +634,142 @@ describe("a chat with a teammate", slow, () => {
     expect({ owner: await read(ann), backup: await read(ben) }).toStrictEqual({
       owner: found,
       backup: found,
+    });
+  });
+
+  it("tells its owner and its backup what became of its drafts, however few of them it lists, and counts none that was erased", async () => {
+    const [ann, ben] = [await member(idp), await member(idp)];
+    const finn = await finnOf(ann, { backup: ben });
+    const { teammates } = ann.api;
+    /** One `by` copied and is done with, changed first where `edited`. */
+    const used = async (
+      edited: boolean,
+      { by = ann, to = work.to }: { by?: Person; to?: string } = {}
+    ) => {
+      const draft = decision(await finn.draft("Within 30 days.", { to }));
+      const { copied } = await by.api.teammates.confirmCopy({
+        ...draft,
+        seenCopy: null,
+        edited,
+      });
+      const seenCopy = copied?.at ?? null;
+      await by.api.teammates.finishDraft({ ...draft, seenCopy });
+      return draft;
+    };
+    const { teammateId, generation, draftId: old } = await used(false);
+    await runInDurableObject(
+      teammateObject(env, teammateId),
+      (_, { storage }) => {
+        storage.sql.exec(
+          "update drafts set settled_at=settled_at-?1,updated_at=updated_at-?1 where id=?2",
+          8 * 24 * 60 * 60 * 1000,
+          old
+        );
+      }
+    );
+    const left = "left@example.com";
+    await used(false);
+    await used(false, { to: left });
+    await used(true);
+    await used(true, { by: ben });
+    await teammates.dismissDraft(decision(await finn.draft("Perhaps.")));
+    const noReplyReason = "It is a newsletter.";
+    await teammates.dismissDraft(
+      decision(await finn.draft("", { noReplyReason }))
+    );
+    const key = { teammateId, generation };
+    await fakeProvider(
+      ...Array.from({ length: 8 }, () => ({
+        status: 401,
+        errorType: "authentication_error",
+      }))
+    );
+    const never = await teammates.assign({
+      ...work,
+      ...key,
+      key: crypto.randomUUID(),
+    });
+    await teammates.dismissDraft(
+      decision(
+        await reviewed(teammates, { ...key, draftId: never.draftId ?? "" })
+      )
+    );
+    await finn.draft("Still to be checked.");
+    /** What Finn reads of its closed ones, the latest two of them. */
+    const asked = async (person: Person, days?: number) => {
+      await answeringProvider(({ length }) =>
+        length === 1
+          ? toolStep("teammateDesk", { state: "closed", limit: 2, days })
+          : says("So.")
+      );
+      const { chats } = person.api;
+      const chatId = await startChat(chats, "How was your week?", {
+        about: finn.about,
+      });
+      await settled(await openTab(chats, chatId));
+      const [result] = await resultsIn(person, chatId);
+      const { threads, tally } = z
+        .object({
+          returned: z.object({
+            threads: z.array(z.object({ became: z.string() })),
+            tally: z.unknown(),
+          }),
+        })
+        .parse(JSON.parse(result?.text ?? "")).returned;
+      return { latest: threads.map(({ became }) => became), tally };
+    };
+    /** What its page has. */
+    const counted = async () => {
+      const { generation: now } = await teammates.get({ teammateId });
+      const { tally } = await teammates.threads({
+        teammateId,
+        generation: now,
+        state: "closed",
+      });
+      return tally;
+    };
+    const told = {
+      owner: await asked(ann),
+      backup: await asked(ben),
+      month: await asked(ann, 30),
+      page: await counted(),
+    };
+    await finn.eraseContact(left);
+    await cleanupTeammates(env, new Date());
+    const withoutCustomer = await counted();
+    await removeMember(ben);
+    await eraseMember(ben);
+    await vi.waitFor(
+      async () => {
+        await cleanupTeammates(env, new Date());
+        await expect(counted()).resolves.not.toStrictEqual(withoutCustomer);
+      },
+      { timeout: 20_000, interval: 200 }
+    );
+
+    const week = {
+      days: 7,
+      asWritten: 2,
+      changed: 2,
+      unused: 1,
+      noAnswer: 1,
+      unwritten: 1,
+    };
+    const latest = ["unwritten", "noAnswer"];
+    expect({
+      told,
+      withoutCustomer,
+      withoutBackup: await counted(),
+    }).toStrictEqual({
+      told: {
+        owner: { latest, tally: week },
+        backup: { latest, tally: week },
+        month: { latest, tally: { ...week, days: 30, asWritten: 3 } },
+        page: week,
+      },
+      withoutCustomer: { ...week, asWritten: 1 },
+      // Whoever changed that one is gone, and with them that it was changed.
+      withoutBackup: { ...week, asWritten: 1, changed: 1 },
     });
   });
 
