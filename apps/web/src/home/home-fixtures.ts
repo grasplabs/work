@@ -262,5 +262,6 @@ export const preparedReply = (
   followUps: [],
   recipients: { to: ["lena@client.test"], cc: [], bcc: [] },
   sender: "lena@client.test",
+  sources: [],
   ...more,
 });

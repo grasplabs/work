@@ -34,7 +34,7 @@ import type { DefaultTreeAdapterTypes, TreeAdapter } from "parse5";
 import { z } from "zod";
 
 import { signInConfig } from "./auth/config.ts";
-import { activeMember } from "./auth/membership-sql.ts";
+import { activeMember, memberMayAct } from "./auth/membership-sql.ts";
 import { ownSyncedReaderAs } from "./brain/index.ts";
 import type {
   AboutAfter,
@@ -311,7 +311,7 @@ export interface BriefConnection {
   own: ReadonlySet<string>;
 }
 
-/** Of `addresses`, those of people in the organization now. */
+/** Of `addresses`, those of the company's own people now: never Grasp's staff, nor a guest. */
 export const colleaguesAmong = async (
   env: Env,
   addresses: readonly string[]
@@ -326,7 +326,7 @@ export const colleaguesAmong = async (
     .where(
       and(
         sql`lower(${users.email}) IN (SELECT value FROM json_each(${JSON.stringify([...emails])}))`,
-        activeMember(env, users.id)
+        memberMayAct(users.id)
       )
     );
   return new Set(found.map(({ email }) => email.toLowerCase()));
@@ -2074,25 +2074,34 @@ export const messageAsWeighed = async (
 };
 
 /**
- * Mails the person sent that show how they write to the sender of
- * `thread`: their latest to that very person or, with none, to others who
- * are colleagues or outside the company as that person is.
+ * Mails the person sent that show how they write to `people`, those on
+ * `thread`'s latest message: their latest to its sender or, with none, to
+ * others who are all colleagues, or all outside the company, as `people`
+ * are.
  */
 const writtenTo = (
   { latest, earlier }: Thread,
-  { written, colleagues }: Contacts
+  people: readonly string[],
+  {
+    own,
+    contacts: { written, colleagues },
+  }: Pick<TriageContext, "contacts" | "own">
 ): NamedMail[] => {
   const address = addressOf(latest.about.from) ?? "";
+  const kinds = new Set(people.map((each) => colleagues.has(each)));
   // One of this very conversation is in it already.
   const others = written
     .filter(({ mail }) => !earlier.some(({ key }) => key === mail.key))
     .toSorted((a, b) => b.at - a.at);
   const same = others.filter(({ to }) => to.includes(address));
-  const alike = others.filter(
-    ({ to }) =>
-      to.length > 0 &&
-      to.every((each) => colleagues.has(each) === colleagues.has(address))
-  );
+  const alike = others.filter(({ to }) => {
+    const readers = to.filter((each) => !own.has(each));
+    return (
+      kinds.size === 1 &&
+      readers.length > 0 &&
+      readers.every((each) => kinds.has(colleagues.has(each)))
+    );
+  });
   return (same.length > 0 ? same : alike)
     .slice(0, homeBriefLimits.maxWritten)
     .map(({ mail }) => mail);
@@ -2101,22 +2110,22 @@ const writtenTo = (
 /** What a card says of its own thread's latest message, read in `item`. */
 const messageOf = (
   { thread, subject, snippet }: ReadableThread,
-  { own, contacts }: Pick<TriageContext, "contacts" | "own">
+  context: Pick<TriageContext, "contacts" | "own">
 ) => {
   const { about, source } = thread.latest;
   const latestAt = new Date(about.at).toISOString();
-  const people = [about.from, ...about.to].flatMap(
-    (address) => addressOf(address) ?? []
-  );
+  const people = [
+    ...new Set(
+      [about.from, ...about.to].flatMap((each) => addressOf(each) ?? [])
+    ),
+  ].filter((address) => !context.own.has(address));
   return {
     thread: about.thread.length <= 1024 ? about.thread : "",
     at: latestAt,
     latestAt,
     version: source.version,
     bodyLength: about.bodyLength,
-    people: [...new Set(people)]
-      .filter((address) => !own.has(address))
-      .slice(0, homeBriefLimits.maxPeople),
+    people: people.slice(0, homeBriefLimits.maxPeople),
     from: mailSenderOf(about),
     subject,
     mailUrl: mailUrlOf(thread.connection, about),
@@ -2124,7 +2133,7 @@ const messageOf = (
     messages: thread.messages,
     cites: citesOf(thread),
     earlier: thread.earlier,
-    written: writtenTo(thread, contacts),
+    written: writtenTo(thread, people, context),
   };
 };
 
@@ -3332,7 +3341,12 @@ export const makeHomeBrief = async (
   });
   contacts.colleagues = await colleaguesAmong(env, [
     ...reads.flatMap(({ mail }) =>
-      mail.threads.flatMap(({ thread }) => senderOf(requestOf(thread)) ?? [])
+      mail.threads.flatMap(({ thread }) => {
+        const about = requestOf(thread);
+        return [about.from, ...about.to].flatMap(
+          (each) => addressOf(each) ?? []
+        );
+      })
     ),
     ...contacts.written.flatMap(({ to }) => to),
   ]);

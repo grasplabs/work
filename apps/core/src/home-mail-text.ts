@@ -105,70 +105,54 @@ export const ownWordsOf = (text: string): string => {
   );
 };
 
-/** Whether `line` is as short as a greeting or a sign-off. */
-const isFormula = (line: string): boolean =>
-  (line.match(/[\p{L}\p{N}]+/gu) ?? []).length <= 4;
-
-/** `text` without the lines that may only greet or sign off: what it says. */
-export const withoutFormulas = (text: string): string =>
-  text
-    .split("\n")
-    .filter((line) => !isFormula(line))
-    .join("\n");
-
 /** The words of `text` a name is made of, in lower case. */
 const nameWords = (text: string): string[] =>
   text.toLowerCase().match(/\p{L}+/gu) ?? [];
 
-/** What is written with a capital anywhere and names nobody: how formal a mail is shows in it. */
-const formOfAddress =
-  /^(?:I(?:['’]\p{L}+)?|U|Uw|Sie|Ihnen|Ihr(?:e[mnrs]?)?|Ustedes|Usted|Uds?)$/u;
+/** How a mail opens, in the languages Grasp speaks, and whom it may name without a name. */
+const greeting =
+  /^(?:hi|hey|hello|dear|good (?:morning|afternoon|evening)|hoi|hallo|hai|dag|beste|geachte|lieve|goede(?:morgen|middag|navond|ndag|dag)|moin|servus|guten (?:tag|morgen|abend)|liebe[rs]?|sehr geehrte[rs]?|hola|buenos días|buenas (?:tardes|noches)|estimad[oa]s?|querid[oa]s?|bonjour|bonsoir|salut|chers?|chères?)(?!\p{L})(?: (?:all|everyone|team|mr|mrs|ms|allemaal|iedereen|heer|meneer|mevrouw|zusammen|herr|frau|damen und herren|a todos|señora?|à tous|monsieur|madame)(?!\p{L}))?/iu;
 
-/** The most of a mail someone wrote that shows how they write: how it opens and how it ends. */
-const styleTextMax = { opening: 800, ending: 400 };
+/** How a mail closes, in the same languages, with who wrote it after it at most. */
+const signOff =
+  /^(?:(?:(?:kind|best|warm|warmest|many) )?regards|best(?: wishes)?|all the best|(?:many )?thanks(?: again)?|thank you|cheers|(?:yours )?sincerely|(?:met )?(?:vriendelijke|hartelijke) groet(?:en)?|groet(?:en|jes)?|gr|mvg|(?:alvast )?bedankt|dank je(?: wel)?|tot snel|liefs|(?:mit )?(?:freundlichen?|besten?|herzlichen?|lieben?|viele[n]?) gr(?:ü|ue)(?:ß|ss)en?|gru(?:ß|ss)|lg|vg|mfg|(?:vielen )?dank|danke|(?:un )?(?:cordial )?saludos?(?: cordial(?:es)?)?|atentamente|(?:muchas )?gracias|un abrazo|(?:bien )?cordialement|bien à (?:toi|vous)|salutations|merci(?: beaucoup)?|amicalement|à bientôt)(?!\p{L})[\s.,!]*(?<name>.*)$/iu;
+
+/** The last lines of a mail that may close it. */
+const closingLines = 4;
+
+/** How someone writes, as one mail of theirs shows it: none of what it says. */
+export interface WritingHabits {
+  /** The words they greet with, without the name. */
+  greeting: string | null;
+  /** How they close, with their own name alone. */
+  signOff: string | null;
+  /** How many words they write. */
+  words: number;
+}
 
 /**
- * How someone writes, as `words` of a mail of theirs show it, with what it
- * is about left out as `[...]`: every figure, address and link, every word
- * of `people`, the addresses it went to, and every name, which is any word
- * with a capital but the first of a greeting or a sign-off. What `known`
- * holds stays: the names on the card it helps to answer. The mark is a gap
- * to fill (`placeholderRegex`), so a draft that copies it is never sent.
+ * How `name` writes, as `text`, a mail of theirs, shows it. Of its words
+ * only those of a known greeting or sign-off are taken, and their own name,
+ * so nothing it is about, nor anyone it names, comes along.
  */
-export const styleOf = (
-  words: string,
-  people: readonly string[],
-  known: string
-): string => {
-  const [body = ""] = words.split(/\n-- ?\n/u);
-  const { opening, ending } = styleTextMax;
-  const shown =
-    body.length <= opening + ending
-      ? body
-      : `${body.slice(0, opening)}\n${body.slice(-ending)}`.toWellFormed();
-  // An initial in an address is a word of its own in many a language.
-  const names = new Set(
-    people.flatMap(nameWords).filter((word) => word.length > 1)
-  );
-  const kept = new Set(nameWords(known));
-  return shown
+export const writingHabitsOf = (text: string, name: string): WritingHabits => {
+  const [body = ""] = text.split(/\n-- ?\n/u);
+  const lines = body
     .split("\n")
-    .map((line) =>
-      line.replaceAll(/\S+/gu, (chunk, at: number) => {
-        const word = chunk.replaceAll(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
-        const parts = nameWords(word);
-        const opens =
-          isFormula(line) && !/[\p{L}\p{N}]/u.test(line.slice(0, at));
-        const plain =
-          !/[\p{N}@./\\]/u.test(word) &&
-          (formOfAddress.test(word) ||
-            (parts.length > 0 && parts.every((part) => kept.has(part))) ||
-            (!parts.some((part) => names.has(part)) &&
-              (opens || !/\p{Lu}/u.test(word))));
-        return word === "" || plain ? chunk : chunk.replace(word, "[...]");
-      })
-    )
-    .join("\n");
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const names = new Set(nameWords(name));
+  const isOwnName = (line: string) =>
+    /^[\p{L}.' -]*$/u.test(line) &&
+    nameWords(line).every((word) => names.has(word));
+  const closes = lines
+    .slice(-closingLines)
+    .filter((line) => isOwnName(signOff.exec(line)?.groups?.name ?? line));
+  return {
+    greeting: greeting.exec(lines[0] ?? "")?.[0] ?? null,
+    signOff: closes.join("\n") || null,
+    words: body.match(/[\p{L}\p{N}]+/gu)?.length ?? 0,
+  };
 };
 
 // A choice or an offer to send a document can be addressed to the

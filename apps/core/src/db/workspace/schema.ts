@@ -376,9 +376,9 @@ export const homeBriefThreads = sqliteTable(
  * it is for (`homeCardStateOf`): once the thread or what it needs changed,
  * it no longer counts. `claim` is the run preparing it, which lapses
  * (`homeCardClaimMs`), so no card is prepared twice at once. `failed_at` is
- * when a run last failed to prepare this state, so the next that runs by
- * itself takes the cards behind it first (home-auto-refresh.ts). Kept while
- * the card is in the brief, and erased with it.
+ * when a run last failed to prepare this state by itself, so the next takes
+ * the cards behind it first (home-auto-refresh.ts). Kept while the card is
+ * in the brief, and erased with it.
  */
 export const homeCards = sqliteTable(
   "home_cards",

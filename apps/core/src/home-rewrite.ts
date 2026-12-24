@@ -9,8 +9,9 @@ import { hasRewriteText } from "@grasp-os/shared/home-skills";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { z } from "zod";
 
+import { companyEvidenceRead } from "./history-access.ts";
 import { companyDayOf, daysAround, setAsideAmong } from "./home-brief.ts";
-import { withStandingDrafts } from "./home-knowledge.ts";
+import { requirePins, withStandingDrafts } from "./home-knowledge.ts";
 import { protectedParts } from "./home-mail-facts.ts";
 import { ownCard } from "./home-mail-read.ts";
 import { homeModelCall } from "./home-spend.ts";
@@ -40,7 +41,10 @@ export const rewriteDraft = async (
   if (card?.prepared?.revision !== revision || !hasDraft(card.prepared)) {
     throw homePreferencesErrors.create("home.thread_moved");
   }
-  const { entry } = card;
+  const {
+    entry,
+    prepared: { pins },
+  } = card;
   const now = new Date();
   const aside = await setAsideAmong(
     env,
@@ -65,7 +69,11 @@ export const rewriteDraft = async (
       purpose: "home.rewrite",
       prompt: { system, prompt: JSON.stringify({ passage, instruction }) },
       schema: rewriteResultSchema,
-      provenance: entry.cites.slice(0, 1).map(({ key }) => key),
+      provenance: [
+        ...entry.cites.slice(0, 1).map(({ key }) => key),
+        ...pins.map(companyEvidenceRead),
+      ],
+      reauthorize: requirePins(env, person.userId, pins),
       maxTokens: Math.min(8192, 1024 + passage.length),
       timeoutMs: 30_000,
     }

@@ -7,7 +7,7 @@ import {
   needsNobody,
   ownWordsOf,
   redactMail,
-  styleOf,
+  writingHabitsOf,
 } from "../src/home-mail-text.ts";
 
 // What a mail says before any model reads it (home-mail-text.ts). The ways
@@ -387,27 +387,25 @@ describe("a mail that needs nobody", () => {
 describe("how someone writes", () => {
   it.each([
     [
-      "names the recipient by their address, and keeps the form of address",
+      "takes the greeting and the sign-off, without who it went to",
       "Sehr geehrter Herr Vos,\n\nkönnten Sie uns die Pläne für Haus Meer schicken?\n\nMit freundlichen Grüßen\nSam",
-      ["bob.vos@customer.test"],
-      "Sam",
-      "Sehr geehrter [...] [...],\n\nkönnten Sie uns die [...] für [...] [...] schicken?\n\nMit freundlichen [...]\nSam",
+      {
+        greeting: "Sehr geehrter Herr",
+        signOff: "Mit freundlichen Grüßen\nSam",
+        words: 17,
+      },
     ],
     [
-      "leaves out figures, addresses, links and a signature",
-      "Hi there,\n\nit is 45,000 a year (see www.shop.test/a or ask kim@acme.test), I'd say.\n\nCheers\n-- \nSam Jones, 06 1234",
-      [],
-      "",
-      "Hi there,\n\nit is [...] a year (see [...] or ask [...]), I'd say.\n\nCheers",
+      "takes nothing of what it says, nor a signature",
+      "hi lena, the margin is 38%\n\nMeerzicht pays 45,000.\nthanks for keeping it quiet\nGroet, Sam\n-- \nSam Jones, 06 1234",
+      { greeting: "hi", signOff: "Groet, Sam", words: 17 },
     ],
     [
-      "keeps a name the card holds, and leaves out one that opens a sentence",
-      "Hoi Bob,\n\nMeerzicht tekent morgen, dus dan kunnen we door. bob weet ervan.\n\nGroet, Sam",
-      ["bob@customer.test"],
-      "Bob Vos Sam",
-      "Hoi Bob,\n\n[...] tekent morgen, dus dan kunnen we door. bob weet ervan.\n\nGroet, Sam",
+      "finds neither where a mail only says something",
+      "Dagmar tekent morgen.\nBest prijzig, die offerte",
+      { greeting: null, signOff: null, words: 7 },
     ],
-  ])("%s", (_, words, people, known, shown) => {
-    expect(styleOf(words, people, known)).toBe(shown);
+  ])("%s", (_, words, habits) => {
+    expect(writingHabitsOf(words, "Sam Jones")).toStrictEqual(habits);
   });
 });

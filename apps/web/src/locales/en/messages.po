@@ -26642,6 +26642,7 @@ msgid "the Brain"
 msgstr "the Brain"
 
 #: src/apps/draft-changes.tsx
+#: src/home/home-mail-body.tsx
 #: src/teammates/sources.tsx
 msgid "The Brain"
 msgstr "The Brain"
@@ -31703,6 +31704,7 @@ msgstr "What it may use"
 msgid "What it reads"
 msgstr "What it reads"
 
+#: src/home/home-mail-body.tsx
 #: src/teammates/sources.tsx
 msgid "What it rests on"
 msgstr "What it rests on"

@@ -40,24 +40,33 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 // draft answers, with everyone the reply goes to on it. home-calls.ts says
 // what keeps the call itself safe.
 
-/** The card `itemId` of `person`'s brief as they saw it, while all its draft rests on stands, or `home.thread_moved`. */
+/** The card `itemId` of `person`'s brief as they saw it, or `home.thread_moved`. */
 const seenCard = async (
   env: Env,
   person: Identity,
   { itemId, revision }: { itemId: string; revision: string }
 ): Promise<HomeCard & { prepared: KeptPrepared }> => {
   const { userId } = person;
-  const [card] = await withStandingDrafts(
-    env,
+  const [card] = await workspace(env, personalWorkspaceId(userId)).homeCards(
     userId,
-    await workspace(env, personalWorkspaceId(userId)).homeCards(userId, [
-      itemId,
-    ])
+    [itemId]
   );
   if (card?.prepared?.revision !== revision) {
     throw homePreferencesErrors.create("home.thread_moved");
   }
   return { ...card, prepared: card.prepared };
+};
+
+/** Refuses with `home.thread_moved` once anything the draft of `card` rests on no longer stands. */
+const requireStanding = async (
+  env: Env,
+  personId: string,
+  card: HomeCard
+): Promise<void> => {
+  const [standing] = await withStandingDrafts(env, personId, [card]);
+  if (standing?.prepared !== card.prepared) {
+    throw homePreferencesErrors.create("home.thread_moved");
+  }
 };
 
 /** Whether `body` names the times one of the drafts of `prepared` does, which its slots stand for. */
@@ -243,6 +252,18 @@ const recipientsFor = (
   return recipients;
 };
 
+/** The latest message of `thread` now, or `home.send_failed` when it can't be read. */
+const readLatest = async (
+  ...[env, personId, suite, thread, own]: Parameters<typeof latestOf>
+): Promise<LatestMessage> => {
+  try {
+    return await latestOf(env, personId, suite, thread, own);
+  } catch (error) {
+    log.warn("home.thread_unread", errorFields(error));
+    throw homePreferencesErrors.create("home.send_failed");
+  }
+};
+
 /**
  * Sends `person`'s reply on a card, in its thread and to the people the
  * card showed, or those of them they chose. Throws the `home.*` code of what stopped it, with nothing
@@ -287,16 +308,14 @@ export const sendReply = async (
       ? undefined
       : await own.homeAttachments(userId, card, revision, attachmentIds);
   // Read last, after all that takes time: nothing but the send itself
-  // comes between this look at the conversation and the reply.
-  let latest: LatestMessage;
-  try {
-    latest = await latestOf(env, userId, suite, entry.thread, reach.own);
-  } catch (error) {
-    log.warn("home.thread_unread", errorFields(error));
-    throw homePreferencesErrors.create("home.send_failed");
-  }
+  // comes between this look at the conversation, and at what the reply
+  // rests on, and the reply.
+  const [latest] = await Promise.all([
+    readLatest(env, userId, suite, entry.thread, reach.own),
+    requireStanding(env, userId, card),
+  ]);
   if (!(await preparedFor(prepared, latest))) {
-    await own.dropHomeCard(userId, entry.key);
+    await own.dropHomeCard(userId, entry.key, revision);
     throw homePreferencesErrors.create("home.thread_moved");
   }
   const recipients = recipientsFor(chosen ?? shown, {
@@ -337,10 +356,8 @@ export const runFollowUp = async (
   person: Identity,
   { itemId, revision, index }: z.output<typeof followUpSchema>
 ): Promise<void> => {
-  const { entry, state, prepared } = await seenCard(env, person, {
-    itemId,
-    revision,
-  });
+  const card = await seenCard(env, person, { itemId, revision });
+  const { entry, state, prepared } = card;
   const action = prepared.followUps[index];
   if (action === undefined) {
     throw homePreferencesErrors.create("home.thread_moved");
@@ -361,6 +378,7 @@ export const runFollowUp = async (
   ) {
     throw homePreferencesErrors.create("home.app_off");
   }
+  await requireStanding(env, person.userId, card);
   try {
     await homeCall(env, {
       personId: person.userId,

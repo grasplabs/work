@@ -70,11 +70,10 @@ const checkAutoBriefErasure = async (
 };
 
 /**
- * Prepares the first cards of the brief just kept that aren't yet, in one
- * call, so Home opens on replies ready to read, and a mail that just came
- * gets its turn wherever it stands. One that failed before waits until none
- * is left that didn't, and for `homeCardRetryMs`, so those that keep failing
- * hold up no other; it is then tried on its own, so it takes none with it.
+ * Prepares the first cards of the brief just kept that aren't yet, so Home
+ * opens on replies ready to read, and a mail that just came gets its turn
+ * wherever it stands. One that failed before waits for `homeCardRetryMs`, and
+ * comes after all that didn't, so those that keep failing hold up no other.
  * Never fails the refresh: Home prepares the rest once the person opens it.
  */
 const prepareFirst = async (
@@ -109,10 +108,7 @@ const prepareFirst = async (
           : []
       )
       .toSorted((one, other) => one.failedAt - other.failedAt);
-    const next =
-      fresh.length > 0
-        ? fresh.slice(0, homeBriefLimits.maxPrepared)
-        : again.slice(0, 1);
+    const next = [...fresh, ...again].slice(0, homeBriefLimits.maxPrepared);
     if (next.length > 0) {
       await prepareCards(
         env,

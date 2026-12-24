@@ -329,19 +329,13 @@ describe("Home's prompts", () => {
       clock,
       you: { name: "Lena" },
       followUpTools: [{ tool: "ATTIO_CREATE_NOTE", input: {} }],
-      items: [
-        {
-          cardId: "c1",
-          isExternalRecipient: true,
-          routedSkills: ["home-attio"],
-          card: { title: hostile },
-          calendarFreeSlots: [],
-          lookups: [],
-          companyKnowledge: [{ text: hostile }],
-          ownMails: [hostile],
-          data: {},
-        },
-      ],
+      isExternalRecipient: true,
+      card: { title: hostile },
+      calendarFreeSlots: [],
+      lookups: [],
+      companyKnowledge: [hostile],
+      ownMails: [],
+      data: {},
     });
 
     expect({

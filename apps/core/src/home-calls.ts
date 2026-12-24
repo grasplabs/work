@@ -357,6 +357,8 @@ export interface LatestMessage {
   /** Its Message-ID and those before it (Google). */
   messageId: string | null;
   references: string[];
+  /** Whether it names someone whose address can't be read, so nobody knows who else has it. */
+  unreadable: boolean;
   /** Everyone on each message of the thread, by when it came. */
   conversation: { at: number; people: string[] }[];
 }
@@ -434,10 +436,12 @@ const latestOnGmail = async (
   const header = (wanted: string, message = latest): string =>
     message.payload?.headers?.find(({ name }) => name.toLowerCase() === wanted)
       ?.value ?? "";
-  const people = (wanted: string, message = latest): string[] =>
-    addressesOf(header(wanted, message)).flatMap(
-      ({ address }) => addressIn(address) ?? []
+  const named = (wanted: string, message = latest) =>
+    addressesOf(header(wanted, message)).map(({ address }) =>
+      addressIn(address)
     );
+  const people = (wanted: string, message = latest): string[] =>
+    named(wanted, message).filter((address) => address !== null);
   const messageId = header("message-id").trim();
   return {
     id: latest.id,
@@ -448,6 +452,12 @@ const latestOnGmail = async (
     replyTo: people("reply-to"),
     to: people("to"),
     cc: people("cc"),
+    unreadable: ["from", "reply-to", "to", "cc"].some((name) => {
+      const each = named(name);
+      return (
+        header(name).trim() !== "" && (each.length === 0 || each.includes(null))
+      );
+    }),
     subject: header("subject"),
     messageId: messageId === "" ? null : messageId,
     // One an old client garbled is left out: the rest still keep the thread.
@@ -481,6 +491,17 @@ const latestOnGraph = (output: unknown): Omit<LatestMessage, "own"> => {
     replyTo: graphAddresses(latest.replyTo),
     to: graphAddresses(latest.toRecipients),
     cc: graphAddresses(latest.ccRecipients),
+    unreadable: [
+      latest.from,
+      ...(latest.replyTo ?? []),
+      ...(latest.toRecipients ?? []),
+      ...(latest.ccRecipients ?? []),
+    ].some(
+      (each) =>
+        each !== null &&
+        each !== undefined &&
+        addressIn(each.emailAddress?.address) === null
+    ),
     subject: latest.subject ?? "",
     messageId: null,
     references: [],

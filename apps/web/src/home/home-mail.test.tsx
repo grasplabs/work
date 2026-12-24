@@ -1082,6 +1082,29 @@ describe("Home's mail", () => {
     expect(copied).toHaveBeenCalledWith("See you Friday.\n\nAnna Visser\nAcme");
   });
 
+  it("names what the company knows that a reply was written with, and nothing under one written without", async () => {
+    const shown: boolean[] = [];
+    for (const sources of [["Service plan", null], []]) {
+      // oxlint-disable-next-line no-await-in-loop -- one Home at a time
+      await openHome({
+        items: [
+          briefReply("1", "Reply today", {
+            prepared: preparedReply({ sources }),
+          }),
+        ],
+        brief: canMake,
+      });
+      shown.push(
+        staged().textContent.includes(
+          "What it rests onService plan and The Brain"
+        ),
+        staged().textContent.includes("What it rests on")
+      );
+      closeHome();
+    }
+    expect(shown).toStrictEqual([true, true, false, false]);
+  });
+
   it("keeps the third draft and its focused editor when the first send finishes late", async () => {
     const gate = Promise.withResolvers<null>();
     const { asked, urgent, third } = await delivery(gate.promise);

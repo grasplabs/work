@@ -113,9 +113,12 @@ const inWorkspace = async (
   await executeInObject("Workspace", `person:${person.userId}`, queries);
 };
 
-/** A reply ready to `recipients`, as the draft `revision`. */
-const reply = (revision: string, recipients: HomeRecipients): HomePrepared =>
-  homePreparedSchema.parse({
+/** A reply ready to `recipients`, as the draft `revision`, kept as core does: with what it rests on (home-brief-cache.ts `keptPreparedSchema`), here nothing. */
+const reply = (
+  revision: string,
+  recipients: HomeRecipients
+): HomePrepared & { pins: unknown[] } => ({
+  ...homePreparedSchema.parse({
     revision,
     confidence: "high",
     whyContext: null,
@@ -128,7 +131,10 @@ const reply = (revision: string, recipients: HomeRecipients): HomePrepared =>
     followUps: [],
     recipients,
     sender: recipients.to[0] ?? null,
-  });
+    sources: [],
+  }),
+  pins: [],
+});
 
 /**
  * Puts a mail on `person`'s Home, its reply ready to `recipients`, and one

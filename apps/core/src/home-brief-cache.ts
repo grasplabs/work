@@ -65,7 +65,7 @@ export const homeCardClaimMs = 3 * 60 * 1000;
 export const homeCardRetryMs = 2 * 60 * 60 * 1000;
 
 /** Version of the prompt and shape of what is prepared: bump to prepare every card again. */
-const preparedVersion = 4;
+const preparedVersion = 5;
 
 /**
  * Which state of a card something was prepared for: the messages it
@@ -89,6 +89,7 @@ export const homeCardStateOf = async ({
   needsCalendar,
   needsBrain,
   declineSuitable,
+  earlier,
   related,
 }: ReplyBriefEntry): Promise<string> =>
   await sha256Hex(
@@ -111,6 +112,8 @@ export const homeCardStateOf = async ({
       needsCalendar,
       needsBrain,
       declineSuitable,
+      // An older message that comes in late can hold the answer.
+      earlier.map(({ key, version: read }) => [key, read]),
       related.map((mail) => [
         mail.key,
         mail.cite.key,
@@ -142,7 +145,7 @@ export interface HomeCard {
   prepared: KeptPrepared | null;
   /** Whether a run prepares it now. */
   claimed: boolean;
-  /** When a run last failed to prepare it. */
+  /** When a run last failed to prepare it by itself. */
   failedAt: Date | null;
   attempt: number;
 }

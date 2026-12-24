@@ -6,7 +6,11 @@ import { CopyButton } from "@grasp-os/ui/components/copy-button";
 import { Shimmer } from "@grasp-os/ui/components/shimmer";
 import { Text } from "@grasp-os/ui/components/text";
 import { toast } from "@grasp-os/ui/components/toast";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { Icon } from "@grasp-os/ui/lib/icons";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
+import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
+import { BookOpen02Icon } from "@hugeicons/core-free-icons";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useState } from "react";
@@ -48,6 +52,20 @@ const styles = stylex.create({
     flexDirection: "column",
     gap: space["3"],
     paddingBlockStart: space["3"],
+  },
+  // What the reply was written with, right under it.
+  sources: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["2"],
+    minWidth: 0,
+    paddingBlockStart: space["2"],
+  },
+  sourceIcon: {
+    [iconVars.size]: size.iconSm,
+    display: "inline-flex",
+    flexShrink: 0,
+    color: colors.mutedForeground,
   },
   followUp: {
     display: "flex",
@@ -312,6 +330,22 @@ const Notes = ({
   );
 };
 
+/** What the company knows that the reply was written with, by name: the mail's writer had a say in what was looked up. */
+const Sources = ({ sources }: Pick<HomePrepared, "sources">) => {
+  const { t } = useLingui();
+  return sources.length === 0 ? null : (
+    <div {...stylex.props(styles.sources, layout.edge)}>
+      <span {...stylex.props(visuallyHidden)}>{t`What it rests on`}</span>
+      <span {...stylex.props(styles.sourceIcon)}>
+        <Icon icon={BookOpen02Icon} />
+      </span>
+      <Text color="muted" size="sm" truncate>
+        {formatList(sources.map((title) => title ?? t`The Brain`))}
+      </Text>
+    </div>
+  );
+};
+
 /** Send while there is a reply, else what comes before one: to prepare it, or to say more in the chat. */
 const Answer = ({
   item,
@@ -489,6 +523,7 @@ export const HomeMailBody = ({
           />
         </div>
       )}
+      {draft === undefined ? null : <Sources sources={draft.sources} />}
       {prepared === null || prepared.followUps.length === 0 ? null : (
         <div {...stylex.props(styles.parts, layout.edge)}>
           <FollowUps act={act} item={item} prepared={prepared} />

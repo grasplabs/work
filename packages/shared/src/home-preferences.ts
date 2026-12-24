@@ -219,6 +219,8 @@ export const homeBriefLimits = {
   maxPeople: 6,
   /** Most earlier messages of a card's thread its reply is written from. */
   maxEarlier: 6,
+  /** Longest title of what a reply was written with, in characters. */
+  maxSourceTitle: 160,
   /** Most of the person's own mails a reply learns its style from. */
   maxWritten: 3,
   /** Longest reply, in characters. */
@@ -546,6 +548,13 @@ export const homePreparedSchema = z.strictObject({
    * A reply may go to another (Reply-To, or an introduction).
    */
   sender: z.string().min(3).max(254).nullable(),
+  /**
+   * What the company knows that it was written with, by title: null for a
+   * fact of the Brain, which has none.
+   */
+  sources: z.array(
+    z.string().min(1).max(homeBriefLimits.maxSourceTitle).nullable()
+  ),
 });
 export type HomePrepared = z.output<typeof homePreparedSchema>;
 
@@ -562,7 +571,7 @@ export const needsAnswer = (prepared: HomePrepared): boolean =>
 const briefItemId = z.string().regex(/^brief:[0-9a-f]{64}$/u);
 
 /**
- * Prepares cards of the person's own brief, all in one model call.
+ * Prepares cards of the person's own brief, each in a model call of its own.
  * `ahead`: not asked for by the person, only so a card is ready when they
  * come to it; it stops once Home spent its share of the day.
  */

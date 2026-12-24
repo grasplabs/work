@@ -74,3 +74,28 @@ export const verifyCompanyEvidence = async (
     return stateOfFailure(error);
   }
 };
+
+/**
+ * The same of each of `drafts`, by the pins it rests on, in their order:
+ * one look at the Brain for them all.
+ */
+export const verifyCompanyEvidenceOfEach = async (
+  env: Env,
+  readerId: string,
+  drafts: readonly (readonly Pin[])[]
+): Promise<Check[]> => {
+  const pins = drafts.flat();
+  if (pins.length === 0) {
+    return drafts.map(() => "current");
+  }
+  try {
+    const checks = await companyEvidenceStatesAs(env, readerId, pins);
+    const states = new Map(checks.map((state, at) => [pins[at], state]));
+    return drafts.map((each) =>
+      stateOf(each.map((pin) => states.get(pin) ?? "unavailable"))
+    );
+  } catch (error) {
+    const state = stateOfFailure(error);
+    return drafts.map((each) => (each.length === 0 ? "current" : state));
+  }
+};

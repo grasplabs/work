@@ -88,13 +88,7 @@ const answersAll: Parameters<typeof homeModel>[0] = {
       triaged(id)
     ),
   }),
-  draft: (asked) =>
-    Object.fromEntries(
-      [...new Set(asked.match(/(?<="cardId":")c\d+(?=")/gu))].map((id) => [
-        id,
-        drafted("Hi,\n\nConfirmed.\n\nSam"),
-      ])
-    ),
+  draft: () => drafted("Hi,\n\nConfirmed.\n\nSam"),
 };
 
 describe("what Home spends in a day", slow, () => {
@@ -199,14 +193,14 @@ describe("what Home spends in a day", slow, () => {
     expect([first, second]).toStrictEqual([3, 5]);
   });
 
-  it("goes on past the mails no reply can be written for, and tries those again one at a time once they waited", async () => {
+  it("goes on past the mails no reply can be written for, and tries those again once they waited", async () => {
     // The mails of the first three customers get no answer that fits.
     let failing = true;
     const model = await homeModel({
       ...answersAll,
       draft: async (asked) =>
         failing && /Order [0-2]\b/u.test(asked)
-          ? { c1: { cardType: "no such type" } }
+          ? { primaryDraft: "no such reply" }
           : await answersAll.draft(asked),
     });
     const began = new Date("2027-03-10T07:00:00Z");
@@ -241,20 +235,13 @@ describe("what Home spends in a day", slow, () => {
     const early = await refreshed(3);
     failing = false;
     const waited = await refreshed(6);
-    const rest = await refreshed(7);
+    const later = ["Order 3", "Order 4", "Order 5"];
 
-    expect({ first, second, early, waited, rest }).toStrictEqual({
-      first: { calls: 1, ready: [] },
-      second: { calls: 2, ready: ["Order 3", "Order 4", "Order 5"] },
-      early: { calls: 2, ready: ["Order 3", "Order 4", "Order 5"] },
-      waited: {
-        calls: 3,
-        ready: ["Order 0", "Order 3", "Order 4", "Order 5"],
-      },
-      rest: {
-        calls: 4,
-        ready: ["Order 0", "Order 1", "Order 3", "Order 4", "Order 5"],
-      },
+    expect({ first, second, early, waited }).toStrictEqual({
+      first: { calls: 3, ready: [] },
+      second: { calls: 6, ready: later },
+      early: { calls: 6, ready: later },
+      waited: { calls: 9, ready: ["Order 0", "Order 1", "Order 2", ...later] },
     });
   });
 
@@ -296,7 +283,7 @@ describe("what Home spends in a day", slow, () => {
   it("makes nothing by itself on a model too dear for its share of the day, and still makes what the person asks for", async () => {
     const model = await homeModel({
       triage: () => ({ cards: [triaged("t1")] }),
-      draft: () => ({ c1: drafted("Hi,\n\nConfirmed.\n\nSam") }),
+      draft: () => drafted("Hi,\n\nConfirmed.\n\nSam"),
     });
     const person = await signedInApi(idp, "user");
     const gmail = await ownGmail(person);
@@ -371,13 +358,13 @@ describe("the share of each caller", slow, () => {
   });
 
   it("holds a call to its share at the price of the model it goes to, when the company chose another since it was reserved", async () => {
-    await homeModel({ ...answersAll, draft: () => ({ c1: drafted("Hi") }) });
+    await homeModel({ ...answersAll, draft: () => drafted("Hi") });
     const { person, me, day, own } = await atWork();
     const before = (await activeSmallModel(env)) ?? "";
     const dear = "anthropic/claude-fable-5";
     const content = {
       prompt: { system: "# Home draft", prompt: "One more." },
-      schema: z.object({ drafts: z.array(z.unknown()) }),
+      schema: z.record(z.string(), z.unknown()),
       maxTokens: 1000,
     };
     const [was, is] = [before, dear].map((model) =>
@@ -439,14 +426,14 @@ describe("the share of each caller", slow, () => {
   it("makes no call ahead whose request, the schema sent with it included, may pass its share", async () => {
     const model = await homeModel({
       ...answersAll,
-      draft: () => ({ c1: drafted("Hi") }),
+      draft: () => drafted("Hi"),
     });
     const { person, me, day, own } = await atWork();
     const prompt = { system: "# Home draft", prompt: "One more." };
     // As long as a draft's answer is described to the model.
-    const schema = z.object({
-      drafts: z.array(z.unknown()).describe("What it says. ".repeat(500)),
-    });
+    const schema = z
+      .record(z.string(), z.unknown())
+      .describe("What it says. ".repeat(500));
     const maxTokens = 100;
     const modelId = (await activeSmallModel(env)) ?? "";
     const most = projectedSpendOf(modelId, prompt, { schema, maxTokens });

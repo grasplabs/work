@@ -1,5 +1,5 @@
-import { verifyCompanyEvidence } from "./company-evidence.ts";
-import type { Check, Pin } from "./company-evidence.ts";
+import { verifyCompanyEvidenceOfEach } from "./company-evidence.ts";
+import type { Pin } from "./company-evidence.ts";
 import { workspace } from "./durable-objects.ts";
 import type { KeptPrepared } from "./home-brief-cache.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
@@ -9,26 +9,15 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 // teammate's draft is: a fact withdrawn, erased or changed since takes the
 // draft that was written from it along.
 
-/** Whether each of `drafts`, by the pins it rests on, still stands for `personId`, in their order. */
-export const checkPins = async (
-  env: Env,
-  personId: string,
-  drafts: readonly (readonly Pin[])[]
-): Promise<Check[]> => {
-  const all = drafts.flat();
-  const together =
-    all.length === 0
-      ? "current"
-      : await verifyCompanyEvidence(env, personId, all);
-  // One state for them all: which draft it is of only shows one by one.
-  return await Promise.all(
-    drafts.map(async (pins) =>
-      together === "current" || pins.length === 0
-        ? "current"
-        : await verifyCompanyEvidence(env, personId, pins)
-    )
-  );
-};
+/** For a model call to ask before each request: throws once something `pins` names no longer stands. */
+export const requirePins =
+  (env: Env, personId: string, pins: readonly Pin[]) =>
+  async (): Promise<void> => {
+    const [state] = await verifyCompanyEvidenceOfEach(env, personId, [pins]);
+    if (state !== "current") {
+      throw new Error("What the company knows changed under a draft");
+    }
+  };
 
 /**
  * `cards` of `personId`'s brief, each prepared only while all its draft
@@ -42,7 +31,7 @@ export const withStandingDrafts = async <
   personId: string,
   cards: readonly Card[]
 ): Promise<Card[]> => {
-  const states = await checkPins(
+  const states = await verifyCompanyEvidenceOfEach(
     env,
     personId,
     cards.map(({ prepared }) => prepared?.pins ?? [])
@@ -50,13 +39,14 @@ export const withStandingDrafts = async <
   return await Promise.all(
     cards.map(async (card, at) => {
       const state = states[at];
-      if (state === "current") {
+      if (card.prepared === null || state === "current") {
         return card;
       }
       if (state !== "unavailable") {
         await workspace(env, personalWorkspaceId(personId)).dropHomeCard(
           personId,
-          card.entry.key
+          card.entry.key,
+          card.prepared.revision
         );
       }
       return { ...card, prepared: null };
