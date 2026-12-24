@@ -265,7 +265,8 @@ export const liveInputsOf = async (
   );
   const rows = await drizzle(env.DB).all(sql`
     SELECT ${versions.workflowResourceId} AS workflow,
-      json_extract(${versions.contract}, '$.args') AS args
+      CASE WHEN json_valid(${versions.contract})
+        THEN json_extract(${versions.contract}, '$.args') END AS args
     FROM json_each(${live}) AS live CROSS JOIN ${versions}
     WHERE ${versions.workflowResourceId} = live.value ->> 0
       AND ${versions.version} = live.value ->> 1`);
