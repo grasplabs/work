@@ -1,7 +1,10 @@
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { teammateObject } from "../src/durable-objects.ts";
 import { newTeam } from "./admin-teams.ts";
+import { answering, withEnv } from "./chat-env-faults.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { signedInApi } from "./sign-in.ts";
@@ -194,6 +197,37 @@ describe("a reply by the company's skill", () => {
       sources: [],
       reasons: ["missing", "outside"],
     });
+  });
+
+  it("has the mail's question embedded once for all it looks up", async () => {
+    const owner = await signedInApi(idp, "user");
+    const { api } = owner;
+    const { teammateId, generation } = await api.teammates.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    await fakeProvider(answerFor("Which one?"));
+    let embedded = 0;
+    // Refused at once: a search goes on by words, and nobody asks a second time.
+    const EMBEDDER = answering(env.EMBEDDER, "embedMany", async () => {
+      embedded += 1;
+      return await Promise.resolve([{ kind: "refused" }]);
+    });
+    await withEnv(
+      { stub: teammateObject(env, teammateId) },
+      { EMBEDDER },
+      async () => {
+        const { draftId } = await api.teammates.assign({
+          ...key,
+          ...work,
+          key: crypto.randomUUID(),
+        });
+        await reviewed(api.teammates, { ...key, draftId: draftId ?? "" });
+      }
+    );
+
+    expect(embedded).toBe(1);
   });
 
   it("keeps its skill through a redraft whose instruction hides what the mail is about, and shows it to a backup", async () => {

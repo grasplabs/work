@@ -31,6 +31,7 @@ import { z } from "zod";
 import { companyDayZone, dayInWords } from "./company-day.ts";
 import {
   checkCompanyEvidence,
+  meaningFor,
   readCompanyEvidence,
   toldOf,
   verifyCompanyEvidence,
@@ -465,10 +466,11 @@ export const writeDraft = async (env: Env, work: Writing) => {
   await check();
   const zone = await companyDayZone(env.DB);
   const question = questionOf(work);
+  const meaning = meaningFor(env, question);
   const [found, skill, { availability, offered, actor, stillCovered }] =
     await allInOrder([
-      readCompanyEvidence(env, reader, question),
-      skillFor(env, reader, question, work.previous?.skill),
+      readCompanyEvidence(env, reader, question, meaning),
+      skillFor(env, reader, question, meaning, work.previous?.skill),
       suggestions(env, work, zone),
     ]);
   // A redraft can repeat any fact the previous answer was given, cited or

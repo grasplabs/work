@@ -4,6 +4,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { cleanTeammateText } from "@grasp-os/shared/teammates";
 
 import { asQuestion, listSkillsAs, readSkillAs } from "./brain/index.ts";
+import type { Recall } from "./brain/index.ts";
 
 // How the company handles a request like the one a teammate answers: a skill
 // an admin approved for everyone. Never a team's or a person's own, which its
@@ -74,12 +75,14 @@ export const skillFor = async (
   env: Env,
   personId: string,
   question: string,
+  meaning: Recall["meaning"],
   before?: SkillPin
 ): Promise<Guidance | null> => {
   const found = await listSkillsAs(env, personId, new Set(), {
     reach: "company",
     search: {
       task: asQuestion(question),
+      meaning,
       held: async () => await Promise.resolve(heldNothing),
     },
   });
