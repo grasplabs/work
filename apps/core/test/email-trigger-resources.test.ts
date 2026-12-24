@@ -8,6 +8,7 @@ import { canonicalJson } from "@grasp-os/shared/json";
 import {
   mailFromHeader,
   mailIngressPath,
+  inboundMailMaxBytes,
   mailSentAtHeader,
   mailSha256Header,
   mailSignatureHeader,
@@ -17,7 +18,6 @@ import {
 } from "@grasp-os/shared/mail-ingress";
 import { routerSecretHeader } from "@grasp-os/shared/router";
 import { runFileLimits } from "@grasp-os/shared/run-files";
-import { inboundEmailMaxBytes } from "@grasp-os/shared/workflows";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -657,7 +657,7 @@ describe("independent workflows' email triggers", { timeout: 120_000 }, () => {
 
     const oversized = await deliver(
       address,
-      invoiceMail({ to: address, text: "x".repeat(inboundEmailMaxBytes) })
+      invoiceMail({ to: address, text: "x".repeat(inboundMailMaxBytes) })
     );
     const withAttachment = await deliver(address, invoiceMail({ to: address }));
     const after = await storedObjects();

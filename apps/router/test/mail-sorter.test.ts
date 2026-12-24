@@ -342,7 +342,7 @@ describe("the mail sorter", () => {
 
     await expect(
       deliver("large+invoices@joingrasp.email", {
-        rawSize: 26 * 1024 * 1024,
+        rawSize: 10 * 1024 * 1024 + 1,
       })
     ).resolves.toStrictEqual({ rejected: "The message is too large." });
     expect(cores.received).toStrictEqual([]);

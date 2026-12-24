@@ -208,9 +208,6 @@ const storedEmailSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}\/[0-9a-f]{64}$/u);
 
-/** The largest message an email trigger takes, in bytes; larger ones bounce. */
-export const inboundEmailMaxBytes = 10 * 1024 * 1024;
-
 /**
  * The most of each of To and Cc, and of attachments, a message's run input
  * lists; so the most attachments a run reads by index.

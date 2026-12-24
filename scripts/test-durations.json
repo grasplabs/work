@@ -1320,7 +1320,7 @@
   "scripts apps/deployer/test/rollout-plan.node.test.ts": 0.4,
   "scripts apps/router/test/client-address.node.test.ts": 0.1,
   "scripts apps/router/test/derived-keys.node.test.ts": 0,
-  "scripts apps/router/test/route-cache.node.test.ts": 0.1,
+  "scripts apps/router/test/expiring-cache.node.test.ts": 0.1,
   "scripts e2e/core-answers.test.ts": 0.1,
   "scripts packages/brain/test/chunks.node.test.ts": 0.2,
   "scripts packages/brain/test/exact.node.test.ts": 0.6,
