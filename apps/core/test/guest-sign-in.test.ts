@@ -1,8 +1,4 @@
 import { guestRole } from "@grasp-os/shared/roles";
-import {
-  createExecutionContext,
-  waitOnExecutionContext,
-} from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -16,9 +12,19 @@ import {
   guestCodeTries,
   guestCodeWindowMs,
   guestCodesPerWindow,
-  guestSignInPath,
 } from "../src/auth/guest-codes.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import {
+  askCode,
+  codeIn,
+  codeSignIn,
+  invited,
+  mailbox,
+  mailsTo,
+  outsider,
+  signedInGuest,
+  toOf,
+} from "./guests.ts";
 import { mockIdp } from "./idp.ts";
 import {
   captureMail,
@@ -26,7 +32,6 @@ import {
   limitMail,
   releaseRoster,
 } from "./mail-capture.ts";
-import type { CapturedMail } from "./mail-capture.ts";
 import { membershipWritten, steppedDb } from "./racing-db.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {
@@ -34,7 +39,6 @@ import {
   openRpc,
   outcome,
   routed,
-  sessionCookieName,
   signedInApi,
   signedInWithRole,
   unique,
@@ -59,35 +63,9 @@ import {
 
 const idp = mockIdp();
 
-/** An address outside the company, no other test's. */
-const outsider = (): string => `guest-${unique()}@partner.test`;
-
-/** Captures what core mails from now on. */
-const mailbox = async (): Promise<CapturedMail> =>
-  await captureMail(onboardingStore(env));
-
-const toOf = (message: EmailMessageBuilder): string => {
-  const [to] = [message.to].flat();
-  return typeof to === "string" ? to : (to?.email ?? "");
-};
-
 /** Whether core marked `message` a sign-in code, as only the gateway reads. */
 const marked = (message: EmailMessageBuilder): unknown =>
   Reflect.get(message, "signInCode");
-
-/** The mails sent so far to `address`. */
-const mailsTo = (mail: CapturedMail, address: string): EmailMessageBuilder[] =>
-  mail.sent.filter((message) => toOf(message) === address);
-
-/** The code in the last mail to `address`. */
-const codeIn = (mail: CapturedMail, address: string): string => {
-  const text = mailsTo(mail, address).at(-1)?.text ?? "";
-  const found = /(?<code>\d{4} \d{4})/u.exec(text)?.groups?.code;
-  if (found === undefined) {
-    throw new Error("No code went to them");
-  }
-  return found.replace(" ", "");
-};
 
 /** A code that isn't `code`, of the same length. */
 const otherCode = (code: string): string =>
@@ -95,54 +73,6 @@ const otherCode = (code: string): string =>
     guestCodeDigits,
     "0"
   );
-
-/**
- * Asks for a code for `email` as the sign-in page does, and waits for
- * what core does after answering: the status and body it answered.
- */
-const askCode = async (email: string) => {
-  const ctx = createExecutionContext();
-  const response = await routed(
-    `/api/auth${guestCodePath}`,
-    {
-      method: "POST",
-      headers: { origin: clientOrigin, "content-type": "application/json" },
-      body: JSON.stringify({ email, type: "sign-in" }),
-    },
-    env,
-    ctx
-  );
-  const answer = { status: response.status, body: await response.text() };
-  await waitOnExecutionContext(ctx);
-  return answer;
-};
-
-/** Signs in with `otp`: the session cookie, or what refused it. */
-const codeSignIn = async (
-  email: string,
-  otp: string,
-  coreEnv: Env = env
-): Promise<{ session?: string; refused?: string }> => {
-  const response = await routed(
-    `/api/auth${guestSignInPath}`,
-    {
-      method: "POST",
-      headers: { origin: clientOrigin, "content-type": "application/json" },
-      body: JSON.stringify({ email, otp }),
-    },
-    coreEnv
-  );
-  const session = response.headers
-    .getSetCookie()
-    .map((cookie) => cookie.split(";")[0] ?? "")
-    .find(
-      (pair) => pair.startsWith(`${sessionCookieName}=`) && !pair.endsWith("=")
-    );
-  if (session !== undefined) {
-    return { session };
-  }
-  return { refused: `${response.status} ${await response.text()}` };
-};
 
 /** How every sign-in with a code that signs nobody in is answered. */
 const refused = {
@@ -239,25 +169,6 @@ const sessionOf = async (cookie: string): Promise<unknown> => {
   return await response.json();
 };
 
-/** An admin, and `address` invited as a guest by them. */
-const invited = async (address = outsider()) => {
-  const admin = await signedInApi(idp, "admin");
-  const { userId } = await admin.api.members.inviteGuest(address);
-  return { admin, address, userId };
-};
-
-/** A guest invited, mailed a code and signed in with it. */
-const signedInGuest = async () => {
-  const mail = await mailbox();
-  const guest = await invited();
-  await askCode(guest.address);
-  const signedIn = await codeSignIn(guest.address, codeIn(mail, guest.address));
-  if (signedIn.session === undefined) {
-    throw new Error(`The guest wasn't signed in: ${signedIn.refused}`);
-  }
-  return { ...guest, mail, cookie: signedIn.session };
-};
-
 describe("inviting a guest", () => {
   it("makes an outsider a guest, for an admin or a builder, audited by ID alone", async () => {
     const admin = await signedInApi(idp, "admin");
@@ -315,9 +226,9 @@ describe("inviting a guest", () => {
   it("refuses an address of the company's, of Grasp's, or someone removed or erased", async () => {
     const admin = await signedInApi(idp, "admin");
     const member = await signedInApi(idp, "user");
-    const removed = await invited();
+    const removed = await invited(idp);
     await admin.api.members.remove(removed.userId);
-    const erased = await invited();
+    const erased = await invited(idp);
     await admin.api.members.remove(erased.userId);
     await admin.api.members.erase(erased.userId, erased.address);
     const erasedHeld = await heldBy(erased.address);
@@ -444,7 +355,7 @@ describe("inviting a guest, when D1's answer is lost", () => {
 
 describe("guests where the deployment sends no mail", () => {
   it("can't be invited, ask for a code or sign in with one, and the sign-in page is told so", async () => {
-    const guest = await invited();
+    const guest = await invited(idp);
     const plantedFor = await plantedCode(guest.address);
     const noMail: Env = { ...env };
     Reflect.deleteProperty(noMail, "EMAIL");
@@ -484,7 +395,7 @@ describe("guests where the deployment sends no mail", () => {
 describe("a guest signing in with a code", () => {
   it("is mailed a short-lived code that signs them in to a session reaching nothing, audited", async () => {
     const mail = await mailbox();
-    const { address, userId } = await invited();
+    const { address, userId } = await invited(idp);
     let cookie = "";
     const events = await auditedDuring(async () => {
       await askCode(address);
@@ -525,8 +436,8 @@ describe("a guest signing in with a code", () => {
     const admin = await signedInApi(idp, "admin");
     const member = await signedInApi(idp, "user");
     const memberEmail = String(member.person.email).toLowerCase();
-    const guest = await invited();
-    const removed = await invited();
+    const guest = await invited(idp);
+    const removed = await invited(idp);
     await admin.api.members.remove(removed.userId);
     const nobody = outsider();
 
@@ -593,7 +504,7 @@ describe("a guest signing in with a code", () => {
     });
     await store.deliverMail();
     const { mailHeld: paused } = await store.view();
-    const { address } = await invited();
+    const { address } = await invited(idp);
     await askCode(address);
     const { mailHeld: after } = await store.view();
 
@@ -611,7 +522,7 @@ describe("a guest signing in with a code", () => {
     // A minute of the roster going out, as the store's alarm sends it.
     const from = Date.now();
     await deliverUntil(roster, from, from + 60 * 1000, mail);
-    const { address } = await invited();
+    const { address } = await invited(idp);
     await askCode(address);
 
     // Marked a sign-in code for the gateway, which sends codes past the
@@ -631,8 +542,8 @@ describe("a guest signing in with a code", () => {
 
   it("sends one address at most its codes in six hours, more only once they have passed, and another address its own", async () => {
     const mail = await mailbox();
-    const { address } = await invited();
-    const other = await invited();
+    const { address } = await invited(idp);
+    const other = await invited(idp);
     const start = Date.now();
     vi.useFakeTimers({ toFake: ["Date"], now: start });
     const sent: number[] = [];
@@ -664,8 +575,8 @@ describe("a guest signing in with a code", () => {
     vi.useFakeTimers({ toFake: ["Date"], now: start });
     let answered: unknown = null;
     try {
-      const guest = await signedInGuest();
-      answered = await sessionOf(guest.cookie);
+      const guest = await signedInGuest(idp);
+      answered = await sessionOf(guest.session);
     } finally {
       vi.useRealTimers();
     }
@@ -678,7 +589,7 @@ describe("a guest signing in with a code", () => {
 
   it("takes few tries per code, works only for a short time, and only the newest, refusing each exactly as an address that is no guest's", async () => {
     const mail = await mailbox();
-    const tried = await invited();
+    const tried = await invited(idp);
     await askCode(tried.address);
     const triedCode = codeIn(mail, tried.address);
     const wrong = [];
@@ -688,17 +599,17 @@ describe("a guest signing in with a code", () => {
     }
     const usedUp = await codeSignIn(tried.address, triedCode);
 
-    const replaced = await invited();
+    const replaced = await invited(idp);
     await askCode(replaced.address);
     const first = codeIn(mail, replaced.address);
     await askCode(replaced.address);
     const replacedFirst = await codeSignIn(replaced.address, first);
 
-    const noCode = await invited();
+    const noCode = await invited(idp);
     const withoutCode = await codeSignIn(noCode.address, "12345678");
     const nobody = await codeSignIn(outsider(), "12345678");
 
-    const late = await invited();
+    const late = await invited(idp);
     await askCode(late.address);
     const lateCode = codeIn(mail, late.address);
     vi.useFakeTimers({ now: Date.now() + (guestCodeLifetimeS + 1) * 1000 });
@@ -727,7 +638,7 @@ describe("a guest signing in with a code", () => {
   });
 
   it("ends a guest's sessions and outstanding codes once an admin removes them, and leaves their address in no column of any table once erased", async () => {
-    const guest = await signedInGuest();
+    const guest = await signedInGuest(idp);
     await askCode(guest.address);
     const outstanding = codeIn(guest.mail, guest.address);
     const storedBefore = await storedFor(guest.address);
@@ -771,7 +682,7 @@ describe("a guest signing in with a code", () => {
       wrongConfirmations,
       recordedBefore,
       recordedAfter: await erasuresOf(guest.userId),
-      session: await sessionOf(guest.cookie),
+      session: await sessionOf(guest.session),
       code,
       listed: guests.some(({ userId }) => userId === guest.userId),
       storedBefore,
@@ -854,7 +765,7 @@ const beforeSessionStored = (before: () => Promise<unknown>): Env => {
 describe("a guest removed while signing in", () => {
   it("keeps no session, and records no sign-in, when the removal lands before the session is stored", async () => {
     const mail = await mailbox();
-    const guest = await invited();
+    const guest = await invited(idp);
     await askCode(guest.address);
     const code = codeIn(mail, guest.address);
     let signedIn: Awaited<ReturnType<typeof codeSignIn>> = {};
@@ -884,11 +795,11 @@ describe("a guest removed while signing in", () => {
 describe("the sign-in routes core serves", () => {
   it("give a guest their own session alone, and a member nothing through a code", async () => {
     const mail = await mailbox();
-    const guest = await signedInGuest();
+    const guest = await signedInGuest(idp);
     const member = await signedInApi(idp, "user");
     const memberEmail = String(member.person.email).toLowerCase();
     await askCode(memberEmail);
-    const guestSession = sessionSchema.parse(await sessionOf(guest.cookie));
+    const guestSession = sessionSchema.parse(await sessionOf(guest.session));
     // None of the code plugin's other routes is served.
     const others = await Promise.all(
       [
@@ -905,7 +816,7 @@ describe("the sign-in routes core serves", () => {
           headers: {
             origin: clientOrigin,
             "content-type": "application/json",
-            cookie: guest.cookie,
+            cookie: guest.session,
           },
           body: JSON.stringify({ email: guest.address, otp: "00000000" }),
         });
@@ -917,7 +828,7 @@ describe("the sign-in routes core serves", () => {
       headers: {
         origin: clientOrigin,
         "content-type": "application/json",
-        cookie: guest.cookie,
+        cookie: guest.session,
       },
       body: JSON.stringify({ name: "Guests" }),
     });
