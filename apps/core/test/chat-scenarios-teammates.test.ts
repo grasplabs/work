@@ -22,7 +22,11 @@ import {
 import { monthSpend, spendMonth } from "../src/model-spend.ts";
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { soulsAsConsole, soulsSince } from "./admin-snapshot-read.ts";
+import {
+  soulsAsConsole,
+  soulsRead,
+  soulsSince,
+} from "./admin-snapshot-read.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   activeTurnIn,
@@ -765,8 +769,10 @@ describe("a chat with a teammate", slow, () => {
     };
     await finn.eraseContact(left);
     const duringContactErasure = await asked(ann);
+    const staffDuringErasure = await soulsRead();
     await cleanupTeammates(env, new Date());
     const withoutCustomer = await counted(ann);
+    const staffWithoutCustomer = soulsSince(others, await soulsAsConsole());
     await removeMember(ben);
     const duringRemoval = await counted(ann);
     await cleanupTeammates(env, new Date());
@@ -820,12 +826,14 @@ describe("a chat with a teammate", slow, () => {
       told,
       during: {
         contact: duringContactErasure,
+        staff: staffDuringErasure,
         removal: duringRemoval,
         beforeHandoff,
         person: duringPersonErasure,
         ownerLeaving: duringOwnerLeaving,
       },
       withoutCustomer,
+      staffWithoutCustomer,
       afterRemoval,
     }).toStrictEqual({
       whileStuck: { ...staff, waiting: 0 },
@@ -837,12 +845,17 @@ describe("a chat with a teammate", slow, () => {
       },
       during: {
         contact: { latest, tally: undefined },
+        staff: null,
         removal: undefined,
         beforeHandoff: undefined,
         person: undefined,
         ownerLeaving: undefined,
       },
       withoutCustomer: { ...week, asWritten: 1 },
+      staffWithoutCustomer: {
+        ...staff,
+        lately: { ...staff.lately, asWritten: 1 },
+      },
       afterRemoval: { ...week, asWritten: 1 },
     });
   });

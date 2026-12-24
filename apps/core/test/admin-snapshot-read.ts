@@ -71,10 +71,15 @@ export const askAsConsole = async (coreEnv: Env = env): Promise<Response> => {
   return await ask(body, { signature: await signatureOf(body), coreEnv });
 };
 
-/** How the company's Souls fare, as the admin reads it. */
-export const soulsAsConsole = async (): Promise<AdminSoulSignals> => {
+/** How the company's Souls fare, as the admin reads it: null where core leaves it out. */
+export const soulsRead = async (): Promise<AdminSoulSignals | null> => {
   const response = await askAsConsole();
-  const { souls } = adminSnapshotSchema.parse(await response.json());
+  return adminSnapshotSchema.parse(await response.json()).souls;
+};
+
+/** How the company's Souls fare, where core has to say so. */
+export const soulsAsConsole = async (): Promise<AdminSoulSignals> => {
+  const souls = await soulsRead();
   if (souls === null) {
     throw new Error("Core couldn't read how its Souls fare");
   }

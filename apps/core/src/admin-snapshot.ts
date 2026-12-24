@@ -236,8 +236,8 @@ const soulsWaitMs = 1500;
 
 /**
  * How the company's Souls fared up to `now`, or null when one of them can't
- * be read, or not in time: the rest of the snapshot is still worth reading,
- * and a sum without it would mislead.
+ * be read, not in time, or not until an erasure has cleaned it: the rest of
+ * the snapshot is still worth reading, and a sum without it would mislead.
  */
 const soulsOf = async (
   env: Env,

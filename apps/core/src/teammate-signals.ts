@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { teammateObject } from "./durable-objects.ts";
+import { erasing } from "./teammate-access.ts";
 
 // How the company's teammates fare, for Grasp's admin to show on the
 // client's Setup (its src/clients/soul-signals.ts) through the admin
@@ -15,16 +16,26 @@ const dayMs = 86_400_000;
 const days = 7;
 const daysBefore = 28;
 
-/** How the company's teammates fared up to `now`, all together. */
+/**
+ * How the company's teammates fared up to `now`, all together. Null while an
+ * erasure still has to clean one of them: its count would hold what is
+ * erased, and a sum without it would mislead.
+ */
 export const soulSignalsOf = async (
   env: Env,
   now: Date
-): Promise<AdminSoulSignals> => {
+): Promise<AdminSoulSignals | null> => {
   const longer = days + daysBefore;
   // Only those with work in that time are asked: any other counts nothing.
-  const worked = await drizzle(env.DB).all<{ id: string }>(
-    sql`select id from teammates where state!='erased' and exists (select 1 from teammate_drafts d where d.teammate_id=teammates.id and d.state in ('review','dismissed','done') and d.updated_at>=${now.getTime() - longer * dayMs})`
+  const worked = await drizzle(env.DB).all<{
+    id: string;
+    erasing: number;
+  }>(
+    sql`select id,${erasing(sql`teammates.id`)} erasing from teammates where state!='erased' and exists (select 1 from teammate_drafts d where d.teammate_id=teammates.id and d.state in ('review','dismissed','done') and d.updated_at>=${now.getTime() - longer * dayMs})`
   );
+  if (worked.some((teammate) => teammate.erasing === 1)) {
+    return null;
+  }
   const desks = await Promise.all(
     worked.map(
       async ({ id }) => await teammateObject(env, id).fares(days, longer)
