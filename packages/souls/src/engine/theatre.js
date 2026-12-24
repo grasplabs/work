@@ -177,7 +177,7 @@ onGone(forget);
 
 /** There will be no picture of him: whoever put him here shows something else instead. */
 function fail(p) {
-  if (p.broken) return;
+  if (p.broken || !places.has(p)) return;
   p.broken = true;
   asked.delete(p);
   p.failed?.();

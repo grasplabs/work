@@ -28,16 +28,12 @@ const team = [
   { id: "ada", design },
 ];
 
-/** Where each of them lies in the one picture there is in the end, and how large. */
-const lying = async (
-  how: { arrive: boolean },
-  { goes = false }: { goes?: boolean } = {}
-) => {
+/** They are mounted, as large as on a page; `put` hears where each of them is drawn. */
+const mount = async (how: { arrive: boolean; onPick?: () => void }) => {
   vi.resetModules();
   const { mountHome } = await import("../src/home.ts");
   const host = document.createElement("div");
   document.body.append(host);
-  drawWith(goes ? CARD : NONE);
   const home = mountHome(host, team, how);
   const paper = host.querySelector("canvas")?.getContext("2d");
   if (!paper) {
@@ -45,35 +41,62 @@ const lying = async (
   }
   const put = vi.spyOn(paper, "setTransform");
   comeIntoView();
-  if (goes) {
-    // They are on their way in by now.
-    await pass(60);
-    paintedOn()?.dispatchEvent(new Event("webglcontextlost"));
-    drawWith(NONE);
-    paintedOn()?.dispatchEvent(new Event("webglcontextrestored"));
+  return { home, put };
+};
+/** The browser takes the graphics card away, and goes on without one. */
+const loseCard = () => {
+  const on = paintedOn();
+  if (!on) {
+    throw new Error("Nothing was painted.");
   }
+  on.dispatchEvent(new Event("webglcontextlost"));
+  drawWith(NONE);
+  on.dispatchEvent(new Event("webglcontextrestored"));
+};
+
+/** Where each of them is drawn, and how large, on a page that never had a graphics card. */
+const lying = async (how: { arrive: boolean }) => {
+  drawWith(NONE);
+  const { home, put } = await mount(how);
   await pass(10);
   home.stop();
-  const last = put.mock.calls.slice(-team.length);
+  const { calls } = put.mock;
   put.mockRestore();
-  return last;
+  return calls;
 };
 
 describe("the Souls that lie on Home", () => {
   beforeEach(openPage);
   afterEach(closePage);
 
-  it.each([
-    { where: "there is no graphics card", goes: false },
-    { where: "the graphics card goes as they come in", goes: true },
-  ])(
-    "lie in one still picture as if they had been there all along where $where",
-    async ({ goes }) => {
-      const still = await lying({ arrive: false });
-      expect(still).toHaveLength(team.length);
-      await expect(lying({ arrive: true }, { goes })).resolves.toStrictEqual(
-        still
-      );
-    }
-  );
+  it("lie in one still picture from the first where there is no graphics card", async () => {
+    const still = await lying({ arrive: false });
+    expect(still).not.toHaveLength(0);
+    await expect(lying({ arrive: true })).resolves.toStrictEqual(still);
+  });
+
+  it("lie in that same picture where the graphics card goes as they come in", async () => {
+    const still = await lying({ arrive: false });
+    drawWith(CARD);
+    const { put } = await mount({ arrive: true });
+    await pass(60);
+    loseCard();
+    await pass(10);
+    expect(put.mock.calls.slice(-team.length)).toStrictEqual(
+      still.slice(-team.length)
+    );
+  });
+
+  it("are gone at once where it goes as they leave", async () => {
+    const { home } = await mount({ arrive: false });
+    await pass(60);
+    const gone = vi.fn<() => void>();
+    void home.call("ada");
+    void home.gone.then(gone);
+    await pass(1);
+    expect(gone).not.toHaveBeenCalled();
+    loseCard();
+    await pass(1);
+    expect(gone).toHaveBeenCalledOnce();
+  });
 });

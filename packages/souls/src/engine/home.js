@@ -39,7 +39,7 @@ export function mountHome(host, people, { arrive = false, onPick = null, seed = 
   let own = supported();
   let scene = null;
   let work = null; // what is still to be done before there is one
-  let comes = arrive && !quiet;
+  let comes = arrive && own && !quiet;
   let ready = false;
   let shown = false;
   let box = null; // where the picture lies in the host, and how many of its pixels one of the page's is
@@ -63,8 +63,10 @@ export function mountHome(host, people, { arrive = false, onPick = null, seed = 
     sized: fit, shown: () => shown && place.ask(),
     failed() {
       // The one picture there is from now on shows them as they lie there, also where they were still coming in.
-      own = comes = ready = false;
+      own = comes = ready = shown = false;
+      host.style.cursor = "";
       fit();
+      if (leaves) return gone();
       settle();
     },
   });
