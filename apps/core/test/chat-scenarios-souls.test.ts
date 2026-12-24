@@ -1,16 +1,19 @@
+import { agentErrors } from "@grasp-os/shared/agent";
 import { chatMakeLimits } from "@grasp-os/shared/chat";
 import type { ChatSoul } from "@grasp-os/shared/chat";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { AgentConversation } from "../src/agent-conversation.ts";
 import { soulsIn } from "../src/chat-teammate.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { workspace } from "../src/durable-objects.ts";
 import {
   chatObjectOf,
   codeStep,
+  pausedReply,
   says,
   toolResults,
   toolStep,
@@ -26,6 +29,7 @@ import {
   sentText,
   settled,
   startChat,
+  writing,
 } from "./chat-scenarios.ts";
 import type { Person, Tab } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
@@ -49,8 +53,14 @@ const fay = {
   starter: "quotes",
   playbook: "Name the delivery week, never a day.\nAsk me first above € 5,000.",
 } as const;
-const proposes = (change: Record<string, unknown> = {}) =>
-  toolStep("proposeSoul", { ...fay, ...change });
+const proposes = (change: Record<string, unknown> = {}, id?: string) => {
+  const step = toolStep("proposeSoul", { ...fay, ...change });
+  if (id === undefined) {
+    return step;
+  }
+  const [call] = step.toolCalls ?? [];
+  return call === undefined ? step : { ...step, toolCalls: [{ ...call, id }] };
+};
 const leaf = { hue: "leaf", shape: "oval" } as const;
 const coral = { hue: "coral", shape: "drop" } as const;
 
@@ -196,6 +206,132 @@ describe("a Soul proposed in a chat", slow, () => {
     expect(
       sentText(provider.requests.slice(1)).split("said yes to the Soul")
     ).toHaveLength(2);
+  });
+
+  it("tells its agent on the next press when telling it failed once, with one Soul made", async () => {
+    const ann = await member(idp);
+    const provider = await fakeProvider(proposes(), says("Say hello to Fay."));
+    const { chatId, tab, makes } = await proposedTo(ann);
+    const messageId = newestIn(tab);
+    const note = vi
+      .spyOn(AgentConversation.prototype, "note")
+      .mockRejectedValueOnce(agentErrors.create("agent.turn_lost"));
+    onTestFinished(() => {
+      note.mockRestore();
+    });
+
+    const first = await outcome(makes(messageId, leaf));
+    const afterFail = shownIn(await openTab(ann.api.chats, chatId))[0]?.soul
+      .made;
+    const made = await makes(messageId, coral);
+    await vi.waitFor(() => {
+      expect(shownIn(tab)[0]?.soul.made).toStrictEqual(made);
+    });
+    // Kept already: another press returns what stands without telling again.
+    const again = await makes(messageId, coral);
+    await ask(ann.api.chats, chatId, "And now?");
+    await answered(tab, "And now?");
+
+    expect({ first, afterFail, made, again }).toStrictEqual({
+      first: "agent.turn_lost",
+      afterFail: undefined,
+      made: { ...leaf, teammateId: made.teammateId },
+      again: made,
+    });
+    expect(note).toHaveBeenCalledTimes(2);
+    await expect(mineOf(ann)).resolves.toMatchObject([made]);
+    await expect(madeBy(ann)).resolves.toHaveLength(1);
+    expect(
+      sentText(provider.requests.slice(1)).split("said yes to the Soul")
+    ).toHaveLength(2);
+  });
+
+  it("counts a proposal only once the tool took it, not one stopped before or undone by a later failed call with the same ID", async () => {
+    const ann = await member(idp);
+    const paused = Promise.withResolvers<boolean>();
+    const provider = await fakeProvider(
+      // Stopped mid-tool-call: the first half of the JSON already parses as a
+      // valid proposal in the aborted assistant message, with no tool result.
+      {
+        ...proposes(
+          {
+            playbook: `Name the delivery week, never a day.\nAsk me first above € 5,000.\n${"Keep replies short and clear. ".repeat(
+              10
+            )}`,
+          },
+          "call_stopped"
+        ),
+        text: "Let me propose Fay.",
+        toolPause: { until: paused.promise },
+      },
+      proposes({}, "call_same"),
+      proposes({ name: "F".repeat(61) }, "call_same"),
+      says("Too long.")
+    );
+    const { chats } = ann.api;
+    const chatId = await startChat(chats, "Propose Fay.");
+    const tab = await openTab(chats, chatId);
+    await writing(tab, "Let me propose Fay.");
+    await chats.cancel(chatId);
+    paused.resolve(true);
+    await vi.waitFor(
+      () => {
+        expect(tab.state().running).toBeFalsy();
+        expect(tab.writing()).toBeNull();
+        expect(shownIn(tab)).toHaveLength(1);
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    const stoppedId = newestIn(tab);
+    const stopped = await outcome(
+      chats.makeSoul(chatId, { messageId: stoppedId, ...leaf })
+    );
+    const afterStop = await resultsIn(ann, chatId);
+
+    // Next turn proposes with an ID that a later refused call reuses.
+    await ask(chats, chatId, "Try again.");
+    await ended(tab, "Try again.");
+    const goodId = newestIn(tab);
+    await ask(chats, chatId, "Make the name longer.");
+    await answered(tab, "Make the name longer.");
+    const made = await chats.makeSoul(chatId, { messageId: goodId, ...leaf });
+
+    expect({
+      stopped,
+      stoppedToolResults: afterStop.filter(
+        ({ tool }) => tool === "proposeSoul"
+      ),
+      requests: provider.requests.length,
+    }).toStrictEqual({
+      stopped: "teammate.conflict",
+      stoppedToolResults: [],
+      requests: 4,
+    });
+    await expect(mineOf(ann)).resolves.toMatchObject([
+      { teammateId: made.teammateId, name: "Fay" },
+    ]);
+  });
+
+  it("refuses a yes while the chat's agent is at work, then takes it once done", async () => {
+    const ann = await member(idp);
+    const working = pausedReply(says("What should change?"), 6);
+    await fakeProvider(proposes(), working.reply);
+    const { chatId, tab, makes } = await proposedTo(ann);
+    const messageId = newestIn(tab);
+
+    await ask(ann.api.chats, chatId, "Wait a moment.");
+    await writing(tab, "What s");
+    const busy = await outcome(makes(messageId, leaf));
+    const during = await mineOf(ann);
+    working.release();
+    await answered(tab, "Wait a moment.");
+    const made = await makes(messageId, leaf);
+
+    expect({ busy, during }).toStrictEqual({
+      busy: "agent.busy",
+      during: [],
+    });
+    await expect(mineOf(ann)).resolves.toMatchObject([made]);
   });
 
   it("is one Soul, however often and with whatever look it is said yes to", async () => {
@@ -442,5 +578,63 @@ describe("a chat started to get a Soul", slow, () => {
     });
     // It is about nothing: it made a Soul, and didn't become it.
     await expect(chats.summary(chatId)).resolves.toMatchObject({ about: null });
+  });
+
+  it("carries no App guides for a builder, and refuses to start with a teammate too", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { chats } = builder.api;
+    const { teammateId } = await builder.api.teammates.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const provider = await fakeProvider(says("Hi, I'm Mila."));
+    const chatId = await startChat(chats, "My new Soul is called Mila.", {
+      start: {
+        key: crypto.randomUUID(),
+        title: "Mila",
+        make: { kind: "soul" },
+      },
+    });
+    const tab = await openTab(chats, chatId);
+    await answered(tab, "My new Soul is called Mila.");
+    const withStartAbout = await outcome(
+      startChat(chats, "Hi.", {
+        start: {
+          key: crypto.randomUUID(),
+          title: "Mila",
+          make: { kind: "soul" },
+          about: { kind: "teammate", id: teammateId },
+        },
+      })
+    );
+    const withQuestionAbout = await outcome(
+      startChat(chats, "Hi.", {
+        about: { kind: "teammate", id: teammateId },
+        start: {
+          key: crypto.randomUUID(),
+          title: "Mila",
+          make: { kind: "soul" },
+        },
+      })
+    );
+    const blocks = z
+      .object({ system: z.array(z.object({ text: z.string() })) })
+      .parse(provider.requests[0]?.body).system;
+
+    expect({
+      docs: blocks.some(({ text }) => text.includes("<docs>")),
+      guides: blocks.some(({ text }) => text.startsWith("<guides>")),
+      withStartAbout,
+      withQuestionAbout,
+    }).toStrictEqual({
+      docs: true,
+      guides: false,
+      withStartAbout: "agent.invalid_request",
+      withQuestionAbout: "agent.invalid_request",
+    });
+    await expect(chats.list()).resolves.toMatchObject([{ id: chatId }]);
+    await expect(
+      chats.listForSubject({ kind: "teammate", id: teammateId })
+    ).resolves.toStrictEqual([]);
   });
 });

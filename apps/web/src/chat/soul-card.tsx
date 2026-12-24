@@ -16,7 +16,6 @@ import { lookFrom } from "../teammates/look.ts";
 import type { Look } from "../teammates/look.ts";
 import { tellDesks } from "../teammates/sync.ts";
 import { useCoreAction } from "../use-core-action.ts";
-import { isRefused } from "./asked-questions-data.ts";
 import { CardFoot } from "./chat-card.tsx";
 import { FailureLine } from "./failure-line.tsx";
 import { MakeCard } from "./make-card.tsx";
@@ -41,14 +40,45 @@ const styles = stylex.create({
   works: { display: "grid", gap: space["1"], minWidth: 0 },
 });
 
-/** The Soul `reply` proposed: nothing when the tool refused the call. */
+/**
+ * Whether `reply`'s `callId` has a good result among `messages` before the
+ * next assistant message: a call stopped before the tool ran has none, and
+ * a later call with the same ID belongs to its own assistant message.
+ */
+const wasTaken = (
+  reply: ChatMessage,
+  callId: string,
+  messages: readonly ChatMessage[]
+): boolean => {
+  const from = messages.findIndex(({ id }) => id === reply.id);
+  if (from === -1) {
+    return false;
+  }
+  for (let at = from + 1; at < messages.length; at += 1) {
+    const next = messages[at];
+    if (next === undefined || next.role === "assistant") {
+      return false;
+    }
+    if (next.role === "result" && next.callId === callId && !next.failed) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/**
+ * The Soul `reply` proposed: once the tool took the call (a good result
+ * right after `reply`), or once it was made (`made`, which an older history
+ * page may hold without its result).
+ */
 export const soulOf = (
   reply: ChatMessage,
   messages: readonly ChatMessage[]
 ): ChatSoul | undefined =>
   reply.role !== "assistant" ||
   reply.soul === undefined ||
-  isRefused(reply.soul.callId, messages)
+  (reply.soul.made === undefined &&
+    !wasTaken(reply, reply.soul.callId, messages))
     ? undefined
     : reply.soul;
 

@@ -479,7 +479,10 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     chatId: ChatId,
     start: ChatStart
   ): Promise<ChatAbout | undefined> {
-    if (start.make?.kind === "agent") {
+    if (
+      start.make?.kind === "agent" ||
+      (start.make?.kind === "soul" && start.about?.kind === "teammate")
+    ) {
       throw agentErrors.create("agent.invalid_request");
     }
     const chats = this.#chatsOf(person.userId);

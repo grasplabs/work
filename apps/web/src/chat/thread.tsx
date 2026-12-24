@@ -1011,7 +1011,7 @@ const answerRow = (
 
 /**
  * `message` as the thread draws it: without the questions (`askedOf`), the
- * plan (`plannedOf`) or the Soul (`soulOf`) the tool refused, which asked
+ * plan (`plannedOf`) or the Soul (`soulOf`) the tool didn't take, which asked
  * and proposed nothing. Any other is the message itself, which the rows
  * find again by it.
  */
@@ -1987,7 +1987,7 @@ const answerStateOf = (
     status: answerStatusOf({
       live,
       // Before anything shows, the working line says what Grasp does.
-      shows,
+      shows: shows || replies.some(({ soul }) => soul !== undefined),
       end,
       providerMissing,
     }),

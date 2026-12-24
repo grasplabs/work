@@ -858,17 +858,21 @@ export class ChatTranscript {
   }
 
   /**
-   * The newest call to tool `name` that the tool took, with the message
-   * that made it; `undefined` where the chat shows none.
+   * The newest call to tool `name` that the tool took (a good result right
+   * after it), with the message that made it; `undefined` where the chat
+   * shows none.
    */
   async latestCall(
     name: string
   ): Promise<{ args: unknown; id: number } | undefined> {
-    const refused = new Set<string>();
+    const accepted = new Set<string>();
     let found: { args: unknown; id: number } | undefined;
     await this.#each("descending", {}, ({ id, shown: { message } }) => {
-      if (message.role === "toolResult" && message.isError) {
-        refused.add(message.toolCallId);
+      if (message.role === "toolResult") {
+        if (message.toolName === name && !message.isError) {
+          accepted.add(message.toolCallId);
+        }
+        return true;
       }
       if (message.role !== "assistant") {
         return true;
@@ -877,8 +881,9 @@ export class ChatTranscript {
         (each) =>
           each.type === "toolCall" &&
           each.name === name &&
-          !refused.has(each.id)
+          accepted.has(each.id)
       );
+      accepted.clear();
       if (part?.type !== "toolCall") {
         return true;
       }

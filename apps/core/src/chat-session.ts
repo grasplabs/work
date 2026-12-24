@@ -906,9 +906,10 @@ export class ChatSession extends ConversationObject {
    * with the look they picked (`ChatsApi.makeSoul`): exactly what its card
    * shows, and theirs. The key it is made by is this chat's and that
    * message's, so however many presses, tabs or restarts come between, one
-   * is made, and the look of the first stands. Kept with the message, so
-   * its card says so from then on. Its agent is told once; sent on each
-   * press, as one that failed after the Soul was made hadn't told it.
+   * is made, and the look of the first stands. `agent.busy` while the
+   * chat's agent works, for one not made yet. Its agent is told once before
+   * it is kept with the message, so its card says so only once both have
+   * happened; what is kept already answers as it is.
    */
   async makeSoul(
     by: Identity,
@@ -916,36 +917,51 @@ export class ChatSession extends ConversationObject {
   ): Promise<SoulMade> {
     await this.conversation.ownChat(by.userId);
     const { kv } = this.ctx.storage;
-    let made = soulMadeOf(kv, messageId);
-    if (made === undefined) {
-      const call =
-        await this.conversation.transcript.latestCall(proposeSoulName);
-      const soul = soulProposalSchema.safeParse(call?.args);
-      if (call?.id !== messageId || !soul.success) {
-        throw teammateErrors.create("teammate.conflict");
-      }
-      const { teammateId, hue, shape } = await createProfile(
-        this.ownEnv,
-        by,
-        {
-          ...soul.data,
-          ...look,
-          outsideMail: "review",
-          key: `chat:${this.ctx.id.toString()}:${messageId}`,
-        },
-        true
-      );
-      made = { teammateId, hue, shape };
-      // Its chat deleted meanwhile: the Soul stands, with no card to say so.
+    const kept = soulMadeOf(kv, messageId);
+    if (kept !== undefined) {
+      return kept;
+    }
+    const call = await this.conversation.transcript.latestCall(proposeSoulName);
+    const active = await this.conversation.activeTurn();
+    const soul = soulProposalSchema.safeParse(call?.args);
+    if (call?.id !== messageId || !soul.success) {
+      throw teammateErrors.create("teammate.conflict");
+    }
+    if (this.conversation.live !== undefined || active !== undefined) {
+      throw agentErrors.create("agent.busy");
+    }
+    this.conversation.stillHere();
+    const { teammateId, hue, shape } = await createProfile(
+      this.ownEnv,
+      by,
+      {
+        ...soul.data,
+        ...look,
+        outsideMail: "review",
+        key: `chat:${this.ctx.id.toString()}:${messageId}`,
+      },
+      true
+    );
+    const made: SoulMade = { teammateId, hue, shape };
+    // Its chat deleted meanwhile: the Soul stands, with no card to say so.
+    if (this.conversation.erased()) {
+      return made;
+    }
+    try {
+      await this.conversation.note(soulMadeNote, `soul:${messageId}`);
+    } catch (error) {
       if (this.conversation.erased()) {
         return made;
       }
-      keepSoulMade(kv, messageId, made);
-      this.#replacedSeq += 1;
-      this.#replaced.set(messageId, this.#replacedSeq);
-      this.#watchChanged();
+      throw error;
     }
-    await this.conversation.note(soulMadeNote, `soul:${messageId}`);
+    if (this.conversation.erased()) {
+      return made;
+    }
+    keepSoulMade(kv, messageId, made);
+    this.#replacedSeq += 1;
+    this.#replaced.set(messageId, this.#replacedSeq);
+    this.#watchChanged();
     return made;
   }
 
