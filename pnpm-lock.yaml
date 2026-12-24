@@ -795,6 +795,9 @@ importers:
       '@grasp-os/embed':
         specifier: workspace:*
         version: link:../../packages/embed
+      '@grasp-os/mail':
+        specifier: workspace:*
+        version: link:../../packages/mail
       '@grasp-os/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -1056,6 +1059,9 @@ importers:
 
   apps/research:
     dependencies:
+      '@grasp-os/mail':
+        specifier: workspace:*
+        version: link:../../packages/mail
       '@grasp-os/shared':
         specifier: workspace:*
         version: link:../../packages/shared
