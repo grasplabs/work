@@ -557,10 +557,16 @@ const setupFromBlueprint = async (env: Env, id: string): Promise<Setup> => {
   } = await readSoul(stored);
   return { ...setup, outsideMail: "off" };
 };
+/**
+ * Makes `by` the teammate `input` says, once by its key: asked again, the
+ * same one answers. Refused (`teammate.conflict`) for a key that made
+ * another before, unless that one `stands`, whatever this asks.
+ */
 export const createProfile = async (
   env: Env,
   by: Identity,
-  input: Input<"create"> | Input<"createFromBlueprint">
+  input: Input<"create"> | Input<"createFromBlueprint">,
+  stands = false
 ) => {
   const db = drizzle(env.DB);
   const request = await digest(env, ["create", by.userId, input.key]);
@@ -650,7 +656,7 @@ export const createProfile = async (
       return refuse(present === undefined ? "not_found" : "forbidden");
     }
   }
-  if (row.create_hash !== hash) {
+  if (!stands && row.create_hash !== hash) {
     return refuse("conflict");
   }
   return profileOf(

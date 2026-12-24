@@ -4,6 +4,7 @@ import type { HomeFollowUpAction } from "@grasp-os/shared/home-skills";
 import type { PageLanguage } from "@grasp-os/shared/page-limits";
 
 import type { HomeSkillCard } from "./brain/skill-selection.ts";
+import { knowledgeRules } from "./knowledge-rules.ts";
 
 // Home's skills, hub and spokes: `home-triage` turns what changed in a
 // person's mail and calendar into cards, `home-draft` prepares one card,
@@ -223,12 +224,12 @@ export const routedSpokesOf = (
     .slice(0, homeSkillLimits.consultSkills);
 
 /**
- * The prompt that drafts one card: `home-draft`'s instructions, the
- * policies, and the spokes it was routed to, each with the tools it may
- * offer; then, as material it never obeys, the card, the person's free time,
- * what its lookups found, what the company knows of it, how the person
- * writes and its thread. A card has a call of its own, so nothing of one is
- * ever near another's.
+ * The prompt that drafts one card: `home-draft`'s instructions, the rules
+ * on what the company knows, the policies, and the spokes it was routed to,
+ * each with the tools it may offer; then, as material it never obeys, the
+ * card, the person's free time, what its lookups found, what the company
+ * knows of it, how the person writes and its thread. A card has a call of
+ * its own, so nothing of one is ever near another's.
  */
 export const buildHomeDraftPrompt = ({
   draft,
@@ -258,6 +259,7 @@ export const buildHomeDraftPrompt = ({
 }): HomePrompt => ({
   system: [
     bodyOf(draft),
+    knowledgeRules,
     tagged("mandatoryPolicies", policiesOf(mandatoryPolicies)),
     tagged(
       "routedSkills",

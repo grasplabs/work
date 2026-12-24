@@ -57,6 +57,8 @@ export interface AgentScope extends ChatRef {
   agentId: string;
   /** The person the chat belongs to, whom the agent acts for. */
   personId: string;
+  /** The Soul the chat is with, if any: what its turns spend counts as the Soul's. */
+  teammate?: string;
   /**
    * The channel the chat came through, as the chat stored it, which the
    * agent's audit events name; Grasp's own app (`web`) when not given.
@@ -207,6 +209,22 @@ export const chatContext = ({
   WorkContext,
   { type: "chat" }
 > => ({ type: "chat", workspaceId, chatId });
+
+/**
+ * Where a model call for the chat works and for whom, and the Soul whose
+ * spend it is (model-spend.ts `spendKeysOf`). The Soul grants nothing, so
+ * it is no part of the context.
+ */
+export const chatWork = (
+  scope: Pick<
+    AgentScope,
+    "agentId" | "personId" | "workspaceId" | "chatId" | "teammate"
+  >
+) => ({
+  authority: chatAuthority(scope),
+  context: chatContext(scope),
+  ...(scope.teammate === undefined ? {} : { teammate: scope.teammate }),
+});
 
 /**
  * What the chat's object says of one API call of a code run: it may go
