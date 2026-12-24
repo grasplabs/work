@@ -1015,13 +1015,24 @@ const decisionsOf = async (
 
 /**
  * What the opportunities are read for: the whole page (`list`), one of
- * its cards an admin acts on (`card`: the same ones with the same figures,
- * without what the page says of connections and teams), the one worth
- * showing elsewhere (`highlight`), or whether any waits (`pending`).
+ * its cards an admin acts on (`card`: the same ones, of which only what
+ * `ActedOn` names is right), the one worth showing elsewhere
+ * (`highlight`), or whether any waits (`pending`).
  */
 type Mode = "list" | "card" | "highlight" | "pending";
 
-/** Connections left unread: a card says nothing of them. */
+/** What acting on a card needs of it: what it is, and its figures. */
+type ActedOn = Pick<
+  Opportunity,
+  | "casesPerWeek"
+  | "casesRange"
+  | "drawingSource"
+  | "evidence"
+  | "hoursPerWeek"
+  | "routine"
+>;
+
+/** Connections left unread: nothing acted on (`ActedOn`) comes from them. */
 const connectionsUnread: Awaited<ReturnType<typeof connectedSystemsOf>> = {
   active: new Set(),
   fit: () => null,
@@ -1105,8 +1116,8 @@ const opportunitiesOf = async (env: Env, admin: Identity, mode: Mode) => {
     mode === "pending" ? {} : store.ownCountsOfWorkflows(),
   ]);
   const proposals = await proposalsOf(env);
-  // Discovery excludes all covered proposals and needs no display names.
-  const listed = full || mode === "card" ? await listApps(env, admin) : [];
+  // Only the page names the App a proposal would change.
+  const listed = full ? await listApps(env, admin) : [];
   const appNames = new Map(listed.map(({ id, name }) => [String(id), name]));
   const { seen, catalog, memberTeams } = await activityOf(env, full);
   const roster = full ? await store.companyTeams() : undefined;
@@ -1233,16 +1244,15 @@ export const listOpportunities = async (
 };
 
 /**
- * The card an admin acts on, as the page shows it now, its figures and
- * evidence worked out again: `brain.opportunity_changed` when there is none
- * any more, or never was. Without the page's reads of connections and
- * Apps' tools, and without asking for any proposal.
+ * The card an admin acts on, its evidence and figures worked out again:
+ * `brain.opportunity_changed` when there is none any more, or never was.
+ * Reads no Apps, connections or tools, and asks for no proposal.
  */
 export const opportunityToActOn = async (
   env: Env,
   admin: Identity,
   { routine, evidence }: OpportunityReference
-): Promise<Opportunity> => {
+): Promise<ActedOn> => {
   requireAdmin(admin);
   await requireListAccess(env, admin);
   const { cards } = await opportunitiesOf(env, admin, "card");
