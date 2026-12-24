@@ -33051,6 +33051,10 @@ msgid "Withdrew a run's held start"
 msgstr "A retiré le démarrage en attente d’une exécution"
 
 #: src/activity/audit-words.ts
+msgid "Withdrew a skill's share by deleting the skill"
+msgstr "A retiré le partage d’un skill en le supprimant"
+
+#: src/activity/audit-words.ts
 msgid "Withdrew a version of the company's own connector"
 msgstr "A retiré une version du connecteur propre à l’entreprise"
 

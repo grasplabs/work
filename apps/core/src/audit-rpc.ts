@@ -289,7 +289,7 @@ const jsonRecord = ({ event: _parsed, ...record }: AuditRecord): string =>
  */
 const exportStream = (
   env: Env,
-  filter: AuditSearchFilter,
+  asked: ParsedAuditFilter,
   format: AuditExportFormat,
   recheck: () => Promise<void>,
   obligations: () => Promise<OpenObligations | null>,
@@ -304,8 +304,11 @@ const exportStream = (
   let cursor: number | undefined;
   let range: SearchRange | undefined;
 
+  let filter: AuditSearchFilter = asked;
+
   /** The start of the export; fixes the positions it reads. */
   const header = async (): Promise<string> => {
+    filter = await searchFilterOf(env, asked);
     const chain = await log.head();
     const found = await log.range(filter);
     // With the archive, every position up to the head: the log's index
@@ -316,7 +319,7 @@ const exportStream = (
       : { low: found.low, high: Math.min(found.high, chain.seq) };
     return format === "csv"
       ? csvRow(csvColumns)
-      : `{"exportedAt":${JSON.stringify(new Date().toISOString())},"filter":${JSON.stringify(filter)},"chain":${JSON.stringify(chain)},"records":[\n`;
+      : `{"exportedAt":${JSON.stringify(new Date().toISOString())},"filter":${JSON.stringify(asked)},"chain":${JSON.stringify(chain)},"records":[\n`;
   };
 
   /** The end of the export: for JSON, how its records checked out. */
@@ -464,7 +467,7 @@ const startExport = async (
   return {
     stream: exportStream(
       env,
-      await searchFilterOf(env, parsed),
+      parsed,
       parsedFormat,
       recheck,
       async () => {

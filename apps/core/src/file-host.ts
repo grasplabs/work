@@ -182,9 +182,6 @@ const eventsPage = 50;
  */
 const holdersRead = 50;
 
-/** The longest file name an audit event carries. */
-const nameInEvent = 200;
-
 /** Who reads, as core resolved them, and the schema their App reads under. */
 export interface FileReader {
   readonly principal: string;
@@ -362,6 +359,8 @@ export class FileHost {
   /**
    * Records an audit event about `row`, `action` by `actor`, in the
    * transaction the caller runs: handed to core after (`flushEvents`).
+   * Never the file's name, which someone typed and no erasure could
+   * remove from the log.
    */
   #event(
     action: string,
@@ -381,7 +380,6 @@ export class FileHost {
         store: this.#storeId(),
         resource: row.resource,
         uploadedBy: row.ownerId,
-        name: row.name.slice(0, nameInEvent),
         type: row.mimeType,
         size: row.size,
         sha256: row.sha256,
