@@ -41,6 +41,13 @@ export const proposeRoutineName = "proposeRoutine";
 export const writeAppPlanName = "writeAppPlan";
 
 /**
+ * The tools of work that takes a while (agent-task.ts): the steps it
+ * shows as it does them, and the document it ends in.
+ */
+export const showStepsName = "showSteps";
+export const writeDocumentName = "writeDocument";
+
+/**
  * The tool that proposes a Soul (agent-propose-soul.ts): the chat shows its
  * call as a card with a yes, never as a line.
  */

@@ -247,6 +247,7 @@ describe("what Publish says of a workflow", () => {
               name: "Ada",
               hue: "leaf",
               shape: "oval",
+              variant: null,
             },
           }),
           task({ id: "unnamed", builtin: "teammate" }),

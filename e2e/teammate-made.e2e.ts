@@ -46,6 +46,7 @@ const teammateFor = async (
       starter: "answers",
       hue: "leaf",
       shape: "cloud",
+      variant: null,
       outsideMail: "review",
       playbook: "Ask for what is missing.",
       key: randomUUID(),

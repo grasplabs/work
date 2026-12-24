@@ -264,7 +264,7 @@ export interface TeammateHandoverItem extends ItemBase {
   verdicts: [];
   teammate: Pick<
     Public,
-    "teammateId" | "name" | "hue" | "shape" | "starter" | "ownerId"
+    "teammateId" | "name" | "hue" | "shape" | "variant" | "starter" | "ownerId"
   > & {
     generation: number;
     /** Only the new owner sees the count, once pending erasures are complete. */
@@ -277,7 +277,7 @@ export interface TeammateDraftItem extends ItemBase {
   draft: Decision &
     Pick<
       Public,
-      "name" | "hue" | "starter" | "shape" | "ownerId" | "ownerName"
+      "name" | "hue" | "starter" | "shape" | "variant" | "ownerId" | "ownerName"
     > &
     Pick<
       Card,
@@ -292,7 +292,7 @@ export interface TeammateDraftItem extends ItemBase {
 /** A Soul's face beside what it answered; null once it is gone. */
 type Face = Pick<
   Public,
-  "teammateId" | "name" | "hue" | "shape" | "starter"
+  "teammateId" | "name" | "hue" | "shape" | "variant" | "starter"
 > | null;
 /** A routine of the person's that answered, asks something, or couldn't ask: gone once they open its chat. */
 export interface RoutineItem extends ItemBase {

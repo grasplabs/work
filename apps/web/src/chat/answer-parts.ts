@@ -109,14 +109,16 @@ export const answerParts = (
           result?.thinking !== undefined
         );
       });
+    const otherCall =
+      reply.taskCall === true ||
+      ("role" in reply && (reply.documents?.length ?? 0) > 0);
     const narrates =
       reply.code.length > 0 ||
-      reply.tools.some((call) => call.tool !== "remember" && visibleTool(call));
-    if (
-      !card &&
-      narrates &&
-      (live ? steps.length > 0 || at < last : at < last)
-    ) {
+      reply.tools.some(
+        (call) => call.tool !== "remember" && visibleTool(call)
+      ) ||
+      otherCall;
+    if (!card && narrates && (live || at < last)) {
       notes.add(at);
     } else {
       body.push(reply.text);

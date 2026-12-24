@@ -199,6 +199,7 @@ const Meet = ({
     name: name.trim() === "" ? job.name : name.trim(),
     role: job.role,
     ...drawn,
+    variant: null,
     starter: job.starter,
     playbook: job.playbook,
     outsideMail: "review",
