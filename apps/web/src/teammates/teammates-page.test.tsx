@@ -799,6 +799,9 @@ const wantStillness = () => {
     })
   );
 };
+/** The field to look for a Soul in. */
+const seeks = () =>
+  document.querySelector<HTMLInputElement>('input[type="search"]');
 const asksName = "What shall we call your new Soul?";
 const asksWay =
   "How do you do that today? Tell it as you would to a new colleague.";
@@ -2484,6 +2487,61 @@ describe("teammates", () => {
     await until(() => {
       expect(address()).toContain("&draft=tmdraft_");
     });
+  });
+
+  it("says what a Soul does in the person's own words where those are its job, and in the job's words where not", async () => {
+    const core = fakeCore();
+    const answers = "customer’s question";
+    await open(core, `?item=${teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain(
+        "Customer questions. Nothing goes out before you have checked it."
+      );
+    });
+    expect(pageText()).toContain("Do its job");
+    expect(pageText()).not.toContain(answers);
+    act(() => {
+      root?.unmount();
+    });
+    core.teammates.get = async () =>
+      await Promise.resolve({ ...profile, role: "Answer Writer" });
+    await open(core, `?item=${teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain(answers);
+    });
+    expect(pageText()).toContain("Answer customer questions");
+  });
+
+  it("keeps the field while something is looked for as the window gets narrow", async () => {
+    let narrow = false;
+    const windows = new Set<EventTarget>();
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => {
+      const target = new EventTarget();
+      windows.add(target);
+      return Object.assign(target, {
+        get matches() {
+          return narrow && query.includes("width");
+        },
+        media: query,
+        onchange: null,
+        addListener: vi.fn<() => void>(),
+        removeListener: vi.fn<() => void>(),
+      });
+    });
+    await open(fakeCore(), "?view=company");
+    await until(() => {
+      expect(seeks()).not.toBeNull();
+    });
+    await writeIn(seeks(), "Nobody");
+    act(() => {
+      narrow = true;
+      for (const each of windows) {
+        each.dispatchEvent(new Event("change"));
+      }
+    });
+    expect(seeks()?.value).toBe("Nobody");
+    await writeIn(seeks(), "");
+    expect(seeks()).toBeNull();
   });
 
   it("shares a Soul in the words its owner read over, and takes it back", async () => {
