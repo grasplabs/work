@@ -237,28 +237,34 @@ const offInternet = (name: string): boolean =>
   "refused" in
   checkEndpoint(`https://${name}/`, { onPrem: false, privateHosts: [] });
 
+/** Where a JSON Schema names schemas: its fields and its definitions. */
+const nameMaps = new Set(["properties", "$defs", "definitions"]);
+
 /**
  * Whether `contract` (a tool's input and output schemas) holds a pattern
- * but the SDK's own (`contractPatterns`). Any `pattern` holding text
- * counts, wherever it is, and any `patternProperties`, whose names are
- * patterns.
+ * but the SDK's own (`contractPatterns`), or `patternProperties`, whose
+ * names are patterns. A name in one of a schema's maps of names
+ * (`nameMaps`) is the author's own, so of those only the schemas count.
  */
 const holdsOwnPattern = (contract: unknown): boolean => {
   const left: unknown[] = [contract];
   while (left.length > 0) {
     const next = left.pop();
-    if (typeof next === "object" && next !== null) {
-      for (const [key, value] of Object.entries(next)) {
-        if (
-          (key === "pattern" &&
-            typeof value === "string" &&
-            !contractPatterns.has(value)) ||
-          (key === "patternProperties" && isRecord(value))
-        ) {
-          return true;
-        }
-        left.push(value);
+    if (typeof next !== "object" || next === null) {
+      continue;
+    }
+    for (const [key, value] of Object.entries(next)) {
+      if (
+        key === "patternProperties" ||
+        (key === "pattern" &&
+          typeof value === "string" &&
+          !contractPatterns.has(value))
+      ) {
+        return true;
       }
+      left.push(
+        nameMaps.has(key) && isRecord(value) ? Object.values(value) : value
+      );
     }
   }
   return false;

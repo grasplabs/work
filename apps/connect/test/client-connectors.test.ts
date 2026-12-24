@@ -859,6 +859,29 @@ describe("a client connector's versions", () => {
                 },
               },
       },
+      // The same, under a definition named as a map of names.
+      patternOfDefinition: {
+        ...manifest,
+        actions:
+          tool === undefined
+            ? actions
+            : {
+                ...actions,
+                [tool[0]]: {
+                  ...tool[1],
+                  contract: {
+                    input: { type: "object" },
+                    output: {
+                      type: "object",
+                      properties: { code: { $ref: "#/$defs/properties" } },
+                      $defs: {
+                        properties: { type: "string", pattern: "^(a+)+$" },
+                      },
+                    },
+                  },
+                },
+              },
+      },
     };
 
     const refusals: Record<string, unknown> = {};
@@ -935,13 +958,21 @@ describe("a client connector's versions", () => {
             ],
           },
         },
+        patternOfDefinition: {
+          code: "connection.invalid",
+          details: {
+            issues: [
+              "manifest.actions: A connector built in Grasp can't check text by a pattern of its own. Use the formats of @grasp-os/sdk/connector, or check the text in the tool's code.",
+            ],
+          },
+        },
       },
       // No connector, as no version of it was kept.
       kept: undefined,
     });
   });
 
-  it("takes a client connector whose tools take files and answer money, which the SDK checks by patterns of its own", async () => {
+  it("takes a client connector whose tools take files and answer money, which the SDK checks by patterns of its own, whatever its fields are named", async () => {
     const id = clientConnectorId();
     const manifest = await manifestOf(id);
     const actions = z
@@ -949,7 +980,12 @@ describe("a client connector's versions", () => {
       .parse(manifest.actions);
     const contract = toolContractOf(
       {},
-      v.object({ total: v.money() }).descriptor,
+      v.object({
+        total: v.money(),
+        // Fields, named as JSON Schema names its patterns.
+        pattern: v.string(),
+        patternProperties: v.string(),
+      }).descriptor,
       true
     );
 
