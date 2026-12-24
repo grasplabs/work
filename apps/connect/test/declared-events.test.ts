@@ -20,7 +20,12 @@ import { z } from "zod";
 
 import { connections } from "../src/db/schema.ts";
 import { pollTimeoutMs } from "../src/declared-events.ts";
-import { failedLimit, outboxMax, pollIntervalMs } from "../src/events.ts";
+import {
+  failedLimit,
+  outboxMax,
+  pollIntervalMs,
+  primeMaxWaitMs,
+} from "../src/events.ts";
 import {
   auditEvents,
   classesNow,
@@ -1015,6 +1020,31 @@ describe("events a connector declares", () => {
     expect(relayPolls[0]).toMatchObject({
       arguments: { pipeline: "new" },
       cursor: null,
+    });
+  });
+
+  it("read a source due longer than a prime waits before new sources of its connection, however many of them there are", async () => {
+    const relay = await connected("sample-relay");
+    const pipelines = Array.from({ length: 31 }, (_, at) =>
+      listener(relay, relayPipelineWon, { resource: String(at + 1) })
+    );
+    await sync(pipelines);
+    later();
+    // The first keeps its position; the rest are new again, as those whose
+    // first polls go on failing are.
+    await env.DB.prepare(
+      `UPDATE event_sources SET
+        cursor = CASE resource WHEN '1' THEN 'relay-cursor' END,
+        poll_at = CASE resource WHEN '1' THEN ?1 ELSE ?2 END`
+    )
+      .bind(Date.now() - primeMaxWaitMs - 1000, Date.now())
+      .run();
+    relayPolls = [];
+    await sync(pipelines);
+
+    expect(relayPolls[0]).toMatchObject({
+      arguments: { pipeline: "1" },
+      cursor: "relay-cursor",
     });
   });
 

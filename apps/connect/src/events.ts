@@ -29,7 +29,6 @@ import type { SourceEventDetail } from "@grasp-os/shared/notifications";
 import { syncPlaceSchema } from "@grasp-os/shared/sync";
 import {
   and,
-  desc,
   eq,
   gt,
   inArray,
@@ -260,8 +259,7 @@ import { accessTokenFor, markIfGrantLacks, pausedWait } from "./tokens.ts";
 // `requestsPerSync` requests to providers, of every source together, and
 // starts polls only for `syncTimeMs`, a few at once (`pollsAtOnce`): once
 // too few requests or no time is left, it stops, and the sources still due
-// are polled by the next, before every source of their connector this one
-// polled (`pollDue`). One connector polls fewer at once
+// go on in the next (`pollDue`). One connector polls fewer at once
 // (`connectorPollsAtOnce`), and a place that frees goes to the one that
 // holds the fewest, so a slow or hanging one never holds up the others.
 
@@ -2915,9 +2913,10 @@ interface DueSource {
 }
 
 /**
- * The sources due on active connections, in the order they are polled:
- * those to prime first, as what arrives before their position is taken is
- * never told, then the rest, each in the order they fell due. But none of
+ * The sources due on active connections, in the order they fell due, but
+ * one to prime counts as due `primeMaxWaitMs` earlier: what arrives before
+ * its position is taken is never told, so it goes first, yet never holds a
+ * read back for longer than that, however often it fails. None of
  * `skipped`. Nor a sync's source with a page core hasn't taken
  * yet: its pages reach core one at a time, in order (declared-syncs.ts);
  * one whose triggers core started (`triggered_at`) is taken, its routing
@@ -2952,7 +2951,9 @@ const dueSources = async (
         ))`
       )
     )
-    .orderBy(desc(unprimedSql()), eventSources.pollAt);
+    .orderBy(
+      sql`${eventSources.pollAt} - iif(${unprimedSql()}, ${primeMaxWaitMs}, 0)`
+    );
 
 /** `due` with its connection, unless its next read moved since it was listed. */
 const stillDue = async (
@@ -3014,10 +3015,8 @@ const connectorOfType = (type: string): string =>
  * time, as providers limit how many requests one account may have out,
  * and at most `connectorPollsAtOnce` of a connector. A place that frees
  * goes to the connector that holds the fewest, to its first source
- * (`dueSources`).
- * A source a sync doesn't poll keeps its place: it is due longer than the
- * sources of its connector the sync polled, each of which now waits for
- * its next poll.
+ * (`dueSources`). A source a sync doesn't poll keeps its place, and one it
+ * polled waits for its next poll, so each has its turn.
  *
  * It polls none of `skipped`: the sources this sync's reconcile meant to
  * stop and couldn't, which the next sync stops again. A poll the vendor
