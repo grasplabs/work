@@ -80,7 +80,7 @@ import { allEvents } from "./audit-events.ts";
 import { teamOf } from "./brain-writing-app.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { grantSharedMail } from "./mail-connection.ts";
-import { losingDb } from "./racing-db.ts";
+import { losingDb, racingDb } from "./racing-db.ts";
 import { liveStatus, runObject } from "./runs.ts";
 import { unique } from "./sign-in.ts";
 import { applied } from "./store-schemas.ts";
@@ -1202,6 +1202,39 @@ describe(
       await expect(liveStatus(runId)).resolves.toBe("waiting");
       await terminateResourceRun(env, fx.ada, fx.workflowId, runId);
       await ended(fx, runId);
+    });
+
+    it("never says it gave up an event its run took, though the record of that fails on its last attempt", async () => {
+      const fx = await fixture();
+      const runId = await startedRun(fx, fx.ada);
+      await call(fx, fx.bob, "jobs.markDone", { runId, jobId: "job-1" });
+      const db = racingDb(() => {
+        throw new Error("The database is unavailable");
+      });
+      await drainWith(
+        fx.store,
+        async (entry) =>
+          await dispatchSendEventIntent(
+            { ...env, DB: db },
+            { ...entry, maxAttempts: entry.attempts + 1 }
+          )
+      );
+      const queued = await outboxOf(fx.store);
+      await drainWith(fx.store, dispatch, Date.now() + hour);
+      const run = await ended(fx, runId);
+      const sent = await auditedFor("workflow.event.sent", runId);
+
+      expect({
+        queued: queued.map(({ settled }) => settled),
+        run: run.status,
+        sent: sent.map(({ detail }) => detail?.redelivered),
+        abandoned: await auditedFor("workflow.send_event.abandoned", runId),
+      }).toStrictEqual({
+        queued: [false],
+        run: "completed",
+        sent: [true],
+        abandoned: [],
+      });
     });
 
     it("keeps a refusal after losing the audit reply even when access returns", async () => {

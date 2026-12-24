@@ -341,14 +341,12 @@ export const dispatchSendEventIntent = async (
       : undefined;
   if (read?.success !== true) {
     log.error("workflow.send_event_unreadable", { entry: entry.id });
-    requireLive(entry.signal);
-    await audited(
-      env,
-      { type: "system" },
-      "workflow.send_event.unreadable",
-      { type: "outbox_entry", id: entry.id },
-      { entry: entry.id }
-    );
+    await auditIntentOnce(env, entry, {
+      actor: { type: "system" },
+      action: "workflow.send_event.unreadable",
+      target: { type: "outbox_entry", id: entry.id },
+      detail: { entry: entry.id },
+    });
     return { undeliverable: "outbox.unreadable" };
   }
   const intent = read.data;
@@ -383,6 +381,8 @@ export const dispatchSendEventIntent = async (
     sender: senderOf(intent),
   };
   let pending = entry.pendingRefusal;
+  /** Whether its run's inbox took the event, now or before. */
+  let taken = false;
   const remember = (code: string) => {
     requireLive(entry.signal);
     if (pending === undefined) {
@@ -410,6 +410,7 @@ export const dispatchSendEventIntent = async (
     requireLive(entry.signal);
     admitted ??= await admitRunEvent(env, delivery, intent.app, evidence);
     requireLive(entry.signal);
+    taken = true;
     await audited(env, actor, "workflow.event.sent", target, {
       ...detail,
       event: admitted.id,
@@ -435,15 +436,18 @@ export const dispatchSendEventIntent = async (
         ...errorFields(error),
       });
     }
-    // Its last attempt: recorded before the outbox gives it up.
+    // Its last attempt: recorded before the outbox gives it up, unless its
+    // run took the event and only the record of that failed.
     if (
+      !taken &&
       pending === undefined &&
       entry.attempts + 1 >= (entry.maxAttempts ?? defaultMaxAttempts)
     ) {
-      requireLive(entry.signal);
-      await audited(env, actor, "workflow.send_event.abandoned", target, {
-        ...detail,
-        reason: code ?? "internal.unexpected",
+      await auditIntentOnce(env, entry, {
+        actor,
+        action: "workflow.send_event.abandoned",
+        target,
+        detail: { ...detail, reason: code ?? "internal.unexpected" },
       });
     }
     throw error;
