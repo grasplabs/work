@@ -3387,6 +3387,41 @@ describe("Desk review", () => {
     ]);
   });
 
+  it("counts with what its reviewer takes off a price, and asks for the reply once", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const provider = await fakeProvider(
+      answerFor("I’ll look at your invoice."),
+      answerFor("You pay 255 euros.")
+    );
+    const { draftId } = await api.assign({
+      ...key,
+      ...work,
+      task: "What do I have to pay?",
+      key: crypto.randomUUID(),
+    });
+    const draft = { ...key, draftId: draftId ?? "" };
+    const { revision } = await reviewed(api, draft);
+    await api.redraft({
+      ...draft,
+      revision,
+      files: [attachment("Invoice 12: 285 euros.")],
+      instruction: "30 euros off.",
+    });
+    const { body, notes } = await reviewed(api, draft);
+
+    expect({ body, notes, asked: provider.requests.length }).toStrictEqual({
+      body: "You pay 255 euros.",
+      notes: [],
+      asked: 2,
+    });
+  });
+
   it("names the file that takes a request past the extracted text budget", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;

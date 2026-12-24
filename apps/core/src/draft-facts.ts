@@ -441,10 +441,24 @@ const partsIn = (text: string): number[] =>
     words.test(seen(text)) ? [share] : []
   );
 
+/** Says that an amount comes off a price, in five languages. */
+const comesOff =
+  /(?<!\p{L})(?:off|less|minus|discount|deduct|korting|minder|eraf|aftrekken|rabatt|nachlass|weniger|abziehen|abzug|descuento|menos|rebaja|remise|réduction|moins)(?!\p{L})/iu;
+/** What a reviewer takes off in `remark`: "add 30 euros" and "it is 255, not 285" take off nothing. */
+const takenOffIn = (remark: string): Fact[] =>
+  seen(remark)
+    .split(/(?<=[.!?;])\s+|\n+/u)
+    .filter((sentence) => comesOff.test(sentence))
+    .flatMap(factsOf);
+
+const inCents = (values: number[]) =>
+  new Set(values.map((value) => Math.round(value * 100)));
 /**
- * Whether `sum` is one of `prices` so many times, or two of them together,
- * or one of `shares` of that or what it leaves. All of them stand in the reply
- * or in the mail it answers, so its reader can follow the sum.
+ * Whether `sum` is one of `prices` so many times, two of them together or one
+ * less the other, or one of `shares` of that or what it leaves. All of them
+ * stand in the reply or in the mail it answers, so its reader can follow the
+ * sum. Its reviewer can follow one more: an amount they took `off` themselves,
+ * from any of `all` the company's.
  */
 const addsUp = (
   sum: number,
@@ -452,18 +466,26 @@ const addsUp = (
     prices,
     counts,
     shares,
-  }: { prices: number[]; counts: number[]; shares: number[] }
+    all,
+    off,
+  }: Record<"prices" | "counts" | "shares" | "all" | "off", number[]>
 ): boolean => {
   const cents = Math.round(sum * 100);
-  const each = new Set(prices.map((price) => Math.round(price * 100)));
-  return prices.some(
-    (price) =>
-      each.has(cents - Math.round(price * 100)) ||
-      [1, ...counts].some((count) =>
-        [0, ...shares.flatMap((share) => [share, 100 - share])].some(
-          (off) => Math.round(price * count * (1 - off / 100) * 100) === cents
+  const each = inCents(prices);
+  const known = inCents(all);
+  return (
+    [...inCents(off)].some((less) => known.has(cents + less)) ||
+    prices.some(
+      (price) =>
+        each.has(cents - Math.round(price * 100)) ||
+        each.has(cents + Math.round(price * 100)) ||
+        [1, ...counts].some((count) =>
+          [0, ...shares.flatMap((share) => [share, 100 - share])].some(
+            (less) =>
+              Math.round(price * count * (1 - less / 100) * 100) === cents
+          )
         )
-      )
+    )
   );
 };
 
@@ -597,7 +619,9 @@ const saysDone = new RegExp(
 export interface Given {
   /** The company's own: its evidence, the playbook, what a person asked for and the files they added to a draft. */
   ours: readonly string[];
-  /** What was sent to it: the mail it answers, with its files. */
+  /** What in it its reviewers said of the reply, such as "30 euros off". */
+  remarks?: readonly string[];
+  /** What was sent to it: the mail it answers. */
   mail: readonly string[];
   /** The files that came with that mail, by the same word. No sum is reckoned with what only they say: a list of any length holds every number, and then any sum would add up. */
   files?: readonly string[];
@@ -632,7 +656,15 @@ const theirsAlone = new Set<Fact["kind"]>(["link", "account", "percent"]);
 /** What in `draft` its writer wasn't given by the company, each once, as it stands there. */
 export const unfoundedIn = (
   draft: string,
-  { ours, mail, files = [], outside, around = [], today = "" }: Given
+  {
+    ours,
+    remarks = [],
+    mail,
+    files = [],
+    outside,
+    around = [],
+    today = "",
+  }: Given
 ): Note[] => {
   const facts = factsOf(draft);
   const own = knownIn(ours);
@@ -640,6 +672,7 @@ export const unfoundedIn = (
   const others = knownIn(outside);
   const nameable = knownIn([...around, today]);
   const asked = mail.flatMap(factsOf);
+  const given = ours.flatMap(factsOf);
   const isOwn = ({ key }: Fact) => own.has(key);
   const ourParts = new Set(ours.flatMap(partsIn));
   const parts = {
@@ -660,33 +693,40 @@ export const unfoundedIn = (
         ...(saysYear.test(draft) ? [12] : []),
       ]),
     ].filter((count) => Number.isInteger(count) && count > 1 && count <= 100),
+    all: valuesOf(["money"], given),
+    off: valuesOf(["money"], remarks.flatMap(takenOffIn)),
   };
-  // The days on which a term of the company's that the reply repeats ends,
-  // from today or a day the reply names: "within 30 days, so by 11 February".
-  const ourTerms = new Set(ours.flatMap((text) => [...termsIn(text).keys()]));
-  const terms = termsIn(draft);
+  // The days on which a term of the company's ends, from today or a day of the
+  // company's that the reply names: "within 30 days, so by 11 February", and
+  // "by 11 February" alone, as a short reply has it. Never from any day the
+  // company has: with much evidence, nearly every day ends some term.
+  const ourTerms = new Map(ours.flatMap((text) => [...termsIn(text)]));
   const ends = new Set(
     factsOf(today)
       .flatMap(({ date }) => (date?.year === undefined ? [] : isoOf(date, "")))
       .slice(0, 1)
       .flatMap((day) => {
         const next = nextDaysIn(draft, facts, day);
-        const known = facts
-          .filter((fact) => inKnown(fact, own))
-          .flatMap(({ date }) => (date === undefined ? [] : isoOf(date, day)));
+        const from = new Set([
+          day,
+          ...next,
+          ...facts
+            .filter((fact) => inKnown(fact, own))
+            .flatMap(({ date }) =>
+              date === undefined ? [] : isoOf(date, day)
+            ),
+        ]);
         return [
           ...next,
-          ...[day, ...next, ...known].flatMap((from) =>
-            [...terms].flatMap(([named, { ends: endsFrom }]) =>
-              ourTerms.has(named) ? [endsFrom(from)] : []
-            )
+          ...[...from].flatMap((start) =>
+            [...ourTerms.values()].map(({ ends: endsFrom }) => endsFrom(start))
           ),
         ];
       })
   );
-  const ourDates = ours
-    .flatMap(factsOf)
-    .flatMap(({ date }) => (date?.year === undefined ? [] : [date]));
+  const ourDates = given.flatMap(({ date }) =>
+    date?.year === undefined ? [] : [date]
+  );
   /** Whether one of the company's months or years ends then, counted from a day of its own: "under guarantee until November 2028". */
   const isLastOf = ({ day, month: ofYear, year }: Dated) =>
     year !== undefined &&
@@ -712,7 +752,7 @@ export const unfoundedIn = (
   // "620 euros now and the other 620 within 30 days": the second is the first
   // again, unless the reply counts days or months by that number.
   const again = new Set(facts.filter(isSum).map(({ key }) => key));
-  for (const { said } of terms.values()) {
+  for (const { said } of termsIn(draft).values()) {
     again.delete(String(said));
   }
   const whyNot = (fact: Fact): Note["why"] | null => {

@@ -602,6 +602,7 @@ const givenIn = (
     ...toldBy(evidence, false),
     ...saidIn(files.filter(({ added }) => added)),
   ].filter((text) => typeof text === "string"),
+  remarks: instruction === undefined ? [] : [instruction],
   mail: [subject, task],
   files: saidIn(files.filter(({ added }) => !added)),
   outside: toldBy(evidence, true),

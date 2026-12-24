@@ -403,6 +403,11 @@ describe("what in a draft stands in nothing its writer was given", () => {
     "U betaalt in twee termijnen: nu € 620 en de andere 620 binnen 30 dagen.",
     "Puede pagar en dos plazos: 620 € ahora y los otros 620 en 30 días.",
     "Vous payez en deux fois : 620 € maintenant et les autres 620 sous 30 jours.",
+    // A short reply names the day alone.
+    "Pay the other half by 11 February.",
+    "Sie zahlen den Rest bis zum 11. Februar 2027.",
+    "Het nieuwe blad is er uiterlijk dinsdag 19 januari.",
+    "It came on 3 November, so it's under guarantee until 3 November 2028.",
     // The days after today, called that.
     "We come tomorrow, Wednesday 13 January, or the day after tomorrow, January 14.",
     "Wir kommen morgen früh, am Mittwoch, den 13. Januar 2027, oder übermorgen (14.01.2027).",
@@ -429,8 +434,10 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ["It comes within five working days, by 17 January.", "17 January"],
     ["It comes within 5 days, by 17 January.", "17 January"],
     // Its reader can't see what it follows from.
-    ["Pay the rest by 11 February.", "11 February"],
     ["You pay 620 euros now.", "620 euros"],
+    // Not the end of any term, or of one from a day only the company knows.
+    ["Pay the rest by 12 February.", "12 February"],
+    ["We answered by 17 November.", "17 November"],
     // The hour isn't a share.
     ["Come at half past nine and bring 620 euros.", "620 euros"],
     ["You pay in three parts, 620 euros each.", "620 euros"],
@@ -488,6 +495,53 @@ describe("what in a draft stands in nothing its writer was given", () => {
     expect(noted({ ours: [parts], mail: [price] })).toStrictEqual([
       "620 euros",
     ]);
+  });
+
+  it("takes an amount for given that its reviewer took off a price", () => {
+    const price = "Invoice 12: 285 euros. A table is 400 euros.";
+    const remark = "30 euros off.";
+    const noted = (draft: string, given: Partial<Given>) =>
+      unfoundedIn(draft, {
+        ours: [price],
+        mail: ["What do I have to pay?"],
+        outside: [],
+        ...given,
+      }).map(({ shown }) => shown);
+    const reviewed = { ours: [price, remark], remarks: [remark] };
+
+    expect(noted("You pay 255 euros.", reviewed)).toStrictEqual([]);
+    expect(noted("You pay 245 euros, or 315 euros.", reviewed)).toStrictEqual([
+      "245 euros",
+      "315 euros",
+    ]);
+    // Neither an amount to add nor the price itself comes off anything.
+    for (const said of [
+      "Add 30 euros for delivery.",
+      "The deposit is 30 euros.",
+    ]) {
+      expect(
+        noted("You pay 255 euros.", { ours: [price, said], remarks: [said] })
+      ).toStrictEqual(["255 euros"]);
+    }
+    for (const said of [
+      "Geef 30 euro korting.",
+      "30 Euro Rabatt.",
+      "30 euros de descuento.",
+      "30 euros de remise.",
+    ]) {
+      expect(
+        noted("You pay 255 euros.", { ours: [price, said], remarks: [said] })
+      ).toStrictEqual([]);
+    }
+    // Asked for in the mail, it is nobody's yes. The company's own rule needs its price beside it.
+    expect(noted("You pay 255 euros.", { mail: [remark] })).toStrictEqual([
+      "255 euros",
+    ]);
+    const rule = { ours: [price, remark] };
+    expect(noted("You pay 255 euros.", rule)).toStrictEqual(["255 euros"]);
+    expect(
+      noted("It is 285 euros less 30 euros, so 255 euros.", rule)
+    ).toStrictEqual([]);
   });
 
   it("counts a guarantee from the company's own day and by its own years", () => {
