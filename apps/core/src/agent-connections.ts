@@ -70,7 +70,7 @@ import {
   grantableIn,
 } from "./chat-connections.ts";
 import type { AskedConnection } from "./chat-connections.ts";
-import { connectionAudienceOf } from "./connection-audiences.ts";
+import { connectionAudienceOf, sharedFor } from "./connection-audiences.ts";
 import { captureConsentOf, captureRead } from "./connection-capture.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import { channelConversation, conversation } from "./durable-objects.ts";
@@ -89,7 +89,6 @@ import type {
 } from "./tool-search.ts";
 import {
   readsWithoutGrant,
-  sharedFor,
   ungrantedConnection,
   ungrantedRead,
 } from "./ungranted-reads.ts";
@@ -203,7 +202,7 @@ const withServerWords = (error: unknown): unknown => {
 /**
  * Whether the chat's agent uses `owner` with no grant in the turn of
  * `scope`, as far as the turn goes: a shared one whose audience is in
- * `shared` (ungranted-reads.ts `sharedFor`) in any turn, the person's own only in a turn
+ * `shared` (connection-audiences.ts `sharedFor`) in any turn, the person's own only in a turn
  * whose answer reaches them alone.
  */
 const usedWithoutGrant = (

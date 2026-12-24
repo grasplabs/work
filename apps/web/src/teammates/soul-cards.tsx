@@ -184,7 +184,8 @@ export const SoulCards = ({
     <QuietSection end={steps} name={t`Get to know them`}>
       <ul
         ref={onRow}
-
+        // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
+        role="list"
         {...stylex.props(look.list, styles.row, scrollbarHidden, edgeFade)}
       >
         {teammates.map((teammate) => (

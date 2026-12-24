@@ -8,8 +8,6 @@ import { sharedFor } from "./connection-audiences.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import { readsOnly } from "./tool-classes.ts";
 
-export { sharedFor } from "./connection-audiences.ts";
-
 // What the chat's agent uses with no request and no grant (GRA-2203,
 // GRA-2219, GRA-2322; the plans and the threat models are on the issues).
 // Only a person's own chat has connections, in a turn they asked or one a

@@ -1938,6 +1938,46 @@ describe("teammates", () => {
       expect(namesOf(list)).toStrictEqual(["Finn", "Otis"]);
       expect(address()).toBe("/teammates?view=company&team=Marketing");
     });
+    // Searching while a team is chosen looks only among that team's Souls.
+    const search = document.querySelector<HTMLInputElement>(
+      'input[type="search"]'
+    );
+    await writeIn(search, "Ada");
+    await until(() => {
+      expect(pageText()).toContain("No Soul fits. Try other words.");
+    });
+    await writeIn(search, "Otis");
+    await until(() => {
+      expect(namesOf(list)).toStrictEqual(["Otis"]);
+    });
+    // Switching back to All searches across every team.
+    await act(async () => {
+      [...document.querySelectorAll<HTMLElement>('[role="tab"]')]
+        .find(({ textContent }) => textContent === "All")
+        ?.click();
+      await Promise.resolve();
+    });
+    await writeIn(search, "Ada");
+    await until(() => {
+      expect(namesOf(list)).toStrictEqual(["Ada"]);
+    });
+  });
+
+  it("shows Get to know them for someone without a Soul of their own and exposes its list role", async () => {
+    const core = fakeCore();
+    const theirs = ["Mila", "Otis", "Noor"].map((name, n) => another(n, name));
+    core.teammates.list = async ({ view }) =>
+      await Promise.resolve(listOf(view === "mine" ? [] : [finn, ...theirs]));
+    await open(core, "?view=company");
+    await until(() => {
+      expect(pageText()).toContain("Get to know them");
+    });
+    expect(namesOf('section:first-child ul[role="list"] h3 a')).toStrictEqual([
+      "Finn",
+      "Mila",
+      "Otis",
+      "Noor",
+    ]);
   });
 
   it("introduces a few of the company's Souls and lists every one, which only who may have their own can get", async () => {
@@ -2086,6 +2126,35 @@ describe("teammates", () => {
     });
     expect(namesOf("[data-soul-row] a")).toStrictEqual(["Zoe"]);
     expect(pageText()).toContain("ZoeFinds the answer in your own wordsGet");
+  });
+
+  it("never shows Get on a person's own shared Soul under More like", async () => {
+    const core = fakeCore();
+    const juno = another(3, "Juno");
+    const ownShared: Public = {
+      ...another(2, "Noor"),
+      ownerId: anna.userId,
+      ownerName: anna.name,
+      shared: {
+        id: editionId(2),
+        description: "Drafts replies in your tone",
+      },
+    };
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        ...juno,
+        rights: ["assign"],
+        management: null,
+      });
+    core.teammates.list = async () =>
+      await Promise.resolve(listOf([juno, ownShared, finn]));
+    await open(core, `?item=${juno.teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain("More like Juno");
+    });
+    expect(namesOf("[data-soul-row] a")).toStrictEqual(["Noor", "Finn"]);
+    expect(namesOf('button[aria-label^="Get "]')).toStrictEqual(["Get Finn"]);
   });
 
   it("says on a Soul's own page what it knows, does by itself and has ready", async () => {

@@ -2,6 +2,7 @@ import type { Public as Teammate } from "@grasp-os/shared/teammates";
 import { Text } from "@grasp-os/ui/components/text";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { useRouteContext } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { folded } from "../folded.ts";
@@ -78,11 +79,12 @@ export const CompanySoul = ({
   mood: Mood;
   canGet: boolean;
 }) => {
-  const { teammateId, name, shared } = teammate;
+  const { teammateId, name, ownerId, shared } = teammate;
+  const { identity } = useRouteContext({ strict: false });
   return (
     <QuietRow
       action={
-        canGet && shared !== null ? (
+        canGet && shared !== null && ownerId !== identity?.userId ? (
           <GetSoul blueprint={shared.id} name={name} place="row" />
         ) : undefined
       }
@@ -130,13 +132,6 @@ export const Company = ({
   const { t } = useLingui();
   const words = folded(sought.trim());
   const whose = ({ ownerName }: Teammate) => ownerName ?? t`No owner`;
-  const found = teammates.filter((teammate) =>
-    folded(
-      [teammate.name, teammate.role, aboutOf(teammate), whose(teammate)].join(
-        " "
-      )
-    ).includes(words)
-  );
   const teamsOf = ({ ownerId }: Teammate) =>
     ownerId === null ? [] : (teams.get(ownerId) ?? []);
   const rowsOf = (souls: readonly Teammate[]) => (
@@ -163,6 +158,14 @@ export const Company = ({
   const chosen = filters.find(({ name }) => name === team)?.name;
   const of = (name: string) =>
     teammates.filter((each) => teamsOf(each).includes(name));
+  const pool = chosen === undefined ? teammates : of(chosen);
+  const found = pool.filter((teammate) =>
+    folded(
+      [teammate.name, teammate.role, aboutOf(teammate), whose(teammate)].join(
+        " "
+      )
+    ).includes(words)
+  );
   const rest = teammates.filter((each) => teamsOf(each).length === 0);
   const counted = (souls: readonly Teammate[]) =>
     whole ? souls.length : undefined;
@@ -184,7 +187,7 @@ export const Company = ({
   } else if (chosen === undefined) {
     shown = (
       <>
-        {met.length >= FEW && teammates.length > met.length ? (
+        {met.length >= FEW ? (
           <SoulCards canGet={canGet} teammates={met} />
         ) : null}
         {filters.length === 0 ? (

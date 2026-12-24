@@ -445,7 +445,10 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
 };
 
 /** What Stephen asks, and what somebody might answer. */
-const useQuestions = (owner: Whom, you: string) => {
+const useQuestions = (
+  { userId: ownerId, name: ownerName }: Whom,
+  you: string
+) => {
   const { t } = useLingui();
   const jobs = useJobs();
   return ([name = "", ...rest]: readonly string[]): {
@@ -456,9 +459,9 @@ const useQuestions = (owner: Whom, you: string) => {
     if (name === "") {
       return {
         line:
-          owner.userId === you
+          ownerId === you
             ? t`What shall we call your new Soul?`
-            : t`What shall we call the new Soul of ${owner.name}?`,
+            : t`What shall we call the new Soul of ${ownerName}?`,
         placeholder: t`A name`,
         offers: [],
       };

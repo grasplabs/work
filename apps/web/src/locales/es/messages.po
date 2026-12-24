@@ -24627,7 +24627,7 @@ msgstr "Mostrar los {devices}"
 
 #: src/teammates/plain-parts.tsx
 msgid "Show all {length}"
-msgstr "Mostrar las {length}"
+msgstr "Mostrar los {length}"
 
 #: src/activity/audit-event.tsx
 msgid "Show all the {section}"
@@ -32364,14 +32364,13 @@ msgstr "Lo que dicen las personas de toda la empresa"
 msgid "What people see instead of {name}."
 msgstr "Lo que la gente ve en lugar de {name}."
 
-#. placeholder {0}: owner.name
 #: src/teammates/creator.tsx
-msgid "What shall we call the new Soul of {0}?"
-msgstr "¿Cómo llamamos a la nueva Soul de {0}?"
+msgid "What shall we call the new Soul of {ownerName}?"
+msgstr "¿Cómo llamamos al nuevo Soul de {ownerName}?"
 
 #: src/teammates/creator.tsx
 msgid "What shall we call your new Soul?"
-msgstr "¿Cómo llamamos a tu nueva Soul?"
+msgstr "¿Cómo llamamos a tu nuevo Soul?"
 
 #: src/teammates/routines.tsx
 msgid "What should {name} do?"
