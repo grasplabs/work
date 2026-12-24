@@ -303,9 +303,11 @@ export const exportAs = async (
   locale: string
 ): Promise<void> => {
   if (format === "md") {
+    // Loaded only now, as the printed page's parser is.
+    const { stillMarkdown } = await import("./still-markdown.ts");
     downloadText(
       `${file.name}.md`,
-      file.markdown(),
+      stillMarkdown(file.markdown()),
       "text/markdown;charset=utf-8"
     );
     return;

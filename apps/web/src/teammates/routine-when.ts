@@ -57,3 +57,24 @@ export const whenText = (
     ? when
     : `${when} · ${formatZone(timeZone)}`;
 };
+
+const DAY_MS = 86_400_000;
+const dayStart = (at: Date): number =>
+  new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
+
+/** The day a routine asks next, `next`, as someone at `now` says it: its time is said already. */
+export const nextText = (next: Date, now: Date, i18n: I18n): string => {
+  const days = Math.round((dayStart(next) - dayStart(now)) / DAY_MS);
+  if (days === 0) {
+    return i18n._(msg`next today`);
+  }
+  if (days === 1) {
+    return i18n._(msg`next tomorrow`);
+  }
+  const day = new Intl.DateTimeFormat(i18n.locale, {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  }).format(next);
+  return i18n._(msg`next ${day}`);
+};
