@@ -147,7 +147,7 @@ const readDirectoryRoster = async (
         : await session.onboarding.readDirectoryAccount(connectionId)
     );
     return {
-      roster: addedTo(directoryListOf(people, noTeam).roster, saved),
+      roster: addedTo(directoryListOf(people, noTeam), saved),
       suite,
     };
   } catch (error) {
@@ -251,19 +251,16 @@ const useWords = (
   const { t } = useLingui();
   // Just the ask, no line under it (Ruben: what matters is that they connect their account).
   // Both sign-ins are always on the screen, so the title names neither.
-  if (suites.length > 1) {
+  const [suite] = suites;
+  if (suite !== undefined) {
+    const signIn = suiteNames[suite];
     return {
       title: t`Import your staff`,
       body: t`Connect your work account, or upload a staff list.`,
-      spoken: t`Next, let’s bring in your company directory. Connect your work account so I can see who works where—that way I’ll know who to reach out to later.`,
-    };
-  }
-  if (suites[0] !== undefined) {
-    const signIn = suiteNames[suites[0]];
-    return {
-      title: t`Import your staff`,
-      body: t`Connect your work account, or upload a staff list.`,
-      spoken: t`Next, let’s bring in your company directory. Connect your ${signIn} account so I can see who works where—that way I’ll know who to reach out to later.`,
+      spoken:
+        suites.length > 1
+          ? t`Next, let’s bring in your company directory. Connect your work account so I can see who works where—that way I’ll know who to reach out to later.`
+          : t`Next, let’s bring in your company directory. Connect your ${signIn} account so I can see who works where—that way I’ll know who to reach out to later.`,
     };
   }
   return {
