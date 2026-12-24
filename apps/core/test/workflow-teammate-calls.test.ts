@@ -745,7 +745,7 @@ describe("a workflow asking a Soul for a draft", () => {
 
   it("says nothing of a draft to who may not read what its workflow read, nor clears for them what was erased of it", async () => {
     const set = await setUp();
-    const { owner, key } = set;
+    const { owner, builder, key } = set;
     const { teammates } = owner.api;
     const sources = await holdingShared(set);
     const readers = { kind: "everyone" } as const;
@@ -765,31 +765,38 @@ describe("a workflow asking a Soul for a draft", () => {
     const { revision } = await teammates.draft(draft);
     await sources.readBy("team");
     await eraseSource(env, { source, readers, reason: "deleted" });
+    const receipt = { ...draft, revision, seenCopy: null, text: body };
     let hidden: string[] = [];
     const events = await auditedDuring(async () => {
       hidden = [
         await outcome(teammates.draft(draft)),
         await outcome(teammates.dismissDraft({ ...draft, revision: 99 })),
-        await outcome(
-          teammates.confirmCopy({
-            ...draft,
-            revision,
-            seenCopy: null,
-            text: body,
-          })
-        ),
+        await outcome(teammates.confirmCopy(receipt)),
         await outcome(teammates.undoSend({ ...draft, revision })),
       ];
     });
+    // Whoever doesn't check its replies hears just that, of any draft or none.
+    const colleague = builder.api.teammates;
+    const none = { ...draft, draftId: `tmdraft_${crypto.randomUUID()}` };
+    const others = [
+      await outcome(colleague.draft(draft)),
+      await outcome(colleague.draft(none)),
+      await outcome(colleague.dismissDraft({ ...draft, revision })),
+      await outcome(colleague.dismissDraft({ ...none, revision })),
+      await outcome(colleague.confirmCopy(receipt)),
+      await outcome(colleague.confirmCopy({ ...receipt, ...none })),
+    ];
     await sources.readBy("everyone");
     const cleared = await teammates.draft(draft);
 
     expect({
       hidden,
+      others,
       cleaned: events.filter(({ action }) => action.endsWith("draft.erased")),
       cleared: [cleared.body, cleared.reasons],
     }).toStrictEqual({
       hidden: Array.from({ length: 4 }, () => "teammate.not_found"),
+      others: Array.from({ length: 6 }, () => "teammate.forbidden"),
       cleaned: [],
       cleared: [null, ["erased", "outside"]],
     });
