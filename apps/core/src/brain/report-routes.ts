@@ -30,7 +30,6 @@ import type { ConsoleRefusal } from "../console-signed.ts";
 import { personErasureAreas } from "../db/core/schema.ts";
 import { errorResponse } from "../errors.ts";
 import { brainErasureAreas } from "../person-erasure-inventory.ts";
-import type { ErasureAreaState } from "../person-erasure.ts";
 import {
   actOnBrainForStaff,
   brainErasureForStaff,
@@ -206,10 +205,9 @@ export const brainActionResponse = async (
  * Brain: pending until its call returned, which is only once their own
  * store was erased whole, files included) and `brain_shared` (what the new
  * Brain derived about them where others may read it). In the areas' own
- * states (`ErasureAreaState`): `skipped` if any was recorded skipped (no
- * step does today; the schema allows it), else `pending` while any is,
- * else `complete`; null when no erasure of them was asked for. With it,
- * when any area last changed: once `complete`, when the last of them
+ * states: `pending` while any is, else `complete` (none of the three is
+ * ever recorded `skipped`, person-erasure.ts); null when no erasure of
+ * them was asked for. With it, when any area last changed: once `complete`, when the last of them
  * completed. The areas alone, for Grasp's staff asking whether a person
  * was erased: one statement, whoever is named, so a
  * person never erased reads as one who never existed.
@@ -217,7 +215,7 @@ export const brainActionResponse = async (
 const brainErasureStateOf = async (
   env: Env,
   userId: string
-): Promise<{ state: ErasureAreaState; at: Date } | null> => {
+): Promise<{ state: "pending" | "complete"; at: Date } | null> => {
   const areas = await drizzle(env.DB)
     .select({
       state: personErasureAreas.state,
@@ -240,7 +238,7 @@ const brainErasureStateOf = async (
   }
   const at = new Date(Math.max(...areas.map((area) => area.at.getTime())));
   if (states.has("skipped")) {
-    return { state: "skipped", at };
+    throw new Error("A Brain area of an erasure was recorded skipped");
   }
   return { state: states.has("pending") ? "pending" : "complete", at };
 };
@@ -257,7 +255,6 @@ const brainErasureStateOf = async (
  * - `not_erased` when core holds no erasure of them, alike whether they
  *   ever existed: one statement either way;
  * - `erasing` while any area is pending;
- * - `skipped` when core recorded any skipped: not done, not tried again;
  * - `erased` once all are complete, at the last completion.
  */
 const personFound = async (
@@ -268,21 +265,9 @@ const personFound = async (
   if (core === null) {
     return { state: "not_erased" };
   }
-  switch (core.state) {
-    case "pending": {
-      return { state: "erasing" };
-    }
-    case "skipped": {
-      return { state: "skipped" };
-    }
-    case "complete": {
-      return { state: "erased", at: core.at.toISOString() };
-    }
-    default: {
-      const unhandled: never = core.state;
-      throw new Error(`No such erasure state (${typeof unhandled})`);
-    }
-  }
+  return core.state === "pending"
+    ? { state: "erasing" }
+    : { state: "erased", at: core.at.toISOString() };
 };
 
 /** What staff named, looked up: a source in the shared store's ledger, a person as `personFound` says. */
