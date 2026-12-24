@@ -1451,7 +1451,7 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     }).toStrictEqual({ calls: 0, recalled: [zendeskClaim.text] });
   });
 
-  it("take a claim out before the save that moves a backer's line to only counted anonymously commits, refuse that save whole while the Brain can't, and show it again from the line moved back only at the next intake (GRA-1987)", async () => {
+  it("take a claim out before the save that moves a backer's line to only counted anonymously commits, refuse that save whole while the Brain can't, and show it again from the line moved back only at the next intake", async () => {
     const { ids, max } = await drawnTeam({ eight: true });
     await intakeOf(ids, [zendeskClaim]);
     await handOverNow();

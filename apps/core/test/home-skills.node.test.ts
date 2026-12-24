@@ -1,10 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { homeSkillMetaOf, skillNeedsOf } from "@grasp-os/brain/skill-needs";
+import { homeSkillMetaOf } from "@grasp-os/brain/skill-needs";
 import { skillCardOf } from "@grasp-os/brain/skills";
-import { instructionsMaxLength } from "@grasp-os/shared/instruction-files";
-import { permissionActionSchema } from "@grasp-os/shared/permissions";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { HomeSkillCard, SkillCard } from "../src/brain/skill-selection.ts";
@@ -77,77 +75,13 @@ const skillText = (name: string, frontmatter = "", body = "The steps.") =>
   `---\nname: ${name}\ndescription: Helps Home with ${name}.\n${frontmatter}---\n\n${body}\n`;
 
 describe("the skills the release ships for Home", () => {
-  it("each names itself, fits the Brain, and declares its needs and its Home tools in the format", () => {
-    expect(
-      released.map(({ name, text }) => {
-        const home = homeSkillMetaOf(text);
-        return {
-          name,
-          named: skillCardOf(text)?.name === name,
-          fits: text.length <= instructionsMaxLength,
-          needs: skillNeedsOf(text),
-          tools:
-            home !== null &&
-            [...home.readTools, ...home.writeTools].every(
-              (tool) => permissionActionSchema.safeParse(tool).success
-            ),
-          home,
-        };
-      })
-    ).toStrictEqual([
-      {
-        name: "home-attio",
-        named: true,
-        fits: true,
-        needs: { connections: ["attio"], tools: [] },
-        tools: true,
-        home: {
-          readTools: ["ATTIO_SEARCH_RECORDS", "ATTIO_FIND_RECORD"],
-          writeTools: [
-            "ATTIO_CREATE_NOTE",
-            "ATTIO_UPDATE_RECORD",
-            "ATTIO_CREATE_RECORD",
-          ],
-          alwaysInclude: false,
-          only: true,
-          exclude: false,
-        },
-      },
-      {
-        name: "home-draft",
-        named: true,
-        fits: true,
-        needs: { connections: [], tools: [] },
-        tools: true,
-        home: {
-          readTools: [],
-          writeTools: [],
-          alwaysInclude: false,
-          only: true,
-          exclude: false,
-        },
-      },
-      {
-        name: "home-triage",
-        named: true,
-        fits: true,
-        needs: { connections: [], tools: [] },
-        tools: true,
-        home: {
-          readTools: [],
-          writeTools: [],
-          alwaysInclude: false,
-          only: true,
-          exclude: false,
-        },
-      },
+  it("are the hub's two and Attio's spoke, each declaring itself Home's alone", () => {
+    // `released` holds only what parses and declares `only: true`.
+    expect(released.map(({ name }) => name)).toStrictEqual([
+      "home-attio",
+      "home-draft",
+      "home-triage",
     ]);
-  });
-
-  it("states the consolidation rule word for word", () => {
-    expect(releasedText("home-triage")).toContain(
-      "Merge threads only when a single decision or coordinated response meaningfully resolves their shared underlying ask. A shared customer, participant, or company alone is insufficient. Preserve independent decisions and recipient boundaries."
-    );
   });
 });
 

@@ -88,7 +88,7 @@ describe("work someone says isn't theirs", () => {
     });
   });
 
-  it("names no piece of a map that no longer stands to the model, and refers nobody by it (GRA-1987)", async () => {
+  it("names no piece of a map that no longer stands to the model, and refers nobody by it", async () => {
     const store = onboardingStore(env);
     const ids = await team(["lea", "max", "mia", "mo", "pim"]);
     await mapped(ids);

@@ -951,7 +951,7 @@ describe("a connector made from a URL", slow, () => {
     ).toStrictEqual([{ source: connectionId, name: "Linear" }]);
   });
 
-  it("shared, is used by the chats of those its audience holds for the tools its admin allowed alone, as they chose them (GRA-2383)", async () => {
+  it("shared, is used by the chats of those its audience holds for the tools its admin allowed alone, as they chose them", async () => {
     const id = await linear();
     const admin = await signedInApi(idp, "admin");
     const person = await signedInApi(idp, "user");

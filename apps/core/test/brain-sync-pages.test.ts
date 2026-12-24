@@ -39,6 +39,7 @@ describe("applying OneDrive pages", setUpTime, () => {
     await expect(finds(colleague.userId, old.text)).resolves.toBeTruthy();
     offer([fresh, old]);
     const both: number[] = [];
+    let stoppedBetween = false;
     // Retry the same page with one more call each time. The budget can
     // expire between any Brain write and the statement that records it.
     for (let left = 5; left < 40; left += 1) {
@@ -58,6 +59,9 @@ describe("applying OneDrive pages", setUpTime, () => {
       if (visible.every(Boolean)) {
         both.push(left);
       }
+      if (!visible.some(Boolean)) {
+        stoppedBetween = true;
+      }
       if (box.acks.done.length === 2) {
         break;
       }
@@ -66,6 +70,7 @@ describe("applying OneDrive pages", setUpTime, () => {
     const { connections } = await syncForStaff(box.given);
     expect({
       both,
+      stoppedBetween,
       old: await finds(colleague.userId, old.text),
       fresh: await finds(colleague.userId, fresh.text),
       owner: await finds(owner.userId, old.text),
@@ -73,6 +78,8 @@ describe("applying OneDrive pages", setUpTime, () => {
       errors: connections.flatMap((row) => row.error ?? []),
     }).toStrictEqual({
       both: [],
+      // Some run stopped after the removal and before the addition.
+      stoppedBetween: true,
       old: false,
       fresh: true,
       owner: true,

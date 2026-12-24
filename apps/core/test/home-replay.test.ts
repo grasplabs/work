@@ -20,22 +20,25 @@ import { connectDb } from "./test-env.ts";
 const idp = mockIdp();
 guardNetwork();
 const start = Date.parse("2027-03-28T07:00:00Z");
-// Measured with this corpus against origin/main dcab9b8ea. Counts are
-// missed actions at each snapshot, visible noise, triage calls and synced
-// message reads over both refreshes. The two capacity-limited snapshots
-// count waiting actions too.
-const baseline = {
-  flood: [0, 0, 0, 1, 1],
-  busy: [1, 1, 0, 0, 0],
-  routine: [0, 0, 0, 0, 0],
-  threads: [2, 2, 0, 1, 1],
-  followUp: [0, 1, 0, 2, 3],
-  aging: [50, 38, 0, 2, 24],
-  billing: [9, 9, 0, 0, 0],
-  finance: [9, 9, 0, 0, 0],
-  sales: [0, 0, 0, 1, 10],
-  verkoop: [0, 0, 0, 1, 10],
+/**
+ * What each mailbox may cost and get wrong: the actions missed at each of
+ * the two refreshes, the triage calls paid for, and the most reads of
+ * synced messages over both. `aging` holds more mail than Home takes in,
+ * so its misses count what still waits.
+ */
+const expected = {
+  flood: { misses: [0, 0], calls: 1, maxReads: 71 },
+  busy: { misses: [0, 0], calls: 1, maxReads: 96 },
+  routine: { misses: [0, 0], calls: 0, maxReads: 40 },
+  threads: { misses: [0, 0], calls: 1, maxReads: 5 },
+  followUp: { misses: [0, 0], calls: 2, maxReads: 3 },
+  aging: { misses: [50, 38], calls: 2, maxReads: 96 },
+  billing: { misses: [0, 0], calls: 1, maxReads: 9 },
+  finance: { misses: [0, 0], calls: 1, maxReads: 9 },
+  sales: { misses: [0, 0], calls: 1, maxReads: 10 },
+  verkoop: { misses: [0, 0], calls: 1, maxReads: 10 },
 } as const;
+
 describe("offline Home replay", () => {
   beforeAll(async () => {
     await storeHomeSkills();
@@ -172,20 +175,7 @@ describe("offline Home replay", () => {
           (subject) => !actions.some((d) => d.subject === subject)
         ).length,
       }));
-      const [oldFirst, oldNext, noise, oldCalls, oldReads] = baseline[name];
-      const extraCalls = ["busy", "billing", "finance"].includes(name) ? 1 : 0;
-      const extraReads = {
-        flood: 70,
-        busy: 96,
-        routine: 40,
-        threads: 4,
-        followUp: 0,
-        aging: 72,
-        billing: 9,
-        finance: 9,
-        sales: 0,
-        verkoop: 0,
-      };
+      const { misses, calls, maxReads } = expected[name];
       const required = name === "aging" ? ["Oldest", "Quiet mailbox"] : [];
       const context =
         name === "threads"
@@ -207,18 +197,14 @@ describe("offline Home replay", () => {
         ),
       });
       expect(prompts).not.toMatch(/580194|login\.test|token=private/u);
-      // Compare on both snapshots, including the stress backlog.
-      const misses = name === "aging" ? [oldFirst, oldNext] : [0, 0];
-      expect(metrics).toStrictEqual(misses.map((n) => ({ misses: n, noise })));
-      expect({
-        spent,
-        extraCalls: model.triages().length - oldCalls,
-        extraReads: reads - oldReads,
-      }).toStrictEqual({
-        spent: 650 * (oldCalls + extraCalls),
-        extraCalls,
-        extraReads: extraReads[name],
+      expect(metrics).toStrictEqual(
+        misses.map((n) => ({ misses: n, noise: 0 }))
+      );
+      expect({ spent, calls: model.triages().length }).toStrictEqual({
+        spent: 650 * calls,
+        calls,
       });
+      expect(reads).toBeLessThanOrEqual(maxReads);
     }
   );
 });

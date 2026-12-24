@@ -440,7 +440,7 @@ describe("someone's own interview", () => {
     }).toStrictEqual({ before: 0, now: 1, said: sentinel });
   });
 
-  it("keeps the clock that leaves time away out of the minutes, and gives it back (GRA-1468)", async () => {
+  it("keeps the clock that leaves time away out of the minutes, and gives it back", async () => {
     const { me } = await running();
     await opened(me);
     await takePart(me);
@@ -1429,7 +1429,7 @@ describe("taking part, approving and withdrawing", () => {
     }).toStrictEqual({ late: "interview.closed", drawn: null });
   });
 
-  it("binds where each line goes: an approval naming a line shared that was saved only counted anonymously approves nothing, and approved as saved it tells the team nothing (GRA-1987)", async () => {
+  it("binds where each line goes: an approval naming a line shared that was saved only counted anonymously approves nothing, and approved as saved it tells the team nothing", async () => {
     const { ids, store, me } = await running();
     await opened(me);
     await takePart(me);
@@ -1461,7 +1461,7 @@ describe("taking part, approving and withdrawing", () => {
     });
   });
 
-  it("never shares a line only used to know whom to ask: in someone's own interview, who does the work and the work they say they do instead reach no team result, whatever the line says (GRA-1987)", async () => {
+  it("never shares a line only used to know whom to ask: in someone's own interview, who does the work and the work they say they do instead reach no team result, whatever the line says", async () => {
     const { ids, store, me } = await running();
     await opened(me);
     await takePart(me);
@@ -1489,7 +1489,7 @@ describe("taking part, approving and withdrawing", () => {
     });
   });
 
-  it("records nothing new in an interview whose taking part was agreed to an older notice, never agreed to, or withdrawn, as a turn refuses, yet takes out, withdraws and deletes (GRA-1987)", async () => {
+  it("records nothing new in an interview whose taking part was agreed to an older notice, never agreed to, or withdrawn, as a turn refuses, yet takes out, withdraws and deletes", async () => {
     const { ids, me } = await running();
     // Their lead never agreed to take part: what she says isn't kept either.
     const lea = await signedInAs(emailOf(ids.lead));

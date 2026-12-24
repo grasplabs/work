@@ -386,6 +386,12 @@ describe("the Brain's report", () => {
         readers: { kind: "none" },
       });
     }
+    await addSource(env, {
+      source: { producer: "upload", id: crypto.randomUUID() },
+      change: crypto.randomUUID(),
+      text: `${marked} is what they wrote for themselves.`,
+      readers: { kind: "owner", personId: person },
+    });
     await eraseSource(env, {
       source: erased,
       readers: { kind: "none" },

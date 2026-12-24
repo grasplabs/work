@@ -478,7 +478,7 @@ describe("deleting an interview", { timeout: 180_000 }, () => {
     });
   });
 
-  it("of a team's lead keeps none of their drawings, and draws none of their map's work again until a map of theirs stands (GRA-1987)", async () => {
+  it("of a team's lead keeps none of their drawings, and draws none of their map's work again until a map of theirs stands", async () => {
     const store = onboardingStore(env);
     const ids = await sevenTeam();
     const said = sentinels();
