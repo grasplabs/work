@@ -139,7 +139,7 @@ export interface Reference {
   digest: string;
 }
 export type Proof = {
-  /** What code found in it for its reviewer to look at; none where it found nothing. */
+  /** What code found in it for its reviewer to look at. A draft from before it looked has none. */
   notes?: Note[];
 } & Omit<Answer, "asks" | "usedSlots" | "lines" | "language"> &
   Omit<Quote, "ambiguous"> & {
@@ -558,8 +558,6 @@ const givenIn = (
   mail: [subject, task],
   outside: toldBy(evidence, true),
 });
-/** What a proof keeps of `notes`: nothing where there are none. */
-const keptOf = (notes: Note[]) => (notes.length === 0 ? {} : { notes });
 /** What of `notes` stands in nothing the writer was given. */
 const nowhereIn = (notes: Note[]) =>
   notes.flatMap(({ why, shown }) => (why === "nowhere" ? [shown] : []));
@@ -795,7 +793,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
     cited,
     noReplyReason,
     missing,
-    ...keptOf(notes),
+    notes,
     pins,
     slots,
     timesUntil: input.context.timesUntil,
