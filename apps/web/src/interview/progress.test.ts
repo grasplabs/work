@@ -1,4 +1,8 @@
-import { erasedFact, factTags } from "@grasp-os/shared/interview-links";
+import {
+  erasedFact,
+  factTags,
+  interviewLimits,
+} from "@grasp-os/shared/interview-links";
 import type { StephenTurn } from "@grasp-os/shared/interview-turn";
 import type { InterviewKind } from "@grasp-os/shared/onboarding";
 import { describe, expect, it } from "vite-plus/test";
@@ -488,6 +492,11 @@ describe("a line of theirs put right in the transcript", () => {
       text: "About 450 invoices a month.",
       marks: [{ quote: "a month", tag: "case" }],
     });
+  });
+
+  it("cuts it at the most a line may hold, so the interview can still be saved", () => {
+    const now = withLineText(said, 1, "a".repeat(interviewLimits.line + 1));
+    expect(now.lines[1]?.text).toHaveLength(interviewLimits.line);
   });
 
   it("never changes his lines", () => {
