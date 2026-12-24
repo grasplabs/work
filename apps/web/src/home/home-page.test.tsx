@@ -1638,6 +1638,17 @@ describe("Home", () => {
     );
   });
 
+  it("asks about a card with no web address in the box, which would count as the person's own, however its title writes it", async () => {
+    const title =
+      "Pay 12.50 at https://a.example/r?d=1, www.a.example or (a.example/x) by 9.30: a\u200B.example, a。example, a%2Eexample, a.%65xample, a.xn--p1ai";
+    await openHome({ items: [appMessage("note-2", title)] });
+    await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
+
+    expect(chatBox()).toBe(
+      "What is this about, and what should I do next? “Pay 12.50 at … … or … by 9.30: … … … … …”"
+    );
+  });
+
   it("offers a card's question by its title above a draft of the person's, said in full, and Add to draft puts it after their words", async () => {
     saveDraft(newChat, "My own question");
     await openHome({ items: [appMessage("note-2", "Invoices overdue")] });

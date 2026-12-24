@@ -44,10 +44,11 @@ import { soulsOf } from "./teammate-access.ts";
 //   what the model calls keeps nothing. Only its person's answer, from
 //   their own session (chats-rpc.ts `decideRoutine`), does, through the
 //   functions the form's save goes through.
-// - A mail has it propose a routine with a colleague's Soul, whose owner
-//   didn't ask for it. A new one is only with a Soul of its person's own,
-//   which works now, as read when it is proposed (`soulsOf`), and its card
-//   says with whom.
+// - A mail has it propose a routine with a Soul its person has nothing to do
+//   with. A new one asked for outside a Soul's own chat is only with one they
+//   own or are the backup of, which works now, as read when it is proposed
+//   (`soulsOf`), and its card says with whom, and whose it is when it is a
+//   colleague's.
 // - What is kept isn't what they said yes to. The answer names the card
 //   alone. What it showed is in the sleeping call's checkpoint, checked by
 //   the form's schema before it was shown, and that is what is kept.
@@ -142,11 +143,9 @@ type Now = Awaited<ReturnType<typeof routinesNow>>;
 const workingOf = (souls: NonNullable<Now["souls"]>) =>
   souls.flatMap(({ theirs, ...soul }) => (theirs ? [soul] : []));
 
-/** The name of the Soul `teammateId`, as the card says it; none in that Soul's own chat. */
-const soulIn = (souls: Now["souls"], teammateId: Routine["teammateId"]) => {
-  const soul = souls?.find(({ id }) => id === teammateId)?.name;
-  return soul === undefined ? {} : { soul };
-};
+/** The Soul `teammateId` by its name, as the card says it; none in that Soul's own chat. */
+const soulIn = (souls: Now["souls"], teammateId: Routine["teammateId"]) =>
+  souls?.find(({ id }) => id === teammateId);
 
 const noSoul =
   "The person has no Soul at work, and a routine needs one. Say so in one sentence: they make one, or wake one, on the Souls page.";
@@ -176,7 +175,7 @@ export const routinesApi = (reach: Reach): AgentApi => ({
             time: str(),
             timeZone: str(),
             on: bool(),
-            soul: opt(str()),
+            soul: opt(obj({ id: str(), name: opt(str()) })),
           })
         ),
         souls: opt(arr(obj({ id: str(), name: str(), role: str() }))),
@@ -203,7 +202,12 @@ export const routinesApi = (reach: Reach): AgentApi => ({
                   time,
                   timeZone,
                   on,
-                  ...soulIn(souls, teammateId),
+                  ...(souls && {
+                    soul: {
+                      id: teammateId,
+                      name: soulIn(souls, teammateId)?.name,
+                    },
+                  }),
                 })
               ),
             };
@@ -278,8 +282,21 @@ const requireSound = ({ was, routine }: RoutineAsk): void => {
   }
 };
 
-/** The Soul a new routine is with: the chat's, else of its person's own the one named, or the only one. */
-const chosenOf = (reach: Reach, souls: Now["souls"], named?: string) => {
+/** The Soul a routine is with: the one it has, and a new one the chat's, else of its person's own the one named, or the only one. */
+const chosenOf = (
+  reach: Reach,
+  { souls }: Now,
+  was: Routine | undefined,
+  named: string | undefined
+) => {
+  if (was !== undefined) {
+    if (named !== undefined && named !== was.teammateId) {
+      throw new Error(
+        "Not proposed: a routine stays with its Soul. Make a new one with that Soul, and stop the old one."
+      );
+    }
+    return was.teammateId;
+  }
   if (reach !== "theirs") {
     return reach;
   }
@@ -302,11 +319,13 @@ const chosenOf = (reach: Reach, souls: Now["souls"], named?: string) => {
 /** What the model proposes, whole: checked as the form's save is, before anybody is shown it. */
 const askOf = (
   reach: Reach,
-  { routines, souls }: Now,
-  { act, id, soul, ...given }: Proposal
+  now: Now,
+  { act, id, soul: named, ...given }: Proposal
 ): RoutineAsk => {
   const was =
-    act === "make" ? undefined : routines.find((routine) => routine.id === id);
+    act === "make"
+      ? undefined
+      : now.routines.find((routine) => routine.id === id);
   if (act !== "make" && was === undefined) {
     throw new Error(
       `The person has no routine with that id${reach === "theirs" ? "" : " with you"}. ${listRoutinesName} gives those they have.`
@@ -315,7 +334,8 @@ const askOf = (
   if ((act === "start" || act === "stop") && was?.on === (act === "start")) {
     throw new Error(`Not proposed: it is ${was.on ? "on" : "off"} already.`);
   }
-  const teammateId = was?.teammateId ?? chosenOf(reach, souls, soul);
+  const teammateId = chosenOf(reach, now, was, named);
+  const soul = soulIn(now.souls, teammateId)?.name;
   // The other acts write no words: they take a routine as its person has it.
   const written = act === "make" || act === "change";
   const { task } = given;
@@ -326,7 +346,7 @@ const askOf = (
   const ask = routineAskSchema.safeParse({
     id: crypto.randomUUID(),
     act,
-    ...soulIn(souls, teammateId),
+    ...(soul === undefined ? {} : { soul }),
     was: act === "change" ? was : null,
     routine: {
       id: crypto.randomUUID(),

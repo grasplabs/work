@@ -592,11 +592,12 @@ const proposed = {
 const proposes = (change: Record<string, unknown> = {}) =>
   toolStep("proposeRoutine", { act: "make", ...proposed, ...change });
 
-/** A Soul `name` of `owner`'s. */
-const soulOf = async (owner: Person, name = "Finn") =>
+/** A Soul `name` of `owner`'s, which `backup` is the backup of. */
+const soulOf = async (owner: Person, name = "Finn", backup?: Person) =>
   await owner.api.teammates.create({
     ...setup,
     name,
+    backupId: backup?.userId,
     key: crypto.randomUUID(),
   });
 
@@ -606,10 +607,11 @@ const askedSoul = async (
   owner = person,
   { anywhere = false } = {}
 ) => {
-  const { teammateId } = await soulOf(owner);
+  const { teammateId, generation } = await soulOf(owner);
   const { chats, teammates } = person.api;
   return {
     teammateId,
+    generation,
     list: async () => await teammates.routines.list({ teammateId }),
     asks: async (text: string) => {
       const chatId = await startChat(
@@ -1333,50 +1335,92 @@ describe("a routine asked for in any other chat", slow, () => {
     expect(refused?.text).toContain("on the Souls page");
   });
 
-  it("lists and stops every one its person has, each with its Soul, a colleague's too", async () => {
+  it("tells a colleague's Soul from their own by its owner, stops a routine with it, and never moves one to another Soul", async () => {
     const [ann, ben] = [await member(idp), await member(idp)];
-    const { id, list } = await routineOf(ann, ben);
-    const mine = await soulOf(ann, "Vera");
+    const { teammateId, asks } = await askedSoul(ann, ann, { anywhere: true });
+    const bens = await soulOf(ben, "Finn", ann);
+    const named = `Finn (${await env.DB.prepare(
+      "SELECT name FROM users WHERE id = ?"
+    )
+      .bind(ben.userId)
+      .first<string>("name")})`;
+    const { routines: mine } = ann.api.teammates;
+    const kept = { ...said, id: crypto.randomUUID() };
+    await mine.save({ ...kept, teammateId: bens.teammateId });
+    const { id } = kept;
     await fakeProvider(
       toolStep("listRoutines", {}),
-      toolStep("proposeRoutine", { act: "stop", id }),
+      toolStep("proposeRoutine", {
+        act: "change",
+        id,
+        soul: teammateId,
+        time: "09:00",
+      }),
+      toolStep("proposeRoutine", { act: "stop", id, soul: teammateId }),
+      toolStep("proposeRoutine", { act: "stop", id, soul: bens.teammateId }),
       says("It is off.")
     );
-    const { chats } = ann.api;
-    const chatId = await startChat(chats, "Stop my morning routine.");
-    const { id: card, soul } = await routineAskedIn(chats, chatId);
-    await chats.decideRoutine(chatId, card, true, said.timeZone);
-    const [listed] = await toolResults(own(ann), chatId);
+    const chat = await asks("Move my morning routine to my own Finn, at nine.");
+    const { id: card, act, soul } = await chat.proposal();
+    await chat.answers(card, true);
+    await chat.said("It is off.");
+    const [listed, ...proposals] = await chat.results();
+    const { souls, routines: has } = z
+      .object({
+        souls: z.array(z.object({ id: z.string(), name: z.string() })),
+        routines: z.array(z.unknown()),
+      })
+      .parse(readResult(listed?.text).returned);
 
-    expect(soul).toBe("Finn");
-    expect(readResult(listed?.text).returned).toStrictEqual({
-      souls: [{ id: mine.teammateId, name: "Vera", role: setup.role }],
-      routines: [{ ...said, id, on: true, soul: "Finn" }],
-    });
-    await vi.waitFor(
-      async () => {
-        await expect(list()).resolves.toMatchObject([{ on: false }]);
-      },
-      { timeout: 10_000, interval: 50 }
+    expect({ act, soul }).toStrictEqual({ act: "stop", soul: named });
+    expect(new Map(souls.map((each) => [each.id, each.name]))).toStrictEqual(
+      new Map([
+        [teammateId, "Finn"],
+        [bens.teammateId, named],
+      ])
     );
+    expect(has).toStrictEqual([
+      { ...kept, on: true, soul: { id: bens.teammateId, name: named } },
+    ]);
+    expect(
+      proposals.map(({ text }) => text.includes("stays with its Soul"))
+    ).toStrictEqual([true, true, false]);
+    await expect(
+      mine.list({ teammateId: bens.teammateId })
+    ).resolves.toMatchObject([{ time: "08:00", on: false }]);
+  });
+
+  it("lists one with a Soul whose owner is suspended without its name, as nobody finds that Soul", async () => {
+    const [ann, ben] = [await member(idp), await member(idp)];
+    const { asks } = await askedSoul(ann, ann, { anywhere: true });
+    const { teammateId } = await soulOf(ben, "Otto");
+    const kept = { ...said, id: crypto.randomUUID() };
+    await ann.api.teammates.routines.save({ ...kept, teammateId });
+    await suspend(ben);
+    await fakeProvider(toolStep("listRoutines", {}), says("One, at eight."));
+    const chat = await asks("Which routines do I have?");
+    await chat.said("One, at eight.");
+    const [listed] = await chat.results();
+
+    expect(readResult(listed?.text).returned).toMatchObject({
+      routines: [{ ...kept, on: true, soul: { id: teammateId } }],
+    });
+    expect(listed?.text).not.toContain("Otto");
   });
 
   it("is not kept where its Soul was deleted while the card waited", async () => {
     const ann = await member(idp);
     await fakeProvider(proposes(), says("No routine, then."));
-    const { chats, teammates } = ann.api;
-    const soul = await soulOf(ann);
-    const chatId = await startChat(chats, "Do this every day at eight.");
-    const { id } = await routineAskedIn(chats, chatId);
-    await teammates.erase({
-      teammateId: soul.teammateId,
-      generation: soul.generation,
+    const { teammateId, generation, asks } = await askedSoul(ann, ann, {
+      anywhere: true,
     });
-    const late = await outcome(
-      chats.decideRoutine(chatId, id, true, said.timeZone)
-    );
+    const chat = await asks("Do this every day at eight.");
+    const { id } = await chat.proposal();
+    await ann.api.teammates.erase({ teammateId, generation });
+    const late = await outcome(chat.answers(id, true));
     // The card stays, and goes on a no.
-    await chats.decideRoutine(chatId, id, false, said.timeZone);
+    await chat.answers(id, false);
+    await chat.said("No routine, then.");
 
     expect(late).toBe("teammate.not_found");
     await expect(own(ann).routines(ann.userId)).resolves.toStrictEqual([]);
@@ -1392,23 +1436,20 @@ describe("a routine asked for in any other chat", slow, () => {
       ...Array.from({ length: 4 }, () => says("Fine."))
     );
     const text = "Do this every day at eight.";
-    /** What a turn that `asks` is offered, once it asked the model. */
+    const inGrasp = async (chats: Person["api"]["chats"]) => {
+      const tab = await openTab(chats, await startChat(chats, text));
+      await answered(tab, text);
+    };
+    /** What the turn of `asks`, over once it settles, was offered. */
     const offeredTo = async (asks: () => Promise<unknown>) => {
       const from = provider.requests.length;
       await asks();
-      return await vi.waitFor(
-        () => {
-          const request = provider.requests
-            .slice(from)
-            .find(({ body }) => JSON.stringify(body).includes("codemode"));
-          expect(request).toBeDefined();
-          return routineToolsIn(request);
-        },
-        { timeout: 20_000, interval: 20 }
-      );
+      return routineToolsIn(provider.requests[from]);
     };
     const places = {
-      own: await offeredTo(async () => await startChat(ann.api.chats, text)),
+      own: await offeredTo(async () => {
+        await inGrasp(ann.api.chats);
+      }),
       direct: await offeredTo(
         async () => await conversationTurn(ann.userId, text)
       ),
@@ -1419,7 +1460,9 @@ describe("a routine asked for in any other chat", slow, () => {
             audience: { members: [ann.userId], outsiders: false },
           })
       ),
-      staff: await offeredTo(async () => await startChat(staff.chats, text)),
+      staff: await offeredTo(async () => {
+        await inGrasp(staff.chats);
+      }),
     };
 
     expect(places).toStrictEqual({

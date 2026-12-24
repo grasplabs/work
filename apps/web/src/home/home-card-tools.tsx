@@ -1,3 +1,4 @@
+import { withoutAddresses } from "@grasp-os/shared/named-addresses";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   DropdownMenu,
@@ -25,7 +26,8 @@ import { MoreMenu, SnoozeItems } from "./home-mail-actions.tsx";
 // on a phone in one menu: Ask in chat, which
 // starts a question about the card in Grasp's chat for the person to
 // read and send (a title can hold words from outside Grasp, so nothing is
-// sent unread); over a draft of the person's it is offered above the box,
+// sent unread, nor with a web address, which would count as one the person
+// typed: core's chat-addresses.ts); over a draft of the person's it is offered above the box,
 // to add after their words (`useAskInChat`); Remind me later, which puts
 // it off until a time the person picks, for them alone, and it comes back on its own then; and
 // Mark done, only on what settles nothing (a notice), never on what
@@ -47,7 +49,8 @@ export const CardTools = ({
   const { t } = useLingui();
   const ask = useAskInChat();
   const narrow = useNarrow();
-  const { title, subject } = item;
+  const { subject } = item;
+  const title = withoutAddresses(item.title);
   const later = t`Remind me later`;
   const inChat = t`Ask in chat`;
   const done = subject.kind === "brief" ? t`Hide meeting` : t`Mark done`;
@@ -58,7 +61,7 @@ export const CardTools = ({
           // The title quoted whole: it may end in its own question mark.
           ask(
             t`What is this about, and what should I do next? “${title}”`,
-            title
+            item.title
           );
         };
   if (narrow) {

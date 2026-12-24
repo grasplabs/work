@@ -213,6 +213,7 @@
     "./release-id": "./src/release-id.ts",
     "./roles": "./src/roles.ts",
     "./run-filter": "./src/run-filter.ts",
+    "./named-addresses": "./src/named-addresses.ts",
     "./names": "./src/names.ts",
     "./router": "./src/router.ts",
     "./request-body": "./src/request-body.ts",

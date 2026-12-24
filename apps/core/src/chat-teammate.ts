@@ -63,11 +63,7 @@ export const reviewsIn = (
 export const routinesIn = (
   teammate: ChatTeammate | undefined,
   personal: boolean,
-  {
-    via = "web",
-    plan,
-    unattended,
-  }: Pick<AgentScope, "plan" | "unattended" | "via">,
+  { via, plan, unattended }: Pick<AgentScope, "plan" | "unattended" | "via">,
   { staff }: Pick<Member, "staff">
 ): Pick<TurnContext, "routines"> =>
   personal && via === "web" && plan !== true && unattended !== true && !staff
