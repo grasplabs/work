@@ -326,7 +326,9 @@ const download = async (
     headers: { ...headers, ...(cookie === undefined ? {} : { cookie }) },
   });
 
-/** The whole export of what `filter` matches as text, as `session` downloads it. */
+/**
+ * The whole export of what `filter` matches as text, as `session` downloads it.
+ */
 const exported = async (
   session: string,
   filter: Record<string, string>,

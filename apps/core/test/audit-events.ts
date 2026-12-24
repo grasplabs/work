@@ -134,8 +134,8 @@ export const logHead = async (): Promise<number> => {
 /**
  * The JSON export `session` asks for, read here in the Worker a chunk at a
  * time, as a client pulls it: a connection reads ahead, so this is how a
- * test changes something between two reads. `query` is
- * the filter's fields, and `archive`.
+ * test changes something between two reads. `query` is the filter's fields,
+ * and `archive`.
  */
 export const exportReader = async (
   session: string,
