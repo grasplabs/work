@@ -1732,8 +1732,8 @@ export const sdkResourceBindings = sqliteTable(
     schemaHash: text("schema_hash").notNull(),
     manifestHash: text("manifest_hash").notNull(),
     /**
-     * The host catalog key the binding's source named, as the host resolved
-     * it.
+     * The contract the binding asks for: a workflow's host catalog key, or
+     * an App's contract (`grasp.model@1`).
      */
     contractId: text("contract_id"),
   },

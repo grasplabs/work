@@ -856,9 +856,8 @@ const contractOf = (checked: CheckedWorkflow): StoredContract => {
 };
 
 /**
- * A semantic version's major number, exactly, however large (a definition
- * may name one past `Number`'s safe integers), or 0 for one that names
- * none.
+ * A semantic version's major number, exactly, however large, or 0 for one
+ * that names none.
  */
 const majorOf = (version: string): bigint => {
   const major = version.split(".", 1)[0] ?? "";

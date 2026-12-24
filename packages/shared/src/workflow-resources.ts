@@ -1323,8 +1323,8 @@ export interface WorkflowResourcesApi {
   /**
    * Releases the name of a deleted workflow, so a new workflow may take
    * it; for the organization's admins. Refused while anything still names
-   * a version of it (`workflow.name_pinned`). Its old contract keys stay
-   * unanswered: no workflow publishes a version it published.
+   * a version of it (`workflow.name_pinned`). No workflow then
+   * publishes a version it published.
    */
   releaseName: (name: string) => Promise<void>;
   /**

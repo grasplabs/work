@@ -176,8 +176,7 @@ describe("creating a workflow", () => {
     await expect(
       outcome(createWorkflowResource(env, ada, "Not Kebab"))
     ).resolves.toBe("workflow.resource_invalid");
-    // A deleted workflow's name stays its own: a new workflow given it
-    // would answer contracts the old one's callers named.
+    // A deleted workflow's name stays its own until an admin releases it.
     await deleteWorkflowResource(env, ada, created.id);
     await expect(outcome(createWorkflowResource(env, ada, name))).resolves.toBe(
       "workflow.name_taken"
@@ -1211,8 +1210,7 @@ describe("releasing a deleted workflow's name", () => {
     await releaseWorkflowName(env, admin, first.name);
     const third = await createWorkflowResource(env, ada, first.name);
     const thirdOwn = await publish(ada, third.id, definitionOf());
-    // The contract keys an earlier holder's callers named never answer
-    // for a new holder's versions.
+    // So `workspace/<name>/<semver>` never names two workflows.
     expect(
       [secondOwn, thirdOwn].map((each) => each.contractVersion)
     ).toStrictEqual(["3.0.0", "4.0.0"]);
