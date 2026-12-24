@@ -55,7 +55,6 @@ import { DraftHistory } from "../drafts/draft-history.tsx";
 import { Sharing } from "../drafts/sharing.tsx";
 import { StatusBadge } from "../drafts/status-badge.tsx";
 import { formatDateTime, formatList } from "../format.ts";
-import { PageBanner } from "../frame/page-banner.tsx";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
 import { SavedField } from "../frame/saved-field.tsx";
 import { decidesRequests } from "../inbox/waiting.ts";
@@ -75,6 +74,7 @@ import { AppWebhooks, WebhookList } from "./app-webhooks.tsx";
 import { AppWorkflows } from "./app-workflows.tsx";
 import { catalogOrNone, connectionsOrEmpty } from "./binding-connect.ts";
 import { SaveAsBlueprint } from "./blueprints.tsx";
+import { RefreshFailed } from "./refresh-failed.tsx";
 import { ResourceBindings } from "./resource-bindings.tsx";
 import type { ResourcesPage } from "./resource-bindings.tsx";
 import { settingsRail } from "./settings-rail.stylex.ts";
@@ -97,45 +97,6 @@ import type { AppRead } from "./use-app-read.ts";
 // own Settings list theirs (settings-rail.tsx), and General's groups are a
 // Settings page's (settings/section.tsx): what can't be taken back on its
 // own at the foot.
-
-/**
- * That a section shows what was read before, a latest re-read of one of
- * its `reads` having failed: why, and a way to read every failed one
- * again. Nothing while none failed.
- */
-const RefreshFailed = ({
-  part,
-  reads,
-}: {
-  /** Which part of the settings it is about, for its banner's cause. */
-  part: string;
-  reads: readonly (AppRead<unknown> | undefined)[];
-}) => {
-  const { t } = useLingui();
-  const failed = reads.flatMap((read) => read?.refresh ?? []);
-  return (
-    <PageBanner
-      cause={`app-refresh-failed:${part}`}
-      shows={failed.length > 0}
-      variant="warning"
-    >
-      <AlertTitle>{t`Couldn't refresh. This may be out of date.`}</AlertTitle>
-      <AlertAction>
-        <Button
-          onClick={() => {
-            for (const { retry } of failed) {
-              retry();
-            }
-          }}
-          size="xs"
-          variant="outline"
-        >
-          {t`Try again`}
-        </Button>
-      </AlertAction>
-    </PageBanner>
-  );
-};
 
 /**
  * What a section shows of a read: a skeleton while it comes, why it

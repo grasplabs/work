@@ -20,6 +20,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { AppDataModel } from "./app-data-model.tsx";
+import { planLines } from "./data-model-changes.tsx";
 import type { ModelChange, ModelOperation } from "./data-model-changes.tsx";
 
 // An App's data model in its workspace's Data view (app-data-model.tsx),
@@ -45,6 +46,14 @@ let emptied: { id: string; tables: string[] } | null = null;
 
 /** Whether the next read of the first page of test records fails, once. */
 let failFirstPage = false;
+
+/** Whether reading the draft's data model fails. */
+let failModel = false;
+
+/** Moves the draft on elsewhere (to `model`, if given), which the page then hears. */
+let moveDraft: (model?: DataModel) => void = () => {
+  throw new Error("Nothing shown");
+};
 
 /** Starts or ends the chat's agent's turn on the Data view shown. */
 let agentTurn: (running: boolean) => void = () => {
@@ -212,13 +221,16 @@ const shown = async (
     return true;
   };
   // The draft's revision, which each change moves on. The page is shown
-  // at revision 1 and never reads the draft again here, as a page whose
-  // read after a change hasn't landed yet: its next change still goes
-  // over the revision the last one left, or core refuses it.
+  // at revision 1 and reads the draft again only as `moveDraft` says, as a
+  // page whose read after a change hasn't landed yet: its next change still
+  // goes over the revision the last one left, or core refuses it.
   let revisionNow = 1;
   const definitions = {
     dataModel: async () => {
       await Promise.resolve();
+      if (failModel) {
+        throw new Error("The model couldn't be read.");
+      }
       return { model: held, plan: nothingPlanned, uses };
     },
     define: async (
@@ -268,15 +280,21 @@ const shown = async (
   };
   const Shown = () => {
     const [working, setWorking] = useState(running);
+    const [draftRevision, setDraftRevision] = useState(1);
     useEffect(() => {
       agentTurn = setWorking;
+      moveDraft = (moved) => {
+        held = moved ?? held;
+        revisionNow += 1;
+        setDraftRevision(revisionNow);
+      };
     }, []);
     return (
       <AppDataModel
         app="app-1"
         fillUnavailable={unavailable}
         onFillTestData={fill}
-        revision={1}
+        revision={draftRevision}
         running={working}
       />
     );
@@ -375,6 +393,12 @@ const type = async (label: string, value: string): Promise<void> => {
   });
 };
 
+/** What the input named `label` holds. */
+const typedIn = (label: string): string | null => {
+  const box = labelled(label);
+  return box instanceof HTMLInputElement ? box.value : null;
+};
+
 /** Picks `option` from the select named `label`. */
 const choose = async (label: string, option: string): Promise<void> => {
   await press(labelled(label));
@@ -440,6 +464,18 @@ const withField = (model: DataModel, field: DataModelField): DataModel => ({
   ),
 });
 
+/** Whether a plan on screen keeps the values of `field`. */
+const keeps = (field: string): boolean =>
+  document.body.textContent.includes(
+    `Keeps the values of ${field} in notes, though nothing reads them any more.`
+  );
+
+/** Whether a review says the App changed since it opened. */
+const movedOn = (): boolean =>
+  document.body.textContent.includes(
+    "The App changed in the meantime. Check again what this does."
+  );
+
 describe("an App's data model, changed in its workspace", () => {
   afterEach(() => {
     act(() => {
@@ -449,6 +485,7 @@ describe("an App's data model, changed in its workspace", () => {
     fills = 0;
     recordReads = [];
     emptied = null;
+    failModel = false;
     localStorage.clear();
     document.body.replaceChildren();
     vi.useRealTimers();
@@ -676,6 +713,7 @@ describe("an App's data model, changed in its workspace", () => {
               {
                 table: "notes",
                 field: "status",
+                date: false,
                 answer:
                   "answer" in operation ? (operation.answer ?? null) : null,
                 answered:
@@ -962,6 +1000,7 @@ describe("an App's data model, changed in its workspace", () => {
               {
                 table: "notes",
                 field: operation.name,
+                date: false,
                 answer: null,
                 answered: false,
                 absent: true,
@@ -1202,6 +1241,7 @@ describe("an App's data model, changed in its workspace", () => {
                     {
                       table: "notes",
                       field: "status",
+                      date: false,
                       answer: null,
                       answered: false,
                       absent: true,
@@ -1274,7 +1314,9 @@ describe("an App's data model, changed in its workspace", () => {
         model: held,
         plan: {
           ...nothingPlanned,
-          checks: [{ table: "notes", field: operation.field, ...check }],
+          checks: [
+            { table: "notes", field: operation.field, date: false, ...check },
+          ],
         },
       };
     });
@@ -1437,6 +1479,170 @@ describe("an App's data model, changed in its workspace", () => {
 
     const box = labelled("Field name");
     expect(box instanceof HTMLInputElement ? box.value : null).toBe("priority");
+  });
+
+  it("keeps a half-typed field as the draft moves on, and says when its new version can't be read", async () => {
+    const draft = notesModel();
+    await shown(draft, () => {
+      throw new Error("Nothing is sent");
+    });
+    await showFields();
+    await press(button("Add field"));
+    await press(
+      [
+        ...document.querySelectorAll(
+          '[aria-label="Kinds of field"] [data-row-press]'
+        ),
+      ].find((each) => each.textContent.startsWith("Text"))
+    );
+    await type("Field name", "priority");
+
+    // At once, while the new version is read, and once it is.
+    act(() => {
+      moveDraft(withField(draft, text("owner")));
+    });
+    const reading = typedIn("Field name");
+    await settled();
+    const read = { typed: typedIn("Field name"), fields: fieldsShown() };
+    failModel = true;
+    act(() => {
+      moveDraft();
+    });
+    await settled();
+    const warning = "Couldn't refresh. This may be out of date.";
+    const failed = {
+      typed: typedIn("Field name"),
+      said: document.body.textContent.includes(warning),
+    };
+    failModel = false;
+    await press(button("Try again"));
+
+    expect({
+      reading,
+      read,
+      failed,
+      after: {
+        typed: typedIn("Field name"),
+        said: document.body.textContent.includes(warning),
+      },
+    }).toStrictEqual({
+      reading: "priority",
+      read: { typed: "priority", fields: ["title", "status", "owner"] },
+      failed: { typed: "priority", said: true },
+      after: { typed: "priority", said: false },
+    });
+  });
+
+  it("shows what a reviewed change does now, before making it, once the draft moved on meanwhile", async () => {
+    let kept = "status";
+    const sent = await shown(notesModel(), (_operation, model) => ({
+      ok: true,
+      model,
+      plan: {
+        ...nothingPlanned,
+        keptFields: [{ table: "notes", field: kept }],
+      },
+    }));
+    const made = () => sent.filter(({ preview }) => !preview).length;
+    await showFields();
+    await openField("status");
+    await press(button("Remove"));
+    const first = { says: keeps("status"), moved: movedOn() };
+
+    kept = "phase";
+    act(() => {
+      moveDraft();
+    });
+    await settled();
+    await press(button("Remove"));
+    const second = { says: keeps("phase"), moved: movedOn(), made: made() };
+    await press(button("Remove"));
+
+    expect({ first, second, made: made() }).toStrictEqual({
+      first: { says: true, moved: false },
+      second: { says: true, moved: true, made: 0 },
+      made: 1,
+    });
+  });
+
+  it("takes a bound as it is typed, a decimal or a negative, and none that isn't a number", async () => {
+    const sent = await shown(notesModel(), (operation, model) => ({
+      ok: true,
+      model:
+        operation.op === "addField"
+          ? withField(model, text(operation.name))
+          : model,
+      plan: nothingPlanned,
+    }));
+    const steps: [string | null, boolean | undefined][] = [];
+    const typed = async (label: string, value: string): Promise<void> => {
+      await type(label, value);
+      steps.push([
+        typedIn(label),
+        button("Add field")?.hasAttribute("disabled"),
+      ]);
+    };
+    await showFields();
+    await addField("offset", "Number", async () => {
+      await typed("Lowest", "-");
+      await typed("Lowest", "-5");
+      await typed("Highest", "1.");
+      await typed("Highest", "1.5");
+    });
+    await addField("code", "Text", async () => {
+      await typed("Most characters", "-5");
+      await typed("Most characters", "1.5");
+      await typed("Most characters", "8");
+    });
+
+    expect({
+      steps,
+      made: sent
+        .filter(({ preview }) => !preview)
+        .flatMap(({ operation }) => operationsIn(operation))
+        .map((operation) =>
+          operation.op === "addField" ? operation.type : operation.op
+        ),
+    }).toStrictEqual({
+      steps: [
+        ["-", true],
+        ["-5", false],
+        ["1.", false],
+        ["1.5", false],
+        ["-5", true],
+        ["1.5", true],
+        ["8", false],
+      ],
+      made: [
+        "v.number().min(-5).max(1.5).optional()",
+        "v.string().max(8).optional()",
+      ],
+    });
+  });
+
+  it("says a date's answer as its day", async () => {
+    await shown(notesModel(), () => {
+      throw new Error("Nothing is sent");
+    });
+    expect(
+      planLines(
+        {
+          ...nothingPlanned,
+          checks: [
+            {
+              table: "notes",
+              field: "due",
+              date: true,
+              answer: Date.UTC(2026, 9, 3),
+              answered: true,
+              absent: true,
+              nulls: false,
+            },
+          ],
+        },
+        i18n
+      ).map(({ text: said }) => said)
+    ).toStrictEqual(["Records in notes that lack due get “Oct 3, 2026”."]);
   });
 
   it("reads the first page again on Try again when reading the records afresh after a turn failed", async () => {
