@@ -34,6 +34,7 @@ import {
 import { permissions } from "./db/core/schema.ts";
 import type { WorkflowStarts } from "./function-host.ts";
 import {
+  attemptsExhausted,
   defaultMaxAttempts,
   UnconfirmedDeliveryError,
 } from "./outbox-delivery.ts";
@@ -354,8 +355,6 @@ const permanentRefusal = (error: unknown): string | undefined => {
   return error.code;
 };
 
-const exhausted = "outbox.attempts_exhausted";
-
 // A timed-out write may land and drain just before the retry inserts.
 // The log accepts the same ID again only with identical content. Use
 // the intent's commit time, even if its final outcome was decided later.
@@ -510,11 +509,11 @@ export const dispatchStartIntent = async (
   const final = entry.attempts + 1 >= limit;
   const reason = repair ? entry.pendingRefusal : permanentRefusal(refusal);
   if (reason !== undefined || final) {
-    const code = reason ?? exhausted;
+    const code = reason ?? attemptsExhausted;
     const disposition = {
       actor: delegateActorOf(authority),
       target,
-      ...(code === exhausted
+      ...(code === attemptsExhausted
         ? { action: "workflow.start_intent.abandoned", detail }
         : {
             action: "workflow.start_intent.refused",

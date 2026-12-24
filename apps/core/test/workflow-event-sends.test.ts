@@ -1238,6 +1238,50 @@ describe(
       });
     });
 
+    it("gives up an event its last attempt couldn't send, recorded once the database answers again and never sent after", async () => {
+      const fx = await fixture();
+      const runId = await startedRun(fx, fx.ada);
+      await call(fx, fx.bob, "jobs.markDone", { runId, jobId: "job-1" });
+      const down = new Proxy(env.DB, {
+        get: () => {
+          throw new Error("The database is unavailable");
+        },
+      });
+      await drainWith(
+        fx.store,
+        async (entry) =>
+          await dispatchSendEventIntent({ ...env, DB: down }, entry),
+        { maxAttempts: 1 }
+      );
+      const undeliverable = "outbox.attempts_exhausted";
+      const queued = await outboxOf(fx.store);
+      await drainWith(fx.store, dispatch, { at: Date.now() + hour });
+      const abandoned = await auditedFor(
+        "workflow.send_event.abandoned",
+        runId
+      );
+
+      expect({
+        queued,
+        settled: await outboxOf(fx.store),
+        abandoned: abandoned.length,
+        sent: await auditedFor("workflow.event.sent", runId),
+        run: await liveStatus(runId),
+      }).toStrictEqual({
+        queued: [
+          { kind: "workflow.send_event", settled: false, undeliverable },
+        ],
+        settled: [
+          { kind: "workflow.send_event", settled: true, undeliverable },
+        ],
+        abandoned: 1,
+        sent: [],
+        run: "waiting",
+      });
+      await terminateResourceRun(env, fx.ada, fx.workflowId, runId);
+      await ended(fx, runId);
+    });
+
     it("records an event it can't read once, though handed over again after the answer to that record was lost", async () => {
       const fx = await fixture();
       const runId = await startedRun(fx, fx.ada);

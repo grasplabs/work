@@ -20,10 +20,7 @@ import type { Release } from "./app-releases.ts";
 import { bindingNamesSql } from "./app-workflow-bindings.ts";
 import { holds } from "./db/d1.ts";
 import { readableSources } from "./history-access.ts";
-import {
-  defaultMaxAttempts,
-  UnconfirmedDeliveryError,
-} from "./outbox-delivery.ts";
+import { attemptsExhausted, defaultMaxAttempts } from "./outbox-delivery.ts";
 import type { OutboxEntry } from "./outbox-delivery.ts";
 import {
   agentAllowedSql,
@@ -41,7 +38,10 @@ import {
   admitRunEvent,
   unlessAccepted,
 } from "./workflows/run-events.ts";
-import type { RunEventDelivery } from "./workflows/run-events.ts";
+import type {
+  AdmittedEvent,
+  RunEventDelivery,
+} from "./workflows/run-events.ts";
 import type { EventEvidence } from "./workflows/run-evidence.ts";
 
 // The events a mutation sends workflow runs (spec 10.7.4): `ctx.sendEvent(event,
@@ -103,8 +103,10 @@ import type { EventEvidence } from "./workflows/run-evidence.ts";
 //   settled undeliverable with its sanitized code, in the store's outbox,
 //   and audited (`workflow.send_event.refused`), the mutation standing;
 //   one refused for now (an inbox at its limit, a run the engine doesn't
-//   know yet) is handed over again, audited once its last attempt fails
-//   (`workflow.send_event.abandoned`); one unreadable is audited too.
+//   know yet) is handed over again until its attempts run out, then never
+//   sent again, only settled: audited as given up
+//   (`workflow.send_event.abandoned`) once its run's inbox is known not to
+//   have taken it, as sent otherwise; one unreadable is audited too.
 
 /** A sent event as its commit stages it, and its dispatch reads it. */
 const sendEventIntentSchema = z.strictObject({
@@ -328,36 +330,13 @@ const settledRefusal = z.enum([
 ]);
 
 /**
- * That its run's inbox never took `delivery`, whose last attempt ended in
- * `failure`. One it took, or that can't be asked for, stays in the outbox
- * (`UnconfirmedDeliveryError`), and its next hand-over records it.
- */
-const requireNotTaken = async (
-  env: Env,
-  delivery: RunEventDelivery,
-  failure: unknown
-): Promise<void> => {
-  let taken: unknown;
-  try {
-    taken = await acceptedEvent(env, delivery);
-  } catch (error) {
-    throw new UnconfirmedDeliveryError("Cannot confirm a sent event", {
-      cause: error,
-    });
-  }
-  if (taken !== undefined) {
-    throw new UnconfirmedDeliveryError("A sent event isn't recorded yet", {
-      cause: failure,
-    });
-  }
-};
-
-/**
  * Delivers the sent event a committed mutation staged (see the header):
  * delivered once its run's inbox took the event, or had; settled
  * undeliverable, with the refusal's code and that refusal audited, for one
- * refused for good; handed over again later for anything else, audited
- * once its last attempt fails with the event not taken (`requireNotTaken`).
+ * refused for good; handed over again later for anything else. Once its
+ * last attempt fails it is sent no more, only settled, as delivered if its
+ * run took it after all and as given up otherwise: a hand-over that can't
+ * tell, or can't record it, leaves that to the next.
  */
 export const dispatchSendEventIntent = async (
   env: Env,
@@ -418,6 +397,33 @@ export const dispatchSendEventIntent = async (
       pending = code;
     }
   };
+  const sent = async (admitted: AdmittedEvent): Promise<"delivered"> => {
+    await audited(env, actor, "workflow.event.sent", target, {
+      ...detail,
+      event: admitted.id,
+      via: "mutation",
+      redelivered: !admitted.accepted,
+    });
+    return "delivered";
+  };
+  /** Settles an event whose attempts ran out, without sending it. */
+  const givenUp = async () => {
+    const accepted = await acceptedEvent(env, delivery);
+    requireLive(entry.signal);
+    if (accepted !== undefined) {
+      return await sent(accepted);
+    }
+    await auditIntentOnce(env, entry, {
+      actor,
+      action: "workflow.send_event.abandoned",
+      target,
+      detail,
+    });
+    return { undeliverable: attemptsExhausted };
+  };
+  if (pending === attemptsExhausted) {
+    return await givenUp();
+  }
   try {
     requireLive(entry.signal);
     let admitted;
@@ -438,13 +444,7 @@ export const dispatchSendEventIntent = async (
     requireLive(entry.signal);
     admitted ??= await admitRunEvent(env, delivery, intent.app, evidence);
     requireLive(entry.signal);
-    await audited(env, actor, "workflow.event.sent", target, {
-      ...detail,
-      event: admitted.id,
-      via: "mutation",
-      redelivered: !admitted.accepted,
-    });
-    return "delivered";
+    return await sent(admitted);
   } catch (error) {
     const code = isExpectedError(error) ? error.code : undefined;
     if (code !== undefined && settledRefusal.safeParse(code).success) {
@@ -457,26 +457,18 @@ export const dispatchSendEventIntent = async (
       });
       return { undeliverable: code };
     }
-    if (code === undefined) {
+    const last =
+      pending === undefined &&
+      entry.attempts + 1 >= (entry.maxAttempts ?? defaultMaxAttempts);
+    if (code === undefined || last) {
       log.error("workflow.send_event_failed", {
         entry: entry.id,
         ...errorFields(error),
       });
     }
-    // Its last attempt: recorded before the outbox gives it up, once its
-    // run is known not to have taken the event.
-    if (
-      pending === undefined &&
-      entry.attempts + 1 >= (entry.maxAttempts ?? defaultMaxAttempts)
-    ) {
-      await requireNotTaken(env, delivery, error);
-      requireLive(entry.signal);
-      await auditIntentOnce(env, entry, {
-        actor,
-        action: "workflow.send_event.abandoned",
-        target,
-        detail: { ...detail, reason: code ?? "internal.unexpected" },
-      });
+    if (last) {
+      remember(attemptsExhausted);
+      return await givenUp();
     }
     throw error;
   }

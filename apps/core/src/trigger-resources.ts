@@ -659,7 +659,9 @@ const creationRefusal = (error: unknown): unknown => {
  * admin grants it its event's read on its connection, which it asks for
  * beside it. A person has at most the quota limits'
  * `triggerResourcesPerPerson` live triggers (`workflow.trigger_limit`),
- * counted in the insert; the workflow must be live as it lands. One a
+ * counted in the insert; the workflow must be live as it lands. Its mapping
+ * must fit the version live as it is asked for (`mappingFor`): a publish
+ * meanwhile leaves what one right after would. One a
  * Grasp staff member adds runs as them while the organization lets staff
  * in (each start checks it), its runs on record as staff.
  */
