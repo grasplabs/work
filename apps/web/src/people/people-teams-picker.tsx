@@ -77,6 +77,13 @@ export const readPeopleAndTeams = async (
 const holdsTyped = (words: readonly string[], typed: string): boolean =>
   words.join(" ").toLowerCase().includes(typed.trim().toLowerCase());
 
+/**
+ * The most people the list draws: a large organization's thousands would
+ * take the page a moment, and be too many to look through. Typing finds
+ * the rest, and its heading says there are more.
+ */
+const drawnAtOnce = 50;
+
 /** One subject the list offers: what it picks, and the words it is found by. */
 interface Offer {
   subject: PickedSubject;
@@ -156,8 +163,16 @@ export const PeopleTeamsPicker = ({
       ({ subject, words }) =>
         !holding.has(subjectKey(subject)) && holdsTyped(words, typed)
     );
+  const found = shown(people);
+  const total = found.length;
   const groups = [
-    { label: t`People`, offers: shown(people) },
+    {
+      label:
+        total > drawnAtOnce
+          ? t`People, first ${drawnAtOnce} of ${total}`
+          : t`People`,
+      offers: found.slice(0, drawnAtOnce),
+    },
     { label: t`Teams`, offers: shown(teams) },
     { label: t`Roles`, offers: shown(roles) },
   ].filter(({ offers }) => offers.length > 0);

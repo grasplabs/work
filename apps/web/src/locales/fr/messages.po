@@ -20178,6 +20178,10 @@ msgstr "Il se lance à la main. Il peut aussi se lancer tout seul."
 msgid "People to tick"
 msgstr "Personnes à cocher"
 
+#: src/people/people-teams-picker.tsx
+msgid "People, first {drawnAtOnce} of {total}"
+msgstr "Personnes, les {drawnAtOnce} premières sur {total}"
+
 #: src/workflows/publish-facts.tsx
 msgctxt "what a workflow uses"
 msgid "people’s decisions"
