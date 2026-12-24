@@ -353,10 +353,10 @@ const opened = async (
       _after: number | null,
       onUpdate: (update: ChatUpdate) => void
     ) => {
+      const first =
+        following === undefined ? firstOf(chatId) : await following(chatId);
       follows.set(chatId, onUpdate);
-      onUpdate(
-        following === undefined ? firstOf(chatId) : await following(chatId)
-      );
+      onUpdate(first);
       return await Promise.withResolvers<never>().promise;
     },
   };
@@ -806,6 +806,8 @@ describe("what Grasp's chat is about", () => {
     const had = [summaryOf(own), summaryOf(setup)];
     const loads = Promise.withResolvers<ChatUpdate>();
     const taken = Promise.withResolvers<null>();
+    const begins = Promise.withResolvers<ChatUpdate>();
+    let made = false;
     const door = await opened("/door", {
       forSubject: async (subject) => {
         asks.push(subject);
@@ -814,13 +816,14 @@ describe("what Grasp's chat is about", () => {
       // Core has no chat before its first question.
       following: async (chatId) => {
         await Promise.resolve();
-        if (chatId !== own) {
+        if (chatId !== own && !made) {
           throw agentErrors.create("agent.chat_not_found");
         }
-        return await loads.promise;
+        return await (chatId === own ? loads : begins).promise;
       },
       taking: async () => {
         await taken.promise;
+        made = true;
       },
       teammate: async () => await Promise.resolve(ada),
     });
@@ -847,10 +850,17 @@ describe("what Grasp's chat is about", () => {
     const pill = control("About Ada") !== undefined;
     greeted.push(greets());
     await asked("What is new?");
-    // The question still on its way.
+    // The question on its way, then taken, then in what core has of the chat.
     greeted.push(greets());
     taken.resolve(null);
     await settled();
+    greeted.push(greets());
+    await act(async () => {
+      begins.resolve(withAda());
+      await Promise.resolve();
+    });
+    await settled();
+    greeted.push(greets());
     const [{ chatId, question } = {}] = door.sent;
 
     expect({
@@ -868,7 +878,7 @@ describe("what Grasp's chat is about", () => {
       // The one still empty is the new one, and never the last one.
       again: abandoned,
       last: `/chats/${own}`,
-      greeted: [false, true, true, true],
+      greeted: [false, true, true, true, true, true],
       isNew: true,
       fresh: `/chats/${chatId ?? ""}`,
       pill: true,
