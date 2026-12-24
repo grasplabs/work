@@ -439,12 +439,19 @@ export const availableTimes = async (
     ids,
   };
 };
-/** Connect failures on a calendar read that may pass on a later try. */
+/**
+ * Connect failures on a calendar read that may pass on a later try. A 500, 502,
+ * 504 or egress timeout from Google or Microsoft arrives as
+ * `connect.action_failed`; an unexplained 401/403 under the same code settles
+ * as `teammate.unavailable` after the retry window rather than dropping an
+ * approved reply on one failed request.
+ */
 const calendarMayPass: ReadonlySet<string> = new Set([
   "connect.server_unavailable",
   "connect.rate_limited",
   "connect.server_changed",
   "connect.class_changed",
+  "connect.action_failed",
 ]);
 
 /** Refuses unless every one of the times a reply offers can still be offered. */

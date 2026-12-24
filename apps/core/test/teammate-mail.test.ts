@@ -865,6 +865,26 @@ describe("Approving a teammate's reply to be sent", () => {
     await expect(gmail.sent()).resolves.toHaveLength(1);
   });
 
+  it("retries an approved reply with times after a temporary calendar 500 and sends it once Google answers", async () => {
+    const { api, gmail, input, draft, stub, alarm } = await fixture("demos");
+    const queued = await api.approveSend(input);
+    await gmail.failRead("events", 500);
+    await dueNow(stub);
+    await alarm();
+    const waiting = await api.draft(draft);
+    expect(waiting).toMatchObject({
+      revision: queued.revision,
+      delivery: { state: "queued" },
+    });
+    expect(waiting.actions).toContain("undoSend");
+    await dueNow(stub);
+    await alarm();
+    await expect(api.draft(draft)).resolves.toMatchObject({
+      delivery: { state: "sent" },
+    });
+    await expect(gmail.sent()).resolves.toHaveLength(1);
+  });
+
   it("gives an approved reply back where it can't be checked for a quarter of an hour", async () => {
     const { api, gmail, input, draft, stub, alarm } = await fixture();
     const queued = await api.approveSend(input);
