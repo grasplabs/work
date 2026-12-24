@@ -458,6 +458,7 @@ const SignIns = ({
     <div {...stylex.props(styles.signIns)}>
       {kinds.map((suite) => {
         const connected = accounts.filter((each) => each.suite === suite);
+        const signIn = suiteNames[suite];
         return (
           <div key={suite} {...stylex.props(styles.kind)}>
             {connected.map((account) => (
@@ -481,8 +482,8 @@ const SignIns = ({
                   done={false}
                   label={
                     reading === suite
-                      ? t`Waiting for ${suiteNames[suite]}`
-                      : t`Continue with ${suiteNames[suite]}`
+                      ? t`Waiting for ${signIn}`
+                      : t`Continue with ${signIn}`
                   }
                   onConnect={() => {
                     onConnect(suite, suites.includes(suite) ? "own" : "any");
@@ -603,10 +604,11 @@ const CompanyError = ({
   const suite = notConnected?.suite ?? null;
   let title: string | undefined;
   if (notConnected !== null) {
+    const signIn = suite === null ? null : suiteNames[suite];
     title =
-      suite === null
+      signIn === null
         ? t`The sign-in didn’t connect`
-        : t`${suiteNames[suite]} didn't connect`;
+        : t`${signIn} didn't connect`;
   }
   return (
     <TopError
@@ -653,6 +655,7 @@ const ReadRow = ({ kept }: { kept: Kept }) => {
   const { from } = kept;
   const people = peopleWords(kept.people);
   const teams = teamWords(kept.teams);
+  const signIn = from === "list" ? null : suiteNames[from];
   return (
     <ItemGroup aria-label={t`What came in`}>
       <Item variant="outline">
@@ -670,9 +673,9 @@ const ReadRow = ({ kept }: { kept: Kept }) => {
         </ItemMedia>
         <ItemContent>
           <ItemTitle>
-            {from === "list"
+            {signIn === null
               ? t`Your staff list is in`
-              : t`${suiteNames[from]} is connected`}
+              : t`${signIn} is connected`}
           </ItemTitle>
           <ItemDescription>{t`${people} in ${teams}`}</ItemDescription>
         </ItemContent>

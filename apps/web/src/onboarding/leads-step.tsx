@@ -288,21 +288,24 @@ const TeamRow = ({
 }) => {
   const { t } = useLingui();
   const [all, setAll] = useState(false);
+  const count = people.length;
   const taking = people.filter((person) => takesPart(picks, person)).length;
   // Its leads by name, the first first: "Sales · led by Ann and Bob" while closed.
-  const ledBy = leadsOfTeam(team).flatMap((id) => {
+  const leadNames = leadsOfTeam(team).flatMap((id) => {
     const lead = people.find((person) => person.id === id);
     return lead === undefined ? [] : [lead.name];
   });
+  const { name } = team;
+  const ledBy = formatList(leadNames);
   const counted = searching
-    ? plural(people.length, { one: "# found", other: "# found" })
-    : t`${taking} of ${people.length}`;
+    ? plural(count, { one: "# found", other: "# found" })
+    : t`${taking} of ${count}`;
   const shown = all ? people : people.slice(0, rowsShown);
   return (
     <>
       <li {...stylex.props(styles.team)}>
         <Checkbox
-          aria-label={t`Everyone in ${team.name}`}
+          aria-label={t`Everyone in ${name}`}
           checked={checkedOf(taking, people.length)}
           onCheckedChange={(on) => {
             onPicks(
@@ -324,9 +327,9 @@ const TeamRow = ({
         >
           <span {...stylex.props(styles.teamName)}>
             <Text as="span" color="default" truncate weight="medium">
-              {ledBy.length === 0 || open
-                ? team.name
-                : t`${team.name} · led by ${formatList(ledBy)}`}
+              {leadNames.length === 0 || open
+                ? name
+                : t`${name} · led by ${ledBy}`}
             </Text>
           </span>
           <Text as="span" color="subtle" size="sm">
@@ -361,7 +364,7 @@ const TeamRow = ({
             size="sm"
             variant="ghost"
           >
-            {t`Show all ${people.length}`}
+            {t`Show all ${count}`}
           </Button>
         </li>
       ) : null}
@@ -388,8 +391,10 @@ const PeopleList = ({
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const searching = query.trim() !== "";
   const shown = found(picks, query);
+  const foundCount = shown.length;
   // An address searched for that isn't on the list: offered to be added, right where it was looked for.
   const missing = unlisted(picks, query);
+  const missingCount = missing.length;
   // The leads as a team was last opened stand first in it; marking another moves no row, so its
   // star plays where it was pressed. Opening or closing a team brings the leads up again.
   const leadsNow = (): ReadonlySet<string> => leadIdsOf(picks);
@@ -402,7 +407,7 @@ const PeopleList = ({
   const taking = shown.filter((person) => takesPart(picks, person)).length;
   const { taking: allTaking, leads: allLeads, all } = countsOf(picks);
   const summary = searching
-    ? plural(shown.length, {
+    ? plural(foundCount, {
         0: "Nobody found by that name",
         one: "# person found",
         other: "# people found",
@@ -469,7 +474,7 @@ const PeopleList = ({
                     : formatList(missing.map(({ email }) => email))}
                 </Text>
                 <Text as="span" color="muted" size="sm">
-                  {plural(missing.length, {
+                  {plural(missingCount, {
                     one: "Not on the list yet",
                     other: "# addresses not on the list yet",
                   })}

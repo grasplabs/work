@@ -223,7 +223,8 @@ const FilesField = ({ field, value, files, locked, onValue }: ControlProps) => {
     <FieldParts description={field.about} label={field.label}>
       {items.map((item, index) => {
         const file = fileOf(files, item);
-        const name = file?.label ?? t`File ${index + 1}`;
+        const position = index + 1;
+        const name = file?.label ?? t`File ${position}`;
         return (
           <div key={index} {...stylex.props(styles.row)}>
             <DataButton

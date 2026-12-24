@@ -123,9 +123,8 @@ export const PeopleAdd = ({
   const add = () => {
     const { typed, wrong } = typedOf(text);
     if (wrong.length > 0) {
-      setProblem(
-        t`These aren’t email addresses: ${formatList(wrong.slice(0, 5))}.`
-      );
+      const addresses = formatList(wrong.slice(0, 5));
+      setProblem(t`These aren’t email addresses: ${addresses}.`);
       return;
     }
     if (typed.length === 0) {

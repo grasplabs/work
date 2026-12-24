@@ -559,13 +559,9 @@ const useDetailRows = (
         const [first] = said;
         const more = said.length - 1;
         if (first) {
+          const words = statementWords(first.id, first.text);
           return [
-            [
-              ref.to ?? "",
-              more > 0
-                ? `${statementWords(first.id, first.text)} ${t`and ${more} more`}`
-                : statementWords(first.id, first.text),
-            ],
+            [ref.to ?? "", more > 0 ? t`${words} and ${more} more` : words],
           ];
         }
       }

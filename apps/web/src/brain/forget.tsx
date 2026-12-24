@@ -126,11 +126,12 @@ const EffectLines = ({
   const effect = forgetEffect(workspace, brain, asking.target, preview);
   const named = formatList(effect.notes.slice(0, notesNamed));
   const more = effect.notes.length - notesNamed;
+  const { statements } = effect;
   return (
     <>
-      {"source" in asking.target && effect.statements > 0 ? (
+      {"source" in asking.target && statements > 0 ? (
         <span {...stylex.props(styles.line)}>
-          {t`${plural(effect.statements, { one: "# thing that was said in it goes with it.", other: "# things that were said in it go with it." })}`}
+          {t`${plural(statements, { one: "# thing that was said in it goes with it.", other: "# things that were said in it go with it." })}`}
         </span>
       ) : null}
       {effect.notes.length > 0 ? (

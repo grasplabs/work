@@ -430,6 +430,7 @@ const Now = ({
     (thread) => thread.state === "review" && !isGoing(thread)
   );
   const [first] = ready;
+  const count = ready.length;
   const more = threads !== null && threads.next !== null;
   return first === undefined ? null : (
     <p {...stylex.props(styles.none, styles.note)}>
@@ -441,7 +442,7 @@ const Now = ({
         {more ? (
           <Trans>Ready for you</Trans>
         ) : (
-          plural(ready.length, {
+          plural(count, {
             one: "# reply is ready for you to check",
             other: "# replies are ready for you to check",
           })

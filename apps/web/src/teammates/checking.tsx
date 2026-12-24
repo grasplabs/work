@@ -741,6 +741,7 @@ const Rests = ({
   text: string;
 }) => {
   const added = addedNumbers(text, [body ?? "", block, task]);
+  const count = added.length;
   const numbers = formatList(added);
   return (
     <>
@@ -749,10 +750,10 @@ const Rests = ({
           <Sources sources={sources} />
         </div>
       )}
-      {added.length === 0 ? null : (
+      {count === 0 ? null : (
         <div {...stylex.props(layout.edge, styles.rests)}>
           <Text as="p" color="muted" size="sm">
-            {plural(added.length, {
+            {plural(count, {
               one: `You added a number ${name} didn’t have: ${numbers}`,
               other: `You added numbers ${name} didn’t have: ${numbers}`,
             })}
