@@ -762,11 +762,11 @@ describe("a chat with a teammate", slow, () => {
     await eraseMember(ben);
     // Whoever changed that one is gone, and with them that it was changed.
     await soon(ann, { ...week, asWritten: 1, changed: 1, unknown: 1 });
-    // Another owns it now, and its first owner goes, with all it wrote on
-    // their access: how many there were still counts.
-    const cara = await member(idp);
+    // An admin gives it to another, and its first owner goes, with all it
+    // wrote on their access: how many there were still counts.
+    const [cara, admin] = [await member(idp), await signedInApi(idp, "admin")];
     const { generation: last } = await teammates.get({ teammateId });
-    await teammates.update({
+    await admin.api.teammates.update({
       teammateId,
       generation: last,
       ownerId: cara.userId,
