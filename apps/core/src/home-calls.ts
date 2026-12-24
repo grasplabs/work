@@ -18,6 +18,7 @@ import { nextScheduledRun } from "@grasp-os/shared/workflows";
 import { z } from "zod";
 
 import { chatAgentId, chatAuthority } from "./agent-scope.ts";
+import { signInConfig } from "./auth/config.ts";
 import { signedHomeCall } from "./bindings.ts";
 import { midnight } from "./company-day.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
@@ -160,6 +161,26 @@ export const ownAddressesOf = (
         : []
     )
   );
+
+/**
+ * Tells whether an address is at one of the company's domains, or one below
+ * them: those people sign in at and those of `own`, a person's own addresses.
+ */
+export const companyAddresses = (
+  env: Env,
+  own: Iterable<string | null>
+): ((address: string) => boolean) => {
+  const domains = [
+    ...(signInConfig(env)?.domains ?? []),
+    ...[...own].flatMap((each) => addressIn(each)?.split("@")[1] ?? []),
+  ];
+  return (address) => {
+    const domain = address.split("@")[1] ?? "";
+    return domains.some(
+      (each) => domain === each || domain.endsWith(`.${each}`)
+    );
+  };
+};
 
 /**
  * Every tool `owner`'s connection names, but the paid ones

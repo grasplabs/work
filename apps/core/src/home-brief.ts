@@ -33,7 +33,6 @@ import { defaultTreeAdapter, parse } from "parse5";
 import type { DefaultTreeAdapterTypes, TreeAdapter } from "parse5";
 import { z } from "zod";
 
-import { signInConfig } from "./auth/config.ts";
 import { activeMember, memberMayAct } from "./auth/membership-sql.ts";
 import { ownSyncedReaderAs } from "./brain/index.ts";
 import type {
@@ -52,7 +51,7 @@ import type {
   HomeBriefThreadDecision,
   HomeSourceRead,
 } from "./home-brief-cache.ts";
-import { homeReachOf, ownAddressesOf } from "./home-calls.ts";
+import { companyAddresses, homeReachOf, ownAddressesOf } from "./home-calls.ts";
 import type { BriefUsableConnection } from "./home-choices.ts";
 import {
   automaticReply,
@@ -63,6 +62,7 @@ import {
   needsAttention,
   needsNobody,
   ownWordsOf,
+  passesOn,
   redactMail,
   triageTextMax,
 } from "./home-mail-text.ts";
@@ -699,7 +699,7 @@ const rememberAttendees = (
 
 const attendeesOf = (
   { attendees }: EventFacts,
-  internal: readonly string[]
+  atCompany: (address: string) => boolean
 ): BriefAttendee[] => {
   const seen = new Set<string>();
   const list: BriefAttendee[] = [];
@@ -713,11 +713,12 @@ const attendeesOf = (
       continue;
     }
     seen.add(name.toLowerCase());
-    const domain = addressOf(person.address)?.split("@")[1];
+    const address = addressOf(person.address);
+    const domain = address?.split("@")[1];
     const external =
-      domain !== undefined &&
+      address !== null &&
       z.hostname().safeParse(domain).success &&
-      !internal.some((own) => domain === own || domain.endsWith(`.${own}`));
+      !atCompany(address);
     list.push({
       name,
       response: person.response,
@@ -1103,7 +1104,7 @@ const meetingsOf = async (
   reader: OwnSyncedReader,
   connection: BriefConnection,
   day: { from: Date; until: Date; now: Date },
-  internal: readonly string[],
+  atCompany: (address: string) => boolean,
   calendar: Set<string>,
   budget: Budget
 ): Promise<{
@@ -1178,7 +1179,7 @@ const meetingsOf = async (
           about.organizer,
           homeBriefLimits.maxOrganizerLength
         ),
-        attendees: attendeesOf(about, internal),
+        attendees: attendeesOf(about, atCompany),
         myResponse: about.myResponse,
         pending: about.pending,
         location: locationOf(about.location),
@@ -2029,6 +2030,8 @@ export interface WrittenMail {
   thread: string;
   /** Its own words, without sign-in codes. */
   text: string;
+  /** Whether those may hold a message of someone else (`passesOn`). */
+  passedOn: boolean;
 }
 
 /** The mail `named` as `reader` has it now; null once it is gone or is another version. */
@@ -2053,6 +2056,7 @@ export const writtenMailOf = async (
     at: Date.parse(about.at),
     thread: about.thread,
     text: redactMail(ownWordsOf(body), about.title),
+    passedOn: passesOn(body),
   };
 };
 
@@ -3276,14 +3280,11 @@ export const makeHomeBrief = async (
     muteRules: preferences.muteRules,
     suite,
   };
-  const internal = [
-    ...(signInConfig(env)?.domains ?? []),
-    ...[
-      person.email,
-      ...context.own,
-      ...chosen.map(({ account }) => account),
-    ].flatMap((email) => addressOf(email)?.split("@")[1] ?? []),
-  ];
+  const atCompany = companyAddresses(env, [
+    person.email,
+    ...context.own,
+    ...chosen.map(({ account }) => account),
+  ]);
   const contextHash = await triageContextHashOf(context);
   const fingerprintOf = async (thread: Thread) =>
     await threadFingerprintOf(thread, contextHash, context);
@@ -3329,7 +3330,7 @@ export const makeHomeBrief = async (
           reader,
           connection,
           { from: days.today, until: days.after, now },
-          internal,
+          atCompany,
           contacts.calendar,
           budget
         )

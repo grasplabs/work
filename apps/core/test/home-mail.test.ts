@@ -141,14 +141,14 @@ const standings = ({ cards }: PreparedCards): Record<string, string> =>
     Object.entries(cards).map(([id, { status }]) => [id, status])
   );
 
-/** The address of a new colleague, guest or one of Grasp's staff; `who` itself where it is one. */
+/** The address of a new colleague, former one, guest or one of Grasp's staff; `who` itself where it is one. */
 const addressOf = async (who: string): Promise<string> => {
   if (who === "staff") {
     const claims = staffPerson();
     await signedIn(idp, "grasp-staff", claims);
     return String(claims.email);
   }
-  if (who !== "colleague" && who !== "guest") {
+  if (who !== "colleague" && who !== "former colleague" && who !== "guest") {
     return who;
   }
   const { userId, person } = await signedInApi(idp, "user");
@@ -157,8 +157,19 @@ const addressOf = async (who: string): Promise<string> => {
       .bind(userId)
       .run();
   }
+  if (who === "former colleague") {
+    await env.DB.prepare(
+      "UPDATE users SET banned = 1, ban_reason = 'removed', banned_at = ? WHERE id = ?"
+    )
+      .bind(Date.now(), userId)
+      .run();
+  }
   return String(person.email);
 };
+
+/** Outlook's head of a mail that is passed on. */
+const forwarded =
+  "From: Kees <kees@acme.test>\nSent: Monday 9 March\nTo: Lena\nSubject: Floor\n\n";
 
 /** What `itemId` is prepared with, once its person opened it. */
 const opened = async (person: Person, id = ""): Promise<HomePrepared> => {
@@ -1674,9 +1685,27 @@ describe("a mail card on Home", slow, () => {
     { from: contract.from, beside: "colleague", told: false },
     // What the supplier wrote, beside a colleague's question.
     { from: "colleague", beside: quote.from, told: true },
+    // Nobody with an account, yet of the company.
+    { from: "colleague", beside: "directie@acme.test", told: false },
+    { from: "colleague", beside: "hr@nl.acme.test", told: false },
+    { from: "colleague", beside: "former colleague", told: false },
+    // Someone outside who only sends an internal mail back.
+    { from: "colleague", beside: quote.from, above: forwarded, told: false },
+    {
+      from: "colleague",
+      beside: quote.from,
+      above: `${forwarded}> Can we?\n`,
+      told: false,
+    },
+    {
+      from: "colleague",
+      beside: quote.from,
+      above: `See below.\n\n${forwarded}`,
+      told: false,
+    },
   ])(
     "answers $from with what $beside wrote on a mail of its own: $told",
-    async ({ from, beside, told }) => {
+    async ({ from, beside, above = "", told }) => {
       const model = await homeModel({
         triage: () => ({ cards: [triaged("t1", { relatedThreads: ["t2"] })] }),
         draft: () => drafted("By Thursday."),
@@ -1687,7 +1716,11 @@ describe("a mail card on Home", slow, () => {
       ]);
       const { person, cards } = await someoneWith([
         { ...contract, from: asks },
-        { ...quote, from: wrote, body: "We could go down to 18%." },
+        {
+          ...quote,
+          from: wrote,
+          body: `${above}We could go down to 18%.`,
+        },
       ]);
       await opened(person, cards[0]?.id);
 

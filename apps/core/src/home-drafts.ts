@@ -43,6 +43,7 @@ import {
 import type { WrittenMail } from "./home-brief.ts";
 import {
   busyTimesOf,
+  companyAddresses,
   freeSlotsOf,
   homeCall,
   homeReachOf,
@@ -108,10 +109,18 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 //   earlier message, and another mail the card answers, goes in only when
 //   everyone who gets the reply was on it, by their own address
 //   (`sawAll`), and none does while who gets it can't be told. One
-//   exception: what someone outside wrote may go to colleagues alone.
+//   exception: another mail the card answers may go to colleagues alone,
+//   people active here now, when someone outside wrote it themself. That
+//   is nobody active here and no address at one of the company's domains
+//   (`companyAddresses`), which may be a colleague without an account or a
+//   shared mailbox. One that passes a message on, or can't be told from
+//   one that does (`passesOn`), is held to the rule: that may be internal.
 // - What another app said of someone goes outside: a draft with a figure,
 //   address or phrase that only a lookup holds is thrown away
 //   (`carries`). That proves no draft clean: the person reads it first.
+//   A reply to colleagues alone may say what was looked up, unchecked:
+//   it comes from the person's own app, for their own work with them, and
+//   they read it before it goes.
 // - Whoever writes decides what is looked up in the company's knowledge. It
 //   is read as everyone in the company may, without the memories its
 //   sources dispute; a passage of a document is never known to be
@@ -628,16 +637,19 @@ const materialOf = async (
   // Nobody can say who has the mail: it counts as going outside.
   const known = latest !== null && !latest.unreadable && people.length > 0;
   const external = !known || outsiders.length > 0;
-  const isOutside = (address: string | null): boolean =>
-    address !== null && !reach.own.has(address) && !colleagues.has(address);
+  const atCompany = companyAddresses(env, [person.email, ...reach.own]);
+  const isOutsiders = ({ address, passedOn }: WrittenMail): boolean =>
+    address !== null &&
+    !passedOn &&
+    !colleagues.has(address) &&
+    !atCompany(address);
   return {
     card,
     latest,
     text: message.text,
     related: related.filter(
       (mail) =>
-        known &&
-        (sawAll(mail, people, []) || (!external && isOutside(mail.address)))
+        known && (sawAll(mail, people, []) || (!external && isOutsiders(mail)))
     ),
     earlier: before
       .filter(

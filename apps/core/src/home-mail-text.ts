@@ -105,6 +105,18 @@ export const ownWordsOf = (text: string): string => {
   );
 };
 
+/**
+ * Whether what `ownWordsOf` keeps of `text` may hold a message it passes on:
+ * one is still in it, or nothing stood above the first. An answer below what
+ * it quotes counts too, as nothing tells the two apart.
+ */
+export const passesOn = (text: string): boolean => {
+  const lines = text.slice(0, mailBodyMax).split(/\r\n?|\n/u);
+  const quote = lines.findIndex((_, at) => opensQuote(lines, at));
+  const above = unquoted(quote === -1 ? lines : lines.slice(0, quote));
+  return above === "" || hasMailHistory(above);
+};
+
 /** The words of `text` a name is made of, in lower case. */
 const nameWords = (text: string): string[] =>
   text.toLowerCase().match(/\p{L}+/gu) ?? [];
