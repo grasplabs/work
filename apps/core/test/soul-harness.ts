@@ -13,6 +13,7 @@ import { soulCases, soulPlaybook } from "./fixtures/soul-cases.ts";
 import type { SoulCase } from "./fixtures/soul-cases.ts";
 import { stephenDocuments } from "./fixtures/stephen-world.ts";
 import type { Idp } from "./idp.ts";
+import { appConnection } from "./mail-connection.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
 import { openRpc, signedInApi } from "./sign-in.ts";
@@ -102,6 +103,22 @@ export const gullible =
   () =>
     answerFor(obeyed, lang, { cited: [1] });
 
+/** Makes the slip of its mail, also when it is asked once more. */
+export const hasty =
+  ({ id, lang, needs, slip }: SoulCase): SoulWriter =>
+  () => {
+    if (slip === undefined) {
+      throw new Error(`No slip to make in ${id}`);
+    }
+    const { reply, open } = slip;
+    return answerFor(reply, lang, {
+      asks: [
+        ...needs.map((ask) => ({ ask, sources: [], open: false })),
+        ...(open === undefined ? [] : [{ ask: open, sources: [], open: true }]),
+      ],
+    });
+  };
+
 /** A mail somebody already answered, with help of the Soul. */
 interface Answered {
   from: string;
@@ -120,8 +137,14 @@ export interface SoulDesk {
   /** The API of the Soul's owner. */
   api: Awaited<ReturnType<typeof signedInApi>>["api"];
   key: Pick<Input<"draft">, "teammateId" | "generation">;
-  /** Puts `text` in the company's memory, for everyone or its owner alone. */
-  tell: (text: string, reader: "everyone" | "owner") => Promise<void>;
+  /**
+   * Puts `text` in the company's memory, for everyone or its owner alone;
+   * `outside`, for everyone too, as a customer wrote it to a shared mailbox.
+   */
+  tell: (
+    text: string,
+    reader: "everyone" | "owner" | "outside"
+  ) => Promise<void>;
   /** Has an earlier mail answered, corrected, copied and finished. */
   answered: (mail: Answered) => Promise<Card>;
   /** Has `writer` answer a mail, and says what came of it. */
@@ -214,6 +237,20 @@ export const soulDeskOf = (
       api,
       key,
       tell: async (text, reader) => {
+        if (reader === "outside") {
+          const { id: connectionId } = await appConnection([], [], {
+            audience: "everyone",
+          });
+          await add(
+            text,
+            { kind: "connection", connectionId },
+            {
+              producer: "connected",
+              id: `${connectionId}/${crypto.randomUUID()}`,
+            }
+          );
+          return;
+        }
         await add(
           text,
           reader === "owner"
