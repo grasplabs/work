@@ -1,6 +1,6 @@
 import { connectionIdSchema, teammateActorSchema } from "@grasp-os/shared/ids";
 import { teammateIdSchema } from "@grasp-os/shared/teammates";
-import type { Card } from "@grasp-os/shared/teammates";
+import type { Card, Public } from "@grasp-os/shared/teammates";
 import {
   listDurableObjectIds,
   runInDurableObject,
@@ -117,6 +117,12 @@ const lastTry = ({ body, failure, failureCode }: Card) => [
   failure,
   failureCode,
 ];
+type Look = Pick<Public, "shape" | "hue" | "variant">;
+const lookOf = ({ shape, hue, variant }: Look): Look => ({
+  shape,
+  hue,
+  variant,
+});
 /** What a draft's reader has of it: its text, why it waits and if it can be copied. */
 const shown = ({ body: text, reasons, actions }: Card) => ({
   text,
@@ -209,6 +215,49 @@ describe("Teammates", () => {
     await admin.api.orgSettings.updateMemberTeammates({ on: true });
     await api.erase(key);
     await expect(outcome(api.create(input))).resolves.toBe("teammate.conflict");
+  });
+
+  it("keeps the look someone chose, made or drawn by hand, until the Soul is erased", async () => {
+    const { api } = await signedInApi(idp, "user");
+    const { create, erase, get, update } = api.teammates;
+    const { name, role, outsideMail } = setup;
+    const looks = [
+      { shape: "mountain", hue: "slate", variant: 0 },
+      { shape: "egg", hue: "slate", variant: 4_294_967_295 },
+      { shape: "square", hue: "slate", variant: null },
+    ] as const;
+    const made = await create({
+      ...setup,
+      ...looks[0],
+      key: crypto.randomUUID(),
+    });
+    const { teammateId } = made;
+    let { generation } = made;
+    const seen: Look[] = [lookOf(made)];
+    for (const look of looks.slice(1)) {
+      const profile = { name, role, outsideMail, ...look };
+      // oxlint-disable-next-line no-await-in-loop -- each change is of the generation before it
+      ({ generation } = await update({ teammateId, generation, profile }));
+      // oxlint-disable-next-line no-await-in-loop -- read before the next change
+      seen.push(lookOf(await get({ teammateId })));
+    }
+    const refused = await Promise.all(
+      [-1, 1.5, 4_294_967_296].map(
+        async (variant) =>
+          await outcome(create({ ...setup, variant, key: crypto.randomUUID() }))
+      )
+    );
+    await erase({ teammateId, generation });
+    const left = await env.DB.prepare(
+      "SELECT shape,hue,variant FROM teammates WHERE id=?"
+    )
+      .bind(teammateId)
+      .first();
+    expect({ seen, refused, left }).toStrictEqual({
+      seen: looks,
+      refused: refused.map(() => "teammate.invalid"),
+      left: { shape: null, hue: null, variant: null },
+    });
   });
 
   it("keeps the same work through pause and transfer and fences stale reviews", async () => {
@@ -2924,6 +2973,7 @@ describe("Desk review", () => {
           {
             teammateId,
             shape: setup.shape,
+            variant: setup.variant,
             hue: setup.hue,
             starter: setup.starter,
             name: setup.name,
@@ -3073,12 +3123,14 @@ describe("Desk handovers", () => {
         ready: reviews.every((row) => row.state === "review"),
         role: reviews[0]?.reviewerRole,
         owner: reviews[0]?.ownerName,
+        variant: reviews[0]?.variant,
       }).toStrictEqual({
         total: { toCheck: 25, whole: false },
         count: 25,
         ready: true,
         role: "backup",
         owner: owner.person.name,
+        variant: setup.variant,
       });
       const [first, second] = reviews;
       if (!first || !second) {
@@ -3176,6 +3228,7 @@ describe("Desk handovers", () => {
           name: setup.name,
           hue: setup.hue,
           shape: setup.shape,
+          variant: setup.variant,
           starter: setup.starter,
           ownerId: null,
           waiting: null,
@@ -3404,6 +3457,7 @@ describe("Desk recovery", () => {
       role: setup.role,
       outsideMail: setup.outsideMail,
       shape: setup.shape,
+      variant: setup.variant,
       hue: "coral",
     } as const;
     try {
@@ -3701,8 +3755,15 @@ describe("Desk recovery", () => {
         new Date()
       ).statements,
     ]);
-    const { name, role, hue, shape } = setup;
-    const profile = { name, role, hue, shape, outsideMail: "off" } as const;
+    const { name, role, hue, shape, variant } = setup;
+    const profile = {
+      name,
+      role,
+      hue,
+      shape,
+      variant,
+      outsideMail: "off",
+    } as const;
     const { update } = owner.api.teammates;
     await update({ ...key, state: "paused" });
     await update({ teammateId, generation: 3, profile });

@@ -620,6 +620,7 @@ describe("a step's app in a workflow's drawing", () => {
           name: soul.name,
           hue: soul.hue,
           shape: soul.shape,
+          variant: soul.variant,
         },
         "teammate",
       ],

@@ -1,4 +1,5 @@
 import type {
+  ChatDocumentWritten,
   ChatMessage,
   ChatPartial,
   ChatProvenance,
@@ -6,7 +7,9 @@ import type {
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
+import { withoutTitleLine } from "../export/export-file.tsx";
 import { bubbleText } from "./chat-files.tsx";
+import { documentsIn } from "./document-card.tsx";
 import { answerFailureMessage } from "./failure.ts";
 import type { SourceName } from "./sources.tsx";
 import { webPagesOf, withAddresses } from "./web-citations.ts";
@@ -58,11 +61,23 @@ const endNote = (
   }
 };
 
+/** One document an answer wrote, titled under the chat's own heading. */
+const documentOf = (
+  { title, markdown }: ChatDocumentWritten,
+  ids: FoundPages["ids"]
+): string => {
+  const body = withAddresses(withoutTitleLine(markdown.trim(), title), ids, {
+    inlineReferences: true,
+  }).trim();
+  return [`## ${plainText(title)}`, body].filter(Boolean).join("\n\n");
+};
+
 /** One question or answer: who, on a line of its own, then what. */
 const turnOf = (
   message: ChatMessage,
   i18n: I18n,
-  ids: FoundPages["ids"]
+  ids: FoundPages["ids"],
+  documents: readonly ChatDocumentWritten[]
 ): string | undefined => {
   // A question a stop withdrew was never asked: no turn of the chat's.
   if (message.role === "result" || message.role === "unanswered") {
@@ -79,7 +94,8 @@ const turnOf = (
   const body = withAddresses(message.text.trim(), ids, {
     inlineReferences: true,
   }).trim();
-  const parts = [body, endNote(message, i18n)].filter(
+  const docs = documents.map((document) => documentOf(document, ids));
+  const parts = [body, endNote(message, i18n), ...docs].filter(
     (part): part is string => part !== undefined && part !== ""
   );
   if (parts.length === 0) {
@@ -94,12 +110,16 @@ const turnOf = (
   return [label, ...parts].join("\n\n");
 };
 
-/** Short citation IDs resolved per answer turn, matching the thread's scoping. */
-const idsByMessage = (
+/** Short citation IDs and documents resolved per answer turn, matching the thread's scoping. */
+const extrasByMessage = (
   messages: readonly ChatMessage[]
-): ReadonlyMap<number, FoundPages["ids"]> => {
+): {
+  ids: ReadonlyMap<number, FoundPages["ids"]>;
+  documents: ReadonlyMap<number, readonly ChatDocumentWritten[]>;
+} => {
   const empty: FoundPages["ids"] = new Map();
-  const resolved = new Map<number, FoundPages["ids"]>();
+  const resolvedIds = new Map<number, FoundPages["ids"]>();
+  const resolvedDocs = new Map<number, readonly ChatDocumentWritten[]>();
   let replies: Extract<ChatMessage, { role: "assistant" }>[] = [];
   let results: Extract<ChatMessage, { role: "result" }>[] = [];
   const flush = () => {
@@ -109,7 +129,17 @@ const idsByMessage = (
     const { ids } =
       results.length === 0 ? { ids: empty } : webPagesOf(replies, results);
     for (const reply of replies) {
-      resolved.set(reply.id, ids);
+      resolvedIds.set(reply.id, ids);
+    }
+    const docs = documentsIn(replies, results);
+    if (docs.length > 0) {
+      const host =
+        replies.findLast(
+          (reply) => reply.text.trim() !== "" || reply.end !== "done"
+        ) ?? replies.at(-1);
+      if (host !== undefined) {
+        resolvedDocs.set(host.id, docs);
+      }
     }
     replies = [];
     results = [];
@@ -124,7 +154,7 @@ const idsByMessage = (
     }
   }
   flush();
-  return resolved;
+  return { ids: resolvedIds, documents: resolvedDocs };
 };
 
 /**
@@ -162,10 +192,15 @@ export const chatMarkdown = ({
           },
         ];
   const all = [...messages, ...writing];
-  const ids = idsByMessage(all);
+  const { ids, documents } = extrasByMessage(all);
   const emptyIds: FoundPages["ids"] = new Map();
   const turns = all.flatMap((message) => {
-    const turn = turnOf(message, i18n, ids.get(message.id) ?? emptyIds);
+    const turn = turnOf(
+      message,
+      i18n,
+      ids.get(message.id) ?? emptyIds,
+      documents.get(message.id) ?? []
+    );
     return turn === undefined ? [] : [turn];
   });
   const sources = provenance.sources.map(

@@ -15,6 +15,8 @@ export const setup = {
   starter: "answers",
   hue: "leaf",
   shape: "oval",
+  // A made one, so that an answer that leaves its number out shows.
+  variant: 4_294_967_295,
   outsideMail: "review",
   playbook: "Ask for missing details.",
 } as const;
