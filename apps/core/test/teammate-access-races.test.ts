@@ -601,13 +601,17 @@ describe("A teammate whose rights end midway", () => {
           const all = await drafts();
           const draft = { ...key, draftId: all.at(-1)?.id ?? "" };
           await reviewed(as(owner), draft);
+          // Its copy in D1 follows by itself: no trip of what is asked here.
+          await expect.poll(own.isQuiet, { timeout: quietMs }).toBeTruthy();
           await losses.moved.take();
           if (how === "dismisses it") {
             await api.draft(draft);
           }
           const now = { ...draft, revision: await revision() };
           asked = true;
-          return await ask(api, now);
+          return await ask(api, now).finally(() => {
+            asked = false;
+          });
         },
         async () => await Promise.resolve(asked)
       );
