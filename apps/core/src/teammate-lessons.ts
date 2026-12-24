@@ -28,8 +28,11 @@ import type { Reference } from "./teammate-writing.ts";
 // - What waits to be checked is voided by a line learned meanwhile
 //   (teammate.ts `#stands`).
 
-/** What a correction taught, kept with the draft it was made to. */
-export type Taught = Lesson & { state: "open" | "kept" | "refused" };
+/** What a correction taught, kept with the draft it was made to, and the drafts it rests on (`from`). */
+export type Taught = Lesson & {
+  state: "open" | "kept" | "refused";
+  from: string[];
+};
 
 /** What people did to one reply before it went out: nothing of the mail it answers, though a greeting they changed can hold a name. */
 export interface Correction {

@@ -511,7 +511,7 @@ export class Teammate extends CoreObject {
     return version !== undefined && version >= typed;
   }
   /** What the teammate asks its owner now, one line at a time. */
-  #asks(): (Lesson & { draftId: string }) | undefined {
+  #asks(): (Lesson & Pick<Taught, "from"> & { draftId: string }) | undefined {
     const [asked] = this.#sql
       .exec<{ draftId: string; lesson: string }>(
         "select id draftId,lesson from drafts where lesson is not null and json_extract(lesson,'$.state')='open'"
@@ -520,8 +520,8 @@ export class Teammate extends CoreObject {
     if (asked === undefined) {
       return undefined;
     }
-    const { rule, replaces } = stored<Taught>(asked.lesson, "object");
-    return { draftId: asked.draftId, rule, replaces };
+    const { rule, replaces, from } = stored<Taught>(asked.lesson, "object");
+    return { draftId: asked.draftId, rule, replaces, from };
   }
   /** Whether one of `people` is erased, also before `cleanup`. */
   async #gone(people: string[]): Promise<boolean> {
@@ -586,6 +586,38 @@ export class Teammate extends CoreObject {
     );
     return replies.flat();
   }
+  /**
+   * Refuses a line that rests on `replies` to its owner, once somebody whose
+   * words are in one of them is erased, also while `cleanup` still has to
+   * take them: of each reply, not only of the one it is kept with.
+   */
+  async #restsOn(
+    key: Pick<Key, "teammateId">,
+    replies: Draft[],
+    owner: string,
+    active = false
+  ) {
+    const people = replies
+      .flatMap((each) => {
+        const proof = proofOf(each);
+        return [
+          each.copied_by,
+          each.decided_by,
+          proof?.reader ?? null,
+          ...(proof?.asked ?? []).map((wish) => wish.by),
+        ];
+      })
+      .filter((person) => person !== null);
+    const [gone] = await Promise.all([
+      this.#gone(people),
+      ...replies.map(async (each) => {
+        await this.#allowed(key, each, owner, active);
+      }),
+    ]);
+    if (gone) {
+      refuse("not_found");
+    }
+  }
   /** Looks what the reply `id`, which just went out, teaches (`#look`). A look that a restart cuts off isn't made up for. */
   #learn(id: string, by: string | null) {
     if (by === null) {
@@ -622,29 +654,8 @@ export class Teammate extends CoreObject {
       ...others.flatMap((other) => this.#corrected(other) ?? []),
     ] as const;
     const replies = [draft, ...others];
-    const people = replies
-      .flatMap((each) => {
-        const proof = proofOf(each);
-        return [
-          each.copied_by,
-          each.decided_by,
-          proof?.reader ?? null,
-          ...(proof?.asked ?? []).map((wish) => wish.by),
-        ];
-      })
-      .filter((person) => person !== null);
-    // Of each reply it rests on, not only of the latest: whose words are in
-    // it may be erased while `cleanup` still has to take them.
     const check = async () => {
-      const [gone] = await Promise.all([
-        this.#gone(people),
-        ...replies.map(async (each) => {
-          await this.#allowed(key, each, owner, true);
-        }),
-      ]);
-      if (gone) {
-        refuse("not_found");
-      }
+      await this.#restsOn(key, replies, owner, true);
       return await live(this.env, owner, key, "owner", true);
     };
     const row = await check();
@@ -685,7 +696,11 @@ export class Teammate extends CoreObject {
       }
       this.#sql.exec(
         "update drafts set lesson=? where id=? and lesson is null",
-        JSON.stringify({ ...lesson, state: "open" } satisfies Taught),
+        JSON.stringify({
+          ...lesson,
+          state: "open",
+          from: replies.map((each) => each.id),
+        } satisfies Taught),
         id
       );
     });
@@ -701,10 +716,24 @@ export class Teammate extends CoreObject {
     const { learned, unlearned } = await import("./teammate-lessons.ts");
     await this.#serial(async () => {
       await this.#allowed(key, this.#draft(draftId), by.userId);
+      const taught = this.#draft(draftId).lesson;
+      if (keep && taught !== null) {
+        const { from } = stored<Taught>(taught, "object");
+        await this.#restsOn(
+          key,
+          from.map((id) => this.#draft(id)),
+          by.userId
+        );
+      }
       await live(this.env, by.userId, key, "owner");
       const { lesson } = this.#draft(draftId);
-      const { state, ...line } =
-        lesson === null ? refuse("conflict") : stored<Taught>(lesson, "object");
+      const {
+        state,
+        from: _,
+        ...line
+      } = lesson === null
+        ? refuse("conflict")
+        : stored<Taught>(lesson, "object");
       const answer = keep ? "kept" : "refused";
       if (
         line.rule !== rule ||
@@ -1406,7 +1435,11 @@ export class Teammate extends CoreObject {
       return {};
     }
     try {
-      await this.#allowed(key, this.#draft(asked.draftId), user);
+      await this.#restsOn(
+        key,
+        asked.from.map((id) => this.#draft(id)),
+        user
+      );
       // It can hold a line of the playbook, which is its owner's alone.
       await live(this.env, user, key, "owner");
     } catch (error) {
@@ -1415,8 +1448,8 @@ export class Teammate extends CoreObject {
       }
       return {};
     }
-    const lesson = this.#asks();
-    return lesson?.draftId === asked.draftId ? { lesson } : {};
+    const { from: _, ...lesson } = asked;
+    return this.#asks()?.draftId === asked.draftId ? { lesson } : {};
   }
   /**
    * `threads` for a chat of `user`'s, each with whom it is about, what became

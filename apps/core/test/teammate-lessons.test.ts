@@ -578,6 +578,52 @@ describe("a line a correction teaches", () => {
 
     expect(looks()).toHaveLength(0);
   });
+
+  it.each(["colleague", "customer"] as const)(
+    "asks nothing any more, and takes no yes, once the %s behind another reply it rests on is erased, also before the cleanup",
+    async (who) => {
+      const owner = await signedInApi(idp, "user");
+      const backup = await signedInApi(idp, "user");
+      const admin = await signedInApi(idp, "admin");
+      const api = owner.api.teammates;
+      const line = { rule: "Leave out closing phrases.", replaces: null };
+      await teaching(line);
+      const key = await soulOf(owner, backup.userId);
+      const shorter = "We are checking your order.";
+      const theirs = await asks(api, key, { to: "gone@example.com" });
+      await copy(
+        who === "colleague" ? backup.api.teammates : api,
+        theirs,
+        shorter
+      );
+      const own = await asks(api, key);
+      await copy(api, own, shorter);
+      const before = await asked(api, key);
+      if (who === "colleague") {
+        await admin.api.members.remove(backup.userId);
+        await admin.api.members.erase(
+          backup.userId,
+          String(backup.person.name)
+        );
+      } else {
+        await api.eraseContact({ ...key, address: "gone@example.com" });
+      }
+      const { generation } = await api.get({ teammateId: key.teammateId });
+      const now = { ...key, generation };
+      const { lesson: after } = await api.threads(now);
+      const yes = await outcome(
+        api.learn({ ...now, draftId: own.draftId, ...line, keep: true })
+      );
+      await cleanupTeammates(env, new Date());
+      const { items } = await api.playbook(now);
+      expect({ before, after, yes, book: items[0]?.body }).toStrictEqual({
+        before: { ...line, draftId: own.draftId },
+        after: undefined,
+        yes: "teammate.not_found",
+        book,
+      });
+    }
+  );
 });
 
 describe("what a line may hold", () => {
