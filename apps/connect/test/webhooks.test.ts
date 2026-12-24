@@ -11,6 +11,7 @@ import {
 } from "vite-plus/test";
 
 import { webhookPost } from "../src/webhooks.ts";
+import { afterRedirect } from "./redirects.ts";
 
 // Sending an App's events to a company's webhook (src/webhooks.ts), from
 // its threat model: core passing on anything but a delivery, a URL inside
@@ -47,18 +48,17 @@ describe(webhookPost, () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const request = new Request(input, init);
       const url = new URL(request.url);
+      const body = await request.text();
       sent.push({
         method: request.method,
         host: url.hostname,
         path: `${url.pathname}${url.search}`,
         headers: Object.fromEntries(request.headers),
-        body: await request.text(),
+        body,
       });
       if (url.pathname === "/moved") {
-        return new Response(null, {
-          status: 302,
-          headers: { location: "https://elsewhere.example/" },
-        });
+        const moved = Response.redirect("https://elsewhere.example/", 302);
+        return await afterRedirect(request, moved, body);
       }
       return new Response("ignored", { status: 202 });
     });
