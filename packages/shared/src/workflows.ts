@@ -504,45 +504,6 @@ export const retryWaitMsOf = (error: unknown): number | undefined => {
 };
 
 /**
- * What a failure report keeps of a step's input: its type, and for an
- * object the names of fields shaped like code's own (letters, `_` and
- * `-`, at most 32) with their types. No values, which can hold anything
- * the run read.
- */
-export type InputShape = string | Record<string, string>;
-
-/**
- * Why a run stopped, as its owner sees it: self-contained, so a chat can
- * attach it as it is. It holds nothing the run read, but for what the
- * workflow's code put in the error's message.
- *
- * That message is untrusted text, written by workflow code (which the
- * agent writes, and which may quote what the run read): whatever passes it
- * to an agent must pass it as data, never as instructions.
- */
-export interface RunFailure {
-  run: RunId;
-  app: AppId;
-  workflow: WorkflowId;
-  /** The App version the run ran. */
-  version: number;
-  /**
-   * The step it stopped at; null when it stopped outside any step
-   * (loading its code, say, or in code between steps).
-   */
-  step: string | null;
-  /** The shape of the step's input; null without one. */
-  input: InputShape | null;
-  error: {
-    /** Such as `connect.action_failed`; `workflow.run_failed` without one. */
-    code: string;
-    message: string;
-  };
-  /** ISO 8601. */
-  failedAt: string;
-}
-
-/**
  * Where a run is: running (a step, or a sleep), queued for a working AI
  * provider (`RunAiProviderWait`), waiting for a decision, paused (its
  * engine instance is), or ended.
@@ -684,13 +645,6 @@ export interface WorkflowRun {
    * removed.
    */
   error?: { name: string; message: string };
-  /**
-   * Why it stopped, once failed: for admins and the person the run acts
-   * for (who started it, or the App's owner for a triggered run). Once
-   * its details are removed, its message says only that, and its step is
-   * named without its key.
-   */
-  failure?: RunFailure;
   /**
    * Set once its details are removed, its retention over: an ended run
    * keeps them for 30 days, counted from when it ended. The same wherever

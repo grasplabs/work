@@ -1130,10 +1130,6 @@ export const sealedActivation = async (
       return kind;
     },
     {
-      stepFailed: () => {
-        // A resource run keeps no failure report of its own: its end is
-        // the engine's, which the trace reads (resource-run-trace.ts).
-      },
       attemptCall: trackAttemptCalls(calls),
       leaseOf: memory.leaseOf,
       ...(memory.now === undefined ? {} : { now: memory.now }),
