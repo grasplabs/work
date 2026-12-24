@@ -27,7 +27,7 @@ import { useLeaving } from "./step-voice.tsx";
 
 // Documents that explain how they work, on Damsko's File upload, the kinds
 // of file Grasp reads lying over its drop zone as pages (document-pages.tsx):
-// each is sent to core the moment it is added and read there for real.
+// they are sent to core one at a time as they are added, and read there for real.
 // Over the zone, from its start edge, one shelf of what was shared, on this
 // visit or an earlier one (document-shelf.tsx): a small chip each, its own
 // pixel page filling in as it is sent, then ticked, with Remove; a refusal
@@ -93,7 +93,7 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
   const kinds = kindsOf(useContextWords(data));
   const locale: InterviewLocale = isLocale(i18n.locale) ? i18n.locale : "en";
   const kept = data.documents;
-  // The files on their way: each sent the moment it is added, and once read, one of the documents shared.
+  // The files on their way: sent in turn, and once read, one of the documents shared.
   const [coming, setComing] = useState<Sending[]>([]);
   // The way on waits for them: a refusal shows on this step alone.
   const sending = coming.some(({ problem }) => problem === null);
