@@ -15,9 +15,10 @@ import { chatAgentId } from "../src/agent-scope.ts";
 import { teammateObject } from "../src/durable-objects.ts";
 import { encodeBrainPin, readableSources } from "../src/history-access.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { instructions } from "../src/teammate-lessons.ts";
 import { lookUp } from "../src/teammate-lookup.ts";
 import { newTeam } from "./admin-teams.ts";
-import { setObjectEnv } from "./agent-chat.ts";
+import { says, setObjectEnv } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { ownGmail, reachingOthers } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
@@ -896,6 +897,54 @@ describe("a skill that looks things up", () => {
         tried.outcome === "written" && tried.sources.map(({ kind }) => kind),
       whileTried: after.length - before.length,
     }).toStrictEqual({ tried: ["skill"], whileTried: 0 });
+  });
+
+  it("is the customer's as their mail is, where a correction of the reply teaches a line", async () => {
+    const { builder, admin, backup } = await people();
+    const shopped = await shop(builder, admin);
+    await shopped.app.answers({ FIND_ORDERS: finds() });
+    await approved(builder, admin, shopped, "jeremejevites");
+    await shopped.app.answers({
+      FIND_ORDERS: finds(order("Held back until the invoice is paid")),
+    });
+    const { ask } = await soulOf(builder, backup, "jeremejevites");
+    const looks: string[] = [];
+    await answeringProvider((requests) => {
+      const asked = JSON.stringify(requests.at(-1)?.body);
+      if (!asked.includes(instructions.slice(0, 60))) {
+        return answerFor("It is on its way.", "en", { cited: [1] });
+      }
+      looks.push(asked);
+      return says(JSON.stringify({ rule: null, replaces: null, from: [] }));
+    });
+    const first = await ask();
+    const api = builder.api.teammates;
+    const { teammateId, generation, draftId, revision } = first;
+    const draft = { teammateId, generation, draftId };
+    await api.redraft({
+      ...draft,
+      revision,
+      instruction:
+        "Say hi. Order 10234 is held back until the invoice is paid. Be brief.",
+    });
+    const card = await reviewed(api, draft);
+    const { seenCopy, text: copied } = await api.copyDraft({
+      ...pressed(card),
+      body: card.body ?? "",
+    });
+    await api.confirmCopy({
+      ...draft,
+      revision: card.revision,
+      seenCopy,
+      text: copied,
+    });
+    await vi.waitFor(() => {
+      expect(looks).toHaveLength(1);
+    });
+
+    expect(looks[0]).toContain(
+      String.raw`\"typed\":[\"Say hi.\",\"Be brief.\"]`
+    );
   });
 
   it("refuses an oversized lookup answer and rethrows an aborted signal", async () => {
