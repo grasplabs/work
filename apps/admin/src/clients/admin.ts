@@ -44,20 +44,15 @@ import type {
   AdminSnapshot,
   AdminSnapshotRequest,
 } from "@grasp-os/shared/admin-snapshot";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
-import type { CoreAddress } from "@grasp-os/shared/deployer/core-address";
 import { failureCode } from "@grasp-os/shared/deployer/failure-code";
 import {
   defaultLiveReadLimits,
   eachLimited,
 } from "@grasp-os/shared/deployer/live-reads";
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
-import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { staffAccessOffCode } from "@grasp-os/shared/org-settings";
-import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
-import { z } from "zod";
 
 import {
   billingOf,
@@ -69,11 +64,10 @@ import type { Billing, ListBilling } from "../billing/billing.ts";
 import { attioKey, attioLinks, crmOf } from "../crm/crm.ts";
 import type { Crm } from "../crm/crm.ts";
 import { adminDatabase } from "../db/act.ts";
-import type { AdminCaller } from "./admin-call.ts";
+import { errorCodeOf, signedCoreFetch } from "./admin-call.ts";
+import type { AdminCaller, ClientCore } from "./admin-call.ts";
 import { answeredByCore } from "./core-address.ts";
 import { healthTimeoutMs } from "./org-live.ts";
-
-const encoder = new TextEncoder();
 
 /**
  * Why a client's snapshot wasn't read, as a code: what's kept of a failed
@@ -136,9 +130,7 @@ export type ClientAdmin =
 
 /** What asking a client's core for its snapshot takes. */
 export interface AdminSnapshotRequestOptions {
-  core: CoreAddress;
-  /** The client's admin call secret, the signing key's source. */
-  callSecret: string;
+  core: ClientCore;
   /** The staff member asking, as Access verified them. */
   staff: Pick<Staff, "email">;
   signal: AbortSignal;
@@ -152,9 +144,9 @@ const statusError = async (response: Response): Promise<AdminReadError> => {
   }
   if (status === 403 && answeredByCore(response)) {
     // Its company keeps Grasp's staff out (core's staff-access.ts).
-    const body: unknown = await response.json().catch(() => null);
-    const code = z.object({ code: z.string() }).safeParse(body).data?.code;
-    return code === staffAccessOffCode ? "staff_access_off" : "refused";
+    return (await errorCodeOf(response)) === staffAccessOffCode
+      ? "staff_access_off"
+      : "refused";
   }
   if (status === 401 || status === 403) {
     return "refused";
@@ -169,7 +161,6 @@ const statusError = async (response: Response): Promise<AdminReadError> => {
  */
 export const adminSnapshotOf = async ({
   core,
-  callSecret,
   staff,
   signal,
 }: AdminSnapshotRequestOptions): Promise<
@@ -179,22 +170,10 @@ export const adminSnapshotOf = async ({
     sentAt: new Date().toISOString(),
     staff: { email: staff.email },
   };
-  const body = JSON.stringify(request);
-  const key = await hkdfHmacKey(callSecret, adminSnapshotPurpose, ["sign"]);
-  const signature = toHex(
-    new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(body)))
-  );
-  const response = await core.fetch(`${core.origin}${adminSnapshotPath}`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      [platformUpdateSignatureHeader]: signature,
-    },
-    body,
-    // Never followed: a redirect would send the signed body and the router
-    // secret wherever it points, and take what answers there for the
-    // core's answer. A 3xx isn't ok, so it reads as `core_error`.
-    redirect: "manual",
+  const response = await signedCoreFetch(core, {
+    path: adminSnapshotPath,
+    purpose: adminSnapshotPurpose,
+    request,
     signal,
   });
   if (!response.ok) {
@@ -249,8 +228,7 @@ export const readSnapshot = async (
           return { error: "unconfigured" };
         }
         const read = await adminSnapshotOf({
-          core: call.address,
-          callSecret: call.callSecret,
+          core: call,
           staff,
           signal: limit.signal,
         });

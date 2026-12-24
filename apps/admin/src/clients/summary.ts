@@ -30,24 +30,20 @@ import {
   adminSummarySchema,
 } from "@grasp-os/shared/admin-summary";
 import type { AdminSummary } from "@grasp-os/shared/admin-summary";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { failureCode } from "@grasp-os/shared/deployer/failure-code";
 import { eachLimited, within } from "@grasp-os/shared/deployer/live-reads";
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
-import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
-import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { z } from "zod";
 
 import { listBillings } from "../billing/billing.ts";
 import type { ListBilling } from "../billing/billing.ts";
 import { adminDatabase } from "../db/act.ts";
+import { signedCoreFetch } from "./admin-call.ts";
 import type { AdminCaller } from "./admin-call.ts";
 import { defaultAdminReadOptions } from "./admin.ts";
 import type { AdminReadOptions } from "./admin.ts";
 import { answeredByCore } from "./core-address.ts";
-
-const encoder = new TextEncoder();
 
 /** One client's summary, with its billing; or why there is none now. */
 export type ClientSummary =
@@ -210,28 +206,12 @@ const askedSummary = async (
         return null;
       }
       try {
-        const body = JSON.stringify({ sentAt: new Date().toISOString() });
-        const key = await hkdfHmacKey(call.callSecret, adminSummaryPurpose, [
-          "sign",
-        ]);
-        const signature = toHex(
-          new Uint8Array(
-            await crypto.subtle.sign("HMAC", key, encoder.encode(body))
-          )
-        );
-        const response = await call.address.fetch(
-          `${call.address.origin}${adminSummaryPath}`,
-          {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              [platformUpdateSignatureHeader]: signature,
-            },
-            body,
-            redirect: "manual",
-            signal,
-          }
-        );
+        const response = await signedCoreFetch(call, {
+          path: adminSummaryPath,
+          purpose: adminSummaryPurpose,
+          request: { sentAt: new Date().toISOString() },
+          signal,
+        });
         if (!response.ok) {
           await response.body?.cancel();
           return response.status === 404 && answeredByCore(response)
