@@ -43,7 +43,11 @@ import {
 } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import { deadline, idleDeadline } from "@grasp-os/shared/deadline";
-import type { Deadline, Stopped } from "@grasp-os/shared/deadline";
+import type {
+  Deadline,
+  IdleDeadline,
+  Stopped,
+} from "@grasp-os/shared/deadline";
 import { appIdSchema, identifierSchema } from "@grasp-os/shared/ids";
 import { alignedWordsOf } from "@grasp-os/shared/interview-speech";
 import { isRecord } from "@grasp-os/shared/json";
@@ -131,7 +135,10 @@ import {
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { platformAi } from "./platform-ai.ts";
 import { usualHostsOf } from "./platform-hosts.ts";
-import { withSharedPrefixCached } from "./prompt-cache.ts";
+import {
+  withQuestionUncached,
+  withSharedPrefixCached,
+} from "./prompt-cache.ts";
 import {
   charactersOf,
   conversationCostOf,
@@ -650,15 +657,15 @@ type CallFields<Output> = z.input<typeof callSchema> & {
   /**
    * The caller's last check before each provider request is sent, with
    * nothing awaited between: it throws to stop the request, which is then
-   * never sent (a workflow run's attempt let go of meanwhile,
-   * resource-model.ts).
+   * never sent, and the call fails with what it threw (a workflow run's
+   * attempt let go of meanwhile, resource-model.ts).
    */
   beforeSend?: () => void;
   /**
    * The caller's own authority, decided again before each provider
    * request, before `beforeSend`: it throws to stop the request, which is
-   * then never sent (a workflow run's call whose approval or grant went
-   * meanwhile, resource-calls.ts).
+   * then never sent, and the call fails with what it threw (a workflow
+   * run's call whose approval or grant went meanwhile, resource-calls.ts).
    */
   reauthorize?: () => Promise<void>;
   /** Cancels the call when its caller goes away: a request under way is cut off. */
@@ -918,6 +925,8 @@ interface Request extends Route {
   waitsUntil: number;
   system: string | undefined;
   messages: Message[];
+  /** Whether the call asks one thing once (`input`), so its question isn't cached. */
+  asksOnce: boolean;
 }
 
 /**
@@ -959,6 +968,8 @@ interface GatewayResponse {
   rateLimited: number | undefined;
   /** How the last provider request failed, if it did (model-transport.ts). */
   failure: TransportFailure | undefined;
+  /** What the caller's own last check threw, which stopped the request (`ModelCall.reauthorize`). */
+  stoppedBy?: { error: unknown };
 }
 
 interface Sent extends GatewayResponse {
@@ -1297,6 +1308,7 @@ const open = async (
     onBytes,
     cache,
     loop = false,
+    asksOnce,
   }: {
     signal: AbortSignal;
     endsAt: number;
@@ -1305,6 +1317,8 @@ const open = async (
     cache?: RequestCache;
     /** Whether an agent loop asks: a chat's turn, a builder (`loopAnswerCap`). */
     loop?: boolean;
+    /** Whether the call asks one thing once, so its question isn't cached. */
+    asksOnce: boolean;
   }
 ) => {
   const { endpoint, call } = route;
@@ -1341,20 +1355,28 @@ const open = async (
     signal.throwIfAborted();
     await checkDispatchAccess(route, response, route.dispatched === true);
     const { id, reservation } = await reserveDispatch(route, response);
+    const unanswered = async (refused: boolean, logId?: string) => {
+      if (reservation) {
+        await endUnanswered(route.env, reservation, refused, logId);
+      }
+    };
+    let callerAsked = false;
     try {
       // The hold was waited for, and only the limit decides it: who pays
       // may have changed meanwhile, on the first request as on a retry.
       await checkDispatchAccess(route, response, reservation !== undefined);
       // The caller's last word, with nothing awaited after it before the
       // request is sent: refused or cancelled, it is never sent.
+      callerAsked = true;
       await route.reauthorize?.();
       signal.throwIfAborted();
       route.beforeSend?.();
       route.dispatched = true;
     } catch (error) {
-      if (reservation) {
-        await endUnanswered(route.env, reservation, true);
+      if (callerAsked && error !== signal.reason) {
+        response.stoppedBy = { error };
       }
+      await unanswered(true);
       throw error;
     }
     response.sentChars = typeof init?.body === "string" ? init.body.length : 0;
@@ -1370,9 +1392,7 @@ const open = async (
       onBytes?.();
       answered = await endpoint.send(asked, id, endsAt);
     } catch (error) {
-      if (reservation) {
-        await endUnanswered(route.env, reservation, false);
-      }
+      await unanswered(false);
       // Not answered at all: down, unless its caller cut it off. It may
       // have been taken on.
       response.failure = signal.aborted
@@ -1403,14 +1423,10 @@ const open = async (
         answered.status,
         refusal
       );
-      if (reservation) {
-        await endUnanswered(
-          route.env,
-          reservation,
-          response.requests[request] === "refused",
-          providerLogIdOf(answered.headers)
-        );
-      }
+      await unanswered(
+        response.requests[request] === "refused",
+        response.logId
+      );
       response.refusal = refusal;
       return passed;
     }
@@ -1460,7 +1476,7 @@ const open = async (
   const countedBy = usageCounter(route.ref);
   let basePayload: ((payload: unknown) => unknown) | undefined;
   if (model.api === "anthropic-messages") {
-    basePayload = withSharedPrefixCached;
+    basePayload = asksOnce ? withQuestionUncached : withSharedPrefixCached;
   } else if (cap === "none") {
     basePayload = withoutAnswerCap;
   }
@@ -1474,7 +1490,10 @@ const open = async (
   const streamSimple = await adapterFor(model.api);
   const events = streamSimple(model, context, {
     ...endpoint.auth,
-    ...cache,
+    // OpenAI's own way to write nothing (pi: `prompt_cache_options`).
+    ...(asksOnce && model.api === "openai-responses"
+      ? { cacheRetention: "none" as const }
+      : cache),
     fetch: measured,
     signal,
     maxTokens: cap === "none" ? undefined : cap,
@@ -1837,16 +1856,31 @@ const failureTroubles: Readonly<
 };
 
 /**
+ * Whether a call's time ran out on a provider that does answer: this
+ * request's answer was on its way, or the call's request before it was
+ * answered (one that didn't fit its schema), which left this one only the
+ * rest of the call's time. It says how long the answer takes, and nothing
+ * of an outage.
+ */
+const tooSlow = (
+  { billed }: Pick<Route, "billed">,
+  { answering }: Pick<Sent, "answering">,
+  stopped: Stopped | undefined
+): boolean =>
+  stopped === "timeout" && (answering !== undefined || billed === true);
+
+/**
  * What a failed request on a person's or the organization's key showed of its
  * provider, by the HTTP class seen, never a guess at why
  * (`ProviderTrouble`): it refused the key (401, 403); it limited the
  * request (429, an account's rate or spending limit); or it didn't answer
  * (5xx, no answer, an answer that broke off, or the call's deadline
- * passed with a request out).
+ * passed with nothing back).
  * None for a call its caller cancelled, a refusal of the request itself,
  * an answer that failed of itself (`answerFaultOf`: a provider that
- * answered with a refusal answered), or one on Grasp's key, whose
- * features say so in their own words.
+ * answered with a refusal answered) or was too slow for its call
+ * (`tooSlow`), or one on Grasp's key, whose features say so in their own
+ * words.
  */
 const troubleOf = (
   route: Route,
@@ -1857,6 +1891,7 @@ const troubleOf = (
   if (
     route.way.credential === "platform" ||
     stopped === "cancelled" ||
+    tooSlow(route, sent, stopped) ||
     (stopped === undefined && answerFaultOf(sent) !== undefined)
   ) {
     return undefined;
@@ -2061,11 +2096,11 @@ const dispatchError = async (
 
 /** Sends one request through the gateway and waits for the whole answer. */
 const send = async (request: Request): Promise<Sent> => {
-  const { system, messages, signal, endsAt, waitsUntil } = request;
+  const { system, messages, signal, endsAt, waitsUntil, asksOnce } = request;
   const { events, response } = await open(
     request,
     normalizeContext({ systemPrompt: system, messages }),
-    { signal, endsAt, waitsUntil }
+    { signal, endsAt, waitsUntil, asksOnce }
   );
   const answer = await events.result();
   if (response.dispatchRefusal !== undefined) {
@@ -2615,10 +2650,10 @@ const mayHaveBilled = ({ requests }: Pick<GatewayResponse, "requests">) =>
  * credentials, an account out of credit, or a rate limit its retries
  * didn't outlast), never after a
  * server error, no answer or an answer begun, never past its deadline or
- * once its caller cancelled it, never once a request of the call may have
- * been billed, never for a call that allows one provider request only
- * (`providerRetries: false`), and never for a call bound to the model it
- * was approved for (`mayFallBack`). A fallback model the rules refuse is
+ * once its caller cancelled or stopped it, never once a request of the
+ * call may have been billed, never for a call that allows one provider
+ * request only (`providerRetries: false`), and never for a call bound to
+ * the model it was approved for (`mayFallBack`). A fallback model the rules refuse is
  * audited as refused, and the call fails as the first did.
  */
 const fallbackOf = async (
@@ -2638,6 +2673,7 @@ const fallbackOf = async (
     route.billed === true ||
     mayHaveBilled(response) ||
     failure === undefined ||
+    response.stoppedBy !== undefined ||
     stopped !== undefined ||
     response.answering !== undefined ||
     (failure.kind !== "auth" &&
@@ -2718,7 +2754,8 @@ const troubleError = (
  * What a failed request failed of, which the call's error and the stream's
  * last message each word their own way (`answerCall`,
  * `streamFailureMessage`). Cut off (`stopped`), only what it showed of its
- * provider; else, in order, the provider's rate limit, a refusal of its
+ * provider, or that its answer was too slow (`tooSlow`), on any key; else,
+ * in order, the provider's rate limit, a refusal of its
  * own (`fault`, `answerFaultOf`), what it showed of its provider
  * (`troubleOf`), a refusal of the request itself, or `model.failed`. A
  * 429 whose words pi also reads as a window too small (`/too many
@@ -2734,6 +2771,7 @@ const failedOf = (route: Route, sent: Sent, stopped?: Stopped) => {
     (retryAfter === undefined ? undefined : "model.rate_limited") ??
     fault ??
     (trouble === undefined ? undefined : troubleCodes[trouble]) ??
+    (tooSlow(route, sent, stopped) ? "model.timeout" : undefined) ??
     (refused ? "model.request_refused" : "model.failed");
   return {
     code,
@@ -2868,14 +2906,19 @@ const answerCall = async <Output>(
     const truncated = answer.stopReason === "length";
 
     if (hasFailed(answer)) {
-      const failure = failureOf(sent, limit.stopped());
+      const stopped = limit.stopped();
+      const failure = failureOf(sent, stopped);
       log.warn("model.failed", failureFields(call.model, sent, failure));
       // oxlint-disable-next-line no-await-in-loop -- in order
       await record(env, request, sent, attempt, "failed", failure);
-      const { code, trouble, retryAfter, unbilled } = failedOf(
+      if (sent.stoppedBy !== undefined) {
+        // Its caller's own no, said as it was: nothing of the model's.
+        throw sent.stoppedBy.error;
+      }
+      const { code, fault, trouble, retryAfter, unbilled } = failedOf(
         request,
         sent,
-        limit.stopped()
+        stopped
       );
       if (trouble !== undefined) {
         throw troubleError(request, trouble, retryAfter, unbilled);
@@ -2911,7 +2954,7 @@ const answerCall = async <Output>(
       // words. Neither is used by the Brain's work queue, which needs
       // this code to tell an item's refused request from an outage.
       throw modelErrors.create(
-        code === "model.failed" ? code : "model.request_refused"
+        fault === undefined ? code : "model.request_refused"
       );
     }
     if (schema === undefined) {
@@ -3002,6 +3045,7 @@ const callModel = async <Output>(
             ? call.system
             : structuredSystem(call.system, schema),
         messages: toMessages(call, route.endpoint.model),
+        asksOnce: call.input !== undefined,
       },
       schema,
       limit,
@@ -3145,6 +3189,24 @@ const cutAnswer = (
 };
 
 /**
+ * A streamed request that failed, as sent. One whose answer had begun and
+ * then went `silent` for as long as a stream may (`streamIdleMs`) shows
+ * its provider down, whatever came before: only an answer that was still
+ * coming is too slow (`tooSlow`).
+ */
+const failedStream = (
+  answer: AssistantMessage,
+  response: GatewayResponse,
+  silent: boolean
+): Sent => ({
+  ...response,
+  answer,
+  ...(silent && response.answering !== undefined
+    ? { failure: { kind: "provider_down", status: undefined } }
+    : {}),
+});
+
+/**
  * Streams one admitted request to `out`, event by event, and records it
  * before its last event: the loop sees an answer only once its audit event
  * is stored (`record`; its usage follows in the background). A failure
@@ -3155,7 +3217,7 @@ const relayEvents = async (
   route: Route,
   { events, response }: Awaited<ReturnType<typeof open>>,
   out: AssistantMessageEventStream,
-  limit: Deadline
+  limit: IdleDeadline
 ): Promise<Route | undefined> => {
   // The answer as far as it came, as the adapter's last event had it.
   let partial: AssistantMessage | undefined;
@@ -3177,12 +3239,13 @@ const relayEvents = async (
         });
         return undefined;
       }
-      const sent: Sent = { answer: event.error, ...response };
       const stopped = limit.stopped();
+      const silent = limit.silent();
+      const sent = failedStream(event.error, response, silent);
       // Still streaming when the ceiling came: cut off at a limit, as a
       // provider's own cap ends an answer, with its words kept.
       const cut =
-        stopped === "timeout" && Date.now() >= limit.endsAt
+        stopped === "timeout" && !silent
           ? cutAnswer(chargedAnswer(route, sent), finishedThinking)
           : undefined;
       if (cut !== undefined) {
@@ -3353,6 +3416,7 @@ const relay = async (
           onBytes: limit.touch,
           cache,
           loop: true,
+          asksOnce: false,
         }),
         out,
         limit
