@@ -42,6 +42,11 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
+import {
+  changeFailureText,
+  CoreDroppedError,
+  droppedChangeText,
+} from "../core-dropped-error.ts";
 import { failureText } from "../error-words.ts";
 import { formatDay, formatList } from "../format.ts";
 import { RowAlert, SettingsGroup } from "../settings/section.tsx";
@@ -243,7 +248,7 @@ const openTeamQuietly = async (
       async (session) => await session.onboarding.openTeamLinks(team)
     );
   } catch (error) {
-    return failureText(error);
+    return changeFailureText(error);
   }
 };
 
@@ -431,8 +436,8 @@ interface Outcome {
   /** How many people were mailed, in how many teams. */
   mailed: number;
   teams: number;
-  /** The teams core sent none to, each with why. */
-  refusals: { id: string; name: string; why: string }[];
+  /** The teams whose reminder didn't go through, or may not have, each with what the admin reads. */
+  refusals: { id: string; said: string }[];
 }
 
 /** What a press did, said once: who was mailed, then each team that got none. */
@@ -452,9 +457,9 @@ const OutcomeLines = ({ outcome }: { outcome: Outcome }) => {
           })}`}
         </RowAlert>
       )}
-      {outcome.refusals.map(({ id, name, why }) => (
+      {outcome.refusals.map(({ id, said }) => (
         <RowAlert key={id} variant="warning">
-          {t`${name} got no reminder. ${why}`}
+          {said}
         </RowAlert>
       ))}
     </>
@@ -530,7 +535,14 @@ export const InterviewTeams = ({
         done.teams += 1;
         went.push(team.id);
       } catch (error) {
-        done.refusals.push({ id: team.id, name, why: failureText(error) });
+        done.refusals.push({
+          id: team.id,
+          // The connection dropped under it: the reminder may have gone all the same.
+          said:
+            error instanceof CoreDroppedError
+              ? t`${name}: ${droppedChangeText()}`
+              : t`${name} got no reminder. ${failureText(error)}`,
+        });
       }
     }
     setOutcome(done);

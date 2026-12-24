@@ -7,6 +7,7 @@ import type {
 } from "@grasp-os/shared/onboarding-campaign";
 import { noContext } from "@grasp-os/shared/onboarding-context";
 import { interviewPagePath } from "@grasp-os/shared/page-paths";
+import { toast, Toaster } from "@grasp-os/ui/components/toast";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -166,8 +167,12 @@ interface Fake {
   links: LinkToSend[];
   /** How core answers a reminder for a team: how many it mailed, or the refusal it throws. */
   nudge: (team: string) => number;
+  /** How core answers a team's links sent now: nothing, or the refusal it throws. */
+  open?: () => void;
   /** How core answers a corrected address: nothing, or the refusal it throws. */
   correct?: () => void;
+  /** How core answers links marked as sent: nothing, or the refusal it throws. */
+  taken?: () => void;
   /** Whether core can't be reached: every read fails as a dropped connection does. */
   down?: boolean;
   asked: string[];
@@ -181,6 +186,11 @@ const fakeOf = (over: Partial<Fake> = {}): Fake => ({
   asked: [],
   ...over,
 });
+
+/** Core's connection dropping under a change. */
+const dropped = (): never => {
+  throw new CoreDroppedError(new Error("The socket closed"));
+};
 
 /** Lets every pending promise and render settle. */
 const settled = async (): Promise<void> => {
@@ -221,6 +231,7 @@ const opened = (
       },
       openTeamLinks: async (id: string) => {
         fake.asked.push(`open ${id}`);
+        fake.open?.();
         return await Promise.resolve(2);
       },
       correctAddress: async (person: string, email: string) => {
@@ -239,6 +250,7 @@ const opened = (
       },
       linksTaken: async (people: string[]) => {
         fake.asked.push(`taken ${people.join(",")}`);
+        fake.taken?.();
         fake.links = fake.links.map((each) =>
           people.includes(each.person) ? { ...each, fresh: false } : each
         );
@@ -286,6 +298,7 @@ const opened = (
     root.render(
       <I18nProvider i18n={i18n}>
         <RouterProvider router={router} />
+        <Toaster />
       </I18nProvider>
     );
     loaded = router.load();
@@ -492,6 +505,7 @@ const opsRow = async (held: CampaignTeam["held"]) => {
 describe("Brain › Interviews", () => {
   afterEach(() => {
     act(() => {
+      toast.dismiss();
       root?.unmount();
     });
     root = undefined;
@@ -963,6 +977,63 @@ describe("Brain › Interviews", () => {
       asked: ["taken ada,fay"],
       after: ["Cas Visser"],
     });
+  });
+
+  it("keeps the links ticked when marking them as sent fails, with why", async () => {
+    const fake: Fake = {
+      ...byHand([
+        link("ada", "Ada Lund", { fresh: true }),
+        link("cas", "Cas Visser", { fresh: true }),
+      ]),
+      taken: () => {
+        throw onboardingErrors.create("onboarding.invalid");
+      },
+    };
+    await shown(fake);
+
+    await click(tickOf("Choose Ada Lund"));
+    await click(found("button", "Mark selected as sent"));
+
+    expect({
+      ticked: tickOf("Choose Ada Lund").getAttribute("aria-checked"),
+      again: hasButton("Mark selected as sent"),
+      why: groupText("Links").includes(
+        "That isn't something the onboarding takes."
+      ),
+      after: namesOf("Links", 1),
+    }).toStrictEqual({
+      ticked: "true",
+      again: true,
+      why: true,
+      after: ["Ada Lund", "Cas Visser"],
+    });
+  });
+
+  it("says a change may have gone through when the connection drops under it: a reminder, a team's links, a corrected address", async () => {
+    const words = "It may have gone through: check before you try again.";
+    await shown(fakeOf({ nudge: dropped, open: dropped, correct: dropped }));
+
+    await click(found('[role="checkbox"]', "Select Sales"));
+    await click(found("button", "Send reminder to 1 team"));
+    const teams = groupText("Teams");
+    const reminder =
+      teams.includes(words) && !teams.includes("Sales got no reminder");
+    await click(found("button", "Send their links now"));
+    await click(found("button", "Send links"));
+    const links = wordsOf(await untilShown('[data-slot="toast"]')).includes(
+      words
+    );
+    await chosen("Ben Bos", "Correct the address");
+    await typed('form input[type="email"]', "ben@acme.test");
+    await click(found("button", "Send again"));
+
+    expect({
+      reminder,
+      links,
+      address: wordsOf(
+        found("form", "Correct the address of Ben Bos")
+      ).includes(words),
+    }).toStrictEqual({ reminder: true, links: true, address: true });
   });
 
   it("offers no reminder where Grasp sends no email: no ticks to choose teams, and says the reminders are the admin's", async () => {

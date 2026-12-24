@@ -44,8 +44,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
 import { copyText } from "../copy.ts";
+import { changeFailureText } from "../core-dropped-error.ts";
 import { downloadCsv } from "../csv.ts";
-import { failureText } from "../error-words.ts";
 import { fullLink, linksCsv } from "../onboarding/links-to-send.ts";
 import { RowAlert, SettingsGroup } from "../settings/section.tsx";
 import { useCoreAction } from "../use-core-action.ts";
@@ -115,7 +115,7 @@ const AddressDialog = ({
         await session.onboarding.correctAddress(row.person, address.trim());
       });
     } catch (error) {
-      setRefused(failureText(error));
+      setRefused(changeFailureText(error));
       setBusy(false);
       return;
     }
@@ -388,9 +388,14 @@ export const InterviewLinks = ({
   const toSend = rows.filter((row) => row.status === "send");
   const selectedToSend = toSend.filter((row) => selection.includes(row.person));
   const markSent = async (people: string[]): Promise<void> => {
-    await run(async (session) => {
+    const marked = await run(async (session) => {
       await session.onboarding.linksTaken(people);
+      return true;
     });
+    // Not marked: the ticks stay, so the admin can try again beside why.
+    if (marked !== true) {
+      return;
+    }
     setSelection([]);
     await onChanged();
   };

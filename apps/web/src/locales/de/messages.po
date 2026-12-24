@@ -1502,9 +1502,10 @@ msgstr "{name} hat es bearbeitet"
 msgid "{name} found nothing in your company about this. Check the facts."
 msgstr "{name} hat dazu nichts in deinem Unternehmen gefunden. Prüfe die Fakten."
 
+#. placeholder {0}: failureText(error)
 #: src/brain/interview-teams.tsx
-msgid "{name} got no reminder. {why}"
-msgstr "{name} hat keine Erinnerung bekommen. {why}"
+msgid "{name} got no reminder. {0}"
+msgstr ""
 
 #: src/home/home-item-text.ts
 msgid "{name} has no owner"
@@ -1773,6 +1774,11 @@ msgstr "{name}, an {to}"
 #: src/apps/draft-preview.tsx
 msgid "{name}, your version"
 msgstr "{name}, Ihre Version"
+
+#. placeholder {0}: droppedChangeText()
+#: src/brain/interview-teams.tsx
+msgid "{name}: {0}"
+msgstr ""
 
 #: src/brain/thinking/use-thinking.ts
 msgid "{name}: {hours, plural, one {# hour a week} other {# hours a week}}"
