@@ -40,6 +40,9 @@ export const teammateErrors = defineErrorFamily({
   "teammate.conflict": "This changed in the meantime. Load the page again.",
   // Who can wake it is in the details (core's teammate-access.ts `refusePaused`).
   "teammate.paused": "This Soul is paused. Its owner can wake it up.",
+  // Kept on a request made of a forwarded mail (core's teammate.ts `forward`).
+  "teammate.contact_unclear":
+    "It isn’t clear who to write to. Change the request and fill in the address.",
   "teammate.outside_off":
     "This Soul may not write to people outside the company.",
   "teammate.routine_limit":
@@ -280,6 +283,8 @@ export type Profile = Public &
       backupName: string | null;
       backupId: string | null;
       outsideMail: Setup["outsideMail"];
+      /** Where a colleague forwards mail for it to; null where the company has no inbox. */
+      mailAddress: string | null;
     } | null;
   };
 export interface Slot {
@@ -329,7 +334,8 @@ export type Request = Pick<
   "teammateId" | "name" | "hue" | "shape" | "starter"
 > & {
   id: string;
-  to: string;
+  /** Null where nobody could tell from what was forwarded; whoever checks it says. */
+  to: string | null;
   subject: string;
   at: string;
   state: "writing" | "checking" | "done" | "dismissed" | "failed";
@@ -409,7 +415,10 @@ export type Card = Decision & {
   noReplyReason: string | null;
   reasons: Reason[];
   failure: "writing" | "prices" | null;
-  /** Why it couldn't be written, where the AI model said so: a code of `modelErrors`. */
+  /**
+   * Why it couldn't be written, where that is known: a code of `modelErrors`,
+   * or of `teammateErrors` for one with nobody to write to.
+   */
   failureCode: string | null;
   sources: Preview[];
   slots: Slot[];

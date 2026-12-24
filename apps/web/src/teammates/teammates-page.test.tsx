@@ -116,6 +116,7 @@ const profile: Profile = {
   rights: ["threads", "playbook", "assign", "erase"],
   calendar: null,
   management: {
+    mailAddress: "acme+s-aaaabbbbccccddddeeeeffff22@inbox.example",
     blueprintId: null,
     backupId: null,
     backupName: null,
@@ -1831,6 +1832,67 @@ describe("teammates", () => {
     expect(behind()).toHaveLength(2);
   });
 
+  it("shows the address mail is forwarded to beside its details, to copy, where there is one", async () => {
+    const core = fakeCore();
+    const copied = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockResolvedValue();
+    const { readAgain } = await open(core, at1);
+    await openDetails();
+    const address = String(profile.management?.mailAddress);
+    await until(() => {
+      expect(pageText()).toContain(address);
+    });
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('button[aria-label="Copy the address"]')
+        ?.click();
+      await Promise.resolve();
+    });
+    expect(copied).toHaveBeenCalledWith(address);
+
+    // A company without an inbox has none.
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        management: {
+          backupId: null,
+          backupName: null,
+          blueprintId: null,
+          outsideMail: "review",
+          mailAddress: null,
+        },
+      });
+    await readAgain();
+    await until(() => {
+      expect(pageText()).not.toContain("Email address");
+    });
+  });
+
+  it("has whoever forwarded a mail say whom to write to, where that isn’t clear", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      to: null,
+      body: null,
+      outside: true,
+      failure: "writing",
+      failureCode: "teammate.contact_unclear",
+      actions: ["dismissDraft"],
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain(
+        "It isn’t clear who to write to. Change the request and fill in the address."
+      );
+    });
+    await press("Change the request");
+    await until(() => {
+      expect(inputOf("Subject")?.value).toBe("Jess’s question");
+    });
+    expect(inputOf("To")?.value).toBe("");
+    expect(pageText()).not.toContain("couldn’t write this one");
+  });
+
   it("offers to read how a teammate works again where it couldn't be", async () => {
     const core = fakeCore();
     core.failing.add("playbook");
@@ -2028,6 +2090,7 @@ describe("teammates", () => {
         management: {
           backupId: null,
           backupName: null,
+          mailAddress: null,
           outsideMail: "review",
           blueprintId,
         },
@@ -2081,6 +2144,7 @@ describe("teammates", () => {
         management: {
           backupId: null,
           backupName: null,
+          mailAddress: null,
           outsideMail: "review",
           blueprintId,
         },

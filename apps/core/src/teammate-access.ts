@@ -3,6 +3,11 @@ import type { AuditActor } from "@grasp-os/shared/audit";
 import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
 import { blueprintIdSchema } from "@grasp-os/shared/ids";
 import type { BlueprintId } from "@grasp-os/shared/ids";
+import {
+  randomTokenTag,
+  taggedAddress,
+  tokenMarkers,
+} from "@grasp-os/shared/inbound-mail";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
   cleanTeammateText,
@@ -41,6 +46,7 @@ import { insertWhere } from "./db/insert-where.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
 import { teammateObject } from "./durable-objects.ts";
 import { emailHashOf, emailKeyVersion } from "./erased-people.ts";
+import { mailInbox } from "./mail.ts";
 import { outdated } from "./versions.ts";
 import { workflowRoleSql } from "./workflow-roles.ts";
 
@@ -141,6 +147,8 @@ export interface Row {
   outside_mail: "review" | "off";
   generation: number;
   state: Public["state"];
+  /** The tag of its own mail address (workflows/forwarded-email.ts). */
+  mail_tag: string | null;
   created_at: number;
 }
 interface LiveRow extends Row {
@@ -242,7 +250,12 @@ export const live = async (
   }
   return row;
 };
-export const profileOf = (row: LiveRow, user: string): Profile => {
+/** Where `row`'s teammate receives what colleagues forward to it; null where the company has no inbox. */
+const mailAddressOf = (env: Env, { mail_tag: tag }: Row) => {
+  const inbox = mailInbox(env);
+  return inbox === undefined || tag === null ? null : taggedAddress(inbox, tag);
+};
+export const profileOf = (env: Env, row: LiveRow, user: string): Profile => {
   const owner = row.owner_id === user;
   const calendar = row.calendar ? "active" : "none";
   const rights: Profile["rights"] = [];
@@ -279,6 +292,7 @@ export const profileOf = (row: LiveRow, user: string): Profile => {
             backupId: row.backup_id,
             backupName: row.backup_name,
             outsideMail: row.outside_mail,
+            mailAddress: mailAddressOf(env, row),
           }
         : null,
   };
@@ -606,6 +620,7 @@ export const createProfile = async (
           outsideMail: setup.outsideMail,
           erasureFloor: 0,
           handoverAt: null,
+          mailTag: randomTokenTag(tokenMarkers.teammate),
           createdAt: now,
           updatedAt: now,
         },
@@ -624,6 +639,7 @@ export const createProfile = async (
     return refuse("conflict");
   }
   return profileOf(
+    env,
     await live(env, by.userId, { teammateId: row.id }, "manage"),
     by.userId
   );
@@ -735,7 +751,7 @@ export const changeProfile = async (
       backupId === row.backup_id,
     ].every(Boolean)
   ) {
-    return { profile: profileOf(row, user), interrupt: null };
+    return { profile: profileOf(env, row, user), interrupt: null };
   }
   const edges = await newEdges(env, row, { ownerId, backupId, state });
   await checkAddresses(env, row.id, edges);
@@ -774,6 +790,7 @@ export const changeProfile = async (
     return refuse("conflict");
   }
   const profile = profileOf(
+    env,
     await live(env, user, { teammateId: row.id }),
     user
   );
@@ -845,6 +862,7 @@ export const eraseProfile = async (
           role: null,
           starter: null,
           outsideMail: null,
+          mailTag: null,
           createHash: "erased",
           updatedAt: now,
         })

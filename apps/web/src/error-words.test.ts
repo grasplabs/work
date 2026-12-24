@@ -403,6 +403,7 @@ const settingsCodes: [string, string][] = [
     "teammate.forbidden": true,
     "teammate.conflict": true,
     "teammate.paused": true,
+    "teammate.contact_unclear": true,
     "teammate.outside_off": true,
     "teammate.routine_limit": true,
     "teammate.routine_changed": true,

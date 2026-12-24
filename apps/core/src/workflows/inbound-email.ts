@@ -3,11 +3,12 @@ import type { Address } from "@grasp-os/runtime/connector/mail-addresses";
 import { fileErrors } from "@grasp-os/shared/app-files";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { auditEventSchema } from "@grasp-os/shared/audit";
-import { sha256Hex, sha256HexOfBytes, toHex } from "@grasp-os/shared/encoding";
-import { readAtMost } from "@grasp-os/shared/http";
+import { sha256Hex, sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import {
   inboundRecipientOf,
   taggedAddress,
+  tokenMarkers,
+  tokenTagPattern,
 } from "@grasp-os/shared/inbound-mail";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -23,10 +24,7 @@ import {
   inputMappingSchema,
   mappedInput,
 } from "@grasp-os/shared/workflow-triggers";
-import {
-  inboundEmailMaxBytes as maxMessageBytes,
-  inboundEmailMaxListed as maxListed,
-} from "@grasp-os/shared/workflows";
+import { inboundEmailMaxListed as maxListed } from "@grasp-os/shared/workflows";
 import type { InboundEmail } from "@grasp-os/shared/workflows";
 import { and, eq, isNull, not } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -43,16 +41,22 @@ import {
 import { triggerResources } from "../db/core/schema.ts";
 import { mailInbox } from "../mail.ts";
 import { startsPublished } from "../trigger-resources.ts";
-import {
-  authenticationOf,
-  domainOf,
-  envelopeVouched,
-} from "./authentication-results.ts";
-import type { Authentication } from "./authentication-results.ts";
+import { authenticationOf, envelopeVouched } from "./authentication-results.ts";
 import { startOnce } from "./connector-triggers.ts";
 import type { Outcome, Taker } from "./connector-triggers.ts";
 import { emailKeyPrefix } from "./email-addresses.ts";
 import { runEngine } from "./engine.ts";
+import { receiveForTeammate } from "./forwarded-email.ts";
+import {
+  bytesOf,
+  dmarcOfFrom,
+  loopOf,
+  maxFieldLength,
+  messageKeyOf,
+  readMessage,
+  textOfHtml,
+} from "./inbound-message.ts";
+import type { InboundMessage, LoopReason } from "./inbound-message.ts";
 import { stagedAttachmentKey } from "./kept-email.ts";
 import type { ReadMail } from "./mail-reading.ts";
 import { stampedMessageRun } from "./mail-stamps.ts";
@@ -231,9 +235,6 @@ import type { StartFiles } from "./start-files.ts";
 /** Longest subject a run's input keeps, in characters. */
 const maxSubjectLength = 1000;
 
-/** Longest name, address, file name or type a run's input keeps. */
-const maxFieldLength = 256;
-
 const cut = (text: string, max = maxFieldLength): string => text.slice(0, max);
 
 /** `address` as a run's input lists it: a name it has none of is empty. */
@@ -245,12 +246,6 @@ const mailboxIn = ({ name, address }: Address) => ({
 /** At most `maxListed` of `addresses`, as a run's input lists them. */
 const mailboxes = (addresses: readonly Address[]) =>
   addresses.slice(0, maxListed).map(mailboxIn);
-
-/** An attachment's content, as bytes. */
-const bytesOf = (content: ArrayBuffer | Uint8Array | string): Uint8Array =>
-  typeof content === "string"
-    ? new TextEncoder().encode(content)
-    : new Uint8Array(content);
 
 /** The byte length of an attachment's content. */
 const sizeOf = (content: ArrayBuffer | Uint8Array | string): number =>
@@ -395,117 +390,6 @@ const fitted = <T extends InboundEmail>(input: T): T => {
   return current();
 };
 
-/**
- * The most of a message's HTML read for its text, in characters: more
- * than a run's input could hold of what's left once the tags are gone, as
- * each character takes at least a byte.
- */
-const maxHtmlLength = 4 * maxInputBytes;
-
-/** Tags whose content isn't text. */
-const skippedTags = new Set(["script", "style"]);
-
-/** Tags whose end ends a line of text (`<br>` at its start). */
-const lineEndTags = new Set(["p", "div", "li", "tr", "h1", "h2", "h3", "h4"]);
-
-const tagStart = /^(?:[!?]|\/?[a-z])/u;
-const tagName = /^\/?(?<name>[a-z][a-z0-9]*)/u;
-const entities = /&(?<name>amp|lt|gt|quot|#39|nbsp);/gu;
-const entityText: Record<string, string> = {
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  "#39": "'",
-  nbsp: " ",
-};
-
-/**
- * The plain text of a message that has only HTML, of at most
- * `maxHtmlLength` of it: its tags dropped (a line end where a paragraph,
- * line or item ends), scripts and styles with their content, and the
- * common entities decoded. A `<` that starts no tag is text, and so is
- * the rest after a tag that never closes; only a script or style that
- * never ends ends the text. One pass, each character looked at a bounded
- * number of times, whatever the HTML.
- */
-const textOfHtml = (full: string): string => {
-  const html = full.slice(0, maxHtmlLength);
-  const lower = html.toLowerCase();
-  const parts: string[] = [];
-  let at = 0;
-  while (at < html.length) {
-    const open = html.indexOf("<", at);
-    if (open === -1) {
-      parts.push(html.slice(at));
-      break;
-    }
-    parts.push(html.slice(at, open));
-    // A tag starts with a name (`<p`, `</p`), or is a comment or
-    // declaration (`<!`, `<?`); any other `<`, as in `5 < 10`, is text.
-    const head = lower.slice(open + 1, open + 16);
-    if (!tagStart.test(head)) {
-      parts.push("<");
-      at = open + 1;
-      continue;
-    }
-    const name = tagName.exec(head)?.groups?.name ?? "";
-    const close = html.indexOf(">", open);
-    if (close === -1) {
-      // No `>` in the rest: no tag in it either. It's text, but for a
-      // script or style that never starts its content.
-      if (!skippedTags.has(name)) {
-        parts.push(html.slice(open));
-      }
-      break;
-    }
-    const ending = lower[open + 1] === "/";
-    at = close + 1;
-    if (!ending && skippedTags.has(name)) {
-      const end = lower.indexOf(`</${name}`, at);
-      const endClose = end === -1 ? -1 : html.indexOf(">", end);
-      if (endClose === -1) {
-        break;
-      }
-      at = endClose + 1;
-    } else if (ending ? lineEndTags.has(name) : name === "br") {
-      parts.push("\n");
-    }
-  }
-  return parts
-    .join("")
-    .replaceAll(entities, (_, name: string) => entityText[name] ?? "")
-    .trim();
-};
-
-/**
- * `authentication`, its DMARC verdict kept only when the run's `from` is
- * the message's one From mailbox (`ReadMail`'s `from`, by RFC 5322's
- * grammar, never a mended reading), whole, with one `@`, at the domain
- * DMARC judged, both read as A-labels by one rule (`domainOf`), so a
- * lookalike form never stands in for the domain. Otherwise which From
- * Email Routing judged, or which domain `from` names, the run can't tell,
- * and DMARC itself names no one domain for it (RFC 7489 6.6.1): several
- * From headers or mailboxes, a group, none the grammar reads (the run then
- * gets the envelope sender, or no one), an address cut to fit, a domain
- * the rule reads as none, another domain. One `@`, though a
- * quoted local part may hold one (`"boss@bank.test"@evil.test`): a run
- * reading `from` up to its first `@` would take the wrong domain.
- */
-const dmarcOfFrom = (
-  from: Address | null,
-  authentication: Authentication
-): Authentication => {
-  const address = from?.address ?? "";
-  const domain = domainOf(address);
-  const ofFrom =
-    address.length <= maxFieldLength &&
-    address.indexOf("@") === address.lastIndexOf("@") &&
-    domain !== null &&
-    domain === authentication.dmarc?.domain;
-  return ofFrom ? authentication : { ...authentication, dmarc: null };
-};
-
 /** The sender of a message with no From mailbox and no envelope sender vouched for. */
 const noSender: Address = { name: null, address: "" };
 
@@ -557,92 +441,6 @@ const messageOf = (
 /** A parsed message as its run's input (`messageOf`), made to fit. */
 const inputOf = (...message: Parameters<typeof messageOf>): InboundEmail =>
   fitted(messageOf(...message));
-
-/** Why a message may loop, and so starts nothing (see above). */
-type LoopReason = "auto_submitted" | "own_inbox";
-
-/**
- * Why `read`, sent to `to` by the envelope sender `from`, may be part of
- * a mail loop: it says it was sent automatically (an `Auto-Submitted`
- * header whose value isn't `no`), or it comes from the inbox it is sent
- * to, with any tag or none (its envelope sender or its one From mailbox),
- * which nothing sends from. None for mail a person sent, from the same
- * domain or another.
- */
-const loopOf = (
-  to: string,
-  from: string,
-  { parsed, from: fromHeader }: ReadMail
-): LoopReason | undefined => {
-  const submitted = parsed.headers.find(
-    ({ key }) => key.toLowerCase() === "auto-submitted"
-  );
-  const kind = submitted?.value.split(";", 1)[0]?.trim().toLowerCase();
-  if (kind !== undefined && kind !== "no") {
-    return "auto_submitted";
-  }
-  const own = inboundRecipientOf(to)?.inbox;
-  const senders = [from, fromHeader?.address];
-  return own !== undefined &&
-    senders.some(
-      (sender) =>
-        sender !== undefined && inboundRecipientOf(sender)?.inbox === own
-    )
-    ? "own_inbox"
-    : undefined;
-};
-
-/**
- * A message as core takes it: from Email Routing's `email` handler, or
- * from the raw-mail ingress (src/mail-ingress.ts), which answers what this
- * rejects it with.
- */
-export type InboundMessage = Pick<
-  ForwardableEmailMessage,
-  "from" | "to" | "raw" | "setReject"
->;
-
-/** A message read and parsed, once someone receives it. */
-interface ReadMessage {
-  raw: Uint8Array;
-  read: ReadMail;
-  /** The SHA-256 of its bytes. */
-  id: string;
-}
-
-/**
- * `message` read and parsed; none, rejected, when too large or unreadable.
- */
-const readMessage = async (
-  message: InboundMessage
-): Promise<ReadMessage | undefined> => {
-  const raw = await readAtMost(message.raw, maxMessageBytes);
-  if (raw === undefined) {
-    message.setReject("The message is too large.");
-    return undefined;
-  }
-  // Loaded at the first message, not as core starts (GRA-1349).
-  const { readMail } = await import("./mail-reading.ts");
-  const read = await readMail(raw);
-  if (read === undefined) {
-    message.setReject("The message can't be read.");
-    return undefined;
-  }
-  const id = toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", raw)));
-  return { raw, read, id };
-};
-
-/**
- * What makes `parsed` (of bytes hashing to `id`) one message: the SHA-256
- * of its Message-ID, or `id` when it has none that names one message:
- * `<>` or `x` would make every message that carries it the same one.
- */
-const messageKeyOf = async (parsed: Email, id: string): Promise<string> => {
-  const { messageId } = parsed;
-  return messageId !== undefined && messageId.includes("@")
-    ? await sha256Hex(messageId)
-    : id;
-};
 
 /** The stamp `parsed` carries (`stampHeader`), if it carries one. */
 const stampOf = (parsed: Email): string | undefined => {
@@ -1054,10 +852,14 @@ const receiveReply = async (
   await replyReceived(env, inbox, admitted.id);
 };
 
+/** The shape of a Soul's tag (forwarded-email.ts). */
+const teammatePattern = tokenTagPattern(tokenMarkers.teammate);
+
 /**
  * Takes a message delivered to the organization's inbox (`mailInbox`) by
  * the tag its recipient carries (@grasp-os/shared/inbound-mail): a reply
- * to a run's mail to the run (`receiveReply`); anything else to the email
+ * to a run's mail to the run (`receiveReply`); what a colleague forwards to
+ * a Soul to that (forwarded-email.ts); anything else to the email
  * trigger the tag names (`receiveForTrigger`). It bounces when it isn't
  * for the inbox, carries no tag, or nothing receives mail at its tag. A
  * message that may loop (`loopOf`) is dropped, and its refusal audited.
@@ -1075,6 +877,10 @@ export const receiveEmail = async (
   // (email-addresses.ts).
   if (tag !== null && replyLocalPattern.test(tag)) {
     await receiveReply(message, env, tag.slice(replyPrefix.length));
+    return;
+  }
+  if (tag !== null && teammatePattern.test(tag)) {
+    await receiveForTeammate(message, env, tag);
     return;
   }
   const taker = tag === null ? undefined : await emailTakerAt(env, tag);

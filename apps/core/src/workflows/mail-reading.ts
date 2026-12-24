@@ -51,13 +51,20 @@ const listed = (parsed: Email, key: string): Address[] => {
   return addresses;
 };
 
-/** `raw` read (see above), or undefined for a message that doesn't parse. */
+/**
+ * `raw` read (see above), or undefined for a message that doesn't parse.
+ * `attached`: each message attached to it is an attachment, to be read by
+ * itself, never its words among this one's own.
+ */
 export const readMail = async (
-  raw: Uint8Array
+  raw: ArrayBuffer | Uint8Array,
+  attached = false
 ): Promise<ReadMail | undefined> => {
   let parsed: Email;
   try {
-    parsed = await PostalMime.parse(raw);
+    parsed = await PostalMime.parse(raw, {
+      forceRfc822Attachments: attached,
+    });
   } catch {
     return undefined;
   }

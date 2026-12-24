@@ -7,7 +7,7 @@ import { toBase32 } from "./encoding.ts";
 // whichever address its install sets as core's `MAIL_INBOX`. Mail for
 // something inside it adds `+` and a tag to the inbox's local part, as
 // `acme+invoices@joingrasp.email`: the tag names what receives it there
-// (a workflow's email trigger, a run's reply inbox), and the whole
+// (a workflow's email trigger, a run's reply inbox, a Soul), and the whole
 // address goes to core, which reads the tag.
 //
 // Read as most mail servers read a subaddress (RFC 5233): the local part
@@ -20,8 +20,8 @@ import { toBase32 } from "./encoding.ts";
 //
 // Every tag is one the platform makes itself, never a name anyone chose
 // (names can be guessed): a token tag (`tokenTag`), a one-letter marker
-// that says what it is (`r` a run's reply inbox, `t` an email trigger),
-// `-`, and 128 bits in base32, 28 characters in all. So every address the
+// that says what it is (`r` a run's reply inbox, `t` an email trigger, `s`
+// a Soul), `-`, and 128 bits in base32, 28 characters in all. So every address the
 // platform shows or sends fits RFC 5321's 64 characters before the `@`,
 // by construction: an inbox's local part is at most `maxInboxNameLength`
 // (35), which bounds new organizations' ids (`newClientIdSchema`) and an
@@ -32,8 +32,12 @@ import { toBase32 } from "./encoding.ts";
 /** The most characters an address may have before its `@` (RFC 5321 4.5.3.1.1). */
 export const maxLocalPartLength = 64;
 
-/** What a token tag's marker says it is: a run's reply inbox, or a trigger's random name. */
-export const tokenMarkers = { reply: "r", trigger: "t" } as const;
+/** What a token tag's marker says it is: a run's reply inbox, or a trigger's or a teammate's random name. */
+export const tokenMarkers = {
+  reply: "r",
+  trigger: "t",
+  teammate: "s",
+} as const;
 export type TokenMarker = (typeof tokenMarkers)[keyof typeof tokenMarkers];
 
 /** Bytes of a token tag's token: 128 bits. */
@@ -55,6 +59,10 @@ export const tokenTag = (marker: TokenMarker, token: Uint8Array): string => {
   }
   return `${marker}-${toBase32(token)}`;
 };
+
+/** A new token tag of `marker`'s, that nobody can guess. */
+export const randomTokenTag = (marker: TokenMarker): string =>
+  tokenTag(marker, crypto.getRandomValues(new Uint8Array(tokenTagBytes)));
 
 /** The shape of a token tag with `marker`, as a tag is read: in lower case. */
 export const tokenTagPattern = (marker: TokenMarker): RegExp =>

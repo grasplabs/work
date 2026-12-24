@@ -151,7 +151,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
   }
   async get(input: Input<"get">): ReturnType<TeammatesApi["get"]> {
     return await this.#run(teammateInputs.get, input, async (by, key) =>
-      profileOf(await live(this.#env, by.userId, key), by.userId)
+      profileOf(this.#env, await live(this.#env, by.userId, key), by.userId)
     );
   }
   async create(input: Input<"create">): ReturnType<TeammatesApi["create"]> {

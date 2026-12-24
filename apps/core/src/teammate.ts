@@ -54,8 +54,15 @@ import {
 import type { Parties, People, Row } from "./teammate-access.ts";
 import { deliveryOf, isLocked, mailOf } from "./teammate-delivery.ts";
 import type { Mail, MailRow, Outcome } from "./teammate-delivery.ts";
-import { isOutside, targetOf, pageOf } from "./teammate-input.ts";
+import {
+  forwardTargetOf,
+  isOutside,
+  targetOf,
+  pageOf,
+} from "./teammate-input.ts";
+import type { NoTarget, Target } from "./teammate-input.ts";
 import type { previews, Proof, Reference } from "./teammate-writing.ts";
+import type { Forward } from "./workflows/forwarded-email.ts";
 
 // These columns are written only after validating the corresponding model result
 // or bounded extraction. The SQLite schema also enforces JSON validity.
@@ -100,8 +107,27 @@ const writingMost = 2;
  * before the alarm makes it: due at once, the alarm would race it.
  */
 const projectGraceMs = 5000;
+/** The most mail a person may forward to a teammate an hour: more than anyone does by hand. */
+const forwardedPerHour = 20;
 /** How long an approved reply waits before it is sent, for its reviewer to undo it. */
 const undoMs = 5000;
+/** A request as it is given to the teammate, by the form, a workflow or a mail. */
+interface Work {
+  key: Pick<Key, "teammateId"> & Partial<Key>;
+  /** What makes it one request, however often it is given. */
+  request: string;
+  hash: string;
+  target: Target | NoTarget;
+  /** Why it isn't written; null for one that is. */
+  why: Card["failureCode"];
+  subject: string;
+  task: string;
+  files: Reference[];
+  suggestTimes: boolean;
+  /** What guides its first draft, of somebody who may tell the teammate to write one again. */
+  instruction: string | null;
+  origin: "form" | "mail" | { workflow: string; run: string };
+}
 interface Draft extends Record<string, SqlStorageValue>, MailRow {
   id: string;
   thread_id: string;
@@ -534,21 +560,124 @@ export class Teammate extends CoreObject {
     const files = await references(this.env, input.files, async () => {
       await check();
     });
-    const hash = await hashOf(files);
+    const job = await this.#take(by, {
+      key: seen,
+      request,
+      hash: await hashOf(files),
+      target,
+      why: null,
+      subject,
+      task,
+      files,
+      suggestTimes,
+      instruction: null,
+      origin: run ?? "form",
+    });
+    if (run === undefined) {
+      await live(this.env, by.userId, seen);
+    }
+    return {
+      id: job.id,
+      existing: job.existing,
+      // A run is told which it asked for, whatever became of the teammate
+      // since; the ID opens nothing by itself.
+      draftId:
+        run !== undefined || reviewsTeammate(row, by.userId)
+          ? job.draftId
+          : null,
+    };
+  }
+  /**
+   * A mail `by` forwarded to the teammate (workflows/forwarded-email.ts), as
+   * a request of theirs, once for each message. With nobody to answer it
+   * isn't written: it waits as one that couldn't be, for whoever checks it to
+   * change who it is for (`forwardTargetOf`).
+   */
+  async forward(
+    by: Pick<Identity, "userId" | "email" | "staff">,
+    mail: Forward
+  ): Promise<void> {
+    const { teammateId } = mail;
+    const key = { teammateId };
+    const request = await digest(this.env, [
+      "assign",
+      by.userId,
+      teammateId,
+      `mail:${mail.key}`,
+    ]);
+    // What it made already stands, whatever the teammate takes now.
+    await live(this.env, by.userId, key);
+    if ((await this.#madeFor(teammateId, request, request, null)) !== null) {
+      return;
+    }
+    const check = async () =>
+      await live(this.env, by.userId, key, "public", true);
+    const row = await check();
+    const { target, why, erased } = await forwardTargetOf(
+      this.env,
+      by,
+      mail,
+      row.outside_mail
+    );
+    const { readableReferences } = await import("./teammate-writing.ts");
+    await this.#take(by, {
+      key,
+      request,
+      hash: request,
+      target,
+      why,
+      subject: erased ? "" : mail.subject,
+      task: erased ? "" : mail.task,
+      files: erased
+        ? []
+        : await readableReferences(this.env, mail.files, async () => {
+            await check();
+          }),
+      suggestTimes: row.starter === "demos",
+      instruction: reviewsTeammate(row, by.userId) ? mail.own : null,
+      origin: "mail",
+    });
+  }
+  /** Keeps `work` of `by`'s, once, all it rests on checked again, and has it written. */
+  async #take(
+    by: Pick<Identity, "userId" | "email" | "staff">,
+    {
+      key,
+      request,
+      hash,
+      target,
+      why,
+      subject,
+      task,
+      files,
+      suggestTimes,
+      instruction,
+      origin,
+    }: Work
+  ) {
+    const { teammateId } = key;
+    const run = typeof origin === "object" ? origin : undefined;
     const edges = [
       ...(await personEdges(this.env, by.userId)),
       ...(target.person === null
-        ? [{ kind: "address" as const, lookup: target.hash }]
+        ? []
         : await personEdges(this.env, target.person)),
+      ...(target.person === null && target.hash !== null
+        ? [{ kind: "address" as const, lookup: target.hash }]
+        : []),
     ];
     const job = await this.#serial(async () => {
-      const { generation, owner_id: owner, backup_id: backup } = await check();
+      const {
+        generation,
+        owner_id: owner,
+        backup_id: backup,
+      } = await live(this.env, by.userId, key, "public", true);
       await checkAddresses(this.env, teammateId, edges);
       const made = await this.#madeFor(
         teammateId,
         request,
         hash,
-        run === undefined ? by.userId : null
+        origin === "form" ? by.userId : null
       );
       if (made !== null) {
         return { ...made, fresh: false };
@@ -577,6 +706,9 @@ export class Teammate extends CoreObject {
       ) {
         return refuse("excluded");
       }
+      if (origin === "mail" && this.#askedLately(by.userId)) {
+        return refuse("unavailable");
+      }
       if (
         target.person === null &&
         this.#sql
@@ -589,7 +721,12 @@ export class Teammate extends CoreObject {
         return refuse("excluded");
       }
       const db = drizzle(this.env.DB);
-      const guard = permitted(teammateId, edges);
+      // Who mails is known by their address alone, so it is theirs still.
+      const guard = sql`${permitted(teammateId, edges)} and ${
+        origin === "mail"
+          ? sql`exists(select 1 from users where id=${by.userId} and lower(email)=${normalizedEmail(by.email)})`
+          : sql`1`
+      }`;
       const [first, ...rest] = touch(this.env, teammateId, edges, guard);
       if (!first) {
         return refuse("invalid");
@@ -609,9 +746,8 @@ export class Teammate extends CoreObject {
       this.#commit(
         eventFor(actorOf(by), { teammateId, generation }, "assigned", {
           draftId,
-          ...(run === undefined
-            ? { origin: "form" }
-            : { origin: "workflow", ...run }),
+          ...run,
+          origin: typeof origin === "object" ? "workflow" : origin,
         }),
         () => {
           this.#sql.exec(
@@ -637,15 +773,21 @@ export class Teammate extends CoreObject {
             Number(suggestTimes)
           );
           this.#sql.exec(
-            "insert into drafts(id,thread_id,message_id,state,revision,job,reasons,sync_version,sync_due,created_at,updated_at) values(?,?,?,'writing',1,?,?,?,?,?,?)",
+            "insert into drafts(id,thread_id,message_id,state,revision,job,failure,failure_code,reasons,sync_version,sync_due,created_at,updated_at) values(?,?,?,?,1,?,?,?,?,?,?,?,?)",
             draftId,
             thread,
             id,
-            JSON.stringify({
-              by: by.userId,
-              generation,
-              redraft: null,
-            } satisfies Job),
+            why === null ? "writing" : "review",
+            why === null
+              ? JSON.stringify({
+                  by: by.userId,
+                  generation,
+                  redraft:
+                    instruction === null ? null : { instruction, keeps: false },
+                } satisfies Job)
+              : null,
+            why === null ? null : "writing",
+            why,
             JSON.stringify([target.person === null ? "outside" : "internal"]),
             this.#version(),
             now + projectGraceMs,
@@ -660,19 +802,20 @@ export class Teammate extends CoreObject {
       this.ctx.waitUntil(this.#writeWaiting());
       await this.#project(job.draftId);
     }
-    if (run === undefined) {
-      await live(this.env, by.userId, seen);
-    }
-    return {
-      id: job.id,
-      existing: job.existing,
-      // A run is told which it asked for, whatever became of the teammate
-      // since; the ID opens nothing by itself.
-      draftId:
-        run !== undefined || reviewsTeammate(row, by.userId)
-          ? job.draftId
-          : null,
-    };
+    return job;
+  }
+  /** Whether `person` asked as much of it this hour as may come by mail. */
+  #askedLately(person: string) {
+    return (
+      this.#sql
+        .exec(
+          "select 1 from drafts d join messages m on m.id=d.message_id where d.created_at>? and m.person_id=? and m.workflow is null limit ?",
+          Date.now() - 3_600_000,
+          person,
+          forwardedPerHour
+        )
+        .toArray().length >= forwardedPerHour
+    );
   }
   /** Writes the drafts that wait, the longest waiting first, until none does. */
   async #writeWaiting() {

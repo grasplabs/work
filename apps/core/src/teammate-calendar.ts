@@ -276,7 +276,11 @@ export const changeCalendar = async (env: Env, by: Identity, key: Change) => {
   if (!results[2].length) {
     return refuse("conflict");
   }
-  return profileOf(await live(env, user, { teammateId: key.teammateId }), user);
+  return profileOf(
+    env,
+    await live(env, user, { teammateId: key.teammateId }),
+    user
+  );
 };
 
 type Grant = Awaited<ReturnType<typeof grants>>[number];

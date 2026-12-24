@@ -210,7 +210,9 @@ const useNotes = (card: DraftCard, name: string): string[] => {
     );
   }
   if (failure === "writing") {
-    notes.push(t`${name} couldn’t write this one.`);
+    const why = t`${name} couldn’t write this one.`;
+    // One with nobody to write to says what it takes.
+    notes.push(card.to === null ? codeText(card.failureCode, why) : why);
   }
   notes.push(...priceNotes);
   if (hasNoPrices(card)) {
@@ -914,6 +916,14 @@ const AskBetter = ({
   );
 };
 
+/** For one that failed for want of somebody to write to: what was asked is there to ask again, of whom to say. */
+const AskWhom = (props: Parameters<typeof AskBetter>[0]) => {
+  const { to, failure, task } = props.card;
+  return to === null && failure === "writing" && task !== "" ? (
+    <AskBetter {...props} />
+  ) : null;
+};
+
 /** What would give a quote its total: other prices, or other words. */
 const ForTotal = ({
   card,
@@ -1023,6 +1033,7 @@ const Answers = ({
         {mailing === undefined ? null : (
           <Send doing={doing} mailing={mailing} quiet={usedFirst} />
         )}
+        <AskWhom busy={busy} card={card} onAnew={onAnew} />
         {trouble === undefined ? null : (
           <ForTotal
             card={card}

@@ -21,6 +21,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@grasp-os/ui/components/collapsible";
+import { CopyButton } from "@grasp-os/ui/components/copy-button";
 import { Field, FieldLabel } from "@grasp-os/ui/components/field";
 import { Input as TextInput } from "@grasp-os/ui/components/input";
 import {
@@ -376,6 +377,25 @@ const Checks = ({
             <span>{backupName}</span>
           </div>
         ) : null}
+      </div>
+    </SidePanelSection>
+  );
+};
+
+/** Where mail is forwarded to it, for it to answer. */
+const MailAddress = ({ address }: { address: string }) => {
+  const { t } = useLingui();
+  return (
+    <SidePanelSection title={t`Email address`}>
+      <div {...stylex.props(look.stack, styles.box)}>
+        <div {...stylex.props(look.row, look.small, styles.line)}>
+          <span {...stylex.props(styles.grows)}>{address}</span>
+          <CopyButton
+            aria-label={t`Copy the address`}
+            size="icon-xs"
+            value={address}
+          />
+        </div>
       </div>
     </SidePanelSection>
   );
@@ -1028,6 +1048,9 @@ const Parts = ({ teammate, you, admin, open }: Behind) => {
       {management === null ? null : (
         <Checks owns={owns} people={people} teammate={teammate} />
       )}
+      {typeof management?.mailAddress === "string" ? (
+        <MailAddress address={management.mailAddress} />
+      ) : null}
       {rights.includes("playbook") ? (
         <Works open={open} teammate={teammate} />
       ) : null}

@@ -551,6 +551,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "teammate.paused": msg`This Soul is paused. Its owner can wake it up.`,
   "teammate.member_contact": msg`This address belongs to a Grasp user. Only outside contacts can be erased here.`,
   "teammate.no_owner": msg`This Soul has no owner. Choose one first.`,
+  "teammate.contact_unclear": msg`It isn’t clear who to write to. Change the request and fill in the address.`,
   "teammate.outside_off": msg`This Soul may not write to people outside the company.`,
   "teammate.routine_limit": msg`You’ve reached the most routines you can have on. Switch one off first.`,
   "teammate.routine_changed": msg`This routine changed in the meantime. Decline this, and ask again.`,

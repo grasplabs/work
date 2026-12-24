@@ -1383,6 +1383,8 @@ export const teammates = sqliteTable(
     outsideMail: text("outside_mail"),
     erasureFloor: integer("erasure_floor").notNull().default(0),
     handoverAt: integer("handover_at"),
+    /** The tag of its own mail address on the organization's inbox (workflows/forwarded-email.ts), while it lives. */
+    mailTag: text("mail_tag").unique(),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },

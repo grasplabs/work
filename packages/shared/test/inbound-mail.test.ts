@@ -5,6 +5,7 @@ import { mailInboxSchema } from "../src/deployment-config.ts";
 import { toBase32 } from "../src/encoding.ts";
 import {
   inboundRecipientOf,
+  randomTokenTag,
   taggedAddress,
   tokenMarkers,
   tokenTag,
@@ -23,19 +24,21 @@ const localPart = (address: string): string =>
   address.slice(0, address.indexOf("@"));
 
 describe("an organization's inbox", () => {
-  it("fits a run's reply tag and a trigger's address exactly within 64 characters at the longest id a new organization may take", () => {
+  it("fits a run's reply tag, a trigger's address and a Soul's exactly within 64 characters at the longest id a new organization may take", () => {
     const longest = "a".repeat(35);
     const inbox = organizationInbox(longest, "production");
     const token = new Uint8Array(16).fill(255);
 
     const reply = taggedAddress(inbox, tokenTag(tokenMarkers.reply, token));
     const random = taggedAddress(inbox, tokenTag(tokenMarkers.trigger, token));
+    const soul = taggedAddress(inbox, randomTokenTag(tokenMarkers.teammate));
 
     expect({
       longestTaken: newClientIdSchema.safeParse(longest).success,
       oneLonger: clientIdProblem(`${longest}a`),
       reply: localPart(reply).length,
       random: localPart(random).length,
+      soul: localPart(soul).length,
       replyShape: tokenTagPattern(tokenMarkers.reply).test(
         reply.slice(36, reply.indexOf("@"))
       ),
@@ -44,6 +47,7 @@ describe("an organization's inbox", () => {
       oneLonger: "Keep it to 35 characters at most.",
       reply: 64,
       random: 64,
+      soul: 64,
       replyShape: true,
     });
   });

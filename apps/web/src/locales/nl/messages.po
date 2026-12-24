@@ -8227,6 +8227,7 @@ msgstr "Tabel kopiëren"
 msgid "Copy text only"
 msgstr "Alleen tekst kopiëren"
 
+#: src/teammates/details.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Copy the address"
 msgstr "Adres kopiëren"
@@ -10292,6 +10293,7 @@ msgid "Email"
 msgstr "E-mail"
 
 #: src/brain/interview-links.tsx
+#: src/teammates/details.tsx
 msgid "Email address"
 msgstr "E-mailadres"
 
@@ -14483,6 +14485,10 @@ msgstr "Het is niet duidelijk hoeveel er in de offerte moet: {items}. Noem elk p
 #: src/error-words.ts
 msgid "It isn’t clear whether this reply was sent. Check your sent mail first."
 msgstr "Het is niet duidelijk of dit antwoord is verstuurd. Kijk eerst in je verzonden e-mails."
+
+#: src/error-words.ts
+msgid "It isn’t clear who to write to. Change the request and fill in the address."
+msgstr "Het is niet duidelijk aan wie je wilt schrijven. Pas het verzoek aan en vul het adres in."
 
 #: src/connections/integration-facts.ts
 msgid "It isn't offered to your company yet: offer it before connecting it."

@@ -1,5 +1,7 @@
 import { fromBase64Url, toBase64Url } from "@grasp-os/shared/encoding";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { teammateErrors } from "@grasp-os/shared/teammates";
+import type { Card } from "@grasp-os/shared/teammates";
 import { z } from "zod";
 
 import {
@@ -9,14 +11,30 @@ import {
 } from "./erased-people.ts";
 import { companyAddresses } from "./home-calls.ts";
 import { mailInbox, mailDomain } from "./mail.ts";
-import { refuse, rightsOf } from "./teammate-access.ts";
+import { checkAddresses, refuse, rightsOf } from "./teammate-access.ts";
+import type { Forward } from "./workflows/forwarded-email.ts";
 
+/** Whom a request is for. */
+export interface Target {
+  address: string;
+  hash: string;
+  person: string | null;
+  audience: "member" | "outside";
+}
+/** Nobody yet: whoever checks the request says who. */
+export interface NoTarget {
+  address: null;
+  /** Of an address it was not to go to, so that erasing that finds it. */
+  hash: string | null;
+  person: null;
+  audience: "former";
+}
 export const targetOf = async (
   env: Env,
   by: Pick<Identity, "email">,
   to: string,
   policy: "off" | "review"
-) => {
+): Promise<Target> => {
   const address = normalizedEmail(to);
   const [, domain] = address.split("@");
   if (
@@ -62,6 +80,52 @@ export const isOutside = (
 ): boolean =>
   audience === "outside" &&
   (contact === null || !companyAddresses(env, [])(contact));
+/**
+ * Whom a mail `by` forwarded to the teammate `id` is to be answered to:
+ * `to`, who wrote it, held to what `targetOf` holds the page to. Nobody where
+ * `to` isn't known or is refused, with why as its card says it (`failureCode`);
+ * nor for a colleague's mail with an older one in it (`nested`), which may
+ * have been a customer's they passed on. `erased`: the customer's data was
+ * removed, so nothing of their mail may be kept.
+ */
+export const forwardTargetOf = async (
+  env: Env,
+  by: Pick<Identity, "email">,
+  { teammateId, to, nested }: Pick<Forward, "nested" | "teammateId" | "to">,
+  policy: "off" | "review"
+): Promise<{
+  target: Target | NoTarget;
+  why: Card["failureCode"];
+  erased: boolean;
+}> => {
+  const nobody = { address: null, person: null, audience: "former" } as const;
+  let why = "teammate.contact_unclear";
+  if (to === null) {
+    return { target: { ...nobody, hash: null }, why, erased: false };
+  }
+  const hash = await emailHashOf(env, to);
+  try {
+    if (await isErasedEmail(env, normalizedEmail(to))) {
+      return refuse("excluded");
+    }
+    await checkAddresses(env, teammateId, [{ kind: "address", lookup: hash }]);
+    const target = await targetOf(env, by, to, policy);
+    if (!nested || isOutside(env, { ...target, contact: target.address })) {
+      return { target, why: null, erased: false };
+    }
+  } catch (error) {
+    const code = teammateErrors.codeOf(error);
+    if (code === "teammate.excluded") {
+      return { target: { ...nobody, hash: null }, why: code, erased: true };
+    }
+    if (code === "teammate.outside_off") {
+      why = code;
+    } else if (code !== "teammate.invalid" && code !== "teammate.forbidden") {
+      throw error;
+    }
+  }
+  return { target: { ...nobody, hash }, why, erased: false };
+};
 type Anchor = [number | string, string];
 const anchorSchema = z.tuple([z.union([z.int(), z.string()]), z.string()]);
 /**

@@ -2,6 +2,7 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { chatFilesPerQuestionMax } from "@grasp-os/shared/chat";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
+import { isExpectedError } from "@grasp-os/shared/errors";
 import { hasUnresolvedPlaceholders } from "@grasp-os/shared/home-skills";
 import { promptTextOf } from "@grasp-os/shared/instruction-files";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -158,6 +159,37 @@ export const references = async (
     await check();
     return await readReferences(env, files, check);
   });
+};
+/**
+ * Those of `files` that can be read, as many as go with one request: nobody
+ * is there to be told that one of a mail they forwarded can't.
+ */
+export const readableReferences = async (
+  env: Env,
+  files: Input<"assign">["files"],
+  check: () => Promise<void>
+): Promise<Reference[]> => {
+  const kept: Reference[] = [];
+  for (const file of files) {
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- never expand two documents at once
+      const read = await references(env, [file], check);
+      validateReferences([...kept, ...read]);
+      kept.push(...read);
+    } catch (error) {
+      // Busy, or broken itself: the file may be read the next time.
+      if (
+        !isExpectedError(error) ||
+        agentErrors.codeOf(error) === "agent.file_busy"
+      ) {
+        throw error;
+      }
+    }
+    // What it refuses is no fault of the file's.
+    // oxlint-disable-next-line no-await-in-loop -- revocation takes effect between documents
+    await check();
+  }
+  return kept;
 };
 /** `pins` is how many pieces of evidence the files were numbered after, for where those aren't read. */
 export const previews = (

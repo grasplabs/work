@@ -1,8 +1,4 @@
-import {
-  tokenMarkers,
-  tokenTag,
-  tokenTagBytes,
-} from "@grasp-os/shared/inbound-mail";
+import { randomTokenTag, tokenMarkers } from "@grasp-os/shared/inbound-mail";
 import { coreStartKeyPrefix } from "@grasp-os/shared/workflow-resources";
 
 // The tags workflows' email triggers receive mail at, on the
@@ -24,7 +20,4 @@ export const emailKeyPrefix = (id: string): string =>
  * fits beside any inbox and never takes a run's reply shape (`r-`).
  */
 export const randomEmailAddress = (): string =>
-  tokenTag(
-    tokenMarkers.trigger,
-    crypto.getRandomValues(new Uint8Array(tokenTagBytes))
-  );
+  randomTokenTag(tokenMarkers.trigger);

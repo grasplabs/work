@@ -18,18 +18,28 @@ export const earlierTextMax = 1300;
 /** A line as mail programs wrote it, without the marks a conversion to Markdown put around it. */
 const bare = (line: string): string => line.replaceAll(/[*_\\]+/gu, "").trim();
 
-/** How mail programs open the message they quote, in the languages Grasp speaks. */
-const quoteOpeners: readonly RegExp[] = [
+/** How mail programs open the message an answer quotes, in the languages Grasp speaks. */
+const answerOpeners: readonly RegExp[] = [
   /^On\b.{0,300}\bwrote:$/iu,
   /^Op\b.{0,300}\bschreef\b.{0,200}:$/iu,
   /^Op\b.{0,300}\bhet volgende geschreven:$/iu,
   /^Am\b.{0,300}\bschrieb\b.{0,200}:$/iu,
   /^El\b.{0,300}\bescribió:$/iu,
   /^Le\b.{0,300}\ba écrit\s?:$/iu,
+];
+
+/** The line they put over the header of a message they pass on whole. */
+const passedOnOpeners: readonly RegExp[] = [
   /^-{2,}\s?(?:Original Message|Oorspronkelijk bericht|Ursprüngliche Nachricht|Mensaje original|Message d'origine)\s?-{2,}$/iu,
   /^-{2,}\s?(?:Forwarded message|Doorgestuurd bericht|Weitergeleitete Nachricht|Mensaje reenviado|Message transféré)\s?-{2,}$/iu,
   /^(?:Begin forwarded message|Begin doorgestuurd bericht|Anfang der weitergeleiteten Nachricht|Inicio del mensaje reenviado|Début du message réexpédié)\s?:$/iu,
 ];
+
+const quoteOpeners = [...answerOpeners, ...passedOnOpeners];
+
+/** Whether `line` says that a message passed on whole, its header first, starts under it. */
+export const opensPassedOn = (line: string): boolean =>
+  passedOnOpeners.some((opener) => opener.test(bare(line).slice(0, 600)));
 
 /** Outlook's header above a quoted message: who it was from, then when it was sent. */
 const outlookFrom = /^(?:From|Van|Von|De)\s?:\s?\S/iu;
@@ -37,7 +47,7 @@ const outlookSent =
   /^(?:Sent|Date|Verzonden|Datum|Gesendet|Enviado|Fecha|Envoyé)\s?:\s?\S/iu;
 
 /** Whether the line at `at` opens a quoted message; a long opener may wrap once. */
-const opensQuote = (lines: readonly string[], at: number): boolean => {
+export const opensQuote = (lines: readonly string[], at: number): boolean => {
   const line = bare(lines[at] ?? "").slice(0, 600);
   const next = bare(lines[at + 1] ?? "").slice(0, 600);
   if (

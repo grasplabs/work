@@ -8227,6 +8227,7 @@ msgstr "Copier le tableau"
 msgid "Copy text only"
 msgstr "Copier le texte seul"
 
+#: src/teammates/details.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Copy the address"
 msgstr "Copier l’adresse"
@@ -10292,6 +10293,7 @@ msgid "Email"
 msgstr "E-mail"
 
 #: src/brain/interview-links.tsx
+#: src/teammates/details.tsx
 msgid "Email address"
 msgstr "Adresse e-mail"
 
@@ -14483,6 +14485,10 @@ msgstr "La quantité à chiffrer n’est pas claire : {items}. Nommez chaque pro
 #: src/error-words.ts
 msgid "It isn’t clear whether this reply was sent. Check your sent mail first."
 msgstr "On ne sait pas si cette réponse a été envoyée. Vérifiez d’abord vos e-mails envoyés."
+
+#: src/error-words.ts
+msgid "It isn’t clear who to write to. Change the request and fill in the address."
+msgstr "On ne sait pas clairement à qui écrire. Modifiez la demande et indiquez l’adresse."
 
 #: src/connections/integration-facts.ts
 msgid "It isn't offered to your company yet: offer it before connecting it."

@@ -203,7 +203,10 @@ export const requestsOf = async (
   return {
     next,
     items: found.flatMap(({ row, draft }) =>
-      hidden.has(draft.id) || draft.author !== user || draft.contact === null
+      hidden.has(draft.id) ||
+      draft.author !== user ||
+      // Erased, unless it never had one, which it failed for.
+      (draft.contact === null && draft.failure === null)
         ? []
         : [
             {
