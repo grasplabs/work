@@ -180,6 +180,7 @@ describe("research assessments", () => {
 
 describe("lab providers", () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -743,11 +744,42 @@ describe("lab providers", () => {
       "reserved"
     );
 
-  it("gives a role review a minute and a half to answer", async () => {
-    gradeRole({});
+  it("gives a role review a minute and a half to answer, its body included", async () => {
+    const request = gradeRole({});
+    const graded = await fetch("https://provider.test");
+    const answer = await graded.text();
     const timeout = vi.spyOn(AbortSignal, "timeout");
-    await evaluateRole();
-    expect(timeout.mock.calls).toStrictEqual([[90_000]]);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    /** The review, its answer's body complete `after` milliseconds in. */
+    const reviewed = async (after: number): Promise<string> => {
+      request.mockResolvedValueOnce(
+        new Response(
+          new ReadableStream({
+            start: (controller) => {
+              setTimeout(() => {
+                controller.enqueue(new TextEncoder().encode(answer));
+                controller.close();
+              }, after);
+            },
+            // Given up on: what the timer still brings goes nowhere.
+            cancel: () => {
+              vi.clearAllTimers();
+            },
+          })
+        )
+      );
+      const ended = evaluateRole()
+        .then(() => "reviewed")
+        .catch(() => "given up");
+      await vi.advanceTimersByTimeAsync(after);
+      return await ended;
+    };
+
+    expect([await reviewed(80_000), await reviewed(100_000)]).toStrictEqual([
+      "reviewed",
+      "given up",
+    ]);
+    expect(timeout.mock.calls).toStrictEqual([[90_000], [90_000]]);
   });
 
   it("reviews distinct interviewer statements independently of approved discovery and role fit", async () => {
