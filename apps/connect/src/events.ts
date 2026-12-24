@@ -29,6 +29,7 @@ import type { SourceEventDetail } from "@grasp-os/shared/notifications";
 import { syncPlaceSchema } from "@grasp-os/shared/sync";
 import {
   and,
+  desc,
   eq,
   gt,
   inArray,
@@ -2914,8 +2915,10 @@ interface DueSource {
 }
 
 /**
- * The sources due on active connections, in the order they fell due, but
- * none of `skipped`. Nor a sync's source with a page core hasn't taken
+ * The sources due on active connections, in the order they are polled:
+ * those to prime first, as what arrives before their position is taken is
+ * never told, then the rest, each in the order they fell due. But none of
+ * `skipped`. Nor a sync's source with a page core hasn't taken
  * yet: its pages reach core one at a time, in order (declared-syncs.ts);
  * one whose triggers core started (`triggered_at`) is taken, its routing
  * to waiting runs put off.
@@ -2949,7 +2952,7 @@ const dueSources = async (
         ))`
       )
     )
-    .orderBy(eventSources.pollAt);
+    .orderBy(desc(unprimedSql()), eventSources.pollAt);
 
 /** `due` with its connection, unless its next read moved since it was listed. */
 const stillDue = async (
@@ -3010,7 +3013,8 @@ const connectorOfType = (type: string): string =>
  * Each source is polled at most once a sync, one of a connection at a
  * time, as providers limit how many requests one account may have out,
  * and at most `connectorPollsAtOnce` of a connector. A place that frees
- * goes to the connector that holds the fewest, to its longest due source.
+ * goes to the connector that holds the fewest, to its first source
+ * (`dueSources`).
  * A source a sync doesn't poll keeps its place: it is due longer than the
  * sources of its connector the sync polled, each of which now waits for
  * its next poll.
@@ -3093,8 +3097,8 @@ const pollDue = async (
   };
 
   /**
-   * The source to poll next: of those that may start, the longest due of
-   * the connector that holds the fewest places.
+   * The source to poll next: of those that may start, the first of the
+   * connector that holds the fewest places.
    */
   const nextOf = (): DueSource | undefined => {
     // The reads under way may still take their worth of it.

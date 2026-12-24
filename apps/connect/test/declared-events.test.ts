@@ -1000,6 +1000,24 @@ describe("events a connector declares", () => {
     });
   });
 
+  it("prime a new source ahead of its connection's other sources, however slow and longer due they are", async () => {
+    const relay = await connected("sample-relay");
+    const pipelines = Array.from({ length: 10 }, (_, at) =>
+      listener(relay, relayPipelineWon, { resource: String(at + 1) })
+    );
+    await sync(pipelines);
+    later();
+    relayTakesMs = 6000;
+    relayPolls = [];
+    const fresh = listener(relay, relayPipelineWon, { resource: "new" });
+    await sync([...pipelines, fresh]);
+
+    expect(relayPolls[0]).toMatchObject({
+      arguments: { pipeline: "new" },
+      cursor: null,
+    });
+  });
+
   it("read a due mailbox however many new sources wait for their first poll, due longer", async () => {
     const { account, mailbox } = await ownMailbox();
     const relay = await connected("sample-relay");
