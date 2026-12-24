@@ -19,6 +19,7 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { announce } from "@grasp-os/ui/lib/utils";
 import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -46,9 +47,9 @@ import type { Lane, LaneDay, LaneRun } from "./lanes.ts";
 // for every workflow that worked today, its runs as dots in time. A dot
 // is filled when it went by itself, hollow when it went to people, orange
 // when it waits on the reader, with a dotted trail to now. A lane that
-// runs now has Grasp's dots at now. Pressing a dot says where its item
-// is, under the lanes ("Where is it"); when it waits on the reader, the
-// card says on whom and since when, with Reject or Approve, the
+// runs now has Grasp's dots at now. Pressing a dot says how that run
+// stands, under the lanes; when it waits on the reader, the card says on
+// whom and since when, with Reject or Approve, the
 // decision's own confirmation, then five seconds to undo before the
 // answer is given; leaving in those seconds gives it at once
 // (`useGrace`). Narrower than 42rem, the lanes are a list.
@@ -69,7 +70,7 @@ const pulse = stylex.keyframes({
   "100%": { opacity: 1 },
 });
 
-/** A dot followed across the lanes, or the "now" mark, ahead of the rest. */
+/** The chosen dot, or the "now" mark, ahead of the rest. */
 const ahead = 1;
 
 const styles = stylex.create({
@@ -299,16 +300,8 @@ const styles = stylex.create({
     justifyContent: "space-between",
     gap: space["4"],
   },
-  steps: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space["2"],
-    margin: 0,
-    padding: 0,
-    listStyle: "none",
-  },
   step: { display: "flex", flexDirection: "column", gap: space["1"] },
-  stepName: { flexGrow: 1, minWidth: 0 },
+  said: { flexGrow: 1, minWidth: 0 },
   time: {
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
@@ -414,18 +407,16 @@ const useRunText = (run: LaneRun): string => {
 
 const RunText = ({ run }: { run: LaneRun }) => <>{useRunText(run)}</>;
 
-/** A run as a dot on its lane; a press follows its item. */
+/** A run as a dot on its lane; a press says how it stands, under the lanes. */
 const Dot = ({
   run,
   day,
-  on,
   dimmed,
   chosen,
   onChoose,
 }: {
   run: LaneRun;
   day: LaneDay;
-  on: boolean;
   dimmed: boolean;
   chosen: boolean;
   onChoose: (id: string | null) => void;
@@ -450,7 +441,7 @@ const Dot = ({
         (run.state === "waits" || chosen) && styles.ahead
       )}
     >
-      <Mark large={on} run={run} />
+      <Mark large={chosen} run={run} />
     </button>
   );
 };
@@ -493,19 +484,18 @@ const LaneLink = ({ lane }: { lane: Lane }) => (
 /** The lanes in time, with the hours under them. */
 const Lanes = ({
   day,
-  lit,
   chosen,
   onChoose,
   processes,
 }: {
   processes: LaneProcesses;
   day: LaneDay;
-  lit: ReadonlySet<string>;
   chosen: string | null;
   onChoose: (id: string | null) => void;
 }) => {
   const { t } = useLingui();
-  const dimmed = lit.size > 0;
+  /** Whether another run than this one is chosen, so it steps back. */
+  const dimmed = (id: string): boolean => chosen !== null && chosen !== id;
   return (
     <div {...stylex.props(styles.grid)}>
       <ul {...stylex.props(styles.names)}>
@@ -528,7 +518,7 @@ const Lanes = ({
                   {...stylex.props(
                     styles.trail,
                     styles.at(placeOf(run.waitsSince ?? run.at, day)),
-                    dimmed && !lit.has(run.id) && styles.faded
+                    dimmed(run.id) && styles.faded
                   )}
                 />
               ) : null
@@ -537,9 +527,8 @@ const Lanes = ({
               <Dot
                 chosen={chosen === run.id}
                 day={day}
-                dimmed={dimmed && !lit.has(run.id)}
+                dimmed={dimmed(run.id)}
                 key={run.id}
-                on={lit.has(run.id)}
                 onChoose={onChoose}
                 run={run}
               />
@@ -711,8 +700,9 @@ const WaitsOnYou = ({ run }: { run: LaneRun }) => {
   if (held !== null) {
     const { left } = held;
     return (
-      <span aria-live="polite" {...stylex.props(styles.held)}>
-        <span {...stylex.props(styles.count)}>
+      <span {...stylex.props(styles.held)}>
+        {/* Said once as it is held (`onConfirm`), never at each second. */}
+        <span aria-hidden="true" {...stylex.props(styles.count)}>
           {held.value.response.approved
             ? t`Approved in ${left} s`
             : t`Rejected in ${left} s`}
@@ -786,6 +776,11 @@ const WaitsOnYou = ({ run }: { run: LaneRun }) => {
         onConfirm={(answering) => {
           setPending(undefined);
           hold(answering);
+          announce(
+            answering.response.approved
+              ? t`Approved. You can undo this for ${graceSeconds} seconds.`
+              : t`Rejected. You can undo this for ${graceSeconds} seconds.`
+          );
         }}
         pending={pending}
         source="person"
@@ -794,57 +789,41 @@ const WaitsOnYou = ({ run }: { run: LaneRun }) => {
   );
 };
 
-/** Where one item is: every run it had today, in order, across the lanes. */
-const WhereItIs = ({
-  journey,
+/** The run chosen: whose it is, how it stands, and what it asks of the reader. */
+const ChosenRun = ({
+  run,
   day,
   onClose,
 }: {
-  journey: LaneRun[];
+  run: LaneRun;
   day: LaneDay;
   onClose: () => void;
-}) => {
-  const names = new Map(day.lanes.map(({ key, name }) => [key, name]));
-  return (
-    <div aria-live="polite" {...stylex.props(fadeIn)}>
-      <Card>
-        <div {...stylex.props(styles.card)}>
-          <div {...stylex.props(styles.cardHead)}>
-            <Heading level={3} size="2xs">
-              <Trans context="the card that follows one item across workflows">
-                Where is it
-              </Trans>
-            </Heading>
-            <Button onClick={onClose} size="sm" variant="ghost">
-              <Trans context="put away the card of one item">Close</Trans>
-            </Button>
-          </div>
-          <ol {...stylex.props(styles.steps)}>
-            {journey.map((step) => (
-              <li key={step.id} {...stylex.props(styles.step)}>
-                <span {...stylex.props(styles.row)}>
-                  <Mark large={false} run={step} />
-                  <span {...stylex.props(styles.stepName)}>
-                    {names.get(step.lane)} · <RunText run={step} />
-                  </span>
-                  <span {...stylex.props(styles.time)}>
-                    {formatTime(step.at)}
-                  </span>
-                </span>
-                {step.state === "waits" ? <WaitsOnYou run={step} /> : null}
-              </li>
-            ))}
-          </ol>
-          {journey.length === 1 ? (
-            <Text color="muted" size="xs">
-              <Trans>It went through no other workflow today.</Trans>
-            </Text>
-          ) : null}
+}) => (
+  <div {...stylex.props(fadeIn)}>
+    <Card>
+      <div {...stylex.props(styles.card)}>
+        <div {...stylex.props(styles.cardHead)}>
+          <Heading level={3} size="2xs">
+            {day.lanes.find(({ key }) => key === run.lane)?.name}
+          </Heading>
+          <Button onClick={onClose} size="sm" variant="ghost">
+            <Trans context="put away the card of one run">Close</Trans>
+          </Button>
         </div>
-      </Card>
-    </div>
-  );
-};
+        <div {...stylex.props(styles.step)}>
+          <span {...stylex.props(styles.row)}>
+            <Mark large={false} run={run} />
+            <span {...stylex.props(styles.said)}>
+              <RunText run={run} />
+            </span>
+            <span {...stylex.props(styles.time)}>{formatTime(run.at)}</span>
+          </span>
+          {run.state === "waits" ? <WaitsOnYou run={run} /> : null}
+        </div>
+      </div>
+    </Card>
+  </div>
+);
 
 /** How often Today is read again while it shows, in milliseconds. */
 const refreshMs = 30_000;
@@ -917,8 +896,6 @@ export const TodayLanes = ({
   };
   const all = day.lanes.flatMap((lane) => lane.runs);
   const run = all.find(({ id }) => id === chosen);
-  const journey = run === undefined ? [] : [run];
-  const lit = new Set(journey.map(({ id }) => id));
   const { cutOff, unseen } = day;
   const headingId = useId();
   // Over the runs, as the prototype has it: nothing at all on a day no
@@ -937,9 +914,8 @@ export const TodayLanes = ({
         <>
           <div {...stylex.props(styles.wide)}>
             <Lanes
-              chosen={chosen}
+              chosen={run?.id ?? null}
               day={day}
-              lit={lit}
               onChoose={setChosen}
               processes={processes}
             />
@@ -974,12 +950,14 @@ export const TodayLanes = ({
         </Text>
       ) : null}
       {run === undefined ? null : (
-        <WhereItIs
+        <ChosenRun
           day={day}
-          journey={journey}
+          // Another run starts afresh, an answer held on the last one given.
+          key={run.id}
           onClose={() => {
             setChosen(null);
           }}
+          run={run}
         />
       )}
     </section>

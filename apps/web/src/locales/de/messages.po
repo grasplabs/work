@@ -4902,6 +4902,10 @@ msgstr "Freigegeben: {title}"
 msgid "Approved. Build it as planned."
 msgstr "Genehmigt. Bau es wie geplant."
 
+#: src/workflows/today-lanes.tsx
+msgid "Approved. You can undo this for {graceSeconds} seconds."
+msgstr "Genehmigt. Sie können das {graceSeconds} Sekunden lang rückgängig machen."
+
 #: src/brain/brain.ts
 msgid "Approver for new tools named"
 msgstr "Freigabe für neue Tools benannt"
@@ -7388,7 +7392,7 @@ msgid "Close"
 msgstr "Schließen"
 
 #: src/workflows/today-lanes.tsx
-msgctxt "put away the card of one item"
+msgctxt "put away the card of one run"
 msgid "Close"
 msgstr "Schließen"
 
@@ -14681,10 +14685,6 @@ msgstr "Er war zu ausgelastet und bat zu warten."
 msgid "It wasn’t"
 msgstr "Wurde nicht gesendet"
 
-#: src/workflows/today-lanes.tsx
-msgid "It went through no other workflow today."
-msgstr "Es lief heute durch keinen anderen Workflow."
-
 #: src/workflows/test-draft.tsx
 msgid "It worked with samples. A live run also needs access to the apps and connections it uses."
 msgstr "Mit Beispielen hat er funktioniert. Eine echte Ausführung braucht außerdem Zugriff auf die verwendeten Apps und Verbindungen."
@@ -21663,6 +21663,10 @@ msgstr "Abgelehnt"
 #: src/workflows/today-lanes.tsx
 msgid "Rejected in {left} s"
 msgstr "Abgelehnt in {left} s"
+
+#: src/workflows/today-lanes.tsx
+msgid "Rejected. You can undo this for {graceSeconds} seconds."
+msgstr "Abgelehnt. Sie können das {graceSeconds} Sekunden lang rückgängig machen."
 
 #: src/settings/erasures.tsx
 msgid "Release address…"
@@ -32626,11 +32630,6 @@ msgstr "Ort"
 #: src/onboarding/sources-step.tsx
 msgid "Where does your company’s knowledge live?"
 msgstr "Wo liegt das Wissen Ihres Unternehmens?"
-
-#: src/workflows/today-lanes.tsx
-msgctxt "the card that follows one item across workflows"
-msgid "Where is it"
-msgstr "Wo ist es"
 
 #: src/settings/ai-spend.tsx
 msgid "Where it went this month"

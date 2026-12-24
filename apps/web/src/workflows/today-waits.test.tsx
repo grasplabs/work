@@ -279,7 +279,7 @@ describe("a run of Today that waits on the reader", () => {
     });
   });
 
-  it("takes focus to Undo once an approval is confirmed, where Approve was", async () => {
+  it("takes focus to Undo once an approval is confirmed, where Approve was, and says once how long it can be undone", async () => {
     // The confirmation's delay, on the test's own clock.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const view = {
@@ -301,6 +301,22 @@ describe("a run of Today that waits on the reader", () => {
     await passed(1000);
     await press("Confirm");
 
-    expect(document.activeElement?.textContent.trim()).toBe("Undo");
+    const focused = document.activeElement?.textContent.trim();
+    await passed(1000);
+
+    expect({
+      focused,
+      said: [...document.querySelectorAll("[aria-live]")].map((region) =>
+        region.textContent.trim()
+      ),
+      // The seconds pass for the eye alone.
+      counts: [...document.querySelectorAll('[aria-hidden="true"]')].some(
+        (each) => each.textContent === "Approved in 4 s"
+      ),
+    }).toStrictEqual({
+      focused: "Undo",
+      said: ["Approved. You can undo this for 5 seconds.", ""],
+      counts: true,
+    });
   });
 });

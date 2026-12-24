@@ -4902,6 +4902,10 @@ msgstr "Aprobado: {title}"
 msgid "Approved. Build it as planned."
 msgstr "Aprobado. Constrúyelo según el plan."
 
+#: src/workflows/today-lanes.tsx
+msgid "Approved. You can undo this for {graceSeconds} seconds."
+msgstr "Aprobado. Puedes deshacerlo durante {graceSeconds} segundos."
+
 #: src/brain/brain.ts
 msgid "Approver for new tools named"
 msgstr "Responsable de aprobar herramientas nombrado"
@@ -7388,7 +7392,7 @@ msgid "Close"
 msgstr "Cerrar"
 
 #: src/workflows/today-lanes.tsx
-msgctxt "put away the card of one item"
+msgctxt "put away the card of one run"
 msgid "Close"
 msgstr "Cerrar"
 
@@ -14681,10 +14685,6 @@ msgstr "Estaba demasiado ocupado y pidió esperar."
 msgid "It wasn’t"
 msgstr "No se envió"
 
-#: src/workflows/today-lanes.tsx
-msgid "It went through no other workflow today."
-msgstr "Hoy no pasó por ningún otro flujo."
-
 #: src/workflows/test-draft.tsx
 msgid "It worked with samples. A live run also needs access to the apps and connections it uses."
 msgstr "Ha funcionado con ejemplos. Una ejecución real también necesita acceso a las apps y conexiones que usa."
@@ -21663,6 +21663,10 @@ msgstr "Rechazado"
 #: src/workflows/today-lanes.tsx
 msgid "Rejected in {left} s"
 msgstr "Rechazado en {left} s"
+
+#: src/workflows/today-lanes.tsx
+msgid "Rejected. You can undo this for {graceSeconds} seconds."
+msgstr "Rechazado. Puedes deshacerlo durante {graceSeconds} segundos."
 
 #: src/settings/erasures.tsx
 msgid "Release address…"
@@ -32626,11 +32630,6 @@ msgstr "Lugar"
 #: src/onboarding/sources-step.tsx
 msgid "Where does your company’s knowledge live?"
 msgstr "¿Dónde está el conocimiento de tu empresa?"
-
-#: src/workflows/today-lanes.tsx
-msgctxt "the card that follows one item across workflows"
-msgid "Where is it"
-msgstr "Dónde está"
 
 #: src/settings/ai-spend.tsx
 msgid "Where it went this month"
