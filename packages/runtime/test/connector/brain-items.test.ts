@@ -12,9 +12,11 @@ import { z } from "zod";
 import {
   auth,
   brainItem,
+  contentBytes,
   defineConnector,
   droppedEventsMetaKey,
   droppedIdsMetaKey,
+  fileContentBytes,
   maxEventDataBytes,
   syncContentMethod,
   syncContentResultSchemaOf,
@@ -22,6 +24,7 @@ import {
   syncPageLimits,
   syncPollResultSchemaOf,
   sync,
+  toBase64,
   tool,
   v,
 } from "../../src/connector/connector.ts";
@@ -929,6 +932,16 @@ describe("a Brain item's content", () => {
         .parse(rest)
         .contents.map(({ id }) => id)
     ).toStrictEqual(["a"]);
+  });
+
+  it("never takes more for a file than its size alone says", () => {
+    const bytes = 100;
+    const largest = contentBytes({
+      type: "file",
+      contentType: "x".repeat(syncItemLimits.contentTypeLength),
+      base64: toBase64(new Uint8Array(bytes)),
+    });
+    expect(fileContentBytes(bytes)).toBeGreaterThanOrEqual(largest);
   });
 
   it("is answered by no sync without it", async () => {

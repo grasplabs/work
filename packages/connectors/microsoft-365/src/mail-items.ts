@@ -1,9 +1,15 @@
 import {
   brainContentVersion,
   brainItem,
+  codeOf,
   contentBytes,
+  fileContentBytes,
+  isPathSegment,
   mailAbout,
+  maxReadBytes,
+  restart,
   sync,
+  syncPageLimits,
   toBase64,
   ToolError,
   v,
@@ -17,7 +23,6 @@ import type {
   SyncPage,
 } from "@grasp-os/sdk/connector";
 
-import { codeOf, itemId, requestsPerRead, restart } from "./drive-delta.ts";
 import { deltaTokenOf, graphId, tokenGoneCodes } from "./graph.ts";
 import type { DeltaToken } from "./graph.ts";
 import { mailTools, ownFolderMessagesRoute } from "./mail.ts";
@@ -26,11 +31,9 @@ import { mailTools, ownFolderMessagesRoute } from "./mail.ts";
 // sync: every message of every mail folder, then what changed and what
 // went away, each file attached to one an item of its own linked to its
 // message (`partOf`), each one's content read by its ID when the Brain
-// asks for it. It replaced the native sync of the same name, and says of
-// each item exactly what that sync said (its ID, version, time, title,
-// readers, what it is part of), so the cut-over neither added the Brain's
-// items again nor left old ones behind (outlook-mail-declared-sync.test.ts
-// pins them):
+// asks for it. The Brain keeps an item under its ID and version, so
+// another way to write either would bring every item again
+// (outlook-mail-declared-sync.test.ts pins them):
 // - A message is `<folder>/<message>`, an attachment
 //   `<folder>/<message>/<attachment>`: a message keeps its ID when it moves
 //   (`Prefer: IdType="ImmutableId"`), so the copy that goes and the copy
@@ -49,8 +52,7 @@ import { mailTools, ownFolderMessagesRoute } from "./mail.ts";
 // Its places are the mailbox's folders (mailFolder delta,
 // https://learn.microsoft.com/en-us/graph/api/mailfolder-delta?view=graph-rest-1.0),
 // less Deleted Items, Junk Email and Drafts and every folder under them,
-// hidden folders and search folders, as the native sync listed them: message
-// delta is per folder ("Delta query is a per-folder operation",
+// hidden folders and search folders: message delta is per folder ("Delta query is a per-folder operation",
 // https://learn.microsoft.com/en-us/graph/delta-query-messages). A folder
 // whose ID no path can carry is no place, and is left out of the list.
 //
@@ -71,18 +73,17 @@ import { mailTools, ownFolderMessagesRoute } from "./mail.ts";
 // of the changes; a listing names none, as what it doesn't list its end
 // removes. Its attachments are its parts: the Brain removes them with it.
 //
-// What is left out, as the native sync left it: drafts (`isDraft`); inline
+// What is left out: drafts (`isDraft`); inline
 // attachments (pictures in the body, such as signatures); attachments that
 // are an Outlook item (an attached message, event or contact) or a link to
 // a cloud file; Bcc and Reply-To in a message's header lines. A message
 // names at most `maxParts` of its files, which no message has in practice:
-// a page holds `pageRecords` records, the message's own one of them. Unlike
-// the native sync, a message or file whose ID isn't one path segment is left
-// out too: a message's `/` would make its key read as another message's
+// a page holds `pageRecords` records, the message's own one of them. A
+// message or file whose ID isn't one path segment is left out too: a message's `/` would make its key read as another message's
 // file, and no path could read its content.
 //
 // Content, by ID: a message's header lines and body as text; a file's
-// bytes, up to `maxFileBytes`. One that is gone, or that Graph refuses for
+// bytes, up to `maxReadBytes`. One that is gone, or that Graph refuses for
 // good (not found, gone, past what connect's egress reads of one answer,
 // not a valid request), has none, and the read goes on; one refused for a
 // while (throttled, unavailable, the egress) fails the read, to be asked
@@ -99,7 +100,7 @@ import { mailTools, ownFolderMessagesRoute } from "./mail.ts";
 //   takes whatever Graph gives, and splits it where it holds more records
 //   than a page takes.
 // - That mailFolder delta lists every folder, nested ones too, hidden ones
-//   and search folders included or not (the native sync read it the same).
+//   and search folders included or not.
 // - That a token read again answers the same messages in the same order:
 //   a page split below goes on after the last message it passed, found by
 //   its ID and `changeKey`, and from the page's start where it isn't found,
@@ -144,16 +145,6 @@ const maxParts = pageRecords - 1;
  * waits for a poll's answer, with room to answer.
  */
 const pageMillis = 8000;
-
-/** The largest file whose content is read: what a tool reads, as the native sync read. */
-const maxFileBytes = 4 * 1024 * 1024;
-
-/**
- * The content one read answers together, as JSON (`syncPageLimits
- * .contentBytes`): an item that would take it past this is left for the
- * Brain to ask for again.
- */
-const maxReadBytes = 8 * 1024 * 1024;
 
 /** The content type of a file Graph names none for. */
 const unknownType = "application/octet-stream";
@@ -215,21 +206,11 @@ const isTokenGone = (error: unknown, sentToken: boolean): boolean =>
       tokenGoneCodes.has(error.reason.toLowerCase())));
 
 /**
- * Whether `id` can be read on its own path: connect's egress sends it as
- * one segment (`itemId`), no `/`, `\`, `?`, `#`, `%`, `;` or `:`, no
- * control character, not `.`, `..` or a batch endpoint's name.
- */
-const isSegment = (id: string): boolean => {
-  const checked = itemId["~standard"].validate(id);
-  return !(checked instanceof Promise) && checked.issues === undefined;
-};
-
-/**
  * A place the engine takes (`ListedPlaces`): a segment of at most 256
  * characters, not `own`.
  */
 const isPlace = (id: string): boolean =>
-  id.length <= 256 && id !== "own" && isSegment(id);
+  id.length <= 256 && id !== "own" && isPathSegment(id);
 
 /** Folders whose messages aren't mail to keep, nor any folder under them. */
 const leftOutFolders = [
@@ -490,7 +471,7 @@ const folderPageOf = async (
  * out, and its items with it.
  */
 const folderOf = async (ask: Ask, id: string): Promise<FolderEntry | null> => {
-  if (!isSegment(id)) {
+  if (!isPathSegment(id)) {
     return null;
   }
   try {
@@ -836,15 +817,15 @@ const isFile = (
 
 type Item = InferInput<typeof brainItem>;
 
-/**
- * A message as the Brain's items: itself, then each of its files, as the
- * native sync said them. One without a version or a time doesn't fit an
- * item, which the SDK then leaves out by its ID.
- */
 /** Folds newlines in a header or title field so sender-supplied values cannot inject headers. */
 const oneLine = (value: string): string =>
   value.replaceAll(/[\r\n]+/gu, " ").trim();
 
+/**
+ * A message as the Brain's items: itself, then each of its files. One
+ * without a version or a time doesn't fit an item, which the SDK then
+ * leaves out by its ID.
+ */
 const itemsOf = (place: string, owner: string, entry: Entry): Item[] => {
   const rawVersion = entry.changeKey ?? entry.lastModifiedDateTime ?? "";
   const message: Item = {
@@ -858,7 +839,7 @@ const itemsOf = (place: string, owner: string, entry: Entry): Item[] => {
     partOf: null,
   };
   const files = (entry.attachments ?? [])
-    .filter((each) => isFile(each) && isSegment(each.id))
+    .filter((each) => isFile(each) && isPathSegment(each.id))
     .slice(0, maxParts);
   return [
     message,
@@ -892,7 +873,7 @@ const pageOf = (
   const standing = [
     ...new Map(
       entries
-        .filter((entry) => isSegment(entry.id))
+        .filter((entry) => isPathSegment(entry.id))
         .map((entry) => [entry.id, entry])
     ).values(),
   ];
@@ -1026,7 +1007,7 @@ const followFeed = async (
   const on: Reading = { changes, token: onward, after: null };
   // A page full of records or deleted IDs asks Graph for no more.
   if (
-    sent >= requestsPerRead ||
+    sent >= syncPageLimits.requests ||
     Date.now() >= read.until ||
     weight.records >= pageRecords ||
     weight.deleted >= pageRecords
@@ -1173,8 +1154,8 @@ const itemIdOf = (place: string, id: string): ItemId | undefined => {
   if (
     box !== place ||
     message === undefined ||
-    !isSegment(message) ||
-    (attachment !== undefined && !isSegment(attachment)) ||
+    !isPathSegment(message) ||
+    (attachment !== undefined && !isPathSegment(attachment)) ||
     rest.length > 0
   ) {
     return undefined;
@@ -1188,9 +1169,6 @@ interface Found {
   about?: BrainContent["about"];
   requests: number;
 }
-
-/** What an item's content takes as JSON besides its text or base64: its ID, type, keys. */
-const contentOverheadBytes = 1024;
 
 const factsOf = (found: Message, place: string) =>
   mailAbout(
@@ -1237,12 +1215,9 @@ const messageContent = async (
   };
 };
 
-/** Base64's length for `size` bytes. */
-const base64Length = (size: number): number => Math.ceil(size / 3) * 4;
-
 /**
  * A file attached to a message: its bytes, or none where it isn't a file
- * to sync (inline, an Outlook item, a link), is past `maxFileBytes` as
+ * to sync (inline, an Outlook item, a link), is past `maxReadBytes` as
  * Graph says or as connect's egress finds, or is gone.
  */
 const attachmentContent = async (
@@ -1262,13 +1237,10 @@ const attachmentContent = async (
     return { content: noContent(error), requests: 1 };
   }
   const size = file.size ?? 0;
-  if (!isFile(file) || size > maxFileBytes) {
+  if (!isFile(file) || size > maxReadBytes) {
     return { content: null, requests: 1 };
   }
-  if (
-    base64Length(size) + contentOverheadBytes > room ||
-    Date.now() >= deadline
-  ) {
+  if (fileContentBytes(size) > room || Date.now() >= deadline) {
     return { content: "later", requests: 1 };
   }
   let bytes: Uint8Array;
@@ -1285,11 +1257,11 @@ const attachmentContent = async (
       requests: 2,
     };
   }
-  if (bytes.byteLength > maxFileBytes) {
+  if (bytes.byteLength > maxReadBytes) {
     return { content: null, requests: 2 };
   }
   // Larger than Graph said: left for a read with room for it.
-  if (base64Length(bytes.byteLength) + contentOverheadBytes > room) {
+  if (fileContentBytes(bytes.byteLength) > room) {
     return { content: "later", requests: 2 };
   }
   return {
@@ -1343,8 +1315,8 @@ const mailContent = async (
   api: Api
 ): Promise<BrainContent[]> => {
   const read: BrainContent[] = [];
-  let left = requestsPerRead;
-  let room = maxReadBytes;
+  let left = syncPageLimits.requests;
+  let room = syncPageLimits.contentBytes;
   for (const id of ids) {
     if (Date.now() >= deadline || left < 2 || room < contentBytes(null)) {
       break;
@@ -1356,7 +1328,7 @@ const mailContent = async (
       break;
     }
     const size = contentBytes(each.content, each.about);
-    if (size > maxReadBytes) {
+    if (size > syncPageLimits.contentBytes) {
       read.push({ id, content: null });
       room -= contentBytes(null);
       continue;

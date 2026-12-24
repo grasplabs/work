@@ -50,9 +50,8 @@ import { fakeProviders } from "./oauth-provider.ts";
 // binds a message (`messages/{message}`, the read action's route) and an
 // attachment's message to the IDs asked for (declared-syncs.test.ts holds
 // that binding). So the ways it can go wrong come first: say of an item anything
-// but what the native sync it replaced said (an ID, a version, a title, a
-// time, its sender, its reader, its content), so the cut-over adds the
-// Brain's mail again or leaves old mail behind; read any mailbox but the
+// but what is pinned below (an ID, a version, a title, a time, its sender,
+// its reader, its content), so the Brain takes its mail in again; read any mailbox but the
 // account's own; read a
 // message's content that wasn't asked for, or that is in the bin,
 // in spam or a draft; take a lost history ID for a failure, or a failure
@@ -720,7 +719,7 @@ const declaredView = async (
 };
 
 /**
- * An item of the mailbox as the native sync said it: sent at the time
+ * An item of the mailbox as the Brain keeps it: sent at the time
  * Gmail gives, read by the mailbox's own address alone, a part's version
  * its message's.
  */
@@ -790,7 +789,7 @@ const askedSince = (before: number) =>
   gmailSince(before).map(({ below }) => below);
 
 describe("a person's own mailbox, declared", () => {
-  it("says of every item what the native sync said, field by field, with its content, through a listing over Gmail's pages and the history after it", async () => {
+  it("says of every item each field, with its content, through a listing over Gmail's pages and the history after it", async () => {
     const { connectionId, place } = await connected();
     mail.pageSize = 2;
     mail.listed = ["m1", "m2", "m3", "m4", "m5", "m6"];

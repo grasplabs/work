@@ -1,4 +1,12 @@
-import { page, tool, ToolError, v } from "@grasp-os/sdk/connector";
+import {
+  isLocalTime,
+  isTimeZone,
+  page,
+  tool,
+  ToolError,
+  v,
+  withSeconds,
+} from "@grasp-os/sdk/connector";
 import type { Api, Infer } from "@grasp-os/sdk/connector";
 
 import { apisHost, checkAddressed, googleScope, nextOf } from "./google.ts";
@@ -124,40 +132,6 @@ const checkTimes = (
     throw new ToolError("Google's answer isn't what the connector expects", {
       code: "failed",
     });
-  }
-};
-
-/** A wall-clock time without an offset, `2026-10-26T14:30`, or with seconds. */
-const localTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/u;
-
-const minutesOnly = "2026-10-26T14:30".length;
-
-/** The same time with its seconds, so that two compare as strings. */
-const withSeconds = (wallTime: string): string =>
-  wallTime.length === minutesOnly ? `${wallTime}:00` : wallTime;
-
-/**
- * Whether `wallTime` is a wall-clock time that exists: `Date.parse` moves
- * 30 February on to 2 March, and 24:00 on to the next day, so the time it
- * read must read back the same.
- */
-const isLocalTime = (wallTime: string): boolean => {
-  const parsed = Date.parse(`${wallTime}Z`);
-  return (
-    localTime.test(wallTime) &&
-    !Number.isNaN(parsed) &&
-    new Date(parsed).toISOString().startsWith(withSeconds(wallTime))
-  );
-};
-
-/** Whether the runtime knows `timeZone`, an IANA one: `Europe/Amsterdam`. */
-const isTimeZone = (timeZone: string): boolean => {
-  try {
-    // oxlint-disable-next-line no-new -- constructing it is the check
-    new Intl.DateTimeFormat("en", { timeZone });
-    return true;
-  } catch {
-    return false;
   }
 };
 

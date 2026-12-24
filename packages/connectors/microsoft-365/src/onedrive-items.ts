@@ -1,13 +1,18 @@
-import { ToolError, brainItem, sync, v } from "@grasp-os/sdk/connector";
+import {
+  brainItem,
+  codeOf,
+  isPathSegment,
+  sync,
+  syncPageLimits,
+  ToolError,
+  v,
+} from "@grasp-os/sdk/connector";
 import type { Api, BrainContent } from "@grasp-os/sdk/connector";
 
 import {
-  codeOf,
   driveContent,
   drivePage,
   itemForbidden,
-  itemId,
-  requestsPerRead,
   together,
 } from "./drive-delta.ts";
 import type { DriveFeed, FileReaders } from "./drive-delta.ts";
@@ -99,7 +104,7 @@ const sharingBatches = 2;
 
 /**
  * The files a page reads the permissions of: 12 of the call's 50 requests
- * (`requestsPerRead`), beside the drive, the person, the latest token and
+ * (`syncPageLimits.requests`), beside the drive, the person, the latest token and
  * the feed.
  */
 const sharingReads = sharingBatch * sharingBatches;
@@ -153,8 +158,7 @@ const sharingOf = async (
   { person, now }: { person: string; now: number },
   id: string
 ): Promise<FileReaders> => {
-  const named = itemId["~standard"].validate(id);
-  if (named instanceof Promise || named.issues !== undefined) {
+  if (!isPathSegment(id)) {
     return null;
   }
   try {
@@ -247,7 +251,7 @@ export const onedriveContent = async (
       routes: { item: itemRoute, content: contentRoute },
       path: {},
     },
-    { ids, deadline, requests: requestsPerRead - 2 }
+    { ids, deadline, requests: syncPageLimits.requests - 2 }
   );
 };
 

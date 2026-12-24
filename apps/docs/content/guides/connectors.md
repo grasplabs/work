@@ -376,7 +376,7 @@ Connect's build enforces vendor mirroring on every release connector that declar
 - `isServiceOff(status, code)` maps `401` or `403` to `service_off` (API disabled for Grasp's app, resolved by Grasp support with no reconnect prompt).
 - `isOrgBlocked(status, code)` maps `401` or `403` to `org_blocked` (disabled by the company's vendor admin, such as `domainPolicy`, with no reconnect prompt).
 
-Grasp attaches no automatic recovery behavior to `410` (`gone`) because a vendor may mean either a deleted item or an expired sync token. Sync handlers inspect `error.details?.code === "gone"` (or `error.reason`) and throw `restart` when appropriate. A `410` matched by `invalid` or `isThrottled` keeps that classification instead.
+Grasp attaches no automatic recovery behavior to `410` (`gone`) because a vendor may mean either a deleted item or an expired sync token. Sync handlers inspect `codeOf(error) === "gone"` (or `error.reason`) and throw `restart` when appropriate. A `410` matched by `invalid` or `isThrottled` keeps that classification instead.
 
 ## Recoverable writes, provenance and audit
 
@@ -1226,13 +1226,13 @@ Syncs keep a set of vendor records up to date a page at a time from a checkpoint
 - **Caller-driven modes.** The caller chooses `ctx.mode`. The connector never switches mode on its own.
 - **`listing` mode.** Reads every record starting from `ctx.checkpoint === null`. Leave `deleted` empty except for explicit refusals of [Brain items](#brain-items). Capture the starting change or delta token before reading the first page and carry it in the listing checkpoint so the final listing page (`hasMore: false`) returns the initial `changes` checkpoint without missing concurrent edits.
 - **`changes` mode.** Reads incremental updates and `deleted` IDs from a non-null `changes` checkpoint.
-- **Checkpoints and restarts.** Keep checkpoints at most 4 KiB and tag their mode. Throw `new ToolError(msg, { code: "restart" })` when a stored vendor token expires (translating `gone` / `410`, or `404` for a stored token) or a checkpoint is unrecognized so the caller discards it and restarts from a fresh `listing`. Let initial-page (`ctx.checkpoint === null`) errors fail normally instead of throwing `restart` (which fails normally on `null` anyway). Throw a plain `Error` for a wrong-mode checkpoint (caller bug). A second restart before a `changes` page succeeds marks the source as failing. Grasp notifies the owners once and polls daily until a changes page succeeds or the connection signs in again.
+- **Checkpoints and restarts.** Keep checkpoints at most 4 KiB and tag their mode. Throw `restart(msg)` when a stored vendor token expires (translating `gone` / `410`, or `404` for a stored token) or a checkpoint is unrecognized so the caller discards it and restarts from a fresh `listing`. Let initial-page (`ctx.checkpoint === null`) errors fail normally instead of throwing `restart` (which fails normally on `null` anyway). Throw a plain `Error` for a wrong-mode checkpoint (caller bug). A second restart before a `changes` page succeeds marks the source as failing. Grasp notifies the owners once and polls daily until a changes page succeeds or the connection signs in again.
 - **Stateless pages and budgets.** Each page runs with per-invocation permissions and egress inside a 10-second timeout and 50-request limit. Keep per-page fan-out (such as permission reads) bounded so every page finishes in time and hands remaining work to the next page via `checkpoint`.
 - **Page limits and folding.** Return at most 100 `records` and at most 100 `deleted` IDs per page, and ensure `hasMore: true` advances `checkpoint`. Duplicate IDs in `records` keep the last entry, and an ID present in both `records` and `deleted` is dropped from both (fold mixed vendor feeds by ID first so the latest entry wins).
 - **Dropping bad items.** Individual invalid or oversized records and deleted IDs are dropped and reported in `_meta["grasp-os/dropped"]` and `_meta["grasp-os/dropped-ids"]`. A `listing` preserves named dropped IDs and skips sweeping unseen items if unnamed records were dropped. Any drop in `changes` applies the page and schedules a fresh `listing`.
 
 ```ts items-sync.ts
-import { sync, ToolError, v } from "@grasp-os/sdk/connector";
+import { codeOf, restart, sync, v } from "@grasp-os/sdk/connector";
 import type { Api, Infer, SyncPage } from "@grasp-os/sdk/connector";
 
 import { list } from "./contacts.ts";
@@ -1265,7 +1265,7 @@ const positionOf = (checkpoint: string): Position => {
   }
   const checked = positionSchema["~standard"].validate(parsed);
   if (checked.issues !== undefined) {
-    throw new ToolError("Not a checkpoint of this sync", { code: "restart" });
+    throw restart("Not a checkpoint of this sync");
   }
   return checked.value;
 };
@@ -1327,10 +1327,8 @@ const changed = async (
       hasMore: page.more,
     };
   } catch (error) {
-    if (error instanceof ToolError && error.details?.code === "gone") {
-      throw new ToolError("The customer's changes from there are gone", {
-        code: "restart",
-      });
+    if (codeOf(error) === "gone") {
+      throw restart("The customer's changes from there are gone");
     }
     throw error;
   }
@@ -1370,7 +1368,7 @@ Set `membership: true` inside `choices` only when a complete listing proves memb
 Both `places` and `choices` take `routes` (non-delivering `GET` or `HEAD` routes that must not overlap any route of `action` or the sync, since listing path parameters are unbound) and `list: async ({ cursor, deadline, requests }, api) => ...`.
 
 - Respect the soft budget (`deadline` at 15 seconds, `requests` at 50). Hard limits are 50 requests and 30 seconds.
-- Return `{ places, cursor }` or `{ choices, cursor }`. `cursor` is `null` when done, or an advancing string up to 2,048 characters of `[A-Za-z0-9_.~=+!*-]` (throw `ToolError` with `code: "restart"` if expired).
+- Return `{ places, cursor }` or `{ choices, cursor }`. `cursor` is `null` when done, or an advancing string up to 2,048 characters of `[A-Za-z0-9_.~=+!*-]` (throw `restart(msg)` if expired).
 - Each place ID must be one segment of at most 256 characters (no `/ \ ? # % ; :` or control characters, and not `.`, `..` or `own`) accepted unchanged by `place`. One invalid place rejects the entire listing read.
 
 ```ts folders-sync.ts
@@ -1437,7 +1435,7 @@ If a record fails validation with a known ID, Grasp keeps that ID for reconcilia
 - `redirects` lists allowed `*.<host>` storage redirect patterns for `content.routes` `GET` requests.
 - `read: async ({ ids, args, deadline }, api) => ...` returns `{ id, content, about?, version?, moved?, unavailable? }[]`, where `content` is `{ type: "text", text }`, `{ type: "file", contentType, base64 }` or `null`. Include `version` whenever readers can change between listing and content read. If an item changed mid-read, return `content: null, moved: true` (with the new `version` if known) instead of bare `null` (which removes the item). If access to an item is temporarily refused, return `{ id, content: null, unavailable: true }` to remove its copy while allowing a later listing to restore it even at the same version. Authentication failures must fail the read. Stop starting new reads at `deadline` and omit unread IDs so the Brain requests them next.
 
-The SDK limits a read to 8 MiB across the JSON-encoded content and facts. It keeps the first oversized item's version but returns `content: null` without facts if that item alone exceeds the budget. When reading several items, use `contentBytes(content, about)` to track the UTF-8 bytes left and stop before fetching more than the SDK can return. Grasp requests omitted IDs again.
+The SDK limits a read to 8 MiB across the JSON-encoded content and facts. It keeps the first oversized item's version but returns `content: null` without facts if that item alone exceeds the budget. When reading several items, use `contentBytes(content, about)` to track the UTF-8 bytes left of `syncPageLimits.contentBytes`, and `fileContentBytes(size)` to tell before a download whether a file still fits. Read no file past `maxReadBytes`, and skip an ID that `isPathSegment(id)` refuses, because egress refuses it too. Grasp requests omitted IDs again.
 
 For personal mail and calendar events, return `about` with the content read so the Brain keeps structured facts for Home. Keep `about` out of page records, shared sources, attachments, files and missing content, and never copy the body into `about`. Wrap versions with `brainContentVersion(providerVersion)` so the next listing refreshes content when the fact format changes.
 
