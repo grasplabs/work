@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import type { Held, Outbox } from "../audit-outbox.ts";
-import { brainHandOvers, personErasures } from "../db/core/schema.ts";
+import { brainHandOvers } from "../db/core/schema.ts";
 import { inList, queriesPerInvocationMax, statementsWithin } from "../db/d1.ts";
 
 // What core has still to hand over to the new Brain: a source by its
@@ -400,34 +400,3 @@ export const stillOpen = (taken: TakenHandOver): SQL =>
 /** The statement that ends `taken`'s hand-over, if it is still open as noted then. */
 export const endedHandOver = (db: DrizzleD1Database, taken: TakenHandOver) =>
   db.delete(brainHandOvers).where(stillNoted(taken));
-
-/**
- * Of `personIds`, those whose erasure core's records say has begun: one
- * statement however many, the list bound as one value.
- */
-export const erasuresBegun = async (
-  env: Pick<Env, "DB">,
-  personIds: readonly string[]
-): Promise<Set<string>> => {
-  if (personIds.length === 0) {
-    return new Set();
-  }
-  const rows = await drizzle(env.DB)
-    .select({ userId: personErasures.userId })
-    .from(personErasures)
-    .where(inList(personErasures.userId, [...new Set(personIds)]));
-  return new Set(rows.map(({ userId }) => userId));
-};
-
-/** Whether core's records say `personId`'s erasure has begun. */
-export const erasureBegun = async (
-  env: Pick<Env, "DB">,
-  personId: string
-): Promise<boolean> => {
-  const erasure = await drizzle(env.DB)
-    .select({ userId: personErasures.userId })
-    .from(personErasures)
-    .where(eq(personErasures.userId, personId))
-    .get();
-  return erasure !== undefined;
-};

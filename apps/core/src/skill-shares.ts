@@ -60,7 +60,7 @@ import {
   users,
 } from "./db/core/schema.ts";
 import { insertWhere, value } from "./db/insert-where.ts";
-import { shippedSkills } from "./shipped-skills.ts";
+import { shippedNames } from "./shipped-skills.ts";
 
 // Writing skills, and sharing one with the company (GRA-1754) or one of
 // the asker's teams (GRA-1844). Threat models on both; what could go
@@ -113,11 +113,6 @@ import { shippedSkills } from "./shipped-skills.ts";
 
 const nameSchema = z.string().min(1).max(64);
 const versionSchema = z.int().positive();
-
-/** The names of Grasp's skills this release ships, which a company skill replaces. */
-const shippedNames: ReadonlySet<string> = new Set(
-  shippedSkills.map(({ name }) => name)
-);
 
 /** Grasp's skills aren't the page's: none of their names is asked for. */
 const noShipped: ReadonlySet<string> = new Set();

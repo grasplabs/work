@@ -18,8 +18,8 @@ import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 
+import { erasuresBegun } from "./erasure-begun.ts";
 import { eraseSource } from "./erasure.ts";
-import { erasuresBegun } from "./handover-notes.ts";
 import { accessOf, sourceReadersSchema } from "./readers.ts";
 import type { SourceReaders } from "./readers.ts";
 import { sourceKeyOf, sourceRefOf, sourceRefSchema } from "./source-keys.ts";

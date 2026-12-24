@@ -9,7 +9,7 @@ import type {
   HeldCapabilities,
   HomeSkillMeta,
 } from "@grasp-os/brain/skill-needs";
-import { bestSkills, skillNameSchema } from "@grasp-os/brain/skills";
+import { bestSkills } from "@grasp-os/brain/skills";
 import { brainCatalog } from "@grasp-os/runtime/brain";
 import { skillProviderSchema } from "@grasp-os/shared/connect";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
@@ -26,9 +26,10 @@ import { z } from "zod";
 
 import { keepAuditEvent } from "../audit-outbox.ts";
 import type { Member } from "../auth/identity.ts";
-import { shippedSkills } from "../shipped-skills.ts";
+import { shippedNames, shippedSkills } from "../shipped-skills.ts";
 import type { ShippedSkill } from "../shipped-skills.ts";
 import {
+  pickedSkillAtSchema,
   addShippedSkill,
   listSkillsAs,
   readListedSkillsAs,
@@ -93,11 +94,6 @@ export type {
 // - Writing: Grasp's by the release's install, here; the company's and a
 //   team's only by an admin's approval of a person's share, and a person's
 //   own by that person alone, both in skill-shares.ts. Agents only read.
-
-/** The names of Grasp's skills this release ships. */
-const shippedNames: ReadonlySet<string> = new Set(
-  shippedSkills.map(({ name }) => name)
-);
 
 /**
  * Puts each of `skills` (this release's, unless a test passes others) into
@@ -446,35 +442,7 @@ export const selectSkillsFor = async (
   ).map(cardOf);
 };
 
-const versionSchema = z.int().positive();
-
-const skillAtSchema = z.strictObject({
-  // As a listing or a selection gives it: what else it carries (its
-  // description) is accepted and dropped here, by name, whatever zod's
-  // default for unknown keys.
-  skill: z.union([
-    z
-      .looseObject({
-        scope: z.enum(["grasp", "company", "person"]),
-        name: skillNameSchema,
-        version: versionSchema,
-      })
-      .transform(({ scope, name, version }) => ({ scope, name, version })),
-    z
-      .looseObject({
-        scope: z.literal("team"),
-        team: z.string(),
-        name: skillNameSchema,
-        version: versionSchema,
-      })
-      .transform(({ scope, team, name, version }) => ({
-        scope,
-        team,
-        name,
-        version,
-      })),
-  ]),
-});
+const askedSkillSchema = z.strictObject({ skill: pickedSkillAtSchema });
 
 /**
  * The skill `input.skill` at exactly its version, whole, as a selection
@@ -498,7 +466,11 @@ const readUsableSkill = async (
   input: unknown,
   audience: SkillsAudience
 ): Promise<SkillVersion> => {
-  const { skill } = skillErrors.parse("skills.invalid", skillAtSchema, input);
+  const { skill } = skillErrors.parse(
+    "skills.invalid",
+    askedSkillSchema,
+    input
+  );
   const wanted: SkillAt = skill;
   // Read first, so the person's membership is checked alike for every
   // skill named; skills.ts checks the rest of its shape.

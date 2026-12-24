@@ -235,8 +235,6 @@ const instructionFilesSchema = z.array(placedFileSchema).max(currentReadMax);
  * taken here on the caller's word, so no other code may pass it. And for
  * agent-app-access.ts, which reads an agent's file, never an App's, for
  * someone who may change the agent, as instruction-files.ts lets them.
- * (Exported only because core's Brain contract is reachable from this
- * file alone.)
  */
 export const readInstructionFilesAs = async (
   env: BrainEnv & ReaderEnv,

@@ -36,6 +36,7 @@ import {
   brainErasureForStaff,
   brainStaffReport,
 } from "./index.ts";
+import { answer, notFound } from "./responses.ts";
 import { syncForStaff } from "./sync.ts";
 
 // How this client's Brain is doing, for Grasp's staff through the admin
@@ -83,12 +84,6 @@ const refused = (reason: ConsoleRefusal, requestId: string): Response => {
     ? errorResponse(401, authErrors.create("auth.unauthenticated"), requestId)
     : errorResponse(403, requestErrors.create("request.forbidden"), requestId);
 };
-
-const notFound = (requestId: string): Response =>
-  errorResponse(404, requestErrors.create("request.not_found"), requestId);
-
-const answer = (body: unknown): Response =>
-  Response.json(body, { headers: { "cache-control": "no-store" } });
 
 /** Who staff act as, and on what, in the audit log. */
 const staffActor = (email: string) =>

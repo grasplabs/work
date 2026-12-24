@@ -77,7 +77,7 @@ type GapState = typeof brainGapStates.$inferSelect;
 const dayOf = (at: Date): string => at.toISOString().slice(0, 10);
 
 /** What became of each gap among `ids`, by gap. */
-export const gapStatesOf = async (
+const gapStatesOf = async (
   env: Env,
   ids: readonly string[]
 ): Promise<Map<string, GapState>> => {
