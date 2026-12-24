@@ -565,8 +565,14 @@ const useChecking = ({
     if (next === undefined) {
       return false;
     }
-    if (own !== undefined) {
-      setKept(own, true);
+    // Keep the person's own copied edit across a redraft after a reload too, never a colleague's.
+    const mine =
+      own ??
+      (card.edit?.copied === true && card.copied?.by.userId === you
+        ? { subject, text, revision, to }
+        : undefined);
+    if (mine !== undefined) {
+      setKept(mine, true);
     }
     setCopied(undefined);
     setAsks(undefined);

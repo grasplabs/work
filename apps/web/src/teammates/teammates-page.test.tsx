@@ -827,8 +827,26 @@ describe("teammates", () => {
       expect(shownOf(whose)).toStrictEqual([mine, "Hi Jess"]);
     });
 
+    // When this viewer may no longer read what it rests on, her wording is withheld, not unsaved.
+    core.change(idOf(1), {
+      body: null,
+      edit: undefined,
+      reasons: ["withdrawn"],
+    });
+    await go(at2);
+    await go(at1);
+    await until(() => {
+      expect(pageText()).toContain("This text isn’t shown to you");
+    });
+    const withheld = {
+      who: pageText().includes("Olga Park copied an edited version"),
+      unsaved: pageText().includes("The final wording isn’t saved."),
+    };
+
     // Olga is erased since: neither her name nor her words stay, and what stands here isn’t what went out.
     core.change(idOf(1), {
+      body: "Hello Jess",
+      reasons: [],
       copied: null,
       edit: undefined,
       copiedEdited: true,
@@ -841,7 +859,10 @@ describe("teammates", () => {
         "An edited version was copied. Its wording isn’t kept."
       );
     });
-    expect(shownOf(whose)).toStrictEqual([mine, adas]);
+    expect({ withheld, shown: shownOf(whose) }).toStrictEqual({
+      withheld: { who: true, unsaved: false },
+      shown: [mine, adas],
+    });
   });
 
   it("treats a copied edit on reload or from a colleague as what stands there, not unsaved changes", async () => {
@@ -877,6 +898,28 @@ describe("teammates", () => {
     await write("Dear Jess");
     const restored = state();
 
+    // Redrafting after a reload keeps the person's own copied words a press away.
+    await press("Redraft");
+    await press("Write it again");
+    await until(() => {
+      expect(pageText()).toContain("Ada is writing…");
+    });
+    const firstRevision = core.cardOf(idOf(1)).revision;
+    core.change(idOf(1), {
+      state: "review",
+      revision: firstRevision + 1,
+      body: "Good day Jess",
+      copied: null,
+      edit: undefined,
+    });
+    await readAgain();
+    await until(() => {
+      expect(field()?.value).toBe("Good day Jess");
+    });
+    const ownPutBack = buttonsNamed("Put my text back").length;
+    await press("Put my text back");
+    const putBackValue = field()?.value;
+
     // A colleague's copied edit is neither unsaved nor offered as this person's text after a redraft.
     await go(at2);
     await until(() => {
@@ -908,12 +951,16 @@ describe("teammates", () => {
       reloaded,
       edited,
       restored,
+      ownPutBack,
+      putBackValue,
       colleague,
       putBack: buttonsNamed("Put my text back").length,
     }).toStrictEqual({
       reloaded: { said: true, behind: false, order: ["Done", "Copy"] },
       edited: { behind: true, order: ["Copy", "Done"] },
       restored: { behind: false, order: ["Done", "Copy"] },
+      ownPutBack: 1,
+      putBackValue: "Dear Jess",
       colleague: { said: true, behind: false, order: ["Done", "Copy"] },
       putBack: 0,
     });

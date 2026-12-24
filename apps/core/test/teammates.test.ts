@@ -1715,15 +1715,18 @@ describe("Desk review", () => {
 
   it("keeps a draft's text through every answer about its evidence but an erasure", async () => {
     const owner = await signedInApi(idp, "user");
+    const backup = await signedInApi(idp, "user");
     const api = owner.api.teammates;
+    const other = backup.api.teammates;
     const { teammateId, generation } = await api.create({
       ...setup,
+      backupId: backup.userId,
       key: crypto.randomUUID(),
     });
     const everyone = { kind: "everyone" } as const;
     const team = {
       kind: "team",
-      teamId: await newTeam(await signedInApi(idp, "admin"), []),
+      teamId: await newTeam(await signedInApi(idp, "admin"), [backup]),
     } as const;
     const source = newSource();
     const body = "Danburite ships in amber cartons.";
@@ -1780,14 +1783,37 @@ describe("Desk review", () => {
     const unavailable = await unread();
     const after = shown(await api.draft(draft));
 
-    // Narrowed to a team, nobody reads it as the company's any more.
+    // Another reviewer notes new words at the same revision; once narrowed to
+    // a team, the owner gets neither those words nor the body without reading again.
+    const seenByOther = await other.draft(draft);
+    const otherCopy = await other.copyDraft({
+      ...draft,
+      revision: seenByOther.revision,
+      seenCopy: null,
+      body: "Edited by backup.",
+    });
+    const backupCopied = await other.confirmCopy({
+      ...draft,
+      revision: seenByOther.revision,
+      seenCopy: otherCopy.seenCopy,
+      text: otherCopy.text,
+    });
     await say(body, team);
+    const dismissedBeforeRead = await api.dismissDraft({
+      ...draft,
+      revision: first.revision,
+    });
+    const undoneBeforeRead = await api.undoDraft({
+      ...draft,
+      revision: dismissedBeforeRead.revision,
+    });
+
     const hidden = await api.draft(draft);
     const uncopied = await outcome(
       api.copyDraft({
         ...draft,
         revision: hidden.revision,
-        seenCopy: null,
+        seenCopy: backupCopied.copied?.at ?? null,
         body,
       })
     );
@@ -1795,7 +1821,7 @@ describe("Desk review", () => {
       api.confirmCopy({
         ...draft,
         revision: hidden.revision,
-        seenCopy: null,
+        seenCopy: backupCopied.copied?.at ?? null,
         text: "Changed.",
       })
     );
@@ -1819,7 +1845,7 @@ describe("Desk review", () => {
       api.confirmCopy({
         ...draft,
         revision: undone.revision,
-        seenCopy: null,
+        seenCopy: backupCopied.copied?.at ?? null,
         text: "a".repeat(20_001),
       })
     );
@@ -1836,7 +1862,7 @@ describe("Desk review", () => {
       notedWhileDown = await api.confirmCopy({
         ...draft,
         revision: undone.revision,
-        seenCopy: null,
+        seenCopy: backupCopied.copied?.at ?? null,
         text: "Ships in green cartons.",
       });
     } finally {
@@ -1853,6 +1879,14 @@ describe("Desk review", () => {
       current,
       unavailable,
       after,
+      backupCopied: {
+        body: backupCopied.body,
+        edit: backupCopied.edit?.text,
+      },
+      beforeRead: [
+        [dismissedBeforeRead.body, dismissedBeforeRead.edit],
+        [undoneBeforeRead.body, undoneBeforeRead.edit],
+      ],
       hidden: shown(hidden),
       uncopied,
       unconfirmed,
@@ -1871,6 +1905,11 @@ describe("Desk review", () => {
       current: whole,
       unavailable: ["teammate.unavailable", "ok"],
       after: whole,
+      backupCopied: { body, edit: "Edited by backup." },
+      beforeRead: [
+        [null, undefined],
+        [null, undefined],
+      ],
       hidden: { text: null, reason: "withdrawn", copies: false },
       uncopied: "teammate.conflict",
       unconfirmed: "teammate.conflict",

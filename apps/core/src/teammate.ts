@@ -1465,6 +1465,12 @@ export class Teammate extends CoreObject {
           );
         }
       );
+      // New words at the same revision: nobody else still counts as shown this draft.
+      for (const entry of this.#shown.keys()) {
+        if (entry !== shownKey && entry.endsWith(` ${draft.id}`)) {
+          this.#shown.delete(entry);
+        }
+      }
       if (verified) {
         this.#shown.set(shownKey, key.revision);
       }

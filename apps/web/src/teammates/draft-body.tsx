@@ -151,7 +151,11 @@ const useKnown = (card: Checked["card"], you: string): string | undefined => {
   const { t } = useLingui();
   const now = useMinute();
   const copiedBy = useCopied();
-  const { copied, copiedEdited, delivery, edit } = card;
+  const { body, copied, copiedEdited, delivery, edit } = card;
+  // Withheld or removed text has no `edit` here, even where the final wording is saved.
+  if (body === null) {
+    return copiedBy(card, you, now);
+  }
   if (delivery !== undefined) {
     return delivery.state === "sent" &&
       delivery.edited === true &&
