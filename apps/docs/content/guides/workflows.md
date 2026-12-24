@@ -484,19 +484,19 @@ Grasp generates `ctx.apps.notes.notes.create({ title: args.title }, { step: "mad
 
 ## Limits
 
-| Limit                                            | Maximum    |
-| ------------------------------------------------ | ---------- |
-| Input or result of one step, as JSON             | 1 MiB      |
-| Time for one attempt at a step                   | 60 seconds |
-| CPU time of one attempt                          | 30 seconds |
-| Failed attempts at one step                      | 5          |
-| Steps in one run                                 | 1,000      |
-| Items in one `forEach` list                      | 1,000      |
-| Items visited across all loops                   | 10,000     |
-| Model calls in one run                           | 100        |
-| Runs a run starts, at any depth                  | 100        |
-| Levels of runs starting runs, the first included | 8          |
-| Time a run and those it starts spend working     | 30 minutes |
-| Age of a run and those it starts                 | 365 days   |
+| Limit                                               | Maximum    |
+| --------------------------------------------------- | ---------- |
+| Input or result of one step, as JSON                | 1 MiB      |
+| Time for one attempt at a step                      | 60 seconds |
+| CPU time of one attempt                             | 30 seconds |
+| Failed attempts at one step                         | 5          |
+| Steps in one run                                    | 1,000      |
+| Items in one `forEach` list                         | 1,000      |
+| Items visited across all loops                      | 10,000     |
+| Model calls in one run                              | 100        |
+| Runs started below the first run, at any depth      | 100        |
+| Levels of runs starting runs, the first included    | 8          |
+| Working time of the first run and all runs below it | 30 minutes |
+| Age of the first run and all runs below it          | 365 days   |
 
-Sleeps, event waits and decisions count toward a run's age, not its working time. A step that calls an App's function is also held to [that function's limits](/guides/server-functions#limits). Keep large content in run files and pass their references between steps.
+A run that starts others shares the last four limits with all of them: a child run gets no allowance of its own, and age counts from the first run's start. Sleeps, event waits and decisions count toward age, not working time. A step that calls an App's function is also held to [that function's limits](/guides/server-functions#limits). Keep large content in run files and pass their references between steps.
