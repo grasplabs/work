@@ -73,10 +73,7 @@ import {
   releaseManifestSchema,
   storedModelFileProblem,
 } from "@grasp-os/shared/release";
-import type {
-  ReleaseProofKind,
-  StoredModelFile,
-} from "@grasp-os/shared/release";
+import type { ReleaseProofKind } from "@grasp-os/shared/release";
 import {
   nextReleaseId,
   releaseIdSchema,
@@ -85,7 +82,11 @@ import {
 import { z } from "zod";
 
 import { stampReleaseId } from "./assign-lib.ts";
-import { REQUESTS_AT_ONCE, releasesBucketFromEnv } from "./bucket-lib.ts";
+import {
+  REQUESTS_AT_ONCE,
+  releasesBucketFromEnv,
+  uploadModelFile,
+} from "./bucket-lib.ts";
 import type { ReleasesBucket } from "./bucket-lib.ts";
 import { verifyRelease } from "./manifest-lib.ts";
 
@@ -115,9 +116,9 @@ const releaseDir = path.resolve(args.release);
 
 const { manifest, manifestBytes, blobs } = await verifyRelease(releaseDir);
 
-/** SHA-256, base64: the form of R2's `x-amz-checksum-sha256`. */
-const sha256Base64 = (bytes: Uint8Array): string =>
-  createHash("sha256").update(bytes).digest("base64");
+/** SHA-256 of `bytes`, hex. */
+const sha256Hex = (bytes: Uint8Array): string =>
+  createHash("sha256").update(bytes).digest("hex");
 
 const assertStored = (key: string, stored: string, expected: string): void => {
   if (stored !== expected) {
@@ -127,33 +128,21 @@ const assertStored = (key: string, stored: string, expected: string): void => {
   }
 };
 
-const checksumMode = { "x-amz-checksum-mode": "ENABLED" };
-
 /** The SHA-256 of what R2 holds at `key`, or undefined when it holds nothing. */
 const storedSha256 = async (
   bucket: ReleasesBucket,
   key: string
 ): Promise<string | undefined> => {
-  const head = await bucket.fetch(bucket.url(key), {
-    method: "HEAD",
-    headers: checksumMode,
-  });
-  if (head.status === HTTP_NOT_FOUND) {
-    return undefined;
-  }
-  if (!head.ok) {
-    throw new Error(`HEAD ${key}: ${head.status}`);
-  }
-  const checksum = head.headers.get("x-amz-checksum-sha256");
-  if (checksum !== null) {
-    return checksum;
+  const stored = await bucket.head(key);
+  if (stored === null || stored.sha256 !== undefined) {
+    return stored?.sha256;
   }
   // Stored without a checksum: hash the bytes themselves.
   const get = await bucket.fetch(bucket.url(key));
   if (!get.ok) {
     throw new Error(`GET ${key}: ${get.status}`);
   }
-  return sha256Base64(new Uint8Array(await get.arrayBuffer()));
+  return sha256Hex(new Uint8Array(await get.arrayBuffer()));
 };
 
 /**
@@ -169,14 +158,9 @@ const putIfAbsent = async (
   bytes: Buffer,
   contentType?: string
 ): Promise<string | undefined> => {
-  const put = await bucket.fetch(bucket.url(key), {
-    method: "PUT",
-    body: bytes,
-    headers: {
-      ...(contentType === undefined ? {} : { "Content-Type": contentType }),
-      "If-None-Match": "*",
-      "x-amz-checksum-sha256": sha256Base64(bytes),
-    },
+  const put = await bucket.put(key, bytes, {
+    ...(contentType === undefined ? {} : { "Content-Type": contentType }),
+    "If-None-Match": "*",
   });
   if (put.status === HTTP_PRECONDITION_FAILED) {
     return (await storedSha256(bucket, key)) ?? "none";
@@ -185,37 +169,6 @@ const putIfAbsent = async (
     throw new Error(`PUT ${key}: ${put.status} ${await put.text()}`);
   }
   return undefined;
-};
-
-/** SHA-256 hex as R2's checksum header writes it, base64. */
-const hexToBase64 = (hex: string): string =>
-  Buffer.from(hex, "hex").toString("base64");
-
-/**
- * What R2 reports of the model file at `key`, as the admin's import reads
- * it: its size and the SHA-256 it kept, never the bytes. Null when absent.
- */
-const modelFileHead = async (
-  bucket: ReleasesBucket,
-  key: string
-): Promise<StoredModelFile | null> => {
-  const head = await bucket.fetch(bucket.url(key), {
-    method: "HEAD",
-    headers: checksumMode,
-  });
-  if (head.status === HTTP_NOT_FOUND) {
-    return null;
-  }
-  if (!head.ok) {
-    throw new Error(`HEAD ${key}: ${head.status}`);
-  }
-  const checksum = head.headers.get("x-amz-checksum-sha256");
-  return {
-    size: Number(head.headers.get("content-length") ?? "-1"),
-    ...(checksum === null
-      ? {}
-      : { sha256: Buffer.from(checksum, "base64").toString("hex") }),
-  };
 };
 
 /**
@@ -229,7 +182,7 @@ const assertModelFilesStored = async (
 ): Promise<void> => {
   for (const file of files) {
     // oxlint-disable-next-line no-await-in-loop -- a few files
-    const stored = await modelFileHead(bucket, file.r2Key);
+    const stored = await bucket.head(file.r2Key);
     const problem = storedModelFileProblem(file, stored);
     if (problem !== undefined) {
       throw new Error(
@@ -237,38 +190,6 @@ const assertModelFilesStored = async (
       );
     }
   }
-};
-
-/**
- * Puts a model file the release directory carries in the bucket, stored
- * with its SHA-256: absent, only if still absent; there without a SHA-256
- * (put some other way), again over itself, R2 checking the bytes against
- * the SHA-256 it then keeps. Once: the check after every upload says
- * whether it took.
- */
-const uploadModelFile = async (
-  bucket: ReleasesBucket,
-  key: string,
-  bytes: Buffer
-): Promise<"uploaded" | "skipped"> => {
-  const expected = sha256Base64(bytes);
-  const stored = await modelFileHead(bucket, key);
-  if (stored?.sha256 !== undefined) {
-    assertStored(key, hexToBase64(stored.sha256), expected);
-    return "skipped";
-  }
-  const put = await bucket.fetch(bucket.url(key), {
-    method: "PUT",
-    body: bytes,
-    headers: {
-      ...(stored === null ? { "If-None-Match": "*" } : {}),
-      "x-amz-checksum-sha256": expected,
-    },
-  });
-  if (!put.ok && put.status !== HTTP_PRECONDITION_FAILED) {
-    throw new Error(`PUT ${key}: ${put.status} ${await put.text()}`);
-  }
-  return "uploaded";
 };
 
 /** The model files' keys: uploaded by `uploadModelFile`, never by the blobs' rule. */
@@ -280,7 +201,7 @@ const modelKeys = new Set(manifest.modelFiles.map(({ r2Key }) => r2Key));
  */
 const uploadBlobs = async (bucket: ReleasesBucket): Promise<void> => {
   const uploadBlob = async ([key, bytes]: [string, Buffer]): Promise<
-    "uploaded" | "skipped"
+    "uploaded" | "already there"
   > => {
     if (modelKeys.has(key)) {
       return await uploadModelFile(bucket, key, bytes);
@@ -293,8 +214,8 @@ const uploadBlobs = async (bucket: ReleasesBucket): Promise<void> => {
     if (held === undefined) {
       return "uploaded";
     }
-    assertStored(key, held, sha256Base64(bytes));
-    return "skipped";
+    assertStored(key, held, sha256Hex(bytes));
+    return "already there";
   };
   const results = await mapConcurrently(
     [...blobs],
@@ -309,10 +230,6 @@ const uploadBlobs = async (bucket: ReleasesBucket): Promise<void> => {
 
 /** How long GitHub's token service may take to give a proof. */
 const PROOF_TIMEOUT_MS = 15_000;
-
-/** SHA-256 of `bytes`, hex: what a proof's audience and key name. */
-const sha256Hex = (bytes: Uint8Array): string =>
-  createHash("sha256").update(bytes).digest("hex");
 
 /**
  * GitHub's proof that this job publishes the manifest whose SHA-256 is
@@ -357,14 +274,8 @@ const putProof = async (
   token: string
 ): Promise<void> => {
   const key = proofKey(manifestSha256, kind);
-  const bytes = Buffer.from(token);
-  const put = await bucket.fetch(bucket.url(key), {
-    method: "PUT",
-    body: bytes,
-    headers: {
-      "Content-Type": "application/jwt",
-      "x-amz-checksum-sha256": sha256Base64(bytes),
-    },
+  const put = await bucket.put(key, Buffer.from(token), {
+    "Content-Type": "application/jwt",
   });
   if (!put.ok) {
     throw new Error(`PUT ${key}: ${put.status} ${await put.text()}`);
@@ -405,7 +316,7 @@ const publishAsBuilt = async (bucket: ReleasesBucket): Promise<void> => {
     manifestBytes,
     "application/json"
   );
-  if (held !== undefined && held !== sha256Base64(manifestBytes)) {
+  if (held !== undefined && held !== sha256Hex(manifestBytes)) {
     console.warn(`::warning::${published} is already published; left as it is`);
     return;
   }
@@ -489,15 +400,9 @@ const writeMarker = async (
   id: string,
   etag: string | undefined
 ): Promise<{ etag: string } | { publishedAs: string }> => {
-  const bytes = Buffer.from(`${id}\n`);
-  const put = await bucket.fetch(bucket.url(markerKey), {
-    method: "PUT",
-    body: bytes,
-    headers: {
-      "Content-Type": "text/plain",
-      "x-amz-checksum-sha256": sha256Base64(bytes),
-      ...(etag === undefined ? { "If-None-Match": "*" } : { "If-Match": etag }),
-    },
+  const put = await bucket.put(markerKey, Buffer.from(`${id}\n`), {
+    "Content-Type": "text/plain",
+    ...(etag === undefined ? { "If-None-Match": "*" } : { "If-Match": etag }),
   });
   if (put.ok) {
     return { etag: etagOf(put, "PUT") };

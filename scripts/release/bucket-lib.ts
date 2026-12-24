@@ -1,7 +1,7 @@
 /**
  * A releases bucket, through R2's S3 API, as the release scripts reach it:
- * its keys' URLs, signed requests, and the ids of the releases under
- * `releases/`.
+ * its keys' URLs, signed requests, what it holds at a key, its listings,
+ * and how a model file gets there.
  *
  * Every request goes through `fetch` here, with one retry policy: a
  * request that fails on the network (a reset connection, a timeout) or
@@ -14,16 +14,19 @@
  * Only idempotent requests are ever sent: GET, HEAD, a listing, and a PUT
  * of fixed bytes at a key, plain or only if absent (`If-None-Match: *`).
  * Sent again, a plain PUT stores the same bytes; one only if absent whose
- * first try took but whose answer was lost finds them there (412). Its
- * caller tells that from another writer's bytes by the stored SHA-256
- * (upload-release.ts, `putIfAbsent`), so a lost answer is never taken for
- * a failure, and nothing another writer stored is ever replaced.
+ * first try took but whose answer was lost finds them there (412). That
+ * is told from another writer's bytes by the stored SHA-256
+ * (`uploadModelFile` here, `putIfAbsent` in upload-release.ts), so a lost
+ * answer is never taken for a failure, and nothing another writer stored
+ * is replaced, but for a model file kept without its SHA-256.
  *
  * Env: R2_ENDPOINT (https://<account id>.eu.r2.cloudflarestorage.com),
  *      R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
  */
+import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import type { StoredModelFile } from "@grasp-os/shared/release";
 import { AwsClient } from "aws4fetch";
 
 /**
@@ -60,6 +63,8 @@ const MS_PER_SECOND = 1000;
 const allowance = (bytes: number): number =>
   TRY_MS + (bytes / BYTES_PER_SECOND) * MS_PER_SECOND;
 
+const HTTP_NOT_FOUND = 404;
+const HTTP_PRECONDITION_FAILED = 412;
 const HTTP_TOO_MANY_REQUESTS = 429;
 const HTTP_SERVER_ERROR = 500;
 
@@ -94,17 +99,11 @@ const truncatedPattern = /<IsTruncated>true<\/IsTruncated>/u;
 const tokenPattern =
   /<NextContinuationToken>(?<token>[^<]+)<\/NextContinuationToken>/u;
 
-/** One page of an S3 ListObjectsV2 of `releases/` by `/`: the ids, and the next page's token. */
-export const parseReleaseListing = (
-  xml: string
-): { ids: string[]; next: string | undefined } => ({
-  ids: [...xml.matchAll(prefixPattern)].flatMap(({ groups }) =>
+/** The ids of the releases a page of `releases/` by `/` lists. */
+const releaseIdsOn = (xml: string): string[] =>
+  [...xml.matchAll(prefixPattern)].flatMap(({ groups }) =>
     groups?.id === undefined ? [] : [groups.id]
-  ),
-  next: truncatedPattern.test(xml)
-    ? tokenPattern.exec(xml)?.groups?.token
-    : undefined,
-});
+  );
 
 export interface ReleasesBucket {
   /** The bucket's name. */
@@ -117,6 +116,22 @@ export interface ReleasesBucket {
    * read already: reading it again never touches the network.
    */
   fetch: (url: string, init?: RequestInit) => Promise<Response>;
+  /**
+   * What the bucket holds at `key`: its size, and the SHA-256 it kept, if
+   * any, never the bytes. Null when absent.
+   */
+  head: (key: string) => Promise<StoredModelFile | null>;
+  /** PUTs `bytes` at `key`, R2 checking them against the SHA-256 it keeps. */
+  put: (
+    key: string,
+    bytes: Buffer,
+    headers?: Record<string, string>
+  ) => Promise<Response>;
+  /**
+   * The pages of an S3 ListObjectsV2 of the keys that start with `prefix`,
+   * each as its XML; by `delimiter`, of the folders under it.
+   */
+  list: (prefix: string, delimiter?: string) => Promise<string[]>;
   /**
    * The id of every release with anything under `releases/<id>/` whose id
    * starts with `idPrefix`: a published release's, or one whose upload
@@ -193,33 +208,109 @@ export const releasesBucketFromEnv = (): ReleasesBucket => {
     }
   };
 
-  const listIds = async (idPrefix = ""): Promise<string[]> => {
-    const ids: string[] = [];
+  const url = (key: string): string => `${base}/${key}`;
+
+  const list = async (
+    prefix: string,
+    delimiter?: string
+  ): Promise<string[]> => {
+    const pages: string[] = [];
     let token: string | undefined;
     do {
       const query = new URLSearchParams({
         "list-type": "2",
-        prefix: `releases/${idPrefix}`,
-        delimiter: "/",
+        prefix,
+        ...(delimiter === undefined ? {} : { delimiter }),
         ...(token === undefined ? {} : { "continuation-token": token }),
       });
       // oxlint-disable-next-line no-await-in-loop -- each page names the next
       const response = await fetch(`${base}?${query.toString()}`);
       if (!response.ok) {
-        throw new Error(`LIST releases/${idPrefix}: ${response.status}`);
+        throw new Error(`LIST ${prefix}: ${response.status}`);
       }
       // oxlint-disable-next-line no-await-in-loop -- each page names the next
-      const page = parseReleaseListing(await response.text());
-      ids.push(...page.ids);
-      token = page.next;
+      const page = await response.text();
+      pages.push(page);
+      token = truncatedPattern.test(page)
+        ? tokenPattern.exec(page)?.groups?.token
+        : undefined;
     } while (token !== undefined);
-    return ids;
+    return pages;
   };
 
   return {
     name: bucket,
-    url: (key) => `${base}/${key}`,
+    url,
     fetch,
-    listIds,
+    head: async (key) => {
+      const head = await fetch(url(key), {
+        method: "HEAD",
+        headers: { "x-amz-checksum-mode": "ENABLED" },
+      });
+      if (head.status === HTTP_NOT_FOUND) {
+        return null;
+      }
+      if (!head.ok) {
+        throw new Error(`HEAD ${key}: ${head.status}`);
+      }
+      const checksum = head.headers.get("x-amz-checksum-sha256");
+      return {
+        size: Number(head.headers.get("content-length") ?? "-1"),
+        ...(checksum === null
+          ? {}
+          : { sha256: Buffer.from(checksum, "base64").toString("hex") }),
+      };
+    },
+    put: async (key, bytes, headers) =>
+      await fetch(url(key), {
+        method: "PUT",
+        body: bytes,
+        headers: {
+          ...headers,
+          "x-amz-checksum-sha256": createHash("sha256")
+            .update(bytes)
+            .digest("base64"),
+        },
+      }),
+    list,
+    listIds: async (idPrefix = "") => {
+      const pages = await list(`releases/${idPrefix}`, "/");
+      return pages.flatMap(releaseIdsOn);
+    },
   };
+};
+
+/**
+ * Puts a model file in the bucket, stored with its SHA-256: absent, only
+ * if still absent; there without a SHA-256 (put some other way), over
+ * what is there. Throws when the SHA-256 kept there is another's.
+ */
+export const uploadModelFile = async (
+  bucket: ReleasesBucket,
+  key: string,
+  bytes: Buffer
+): Promise<"uploaded" | "already there"> => {
+  const stored = await bucket.head(key);
+  if (stored?.sha256 !== undefined) {
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    if (stored.sha256 !== sha256) {
+      throw new Error(
+        `${key} in R2 isn't this file's bytes (SHA-256 ${stored.sha256}, expected ${sha256})`
+      );
+    }
+    return "already there";
+  }
+  const put = await bucket.put(
+    key,
+    bytes,
+    stored === null ? { "If-None-Match": "*" } : {}
+  );
+  if (put.status === HTTP_PRECONDITION_FAILED) {
+    // Put there since: by a try whose answer was lost, or another writer.
+    return await uploadModelFile(bucket, key, bytes);
+  }
+  if (!put.ok) {
+    throw new Error(`PUT ${key}: ${put.status} ${await put.text()}`);
+  }
+  return "uploaded";
 };
