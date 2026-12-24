@@ -12,7 +12,7 @@ import { z } from "zod";
 import { fileGraceMs } from "../src/contract.ts";
 import { workItemTimeMs } from "../src/work.ts";
 import { called, shared } from "./entity-helpers.ts";
-import type { Store } from "./export-reads.ts";
+import type { Store } from "./entity-helpers.ts";
 import { tick } from "./quiet-host.ts";
 import { copyOf, kill, restore } from "./store-copy.ts";
 

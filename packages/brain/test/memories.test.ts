@@ -11,7 +11,6 @@ import type {
   MemoriesCursor,
   NewEntity,
   NewMemory,
-  PersonReader,
   Reader,
 } from "@grasp-os/brain/contract";
 import { runInDurableObject } from "cloudflare:test";
@@ -25,22 +24,17 @@ import {
   audience,
   called,
   readableIds,
+  readerOf,
   shared,
   unique,
 } from "./entity-helpers.ts";
+import type { Store } from "./entity-helpers.ts";
 import { tick } from "./quiet-host.ts";
 import { copyOf, kill, restore } from "./store-copy.ts";
 
 /** A store, as its namespace gives it. */
-type Store = DurableObjectStub<BrainStore>;
-
 const own = (person: string): Store =>
   env.BRAIN_STORE.getByName(`person:${person}`);
-
-const readerOf = (person: string, ...groups: string[]): PersonReader => ({
-  person,
-  groups,
-});
 
 /** A source of its own in the shared store, readable as `access` says. */
 const addSource = async (

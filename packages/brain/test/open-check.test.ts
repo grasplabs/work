@@ -14,7 +14,7 @@ import { z } from "zod";
 
 import { fileGraceMs, storeUnsupported } from "../src/contract.ts";
 import { shared } from "./entity-helpers.ts";
-import type { Store } from "./export-reads.ts";
+import type { Store } from "./entity-helpers.ts";
 import { copyOf, kill, restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
 

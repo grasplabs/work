@@ -4,6 +4,7 @@ import type {
   Access,
   NewEntity,
   NewMemory,
+  PersonReader,
   ReadableMemoriesRequest,
   Reader,
 } from "@grasp-os/brain/contract";
@@ -40,7 +41,10 @@ export const word = (): string =>
     14
   );
 
-export const readerOf = (person: string, ...groups: string[]): Reader => ({
+export const readerOf = (
+  person: string,
+  ...groups: string[]
+): PersonReader => ({
   person,
   groups,
 });

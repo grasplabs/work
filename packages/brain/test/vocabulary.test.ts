@@ -3,8 +3,8 @@ import { reset } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import type { Store } from "./entity-helpers.ts";
 import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
-import type { Store } from "./export-reads.ts";
 import { tick } from "./quiet-host.ts";
 import { copyOf } from "./store-copy.ts";
 

@@ -37,15 +37,13 @@ import {
   checkInstructions,
   proposeInstructions as instructionsFor,
 } from "../src/extraction.ts";
-import type { BrainStore } from "../src/store.ts";
 import { workParksMax } from "../src/work.ts";
 import { called, shared } from "./entity-helpers.ts";
+import type { Store } from "./entity-helpers.ts";
 import { lookupContexts } from "./memory-contexts.ts";
 import { tick } from "./quiet-host.ts";
 import { copyOf, kill, restore as putBack } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
-
-type Store = DurableObjectStub<BrainStore>;
 
 const own = (person: string): Store =>
   env.BRAIN_STORE.getByName(`person:${person}`);

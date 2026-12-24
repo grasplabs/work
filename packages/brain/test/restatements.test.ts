@@ -14,15 +14,10 @@ import type {
 } from "@grasp-os/brain/contract";
 import { describe, expect, it } from "vite-plus/test";
 
-import { audience, readableIds, shared } from "./entity-helpers.ts";
+import { audience, readableIds, readerOf, shared } from "./entity-helpers.ts";
 
 const unique = (name: string): string =>
   `${name}${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
-
-const readerOf = (person: string, ...groups: string[]): PersonReader => ({
-  person,
-  groups,
-});
 
 /**
  * A customer of the add, under key `c`, named `name` Group: a name of two

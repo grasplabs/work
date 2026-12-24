@@ -35,6 +35,7 @@ import {
 import { eraseChunksPerBatch } from "../src/erasure.ts";
 import { BrainStore } from "../src/store.ts";
 import { called, readableIds, shared } from "./entity-helpers.ts";
+import type { Store } from "./entity-helpers.ts";
 import { tick } from "./quiet-host.ts";
 import { countRowsRead } from "./rows-read.ts";
 import { copyOf, kill, restore } from "./store-copy.ts";
@@ -43,8 +44,6 @@ import { copyOf, kill, restore } from "./store-copy.ts";
 const floor = shippedModel.meaningFloor;
 
 /** A store, as its namespace gives it. */
-type Store = DurableObjectStub<BrainStore>;
-
 /**
  * This test's person, and their own store, named as `personalBrainOf`
  * names it; or `who`'s, for a test that names a person of its own.

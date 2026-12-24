@@ -5,12 +5,10 @@
 // legitimately differs between them (`comparable`).
 import type { Reader } from "@grasp-os/brain/contract";
 
-import type { BrainStore } from "../src/store.ts";
+import type { Store } from "./entity-helpers.ts";
 import { tick } from "./quiet-host.ts";
 import { restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
-
-export type Store = DurableObjectStub<BrainStore>;
 
 /**
  * `value` without what legitimately differs between two stores holding

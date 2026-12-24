@@ -35,13 +35,11 @@ import {
   isExtracted,
   proposeInstructions as instructionsFor,
 } from "../src/extraction.ts";
-import type { BrainStore } from "../src/store.ts";
 import { workParkedMs } from "../src/work.ts";
 import { audience, shared } from "./entity-helpers.ts";
+import type { Store } from "./entity-helpers.ts";
 import { workRequest } from "./quiet-host.ts";
 import { copyOf, restore as restoreStore } from "./store-copy.ts";
-
-type Store = DurableObjectStub<BrainStore>;
 
 const open = (): Store => env.OPEN_STORE.getByName("brain");
 
