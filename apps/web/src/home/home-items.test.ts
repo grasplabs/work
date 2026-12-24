@@ -8,7 +8,13 @@ import type {
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Directory } from "../directory.ts";
-import { appMessage, at, heldAction, heldWrite } from "./home-fixtures.ts";
+import {
+  appMessage,
+  at,
+  chatOfAda,
+  heldAction,
+  heldWrite,
+} from "./home-fixtures.ts";
 import { countOpenHomeItems, homeItemsOf } from "./home-items.ts";
 
 // Home's items from core's feed of what waits: each on the body its kind
@@ -159,6 +165,7 @@ describe("Home's items", () => {
       feed: feedOf([
         routine({ state: "done", chatId }),
         routine({ state: "stopped", chatId }),
+        routine({ state: "asks", chatId }),
         routine({ state: "refused", code, off: false }),
         routine({ state: "refused", code, off: true }),
       ]),
@@ -185,11 +192,51 @@ describe("Home's items", () => {
         target: { kind: "chat", chat: chatId },
       },
       {
+        title: "Inbox waits for your answer",
+        context: "Ada",
+        target: { kind: "chat", chat: chatId },
+      },
+      {
         title: "Inbox was switched off",
         context: "Ada",
         target: { kind: "teammate", teammate: teammateId },
       },
     ]);
+  });
+
+  it("says how a chat with a Soul stands by the Soul's name, under it what was asked, and opens the chat", () => {
+    const { openItems } = homeItemsOf({
+      feed: feedOf([
+        chatOfAda("chat-1"),
+        chatOfAda("chat-2", "stopped"),
+        chatOfAda("chat-3", "asks"),
+        { ...chatOfAda("chat-4"), teammate: null },
+      ]),
+      directory,
+    });
+    expect(
+      openItems
+        .map(({ title, context, target, dismissible }) => ({
+          title,
+          context,
+          target,
+          dismissible,
+        }))
+        .toSorted((a, b) => a.context.localeCompare(b.context, "en"))
+    ).toStrictEqual(
+      [
+        { title: "Ada is done", chat: "chat-1" },
+        { title: "Ada stopped before it was done", chat: "chat-2" },
+        { title: "Ada waits for your answer", chat: "chat-3" },
+        // Its Soul is gone since: Grasp answers for it.
+        { title: "Grasp is done", chat: "chat-4" },
+      ].map(({ title, chat }) => ({
+        title,
+        context: chat,
+        target: { kind: "chat", chat },
+        dismissible: true,
+      }))
+    );
   });
 
   it("draws each kind on its body, from the source core names, whatever the vendor", () => {

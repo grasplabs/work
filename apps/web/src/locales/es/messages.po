@@ -1543,6 +1543,10 @@ msgstr "{name} vuelve a estar conectado. Grasp lo leerá en su próxima lectura 
 msgid "{name} is declined"
 msgstr "{name} está rechazado"
 
+#: src/home/home-item-text.ts
+msgid "{name} is done"
+msgstr "{name} ha terminado"
+
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} is empty"
 msgstr "El campo {name} está vacío"

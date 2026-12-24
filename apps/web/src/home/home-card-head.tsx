@@ -24,7 +24,8 @@ const useWhose = ({ source, title, subject, context }: HomeItem): string => {
   if (
     subject.kind === "teammateDraft" ||
     subject.kind === "teammateHandover" ||
-    subject.kind === "routine"
+    subject.kind === "routine" ||
+    subject.kind === "teammateChat"
   ) {
     return context;
   }

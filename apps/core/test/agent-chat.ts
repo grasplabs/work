@@ -723,6 +723,7 @@ export const storedInChat = async (
       lastMessageId: ids.at(-1),
       lastAnswerId: answers.at(-1) ?? null,
       lastAt: now,
+      asks: false,
     },
     []
   );

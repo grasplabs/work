@@ -36,6 +36,7 @@ import type {
   HomeItemStateEntry,
   RoutineItem,
   StoppedEventsItem,
+  TeammateChatItem,
   TeammateHandoverItem,
   WaitingApi,
   WaitingBriefMeta,
@@ -593,14 +594,22 @@ const handovers = async (
   }));
 };
 
-/** What the person's own routines have to tell them, each with its Soul's face (routines.ts). */
-const routineItems = async ({
+/**
+ * What the person's own routines (routines.ts) and the chats they asked a
+ * Soul in (`Workspace.teammateChatNews`) have to tell them, each with its
+ * Soul's face.
+ */
+const soulItems = async ({
   env,
   person,
   forMe,
-}: Reader): Promise<RoutineItem[]> => {
+}: Reader): Promise<(RoutineItem | TeammateChatItem)[]> => {
   const own = workspace(env, personalWorkspaceId(person.userId));
-  const news = await own.routineNews(person.userId);
+  const [ofRoutines, ofChats] = await Promise.all([
+    own.routineNews(person.userId),
+    own.teammateChatNews(person.userId),
+  ]);
+  const news = [...ofRoutines, ...ofChats];
   if (news.length === 0) {
     return [];
   }
@@ -612,18 +621,28 @@ const routineItems = async ({
       where ${inList(sql`id`, ids)} and state!='erased'
         and (owner_id is null or ${eligible(sql`teammates.owner_id`)})`
   );
-  return news.map((routine) => ({
-    kind: "routine",
-    // Set aside, it is back with what it has to tell next (`withoutAnswered`).
-    id: `routine:${routine.routineId}`,
-    at: routine.at,
+  const itemOf = ({ at, teammateId }: (typeof news)[number]) => ({
+    at,
     urgent: false,
     waitsOn: forMe,
     verdicts: [],
-    routine,
-    teammate:
-      faces.find(({ teammateId }) => teammateId === routine.teammateId) ?? null,
-  }));
+    teammate: faces.find((face) => face.teammateId === teammateId) ?? null,
+  });
+  // Set aside, each is back with what it has to tell next (`withoutAnswered`).
+  return [
+    ...ofRoutines.map((routine) => ({
+      kind: "routine" as const,
+      id: `routine:${routine.routineId}`,
+      ...itemOf(routine),
+      routine,
+    })),
+    ...ofChats.map((chat) => ({
+      kind: "teammateChat" as const,
+      id: `teammateChat:${chat.chatId}`,
+      ...itemOf(chat),
+      chat,
+    })),
+  ];
 };
 const parts: Parts = {
   teammates: async (_sources, reader) => {
@@ -664,7 +683,7 @@ const parts: Parts = {
     };
     hydrated.items.push(
       ...(await handovers(reader, shown.where)),
-      ...(await routineItems(reader))
+      ...(await soulItems(reader))
     );
     return hydrated;
   },
@@ -1037,6 +1056,10 @@ const firstCited = ({ cites }: BriefItem["entry"]): string | undefined =>
 
 /** The connection a connector's item is about; undefined for any other item. */
 const connectionOf = (item: WaitingItem): string | undefined => {
+  // What a Soul or a routine tells is about no connection.
+  if ("teammate" in item) {
+    return undefined;
+  }
   switch (item.kind) {
     case "heldWrite": {
       return item.action.connectionId;
@@ -1054,9 +1077,7 @@ const connectionOf = (item: WaitingItem): string | undefined => {
     case "brief": {
       return firstCited(item.entry);
     }
-    case "teammateHandover":
     case "teammateDraft":
-    case "routine":
     case "heldStart":
     case "permissionRequest":
     case "openQuestion":
@@ -1213,6 +1234,7 @@ const itemStatesOf = async (
 const kinds: Record<WaitingKind, true> = {
   teammateHandover: true,
   teammateDraft: true,
+  teammateChat: true,
   routine: true,
   heldWrite: true,
   heldStart: true,
@@ -1472,8 +1494,8 @@ const dedupBriefItems = async (
 
 /** When the latest came of what `item` tells of; undefined for one that stays what it is. */
 const latestOf = (item: WaitingItem): string | undefined => {
-  if (item.kind === "routine") {
-    return item.routine.at;
+  if (item.kind === "routine" || item.kind === "teammateChat") {
+    return item.at ?? undefined;
   }
   // Of any mail the card answers, one added to it since too.
   return item.kind === "brief" && item.entry.kind === "reply"
@@ -1483,8 +1505,8 @@ const latestOf = (item: WaitingItem): string | undefined => {
 
 /**
  * `states` without a mail card marked done before its conversation went
- * on, and a routine set aside before it answered again: what they were
- * done with was the message before. A mail dated later than `now` says
+ * on, and a routine or a Soul's chat set aside before it answered again:
+ * what they were done with was the message before. A mail dated later than `now` says
  * nothing of when it came, and would never stay done.
  */
 const withoutAnswered = (
@@ -1497,7 +1519,9 @@ const withoutAnswered = (
       const state = states[item.id];
       if (
         state === undefined ||
-        (state.status === "snoozed" && item.kind !== "routine")
+        (state.status === "snoozed" &&
+          item.kind !== "routine" &&
+          item.kind !== "teammateChat")
       ) {
         return [];
       }
@@ -1597,7 +1621,7 @@ const itemIdOf = (input: unknown): string => {
 
 type NoticeKind = Exclude<
   z.output<typeof dismissItemSchema>["kind"],
-  "brief" | "routine"
+  "brief" | "routine" | "teammateChat"
 >;
 
 /**
@@ -1724,7 +1748,7 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
         log.info("home.item_dismissed", { userId, itemKind: kind });
         return { status: "dismissed", updatedAt: new Date(now).toISOString() };
       }
-      if (kind === "routine") {
+      if (kind === "routine" || kind === "teammateChat") {
         await this.#set(userId, itemId, now, kind);
         log.info("home.item_dismissed", { userId, itemKind: kind });
         return { status: "dismissed", updatedAt: new Date(now).toISOString() };
@@ -1780,7 +1804,12 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
     userId: string,
     itemId: string,
     now: number,
-    choice: number | "brief" | "routine" | { kind: NoticeKind; id: string }
+    choice:
+      | number
+      | "brief"
+      | "routine"
+      | "teammateChat"
+      | { kind: NoticeKind; id: string }
   ): Promise<void> {
     const db = drizzle(this.#env.DB);
     const state = {

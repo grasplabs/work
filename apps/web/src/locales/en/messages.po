@@ -1543,6 +1543,10 @@ msgstr "{name} is connected again. Grasp reads it at its next daily read."
 msgid "{name} is declined"
 msgstr "{name} is declined"
 
+#: src/home/home-item-text.ts
+msgid "{name} is done"
+msgstr "{name} is done"
+
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} is empty"
 msgstr "{name} is empty"
