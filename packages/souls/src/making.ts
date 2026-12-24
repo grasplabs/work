@@ -106,6 +106,7 @@ export const mountMaking = (
             theme: darkNow ? "dark" : "light",
           })
       ),
+    home: async () => await wait(async () => await film.home()),
     stop: () => {
       if (stopped) {
         return;

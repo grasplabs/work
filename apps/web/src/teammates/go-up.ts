@@ -1,73 +1,43 @@
 // In the end of the film the Soul goes up to its place over the chat.
 import type { Place } from "@grasp-os/souls/making";
 
-/** How much of Stephen is there, from 0 to 1. */
-const HE = "--making-stephen";
-let known = false;
-/** Has the browser know it as a number: only then it can go from one to the other. */
-const fades = () => {
-  if (known || typeof CSS === "undefined" || !("registerProperty" in CSS)) {
-    return;
-  }
-  known = true;
-  CSS.registerProperty({
-    name: HE,
-    syntax: "<number>",
-    inherits: true,
-    initialValue: "1",
-  });
-};
+/** So long it is on its way, in ms, and in how many straight pieces it goes there. */
+const WAY = 800;
+const PIECES = 24;
 
-/** Has the film, `film`, go up into the pill over the chat with whom it is about, at `from`: Stephen stays behind. */
+/** Off at once, and slowly in. */
+const ease = (u: number) => 1 - (1 - u ** 1.5) ** 3;
+
+/**
+ * Has the film, `film`, in which only a head is left, go up into the place of
+ * that head over the chat, `head`. It arrives as large as it is there: `bare`
+ * is how much of that place it covers.
+ */
 export const flyUp = async (
   film: HTMLElement,
   { x, y, r }: Place,
-  stephen: Place | undefined,
-  to: DOMRect
+  head: HTMLElement,
+  bare: { wide: number; y: number }
 ) => {
+  const to = head.getBoundingClientRect();
   const room = film.getBoundingClientRect();
-  const scale = to.width / 2.3 / r;
-  const end = {
+  const small = (to.width * bare.wide) / 2 / r;
+  const goal = {
     x: to.left + to.width / 2 - room.left,
-    y: to.top + to.height / 2 - room.top,
+    y: to.top + to.height * (0.5 + bare.y) - room.top,
   };
-  const at = (px: number, py: number, k: number, tall = 1) =>
-    `translate(${px - x * k}px, ${py - y * k * tall}px) scale(${k}, ${k * tall})`;
-  if (stephen !== undefined) {
-    // He fades out: whatever is on his side of this share of the room.
-    const between = (stephen.x * 0.42 + x * 0.58) / room.width;
-    fades();
-    film.style.maskImage = `linear-gradient(to right, rgb(0 0 0 / var(${HE})) ${between * 100 - 3}%, black ${between * 100 + 3}%)`;
-    const gone = film.animate([{ [HE]: "1" }, { [HE]: "0" }], {
-      duration: 600,
-      easing: "ease-in-out",
-      fill: "both",
-    });
-    await gone.finished;
-  }
+  const way = Array.from({ length: PIECES + 1 }, (_, nth) => {
+    const u = nth / PIECES;
+    const done = ease(u);
+    // Across first and then up: a bow, and into its place from below, not over its name.
+    const across = 1 - (1 - done) ** 1.6;
+    // By the same share in every moment: so it never seems to fall away.
+    const k = small ** done;
+    const at = { x: x + (goal.x - x) * across, y: y + (goal.y - y) * done };
+    return {
+      transform: `translate(${at.x - x * k}px, ${at.y - y * k}px) scale(${k})`,
+    };
+  });
   film.style.transformOrigin = "0 0";
-  const down = y + 0.12 * r;
-  const up = film.animate(
-    [
-      { transform: at(x, y, 1), easing: "ease-out" },
-      {
-        transform: at(x, down, 1, 0.93),
-        offset: 0.2,
-        easing: "cubic-bezier(.3,0,.4,1)",
-      },
-      {
-        transform: at(
-          x + (end.x - x) * 0.55,
-          end.y + (y - end.y) * 0.3,
-          1 + (scale - 1) * 0.62
-        ),
-        offset: 0.62,
-        easing: "cubic-bezier(.3,0,.5,1)",
-      },
-      { transform: at(end.x, end.y, scale) },
-    ],
-    { duration: 950, fill: "both" }
-  );
-  await up.finished;
-  film.style.visibility = "hidden";
+  await film.animate(way, { duration: WAY, fill: "both" }).finished;
 };

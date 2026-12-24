@@ -29,6 +29,8 @@ export interface Making {
   /** It hears its name, and opens its eyes. */
   name: (name: string) => Promise<boolean>;
   born: (how: { design: Worn; theme: "dark" | "light" }) => Promise<boolean>;
+  /** The end: Stephen is gone, and of whoever was born only the head is left, where it was. */
+  home: () => Promise<boolean>;
   stop: () => void;
 }
 

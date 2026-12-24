@@ -7,7 +7,7 @@ import { hex } from "./colour.js";
 import { PEARL, ROUND, createLens, handover, HEAD, offers, overHand, regard } from "./lamp.js";
 import { TAU, clamp, drift, ease, mix, random, smooth } from "./math.js";
 import { flatHands, hold } from "./poses.js";
-import { addBuild, builds } from "./shapes.js";
+import { addBuild, builds, headSeen } from "./shapes.js";
 import { createSoul } from "./soul.js";
 import { createSparks } from "./sparks.js";
 
@@ -75,9 +75,12 @@ const ASKS = as("show", { x: 1.12, y: 1.32, z: 1.1, ax: 0.42, ay: 0.5, az: 0.7, 
 const ARMS = { shoulder: [0.56, 0.72, 0.3], upper: 0.44, fore: 0.42, hand: 0.74 };
 
 /** Where it comes to lie beside him, and stands afterwards; how much of the room is seen then; how far he steps aside for it, how far the picture
- * goes over to it, and up to it, as it opens its eyes, and how far he shrinks back. In a narrow picture they are nearer to each other. */
-const WIDE = { place: [2.5, 0.35], apart: 0.62, aside: 0.3, closer: 0.13, back: 0.22, middle: 1.3, slides: 0.2, across: 7.6, wider: 1.6, high: 7, floor: 0.53 };
-const TALL = { place: [1.98, 0.62], apart: 1.1, aside: 0, closer: 0, back: 0, middle: 0.78, slides: 0.13, across: 5.6, wider: 2.0, high: 7.6, floor: 0.51 };
+ * goes over to it, and up to it, as it opens its eyes, and how far he shrinks back, and how much smaller all of it is than a scene that has the whole picture. In a narrow picture they are nearer to each other. */
+const WIDE = { place: [2.5, 0.35], apart: 0.62, aside: 0.3, closer: 0.13, back: 0.22, middle: 1.3, slides: 0.2, across: 7.6, wider: 1.6, high: 7, floor: 0.53, away: 1.8 };
+const TALL = { place: [1.98, 0.62], apart: 1.1, aside: 0, closer: 0, back: 0, middle: 0.78, slides: 0.13, across: 5.6, wider: 2.0, high: 7.6, floor: 0.51, away: 1.6 };
+/** They stand so much higher in the picture, as a share of it: under them people talk, and most of the room is for that. It is moved up as it is:
+ * a camera that aimed lower would see them from under the floor. */
+const UP = 0.18;
 /** When each of these may be followed by the next, and when whoever asked for it is told. */
 const LEAST = { one: 1.9, two: 3.1, three: 1.7, name: 2.7, born: 99 };
 const TOLD = { one: 1.6, two: 2.4, three: 1.3, name: 2.7, born: 4.1 };
@@ -88,6 +91,7 @@ const LANDS = 1.9; // it lies on the floor
 const WAKES = 1.16; // it opens its eyes
 const LEAPS = 1.14; // and up it springs
 const HELLO = 1.8; // so long its first wave is
+const GOES = 0.55; // so long it takes them to go into their heads at the end
 
 /**
  * names: { stephen }, the name of his build. eggOf(dye), named(shape, dye): the names of builds for what it will be. aspect: of the picture.
@@ -119,14 +123,15 @@ export function createMaking({ names, seed = 1, aspect: first_ = 1.6, from = nul
     // The picture is wider before he goes, so that he never leaves it.
     const wider = there(s("three"), 0, 0.9);
     room = HOME.apart * (0.25 * there(s("two"), 0.6, LANDS) + 0.75 * there(s("three"), 0.5, 2.4));
-    const high = mix(Math.exp(alone.high), Math.max(HOME.high, (HOME.across + HOME.wider * wider) / aspect), two) * (1 - HOME.closer * near) * (1 + 0.03 * span(b, LEAPS, LEAPS + 0.1, LEAPS + 0.4, 2.6));
+    const high = HOME.away * mix(Math.exp(alone.high), Math.max(HOME.high, (HOME.across + HOME.wider * wider) / aspect), two) * (1 - HOME.closer * near) * (1 + 0.03 * span(b, LEAPS, LEAPS + 0.1, LEAPS + 0.4, 2.6));
     shot.x = mix(alone.x, HOME.middle, two) + HOME.aside * near - HOME.slides * wider;
     shot.z = 0;
     shot.top = mix(0.53, HOME.floor, two) - HEAD / high;
     shot.high = Math.log(high);
-    shot.far = alone.far;
+    shot.far = alone.far + Math.log(HOME.away);
     shot.tilt = alone.tilt;
     cam = lens.go(shot, dt, aspect, b > LEAPS && b < 2 ? 7 : 3.1, t);
+    for (let c = 0; c < 16; c += 4) cam.vp[c + 1] += 2 * UP * cam.vp[c + 3];
     // For it the middle of its own world is where it stands: so it can do there whatever a Soul can do, and is seen here.
     for (let r = 0; r < 4; r++) {
       for (let c = 0; c < 3; c++) mine.vp[c * 4 + r] = cam.vp[c * 4 + r];
@@ -142,7 +147,7 @@ export function createMaking({ names, seed = 1, aspect: first_ = 1.6, from = nul
   }
   /** What is under a place of the picture (0 to 1, across and down), so deep in the room. */
   function under(x, y, z) {
-    const a = (2 * x - 1) * (cam.aspect / cam.f), b = (1 - 2 * y) / cam.f;
+    const a = (2 * x - 1) * (cam.aspect / cam.f), b = (1 - 2 * (y + UP)) / cam.f;
     const way = [0, 1, 2].map((i) => cam.x[i] * a + cam.y[i] * b - cam.z[i]), k = (z - cam.eye[2]) / way[2];
     return [cam.eye[0] + way[0] * k, cam.eye[1] + way[1] * k, z];
   }
@@ -233,6 +238,7 @@ export function createMaking({ names, seed = 1, aspect: first_ = 1.6, from = nul
     const o = s("one"), d = s("two"), h = s("three"), n = s("name"), b = s("born"), still_ = hush(), away = span(b, 0.3, 1.0, 1.9, 3);
     // A step back when it gets too bright.
     me.put({ x: -HOME.back * away - room, y: 0, z: 0 });
+    if (s("home") > 0) intoHead(p, stephen, s("home"), 0);
     both(p, "rest", 1);
 
     // What he does while there is talk: how much of him is free for it.
@@ -451,8 +457,21 @@ export function createMaking({ names, seed = 1, aspect: first_ = 1.6, from = nul
       glad(p, span(v, 0.2, 0.4, 1.4, 1.7));
     }
   }
+  /** The end of it: all of him goes into his head. That stays where it was, as large as it was (`size`), or goes out like a light. */
+  function intoHead(p, who_, u, size) {
+    const { form, now } = who_.rig, seat = (form.build.seat[1] + now.half[1]) * (form.build.size ?? 1);
+    const k = mix(1, size, ease((u - 0.12) / (GOES - 0.12)));
+    who_.put({ size: Math.max(0.02, k), y: seat * (1 - k), only: ease((u - 0.02) / (GOES - 0.1)) });
+    p.squash += 0.1 * bell(u - 0.08, 0.05);
+    glad(p, span(u, 0, 0.12, GOES, GOES + 0.2));
+    p.aura *= size ? 1 : 1 - smooth(0.2, GOES, u);
+  }
   /** What is added to his own life while there is talk. */
   function lives(_, p) {
+    if (s("home") > 0) {
+      both(p, "rest", 1);
+      return intoHead(p, it, s("home"), 1);
+    }
     const listens = is.myListen * (1 - is.myThink), thinks = is.myThink, says = is.mySay * (1 - is.myListen) * (1 - is.myThink);
     if (listens + thinks + says < 0.004) return;
     hold(p, "R", "hark", listens);
@@ -623,7 +642,7 @@ export function createMaking({ names, seed = 1, aspect: first_ = 1.6, from = nul
     get dim() { return Math.max(0.55 * hush(), 0.9 * span(s("born"), 0.1, 0.9, LEAPS, LEAPS + 0.3)); },
     set ends(v) { ends = v; },
     /** Everybody who is there, the furthest first. */
-    get cast() { return it ? [stephen, it] : [stephen]; },
+    get cast() { return !it ? [stephen] : s("home") > GOES ? [it] : [stephen, it]; },
     get names() {
       const list = [names.stephen];
       if (it) list.push(it.name);
@@ -638,7 +657,11 @@ export function createMaking({ names, seed = 1, aspect: first_ = 1.6, from = nul
       out.hand = place(hands[1].middle);
       out.foot = place([0, 0, 0]);
       out.light = it ? place(heart, R * egg.size) : place(sun.at, 2.4 * sun.r);
-      if (it?.out && s("born") > LEAPS) out.soul = place(face(), Math.max(it.out.half[0], it.out.half[1]));
+      if (it?.out && s("born") > LEAPS) {
+        const [wide, over] = headSeen(it.name), at = face();
+        at[1] += over;
+        out.soul = place(at, wide);
+      }
       return out;
     },
     look(point) { eyes.want = point; },
@@ -666,9 +689,11 @@ export function createMaking({ names, seed = 1, aspect: first_ = 1.6, from = nul
       if (to) who = to;
       return asks(4);
     },
+    /** Only its head is left, for whoever takes it to where it belongs. */
     home() {
       began.home = t;
-      return when("home", 0.6);
+      free = it !== null;
+      return when("home", GOES + 0.05);
     },
   };
 }
