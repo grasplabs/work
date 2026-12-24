@@ -89,6 +89,15 @@ describe(escapeMarkdown, () => {
     }
   );
 
+  it.each(["https://x.example/a?b=[1]", "<https://x.example/a?b=[1]>"])(
+    "keeps the brackets of an address its own: %s",
+    (typed) => {
+      expect(read(escapeMarkdown(typed))).toContain(
+        'href="https://x.example/a?b=%5B1%5D"'
+      );
+    }
+  );
+
   it("keeps the words of an address no reader links", () => {
     const typed =
       "http://dev_box/__init__.py, https://~~x~~, www.__b__, www.x.example<br>";

@@ -34,7 +34,15 @@ const addressStart = /^(?:https?:|www\.)$/iu;
  * own, which one that starts with `www.` can't, so that is no link.
  */
 const escapedAddress = (found: string, cutShort: boolean): string => {
-  const { address = found, end = "" } = addressAndEnd.exec(found)?.groups ?? {};
+  let { address = found, end = "" } = addressAndEnd.exec(found)?.groups ?? {};
+  // A bracket the address opened itself is its own: `…?rows=[1]`.
+  if (
+    end.startsWith("]") &&
+    address.split("[").length > address.split("]").length
+  ) {
+    address += "]";
+    end = end.slice(1);
+  }
   if (cutShort && /^www/iu.test(address)) {
     return found.replaceAll(markup, "\\$&").replace(".", String.raw`\.`);
   }
