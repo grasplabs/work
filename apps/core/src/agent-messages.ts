@@ -33,6 +33,9 @@ export const proposeConnectAppName = "proposeConnectApp";
 export const listRoutinesName = "listRoutines";
 export const proposeRoutineName = "proposeRoutine";
 
+/** The tool that asks another Soul of the person's for a part of the work (chat-ask-soul.ts). */
+export const askSoulName = "askSoul";
+
 /**
  * The tool by which a turn in Plan mode writes its plan of a change to an
  * App (agent.ts `writeAppPlan`): the chat shows its call as a card with
@@ -79,6 +82,7 @@ export const dedicatedToolNames = [
   "teammateDraft",
   listRoutinesName,
   proposeRoutineName,
+  askSoulName,
   rememberName,
   proposeAddMcpName,
   proposeConnectAppName,

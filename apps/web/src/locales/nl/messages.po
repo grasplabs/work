@@ -4347,6 +4347,11 @@ msgstr "Een eerdere publicatie is niet afgerond. Publiceer je wijzigingen opnieu
 msgid "An earlier state, read-only"
 msgstr "Een eerdere stand, alleen-lezen"
 
+#: src/teammates/checking.tsx
+#: src/teammates/draft-body.tsx
+msgid "An edited version was copied. Its wording isn’t kept."
+msgstr "Er is een aangepaste versie gekopieerd. De tekst daarvan wordt niet bewaard."
+
 #: src/teammates/draft-body.tsx
 msgid "An edited version was sent. Its wording isn’t kept."
 msgstr "Er is een aangepaste versie verstuurd. De tekst daarvan wordt niet bewaard."
@@ -5300,6 +5305,10 @@ msgctxt "what a decision asks"
 msgid "Asked"
 msgstr "Gevraagd"
 
+#: src/chat/thread.tsx
+msgid "Asked {soul}"
+msgstr "{soul} gevraagd"
+
 #: src/activity/audit-words.ts
 msgid "Asked a server what adding it as a connector needs"
 msgstr "Een server gevraagd wat er nodig is om hem als connector toe te voegen"
@@ -5464,6 +5473,10 @@ msgstr "Vroeg je naar {list}"
 #: src/brain/page-properties.tsx
 msgid "Asking"
 msgstr "Vragen"
+
+#: src/chat/thread.tsx
+msgid "Asking {soul}"
+msgstr "Vraagt het {soul}"
 
 #: src/chat/thread.tsx
 msgid "Asking to connect {binding}"
@@ -29502,6 +29515,10 @@ msgstr "Deze vraag is al gesloten."
 #: src/error-words.ts
 msgid "This question is no longer open. Reload the page."
 msgstr "Deze vraag staat niet meer open. Laad de pagina opnieuw."
+
+#: src/error-words.ts
+msgid "This ran by itself and cost $5 so far, so it was stopped."
+msgstr "Dit liep vanzelf en heeft tot nu toe $ 5 gekost, dus is het gestopt."
 
 #: src/chat/draft-people.tsx
 msgid "This recipient is already on the list."

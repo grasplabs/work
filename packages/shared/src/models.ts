@@ -225,6 +225,9 @@ export interface ModelDaySpend {
 export interface SoulMonthSpend {
   teammateId: string;
   name: string;
+  /** What it does and whose it is, as every colleague finds it: names are free, so two can be alike. */
+  role: string;
+  ownerName: string | null;
   /** US dollars charged this month: its replies, and its chats and routines. */
   amount: number;
   /** US dollars of `amount` for the replies it wrote. */

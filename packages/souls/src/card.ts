@@ -31,6 +31,10 @@ export const goes = (): void => {
   }
 };
 const comes = () => {
+  // The browser goes on without it (engine/theatre.js).
+  if (!supported()) {
+    return;
+  }
   back?.resolve(null);
   back = null;
   for (const hear of heard) {

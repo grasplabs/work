@@ -23,12 +23,17 @@ const LEAST = 0.4; // but not less finely than this, as a share of the picture: 
 const HUGE = 9e6; // up to so many pixels
 const STROKES = 0.6e6; // so much room for them there is on the page at least where bodies are painted, beside one moment of everybody
 const IDLE = 900; // a page that was not used for so many goes is given back
+// How browsers name what they draw with when there is no graphics card. They work every picture out themselves then, in the page's own time:
+// the first one alone takes them many seconds, in which nobody can use the page.
+const NO_CARD = /swiftshader|llvmpipe|softpipe|software|basic render/i;
 
 export function createPainter(canvas, { antialias = false, samples = 4 } = {}) {
   const gl = canvas.getContext("webgl2", {
     alpha: true, antialias, premultipliedAlpha: true, powerPreference: "high-performance", stencil: false,
   });
   if (!gl) return null;
+  const card = gl.getExtension("WEBGL_debug_renderer_info");
+  if (NO_CARD.test(gl.getParameter(card ? card.UNMASKED_RENDERER_WEBGL : gl.RENDERER))) return null;
   const SAMPLES = Math.min(samples, gl.getParameter(gl.MAX_SAMPLES));
   const parallel = gl.getExtension("KHR_parallel_shader_compile");
   const made = {};

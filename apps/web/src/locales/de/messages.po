@@ -4347,6 +4347,11 @@ msgstr "Eine frühere Veröffentlichung wurde nicht abgeschlossen. Veröffentlic
 msgid "An earlier state, read-only"
 msgstr "Ein früherer Stand, nur lesen"
 
+#: src/teammates/checking.tsx
+#: src/teammates/draft-body.tsx
+msgid "An edited version was copied. Its wording isn’t kept."
+msgstr "Eine geänderte Fassung wurde kopiert. Ihr Wortlaut wird nicht aufbewahrt."
+
 #: src/teammates/draft-body.tsx
 msgid "An edited version was sent. Its wording isn’t kept."
 msgstr "Eine geänderte Fassung wurde gesendet. Ihr Wortlaut wird nicht aufbewahrt."
@@ -5300,6 +5305,10 @@ msgctxt "what a decision asks"
 msgid "Asked"
 msgstr "Gefragt"
 
+#: src/chat/thread.tsx
+msgid "Asked {soul}"
+msgstr "{soul} gefragt"
+
 #: src/activity/audit-words.ts
 msgid "Asked a server what adding it as a connector needs"
 msgstr "Einen Server gefragt, was zum Hinzufügen als Connector nötig ist"
@@ -5464,6 +5473,10 @@ msgstr "Hat Sie zu {list} gefragt"
 #: src/brain/page-properties.tsx
 msgid "Asking"
 msgstr "Wird gefragt"
+
+#: src/chat/thread.tsx
+msgid "Asking {soul}"
+msgstr "{soul} wird gefragt"
 
 #: src/chat/thread.tsx
 msgid "Asking to connect {binding}"
@@ -29502,6 +29515,10 @@ msgstr "Diese Frage ist bereits geschlossen."
 #: src/error-words.ts
 msgid "This question is no longer open. Reload the page."
 msgstr "Diese Frage ist nicht mehr offen. Laden Sie die Seite neu."
+
+#: src/error-words.ts
+msgid "This ran by itself and cost $5 so far, so it was stopped."
+msgstr "Das lief von allein und hat bisher 5 $ gekostet, deshalb wurde es gestoppt."
 
 #: src/chat/draft-people.tsx
 msgid "This recipient is already on the list."

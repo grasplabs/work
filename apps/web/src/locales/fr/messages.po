@@ -4347,6 +4347,11 @@ msgstr "Une publication précédente ne s’est pas terminée. Publiez à nouvea
 msgid "An earlier state, read-only"
 msgstr "Un état antérieur, en lecture seule"
 
+#: src/teammates/checking.tsx
+#: src/teammates/draft-body.tsx
+msgid "An edited version was copied. Its wording isn’t kept."
+msgstr "Une version modifiée a été copiée. Son texte n’est pas conservé."
+
 #: src/teammates/draft-body.tsx
 msgid "An edited version was sent. Its wording isn’t kept."
 msgstr "Une version modifiée a été envoyée. Son texte n’est pas conservé."
@@ -5300,6 +5305,10 @@ msgctxt "what a decision asks"
 msgid "Asked"
 msgstr "Demande"
 
+#: src/chat/thread.tsx
+msgid "Asked {soul}"
+msgstr "Question posée à {soul}"
+
 #: src/activity/audit-words.ts
 msgid "Asked a server what adding it as a connector needs"
 msgstr "A demandé à un serveur ce qu’il faut pour l’ajouter comme connecteur"
@@ -5464,6 +5473,10 @@ msgstr "Vous a demandé : {list}"
 #: src/brain/page-properties.tsx
 msgid "Asking"
 msgstr "Demande en cours"
+
+#: src/chat/thread.tsx
+msgid "Asking {soul}"
+msgstr "Question à {soul}"
 
 #: src/chat/thread.tsx
 msgid "Asking to connect {binding}"
@@ -29502,6 +29515,10 @@ msgstr "Cette question est déjà fermée."
 #: src/error-words.ts
 msgid "This question is no longer open. Reload the page."
 msgstr "Cette question n’est plus ouverte. Rechargez la page."
+
+#: src/error-words.ts
+msgid "This ran by itself and cost $5 so far, so it was stopped."
+msgstr "Ceci s’exécutait tout seul et a déjà coûté 5 $, alors l’exécution a été arrêtée."
 
 #: src/chat/draft-people.tsx
 msgid "This recipient is already on the list."
