@@ -126,7 +126,7 @@ const write = async (
   const meaning = meaningFor(env, said);
   const [found, skill] = await allInOrder([
     ownerId === by.userId
-      ? readCompanyEvidence(env, by.userId, said, meaning)
+      ? readCompanyEvidence(env, by.userId, said, { meaning })
       : Promise.resolve([]),
     skillFor(env, by.userId, said, meaning),
   ]);
