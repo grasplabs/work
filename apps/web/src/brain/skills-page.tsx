@@ -734,7 +734,7 @@ export const SkillsPage = ({
     state: "loading",
   });
   const [proposals, setProposals] = useState<SkillProposal[]>([]);
-  /** Why the page couldn't be read again, while it shows what it read before. */
+  /** Why part of the page couldn't be read, while it shows what it has. */
   const [unread, setUnread] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string>();
@@ -804,7 +804,9 @@ export const SkillsPage = ({
    * Shows what was read. What couldn't be read stays as the page had it,
    * with why above it, and Try again.
    */
+  const timesRead = useRef(0);
   const showPage = ({ overview: page, proposed }: Page) => {
+    timesRead.current += 1;
     setOverview((current) =>
       page.state === "refused" && current.state === "ready" ? current : page
     );
@@ -814,10 +816,9 @@ export const SkillsPage = ({
     setUnread(whyUnread({ overview: page, proposed }));
   };
 
-  const overviewNow = useEffectEvent(() => overview);
-  const firstRead = useEffectEvent((page: Page, before: typeof overview) => {
+  const firstRead = useEffectEvent((page: Page, before: number) => {
     // An action read the page meanwhile, which is newer: that stays.
-    if (overview !== before) {
+    if (timesRead.current !== before) {
       if (unread === undefined) {
         openRequested(proposals);
       }
@@ -832,7 +833,7 @@ export const SkillsPage = ({
   useEffect(() => {
     let left = false;
     const read = async (): Promise<void> => {
-      const before = overviewNow();
+      const before = timesRead.current;
       const page = await readPage(core);
       if (!left) {
         firstRead(page, before);

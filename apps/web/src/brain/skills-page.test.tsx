@@ -1012,6 +1012,37 @@ describe("the skills page", () => {
     }).toStrictEqual({ listed: true, again: 0 });
   });
 
+  it("still says the page couldn't be read after an action when an older read of it answers late", async () => {
+    const late = Promise.withResolvers<boolean>();
+    let proposalsRead = Promise.resolve(true);
+    await shown({
+      admin: true,
+      requested: "a".repeat(64),
+      beforeProposals: async () => await proposalsRead,
+      proposalRefusals: [1],
+      overviewRefusals: [3],
+    });
+    // Closing a dialog drops the link, and the page is read again, slowly.
+    proposalsRead = late.promise;
+    await press(card("Plan a trip"));
+    await closeDialog();
+    proposalsRead = Promise.resolve(true);
+    await press(card("Close the month"));
+    await inDialog("Approve");
+    await closeDialog();
+    const said = buttons("Try again").length;
+    await act(async () => {
+      late.resolve(true);
+      await late.promise;
+    });
+    await settle();
+
+    expect({ said, after: buttons("Try again").length }).toStrictEqual({
+      said: 1,
+      after: 1,
+    });
+  });
+
   it("shows the page as read again once a linked draft is done with, after a read that failed", async () => {
     await shown({
       admin: true,
