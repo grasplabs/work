@@ -58,6 +58,10 @@ import {
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+// What draws a Soul's answer loads with the first card that has one
+// (home-notice-body.tsx): fetched before any test's time runs.
+await import("./home-answer.tsx");
+
 /** A question the Brain asked the person: something to answer. */
 const question: WaitingItem = {
   kind: "openQuestion",
