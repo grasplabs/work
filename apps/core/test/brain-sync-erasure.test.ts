@@ -36,6 +36,8 @@ mockIdpWith(idp);
 /** Everyone in the company's Microsoft tenant who proved they are. */
 const tenant = [{ kind: "tenant", id: acmeTenant }];
 
+type Owner = Awaited<ReturnType<typeof signedInApi>>;
+
 const fileOf = (id: string, text: string, readers: unknown = null) => ({
   id,
   text,
@@ -179,10 +181,28 @@ describe("erasing a person's OneDrive sync", () => {
     }
   );
 
-  it(
-    "applies other people's changes in a run that a large disconnected drive's erase would fill",
+  it.each([
+    {
+      ended: "disconnected",
+      end: async (owner: Owner, connectionId: string) => {
+        await owner.api.connections.disconnect(connectionId);
+        await drainAuditOutboxes(env);
+      },
+    },
+    {
+      ended: "dropped",
+      end: async (_owner: Owner, connectionId: string) => {
+        await env.DB.prepare(
+          "UPDATE brain_sync_sources SET dropped = 1 WHERE connection_id = ?"
+        )
+          .bind(connectionId)
+          .run();
+      },
+    },
+  ])(
+    "applies other people's changes in a run that a large $ended drive's erase would fill",
     setUpTime,
-    async () => {
+    async ({ end }) => {
       const [owner, colleague] = await Promise.all([
         signedInApi(idp, "user"),
         signedInApi(idp, "user"),
@@ -198,8 +218,7 @@ describe("erasing a person's OneDrive sync", () => {
       const marker = markerOf();
       theirs.offer([fileOf("shared", `Shared ${marker}`)]);
       await run(theirs.box);
-      await owner.api.connections.disconnect(large.connectionId);
-      await drainAuditOutboxes(env);
+      await end(owner, large.connectionId);
       theirs.offer([], ["shared"]);
 
       later(pollMs);
