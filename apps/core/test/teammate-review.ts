@@ -33,13 +33,13 @@ export const answerFor = (
 ) =>
   says(
     JSON.stringify({
+      asks: [],
       body,
       language,
       cited: [],
       usedSlots: [],
       lines: [],
       uncounted: [],
-      missing: null,
       noReplyReason: null,
       ...more,
     })
@@ -76,9 +76,9 @@ export const reviewAssignment = async (idp: ReturnType<typeof mockIdp>) => {
   const api = owner.api.teammates;
   const answer = says(
     JSON.stringify({
+      asks: [{ ask: "Order details", sources: [], open: true }],
       language: "en",
       body: "Could you share your order details?",
-      missing: "Order details",
       cited: [],
       usedSlots: [],
       lines: [],

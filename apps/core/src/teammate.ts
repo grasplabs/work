@@ -88,7 +88,7 @@ type Job = z.infer<typeof jobSchema>;
 const jobOf = ({ job }: Pick<Draft, "job">): Job =>
   jobSchema.parse(JSON.parse(job ?? "null"));
 /** How long one draft may take to write: past it, it failed. */
-const leaseMs = 120_000;
+const leaseMs = 300_000;
 /**
  * How many are written at once, however many wait: each holds the text of
  * its files several times over in the object's 128 MB. Two, so that one
