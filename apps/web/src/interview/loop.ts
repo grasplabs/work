@@ -1189,7 +1189,7 @@ const left = async (): Promise<void> => {
   }
   liveSumsUp = false;
   // Told its minutes are over: the next conversation, after a drop, a pause or a switch of
-  // language, sums it up at once too.
+  // language or to typing, sums it up at once too.
   if (toldTimeUp) {
     sumUpOnJoin = true;
   }
