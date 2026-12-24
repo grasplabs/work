@@ -1149,7 +1149,7 @@ describe("Teammates", () => {
     });
   });
 
-  it("de-identifies departing assigners across only their three Desks and preserves the customer queue", async () => {
+  it("de-identifies departing assigners across only their three Desks before their address can be released, and preserves the customer queue", async () => {
     const admin = await signedInApi(idp, "admin");
     const member = await signedInApi(idp, "user");
     const api = admin.api.teammates;
@@ -1215,14 +1215,20 @@ describe("Teammates", () => {
     )
       .bind(member.userId)
       .first<number>("n");
+    const address = String(member.person.email);
     expect({
       affected,
       identity: pending.areas.find((area) => area.area === "identity")?.state,
       connect: pending.areas.find((area) => area.area === "connect")?.state,
+      // Their part of the staff list is done: only the Desks hold the address.
+      interview: pending.areas.find((area) => area.area === "interview")?.state,
+      release: await outcome(admin.api.members.releaseAddress(address)),
     }).toStrictEqual({
       affected: 3,
       identity: "complete",
       connect: "complete",
+      interview: "complete",
+      release: "member.release_erasing",
     });
     await cleanupTeammates(env, new Date());
     await runMinuteTasks();
@@ -1239,9 +1245,11 @@ describe("Teammates", () => {
       actions: ["dismissDraft"],
     });
     const state = await admin.api.members.erasure(member.userId);
-    expect(
-      state.erasure?.areas.find((area) => area.area === "teammates")?.state
-    ).toBe("complete");
+    expect({
+      teammates: state.erasure?.areas.find((area) => area.area === "teammates")
+        ?.state,
+      release: await admin.api.members.releaseAddress(address),
+    }).toStrictEqual({ teammates: "complete", release: { released: true } });
   });
 
   it("keeps all-day events on both company midnights when clocks change", () => {
@@ -3248,9 +3256,13 @@ describe("Desk review", () => {
     const repeated = await outcome(
       api.redraft({ ...decision, removeFiles: [0, 0] })
     );
-    expect({ invalid, repeated, original }).toMatchObject({
+    // Five at most, those it has counted.
+    const more = Array.from({ length: 4 }, () => attachment("Tafel;EUR;99"));
+    const tooMany = await outcome(api.redraft({ ...decision, files: more }));
+    expect({ invalid, repeated, tooMany, original }).toMatchObject({
       invalid: "teammate.invalid",
       repeated: "teammate.invalid",
+      tooMany: "teammate.invalid",
       original: { failure: "prices", unreadableFiles: ["prices.csv"] },
     });
     await api.redraft({

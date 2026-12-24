@@ -1471,18 +1471,22 @@ describe("Approving a teammate's reply to be sent", () => {
       const asked = items.find((item) => item.subject === subject);
       const draft = { ...key, draftId: asked?.draftId ?? "" };
       const card = await reviewed(api, draft);
-      await ownedBy(next.userId);
-      const mail = async () =>
-        await runInDurableObject(
-          stub(),
-          (_obj, state) =>
-            state.storage.sql
-              .exec<{ state: string | null }>(
-                "select json_extract(mail,'$.state') state from drafts where id=?",
-                draft.draftId
-              )
-              .one().state
+      const kept = async () =>
+        await runInDurableObject(stub(), (_obj, state) =>
+          state.storage.sql
+            .exec<{ state: string | null; settled: number }>(
+              "select json_extract(mail,'$.state') state,sync_due is null settled from drafts where id=?",
+              draft.draftId
+            )
+            .one()
         );
+      // Its copy in D1 follows by itself: no trip of what is done here.
+      await expect.poll(kept).toMatchObject({ settled: 1 });
+      await ownedBy(next.userId);
+      const mail = async () => {
+        const { state } = await kept();
+        return state;
+      };
       const approve = async () => {
         await outcome(second.approveSend({ ...press(card, box), subject }));
       };
@@ -1508,20 +1512,25 @@ describe("Approving a teammate's reply to be sent", () => {
       }
       return { was, is };
     };
-    const [from, to] = act === "sends" ? ["queued", "refused"] : [null, null];
+    const [from, to, done] =
+      act === "sends" ? ["queued", "refused", "sent"] : [null, null, "queued"];
     const became = new Set<string | null>();
-    for (let trip = 1; ; trip += 1) {
+    let whole: string | null | undefined;
+    for (let trip = 1; whole === undefined; trip += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one try at a time
       const { was, is } = await lostAhead(trip);
       if (was === undefined) {
-        break;
-      }
-      // Approved or sent by then, it was while all still held.
-      if (was === from) {
+        // Over before that trip came: nothing was lost.
+        whole = is;
+      } else if (was === from) {
+        // Approved or sent by then, it was while all still held.
         became.add(is);
       }
     }
-    expect([...became]).toStrictEqual([to]);
+    expect({ became: [...became], whole }).toStrictEqual({
+      became: [to],
+      whole: done,
+    });
   });
 
   it("uses the backup's primary address and never the owner's connection", async () => {

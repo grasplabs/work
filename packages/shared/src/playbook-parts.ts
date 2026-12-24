@@ -7,8 +7,8 @@
 
 const headingLine = /^\s{0,3}(?<marks>#{1,6})(?<says>.*)$/u;
 const fenceLine = /^\s{0,3}(?<run>`{3,}|~{3,})(?<rest>.*)$/u;
-/** `## Good to know`: its notes stand under it, a line each, as `- Who buys from us: shops`; with nothing behind the colon it is a blank to fill in. */
-const knows = /^[\s*_]*good\s+to\s+know[\s:#*_]*$/iu;
+/** `## Good to know`: its notes stand under it, a line each, as `- Who buys from us: shops`; with nothing behind the colon it is a blank to fill in. In doubt a line starts the notes, so that a doubt keeps text back and never shares it: also without the space after its marks, however far in it stands, and in a code fence, which may be one nobody closed. */
+const notesLine = /^\s*(?<marks>#+)[\s*_]*good\s+to\s+know[\s:#*_]*$/iu;
 /** `## Use when …`: a skill of its own, for that request. */
 const useWhen = /^[\s*_]*use\s+when[\s:*_]+[^\s:*_]/iu;
 
@@ -21,6 +21,8 @@ const headingOf = (
     ? { depth: marks.length, says }
     : undefined;
 };
+
+const noHeading = { depth: 0, says: "" };
 
 /** The open code fence after `line`, or `null` when outside one. */
 const nextFence = (open: string | null, line: string): string | null => {
@@ -50,19 +52,21 @@ const partsIn = (playbook: string): Part[] => {
   for (const line of playbook.split("\n")) {
     const inside = fence !== null;
     fence = nextFence(fence, line);
-    const heading = inside || fence !== null ? undefined : headingOf(line);
-    const named =
-      heading !== undefined && knows.test(heading.says) ? "notes" : "skill";
+    const { depth: deep, says } =
+      (inside || fence !== null ? undefined : headingOf(line)) ?? noHeading;
+    const notes = notesLine.exec(line)?.groups?.marks?.length;
+    const level = notes ?? deep;
     // What stands below the notes is theirs, so that none of it is shared.
     const own =
-      heading !== undefined &&
-      (named === "notes" || useWhen.test(heading.says)) &&
-      !(part.kind === "notes" && heading.depth > depth);
+      (notes !== undefined || useWhen.test(says)) &&
+      !(part.kind === "notes" && (inside || level > depth));
     // Another heading ends the notes or the skill, unless it stands below it.
-    const ends = heading !== undefined && heading.depth <= depth;
+    const ends = deep > 0 && deep <= depth;
     if (own || ends) {
+      const named = notes === undefined ? "skill" : "notes";
       part = { kind: own ? named : "rules", heading: [line], lines: [] };
-      depth = own ? (heading?.depth ?? 0) : 0;
+      depth = own ? level : 0;
+      fence = null;
       parts.push(part);
     } else {
       part.lines.push(line);

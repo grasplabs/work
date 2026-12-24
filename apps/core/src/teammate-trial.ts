@@ -189,14 +189,12 @@ const fitting = async (
       },
     }),
     schema: z.strictObject({
-      fits: z
-        .array(
-          z
-            .int()
-            .min(0)
-            .max(mails.length - 1)
-        )
-        .max(mails.length),
+      fits: z.array(
+        z
+          .int()
+          .min(0)
+          .max(mails.length - 1)
+      ),
     }),
     trigger: actorOf(by),
     work: { platform: "teammate", person: by.userId },
