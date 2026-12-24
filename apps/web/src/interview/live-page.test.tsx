@@ -501,13 +501,18 @@ describe("the interview page in its live conversation", () => {
     await says(
       "Thank you, here is my summary. You check each invoice against the original order in the morning. You then reconcile the accounts and follow up on any differences. Is that right?"
     );
+    // Only what comes into the live region counts: a redraw beside it says nothing.
     const heard: string[] = [];
-    const seen = new MutationObserver(() => {
-      const words = document.querySelector(
-        '[data-ui-sdk-announcer=""]'
-      )?.textContent;
-      if (words === "I changed that. Is it right now?") {
-        heard.push(words);
+    const seen = new MutationObserver((changes) => {
+      for (const { target, addedNodes } of changes) {
+        const words = addedNodes[0]?.textContent;
+        if (
+          target instanceof HTMLElement &&
+          target.dataset.uiSdkAnnouncer === "" &&
+          words === "I changed that. Is it right now?"
+        ) {
+          heard.push(words);
+        }
       }
     });
     seen.observe(document.body, { subtree: true, childList: true });
