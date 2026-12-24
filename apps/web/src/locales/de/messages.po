@@ -2751,6 +2751,10 @@ msgstr "Eine neue Datei wird in einem geteilten Laufwerk erstellt"
 msgid "A new record starts as"
 msgstr "Ein neuer Datensatz beginnt mit"
 
+#: src/chat/soul-card.tsx
+msgid "A new Soul: {name}"
+msgstr "Ein neuer Soul: {name}"
+
 #: src/onboarding/people-add.tsx
 msgid "A new team"
 msgstr "Ein neues Team"
@@ -13608,6 +13612,7 @@ msgstr "Stunden noch nicht bekannt"
 msgid "How {about} is compared"
 msgstr "Wie {about} verglichen wird"
 
+#: src/chat/soul-card.tsx
 #: src/teammates/details.tsx
 msgid "How {name} works"
 msgstr "So arbeitet {name}"
@@ -16049,6 +16054,10 @@ msgstr "Hauptmenü"
 #: src/settings/ai-providers.tsx
 msgid "Main model"
 msgstr "Hauptmodell"
+
+#: src/chat/soul-card.tsx
+msgid "Make {name}"
+msgstr "{name} erstellen"
 
 #: src/routes/_shell.settings.members.tsx
 msgid "Make {name} an admin?"
@@ -19241,6 +19250,7 @@ msgstr "{app} öffnen"
 
 #: src/chat/connector-proposal-card.tsx
 #: src/chat/picture-view.tsx
+#: src/chat/soul-card.tsx
 #: src/connections/connector-form.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-draft-body.tsx
@@ -19565,6 +19575,10 @@ msgstr "oder"
 msgctxt "between two rules"
 msgid "or"
 msgstr "oder"
+
+#: src/chat/soul-card.tsx
+msgid "Or say in the chat what should be different."
+msgstr "Oder sagen Sie im Chat, was anders sein soll."
 
 #: src/onboarding/company-step.tsx
 msgid "Or use a staff list"
@@ -25026,6 +25040,10 @@ msgstr "Jemand hat es inzwischen geändert. Sehen Sie sich den Verlauf noch einm
 #: src/error-words.ts
 msgid "Someone changed this data at the same time. Try again."
 msgstr "Jemand hat diese Daten gleichzeitig geändert. Versuchen Sie es erneut."
+
+#: src/chat/soul-card.tsx
+msgid "Someone checks each mail to people outside the company."
+msgstr "Jede E-Mail an Personen außerhalb des Unternehmens wird von jemandem geprüft."
 
 #: src/error-words.ts
 msgid "Someone connected an account while this connector was being removed, so it's still here. Try removing it again."
