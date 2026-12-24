@@ -1,12 +1,17 @@
 import type { voiceTags } from "@grasp-os/shared/interview-links";
-import { interviewLocaleSchema } from "@grasp-os/shared/onboarding";
 import { speechPath } from "@grasp-os/shared/voice";
 import type { SpeechRequestBody } from "@grasp-os/shared/voice";
-import { i18n } from "@lingui/core";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
 
-import { wait } from "../core.ts";
+import {
+  allowSoon,
+  bytesOf,
+  clipKeyOf,
+  clipsKept,
+  languageNow,
+  loudnessOf,
+} from "./clips.ts";
 import { lengthOf, readingTiming, saidBy, timingOf } from "./timing.ts";
 import type { Timing } from "./timing.ts";
 
@@ -49,12 +54,8 @@ export interface VoiceState {
 const onKey = "grasp.voice";
 const volumeKey = "grasp.volume";
 const defaultVolume = 0.8;
-/** How long a line waits for the browser to allow sound before it is read silently, in ms. */
-const allowWaitMs = 400;
 /** How near the end of a sentence has to be for an answer to wait for it, in seconds; further, it waits for the end of the word. */
 const soonSeconds = 1;
-/** How many lines are fetched ahead at once: the voice refuses many more. The line about to be said never waits. */
-const fetchesAtOnce = 2;
 /** Refusals that hold for the rest of the visit: the words then light up silently, without asking again. */
 const restingCodes = new Set(["speech.unavailable", "speech.limited"]);
 
@@ -184,15 +185,6 @@ const answerSchema = z.object({
 });
 const refusalSchema = z.object({ code: z.string() });
 
-/** The page's language, as the voice takes it. */
-const languageNow = () => {
-  const parsed = interviewLocaleSchema.safeParse(i18n.locale);
-  return parsed.success ? parsed.data : "en";
-};
-
-const bytesOf = (base64: string): Uint8Array<ArrayBuffer> =>
-  Uint8Array.from(atob(base64), (char) => char.codePointAt(0) ?? 0);
-
 /** Has core say a line; without an answer to play, the line is timed at the pace of speech. */
 const fetchLine = async (
   text: string,
@@ -231,85 +223,25 @@ const fetchLine = async (
   }
 };
 
-/** Lines fetched ahead, waiting their turn. */
-const queued: { key: string; start: () => void }[] = [];
-let fetching = 0;
-
-const nextFetch = (): void => {
-  for (const turn of queued.splice(0, Math.max(fetchesAtOnce - fetching, 0))) {
-    turn.start();
-  }
-};
-
-/** Runs `task` in its turn, or at once when `now`. */
-const inTurn = async (
-  key: string,
-  task: () => Promise<Clip>,
-  now: boolean
-): Promise<Clip> => {
-  const { promise, resolve } = Promise.withResolvers<Clip>();
-  const start = async () => {
-    fetching += 1;
-    try {
-      resolve(await task());
-    } finally {
-      fetching -= 1;
-      nextFetch();
-    }
-  };
-  if (now || fetching < fetchesAtOnce) {
-    void start();
-  } else {
-    queued.push({
-      key,
-      start: () => {
-        void start();
-      },
-    });
-  }
-  return await promise;
-};
-
-/** A line waiting its turn to be fetched goes now: it is about to be said. */
-const hurry = (key: string): void => {
-  const at = queued.findIndex((each) => each.key === key);
-  const [turn] = at === -1 ? [] : queued.splice(at, 1);
-  turn?.start();
-};
-
-const clips = new Map<string, Promise<Clip>>();
-/** The lines fetched, by key: each starts the moment it is said. */
+/** The lines fetched: one that could not be heard is asked for again next time. */
+const clips = clipsKept<Clip>(({ audio: sound }) => sound !== null);
+/** The lines there to be heard, by key: each starts the moment it is said. */
 const fetched = new Set<string>();
 
-/** A line's key: its language, the way it is said, and its words. */
-const keyOf = (text: string, voicing: Voicing): string =>
-  [languageNow(), voicing.tone ?? "", text].join("|");
-
-/** A line fetched once per language and way of saying it; one that could not be heard is asked for again next time. */
+/** A line fetched once per language and way of saying it. */
 const clip = async (
   text: string,
   voicing: Voicing,
   now: boolean
 ): Promise<Clip> => {
   const language = languageNow();
-  const key = keyOf(text, voicing);
-  const found = clips.get(key);
-  if (found !== undefined) {
-    if (now) {
-      hurry(key);
-    }
-    return await found;
-  }
-  const asked = inTurn(
+  const key = clipKeyOf(text, voicing.tone);
+  const got = await clips.get(
     key,
     async () => await fetchLine(text, language, voicing),
     now
   );
-  clips.set(key, asked);
-  const got = await asked;
-  if (got.audio === null) {
-    clips.delete(key);
-  } else {
+  if (got.audio !== null) {
     fetched.add(key);
   }
   return got;
@@ -317,7 +249,7 @@ const clip = async (
 
 /** Whether a line is fetched, so it starts the moment it is said; with the sound off, nothing is waited for. */
 export const isPrepared = (text: string, voicing: Voicing = {}): boolean =>
-  !state.on || fetched.has(keyOf(text, voicing));
+  !state.on || fetched.has(clipKeyOf(text, voicing.tone));
 
 /** A line planned to be said; with `still`, only if that still holds when its turn comes. */
 interface Planned {
@@ -370,15 +302,6 @@ const finish = (id: number): void => {
   if (next !== undefined) {
     // oxlint-disable-next-line no-use-before-define -- a line ends, and the next begins
     begin(next);
-  }
-};
-
-/** Resumes the audio, but no longer than the browser takes when it allows it. */
-const allowSoon = async (made: AudioContext): Promise<void> => {
-  try {
-    await Promise.race([made.resume(), wait(allowWaitMs)]);
-  } catch {
-    // Held back: read silently.
   }
 };
 
@@ -663,12 +586,7 @@ export const voiceLevel = (): number => {
   if (paused || line === null) {
     target = 0;
   } else if (line.audible && analyser !== null) {
-    analyser.getByteTimeDomainData(samples);
-    let sum = 0;
-    for (const sample of samples) {
-      sum += ((sample - 128) / 128) ** 2;
-    }
-    target = Math.min(1, Math.sqrt(sum / samples.length) * 4.5);
+    target = Math.min(1, loudnessOf(analyser, samples) * 4.5);
   } else {
     // Read silently, the brain follows the words at a speaking rhythm.
     const now = clock();
