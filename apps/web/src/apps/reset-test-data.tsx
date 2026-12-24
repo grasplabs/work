@@ -32,7 +32,7 @@ export const ResetTestData = ({
   onReset: () => void;
 }) => {
   const { t } = useLingui();
-  const { busy, failure, run } = useCoreAction();
+  const { busy, clear, failure, run } = useCoreAction();
   const [asking, setAsking] = useState(false);
   // Refused, the dialog says why, and stays open to try again.
   const reset = async (): Promise<void> => {
@@ -50,6 +50,8 @@ export const ResetTestData = ({
       <Button
         disabled={busy}
         onClick={() => {
+          // Opened again, it asks afresh: no failure from before.
+          clear();
           setAsking(true);
         }}
         size="sm"

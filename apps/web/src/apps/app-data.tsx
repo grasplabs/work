@@ -972,7 +972,7 @@ const useRecordPages = (
       void load(asked);
     },
     handleEnd: () => {
-      if (cursor !== null && idle) {
+      if (cursor !== null && idle && !anew) {
         void load(cursor);
       }
     },

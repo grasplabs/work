@@ -1367,6 +1367,13 @@ describe("an App's data model, changed in its workspace", () => {
         ?.textContent.includes("A build is still writing the test data."),
       kept: document.body.textContent.includes("Call the bank"),
     }).toStrictEqual({ said: true, kept: true });
+
+    await press(button("Cancel"));
+    await press(button("Reset test data"));
+
+    expect(
+      document.querySelector('[role="alertdialog"]')?.textContent
+    ).not.toContain("A build is still writing the test data.");
   });
 
   it("asks the App's chat for test data from an empty table once, however often pressed, and shows what its agent added once its turn ends", async () => {
