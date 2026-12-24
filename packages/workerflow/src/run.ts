@@ -1441,8 +1441,14 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
     this.#running?.supersede();
   }
 
-  /** The activation this object's alarm handler runs now, if any. */
+  /** The forward activation this object's alarm handler runs now, if any. */
   #running: Activation | undefined;
+
+  /**
+   * The compensating one, if any: only a deletion ends it, as a terminate
+   * leaves a run that rolls back to finish.
+   */
+  #compensating: Activation | undefined;
 
   /**
    * The definition a run executes, built afresh for every activation:
@@ -2355,7 +2361,8 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
       await this.#compensate(activation, resolved);
       return;
     }
-    // Held while it runs, so `restartActivation` or `terminate` can end it.
+    // Held while it runs, so `restartActivation`, `terminate` or
+    // `deleteRun` can end it.
     this.#running = activation;
     const settlement = await Promise.race([
       activation.execute(resolved),
@@ -2435,15 +2442,17 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
   }
 
   /** A compensating activation, from its replay to the run's end. */
-  // oxlint-disable-next-line class-methods-use-this -- beside alarm(), whose part it is
   async #compensate(
     activation: Activation,
     definition: WorkflowDefinition
   ): Promise<void> {
+    this.#compensating = activation;
     const result = await Promise.race([
       activation.compensate(definition),
       activation.stopped,
-    ]);
+    ]).finally(() => {
+      this.#compensating = undefined;
+    });
     if (result === superseded || result === suspended) {
       // A later activation owns the run, or a rollback waits for its
       // retry, the run still rolling back.
@@ -2651,8 +2660,10 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
     }
     // Its activation still out is fenced already: ended now, as `terminate`
     // ends one, so its alarm handler returns, and a run created again under
-    // this ID gets its alarm without waiting for a step still out.
+    // this ID gets its alarm without waiting for a step, or a rollback,
+    // still out.
     this.#running?.supersede();
+    this.#compensating?.supersede();
     this.#closeObservers();
     await this.#afterRemoval(removed);
     return "deleted";

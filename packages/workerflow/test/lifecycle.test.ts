@@ -886,6 +886,34 @@ describe("a run deleted", () => {
   });
 });
 
+describe("a run deleted while it rolls back", () => {
+  it("ends its activation at once, its rollback still out, so a run created again under its ID runs", async () => {
+    const id = newId();
+    const undo = hold(id, "undo-charge");
+    await workflow("compensated").create({ id, params: { fail: true } });
+    await undo.held;
+    const run = await instance("compensated", id);
+    await run.delete();
+
+    await workflow("compensated").create({ id });
+    const status = await ended("compensated", id);
+    undo.release();
+    // The rollback's answer comes now, for no one: the first run rolls
+    // back nothing more.
+    await scheduler.wait(200);
+
+    expect({
+      status: status.status,
+      undone: effectsOf(id)
+        .map(({ label }) => label)
+        .filter((label) => label.startsWith("undo-")),
+    }).toStrictEqual({
+      status: "complete",
+      undone: ["undo-ship", "undo-charge"],
+    });
+  });
+});
+
 describe("a run deleted and created again", () => {
   it("keeps its stream result whole when the first run's upload, still out, ends after it", async () => {
     const id = newId();
@@ -898,7 +926,6 @@ describe("a run deleted and created again", () => {
     // Created again: its own upload of the same step runs and commits, in
     // an alarm of its own, the first run's upload still out.
     await workflow("held-stream").create({ id });
-    await deliverAlarm("held-stream", id);
     const status = await ended("held-stream", id);
     // The first run's upload ends now, for no one: nothing says when.
     first.release();
@@ -931,13 +958,10 @@ describe("a run deleted and created again", () => {
     await first.delete();
     await workflow("orders").create({ id });
 
-    // The first run's alarm handler still runs, so the new run's alarm
-    // waits for it: an activation of the new run, generation 1 as the
-    // first run's is, is started here, as a duplicate delivery would be.
-    const duplicate = deliverAlarm("orders", id);
+    // The new run's activation is its generation 1, as the first run's
+    // was, whose step answers only now.
     await seenTimes(id, "charge", 2);
     charge.release();
-    await duplicate;
     const status = await ended("orders", id);
 
     // The new run's charge is its own: the first run's answer, under the

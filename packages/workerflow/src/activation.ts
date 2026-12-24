@@ -1041,10 +1041,10 @@ export class Activation {
   }
 
   /**
-   * Ends this activation as superseded, now: a later generation took the
-   * run (its caller already wrote `supersedeIn`) while its definition waits
-   * on nothing of the engine's, or on a step still out (`restartActivation`,
-   * `terminate`). Whatever it still calls is fenced.
+   * Ends this activation as superseded, now, while its definition waits on
+   * nothing of the engine's, or on a step still out: its caller already
+   * gave the run a later generation (`restartActivation`, `terminate`) or
+   * removed it (`deleteRun`), so whatever it still calls is fenced.
    */
   supersede(): void {
     if (this.#over) {
