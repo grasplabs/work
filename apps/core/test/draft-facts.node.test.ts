@@ -341,6 +341,22 @@ describe("what in a draft stands in nothing its writer was given", () => {
     }
   });
 
+  it("takes no two numbers with a dash between them for a phone number", () => {
+    const given = {
+      ours: ["We print 10 000 - 30 000 a day."],
+      mail: [],
+      outside: [],
+    };
+    expect(unfoundedIn("We print 10 000 - 30 000 a day.", given)).toStrictEqual(
+      []
+    );
+    expect(
+      unfoundedIn("We print 10 000 - 20 000 a day.", given).map(
+        ({ why }) => why
+      )
+    ).toStrictEqual(["nowhere"]);
+  });
+
   it("names each thing once, however often the draft says it", () => {
     expect(
       unfoundedIn("It costs €99. Yes, €99, in 6 weeks.", desk)

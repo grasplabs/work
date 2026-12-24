@@ -206,8 +206,9 @@ const patterns: [RegExp, Read][] = [
     ],
   ],
   // Unbroken; from a "+" or 0, in groups of any size; or in groups of two to four.
+  // It never begins in "10 000 - 20 000": three figures behind a figure are thousands.
   [
-    /(?<![\p{L}\d]|\p{L}-)(?:[+0]\d{8,14}|\(?[+0]\d{1,4}\)?(?: ?\(?\d{1,5}(?!\d)\)?)?[ /\p{Pd}]{0,3}(?:\d{7,12}|\d(?:[ -]?\d){4,12})|\(?\d{1,4}\)?(?:[ -]\(?\d{2,4}\)?){2,5})(?!\d)/gu,
+    /(?<![\p{L}\d]|\p{L}-|\d (?=\d{3}(?!\d)))(?:[+0]\d{8,14}|\(?[+0]\d{1,4}\)?(?: ?\(?\d{1,5}(?!\d)\)?)?[ /\p{Pd}]{0,3}(?:\d{7,12}|\d(?:[ -]?\d){4,12})|\(?\d{1,4}\)?(?:[ -]\(?\d{2,4}\)?){2,5})(?!\d)/gu,
     dialled,
   ],
   [
