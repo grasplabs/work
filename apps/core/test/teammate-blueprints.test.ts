@@ -472,6 +472,7 @@ describe("Company Soul blueprints", () => {
           cited: [],
           usedSlots: [],
           lines: [],
+          uncounted: [],
           missing: null,
           noReplyReason: null,
         })
