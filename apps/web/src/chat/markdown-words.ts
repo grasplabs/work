@@ -16,23 +16,27 @@ const blockNodes = new Set<string>([
   "tableRow",
 ]);
 
-/** What says nothing where it stands: a rule, HTML, and what a link or a note points to. */
+/** What says nothing where it stands: a rule, and what a link or a note points to. */
 const wordless = new Set<string>([
   "thematicBreak",
-  "html",
   "definition",
   "footnoteDefinition",
 ]);
 
-const read = (node: MarkdownNode): string => {
+const lineBreak = /^<br\s*\/?>$/iu;
+
+const read = (node: MarkdownNode, literalHtml: boolean): string => {
   if (wordless.has(node.type)) {
     return "";
   }
   if (node.type === "break") {
     return " ";
   }
+  if (node.type === "html" && !literalHtml) {
+    return lineBreak.test(node.value) ? " " : "";
+  }
   if ("children" in node) {
-    const parts = node.children.map(read);
+    const parts = node.children.map((child) => read(child, literalHtml));
     return blockNodes.has(node.type)
       ? parts.filter((part) => part.trim() !== "").join(" ")
       : parts.join("");
@@ -43,6 +47,12 @@ const read = (node: MarkdownNode): string => {
   return "value" in node ? node.value : "";
 };
 
-/** The plain words of `node` on one line, a picture's as it is described. */
-export const plainWordsOf = (node: MarkdownNode): string =>
-  read(node).replaceAll(/\s+/gu, " ").trim();
+/**
+ * The plain words of `node` on one line, a picture's as it is described. A
+ * tag is dropped, as an answer draws it; `literalHtml` keeps it as text, for
+ * words that came from elsewhere, where a tag may be what they are about.
+ */
+export const plainWordsOf = (
+  node: MarkdownNode,
+  { literalHtml = false } = {}
+): string => read(node, literalHtml).replaceAll(/\s+/gu, " ").trim();

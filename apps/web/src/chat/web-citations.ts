@@ -33,7 +33,7 @@ export const excerptOf = (page: Pick<WebPage, "excerpt">): string => {
   if (raw === "") {
     return "";
   }
-  return plainWordsOf(parseMarkdown(raw));
+  return plainWordsOf(parseMarkdown(raw), { literalHtml: true });
 };
 
 /** An answer's Markdown as the words it reads as, a block, an item or a row to a line. */
@@ -42,7 +42,7 @@ export const linesOf = (text: string): string =>
     .children.flatMap((block): MarkdownNode[] =>
       block.type === "list" || block.type === "table" ? block.children : [block]
     )
-    .map(plainWordsOf)
+    .map((block) => plainWordsOf(block))
     .join("\n");
 
 /** A page the answer links to, by its number: the order it first does. */
