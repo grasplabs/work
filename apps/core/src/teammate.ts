@@ -395,8 +395,9 @@ export class Teammate extends CoreObject {
    * What every step of a draft writes besides, in the step's own
    * transaction: a revision, so whoever acts on the one before finds it
    * changed, and its place in the lists of drafts, told anew (`#project`).
-   * The step tells them itself once it is kept, and the alarm if it
-   * couldn't: at `due`, by default a moment later.
+   * A step that tells them itself once it is kept leaves the alarm to do
+   * it a moment later (`projectGraceMs`), for when it couldn't; one that
+   * doesn't passes `now` as `due`, and the alarm does.
    */
   #moved(id: string, now = Date.now(), due = now + projectGraceMs) {
     this.#sql.exec(
