@@ -30,7 +30,7 @@ import {
   outboxedEventWhere,
   storedEvent,
 } from "./audit-outbox.ts";
-import { memberMayAct } from "./auth/membership-sql.ts";
+import { erasureBegan, memberMayAct } from "./auth/membership-sql.ts";
 import {
   permissions,
   teammateDrafts,
@@ -76,7 +76,7 @@ export const digest = async (env: Env, values: unknown[]) =>
     )
   );
 export const eligible = (user: string | SQL, admin = false) =>
-  sql`(${memberMayAct(user, admin ? ["admin"] : undefined)} AND NOT EXISTS(SELECT 1 FROM person_erasures WHERE user_id=${user}))`;
+  sql`(${memberMayAct(user, admin ? ["admin"] : undefined)} AND NOT ${erasureBegan(user)})`;
 const allowed = sql`coalesce((select case when json_valid(value) then json_type(value,'$.on') is 'true' and (select count(*) from json_each(org_settings.value))=1 else 0 end from org_settings where kind='member_teammates'),1)`;
 const creation = (user: string) =>
   sql`(${eligible(user)} AND (${allowed} OR ${eligible(user, true)}))`;

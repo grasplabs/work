@@ -3,18 +3,17 @@ import { toHex } from "@grasp-os/shared/encoding";
 import { readerProofMaxAgeMs } from "@grasp-os/shared/source-readers";
 import type { SourceReader } from "@grasp-os/shared/source-readers";
 import { and, eq, inArray, isNull, ne, not, or, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import { providerIds, signInConfig } from "./auth/config.ts";
+import { erasureBegan } from "./auth/membership-sql.ts";
 import {
   accounts,
   brainSyncDisconnects,
   personalAccounts,
   directoryGroupMembers,
   directoryPeople,
-  personErasures,
   signInAddresses,
   sourceReaderGroups,
   sourceReaderTokens,
@@ -205,18 +204,6 @@ export const plainPrincipalOf = (reader: SourceReader): string | undefined => {
     }
   }
 };
-
-/**
- * That the erasure of the person `userId` began (`person_erasures`, kept
- * from the request on), as SQL. Every write that names a person, or an
- * address or account of theirs, carries `NOT` it in its own statement:
- * computed from what was read before the erasure, it writes nothing once
- * the erasure began, and nothing is left after its `identity` area ran
- * (person-erasure.ts). Better Auth's own writes of `accounts` carry it in
- * a trigger (migration 0272).
- */
-export const erasureBegan = (userId: string): SQL =>
-  sql`EXISTS (SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = ${userId})`;
 
 /**
  * Keeps the address a sign-in proved among every address the person
