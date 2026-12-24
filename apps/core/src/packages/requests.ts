@@ -23,8 +23,10 @@ import { graspLockHash, packageErrors } from "@grasp-os/shared/packages";
 import type { GraspLock } from "@grasp-os/shared/packages";
 import { roleErrors } from "@grasp-os/shared/roles";
 import { waitUntil } from "cloudflare:workers";
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, count, eq, inArray, ne, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import { auditedBatch, outboxed, outboxedIfChanged } from "../audit-outbox.ts";
 import type { Acting } from "../auth/identity.ts";
@@ -207,6 +209,8 @@ const tellChats = async (
 /**
  * Adds the chat `by` asks from to those of `waiting`, the same request
  * already waiting, and shows it its card: every chat that asked is told.
+ * Added in the one statement that reads them, so two chats asking at once
+ * are both kept.
  */
 const addRequestingChat = async (
   env: Env,
@@ -214,20 +218,21 @@ const addRequestingChat = async (
   waiting: Row
 ): Promise<Row> => {
   const { via } = by;
-  if (
-    via === undefined ||
-    chatsOf(waiting).some(({ chatId }) => chatId === via.chatId)
-  ) {
+  if (via === undefined) {
     return waiting;
   }
-  const requestedIn = [...chatsOf(waiting), via];
+  const asking = sql`coalesce(${dependencyRequests.requestedIn}, '[]')`;
   const [updated] = await drizzle(env.DB)
     .update(dependencyRequests)
-    .set({ requestedIn })
+    .set({
+      requestedIn: sql`json_insert(${asking}, '$[#]', json(${JSON.stringify(via)}))`,
+    })
     .where(
       and(
         eq(dependencyRequests.id, waiting.id),
-        eq(dependencyRequests.status, "pending")
+        eq(dependencyRequests.status, "pending"),
+        sql`NOT EXISTS (SELECT 1 FROM json_each(${asking}) AS asked
+          WHERE asked.value ->> 'chatId' = ${via.chatId})`
       )
     )
     .returning();
@@ -449,10 +454,34 @@ const requireDecider = async (env: Env, by: Acting, row: Row) => {
 };
 
 /**
+ * That no approval of graph `graphHash`, any App's, is revoked from now
+ * on, as SQL. An approval puts its graph in force for every App
+ * (release-in-force.ts), so it lands only on a malware check that no
+ * revocation overtook.
+ */
+const unrevokedSinceNow = async (
+  db: DrizzleD1Database,
+  graphHash: string
+): Promise<SQL> => {
+  const revoked = db
+    .select({ n: count() })
+    .from(dependencyRequests)
+    .where(
+      and(
+        eq(dependencyRequests.graphHash, graphHash),
+        eq(dependencyRequests.status, "revoked")
+      )
+    );
+  const before = await revoked.get();
+  return sql`(${revoked}) = ${before?.n ?? 0}`;
+};
+
+/**
  * Approves or denies a pending request for `by`, once, as a builder of
  * its App, from their own session: never an agent acting for
  * them. One conditional update is the decision: it lands
- * only while the request is pending with the graph `by` reviewed. The
+ * only while the request is pending with the graph `by` reviewed, and no
+ * App's approval of that graph was revoked meanwhile. The
  * person who asked may decide (the chat's card asks them): the audit
  * event says so (`selfDecided`).
  */
@@ -487,7 +516,9 @@ export const decideDependency = async (
     throw dependencyErrors.create("dependency.stale");
   }
   const actor = actorOf(by);
+  let unrevoked: SQL | undefined;
   if (approved) {
+    unrevoked = await unrevokedSinceNow(db, graphHash);
     await refuseKnownMalware(env, actor, row);
   }
   const status = approved ? "approved" : "denied";
@@ -521,7 +552,8 @@ export const decideDependency = async (
           eq(dependencyRequests.graphHash, graphHash),
           // Still a builder, read here: the malware check above can take a
           // while, and a role taken away meanwhile decides nothing.
-          buildsNowSql(env, subject, by)
+          buildsNowSql(env, subject, by),
+          unrevoked
         )
       )
       .returning(),
