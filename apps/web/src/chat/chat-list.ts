@@ -482,14 +482,28 @@ export const useChatList = (): ChatList => {
   );
 };
 
-/** Chat `chatId` as the person's list last had it, however far down it is. */
+/** Chat `chatId` as core last said it on the watch's connection, if it did. */
+const listedIn = (
+  { list, asked }: Watch,
+  chatId: string
+): ChatSummary | undefined =>
+  list.chats.find(({ id }) => id === chatId) ??
+  (asked.get(chatId) === "known" ? list.past.get(chatId) : undefined);
+
+/**
+ * Chat `chatId` as core last said it on this connection, however far down
+ * the list it is. One past its pages since before a drop may have changed
+ * meanwhile, so it doesn't count until core says it again.
+ */
 export const useListedChat = (
   chatId: string | undefined
 ): ChatSummary | undefined => {
-  const { chats, past } = useChatList();
-  return chatId === undefined
-    ? undefined
-    : (chats.find(({ id }) => id === chatId) ?? past.get(chatId));
+  const core = useCore();
+  return useSyncExternalStore(subscriberFor(core), () =>
+    watch?.core === core && chatId !== undefined
+      ? listedIn(watch, chatId)
+      : undefined
+  );
 };
 
 /**

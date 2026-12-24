@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
 import { agentErrors } from "@grasp-os/shared/agent";
+import { chatListPage } from "@grasp-os/shared/chat";
 import type {
   ChatAsked,
   ChatBuild,
@@ -420,6 +421,17 @@ const opened = async (
     await router.load();
   });
   await settled();
+  /** The list's first page again, as after a dropped connection. */
+  const listAgain = (firstPage: ChatSummary[]) => {
+    act(() => {
+      pushList?.({
+        kind: "first",
+        chats: firstPage,
+        archived: 0,
+        searchComplete: true,
+      });
+    });
+  };
   /** Core pushes `chats` changed in the person's list. */
   const listChanged = (...changed: ChatSummary[]) => {
     act(() => {
@@ -451,6 +463,7 @@ const opened = async (
     rename,
     router,
     listChanged,
+    listAgain,
     markRead,
     removed,
   };
@@ -2520,6 +2533,47 @@ describe("a chat's own page", () => {
         : Promise.withResolvers<ChatSummary>().promise);
     });
     listChanged({ ...summaryOf("chat-a"), title: "Named on a phone" });
+    await settled();
+
+    expect(headTitle().words).toBe("Named on a phone");
+  });
+
+  it("shows the name the page loaded, not one the list had from before the connection dropped", async () => {
+    let reads = 0;
+    const { listChanged, listAgain } = await opened("chat-a", async (id) => {
+      reads += 1;
+      return await (reads === 1
+        ? Promise.resolve({ ...summaryOf(id), title: "Renamed meanwhile" })
+        : Promise.withResolvers<ChatSummary>().promise);
+    });
+    // Older than the list's first page: core said it once, then the connection dropped.
+    const old = { ...summaryOf("chat-a"), lastAt: "2026-01-01T09:00:00.000Z" };
+    const newer = Array.from({ length: chatListPage }, (_, at) =>
+      summaryOf(`newer-${at}`)
+    );
+    listAgain(newer);
+    listChanged(old);
+    const said = headTitle().words;
+    listAgain(newer);
+    await settled();
+
+    expect({ said, now: headTitle().words }).toStrictEqual({
+      said: old.title,
+      now: "Renamed meanwhile",
+    });
+  });
+
+  it("reads the open chat's name again after the connection dropped", async () => {
+    let title = "Old";
+    const { listAgain } = await opened("chat-a", async (id) => {
+      await Promise.resolve();
+      return { ...summaryOf(id), title };
+    });
+    // Renamed on another device while the connection was gone, and past the list's first page.
+    title = "Named on a phone";
+    listAgain(
+      Array.from({ length: chatListPage }, (_, at) => summaryOf(`newer-${at}`))
+    );
     await settled();
 
     expect(headTitle().words).toBe("Named on a phone");

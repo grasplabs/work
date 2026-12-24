@@ -8,7 +8,7 @@ import type { Session } from "../core.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
-import { useListedChat } from "./chat-list.ts";
+import { useChatRemovalRevision, useListedChat } from "./chat-list.ts";
 import type { SourceName } from "./sources.tsx";
 
 // What Grasp's one chat names beside its conversation (global-chat.tsx):
@@ -79,8 +79,8 @@ export const readChatNames = async (
   }));
 
 /**
- * The open chat's summary, read as it opens and again once a turn ends
- * (its agent may have named it); none before, or where core can't say.
+ * The open chat's summary, read as it opens, again once a turn ends (its
+ * agent may have named it) and again after a drop (`revision`); none before, or where core can't say.
  * `retitle` shows a new name the person gave chat `chatId` at once, only
  * while that chat is the one read: a rename answered after the person
  * moved to another chat never names that one. A name given elsewhere, in
@@ -107,6 +107,7 @@ export const useChatSummary = (
       retitle(chatId, listed);
     }
   }
+  const revision = useChatRemovalRevision();
   const listedNow = useEffectEvent(() => listed);
   useEffect(() => {
     if (chatId === undefined || running) {
@@ -136,7 +137,8 @@ export const useChatSummary = (
     return () => {
       left.abort();
     };
-  }, [core, chatId, running]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `revision` says when to read again
+  }, [core, chatId, running, revision]);
   // Another chat's summary never shows.
   const summary = read?.id === chatId ? read : undefined;
   return { summary, retitle };
