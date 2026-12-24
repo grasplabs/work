@@ -2015,6 +2015,44 @@ const atAppAddress = (response: Response): Response => {
   return answer;
 };
 
+/**
+ * The Apps at the addresses this isolate was asked for lately, each kept
+ * `moduleCheckMs`, so a frame that loads its modules looks its host up
+ * once. An address is one App's for good (app-addresses.ts), so what is
+ * kept can only be of an App removed since: its address then answers what
+ * a module's own kept checks allow (above) or what reads nothing of the
+ * App, and refuses the rest. A host with none is asked for again.
+ */
+const hostsFound = new Map<
+  string,
+  { found: NonNullable<Awaited<ReturnType<typeof appAtHost>>>; at: number }
+>();
+
+/** The App at `host` (`appAtHost`), read again once `moduleCheckMs` passed. */
+const appAtHostLately = async (
+  env: Env,
+  host: string
+): ReturnType<typeof appAtHost> => {
+  const now = Date.now();
+  const kept = hostsFound.get(host);
+  if (kept !== undefined && now >= kept.at && now - kept.at < moduleCheckMs) {
+    return kept.found;
+  }
+  hostsFound.delete(host);
+  const found = await appAtHost(env, host);
+  if (found !== undefined) {
+    hostsFound.set(host, { found, at: now });
+    // The oldest let go first, as `RecentChecks` does.
+    for (const oldest of hostsFound.keys()) {
+      if (hostsFound.size <= moduleChecksMax) {
+        break;
+      }
+      hostsFound.delete(oldest);
+    }
+  }
+  return found;
+};
+
 /** What `appHostResponse` answers before it is made inert. */
 const answerAt = async (
   env: Env,
@@ -2030,7 +2068,7 @@ const answerAt = async (
   if (answer !== undefined) {
     return answer;
   }
-  const found = await appAtHost(env, url.host);
+  const found = await appAtHostLately(env, url.host);
   return found === undefined
     ? refusal(404)
     : await ownAnswer(env, request, url, {

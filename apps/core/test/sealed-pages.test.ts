@@ -668,6 +668,34 @@ export const Route = createFileRoute("/")({ component: Desk });
     }).toStrictEqual({ loaded: 200, files: count + 1, reads: 1, staged: 0 });
   });
 
+  it("looks up whose address a frame's is once for all the files it loads, and again once that moment is past", async () => {
+    const { builder, app } = await releasedWithParts(6);
+    let lookups = 0;
+    const prepare = env.DB.prepare.bind(env.DB);
+    Reflect.set(env.DB, "prepare", (query: string) => {
+      lookups += Number(query.includes('from "app_addresses"'));
+      return prepare(query);
+    });
+    onTestFinished(() => {
+      Reflect.set(env.DB, "prepare", prepare);
+    });
+    const opened = await builder.api.pages.open(app);
+    // Naming its address takes a read of its own, before any ask.
+    const atOpen = lookups;
+    const loaded = await loadFrame(opened);
+    const [file = ""] = Object.keys(loaded?.packages ?? {});
+    const loading = lookups - atOpen;
+    pastModuleChecks();
+    const response = await fromFrame(file, loaded?.cookie ?? "");
+    await response.body?.cancel();
+
+    expect({
+      files: Object.keys(loaded?.packages ?? {}).length > 6,
+      loading,
+      later: lookups - atOpen - loading,
+    }).toStrictEqual({ files: true, loading: 1, later: 1 });
+  });
+
   it("answers a published frame's ask for a file of its packages at a generation its release's artifact no longer has with a 404, and names the one it has at the next open", async () => {
     const { builder, app } = await releasedWithParts(1);
     const frame = await loadFrame(await builder.api.pages.open(app));
