@@ -3137,9 +3137,13 @@ describe("Desk review", () => {
     const repeated = await outcome(
       api.redraft({ ...decision, removeFiles: [0, 0] })
     );
-    expect({ invalid, repeated, original }).toMatchObject({
+    // Five at most, those it has counted.
+    const more = Array.from({ length: 4 }, () => attachment("Tafel;EUR;99"));
+    const tooMany = await outcome(api.redraft({ ...decision, files: more }));
+    expect({ invalid, repeated, tooMany, original }).toMatchObject({
       invalid: "teammate.invalid",
       repeated: "teammate.invalid",
+      tooMany: "teammate.invalid",
       original: { failure: "prices", unreadableFiles: ["prices.csv"] },
     });
     await api.redraft({
