@@ -14410,10 +14410,6 @@ msgstr "It can't reach something it needs, such as a connected app or the Brain.
 msgid "It can't run until you approve each of these for its live version."
 msgstr "It can't run until you approve each of these for its live version."
 
-#: src/drafts/share-with-team.tsx
-msgid "It changes {changes}."
-msgstr "It changes {changes}."
-
 #: src/apps/data-model-changes.tsx
 msgid "It changes no record the App holds."
 msgstr "It changes no record the App holds."
@@ -31958,6 +31954,10 @@ msgstr "What changed most in our numbers this week, and why might that be?"
 #: src/connections/connector-prompts.ts
 msgid "What changed this week, and what is waiting for a review?"
 msgstr "What changed this week, and what is waiting for a review?"
+
+#: src/drafts/share-with-team.tsx
+msgid "What changed: {changes}."
+msgstr "What changed: {changes}."
 
 #: src/drafts/publish-popover.tsx
 msgid "What changes"

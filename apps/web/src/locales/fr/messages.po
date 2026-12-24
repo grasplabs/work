@@ -14410,10 +14410,6 @@ msgstr "Elle ne peut pas accéder à un élément dont elle a besoin, comme une 
 msgid "It can't run until you approve each of these for its live version."
 msgstr "Il ne peut pas s’exécuter tant que vous n’avez pas approuvé chacune de ces autorisations pour sa version en service."
 
-#: src/drafts/share-with-team.tsx
-msgid "It changes {changes}."
-msgstr "Elle modifie {changes}."
-
 #: src/apps/data-model-changes.tsx
 msgid "It changes no record the App holds."
 msgstr "Cela ne change aucun enregistrement de l’App."
@@ -31958,6 +31954,10 @@ msgstr "Qu’est-ce qui a le plus changé dans nos chiffres cette semaine, et po
 #: src/connections/connector-prompts.ts
 msgid "What changed this week, and what is waiting for a review?"
 msgstr "Qu’est-ce qui a changé cette semaine, et qu’est-ce qui attend une revue ?"
+
+#: src/drafts/share-with-team.tsx
+msgid "What changed: {changes}."
+msgstr "Modifications : {changes}."
 
 #: src/drafts/publish-popover.tsx
 msgid "What changes"

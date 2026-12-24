@@ -596,7 +596,7 @@ export const UnpublishedChanges = ({
               {t`You’re seeing your version.`}
               {summaries.length === 0
                 ? null
-                : ` ${t`It changes ${{ changes: formatList(summaries) }}.`}`}
+                : ` ${t`What changed: ${{ changes: formatList(summaries) }}.`}`}
             </>
           )}
         </AlertDescription>

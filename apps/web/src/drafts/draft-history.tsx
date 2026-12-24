@@ -133,9 +133,9 @@ const parentOf = (version: Version): number | null => {
 // -- Changes only its builders see ----------------------------------------
 
 /**
- * What changing the draft from here asks the person to confirm, over
- * `revision`, the draft's as they were asked: one written while the question
- * is open is never lost to the answer.
+ * What changing the draft from here asks the person to confirm. `revision`
+ * is the draft's as the question opened, so a write made while it is open
+ * is refused as a conflict, never lost.
  */
 export type Asked = { revision: number } & (
   | { kind: "restore"; number: number }
@@ -147,7 +147,7 @@ export type Asked = { revision: number } & (
  * Restores a checkpoint or a version as the draft, or discards the draft,
  * as `Asked`: `onChanged` once it did; the refusal otherwise.
  */
-export const useDraftChange = (subject: Subject, onChanged: () => void) => {
+export const useDraftChange = (subject: Subject, onChanged?: () => void) => {
   const { t } = useLingui();
   const core = useCore();
   const [busy, setBusy] = useState(false);
@@ -174,12 +174,12 @@ export const useDraftChange = (subject: Subject, onChanged: () => void) => {
       );
       return;
     }
-    onChanged();
+    onChanged?.();
   };
   return { busy, failure, change };
 };
 
-/** Asks before restoring a checkpoint or discarding the draft. */
+/** Asks before restoring a checkpoint or a version, or discarding the draft. */
 export const ConfirmChange = ({
   asked,
   onConfirm,
@@ -917,9 +917,7 @@ const VersionsView = ({
     busy: moving,
     failure: moveFailure,
     change,
-  } = useDraftChange(subject, () => {
-    void router.invalidate({ sync: true });
-  });
+  } = useDraftChange(subject);
   const busy = asking || moving;
   const failure = askFailure ?? moveFailure;
   /** A version to restore as the draft, over the draft's revision then. */
@@ -933,6 +931,11 @@ const VersionsView = ({
       const draft = await session.drafts.get(subject);
       setRestoring({ kind: "version", version, revision: draft.revision });
     });
+  };
+  // Read again though it was refused: what moved meanwhile shows.
+  const restore = async (confirmed: Asked): Promise<void> => {
+    await change(confirmed);
+    await router.invalidate({ sync: true });
   };
   if (versions.length === 0) {
     return (
@@ -997,7 +1000,7 @@ const VersionsView = ({
         }}
         onConfirm={(confirmed) => {
           setRestoring(undefined);
-          void change(confirmed);
+          void restore(confirmed);
         }}
       />
       {showing === undefined ? null : (

@@ -14410,10 +14410,6 @@ msgstr "De app kan niet bij iets wat nodig is, zoals een gekoppelde app of het B
 msgid "It can't run until you approve each of these for its live version."
 msgstr "Hij kan pas draaien als je al deze toestemmingen voor de live versie hebt goedgekeurd."
 
-#: src/drafts/share-with-team.tsx
-msgid "It changes {changes}."
-msgstr "Die verandert {changes}."
-
 #: src/apps/data-model-changes.tsx
 msgid "It changes no record the App holds."
 msgstr "Het verandert geen record van de App."
@@ -31958,6 +31954,10 @@ msgstr "Wat veranderde deze week het meest in onze cijfers, en waar zou dat aan 
 #: src/connections/connector-prompts.ts
 msgid "What changed this week, and what is waiting for a review?"
 msgstr "Wat is er deze week veranderd, en wat wacht op een review?"
+
+#: src/drafts/share-with-team.tsx
+msgid "What changed: {changes}."
+msgstr "Gewijzigd: {changes}."
 
 #: src/drafts/publish-popover.tsx
 msgid "What changes"
