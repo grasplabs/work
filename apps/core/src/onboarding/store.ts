@@ -13199,11 +13199,16 @@ export class Onboarding extends CoreObject {
     );
   }
 
-  /** Sets the alarm to go at `time` at the latest, never later than it was. */
+  /**
+   * Sets the alarm to go at `time` at the latest, never later than it was,
+   * nor than the audit outbox needs: one asked for beside its own
+   * (`deliverSoon`) reads the alarm before either is set.
+   */
   async #alarmBy(time: number): Promise<void> {
+    const by = Math.min(time, this.#outbox.nextWake() ?? time);
     const set = await this.ctx.storage.getAlarm();
-    if (set === null || set > time) {
-      await this.ctx.storage.setAlarm(time);
+    if (set === null || set > by) {
+      await this.ctx.storage.setAlarm(by);
     }
   }
 

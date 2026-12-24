@@ -888,8 +888,8 @@ export class Workspace extends CoreObject {
   /**
    * Stores the audit event of a change to chat `chatId` in this object's
    * outbox: call it in the change's transaction, so both are kept or
-   * neither, then deliver it (`ObjectOutbox.deliverSoon`). Names the chat and this object, never
-   * the chat's title, which may quote a question.
+   * neither, then deliver it (`ObjectOutbox.deliverSoon`). Names the chat
+   * and this object, never the chat's title, which may quote a question.
    */
   #outboxed(
     by: AuditActor,
@@ -1031,11 +1031,16 @@ export class Workspace extends CoreObject {
     );
   }
 
-  /** Sets the alarm to go at `time` at the latest, never later than it was. */
+  /**
+   * Sets the alarm to go at `time` at the latest, never later than it was,
+   * nor than the audit outbox needs: one asked for beside its own
+   * (`deliverSoon`) reads the alarm before either is set.
+   */
   async #alarmBy(time: number): Promise<void> {
+    const by = Math.min(time, this.#outbox.nextWake() ?? time);
     const set = await this.ctx.storage.getAlarm();
-    if (set === null || set > time) {
-      await this.ctx.storage.setAlarm(time);
+    if (set === null || set > by) {
+      await this.ctx.storage.setAlarm(by);
     }
   }
 
