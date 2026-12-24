@@ -4,7 +4,7 @@ import type {
   BrainForgetTarget,
 } from "@grasp-os/shared/brain";
 import { brainErrors } from "@grasp-os/shared/brain";
-import { Toaster } from "@grasp-os/ui/components/toast";
+import { toast, Toaster } from "@grasp-os/ui/components/toast";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -161,6 +161,7 @@ describe("taking a source out of the brain", () => {
 
   afterEach(() => {
     act(() => {
+      toast.dismiss();
       root?.unmount();
     });
     root = undefined;
