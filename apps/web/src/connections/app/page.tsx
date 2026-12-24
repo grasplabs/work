@@ -28,12 +28,7 @@ import {
   ItemSeparator,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
-import {
-  ChevronRightIcon,
-  Icon,
-  SettingsIcon,
-  WorkflowIcon,
-} from "@grasp-os/ui/lib/icons";
+import { Icon, SettingsIcon, WorkflowIcon } from "@grasp-os/ui/lib/icons";
 import {
   colors,
   font,
@@ -184,13 +179,6 @@ const styles = stylex.create({
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
     color: colors.mutedForeground,
-  },
-  kind: { display: "inline-flex", alignItems: "center", gap: space["2"] },
-  chevron: {
-    display: "inline-flex",
-    flexShrink: 0,
-    color: colors.mutedForeground,
-    transform: { default: "none", ":dir(rtl)": "scaleX(-1)" },
   },
   // The accounts: one grid for every row, so each row's state stands in one column at the same x and
   // its actions in the column after; the rows are its subgrid. Measured by the card's own width: under
@@ -483,14 +471,7 @@ const UsedByRows = ({
             <ItemContent>
               <ItemTitle>
                 {name}
-                <ItemDetail>
-                  <span {...stylex.props(styles.kind)}>
-                    {words.workflow}
-                    <span aria-hidden="true" {...stylex.props(styles.chevron)}>
-                      <Icon icon={ChevronRightIcon} />
-                    </span>
-                  </span>
-                </ItemDetail>
+                <ItemDetail>{words.workflow}</ItemDetail>
               </ItemTitle>
             </ItemContent>
           </Link>
