@@ -70,8 +70,7 @@ export function mountStill(host, { theme, look = {}, from = null } = {}) {
   return {
     there: Promise.resolve(),
     places,
-    look: nothing, key: nothing, listen: nothing, think: nothing, say: nothing,
-    async take() { return true; },
+    look: nothing, key: nothing, listen: nothing, think: nothing, say: nothing, hears: nothing,
     async grow(n, { design } = {}) {
       whom(design);
       grown = n;

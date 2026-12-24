@@ -329,7 +329,7 @@ export default defineConfig({
       {
         // Seen once per person, so they may take longer to delight: the
         // onboarding, the interview and setup. How a Soul first arrives is
-        // seen once per Soul in a window, and what flies while one is made
+        // seen once per Soul in a window, and how it goes up into its chat
         // once per Soul.
         files: [
           "apps/web/src/onboarding/**",
@@ -338,7 +338,7 @@ export default defineConfig({
           "apps/web/src/routes/interview*",
           "apps/web/src/routes/setup*",
           "apps/web/src/frame/onboarding-frame.tsx",
-          "apps/web/src/teammates/flying-words.ts",
+          "apps/web/src/teammates/go-up.ts",
           "apps/web/src/teammates/soul-arrival.tsx",
         ],
         rules: { "grasp/no-slow-motion": "off" },

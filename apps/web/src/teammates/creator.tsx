@@ -34,7 +34,7 @@ import { SoulHead } from "../souls/soul-head.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { lineIn, NAME, nameIn, upTo, WORDS, wordsIn } from "./answers.ts";
-import { flyUp, flyWords } from "./flying-words.ts";
+import { flyUp } from "./go-up.ts";
 import { useJobs } from "./jobs.ts";
 import type { Job } from "./jobs.ts";
 import { keep, keptAs, useKept } from "./kept.ts";
@@ -46,7 +46,7 @@ import type { Whom } from "./whom.ts";
 
 // Making a Soul: a chat like any other. Only its name is asked, and then a few
 // things are said with Stephen. In the room over what is said it gets dark, and
-// he has a small light on his hand: every answer flies into it and it grows,
+// he has a small light on his hand: it grows with every answer,
 // until the Soul is born out of it and it is day. It says hello, goes up to its
 // place over the chat, and the chat goes on as its own (chat/chat-page.tsx),
 // with everything where it stood. Nobody fills in anything or picks a look.
@@ -318,6 +318,9 @@ const useFilm = (you: string) => {
   return { host, film, there, night, reduced, ends, ready };
 };
 
+/** So long Stephen says nothing after an answer, in ms. */
+const GROWS = 900;
+
 /** So long somebody who was just born stays to be looked at, after hello, in ms. */
 const STAYS = 3400;
 
@@ -345,10 +348,7 @@ const useOwnChat = (you: string) => {
 const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
   const { t } = useLingui();
   const core = useCore();
-  /** The whole page, which the words fly over. */
   const page = useRef<HTMLDivElement>(null);
-  /** What the person said last, as it stands there. */
-  const own = useRef<HTMLDivElement>(null);
   const jobs = useJobs();
   const { failure, run } = useCoreAction();
   const { host, film, there, night, reduced, ends, ready } = useFilm(you);
@@ -430,28 +430,6 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
     setPhase("makes");
     await bear(creating);
   };
-  /** The words of `answer` fly from where they stand into the light, which knows them. */
-  const fly = async (answer: string) => {
-    const scene = film.current;
-    const from = own.current?.querySelector<HTMLElement>(
-      "[data-slot=bubble-content]"
-    );
-    if (scene === null || page.current === null || !from || reduced) {
-      return;
-    }
-    try {
-      const flight = flyWords(page.current, from, answer, {
-        light: () => scene.places()?.light,
-        landed: () => {
-          scene.key();
-        },
-      });
-      scene.listen(false);
-      await Promise.all([scene.take(flight.box, answer), flight.done]);
-    } catch {
-      // It was said, whether or not anybody saw it fly.
-    }
-  };
   const tell = async (answer: string, starter: Told["starter"]) => {
     const next = { ...told, starter, answers: [...told.answers, answer] };
     flushSync(() => {
@@ -459,12 +437,18 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
       setTold(next);
       setKept(next);
     });
-    // Whoever leaves while the last words fly has their Soul all the same.
+    // Whoever leaves while it still grows has their Soul all the same.
     const creating = next.answers.length === ALL ? create(next) : undefined;
-    await fly(answer);
+    const scene = film.current;
     const known = next.answers.length - 1;
+    scene?.listen(false);
+    scene?.hears();
     if (known === 1 || known === 2 || known === 3) {
-      void film.current?.grow(known, design);
+      void scene?.grow(known, design);
+    }
+    // It is looked at for a moment, before anything more is said.
+    if (scene !== null && !reduced) {
+      await after(GROWS);
     }
     if (creating === undefined) {
       setPhase("asks");
@@ -530,7 +514,6 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
   };
   return {
     page,
-    own,
     host,
     film,
     there,
@@ -903,7 +886,7 @@ const Talk = ({
 }) => {
   const { t } = useLingui();
   const making = useMaking({ you, owner });
-  const { page, own, host, film, there, night, told, phase } = making;
+  const { page, host, film, there, night, told, phase } = making;
   const ask = useQuestions(owner, you);
   /** What they were writing as they left. */
   const [unsaid, setUnsaid] = useKept<string>(`new ${owner.userId} unsaid`);
@@ -917,7 +900,6 @@ const Talk = ({
   const asks = phase === "asks" && !stuck;
   const look = lookFrom(key);
   const said = useSaid(making, ask);
-  const mine = said.findLastIndex(({ by }) => by === "you");
   const talk = useWhole(said.length);
   const head = useLeaving(making, you, { said, text });
   useSpeaking(film, {
@@ -970,7 +952,6 @@ const Talk = ({
                   fresh
                   key={nth}
                   name={speakerOf(said, nth, name)}
-                  ref={nth === mine ? own : undefined}
                   soul={look}
                 >
                   {by === "you" ? words : <Says key={words}>{words}</Says>}
