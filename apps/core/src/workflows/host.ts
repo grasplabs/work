@@ -223,7 +223,7 @@ const busyMaxField = `${coreStepPrefix}busyMaxMs`;
  * the seconds to wait, so the run waits durably, holding no compute, and
  * runs the step again under a step of its own. The
  * refusal spends none of the step's attempts, and its wait none of the
- * run's steps (`uncountedWaitStep`): the load is others' as much as the
+ * run's steps (`uncountedWaits`): the load is others' as much as the
  * run's. Its rounds wait a day in all at most (`workflowQueuedStepMs`,
  * `LoadWait`), then fail (`workflow.queue_timeout`). Workflow code can't
  * return it (`do` refuses it).
@@ -256,7 +256,7 @@ const throttledField = `${coreStepPrefix}throttled`;
  * step again under a step of its own, as a busy step does. The wait spends
  * none of the step's retries, which a pause longer than their backoff
  * would otherwise use up on calls that never reach the vendor, and none
- * of the run's steps (`uncountedWaitStep`): the vendor ends it, not the
+ * of the run's steps (`uncountedWaits`): the vendor ends it, not the
  * run's code. Each round sleeps the wait named or a busy step's backoff,
  * whichever is longer (`askAgainSeconds`), so a vendor that asks for a
  * second again and again costs a round a minute at most; a step's rounds,
