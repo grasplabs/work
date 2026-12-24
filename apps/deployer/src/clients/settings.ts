@@ -280,8 +280,8 @@ const writeSealed = async (
  * (`configChangedAt`) so its next deploy gives it to its connect. Refused
  * as `secret_invalid` for a value that isn't one, as
  * `store_secret_missing` while Secrets Store has no `CLIENT_KEY` to seal
- * it with, and as `client_busy` while a rollback holds the client
- * (`writeSealed`). Every set is a change: a sealed value can't be
+ * it with, and as `client_busy` when others keep changing it at the
+ * same moment (`writeSealed`). Every set is a change: a sealed value can't be
  * compared without opening it, and nothing here opens one.
  *
  * Nothing reads it back: what staff see of it is who set it and when

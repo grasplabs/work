@@ -110,9 +110,7 @@ import type { ProvisionProbe } from "@grasp-os/shared/provision-probe";
 import type { ReleaseManifest, WorkerEntry } from "@grasp-os/shared/release";
 import { canMove } from "@grasp-os/shared/release-apply";
 import { deriveRouterSecret } from "@grasp-os/shared/router";
-import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
-import type { BatchItem } from "drizzle-orm/batch";
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { alertStatements, safeText } from "../alerts/alert.ts";
@@ -178,6 +176,7 @@ import {
 import { deployOrder, pendingMigrations } from "../deploy/versions.ts";
 import { reasonOf } from "../releases/import-refusals.ts";
 import type { ReleaseStore } from "../releases/import.ts";
+import { oneRelease } from "../rollout/targets.ts";
 import { holdsClient, releaseRun, stillHolds } from "../runners.ts";
 import type { HeldClient } from "../runners.ts";
 import {
@@ -518,15 +517,7 @@ const assertHolds = async (
   db: AdminDatabase,
   held: HeldClient
 ): Promise<void> => {
-  if (
-    !(await holdsClient(
-      db,
-      held.clientId,
-      held.runId,
-      held.attempt,
-      held.attemptKey
-    ))
-  ) {
+  if (!(await holdsClient(db, held))) {
     throw new ProvisionOperationError(
       "runner_replaced",
       `${held.runId} no longer holds ${held.clientId}`
@@ -1053,21 +1044,8 @@ const observedRelease = async (
     .select({ releaseId: clientWorkers.releaseId })
     .from(clientWorkers)
     .where(eq(clientWorkers.clientId, clientId));
-  const ids = new Set(rows.map(({ releaseId }) => releaseId));
-  const [only = null] = ids.size === 1 ? ids : [];
-  return only;
+  return oneRelease(rows);
 };
-
-/**
- * Whether client operation `started.operationId` is at change
- * `started.change`: the condition a record made alongside a start
- * (`startClientRelease`) lands on, so it lands only with that start.
- */
-export const startedAs = (started: {
-  operationId: string;
-  change: number;
-}): SQL =>
-  sql`EXISTS (SELECT 1 FROM ${clientProvisions} WHERE ${clientProvisions.id} = ${started.operationId} AND ${clientProvisions.change} = ${started.change})`;
 
 /**
  * Takes active client `held.clientId`'s one operation to release
@@ -1117,7 +1095,6 @@ export const startClientRelease = async (
     again,
     what,
     cause,
-    alongside,
   }: {
     releaseId?: string;
     rollback?: boolean;
@@ -1125,17 +1102,6 @@ export const startClientRelease = async (
     /** What a run again takes live: its settings unless said. */
     what?: ChangeKind;
     cause?: string;
-    /**
-     * What the starter records of the change in the same batch as its
-     * start, given the operation and the change it starts: never a start
-     * without its record, nor a record without its start, so the caller
-     * conditions each on the start having landed. Not run when the change
-     * started already (`hasAlready`).
-     */
-    alongside?: (started: {
-      operationId: string;
-      change: number;
-    }) => BatchItem<"sqlite">[];
   }
 ): Promise<{ operationId: string; releaseId: string; change: number }> => {
   const { clientId } = held;
@@ -1159,15 +1125,7 @@ export const startClientRelease = async (
       `${clientId} has no operation: it wasn't provisioned as a placement`
     );
   }
-  if (
-    !(await holdsClient(
-      db,
-      clientId,
-      held.runId,
-      held.attempt,
-      held.attemptKey
-    ))
-  ) {
+  if (!(await holdsClient(db, held))) {
     throw new ProvisionOperationError(
       "operation_running",
       `${held.runId} doesn't hold ${clientId}`
@@ -1249,9 +1207,7 @@ export const startClientRelease = async (
         from: operation.releaseId,
         ...(cause === undefined ? {} : { cause }),
       },
-    },
-    alongside?.({ operationId: operation.id, change: operation.change + 1 }) ??
-      []
+    }
   );
   if (!started) {
     throw new ProvisionOperationError(
@@ -3595,24 +3551,9 @@ const complete = async (db: AdminDatabase, loaded: Loaded): Promise<void> => {
             stillHolds(held)
           )
         ),
-      // A rotation it delivered is live from now, while the generation is
-      // still the one it delivered (src/deploy/rotation.ts): the previous
-      // keys' window counts from here (src/deploy/secrets.ts).
-      db
-        .update(clients)
-        .set({ rotationLiveAt: now })
-        .where(
-          and(
-            eq(clients.id, held.clientId),
-            eq(clients.generation, loaded.client.generation),
-            isNotNull(clients.rotatedAt),
-            isNull(clients.rotationLiveAt),
-            stillHolds(held)
-          )
-        ),
       // Only while this attempt holds the client: one that timed out and
       // finishes late leaves its retry's claim be.
-      releaseRun(db, held.clientId, held.runId, held.attempt, held.attemptKey),
+      releaseRun(db, held),
       // Set up, told in the same batch once it's active: only if its setup,
       // or its take-back, was told as needing a person (src/alerts/alert.ts);
       // nothing otherwise.
