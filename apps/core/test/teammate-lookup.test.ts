@@ -958,11 +958,11 @@ describe("a skill that looks things up", () => {
     const { builder, admin, backup } = await people();
     const shopped = await shop(builder, admin);
     await shopped.app.answers({ FIND_ORDERS: finds() });
-    await approved(builder, admin, shopped, "jeremejevites");
+    await approved(builder, admin, shopped, "alexandrites");
     await shopped.app.answers({
       FIND_ORDERS: finds(order("Held back until the invoice is paid")),
     });
-    const { ask } = await soulOf(builder, backup, "jeremejevites");
+    const { ask } = await soulOf(builder, backup, "alexandrites");
     const looks: string[] = [];
     await answeringProvider((requests) => {
       const asked = JSON.stringify(requests.at(-1)?.body);
