@@ -74,7 +74,7 @@ export interface TranscriptAnswer {
   queued?: true;
 }
 
-/** A message one of pi's entries shows the person (chat-harness.ts `shownOf`). */
+/** A message one of pi's entries shows the person (chat-shown.ts `shownOf`). */
 export interface ShownMessage {
   /** The entry it shows. */
   entryId: number;

@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { stepsOpenText } from "../src/agent-task.ts";
 import { piTablePrefix } from "../src/chat-entries.ts";
-import { openViewer } from "../src/chat-harness.ts";
+import { openViewer } from "../src/chat-shown.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import {
