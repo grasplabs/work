@@ -8,7 +8,7 @@ import type { Session } from "../core.ts";
 import { codeOf, failureText } from "../error-words.ts";
 import { useCore } from "../use-core.ts";
 import { isGoing } from "./message.ts";
-import { useReadAgain, writingMs } from "./sync.ts";
+import { useReadAgain, waitingMs, writingMs } from "./sync.ts";
 import { forgetHeld } from "./undo-draft.ts";
 
 // One draft as core has it, followed while it is open. What was read stays
@@ -161,7 +161,7 @@ export const useDraft = (
       return undefined;
     }
     if (card?.state === "writing") {
-      return writingMs;
+      return (card.failureCode ?? null) === null ? writingMs : waitingMs;
     }
     if (card === undefined || failed !== undefined) {
       return retryMs;

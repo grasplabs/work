@@ -175,19 +175,33 @@ export const useReadAgain = (
 
 /** How often what is being written is looked at. */
 export const writingMs = 2500;
+/** How often what waits on a Soul is looked at. */
+export const waitingMs = 60_000;
+
+/** How often to look again at `items`: quickly while any is being written, every minute while they only wait. */
+export const writingPace = (
+  items: readonly { state: string; waiting?: boolean }[]
+): number | undefined => {
+  if (
+    items.some(({ state, waiting }) => state === "writing" && waiting !== true)
+  ) {
+    return writingMs;
+  }
+  return items.some(({ state }) => state === "writing") ? waitingMs : undefined;
+};
 
 /**
  * Keeps the page as core has it, and with it the frame's counts, which are
  * read again as a page is: every so often only while something on it is
  * being written, else as the person comes back to it.
  */
-export const usePageInStep = (writing: boolean): void => {
+export const usePageInStep = (everyMs: number | undefined): void => {
   const router = useRouter();
   useReadAgain(
     async () => {
       // Over only once what was read is on the page.
       await router.invalidate({ sync: true });
     },
-    { everyMs: writing ? writingMs : undefined, onReturn: true }
+    { everyMs, onReturn: true }
   );
 };

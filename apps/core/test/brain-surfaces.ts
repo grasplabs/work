@@ -5097,6 +5097,13 @@ export const coreProbes = {
       async () => await Promise.resolve(coreBrain.asQuestion("How long?"))
     ),
   ],
+  // The vector of the caller's own words. No store reads.
+  meaningOf: async () => [
+    await answer(
+      "a question's vector",
+      async () => await coreBrain.meaningOf(env, "How long?")
+    ),
+  ],
   // Pure pin formatting: reshapes a caller-supplied pin, no store reads.
   ledgerPinOf: async () => [
     await answer(
