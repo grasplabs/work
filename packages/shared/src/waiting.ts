@@ -263,7 +263,7 @@ export interface TeammateHandoverItem extends ItemBase {
   verdicts: [];
   teammate: Pick<
     Public,
-    "teammateId" | "name" | "hue" | "shape" | "starter" | "ownerId"
+    "teammateId" | "name" | "hue" | "shape" | "variant" | "starter" | "ownerId"
   > & {
     generation: number;
     /** Only the new owner sees the count, once pending erasures are complete. */
@@ -276,7 +276,7 @@ export interface TeammateDraftItem extends ItemBase {
   draft: Decision &
     Pick<
       Public,
-      "name" | "hue" | "starter" | "shape" | "ownerId" | "ownerName"
+      "name" | "hue" | "starter" | "shape" | "variant" | "ownerId" | "ownerName"
     > &
     Pick<
       Card,
@@ -296,7 +296,7 @@ export interface RoutineItem extends ItemBase {
   /** Its Soul's face; null once it is gone. */
   teammate: Pick<
     Public,
-    "teammateId" | "name" | "hue" | "shape" | "starter"
+    "teammateId" | "name" | "hue" | "shape" | "variant" | "starter"
   > | null;
 }
 export type WaitingItem =

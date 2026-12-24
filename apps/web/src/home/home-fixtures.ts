@@ -128,6 +128,7 @@ export const routineAnswered = (
     name: "Ada",
     hue: "leaf",
     shape: "oval",
+    variant: null,
     starter: "answers",
   },
 });
@@ -150,6 +151,7 @@ export const replyOfAda = (
     name: "Ada",
     hue: "leaf",
     shape: "oval",
+    variant: null,
     starter: "answers",
     ownerId: person.userId,
     ownerName: null,

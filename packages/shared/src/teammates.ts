@@ -107,7 +107,16 @@ const shape = z.enum([
   "hex",
   "cloud",
   "drop",
+  "mountain",
+  "egg",
+  "square",
 ]);
+/**
+ * Which figure of its shape a Soul is drawn as: null for the one drawn by
+ * hand, a number for the one made from it. What a number makes never
+ * changes, or a Soul would wake up with another face.
+ */
+const variant = z.uint32().nullable().default(null);
 const starter = z.enum(["answers", "quotes", "demos"]);
 const outsideMail = z.enum(["review", "off"]);
 /**
@@ -131,13 +140,14 @@ export const soulDefinitionSchema = z.strictObject({
   role,
   hue,
   shape,
+  variant,
   starter,
   description: teammateText(120),
   playbook,
 });
 export type SoulDefinition = z.infer<typeof soulDefinitionSchema>;
 const profile = soulDefinitionSchema
-  .pick({ name: true, role: true, hue: true, shape: true })
+  .pick({ name: true, role: true, hue: true, shape: true, variant: true })
   .extend({ outsideMail });
 // Keep the field order used by the create request digest.
 const setup = profile.extend(
@@ -326,7 +336,7 @@ interface Person {
 }
 export type Request = Pick<
   Public,
-  "teammateId" | "name" | "hue" | "shape" | "starter"
+  "teammateId" | "name" | "hue" | "shape" | "variant" | "starter"
 > & {
   id: string;
   to: string;

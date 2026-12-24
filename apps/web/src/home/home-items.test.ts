@@ -60,6 +60,7 @@ const handover = (ownerId: string | null): WaitingItem => ({
     name: "Ada",
     hue: "leaf",
     shape: "oval",
+    variant: null,
     starter: "answers",
     ownerId,
     waiting: ownerId === null ? null : 3,
@@ -83,6 +84,7 @@ describe("Home's items", () => {
         name: "Ada",
         hue: "leaf",
         shape: "oval",
+        variant: null,
         starter: "answers",
         ownerId: "owner",
         ownerName: "Owner",
@@ -151,6 +153,7 @@ describe("Home's items", () => {
         name: "Ada",
         hue: "leaf",
         shape: "oval",
+        variant: null,
         starter: "answers",
       },
     });

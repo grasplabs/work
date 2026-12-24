@@ -573,7 +573,7 @@ const handovers = async (
   const rows = await drizzle(env.DB).all<
     TeammateHandoverItem["teammate"] & { at: number }
   >(
-    sql`select teammates.id teammateId,teammates.generation,teammates.name,teammates.hue,teammates.shape,teammates.starter,teammates.owner_id ownerId,
+    sql`select teammates.id teammateId,teammates.generation,teammates.name,teammates.hue,teammates.shape,teammates.variant,teammates.starter,teammates.owner_id ownerId,
       case when teammates.owner_id is null then teammates.updated_at else teammates.handover_at end at,
       case when teammates.owner_id=${user} and not exists (
         select 1 from teammate_erasures e where e.teammate_id=teammates.id and e.phase='pending'
@@ -608,7 +608,7 @@ const routineItems = async ({
   const ids = [...new Set(news.map(({ teammateId }) => teammateId))];
   // Only those the person can open: none while its owner is suspended.
   const faces = await drizzle(env.DB).all<NonNullable<RoutineItem["teammate"]>>(
-    sql`select id teammateId,name,hue,shape,starter from teammates
+    sql`select id teammateId,name,hue,shape,variant,starter from teammates
       where ${inList(sql`id`, ids)} and state!='erased'
         and (owner_id is null or ${eligible(sql`teammates.owner_id`)})`
   );

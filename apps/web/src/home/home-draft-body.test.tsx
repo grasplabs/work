@@ -36,6 +36,7 @@ const draftOf = (n: number): TeammateDraftItem["draft"] => ({
   name: "Ada",
   hue: "leaf",
   shape: "oval",
+  variant: null,
   starter: "answers",
   ownerId: "user-1",
   ownerName: null,

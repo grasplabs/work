@@ -91,6 +91,7 @@ const homeOf = async (person: Person) => {
             id: item.id,
             name: item.routine.name,
             soul: item.teammate?.name ?? null,
+            variant: item.teammate?.variant,
             ...item.routine.outcome,
           },
         ]
@@ -181,7 +182,13 @@ describe("a routine", slow, () => {
       timesAsked: 1,
       home: [],
       routines: [{ on: true, lastChatId: chat?.id }],
-      news: { name: said.name, soul: "Finn", state: "done", chatId: chat?.id },
+      news: {
+        name: said.name,
+        soul: "Finn",
+        variant: setup.variant,
+        state: "done",
+        chatId: chat?.id,
+      },
       shown: [
         { role: "user", text: said.task },
         { role: "assistant", text: "Two new orders." },
