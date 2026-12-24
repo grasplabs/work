@@ -369,7 +369,7 @@ const GraspAiStat = ({
     change = "Limit reached";
   } else if (ai.chatsBlocked) {
     variant = "warning";
-    change = `New chats can’t start: ${change}`;
+    change = `${change}. New chats can’t start`;
   } else if (share >= nearLimit) {
     variant = "warning";
   }
