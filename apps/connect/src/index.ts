@@ -487,8 +487,8 @@ export default class Connect
     return await syncBrainDelta(this.env, request);
   }
 
-  async brainSyncStates(): Promise<BrainSyncState[]> {
-    return await brainSyncStates(this.env);
+  async brainSyncStates(connections?: unknown): Promise<BrainSyncState[]> {
+    return await brainSyncStates(this.env, connections);
   }
 
   async takeBrainPages(): Promise<OutboxedConnectorEvent[]> {

@@ -49,7 +49,7 @@ import type {
   WaitingVerdict,
 } from "@grasp-os/shared/waiting";
 import { waitUntil } from "cloudflare:workers";
-import { and, eq, exists, isNull, lte, or, sql } from "drizzle-orm";
+import { and, eq, exists, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
@@ -58,6 +58,7 @@ import { z } from "zod";
 import type { AppsRpc } from "./apps-rpc.ts";
 import { activeMember } from "./auth/auth.ts";
 import type { BindingApprovalsRpc } from "./binding-approvals-rpc.ts";
+import { homeFeeds, statesAtConnect } from "./brain/sync.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import { offeredAmong } from "./connections.ts";
 import type { ConnectionsRpc } from "./connections.ts";
@@ -153,7 +154,7 @@ interface Reader {
   now: number;
 }
 
-/** How old a personal mail/calendar sync's last success may be before Home flags it stale. */
+/** How long ago a personal mail/calendar sync may last have been read to its end before Home flags it stale: a quiet one is read every quarter of an hour. */
 export const homeBriefSyncStaleMs = 60 * 60 * 1000;
 
 /** What one part came to: its items, and for notifications/brief, what the page says besides. */
@@ -391,50 +392,60 @@ const connectionItems = async (
   };
 };
 
-/** Per-connection sync state accumulated from `brain_sync_sources`. */
+/** Where the mail and calendar syncs of one connection stand together. */
 interface ConnectionSyncState {
+  /** One of them can't be read, or what was read can't be kept. */
   failing: boolean;
-  feeds: Map<string, number | null>;
-  latestSuccess: number | null;
+  /** When each was last read to its end (ms since the epoch). */
+  readAt: number[];
 }
 
-/** Records one `brain_sync_sources` row into `byConnection`. */
-const recordSyncRow = (
-  byConnection: Map<string, ConnectionSyncState>,
-  row: {
-    connectionId: string;
-    feed: string;
-    lastSuccessAt: Date | null;
-    lastError: string | null;
-    lastErrorAt: Date | null;
+/**
+ * Where the mail and calendar syncs of `connectionIds` stand, by connection:
+ * connect reads them and says when it last could, and core keeps what it
+ * read, and says when that failed (`brain_sync_sources`: `personId`'s own
+ * rows alone, never a shared connection's or another person's).
+ */
+const syncStatesOf = async (
+  env: Env,
+  personId: string,
+  connectionIds: readonly string[]
+): Promise<Map<string, ConnectionSyncState>> => {
+  const [read, unkept] = await Promise.all([
+    statesAtConnect(env, connectionIds),
+    drizzle(env.DB)
+      .selectDistinct({ connectionId: brainSyncSources.connectionId })
+      .from(brainSyncSources)
+      .where(
+        and(
+          eq(brainSyncSources.personId, personId),
+          eq(brainSyncSources.dropped, false),
+          inList(brainSyncSources.connectionId, connectionIds),
+          inList(brainSyncSources.feed, homeFeeds),
+          isNotNull(brainSyncSources.lastError),
+          sql`${brainSyncSources.lastErrorAt} > coalesce(${brainSyncSources.lastSuccessAt}, 0)`
+        )
+      ),
+  ]);
+  const states = new Map<string, ConnectionSyncState>();
+  const stateOf = (connectionId: string): ConnectionSyncState => {
+    const state = states.get(connectionId) ?? { failing: false, readAt: [] };
+    states.set(connectionId, state);
+    return state;
+  };
+  for (const { connectionId, feed, failedAt, readAt } of read ?? []) {
+    if (homeFeeds.includes(feed)) {
+      const state = stateOf(connectionId);
+      state.failing ||= failedAt !== null;
+      if (readAt !== null) {
+        state.readAt.push(readAt);
+      }
+    }
   }
-) => {
-  let state = byConnection.get(row.connectionId);
-  if (state === undefined) {
-    state = { failing: false, feeds: new Map(), latestSuccess: null };
-    byConnection.set(row.connectionId, state);
+  for (const { connectionId } of unkept) {
+    stateOf(connectionId).failing = true;
   }
-  const successMs = row.lastSuccessAt?.getTime() ?? null;
-  const errorMs = row.lastErrorAt?.getTime() ?? null;
-  if (
-    row.lastError !== null &&
-    (successMs === null || (errorMs !== null && errorMs > successMs))
-  ) {
-    state.failing = true;
-  }
-  if (successMs !== null) {
-    state.latestSuccess =
-      state.latestSuccess === null
-        ? successMs
-        : Math.max(state.latestSuccess, successMs);
-    const feedSuccess = state.feeds.get(row.feed) ?? null;
-    state.feeds.set(
-      row.feed,
-      feedSuccess === null ? successMs : Math.max(feedSuccess, successMs)
-    );
-  } else if (!state.feeds.has(row.feed)) {
-    state.feeds.set(row.feed, null);
-  }
+  return states;
 };
 
 /** Whether `connection` is a mailbox and calendar Home reads: Google's or Microsoft's own suite. */
@@ -452,22 +463,20 @@ const unsyncedYet = (
   connection: ListedConnection | undefined
 ): ConnectionSyncState | undefined =>
   connection !== undefined && isMailSuite(connection)
-    ? { failing: false, feeds: new Map(), latestSuccess: null }
+    ? { failing: false, readAt: [] }
     : undefined;
 
-/** Whether a connection's syncs fail, or haven't succeeded since a brief missed what was new in it (`missed`). */
+/** Whether a connection's syncs fail, or haven't been read since a brief missed what was new in it (`missed`). */
 const isFailing = (
-  { failing, latestSuccess }: ConnectionSyncState,
+  { failing, readAt }: ConnectionSyncState,
   missed: number | undefined
 ): boolean =>
-  failing ||
-  (missed !== undefined && (latestSuccess === null || latestSuccess < missed));
+  failing || (missed !== undefined && !readAt.some((at) => at >= missed));
 
 /**
  * Stale or failing mail/calendar syncs among `personId`'s own enabled active
- * connections, read from `brain_sync_sources` (`person_id = personId` alone:
- * never shared connections or another person's rows), and those whose newest
- * items the last brief couldn't fetch (`unreadAt`), until they synced since.
+ * connections (`syncStatesOf`), and those whose newest items the last brief
+ * couldn't fetch (`unreadAt`), until they were read since.
  */
 const syncIssuesOf = async (
   env: Env,
@@ -480,28 +489,7 @@ const syncIssuesOf = async (
   if (enabledIds.length === 0) {
     return [];
   }
-  const rows = await drizzle(env.DB)
-    .select({
-      connectionId: brainSyncSources.connectionId,
-      feed: brainSyncSources.feed,
-      lastSuccessAt: brainSyncSources.lastSuccessAt,
-      lastError: brainSyncSources.lastError,
-      lastErrorAt: brainSyncSources.lastErrorAt,
-    })
-    .from(brainSyncSources)
-    .where(
-      and(
-        eq(brainSyncSources.personId, personId),
-        eq(brainSyncSources.dropped, false),
-        inList(brainSyncSources.connectionId, enabledIds),
-        inList(brainSyncSources.kind, ["mail", "event"])
-      )
-    )
-    .all();
-  const byConnection = new Map<string, ConnectionSyncState>();
-  for (const row of rows) {
-    recordSyncRow(byConnection, row);
-  }
+  const byConnection = await syncStatesOf(env, personId, enabledIds);
   const nameCounts = new Map<string, number>();
   for (const connectionId of enabledIds) {
     const connection = ownActive.get(connectionId);
@@ -519,9 +507,7 @@ const syncIssuesOf = async (
     if (state === undefined || connection === undefined) {
       continue;
     }
-    const stale = [...state.feeds.values()].some(
-      (syncedAt) => syncedAt !== null && now - syncedAt > homeBriefSyncStaleMs
-    );
+    const stale = state.readAt.some((at) => now - at > homeBriefSyncStaleMs);
     const failing = isFailing(state, unreadAt.get(connectionId));
     if (failing || stale) {
       const label =
@@ -535,9 +521,9 @@ const syncIssuesOf = async (
         name: label,
         status: failing ? "failing" : "stale",
         lastSuccessAt:
-          state.latestSuccess === null
+          state.readAt.length === 0
             ? null
-            : new Date(state.latestSuccess).toISOString(),
+            : new Date(Math.max(...state.readAt)).toISOString(),
       });
     }
   }
