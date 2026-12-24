@@ -377,12 +377,17 @@ const fakeCore = () => {
       unseen(draftId, seenCopy);
       return { text: body, seenCopy: cardOf(draftId).copied?.at ?? null };
     },
-    confirmCopy: async ({ draftId, edited, seenCopy }) => {
+    confirmCopy: async ({ draftId, text, seenCopy }) => {
       await called("confirmCopy");
-      if ((cardOf(draftId).copied?.at ?? null) !== seenCopy) {
+      const { body, block, copied, subject } = cardOf(draftId);
+      if ((copied?.at ?? null) !== seenCopy) {
         throw teammateErrors.create("teammate.copied_by_other");
       }
-      return change(draftId, { copied: { by: anna, at, edited } });
+      const edited = text !== [body, block].filter(Boolean).join("\n\n");
+      return change(draftId, {
+        copied: { by: anna, at, edited },
+        edit: edited ? { subject, text } : undefined,
+      });
     },
     finishDraft: async ({ draftId }) => {
       await called("finishDraft");
@@ -758,7 +763,7 @@ describe("teammates", () => {
 
   it("asks before a second person copies a reply, and never gives one's own words for what was sent", async () => {
     const core = fakeCore();
-    const { readAgain } = await open(core, at1);
+    const { go, readAgain } = await open(core, at1);
     await until(() => {
       expect(field()?.value).toBe("Hello Jess");
     });
@@ -768,9 +773,14 @@ describe("teammates", () => {
       expect(pageText()).toContain("Copied for jess@client.example.");
     });
     const copies = () => core.asked.filter((call) => call === "copyDraft");
+    const { subject } = core.cardOf(idOf(1));
+    const olgas = {
+      copied: { by: olga, at, edited: true },
+      edit: { subject, text: "Hi Jess" },
+    };
 
     // Olga copied hers since: that is said, whatever this person copied.
-    core.change(idOf(1), { copied: { by: olga, at, edited: true } });
+    core.change(idOf(1), olgas);
     await readAgain();
     await until(() => {
       expect(pageText()).toContain("Olga Park copied an edited version");
@@ -788,7 +798,7 @@ describe("teammates", () => {
     expect(copies()).toHaveLength(2);
 
     // Once more, as the page hasn't heard of it yet: core refuses, and it is asked the same.
-    core.change(idOf(1), { copied: { by: olga, at: later, edited: true } });
+    core.change(idOf(1), { ...olgas, copied: { ...olgas.copied, at: later } });
     await press("Copy again");
     await until(() => {
       expect(pageText()).toContain("Olga Park copied this already.");
@@ -798,21 +808,30 @@ describe("teammates", () => {
       expect(core.cardOf(idOf(1)).copied?.by).toStrictEqual(anna);
     });
 
+    const mine = "This is what you wrote in it:Dear Jess";
+    const adas = "This is what Ada wrote:Hello Jess";
+    const whose = [mine, "Hi Jess", adas];
+    const shownOf = (words: string[]) =>
+      words.filter((each) => pageText().includes(each));
+
     // Olga has the last word, and finishes it.
-    core.change(idOf(1), { copied: { by: olga, at, edited: true } });
+    core.change(idOf(1), olgas);
     core.settle(idOf(1), olga);
     await readAgain();
+    await until(() => {
+      expect(shownOf(whose)).toStrictEqual([mine, "Hi Jess"]);
+    });
+
+    // Olga’s words are gone since: what stands here isn’t what was sent.
+    core.change(idOf(1), { edit: undefined });
+    await go(at2);
+    await go(at1);
     await until(() => {
       expect(pageText()).toContain(
         "Olga Park copied an edited version. The final wording isn’t saved."
       );
     });
-    expect(
-      [
-        "This is what you wrote in it:Dear Jess",
-        "This is what Ada wrote:Hello Jess",
-      ].filter((words) => !pageText().includes(words))
-    ).toStrictEqual([]);
+    expect(shownOf(whose)).toStrictEqual([mine, adas]);
   });
 
   it("asks who sends a reply that two copied at one moment, and never says all is well", async () => {

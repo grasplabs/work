@@ -1,7 +1,7 @@
 import { teammateMailPrefix } from "@grasp-os/shared/connect";
 import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
 import type { Identity } from "@grasp-os/shared/rpc";
-import type { Card, Mailbox, Slot } from "@grasp-os/shared/teammates";
+import type { Mailbox, Slot } from "@grasp-os/shared/teammates";
 
 import { signedHomeCall } from "./bindings.ts";
 import {
@@ -62,16 +62,6 @@ export const mailboxOf = async (
     )?.mailbox ?? refuse("mailbox_unavailable")
   );
 };
-
-/** The message a card's reply is, as its reviewer reads it. */
-export const messageOf = ({
-  subject,
-  body,
-  block,
-}: Pick<Card, "subject" | "body" | "block">) => ({
-  subject,
-  text: [body, block].filter(Boolean).join("\n\n"),
-});
 
 /**
  * Of the times a reply offered, those `text` may still name: any figure in

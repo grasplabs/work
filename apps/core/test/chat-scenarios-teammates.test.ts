@@ -516,8 +516,18 @@ describe("a chat with a teammate", slow, () => {
   it("reads its owner and its backup its threads and a draft when asked, with none of its files' text, and holds what the chat then writes for others", async () => {
     const [ann, ben] = [await member(idp), await member(idp)];
     const finn = await finnOf(ann, { backup: ben });
+    const written = await finn.draft("Refunds take a while.");
+    const { teammateId, generation, draftId, revision, updatedAt } = written;
+    // What the reader of a reply got is what its reviewer made of it.
     const body = `Refunds take ${unique()} days.`;
-    const { draftId, updatedAt } = await finn.draft(body);
+    const { copied } = await ben.api.teammates.confirmCopy({
+      teammateId,
+      generation,
+      draftId,
+      revision,
+      seenCopy: null,
+      text: body,
+    });
     const read = async (person: Person) => {
       const provider = await answeringProvider(({ length }) => {
         if (length === 1) {
@@ -596,6 +606,7 @@ describe("a chat with a teammate", slow, () => {
             ...shared,
             task: work.task,
             body,
+            wentOut: copied?.at,
             missing: null,
             noReplyReason: null,
             questions: [],

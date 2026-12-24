@@ -146,7 +146,7 @@ const Said = ({
   </>
 );
 
-/** Who copied it, or that what was sent isn't what stands here: what someone changed as they copied it is never kept. */
+/** Who copied it, or that what went out isn't what stands here: the words it was changed to are gone. */
 const useKnown = (card: Checked["card"], you: string): string | undefined => {
   const { t } = useLingui();
   const now = useMinute();
@@ -159,7 +159,7 @@ const useKnown = (card: Checked["card"], you: string): string | undefined => {
       ? t`An edited version was sent. Its wording isn’t kept.`
       : copiedBy(card, you, now);
   }
-  if (copied?.edited !== true) {
+  if (copied?.edited !== true || edit !== undefined) {
     return copiedBy(card, you, now);
   }
   const copier = copied.by.name;
@@ -170,8 +170,8 @@ const useKnown = (card: Checked["card"], you: string): string | undefined => {
 
 /**
  * What it said, to read without opening it again: what was sent from here
- * as it went out, else the person's own words said to be theirs, and the
- * teammate's its own.
+ * or copied as it went out, else the person's own words said to be theirs,
+ * and the teammate's its own.
  */
 const Was = ({
   card,
@@ -188,14 +188,18 @@ const Was = ({
   const [settled] = useKept<Words>(settledWords(card));
   // Theirs still where someone else finished it under them.
   const [kept] = useKept<Words>(wordsIn(card));
-  const own = wordsSettled(card, [kept, settled]);
+  const said = messageIn(card);
+  const mine = wordsSettled(card, [kept, settled]);
+  // What they copied stands here as the reply already.
+  const own = mine?.text === said.text ? undefined : mine;
   const { body, copied, delivery, edit } = card;
-  const text = body === null ? "" : wholeOf(messageIn(card));
-  // Of what was sent from here, only words that were erased aren't what stands here.
+  const text = body === null ? "" : wholeOf(said);
+  // Of what went out from here, only words that were erased aren't what stands here.
   const isTheirs =
-    delivery === undefined
+    edit === undefined &&
+    (delivery === undefined
       ? copied?.edited === true || own !== undefined
-      : delivery.edited === true && edit === undefined;
+      : delivery.edited === true);
   return (
     <>
       {who === undefined ? null : (

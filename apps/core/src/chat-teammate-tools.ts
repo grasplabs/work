@@ -20,6 +20,7 @@ import { teammateObject } from "./durable-objects.ts";
 import { companyEvidenceRead, encodeBrainPin } from "./history-access.ts";
 import type { DraftAbout } from "./history-access.ts";
 import { live } from "./teammate-access.ts";
+import { messageOf } from "./teammate-delivery.ts";
 
 // What a chat with a teammate reads of its desk when asked: its threads and
 // one draft, for its owner or its backup alone. The ways it can fail:
@@ -185,6 +186,10 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
         byWorkflow,
         task: str(),
         body: nullable(str()),
+        wentOut: nullable(str(), {
+          description:
+            "When it went out in the words of `body`: sent, or copied to be sent. Null when it didn't, or nobody knows any more in which words: never say then that `body` is what they got.",
+        }),
         missing: nullable(str()),
         noReplyReason: nullable(str()),
         questions: arr(obj({ asked: str(), why: str() })),
@@ -202,14 +207,11 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
           teammateId,
           "teammate.draft",
           async (desk, userId, key) => {
-            const { card, about, pins } = await desk.draftForChat(userId, {
+            const { card, out, about, pins } = await desk.draftForChat(userId, {
               ...key,
               draftId,
             });
-            const written =
-              card.body === null
-                ? null
-                : [card.body, card.block].filter(Boolean).join("\n\n");
+            const { subject, text } = out ?? card.edit ?? messageOf(card);
             return {
               pins: [
                 ...draftPins(teammateId, card.draftId, card.requester, about),
@@ -218,12 +220,14 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
               answer: {
                 draftId: card.draftId,
                 state: card.state,
-                subject: card.edit?.subject ?? card.subject,
+                subject,
                 to: card.to,
                 requester: card.requester?.name ?? null,
                 byWorkflow: card.workflow !== undefined,
                 task: card.task,
-                body: card.edit?.text ?? written,
+                body: card.body === null ? null : text,
+                wentOut:
+                  out === undefined ? null : new Date(out.at).toISOString(),
                 missing: card.missing,
                 noReplyReason: card.noReplyReason,
                 questions: card.questions.map(({ asked, why }) => ({

@@ -774,7 +774,7 @@ describe("a workflow asking a Soul for a draft", () => {
             ...draft,
             revision,
             seenCopy: null,
-            edited: false,
+            text: body,
           })
         ),
         await outcome(teammates.undoSend({ ...draft, revision })),

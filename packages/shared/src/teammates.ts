@@ -245,7 +245,9 @@ export const teammateInputs = {
   }),
   finishDraft: copy,
   undoDraft: decision,
-  confirmCopy: copy.extend({ edited: z.boolean() }),
+  // The whole text on the clipboard: `copyDraft`'s body with the prices or
+  // times under it, so longer than one may be.
+  confirmCopy: copy.extend({ text: teammateText(40_000, true) }),
   copyDraft: copy.extend({ body: playbook }),
 };
 export type Input<K extends keyof typeof teammateInputs> = z.output<
@@ -349,7 +351,7 @@ export type Delivery = { edited?: true } & (
     }
 );
 export type Card = Decision & {
-  /** The whole message as its reviewer last approved it, in place of `body` and `block`, which stay as they were written. */
+  /** The whole message as its reviewer last approved or copied it, in place of `body` and `block`, which stay as they were written. */
   edit?: { subject: string; text: string };
   delivery?: Delivery;
   approvedBy?: Person | null;

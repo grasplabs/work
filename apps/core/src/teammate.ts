@@ -52,7 +52,15 @@ import {
   workflowsShown,
 } from "./teammate-access.ts";
 import type { Parties, People, Row } from "./teammate-access.ts";
-import { deliveryOf, isLocked, mailOf } from "./teammate-delivery.ts";
+import {
+  copiedMail,
+  copyIn,
+  deliveryOf,
+  isLocked,
+  mailOf,
+  messageOf,
+  wentOut,
+} from "./teammate-delivery.ts";
 import type { Mail, MailRow, Outcome } from "./teammate-delivery.ts";
 import { isOutside, targetOf, pageOf } from "./teammate-input.ts";
 import type { previews, Proof, Reference } from "./teammate-writing.ts";
@@ -843,6 +851,11 @@ export class Teammate extends CoreObject {
           let failure: Card["failure"] = "writing";
           if (result) {
             const { proof, reasons } = result;
+            // Read now: who asked for a change may have been erased while it
+            // was made. It is there already, unless nothing was that it could stand beside.
+            const asked =
+              proofOf(this.#draft(id))?.asked ??
+              (redraft ? [{ by, text: redraft.instruction ?? "" }] : []);
             failure =
               proof.unmatched.length > 0 || proof.unreadableFiles.length > 0
                 ? "prices"
@@ -850,7 +863,7 @@ export class Teammate extends CoreObject {
             this.#sql.exec(
               "update drafts set body=?,proof=?,reasons=? where id=?",
               proof.body || null,
-              JSON.stringify(proof),
+              JSON.stringify({ ...proof, asked }),
               JSON.stringify(reasons),
               id
             );
@@ -981,17 +994,21 @@ export class Teammate extends CoreObject {
   }
   /**
    * `draft` for a chat of `user`'s, its evidence checked but not read, with
-   * whom it is about and what the text it shows rests on. For core alone.
+   * what went out of it, whom it is about and what the text it shows rests
+   * on. For core alone.
    */
   async draftForChat(user: string, key: Input<"draft">) {
     const { card, shown } = await this.#read(user, key);
     const proof = proofOf(shown);
+    const editor =
+      mailOf(shown)?.copied === true ? shown.copied_by : shown.decided_by;
     return {
       card,
+      out: wentOut(shown, card.block),
       about: aboutOf(
         shown,
         proof?.reader,
-        card.edit === undefined ? null : shown.decided_by
+        card.edit === undefined ? null : editor
       ),
       pins: proof?.pins ?? [],
     };
@@ -1378,39 +1395,66 @@ export class Teammate extends CoreObject {
       };
     });
   }
-  /** Notes that a copy reached the clipboard. It did, whatever has changed since it was allowed. */
+  /**
+   * Notes that a copy reached the clipboard, and what it says where that
+   * isn't what was written: whoever it is for reads those words. It did,
+   * whatever has changed since it was allowed.
+   */
   async confirmCopy(by: Identity, key: Input<"confirmCopy">): Promise<Card> {
     return await this.#serial(async () => {
       const draft = this.#draft(key.draftId);
       await this.#allowed(key, draft, by.userId);
       const row = await live(this.env, by.userId, key, "review");
       const around = await this.#around(key, row, draft, by.userId);
+      const { text } = key;
+      const block = proofOf(draft)?.block ?? "";
+      const edited = text !== messageOf({ ...draft, block }).text;
       this.#commit(
         eventFor(actorOf(by), key, "draft.copy_confirmed", {
           draftId: key.draftId,
           revision: key.revision,
-          edited: key.edited,
+          edited,
         }),
         () => {
           // The clipboard's completion must still match the receipt at
           // authorization, even across your tabs.
-          const seen = copyOf(this.#inReview(key), around.people);
+          const current = this.#inReview(key);
+          const seen = copyOf(current, around.people);
           if (key.seenCopy !== (seen?.at ?? null)) {
             refuse("copied_by_other");
           }
+          // Only its text is copied, so a subject somebody approved isn't in it.
+          const { subject } = current;
+          const mail = copiedMail(
+            mailOf(current),
+            edited ? { subject, text } : undefined
+          );
           // The timestamp also identifies this receipt, even for two
           // confirmations in the same millisecond.
           this.#sql.exec(
-            "update drafts set copied_by=?,copied_at=max(?,coalesce(copied_at+1,0)),copied_edited=? where id=?",
+            "update drafts set copied_by=?,copied_at=max(?,coalesce(copied_at+1,0)),copied_edited=?,mail=? where id=?",
             by.userId,
             Date.now(),
-            Number(key.edited),
+            Number(edited),
+            mail && JSON.stringify(mail),
             key.draftId
           );
         }
       );
       return this.#answered(by.userId, row, draft, around);
     });
+  }
+  /** Keeps what `by` asked to have changed beside what was written, also where writing it again fails. */
+  #keepAsked(id: string, by: string, text: string) {
+    const proof = proofOf(this.#draft(id));
+    if (proof) {
+      const asked = [...(proof.asked ?? []), { by, text }];
+      this.#sql.exec(
+        "update drafts set proof=? where id=?",
+        JSON.stringify({ ...proof, asked }),
+        id
+      );
+    }
   }
   async decide(
     by: Identity,
@@ -1528,8 +1572,14 @@ export class Teammate extends CoreObject {
               draft.message_id
             );
           }
+          if (redraft) {
+            this.#keepAsked(draft.id, by.userId, key.instruction ?? "");
+          }
+          // What was copied is what its reader got, until it is written again.
+          const mail = redraft ? null : copyIn(mailOf(this.#draft(draft.id)));
           this.#sql.exec(
-            "update drafts set mail=null,state=?,revision=revision+1,job=?,decided_by=?,settled_at=?,sync_version=?,sync_due=?,updated_at=? where id=? and revision=?",
+            "update drafts set mail=?,state=?,revision=revision+1,job=?,decided_by=?,settled_at=?,sync_version=?,sync_due=?,updated_at=? where id=? and revision=?",
+            mail && JSON.stringify(mail),
             state,
             redraft ? JSON.stringify(job) : null,
             settled ? by.userId : null,
@@ -1640,7 +1690,6 @@ export class Teammate extends CoreObject {
     if (card.to !== key.to) {
       return refuse("changed");
     }
-    const { messageOf } = await import("./teammate-mail.ts");
     const written = messageOf(card);
     const edited = subject !== written.subject || text !== written.text;
     // A gap its reviewer left. Brackets it was written with are a price list's own words.
@@ -1802,8 +1851,7 @@ export class Teammate extends CoreObject {
     if (!member || member.identity.staff || member.identity.guest) {
       return refuse("forbidden");
     }
-    const { messageOf, receiptOf, sendMail } =
-      await import("./teammate-mail.ts");
+    const { receiptOf, sendMail } = await import("./teammate-mail.ts");
     const { sendFailure } = await import("./home-send.ts");
     const key = { teammateId: this.#id(), generation, draftId: draft.id };
     const block = proofOf(draft)?.block ?? "";
@@ -2183,7 +2231,7 @@ export class Teammate extends CoreObject {
               reader: string | null;
               audience: Draft["audience"];
             }>(
-              `select d.id,d.thread_id,m.request_key,m.person_id author,t.person_id target,json_extract(d.proof,'$.reader') reader,t.audience from drafts d join messages m on m.id=d.message_id join threads t on d.thread_id=t.id where ${person ? "m.person_id=?1 or t.person_id=?1 or d.decided_by=?1 or d.copied_by=?1 or json_extract(d.job,'$.by')=?1 or json_extract(d.proof,'$.reader')=?1" : "t.contact_hash=?1"} limit 50`,
+              `select d.id,d.thread_id,m.request_key,m.person_id author,t.person_id target,json_extract(d.proof,'$.reader') reader,t.audience from drafts d join messages m on m.id=d.message_id join threads t on d.thread_id=t.id where ${person ? "m.person_id=?1 or t.person_id=?1 or d.decided_by=?1 or d.copied_by=?1 or json_extract(d.job,'$.by')=?1 or json_extract(d.proof,'$.reader')=?1 or exists(select 1 from json_each(d.proof,'$.asked') where json_extract(value,'$.by')=?1)" : "t.contact_hash=?1"} limit 50`,
               lookup
             )
             .toArray();
@@ -2205,19 +2253,29 @@ export class Teammate extends CoreObject {
             if (person) {
               this.#sql.exec(
                 // What they approved and still waits is refused as it is due, by nobody; what may have gone out stays locked.
-                `update drafts set decided_by=null,mail=case json_extract(mail,'$.state')
+                // What was copied are the words of whoever copied it.
+                `update drafts set decided_by=null,mail=iif(json_extract(mail,'$.copied'),mail,case json_extract(mail,'$.state')
                  when 'draft' then null
                  when 'queued' then json_set(json_remove(mail,'$.edit'),'$.mailbox',null)
                  when 'sending' then json_set(json_remove(mail,'$.edit'),'$.receipt',null)
                  when 'unknown' then json_set(json_remove(mail,'$.edit'),'$.receipt',null)
-                 else json_remove(mail,'$.edit') end where id=? and decided_by=?`,
+                 else json_remove(mail,'$.edit') end) where id=? and decided_by=?`,
                 item.id,
                 lookup
               );
               this.#sql.exec(
-                "update drafts set copied_by=null,copied_at=null,copied_edited=null where id=? and copied_by=?",
+                `update drafts set copied_by=null,copied_at=null,copied_edited=null,mail=case
+                 when json_extract(mail,'$.copied') is null then mail
+                 when json_extract(mail,'$.state')='draft' then null
+                 else json_remove(mail,'$.edit','$.copied') end where id=? and copied_by=?`,
                 item.id,
                 lookup
+              );
+              // That a change was asked for stays, and counts; the words were theirs.
+              this.#sql.exec(
+                "update drafts set proof=json_set(proof,'$.asked',json((select json_group_array(json(iif(json_extract(value,'$.by')=?1,'{\"by\":null,\"text\":\"\"}',value))) from json_each(proof,'$.asked')))) where id=?2 and exists(select 1 from json_each(proof,'$.asked') where json_extract(value,'$.by')=?1)",
+                lookup,
+                item.id
               );
               // Nobody asks for it any more, so its turn ends without a reply.
               this.#sql.exec(
