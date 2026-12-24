@@ -101,10 +101,11 @@ import {
   quoteModel,
   reserveRequest,
   tookNothing,
+  unseenNanosOf,
   usageCounter,
 } from "./model-meter.ts";
 import type { Reservation } from "./model-meter.ts";
-import { nanosPerDollar, usageCost } from "./model-prices.ts";
+import { usageCost } from "./model-prices.ts";
 import { judgeCall } from "./model-rules.ts";
 import type { Refusal } from "./model-rules.ts";
 import { chatTurnPurpose } from "./model-spend.ts";
@@ -841,9 +842,35 @@ const estimatedCharsPerToken = 4;
 export const estimatedTokens = (chars: number): number =>
   Math.ceil(chars / estimatedCharsPerToken);
 
-/** What a prompt of `chars` characters is estimated to cost on `ref`'s model, in US dollars. */
-const promptCostOf = (ref: ModelRef, chars: number): number =>
-  costOf(ref, { ...noUsage, input: estimatedTokens(chars) });
+/** The most tokens a provider counts for one picture, rounded up. */
+const pictureTokens = 5000;
+
+/**
+ * The characters `context`'s pictures add to a request's body beyond what
+ * their tokens are worth: sent as base64, a photo weighs millions of
+ * characters and counts for a few thousand tokens.
+ */
+const pictureExcess = ({ messages }: TranscriptContext): number => {
+  let excess = 0;
+  for (const { content } of messages) {
+    for (const block of typeof content === "string" ? [] : content) {
+      if (block.type === "image") {
+        excess += Math.max(
+          0,
+          block.data.length - pictureTokens * estimatedCharsPerToken
+        );
+      }
+    }
+  }
+  return excess;
+};
+
+/** What `usage` on Grasp's AI goes on holding by, when the provider's count of it isn't whole (`unseenNanosOf`). */
+const unseenOf = (
+  ref: ModelRef,
+  { sentAt, answerCap }: Pick<GatewayResponse, "sentAt" | "answerCap">,
+  usage: Usage
+): number => unseenNanosOf(ref, usage, { ms: Date.now() - sentAt, answerCap });
 
 /** The answer as far as it came: its text, reasoning and tool calls. */
 const receivedChars = ({ content }: AssistantMessage): number => {
@@ -956,7 +983,9 @@ interface GatewayResponse {
   counted?: ProviderTokens | undefined;
   status: number | undefined;
   logId: string | undefined;
-  /** Characters of the request's body as sent; 0 before it was. */
+  /** When the last provider request was sent. */
+  sentAt: number;
+  /** Characters of the request's body as sent, less its pictures' excess (`pictureExcess`); 0 before it was. */
   sentChars: number;
   /** What the log keeps of a response that refused the request. */
   refusal: ProviderRefusal | undefined;
@@ -1329,9 +1358,11 @@ const open = async (
   }
 ) => {
   const { endpoint, call, ref } = route;
+  const excess = pictureExcess(context);
   const response: GatewayResponse = {
     status: undefined,
     logId: undefined,
+    sentAt: 0,
     sentChars: 0,
     refusal: undefined,
     requests: [],
@@ -1368,7 +1399,10 @@ const open = async (
           ? 0
           : heldFor(
               reservation,
-              promptCostOf(ref, response.sentChars) * nanosPerDollar
+              unseenOf(ref, response, {
+                ...noUsage,
+                input: estimatedTokens(response.sentChars),
+              })
             );
         await endUnanswered(route.env, reservation, held, logId);
       }
@@ -1392,7 +1426,11 @@ const open = async (
       await unanswered(true);
       throw error;
     }
-    response.sentChars = typeof init?.body === "string" ? init.body.length : 0;
+    response.sentAt = Date.now();
+    response.sentChars =
+      typeof init?.body === "string"
+        ? Math.max(0, init.body.length - excess)
+        : 0;
     // Unknown until an answer's status says otherwise.
     const request = response.requests.push("maybe_billed") - 1;
     let answered;
@@ -1655,6 +1693,8 @@ interface Used {
   cost: number;
   /** Whether any of it is an estimate, not the provider's count. */
   estimated: boolean;
+  /** For an estimate on Grasp's AI, what its hold goes by (`unseenNanosOf`). */
+  unseenNanos: number;
 }
 
 const countOf = (value: unknown): number => (isCount(value) ? value : 0);
@@ -1721,11 +1761,12 @@ const usedBy = ({ ref }: Pick<Route, "ref">, sent: Sent): Used => {
     outputTokens: used.output,
     cost: costOf(ref, used),
     estimated: uncounted || input + output > 0,
+    unseenNanos: unseenOf(ref, sent, used),
   };
 };
 
 /** What the audit log records of one request. */
-interface Recorded extends Used {
+interface Recorded extends Omit<Used, "unseenNanos"> {
   logId: string | undefined;
   attempt: number;
   outcome: Outcome;
@@ -1993,6 +2034,7 @@ const record = async (
             ? {
                 settlement: {
                   reservation: sent.reservation,
+                  unseenNanos: used.unseenNanos,
                   ...(logId === undefined ? {} : { providerRequestId: logId }),
                   cacheWriteHourTokens:
                     countsOf(sent.answer.usage).cacheWrite1h ?? 0,

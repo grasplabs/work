@@ -14,6 +14,7 @@ import {
   heldFor,
   quoteModel,
   reserveRequest,
+  unseenNanosOf,
   usageCounter,
 } from "../src/model-meter.ts";
 import type { Reservation } from "../src/model-meter.ts";
@@ -95,6 +96,7 @@ const record = async (
       estimated,
       settlement: {
         reservation,
+        unseenNanos: cost * 1_000_000_000,
         cacheWriteHourTokens: 10,
         providerRequestId: "req_123",
       },
@@ -239,6 +241,36 @@ describe("Grasp AI admission and settlement", () => {
       undefined,
       expect.objectContaining({ period: month }),
     ]);
+  });
+
+  it("takes an answer nobody saw all of to be as long as its time and its cap allowed", () => {
+    const usage = {
+      input: 1000,
+      output: 200,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 1200,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    };
+    const taken = (ms: number, answerCap?: number) =>
+      Math.round(unseenNanosOf(refOf(model), usage, { ms, answerCap }));
+    const input = 1000 * 3000;
+    expect({
+      atOnce: taken(0),
+      // Two minutes of thinking it showed nothing of.
+      thinking: taken(120_000),
+      capped: taken(120_000, 500),
+      unknownPrompt: unseenNanosOf(
+        refOf(model),
+        { ...usage, input: 0 },
+        { ms: 120_000 }
+      ),
+    }).toStrictEqual({
+      atOnce: input + 200 * 15_000,
+      thinking: input + 12_000 * 15_000,
+      capped: input + 500 * 15_000,
+      unknownPrompt: 0,
+    });
   });
 
   it("holds all of a reservation without an estimate, and never more than it", () => {

@@ -12,7 +12,7 @@ import { graspAiLimitKind } from "./ai-model-choice.ts";
 import { graspAiRequests } from "./db/core/schema.ts";
 import { isUniqueViolation, retriedBatch } from "./db/d1.ts";
 import type { ModelRef } from "./model-catalog.ts";
-import { listPricesOf, nanosPerDollar } from "./model-prices.ts";
+import { listPricesOf, nanosPerDollar, usageCost } from "./model-prices.ts";
 import type { ListPrices } from "./model-prices.ts";
 import { spendMonth } from "./model-spend.ts";
 
@@ -230,14 +230,44 @@ const providerId = /^[a-zA-Z0-9._:-]{1,128}$/u;
 const providerIdOf = (id: string | undefined): string | null =>
   id !== undefined && providerId.test(id) ? id : null;
 
+/** The answer's tokens a second taken for one nobody saw all of. */
+const unseenTokensPerSecond = 100;
+
+/** What a request that ended without the provider's whole count is taken to
+ * have cost: `usage`, as far as it is known or estimated, but with an answer
+ * as long as the `ms` since it was sent allowed, up to its cap. A model may
+ * think for minutes and show little or nothing of it, and all of it is
+ * billed. 0 when nothing is known of its prompt. */
+export const unseenNanosOf = (
+  { provider, id, catalog }: ModelRef,
+  usage: Usage,
+  {
+    ms,
+    answerCap = catalog.maxTokens,
+  }: { ms: number; answerCap?: number | undefined }
+): number => {
+  if (usage.input + usage.cacheRead + usage.cacheWrite === 0) {
+    return 0;
+  }
+  const unseen = Math.min(
+    Math.ceil((Math.max(0, ms) / 1000) * unseenTokensPerSecond),
+    answerCap
+  );
+  return (
+    usageCost(
+      { provider, id, model: catalog },
+      { ...usage, output: Math.max(usage.output, unseen) }
+    ) * nanosPerDollar
+  );
+};
+
 /** What a request without the provider's whole count goes on holding: twice
- * what it is estimated to have cost, never more than it was reserved at.
+ * what it is taken to have cost, never more than it was reserved at.
  * The reservation is for the longest request the model takes, so keeping
  * it whole would close the month to everyone after a few stopped answers.
- * Twice, for what an estimate can't see: the prompt written to the cache,
- * at up to twice the price of input, thinking the provider only sums up,
- * and text that takes more tokens than usual. Without an estimate, all of
- * it. */
+ * Twice, for what such a count can't see: a prompt written to the cache,
+ * at up to twice the price of input, and text that takes more tokens than
+ * usual. Without one, all of it. */
 export const heldFor = (
   { reservedNanos }: Pick<Reservation, "reservedNanos">,
   estimatedNanos: number
@@ -317,6 +347,8 @@ export const reserveRequest = async (
 
 export interface Settlement {
   reservation: Reservation;
+  /** What an estimate's hold goes by (`heldFor`). */
+  unseenNanos: number;
   providerRequestId?: string;
   cacheWriteHourTokens?: number;
 }
@@ -326,7 +358,12 @@ export interface Settlement {
  * it (`heldFor`) until staff settle it. */
 export const settleRequest = (
   db: DrizzleD1Database,
-  { reservation, providerRequestId, cacheWriteHourTokens }: Settlement,
+  {
+    reservation,
+    unseenNanos,
+    providerRequestId,
+    cacheWriteHourTokens,
+  }: Settlement,
   { costNanos, estimated }: { costNanos: number; estimated: boolean },
   at: Date
 ) =>
@@ -337,7 +374,7 @@ export const settleRequest = (
         estimated || costNanos > reservation.reservedNanos
           ? "review"
           : "reported",
-      heldNanos: estimated ? heldFor(reservation, costNanos) : 0,
+      heldNanos: estimated ? heldFor(reservation, unseenNanos) : 0,
       providerRequestId: providerIdOf(providerRequestId),
       cacheWriteHourTokens: cacheWriteHourTokens ?? 0,
       endedAt: at,

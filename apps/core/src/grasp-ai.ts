@@ -82,7 +82,7 @@ import { wakeAiWaits } from "./workflows/ai-waits.ts";
 //   confirm one exact request after reading the provider's records, and
 //   core takes it only while nothing here says otherwise
 //   (`releaseGraspAiHold`). One settled at another request's counts, twice
-//   or for more than it held: both IDs must be its own, and its cost is
+//   or for more than was reserved: both IDs must be its own, and its cost is
 //   core's, at its own prices (`settleGraspAiHold`).
 // - A call in flight as the model changes: it ends on the model it went
 //   to, its cost counted; the next call reads the new one.
@@ -352,8 +352,8 @@ export const releaseGraspAiHold = async (
  * `by` read in the provider's records, at the prices it was reserved at,
  * in place of its estimate and its hold. Only one under review with an
  * estimated usage of its own model and month, and whose provider ID is the
- * one named and no other request's. Counts that would cost more than it
- * holds can't be its own, so they are refused. The month's spend grows by
+ * one named and no other request's. Counts that would cost more than was
+ * reserved for it can't be its own, so they are refused. The month's spend grows by
  * its cost with the usage itself (`grasp_ai_settled`, migration 0365).
  */
 export const settleGraspAiHold = async (

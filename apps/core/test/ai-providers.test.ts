@@ -3198,12 +3198,40 @@ describe("AI providers", { timeout: 60_000 }, () => {
           const [row] = await drizzle(env.DB).select().from(graspAiRequests);
           expect(row?.state).toBe("review");
           expect(row?.heldNanos).toBeGreaterThan(0);
-          // Its whole reservation is dollars; so small a request is under two cents.
+          // Its whole reservation is dollars; so small a request is under ten cents.
           expect(row?.reservedNanos).toBeGreaterThan(nanosPerDollar);
-          expect(row?.heldNanos).toBeLessThan(nanosPerDollar / 50);
+          expect(row?.heldNanos).toBeLessThan(nanosPerDollar / 10);
         });
       }
     );
+
+    it("holds for a photo what its tokens cost, not what its bytes weigh", async () => {
+      const { admin: by } = await admin();
+      await by.api.aiProviders.setSource("grasp");
+      await plan(platformAnthropicKey, [{ status: 503 }]);
+      const { input: _input, ...session } = await callOf(
+        graspAi.models[0].model
+      );
+      const agent = await models(env).agent(session);
+      const photo = {
+        type: "image" as const,
+        data: "A".repeat(1_200_000),
+        mimeType: "image/png",
+      };
+      await agent
+        .stream(
+          agent.model,
+          normalizeContext({
+            messages: [
+              { role: "user", content: [photo], timestamp: Date.now() },
+            ],
+          })
+        )
+        .result();
+      const [row] = await drizzle(env.DB).select().from(graspAiRequests);
+      expect(row?.state).toBe("review");
+      expect(row?.heldNanos).toBeLessThan(nanosPerDollar / 10);
+    });
 
     it("waits out a rate limit whose body breaks off, and holds only for the request that answered", async () => {
       const { admin: by } = await admin();
