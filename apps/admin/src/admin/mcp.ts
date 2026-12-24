@@ -215,21 +215,29 @@ const viewsNow = async (
 };
 
 /**
- * The answer, with a note when some organizations did not answer, so the
- * model doesn't read a missing organization as one with nothing to say.
+ * The answer, with a note when some organizations did not answer: the model
+ * then doesn't read a missing one as one with nothing to say, nor the one
+ * that fits what was `asked` for as surely the one meant.
  */
 const withUnanswered = (
   answer: AdminToolAnswer,
-  unanswered: number
-): AdminToolAnswer =>
-  unanswered === 0
-    ? answer
-    : {
-        ...answer,
-        text: `${answer.text}\n\n${unanswered} ${
-          unanswered === 1 ? "organization" : "organizations"
-        } did not answer and ${unanswered === 1 ? "is" : "are"} not counted above.`,
-      };
+  unanswered: number,
+  asked: unknown
+): AdminToolAnswer => {
+  if (unanswered === 0) {
+    return answer;
+  }
+  const [organizations, are] =
+    unanswered === 1 ? ["organization", "is"] : ["organizations", "are"];
+  const missing =
+    asked === undefined
+      ? `and ${are} not counted above.`
+      : "and may be the one meant: name it by its id to be sure.";
+  return {
+    ...answer,
+    text: `${answer.text}\n\n${unanswered} ${organizations} did not answer ${missing}`,
+  };
+};
 
 /**
  * The MCP server for one request, answering as `staff`. The tools are the
@@ -301,7 +309,8 @@ const serverFor = (
           today,
           apps
         ),
-        unanswered
+        unanswered,
+        input.organization
       )
     );
   });

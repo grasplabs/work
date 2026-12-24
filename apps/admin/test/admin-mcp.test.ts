@@ -406,6 +406,8 @@ describe("the admin's MCP", () => {
     const byPart = await ask("brief", acme.name.slice(0, -1));
     acme.core.unhealthy = 1000;
     const down = await ask("get_organization", acme.clientId);
+    // Only one part fits now, but the one down could be the one meant.
+    const unsure = await ask("brief", "bakkerij");
 
     expect({
       byId: [byId.text.includes(acme.clientId), byId.failed, byId.read],
@@ -418,6 +420,9 @@ describe("the admin's MCP", () => {
       nobody: [nobody.text.includes("No organization fits"), nobody.failed],
       byPart: byPart.read,
       down,
+      unsure: unsure.text.includes(
+        "1 organization did not answer and may be the one meant"
+      ),
     }).toStrictEqual({
       byId: [true, false, [1, 0]],
       byName: [true, false, [1, 0]],
@@ -429,6 +434,7 @@ describe("the admin's MCP", () => {
         failed: true,
         read: [0, 0],
       },
+      unsure: true,
     });
   });
 
