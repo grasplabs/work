@@ -155,9 +155,10 @@ export const followRunReads = <T>(
             )
           ),
         (reason) => {
-          // Forgotten, if it is still this follow: the next read that
+          // Let go of, if it is still this follow: the next read that
           // comes back follows the run anew. Nothing is read for it.
           if (following.get(runId) === stop) {
+            stop();
             following.delete(runId);
           }
           followFailed(reason);

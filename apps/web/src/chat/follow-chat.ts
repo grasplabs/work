@@ -193,11 +193,12 @@ export const withOlder = (
 
 /**
  * The pauses before trying again to start following while core fails: only
- * a few, so a chat whose core keeps failing says so. The first try, as the
- * chat opens, waits a few seconds for the tab's connection, and says core
- * can't be reached if none comes; a try after the connection dropped waits
- * for the next one as long as it takes, so a chat (or the list) is
- * followed again the moment core is back, however long it was gone.
+ * a few, so a chat whose core keeps failing says so, and then goes on
+ * trying as after a drop. The first try, as the chat opens, waits a few
+ * seconds for the tab's connection, and says core can't be reached if none
+ * comes; every later one waits for the next connection as long as it
+ * takes, so a chat (or the list) is followed the moment core is back,
+ * however long it was gone.
  */
 const startRetryMs = [1000, 2000, 4000] as const;
 
@@ -244,9 +245,9 @@ const retryingUntilSignedOut = async <T>(
 
 /**
  * The pauses before following again once a follow ended by itself (its
- * connection dropped, or core let go of it): longer each time it ends
- * soon after it began, so no way a follow can end ever makes a tight
- * loop; back to the first once a follow lasted `steadyMs`. Each with full
+ * connection dropped, or core let go of it) or couldn't start: longer each
+ * time it ends soon after it began, so no way a follow can end ever makes a
+ * tight loop; back to the first once a follow lasted `steadyMs`. Each with full
  * jitter, so tabs that lost core together don't come back together.
  */
 const followAgainMs = [0, 1000, 2000, 4000, 8000, 15_000] as const;
@@ -287,9 +288,11 @@ const onceVisible = (back: () => void): void => {
  * person follows the same thing in more places than core keeps
  * (`displaced`) is followed again only once the page comes back to the
  * front: following again at once would only push out the person's next
- * oldest, which would do the same. `onFailed` gets why following stopped
- * for good, and whether that is because core has no such thing for the
- * person (`agent.chat_not_found`). Returns what stops it.
+ * oldest, which would do the same. `onFailed` gets why it can't be
+ * followed, and whether that is because core has no such thing for the
+ * person (`agent.chat_not_found`): over for good when core refused it, and
+ * tried on when core was out of reach or failing (`isTransient`), until it
+ * is followed or stopped. Returns what stops it.
  */
 export const follow = (
   core: CoreConnection,
@@ -316,6 +319,18 @@ export const follow = (
   let release: (() => void) | undefined;
   /** Follows in a row that ended soon after they began. */
   let endedSoon = 0;
+  /** Whether `onFailed` was told, and nothing was followed since: one try after each pause then. */
+  let told = false;
+  /** Follows again after a pause, longer each time in a row (`endedSoon`). */
+  const startAgain = async (): Promise<void> => {
+    const pause =
+      followAgainMs[Math.min(endedSoon, followAgainMs.length - 1)] ?? 0;
+    await wait(Math.random() * pause);
+    if (!closed) {
+      // oxlint-disable-next-line no-use-before-define -- each starts the other
+      void start(true);
+    }
+  };
   const start = async (again: boolean): Promise<void> => {
     let current = true;
     /** The follow's hold, once it was made (none if it wasn't). */
@@ -338,12 +353,7 @@ export const follow = (
           });
           return;
         }
-        const pause =
-          followAgainMs[Math.min(endedSoon, followAgainMs.length - 1)] ?? 0;
-        await wait(Math.random() * pause);
-        if (!closed) {
-          void start(true);
-        }
+        await startAgain();
       })();
     };
     // Not marked safe twice: a follow is a subscription, and a dropped one
@@ -359,7 +369,7 @@ export const follow = (
         ? await retryingUntilSignedOut(attempt, stopping.signal)
         : await retrying(
             attempt,
-            startRetryMs,
+            told ? [] : startRetryMs,
             // No connection came in its few seconds: say so, rather than
             // wait on, as a page does when core is out of reach. Stopped:
             // nothing more to try.
@@ -368,6 +378,7 @@ export const follow = (
               isTransient(failure) &&
               !(failure instanceof CoreTimeoutError)
           );
+      told = false;
       held.resolve(followed);
       release = () => {
         current = false;
@@ -392,6 +403,11 @@ export const follow = (
           failureText(error),
           agentErrors.codeOf(error) === "agent.chat_not_found"
         );
+        if (isTransient(error)) {
+          told = true;
+          endedSoon += 1;
+          await startAgain();
+        }
       }
     }
   };
@@ -405,8 +421,8 @@ export const follow = (
 
 /**
  * Follows `chatId` over `core`: `onUpdate` gets every update, `onFailed`
- * why following stopped for good, and whether that is because core has no
- * such chat for the person (`gone`: deleted, or not theirs). Any other
+ * why it can't be followed (`follow`), and whether that is because core has
+ * no such chat for the person (`gone`: deleted, or not theirs). Any other
  * refusal (too many pages following chats, say) leaves the chat theirs, and
  * only says why. After a drop it watches again after the last message the
  * page has. Returns what stops it.
