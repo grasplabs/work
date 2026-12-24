@@ -91,6 +91,8 @@ export interface Mail {
   body: string;
   /** How long ago it came, in minutes. */
   ago: number;
+  /** Whether its mailbox says they sent it, by its From unless given: Outlook can't say (null) outside Sent Items. */
+  sent?: boolean | null;
 }
 
 const sentSchema = z.object({
@@ -154,7 +156,15 @@ export const syncedMail = async (
   {
     id,
     at,
-    mail: { thread, from, to = mailbox, subject: about, body, autoSubmitted },
+    mail: {
+      thread,
+      from,
+      to = mailbox,
+      subject: about,
+      body,
+      autoSubmitted,
+      sent = from === mailbox,
+    },
     bodyLength = body.length,
   }: { id: string; at: number; mail: Mail; bodyLength?: number }
 ): Promise<void> => {
@@ -164,14 +174,14 @@ export const syncedMail = async (
       at,
       title: about,
       thread,
-      sent: from === mailbox,
+      sent,
       inInbox: from !== mailbox,
       category: null,
       from: sender?.address ?? null,
       fromName: sender?.name ?? null,
       link: null,
       bodyLength,
-      to: [to],
+      to: to.split(", "),
     },
     autoSubmitted === undefined
       ? []
@@ -260,6 +270,7 @@ export const ownGmail = async (person: Person, clock?: Date) => {
         subject: about,
         body,
         ago,
+        sent,
       }: Mail,
       { unsynced = false } = {}
     ): Promise<void> => {
@@ -302,6 +313,7 @@ export const ownGmail = async (person: Person, clock?: Date) => {
           body,
           ago,
           ...(autoSubmitted === undefined ? {} : { autoSubmitted }),
+          ...(sent === undefined ? {} : { sent }),
         },
       });
     },
@@ -373,7 +385,7 @@ export const ownGmail = async (person: Person, clock?: Date) => {
   };
 };
 
-/** One message in the person's own Outlook and in their synced mail. */
+/** One message in the person's own Outlook and in their synced mail; what they reply to it, as Graph was given it. */
 export const ownOutlook = async (person: Person, mail: Mail) => {
   const subject = String(person.person.oid);
   const mailbox = `${subject}@acme.test`;
@@ -404,30 +416,53 @@ export const ownOutlook = async (person: Person, mail: Mail) => {
   }
   const id = `message${crypto.randomUUID()}`;
   const at = Date.now() - mail.ago * 60_000;
+  const message = {
+    id,
+    conversationId: mail.thread,
+    internetMessageId: `<${id}@mail.test>`,
+    subject: mail.subject,
+    receivedDateTime: new Date(at).toISOString(),
+    from: { emailAddress: { address: mail.from } },
+    toRecipients: [{ emailAddress: { address: mail.to ?? mailbox } }],
+    ccRecipients:
+      mail.cc === undefined ? [] : [{ emailAddress: { address: mail.cc } }],
+  };
+  // One they sent to themselves too is in their inbox as well, a moment later.
+  const copy =
+    mail.cc === mailbox ? { id: `${id}copy`, at: at + 2000 } : undefined;
   await mailboxWorld(stephenGraphUrl, {
     mailbox,
     messages: [
-      {
-        id,
-        conversationId: mail.thread,
-        internetMessageId: `<${id}@mail.test>`,
-        subject: mail.subject,
-        receivedDateTime: new Date(at).toISOString(),
-        from: { emailAddress: { address: mail.from } },
-        toRecipients: [{ emailAddress: { address: mailbox } }],
-        ccRecipients:
-          mail.cc === undefined ? [] : [{ emailAddress: { address: mail.cc } }],
-      },
+      ...(copy === undefined
+        ? []
+        : [
+            {
+              ...message,
+              id: copy.id,
+              receivedDateTime: new Date(copy.at).toISOString(),
+            },
+          ]),
+      message,
     ],
   });
   await syncedMail(person, account.id, mailbox, { id, at, mail });
+  if (copy !== undefined) {
+    await syncedMail(person, account.id, mailbox, {
+      ...copy,
+      mail: { ...mail, sent: null },
+    });
+  }
   return async () => {
     const response = await mailboxWorld(stephenGraphUrl);
     const { writes } = sentSchema.parse(await response.json());
     return await Promise.all(
       writes
         .filter(({ path }) => path.endsWith(`/messages/${id}/reply`))
-        .map(async ({ body }) => await PostalMime.parse(atob(body)))
+        .map(async ({ body }): Promise<unknown> =>
+          body.startsWith("{")
+            ? JSON.parse(body)
+            : await PostalMime.parse(atob(body))
+        )
     );
   };
 };

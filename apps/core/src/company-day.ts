@@ -57,3 +57,36 @@ export const companyMidnightsBetween = async (
   }
   return { midnights, timeZone };
 };
+
+/** Formats `at` as `YYYY-MM-DD` in `timeZone`. */
+export const companyDayOf = (at: Date, timeZone: string): string =>
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(at);
+
+const dayMs = 24 * 60 * 60 * 1000;
+
+/** When the day `date` (`YYYY-MM-DD`) begins in `timeZone`. */
+export const dayStart = (date: string, timeZone: string): number => {
+  let at = nextScheduledRun(
+    { ...midnight, timeZone },
+    new Date(Date.parse(date) - dayMs)
+  );
+  while (at !== undefined && companyDayOf(at, timeZone) < date) {
+    at = nextScheduledRun({ ...midnight, timeZone }, at);
+  }
+  return at?.getTime() ?? Date.parse(date);
+};
+
+/** The `count`-th day after `date` (`YYYY-MM-DD`) that isn't in a weekend. Grasp knows no holidays. */
+export const workingDayAfter = (date: string, count: number): string => {
+  const day = new Date(date);
+  for (let left = count; left > 0;) {
+    day.setUTCDate(day.getUTCDate() + 1);
+    left -= day.getUTCDay() % 6 === 0 ? 0 : 1;
+  }
+  return day.toISOString().slice(0, 10);
+};

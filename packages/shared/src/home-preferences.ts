@@ -81,6 +81,9 @@ export const homePreferencesErrors = defineErrorFamily({
   // Microsoft addresses a reply with files to the original sender anyway.
   "home.sender_required":
     "A reply with files also goes to whoever wrote to you. Add them to To, or remove the files.",
+  // It would also go to whoever wrote the message before: the person.
+  "home.files_in_mailbox":
+    "Grasp can’t add files here, as you wrote the last message yourself. Remove the files, or send it from your mailbox.",
   "home.mail_gone": "This message is no longer available. Check your mailbox.",
   // What the person saw on the card is no longer so: a newer message came,
   // it was answered elsewhere, or a reply would go to other people.
@@ -280,10 +283,6 @@ const briefSourceSchema = z.strictObject({
   unreadAt: z.iso.datetime().nullable(),
   /** Whether more mail came in the window than the brief weighed. */
   more: z.boolean(),
-  /** Last delivered mail on an unfinished sweep of this connection. */
-  mailAfter: z
-    .strictObject({ at: z.iso.datetime(), id: z.string().min(1).max(256) })
-    .optional(),
   /**
    * How many more events today and tomorrow it holds than the brief
    * listed: events past what the brief read, which may be all-day ones
@@ -339,6 +338,12 @@ export const replyBriefEntrySchema = z.strictObject({
   ...briefEntryBase,
   kind: z.literal("reply"),
   expiresAt: z.iso.datetime({ offset: true }).nullish(),
+  /**
+   * Only on a card about a mail the person sent themself, which nobody
+   * wrote after: when it matters from. `people` and `from` are whom that
+   * mail went to.
+   */
+  followUpOn: z.iso.datetime({ offset: true }).optional(),
   /** Null uses Home's localized Dismiss button. */
   dismissLabel: homeDismissLabelSchema.nullable(),
   /** What it needs of them. */
@@ -372,7 +377,7 @@ export const replyBriefEntrySchema = z.strictObject({
   related: z.array(relatedThreadSchema).max(homeBriefLimits.maxRelated),
   /** Short one-line title naming what to do or reply to. */
   text: z.string().min(1).max(homeBriefLimits.maxReplyTitleLength),
-  /** Cleaned display name of who sent the latest message, or their email address, or null. */
+  /** Cleaned display name of who sent the latest message (on a follow-up, of whom it went to), or their email address, or null. */
   from: z.string().min(1).max(homeBriefLimits.maxSenderLength).nullable(),
   /** Cleaned thread subject, or null. */
   subject: z.string().min(1).max(homeBriefLimits.maxSubjectLength).nullable(),
@@ -543,8 +548,9 @@ export const homePreparedSchema = z.strictObject({
   /** Null when the thread couldn't be read: then it can't be sent here. */
   recipients: homeRecipientsSchema.nullable(),
   /**
-   * The address the mail it answers came from, as the mailbox has it: the
-   * one address the card's sender name (`ReplyBriefEntry.from`) stands for.
+   * The address the mail it answers came from, as the mailbox has it, or
+   * on a follow-up went to: the one address the card's name
+   * (`ReplyBriefEntry.from`) stands for.
    * A reply may go to another (Reply-To, or an introduction).
    */
   sender: z.string().min(3).max(254).nullable(),

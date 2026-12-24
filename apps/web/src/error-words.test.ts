@@ -571,6 +571,7 @@ const settingsCodes: [string, string][] = [
     "home.invalid_recipients": true,
     "home.recipient_not_allowed": true,
     "home.sender_required": true,
+    "home.files_in_mailbox": true,
     "home.mail_gone": true,
     "home.thread_moved": true,
     "home.slot_taken": true,

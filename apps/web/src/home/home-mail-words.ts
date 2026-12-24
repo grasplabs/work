@@ -1,4 +1,7 @@
-import type { HomeRecipients } from "@grasp-os/shared/home-preferences";
+import type {
+  HomeRecipients,
+  ReplyBriefEntry,
+} from "@grasp-os/shared/home-preferences";
 import { plural, t } from "@lingui/core/macro";
 
 import {
@@ -27,6 +30,13 @@ export const mailTime = (iso: string, now: Date): string => {
     ? t`Yesterday`
     : formatDayMonth(at);
 };
+
+/** Who a mail is from, or to when the person sent it themself: "To Sophie". */
+export const whoOf = ({
+  from: name,
+  followUpOn,
+}: Pick<ReplyBriefEntry, "followUpOn" | "from">): string | null =>
+  name === null || followUpOn === undefined ? name : t`To ${name}`;
 
 /** A name as a row of several has room for it: the first of its words, or all of an address. */
 const firstName = (name: string): string =>

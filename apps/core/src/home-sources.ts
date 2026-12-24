@@ -70,11 +70,8 @@ export const homeSourceUses = (
   for (const entry of brief.entries) {
     add(entry.key, "entry", entrySources(entry));
   }
-  for (const { connectionId, mailAfter } of brief.sources) {
+  for (const { connectionId } of brief.sources) {
     add(connectionId, "connection", [`sync:${connectionId}`]);
-    if (mailAfter) {
-      add(connectionId, "cursor", [`sync:${mailAfter.id}`]);
-    }
   }
   for (const { threadKey, entry } of decisions) {
     const keys = entry
@@ -96,7 +93,6 @@ export const withoutHomeSources = (
 ): HomeBrief => {
   const entries = new Set<string>();
   const connections = new Set<string>();
-  const cursors = new Set<string>();
   const counts = new Map<
     string,
     { items: Set<string>; meetingsLeft: Set<string> }
@@ -106,8 +102,6 @@ export const withoutHomeSources = (
       entries.add(item);
     } else if (kind === "connection") {
       connections.add(item);
-    } else if (kind === "cursor") {
-      cursors.add(item);
     } else if (kind !== "decision") {
       const [id = ""] = source.slice("sync:".length).split("/");
       const counted = counts.get(id) ?? {
@@ -123,13 +117,10 @@ export const withoutHomeSources = (
     entries: brief.entries.filter(({ key }) => !entries.has(key)),
     sources: brief.sources
       .filter(({ connectionId }) => !connections.has(connectionId))
-      .map(({ mailAfter, ...source }) => {
+      .map((source) => {
         const lost = counts.get(source.connectionId);
         return {
           ...source,
-          ...(mailAfter && !cursors.has(source.connectionId)
-            ? { mailAfter }
-            : {}),
           items: Math.max(0, source.items - (lost?.items.size ?? 0)),
           meetingsLeft: Math.max(
             0,

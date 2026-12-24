@@ -22,10 +22,13 @@ const bare = (line: string): string => line.replaceAll(/[*_\\]+/gu, "").trim();
 const quoteOpeners: readonly RegExp[] = [
   /^On\b.{0,300}\bwrote:$/iu,
   /^Op\b.{0,300}\bschreef\b.{0,200}:$/iu,
+  /^Op\b.{0,300}\bhet volgende geschreven:$/iu,
   /^Am\b.{0,300}\bschrieb\b.{0,200}:$/iu,
   /^El\b.{0,300}\bescribió:$/iu,
   /^Le\b.{0,300}\ba écrit\s?:$/iu,
   /^-{2,}\s?(?:Original Message|Oorspronkelijk bericht|Ursprüngliche Nachricht|Mensaje original|Message d'origine)\s?-{2,}$/iu,
+  /^-{2,}\s?(?:Forwarded message|Doorgestuurd bericht|Weitergeleitete Nachricht|Mensaje reenviado|Message transféré)\s?-{2,}$/iu,
+  /^(?:Begin forwarded message|Begin doorgestuurd bericht|Anfang der weitergeleiteten Nachricht|Inicio del mensaje reenviado|Début du message réexpédié)\s?:$/iu,
 ];
 
 /** Outlook's header above a quoted message: who it was from, then when it was sent. */
@@ -54,7 +57,7 @@ const opensQuote = (lines: readonly string[], at: number): boolean => {
 
 /** Common reply and forward markers in the original message text. */
 export const mailHistoryStart =
-  /^[\t ]*(?:>|(?:on|op|am|le|el) .+(?:wrote|schreef|schrieb|a écrit|escribió)\s*:|(?:from|van|von|de):|(?:-+[\t ]*)?(?:original message|forwarded message|oorspronkelijk bericht|ursprüngliche nachricht|message d'origine|mensaje original))/imu;
+  /^[\t ]*(?:>|(?:on|op|am|le|el) .+(?:wrote|schreef|geschreven|schrieb|a écrit|escribió)\s*:|(?:from|van|von|de)[^\S\n]?:|(?:-+[\t ]*)?(?:original message|forwarded message|oorspronkelijk bericht|ursprüngliche nachricht|message d'origine|mensaje original))/imu;
 
 /** Check the whole body, including forwards Home keeps for triage. */
 export const hasMailHistory = (text: string): boolean => {
@@ -88,8 +91,7 @@ export const mailBodyMax = 64_000;
 export const ownWordsOf = (text: string): string => {
   const body = text
     .slice(0, mailBodyMax)
-    .replaceAll("\r\n", "\n")
-    .replace(/\r$/u, "")
+    .replaceAll(/\r\n?/gu, "\n")
     .toWellFormed();
   const lines = body.split("\n");
   const quote = lines.findIndex((_, at) => opensQuote(lines, at));
@@ -438,7 +440,7 @@ export const needsNobody = ({
 
 /** A reply subject may repeat a request that has already been answered. */
 export const automaticSubject = (title: string) =>
-  /^(?:automatic reply|auto[- ]reply|out of (?:the )?office|afwezigheid|abwesenheitsnotiz|réponse automatique|respuesta automática)\s*(?::|$)/iu.test(
+  /^(?:automatic reply|auto[- ]reply|out of (?:the )?office|automatisch antwoord|afwezigheid|automatische antwort|abwesenheitsnotiz|réponse automatique|respuesta automática)\s*(?::|$)/iu.test(
     title.trim()
   );
 
@@ -461,3 +463,12 @@ export const automaticReply = (
     words
   ) ||
   (words.length <= 350 && absenceNotice.test(words));
+
+/** The words of `text` that tell what it is about. */
+export const requestTerms = (text: string) =>
+  (text.toLowerCase().match(/[\p{L}\p{N}]{5,}/gu) ?? []).filter(
+    (term) =>
+      !/^(?:reply|please|request|update|follow|thanks|answer|question|confirmation|status|about|onderwerp|bedankt)$/u.test(
+        term
+      )
+  );

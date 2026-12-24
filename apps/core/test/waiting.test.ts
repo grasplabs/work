@@ -1377,6 +1377,7 @@ describe("what waits", slow, () => {
           kind: "reply",
           ...triaged,
           key: `mail:${myId}/${await sha256Hex(heldThreadId)}`,
+          thread: heldThreadId,
           text: "Held mail thread",
           at: "2027-03-27T07:00:00.000Z",
           from: "Sam",

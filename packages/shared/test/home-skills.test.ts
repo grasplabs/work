@@ -181,6 +181,7 @@ describe("a triage", () => {
           dismissLabel: null,
           consultSkills: [],
           expiresAt: null,
+          followUpOn: null,
           needsCalendar: false,
           needsBrain: false,
           declineSuitable: false,

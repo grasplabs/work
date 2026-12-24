@@ -186,7 +186,9 @@ describe("a mail's own words", () => {
   it.each([
     "Automatic reply",
     "Out of Office",
+    "Automatisch antwoord",
     "Afwezigheid",
+    "Automatische Antwort",
     "Abwesenheitsnotiz",
     "Réponse automatique",
     "Respuesta automática",
@@ -254,12 +256,25 @@ describe("a mail's own words", () => {
       "a wrapped opener",
     ],
     ["Op ma 14 dec 2026 om 09:00 schreef Sam <sam@acme.test>:\n> Hoi", "nl"],
+    [
+      "Op 14 dec. 2026 om 09:00 heeft Sam <sam@acme.test> het volgende\ngeschreven:",
+      "nl, Apple Mail",
+    ],
+    ["On Mon, 14 Dec 2026, Sam wrote:\r> Hi\r", "a lone return"],
     ["Am Mo., 14. Dez. 2026 um 09:00 schrieb Sam <sam@acme.test>:", "de"],
     ["El lun, 14 dic 2026 a las 9:00, Sam (<sam@acme.test>) escribió:", "es"],
     ["Le lun. 14 déc. 2026 à 09:00, Sam <sam@acme.test> a écrit :", "fr"],
     ["-----Original Message-----\nFrom: Sam", "a divider"],
     ["**From:** Sam\n**Sent:** Monday\n**To:** Lena\nEarlier", "Outlook"],
     ["Van: Sam\nVerzonden: maandag\nEerder", "Outlook in Dutch"],
+    [
+      "---------- Forwarded message ---------\nFrom: Sam\nDate: Monday",
+      "a mail passed on in Gmail",
+    ],
+    [
+      "Begin doorgestuurd bericht:\n\nVan: Sam\nOnderwerp: Huur",
+      "a mail passed on in Apple Mail",
+    ],
   ])("end where the quoted conversation begins: %s", (quoted) => {
     expect(ownWordsOf(`Can you sign?\n\n${quoted}\nolder words`)).toBe(
       "Can you sign?"
@@ -274,11 +289,16 @@ describe("a mail's own words", () => {
       forwarded: ownWordsOf(
         "From: Sam\nSent: Monday\nSubject: Lease\n\nPlease sign the lease."
       ),
+      forwardedInGmail: ownWordsOf(
+        "---------- Forwarded message ---------\nFrom: Sam\n\nPlease sign."
+      ),
       plain: ownWordsOf("On Monday we spoke.\nFrom: here on it is simple."),
     }).toStrictEqual({
       below: "Yes, at ten.",
       forwarded:
         "From: Sam\nSent: Monday\nSubject: Lease\n\nPlease sign the lease.",
+      forwardedInGmail:
+        "---------- Forwarded message ---------\nFrom: Sam\n\nPlease sign.",
       plain: "On Monday we spoke.\nFrom: here on it is simple.",
     });
   });

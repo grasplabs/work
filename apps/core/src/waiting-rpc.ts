@@ -8,7 +8,6 @@ import type {
   UnknownOutcome,
   UnknownOutcomeCursor,
 } from "@grasp-os/shared/connect";
-import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { noHomePreferences } from "@grasp-os/shared/home-preferences";
 import type { HomeBriefEntry } from "@grasp-os/shared/home-preferences";
@@ -72,6 +71,7 @@ import type { HeldStartsRpc } from "./held-starts-rpc.ts";
 import { expired } from "./home-brief.ts";
 import { suiteOf } from "./home-calls.ts";
 import { shownEntry, shownPrepared } from "./home-choices.ts";
+import { withDueFollowUps } from "./home-follow-ups.ts";
 import { withStandingDrafts } from "./home-knowledge.ts";
 import { withMeetingPrep } from "./home-meeting-prep.ts";
 import { clearReplyFiles } from "./home-send.ts";
@@ -861,14 +861,19 @@ const parts: Parts = {
     const entries = await withStandingDrafts(
       env,
       person.userId,
-      keptBrief.entries.filter(({ entry }) => {
-        const connectionId = entry.cites[0]?.connectionId;
-        return (
-          connectionId !== undefined &&
-          enabledSet.has(connectionId) &&
-          !expired(entry, now)
-        );
-      })
+      await withDueFollowUps(
+        env,
+        person.userId,
+        keptBrief.entries.filter(({ entry }) => {
+          const connectionId = entry.cites[0]?.connectionId;
+          return (
+            connectionId !== undefined &&
+            enabledSet.has(connectionId) &&
+            !expired(entry, now)
+          );
+        }),
+        new Date(now)
+      )
     );
     const items: BriefItem[] = entries.map(
       ({ id, entry, prepared, state }) => ({
@@ -1382,7 +1387,7 @@ const outlookMailIdsOf = async (
 };
 
 /** Extracts explicit thread, event, and message targets from held writes on brief connections. */
-const heldTargetsOf = async (
+const heldTargetsOf = (
   items: readonly WaitingItem[],
   briefConnections: ReadonlySet<string>
 ) => {
@@ -1413,8 +1418,7 @@ const heldTargetsOf = async (
     for (const field of ["threadId", "conversationId"]) {
       const value = input[field];
       if (typeof value === "string" && value.length > 0) {
-        // oxlint-disable-next-line no-await-in-loop -- few held writes per connection
-        heldBriefKeys.add(`mail:${connectionId}/${await sha256Hex(value)}`);
+        heldBriefKeys.add(`thread:${connectionId}/${value}`);
       }
     }
     for (const field of ["eventId", "event"]) {
@@ -1467,7 +1471,7 @@ const dedupBriefItems = async (
     )
   );
   const { heldBriefKeys, eventIdsByConn, messageIdsByConn, foldersByConn } =
-    await heldTargetsOf(items, briefConnections);
+    heldTargetsOf(items, briefConnections);
   const heldCiteKeys = new Set<string>();
   if (eventIdsByConn.size > 0 || messageIdsByConn.size > 0) {
     const db = drizzle(env.DB);
@@ -1494,7 +1498,13 @@ const dedupBriefItems = async (
     ) {
       return false;
     }
-    if (heldBriefKeys.has(item.entry.key)) {
+    if (
+      heldBriefKeys.has(item.entry.key) ||
+      (item.entry.kind === "reply" &&
+        heldBriefKeys.has(
+          `thread:${item.entry.cites[0]?.connectionId}/${item.entry.thread}`
+        ))
+    ) {
       return false;
     }
     return !item.entry.cites.some(({ key }) => heldCiteKeys.has(key));

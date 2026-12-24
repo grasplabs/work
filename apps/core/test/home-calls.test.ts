@@ -3,6 +3,7 @@ import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { workingDayAfter } from "../src/company-day.ts";
 import {
   latestOf,
   sendInThread,
@@ -91,6 +92,7 @@ describe("a reply with attachments", () => {
 
 const own = new Set(["sam@acme.test"]);
 const message = {
+  own: false,
   from: "bob@customer.test",
   replyTo: [],
   to: ["sam@acme.test", "ann@customer.test"],
@@ -113,6 +115,16 @@ describe("who a reply reaches", () => {
         introduced: true,
       }),
       nobody: recipientsOf({ ...message, from: null }, own, alone),
+      afterTheirOwn: recipientsOf(
+        { ...message, own: true, from: "sam@acme.test", replyTo: [] },
+        own,
+        { ...alone, all: true }
+      ),
+      toThemself: recipientsOf(
+        { ...message, own: true, from: "sam@acme.test", to: ["sam@acme.test"] },
+        own,
+        alone
+      ),
     }).toStrictEqual({
       sender: { to: ["bob@customer.test"], cc: [], bcc: [] },
       everyone: {
@@ -127,7 +139,23 @@ describe("who a reply reaches", () => {
         bcc: ["bob@customer.test"],
       },
       nobody: null,
+      afterTheirOwn: {
+        to: ["ann@customer.test"],
+        cc: ["cleo@customer.test", "bob@customer.test"],
+        bcc: [],
+      },
+      toThemself: null,
     });
+  });
+});
+
+describe("a working day after another", () => {
+  it("is in no weekend, across a month and a year", () => {
+    expect(
+      ["2027-03-08", "2027-03-11", "2027-03-13", "2027-12-30"].map((date) =>
+        workingDayAfter(date, 3)
+      )
+    ).toStrictEqual(["2027-03-11", "2027-03-16", "2027-03-17", "2028-01-04"]);
   });
 });
 

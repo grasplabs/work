@@ -12531,6 +12531,10 @@ msgstr "Grasp can search and read, never send, create, or edit anything, or spen
 msgid "Grasp can search and read, never send, create, or edit anything."
 msgstr "Grasp can search and read, never send, create, or edit anything."
 
+#: src/error-words.ts
+msgid "Grasp can’t add files here, as you wrote the last message yourself. Remove the files, or send it from your mailbox."
+msgstr "Grasp can’t add files here, as you wrote the last message yourself. Remove the files, or send it from your mailbox."
+
 #: src/chat/why-not-sent.ts
 msgid "Grasp can't be reached right now."
 msgstr "Grasp can't be reached right now."
@@ -29778,6 +29782,10 @@ msgstr "To {first}"
 #: src/chat/call-head.tsx
 msgid "To {first} +{others}"
 msgstr "To {first} +{others}"
+
+#: src/home/home-mail-words.ts
+msgid "To {name}"
+msgstr "To {name}"
 
 #: src/interview/closed.tsx
 msgid "To add something by voice, first agree to US processing."
