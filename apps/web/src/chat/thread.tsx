@@ -1377,6 +1377,7 @@ const NotSent = ({ why, busy, onRetry, onEdit }: Unsent) => (
  * answer; anything else as they wrote it. One asked after the step whose
  * change waits (`waits`) says it is answered once they decide. One sent
  * while Grasp worked that a stop withdrew before it was asked (`unanswered`) says it wasn't answered.
+ * One another chat of theirs asked (`fromChat`) says so over it.
  */
 const Question = ({
   chatId,
@@ -1391,6 +1392,7 @@ const Question = ({
     text: string;
     mentions?: readonly ShownMention[];
     files?: readonly CardFile[];
+    fromChat?: true;
     at: string;
   };
   asked: Answer["asked"];
@@ -1426,6 +1428,13 @@ const Question = ({
       <MessageContent>
         <QuestionFiles chatId={chatId} files={message.files} />
         {quote === undefined ? null : <QuotedOver quote={quote} />}
+        {message.fromChat === true ? (
+          <div {...stylex.props(styles.standing)}>
+            <Text color="muted" size="xs">
+              <Trans>Asked from another chat</Trans>
+            </Text>
+          </div>
+        ) : null}
         {visible === "" ? <SentAt at={message.at} /> : null}
         {visible !== "" && talks ? (
           <TalkBubble actions={{ copyText: visible }} own>

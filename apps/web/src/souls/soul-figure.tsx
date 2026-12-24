@@ -38,9 +38,10 @@ const styles = stylex.create({
     flexShrink: 0,
     userSelect: "none",
   },
+  // Out of the flow: a picture higher than it is wide, as one is that comes in
+  // on a phone, would make its square box as high, and stretch the Soul.
   canvas: {
-    position: "relative",
-    display: "block",
+    position: "absolute",
     width: "100%",
     height: "100%",
   },

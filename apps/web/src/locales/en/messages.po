@@ -5409,6 +5409,10 @@ msgstr "Asked for an app that isn't offered yet"
 msgid "asked for by the agent, in their chat"
 msgstr "asked for by the agent, in their chat"
 
+#: src/chat/thread.tsx
+msgid "Asked from another chat"
+msgstr "Asked from another chat"
+
 #: src/home/home-held-write-body.tsx
 msgid "Asked in a chat on {where} at {time}."
 msgstr "Asked in a chat on {where} at {time}."
@@ -9722,6 +9726,10 @@ msgctxt "a workflow step that acts in an app"
 msgid "Do"
 msgstr "Do"
 
+#: src/teammates/soul-page.tsx
+msgid "Do its job"
+msgstr "Do its job"
+
 #: src/chat/approvals.tsx
 msgid "Do something outside Grasp"
 msgstr "Do something outside Grasp"
@@ -12351,6 +12359,10 @@ msgstr "Give it a name of at most 80 characters."
 #: src/teammates/routines.tsx
 msgid "Give it a name, a task and a time."
 msgstr "Give it a name, a task and a time."
+
+#: src/teammates/soul-page.tsx
+msgid "Give it a task. It does the work and leaves the result for you to check."
+msgstr "Give it a task. It does the work and leaves the result for you to check."
 
 #: src/connections/connector-prompts.ts
 msgid "Give me three different takes on our product's one-line pitch"
@@ -33874,7 +33886,6 @@ msgstr "Yesterday {time}"
 #: src/connections/app-page.tsx
 #: src/drafts/draft-history.tsx
 #: src/teammates/creator.tsx
-#: src/teammates/soul-page.tsx
 #: src/workflows/runs.tsx
 msgid "You"
 msgstr "You"
@@ -33897,6 +33908,11 @@ msgstr "You"
 
 #: src/frame/ui-words.tsx
 msgctxt "who wrote a message"
+msgid "You"
+msgstr "You"
+
+#: src/teammates/soul-page.tsx
+msgctxt "whom a Soul works for"
 msgid "You"
 msgstr "You"
 
@@ -34445,7 +34461,11 @@ msgid "your company"
 msgstr "your company"
 
 #: src/routes/setup.tsx
+msgid "Your company"
+msgstr "Your company"
+
 #: src/teammates/soul-page.tsx
+msgctxt "on a Soul's page"
 msgid "Your company"
 msgstr "Your company"
 
