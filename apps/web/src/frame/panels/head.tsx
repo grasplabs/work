@@ -47,7 +47,7 @@ const BESIDE_ROWS = `calc(${panelFoot.room} - ${space["4"]})`;
 
 const styles = stylex.create({
   // One bar's height (shellBar), the name where the panel's words begin and the last button's glyph
-  // the page's room from the card's end (FRESH.md F63), as the page's bar. Its buttons are the
+  // the page's room from the card's end, as the page's bar. Its buttons are the
   // sidebar's fold's size (`icon-xs`), so the close's glyph ends where the chat button's does.
   head: {
     position: "relative",
@@ -147,7 +147,7 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["2"],
   },
-  // Floating, the window is a layer over the page: its scroll keeps the wheel (PRODUCT-RULES 5).
+  // Floating, the window is a layer over the page: its scroll keeps the wheel.
   contained: { overscrollBehavior: "contain" },
   // No room of its own: the host lays its own column out round it (a chat full screen).
   bare: { paddingInline: 0, paddingBlockStart: 0 },
