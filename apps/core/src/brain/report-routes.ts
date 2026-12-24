@@ -200,17 +200,17 @@ export const brainActionResponse = async (
 
 /**
  * Where the erasure of `userId` from the Brain stands, as core records it,
- * across its Brain areas: `brain` (what core holds of them for the
- * Brain: skill shares, gap answers), `brain_sources` (the new
- * Brain: pending until its call returned, which is only once their own
- * store was erased whole, files included) and `brain_shared` (what the new
- * Brain derived about them where others may read it). In the areas' own
- * states: `pending` while any is, else `complete` (none of the three is
- * ever recorded `skipped`, person-erasure.ts); null when no erasure of
- * them was asked for. With it, when any area last changed: once `complete`, when the last of them
- * completed. The areas alone, for Grasp's staff asking whether a person
- * was erased: one statement, whoever is named, so a
- * person never erased reads as one who never existed.
+ * across its Brain areas: `brain` (what core holds of them for the Brain:
+ * skill shares, gap answers), `brain_sources` (the new Brain: pending until
+ * its call returned, which is only once their own store was erased whole,
+ * files included) and `brain_shared` (what the new Brain derived about them
+ * where others may read it). In the areas' own states: `pending` while any
+ * is, else `complete` (none of the three is ever recorded `skipped`,
+ * person-erasure.ts); null when no erasure of them was asked for. With it,
+ * when any area last changed: once `complete`, when the last of them
+ * completed. The areas alone, for Grasp's staff asking whether a person was
+ * erased: one statement, whoever is named, so a person never erased reads
+ * as one who never existed.
  */
 const brainErasureStateOf = async (
   env: Env,
