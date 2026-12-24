@@ -291,6 +291,7 @@ export const postOffers = async (
       // Each value as the start will take it, what the model wrote inert
       // (`inertOn`).
       startOfferCard({
+        platform,
         locale,
         offerId: offer.id,
         workflow: inert(offer.workflowName),
