@@ -339,10 +339,10 @@ describe("an App's archive", () => {
     await runMinuteTasks({}, new Date());
     const racedStatus = await reached(holding, raced, "cancelled");
     const logged = await allEvents();
-    const cancelled = logged
+    const asked = logged
       .filter(
         ({ action, target }) =>
-          action === "workflow.run.terminated" &&
+          action === "workflow.run.stop_requested" &&
           (target?.id === found || target?.id === raced)
       )
       .map(({ target, actor }) => ({ run: target?.id, actor }));
@@ -350,11 +350,11 @@ describe("an App's archive", () => {
     expect({
       late,
       statuses: [foundStatus, racedStatus],
-      cancelled,
+      asked,
     }).toStrictEqual({
       late: 0,
       statuses: ["cancelled", "cancelled"],
-      cancelled: [
+      asked: [
         { run: found, actor: { type: "person", userId: builder.userId } },
         { run: raced, actor: { type: "person", userId: builder.userId } },
       ],
