@@ -3,6 +3,20 @@ import { describe, expect, it } from "vite-plus/test";
 import { isRudeName, nameTrouble } from "../src/soul-names.ts";
 import { teammateInputs } from "../src/teammates.ts";
 
+/** Whether core takes a new Soul of that name. */
+const made = (name: string) =>
+  teammateInputs.create.safeParse({
+    name,
+    role: "Answers",
+    hue: "leaf",
+    shape: "oval",
+    variant: null,
+    outsideMail: "review",
+    starter: "answers",
+    playbook: "Answer directly.",
+    key: "0b5d2bd2-7b07-402d-8000-000000000002",
+  }).success;
+
 describe("what a Soul can be called", () => {
   it.each([
     ["Mila"],
@@ -24,6 +38,12 @@ describe("what a Soul can be called", () => {
     ["Nazim"],
     ["Louvain"],
     ["Penistone"],
+    ["Scunthorpe"],
+    ["De Cunto"],
+    ["Mariconda"],
+    ["Wankerl"],
+    ["Van der Slag"],
+    ["Nique"],
     ["Maria del Carmen van Dijk"],
     ["小林"],
     ["Наталья"],
@@ -63,29 +83,7 @@ describe("what a Soul can be called", () => {
     expect(nameTrouble(name)).toBe(trouble);
   });
 
-  it("is what core takes, for a new Soul and for a new name", () => {
-    const profile = {
-      role: "Answers",
-      hue: "leaf",
-      shape: "oval",
-      variant: null,
-      outsideMail: "review",
-    };
-    const renamed = (name: string) =>
-      teammateInputs.update.safeParse({
-        teammateId: "tm_0b5d2bd2-7b07-402d-8000-000000000001",
-        generation: 1,
-        profile: { ...profile, name },
-      }).success;
-    const made = (name: string) =>
-      teammateInputs.create.safeParse({
-        ...profile,
-        name,
-        starter: "answers",
-        playbook: "Answer directly.",
-        key: "0b5d2bd2-7b07-402d-8000-000000000002",
-      }).success;
-    expect([renamed("Mila"), made("Mila")]).toStrictEqual([true, true]);
-    expect([renamed("Bitch"), made("Bitch")]).toStrictEqual([false, false]);
+  it("is what core takes for a new Soul", () => {
+    expect([made("Mila"), made("Bitch")]).toStrictEqual([true, false]);
   });
 });

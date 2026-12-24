@@ -5,16 +5,16 @@
 
 /** Refused wherever they stand in a word: no name has them in it. */
 const anywhere =
-  /fuck|bitch|cunt|nigger|nigga|asshole|arsehole|dickhead|wanker|bullshit|kanker|klootzak|godver|arschloch|wichser|scheiss|schlampe|connard|connasse|encule|gilipollas|pendejo|maricon/u;
+  /fuck|bitch|nigger|nigga|asshole|arsehole|dickhead|bullshit|kanker|klootzak|godver|arschloch|wichser|scheiss|schlampe|encule|gilipollas|pendejo/u;
 
-/** Refused as a word of their own: some names begin with them, or end. */
+/** Refused as a word of their own: some names have them in it, such as Scunthorpe, De Cunto and Mariconda. */
 const words = new Set(
   [
-    "shit shitty crap bastard whore slut slag twat faggot fag retard pussy penis vagina dildo porn porno hitler nazi",
+    "shit shitty crap bastard whore slut cunt cunts wanker twat faggot fag retard pussy penis vagina dildo porn porno hitler nazi",
     "kut hoer slet trut teef tyfus tering mongool flikker neuk neuken lullo stront",
     "fotze hure hurensohn ficken scheise nutte missgeburt",
-    "merde putain pute salope salaud batard nique bordel",
-    "puta puto mierda cabron joder",
+    "merde putain pute salope salaud batard connard connasse bordel",
+    "puta puto mierda cabron maricon joder",
   ].flatMap((line) => line.split(" "))
 );
 
