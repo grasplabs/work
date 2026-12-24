@@ -137,9 +137,13 @@ describe("a chat with a Soul its person left", slow, () => {
     const working = await homeOf(ann);
     paused.release();
     const done = await told(ann);
+    // A read of its question alone, sent before the answer came.
+    await ann.api.chats.markRead(chatId, 1);
+    const unseen = await homeOf(ann);
     await looksAt(ann, chatId);
 
     expect(working).toStrictEqual([]);
+    expect(unseen).toStrictEqual(done);
     expect(done).toStrictEqual([
       {
         kind: "teammateChat",

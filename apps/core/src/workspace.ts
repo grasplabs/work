@@ -1647,7 +1647,11 @@ export class Workspace extends CoreObject {
         told !== undefined &&
         this.#keepTurnTold(chat.id, {
           ...told,
-          asks: told.asks === true || now?.asks === true,
+          // Told with its turn, or not at all, as when only a title is new.
+          asks:
+            told.asks === undefined
+              ? undefined
+              : told.asks || now?.asks === true,
         });
       return { moved, turned };
     });
@@ -1965,10 +1969,10 @@ export class Workspace extends CoreObject {
    * (`ChatsApi.markRead`), never back: a page that shows less, on another
    * device, leaves it where a newer one put it. The last message they had
    * seen before: 0 for none, null for a chat made before chats kept it,
-   * which counts as read. They looked, so their Home has no more to tell
-   * of it (`awaitedKeyPrefix`), unless its turn has yet to end. Only their
-   * own chat in Grasp (`#graspChat`): anyone else's is refused as if there
-   * were none.
+   * which counts as read. Once they have seen how it ended, their Home has
+   * no more to tell of it (`awaitedKeyPrefix`): not while its turn runs or
+   * waits, nor by a read of less than its answer. Only their own chat in
+   * Grasp (`#graspChat`): anyone else's is refused as if there were none.
    */
   markChatRead(
     chatId: unknown,
@@ -1990,8 +1994,8 @@ export class Workspace extends CoreObject {
         .run();
       this.#listChanged(chat.id);
     }
-    const { running, waiting } = this.#summaryOf(chat);
-    if (!running && !waiting) {
+    const { running, waiting, unread } = this.#summaryOf(this.#chat(chat.id));
+    if (!running && !waiting && !unread) {
       this.ctx.storage.kv.delete(`${awaitedKeyPrefix}${chat.id}`);
     }
     return chat.readUpTo;
