@@ -106,7 +106,8 @@ import { jsonOf } from "./request-body.ts";
 // Left out on purpose, as Claude Code and Codex do: no limit on the
 // requests a turn makes, the code it runs, the dedicated tools it calls or
 // the thinking it shows. A person stops a turn by cancelling it, and spend
-// is recorded per request by the model gateway, not capped. Nor a request
+// is recorded per request by the model gateway, capped only where nobody
+// is there to stop it (chat-harness.ts `unattendedMostUsd`). Nor a request
 // for an answer in words after a turn that only showed its thinking: a run
 // on pi-durable never ends on such a call, as only a round whose every call
 // asks to (`askQuestions`) ends a run without another request. Whether

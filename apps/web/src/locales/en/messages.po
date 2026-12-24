@@ -29289,6 +29289,10 @@ msgstr "This question is already closed."
 msgid "This question is no longer open. Reload the page."
 msgstr "This question is no longer open. Reload the page."
 
+#: src/error-words.ts
+msgid "This ran by itself and cost $5 so far, so it was stopped."
+msgstr "This ran by itself and cost $5 so far, so it was stopped."
+
 #: src/chat/draft-people.tsx
 msgid "This recipient is already on the list."
 msgstr "This recipient is already on the list."
