@@ -2947,6 +2947,10 @@ msgctxt "a workflow step"
 msgid "A Soul"
 msgstr "A Soul"
 
+#: src/teammates/overview.tsx
+msgid "A Soul is a teammate with one job, such as answering customers’ questions. It writes the replies, and nothing goes out before you have checked it."
+msgstr "A Soul is a teammate with one job, such as answering customers’ questions. It writes the replies, and nothing goes out before you have checked it."
+
 #: ../research/client/interview.tsx
 msgid "A spoken interview about your work"
 msgstr "A spoken interview about your work"
@@ -12328,10 +12332,6 @@ msgstr "Give {name} a customer’s question. It looks up the answer and writes t
 msgid "Give {name} a request for a demo. It finds free times and writes the reply."
 msgstr "Give {name} a request for a demo. It finds free times and writes the reply."
 
-#: src/teammates/soul-page.tsx
-msgid "Give {name} one"
-msgstr "Give {name} one"
-
 #: src/teammates/details.tsx
 msgid "Give {name} to {whom}?"
 msgstr "Give {name} to {whom}?"
@@ -12341,6 +12341,7 @@ msgid "Give {name} what a customer wants. It works out the quote from your price
 msgstr "Give {name} what a customer wants. It works out the quote from your prices."
 
 #: src/teammates/composer.tsx
+#: src/teammates/soul-page.tsx
 msgid "Give {name} work"
 msgstr "Give {name} work"
 
