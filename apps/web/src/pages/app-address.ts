@@ -1,3 +1,4 @@
+import { appIdSchema } from "@grasp-os/shared/ids";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 
 // Where in an App its frame is, carried in the page's own address: the
@@ -67,6 +68,24 @@ export const appHref = (address: AppAddress, href: string): string => {
 /** Whether the page's `pathname` is one of the App's own routes. */
 export const isAppPath = (address: AppAddress, pathname: string): boolean =>
   pathname === address.root || isSubPath(address, pathname);
+
+/**
+ * The full page of the App whose page in the shell `href` is, at the same
+ * route of it; undefined for any other page. For a guest, who opens Apps
+ * outside the shell alone (routes/guest.tsx) and is given the same links.
+ */
+export const fullPageOf = (href: string): string | undefined => {
+  const app = appIdSchema.safeParse(href.split(/[/?#]/u)[2]).data;
+  if (app === undefined) {
+    return undefined;
+  }
+  const root = `/apps/${app}`;
+  const shell = { root, sub: `${root}/pages` };
+  const full = `${root}/full`;
+  return isAppPath(shell, href.slice(0, pathEnd(href)))
+    ? pageHref({ root: full, sub: full }, appHref(shell, href))
+    : undefined;
+};
 
 /**
  * Where in the App the page's address is now (`at`), and how the frame's

@@ -109,8 +109,9 @@ export const GuestCodeSignIn = ({
       otp: code.replaceAll(/\s/gu, ""),
     });
     if (refusal === null) {
-      // Loaded again, signed in, at the App whose link they opened; any
-      // page that isn't a guest's sends them to what is shared with them.
+      // Loaded again, signed in, at the page they came for, which sends
+      // them to the App whose link it is, else to what is shared with them
+      // (routes/_shell.tsx).
       // Also after they went Back meanwhile: signed in, the ways in are no
       // longer theirs.
       window.location.assign(returnTo);

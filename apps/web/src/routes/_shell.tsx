@@ -9,6 +9,7 @@ import { AppFrame } from "../frame/app-frame.tsx";
 import { frameReadsIn } from "../frame/frame-entered.ts";
 import { readUnlessFresh } from "../frame/frame-read.ts";
 import { heldWhileOnboarding, onboardingIsBehind } from "../landing.ts";
+import { fullPageOf } from "../pages/app-address.ts";
 import { returnPathFrom, signInErrorSearch } from "../sign-in-errors.ts";
 
 // The signed-in product: the app's sidebar beside the page, each page
@@ -81,10 +82,14 @@ export const Route = createFileRoute("/_shell")({
         },
       });
     }
-    // A guest reaches the Apps shared with them alone (routes/guest.tsx).
+    // A guest reaches the Apps shared with them alone (routes/guest.tsx):
+    // a link to one opens it full page, and any other page their list.
     if (identity.guest === true) {
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
-      throw redirect({ to: "/guest", replace: true });
+      throw redirect({
+        href: fullPageOf(location.href) ?? "/guest",
+        replace: true,
+      });
     }
     // Before any of the shell's links: whether they read ahead.
     readAhead?.(identity);
