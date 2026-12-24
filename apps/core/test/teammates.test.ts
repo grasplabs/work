@@ -672,7 +672,7 @@ describe("Teammates", () => {
       "connect.not_offered",
       "teammate.changed",
       "teammate.unavailable",
-      "teammate.unavailable",
+      "teammate.forbidden",
       "ok",
     ]);
     await api.confirmCopy({
