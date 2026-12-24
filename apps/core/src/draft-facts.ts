@@ -176,7 +176,7 @@ const patterns: [RegExp, Read][] = [
   [/(?<![\d.-])0\d(?:[.-]\d{2}){4}(?![.-]?\d)/gu, dialled],
   // A day and a year, as a date with its month in words has them too.
   [
-    /(?<!\d)(?:(?<year>\d{4})[-/.]\d{1,2}[-/.](?<day>\d{1,2})|(?<first>\d{1,2})[-/.]\d{1,2}[-/.](?<last>\d{4}|\d{2}))(?!\d)/gu,
+    /(?<!\d)(?:(?<year>\d{4})[-/.]\d{1,2}[-/.](?<day>\d{1,2})|(?<first>\d{1,2})(?<mark>[-/.])\d{1,2}\k<mark>(?<last>\d{4}|\d{2}))(?!\d)/gu,
     (_, { year, day, first, last = "" }) => [
       { kind: "other", key: numberKey(day ?? first ?? "") },
       { kind: "other", key: year ?? (last.length === 4 ? last : `20${last}`) },
@@ -421,7 +421,13 @@ export const unfoundedIn = (
     shares: valuesOf(["percent"], known),
     counts: [
       ...new Set([
-        ...valuesOf(["other"], [...facts, ...mail.flatMap(factsOf)]),
+        ...valuesOf(
+          ["other"],
+          // An hour counts nothing.
+          [...facts, ...mail.flatMap(factsOf)].filter(
+            ({ asTime }) => asTime === undefined
+          )
+        ),
         ...[draft, ...mail].flatMap(writtenIn),
       ]),
     ].filter((count) => Number.isInteger(count) && count > 1 && count <= 100),

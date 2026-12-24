@@ -379,6 +379,21 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ]);
   });
 
+  it("reads hours written with dots as hours: no date, and nothing to multiply a price by", () => {
+    const shop: Given = {
+      ours: ["Mug: €12.50. Open 9.00-16.30, on Friday until 16.00."],
+      mail: [],
+      outside: [],
+    };
+    expect(unfoundedIn("We're open until 4:30 pm.", shop)).toStrictEqual([]);
+    expect(
+      unfoundedIn(
+        "A mug is €12.50. On Friday we close at 16.00. That comes to €200.",
+        shop
+      )
+    ).toStrictEqual([{ why: "nowhere", shown: "€200" }]);
+  });
+
   it("reads a text made to be slow as fast as any other", () => {
     // A pattern that goes back over what it read takes longer than a test may.
     const hostile = [
