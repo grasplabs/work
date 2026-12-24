@@ -211,6 +211,7 @@ export const RunBody = ({
   const {
     run,
     decision,
+    waits,
     trace,
     stepsFailure,
     failure,
@@ -238,15 +239,14 @@ export const RunBody = ({
           decision={decision}
           key={decision.id}
           level={level}
-          onAnswered={() => {
-            followed.onAnswered();
-            onAnswered();
-          }}
+          onAnswered={onAnswered}
           // Its workflow is named over it already.
           showSource={false}
         />
       ) : null}
-      {going && decision === null ? <RunGoing run={run} /> : null}
+      {going && decision !== undefined && !waits ? (
+        <RunGoing run={run} />
+      ) : null}
       <RunFiles level={level} run={run} workflow={workflow} />
       {builder ? (
         <RunSection

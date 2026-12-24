@@ -27,7 +27,9 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { CoreConnection } from "../core-connection.ts";
+import { CoreTimeoutError } from "../core.ts";
 import { coreStandIn } from "../test-core.ts";
+import { untilShown } from "../test-dom.ts";
 import { RunPage } from "./run-page.tsx";
 
 // A run's page follows its run while it goes on: it reads the run again
@@ -74,6 +76,27 @@ const asks = (run: string, description: string): DecisionView => ({
   expiresAt: "2026-11-20T09:00:00.000Z",
   revision: "revision-asked",
 });
+
+/** Decision `id` once Max approved it. */
+const answeredAs = (id: string): DecisionView => ({
+  ...asks("run-1", id),
+  id,
+  status: "approved",
+  decided: {
+    by: { userId: "max", name: "Max" },
+    at: "2026-11-01T09:00:00.000Z",
+  },
+});
+
+/** A file the run finished, and whether listing its files fails. */
+const file = {
+  id: "file-1",
+  name: "Report.pdf",
+  type: "application/pdf",
+  size: 2048,
+  finishedAt: "2026-10-31T09:00:30.000Z",
+};
+let failingFiles = false;
 
 /** What core says of the run now, and of its read numbered `call` if given. */
 let now: WorkflowResourceRun = running;
@@ -219,9 +242,17 @@ const session = {
       tell.resolve(onTold);
       return await Promise.resolve(hold);
     },
-    runFiles: async () => await Promise.resolve(null),
+    runFiles: async () => {
+      if (failingFiles) {
+        throw new CoreTimeoutError(0);
+      }
+      return await Promise.resolve([file]);
+    },
   },
-  decisions: { waiting: async () => await Promise.resolve(waiting) },
+  decisions: {
+    waiting: async () => await Promise.resolve(waiting),
+    get: async (id: string) => await Promise.resolve(answeredAs(id)),
+  },
 };
 
 /** Core as the page has it: a fake that never drops, unless a test says. */
@@ -356,6 +387,7 @@ const waits = () => ({
     (heading) => heading.textContent
   ),
   answerable: buttonNamed("Approve") !== undefined,
+  approved: pageText().includes("Approved by Max"),
   elsewhere: pageText().includes("It waits for someone or something"),
 });
 
@@ -384,6 +416,7 @@ describe("a run's page, following its run", () => {
     readers.clear();
     failingReads = 0;
     waiting = [];
+    failingFiles = false;
     stepsRefusal = undefined;
     failingSteps = 0;
     breakSocket = undefined;
@@ -413,7 +446,7 @@ describe("a run's page, following its run", () => {
     });
   });
 
-  it("shows each answer the run comes to wait for while it is open, and what it waits for once that is no one's", async () => {
+  it("shows each answer the run comes to wait for while it is open, and once answered how it ended and what it waits for next", async () => {
     const paused: WorkflowResourceRun = { ...running, status: "paused" };
     await opened(running);
     const before = waits();
@@ -427,10 +460,55 @@ describe("a run's page, following its run", () => {
     await changed(paused);
 
     expect({ before, first, second, after: waits() }).toStrictEqual({
-      before: { asks: [], answerable: false, elsewhere: false },
-      first: { asks: ["Pay Globex?"], answerable: true, elsewhere: false },
-      second: { asks: ["Tell the team?"], answerable: true, elsewhere: false },
-      after: { asks: [], answerable: false, elsewhere: true },
+      before: {
+        asks: [],
+        answerable: false,
+        approved: false,
+        elsewhere: false,
+      },
+      first: {
+        asks: ["Pay Globex?"],
+        answerable: true,
+        approved: false,
+        elsewhere: false,
+      },
+      second: {
+        asks: ["Tell the team?"],
+        answerable: true,
+        approved: false,
+        elsewhere: false,
+      },
+      after: {
+        asks: ["decision-Tell the team?"],
+        answerable: false,
+        approved: true,
+        elsewhere: true,
+      },
+    });
+  });
+
+  it("says the files it wrote can't be read, and lists them as the person tries again", async () => {
+    failingFiles = true;
+    await opened(running);
+    const failed = {
+      listed: pageText().includes("Report.pdf"),
+      tryAgains: tryAgains(),
+    };
+    failingFiles = false;
+    act(() => {
+      buttonNamed("Try again")?.click();
+    });
+    await untilShown("a[download]");
+
+    expect({
+      failed,
+      tried: {
+        listed: pageText().includes("Report.pdf"),
+        tryAgains: tryAgains(),
+      },
+    }).toStrictEqual({
+      failed: { listed: false, tryAgains: 1 },
+      tried: { listed: true, tryAgains: 0 },
     });
   });
 

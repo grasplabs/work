@@ -19,6 +19,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { isTransient } from "../core.ts";
+import type { Session } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
 import { codeText, failureText } from "../error-words.ts";
 import { useFocusLanding } from "../focus-landing.ts";
@@ -416,34 +417,31 @@ interface ShownSteps {
   passing?: boolean;
 }
 
-/** The answer a run waits for, as its page shows it. */
-interface AskedDecision {
-  decision: DecisionView;
-  /** Whether the reader answered it here. */
-  answered: boolean;
-}
-
 /**
- * What a run asks now that a read found it waiting for `waiting`, where
- * `last` was shown: an answer given here stays on its card, saying how it
- * ended, until the run asks something else.
+ * `shown`, a decision its run no longer waits for, as core has it now: how
+ * it ended, for its card to say; none once the reader may no longer see it.
  */
-const askedNow = (
-  last: AskedDecision | null | undefined,
-  waiting: DecisionView | undefined
-): AskedDecision | null => {
-  if (
-    last?.answered === true &&
-    (waiting === undefined || waiting.id === last.decision.id)
-  ) {
-    return last;
+const endedDecision = async (
+  session: Session,
+  shown: DecisionView | null
+): Promise<DecisionView | null> => {
+  if (shown?.status !== "open") {
+    return shown;
   }
-  return waiting === undefined ? null : { decision: waiting, answered: false };
+  try {
+    return await session.decisions.get(shown.id);
+  } catch (error) {
+    if (isTransient(error)) {
+      throw error;
+    }
+    return null;
+  }
 };
 
 /**
  * Run `opened`, read again each time it changed until it ended, with the
- * answer it waits for, where the reader may give it; and the stop. For its
+ * answer it waits for, where the reader may give it, which stays, saying
+ * how it ended, until the run asks for another; and the stop. For its
  * workflow's builders (`builder`), who alone may stop it or see its steps,
  * what it did step by step (`trace`) is read with it and after
  * each read of the run, as a read of its own, one at a time: a steps read
@@ -459,8 +457,8 @@ export const useFollowedRun = (
 ) => {
   const core = useCore();
   const [run, setRun] = useState(opened);
-  // Not known until the run's first read; null where it asks nothing.
-  const [asked, setAsked] = useState<AskedDecision | null>();
+  // Not known until the run's first read; null where it asked nothing.
+  const [decision, setDecision] = useState<DecisionView | null>();
   const [failure, setFailure] = useState<string>();
   const [shownSteps, setShownSteps] = useState<ShownSteps>({});
   const retry = useRef<() => void>(() => {
@@ -526,23 +524,28 @@ export const useFollowedRun = (
   useEffect(() => {
     const watch: RunWatch = async (session, onTold) =>
       await session.workflowResources.watchRun(workflow, opened.id, onTold);
+    let shown: DecisionView | null = null;
     const following = followRunReads(
       core,
       () => new Map([[opened.id, watch]]),
       async (session) => {
         const read = await session.workflowResources.run(workflow, opened.id);
-        const waiting = ended(read)
-          ? []
-          : await session.decisions.waiting(workflow);
+        if (ended(read)) {
+          return { run: read, decision: null };
+        }
+        const waiting = await session.decisions.waiting(workflow);
         return {
           run: read,
-          decision: waiting.find((decision) => decision.run === read.id),
+          decision:
+            waiting.find((each) => each.run === read.id) ??
+            (await endedDecision(session, shown)),
         };
       },
       (read) => ended(read.run),
       (read) => {
         setRun(read.run);
-        setAsked((last) => askedNow(last, read.decision));
+        shown = read.decision;
+        setDecision(read.decision);
         setFailure(undefined);
         // Read after the run, its steps are as far as it got.
         readSteps.current();
@@ -568,14 +571,10 @@ export const useFollowedRun = (
 
   return {
     run,
-    /** The answer it waits for; null for none, undefined until that is read. */
-    decision: asked === null ? null : asked?.decision,
-    /** Whether that answer is still to be given. */
-    waits: !ended(run) && asked?.answered === false,
-    /** The reader gave it. */
-    onAnswered: () => {
-      setAsked((last) => last && { ...last, answered: true });
-    },
+    /** The answer it waits for, or waited for last; null for none, undefined until that is read. */
+    decision,
+    /** Whether it waits for that answer. */
+    waits: !ended(run) && decision?.status === "open",
     trace: shownSteps.trace,
     stepsFailure: shownSteps.failure,
     failure,
