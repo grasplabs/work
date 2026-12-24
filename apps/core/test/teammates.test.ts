@@ -2417,7 +2417,7 @@ describe("Desk review", () => {
     });
   });
 
-  it("keeps neither reply once its evidence is erased while the model is asked once more", async () => {
+  it("keeps neither reply once its evidence is erased while the model is asked once more, and writes it again without", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
     const { teammateId, generation } = await api.create({
@@ -2434,6 +2434,9 @@ describe("Desk review", () => {
     const provider = await answeringProvider(async (sent) => {
       if (sent.length === 1) {
         return answerFor("By sledge, for €80.", "en", { cited: [1] });
+      }
+      if (sent.length > 2) {
+        return answerFor("I’ll find out.");
       }
       await eraseSource(env, { source, readers, reason: "deleted" });
       return { status: 400, errorType: "invalid_request_error" };
@@ -2452,11 +2455,18 @@ describe("Desk review", () => {
     });
 
     expect({
-      asked: provider.requests.length,
+      told: provider.requests.map((request) =>
+        JSON.stringify(request.body).includes("by sledge")
+      ),
       body,
       notes,
       failure,
-    }).toStrictEqual({ asked: 2, body: null, notes: [], failure: "writing" });
+    }).toStrictEqual({
+      told: [true, true, false],
+      body: "I’ll find out.",
+      notes: [],
+      failure: null,
+    });
   });
 
   it("reads the files of a first draft's evidence once, however often it is checked after", async () => {
