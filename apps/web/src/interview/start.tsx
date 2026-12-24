@@ -278,7 +278,6 @@ const Answers = ({
   );
 };
 
-/** The start: one decision, centred. */
 /**
  * The very first screen: the language they want to talk in, on the setup's
  * own language cards (onboarding/language-cards.tsx). A press chooses it and goes on to the

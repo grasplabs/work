@@ -190,12 +190,6 @@ const readDirectoryRoster = async (
 };
 
 /**
- * Starts connecting the directory of `suite`, the company's own or, named
- * by its `domain`, another of its accounts: the browser goes to its
- * sign-in and comes back here. Why it could not start, if it couldn't:
- * a domain no account answers for, or a failure of the moment.
- */
-/**
  * Where this tab keeps which suite's directory sign-in it went away to:
  * one that comes back refused names that suite, and Try again starts that
  * one, not the company's first (a Google sign-in from a Microsoft company
@@ -234,6 +228,12 @@ const forgetTried = (): void => {
   }
 };
 
+/**
+ * Starts connecting the directory of `suite`, the company's own or, as
+ * `way` says, another of its accounts: the browser goes to its
+ * sign-in and comes back here. False when it could not start: a domain no
+ * account answers for, or a failure of the moment.
+ */
 const startDirectory = async (
   core: ReturnType<typeof useCore>,
   suite: DirectorySuite,
