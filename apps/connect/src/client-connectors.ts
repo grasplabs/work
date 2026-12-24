@@ -603,8 +603,8 @@ export const proposeConnectorVersion = async (
   // Asked of a proposal alone, not of a version as it is read: one approved
   // before this was refused keeps running, its `mail` only narrowing it: an
   // agent's call reaches only the connection's own mailbox or a pointed one
-  // (mailboxes.ts), and no class is lowered for it (tool-choices.ts
-  // `readsOfClasses`).
+  // (mailboxes.ts), and the class switches hold only a suite's tools
+  // (tool-choices.ts `readsOfClasses`).
   if (
     Object.values(read.manifest.actions).some(({ mail }) => mail !== undefined)
   ) {

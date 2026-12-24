@@ -61,16 +61,30 @@ export const platformElevenLabsKey = "test-platform-elevenlabs-key-0001";
 /**
  * The vendors that answer from their connectors' recorded answers
  * (fixtures.json beside each connector, @grasp-os/runtime/connector's
- * `fixtureVendor`): connect's Pipedrive fixture and its sample API-key app.
+ * `fixtureVendor`): connect's Pipedrive fixture, its sample API-key app,
+ * and one customer's projects at Bouwmakers.
  */
-const recordedExchanges: Exchange[] = [pipedriveFixtures, sampleKeyFixtures]
-  .map((each) => fixturesSchema.parse(each))
-  .flatMap(({ account, cases }) => [
-    ...(account === undefined ? [] : [account]),
-    ...cases.flatMap(({ calls }) =>
-      calls.flatMap(({ exchanges }) => exchanges)
-    ),
-  ]);
+const recordedExchanges: Exchange[] = [
+  ...[pipedriveFixtures, sampleKeyFixtures]
+    .map((each) => fixturesSchema.parse(each))
+    .flatMap(({ account, cases }) => [
+      ...(account === undefined ? [] : [account]),
+      ...cases.flatMap(({ calls }) =>
+        calls.flatMap(({ exchanges }) => exchanges)
+      ),
+    ]),
+  ...["companies", "projects"].map((path) => ({
+    request: {
+      method: "GET",
+      url: `https://acme.bouwmakers.nl/api/v1/${path}`,
+    },
+    answer: {
+      status: 200,
+      headers: { "content-type": "application/json" },
+      body: { result: [{ id: 3 }] },
+    },
+  })),
+];
 
 /**
  * Where tests read every request those vendors were sent, with its

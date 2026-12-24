@@ -35,6 +35,7 @@ import {
   requireToolClassOn,
   toolKey,
   toolsClassedOn,
+  toSuite,
 } from "./tool-classes.ts";
 import { ownedBy } from "./ungranted-reads.ts";
 
@@ -225,12 +226,12 @@ export const homeReachOf = async (
     toolsClassedOn(
       env,
       new Map(owners.map((owner) => [owner.id, owner])),
-      owners.filter(({ source }) => source !== "native").flatMap(toolsOf)
+      owners.filter((owner) => !toSuite(owner)).flatMap(toolsOf)
     ),
     classesOn(env),
   ]);
   const onHome = (owner: ConnectionOwner, action: string): boolean => {
-    if (owner.source !== "native") {
+    if (!toSuite(owner)) {
       return others.has(toolKey({ connectionId: owner.id, action }));
     }
     const toolClass = checkedClassOf(owner.provider, action);

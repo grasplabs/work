@@ -301,6 +301,8 @@ For an offset, `next` is the offset after the page: the offset asked for plus th
 | `true` or `false` | `others` | `reach-others` | Off until enabled |
 | Refused by rules | Any | `never` | Cannot be enabled |
 
+These switches hold for Microsoft 365 and Google Workspace alone: a connection to any other connector that declares its tools starts with every read allowed but the paid ones, one to a vendor's own MCP server starts with none, and a tool nobody allowed never runs in a chat.
+
 At build time, Grasp inspects each tool's name, arguments and route paths (both as written and lowercased, so `notes.sEnd` matches `send`) and refuses any connector that under-declares risk.
 
 - **Read-only checks.** A `readOnly: true` tool may declare only `GET` and `HEAD` routes and must not use mutating or delivering verbs in its name or route path (`send_message` or `GET /api/chat.postMessage` is refused). `leave` is such a verb, except in a declared read of employees' leave, held to the same kind of rule as payment records below: its name and `GET` routes hold only `leave`, `leave-requests`, `leave-balances`, `leave-entitlements` or `leave-types`, and `employees` (`leave.list` on `GET /v1/employees/{id}/leave`).

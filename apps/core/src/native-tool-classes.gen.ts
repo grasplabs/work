@@ -204,7 +204,7 @@ export const nativeBrainSyncs: Readonly<Record<string, readonly string[]>> = {
  * The kind of tenant each native connector's sign-in is pinned to, by its
  * provider: `guid`, an Entra tenant ID; `domain`, a hosted domain. Its
  * providers are the release's suites (runtime/connector's `isSuite`,
- * connections.ts `isSuiteProvider`). Core gives their connections the
+ * tool-classes.ts `isSuiteProvider`). Core gives their connections the
  * organization's own (connections.ts `tenantOf`).
  */
 export const nativeTenants: Readonly<Record<string, "guid" | "domain">> = {

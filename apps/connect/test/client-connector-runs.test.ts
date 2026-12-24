@@ -1142,7 +1142,7 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     );
   });
 
-  it("keeps running a version approved with a mail tool, which counts as its own class and never as in a person's own mailbox", async () => {
+  it("keeps running a version approved with a mail tool, whose reads start allowed whatever classes are on", async () => {
     const id = clientConnectorId();
     const { id: version } = await live(id);
     // As one approved before a proposal declaring `mail` was refused.
@@ -1150,19 +1150,9 @@ describe("a client's connector", { timeout: 60_000 }, () => {
       ...actions,
       "items.list": { ...actions["items.list"], reach: "company", mail: true },
     }));
-    const byDefault = await connectTo(id);
-    const withCompany = await connectTo(id, hosted, [
-      ...classesNow.classes,
-      "read-company",
-    ]);
-    const started = {
-      byDefault: await chosenOn(byDefault.connection.id),
-      withCompany: await chosenOn(withCompany.connection.id),
-    };
-
-    const { connection } = byDefault;
+    const { connection } = await connectTo(id, hosted, []);
+    const started = await chosenOn(connection.id);
     const mailbox = "invoices@acme.test";
-    await choose(connection.id, "items.list", "read");
     // An agent's call of a mail tool reaches only the connection's own
     // mailbox or one pointed at.
     const listed = await outcome(
@@ -1179,15 +1169,13 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     );
 
     expect({
-      others: started.byDefault.length > 0,
-      added: started.withCompany.filter(
-        (tool) => !started.byDefault.includes(tool)
-      ),
+      started: started.includes("items.list"),
+      changes: started.filter((tool) => writes.has(tool)),
       listed,
-    }).toStrictEqual({ others: true, added: ["items.list"], listed: "ok" });
+    }).toStrictEqual({ started: true, changes: [], listed: "ok" });
   });
 
-  it("takes back every Read a connection started with, of a connector with more tools than one statement takes parameters", async () => {
+  it("starts with every read of a connector with more tools than one statement takes parameters, and takes none back for a class that changed meanwhile", async () => {
     const id = clientConnectorId();
     const { id: version } = await live(id);
     await changeKeptTools(version, (actions) => ({
@@ -1211,7 +1199,7 @@ describe("a client's connector", { timeout: 60_000 }, () => {
       many: started.length > 120,
       withdrawn,
       left: await chosenOn(connection.id),
-    }).toStrictEqual({ many: true, withdrawn: started.length, left: [] });
+    }).toStrictEqual({ many: true, withdrawn: 0, left: started });
   });
 
   it("refuses an approved version whose kept manifest reaches a host off the internet, sending nothing, and audits why", async () => {

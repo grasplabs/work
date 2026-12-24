@@ -149,6 +149,8 @@ import {
   anyMailboxPointed,
   classesOnIn,
   consentAsked,
+  isSuiteProvider,
+  toSuite,
   readToolClasses,
   setToolChoicesAs,
   setToolClass,
@@ -332,15 +334,6 @@ const eraseCapturesSoon = async (
     });
   }
 };
-
-/**
- * Whether `provider` is one of this release's suites: its connector pins
- * its sign-in to the organization's own tenant (`nativeTenants`, from
- * runtime/connector's `isSuite`), so connections to it are native and
- * pinned to that tenant.
- */
-export const isSuiteProvider = (provider: string): boolean =>
-  Object.hasOwn(nativeTenants, provider);
 
 /**
  * The organization's tenant at `provider`, from the sign-in config: its
@@ -774,7 +767,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     if (
       (source === "connector" &&
         (fields !== undefined || hosts !== undefined)) ||
-      (source === "native" && isSuiteProvider(provider))
+      toSuite({ source, provider })
     ) {
       throw connectionErrors.create("connection.invalid");
     }
@@ -803,7 +796,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       });
       throw connectionErrors.create("connection.host_invalid");
     }
-    // The classes on for anyone: which of a new native connection's
+    // The classes on for anyone: which of a new suite connection's
     // reads it starts allowed (connect's tool-choices.ts), taken back for
     // a class that changed meanwhile.
     const before = await readToolClasses(this.#env);
