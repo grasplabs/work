@@ -57,6 +57,7 @@ import type {
   ShownMention,
   ChatMake,
   ChatPartial,
+  ChatReading,
   ChatPictureType,
   ChatQueued,
   ChatStop,
@@ -85,7 +86,11 @@ import {
   markIfNotEveryones,
 } from "./agent-connections.ts";
 import type { TurnGuard } from "./agent-conversation.ts";
-import { isMessage, showThinkingName } from "./agent-messages.ts";
+import {
+  isMessage,
+  readAloneName,
+  showThinkingName,
+} from "./agent-messages.ts";
 import { readAlone } from "./agent-read-alone.ts";
 import { rememberTool } from "./agent-remember.ts";
 import type { AgentScope } from "./agent-scope.ts";
@@ -358,6 +363,8 @@ export interface TurnShown {
   running: boolean;
   queued: ChatQueued[];
   waiting: ModelWait | null;
+  /** How far its call that reads many files is, if one does. */
+  reading: ChatReading | null;
   /** Why the chat's last turn stopped short, if core stopped it (`#settle`). */
   stopped: ChatStop | null;
   /** Whether the chat's last turn ended cut off (`cutOffIn`). */
@@ -1315,6 +1322,20 @@ const liveSchema = z.object({
     .optional(),
 });
 
+/** What a call of `readAlone` tells as it runs (agent-read-alone.ts). */
+const readingSchema = z.object({ read: z.number(), of: z.number() });
+
+/** How far the call that reads many files now is, by `live`; `null` while none says. */
+const readingOf = (live: z.infer<typeof liveSchema>): ChatReading | null => {
+  for (const { callId, name, status, details } of live.tools ?? []) {
+    const told = readingSchema.safeParse(details);
+    if (name === readAloneName && status === "running" && told.success) {
+      return { callId, ...told.data };
+    }
+  }
+  return null;
+};
+
 /**
  * What the chat reads of `pi.inbox`: the inputs pi holds for the next
  * boundary, oldest first. A queued question (`ChatHarness.queueQuestion`) is one
@@ -2166,6 +2187,8 @@ export class ChatHarness {
   #partial: AssistantMessage | null = null;
   /** What the turn's model request waits on now, as the gateway says. */
   #waiting: ModelWait | null = null;
+  /** How far its call that reads many files is, as `pi.live` has it now. */
+  #reading: ChatReading | null = null;
   /** Where the response streaming in began: the chat's newest entry then. */
   #streamedAfter: EntryId | null | undefined;
   /** pi's task graph (`Harness.observeTaskGraph`), as pi last adopted it. */
@@ -2185,6 +2208,8 @@ export class ChatHarness {
   readonly #told: {
     partial: AssistantMessage | null;
     waiting?: ModelWait | null;
+    /** How far a call that reads many files is, as JSON. */
+    reading: string;
     running?: boolean;
     queued?: string;
     /** The code step it was last told waits on its person (`ChatHost.parked`). */
@@ -2197,7 +2222,11 @@ export class ChatHarness {
      * reads the step as it opens.
      */
     held: string;
-  } = { partial: null, held: JSON.stringify(null) };
+  } = {
+    partial: null,
+    reading: JSON.stringify(null),
+    held: JSON.stringify(null),
+  };
   /** The chat's transcript and object brought up to date (`#sync`), once at a time. */
   #syncing: Promise<void> | undefined;
   /** Whether something changed since the sync under way began. */
@@ -2375,6 +2404,7 @@ export class ChatHarness {
     const running = live.success && live.data.run !== undefined;
     this.#running = running;
     this.#partial = partial;
+    this.#reading = live.success ? readingOf(live.data) : null;
     this.#inbox = inboxQuestionsOf(value.docs["pi.inbox"]);
     if (partial !== null) {
       this.#streamedAfter ??= value.entries.at(-1)?.id ?? null;
@@ -5241,16 +5271,14 @@ export class ChatHarness {
           : {}),
         // A chat app's conversation carries no files.
         ...(isChannelWorkspace(scope.workspaceId)
-          ? {}
-          : {
-              readAlone: readAlone({
-                turn,
-                session: asked,
-                admitted: mayAsk,
-                affords,
-                provenance: () => this.#sources,
-              }),
-            }),
+          ? { toolHooks: [] }
+          : readAlone({
+              turn,
+              session: asked,
+              admitted: mayAsk,
+              affords,
+              provenance: () => this.#sources,
+            })),
         // Only in a person's own chat.
         ...(request.shared
           ? {}
@@ -5504,6 +5532,7 @@ export class ChatHarness {
       this.#host.show({ waiting });
       this.#told.waiting = waiting;
     }
+    this.#showReading();
     if (left) {
       const settled = await this.#endOfTurn(turnId);
       if (settled !== undefined) {
@@ -5597,6 +5626,16 @@ export class ChatHarness {
     this.#told.partial = partial;
     if (partial !== null && textOf(partial) !== "") {
       this.#sawText(turnId);
+    }
+  }
+
+  /** Shows the chat's followers how far its call that reads many files is, once that changed. */
+  #showReading(): void {
+    const reading = this.#reading;
+    const now = JSON.stringify(reading);
+    if (now !== this.#told.reading) {
+      this.#host.show({ reading });
+      this.#told.reading = now;
     }
   }
 

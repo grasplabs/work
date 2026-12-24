@@ -14,6 +14,7 @@ import {
 } from "@grasp-os/shared/ids";
 import type { BlueprintId } from "@grasp-os/shared/ids";
 import type { Routine } from "@grasp-os/shared/routines";
+import type { ChatSkill } from "@grasp-os/shared/skills";
 import type {
   Card,
   Input,
@@ -669,7 +670,7 @@ const open = async (
       list: () => Promise<ListedConnection[]>;
       catalog: () => Promise<OfferedCatalog>;
     };
-    skills?: { forChat: () => Promise<[]> };
+    skills?: { forChat: () => Promise<ChatSkill[]> };
     soul?: typeof finn;
     chatBarOnChat?: boolean;
   }
@@ -2543,10 +2544,24 @@ describe("teammates", () => {
       on: true,
       lastChatId: null,
     });
-    const { address } = await open(core, `?item=${teammateId}`);
+    const skill = { version: 1, description: "How we do it." };
+    const { address } = await open(core, `?item=${teammateId}`, undefined, {
+      skills: {
+        forChat: async () =>
+          await Promise.resolve([
+            { ...skill, id: "1", scope: "grasp", name: "chat-research" },
+            { ...skill, id: "2", scope: "company", name: "handle-refunds" },
+            { ...skill, id: "3", scope: "person", name: "my-weekly-notes" },
+          ]),
+      },
+    });
     await until(() => {
       expect(pageText()).toContain("Morning inbox");
+      expect(pageText()).toContain("Handle refunds");
     });
+    expect(pageText()).toContain("My weekly notes");
+    expect(pageText()).not.toContain("Chat research");
+    expect(pageText()).toContain("Can do4");
     expect(namesOf("main h2, section h2")).toStrictEqual([
       "What Ada already knows",
       "What Ada can do",

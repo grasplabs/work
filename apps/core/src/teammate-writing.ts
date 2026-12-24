@@ -311,6 +311,8 @@ export interface Writing {
   bookVersion: number;
   suggestTimes: boolean;
   sample: boolean;
+  /** Writes as at that moment, from only the facts known then; as now when absent. Its playbook and the company's skill are today's. */
+  asOf?: Date;
   check: () => Promise<void>;
   /** Stops the call to the model once nobody wants its answer. */
   signal: AbortSignal;
@@ -490,7 +492,7 @@ const suggestions = async (env: Env, work: Writing, zone: string) => {
       : null;
   const offered =
     work.sample && setup.starter === "demos"
-      ? examples(zone, new Date())
+      ? examples(zone, work.asOf ?? new Date())
       : (availability?.slots ?? []);
   return { availability, actor, offered, stillCovered };
 };
@@ -632,7 +634,7 @@ const draftInput = (
       text: sources.skill.text,
     },
     audience: work.audience,
-    today: dayInWords(new Date(), zone),
+    today: dayInWords(work.asOf ?? new Date(), zone),
     zone,
     timesUntil: availability?.timesUntil ?? null,
     slots: readableSlots(offered, zone).map((slot, i) => ({
@@ -659,15 +661,16 @@ const draftInput = (
 
 export const writeDraft = async (env: Env, work: Writing) => {
   const { reader, setup, task, files, check } = work;
-  await check();
-  const zone = await companyDayZone(env.DB);
   const question = questionOf(work);
   const meaning = meaningFor(env, question);
-  const [found, skill, { availability, offered, actor, stillCovered }] =
+  const [found, skill, { zone, availability, offered, actor, stillCovered }] =
     await allInOrder([
-      readCompanyEvidence(env, reader, question, meaning),
+      readCompanyEvidence(env, reader, question, { asOf: work.asOf, meaning }),
       skillFor(env, reader, question, meaning, work.previous?.skill),
-      suggestions(env, work, zone),
+      (async () => {
+        const read = await companyDayZone(env.DB);
+        return { zone: read, ...(await suggestions(env, work, read)) };
+      })(),
     ]);
   // A redraft can repeat any fact the previous answer was given, cited or
   // not. It rests on all of its pins, whatever the latest recall ranks.
@@ -687,25 +690,35 @@ export const writeDraft = async (env: Env, work: Writing) => {
   };
   /** Checks all it rests on, and reads the evidence's text again. */
   const reread = async () => {
-    await requireCovered();
-    const result = await checkCompanyEvidence(env, reader, pins);
-    requireCurrent(result.state);
-    await check();
-    return result.evidence;
+    const [, evidence] = await allInOrder([
+      requireCovered(),
+      (async () => {
+        const result = await checkCompanyEvidence(env, reader, pins);
+        requireCurrent(result.state);
+        return result.evidence;
+      })(),
+    ]);
+    return evidence;
   };
-  /** Checks all it rests on, reading no source's file. */
+  /** Checks what it rests on, reading no source's file. */
+  const holds = async () => {
+    await allInOrder([
+      requireCovered(),
+      (async () => {
+        requireCurrent(await verifyCompanyEvidence(env, reader, pins));
+      })(),
+    ]);
+  };
+  /** Checks all of it, last who may have it written: nothing is awaited between that and what it allows. */
   const verify = async () => {
-    await requireCovered();
-    requireCurrent(await verifyCompanyEvidence(env, reader, pins));
+    await holds();
     await check();
   };
   // What a first draft found was read just now, as `reader` may read it: only
   // an earlier draft's pins are read again here. All of it is checked before
   // each request to the model (`reauthorize`), and once it answered.
   let evidence = found;
-  if (previous === undefined && pins.length === found.length) {
-    await check();
-  } else {
+  if (previous !== undefined || pins.length !== found.length) {
     evidence = await reread();
   }
   const sources = sourcesOf(evidence, files, skill);
@@ -745,7 +758,8 @@ export const writeDraft = async (env: Env, work: Writing) => {
   });
   // The answer is paid for, so it outlives a moment in which nobody can say.
   // Whatever stopped a second one: evidence that is gone stops the first too.
-  await patiently(verify, work.signal);
+  // Whoever called asks who may still have it written, right before they use it.
+  await patiently(holds, work.signal);
   const { asks, usedSlots, language } = output;
   const noReplyReason =
     output.noReplyReason === null

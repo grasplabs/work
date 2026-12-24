@@ -936,6 +936,7 @@ export const ChatConversation = ({
           )
         }
         tools={view.tools}
+        reading={view.reading}
       >
         {turnFailureOf(chat, stopped, retry)}
       </Thread>

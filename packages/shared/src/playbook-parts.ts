@@ -157,7 +157,8 @@ export const playbookFilledIn = (playbook: string): string =>
  */
 export const playbookToShare = (playbook: string): string =>
   withNotes(playbook, (line, { about }) =>
-    about === "" || !/^[-*]\s(?![^:]*[.!?]\s)/u.test(line)
+    about === "" ||
+    !/^[-*]\s(?![^:]*[.!?…。][^\p{L}\p{N}\s:]{0,4}\s)/u.test(line)
       ? undefined
       : line.slice(0, line.indexOf(":") + 1)
   );

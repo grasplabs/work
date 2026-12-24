@@ -6,6 +6,7 @@ import type {
   ChatMessage,
   ChatPartial,
   ChatQueued,
+  ChatReading,
   ShownMention,
   ChatToolCall,
   ChatToolEvent,
@@ -569,6 +570,8 @@ interface StepContext {
   held: ReadonlyMap<string, HeldStatus>;
   /** The calls of the chat's code, oldest first, each under the code step that made it. */
   tools: readonly ChatToolEvent[];
+  /** How far the call that reads many files now is (`ChatUpdate.reading`). */
+  reading: ChatReading | undefined;
   /** Whether the agent is working on the chat now. */
   running: boolean;
 }
@@ -711,6 +714,17 @@ const useAnswerSteps = (): ((
   const { t } = useLingui();
   const summary = useToolSummary();
   const callStep = useCallStep();
+  /** What a call says as it runs: how far it is, where it tells. */
+  const goingOf = (
+    call: ChatToolCall,
+    reading: ChatReading | undefined
+  ): string => {
+    if (reading?.callId !== call.callId) {
+      return summary(call, false);
+    }
+    const { read, of: count } = reading;
+    return t`${read} of ${count} files read`;
+  };
   /** The line over the answer names a search by its first question; its step, by all of them. */
   const searching = (input: Record<string, unknown>): string => {
     const [query] = queriesOf(input);
@@ -736,6 +750,7 @@ const useAnswerSteps = (): ((
           const finished =
             stepFinished(status) || status === "failed" || status === "waiting";
           if (step.kind === "tool") {
+            const going = goingOf(step.call, context.reading);
             return {
               id: callId,
               ...((step.call.tool === "connectionsSearch" ||
@@ -744,8 +759,8 @@ const useAnswerSteps = (): ((
                 ? { connection: step.call.input.connection }
                 : {}),
               kind: toolKinds[step.call.tool] ?? "tool",
-              label: summary(step.call, finished),
-              active: summary(step.call, false),
+              label: finished ? summary(step.call, true) : going,
+              active: going,
               ...(step.call.tool === "webSearch"
                 ? { now: searching(step.call.input) }
                 : {}),
@@ -2964,6 +2979,7 @@ export const ChatThread = ({
   checking = false,
   modelWait = null,
   tools = noTools,
+  reading,
   onRetry,
   onContinue,
   cutOffWhy,
@@ -3014,6 +3030,8 @@ export const ChatThread = ({
    * The calls the chat's code made: what it reads, while it reads it.
    */
   tools?: readonly ChatToolEvent[];
+  /** How far the call that reads many files now is (`ChatUpdate.reading`). */
+  reading?: ChatReading | undefined;
   /** Asks the last question again; none while it can't be asked again. */
   onRetry: (() => void) | undefined;
   /**
@@ -3136,6 +3154,7 @@ export const ChatThread = ({
     recovered,
     held,
     tools,
+    reading,
     worked,
     thinkingControl,
     readOnly,
