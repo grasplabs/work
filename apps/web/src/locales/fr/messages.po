@@ -16620,6 +16620,10 @@ msgstr "Plus d’options"
 msgid "More people are asked about it in the next interviews."
 msgstr "Davantage de personnes seront interrogées à ce sujet lors des prochains entretiens."
 
+#: src/settings/ai-spend.tsx
+msgid "More Souls spent less."
+msgstr "D’autres Souls ont moins dépensé."
+
 #: src/inbox/conflict-detail.tsx
 msgid "More sources say something else. Memories shows them all."
 msgstr "D’autres sources disent autre chose. Souvenirs les montre toutes."
@@ -22057,6 +22061,10 @@ msgstr "A remplacé une demande de paquets"
 #: src/activity/audit-words.ts
 msgid "Replaced an AI provider's key"
 msgstr "A remplacé la clé d’un fournisseur d’IA"
+
+#: src/settings/ai-spend.tsx
+msgid "Replies {replies}, chats and routines {chats}"
+msgstr "Réponses {replies}, discussions et routines {chats}"
 
 #: src/chat/talk-bubble.tsx
 #: src/home/home-mail-compose.tsx

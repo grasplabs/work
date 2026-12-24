@@ -156,11 +156,13 @@ const leftOverMin = 0.0001;
 interface SpendRow {
   key: string;
   name: string;
+  /** What the spend is made of, under the name. */
+  detail?: string;
   spend: number;
 }
 
 /**
- * Where the month's spend went: chat, each workflow, each App, and, where
+ * Where the month's spend went: chat, each Soul, each workflow, each App, and, where
  * those lists are whole, the rest under `names.other` (the Brain, whatever
  * else calls a model on the organization's key); none that spent nothing.
  */
@@ -172,6 +174,16 @@ const whereItWent = (
 ): SpendRow[] => {
   const rows = [
     { key: "chat", name: names.chat, spend: spend.chat },
+    ...spend.souls.map(({ teammateId, name, amount, replies: written }) => {
+      const replies = formatDollars(written);
+      const chats = formatDollars(amount - written);
+      return {
+        key: `soul/${teammateId}`,
+        name,
+        detail: i18n._(msg`Replies ${replies}, chats and routines ${chats}`),
+        spend: amount,
+      };
+    }),
     ...spend.workflows.map((workflow) => ({
       key: `workflow/${workflow.appId ?? ""}/${workflow.workflowId}`,
       name: workflowName(workflow, i18n),
@@ -185,7 +197,10 @@ const whereItWent = (
   ];
   // Only from whole lists: with some left out, the rest isn't known.
   const whole =
-    settings !== undefined && !spend.more && !settings.bindings.more;
+    settings !== undefined &&
+    !spend.more &&
+    !spend.moreSouls &&
+    !settings.bindings.more;
   const left = spend.total - rows.reduce((sum, row) => sum + row.spend, 0);
   return [
     ...rows,
@@ -360,6 +375,11 @@ const Breakdown = ({
             </TableCell>
             <TableCell rowHeader style={styles.name}>
               {row.name}
+              {row.detail === undefined ? null : (
+                <Text color="muted" size="xs">
+                  {row.detail}
+                </Text>
+              )}
               <span
                 aria-hidden="true"
                 {...stylex.props(styles.bar, styles.length(row.spend / most))}
@@ -423,11 +443,16 @@ export const SpendCard = ({
             {rows.length === 0 ? null : (
               <Breakdown rows={rows} total={month.total} />
             )}
-            {month.more || moreApps ? (
+            {month.more || month.moreSouls || moreApps ? (
               <div {...stylex.props(styles.notes)}>
                 {month.more ? (
                   <Text size="xs" color="muted">
                     {t`More workflows spent less.`}
+                  </Text>
+                ) : null}
+                {month.moreSouls ? (
+                  <Text size="xs" color="muted">
+                    {t`More Souls spent less.`}
                   </Text>
                 ) : null}
                 {moreApps ? (
