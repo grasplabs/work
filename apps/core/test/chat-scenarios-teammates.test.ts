@@ -390,8 +390,11 @@ const ofSummary = (request: SentRequest): boolean =>
 const longQuestion = (turn: number): string =>
   `Turn ${turn}: ${"long words ".repeat(2600).trim()}`;
 
-/** `dollars` in whole micros, nothing for none. */
-const micros = (dollars = 0): number => Math.round(dollars * 1_000_000);
+/**
+ * `dollars` in whole trillionths, nothing for none: a cost can come to half a
+ * micro, so amounts rounded to micros need not add up.
+ */
+const trillionths = (dollars = 0): number => Math.round(dollars * 1e12);
 
 describe("a chat with a teammate", slow, () => {
   it("answers its owner as that teammate: its name, role and playbook beside the first question, once, always as they stand, under the instructions every chat has", async () => {
@@ -1550,10 +1553,10 @@ describe("a chat with a teammate", slow, () => {
       const month = await monthSpend(env, spendMonth(env));
       const soul = month.souls.find((of) => of.teammateId === finn.about.id);
       return {
-        total: micros(month.total),
-        chat: micros(month.chat),
-        soul: micros(soul?.amount),
-        replies: micros(soul?.replies),
+        total: trillionths(month.total),
+        chat: trillionths(month.chat),
+        soul: trillionths(soul?.amount),
+        replies: trillionths(soul?.replies),
         name: soul?.name,
       };
     };

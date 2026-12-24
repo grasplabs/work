@@ -11,6 +11,7 @@ import { appPreview, workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { sessionEndedCloseCode, sessionExpiredCloseCode } from "../src/rpc.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
+import { reopenJitter } from "../src/upstream.ts";
 import { newTeam } from "./admin-teams.ts";
 import { heldClock } from "./held-clock.ts";
 import { mockIdp } from "./idp.ts";
@@ -369,6 +370,11 @@ describe("an open connection, as an admin changes who its person is", () => {
     const person = await signedInWithRole(idp, "user");
     const object = workspace(env, personalWorkspaceId(person.userId));
     const failing = { now: true };
+    const { draw } = reopenJitter;
+    reopenJitter.draw = () => 0;
+    onTestFinished(() => {
+      reopenJitter.draw = draw;
+    });
     // The object refuses the socket at first, as one mid-deploy might.
     await runInDurableObject(object, (instance) => {
       // SAFETY: an object's prototype holds its methods.
