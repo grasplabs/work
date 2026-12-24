@@ -1,10 +1,6 @@
 import { z } from "zod";
 
-import {
-  chatFileMaxBytes,
-  chatFilesPerQuestionMax,
-  stripIgnorables,
-} from "./chat.ts";
+import { chatFileMaxBytes, stripIgnorables } from "./chat.ts";
 import { soulSchemaUrl } from "./definition-formats.ts";
 import { defineErrorFamily } from "./errors.ts";
 import {
@@ -190,9 +186,11 @@ const file = z.strictObject({
   bytes: z.instanceof(Uint8Array),
 });
 export const referenceBytes = chatFileMaxBytes;
+/** Most files one draft is written from: all of them are read together. */
+export const referencesMax = 5;
 const files = z
   .array(file)
-  .max(chatFilesPerQuestionMax)
+  .max(referencesMax)
   .refine(
     (items) =>
       items.reduce((sum, item) => sum + item.bytes.byteLength, 0) <=
@@ -270,7 +268,7 @@ export const teammateInputs = {
     // Zero-based among this revision's references, before appending files.
     removeFiles: z
       .array(z.int().nonnegative())
-      .max(chatFilesPerQuestionMax)
+      .max(referencesMax)
       .refine((indexes) => new Set(indexes).size === indexes.length)
       .optional(),
   }),
@@ -385,6 +383,17 @@ export type Delivery = { edited?: true } & (
       code: NonNullable<ReturnType<typeof teammateErrors.codeOf>>;
     }
 );
+/** Something in a draft its reviewer has to look at before it is used. */
+export interface Note {
+  /**
+   * nowhere: it stands in nothing the writer was given. outsider: only
+   * someone outside the company says so. done: it says that something was
+   * done, and whoever wrote it only writes.
+   */
+  why: "nowhere" | "outsider" | "done";
+  /** The words of the draft it is about. */
+  shown: string;
+}
 export type Card = Decision & {
   /** The whole message as its reviewer last approved or copied it, in place of `body` and `block`, which stay as they were written. `copied`: it was copied, not approved. */
   edit?: { subject: string; text: string; copied?: true };
@@ -446,6 +455,7 @@ export type Card = Decision & {
   block: string;
   missing: string | null;
   noReplyReason: string | null;
+  notes: Note[];
   reasons: Reason[];
   failure: "writing" | "prices" | null;
   /**
@@ -477,6 +487,8 @@ export interface List<T> {
 export type Became =
   /** Sent or copied as it was written. */
   | "asWritten"
+  /** Sent or copied as it was written, once a person had asked for another try. */
+  | "askedAgain"
   /** Sent or copied once a person had changed it. */
   | "changed"
   /** Dismissed. */

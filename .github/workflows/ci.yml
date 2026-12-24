@@ -365,7 +365,7 @@ jobs:
       # hang outside any test, after the files ended (a worker's teardown
       # after its file): once no file has run for the same grace, the run
       # ends with the workerd stacks, before this step's timeout when the
-      # last file ended by about minute 4. Two minutes before
+      # last file ended by about minute 6. Four minutes before
       # that timeout, the reporter prints the files and tests still running, and
       # each finished test is in the shard's test-progress artifact. "0
       # files, 0 tests" there means the hang is outside any test, after the
@@ -392,7 +392,8 @@ jobs:
           sampler=$!
           trap 'kill "$sampler"' EXIT
           vp test --shard=${{ matrix.shard }}/${{ strategy.job-total }} --maxWorkers=150% --retry=1 --reporter=default --reporter=github-actions --reporter=./scripts/stall-reporter.ts --reporter=./scripts/flaky-reporter.ts
-        timeout-minutes: 10
+        # 10 ended a slow shard whose tests still passed (December 2026).
+        timeout-minutes: 12
         env:
           # Below the step's timeout, so the reporter says what still runs
           # before the step is killed.

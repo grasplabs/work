@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { agentErrors } from "@grasp-os/shared/agent";
-import { chatListPage } from "@grasp-os/shared/chat";
+import { chatFilesPerQuestionMax, chatListPage } from "@grasp-os/shared/chat";
 import type {
   ChatAsked,
   ChatBuild,
@@ -1656,8 +1656,13 @@ describe("a chat's own page", () => {
   it("keeps tray and inline changes in one tick and admits only the remaining files", async () => {
     await opened("chat-files");
     const composer = seen.chat?.composer;
+    // All but the last three places, taken before.
+    const before = Array.from(
+      { length: chatFilesPerQuestionMax - 3 },
+      (_, at) => `file-${at}.csv`
+    );
     act(() => {
-      composer?.onAttach([csvFile("one.csv"), csvFile("two.csv")]);
+      composer?.onAttach(before.map((name) => csvFile(name)));
       composer?.onInlineFiles([
         { id: "inline", file: csvFile("three.csv"), offset: 0 },
       ]);
@@ -1672,10 +1677,10 @@ describe("a chat's own page", () => {
       inline: seen.chat?.composer.inlineFiles.map(({ file }) => file.name),
       problem: seen.chat?.composer.failure,
     }).toStrictEqual({
-      tray: ["one.csv", "two.csv", "four.csv", "five.csv"],
+      tray: [...before, "four.csv", "five.csv"],
       inline: ["three.csv"],
       problem:
-        "A message can carry up to 5 files, and a chat up to 20. Start a new chat to attach more.",
+        "A message can carry up to 50 files, and a chat up to 200. Start a new chat to attach more.",
     });
   });
 
