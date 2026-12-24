@@ -8,10 +8,11 @@ const redirectOf = (answer: Response): string | null =>
 const followedMax = 20;
 
 /**
- * `answered`, a fake provider's answer to `request`, as fetch hands it to
- * the caller: a redirect is followed, headers and body (a token, a key, a
- * prompt) along, unless the request says not to. So a test that a redirect
- * isn't followed fails once the code stops saying so.
+ * `answered`, a fake server's answer to `request`, with a redirect followed
+ * as fetch does, unless the request says not to: so a test that a redirect
+ * isn't followed fails once the code stops saying so. It takes everything
+ * along (a token, a key, a prompt), even what fetch would drop on the way:
+ * the body after a 302, `Authorization` to another host.
  */
 export const asFetchAnswers = async (
   request: Request,
@@ -20,9 +21,6 @@ export const asFetchAnswers = async (
   let location = redirectOf(answered);
   if (location === null || request.redirect === "manual") {
     return answered;
-  }
-  if (request.redirect === "error") {
-    throw new TypeError("fetch failed: redirect mode is set to error");
   }
   const { method, headers } = request;
   const body = request.body === null ? null : await request.arrayBuffer();

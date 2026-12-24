@@ -11,6 +11,7 @@ import {
 } from "vite-plus/test";
 
 import { botFrameworkKeysFake } from "./bot-framework-keys-fake.ts";
+import { asFetchAnswers } from "./redirects.ts";
 
 // A chat platform's signing keys through connect (src/channel-keys.ts),
 // from its threat model: being sent to another key set, by the metadata or
@@ -30,7 +31,7 @@ const fakeInternet = () => {
       const request = new Request(input, init);
       sent.push(request);
       if (new URL(request.url).origin === microsoft.origin) {
-        return await Promise.resolve(microsoft.answer(request));
+        return await asFetchAnswers(request, microsoft.answer(request));
       }
       elsewhere.push({ url: request.url, headers: request.headers });
       return await Promise.resolve(Response.json({ keys: [] }));

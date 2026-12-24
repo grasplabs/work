@@ -20,6 +20,7 @@ import {
 } from "../src/npm.ts";
 import { npmRegistryFake } from "./npm-registry-fake.ts";
 import { osvFake } from "./osv-fake.ts";
+import { asFetchAnswers } from "./redirects.ts";
 
 // The npm registry through connect (src/npm.ts), from its threat model:
 // being sent elsewhere by a redirect, answers too large, that lie about
@@ -45,7 +46,7 @@ const fakeInternet = () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const request = new Request(input, init);
       if (new URL(request.url).origin === registry.origin) {
-        return await registry.answer(request);
+        return await asFetchAnswers(request, await registry.answer(request));
       }
       if (new URL(request.url).origin === osv.origin) {
         return await osv.answer(request);
