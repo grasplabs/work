@@ -583,6 +583,21 @@ describe(ChatThread, () => {
     ).toBe("É");
   });
 
+  it("says over a question another chat asked that the person didn't", async () => {
+    await thread([
+      { ...asked, fromChat: true },
+      answerBy(2, "4"),
+      questionOf(3, "And 3 + 3?"),
+      answerBy(4, "6"),
+    ]);
+    const words = document.body.textContent;
+
+    expect(words.split("Asked from another chat")).toHaveLength(2);
+    expect(words.indexOf("Asked from another chat")).toBeLessThan(
+      words.indexOf("What is 2 + 2?")
+    );
+  });
+
   it("shows queued attachments once while sending and after core takes the queue", async () => {
     await thread(
       [asked],
