@@ -878,11 +878,7 @@ interface FooterProps {
   inColumn?: boolean;
 }
 
-/**
- * What the empty box says: what it starts with, and what it says now. The
- * name of a Soul the chat is with may come from core a moment later, when
- * the person may be typing, so it never starts the box afresh.
- */
+/** What the box is called, and what it says while it is empty. */
 const usePlaceholder = ({
   words,
   view,
@@ -890,22 +886,20 @@ const usePlaceholder = ({
 }: GlobalChat): {
   /** What the box is called. */
   label: string;
-  startsWith: string;
   placeholder: string;
 } => {
   const { t } = useLingui();
   // Under a plan that waits for the person, the box is where to change it.
   if (pendingCard(view.messages, view.running) !== undefined) {
     const change = t`Change something about the plan`;
-    return { label: words.title, startsWith: change, placeholder: change };
+    return { label: words.title, placeholder: change };
   }
-  const { placeholder: startsWith } = words;
   if (soul === undefined) {
-    return { label: words.title, startsWith, placeholder: startsWith };
+    return { label: words.title, placeholder: words.placeholder };
   }
   const { name } = soul;
   const placeholder = t`Message ${name}…`;
-  return { label: placeholder, startsWith, placeholder };
+  return { label: placeholder, placeholder };
 };
 
 const ActiveFooter = ({
@@ -940,7 +934,7 @@ const ActiveFooter = ({
     composer.models === undefined,
     composer.busy
   );
-  const { label, startsWith, placeholder } = usePlaceholder(chat);
+  const { label, placeholder } = usePlaceholder(chat);
   const answer = answerUnderWay(view);
   // When the running turn began: its question's time.
   const turnSince = view.running
@@ -1008,11 +1002,11 @@ const ActiveFooter = ({
         style={styles.box}
         label={label}
         onAnswer={async (text) => await ask(text)}
-        // The box's editor takes its placeholder and its words as it
-        // starts: other words to start with, or another chat's draft (whose
-        // mentions may differ in the same words), starts it afresh; the
-        // chat a question made from this draft keeps it, and its cursor.
-        key={`${box} ${startsWith}`}
+        // The box's editor takes its words as it starts, so another chat's
+        // draft (whose mentions may differ in the same words) starts it
+        // afresh; the chat a question made from this draft keeps it, and
+        // its cursor.
+        key={box}
         placeholder={placeholder}
         {...(answer === undefined ? {} : { answer })}
         unlit={chat.soul !== undefined}
