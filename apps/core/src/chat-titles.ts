@@ -8,7 +8,7 @@ import {
   unseenShownNote,
 } from "@grasp-os/shared/unseen-shown";
 
-import { chatAuthority, chatContext } from "./agent-scope.ts";
+import { chatWork } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { chatTitlePurpose } from "./model-spend.ts";
 import { models } from "./models.ts";
@@ -109,7 +109,7 @@ export const generatedTitle = async (
   turn: AdmittedSession
 ): Promise<string | undefined> => {
   try {
-    const authority = chatAuthority(scope);
+    const work = chatWork(scope);
     const { text, truncated } = await models(env).smallInTurn(turn, {
       effort: "low",
       system: titleInstructions,
@@ -118,8 +118,8 @@ export const generatedTitle = async (
       // One request: a title that fails is skipped, never sent again.
       providerRetries: false,
       purpose: chatTitlePurpose,
-      trigger: delegateActorOf(authority, scope.via),
-      work: { authority, context: chatContext(scope) },
+      trigger: delegateActorOf(work.authority, scope.via),
+      work,
     });
     return truncated ? undefined : usableTitle(text);
   } catch (error) {

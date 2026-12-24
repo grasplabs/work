@@ -332,13 +332,52 @@ const lastRecallIn = (body: unknown) => {
   return part === undefined ? undefined : recallPart.exec(part)?.groups;
 };
 
+/** A recall that found something, as far as its passages go. */
+const passagesSchema = z.looseObject({
+  returned: z.looseObject({
+    evidence: z.array(z.looseObject({ text: z.string().optional() })),
+  }),
+});
+
+/** Where a passage of a recall stands: an `above` one is at the same place. */
+const placeOf = ({ source, version, place }: Record<string, unknown>): string =>
+  JSON.stringify([source, version, place]);
+
 /**
  * What the recall before the question handed the model, as `body` (a
  * request to the provider) carried it: the text in its tag, the same in
- * every chat for the same pack.
+ * every chat for the same pack. A passage it only names (`above`) reads as
+ * the earlier recalls of `body` hold it, and stays bare if none does.
  */
-const recallIn = (body: unknown): string | undefined =>
-  lastRecallIn(body)?.text;
+const recallIn = (body: unknown): string | undefined => {
+  const recalls = stringsIn(body).flatMap(
+    (text) => recallPart.exec(text)?.groups?.text ?? []
+  );
+  const last = recalls.pop();
+  if (last?.includes('"above":true') !== true) {
+    return last;
+  }
+  const told = recalls.flatMap((text) =>
+    text.startsWith("{")
+      ? (passagesSchema.safeParse(JSON.parse(text)).data?.returned.evidence ??
+        [])
+      : []
+  );
+  const { returned, ...rest } = passagesSchema.parse(JSON.parse(last));
+  return JSON.stringify({
+    ...rest,
+    returned: {
+      ...returned,
+      evidence: returned.evidence.flatMap((passage) => {
+        const held = told.filter(
+          (earlier) =>
+            earlier.text !== undefined && placeOf(earlier) === placeOf(passage)
+        );
+        return passage.above === true && held.length > 0 ? held : [passage];
+      }),
+    },
+  });
+};
 
 /** The run of the recall `body` (a request to the provider) carried. */
 const recallRunIn = (body: unknown): string | undefined =>
@@ -1184,6 +1223,76 @@ describe("the recall before a chat's question", setUpTime, () => {
       declared: sent.some((text) => text.includes("brainWhoKnows(args: {")),
       cite: sent.filter((text) => /\bcite\b/iu.test(text)),
     }).toStrictEqual({ tagged: true, labels: [], declared: true, cite: [] });
+  });
+
+  it("sends a passage's words once, naming it where a later question finds it again, and whole again once the recall that held them is withheld", async () => {
+    const [depot, gate] = [word(), word()];
+    const stays = `Depot ${depot} opens at seven`;
+    const goes = `Gate ${gate} is painted green`;
+    const chat = await recallingChat(
+      says("Noted."),
+      says("Yes."),
+      says("Still.")
+    );
+    await added(stays, owner(chat.personId));
+    const source = await added(goes, owner(chat.personId));
+    const asks = async (question: string) => {
+      chat.provider.analysisReplies.push(analysed(null));
+      await withRecallClock(async () => await chat.ask(question));
+      const body = chat.provider.requests.at(-1)?.body;
+      const recall = lastRecallIn(body)?.text ?? "";
+      const { evidence } = z
+        .object({
+          evidence: z.array(
+            z.object({ text: z.string().optional(), above: z.unknown() })
+          ),
+        })
+        .parse(returnedOf(recall.slice(recall.indexOf("{"))));
+      return {
+        sent: JSON.stringify(body).split(stays).length - 1,
+        withheld: !JSON.stringify(body).includes(goes),
+        latest: evidence.map(({ text, above }) => ({
+          whole: text?.includes(stays) === true,
+          above,
+        })),
+      };
+    };
+
+    await withRecallClock(
+      async () =>
+        await chat.ask(
+          `When does depot ${depot} open, and is gate ${gate} red?`
+        )
+    );
+    const again = await asks(`Does depot ${depot} open that early?`);
+    const shown = await toolResults(chat.stub, chat.chat.id, { recalls: true });
+    // The first recall held both passages, and is withheld whole with this one.
+    await eraseSource(env, {
+      source,
+      readers: owner(chat.personId),
+      reason: "deleted",
+    });
+    const after = await asks(`So depot ${depot} opens at that hour?`);
+
+    expect({
+      again,
+      shown: shown.filter(({ text }) => text.includes(stays)).length,
+      after,
+    }).toStrictEqual({
+      again: {
+        sent: 1,
+        withheld: false,
+        latest: [{ whole: false, above: true }],
+      },
+      // The person opens each recall as it was found.
+      shown: 2,
+      // Whole in the second question's recall, named in the third's.
+      after: {
+        sent: 1,
+        withheld: true,
+        latest: [{ whole: false, above: true }],
+      },
+    });
   });
 
   it("records the recall in the audit log, with its run and how many versions it hands over and never what they say, before the model gets any of it", async () => {

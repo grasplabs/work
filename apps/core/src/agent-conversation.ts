@@ -3360,6 +3360,7 @@ export class AgentConversation {
     }
   ) {
     const about = await this.#aboutFor(member);
+    const bound = this.binding.about();
     const plan =
       approval !== turnId && (planMode || this.binding.mode() === "plan");
     const over =
@@ -3388,6 +3389,7 @@ export class AgentConversation {
           unattended: isRoutineKey(key),
         }),
         ...(over === undefined ? {} : { planOver: over }),
+        ...(bound?.kind === "teammate" ? { teammate: bound.id } : {}),
       },
     };
   }
@@ -3833,7 +3835,7 @@ export class AgentConversation {
             ...context,
             worked: this.workedNow().length > 0,
             ...reviewsIn(teammate, personal),
-            ...routinesIn(teammate, personal, scope),
+            ...routinesIn(teammate, personal, scope, member),
           },
         },
         () => {

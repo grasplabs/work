@@ -883,6 +883,10 @@ msgstr "{day} om {time}"
 msgid "{day} of {days}"
 msgstr "{day} van {days}"
 
+#: src/home/home-mail-words.ts
+msgid "{days, plural, one {# day} other {# days}}"
+msgstr "{days, plural, one {# dag} other {# dagen}}"
+
 #: src/settings/audit-archive.tsx
 msgctxt "how long something is kept"
 msgid "{days, plural, one {# day} other {# days}}"
@@ -891,6 +895,10 @@ msgstr "{days, plural, one {# dag} other {# dagen}}"
 #: src/workflows/trigger-arrivals.tsx
 msgid "{days, plural, one {Nothing recorded in the last day. Emails returned to their sender aren't shown.} other {Nothing recorded in the last # days. Emails returned to their sender aren't shown.}}"
 msgstr "{days, plural, one {Niets vastgelegd in de afgelopen dag. E-mails die naar de afzender zijn teruggestuurd, worden niet getoond.} other {Niets vastgelegd in de afgelopen # dagen. E-mails die naar de afzender zijn teruggestuurd, worden niet getoond.}}"
+
+#: src/home/home-mail-words.ts
+msgid "{days, plural, one {Waiting for # day} other {Waiting for # days}}"
+msgstr "{days, plural, one {Wacht al # dag} other {Wacht al # dagen}}"
 
 #: src/brain/opportunities-page.tsx
 msgid "{decisions, plural, one {This work was marked as solved on {date}. It stays off Home until that decision is undone.} other {This work was marked as solved # times, most recently on {date}. It stays off Home until all those decisions are undone.}}"
@@ -13391,12 +13399,12 @@ msgid "Help Grasp improve Stephen"
 msgstr "Help Grasp om Stephen te verbeteren"
 
 #: src/home/home-mail-body.tsx
-msgid "Help me adjust my reply to {who} about “{about}”."
-msgstr "Help me mijn antwoord aan {who} over ‘{about}’ aan te passen."
+msgid "Help me adjust my reply."
+msgstr "Help me mijn antwoord aan te passen."
 
 #: src/home/home-mail-body.tsx
-msgid "Help me answer {who} about “{about}”."
-msgstr "Help me {who} te antwoorden over ‘{about}’."
+msgid "Help me answer this mail."
+msgstr "Help me deze mail te beantwoorden."
 
 #: src/chat/home-starters.ts
 msgid "Help me draft an email. Ask me who it is for and what it should say."
@@ -16619,6 +16627,10 @@ msgstr "Meer opties"
 #: src/brain/work-knowledge.tsx
 msgid "More people are asked about it in the next interviews."
 msgstr "In de volgende interviews worden meer mensen erover gevraagd."
+
+#: src/settings/ai-spend.tsx
+msgid "More Souls spent less."
+msgstr "Meer Souls gaven minder uit."
 
 #: src/inbox/conflict-detail.tsx
 msgid "More sources say something else. Memories shows them all."
@@ -22058,6 +22070,10 @@ msgstr "Een pakketaanvraag vervangen"
 msgid "Replaced an AI provider's key"
 msgstr "De sleutel van een AI-aanbieder vervangen"
 
+#: src/settings/ai-spend.tsx
+msgid "Replies {replies}, chats and routines {chats}"
+msgstr "Antwoorden {replies}, chats en routines {chats}"
+
 #: src/chat/talk-bubble.tsx
 #: src/home/home-mail-compose.tsx
 msgid "Reply"
@@ -25224,6 +25240,7 @@ msgstr "Sorteer mijn ongelezen Gmail op wat mij nodig heeft, en schrijf korte an
 #: src/activity/audit-entry.ts
 #: src/activity/audit-event.tsx
 #: src/apps/app-data.tsx
+#: src/chat/routine-request.tsx
 msgid "Soul"
 msgstr "Soul"
 
@@ -31987,8 +32004,8 @@ msgid "What is shared with this team stops being shared with its members through
 msgstr "Wat met dit team gedeeld is, wordt niet meer via het team met de leden gedeeld, en de workflows van dit team hebben geen team meer. De leden blijven in de organisatie."
 
 #: src/home/home-card-tools.tsx
-msgid "What is this about, and what should I do next? “{title}”"
-msgstr "Waar gaat dit over, en wat moet ik nu doen? ‘{title}’"
+msgid "What is this about, and what should I do next?"
+msgstr "Waar gaat dit over, en wat moet ik nu doen?"
 
 #: src/workflows/step-inspector.tsx
 msgid "What it answers"

@@ -19,6 +19,7 @@ import {
   teammateObject,
   workspace,
 } from "../src/durable-objects.ts";
+import { monthSpend, spendMonth } from "../src/model-spend.ts";
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { newTeam } from "./admin-teams.ts";
@@ -57,6 +58,7 @@ import {
   fakeProvider,
 } from "./model-provider.ts";
 import type { SentRequest } from "./model-provider.ts";
+import { answersRecorded } from "./model-usage.ts";
 import { guardNetwork } from "./network-guard.ts";
 import { outcome, refusal, signedInApi, unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
@@ -386,6 +388,9 @@ const ofSummary = (request: SentRequest): boolean =>
 /** A question long enough that a few outgrow a small window. */
 const longQuestion = (turn: number): string =>
   `Turn ${turn}: ${"long words ".repeat(2600).trim()}`;
+
+/** `dollars` in whole micros, nothing for none. */
+const micros = (dollars = 0): number => Math.round(dollars * 1_000_000);
 
 describe("a chat with a teammate", slow, () => {
   it("answers its owner as that teammate: its name, role and playbook beside the first question, once, always as they stand, under the instructions every chat has", async () => {
@@ -1534,6 +1539,61 @@ describe("a chat with a teammate", slow, () => {
         [noteOf(nameOf(ann), setup.playbook)],
       ],
       moved: "agent.chat_about_other",
+    });
+  });
+
+  it("costs what the month's spend says of that teammate, apart from its replies and never among people's chats, and is nobody's by name once it is erased", async () => {
+    const ann = await member(idp);
+    const finn = await finnOf(ann, {});
+    const spent = async () => {
+      const month = await monthSpend(env, spendMonth(env));
+      const soul = month.souls.find((of) => of.teammateId === finn.about.id);
+      return {
+        total: micros(month.total),
+        chat: micros(month.chat),
+        soul: micros(soul?.amount),
+        replies: micros(soul?.replies),
+        name: soul?.name,
+      };
+    };
+    const before = await spent();
+    const provider = await answeringProvider(() => says("Noted."));
+    const { chats } = ann.api;
+    const chatId = await startChat(chats, "Who are you?", {
+      about: finn.about,
+    });
+    await settled(await openTab(chats, chatId));
+    await answersRecorded(provider);
+    const chatted = await spent();
+    await finn.draft("Within 30 days.");
+    const drafted = await vi.waitFor(async () => {
+      const now = await spent();
+      expect(now.replies).toBeGreaterThan(0);
+      return now;
+    });
+    await finn.erase();
+    const erased = await spent();
+
+    expect(chatted.soul).toBeGreaterThan(0);
+    expect(chatted).toStrictEqual({
+      total: before.total + chatted.soul,
+      chat: before.chat,
+      soul: chatted.soul,
+      replies: 0,
+      name: "Finn",
+    });
+    expect(drafted).toStrictEqual({
+      ...chatted,
+      total: chatted.total + drafted.replies,
+      soul: chatted.soul + drafted.replies,
+      replies: drafted.replies,
+    });
+    expect(erased).toStrictEqual({
+      total: drafted.total,
+      chat: before.chat,
+      soul: 0,
+      replies: 0,
+      name: undefined,
     });
   });
 
