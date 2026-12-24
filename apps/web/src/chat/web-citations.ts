@@ -1,6 +1,8 @@
 import type { ChatMessage } from "@grasp-os/shared/chat";
 import { parseMarkdown } from "@grasp-os/ui/components/markdown";
-import type { MarkdownRoot } from "@grasp-os/ui/components/markdown";
+
+import { plainWordsOf } from "./markdown-words.ts";
+import type { MarkdownNode } from "./markdown-words.ts";
 
 // An answer's links to the pages its web searches found, as numbered
 // citations. Only an exact address a successful search of this answer gave
@@ -10,7 +12,6 @@ import type { MarkdownRoot } from "@grasp-os/ui/components/markdown";
 
 type Result = Extract<ChatMessage, { role: "result" }>;
 type Answer = Extract<ChatMessage, { role: "assistant" }>;
-type Node = MarkdownRoot | MarkdownRoot["children"][number];
 
 /** A page a web search found. */
 export type WebPage = NonNullable<Result["webSources"]>[number];
@@ -22,43 +23,6 @@ export const siteOf = ({ host }: WebPage): string =>
 /** What a page is called: its title, else its site. */
 export const titleOf = (page: WebPage): string => page.title || siteOf(page);
 
-const blockNodes = new Set<string>([
-  "root",
-  "blockquote",
-  "list",
-  "listItem",
-  "table",
-  "tableRow",
-]);
-
-const skippedExcerptNodes = new Set<string>([
-  "thematicBreak",
-  "definition",
-  "footnoteDefinition",
-]);
-
-const plainTextOf = (node: Node): string => {
-  if (skippedExcerptNodes.has(node.type)) {
-    return "";
-  }
-  if (node.type === "break") {
-    return " ";
-  }
-  if ("children" in node) {
-    if (blockNodes.has(node.type)) {
-      return node.children
-        .map(plainTextOf)
-        .filter((part) => part.trim() !== "")
-        .join(" ");
-    }
-    return node.children.map(plainTextOf).join("");
-  }
-  if ("alt" in node) {
-    return node.alt ?? "";
-  }
-  return "value" in node ? node.value : "";
-};
-
 /**
  * A cited page's passage as plain prose: Markdown markers (headings, emphasis,
  * lists, link URLs) are stripped through Damsko's conformant parser while raw
@@ -69,16 +33,16 @@ export const excerptOf = (page: Pick<WebPage, "excerpt">): string => {
   if (raw === "") {
     return "";
   }
-  return plainTextOf(parseMarkdown(raw)).replaceAll(/\s+/gu, " ").trim();
+  return plainWordsOf(parseMarkdown(raw));
 };
 
 /** An answer's Markdown as the words it reads as, a block, an item or a row to a line. */
 export const linesOf = (text: string): string =>
   parseMarkdown(text)
-    .children.flatMap((block): Node[] =>
+    .children.flatMap((block): MarkdownNode[] =>
       block.type === "list" || block.type === "table" ? block.children : [block]
     )
-    .map(plainTextOf)
+    .map(plainWordsOf)
     .join("\n");
 
 /** A page the answer links to, by its number: the order it first does. */
@@ -189,25 +153,15 @@ interface PageLink {
   page: WebPage;
 }
 
-const wordsOf = (node: Node): string => {
-  if ("children" in node) {
-    return node.children.map(wordsOf).join("");
-  }
-  if ("alt" in node) {
-    return node.alt ?? "";
-  }
-  return "value" in node ? node.value : "";
-};
-
-type LinkNode = Extract<Node, { type: "link" | "linkReference" }>;
-type DefinitionNode = Extract<Node, { type: "definition" }>;
+type LinkNode = Extract<MarkdownNode, { type: "link" | "linkReference" }>;
+type DefinitionNode = Extract<MarkdownNode, { type: "definition" }>;
 
 /** The answer's links and definitions, as Markdown reads them: not its code or pictures. */
 const linksOf = (body: string) => {
   const addresses = new Map<string, string>();
   const definitions: DefinitionNode[] = [];
   const links: { node: LinkNode; url: () => string | undefined }[] = [];
-  const visit = (node: Node) => {
+  const visit = (node: MarkdownNode) => {
     if (node.type === "definition") {
       definitions.push(node);
       if (!addresses.has(node.identifier)) {
@@ -239,7 +193,7 @@ const linksTo = (
     const end = node.position?.end.offset;
     return page === undefined || start === undefined || end === undefined
       ? []
-      : [{ start, end, words: wordsOf(node), page }];
+      : [{ start, end, words: plainWordsOf(node), page }];
   });
 
 /** Words as they are compared: letters and digits alone. */
@@ -372,7 +326,7 @@ export const withAddresses = (
           }
           return `[${body.slice(from, to)}](${address})`;
         }
-        const words = wordsOf(node).trim();
+        const words = plainWordsOf(node);
         return loneNumber.test(words) &&
           citesByNumber(
             words,

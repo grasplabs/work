@@ -24,6 +24,7 @@ import * as stylex from "@stylexjs/stylex";
 import type { ComponentProps } from "react";
 
 import { formatList } from "../format.ts";
+import { plainWordsOf } from "./markdown-words.ts";
 
 // The plan Grasp's agent wrote in Plan mode (`writeAppPlan`), as a card in
 // an App's chat: Plan, its title, and the start of what it says, faded
@@ -81,25 +82,9 @@ const styles = stylex.create({
   },
 });
 
-/** The words a block of Markdown says, without its marks: for the card's preview. */
-const wordsOf = (node: unknown): string[] => {
-  if (typeof node !== "object" || node === null) {
-    return [];
-  }
-  if ("value" in node && typeof node.value === "string") {
-    return [node.value];
-  }
-  return "children" in node && Array.isArray(node.children)
-    ? node.children.flatMap((child: unknown) => wordsOf(child))
-    : [];
-};
-
 /** What the plan says, as plain words, block after block. */
 export const planPreviewOf = (markdown: string): string =>
-  parseMarkdown(markdown)
-    .children.map((block) => wordsOf(block).join(""))
-    .filter((words) => words.trim() !== "")
-    .join(" ");
+  plainWordsOf(parseMarkdown(markdown));
 
 /** What the thread's plan cards do, in an App's chat (global-chat.tsx `ChatPlan`). */
 export interface ThreadAppPlan {
