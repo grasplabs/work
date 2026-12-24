@@ -197,9 +197,8 @@ export const agentApis: readonly AgentApi[] = [
  * person to confirm; no Apps, builds or workflows, which act
  * as the one person who asked; no brain, which reads as that person.
  */
-const sharedApiNames: ReadonlySet<string> = new Set(["chat"]);
 const sharedApis = [
-  ...agentApis.filter(({ name }) => sharedApiNames.has(name)),
+  ...agentApis.filter(({ name }) => name === "chat"),
   sharedSkillsApi,
 ];
 
