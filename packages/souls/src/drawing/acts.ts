@@ -10,6 +10,7 @@ export type ActName =
   | "aha"
   | "bend"
   | "breathe"
+  | "dots"
   | "doze"
   | "flicker"
   | "grow"
@@ -42,6 +43,13 @@ export interface HeadPose {
   size: number;
   uneven: number;
   smile: number;
+  /** How far it is one round, that round a drop, and two more apart from it (dots.ts). */
+  ball: number;
+  drop: number;
+  part: number;
+  /** How long the light has run along the three, and how much of it there is. */
+  bob: number;
+  bobs: number;
 }
 
 /** To which side it goes, and how fast and how high this Soul does such things. */
@@ -314,7 +322,25 @@ export const acts: Record<ActName, Act> = {
       p.rot += 0.06 * sin(t * 2);
     },
   ],
-  // Someone points at it: a glance, a small start.
+  // The loading dots (dots.ts): its eyes shut, it draws itself round, and all
+  // the way back.
+  dots: [
+    5.6,
+    (p, t) => {
+      const sink = bell(t - 0.16, 0.13);
+      const land = ring(t - 4.8, 11, 5);
+      p.sy *= (1 - 0.07 * sink) * (1 + 0.06 * land);
+      p.sx *= (1 + 0.045 * sink) * (1 - 0.04 * land);
+      lids(p, 1 - hold(t, 0.02, 0.26, 4.86, 5.12));
+      p.size *= 1 - 0.8 * hold(t, 0.2, 0.5, 4.6, 4.95);
+      p.ball = hold(t, 0.08, 0.78, 4, 4.95);
+      p.drop = hold(t, 0.16, 1.1, 3.6, 4.75);
+      p.part = hold(t, 0.92, 1.5, 3.2, 3.78);
+      p.bob = t - 1.45;
+      p.bobs = hold(t, 1.3, 1.7, 2.95, 3.35);
+    },
+  ],
+  // Someone points at it, or says something new: a glance, a small start.
   notice: [
     1.3,
     (p, t) => {

@@ -1527,17 +1527,24 @@ const noteOf = (
 /**
  * Where the box and its Send stand (`promptStatusOf`) while the answer is
  * `answer`: waiting on its person, Grasp works on nothing, so Send is Stop
- * still, with no working light on the box.
+ * still, with no working light on the box. In a Soul's chat (`unlit`) the
+ * box never lights: the Soul's own head says it works (soul-line.tsx).
  */
 const statusesOf = ({
   answer,
+  unlit,
   ...box
 }: Omit<Parameters<typeof promptStatusOf>[0], "running"> & {
   answer: AnswerUnderWay | undefined;
+  unlit: boolean | undefined;
 }): { box: PromptStatus; send: PromptStatus } => {
   const send = promptStatusOf({ running: answer !== undefined, ...box });
   return {
-    box: answer === "waiting" && send === "streaming" ? "ready" : send,
+    box:
+      (unlit === true && send !== "error") ||
+      (answer === "waiting" && send === "streaming")
+        ? "ready"
+        : send,
     send,
   };
 };
@@ -1565,6 +1572,7 @@ export const Composer = ({
   onRetry,
   finding,
   answer,
+  unlit,
   busy,
   failure,
   reconnecting = false,
@@ -1632,6 +1640,8 @@ export const Composer = ({
   finding?: FindingChat | undefined;
   /** Grasp's answer in this chat while it hasn't ended: none otherwise. */
   answer?: AnswerUnderWay;
+  /** Draws no working light on the box: something else says it works. */
+  unlit?: boolean;
   /** Whether a question or a stop is on its way to core. */
   busy: boolean;
   /** Why the last question didn't go, under the box; its words are kept. */
@@ -1733,6 +1743,7 @@ export const Composer = ({
   });
   const status = statusesOf({
     answer,
+    unlit,
     typed,
     busy: busy || held,
     failed: failed !== undefined,

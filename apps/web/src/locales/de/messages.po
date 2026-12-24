@@ -3006,6 +3006,7 @@ msgstr "Etwa {ending} bis Monatsende"
 msgid "About {label}"
 msgstr "Über {label}"
 
+#: src/chat/soul-bar.tsx
 #: src/teammates/soul-stage.tsx
 msgid "About {name}"
 msgstr "Über {name}"
@@ -5057,11 +5058,6 @@ msgstr "Fragen"
 msgid "Ask {0}"
 msgstr "{0} fragen"
 
-#: src/teammates/soul-stage.tsx
-msgctxt "ask a Soul something"
-msgid "Ask {name}"
-msgstr "{name} fragen"
-
 #: src/teammates/composer.tsx
 msgid "Ask {name} for a draft"
 msgstr "{name} um einen Entwurf bitten"
@@ -5544,6 +5540,7 @@ msgstr "Zurück am {date}"
 msgid "Back on Home: {title}"
 msgstr "Wieder auf Home: {title}"
 
+#: src/chat/soul-bar.tsx
 #: src/connections/app-page.tsx
 #: src/frame/back-pill.tsx
 #: src/routes/_shell.apps.$app_.settings.tsx
@@ -6710,6 +6707,12 @@ msgctxt "kind of app"
 msgid "Chat"
 msgstr "Chat"
 
+#: src/teammates/overview.tsx
+#: src/teammates/soul-stage.tsx
+msgctxt "open a chat with a Soul"
+msgid "Chat"
+msgstr "Chat"
+
 #: src/settings/erasures.tsx
 msgid "Chat accounts, invitations and notifications"
 msgstr "Chat-Konten, Einladungen und Benachrichtigungen"
@@ -6731,6 +6734,11 @@ msgstr "Chatfeld"
 #: src/chat/chat-window.tsx
 msgid "Chat name"
 msgstr "Name des Chats"
+
+#: src/teammates/overview.tsx
+#: src/teammates/soul-stage.tsx
+msgid "Chat with {name}"
+msgstr "Mit {name} chatten"
 
 #: src/chat/chat-window.tsx
 #: src/frame/app-sidebar.tsx
@@ -13408,6 +13416,10 @@ msgstr "Hallo zusammen,"
 msgid "Hi, I’m {name}."
 msgstr "Hallo, ich bin {name}."
 
+#: src/chat/chat-body.tsx
+msgid "Hi, I’m {name}. What can I help you with?"
+msgstr "Hallo, ich bin {name}. Wobei kann ich dir helfen?"
+
 #: src/onboarding/setup-steps.tsx
 msgid "Hi, I’m Stephen. I’ll guide you through setting up Grasp—it only takes a few minutes. To start, which language do you speak?"
 msgstr "Hallo, ich bin Stephen. Ich führe Sie in ein paar Minuten durch die Einrichtung von Grasp. Zum Start: Welche Sprache sprechen Sie?"
@@ -14786,6 +14798,10 @@ msgstr "Das ganze Ergebnis"
 #: src/brain/brain-article/team-work.tsx
 msgid "Its work"
 msgstr "Die Arbeit"
+
+#: src/chat/soul-bar.tsx
+msgid "Its work couldn’t be read just now."
+msgstr "Die Arbeit konnte gerade nicht gelesen werden."
 
 #: src/interview/role.tsx
 msgid "Job title"
@@ -16978,6 +16994,7 @@ msgstr "Neue Apps können mit Version {version} von {name} beginnen, als Kopie o
 msgid "New board goal"
 msgstr "Neues Ziel der Geschäftsführung"
 
+#: src/chat/chat-more.tsx
 #: src/chat/chat-panel.tsx
 #: src/chat/chat-window.tsx
 #: src/frame/app-sidebar.tsx
@@ -18508,6 +18525,10 @@ msgstr "Noch nichts vorgeschlagen"
 msgid "Nothing remembered yet"
 msgstr "Noch nichts gemerkt"
 
+#: src/chat/soul-bar.tsx
+msgid "Nothing right now."
+msgstr "Gerade nichts."
+
 #: src/settings/directory-placement.tsx
 msgid "Nothing shared with a team reaches them yet. Add each to one, and the directory keeps your choice."
 msgstr "Nichts, was mit einem Team geteilt wird, erreicht sie bisher. Fügen Sie jede Person einem Team hinzu, und das Verzeichnis behält Ihre Wahl bei."
@@ -19162,11 +19183,6 @@ msgctxt "open a link to another site"
 msgid "Open"
 msgstr "Öffnen"
 
-#: src/teammates/overview.tsx
-msgctxt "open a Soul's own page"
-msgid "Open"
-msgstr "Öffnen"
-
 #: src/brain/opportunities-page.tsx
 msgctxt "opens the App that already covers an opportunity"
 msgid "Open"
@@ -19182,7 +19198,6 @@ msgstr "{app} öffnen"
 #: src/frame/ui-words.tsx
 #: src/home/home-draft-body.tsx
 #: src/home/home-handover-body.tsx
-#: src/teammates/overview.tsx
 msgid "Open {name}"
 msgstr "{name} öffnen"
 
@@ -25139,6 +25154,7 @@ msgstr "Kandidaten finden, prüfen und verfolgen"
 
 #: src/brain/brain.ts
 #: src/chat/chat-markdown.ts
+#: src/chat/soul-bar.tsx
 #: src/chat/sources.tsx
 #: src/chat/web-sources.tsx
 #: src/routes/_shell.brain.$noteId.tsx
@@ -33041,6 +33057,10 @@ msgstr "Arbeitet daran"
 #: src/settings/chat-look-settings.tsx
 msgid "Working light"
 msgstr "Arbeitslicht"
+
+#: src/chat/soul-bar.tsx
+msgid "Working on"
+msgstr "In Arbeit"
 
 #: src/chat/thread.tsx
 #: src/chat/use-creation-chat.ts

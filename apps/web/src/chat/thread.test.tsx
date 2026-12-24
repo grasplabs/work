@@ -29,6 +29,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { logoOf } from "../connections/saved-logos.ts";
 import type { HeldStatus } from "./chat-states.ts";
 import type { PendingQuestion } from "./pending-question.ts";
+import type { ThreadSoul } from "./soul-line.tsx";
 import { ChatSources } from "./sources.tsx";
 import { ChatThread } from "./thread.tsx";
 
@@ -140,7 +141,9 @@ const thread = async (
   /** What waits for the person, as the page passes it. */
   forYou?: ReactNode,
   /** What the thread shows after it, such as the line a stop says. */
-  after?: ReactNode
+  after?: ReactNode,
+  /** The Soul the chat is with, as the page passes it. */
+  soul?: ThreadSoul
 ): Promise<void> => {
   const core = {
     withSession: async <T,>(
@@ -183,6 +186,7 @@ const thread = async (
     return (
       <ChatThread
         chatId="chat"
+        soul={soul}
         loaded
         messages={turn.messages}
         onRetry={() => {
@@ -313,6 +317,17 @@ const cardSays = (text: string): boolean =>
   [...document.querySelectorAll("svg")].some(
     (picture) => picture.parentElement?.textContent === text
   );
+
+/** The line a Soul works on, over the thread: its head, and whether it says the search it does. */
+const soulLine = () => {
+  const shown = document.querySelector('[data-slot="soul-line"]');
+  return (
+    shown && {
+      head: shown.querySelector('[data-slot="soul-head"]') !== null,
+      says: shown.textContent.includes("Searching the brain for Notion"),
+    }
+  );
+};
 
 const lineFor = async (
   messages: readonly ChatMessage[],
@@ -972,6 +987,111 @@ describe(ChatThread, () => {
       line: "Searching the brain for Notion",
       thinking: undefined,
     });
+  });
+
+  it("says what a Soul works on in one line of its own, once it takes a moment, read out in its answer, and gone with the turn", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const searching = {
+        text: "",
+        code: [],
+        tools: [
+          {
+            callId: "search",
+            tool: "searchBrain",
+            codeBefore: 0,
+            input: { question: "Notion" },
+          },
+        ],
+        reasoning: "",
+      };
+      await thread(
+        [aboutNotion],
+        searching,
+        [],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { name: "Ada", hue: "leaf", shape: "oval" }
+      );
+      const wait = (ms: number) => {
+        act(() => {
+          vi.advanceTimersByTime(ms);
+        });
+        return soulLine();
+      };
+      const atOnce = soulLine();
+      const soon = wait(500);
+      const later = wait(700);
+      const answers = document.querySelector('article[aria-label="Ada"]');
+      const readOut = answers?.textContent.includes(
+        "Searching the brain for Notion"
+      );
+      showNext({
+        messages: [aboutNotion, answerBy(2, "It is there.")],
+        partial: null,
+        running: false,
+      });
+      const fades = wait(150);
+      const after = wait(300);
+      // A turn that is over while only its head was there never says a word.
+      showNext({ messages: [aboutNotion], partial: searching, running: true });
+      wait(500);
+      showNext({
+        messages: [aboutNotion, answerBy(2, "It is there.")],
+        partial: null,
+        running: false,
+      });
+      const brief = [wait(150), wait(300)];
+
+      expect({
+        atOnce,
+        soon,
+        later,
+        readOut,
+        fades,
+        after,
+        brief,
+      }).toStrictEqual({
+        atOnce: null,
+        soon: { head: true, says: false },
+        later: { head: true, says: true },
+        readOut: true,
+        fades: { head: true, says: true },
+        after: null,
+        brief: [{ head: true, says: false }, null],
+      });
+      // The model's own title for its thought is for the eye alone.
+      showNext({
+        messages: [aboutNotion],
+        partial: {
+          text: "",
+          code: [],
+          tools: [],
+          reasoning: "**Comparing workspace options**\n\n",
+        },
+        running: true,
+      });
+      wait(500);
+      wait(700);
+
+      expect(
+        document.querySelector('[data-slot="soul-line"]')?.textContent
+      ).toContain("Comparing workspace options");
+      expect(
+        document.querySelector('article[aria-label="Ada"]')?.textContent
+      ).toMatch(/^Thinking/u);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps to the first words for what was asked, still, under reduced motion", async () => {

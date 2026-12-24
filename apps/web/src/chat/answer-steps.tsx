@@ -754,6 +754,11 @@ const StepsTrigger = ({
   </button>
 );
 
+/** What is at work, for a screen reader, where the line that shows it stands elsewhere. */
+const SaidOnly = ({ words }: { words: string }) => (
+  <span {...stylex.props(visuallyHidden)}>{words}</span>
+);
+
 const EmptySteps = ({
   line,
   working,
@@ -781,6 +786,7 @@ export const AnswerSteps = ({
   working,
   showSummary,
   live,
+  elsewhere,
   sourceNames,
 }: {
   work: readonly AnswerWork[];
@@ -789,6 +795,8 @@ export const AnswerSteps = ({
   working: WorkingNow | undefined;
   showSummary: boolean;
   live: boolean;
+  /** What is at work, where a line of its own shows it (soul-line.tsx). */
+  elsewhere?: string | undefined;
   sourceNames: ReadonlyMap<string, SourceName>;
 }) => {
   const { t } = useLingui();
@@ -808,6 +816,14 @@ export const AnswerSteps = ({
   }
   if (!showSummary && !opened && working === undefined) {
     return null;
+  }
+  if (elsewhere !== undefined && !open) {
+    return (
+      <>
+        <LiveNotes notes={liveNotes} />
+        <SaidOnly words={elsewhere} />
+      </>
+    );
   }
   if (work.length === 0) {
     return <EmptySteps line={line} working={working} />;

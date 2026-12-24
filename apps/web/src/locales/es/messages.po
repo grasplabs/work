@@ -3006,6 +3006,7 @@ msgstr "Unos {ending} a final de mes"
 msgid "About {label}"
 msgstr "Acerca de {label}"
 
+#: src/chat/soul-bar.tsx
 #: src/teammates/soul-stage.tsx
 msgid "About {name}"
 msgstr "Acerca de {name}"
@@ -5057,11 +5058,6 @@ msgstr "Preguntar"
 msgid "Ask {0}"
 msgstr "Preguntar a {0}"
 
-#: src/teammates/soul-stage.tsx
-msgctxt "ask a Soul something"
-msgid "Ask {name}"
-msgstr "Pregunta a {name}"
-
 #: src/teammates/composer.tsx
 msgid "Ask {name} for a draft"
 msgstr "Pedir un borrador a {name}"
@@ -5544,6 +5540,7 @@ msgstr "Vuelve el {date}"
 msgid "Back on Home: {title}"
 msgstr "De vuelta en Inicio: {title}"
 
+#: src/chat/soul-bar.tsx
 #: src/connections/app-page.tsx
 #: src/frame/back-pill.tsx
 #: src/routes/_shell.apps.$app_.settings.tsx
@@ -6710,6 +6707,12 @@ msgctxt "kind of app"
 msgid "Chat"
 msgstr "Chat"
 
+#: src/teammates/overview.tsx
+#: src/teammates/soul-stage.tsx
+msgctxt "open a chat with a Soul"
+msgid "Chat"
+msgstr "Chat"
+
 #: src/settings/erasures.tsx
 msgid "Chat accounts, invitations and notifications"
 msgstr "Cuentas de chat, invitaciones y notificaciones"
@@ -6731,6 +6734,11 @@ msgstr "Cuadro del chat"
 #: src/chat/chat-window.tsx
 msgid "Chat name"
 msgstr "Nombre del chat"
+
+#: src/teammates/overview.tsx
+#: src/teammates/soul-stage.tsx
+msgid "Chat with {name}"
+msgstr "Chatear con {name}"
 
 #: src/chat/chat-window.tsx
 #: src/frame/app-sidebar.tsx
@@ -13408,6 +13416,10 @@ msgstr "Hola a todos:"
 msgid "Hi, I’m {name}."
 msgstr "Hola, soy {name}."
 
+#: src/chat/chat-body.tsx
+msgid "Hi, I’m {name}. What can I help you with?"
+msgstr "Hola, soy {name}. ¿En qué puedo ayudarte?"
+
 #: src/onboarding/setup-steps.tsx
 msgid "Hi, I’m Stephen. I’ll guide you through setting up Grasp—it only takes a few minutes. To start, which language do you speak?"
 msgstr "Hola, soy Stephen. Te voy a guiar en la configuración de Grasp; solo nos llevará unos minutos. Para empezar, ¿qué idioma hablas?"
@@ -14786,6 +14798,10 @@ msgstr "Todo su resultado"
 #: src/brain/brain-article/team-work.tsx
 msgid "Its work"
 msgstr "Su trabajo"
+
+#: src/chat/soul-bar.tsx
+msgid "Its work couldn’t be read just now."
+msgstr "No se ha podido leer su trabajo ahora mismo."
 
 #: src/interview/role.tsx
 msgid "Job title"
@@ -16978,6 +16994,7 @@ msgstr "Las nuevas aplicaciones pueden empezar desde la versión {version} de {n
 msgid "New board goal"
 msgstr "Nuevo objetivo del consejo"
 
+#: src/chat/chat-more.tsx
 #: src/chat/chat-panel.tsx
 #: src/chat/chat-window.tsx
 #: src/frame/app-sidebar.tsx
@@ -18508,6 +18525,10 @@ msgstr "Aún no hay propuesta"
 msgid "Nothing remembered yet"
 msgstr "Aún no se recuerda nada"
 
+#: src/chat/soul-bar.tsx
+msgid "Nothing right now."
+msgstr "Nada por ahora."
+
 #: src/settings/directory-placement.tsx
 msgid "Nothing shared with a team reaches them yet. Add each to one, and the directory keeps your choice."
 msgstr "Aún no les llega nada de lo compartido con un equipo. Añade a cada uno a un equipo, y el directorio mantiene tu elección."
@@ -19162,11 +19183,6 @@ msgctxt "open a link to another site"
 msgid "Open"
 msgstr "Abrir"
 
-#: src/teammates/overview.tsx
-msgctxt "open a Soul's own page"
-msgid "Open"
-msgstr "Abrir"
-
 #: src/brain/opportunities-page.tsx
 msgctxt "opens the App that already covers an opportunity"
 msgid "Open"
@@ -19182,7 +19198,6 @@ msgstr "Abrir {app}"
 #: src/frame/ui-words.tsx
 #: src/home/home-draft-body.tsx
 #: src/home/home-handover-body.tsx
-#: src/teammates/overview.tsx
 msgid "Open {name}"
 msgstr "Abrir {name}"
 
@@ -25139,6 +25154,7 @@ msgstr "Encuentra, revisa y sigue a candidatos"
 
 #: src/brain/brain.ts
 #: src/chat/chat-markdown.ts
+#: src/chat/soul-bar.tsx
 #: src/chat/sources.tsx
 #: src/chat/web-sources.tsx
 #: src/routes/_shell.brain.$noteId.tsx
@@ -33041,6 +33057,10 @@ msgstr "Dándole forma"
 #: src/settings/chat-look-settings.tsx
 msgid "Working light"
 msgstr "Luz de trabajo"
+
+#: src/chat/soul-bar.tsx
+msgid "Working on"
+msgstr "En curso"
 
 #: src/chat/thread.tsx
 #: src/chat/use-creation-chat.ts

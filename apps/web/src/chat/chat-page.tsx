@@ -1,9 +1,10 @@
 import type { ChatSummary } from "@grasp-os/shared/chat";
+import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { messageScrollerVars } from "@grasp-os/ui/components/message-scroller.stylex";
 import { media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useNavigate, useRouteContext } from "@tanstack/react-router";
+import { Navigate, useNavigate, useRouteContext } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -24,14 +25,18 @@ import {
   ChatConversation,
   chatColumn,
   ChatFooter,
+  preloadThread,
 } from "./chat-body.tsx";
 import { useChatList } from "./chat-list.ts";
 import { ChatMoreMenu, useRenameChat } from "./chat-more.tsx";
+import { soulTint, useSentTo } from "./chat-soul.ts";
 import { ChatTitleComing, useTitleStage } from "./chat-title.tsx";
 import { useFollowedChat } from "./chat-watch.ts";
 import { useGlobalChat } from "./global-chat.tsx";
+import type { GlobalChat } from "./global-chat.tsx";
 import { useNotSent, useQuestions } from "./pending-question.ts";
 import { chatPage, readingStyles, threadTop } from "./reading.stylex.ts";
+import { SoulBar } from "./soul-bar.tsx";
 
 // A chat as its own page (routes/_shell.chats.$chatId.tsx): its title in
 // the bar over it (chat-bar.tsx), renamed where it stands or from the
@@ -86,6 +91,28 @@ const styles = stylex.create({
   },
 });
 
+/**
+ * A chat core has none of. One opened with a Soul (`with`) and never asked in
+ * is gone with the tab that opened it: its Soul's page is where to go on.
+ */
+const NoChat = ({ with: soul }: { with: Soul | undefined }) =>
+  soul === undefined ? (
+    <NotFound />
+  ) : (
+    <Navigate replace search={{ item: soul.teammateId }} to="/teammates" />
+  );
+
+/** Whether nothing is under way in `chat`, as its page and its own `summary` have it. */
+const rests = (
+  { view }: GlobalChat,
+  summary: ChatSummary | undefined
+): boolean =>
+  !!summary &&
+  view.loaded &&
+  !view.running &&
+  !summary.running &&
+  !summary.waiting;
+
 /** Chat `chatId`'s page; `title` as core named it when the page loaded. */
 export const ChatPage = ({
   chatId,
@@ -98,9 +125,12 @@ export const ChatPage = ({
   const navigate = useNavigate();
   const page = useRef<HTMLDivElement>(null);
   const chat = useGlobalChat();
-  const { words, sourceNames, retitle } = chat;
+  const { words, sourceNames, retitle, view } = chat;
   // Whether the frame's chat is this page's: anything else shows nothing.
   const ours = chat.chatId === chatId;
+  // Whom it is with is known from the way here before the frame's chat is it.
+  const sent = useSentTo(chatId);
+  const soul = ours ? chat.soul : sent;
   // Core has none of it any more (deleted since the page loaded, here or
   // elsewhere): not found, and never selected again.
   const { gone } = useFollowedChat(chatId);
@@ -116,16 +146,26 @@ export const ChatPage = ({
       setActiveChat(chatId, "chat");
     }
   }, [other, gone, chatId]);
-  // Opened by a question Chat's start sent, whose box went with that page:
-  // the cursor goes on in this one, as T3 Code focuses a thread's box as
-  // it opens. Never taken from where the person put it.
+  // A new one with a Soul, or opened by a question Chat's start sent, whose
+  // box went with that page: the cursor goes on in this one, as T3 Code
+  // focuses a thread's box as it opens. Never taken from where the person
+  // put it.
   const arriving = useQuestions(chatId).length > 0;
+  const lands = arriving || (chat.empty && chat.soul !== undefined);
   useEffect(() => {
     const focused = document.activeElement;
-    if (ours && arriving && (focused === null || focused === document.body)) {
+    if (ours && lands && (focused === null || focused === document.body)) {
       boxOf(page.current)?.focus();
     }
-  }, [ours, arriving]);
+  }, [ours, lands]);
+  // A Soul's first question shows as it is sent, under its greeting, with no
+  // wait for the thread's code.
+  const greets = soul !== undefined;
+  useEffect(() => {
+    if (greets) {
+      void preloadThread();
+    }
+  }, [greets]);
   const summary = ours ? chat.summary : undefined;
   // As the person's list has it until the page's own read answers.
   const listed = useChatList().chats.find(({ id }) => id === chatId);
@@ -135,7 +175,7 @@ export const ChatPage = ({
   // the page loaded it, and as the person's list has it.
   const titled = useTitleStage(chatId, [summary?.title, title, listed?.title]);
   const { stage } = titled;
-  const name = titled.name ?? words.title;
+  const name = soul?.name ?? titled.name ?? words.title;
   const {
     onRename: handleRename,
     errorText,
@@ -145,50 +185,59 @@ export const ChatPage = ({
   const [renaming, setRenaming] = useState(false);
   // What wasn't sent in it can still be taken back, into a new chat.
   if (gone === true && !unsent) {
-    return <NotFound />;
+    return <NoChat with={sent} />;
   }
   return (
     <div
       data-app-shell-self-clip=""
       data-slot="chat-page"
       ref={page}
-      {...stylex.props(styles.page)}
+      {...stylex.props(styles.page, soulTint(soul))}
     >
-      <ChatBar
-        menu={
-          summary === undefined ? undefined : (
-            <ChatMoreMenu
-              chat={summary}
-              key={summary.id}
-              onRename={() => {
-                // Its name still coming: the head takes its own title now,
-                // drawn before the rename opens, so the rename opens as from
-                // a press on it and its field takes the focus.
-                flushSync(() => {
-                  titled.finish();
-                });
-                setRenaming(true);
-              }}
-              sourceNames={sourceNames}
-            />
-          )
-        }
-      >
-        {stage === "named" ? (
-          <TitleEdit
-            editing={renaming}
-            errorText={errorText}
-            maxLength={maxLength}
-            onEditingChange={setRenaming}
-            onRename={handleRename}
-            value={name}
-          >
-            <span {...stylex.props(styles.titleText)}>{name}</span>
-          </TitleEdit>
-        ) : (
-          <ChatTitleComing name={name} stage={stage} />
-        )}
-      </ChatBar>
+      {soul === undefined ? (
+        <ChatBar
+          menu={
+            summary === undefined ? undefined : (
+              <ChatMoreMenu
+                chat={summary}
+                key={summary.id}
+                onRename={() => {
+                  // Its name still coming: the head takes its own title now,
+                  // drawn before the rename opens, so the rename opens as from
+                  // a press on it and its field takes the focus.
+                  flushSync(() => {
+                    titled.finish();
+                  });
+                  setRenaming(true);
+                }}
+                sourceNames={sourceNames}
+              />
+            )
+          }
+        >
+          {stage === "named" ? (
+            <TitleEdit
+              editing={renaming}
+              errorText={errorText}
+              maxLength={maxLength}
+              onEditingChange={setRenaming}
+              onRename={handleRename}
+              value={name}
+            >
+              <span {...stylex.props(styles.titleText)}>{name}</span>
+            </TitleEdit>
+          ) : (
+            <ChatTitleComing name={name} stage={stage} />
+          )}
+        </ChatBar>
+      ) : (
+        <SoulBar
+          soul={soul}
+          sourceNames={sourceNames}
+          sources={view.provenance.sources}
+          summary={summary}
+        />
+      )}
       <section
         aria-label={name}
         {...stylex.props(chatColumn.canvas, styles.thread)}
@@ -223,14 +272,7 @@ export const ChatPage = ({
                   key={JSON.stringify([identity.userId, chatId])}
                   userId={identity.userId}
                   chatId={chatId}
-                  idle={
-                    !!summary &&
-                    chat.view.loaded &&
-                    !chat.view.running &&
-                    !summary.running &&
-                    !summary.waiting &&
-                    !arriving
-                  }
+                  idle={!arriving && rests(chat, summary)}
                   onHide={() => {
                     boxOf(page.current)?.focus();
                   }}
@@ -269,6 +311,10 @@ export const LoadedChatPage = ({
   // What wasn't sent in it shows whatever became of the chat.
   const unsent = useNotSent(chatId).length > 0;
   const title = read?.state === "ready" ? read.data.title : undefined;
+  const sent = useSentTo(chatId);
+  if (read?.state === "missing" && sent !== undefined && !unsent) {
+    return <NoChat with={sent} />;
+  }
   if (read !== undefined && read.state !== "ready" && !unsent) {
     return <PageNotLoaded crumbs={[{ label: t`Chat` }]} page={read} />;
   }

@@ -1,0 +1,146 @@
+import type { Public as Soul } from "@grasp-os/shared/teammates";
+import { designOf } from "@grasp-os/souls/design";
+import { toast } from "@grasp-os/ui/components/toast";
+import { colors } from "@grasp-os/ui/lib/tokens.stylex";
+import * as stylex from "@stylexjs/stylex";
+import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+
+import type { Session } from "../core.ts";
+import { loadFromCore, nullIfRefused } from "../load-from-core.tsx";
+import { useReadAgain } from "../teammates/sync.ts";
+import { useCoreAction } from "../use-core-action.ts";
+import { useCore } from "../use-core.ts";
+import { chatLink } from "./chat-link.ts";
+import { startedWith, starting, useStart } from "./chat-starts.ts";
+import type { ChatView } from "./follow-chat.ts";
+import { usePending } from "./pending-question.ts";
+
+// The Soul a chat is with, for good (`ChatBinding.about`), and the way into
+// a chat with one: the last the person had with it, or a new one, which its
+// first question makes (chat-starts.ts). The way there says whom it is with,
+// so the chat is that Soul's from the start, before core has said so.
+
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    chatWith?: { chatId: string; soul: Soul };
+  }
+}
+
+const styles = stylex.create({
+  tint: (colour: string) => ({
+    "--damsko-bubble-tinted": `color-mix(in srgb, ${colour} 16%, ${colors.background})`,
+  }),
+});
+
+/** What the person says to a Soul stands on a wash of that Soul's own colour. */
+export const soulTint = (soul: Soul | undefined) =>
+  soul === undefined ? undefined : styles.tint(designOf(soul).colours[2]);
+
+/**
+ * The ID of the Soul chat `chatId` is with, as core says it; before core has,
+ * as the tab starts the chat with, or told core in its first question.
+ */
+export const useSoulIn = (
+  chatId: string | undefined,
+  { binding }: Pick<ChatView, "binding">
+): string | undefined => {
+  const start = useStart(chatId);
+  const asked = usePending(chatId);
+  const about =
+    binding === undefined ? (start?.about ?? asked?.told.about) : binding.about;
+  return about?.kind === "teammate" ? about.id : undefined;
+};
+
+const readSoul = async (session: Session, id: string): Promise<Soul | null> => {
+  const { teammateIdSchema } = await import("@grasp-os/shared/teammates");
+  return await nullIfRefused(
+    session.teammates.get({ teammateId: teammateIdSchema.parse(id) })
+  );
+};
+
+/** Whom the way to chat `chatId`'s page said it is with. */
+export const useSentTo = (chatId: string | undefined): Soul | undefined => {
+  const sent = useLocation({ select: ({ state }) => state.chatWith });
+  return sent?.chatId === chatId ? sent?.soul : undefined;
+};
+
+/** Soul `id`, whom chat `chatId` is with, as it is now; none for a chat with none, or one gone. */
+export const useChatSoul = (
+  chatId: string | undefined,
+  { loaded }: Pick<ChatView, "loaded">,
+  id: string | undefined
+): Soul | undefined => {
+  const core = useCore();
+  const sent = useSentTo(chatId);
+  /** What core last said of it: null once it is gone. */
+  const [read, setRead] = useState<{ id: string; soul: Soul | null }>();
+  useReadAgain(
+    async (signal) => {
+      if (id === undefined) {
+        return;
+      }
+      const answer = await loadFromCore(
+        core,
+        async (session) => await readSoul(session, id),
+        signal
+      );
+      if (signal.aborted) {
+        return;
+      }
+      if (answer.state === "ready") {
+        setRead({ id, soul: answer.data });
+      } else if (answer.state === "missing") {
+        setRead({ id, soul: null });
+      }
+      // Any other failure says nothing new: what was read stays.
+    },
+    { onReturn: true },
+    id
+  );
+  if (read !== undefined && read.id === id) {
+    return read.soul ?? undefined;
+  }
+  return loaded && id !== sent?.teammateId ? undefined : sent;
+};
+
+/** Whether anyone can ask `soul` anything: it is awake, and somebody's. */
+export const canBeAsked = ({
+  state,
+  ownerId,
+}: Pick<Soul, "ownerId" | "state">): boolean =>
+  state === "active" && ownerId !== null;
+
+/**
+ * Opens a chat with `soul`: the last one, or where there is none, or `fresh`,
+ * a new one, which is the one the tab is still starting, if it is.
+ */
+export const useChatWith = () => {
+  const navigate = useNavigate();
+  const { busy, run } = useCoreAction();
+  const chatWith = async (soul: Soul, fresh = false): Promise<void> => {
+    const about = { kind: "teammate", id: soul.teammateId } as const;
+    const had = fresh
+      ? []
+      : await run(
+          async (session) => await session.chats.listForSubject(about),
+          (reason) => {
+            toast.error(reason);
+          },
+          { repeatable: true }
+        );
+    if (had === undefined) {
+      return;
+    }
+    let chatId = had[0]?.id ?? startedWith(about.id);
+    if (chatId === undefined) {
+      chatId = crypto.randomUUID();
+      starting(chatId, { key: crypto.randomUUID(), title: soul.name, about });
+    }
+    await navigate({
+      ...chatLink(chatId),
+      state: { chatWith: { chatId, soul } },
+    });
+  };
+  return { busy, chatWith };
+};

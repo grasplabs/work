@@ -5,7 +5,6 @@ import { useEffect, useState } from "react";
 
 import type { Session } from "../core.ts";
 import { loadFromCore, nullIfRefused } from "../load-from-core.tsx";
-import type { Look } from "../teammates/look.ts";
 import { useCore } from "../use-core.ts";
 import { stopViewing } from "./active-chat.ts";
 import type { ShownPage } from "./active-chat.ts";
@@ -14,21 +13,14 @@ import { subjectOf, workedOn, slotOf } from "./chat-subject.ts";
 import type { GlobalChat } from "./global-chat.tsx";
 
 // What Grasp's chat is about, as its box says it (subject-bar.tsx): the
-// App or workflow core bound it to, or the teammate it is with, for good
-// (`ChatBinding.about`), or the agent it once set up (`ChatSummary.make`),
-// by name, wherever the chat shows; and, beside the person's own chat, what
-// they have open, which goes with each question until they say not to.
-
-/** The teammate a chat is with, for good. */
-interface BoundTeammate {
-  kind: "teammate";
-  id: string;
-  name: string;
-  look: Look;
-}
+// App or workflow core bound it to, for good (`ChatBinding.about`), or the
+// agent it once set up (`ChatSummary.make`), by name, wherever the chat
+// shows; and, beside the person's own chat, what they have open, which goes
+// with each question until they say not to. A chat with a Soul says so over
+// its thread instead (chat-soul.ts).
 
 /** What a chat is about for good. */
-interface BoundWork {
+export interface ChatBound {
   kind: "app" | "workflow" | "agent";
   /** Its ID; none for an agent its chat hasn't made yet. */
   id: string | undefined;
@@ -36,8 +28,6 @@ interface BoundWork {
   /** No destination for a historical agent or when already on the build page. */
   here: boolean;
 }
-
-export type ChatBound = BoundWork | BoundTeammate;
 
 /** What a chat is about, and what the person has open beside it. */
 export interface ChatScope {
@@ -49,13 +39,6 @@ export interface ChatScope {
 
 const readAgent = async (session: Session, id: string) =>
   await nullIfRefused(session.connections.agent(id));
-
-const readTeammate = async (session: Session, id: string) => {
-  const { teammateIdSchema } = await import("@grasp-os/shared/teammates");
-  return await nullIfRefused(
-    session.teammates.get({ teammateId: teammateIdSchema.parse(id) })
-  );
-};
 
 /** What `read` says of `id`, read once for each; none before core said, or for one gone or refused. */
 const useReadOf = <T>(
@@ -90,22 +73,6 @@ const useReadOf = <T>(
     };
   }, [core, id, read]);
   return last?.id === id ? last?.data : undefined;
-};
-
-/** The teammate `chat` is with, once core said who that is. */
-const useTeammate = ({
-  view: { binding },
-}: GlobalChat): BoundTeammate | undefined => {
-  const about = binding?.about;
-  const read = useReadOf(
-    about?.kind === "teammate" ? about.id : undefined,
-    readTeammate
-  );
-  if (read === undefined) {
-    return undefined;
-  }
-  const { teammateId: id, name, hue, shape } = read;
-  return { kind: "teammate", id, name, look: { hue, shape } };
 };
 
 /** What the person's own lists call `kind` `id`; none until they are read, or for one not in them. */
@@ -149,7 +116,6 @@ export const useChatScope = (chat: GlobalChat): ChatScope => {
   const setup = chat.summary?.make?.kind === "agent";
   const agentId = setup ? (chat.summary?.madeAgentId ?? undefined) : undefined;
   const agent = useReadOf(agentId, readAgent);
-  const teammate = useTeammate(chat);
   if (setup) {
     return {
       bound: {
@@ -161,7 +127,7 @@ export const useChatScope = (chat: GlobalChat): ChatScope => {
       viewing: undefined,
     };
   }
-  let bound: ChatBound | undefined = teammate;
+  let bound: ChatBound | undefined;
   if (about !== undefined) {
     const { kind, id } = about;
     const own = slotOf(about);

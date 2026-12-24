@@ -55,8 +55,8 @@ import { useReadAgain } from "./sync.ts";
 import { useChange } from "./use-change.ts";
 
 // What the person asks this teammate at set times (core's routines.ts):
-// theirs alone, for whoever may chat with it. Each asks in a new chat,
-// which Home tells of.
+// theirs alone, for whoever may chat with it, behind its name in that chat.
+// Each asks in a new chat, which Home tells of.
 
 const styles = stylex.create({
   pair: {
@@ -340,14 +340,8 @@ const RoutineRow = ({
   );
 };
 
-/** The person's routines with `teammate`, read while they are `shown`, and the way to another. */
-export const Routines = ({
-  teammate,
-  shown = true,
-}: {
-  teammate: Teammate;
-  shown?: boolean;
-}) => {
+/** The person's routines with `teammate`, and the way to another. */
+export const Routines = ({ teammate }: { teammate: Teammate }) => {
   const { t } = useLingui();
   const core = useCore();
   const action = useChange();
@@ -361,9 +355,6 @@ export const Routines = ({
   }>({ open: false, id: "" });
   useReadAgain(
     async (signal) => {
-      if (!shown) {
-        return;
-      }
       try {
         const list = await readWithin(
           core,
@@ -380,8 +371,8 @@ export const Routines = ({
         }
       }
     },
-    { onReturn: shown },
-    `${teammateId} ${shown}`
+    { onReturn: true },
+    teammateId
   );
   const { list = [], unread } = read;
   const change = (routine: Routine) => {

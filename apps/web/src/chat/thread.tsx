@@ -54,6 +54,7 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { nothing } from "@grasp-os/ui/lib/utils";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -65,6 +66,7 @@ import {
   useEffectEvent,
   useId,
   useRef,
+  useState,
 } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
@@ -123,6 +125,8 @@ import { SecretRequestCard } from "./secret-request-card.tsx";
 import { useSendFlight } from "./send-flight.ts";
 import { readingFileOf, signOf } from "./sign.ts";
 import type { WorkState } from "./sign.ts";
+import { SoulLine, SoulLineRoom } from "./soul-line.tsx";
+import type { ThreadSoul } from "./soul-line.tsx";
 import type { SourceName } from "./sources.tsx";
 import { StarterTip } from "./starter-tip.tsx";
 import { thinkingCueOf } from "./thinking-cue.ts";
@@ -1439,6 +1443,10 @@ const QueuedQuestion = ({
 /** Everything an answer is drawn from, beyond its own replies. */
 interface AnswerContext extends StepContext {
   chatId: string;
+  /** The Soul that answers; none where Grasp does. */
+  soul: ThreadSoul | undefined;
+  /** Hears what the Soul does now, for its own line (soul-line.tsx). */
+  onWorks: (words?: string) => void;
   /** Only pure thought rotates through placeholder words. */
   thinkingOnly: boolean;
   /** Nothing of the answer has come yet: what was asked is all there is to say. */
@@ -2039,6 +2047,30 @@ const AnswerFailure = ({
   );
 };
 
+/**
+ * Tells the Soul's own line what the answer being written does now, for as
+ * long as it does. Answers that in plain words, for a screen reader: the
+ * model's title for its thought is for the eye alone (working-words.tsx).
+ */
+const useWorksOn = (
+  { soul, onWorks }: AnswerContext,
+  working: WorkingNow | undefined
+): string | undefined => {
+  const words =
+    soul === undefined ? undefined : (working?.title ?? working?.words);
+  const tell = useEffectEvent(onWorks);
+  useEffect(() => {
+    if (words === undefined) {
+      return nothing;
+    }
+    tell(words);
+    return () => {
+      tell();
+    };
+  }, [words]);
+  return soul === undefined ? undefined : working?.words;
+};
+
 /** One answer of Grasp's: what it thought, its steps, its words, and what came of them, as one Message. */
 const AnswerRow = ({
   turn,
@@ -2083,10 +2115,12 @@ const AnswerRow = ({
     thinking,
     notes
   );
+  const elsewhere = useWorksOn(context, working);
   return (
-    <Message aria-label="Grasp" status={status}>
+    <Message aria-label={context.soul?.name ?? "Grasp"} status={status}>
       <MessageContent>
         <AnswerSteps
+          elsewhere={elsewhere}
           showSummary={showSummary}
           live={turn.live}
           line={line}
@@ -2241,15 +2275,26 @@ const afterRow = (children: ReactNode): Row | undefined =>
     ? undefined
     : { kind: "after", id: "after", children };
 
-/** `rows`, those the thread shows after its messages, as they stand under the log's rows once it is `loaded`. */
-const footOf = (rows: readonly Row[], loaded: boolean): ReactNode =>
-  rows.map((row) =>
-    loaded && row.kind === "after" ? (
-      <MessageScrollerItem key={row.id} messageId={row.id}>
-        {row.children}
-      </MessageScrollerItem>
-    ) : null
-  );
+/**
+ * `rows`, those the thread shows after its messages, as they stand under the
+ * log's rows once it is `loaded`, and room for the line of the Soul that answers.
+ */
+const footOf = (
+  rows: readonly Row[],
+  loaded: boolean,
+  soul: ThreadSoul | undefined
+): ReactNode => (
+  <>
+    {rows.map((row) =>
+      loaded && row.kind === "after" ? (
+        <MessageScrollerItem key={row.id} messageId={row.id}>
+          {row.children}
+        </MessageScrollerItem>
+      ) : null
+    )}
+    {soul === undefined ? null : <SoulLineRoom />}
+  </>
+);
 
 /** The question on its way as the person's bubble shows it. */
 const pendingMessage = ({ text, files, at, mentions }: PendingQuestion) => ({
@@ -2553,6 +2598,7 @@ const scrollerKeyFor = (
 /** The chat's messages, and the response being written, oldest first. */
 export const ChatThread = ({
   chatId,
+  soul,
   loaded,
   messages,
   partial,
@@ -2586,6 +2632,8 @@ export const ChatThread = ({
 }: {
   /** The chat, whose answers' sources core is asked for. */
   chatId: string;
+  /** The Soul the chat is with: it answers, and works on a line of its own. */
+  soul?: ThreadSoul | undefined;
   /** Whether core has sent the chat yet: until then, it is loading. */
   loaded: boolean;
   messages: readonly ChatMessage[];
@@ -2673,6 +2721,8 @@ export const ChatThread = ({
   children?: ReactNode;
 }) => {
   const { t } = useLingui();
+  /** What the Soul does now. */
+  const [works, setWorks] = useState<string>();
   const workingLabelOf = useWorkingLabel();
   const { lastAnswer, answersLast, lastFailed } = lastAnswerOf(messages);
   const { shown, doing, step, worked } = progressOf(messages, partial, running);
@@ -2740,6 +2790,8 @@ export const ChatThread = ({
       turn.replies.includes(lastAnswer);
     return {
       chatId,
+      soul,
+      onWorks: setWorks,
       results: new Map(turn.results.map((result) => [result.callId, result])),
       sourceNames,
       recovered,
@@ -2816,7 +2868,7 @@ export const ChatThread = ({
             <MessageScrollerViewport aria-label={t`Messages`} id={logId}>
               <MessageScrollerContent
                 aria-busy={running}
-                foot={footOf(items.slice(last), loaded)}
+                foot={footOf(items.slice(last), loaded, soul)}
                 style={(!compact && readingStyles.column) satisfies LayoutStyle}
               >
                 <div
@@ -2891,6 +2943,7 @@ export const ChatThread = ({
             </MessageScrollerViewport>
             <MessageScrollerButton />
           </MessageScroller>
+          <SoulLine compact={compact} soul={soul} words={works} />
         </MessageScrollerProvider>
       </AnswerLinks>
       <QuoteSelection logId={logId} onQuote={onQuote} />
