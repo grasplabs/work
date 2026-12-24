@@ -1112,7 +1112,6 @@
   "admin test/client-admins.test.ts": 59.5,
   "admin test/client-grid.test.ts": 41.1,
   "admin test/client-hosting.test.ts": 15,
-  "admin test/client-id.test.ts": 4.1,
   "admin test/client-mail.test.ts": 23.3,
   "admin test/client-sealed-secrets.test.ts": 37.4,
   "admin test/client-sign-in.test.ts": 10.3,

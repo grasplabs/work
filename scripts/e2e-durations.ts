@@ -1,8 +1,11 @@
 // Records how long each e2e test takes, for the split between CI's e2e
 // parts (scripts/e2e-parts.ts), from the parts' e2e-results artifacts
-// (Playwright's JSON report):
+// (Playwright's JSON report), of the merge queue's last passing runs, which
+// run every part:
 //
-//   gh run download <run> -p 'e2e-results-*-of-*' -D runs/<run>
+//   gh run list --workflow ci.yml --event merge_group --status success \
+//     --limit 5 --json databaseId -q '.[].databaseId' |
+//     xargs -I{} gh run download {} -p 'e2e-results-*-of-*' -D runs/{}
 //   vp run e2e:durations runs/*/*/e2e-results.json
 //
 // A Chromium test's time is its passing attempt's: only Chromium's are split.
