@@ -251,9 +251,20 @@ describe("who gets in from Slack", () => {
       real_name: `\u202EAda\u2028${slackUser}\u{E0041}`,
     });
 
-    await expect(slackSenderOf(env, slackUser)).resolves.toMatchObject({
-      name: `Ada ${slackUser}`,
+    // Nothing of its own left, once the halves of a character are gone.
+    const nameless = `U${unique()}`;
+    await toldSlack(nameless, {
+      ...slackPerson(nameless),
+      real_name: "\uD800 \uD800",
     });
+
+    const named = [slackUser, nameless].map(
+      async (each) => await slackSenderOf(env, each)
+    );
+    await expect(Promise.all(named)).resolves.toMatchObject([
+      { name: `Ada ${slackUser}` },
+      { name: `Ada ${nameless}` },
+    ]);
   });
 
   it("sends a link to none but the company's own people with an address Slack confirmed, and says why to those it can", async () => {

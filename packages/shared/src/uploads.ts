@@ -64,15 +64,20 @@ export const uploadExtensionOf = (
 const usedByLinks = /[[\]#|]/u;
 
 /**
+ * A file's name as Grasp keeps it: without invisible formatting, which
+ * could make it read as another. Taken out rather than refused, as names
+ * in Arabic, Hebrew or Persian and emoji may hold it.
+ */
+export const keptUploadName = (name: string): string =>
+  name.replaceAll(/\p{Cf}/gu, "").trim();
+
+/**
  * A file's name, which is also the path of its document: no folders, and
- * none of the characters links use. Invisible formatting is taken out
- * rather than refused, as names in Arabic, Hebrew or Persian and emoji
- * may hold it: left in, it could make a name read as another.
+ * none of the characters links use.
  */
 export const uploadNameSchema = z
   .string()
-  .overwrite((name) => name.replaceAll(/\p{Cf}/gu, ""))
-  .trim()
+  .overwrite(keptUploadName)
   .min(1)
   .max(uploadNameMaxLength)
   .refine((name) => !notInFileName.test(name) && !usedByLinks.test(name), {

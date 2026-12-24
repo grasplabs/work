@@ -278,11 +278,12 @@ const nameOf = (
         (each ?? "")
           .replaceAll(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ")
           // What turns the text around it, or hides in it (`oneLineText`).
-          .replaceAll(/[\p{Bidi_C}\u{E0000}-\u{E007F}]/gu, "")
+          .replaceAll(/[\p{Bidi_C}\p{Cs}\u{E0000}-\u{E007F}]/gu, "")
           .trim()
           .slice(0, nameMaxLength)
-          // Half a character, cut in two or sent so.
+          // The half left of a character cut in two.
           .replaceAll(/\p{Cs}/gu, "")
+          .trim()
       )
       .find((each) => each !== "") ?? userId;
   return platformNameSchema.parse(name);
