@@ -222,13 +222,12 @@ import {
   dropMailAbout,
   mailAbout,
   mailsByAbout,
-  mailState,
   mailWaitsForLimit,
   releaseHeld,
   queueAgain,
   queueMail,
 } from "../mail-outbox.ts";
-import type { MailState, MailToQueue } from "../mail-outbox.ts";
+import type { MailState } from "../mail-outbox.ts";
 import { mailDomain, mailFlowOf, mailSends, sendMail } from "../mail.ts";
 import { platformAi } from "../platform-ai.ts";
 import { forgetStored } from "../speech-cache.ts";
@@ -271,7 +270,6 @@ import { companyKickoffOf, companyKickoffText } from "./kickoff-company.ts";
 import type { CompanyKickoff } from "./kickoff-company.ts";
 import {
   contextOf,
-  kickoffBrief,
   storedAnswersSchema,
   storedReadingSchema,
 } from "./kickoff.ts";
@@ -2608,21 +2606,6 @@ export class Onboarding extends CoreObject {
     return saved;
   }
 
-  /**
-   * Records where someone's interview stands, without anything said in it:
-   * the interviews (GRA-289, GRA-290) report each change here.
-   */
-  noteInterview(state: {
-    person: string;
-    kind: "own" | "lead";
-    startedAt: string | null;
-    completedAt: string | null;
-  }): void {
-    this.ctx.storage.transactionSync(() => {
-      this.#noteState(state);
-    });
-  }
-
   /** Whoever core erased whose entry is still on the list (`eraseEntries`). */
   #erasedPeople(): Set<string> {
     return new Set(
@@ -3518,19 +3501,6 @@ export class Onboarding extends CoreObject {
       }
       return answered(this.#contextOf(person, roster, routine));
     });
-  }
-
-  /**
-   * What a turn of someone's interview would know, by their roster ID,
-   * whether their link is out or not. Null for someone not on the roster.
-   */
-  async contextOf(id: string): Promise<TurnContext | null> {
-    const routine = await this.#routineAskedOf(id);
-    const roster = this.#roster();
-    const person = roster?.people.find((each) => each.id === id);
-    return roster === null || person === undefined
-      ? null
-      : this.#contextOf(person, roster, routine);
   }
 
   /**
@@ -4533,24 +4503,6 @@ export class Onboarding extends CoreObject {
       });
     }
     return item;
-  }
-
-  /**
-   * The team claims and drawings that rest on someone's interview
-   * (brain-intake.ts): what deleting it takes down (GRA-368). For staff and
-   * the store alone; the Brain never names anyone.
-   */
-  sentFor(person: string): { record: string; type: string; team: string }[] {
-    return this.#db
-      .select({
-        record: brainSent.record,
-        type: brainSent.type,
-        team: brainSent.team,
-      })
-      .from(brainSent)
-      .where(eq(brainSent.person, person))
-      .orderBy(asc(brainSent.type), asc(brainSent.record))
-      .all();
   }
 
   /**
@@ -7679,12 +7631,6 @@ export class Onboarding extends CoreObject {
       : { at: row.at, known: this.kickoffKnown() };
   }
 
-  /** What the kickoff gives Stephen's context: empty before it is in. */
-  kickoffBrief(): string {
-    const { reading, answers } = this.kickoff();
-    return kickoffBrief(reading, answers);
-  }
-
   /**
    * Everyone on the roster whose latest mail failed for good, by id: for
    * Grasp's admin snapshot (staff), never the company's admin, as it says
@@ -8078,7 +8024,7 @@ export class Onboarding extends CoreObject {
         .set({ account: null, sentTo: null, erasedAt: now })
         .where(eq(links.person, person))
         .run();
-      forgetting = this.#deleteRows(person, { type: "system" }, now);
+      forgetting = this.#deleteRows(person, now);
       erased = "closed";
     }
     this.#db.delete(askedAbout).where(eq(askedAbout.person, person)).run();
@@ -8345,43 +8291,9 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Deletes someone's interview because they asked Grasp to: what they
-   * said is gone at once, a copy left open can't save it back, and their
-   * link opens a new one for the account it belongs to. False when no link of
-   * theirs went out. The audit log has that staff did, not for whom.
-   */
-  async deleteOnRequest(
-    person: string,
-    by: AuditActor,
-    now: string = new Date().toISOString()
-  ): Promise<boolean> {
-    return await this.#fallenFirst(
-      async () => await this.#deleteOnRequestOnce(person, by, now)
-    );
-  }
-
-  /** `deleteOnRequest`, once: made again by `#fallenFirst` while claims fall. */
-  async #deleteOnRequestOnce(
-    person: string,
-    by: AuditActor,
-    now: string = new Date().toISOString()
-  ): Promise<boolean> {
-    if (this.#unerasedLink(person) === undefined) {
-      return false;
-    }
-    const forgetting = this.ctx.storage.transactionSync(() =>
-      this.#deleteRows(person, by, now)
-    );
-    this.#deliverAudit();
-    await this.#afterForget(forgetting);
-    return true;
-  }
-
-  /**
    * Someone's link, unless it was erased: an erased one is closed for
    * good, and one erasure wrote for someone never sent a link is no link
-   * at all (`#eraseEntry`). Neither is started anew, deleted again or
-   * reminded of.
+   * at all (`#eraseEntry`). Neither is started anew.
    */
   #unerasedLink(person: string): typeof links.$inferSelect | undefined {
     const [link] = this.#db
@@ -8393,13 +8305,13 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Deletes `person`'s interview, in the caller's transaction, as `by`
-   * asked (`deleteOnRequest`, and core's erasure, `eraseEntries`):
-   * what they said goes, a copy left open can't save it back (the link's
-   * version moves on), and the audit log has that it was done, not for
-   * whom.
+   * Deletes an erased person's interview (`eraseEntries`), in the caller's
+   * transaction: what they said goes, a copy left open can't save it back
+   * (the link's version moves on), and the audit log has that it was done,
+   * not for whom.
    */
-  #deleteRows(person: string, by: AuditActor, now: string): string[] {
+  #deleteRows(person: string, now: string): string[] {
+    const by: AuditActor = { type: "system" };
     const forgetting = this.#forget(
       person,
       now,
@@ -8666,34 +8578,12 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Queues a mail (mail-outbox.ts) and sends it in the background: once
-   * by its key, which starts with its kind (`link/…`), so queuing it again
-   * sends nothing. False when its key was queued already, and where the
-   * deployment sends no mail: nothing is queued then.
-   */
-  sendMail(mail: MailToQueue): boolean {
-    if (!mailSends(this.env)) {
-      return false;
-    }
-    const queued = this.ctx.storage.transactionSync(() =>
-      queueMail(this.ctx.storage.sql, mail)
-    );
-    this.#deliverMailSoon();
-    return queued;
-  }
-
-  /**
    * Sends now the mail a day's limit holds, as the admin asks once staff
    * changed the organization's limit or started its mail again.
    */
   async deliverHeldMail(now: number = Date.now()): Promise<void> {
     releaseHeld(this.ctx.storage.sql, now);
     await this.deliverMail(now);
-  }
-
-  /** What became of the mail `key`; null for none queued. */
-  mailOf(key: string): MailState | null {
-    return mailState(this.ctx.storage.sql, key);
   }
 
   /**

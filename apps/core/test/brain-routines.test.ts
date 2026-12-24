@@ -33,6 +33,7 @@ import {
   team,
   told,
   zendeskClaim,
+  turnOf,
 } from "./onboarding-team.ts";
 import type { Ids, Key, PartJudge } from "./onboarding-team.ts";
 import type { ProviderReply } from "./provider-streams.ts";
@@ -276,7 +277,7 @@ const byText = (one: string, other: string): number => one.localeCompare(other);
 
 /** What the next interview about the tickets is told to ask, as Mo's turn is given it. */
 const asksOf = async (ids: Ids): Promise<string> => {
-  const context = await onboardingStore(env).contextOf(ids.mo);
+  const context = await turnOf(ids.mo);
   return (
     context?.known
       .split("\n")
@@ -457,7 +458,7 @@ describe("routines in the new Brain", { timeout: 120_000 }, () => {
           return cursor;
         });
       });
-      await store.contextOf(ids.mo);
+      await turnOf(ids.mo);
       await runInDurableObject(store, (_instance, state) => {
         Reflect.deleteProperty(state.storage.sql, "exec");
       });

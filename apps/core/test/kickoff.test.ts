@@ -10,6 +10,7 @@ import { adminKickoff } from "./admin-kickoff.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProviderFor, testModel } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
+import { kickoffBriefOf } from "./onboarding-state.ts";
 import {
   auditedDuring,
   openRpc,
@@ -139,7 +140,7 @@ describe("the kickoff", { timeout: 60_000 }, () => {
       [answer(reading)],
       async () => await staff.saveKickoff(pasted(dutch))
     );
-    const brief = await onboardingStore(env).kickoffBrief();
+    const brief = await kickoffBriefOf(onboardingStore(env));
     const [request] = requests;
     const sent = JSON.stringify(request?.body);
     expect({
@@ -265,7 +266,7 @@ describe("the kickoff", { timeout: 60_000 }, () => {
     const events = await auditedDuring(async () => {
       await staff.answerKickoff("languages", answered);
     });
-    const brief = await onboardingStore(env).kickoffBrief();
+    const brief = await kickoffBriefOf(onboardingStore(env));
     const back = await staff.answerKickoff("languages", " ");
     expect({
       inBrief: brief.includes(answered),

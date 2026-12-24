@@ -55,6 +55,7 @@ import {
   fact,
   mapped,
   team as onboardingTeam,
+  turnOf,
 } from "./onboarding-team.ts";
 import { appWith, seal } from "./sealed-apps.ts";
 import { acmeTenant } from "./sign-in-config.ts";
@@ -2143,16 +2144,15 @@ describe("erasing a person", () => {
   it("leaves them out of what a colleague's interview is told of the team, by name, while counting them", async () => {
     const { admin, person } = await removedPerson();
     const { theirs, others } = await onTheList(String(person.person.email));
-    const store = onboardingStore(env);
     await leadIs(theirs);
 
     await admin.api.members.erase(person.userId, String(person.person.name));
 
     // They led the team: their colleague's interview knows no lead.
-    const led = await store.contextOf(others);
+    const led = await turnOf(others);
     // The colleague leads it: a team of two, nobody else in it by name.
     await leadIs(others);
-    const leading = await store.contextOf(others);
+    const leading = await turnOf(others);
     expect({
       lead: led?.lead,
       leadTerms: led?.terms.includes(""),
@@ -2237,7 +2237,6 @@ describe("erasing a person", () => {
     // What staff can do with a link, tried on the one closed for them.
     const tried = {
       newStart: await store.newStart(theirs, by),
-      deleted: await store.deleteOnRequest(theirs, by),
       remindedByHand: await store.remind([theirs], by),
       taken: await store.linksTaken([theirs], by),
     };
@@ -2271,7 +2270,7 @@ describe("erasing a person", () => {
       released: false,
       reminded: false,
       again: "none_failed",
-      tried: { newStart: false, deleted: false, remindedByHand: [], taken: 0 },
+      tried: { newStart: false, remindedByHand: [], taken: 0 },
       path: null,
       link: null,
       mail: [],

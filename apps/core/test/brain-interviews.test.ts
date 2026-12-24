@@ -68,6 +68,7 @@ import {
   sentToOf,
   signedInAs,
 } from "./interview-link.ts";
+import { sentFor } from "./onboarding-state.ts";
 import {
   agree,
   anonymous,
@@ -415,7 +416,7 @@ describe("interviews in the new Brain", { timeout: 120_000 }, () => {
             .exec("SELECT person FROM interviews WHERE person = ?", ids.lea)
             .toArray().length
       ),
-      backs: await store.sentFor(ids.lea),
+      backs: await sentFor(ids.lea),
       kept: await keptIn(key, lea),
     }).toStrictEqual({
       interview: 0,

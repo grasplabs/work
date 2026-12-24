@@ -32,6 +32,7 @@ import {
   ticketsReply,
   told,
   zendeskClaim,
+  turnOf,
 } from "./onboarding-team.ts";
 import type { Ids, Key, rosterOf } from "./onboarding-team.ts";
 import { acmeTenant } from "./sign-in-config.ts";
@@ -536,13 +537,13 @@ export const promptsHold = (
 
 /** The piece of work `person`'s interview asks them about, in their team's language. */
 export const askedOf = async (person: string): Promise<string | undefined> => {
-  const context = await onboardingStore(env).contextOf(person);
+  const context = await turnOf(person);
   return context?.work;
 };
 
 /** What a turn of `person`'s interview knows already (`TurnContext.known`). */
 export const knownTo = async (person: string): Promise<string> => {
-  const context = await onboardingStore(env).contextOf(person);
+  const context = await turnOf(person);
   return context?.known ?? "";
 };
 

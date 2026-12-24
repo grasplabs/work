@@ -582,7 +582,7 @@ const briefHeadings: Record<VisionField, string> = {
 export const kickoffBrief = (
   reading: KickoffReading | null,
   answers: Partial<Record<VisionField, string>>,
-  without: readonly VisionField[] = []
+  without: readonly VisionField[]
 ): string => {
   const parts = visionFields.flatMap((field) => {
     if (without.includes(field)) {

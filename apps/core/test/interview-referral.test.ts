@@ -6,7 +6,14 @@ import { referred } from "../src/onboarding/referral.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { answering, eachAloneInTheStore } from "./interview-link.ts";
 import { onboardingLog } from "./onboarding-log.ts";
-import { agree, anonymous, fact, mapped, team } from "./onboarding-team.ts";
+import {
+  agree,
+  anonymous,
+  fact,
+  mapped,
+  team,
+  turnOf,
+} from "./onboarding-team.ts";
 
 // When someone says the work they were asked about isn't theirs
 // (GRA-1285, src/onboarding/referral.ts): once they agree to it, Grasp
@@ -57,8 +64,8 @@ describe("work someone says isn't theirs", () => {
 
     const after = await store.teamWorks(ids.team);
     const [maxContext, pimContext] = await Promise.all([
-      store.contextOf(ids.max),
-      store.contextOf(ids.pim),
+      turnOf(ids.max),
+      turnOf(ids.pim),
     ]);
     const entries = await onboardingLog("interview.referred", store);
     expect({
