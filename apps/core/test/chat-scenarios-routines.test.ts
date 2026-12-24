@@ -1711,6 +1711,64 @@ describe("a routine asked for in a chat with its Soul", slow, () => {
     expect(words.typed).not.toContain("Highland");
   });
 
+  it("may search for what an approved brief names on its first run in the chat, not after a no and not for untyped identifiers", async () => {
+    const ann = await member(idp);
+    await addSource(env, {
+      source: { producer: "upload", id: crypto.randomUUID() },
+      change: crypto.randomUUID(),
+      text: "Our main competitor is Highland; internal reference AC-98231.",
+      readers: { kind: "everyone" },
+    });
+    await chooseOwnAi();
+    const restore = await setObjectEnv(own(ann), {
+      RUNTIME_PROFILE: "cloudflare",
+      CONNECT: testBinding("SEARCH_CONNECT"),
+    });
+    try {
+      const { asks } = await askedSoul(ann);
+      const task =
+        "Each morning you get what Highland launched.\n\nLook at: Highland and AC-98231.";
+      await fakeProvider(
+        proposes({ task }),
+        toolStep("webSearch", { queries: ["Highland launch news"] }),
+        toolStep("webSearch", { queries: ["AC-98231 status"] }),
+        says("Done.")
+      );
+      const approved = await asks("Follow our competitors every day at eight.");
+      const { id: yesId } = await approved.proposal();
+      await approved.answers(yesId, true);
+      await approved.said("Done.");
+      const approvedResults = await approved.results();
+      const yesSearches = approvedResults.filter(
+        ({ tool }) => tool === "webSearch"
+      );
+
+      await fakeProvider(
+        proposes({ task }),
+        toolStep("webSearch", { queries: ["Highland launch news"] }),
+        says("Left it.")
+      );
+      const declined = await asks("Follow our competitors every day at eight.");
+      const { id: noId } = await declined.proposal();
+      await declined.answers(noId, false);
+      await declined.said("Left it.");
+      const declinedResults = await declined.results();
+      const noSearches = declinedResults.filter(
+        ({ tool }) => tool === "webSearch"
+      );
+
+      expect({
+        yes: yesSearches.map(({ isError }) => isError),
+        no: noSearches.map(({ isError }) => isError),
+      }).toStrictEqual({
+        yes: [false, true],
+        no: [true],
+      });
+    } finally {
+      await restore();
+    }
+  });
+
   it("shows on its card all that it holds", async () => {
     const ann = await member(idp);
     await fakeProvider(

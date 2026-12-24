@@ -5170,7 +5170,10 @@ export class ChatHarness {
                     waited,
                     async () => {
                       await this.#synced();
-                      return await this.#host.transcript.latestSaid();
+                      return {
+                        said: await this.#host.transcript.latestSaid(),
+                        typed: await this.#host.transcript.latestTyped(),
+                      };
                     }
                   )
               )

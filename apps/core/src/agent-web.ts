@@ -200,7 +200,7 @@ export const webFor = async (
   conversation: Conversation,
   reads: ChatOwn["webReads"],
   waited: (tx: Tx, ms: number) => Promise<void>,
-  said: () => Promise<string>
+  said: () => Promise<{ said: string; typed: string }>
 ): Promise<{ tool: ToolRegistration; prompt: string } | undefined> => {
   const { scope, env } = turn;
   if (
@@ -265,8 +265,8 @@ export const webFor = async (
           }, context);
         }
         const { queries, freshness } = held?.search ?? args;
-        const latest = await said();
-        const checked = batchQueryGuard(queries, latest);
+        const { said: latest, typed } = await said();
+        const checked = batchQueryGuard(queries, latest, typed);
         const refused =
           checked === "refuse" ||
           (checked.matches !== "allow" &&
