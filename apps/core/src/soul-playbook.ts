@@ -126,6 +126,7 @@ const onlySaid = (playbook: string, said: string): string => {
 const answer = soulDefinitionSchema
   .pick({ role: true, starter: true, playbook: true })
   .extend({
+    role: soulDefinitionSchema.shape.role.meta({ maxLength: 120 }),
     playbook: soulDefinitionSchema.shape.playbook.refine((playbook) => {
       const { notes, skills } = playbookParts(playbook);
       return notes && skills;

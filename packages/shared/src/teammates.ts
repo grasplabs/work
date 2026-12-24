@@ -60,7 +60,8 @@ export const teammateText = (max: number, body = false) =>
         !/[\p{Zl}\p{Zp}]/u.test(value) &&
         (body || !/[\p{Cc}]/u.test(value))
     )
-    .transform(cleanTeammateText)
+    // It stays text, also in the JSON Schema a model is sent.
+    .overwrite(cleanTeammateText)
     .refine(
       (value) =>
         value.length > 0 &&
