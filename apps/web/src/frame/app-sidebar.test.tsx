@@ -680,13 +680,13 @@ describe("the sidebar's rows", () => {
       await go("/brain", { space: "stem" });
     });
     const stem = currentRows();
-    // A note's own page, and one the Brain has no more.
+    // A note's own page, and an address that is no note's, though a row of the tree has that key.
     await act(async () => {
       await go("/brain/team-service");
     });
     const note = currentRows();
     await act(async () => {
-      await go("/brain/team-deleted");
+      await go("/brain/tools");
     });
     const noNote = currentRows();
     await act(async () => {
