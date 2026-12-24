@@ -15,6 +15,7 @@ import type { Json } from "@grasp-os/shared/json";
 import { storedFieldsSchema } from "@grasp-os/shared/stores";
 
 import { fitted } from "./store-queries.ts";
+import { ruleFieldsOf } from "./store-rules.ts";
 
 // What publishing a schema changes in an App's store, worked out from what
 // the store holds and the schema the version brings: a diff by stable ID,
@@ -237,15 +238,6 @@ export const catalogOf = (schema: IdentifiedSchema): Catalog =>
     })
   );
 
-/** The fields a table's row rules read, by name. */
-const ruleFields = (table: ManifestTable): Set<string> =>
-  new Set(
-    [...(table.rules?.read ?? []), ...(table.rules?.write ?? [])].flatMap(
-      (rule) =>
-        rule.kind === "person" || rule.kind === "team" ? [rule.field] : []
-    )
-  );
-
 /** A table's access and row rules, as text. */
 const accessText = (table: ManifestTable): string =>
   canonicalText({ access: table.access, rules: table.rules ?? null });
@@ -353,7 +345,7 @@ const planLacking = (
   }
   if (holdsReference(type)) {
     plan.refused.push({ table: name, field, reason: "reference_filled" });
-  } else if (ruleFields(table).has(field)) {
+  } else if (ruleFieldsOf(table.rules).includes(field)) {
     plan.refused.push({ table: name, field, reason: "rule_field_filled" });
   } else {
     plan.fills.push({ tableId, table: name, field, value, absent, nulls });
@@ -462,7 +454,7 @@ const planTable = (plan: MutablePlan, input: TableInput): CatalogTable => {
       migrated &&
       holder?.[1].kept === true &&
       !holdsReference(type) &&
-      !ruleFields(table).has(field);
+      !ruleFieldsOf(table.rules).includes(field);
     if (holder !== undefined && !takesOver) {
       const [holderId, holding] = holder;
       plan.refused.push({
