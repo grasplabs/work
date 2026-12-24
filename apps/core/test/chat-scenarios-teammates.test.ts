@@ -174,9 +174,9 @@ const finnOf = async (
       await reader.api.teammates.playbook(key());
     },
     /**
-     * A draft of Finn's that says `body`, written from a price list and
-     * what the Brain says of `task` where it is cited, waiting for a check:
-     * for its owner unless `by` asked.
+     * A draft of Finn's that says `body`, written from a price list, a file
+     * that says so and what the Brain says of `task` where it is cited,
+     * waiting for a check: for its owner unless `by` asked.
      */
     draft: async (
       body: string,
@@ -189,7 +189,13 @@ const finnOf = async (
         ...work,
         ...asked,
         ...key(),
-        files: [prices()],
+        files: [
+          prices(),
+          {
+            name: "answers.txt",
+            bytes: Uint8Array.from(new TextEncoder().encode(`Say: ${body}`)),
+          },
+        ],
         key: crypto.randomUUID(),
       });
       // A colleague is told of no draft: its owner has it.
@@ -695,21 +701,27 @@ describe("a chat with a teammate", slow, () => {
     const finn = await finnOf(ann, { backup: ben });
     const { teammates } = ann.api;
     const others = await soulsAsConsole();
-    /** One `by` copied and is done with, changed first where `edited`, written again before that where somebody asked `again`. */
+    /** One `by` copied and is done with, changed first where `edited`, written again before that where somebody asked `again`, for `instruction`. */
     const used = async (
       edited: boolean,
       {
         by = ann,
         to = work.to,
         again,
-      }: { by?: Person; to?: string; again?: Person } = {}
+        instruction,
+      }: {
+        by?: Person;
+        to?: string;
+        again?: Person;
+        instruction?: string;
+      } = {}
     ) => {
       let draft = decision(await finn.draft("Within 30 days.", { to }));
       if (again) {
         await fakeProvider(answerFor("Within 30 days."));
         await again.api.teammates.redraft({
           ...draft,
-          instruction: "Shorter.",
+          instruction,
         });
         const { revision: _asked, ...of } = draft;
         draft = decision(await reviewed(teammates, of));
@@ -735,12 +747,13 @@ describe("a chat with a teammate", slow, () => {
       }
     );
     const left = "left@example.com";
-    await used(false);
+    // Written again only as what it rests on had changed: nothing was wrong.
+    await used(false, { again: ann });
     await used(false, { to: left });
     await used(true);
-    await used(false, { again: ben });
+    await used(false, { again: ben, instruction: "Shorter." });
     // Counts once, at its worst.
-    await used(true, { again: ann });
+    await used(true, { again: ann, instruction: "Shorter." });
     await used(true, { by: ben });
     await teammates.dismissDraft(decision(await finn.draft("Perhaps.")));
     const noReplyReason = "It is a newsletter.";

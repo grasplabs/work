@@ -161,6 +161,7 @@ describe("an App's chat in Plan mode", { timeout: 120_000 }, () => {
           "connectionsDescribe",
           "connectionsList",
           "connectionsSearch",
+          "readAlone",
           "readDocs",
           "readFile",
           "searchBrain",

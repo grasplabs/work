@@ -783,10 +783,18 @@ msgstr "{count, plural, one {Nog één keer} other {Nog maximaal # keer}}"
 msgid "{count, plural, one {Open a web page on {where}} other {Open web pages on {where}}}"
 msgstr "{count, plural, one {Een webpagina op {where} openen} other {Webpagina's op {where} openen}}"
 
+#: src/chat/thread.tsx
+msgid "{count, plural, one {Read # file by itself} other {Read # files, each by itself}}"
+msgstr "{count, plural, one {# bestand apart gelezen} other {# bestanden gelezen, elk apart}}"
+
 #. Grasp reads the web pages it just found, before it answers; {first} and {second} are websites, such as nato.int, and # is how many more websites there are.
 #: src/chat/thread.tsx
 msgid "{count, plural, one {Reading {first}, {second} and # more} other {Reading {first}, {second} and # more}}"
 msgstr "{count, plural, one {{first}, {second} en nog # lezen} other {{first}, {second} en nog # lezen}}"
+
+#: src/chat/thread.tsx
+msgid "{count, plural, one {Reading # file by itself} other {Reading # files, each by itself}}"
+msgstr "{count, plural, one {Leest # bestand apart} other {Leest # bestanden, elk apart}}"
 
 #: src/brain/thinking/use-thinking.ts
 msgid "{count, plural, one {Reading # piece of work} other {Reading # pieces of work}}"
@@ -5401,6 +5409,10 @@ msgstr "Gevraagd om een app die nog niet wordt aangeboden"
 msgid "asked for by the agent, in their chat"
 msgstr "gevraagd door de agent, in hun chat"
 
+#: src/chat/thread.tsx
+msgid "Asked from another chat"
+msgstr "Gevraagd vanuit een andere chat"
+
 #: src/home/home-held-write-body.tsx
 msgid "Asked in a chat on {where} at {time}."
 msgstr "Gevraagd in een chat op {where} om {time}."
@@ -9714,6 +9726,10 @@ msgctxt "a workflow step that acts in an app"
 msgid "Do"
 msgstr "Doen"
 
+#: src/teammates/soul-page.tsx
+msgid "Do its job"
+msgstr "Het eigen werk doen"
+
 #: src/chat/approval-calls.ts
 msgid "Do something outside Grasp"
 msgstr "Iets buiten Grasp doen"
@@ -12344,6 +12360,10 @@ msgstr "Geef een naam van hoogstens 80 tekens."
 msgid "Give it a name, a task and a time."
 msgstr "Vul een naam, een taak en een tijd in."
 
+#: src/teammates/soul-page.tsx
+msgid "Give it a task. It does the work and leaves the result for you to check."
+msgstr "Geef een opdracht. Het werk wordt gedaan en jij kijkt het resultaat na."
+
 #: src/connections/connector-prompts.ts
 msgid "Give me three different takes on our product's one-line pitch"
 msgstr "Geef me drie verschillende versies van de one-liner van ons product"
@@ -14665,6 +14685,10 @@ msgstr "Hij draait namens jou, zodra hij is gepubliceerd en goedgekeurd."
 #: src/chat/approval-card.tsx
 msgid "It runs once the rest is decided."
 msgstr "Het wordt uitgevoerd zodra de rest is besloten."
+
+#: src/teammates/checking.tsx
+msgid "It says “{sentence}”. {name} only writes, so make sure that really happened."
+msgstr "Er staat “{sentence}”. {name} schrijft alleen: ga na of dat echt gebeurd is."
 
 #: src/apps/app-workspace.tsx
 msgid "It shows here as soon as there is something to see."
@@ -18303,6 +18327,10 @@ msgstr "Niet zo goed"
 msgid "Not in a team"
 msgstr "In geen team"
 
+#: src/teammates/checking.tsx
+msgid "Not in anything {name} was given: {items}. Check it before you use it."
+msgstr "Staat nergens in wat {name} kreeg: {items}. Controleer het voor je het gebruikt."
+
 #: src/settings/directory-placement.tsx
 msgid "Not in the directory."
 msgstr "Niet in de directory."
@@ -19256,6 +19284,10 @@ msgstr "Alleen ik"
 #: src/workflows/publish-facts.tsx
 msgid "Only people with access to its connections can start it."
 msgstr "Alleen mensen met toegang tot de verbindingen kunnen de workflow starten."
+
+#: src/teammates/checking.tsx
+msgid "Only someone outside your company says this: {items}. Check it before you use it."
+msgstr "Alleen iemand van buiten je bedrijf zegt dit: {items}. Controleer het voor je het gebruikt."
 
 #: src/error-words.ts
 msgid "Only someone who builds this App can decide on this."
@@ -21305,6 +21337,10 @@ msgstr "Entiteiten uit het Brein gelezen"
 msgid "Read everyone's calls of unknown outcome"
 msgstr "De aanroepen met onbekende uitkomst van iedereen gelezen"
 
+#: src/chat/thread.tsx
+msgid "Read files, each by itself"
+msgstr "Bestanden gelezen, elk apart"
+
 #: src/connections/descriptions.ts
 msgid "Read financial statements and categorize transactions"
 msgstr "Financiële overzichten lezen en transacties categoriseren"
@@ -21487,6 +21523,10 @@ msgstr "Een concept lezen"
 #: src/chat/thread.tsx
 msgid "Reading a skill"
 msgstr "Een skill lezen"
+
+#: src/chat/thread.tsx
+msgid "Reading files, each by itself"
+msgstr "Leest bestanden, elk apart"
 
 #: src/home/home-item-details.ts
 msgid "Reading it kept failing, so nothing new from there reaches the Brain for now. Grasp keeps trying; if it doesn't come back, check the connection."
@@ -33846,7 +33886,6 @@ msgstr "Gisteren {time}"
 #: src/connections/app-page.tsx
 #: src/drafts/draft-history.tsx
 #: src/teammates/creator.tsx
-#: src/teammates/soul-page.tsx
 #: src/workflows/runs.tsx
 msgid "You"
 msgstr "Jij"
@@ -33871,6 +33910,11 @@ msgstr "Jij"
 msgctxt "who wrote a message"
 msgid "You"
 msgstr "Jij"
+
+#: src/teammates/soul-page.tsx
+msgctxt "whom a Soul works for"
+msgid "You"
+msgstr "Jou"
 
 #: src/interview/research.tsx
 msgid "You agreed to an interview without recording. New calls require recording. Ask for a new invitation to take part."
@@ -34417,7 +34461,11 @@ msgid "your company"
 msgstr "jullie bedrijf"
 
 #: src/routes/setup.tsx
+msgid "Your company"
+msgstr "Je bedrijf"
+
 #: src/teammates/soul-page.tsx
+msgctxt "on a Soul's page"
 msgid "Your company"
 msgstr "Je bedrijf"
 
