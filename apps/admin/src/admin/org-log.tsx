@@ -128,7 +128,6 @@ const topicSections: Record<LogTopic, FollowSection> = {
 
 /** The entries followed up elsewhere than what they are about says, by their kind. */
 const kindSections: Readonly<Record<string, FollowSection | undefined>> = {
-  connected: "integrations",
   asked: "integrations",
   made: "setup",
   go: "steps",
@@ -136,9 +135,9 @@ const kindSections: Readonly<Record<string, FollowSection | undefined>> = {
 };
 
 /**
- * The section where staff follow an entry up: what was connected in
- * Connectors, the organization's adding in its Setup, members in Details,
- * the go in Steps; anything else by what it is about.
+ * The section where staff follow an entry up: the organization's adding
+ * in its Setup, members in Details, the go in Steps; anything else by
+ * what it is about.
  */
 const sectionOf = (item: LogItem): FollowSection => {
   const { source } = item;

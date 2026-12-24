@@ -17,7 +17,7 @@ import type { AdminSummary } from "@grasp-os/shared/admin-summary";
 import { brainOf, healthOf } from "@grasp-os/shared/admin/admin-health";
 import { historyOf } from "@grasp-os/shared/admin/admin-view";
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
-import { listenDays } from "@grasp-os/shared/admin/onboarding-admin";
+import { dateOn, listenDays } from "@grasp-os/shared/admin/onboarding-admin";
 import type { Need } from "@grasp-os/shared/admin/onboarding-admin";
 import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
 import type { ClientSetup } from "@grasp-os/shared/deployer/organizations";
@@ -98,10 +98,10 @@ import type { Standing } from "./standing.ts";
 import { rolloutNeedLine, rolloutNeeds } from "./views.ts";
 import {
   dollars,
+  formatDate,
   formatDay,
   needLine,
   plural,
-  stageLines,
   stageWords,
   whole,
 } from "./words.ts";
@@ -1074,9 +1074,10 @@ const stepsLine = (view: AdminView, live: boolean): string => {
     return stageWords[view.stage];
   }
   // Open from the start: no go was ever given.
-  return view.knowledge.opened === null
+  const { opened } = view.knowledge;
+  return opened === null
     ? "Opened without onboarding"
-    : stageLines(view).open;
+    : `Open since ${formatDate(dateOn(view.org, opened))}`;
 };
 
 const AiUseLine = ({ status }: { status: Promise<AiStatusReport | null> }) => {

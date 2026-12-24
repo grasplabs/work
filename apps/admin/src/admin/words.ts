@@ -6,13 +6,7 @@
  * and nothing more: numbers, days, and names (the company's, its teams',
  * its leads' and its works'), never anything someone wrote or said.
  */
-import { VISION_FIELDS } from "@grasp-os/shared/admin/interviews";
 import type { Phase, WorkflowState } from "@grasp-os/shared/admin/interviews";
-import {
-  dateOn,
-  listenDays,
-  mayInvite,
-} from "@grasp-os/shared/admin/onboarding-admin";
 import type {
   KnowledgeSource,
   LinkState,
@@ -22,8 +16,6 @@ import type {
   Stage,
 } from "@grasp-os/shared/admin/onboarding-admin";
 import type { ReviewProblem } from "@grasp-os/shared/interview-review";
-
-import { interviewDay } from "./standing.ts";
 
 const months = [
   "Jan",
@@ -221,7 +213,7 @@ export const stageWords: Record<Stage, string> = {
   conversation: "First conversation",
   research: "Research",
   agreed: "Agreed",
-  connected: "Connected",
+  connected: "Naming the team leads",
   leads: "Team leads",
   interviews: "Interviews",
   open: "Grasp opens",
@@ -247,105 +239,6 @@ export const knowledgeWords: Record<KnowledgeSource, string> = {
   everyoneHeard: "Team members interviewed",
   review: "Mapped workflows",
 };
-
-/** How many things the first conversation left open, to ask the sponsor. */
-const missingOf = (view: OrgView): number => {
-  const { vision } = view;
-  return vision === null
-    ? 0
-    : VISION_FIELDS.filter((field) => !vision.fields[field]).length;
-};
-
-const conversationLine = (view: OrgView): string => {
-  const { conversation } = view.state;
-  if (conversation === "none") {
-    return "Not uploaded yet";
-  }
-  if (conversation === "in") {
-    return "Uploaded, pending review";
-  }
-  // What it brought, field by field, stays in the company's own Grasp: with
-  // none of it here, nothing can be said to be missing or not.
-  if (view.vision === null) {
-    return "Reviewed";
-  }
-  const missing = missingOf(view);
-  return missing > 0
-    ? `Reviewed. ${missing} open ${plural(missing, "question", "questions")} for the sponsor`
-    : "Reviewed, complete";
-};
-
-const researchLine = (view: OrgView): string => {
-  const { org, state } = view;
-  if (state.research === "done") {
-    return org.research.some((finding) => (finding.conflict ?? "") !== "")
-      ? "Done. Conflicting details found"
-      : "Done";
-  }
-  return "Not started";
-};
-
-const agreedLine = (view: OrgView): string => {
-  const { agreed } = view.state;
-  if (mayInvite(agreed)) {
-    return "All agreements in place";
-  }
-  return agreed.council === "waiting"
-    ? "Awaiting works council decision"
-    : "Not signed yet";
-};
-
-const connectedLine = (view: OrgView): string => {
-  const { client } = view.state;
-  if (client === "none") {
-    return "Waiting on organization admin";
-  }
-  return client === "directory"
-    ? "Sign-in connected, team leads not assigned"
-    : "Sign-in connected, team leads assigned";
-};
-
-const leadsLine = (view: OrgView): string => {
-  if (!view.told) {
-    return "Links are sent once the team is notified";
-  }
-  const taking = view.teams.filter((team) => !team.off);
-  // Heard, not sent: a team's links can go out without its lead.
-  const leads = taking.filter((team) => team.heard !== null).length;
-  return `${leads} of ${taking.length} interviewed`;
-};
-
-const interviewsLine = (view: OrgView): string => {
-  const talked = view.counts.completed;
-  const days = listenDays(view.org);
-  if (view.closed) {
-    return `Closed. ${talked} of ${view.asked} interviewed`;
-  }
-  return view.told
-    ? `Day ${interviewDay(view) ?? days} of ${days}. ${talked} of ${view.asked} interviewed`
-    : `${days === 14 ? "Two weeks" : `${days} days`}, starting when the team is notified`;
-};
-
-const openLine = (view: OrgView): string => {
-  const { percent, threshold, opened, ready } = view.knowledge;
-  if (opened !== null) {
-    return `Open since ${formatDate(dateOn(view.org, opened))}`;
-  }
-  return ready
-    ? `${percent}% known. Ready to open`
-    : `${percent}% known. Opens at ${threshold}%`;
-};
-
-/** Where each step of an onboarding stands, in one line. */
-export const stageLines = (view: OrgView): Record<Stage, string> => ({
-  conversation: conversationLine(view),
-  research: researchLine(view),
-  agreed: agreedLine(view),
-  connected: connectedLine(view),
-  leads: leadsLine(view),
-  interviews: interviewsLine(view),
-  open: openLine(view),
-});
 
 const agreementLines: Record<
   Extract<Need, { kind: "agreement" }>["what"],
