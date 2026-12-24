@@ -407,17 +407,17 @@ CREATE TABLE t (id TEXT);`,
 
     await alert(db, halt, at);
     await alert(db, block, at);
-    await deliver(mail.env);
+    await deliver(mail.env, at);
     await alert(db, halt, at);
     await alert(db, block, at);
-    await deliver(mail.env);
+    await deliver(mail.env, at);
     // Resumed at 8:30, and halted again.
     await alert(
       db,
       { ...halt, failed: 1, since: Date.UTC(2026, 10, 28, 8, 30) },
       at
     );
-    await deliver(mail.env);
+    await deliver(mail.env, at);
 
     expect(
       mail.sent.map(({ subject, text }) => ({ subject, text }))
@@ -621,7 +621,7 @@ CREATE TABLE t (id TEXT);`,
       },
       at
     );
-    await deliver(mail.env);
+    await deliver(mail.env, at);
 
     expect(
       mail.sent.map(({ subject, text }) => [
@@ -771,7 +771,7 @@ CREATE TABLE t (id TEXT);`,
     );
     const [row] = await db.select().from(alerts);
 
-    await deliver();
+    await deliver(env, at);
 
     const [card] = discord.posts[0]?.embeds ?? [];
     const safe = `R2 answered with [redacted] for Authorization: [redacted] ${"y".repeat(400)}`;
@@ -815,7 +815,7 @@ CREATE TABLE t (id TEXT);`,
       at
     );
 
-    await deliver(mail.env);
+    await deliver(mail.env, at);
 
     const [card] = discord.posts[0]?.embeds ?? [];
     expect({
@@ -998,7 +998,7 @@ CREATE TABLE t (id TEXT);`,
     await alert(db, { kind: "imported", releaseId: "26.11.952" }, recoveredAt);
     await alert(db, { kind: "imported", releaseId: "26.11.953" }, recoveredAt);
 
-    await deliver();
+    await deliver(env, recoveredAt);
 
     const [, recovered] = discord.posts;
     const [card] = recovered?.embeds ?? [];
@@ -1050,11 +1050,15 @@ CREATE TABLE t (id TEXT);`,
     const triedInTenMinutes = discord.posts.length;
     await deliver(mail.env, hours(23));
     const beforeADay = await pending();
+    const [first, last] = [discord.posts[0], discord.posts.at(-1)].map(
+      (post) => /<t:\d+:\w>/u.exec(post?.embeds?.[0]?.description ?? "")?.[0]
+    );
     await deliver(mail.env, hours(25));
 
     expect({
       mail: mail.sent.length,
       triedInTenMinutes,
+      times: [first, last],
       beforeADay,
       afterADay: await pending(),
       tried: discord.posts.length,
@@ -1062,6 +1066,8 @@ CREATE TABLE t (id TEXT);`,
       mail: 1,
       // At 0, 1, 3 and 7 minutes.
       triedInTenMinutes: 4,
+      // When it failed: with its day once that's 23 hours ago.
+      times: ["<t:1796029200:t>", "<t:1796029200:f>"],
       beforeADay: [{ pending: '["discord"]' }],
       // Given up on; it still fails, so the same failure isn't told again.
       afterADay: [{ pending: "[]" }],

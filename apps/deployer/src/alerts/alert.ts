@@ -19,11 +19,10 @@
  * `alerts`). Changes of one kind a run tells together go in one message
  * (two releases that recovered, one card listing both), but an
  * organization's are told on their own, each linked to its Setup. A
- * channel that refuses a message, or can't send yet, is
- * tried again for a day, backing off (`dueAt`), then given up on, logged.
- * Nothing here
- * ever throws into what called it: an import or a rollout never fails
- * for an alert.
+ * channel that refuses a message, or can't send yet, is tried again for a
+ * day, backing off (`dueAt`), then given up on, logged. Nothing here ever
+ * throws into what called it: an import or a rollout never fails for an
+ * alert.
  */
 import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
 import { alertChannelIds } from "@grasp-os/shared/deployer/platform";
@@ -494,11 +493,12 @@ interface Delivery {
   waiting: boolean;
 }
 
-/** Row `row` as this run tells it. */
+/** Row `row` as this run, at `now`, tells it. */
 const deliveryOf = async (
   env: Env,
   db: AdminDatabase,
-  row: typeof alerts.$inferSelect
+  row: typeof alerts.$inferSelect,
+  now: Date
 ): Promise<Delivery> => {
   const stored = readStored(row);
   if (stored === null) {
@@ -513,6 +513,7 @@ const deliveryOf = async (
             event: stored.event,
             organization: await organizationOf(db, stored.event),
             at: row.changedAt,
+            toldAt: now,
           }),
     pending: stored?.pending ?? [],
     told: new Set(stored?.told),
@@ -705,7 +706,7 @@ export const deliverAlerts = async (
       for (const row of rows) {
         try {
           // oxlint-disable-next-line no-await-in-loop -- a handful a run
-          deliveries.push(await deliveryOf(env, db, row));
+          deliveries.push(await deliveryOf(env, db, row, now));
         } catch (error) {
           log.error("alerts.delivery_failed", {
             key: row.key,

@@ -35,6 +35,8 @@ export interface AlertFacts {
   organization: AlertOrganization | null;
   /** When it changed: when it failed, or recovered. */
   at: Date;
+  /** When it's told: up to a day later, for a channel that was down. */
+  toldAt: Date;
   /** The admin's page for it, in full; null while the admin has no hostname. */
   link: string | null;
   stage: string;
@@ -129,8 +131,8 @@ const pathOf = (event: AlertEvent): string => {
 };
 
 /**
- * `event`, which changed at `at`, with the organization it's about and
- * the admin's page for it (`path`, its own unless a test's), as channels
+ * `event`, which changed at `at` and is told at `toldAt`, with the
+ * organization it's about and the admin's page for it (`path`, its own unless a test's), as channels
  * lay it out.
  */
 export const factsOf = (
@@ -139,12 +141,14 @@ export const factsOf = (
     event,
     organization,
     at,
+    toldAt,
     test = false,
     path = pathOf(event),
   }: {
     event: AlertEvent;
     organization: AlertOrganization | null;
     at: Date;
+    toldAt: Date;
     test?: boolean;
     path?: string;
   }
@@ -152,6 +156,7 @@ export const factsOf = (
   event,
   organization,
   at,
+  toldAt,
   link: linkOf(env, path),
   stage: env.STAGE,
   test,
@@ -185,16 +190,13 @@ export interface AlertTime {
 /** An alert's words: its text, and the times in it. */
 export type AlertWords = readonly (string | AlertTime)[];
 
-/** How far from the alert's moment a time is written with its date, whatever the reader's zone. */
+/** How far from when it's told a time is written with its date, whatever the reader's zone. */
 const sameDayMs = 12 * 60 * minute;
 
-/** The alert's own moment, `at`: its time alone, as the message comes then. */
-const moment = (at: Date): AlertTime => ({ time: at, withDay: false });
-
-/** When it's tried next, `date`, after the alert's moment `at`: its time alone, unless that's over 12 hours on. */
-const nextTry = (date: Date, at: Date): AlertTime => ({
+/** `date` in an alert told at `toldAt`: its time alone, unless that's over 12 hours away. */
+const near = (date: Date, toldAt: Date): AlertTime => ({
   time: date,
-  withDay: Math.abs(date.getTime() - at.getTime()) > sameDayMs,
+  withDay: Math.abs(date.getTime() - toldAt.getTime()) > sameDayMs,
 });
 
 /** Any other time: with its date, as it may be another day for its reader. */
@@ -306,12 +308,11 @@ interface Parts {
 const stableChangeParts = (
   event: Extract<AlertEvent, { kind: "stable_change" }>,
   organization: AlertOrganization | null,
-  at: Date,
+  when: AlertTime,
   stage: string
 ): Parts => {
   const { change } = event;
   const by = event.by === "system" ? "Grasp, by itself," : event.by;
-  const when = moment(at);
   const { stable } = channelWords;
   // One title for every change to Stable: changes waiting together go as
   // one message, a line each.
@@ -363,14 +364,14 @@ const stableChangeParts = (
 /** What the alert of an alert channel switched off says: who did it, and what to do if nobody meant it. */
 const channelOffParts = (
   event: Extract<AlertEvent, { kind: "alerts_off" }>,
-  at: Date,
+  when: AlertTime,
   stage: string
 ): Parts => {
   const name = event.channel === "mail" ? "Mail" : "Discord";
   return {
     what: ["Alerts switched off", "Alerts switched off"],
     about: name,
-    line: say`${event.by} switched off Grasp's alerts to ${name} at ${moment(at)}. This is the last alert ${name} gets until someone switches it on again.`,
+    line: say`${event.by} switched off Grasp's alerts to ${name} at ${when}. This is the last alert ${name} gets until someone switches it on again.`,
     next: [
       "Nobody needs to do anything if this was planned. If nobody at Grasp meant to, switch it on again on the Maintenance page and check who can sign in to the admin.",
     ],
@@ -395,6 +396,7 @@ const setupParts = (
   event: SetupEvent,
   name: string,
   at: Date,
+  when: AlertTime,
   fieldsOf: (code?: string) => AlertField[]
 ): Parts => {
   if (event.kind === "set_up") {
@@ -405,7 +407,7 @@ const setupParts = (
     return {
       what: ["Set up", "Set up"],
       about: name,
-      line: say`${name} was set up at ${moment(at)}, ${after}.`,
+      line: say`${name} was set up at ${when}, ${after}.`,
       next: [nothingToDo],
       fields: fieldsOf(),
     };
@@ -426,7 +428,7 @@ const setupParts = (
     return {
       what,
       about: name,
-      line: say`Setting up ${name} stopped at ${moment(at)}: its release can't go there.${why}`,
+      line: say`Setting up ${name} stopped at ${when}: its release can't go there.${why}`,
       next: [
         "It resumes by itself once a release that fixes this reaches its channel.",
       ],
@@ -437,7 +439,7 @@ const setupParts = (
     return {
       what,
       about: name,
-      line: say`Setting up ${name} stopped at ${moment(at)} for something Grasp can't fix by itself.${why}`,
+      line: say`Setting up ${name} stopped at ${when} for something Grasp can't fix by itself.${why}`,
       next: [
         "Someone needs to fix what its Setup page says, then press Retry now.",
       ],
@@ -595,16 +597,23 @@ const failedDeployParts = (
 };
 
 /** What `facts` says: what happened and why, what happens next, and its fields. */
-const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
+const partsOf = ({
+  event,
+  organization,
+  at,
+  toldAt,
+  stage,
+}: AlertFacts): Parts => {
   const stageOnly = [stageField(stage)];
+  const when = near(at, toldAt);
   if (event.kind === "import_failed") {
     const why = importFailureWhy(event);
     const fix = importFailureFix(event);
     return {
       what: ["Release didn't import", "Releases didn't import"],
       about: event.releaseId,
-      line: say`${event.releaseId} didn't import at ${moment(at)}. ${why}`,
-      next: say`It is tried again automatically, from about ${nextTry(tryAt(event.retryAt), at)} and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.${fix}`,
+      line: say`${event.releaseId} didn't import at ${when}. ${why}`,
+      next: say`It is tried again automatically, from about ${near(tryAt(event.retryAt), toldAt)} and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.${fix}`,
       fields: [...codeFields(event.code), ...stageOnly],
     };
   }
@@ -612,7 +621,7 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
     return {
       what: ["Release won't import", "Releases won't import"],
       about: event.releaseId,
-      line: say`${event.releaseId} didn't import at ${moment(at)}, and won't be tried again. ${importFailureWhy(event)}`,
+      line: say`${event.releaseId} didn't import at ${when}, and won't be tried again. ${importFailureWhy(event)}`,
       next: [importRefusalWords[event.code].next],
       fields: [...codeFields(event.code), ...stageOnly],
     };
@@ -625,7 +634,7 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
     return {
       what: ["Release imported", "Releases imported"],
       about: event.releaseId,
-      line: say`${event.releaseId} imported at ${moment(at)}, ${after}.`,
+      line: say`${event.releaseId} imported at ${when}, ${after}.`,
       next: [nothingToDo],
       fields: stageOnly,
     };
@@ -635,22 +644,22 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
     return {
       what: ["Rollout halted", "Rollouts halted"],
       about: `${channel} ${event.releaseId}`,
-      line: say`The ${channel} rollout of ${event.releaseId} halted at ${moment(at)}: ${counted(event.failed, "organization")} failed on it since ${dated(new Date(event.since))}, and ${event.done} ${event.done === 1 ? "is" : "are"} done.`,
+      line: say`The ${channel} rollout of ${event.releaseId} halted at ${when}: ${counted(event.failed, "organization")} failed on it since ${dated(new Date(event.since))}, and ${event.done} ${event.done === 1 ? "is" : "are"} done.`,
       next: say`Nothing new starts on ${channel} until someone resumes the rollout or promotes another release on the Platform page.`,
       fields: stageOnly,
     };
   }
   if (event.kind === "stable_change") {
-    return stableChangeParts(event, organization, at, stage);
+    return stableChangeParts(event, organization, when, stage);
   }
   if (event.kind === "alerts_off") {
-    return channelOffParts(event, at, stage);
+    return channelOffParts(event, when, stage);
   }
   if (event.kind === "rollout_blocked") {
     return {
       what: ["Rollouts paused", "Rollouts paused"],
       about: "Cloudflare's rate limit",
-      line: say`Cloudflare refused the deployer token at ${moment(at)} for making too many requests, so no organization starts deploying until ${dated(new Date(event.until))}.`,
+      line: say`Cloudflare refused the deployer token at ${when} for making too many requests, so no organization starts deploying until ${dated(new Date(event.until))}.`,
       next: say`Deploys under way wait it out and go on by themselves. ${nothingToDo}`,
       fields: stageOnly,
     };
@@ -663,7 +672,6 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
     ...codeFields(restoreCode?.split(":", 1)[0], "Restore code"),
     stageField(stage),
   ];
-  const when = moment(at);
   if (event.kind === "deploy_set_aside") {
     return {
       what: ["Set aside from its rollout", "Set aside from their rollouts"],
@@ -683,7 +691,7 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
     return failedDeployParts(event, name, when, fields);
   }
   if (isSetup(event)) {
-    return setupParts(event, name, at, fields);
+    return setupParts(event, name, at, when, fields);
   }
   return {
     what: ["Deploy recovered", "Deploys recovered"],
@@ -821,6 +829,7 @@ export const testMessageOf = (env: Env, now: Date): AlertMessage => {
         code: "d1_migration_failed",
       },
       at: failedAt,
+      toldAt: now,
       path: "/platform/maintenance#alerts",
     }),
   ]);
@@ -834,6 +843,7 @@ export const testMessageOf = (env: Env, now: Date): AlertMessage => {
         failedAt: failedAt.getTime(),
       },
       at: now,
+      toldAt: now,
       // Discord shows one card of those that share a link.
       path: "/platform/maintenance?sample=recovery#alerts",
     }),

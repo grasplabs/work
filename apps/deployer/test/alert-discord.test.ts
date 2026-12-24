@@ -27,6 +27,7 @@ const factsOf = (
   event,
   organization: "clientId" in event ? acme : null,
   at: failedAt,
+  toldAt: given.at ?? failedAt,
   link,
   stage: "staging",
   test: false,

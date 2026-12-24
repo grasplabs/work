@@ -694,7 +694,7 @@ export const alerts = sqliteTable("alerts", {
   /** `AlertEvent` (src/alerts/alert.ts), as JSON: identifiers and a code only. */
   event: text().notNull(),
   changedAt: timestamp("changed_at").notNull(),
-  /** The channels still to tell, as a JSON array, until each took it or the attempts ran out. */
+  /** The channels still to tell, as a JSON array, until each took it or its day ran out. */
   pending: text().notNull(),
   /** Delivery passes that tried since the change. */
   attempts: integer().notNull(),
