@@ -55,6 +55,8 @@ class DraftCore extends RpcTarget {
   readonly userId = "user-1";
   readonly #builds: boolean;
   readonly #found: boolean;
+  /** Settles once the page asked for the draft itself. */
+  readonly draftAsked = Promise.withResolvers<null>();
 
   constructor(builds: boolean, found: boolean) {
     super();
@@ -95,6 +97,7 @@ class DraftCore extends RpcTarget {
   }
 
   async get(): Promise<Draft> {
+    this.draftAsked.resolve(null);
     return this.#builds
       ? await Promise.resolve(draft)
       : await Promise.reject(refusal("role.forbidden", "Refused."));
@@ -109,7 +112,8 @@ class DraftCore extends RpcTarget {
 
 /** What the draft's full page says, once its preview didn't start. */
 const seenBy = async (builds: boolean, found = true) => {
-  socketsTo(new DraftCore(builds, found));
+  const answering = new DraftCore(builds, found);
+  socketsTo(answering);
   const core = new CoreConnection({
     onSessionEnded: () => {
       // Nobody signs out here.
@@ -149,7 +153,12 @@ const seenBy = async (builds: boolean, found = true) => {
     });
     expect(host.querySelector('[role="alert"]')).not.toBeNull();
   });
-  // The draft's own read lands too, whichever came first.
+  // The draft's own read lands too, whichever came first: core's answers
+  // come in the order it gave them, so it is here once a later one is.
+  await act(async () => {
+    await answering.draftAsked.promise;
+    await core.withSession(async (session) => await session.whoami());
+  });
   await settled();
   const details = [...host.querySelectorAll("button")].find(
     (each) => wordsOf(each) === "Technical details"
