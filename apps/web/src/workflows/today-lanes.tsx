@@ -49,10 +49,10 @@ import type { Lane, LaneDay, LaneRun } from "./lanes.ts";
 // when it waits on the reader, with a dotted trail to now. A lane that
 // runs now has Grasp's dots at now. Pressing a dot says how that run
 // stands, under the lanes; when it waits on the reader, the card says on
-// whom and since when, with Reject or Approve, the
-// decision's own confirmation, then five seconds to undo before the
-// answer is given; leaving in those seconds gives it at once
-// (`useGrace`). Narrower than 42rem, the lanes are a list.
+// whom and since when, with Reject or Approve, the decision's own
+// confirmation, then five seconds to undo before the answer is given;
+// leaving in those seconds gives it at once (`useGrace`). Narrower than
+// 42rem, the lanes are a list.
 
 /** How long an answer can be taken back before it is given, in seconds. */
 const graceSeconds = 5;
@@ -300,7 +300,7 @@ const styles = stylex.create({
     justifyContent: "space-between",
     gap: space["4"],
   },
-  step: { display: "flex", flexDirection: "column", gap: space["1"] },
+  run: { display: "flex", flexDirection: "column", gap: space["1"] },
   said: { flexGrow: 1, minWidth: 0 },
   time: {
     fontSize: font.textXs,
@@ -707,7 +707,15 @@ const WaitsOnYou = ({ run }: { run: LaneRun }) => {
             ? t`Approved in ${left} s`
             : t`Rejected in ${left} s`}
         </span>
-        <Button onClick={undo} ref={undoButton} size="sm" variant="outline">
+        <Button
+          onClick={() => {
+            undo();
+            announce(t`Undone`);
+          }}
+          ref={undoButton}
+          size="sm"
+          variant="outline"
+        >
           <Trans context="take an answer back before it counts">Undo</Trans>
         </Button>
       </span>
@@ -810,7 +818,7 @@ const ChosenRun = ({
             <Trans context="put away the card of one run">Close</Trans>
           </Button>
         </div>
-        <div {...stylex.props(styles.step)}>
+        <div {...stylex.props(styles.run)}>
           <span {...stylex.props(styles.row)}>
             <Mark large={false} run={run} />
             <span {...stylex.props(styles.said)}>

@@ -30732,6 +30732,7 @@ msgid "Undo: {about}"
 msgstr "Deshacer: {about}"
 
 #: src/frame/ui-words.tsx
+#: src/workflows/today-lanes.tsx
 msgid "Undone"
 msgstr "Deshecho"
 

@@ -187,20 +187,24 @@ describe("a run of Today that waits on the reader", () => {
     vi.useRealTimers();
   });
 
-  it("names a lane by its workflow's title, as Workflows does, where the page knows it", async () => {
+  it("names a lane, and the run pressed in it, by its workflow's title, as Workflows does, where the page knows it", async () => {
     await opened(
       () => todayWith(),
       {},
       new Map([["wr-1", "Invoice approval"]])
     );
 
-    expect(
-      new Set(
+    expect({
+      lanes: new Set(
         [...document.querySelectorAll('a[href="/workflows/wr-1"]')].map(
           (link) => link.textContent.trim()
         )
-      )
-    ).toStrictEqual(new Set(["Invoice approval"]));
+      ),
+      run: document.querySelector("h3")?.textContent.trim(),
+    }).toStrictEqual({
+      lanes: new Set(["Invoice approval"]),
+      run: "Invoice approval",
+    });
   });
 
   it("asks what its decision asks, and takes either answer", async () => {
@@ -318,5 +322,12 @@ describe("a run of Today that waits on the reader", () => {
       said: ["Approved. You can undo this for 5 seconds.", ""],
       counts: true,
     });
+
+    await press("Undo");
+    await passed(1000);
+
+    expect(document.querySelector("[aria-live]")?.textContent.trim()).toBe(
+      "Undone"
+    );
   });
 });
