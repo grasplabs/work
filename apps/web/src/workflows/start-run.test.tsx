@@ -1159,6 +1159,9 @@ describe("starting a workflow by hand", () => {
       const before = named("Run");
       const why = said();
       unread = false;
+      act(() => {
+        named("Try again")?.focus();
+      });
       await click(named("Try again"));
 
       expect({
@@ -1168,12 +1171,14 @@ describe("starting a workflow by hand", () => {
         ),
         tryAgain: named("Try again"),
         run: named("Run") !== null,
+        focused: document.activeElement === named("Run"),
       }).toStrictEqual({
         before: null,
         // The icon's tooltip says it, once pointed at.
         why: face === "words",
         tryAgain: null,
         run: true,
+        focused: true,
       });
     }
   );
@@ -1214,18 +1219,25 @@ describe("starting a workflow by hand", () => {
     await type("Times", "2");
     await press("Publish v4");
     const kept = said();
+    const typed = [
+      ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+        '[role="dialog"] :is(input, textarea)'
+      ),
+    ].map(({ value }) => value);
     unread = false;
     await press("Start the run");
 
     expect({
       kept: kept.includes("Runs version 3 for real"),
       why: kept.includes("Core isn't answering."),
+      typed: typed.filter((value) => ["Ada", "2"].includes(value)),
       refused: said().includes("Another version is live."),
       now: said().includes("Runs version 4 for real"),
       whyNow: said().includes("Core isn't answering."),
     }).toStrictEqual({
       kept: true,
       why: true,
+      typed: ["Ada", "2"],
       refused: true,
       now: true,
       whyNow: false,

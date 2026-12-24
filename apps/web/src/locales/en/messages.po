@@ -12812,6 +12812,7 @@ msgid "Grasp couldn't read this file just now. Try again in a moment."
 msgstr "Grasp couldn't read this file just now. Try again in a moment."
 
 #: src/workflows/trigger-add.tsx
+#: src/workflows/workflow-triggers.tsx
 msgid "Grasp couldn't read what this workflow needs to start."
 msgstr "Grasp couldn't read what this workflow needs to start."
 

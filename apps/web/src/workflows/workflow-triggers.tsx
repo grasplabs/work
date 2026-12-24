@@ -744,9 +744,13 @@ export const WorkflowTriggers = ({
     setRetried((before) => (before ?? 0) + 1);
     readAgain();
   };
-  const unreadStill =
-    failure !== undefined || (builder && read?.form === undefined);
-  useFocusLanding(unreadStill ? undefined : retried, () => stage.current);
+  const formUnread = builder && read !== undefined && read.form === undefined;
+  useFocusLanding(
+    retried === undefined
+      ? undefined
+      : `${retried} ${failure ?? ""} ${formUnread}`,
+    () => stage.current
+  );
   // The page says what starts it too: on its canvas, its bar and Settings.
   const changed = (): void => {
     readAgain();
@@ -772,22 +776,28 @@ export const WorkflowTriggers = ({
   if (read === undefined) {
     return failure === undefined ? <LoadingLines lines={4} /> : unread;
   }
-  const { triggers, form, draft, inbox } = read;
+  const { triggers, known, draft, inbox } = read;
   const none = triggers.length === 0;
   const started: StartedWorkflow = {
     live,
     paused,
     unapproved,
     inbox,
-    args: form?.args,
+    args: known?.args,
   };
   const told = toldOf(workflow, of, read);
   const isLater = (trigger: WorkflowTrigger): boolean =>
     told.ahead &&
-    !isUnmet(unmetBy(trigger, form?.args ?? null)) &&
+    !isUnmet(unmetBy(trigger, known?.args ?? null)) &&
     isUnmet(unmetBy(trigger, draft?.args ?? null));
   const list = (
     <>
+      {formUnread && failure === undefined ? (
+        <RunReadFailed
+          failure={t`Grasp couldn't read what this workflow needs to start.`}
+          retry={tryAgain}
+        />
+      ) : null}
       <SectionCard aria-label={t`What starts it`} flush>
         <ItemGroup separated>
           {[

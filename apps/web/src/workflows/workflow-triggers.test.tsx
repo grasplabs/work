@@ -751,6 +751,10 @@ const standsWhen = async (waiting: number | null) => {
   };
 };
 
+/** Whether a trigger says something it starts isn't filled in. */
+const lacks = (): boolean =>
+  document.body.textContent.includes("so it can't start a run");
+
 describe("when a workflow runs, in its Settings", () => {
   afterEach(() => {
     act(() => {
@@ -1974,6 +1978,39 @@ describe("when a workflow runs, in its Settings", () => {
       typed: "Invoices",
       says: false,
       tryAgain: 0,
+    });
+  });
+
+  it("still says what a trigger can't fill in while what the workflow asks for can't be read again, and reads it again when asked", async () => {
+    startArgs = {
+      type: "object",
+      properties: { reference: { type: "string" } },
+      required: ["reference"],
+    };
+    await shown(true, false, false, [ownMail]);
+    const before = lacks();
+    const args = startArgs;
+    startArgs = undefined;
+    const [mail = ""] = changeable();
+    await chooseFor(mail, "Turn off");
+    const unread = { lacks: lacks(), tryAgain: buttons("Try again").length };
+    startArgs = args;
+    const [again] = buttons("Try again");
+    act(() => {
+      again?.focus();
+    });
+    await press("Try again");
+
+    expect({
+      before,
+      unread,
+      tryAgain: buttons("Try again").length,
+      focused: document.activeElement !== document.body,
+    }).toStrictEqual({
+      before: true,
+      unread: { lacks: true, tryAgain: 1 },
+      tryAgain: 0,
+      focused: true,
     });
   });
 
