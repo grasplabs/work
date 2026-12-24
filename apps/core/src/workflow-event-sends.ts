@@ -330,13 +330,16 @@ const settledRefusal = z.enum([
 ]);
 
 /**
- * How `entry` is to settle, once that is decided and only its record is
- * owed: as the refusal kept, or as given up once its hand-overs reached
- * `limit`, the last having run out of time.
+ * Whether `attempts` failed hand-overs of `entry` are all it gets, while
+ * nothing settled it yet (`pending`).
  */
-const settledAs = (entry: OutboxEntry, limit: number): string | undefined =>
-  entry.pendingRefusal ??
-  (entry.attempts >= limit ? attemptsExhausted : undefined);
+const outOfAttempts = (
+  entry: OutboxEntry,
+  attempts: number,
+  pending: string | undefined
+): boolean =>
+  pending === undefined &&
+  attempts >= (entry.maxAttempts ?? defaultMaxAttempts);
 
 /**
  * Delivers the sent event a committed mutation staged (see the header):
@@ -398,8 +401,7 @@ export const dispatchSendEventIntent = async (
   };
   // One that ran out of time may have reached the inbox.
   entry.reconcileOnTimeout?.();
-  const limit = entry.maxAttempts ?? defaultMaxAttempts;
-  let pending = settledAs(entry, limit);
+  let pending = entry.pendingRefusal;
   const remember = (code: string) => {
     requireLive(entry.signal);
     if (pending === undefined) {
@@ -431,11 +433,15 @@ export const dispatchSendEventIntent = async (
     });
     return { undeliverable: attemptsExhausted };
   };
-  if (pending === attemptsExhausted) {
-    return await givenUp();
-  }
   try {
     requireLive(entry.signal);
+    if (outOfAttempts(entry, entry.attempts, pending)) {
+      // Its last attempt ran out of time.
+      remember(attemptsExhausted);
+    }
+    if (pending === attemptsExhausted) {
+      return await givenUp();
+    }
     let admitted;
     let evidence;
     try {
@@ -467,7 +473,7 @@ export const dispatchSendEventIntent = async (
       });
       return { undeliverable: code };
     }
-    const last = pending === undefined && entry.attempts + 1 >= limit;
+    const last = outOfAttempts(entry, entry.attempts + 1, pending);
     if (code === undefined || last) {
       log.error("workflow.send_event_failed", {
         entry: entry.id,

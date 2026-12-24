@@ -1273,8 +1273,15 @@ describe(
         await call(fx, fx.bob, "jobs.markDone", { runId, jobId: "job-1" });
         await drainWith(fx.store, last, { maxAttempts: 1, timeoutMs: 1000 });
         const queued = await outboxOf(fx.store);
+        // One that can't record it leaves that to the next.
+        await drainWith(
+          fx.store,
+          async (entry) =>
+            await dispatchSendEventIntent({ ...env, DB: down }, entry),
+          { at: Date.now() + hour, maxAttempts: 1 }
+        );
         await drainWith(fx.store, dispatch, {
-          at: Date.now() + hour,
+          at: Date.now() + 3 * hour,
           maxAttempts: 1,
         });
         const abandoned = await auditedFor(
