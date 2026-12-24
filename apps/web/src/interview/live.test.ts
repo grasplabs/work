@@ -106,7 +106,9 @@ const handlers = () => {
   const poses: string[] = [];
   const notes: unknown[] = [];
   const parts: string[] = [];
+  const page = { reading: false };
   const on: LiveHandlers = {
+    reading: () => page.reading,
     segment: (segment) => {
       segments.push(segment);
     },
@@ -142,7 +144,7 @@ const handlers = () => {
       ends.push("failed");
     },
   };
-  return { on, segments, ends, poses, notes, parts };
+  return { on, segments, ends, poses, notes, parts, page };
 };
 
 /**
@@ -150,7 +152,7 @@ const handlers = () => {
  * `opening`: what the page was told, and the conversation's callbacks.
  */
 const joined = async (textOnly = false, opening?: AgentOpening) => {
-  const { on, segments, ends, poses, notes, parts } = handlers();
+  const { on, segments, ends, poses, notes, parts, page } = handlers();
   const { started, start } = faked();
   const live = await joinAgent(
     {
@@ -171,7 +173,7 @@ const joined = async (textOnly = false, opening?: AgentOpening) => {
   if (live === null || options === null) {
     throw new Error("not joined");
   }
-  return { live, options, started, segments, ends, poses, notes, parts };
+  return { live, options, started, segments, ends, poses, notes, parts, page };
 };
 
 /** The browser's audio, running from the start. */
@@ -758,6 +760,28 @@ describe("the live interview with the ElevenLabs agent", () => {
     quiet.options.onMessage?.(lineOf("user", "…"));
     expect(quiet.ends).toStrictEqual(["stopped"]);
     expect(quiet.segments.some((each) => each.from === "person")).toBeFalsy();
+  });
+
+  it("waits however long they read his summary, and counts the quiet from when they are done", async () => {
+    const { options, ends, page } = await joined();
+    options.onMessage?.(lineOf("agent", "Hi Tim."));
+    await vi.advanceTimersByTimeAsync(100_000);
+    page.reading = true;
+    for (let turn = 0; turn < 4; turn += 1) {
+      options.onMessage?.(lineOf("user", "..."));
+    }
+    await vi.advanceTimersByTimeAsync(600_000);
+    const read = [...ends];
+    page.reading = false;
+    await vi.advanceTimersByTimeAsync(140_000);
+    const after = [...ends];
+    await vi.advanceTimersByTimeAsync(20_000);
+
+    expect({ read, after, ends }).toStrictEqual({
+      read: [],
+      after: [],
+      ends: ["stopped"],
+    });
   });
 
   it("starts counting quiet turns afresh once they say something", async () => {

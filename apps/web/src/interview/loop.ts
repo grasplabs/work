@@ -1566,6 +1566,8 @@ const handlersFor = (
         setNotThem(true);
       }
     },
+    // From the moment he begins it, but not while they say what to change in it.
+    reading: () => mine() && state.summary !== null && !summaryChanging,
     typeInstead: () => {
       if (mine()) {
         further.typeFromNow();

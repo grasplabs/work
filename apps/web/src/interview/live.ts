@@ -113,6 +113,11 @@ export interface LiveHandlers {
    */
   stopped: () => void;
   /**
+   * Whether his summary is up for them to read and answer: saying nothing
+   * then, their microphone muted, is no sign that nobody is there.
+   */
+  reading: () => boolean;
+  /**
    * They asked to type from now on, and Stephen said he'd go on in writing (`typeFunction`): the
    * page goes on typed, once his line is said.
    */
@@ -381,6 +386,7 @@ export const joinAgent = async (
     notThem: later(page.notThem),
     discard: later(page.discard),
     stopped: later(page.stopped),
+    reading: page.reading,
     typeInstead: later(page.typeInstead),
     failed: later(page.failed),
   };
@@ -499,6 +505,16 @@ export const joinAgent = async (
     }
     ending ??= "stopped";
     endNotThem?.();
+  };
+  /** A turn of theirs without words: after a few, it stops for now. */
+  const heardNothing = (): void => {
+    if (on.reading()) {
+      return;
+    }
+    quietTurns += 1;
+    if (quietTurns >= quietTurnsMost) {
+      stopQuiet();
+    }
   };
   const endAs = (how: "notThem" | "stopped"): void => {
     if (how === "stopped") {
@@ -688,11 +704,8 @@ export const joinAgent = async (
         }
         if (role === "user") {
           if (isQuiet(message)) {
-            // Nothing said: no line of theirs, and after a few, it stops for now.
-            quietTurns += 1;
-            if (quietTurns >= quietTurnsMost) {
-              stopQuiet();
-            }
+            // Nothing said: no line of theirs.
+            heardNothing();
             return;
           }
           heardThem();
@@ -858,8 +871,11 @@ export const joinAgent = async (
       }
     }
     // Long without a word or a key from them, however the turns went: it stops for now too.
+    // Counted from when they were done with his summary, not while they read it.
     quietWatch = window.setInterval(() => {
-      if (!closed && performance.now() - heardAt > quietMostMs) {
+      if (on.reading()) {
+        heardAt = performance.now();
+      } else if (!closed && performance.now() - heardAt > quietMostMs) {
         stopQuiet();
       }
     }, 5000);
