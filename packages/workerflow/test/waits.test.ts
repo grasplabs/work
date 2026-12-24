@@ -254,62 +254,83 @@ describe("an event wait", () => {
     ]);
   });
 
-  it("wakes the run when a delivery comes again after the first one's wake failed to be written", async () => {
-    const id = newId();
-    await workflow("approval").create({ id });
-    const { deadline } = await suspendedOn("approval", id, "approval");
-    const delivery = {
-      type: "approved",
-      payload: "retried",
-      key: `delivery-${newId()}`,
-    };
-
-    // The event is journaled; the alarm write after it fails.
-    const failed = await runInDurableObject(
-      runObject("approval", id),
-      async (run, state) => {
-        if (!(run instanceof WorkflowRun)) {
-          throw new TypeError("the object isn't a run object");
-        }
-        const { storage } = state;
-        // The object's own storage, failing its next alarm write, then
-        // put back as it was (an own property or the prototype's).
-        const hadOwn = Object.hasOwn(storage, "setAlarm");
-        const original: unknown = Reflect.get(storage, "setAlarm");
-        Reflect.set(storage, "setAlarm", async () => {
-          await Promise.resolve();
-          throw new Error("injected alarm write failure");
+  it.each([
+    {
+      again: "a delivery comes again",
+      ask: async (id: string, delivery: { key: string }) => {
+        const run = await instance("approval", id);
+        return await run.deliverEvent({
+          ...delivery,
+          type: "approved",
+          payload: "retried",
         });
-        try {
-          await run.sendEvent({
-            ...delivery,
-            payload: encode(delivery.payload),
+      },
+      answer: { accepted: false },
+    },
+    {
+      again: "its sender asks whether the run took it",
+      ask: async (id: string, { key }: { key: string }) =>
+        await runObject("approval", id).eventOf(key),
+      answer: { type: "approved", payload: encode("retried") },
+    },
+  ])(
+    "wakes the run when $again after the first delivery's wake failed to be written",
+    async ({ ask, answer }) => {
+      const id = newId();
+      await workflow("approval").create({ id });
+      const { deadline } = await suspendedOn("approval", id, "approval");
+      const delivery = {
+        type: "approved",
+        payload: "retried",
+        key: `delivery-${newId()}`,
+      };
+
+      // The event is journaled; the alarm write after it fails.
+      const failed = await runInDurableObject(
+        runObject("approval", id),
+        async (run, state) => {
+          if (!(run instanceof WorkflowRun)) {
+            throw new TypeError("the object isn't a run object");
+          }
+          const { storage } = state;
+          // The object's own storage, failing its next alarm write, then
+          // put back as it was (an own property or the prototype's).
+          const hadOwn = Object.hasOwn(storage, "setAlarm");
+          const original: unknown = Reflect.get(storage, "setAlarm");
+          Reflect.set(storage, "setAlarm", async () => {
+            await Promise.resolve();
+            throw new Error("injected alarm write failure");
           });
-          return false;
-        } catch {
-          return true;
-        } finally {
-          if (hadOwn) {
-            Reflect.set(storage, "setAlarm", original);
-          } else {
-            Reflect.deleteProperty(storage, "setAlarm");
+          try {
+            await run.sendEvent({
+              ...delivery,
+              payload: encode(delivery.payload),
+            });
+            return false;
+          } catch {
+            return true;
+          } finally {
+            if (hadOwn) {
+              Reflect.set(storage, "setAlarm", original);
+            } else {
+              Reflect.deleteProperty(storage, "setAlarm");
+            }
           }
         }
-      }
-    );
-    const alarmAfterFailure = await alarmOf("approval", id);
-    const run = await instance("approval", id);
-    const retry = await run.deliverEvent(delivery);
-    const status = await ended("approval", id);
+      );
+      const alarmAfterFailure = await alarmOf("approval", id);
+      const answered = await ask(id, delivery);
+      const status = await ended("approval", id);
 
-    expect(failed).toBeTruthy();
-    expect(alarmAfterFailure).toBe(deadline);
-    expect(retry).toStrictEqual({ accepted: false });
-    expect(status).toMatchObject({
-      status: "complete",
-      output: { approved: { payload: "retried" } },
-    });
-  });
+      expect(failed).toBeTruthy();
+      expect(alarmAfterFailure).toBe(deadline);
+      expect(answered).toMatchObject(answer);
+      expect(status).toMatchObject({
+        status: "complete",
+        output: { approved: { payload: "retried" } },
+      });
+    }
+  );
 
   it("accepts a delivery sent again under its key once, whatever order its payload's keys are in", async () => {
     const id = newId();
