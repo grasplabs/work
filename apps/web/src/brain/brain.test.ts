@@ -689,6 +689,23 @@ describe(mentionParts, () => {
     ]);
   });
 
+  it("links a name that starts or ends with an accent or a sign, and not one inside a longer word", () => {
+    expect(
+      mentionParts("Ökologie asks Qualité for C++, not C++20 or Qualités.", [
+        { id: "eco", title: "Ökologie" },
+        { id: "quality", title: "Qualité" },
+        { id: "cpp", title: "C++" },
+      ])
+    ).toStrictEqual([
+      { id: "eco", label: "Ökologie" },
+      " asks ",
+      { id: "quality", label: "Qualité" },
+      " for ",
+      { id: "cpp", label: "C++" },
+      ", not C++20 or Qualités.",
+    ]);
+  });
+
   it("leaves text whole when it names nothing, and ignores titles too short to be a name", () => {
     expect(mentionParts("HR asks for help.", notes)).toStrictEqual([
       "HR asks for help.",
