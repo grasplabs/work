@@ -1,4 +1,5 @@
-import type { Entrance, SoulDesign } from "@grasp-os/souls/draw";
+import type { Entrance, HeadName, SoulDesign } from "@grasp-os/souls/draw";
+import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -36,7 +37,7 @@ export const useArrival = ({
   asleep,
 }: {
   id: string;
-  design: SoulDesign;
+  design: SoulDesign & { soul: HeadName };
   asleep: boolean;
 }): {
   phase: Phase;
@@ -48,37 +49,34 @@ export const useArrival = ({
   onDrawn: () => Promise<void> | void;
 } => {
   const plain = usePlain();
+  const reduced = useReducedMotion();
   const [phase, setPhase] = useState<Phase>(() =>
-    asleep ||
-    met.has(id) ||
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      ? "rises"
-      : "waits"
+    met.has(id) ? "rises" : "waits"
   );
   const [round, setRound] = useState<{ Arrival: typeof SoulArrival }>();
   const [entrance, setEntrance] = useState<Entrance>();
-  const arriving =
-    !plain && !asleep && (phase === "waits" || phase === "comes");
+  const arriving = phase === "waits" || phase === "comes";
+  // Then it is over for good: it doesn't start anew once that has passed.
+  if (arriving && (asleep || plain || reduced)) {
+    setPhase(phase === "waits" ? "rises" : "stands");
+  }
+  const waits = phase === "waits";
   useEffect(() => {
     let late: ReturnType<typeof setTimeout> | undefined;
-    const stop = () => {
-      setPhase((now) => (now === "waits" ? "rises" : "stands"));
-    };
-    if (arriving) {
-      // Nobody sees the rest of it.
-      document.addEventListener("visibilitychange", stop);
-      if (phase === "waits") {
-        late = setTimeout(stop, WAIT_MS);
+    // In a tab nobody has turned to yet nothing is drawn: it waits from the first frame there.
+    const first = requestAnimationFrame(() => {
+      if (waits) {
+        late = setTimeout(setPhase, WAIT_MS, "rises");
       }
-    }
+    });
     return () => {
+      cancelAnimationFrame(first);
       clearTimeout(late);
-      document.removeEventListener("visibilitychange", stop);
     };
-  }, [arriving, phase]);
+  }, [waits]);
   if (!arriving) {
     return {
-      phase: phase === "stands" ? phase : "rises",
+      phase,
       round: null,
       entrance: undefined,
       onDrawn: () => {
@@ -89,7 +87,7 @@ export const useArrival = ({
   return {
     phase,
     round:
-      round === undefined || soul === "cairn" || soul === "sol" ? null : (
+      round === undefined ? null : (
         <round.Arrival
           colours={colours}
           onEnd={() => {

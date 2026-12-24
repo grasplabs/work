@@ -217,12 +217,16 @@ const paint = (
   likeness.style.opacity = `${0.3 * close * on}`;
   likeness.style.transformOrigin = `50% ${pivot / 5.12}%`;
   likeness.style.transform = `translate(${units(pose.x)}, ${units((474 - pivot) * 1.09375 - pose.y)}) scale(${pose.sx}, ${-pose.sy})`;
+  air.style.opacity = `${on}`;
+  // Neither is to be seen any more.
+  if (on === 0) {
+    return;
+  }
   const paper = likeness.getContext("2d");
   if (paper !== null) {
     paper.globalCompositeOperation = "copy";
     paper.drawImage(drawn, 0, 0, likeness.width, likeness.height);
   }
-  air.style.opacity = `${on}`;
   drawDust(air, homeOf(shadow), scene);
 };
 
@@ -321,7 +325,10 @@ export const SoulArrival = ({
 
   return (
     <>
-      <div {...stylex.props(styles.room, !seen && styles.unseen)}>
+      <div
+        aria-hidden="true"
+        {...stylex.props(styles.room, !seen && styles.unseen)}
+      >
         <div ref={back} {...stylex.props(styles.near)}>
           <span
             {...stylex.props(styles.light, styles.night(light, middle, deep))}
@@ -341,7 +348,10 @@ export const SoulArrival = ({
           />
         </div>
       </div>
-      <div {...stylex.props(styles.room, styles.air, !seen && styles.unseen)}>
+      <div
+        aria-hidden="true"
+        {...stylex.props(styles.room, styles.air, !seen && styles.unseen)}
+      >
         <canvas ref={air} {...stylex.props(styles.dust)} />
       </div>
     </>

@@ -6,7 +6,7 @@ import type { HeadName } from "../drawing/build.ts";
 import type { FeelingName } from "../drawing/feeling.ts";
 import { acts } from "../drawing/figure.ts";
 import * as act from "./acts.ts";
-import type { Act, Ways } from "./acts.ts";
+import type { Act } from "./acts.ts";
 import { counter, droop, fling, present } from "./arms.ts";
 
 /** It waves, and nods, as it does wherever it stands. */
@@ -28,7 +28,9 @@ export type Key = readonly [
   roll?: number,
 ];
 export interface Score {
-  ways: Pick<Ways, "bounce" | "flick" | "size">;
+  bounce: number;
+  /** It is a ball for a while, which takes a shader of its own. */
+  round?: true;
   acts: readonly (readonly [at: number, act: Act])[];
   feels: readonly (readonly [at: number, name: FeelingName, much?: number])[];
   arms: readonly (readonly [
@@ -45,16 +47,16 @@ export interface Score {
 
 export const scores: Record<HeadName, Score> = {
   veil: {
-    ways: { bounce: 1, size: 1, flick: 0.55 },
+    bounce: 1,
+    round: true,
     acts: [
       [0, act.drop],
       [2.05, act.wake],
       [4, waves],
-      [5.7, act.present],
+      [5.7, act.present(1, 0.55)],
       [7.75, nods],
     ],
     feels: [
-      [0, "calm"],
       [0.98, "surprised", 0.55],
       [1.86, "happy", 0.8],
       [2.45, "calm"],
@@ -85,13 +87,13 @@ export const scores: Record<HeadName, Score> = {
     top: -0.8,
   },
   peach: {
-    ways: { bounce: 0.6, size: 0.55, flick: 0.72 },
+    bounce: 0.6,
     acts: [
       [0, act.peek],
       [2.4, act.venture],
       [5.1, waves],
       [6.75, act.bashful],
-      [7.3, act.present],
+      [7.3, act.present(0.55, 0.72)],
     ],
     feels: [
       [0, "unsure", 0.8],
@@ -122,16 +124,16 @@ export const scores: Record<HeadName, Score> = {
     top: 13.5,
   },
   flare: {
-    ways: { bounce: 1.15, size: 0.9, flick: 0.5 },
+    bounce: 1.15,
+    round: true,
     acts: [
       [0, act.ignite],
       [1.68, act.shield],
       [2.94, waves],
-      [4.8, act.present],
+      [4.8, act.present(0.9, 0.5)],
       [6.91, nods],
     ],
     feels: [
-      [0, "calm"],
       [0.38, "unsure", 0.7],
       [0.78, "surprised", 0.88],
       [1.53, "curious", 0.7],
@@ -158,16 +160,15 @@ export const scores: Record<HeadName, Score> = {
     top: -7.3,
   },
   bud: {
-    ways: { bounce: 0.7, size: 0.9, flick: 0.68 },
+    bounce: 0.7,
     acts: [
       [0, act.sprout],
       [2.5, act.followSun],
       [3.91, act.bashful],
-      [5.22, act.present],
+      [5.22, act.present(0.9, 0.68)],
       [7.43, nods],
     ],
     feels: [
-      [0, "calm"],
       [0.95, "curious", 0.74],
       [1.98, "surprised", 0.58],
       [2.5, "happy", 0.68],
@@ -192,15 +193,14 @@ export const scores: Record<HeadName, Score> = {
     top: 3,
   },
   puff: {
-    ways: { bounce: 0.8, size: 0.9, flick: 0.7 },
+    bounce: 0.8,
     acts: [
       [0, act.billow],
       [2.46, act.exhale],
       [4.1, waves],
-      [5.91, act.present],
+      [5.91, act.present(0.9, 0.7)],
     ],
     feels: [
-      [0, "calm"],
       [1.11, "surprised", 0.54],
       [1.86, "happy", 0.8],
       [2.54, "curious", 0.63],
@@ -227,11 +227,11 @@ export const scores: Record<HeadName, Score> = {
     top: -0.8,
   },
   kite: {
-    ways: { bounce: 0.6, size: 0.9, flick: 0.5 },
+    bounce: 0.6,
     acts: [
       [0, act.sail],
       [2.1, act.trim],
-      [3.76, act.present],
+      [3.76, act.present(0.9, 0.5)],
       [6.1, nods],
     ],
     feels: [
@@ -261,7 +261,7 @@ export const scores: Record<HeadName, Score> = {
     top: 15.2,
   },
   reed: {
-    ways: { bounce: 0.8, size: 0.9, flick: 0 },
+    bounce: 0.8,
     acts: [
       [0, act.shoot],
       [2.16, act.bow],
@@ -269,7 +269,6 @@ export const scores: Record<HeadName, Score> = {
       [6.32, nods],
     ],
     feels: [
-      [0, "calm"],
       [0.59, "surprised", 0.81],
       [1.34, "unsure", 0.58],
       [2.04, "happy", 0.62],
@@ -292,7 +291,8 @@ export const scores: Record<HeadName, Score> = {
     top: 26.6,
   },
   drift: {
-    ways: { bounce: 0.8, size: 0.9, flick: 0 },
+    bounce: 0.8,
+    round: true,
     acts: [
       [0, act.skim],
       [2.29, act.doubleTake],
@@ -300,7 +300,6 @@ export const scores: Record<HeadName, Score> = {
       [5.38, nods],
     ],
     feels: [
-      [0, "calm"],
       [1.66, "surprised", 0.94],
       [2.29, "curious", 0.64],
       [2.91, "surprised", 0.77],

@@ -416,7 +416,6 @@ export const useStage = ({
         corner={corner}
         detailed={detailed}
         gone={gone}
-        key={teammate.teammateId}
         teammate={teammate}
       />
     ),

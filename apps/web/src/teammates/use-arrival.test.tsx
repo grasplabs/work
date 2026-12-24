@@ -96,22 +96,26 @@ const draw = async () => {
     await now?.onDrawn();
   });
 };
-/** Plays it for `seconds`, or until it is over: how it stood in its last frame. */
+/** Plays it for `seconds`, or until it is over: how it stood in its last frame, what it felt last, and for how long it went on. */
 const play = (seconds: number) => {
   const canvas = document.createElement("canvas");
-  let last = standing();
+  const last = { pose: standing(), felt: "", seconds: 0 };
   act(() => {
     for (let t = 0; t < seconds; t += FRAME) {
       const pose = standing();
       const on = now?.entrance?.step(FRAME, pose, {
         arms: [vi.fn<() => void>(), vi.fn<() => void>()],
-        feel: () => [1, 1, 1],
+        feel: (name) => {
+          last.felt = name;
+          return [1, 1, 1];
+        },
       });
       if (on === null || on === undefined) {
         return;
       }
       now?.entrance?.show(canvas, pose);
-      last = pose;
+      last.pose = pose;
+      last.seconds = t;
     }
   });
   return last;
@@ -148,17 +152,16 @@ describe("a Soul on its own page", () => {
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(340);
     open(<Page id={shape} shape={shape} />);
     await draw();
-    const { x, y, sx, sy, bank, ball } = play(20);
-    for (const [is, stands] of [
-      [x, 0],
-      [y, 0],
-      [sx, 1],
-      [sy, 1],
-      [bank, 0],
-      [ball, 0],
-    ] as const) {
-      expect(is).toBeCloseTo(stands, 1);
-    }
+    const { pose, felt, seconds } = play(20);
+    // It went on for as long as one takes, and ended by itself.
+    expect(seconds).toBeGreaterThan(7);
+    expect(seconds).toBeLessThan(13);
+    expect([phase(), felt]).toStrictEqual(["stands", "calm"]);
+    const rounded = Object.entries(pose).map(([part, is]) => [
+      part,
+      typeof is === "number" ? Math.round(is * 20) / 20 + 0 : is,
+    ]);
+    expect(Object.fromEntries(rounded)).toMatchObject(standing());
   });
 
   it("never arrives asleep, nor where the person wants less motion", () => {
@@ -177,14 +180,21 @@ describe("a Soul on its own page", () => {
     expect([asleep, phase()]).toStrictEqual(["rises", "rises"]);
   });
 
-  it("stands there at once when the tab is left half-way, with nothing left round it", async () => {
-    open(<Page id="left" />);
+  it("stands there for good once it is paused half-way, also as it wakes", async () => {
+    open(<Page id="paused" />);
     await draw();
     play(0.5);
+    const before = phase();
     act(() => {
-      document.dispatchEvent(new Event("visibilitychange"));
+      root?.render(<Page asleep id="paused" />);
     });
-    expect([phase(), around(), now?.entrance]).toStrictEqual([
+    const paused = phase();
+    act(() => {
+      root?.render(<Page id="paused" />);
+    });
+    expect([before, paused, phase(), around(), now?.entrance]).toStrictEqual([
+      "comes",
+      "stands",
       "stands",
       0,
       undefined,
@@ -195,7 +205,8 @@ describe("a Soul on its own page", () => {
     vi.useFakeTimers();
     open(<Page id="slow" />);
     act(() => {
-      vi.advanceTimersByTime(1500);
+      // Its first frame, and as long as it may take from there.
+      vi.advanceTimersByTime(16 + 1500);
     });
     const late = phase();
     open(<Page id="slow" />);

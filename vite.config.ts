@@ -325,7 +325,8 @@ export default defineConfig({
       },
       {
         // Seen once per person, so they may take longer to delight: the
-        // onboarding, the interview, setup and how a Soul first arrives.
+        // onboarding, the interview and setup. How a Soul first arrives is
+        // seen once per Soul in a window.
         files: [
           "apps/web/src/onboarding/**",
           "apps/web/src/interview/**",

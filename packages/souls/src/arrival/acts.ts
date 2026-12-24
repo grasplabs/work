@@ -22,10 +22,7 @@ export interface Coming extends Pose {
 /** How this Soul does it. */
 export interface Ways {
   bounce: number;
-  size: number;
   beat: number;
-  /** When its hand opens as it points. */
-  flick: number;
   /** How far it is to beyond the stage's edges. */
   left: number;
   right: number;
@@ -94,23 +91,25 @@ export const wake: Act = (p, t) => {
   p.crest += 0.7 * hold(t, 1.25, 1.34, 1.5, 2);
 };
 /** Eyes to the place first, then the body coils away from it, then all of it goes there at once. */
-export const present: Act = (p, t, { size, flick }) => {
-  const k = 0.45 + 0.55 * size;
-  const hit = t - flick;
-  const coil = hold(t, 0.03, flick * 0.5, flick * 0.5, flick * 0.98);
-  const go = hold(t, flick * 0.42, flick + 0.06, flick + 1.7, flick + 2.6);
-  const shake = ring(hit + 0.05, 11, 5.5);
-  p.gazeX -= 0.8 * hold(t, 0, 0.09, flick + 0.45, flick + 0.6);
-  p.lookX -= 0.7 * hold(t, 0.07, 0.32, flick + 0.55, flick + 0.98);
-  p.lookY += 0.1 * coil - 0.03 * go - 0.1 * bell(hit - 1.15, 0.16);
-  p.roll -= 0.05 * coil - 0.075 * go;
-  p.bank += k * (0.034 * coil - 0.04 * go);
-  p.x += k * (9 * coil - 13 * go);
-  p.lean += k * (0.012 * coil - 0.024 * go);
-  p.sy *= 1 - 0.045 * k * coil + 0.038 * k * shake;
-  p.sx *= 1 + 0.028 * k * coil - 0.02 * k * shake;
-  lids(p, 1 - bell(hit - 0.72, 0.065));
-};
+export const present =
+  (size: number, flick: number): Act =>
+  (p, t) => {
+    const k = 0.45 + 0.55 * size;
+    const hit = t - flick;
+    const coil = hold(t, 0.03, flick * 0.5, flick * 0.5, flick * 0.98);
+    const go = hold(t, flick * 0.42, flick + 0.06, flick + 1.7, flick + 2.6);
+    const shake = ring(hit + 0.05, 11, 5.5);
+    p.gazeX -= 0.8 * hold(t, 0, 0.09, flick + 0.45, flick + 0.6);
+    p.lookX -= 0.7 * hold(t, 0.07, 0.32, flick + 0.55, flick + 0.98);
+    p.lookY += 0.1 * coil - 0.03 * go - 0.1 * bell(hit - 1.15, 0.16);
+    p.roll -= 0.05 * coil - 0.075 * go;
+    p.bank += k * (0.034 * coil - 0.04 * go);
+    p.x += k * (9 * coil - 13 * go);
+    p.lean += k * (0.012 * coil - 0.024 * go);
+    p.sy *= 1 - 0.045 * k * coil + 0.038 * k * shake;
+    p.sx *= 1 + 0.028 * k * coil - 0.02 * k * shake;
+    lids(p, 1 - bell(hit - 0.72, 0.065));
+  };
 /** Eyes down for a moment, then back up at you. */
 export const bashful: Act = (p, t) => {
   const n = hold(t, 0, 0.24, 0.62, 0.95);

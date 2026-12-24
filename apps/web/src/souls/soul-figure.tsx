@@ -99,6 +99,12 @@ export const SoulFigure = ({
   const tell = useEffectEvent(() => {
     void onDrawn?.();
   });
+  /** Another figure, as its look changed, goes on where the one before it was. */
+  const takeOver = useEffectEvent((figure: Figure) => {
+    if (entrance !== undefined) {
+      figure.enter(entrance);
+    }
+  });
 
   useEffect(() => {
     let gone = false;
@@ -116,6 +122,7 @@ export const SoulFigure = ({
         { seed, asleep }
       );
       standing.current = figure;
+      takeOver(figure);
       const toPointer = (pointer: { x: number; y: number }) => {
         const { left, top, width, height } = around.getBoundingClientRect();
         const x = pointer.x - (left + width / 2);

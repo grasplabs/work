@@ -241,8 +241,11 @@ const attention = () => {
   };
 };
 
-/** Moments drawn unseen before it starts, so that no first frame of anything is left to make while it plays. */
-const TRIES = [0, 0.3, 0.9, 1.6, 2.6, 4.5];
+/**
+ * Moments drawn unseen before it starts, so that no first frame of anything is left to make while it
+ * plays. Its own first is the last of them: that is what stands there as the stage fades in.
+ */
+const TRIES = [0.3, 0.9, 1.6, 2.6, 4.5, 0];
 
 export const createArrival = (soul: HeadName, stage: Stage): Entrance => {
   const score = scores[soul];
@@ -280,7 +283,7 @@ export const createArrival = (soul: HeadName, stage: Stage): Entrance => {
   };
   return {
     near: (1.03 * max(...score.camera.map((key) => key[2]))) / STANDS,
-    ready: () => rounds(ball),
+    ready: () => score.round !== true || rounds(ball),
     step: (seconds, pose, { arms, feel }) => {
       const warm = tried < TRIES.length;
       const dt = warm ? 0 : seconds;
@@ -292,7 +295,7 @@ export const createArrival = (soul: HeadName, stage: Stage): Entrance => {
       const { wide, high, home } = stage.size();
       const unit = high / ROOM;
       const ways: Ways = {
-        ...score.ways,
+        bounce: score.bounce,
         beat,
         left: home / unit + 170,
         right: (wide - home) / unit + 170,
