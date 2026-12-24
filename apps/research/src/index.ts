@@ -181,7 +181,7 @@ const speech = async ({ request, env, lab }: Call, who: Participant) => {
   const charged = await lab.chargeSpeech(who, line.text.length);
   return charged === 204
     ? await labSpeech(
-        body,
+        line,
         await readSecret(env.LAB_ELEVENLABS_KEY),
         request.signal
       )
