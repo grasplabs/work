@@ -472,6 +472,36 @@ describe("what a workflow asks for, on its page", () => {
     });
   });
 
+  it("keeps the text typed for a value while a save is on its way, though what it saved would fit ordinary fields", async () => {
+    const gate = Promise.withResolvers<boolean>();
+    await shown(
+      <ResourceParams
+        editable
+        live={2}
+        loaded={structured}
+        workflow="workflow-1"
+      />,
+      { ...structured, until: gate.promise }
+    );
+    const since = [...document.querySelectorAll("form")].at(-1);
+    const later = '{"at":"2026-01-06T09:00:00.000Z"}';
+    await change(
+      since?.querySelector("textarea"),
+      '{"at":"2026-01-05T09:00:00.000Z"}'
+    );
+    await press(since, "Save");
+    await change(since?.querySelector("textarea"), later);
+    await act(async () => {
+      gate.resolve(true);
+      await settled();
+    });
+
+    expect({
+      kept: since?.querySelector("textarea")?.value,
+      canSave: canSave(since),
+    }).toStrictEqual({ kept: later, canSave: true });
+  });
+
   it("shows and takes numbers and money as the page's language writes them, saves each unchanged to its last digit, and refuses one that may be another", async () => {
     const english = await inLanguage("en", ["1,000", "12.5", "1,5"]);
     const dutch = await inLanguage("nl", ["1.000", "12,5", "1.5"]);

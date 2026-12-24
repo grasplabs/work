@@ -517,7 +517,12 @@ const ParamField = ({
     setSaved(false);
   };
   const id = `param-${param.name}`;
-  const fields = paramFieldsOf(param, base.text);
+  // Text still to be saved stays where it was typed, though the value saved
+  // before it would now fit ordinary fields.
+  const fields =
+    draft === undefined && text !== base.text
+      ? undefined
+      : paramFieldsOf(param, base.text);
   const filled = fields === undefined ? undefined : filledIn(fields, draft);
   const typed = typedIn(kind, {
     text,

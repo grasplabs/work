@@ -420,15 +420,23 @@ describe("a save of a panel that waited its turn", () => {
       draft.locked = true;
       await draw(draft);
       reached.push(field("first")?.readOnly);
+      // Typed meanwhile and not left yet: not this save's, nor one of its own.
+      await type("second", "tw");
 
       draft.locked = false;
       await act$(() => {
         gate.resolve(true);
       });
-      reached.push(draft.held);
+      await draw(draft);
+      reached.push(draft.held, shown().second);
     });
 
-    expect(reached).toStrictEqual([true, false, { first: "one", second: "2" }]);
+    expect(reached).toStrictEqual([
+      true,
+      false,
+      { first: "one", second: "2" },
+      "tw",
+    ]);
   });
 });
 
