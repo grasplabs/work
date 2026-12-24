@@ -3,6 +3,8 @@
 // over the chat.
 import type { Place } from "@grasp-os/souls/making";
 
+import { upTo } from "./answers.ts";
+
 /** So many words fly; whatever is said beyond that goes with them. */
 const MOST = 60;
 
@@ -28,7 +30,7 @@ const placed = (field: HTMLElement, text: string) => {
     whiteSpace: "pre-wrap",
     visibility: "hidden",
   });
-  const words = text.slice(0, 600).match(/\S+|\s+/gu) ?? [];
+  const words = upTo(text, 600).match(/\S+|\s+/gu) ?? [];
   const spans = words.map((word) => {
     const span = document.createElement("span");
     span.textContent = word;

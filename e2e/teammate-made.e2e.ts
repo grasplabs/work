@@ -85,6 +85,16 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await field("What shall we call your new Soul?").fill("Ada");
   await page.keyboard.press("Enter");
   await press("Answers customer questions");
+  // On a phone with its keyboard open, what is asked can still be read.
+  const window = page.viewportSize() ?? { width: 1280, height: 720 };
+  await page.setViewportSize({ width: 390, height: 500 });
+  await expect(
+    main.getByRole("button", { name: "Short and friendly", exact: true })
+  ).toBeInViewport({ ratio: 1 });
+  const asked = main.locator("[data-said]").last();
+  await expect(asked).toBeInViewport({ ratio: 1 });
+  await expect(asked).toHaveCSS("opacity", "1");
+  await page.setViewportSize(window);
   await press("Short and friendly");
   const last = field("One last thing. When should Ada ask you first?");
   await expect(last).toBeVisible();

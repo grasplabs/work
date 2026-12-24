@@ -50,6 +50,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { draftKeyOf } from "../chat/drafts.ts";
 import { SoulBar } from "../chat/soul-bar.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
 import { PageWithPanel } from "../frame/page-panel.tsx";
@@ -678,8 +679,12 @@ const open = async (
     path: "/teammates/chat",
     component: FinnsBar,
   });
+  const chats = createRoute({
+    getParentRoute: () => shell,
+    path: "/chats/$chatId",
+  });
   const router = createRouter({
-    routeTree: top.addChildren([shell.addChildren([page, chat])]),
+    routeTree: top.addChildren([shell.addChildren([page, chat, chats])]),
     history: createMemoryHistory({ initialEntries: [`/teammates${search}`] }),
     context: { core },
   });
@@ -2423,6 +2428,37 @@ describe("teammates", () => {
     expect(new Set(made.map(({ key }) => key)).size).toBe(1);
   });
 
+  it("goes on in the Soul's own chat, with what was written there until then", async () => {
+    vi.useFakeTimers();
+    wantStillness();
+    const core = fakeCore();
+    core.teammates.create = async ({ name }) =>
+      await Promise.resolve({ ...profile, name });
+    const { address } = await open(core, "?view=new");
+    await say(asksName, "Mila");
+    await say(
+      "Mila, that’s a good name. What should Mila do for you?",
+      "Answer my mail"
+    );
+    await say(asksWay, "Short and warm");
+    await say("One last thing. When should Mila ask you first?", "About money");
+    await until(() => {
+      expect(pageText()).toContain("Hi, I’m Mila.");
+    });
+    // It was looked at, and is over the chat now.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3400);
+    });
+    await typeFor("Message Mila…", "Good morning");
+    await until(() => {
+      expect(address()).toContain("/chats/");
+    });
+    const chatId = address().replace("/chats/", "");
+    expect(
+      localStorage.getItem(draftKeyOf(person.userId, chatId, "chat"))
+    ).toContain("Good morning");
+  });
+
   it("takes any answer as core can keep it, keeps one half written, and begins anew where core won't have it", async () => {
     wantStillness();
     const core = fakeCore();
@@ -2445,6 +2481,11 @@ describe("teammates", () => {
       expect(boxFor(asksWay)?.textContent).toBe("Short and");
     });
     await say(asksWay, "\u0000 warm");
+    // Begun in their own words, and then answered with a suggestion.
+    await typeFor(
+      "One last thing. When should Mila van Dijk ask you first?",
+      "Always, and"
+    );
     await until(() => {
       expect(buttonsNamed("When it is about money")).toHaveLength(1);
     });
