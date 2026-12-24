@@ -41,8 +41,9 @@
  * - Bad input. Each call's arguments are checked against the tool's own
  *   schema before anything is read; a bad one is a tool error that reads
  *   nothing.
- * - Cost. Listing reads nothing. A call reads every client once, a few
- *   at a time within the grid's deadline (`clientAdmins`), and is limited
+ * - Cost. Listing reads nothing. A call about one organization reads that
+ *   one's core alone (`oneAsked`), any other every client once, a few at a
+ *   time within the grid's deadline (`clientAdmins`), and each is limited
  *   per staff member (`ADMIN_MCP_RATE_LIMIT`, 30 a minute, each call one
  *   count): over it is a 429 that reads nothing. A request carries one
  *   message; a batch is refused, so no request holds more than one call.
@@ -69,9 +70,11 @@ import {
   ADMIN_MCP_INSTRUCTIONS,
   ADMIN_TOOLS,
   callAdminTool,
+  findOrganization,
 } from "@grasp-os/shared/admin/admin-tools";
 import type { AdminToolAnswer } from "@grasp-os/shared/admin/admin-tools";
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { log } from "@grasp-os/shared/log";
 import { boundedText } from "@grasp-os/shared/request-body";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -151,20 +154,36 @@ export interface AdminMcpOptions {
 }
 
 /**
- * Every organization whose core answered, as the admin's pages see it now,
- * and how many organizations' cores did not answer.
+ * The one client `asked` names, by the id or name the admin knows it by, so
+ * no other's core is asked or records a read. Undefined where it names none
+ * or several, or uses the name only its core has: that takes reading them
+ * all.
+ */
+const oneAsked = (
+  rows: readonly GridRow[],
+  asked: unknown
+): GridRow | undefined => {
+  const found = findOrganization(
+    rows.filter(({ status }) => status !== "offboarded"),
+    asked
+  );
+  return typeof found === "string" ? undefined : found;
+};
+
+/**
+ * Every one of `rows` whose core answered, as the admin's pages see it now,
+ * and how many cores did not answer.
  */
 const viewsNow = async (
   env: Env,
   staff: Staff,
-  token: string,
+  rows: readonly GridRow[],
   reads: AdminReadOptions | undefined
 ): Promise<{
   views: AdminView[];
   apps: AskedApp[];
   unanswered: number;
 }> => {
-  const rows = await pipelineRead(env, token, { kind: "grid" });
   const admins = await clientAdmins(
     env,
     staff,
@@ -246,15 +265,29 @@ const serverFor = (
       target: name,
       detail: auditedArguments(input),
     });
+    const grid = await pipelineRead(env, token, { kind: "grid" });
+    const one = oneAsked(grid, input.organization);
     const { views, apps, unanswered } = await viewsNow(
       env,
       staff,
-      token,
+      one === undefined ? grid : [one],
       options.reads
     );
+    if (one !== undefined && views.length === 0) {
+      return toolError(`Organization ${one.id} did not answer.`);
+    }
     const today = options.today?.() ?? new Date().toISOString().slice(0, 10);
     return resultOf(
-      withUnanswered(callAdminTool(name, input, views, today, apps), unanswered)
+      withUnanswered(
+        callAdminTool(
+          name,
+          one === undefined ? input : { ...input, organization: one.id },
+          views,
+          today,
+          apps
+        ),
+        unanswered
+      )
     );
   });
   return mcp;

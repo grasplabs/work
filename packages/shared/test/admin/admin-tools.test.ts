@@ -109,10 +109,39 @@ describe("the admin’s tools", () => {
   });
 
   it("finds an organization by its id or a part of its name, and says so when that is not one", () => {
-    expect(findOrganization(views, "bakkerij")).toBe(views[0]);
-    expect(findOrganization(views, "molen z")).toBe(views[1]);
-    expect(findOrganization(views, "nobody")).toContain("No organization fits");
+    const organizations = views.map(({ org }) => org);
+
+    expect(findOrganization(organizations, "bakkerij")).toBe(organizations[0]);
+    expect(findOrganization(organizations, "molen z")).toBe(organizations[1]);
+    expect(findOrganization(organizations, "nobody")).toContain(
+      "No organization fits"
+    );
     expect(call("brief", { organization: "" }).failed).toBeTruthy();
+  });
+
+  it("says when AI was used whose price isn't known, rather than that it cost nothing", () => {
+    const own = connectedTo([], {
+      usage: [
+        {
+          day: "2026-10-13",
+          use: {
+            interviews: {
+              "their-own-model": {
+                calls: 1,
+                tokensIn: 9000,
+                kept: 0,
+                tokensOut: 1500,
+                seconds: 0,
+              },
+            },
+          },
+        },
+      ],
+    }).text;
+    expect(own).toMatch(
+      /^AI this month: €[\d.]+ plus use of models without a known price\. In all: €[\d.]+ plus use of models without a known price\.$/mu
+    );
+    expect(connectedTo([], { usage: [] }).text).not.toContain("known price");
   });
 
   it("ranks by a measure, the most first", () => {

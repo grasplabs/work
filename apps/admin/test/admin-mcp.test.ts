@@ -23,8 +23,8 @@ import { longStream } from "./streamed-body.ts";
 
 // The admin's MCP (GRA-656), from its threat model: only a staff member
 // Access vouches for reaches it, and only from an MCP client, never a page
-// elsewhere riding their cookie; listing reads nothing; a call reads every
-// client once, is audited before it reads, and is limited per person; a
+// elsewhere riding their cookie; listing reads nothing; a call reads the
+// one client it names, or else every client once, is audited before it reads, and is limited per person; a
 // tool only reads, and its numbers are the pages'.
 
 const token = "test-deployer-token-admin-mcp-4e19a7";
@@ -363,6 +363,56 @@ describe("the admin's MCP", () => {
           detail: { organization: acme.clientId },
         },
       ],
+    });
+  });
+
+  it("reads one organization's core alone when the call names it, and every one only to find a name the admin doesn't know", async () => {
+    const acme = await liveClient();
+    acme.core.admin = readySnapshot("Acme");
+    const other = await liveClient();
+    other.core.admin = readySnapshot("Bakkerij Oost");
+    const ask = async (name: string, organization: string) => {
+      const { answer } = await asStaff(
+        rpc("tools/call", { name, arguments: { organization } })
+      );
+      const said = {
+        text: answer.result?.content?.[0]?.text ?? "",
+        failed: answer.result?.isError ?? false,
+        read: [acme, other].map(({ core }) => core.adminReaders.length),
+      };
+      acme.core.adminReaders.length = 0;
+      other.core.adminReaders.length = 0;
+      return said;
+    };
+
+    const byId = await ask("get_organization", acme.clientId);
+    const byName = await ask("brief", acme.name);
+    // What the company calls itself, which only its own core says.
+    const byOwnName = await ask("brief", "Bakkerij Oost");
+    const nobody = await ask("brief", "nobody");
+    acme.core.unhealthy = 1000;
+    const down = await ask("get_organization", acme.clientId);
+
+    expect({
+      byId: [byId.text.includes(acme.clientId), byId.failed, byId.read],
+      byName: [byName.text.includes(acme.clientId), byName.failed, byName.read],
+      byOwnName: [
+        byOwnName.text.includes(other.clientId),
+        byOwnName.failed,
+        byOwnName.read,
+      ],
+      nobody: [nobody.text.includes("No organization fits"), nobody.failed],
+      down,
+    }).toStrictEqual({
+      byId: [true, false, [1, 0]],
+      byName: [true, false, [1, 0]],
+      byOwnName: [true, false, [1, 1]],
+      nobody: [true, true],
+      down: {
+        text: `Organization ${acme.clientId} did not answer.`,
+        failed: true,
+        read: [0, 0],
+      },
     });
   });
 

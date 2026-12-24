@@ -1,8 +1,10 @@
+import { monthOf } from "./admin-account.ts";
 import { briefOf } from "./admin-brief.ts";
 import { ADMIN_PHASES, brainOf, healthOf, phaseOf } from "./admin-health.ts";
 import type { AdminPhase, HealthSignal } from "./admin-health.ts";
 import { askedBy, sortAsked } from "./admin-integrations.ts";
 import type { AskedApp } from "./admin-integrations.ts";
+import { tookAny, usageIn } from "./admin-usage.ts";
 import { byUrgency } from "./admin-view.ts";
 import type { AdminView } from "./admin-view.ts";
 import { listenDays } from "./onboarding-admin.ts";
@@ -364,9 +366,17 @@ const healthText = (signal: HealthSignal, days: number): string => {
   }
 };
 
+/** What AI use cost, as far as it is known: a model without a price adds use and no cost, so it is said. */
+const costText = (spend: number, unpriced: boolean): string =>
+  `${euroCents(spend)}${unpriced ? " plus use of models without a known price" : ""}`;
+
+/** Whether some of the AI used this month has no known price. */
+const unpricedThisMonth = ({ usage, asOf }: AdminView): boolean =>
+  tookAny(usageIn(usage, monthOf(asOf)).models.other);
+
 /** One organization in a line: for lists. */
 const lineOf = (view: AdminView, names: Names): string =>
-  `- ${orgRef(names, view)}: ${PHASE[phaseOf(view)]}; ${view.knowledge.percent}% known; AI this month ${euroCents(view.usage.thisMonth.spend)}; ${view.needs.length} things need Grasp`;
+  `- ${orgRef(names, view)}: ${PHASE[phaseOf(view)]}; ${view.knowledge.percent}% known; AI this month ${costText(view.usage.thisMonth.spend, unpricedThisMonth(view))}; ${view.needs.length} things need Grasp`;
 
 /** Its shared connections by app, those that stopped marked so. */
 const connectorsText = ({ org }: AdminView): string => {
@@ -399,7 +409,7 @@ export const summaryOf = (
     `Phase: ${PHASE[phaseOf(view)]}. Step: ${STAGE[view.stage]}. Counted up to ${view.asOf}.`,
     `Known: ${view.knowledge.percent}% of what Grasp needs; it opens at ${view.knowledge.threshold}%.`,
     `Members: ${view.members.length}. Shared connectors: ${connectorsText(view)}.`,
-    `AI: ${euroCents(view.usage.thisMonth.spend)} this month, ${euroCents(view.usage.total.spend)} in all.`,
+    `AI this month: ${costText(view.usage.thisMonth.spend, unpricedThisMonth(view))}. In all: ${costText(view.usage.total.spend, tookAny(view.usage.models.other))}.`,
     hoursText(view),
     `Health: ${healthOf(view)
       .map((signal) => healthText(signal, listenDays(view.org)))
@@ -557,33 +567,46 @@ export const adminDocument = (
 };
 
 /** The organization a tool was asked about: by id, else by its name or a part of it, when only one fits. */
-export const findOrganization = (
-  views: readonly AdminView[],
+export const findOrganization = <One extends { id: string; name: string }>(
+  organizations: readonly One[],
   asked: unknown
-): AdminView | string => {
+): One | string => {
   if (typeof asked !== "string" || asked.trim() === "") {
     return "Name the organization, by its id or its name.";
   }
   const wanted = asked.trim().toLowerCase();
-  const exact = views.find(
-    (view) =>
-      view.org.id.toLowerCase() === wanted ||
-      view.org.name.toLowerCase() === wanted
+  const exact = organizations.find(
+    ({ id, name }) =>
+      id.toLowerCase() === wanted || name.toLowerCase() === wanted
   );
   if (exact) {
     return exact;
   }
-  const like = views.filter((view) =>
-    view.org.name.toLowerCase().includes(wanted)
+  const like = organizations.filter(({ name }) =>
+    name.toLowerCase().includes(wanted)
   );
   const [only] = like;
   if (like.length === 1 && only) {
     return only;
   }
   if (like.length > 1) {
-    return `More than one organization fits: ${like.map((view) => view.org.id).join(", ")}. Name one by its id.`;
+    return `More than one organization fits: ${like.map(({ id }) => id).join(", ")}. Name one by its id.`;
   }
-  return `No organization fits. There are: ${views.map((view) => view.org.id).join(", ")}.`;
+  return `No organization fits. There are: ${organizations.map(({ id }) => id).join(", ")}.`;
+};
+
+/** The view of the organization a tool was asked about, or why there is none. */
+const viewAsked = (
+  views: readonly AdminView[],
+  asked: unknown
+): AdminView | string => {
+  const found = findOrganization(
+    views.map(({ org }) => org),
+    asked
+  );
+  return typeof found === "string"
+    ? found
+    : (views.find(({ org }) => org === found) ?? "No organization fits.");
 };
 
 const measureOf = (view: AdminView, measure: Measure): number => {
@@ -608,11 +631,11 @@ const measureOf = (view: AdminView, measure: Measure): number => {
   }
 };
 
-const SHOWN: Record<Measure, (value: number) => string> = {
-  known: (value) => `${value}%`,
-  talked: (value) => `${value}%`,
-  ai: euroCents,
-  needs: String,
+const shownOf = (view: AdminView, measure: Measure, value: number): string => {
+  if (measure === "ai") {
+    return costText(value, unpricedThisMonth(view));
+  }
+  return measure === "needs" ? String(value) : `${value}%`;
 };
 
 /** What every tool answers from: the organizations as the admin has them on their day and the apps asked for. */
@@ -650,13 +673,13 @@ const ANSWERS: Record<AdminToolName, (asked: Asked) => AdminToolAnswer> = {
     };
   },
   get_organization: ({ input, views, names }) => {
-    const found = findOrganization(views, input.organization);
+    const found = viewAsked(views, input.organization);
     return typeof found === "string"
       ? fail(found)
       : { text: summaryOf(found, names) };
   },
   brief: ({ input, views, names }) => {
-    const found = findOrganization(views, input.organization);
+    const found = viewAsked(views, input.organization);
     return typeof found === "string"
       ? fail(found)
       : { text: briefText(found, names) };
@@ -681,19 +704,26 @@ const ANSWERS: Record<AdminToolName, (asked: Asked) => AdminToolAnswer> = {
       return fail(`A measure is one of: ${MEASURES.join(", ")}.`);
     }
     const ranked = views
-      .map((view) => ({
-        id: orgRef(names, view),
-        value: measureOf(view, measure),
-      }))
+      .map((view) => ({ view, value: measureOf(view, measure) }))
       .toSorted((a, b) => b.value - a.value);
     return {
       text: ranked
         .map(
-          (each, index) =>
-            `${index + 1}. ${each.id}: ${SHOWN[measure](each.value)}`
+          ({ view, value }, index) =>
+            `${index + 1}. ${orgRef(names, view)}: ${shownOf(view, measure, value)}`
         )
         .join("\n"),
-      structured: { measure, ranked },
+      structured: {
+        measure,
+        ranked: ranked.map(({ view, value }) => ({
+          id: view.org.id,
+          value,
+          // The euros leave out use of models without a known price.
+          ...(measure === "ai" && unpricedThisMonth(view)
+            ? { unpriced: true }
+            : {}),
+        })),
+      },
     };
   },
   daily_digest: ({ views, today, names }) => ({
