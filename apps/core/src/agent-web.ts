@@ -154,16 +154,19 @@ const readMatches = async (
 
 /**
  * Highest citation index (`wN`) already emitted by prior `webSearch` tool
- * results of the conversation, found among the newest that numbered a
- * source, as the numbers only go up. So a short ID is never given twice, across
+ * results of the conversation, so a short ID is never given twice, across
  * searches, turns and Durable Object restarts, and an earlier turn's never
- * names a later turn's source.
+ * names a later turn's source. The numbers go up as they are given, and
+ * searches side by side may be stored the other way round: so it reads back
+ * to the newest page with a number, and one page further.
  */
 const persistedWebSourceMax = async (
   conversation: Conversation
 ): Promise<number> => {
+  let highest = 0;
   let cursor: Cursor | undefined;
   do {
+    const last = highest > 0;
     // oxlint-disable-next-line no-await-in-loop -- newest first across the chat
     const page = await conversation.entries(
       { order: "descending" },
@@ -171,26 +174,26 @@ const persistedWebSourceMax = async (
       cursor,
       BACKGROUND_CONTEXT
     );
-    const highest = Math.max(
-      0,
-      ...page.items
-        .flatMap((entry) =>
-          entry.kind === "pi.tool-result" ? (entry.model ?? []) : []
-        )
-        .map((message) =>
+    for (const entry of page.items) {
+      if (entry.kind !== "pi.tool-result") {
+        continue;
+      }
+      for (const message of entry.model ?? []) {
+        if (
           message.role === "toolResult" &&
           message.toolName === "webSearch" &&
           !message.isError
-            ? highestWebSource(message.details)
-            : 0
-        )
-    );
-    if (highest > 0) {
-      return highest;
+        ) {
+          highest = Math.max(highest, highestWebSource(message.details));
+        }
+      }
+    }
+    if (last) {
+      break;
     }
     cursor = page.next;
   } while (cursor !== undefined);
-  return 0;
+  return highest;
 };
 
 export const webFor = async (

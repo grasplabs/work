@@ -30,8 +30,9 @@ import { docsPath } from "./security-headers.ts";
 // (build-agent-docs.ts embeds them at build time), which the gateway
 // caches apart (prompt-cache.ts). The rest, the API reference above all,
 // the agent finds with `searchDocs` and reads with `readDocs`, from the
-// release's own docs among core's static files, the files docs.ts serves,
-// read at each call: no chat shares a cache or anything else of another's.
+// release's own docs among core's static files, the files docs.ts serves:
+// a page's Markdown is read at each call, the list of pages and its index
+// once an isolate (`docsPages`).
 
 /**
  * The docs section of the system prompt: what the guides are, and how to

@@ -20,6 +20,7 @@ import {
   says,
   setObjectEnv,
   steeredObjects,
+  storedInChat,
   toolStep,
   toolResults,
   transcriptIn,
@@ -51,6 +52,26 @@ const idp = mockIdp();
 const refused = { status: 400, errorType: "invalid_request_error" } as const;
 const searchWeather = () =>
   toolStep("webSearch", { queries: ["Amsterdam weather"] });
+
+/** A kept result of `tool`, whose sources have these IDs. */
+const searched = (tool: string, ids: string[]) => ({
+  message: {
+    role: "toolResult" as const,
+    toolCallId: crypto.randomUUID(),
+    toolName: tool,
+    content: [{ type: "text" as const, text: "Found." }],
+    details: {
+      webSources: ids.map((id) => ({
+        id,
+        title: "Example",
+        url: "https://example.com/a",
+        host: "example.com",
+      })),
+    },
+    isError: false,
+    timestamp: Date.now(),
+  },
+});
 
 const isConnect = (value: unknown): value is Env["CONNECT"] =>
   typeof value === "object" && value !== null && "webIcon" in value;
@@ -887,6 +908,34 @@ describe("web search in a personal chat", () => {
         [{ id: "w1" }, { id: "w2" }],
         [{ id: "w3" }],
         [{ id: "w4" }],
+      ]);
+    } finally {
+      await restore();
+    }
+  });
+
+  it("numbers on past searches side by side that were stored the other way round, a page of entries apart", async () => {
+    const { userId } = await signedInApi(idp, "user");
+    const chat = await chatOf(
+      userId,
+      toolStep("webSearch", { queries: ["Amsterdam weather"] }),
+      says("Sunny.")
+    );
+    await storedInChat(chat.stub, chat.chat.id, userId, [
+      searched("webSearch", ["w3", "w4"]),
+      ...Array.from({ length: 46 }, () => searched("readFile", [])),
+      searched("webSearch", ["w1", "w2"]),
+      searched("webSearch", []),
+    ]);
+    const restore = await enableWebSearch(
+      chatObjectOf(chat.stub, chat.chat.id)
+    );
+    try {
+      await chat.ask("Amsterdam weather");
+
+      const results = await toolResults(chat.stub, chat.chat.id);
+      expect(readResult(results.at(-1)?.text ?? "").returned).toMatchObject([
+        { id: "w5" },
       ]);
     } finally {
       await restore();
