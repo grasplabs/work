@@ -792,15 +792,14 @@ export const retryDisconnects = async (env: Env): Promise<void> => {
         // person pending for the next run, and holds up nobody else.
         // oxlint-disable-next-line no-await-in-loop -- one batch at a time per lane
         const revokes = await Promise.allSettled(
-          ownerUserIds.map(
-            async (requestedBy) =>
-              await revokeChatPermissions(
-                env,
-                { requestedBy },
-                { userId: null, actor: { type: "system" } },
-                "person_removed"
-              )
-          )
+          ownerUserIds.map(async (requestedBy) => {
+            await revokeChatPermissions(
+              env,
+              { requestedBy },
+              { userId: null, actor: { type: "system" } },
+              "person_removed"
+            );
+          })
         );
         const revoked = ownerUserIds.filter((_, index) => {
           const settled = revokes[index];
