@@ -639,10 +639,15 @@ export const idempotentCalls = sqliteTable(
       table.createdAt,
       table.listId
     ),
+    // Everyone's calls that may be of unknown outcome, in an admin's list's
+    // order.
+    index("idempotent_calls_unsettled_idx")
+      .on(table.createdAt, table.listId)
+      .where(sql`${table.state} IN ('unknown', 'running')`),
     // The answers and inputs past retention, swept on every claim: only
     // the rows that still keep one, never every old row.
     index("idempotent_calls_kept_output_idx")
-      .on(table.createdAt)
+      .on(table.state, table.createdAt)
       .where(sql`${table.output} IS NOT NULL`),
     index("idempotent_calls_kept_input_idx")
       .on(table.createdAt)

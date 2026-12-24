@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "aeae276e-f7e7-4c6c-a0e9-c569264b61fe",
+  "id": "f65ae3cd-535d-4d6b-ba00-8f73dd41835e",
   "prevId": "bcd85d14-e8c3-4426-a62d-3582c2d13a81",
   "tables": {
     "ai_provider_keys": {
@@ -1916,9 +1916,19 @@
           ],
           "isUnique": false
         },
+        "idempotent_calls_unsettled_idx": {
+          "name": "idempotent_calls_unsettled_idx",
+          "columns": [
+            "created_at",
+            "list_id"
+          ],
+          "isUnique": false,
+          "where": "\"idempotent_calls\".\"state\" IN ('unknown', 'running')"
+        },
         "idempotent_calls_kept_output_idx": {
           "name": "idempotent_calls_kept_output_idx",
           "columns": [
+            "state",
             "created_at"
           ],
           "isUnique": false,

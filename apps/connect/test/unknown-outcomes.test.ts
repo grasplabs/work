@@ -935,6 +935,13 @@ describe("a person's many calls of unknown outcome", () => {
       });
     });
     await exports.default.listUnknownOutcomes(connection.person);
+    const [first] = await exports.default.listAllUnknownOutcomes(
+      someone("admin")
+    );
+    await exports.default.listAllUnknownOutcomes(
+      someone("admin"),
+      first?.cursor
+    );
     await outcome(send(connection, "run-16:other"));
     vi.restoreAllMocks();
     const steps = await Promise.all(
@@ -951,8 +958,13 @@ describe("a person's many calls of unknown outcome", () => {
       listedByPerson: all.some((step) =>
         /^SEARCH idempotent_calls USING INDEX \S+ \(on_behalf_of=\?/u.test(step)
       ),
-      // No statement reads every call ever made.
-      scans: all.filter((step) => step.startsWith("SCAN idempotent_calls")),
+      // No statement reads every call ever made: at most, for everyone's
+      // list, those that aren't settled.
+      scans: all.filter(
+        (step) =>
+          step.startsWith("SCAN idempotent_calls") &&
+          !step.includes("idempotent_calls_unsettled_idx")
+      ),
       // The sweeps read only the calls that still keep an answer, or an
       // input.
       sweptByKeptOutputs: all.some((step) =>
