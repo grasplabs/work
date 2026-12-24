@@ -20,6 +20,8 @@ import {
   workspace,
 } from "../src/durable-objects.ts";
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { newTeam } from "./admin-teams.ts";
 import {
   activeTurnIn,
   model,
@@ -48,6 +50,7 @@ import {
 } from "./chat-scenarios.ts";
 import type { Person } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
+import { appConnection } from "./mail-connection.ts";
 import {
   answeringProvider,
   chooseOwnAi,
@@ -56,6 +59,7 @@ import {
 import type { SentRequest } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
 import { outcome, refusal, signedInApi, unique } from "./sign-in.ts";
+import { storedGrant } from "./stored-grants.ts";
 import {
   answerFor,
   reviewed,
@@ -714,7 +718,7 @@ describe("a chat with a teammate", slow, () => {
         .object({
           returned: z.object({
             threads: z.array(z.object({ became: z.string() })),
-            tally: z.unknown(),
+            tally: z.unknown().optional(),
           }),
         })
         .parse(JSON.parse(result?.text ?? "")).returned;
@@ -751,15 +755,31 @@ describe("a chat with a teammate", slow, () => {
       month: await asked(ann, 30),
     };
     await finn.eraseContact(left);
+    const duringContactErasure = await asked(ann);
     await cleanupTeammates(env, new Date());
     const withoutCustomer = await counted(ann);
     await removeMember(ben);
+    const duringRemoval = await counted(ann);
+    await cleanupTeammates(env, new Date());
+    const afterRemoval = await counted(ann);
+    // Between recording a person's erasure and its `teammates` step handing
+    // the Soul's rows over to `cleanupTeammates`, the rows are still 'touched'.
+    const [cara, admin] = [await member(idp), await signedInApi(idp, "admin")];
+    await env.DB.prepare(
+      "INSERT INTO person_erasures (user_id, name, email_hash, email_key_version, requested_by, requested_at) VALUES (?, ?, NULL, 1, ?, ?)"
+    )
+      .bind(ben.userId, nameOf(ben), admin.userId, Date.now())
+      .run();
+    const beforeHandoff = await counted(ann);
+    await env.DB.prepare("DELETE FROM person_erasures WHERE user_id = ?")
+      .bind(ben.userId)
+      .run();
     await eraseMember(ben);
+    const duringPersonErasure = await counted(ann);
     // Whoever changed that one is gone, and with them that it was changed.
     await soon(ann, { ...week, asWritten: 1, changed: 1, unknown: 1 });
     // An admin gives it to another, and its first owner goes, with all it
     // wrote on their access: how many there were still counts.
-    const [cara, admin] = [await member(idp), await signedInApi(idp, "admin")];
     const { generation: last } = await teammates.get({ teammateId });
     await admin.api.teammates.update({
       teammateId,
@@ -767,6 +787,7 @@ describe("a chat with a teammate", slow, () => {
       ownerId: cara.userId,
     });
     await removeMember(ann);
+    const duringOwnerLeaving = await counted(cara);
     await soon(cara, {
       ...week,
       asWritten: 0,
@@ -777,13 +798,120 @@ describe("a chat with a teammate", slow, () => {
     });
 
     const latest = ["unwritten", "noAnswer"];
-    expect({ told, withoutCustomer }).toStrictEqual({
+    expect({
+      told,
+      during: {
+        contact: duringContactErasure,
+        removal: duringRemoval,
+        beforeHandoff,
+        person: duringPersonErasure,
+        ownerLeaving: duringOwnerLeaving,
+      },
+      withoutCustomer,
+      afterRemoval,
+    }).toStrictEqual({
       told: {
         owner: { latest, tally: week },
         backup: { latest, tally: week },
         month: { latest, tally: { ...week, days: 30, asWritten: 3 } },
       },
+      during: {
+        contact: { latest, tally: undefined },
+        removal: undefined,
+        beforeHandoff: undefined,
+        person: undefined,
+        ownerLeaving: undefined,
+      },
       withoutCustomer: { ...week, asWritten: 1 },
+      afterRemoval: { ...week, asWritten: 1 },
+    });
+  });
+
+  it("counts work a workflow asked for only for who may read that workflow's data", async () => {
+    const [ann, ben] = [await member(idp), await member(idp)];
+    const [builder, admin] = [
+      await signedInApi(idp, "builder"),
+      await signedInApi(idp, "admin"),
+    ];
+    const finn = await finnOf(ann, { backup: ben });
+    const own = decision(await finn.draft("Within 30 days."));
+    const { teammateId, generation } = own;
+    const key = { teammateId, generation };
+    const { id: workflow } = await createWorkflowResource(
+      env,
+      { userId: builder.userId, role: "builder", teams: [], staff: false },
+      `orders-${unique()}`
+    );
+    const { id: connection } = await appConnection([], [], {
+      audience: "everyone",
+    });
+    await storedGrant(
+      { type: "workflow", id: workflow },
+      { type: "connection", id: connection },
+      ["mail.send"],
+      "MAIL"
+    );
+
+    const { copied } = await ann.api.teammates.confirmCopy({
+      ...own,
+      seenCopy: null,
+      edited: false,
+    });
+    await ann.api.teammates.finishDraft({
+      ...own,
+      seenCopy: copied?.at ?? null,
+    });
+
+    await fakeProvider(answerFor("It leaves today."));
+    const { draftId } = await teammateObject(env, teammateId).assign(
+      {
+        userId: builder.userId,
+        email: z.string().parse(builder.person.email),
+        staff: false,
+      },
+      {
+        teammateId,
+        to: work.to,
+        subject: "Your order",
+        task: "Where is my order?",
+        files: [],
+        suggestTimes: false,
+        key: crypto.randomUUID(),
+      },
+      { workflow, run: unique() }
+    );
+    await ann.api.teammates.dismissDraft(
+      decision(
+        await reviewed(ann.api.teammates, {
+          ...key,
+          draftId: z.string().parse(draftId),
+        })
+      )
+    );
+
+    const teamId = await newTeam(admin, [ann]);
+    await admin.api.connections.setAudience(
+      connection,
+      { kind: "team", teamId },
+      { kind: "everyone" },
+      { kind: "team", teamId }
+    );
+
+    const empty = {
+      days: 7,
+      asWritten: 1,
+      changed: 0,
+      unused: 0,
+      noAnswer: 0,
+      unwritten: 0,
+      unknown: 0,
+    };
+    expect({
+      mayRead: await tallyFor(ann.userId, key),
+      mayNot: await tallyFor(ben.userId, key),
+    }).toStrictEqual({
+      mayRead: { ...empty, unused: 1 },
+      mayNot: empty,
     });
   });
 

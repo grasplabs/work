@@ -40,6 +40,7 @@ import {
   eligible,
   digest,
   eraseProfile,
+  erasing,
   eventFor,
   live,
   permitted,
@@ -929,11 +930,21 @@ export class Teammate extends CoreObject {
       items.flatMap((row) => [row.author, row.copied_by, row.decided_by])
     );
     await live(this.env, user, key, "review");
+    // Only count once no erasure still has to clean this store: anything
+    // erased before this check has either cleaned it already or is seen here,
+    // and anything erased after was still there when asked.
+    const tally =
+      key.state === "closed" &&
+      days !== undefined &&
+      (await drizzle(this.env.DB).get<{ ok: number }>(
+        sql`select 1 ok where ${erasing(key.teammateId)}`
+      )) === undefined
+        ? tallyOf(this.#sql, shown, days)
+        : undefined;
     return {
       next,
       ...(unchecked && { unread: true as const }),
-      ...(key.state === "closed" &&
-        days !== undefined && { tally: tallyOf(this.#sql, shown, days) }),
+      ...(tally !== undefined && { tally }),
       items: items
         .filter((row) => !hidden.has(row.id))
         .map((row) => ({

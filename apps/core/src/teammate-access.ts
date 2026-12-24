@@ -111,6 +111,15 @@ export const reviewedBy = (user: string) =>
 export const handedTo = (user: string) =>
   sql`(teammates.owner_id=${user} and teammates.state='paused' and teammates.handover_at is not null)`;
 /**
+ * Whether an erasure for teammate `id` still has to clean its store: either
+ * queued for `cleanupTeammates`, or a person's erasure not yet handed off to
+ * it (`person-erasure.ts`).
+ */
+export const erasing = (id: string | SQL) =>
+  sql`(exists (select 1 from teammate_erasures e where e.teammate_id=${id} and e.phase='pending')
+    or exists (select 1 from person_erasures p join teammate_erasures e on e.teammate_id=${id} and e.kind='person' and e.lookup=p.user_id and e.phase='touched')
+    or exists (select 1 from person_erasures p join teammate_erasures e on e.teammate_id=${id} and e.kind='address' and e.lookup=p.email_hash and e.phase='touched'))`;
+/**
  * Refuses `user` new work by the teammate `row`, which is paused, saying
  * who can wake it: themselves (`canWake`), or its owner, by the name its
  * public profile gives (`publicOf`).
