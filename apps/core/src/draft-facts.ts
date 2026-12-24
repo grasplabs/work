@@ -356,9 +356,9 @@ const saysDone = new RegExp(
 
 /** What the writer of a draft was given, by whose word it is. */
 export interface Given {
-  /** The company's own: its evidence and files, the playbook, what a person asked for. */
+  /** The company's own: its evidence, the playbook, what a person asked for and the files they added to a draft. */
   ours: readonly string[];
-  /** What was sent to it: the mail it answers. */
+  /** What was sent to it: the mail it answers, with its files. */
   mail: readonly string[];
   /** Evidence somebody outside the company may have written. */
   outside: readonly string[];

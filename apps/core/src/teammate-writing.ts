@@ -135,6 +135,8 @@ export interface Reference {
   bytes: number;
   text: string;
   digest: string;
+  /** Whether a reviewer added it to a draft: the company's word. One that came with the request is its sender's, as the mail pasted there. */
+  added?: true;
 }
 export type Proof = {
   /** What code found in it for its reviewer to look at. A draft from before it looked has none. */
@@ -527,6 +529,8 @@ const toldBy = (evidence: Evidence[], byOutsiders: boolean) =>
     .flatMap(({ outside, about, text }) =>
       outside === byOutsiders ? [about ?? "", text] : []
     );
+const saidIn = (files: Reference[]) =>
+  files.flatMap(({ name, text }) => [name, text]);
 /** By whose word the writer has what it was given. */
 const givenIn = (
   { to, subject, task, instruction, setup, files }: Writing,
@@ -550,9 +554,9 @@ const givenIn = (
     playbookFilledIn(cleanTeammateText(setup.playbook)),
     skill?.text,
     ...toldBy(evidence, false),
-    ...files.flatMap(({ name, text }) => [name, text]),
+    ...saidIn(files.filter(({ added }) => added)),
   ].filter((text) => typeof text === "string"),
-  mail: [subject, task],
+  mail: [subject, task, ...saidIn(files.filter(({ added }) => !added))],
   outside: toldBy(evidence, true),
   around: [
     to,
