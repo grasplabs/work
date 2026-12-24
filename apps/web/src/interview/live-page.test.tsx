@@ -431,6 +431,14 @@ const opened = async (
   await says("Welcome back. Ready to continue?");
 };
 
+/** Where his question on the stage is read out, and what it holds. */
+const region = () => {
+  const line = [...document.querySelectorAll('[aria-live="polite"]')].find(
+    (each) => each.querySelector("h1") !== null
+  );
+  return { line, words: line?.textContent };
+};
+
 describe("the interview page in its live conversation", () => {
   beforeAll(() => {
     i18n.loadAndActivate({ locale: "en", messages: {} });
@@ -472,6 +480,19 @@ describe("the interview page in its live conversation", () => {
     await after(1000);
     expect(sockets).toHaveLength(2);
     expect(progressNow().person).toBe("progress");
+  });
+
+  it("reads each line of his out where they type: it comes into the region that is there already", async () => {
+    await opened({ ...underWay, lines: underWay.lines.slice(0, 1) });
+    await says("What do you do first?");
+    const first = region();
+    await types("I open the invoices.");
+    await says("And what comes after that?");
+    const second = region();
+
+    expect(first.words).toContain("What do you do first?");
+    expect(second.words).toContain("And what comes after that?");
+    expect(second.line).toBe(first.line);
   });
 
   it.each(["a pause", "approval"])(

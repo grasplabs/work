@@ -25,6 +25,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
+import { ErrorText } from "../error-text.tsx";
 import { failureText } from "../error-words.ts";
 import { formatDateTime } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
@@ -192,11 +193,9 @@ const AddToInterview = ({ onAdd }: { onAdd: () => void }) => {
     <div {...stylex.props(styles.words)}>
       <Text>{t`To add something by voice, first agree to US processing.`}</Text>
       <Text color="muted">{t`ElevenLabs will process your voice in the United States and may keep transcript data there for up to 30 days. Grasp’s recordings stay in the EU. Your earlier choices still apply.`}</Text>
-      {typeof state === "object" ? (
-        <div role="alert">
-          <Text>{state.error}</Text>
-        </div>
-      ) : null}
+      <ErrorText>
+        {typeof state === "object" ? state.error : undefined}
+      </ErrorText>
       <Button
         variant="outline"
         disabled={state === "saving"}

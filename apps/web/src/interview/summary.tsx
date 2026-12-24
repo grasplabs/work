@@ -3,6 +3,7 @@ import { Heading } from "@grasp-os/ui/components/heading";
 import { Text } from "@grasp-os/ui/components/text";
 import { fadeIn, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { colors, duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { announce } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
@@ -333,6 +334,11 @@ const SpokenSummaryBody = ({
     asked,
     activeAt,
   });
+  useEffect(() => {
+    if (update !== null) {
+      announce(update);
+    }
+  }, [update]);
   /** The words of `text` from `start` to `end`, each seen once he has said it. */
   const wordsIn = (start: number, end: number) =>
     words
@@ -360,7 +366,7 @@ const SpokenSummaryBody = ({
       {/* His answer to their change, first, where it is read before the summary it changes:
           he didn't say the whole summary again, and below it, it went unseen. */}
       {update === null ? null : (
-        <div aria-live="polite" {...stylex.props(styles.update, fadeIn)}>
+        <div {...stylex.props(styles.update, fadeIn)}>
           <Text size="lg">{update}</Text>
         </div>
       )}
