@@ -5,6 +5,7 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import { unresolvedPlaceholdersOf } from "@grasp-os/shared/home-skills";
 import { teammateActorSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
   cleanTeammateText,
@@ -908,10 +909,19 @@ export class Teammate extends CoreObject {
         });
       }, signal);
     } catch (error) {
+      // Its owner lost their access while it was written. What that means for
+      // the request is for `authority` to say, as at any other moment: one who
+      // was removed leaves it to the next owner, one who is suspended ends it.
+      const why =
+        permissionErrors.codeOf(error) === "permission.person_inactive"
+          ? await authority()
+              .then(() => error)
+              .catch((error_: unknown) => error_)
+          : error;
       await this.#serial(() => {
         // A newer decision, an expiry or an erasure stays as it is.
         if (this.#underWay(draft, signal)) {
-          this.#failed(draft, trigger, key, error);
+          this.#failed(draft, trigger, key, why);
         }
       });
     }

@@ -4172,6 +4172,118 @@ describe("Desk recovery", () => {
     }
   });
 
+  it("keeps a colleague's request for the next owner when its owner is removed as it is written, and ends it at once when they are suspended", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const colleague = await signedInApi(idp, "user");
+    const db = drizzle(env.DB);
+    /** A colleague's request whose owner is barred for `reason` once its writing was allowed, before the Brain is asked. */
+    const asked = async (reason: Parameters<typeof banStatements>[1]) => {
+      const owner = await signedInApi(idp, "user");
+      const { teammateId, generation } = await owner.api.teammates.create({
+        ...setup,
+        key: crypto.randomUUID(),
+      });
+      const { statements } = banStatements(
+        db,
+        reason,
+        sql`select ${owner.userId}`,
+        new Date()
+      );
+      let barred = false;
+      const restore = await setObjectEnv(teammateObject(env, teammateId), {
+        DB: steppedDb([
+          [
+            /time_zone/u,
+            async (run) => {
+              if (!barred) {
+                barred = true;
+                await db.batch([...statements]);
+              }
+              return await run();
+            },
+          ],
+        ]),
+      });
+      await colleague.api.teammates.assign({
+        teammateId,
+        generation,
+        ...work,
+        key: crypto.randomUUID(),
+      });
+      // Only its reviewer is told which draft it is.
+      const { id: draftId } = await runInDurableObject(
+        teammateObject(env, teammateId),
+        (_instance, { storage }) =>
+          storage.sql.exec<{ id: string }>("select id from drafts").one()
+      );
+      return { owner, teammateId, generation, draftId, restore };
+    };
+    const provider = await fakeProvider(answerFor("For the next owner."));
+
+    const removed = await asked("removed");
+    const { teammateId, draftId } = removed;
+    const incoming = admin.api.teammates;
+    const orphan = await vi.waitFor(async () => {
+      const profile = await incoming.get({ teammateId });
+      expect(profile).toMatchObject({ ownerId: null, state: "paused" });
+      return profile;
+    });
+    const taken = await incoming.update({
+      teammateId,
+      generation: orphan.generation,
+      ownerId: admin.userId,
+    });
+    await vi.waitFor(async () => {
+      await expect(
+        incoming.draft({ teammateId, generation: taken.generation, draftId })
+      ).resolves.toMatchObject({
+        state: "writing",
+        failureCode: "teammate.paused",
+      });
+    });
+    const { generation } = await incoming.update({
+      teammateId,
+      generation: taken.generation,
+      state: "active",
+    });
+    const written = await reviewed(incoming, {
+      teammateId,
+      generation,
+      draftId,
+    });
+    await removed.restore();
+
+    const suspended = await asked("directory");
+    await vi.waitFor(async () => {
+      const states = await runInDurableObject(
+        teammateObject(env, suspended.teammateId),
+        (_instance, { storage }) =>
+          storage.sql.exec("select state from drafts").toArray()
+      );
+      expect(states).toStrictEqual([{ state: "review" }]);
+    });
+    await suspended.restore();
+    const { owner } = suspended;
+    await db.batch([
+      liftStatement(db, "directory", sql`select ${owner.userId}`, new Date())
+        .statement,
+    ]);
+    const ended = await owner.api.teammates.draft({
+      teammateId: suspended.teammateId,
+      generation: suspended.generation,
+      draftId: suspended.draftId,
+    });
+    expect({
+      written: lastTry(written),
+      ended: lastTry(ended),
+      asked: provider.requests.length,
+    }).toStrictEqual({
+      written: ["For the next owner.", null, null],
+      ended: [null, "writing", "teammate.changed"],
+      asked: 1,
+    });
+  });
+
   it("gives the next its turn where a redraft always fails", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
