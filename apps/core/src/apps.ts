@@ -1583,20 +1583,18 @@ const rebound = ({
  * (null for none), and only while the version is still published and
  * whoever publishes still builds the App, in the statement that makes it
  * current: they may have been let in long before, as building and testing
- * takes minutes, so their role and teams are read again first (`actingNow`). A version runs only from its
- * release, read back from storage here first, every byte
- * checked, so a publish never switches to bytes changed since they were
- * sealed. Its tests ran as it was published, never again
- * here. It takes its label (`nextLabel`) as it goes live, in the batch
- * that makes it live, and one that was live before is refused
- * (`draft.invalid`): a version goes live once. Its first live
- * version opens the App to everyone it is shared with. That batch records
- * `made`, who made it live and from which revision of the draft
- * (object-drafts.ts, `madeLiveStatement`), audited as
- * `version.published`; one whose answer was lost is answered as live once
- * it landed (`landedLive`). What
- * an admin granted the App stays granted, whichever version runs: only
- * new access waits for an admin, asked for as the version declares it.
+ * takes minutes, so their role and teams are read again first (`actingNow`). A
+ * version runs only from its release, read back from storage here first, every
+ * byte checked, so a publish never switches to bytes changed since they were
+ * sealed. Its tests ran as it was published, never again here. It takes its
+ * label (`nextLabel`) as it goes live, in the batch that makes it live, and one
+ * that was live before is refused (`draft.invalid`): a version goes live once.
+ * Its first live version opens the App to everyone it is shared with. That
+ * batch records `made`, who made it live and from which revision of the draft
+ * (object-drafts.ts, `madeLiveStatement`), audited as `version.published`; one
+ * whose answer was lost is answered as live once it landed (`landedLive`). What
+ * an admin granted the App stays granted, whichever version runs: only new
+ * access waits for an admin, asked for as the version declares it.
  */
 export const activateVersion = async (
   env: Env,
@@ -1657,9 +1655,13 @@ export const activateVersion = async (
     functionIds
   );
   // What the version binds of its workflows, as its release sealed it,
-  // checked now and bound in the same batch (app-workflow-bindings.ts).
-  const bindingsOf = async () =>
-    await versionBindingChanges(env, await actingNow(env, by), found, release);
+  // checked now and bound in the same batch (app-workflow-bindings.ts), by
+  // one who still builds the App.
+  const bindingsOf = async () => {
+    const now = await actingNow(env, by);
+    const editable = await editableApp(env, now, appId);
+    return await versionBindingChanges(env, now, editable, release);
+  };
   // Refused here before the store changes; checked again once it has
   // (below), as roles may have changed while its schema applied.
   await bindingsOf();

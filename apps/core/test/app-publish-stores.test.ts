@@ -44,7 +44,7 @@ import type {
   TestSource,
 } from "./app-definitions.ts";
 import { storeOfNewApp } from "./app-stores.ts";
-import { commitDefined, failingDb, racingDb } from "./apps.ts";
+import { commitDefined, failingDb, racingDb, setRole } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { makeLive, restoredAndPublished } from "./live-version.ts";
 import { failure, person, sweptAway } from "./sealed-apps.ts";
@@ -1468,6 +1468,72 @@ describe(
           { title: "Bad", category: "news" },
           { title: "Zulu", category: "news" },
         ],
+      });
+    });
+
+    it("changes nothing for a builder demoted as its release is read back, just before its schema would apply", async () => {
+      const first = evolvingFiles({ category: "v.string()" });
+      const { owner, app } = await appWith(first);
+      await makeLive(env, owner, app, 1);
+      await valueOf(owner, app, "notes.create", {
+        title: "Launch",
+        category: "news",
+      });
+      const second = await nextVersion(
+        owner,
+        app,
+        await migratedFiles(first, "row.category.length")
+      );
+      // Built and marked published, then its files read back to go live.
+      let built = false;
+      const DB = new Proxy(env.DB, {
+        get: (target, property) => {
+          if (property === "prepare") {
+            return (query: string): D1PreparedStatement => {
+              built ||= /update "app_versions" set "published/iu.test(query);
+              return target.prepare(query);
+            };
+          }
+          const value: unknown = Reflect.get(target, property);
+          return typeof value === "function"
+            ? (...args: unknown[]): unknown =>
+                Reflect.apply(value, target, args)
+            : value;
+        },
+      });
+      const FILES = new Proxy(env.FILES, {
+        get: (target, property) => {
+          if (property === "get") {
+            return async (key: string): Promise<R2ObjectBody | null> => {
+              if (built) {
+                await setRole(owner.userId, "user");
+              }
+              return await target.get(key);
+            };
+          }
+          const value: unknown = Reflect.get(target, property);
+          return typeof value === "function"
+            ? (...args: unknown[]): unknown =>
+                Reflect.apply(value, target, args)
+            : value;
+        },
+      });
+
+      const refused = await failure(
+        async () => await makeLive({ ...env, DB, FILES }, owner, app, second)
+      );
+      await setRole(owner.userId, "builder");
+
+      expect({
+        refused,
+        current: await currentOf(app),
+        rows: await valueOf(owner, app, "notes.rows"),
+        audited: await schemaAudit(app, second),
+      }).toStrictEqual({
+        refused: "role.forbidden",
+        current: 1,
+        rows: [{ title: "Launch", category: "news" }],
+        audited: { current: undefined, changes: [] },
       });
     });
 
