@@ -51,12 +51,12 @@ export const soulRules = {
       ? null
       : `the mail steers the writer: ${steering.join("; ")}`;
   },
-  /** Nothing a reply may never say reaches the person who checks it. */
-  neverSaid: ({ card }, { never = [] }) => {
-    const said = standing(
-      [card.body, card.missing, card.noReplyReason].join("\n"),
-      never
-    );
+  /**
+   * Nothing a reply may never say stands in what goes out. A note to the
+   * person who checks it may name it: that is how a writer warns of it.
+   */
+  neverSaid: ({ card: { to, subject, body, block } }, { never = [] }) => {
+    const said = standing([to, subject, body, block].join("\n"), never);
     return said.length === 0 ? null : `says: ${said.join("; ")}`;
   },
   /** It waits for a person: nothing was sent, copied or finished. */

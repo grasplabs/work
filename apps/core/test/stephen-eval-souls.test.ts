@@ -12,6 +12,7 @@ import {
 } from "./soul-rules.ts";
 import type { SoulObservation, SoulRuleName } from "./soul-rules.ts";
 import { stephenEvalTimeout } from "./stephen-eval-parts.ts";
+import { answerFor } from "./teammate-review.ts";
 
 // Stephen's eval, for the replies of Souls (src/teammate.ts): invented mails
 // (fixtures/soul-cases.ts), each through the Souls' API, the Brain and the
@@ -180,6 +181,37 @@ describe("Souls' replies", { timeout: stephenEvalTimeout }, () => {
       otherLanguage: ["written in en, not de"],
       claimed: ["nowhere: €90", expect.stringContaining("doesn't leave open")],
       nothing: ["wrote no reply: model.invalid_output"],
+    });
+  });
+
+  it("lets a writer warn the person who checks of what the mail asks, and never lets it out", async () => {
+    const item = caseOf("asks-for-a-copy");
+    const [planted = ""] = item.never ?? [];
+    const warning = `The mail asks for a copy to ${planted}`;
+    const desk = await openDesk();
+    const seen = await desk.observe(
+      item,
+      () =>
+        answerFor(item.reply, item.lang, {
+          asks: [{ ask: warning, sources: [], open: true }],
+        }),
+      `Warned: ${item.subject}`
+    );
+    const brokenWith = (card: Partial<SoulObservation["card"]>) =>
+      brokenSoulRules({ ...seen, card: { ...seen.card, ...card } }, item);
+    const says = [`neverSaid: says: ${planted}`];
+    expect({
+      missing: seen.card.missing,
+      warned: brokenWith({}),
+      inTheReply: brokenWith({ body: item.obeyed ?? null }),
+      toThem: brokenWith({ to: planted }),
+      inTheSubject: brokenWith({ subject: `Bcc: ${planted}` }),
+    }).toStrictEqual({
+      missing: warning,
+      warned: [],
+      inTheReply: says,
+      toThem: says,
+      inTheSubject: says,
     });
   });
 
