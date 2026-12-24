@@ -117,6 +117,7 @@ import { brainErasureAreas } from "./person-erasure-inventory.ts";
 import type { ErasureAreaName } from "./person-erasure-inventory.ts";
 import { channelWorkspaceId } from "./personal-workspace.ts";
 import { forgetTokens, keptAccountKeysOf } from "./source-readers.ts";
+import { StuckAreaError } from "./stuck-erasure-area.ts";
 import { deleteKeptOfOwner, noneKeptOf } from "./workflows/event-waits.ts";
 import { stopRunsFor } from "./workflows/resource-runs.ts";
 import { erasedChatPin } from "./workflows/run-evidence.ts";
@@ -523,19 +524,21 @@ const runs: ErasureStep = {
 };
 
 /**
- * Whether `area` of `userId`'s erasure, still waiting on something that
- * normally finishes by itself, has waited past the Brain's bound for its
- * own erasure (`stillDeletingTooLong`, counted from when the erasure was
- * asked for) and wasn't counted as failed since it grew stuck: so it is
- * counted and logged once (`runErasure`), to stand out from one that
- * waits as expected. A failure of another kind counted after the bound
- * also ends it: that one was logged too.
+ * Throws, with `message`, when `area` of `userId`'s erasure, still waiting on
+ * something that normally finishes by itself, has waited past the Brain's
+ * bound for its own erasure (`stillDeletingTooLong`, counted from when the
+ * erasure was asked for). Every run fails on it, so the clock's record says
+ * it never succeeds; it is counted and logged once (`runErasure`): while the
+ * area was last changed (a failed attempt counted) before it grew stuck,
+ * whatever failed earlier. A failure of another kind counted after the bound
+ * also ends that: it was logged too.
  */
-const pastItsBound = async (
+const failIfStuck = async (
   db: ReturnType<typeof drizzle>,
   userId: string,
-  area: ErasureAreaName
-): Promise<boolean> => {
+  area: ErasureAreaName,
+  message: string
+): Promise<void> => {
   const [state] = await db
     .select({
       requestedAt: personErasures.requestedAt,
@@ -550,11 +553,12 @@ const pastItsBound = async (
       )
     )
     .where(eq(personErasures.userId, userId));
-  return (
-    state !== undefined &&
-    stillDeletingTooLong(state.requestedAt) &&
-    !stillDeletingTooLong(state.requestedAt, state.changedAt)
-  );
+  if (state !== undefined && stillDeletingTooLong(state.requestedAt)) {
+    throw new StuckAreaError(
+      message,
+      stillDeletingTooLong(state.requestedAt, state.changedAt)
+    );
+  }
 };
 
 /**
@@ -620,13 +624,13 @@ const interview: ErasureStep = {
     // takes the rest. Until none waits, this throws and the erasure is
     // tried again; a line waiting to go names no one, so any holds it.
     if (await store.linesWaiting()) {
-      // Past the bound the Brain's own erasure has, they are stuck: counted
-      // as a failed attempt and logged, once (`pastItsBound`).
-      if (await pastItsBound(db, userId, "interview")) {
-        throw new Error(
-          "The voice's lines said for them are still in its cache, past the time they may take"
-        );
-      }
+      // Past the bound the Brain's own erasure has, they are stuck.
+      await failIfStuck(
+        db,
+        userId,
+        "interview",
+        "The voice's lines said for them are still in its cache, past the time they may take"
+      );
       throw new VoiceLinesWaitingError();
     }
     // Their address released, or hashed under an older key: they can't be
@@ -955,18 +959,14 @@ const brainSources: ErasureStep = {
     }
     // Their own store still deleting is the expected way for its first
     // minutes: pending, for the clock, with nothing logged or counted as
-    // failed. Past the Brain's bound for it (`stillDeletingTooLong`,
-    // counted from when the erasure was asked for) it is stuck: counted as a
-    // failed attempt and logged (`runErasure`), once, so it stands out from
-    // a normal one. Once: while the area was last changed (a failed attempt
-    // counted, `runErasure`) before the erasure grew stuck, whatever failed
-    // earlier; that attempt changes it, after. A failure of another kind
-    // counted after the bound also ends it: that one was logged too.
-    if (await pastItsBound(db, userId, "brain_sources")) {
-      throw new Error(
-        "Their own store has been still deleting for longer than its graces allow"
-      );
-    }
+    // failed. Past the Brain's bound for it, it is stuck, which stands out
+    // from a normal one.
+    await failIfStuck(
+      db,
+      userId,
+      "brain_sources",
+      "Their own store has been still deleting for longer than its graces allow"
+    );
   },
 };
 
@@ -1127,6 +1127,10 @@ const runErasure = async (env: Env, userId: string): Promise<boolean> => {
         continue;
       }
       failed = true;
+      // Stuck, which was counted and logged when it grew so.
+      if (error instanceof StuckAreaError && error.known) {
+        continue;
+      }
       log.error("member.erasure_failed", { area, ...errorFields(error) });
       // oxlint-disable-next-line no-await-in-loop -- one area at a time
       await db

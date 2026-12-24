@@ -1367,7 +1367,7 @@ describe("erasing a person", () => {
     });
   });
 
-  it("counts and logs a person's own store still deleting past the Brain's bound for it, once, whatever failed before", async () => {
+  it("counts and logs a person's own store still deleting past the Brain's bound for it, once, whatever failed before, and fails the clock's run each time", async () => {
     const { admin, person } = await removedPerson();
     const name = String(person.person.name);
     await addSource(env, {
@@ -1395,8 +1395,13 @@ describe("erasing a person", () => {
       )
         .bind(askedAt + 60_000, person.userId)
         .run();
-      await runMinuteTasks();
-      await runMinuteTasks();
+      for (const _run of [1, 2]) {
+        // Its record counts failures in a row, so none may pass between.
+        // oxlint-disable-next-line no-await-in-loop -- one run after the other
+        await expect(runClockTask("members.erasures")).rejects.toThrow(
+          "of what it owed failed"
+        );
+      }
     } finally {
       spy.mockRestore();
     }
