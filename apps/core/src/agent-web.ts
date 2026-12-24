@@ -44,7 +44,7 @@ import {
   connectedLabelsOf,
   groundedQueries,
   offersWebSearch,
-  webSourcesProgress,
+  highestWebSource,
 } from "./web-query.ts";
 import type { QueryMatcher } from "./web-query.ts";
 
@@ -154,15 +154,14 @@ const readMatches = async (
 
 /**
  * Highest citation index (`wN`) already emitted by prior `webSearch` tool
- * results across the conversation. Keeps short citation IDs strictly monotonic
- * across multiple searches, turns, and Durable Object restarts so an earlier
- * turn's ID can never be misattributed to a later turn's source.
+ * results of the conversation, found among the newest that numbered a
+ * source, as the numbers only go up. So a short ID is never given twice, across
+ * searches, turns and Durable Object restarts, and an earlier turn's never
+ * names a later turn's source.
  */
 const persistedWebSourceMax = async (
   conversation: Conversation
 ): Promise<number> => {
-  let highest = 0;
-  let total = 0;
   let cursor: Cursor | undefined;
   do {
     // oxlint-disable-next-line no-await-in-loop -- newest first across the chat
@@ -172,26 +171,26 @@ const persistedWebSourceMax = async (
       cursor,
       BACKGROUND_CONTEXT
     );
-    for (const entry of page.items) {
-      if (entry.kind !== "pi.tool-result") {
-        continue;
-      }
-      for (const message of entry.model ?? []) {
-        if (
-          message.role !== "toolResult" ||
-          message.toolName !== "webSearch" ||
-          message.isError
-        ) {
-          continue;
-        }
-        const { maxId, count } = webSourcesProgress(message.details);
-        highest = Math.max(highest, maxId);
-        total += count;
-      }
+    const highest = Math.max(
+      0,
+      ...page.items
+        .flatMap((entry) =>
+          entry.kind === "pi.tool-result" ? (entry.model ?? []) : []
+        )
+        .map((message) =>
+          message.role === "toolResult" &&
+          message.toolName === "webSearch" &&
+          !message.isError
+            ? highestWebSource(message.details)
+            : 0
+        )
+    );
+    if (highest > 0) {
+      return highest;
     }
     cursor = page.next;
   } while (cursor !== undefined);
-  return Math.max(highest, total);
+  return 0;
 };
 
 export const webFor = async (

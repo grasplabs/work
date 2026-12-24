@@ -431,32 +431,26 @@ export const batchQueryGuard = (
 
 const webSourceIdPattern = /^w(?<index>[1-9]\d*)$/u;
 
-/** Highest assigned short citation index (`wN`) and total source count in one tool result's details. */
-export const webSourcesProgress = (
-  details: unknown
-): { maxId: number; count: number } => {
+/** Highest assigned short citation index (`wN`) in one tool result's details; 0 for none. */
+export const highestWebSource = (details: unknown): number => {
   if (
     typeof details !== "object" ||
     details === null ||
     !("webSources" in details) ||
     !Array.isArray(details.webSources)
   ) {
-    return { maxId: 0, count: 0 };
+    return 0;
   }
   const items: readonly unknown[] = details.webSources;
-  let maxId = 0;
-  for (const item of items) {
-    if (
+  return Math.max(
+    0,
+    ...items.map((item) =>
       typeof item === "object" &&
       item !== null &&
       "id" in item &&
       typeof item.id === "string"
-    ) {
-      const index = webSourceIdPattern.exec(item.id)?.groups?.index;
-      if (index !== undefined) {
-        maxId = Math.max(maxId, Number(index));
-      }
-    }
-  }
-  return { maxId, count: items.length };
+        ? Number(webSourceIdPattern.exec(item.id)?.groups?.index ?? 0)
+        : 0
+    )
+  );
 };

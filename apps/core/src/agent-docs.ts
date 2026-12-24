@@ -72,11 +72,7 @@ const indexOf = async (pages: readonly DocsPage[]) => {
   return index;
 };
 
-/**
- * The release's docs' pages, read from its static files at each call:
- * nothing of one chat's reads is kept for another's.
- */
-const pagesOf = async (assets: Fetcher): Promise<DocsPage[]> => {
+const readPages = async (assets: Fetcher): Promise<DocsPage[]> => {
   const response = await assets.fetch(assetUrl(docsSearchIndexFile));
   // A file the release lacks answers with the frontend's page.
   const isJson =
@@ -90,6 +86,31 @@ const pagesOf = async (assets: Fetcher): Promise<DocsPage[]> => {
     throw new Error(unreadable);
   }
   return pages.data;
+};
+
+/** The release's docs, as the first tool to need them read them. */
+let kept:
+  | { pages: DocsPage[]; index?: Awaited<ReturnType<typeof indexOf>> }
+  | undefined;
+
+/**
+ * The release's docs' pages, from its static files. Kept for the isolate,
+ * as is their index (`docsIndex`), which takes a tenth of a second and
+ * more to build: they are the same public pages for everyone, for as long
+ * as the release runs. Kept once read, never as the promise of it, which
+ * belongs to the request that made it.
+ */
+const docsPages = async (assets: Fetcher): Promise<DocsPage[]> => {
+  kept ??= { pages: await readPages(assets) };
+  return kept.pages;
+};
+
+/** The index of the release's docs' pages. */
+const docsIndex = async (assets: Fetcher) => {
+  const pages = await docsPages(assets);
+  const index = kept?.index ?? (await indexOf(pages));
+  kept = { pages, index };
+  return index;
 };
 
 /** A page's Markdown, refused when the static files answer with the frontend's page instead. */
@@ -225,7 +246,7 @@ export const searchDocs = (assets: Fetcher) =>
     },
     executionMode: "parallel",
     execute: async ({ query }) => {
-      const index = await indexOf(await pagesOf(assets));
+      const index = await docsIndex(assets);
       const { hits } = await search<typeof index, DocsPage>(index, {
         term: query,
         properties: ["title", "description", "content"],
@@ -286,7 +307,7 @@ export const readDocs = (assets: Fetcher) =>
     },
     executionMode: "parallel",
     execute: async ({ path, fromLine, toLine }) => {
-      const pages = await pagesOf(assets);
+      const pages = await docsPages(assets);
       // Only a page the docs list, by its own file: never another of core's
       // static files.
       const route = docsRoute(path);

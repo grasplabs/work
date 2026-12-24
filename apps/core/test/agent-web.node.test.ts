@@ -9,7 +9,7 @@ import {
   groundedQueries,
   offersWebSearch,
   queryGuard,
-  webSourcesProgress,
+  highestWebSource,
 } from "../src/web-query.ts";
 
 describe("web searches", () => {
@@ -234,26 +234,21 @@ describe("web searches", () => {
     }
   });
 
-  it("tracks persisted short citation progress and validates short IDs in webSourceSchema", () => {
+  it("finds the highest short citation ID a search gave, and validates short IDs in webSourceSchema", () => {
     expect([
-      webSourcesProgress(null),
-      webSourcesProgress({}),
-      webSourcesProgress({
+      highestWebSource(null),
+      highestWebSource({}),
+      highestWebSource({
         webSources: [{ id: "w1" }, { id: "w6" }, { id: "w3" }],
       }),
-      webSourcesProgress({
+      highestWebSource({
         webSources: [
-          { title: "Legacy without id" },
+          { title: "Without an ID" },
           { id: "w0" },
           { id: "invalid" },
         ],
       }),
-    ]).toStrictEqual([
-      { maxId: 0, count: 0 },
-      { maxId: 0, count: 0 },
-      { maxId: 6, count: 3 },
-      { maxId: 0, count: 3 },
-    ]);
+    ]).toStrictEqual([0, 0, 6, 0]);
 
     const base = {
       title: "Example",
