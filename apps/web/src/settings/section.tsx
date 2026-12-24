@@ -232,6 +232,12 @@ const statusOf: Record<SettingRowState, FieldStatusValue> = {
   failed: "error",
 };
 
+/** The words a row says of its save, translated. */
+export const useSaveWords = () => {
+  const { t } = useLingui();
+  return { failed: t`Couldn't save. Your change is kept.` };
+};
+
 /** A setting: its name and help at the start, its control on the rows' shared end edge. */
 export const SettingRow = ({
   label,

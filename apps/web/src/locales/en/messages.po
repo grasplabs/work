@@ -3338,7 +3338,7 @@ msgstr "Add a first step that "
 msgid "Add a goal"
 msgstr "Add a goal"
 
-#: src/settings/workspace-name.tsx
+#: src/settings/organization-logo.ts
 msgid "Add a logo"
 msgstr "Add a logo"
 
@@ -6421,7 +6421,7 @@ msgstr "Change something about the plan"
 msgid "Change the link /{link}"
 msgstr "Change the link /{link}"
 
-#: src/settings/workspace-name.tsx
+#: src/settings/organization-logo.ts
 msgid "Change the logo"
 msgstr "Change the logo"
 
@@ -8485,7 +8485,7 @@ msgstr "Couldn't remove"
 msgid "Couldn't save. Try again."
 msgstr "Couldn't save. Try again."
 
-#: src/settings/workspace-name.tsx
+#: src/settings/section.tsx
 msgid "Couldn't save. Your change is kept."
 msgstr "Couldn't save. Your change is kept."
 
@@ -15762,7 +15762,7 @@ msgstr "Logic"
 msgid "Logo"
 msgstr "Logo"
 
-#: src/settings/workspace-name.tsx
+#: src/settings/organization-logo.ts
 msgid "Logo removed"
 msgstr "Logo removed"
 
@@ -18051,7 +18051,7 @@ msgstr "None: its provider was removed."
 msgid "Not a kind of picture this takes."
 msgstr "Not a kind of picture this takes."
 
-#: src/settings/workspace-name.tsx
+#: src/settings/organization-logo.ts
 msgid "Not a PNG, JPEG or WebP picture"
 msgstr "Not a PNG, JPEG or WebP picture"
 
@@ -18297,8 +18297,8 @@ msgstr "Not rounded"
 #: src/apps/blueprints.tsx
 #: src/brain/goals-editor.tsx
 #: src/settings/billing-card.tsx
+#: src/settings/organization-logo.ts
 #: src/settings/team-members-dialog.tsx
-#: src/settings/workspace-name.tsx
 msgid "Not saved"
 msgstr "Not saved"
 
@@ -19042,10 +19042,6 @@ msgstr "Only"
 msgid "Only “{said}”"
 msgstr "Only “{said}”"
 
-#: src/settings/sign-in-settings.tsx
-msgid "Only {accounts}"
-msgstr "Only {accounts}"
-
 #: src/teammates/going.tsx
 msgid "Only {soul}’s owner can say whether it was."
 msgstr "Only {soul}’s owner can say whether it was."
@@ -19187,6 +19183,10 @@ msgstr "Only the steps this test reaches use theirs."
 msgid "Only when an app is too busy"
 msgstr "Only when an app is too busy"
 
+#: src/settings/sign-in-settings.tsx
+msgid "Only work accounts at {domain}"
+msgstr "Only work accounts at {domain}"
+
 #: src/connections/app/words.ts
 msgid "Only you"
 msgstr "Only you"
@@ -19218,6 +19218,14 @@ msgstr "Only you can use it."
 #: src/brain/opportunity-assessments.tsx
 msgid "Only your organization’s admins see and change these assessments; Grasp staff don’t. Minutes are what admins report, not what Grasp measures. Only runs with both minutes count toward time saved or lost."
 msgstr "Only your organization’s admins see and change these assessments; Grasp staff don’t. Minutes are what admins report, not what Grasp measures. Only runs with both minutes count toward time saved or lost."
+
+#: src/settings/sign-in-settings.tsx
+msgid "Only your organization’s work accounts"
+msgstr "Only your organization’s work accounts"
+
+#: src/settings/sign-in-settings.tsx
+msgid "Only your organization’s work accounts and work accounts at {domain}"
+msgstr "Only your organization’s work accounts and work accounts at {domain}"
 
 #: src/connections/scope-cards.tsx
 msgid "Only your own chats can use it. Your data stays private to you."
@@ -19582,10 +19590,6 @@ msgstr "Opportunity-to-Cash"
 #: src/apps/field-editor.tsx
 msgid "Option {place}"
 msgstr "Option {place}"
-
-#: src/settings/add-connection/words.ts
-msgid "Optional"
-msgstr "Optional"
 
 #: src/apps/field-editor.tsx
 msgid "Options"
@@ -20477,7 +20481,7 @@ msgctxt "in a calculation"
 msgid "plus"
 msgstr "plus"
 
-#: src/settings/workspace-name.tsx
+#: src/settings/organization-logo.ts
 msgid "PNG, JPEG or WebP, up to {most}."
 msgstr "PNG, JPEG or WebP, up to {most}."
 
@@ -21880,7 +21884,7 @@ msgstr "Remove the {name} connector?"
 msgid "Remove the index {indexName}"
 msgstr "Remove the index {indexName}"
 
-#: src/settings/workspace-name.tsx
+#: src/settings/organization-logo.ts
 msgid "Remove the logo"
 msgstr "Remove the logo"
 
@@ -27422,8 +27426,7 @@ msgstr "The item"
 msgid "The key its server takes. Grasp keeps it sealed and never shows it again."
 msgstr "The key its server takes. Grasp keeps it sealed and never shows it again."
 
-#: src/settings/ai-providers.tsx
-#: src/settings/personal-ai.tsx
+#: src/settings/use-provider-keys.ts
 msgid "The key was saved without a check."
 msgstr "The key was saved without a check."
 
@@ -27475,11 +27478,11 @@ msgstr "The live version doesn't use this. Runs of earlier versions that rely on
 msgid "The live workflow was published with an older version of Grasp, so this draft starts empty. Ask Grasp in the chat to rebuild it."
 msgstr "The live workflow was published with an older version of Grasp, so this draft starts empty. Ask Grasp in the chat to rebuild it."
 
-#: src/settings/workspace-name.tsx
+#: src/settings/organization-logo.ts
 msgid "The logo couldn't be put back"
 msgstr "The logo couldn't be put back"
 
-#: src/settings/workspace-name.tsx
+#: src/settings/organization-logo.ts
 msgid "The logo couldn't be removed"
 msgstr "The logo couldn't be removed"
 
@@ -30039,10 +30042,6 @@ msgstr "To take part, you must agree that Grasp records both voices and may late
 msgid "To take part, you must agree to recording and allow Grasp to use the audio for future training of Stephen, our AI interviewer. You can withdraw training permission without ending the interview. Pause to return later, or delete the interview, audio and transcript together. Read the <0>privacy page</0>."
 msgstr "To take part, you must agree to recording and allow Grasp to use the audio for future training of Stephen, our AI interviewer. You can withdraw training permission without ending the interview. Pause to return later, or delete the interview, audio and transcript together. Read the <0>privacy page</0>."
 
-#: src/settings/add-connection/words.ts
-msgid "To tell this key from others."
-msgstr "To tell this key from others."
-
 #: ../research/client/info.tsx
 msgid "To withdraw permission for future training, pause or finish your interview. If you resume, recording continues for research and quality review."
 msgstr "To withdraw permission for future training, pause or finish your interview. If you resume, recording continues for research and quality review."
@@ -30116,7 +30115,7 @@ msgstr "Tomorrow, {clockSpan}"
 msgid "Too large to read"
 msgstr "Too large to read"
 
-#: src/settings/workspace-name.tsx
+#: src/settings/organization-logo.ts
 msgid "Too large: at most {most}"
 msgstr "Too large: at most {most}"
 
@@ -30678,7 +30677,7 @@ msgstr "Under your earlier agreement, you can also delete just the audio. This e
 #: src/chat/saved-memory.tsx
 #: src/drafts/share-with-team.tsx
 #: src/frame/ui-words.tsx
-#: src/settings/workspace-name.tsx
+#: src/settings/organization-logo.ts
 #: src/teammates/draft-body.tsx
 #: src/teammates/going.tsx
 #: src/workflows/workflow-flow.tsx
@@ -33096,10 +33095,6 @@ msgctxt "a filter of workflow steps"
 msgid "Work"
 msgstr "Work"
 
-#: src/settings/sign-in-settings.tsx
-msgid "work accounts at {hostedDomain}"
-msgstr "work accounts at {hostedDomain}"
-
 #: src/interview/words.ts
 msgid "Work of the team"
 msgstr "Work of the team"
@@ -34377,10 +34372,6 @@ msgstr "Your organization uses Grasp AI"
 #: src/onboarding/setup-steps.tsx
 msgid "Your organization uses Grasp AI."
 msgstr "Your organization uses Grasp AI."
-
-#: src/settings/sign-in-settings.tsx
-msgid "your organization’s work accounts"
-msgstr "your organization’s work accounts"
 
 #: src/workflows/canvas/action-picker.tsx
 msgid "Your own App"
