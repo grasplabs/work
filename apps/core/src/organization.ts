@@ -27,6 +27,7 @@ import { signInConfig } from "./auth/config.ts";
 import { companyDayZone, midnight } from "./company-day.ts";
 import { companyNameIn } from "./company-name.ts";
 import { organizations, teams } from "./db/core/schema.ts";
+import { keepsDataInEu } from "./durable-objects.ts";
 import { mailInbox } from "./mail.ts";
 import { stillAdmin } from "./organization-admin.ts";
 import {
@@ -73,7 +74,7 @@ export const readOrganization = async (env: Env): Promise<Organization> => {
   return {
     name: companyNameIn(env, name) ?? name,
     timeZone,
-    dataRegion: "eu",
+    dataRegion: keepsDataInEu(env) ? "eu" : null,
     signInDomains,
     inbox: mailInbox(env) ?? null,
     logo: logo === null ? null : organizationLogoPath(logo),
