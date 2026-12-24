@@ -123,14 +123,17 @@ export interface Place {
 
 /**
  * Runs `step` while `element` is on screen and, where it says when it
- * `rests`, until then. Under reduced motion it only takes its first pose.
+ * `rests`, until then. `still`, it only takes its first pose.
  */
 export const onStage = (
   element: Element,
   step: Step,
-  rests?: () => boolean
+  {
+    rests,
+    still = false,
+  }: { rests?: (() => boolean) | undefined; still?: boolean } = {}
 ): Place => {
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  if (still) {
     return {
       leave: pose(step),
       wake: () => {

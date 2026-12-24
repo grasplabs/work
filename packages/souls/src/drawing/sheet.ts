@@ -1,7 +1,7 @@
 // The one drawing surface of every live Soul on the page: one WebGL2 context, one frame for all of
 // them. A Soul asks for a turn with `ask`; once everything that runs in this frame has asked, all of
 // them are drawn side by side on one sheet, and each canvas on the page takes its own piece of it.
-import { HEAD, HEAD_VERTEX } from "./head.ts";
+import { HEAD_VERTEX, headShader } from "./head.ts";
 import { LIMB } from "./limbs.ts";
 import type { Box, Four, Matrix, Rgb } from "./numbers.ts";
 import { spend } from "./pace.ts";
@@ -64,7 +64,7 @@ interface Pixels {
 type Picture = HTMLCanvasElement | Pixels;
 /** Laid over what is there, or only where something is there already. */
 type Lay = "atop" | "over";
-type Kind = "head" | "limb" | "piece";
+type Kind = "ball" | "head" | "limb" | "piece";
 const KINDS = ["piece", "limb", "head"] as const;
 
 /** One under way to the graphics card, and once it is there where its numbers go. */
@@ -130,12 +130,17 @@ const program = (
   gl.linkProgram(made);
   return { program: made, shaders };
 };
+/** What a head that can be a ball takes besides, once one was asked for. */
+let round: string | null = null;
 const compile = (gl: WebGL2RenderingContext) => {
   making = new Map<Kind, Making>([
     ["piece", program(gl, PIECE_VERTEX, PIECE)],
     ["limb", program(gl, LIMB_VERTEX, LIMB)],
-    ["head", program(gl, HEAD_VERTEX, HEAD)],
+    ["head", program(gl, HEAD_VERTEX, headShader())],
   ]);
+  if (round !== null) {
+    making.set("ball", program(gl, HEAD_VERTEX, headShader(round)));
+  }
   programs = new Map();
   used = null;
   bound = [];
@@ -225,6 +230,17 @@ const made = (gl: WebGL2RenderingContext, kind: Kind): boolean => {
 };
 const ready = (gl: WebGL2RenderingContext): boolean =>
   KINDS.every((kind) => made(gl, kind));
+
+/** Whether a head can be a ball yet: `ball`, what that takes (arrival/ball.ts), compiles beside the page. */
+export const rounds = (ball: string): boolean => {
+  const { gl } = surfaceNow();
+  if (round === null) {
+    round = ball;
+    making.set("ball", program(gl, HEAD_VERTEX, headShader(ball)));
+    gl.flush();
+  }
+  return made(gl, "ball");
+};
 
 const take = (gl: WebGL2RenderingContext, kind: Kind): Program | null => {
   const next = programs.get(kind) ?? null;
@@ -394,7 +410,7 @@ export const run = (
 };
 /** One of the big shaders over the rectangle [x, y, w, h] of the Soul's square. */
 export const shade = (
-  kind: "head" | "limb",
+  kind: Exclude<Kind, "piece">,
   values: Float32Array,
   [x, y, w, h]: Box,
   outline: WebGLTexture | null = null,

@@ -18,7 +18,8 @@ export type FeelingName =
   | "happy"
   | "proud"
   | "shy"
-  | "surprised";
+  | "surprised"
+  | "unsure";
 type Flood = "down" | "face" | "out" | "up";
 interface Feeling {
   hue: number | null;
@@ -31,6 +32,8 @@ interface Feeling {
   burst: number;
   waves: readonly (readonly [seconds: number, way: Rgb, speed: number])[];
   kick?: number;
+  /** How much its coat trembles. */
+  shiver?: number;
 }
 
 // hue: which light floods in, or null. take: how much of it, at the place it is strongest. full: how
@@ -107,6 +110,17 @@ const FEELINGS: Record<FeelingName, Feeling> = {
     stand: 0,
     burst: 0,
     waves: [],
+  },
+  unsure: {
+    hue: 300,
+    take: 0.45,
+    full: 0.06,
+    light: -0.04,
+    flood: "down",
+    stand: 0.2,
+    burst: 0.25,
+    waves: [[0, [0.8, -0.5, 0.2], 1.5]],
+    shiver: 0.5,
   },
 };
 // Nineteen places on a Soul, by how high they are: six on the head from crown to chin, ten on the
@@ -279,7 +293,7 @@ export const createFeeling = ({
   let waves: { way: Rgb; speed: number; at: number }[] = [];
   let still = true;
   // The whole body turns the same way round, at most a quarter and a bit, so it stays this Soul.
-  const goalOf = ({ own, high: h }: Place): Shift => {
+  const goalOf = ({ own, high: h }: Pick<Place, "high" | "own">): Shift => {
     if (now.hue === null) {
       return NONE;
     }
@@ -364,6 +378,12 @@ export const createFeeling = ({
     },
     /** Its arms' three colours, base, middle and light, or null while they are its own. */
     tones: (): readonly Rgb[] | null => (still ? null : arms.map(flushed)),
+    /** The light it gives the room it is in: its middle colour, as the feeling turns it. */
+    air: (): Rgb =>
+      flush(
+        blend(mid, base, 0.5),
+        goalOf({ own: mid, high: nth(BODY_HIGH, 0) })
+      ),
     /** How far it is coloured, 0 to 0.84. */
     turned: (): number =>
       clamp(
@@ -403,7 +423,11 @@ export const createFeeling = ({
         much
       );
       u.uLids = between(u.uLids, [2, 0, -0.02, 0], much);
-      u.uFur = 0.0045 + 0.0215 * fur;
+      const shake =
+        (now.shiver ?? 0) *
+        amount *
+        (0.13 * sin(clock * 47) + 0.09 * sin(clock * 31 + 1));
+      u.uFur = (0.0045 + 0.0215 * fur) * (1 + shake);
       const [first, second] = waves
         .filter(({ at, speed }) => clock - at < 3.6 / speed + 0.6)
         .map(({ way: [x, y, z], speed, at }): Four => [

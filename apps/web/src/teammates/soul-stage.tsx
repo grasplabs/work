@@ -31,6 +31,7 @@ import { GetSoul, WhiteButton } from "./get-soul.tsx";
 import { look } from "./look-styles.ts";
 import { DetailsToggle, PageBar } from "./page-bar.tsx";
 import type { Back } from "./page-bar.tsx";
+import { useArrival } from "./use-arrival.tsx";
 
 // The top of a Soul's own page, from edge to edge: the Soul whole in a night
 // of its own colours, the same in light and dark, with its name, what it does
@@ -54,8 +55,9 @@ const styles = stylex.create({
   stage: (sky: string) => ({
     // How high the Soul's own part of it is: on a phone its words stand over that.
     "--room": { default: "340px", [PHONE]: "228px" },
-    "--home": { default: HOME, [PHONE]: "50%" },
+    "--home": { default: HOME, [PHONE]: "50cqw" },
     position: "relative",
+    isolation: "isolate",
     display: "flex",
     flexDirection: "column",
     flexShrink: 0,
@@ -84,16 +86,29 @@ const styles = stylex.create({
       "radial-gradient(closest-side, rgb(10 6 24 / 80%), transparent)",
   },
   figure: {
+    // Not a line of text, which would lift it off its place.
+    display: "grid",
     position: "absolute",
     insetInlineStart: "var(--home)",
     insetBlockEnd: "calc(var(--room) * -0.05)",
     width: "calc(var(--room) * 1.06)",
     aspectRatio: "1",
     transform: "translate(-50%, 0)",
+  },
+  rises: {
     animationName: { default: rise, [media.reducedMotion]: "none" },
     animationDuration: duration.open,
     animationTimingFunction: duration.ease,
   },
+  // Until it arrives; what is on the stage with it then has a shadow of its own.
+  unseen: { opacity: 0 },
+  arrives: {
+    transitionProperty: "opacity",
+    transitionDuration: duration.popup,
+    transitionTimingFunction: "ease-out",
+  },
+  // Before the Soul, however near that comes.
+  before: { position: "relative", zIndex: 1 },
   name: (letters: number) => ({
     // As large as it fits on its one line.
     fontSize: {
@@ -139,6 +154,7 @@ const styles = stylex.create({
   rests: { lineHeight: "36px", opacity: 0.7 },
   corner: {
     position: "absolute",
+    zIndex: 1,
     // On the line of the frame's own button, where that is there.
     insetBlockStart: {
       default: `calc(16px - 8 / 28 * ${appShellVars.barEndRoom})`,
@@ -268,8 +284,14 @@ const Stage = ({
   useOwnSidebarTrigger();
   const away = useSidebarAway();
   const { shown } = usePagePanelShown();
-  const { name, role, state } = teammate;
+  const { teammateId, name, role, state } = teammate;
   const design = designOf(teammate);
+  const asleep = state === "paused";
+  const { phase, round, entrance, onDrawn } = useArrival({
+    id: teammateId,
+    design,
+    asleep,
+  });
   return (
     <section
       aria-label={t`About ${name}`}
@@ -277,28 +299,43 @@ const Stage = ({
       data-night={gone || shown ? undefined : ""}
       {...stylex.props(styles.stage(skyOf(design.colours)))}
     >
-      <span {...stylex.props(styles.shadow)} />
-      <span {...stylex.props(styles.figure)}>
+      <span
+        {...stylex.props(
+          styles.shadow,
+          (phase === "waits" || phase === "comes") && styles.unseen
+        )}
+      />
+      {round}
+      <span
+        {...stylex.props(
+          styles.figure,
+          phase === "rises" && styles.rises,
+          phase === "waits" && styles.unseen,
+          phase === "comes" && styles.arrives
+        )}
+      >
         <SoulFigure
-          asleep={state === "paused"}
+          asleep={asleep}
           design={design}
+          entrance={entrance}
+          onDrawn={onDrawn}
           size="fill"
           still
         />
       </span>
       <h1
         title={name}
-        {...stylex.props(styles.title, styles.name(name.length))}
+        {...stylex.props(styles.before, styles.title, styles.name(name.length))}
       >
         {name}
       </h1>
-      <p {...stylex.props(styles.role)}>{role}</p>
-      {state === "paused" ? (
-        <span {...stylex.props(look.small, styles.rests)}>
+      <p {...stylex.props(styles.before, styles.role)}>{role}</p>
+      {asleep ? (
+        <span {...stylex.props(look.small, styles.before, styles.rests)}>
           <Trans>Paused</Trans>
         </span>
       ) : (
-        <span {...stylex.props(styles.action)}>{action}</span>
+        <span {...stylex.props(styles.before, styles.action)}>{action}</span>
       )}
       <div
         ref={corner}

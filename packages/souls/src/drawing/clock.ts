@@ -102,6 +102,8 @@ const FEELINGS = {
 } satisfies Record<string, Feel>;
 /** The feelings that show in how it stands. */
 export type Bearing = keyof typeof FEELINGS;
+/** Another one: what it changes of how it stands at rest. */
+export type Face = Partial<Feel>;
 
 // How fast each number eases: the eyes first, the head and shoulders loosely after them.
 interface Easing {
@@ -325,6 +327,7 @@ export const createClock = (
       ],
       uLids: [feel.lidTop, feel.lidTopLean, feel.lidBottom, feel.lidBottomLean],
       uFur: 0.0088 * feel.fur * spikiness,
+      uSoft: 0,
       uShow: spikes,
       uRag: feel.furRag,
       uWide: [feel.headWide / sqrt(stretch), feel.shoulders],
@@ -349,13 +352,15 @@ export const createClock = (
     };
   };
   return {
-    /** Feels `name` from now on, there after `seconds`. */
-    feel: (name: Bearing, seconds: number): void => {
+    /** Feels so from now on, there after `seconds`. */
+    feel: (name: Bearing | Face, seconds: number): void => {
       over = seconds;
-      if (to === FEELINGS[name]) {
+      const next =
+        typeof name === "string" ? FEELINGS[name] : { ...REST, ...name };
+      if (to === next) {
         return;
       }
-      to = FEELINGS[name];
+      to = next;
       if (!still) {
         popSpeed += 9 * to.pop * min(1, 0.35 / over);
       }

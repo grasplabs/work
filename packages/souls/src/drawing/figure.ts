@@ -1,10 +1,12 @@
 // A Soul as a whole figure: it breathes, shifts its weight, looks about, and now and then waves.
-import { createArm } from "./arm.ts";
+import { clasp, createArm, wave } from "./arm.ts";
 import type { ArmPose, Gesture } from "./arm.ts";
-import type { Bearing } from "./clock.ts";
+import type { Bearing, Face } from "./clock.ts";
 import { bell, hold } from "./ease.ts";
 import { createFeeling } from "./feeling.ts";
+import type { FeelingName } from "./feeling.ts";
 import type { Numbers } from "./head.ts";
+import type { Rgb } from "./numbers.ts";
 import { pace } from "./pace.ts";
 import { createPlayer, reduced } from "./player.ts";
 import type { Player, SoulDesign } from "./player.ts";
@@ -14,10 +16,10 @@ import { tempers } from "./temper.ts";
 
 const { abs, exp, max, min, round, sin, sqrt } = Math;
 /** Where it stands, from the top of its square. */
-const FOOT = (474 / 512) * 100;
+export const FOOT = 474 / 512;
 
 /** How it stands, for one frame. */
-interface Pose {
+export interface Pose {
   x: number;
   y: number;
   sx: number;
@@ -27,8 +29,12 @@ interface Pose {
   lookY: number;
   gazeX: number;
   roll: number;
-  open: number;
+  /** How open its left eye is, and its right. */
+  openL: number;
+  openR: number;
   lean: number;
+  /** How far it is a ball. */
+  ball: number;
 }
 const standing = (): Pose => ({
   x: 0,
@@ -40,8 +46,10 @@ const standing = (): Pose => ({
   lookY: 0,
   gazeX: 0,
   roll: 0,
-  open: 1,
+  openL: 1,
+  openR: 1,
   lean: 0,
+  ball: 0,
 });
 type ActName = "clasp" | "look" | "nod" | "wave";
 interface Act {
@@ -53,7 +61,7 @@ interface Act {
   feeling?: Bearing;
 }
 
-const acts: Record<ActName, Act> = {
+export const acts: Record<ActName, Act> = {
   wave: {
     seconds: 2.5,
     run: (p, t, { beat }) => {
@@ -66,7 +74,7 @@ const acts: Record<ActName, Act> = {
       p.lookX += 0.06 * on;
       p.lookY += 0.05 * on;
     },
-    arms: { at: 0.02, play: "wave" },
+    arms: { at: 0.02, play: wave },
     feeling: "happy",
   },
   look: {
@@ -97,19 +105,47 @@ const acts: Record<ActName, Act> = {
       p.lookY += 0.12 * a;
       p.sy *= 1 - 0.015 * a;
     },
-    arms: { at: 0, play: "clasp" },
+    arms: { at: 0, play: clasp },
     feeling: "shy",
   },
 };
 const ORDER = ["wave", "look", "nod", "look", "clasp", "look"] as const;
 
+/** What an entrance has of the figure it brings in. */
+export interface Body {
+  /** Its arms, the left one first. */
+  arms: readonly [
+    play: (gesture: Gesture) => void,
+    play: (gesture: Gesture) => void,
+  ];
+  /** Feels something, `much` of it, and shows it as `face`. The light that gives. */
+  feel: (name: FeelingName, much: number, face: Bearing | Face) => Rgb;
+}
+/** How a figure comes in on a stage (arrival/arrival.ts), in place of its own acts. */
+export interface Entrance {
+  /** How many times as large as it stands it is seen at most. */
+  near: number;
+  /** Whether what it is drawn with is there. */
+  ready: () => boolean;
+  /** Poses it, `seconds` on: how many of them count, or null once it is over. */
+  step: (seconds: number, pose: Pose, body: Body) => number | null;
+  /** Changes the numbers it is drawn by. */
+  paint: (u: Numbers, pose: Pose) => void;
+  /** Puts what was drawn in its place. */
+  show: (canvas: HTMLCanvasElement, pose: Pose) => void;
+}
+
 /** A figure at work: `mountFigure` makes one. */
 export interface Figure {
+  /** It has been drawn. */
+  readonly drawn: boolean;
   /** The act under way. */
   readonly act: ActName | null;
   /** It is drawn, and at ease: nothing plays, it looks at nobody and its eyes are open, or it sleeps. */
   readonly settled: boolean;
   wave: () => void;
+  /** Has it come in so; undefined: it stands there at once. */
+  enter: (entrance: Entrance | undefined) => void;
   /** Looks that way, from -1 to 1 each, as much as `on` says. */
   look: (x: number, y: number, on: number) => void;
   step: (seconds: number) => void;
@@ -126,13 +162,14 @@ export const mountFigure = (
   const left = createArm(-1, ways);
   const right = createArm(1, ways);
   const paper = canvas.getContext("2d");
-  canvas.style.transformOrigin = `50% ${FOOT}%`;
   let player: Player | undefined;
   const feels = createFeeling({ tint: design.colours, strength });
-  const feel = (name: Bearing, much?: number) => {
+  const feel: Body["feel"] = (name, much, face) => {
     feels.feel(name, much);
-    player?.feel(name);
+    player?.feel(face);
+    return feels.air();
   };
+  const body: Body = { arms: [left.play, right.play], feel };
   let random = (seed * 48_271) % 2_147_483_647;
   const chance = () => {
     random = (random * 16_807) % 2_147_483_647;
@@ -152,12 +189,13 @@ export const mountFigure = (
   let drawn = false;
   let wide = 0;
   let want = { x: 0, y: 0, on: 0 };
+  let entrance: Entrance | undefined;
   const near = { x: 0, y: 0 };
 
   const pose = (u: Numbers) => {
     const [yaw, pitch, roll] = u.uTurn;
     u.uTurn = [yaw, pitch, roll + p.roll];
-    u.uOpen = [p.open, p.open];
+    u.uOpen = [p.openL, p.openR];
     u.uGaze = [u.uGaze[0] + p.gazeX * 0.035, u.uGaze[1]];
     u.uSway += p.lean;
     if (asleep) {
@@ -167,6 +205,12 @@ export const mountFigure = (
       u.uEyeSize *= min(1, (0.68 * out) / line);
     }
     feels.paint(u);
+    entrance?.paint(u, p);
+  };
+  const ease = () => {
+    act = null;
+    eased = t;
+    until = t + 1.8 + chance() * 2.8;
   };
   const start = (name: ActName) => {
     const { arms, feeling } = acts[name];
@@ -175,7 +219,7 @@ export const mountFigure = (
     side = chance() < 0.5 ? -1 : 1;
     cue = arms;
     if (feeling !== undefined) {
-      feel(feeling, 0.7);
+      feel(feeling, 0.7, feeling);
     }
   };
   /** What the act under way does to it now. */
@@ -184,7 +228,7 @@ export const mountFigure = (
     const u = t - from;
     run(p, u, { beat, side });
     if (cue !== undefined && u >= cue.at) {
-      if (cue.play !== "wave") {
+      if (cue.play !== wave) {
         left.play(cue.play);
       }
       right.play(cue.play);
@@ -192,32 +236,39 @@ export const mountFigure = (
     }
     if (u >= seconds) {
       if (feeling !== undefined) {
-        feel("calm");
+        feel("calm", 1, "calm");
       }
-      act = null;
-      eased = t;
-      until = t + 1.8 + chance() * 2.8;
+      ease();
     }
   };
   /** What it does by itself, act or no act. */
   const live = (dt: number) => {
-    const breath = sin(t * 1.7 + seed);
-    const weight = sin(t * 0.62 + seed * 2);
+    // A ball does none of it.
+    const own = 1 - p.ball;
+    const breath = own * sin(t * 1.7 + seed);
+    const weight = own * sin(t * 0.62 + seed * 2);
     p.sy *= 1 + 0.011 * breath;
     p.sx *= 1 - 0.007 * breath;
     p.bank += 0.012 * weight;
     p.x += 4 * weight;
     if (asleep) {
-      p.open = 0.04;
+      p.openL = 0.04;
+      p.openR = 0.04;
       p.lookY -= 0.3;
       return;
     }
-    p.roll += 0.022 * sin(t * 0.9 + seed);
-    p.lookX += 0.1 * sin(t * 0.47 + seed);
-    p.open = 1 - exp(-((((t + seed * 1.1) % 4.6) - 4.1) ** 2) / 0.003);
+    p.roll += 0.022 * own * sin(t * 0.9 + seed);
+    p.lookX += 0.1 * own * sin(t * 0.47 + seed);
+    if (entrance === undefined) {
+      const open = 1 - exp(-((((t + seed * 1.1) % 4.6) - 4.1) ** 2) / 0.003);
+      p.openL *= open;
+      p.openR *= open;
+    }
     const k = 1 - exp(-dt * 8);
-    near.x += (want.x * want.on - near.x) * k;
-    near.y += (want.y * want.on - near.y) * k;
+    // While it comes in it looks where that takes it.
+    const on = entrance === undefined ? want.on : 0;
+    near.x += (want.x * on - near.x) * k;
+    near.y += (want.y * on - near.y) * k;
     p.lookX += near.x * 0.7;
     p.lookY -= near.y * 0.4;
     p.gazeX += near.x * 0.5;
@@ -231,10 +282,12 @@ export const mountFigure = (
     box: [0, 0, 0, 0],
     at: { x: 0, y: 0 },
     raw: null,
-    ready: () => player?.bodyReady() === true,
+    ready: () => player?.bodyReady() === true && entrance?.ready() !== false,
     measure: () => {
+      const [size, most] =
+        entrance === undefined ? [wide, 760] : [wide * entrance.near, 1536];
       turn.px = round(
-        min(760, max(480, round((wide * 2) / 16) * 16)) * pace.quality
+        min(most, max(480, round((size * 2) / 16) * 16)) * pace.quality
       );
       turn.box =
         player?.measureFigure(turn.px, limbs, feels.tones()) ?? turn.box;
@@ -256,22 +309,41 @@ export const mountFigure = (
       paper.globalCompositeOperation = "copy";
       paper.drawImage(sheet, x, y, w, h, X, Y, w, h);
       drawn = true;
-      canvas.style.transform = `translate(${p.x * f}px,${p.y * f}px) rotate(${p.bank}rad) scale(${p.sx},${p.sy})`;
+      if (entrance === undefined) {
+        canvas.style.transformOrigin = `50% ${FOOT * 100}%`;
+        canvas.style.transform = `translate(${p.x * f}px,${p.y * f}px) rotate(${p.bank}rad) scale(${p.sx},${p.sy})`;
+      } else {
+        entrance.show(canvas, p);
+      }
     },
   };
   return {
+    get drawn() {
+      return drawn;
+    },
     get act() {
       return act;
     },
     get settled() {
       const calm =
-        asleep || (p.open > 0.97 && abs(near.x) + abs(near.y) < 0.03);
-      return drawn && act === null && t > 0.4 && t - eased > 1.4 && calm;
+        asleep || (p.openL > 0.97 && abs(near.x) + abs(near.y) < 0.03);
+      return (
+        drawn &&
+        entrance === undefined &&
+        act === null &&
+        t > 0.4 &&
+        t - eased > 1.4 &&
+        calm
+      );
     },
     wave: () => {
-      if (!asleep) {
+      if (!asleep && entrance === undefined) {
         start("wave");
       }
+    },
+    enter: (next) => {
+      entrance = next;
+      ease();
     },
     look: (x, y, on) => {
       want = { x, y, on };
@@ -284,23 +356,31 @@ export const mountFigure = (
         }
         player = createPlayer(design, { aura: 0.27, spacing: 0.9, pose });
       }
-      t += dt;
       p = standing();
-      if (act === null && t > until) {
+      const came = entrance?.step(dt, p, body);
+      if (came === null) {
+        entrance = undefined;
+        ease();
+      }
+      const on = came ?? dt;
+      t += on;
+      if (entrance === undefined && act === null && t > until) {
         start(ORDER[count % ORDER.length] ?? "look");
         count += 1;
       }
       if (act !== null) {
         perform(act);
       }
-      live(dt);
-      feels.step(dt);
+      live(on);
+      feels.step(on);
       feels.pose(p);
-      // The head stays in its square.
-      p.y = max(p.y, -24);
-      limbs = [left.step(dt), right.step(dt)];
+      if (entrance === undefined) {
+        // The head stays in its square.
+        p.y = max(p.y, -24);
+      }
+      limbs = [left.step(on), right.step(on)];
       wide = canvas.clientWidth;
-      player.step(dt, { x: p.lookX, y: p.lookY });
+      player.step(on, { x: p.lookX, y: p.lookY });
       ask(turn);
     },
     stop: () => {

@@ -6,6 +6,7 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
+    "./arrival": "./src/arrival/arrival.ts",
     "./design": "./src/design.ts",
     "./draw": "./src/drawing/draw.ts",
     "./loop": "./src/loop.ts"
