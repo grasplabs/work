@@ -302,7 +302,7 @@ const Behind = ({
   return (
     <>
       <WorksOn soul={soul} unread={unread} work={work} />
-      <Routines teammate={soul} />
+      <Routines canAdd={canBeAsked(soul)} teammate={soul} />
       {profile === undefined || you === undefined ? null : (
         <Suspense>
           <DetailParts admin={admin} open teammate={profile} you={you} />

@@ -41,7 +41,8 @@ import { Switch } from "@grasp-os/ui/components/switch";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
 import { ClockIcon, Icon } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { focusRingText } from "@grasp-os/ui/lib/styles";
+import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
@@ -72,6 +73,12 @@ const styles = stylex.create({
   },
   view: { display: "grid", gap: space["5"] },
   task: { display: "grid", gap: space["2"] },
+  link: {
+    color: colors.foreground,
+    textDecorationLine: "underline",
+    textDecorationColor: colors.border,
+    textUnderlineOffset: "0.25em",
+  },
   failed: { paddingBlock: space["2"], paddingInline: space["4"] },
 });
 
@@ -318,7 +325,11 @@ const RoutineView = ({
                       id: "last",
                       label: t`Last time`,
                       value: (
-                        <Link {...chatLink(lastChatId)}>
+                        <Link
+                          {...chatLink(lastChatId)}
+                          onClick={onDone}
+                          {...stylex.props(styles.link, focusRingText)}
+                        >
                           <Trans>Open the last answer</Trans>
                         </Link>
                       ),
@@ -486,13 +497,28 @@ export const useRoutines = (teammate: Teammate) => {
 };
 
 /** The person's routines with `teammate`, and the way to another. */
-export const Routines = ({ teammate }: { teammate: Teammate }) => {
+export const Routines = ({
+  teammate,
+  canAdd = true,
+}: {
+  teammate: Teammate;
+  /** Whether a new routine can be added for this Soul right now. */
+  canAdd?: boolean;
+}) => {
   const { t } = useLingui();
   const { list, failed, action, add, look, dialog } = useRoutines(teammate);
+  if (!canAdd && list.length === 0 && failed === undefined) {
+    return null;
+  }
+  const addRow = canAdd ? (
+    <SidePanelSectionAdd onClick={add}>
+      <Trans>New routine</Trans>
+    </SidePanelSectionAdd>
+  ) : null;
   return (
     <SidePanelSection
       action={
-        list.length === 0 ? undefined : (
+        !canAdd || list.length === 0 ? undefined : (
           <Button onClick={add} size="xs" variant="ghost">
             <Trans>New routine</Trans>
           </Button>
@@ -501,9 +527,7 @@ export const Routines = ({ teammate }: { teammate: Teammate }) => {
       title={t`Routines`}
     >
       {list.length === 0 ? (
-        <SidePanelSectionAdd onClick={add}>
-          <Trans>New routine</Trans>
-        </SidePanelSectionAdd>
+        addRow
       ) : (
         <ItemGroup aria-label={t`Routines`} separated stack>
           {list.map((routine) => (

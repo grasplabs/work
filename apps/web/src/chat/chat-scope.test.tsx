@@ -946,6 +946,40 @@ describe("what Grasp's chat is about", () => {
     });
   });
 
+  it("shows the model selector in a Soul's chat when its model could not be called", async () => {
+    const at = "2026-10-27T09:00:05.000Z";
+    const failedAda = (): ChatUpdate => ({
+      ...withAda(),
+      messages: [
+        {
+          id: 1,
+          role: "user",
+          text: "Hello",
+          at,
+        },
+        {
+          id: 2,
+          role: "assistant",
+          text: "",
+          code: [],
+          tools: [],
+          end: "failed",
+          failure: "model.provider_unavailable",
+          at,
+        },
+      ],
+    });
+    await opened("/door", {
+      forSubject: async () => await Promise.resolve([summaryOf(own)]),
+      following: async () => await Promise.resolve(failedAda()),
+      teammate: async () => await Promise.resolve(ada),
+    });
+    await press("Chat");
+    await settled();
+
+    expect(document.querySelector('[aria-label^="Model"]')).not.toBeNull();
+  });
+
   it("keeps a new chat with a Soul that Soul's beside another page too, all the way to what core has of it", async () => {
     const taken = Promise.withResolvers<null>();
     const begins = Promise.withResolvers<ChatUpdate>();

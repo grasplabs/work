@@ -7,7 +7,11 @@ import type {
 } from "@grasp-os/shared/connect";
 import { internalErrors } from "@grasp-os/shared/errors";
 import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
-import { blueprintIdSchema, connectionIdSchema } from "@grasp-os/shared/ids";
+import {
+  blueprintIdSchema,
+  chatIdSchema,
+  connectionIdSchema,
+} from "@grasp-os/shared/ids";
 import type { BlueprintId } from "@grasp-os/shared/ids";
 import type { Routine } from "@grasp-os/shared/routines";
 import type {
@@ -655,16 +659,6 @@ const give = async (text: string): Promise<void> => {
   });
 };
 
-/** The bar over the person's chat with Finn. */
-const FinnsBar = () => (
-  <SoulBar
-    soul={finn}
-    sourceNames={new Map()}
-    sources={[]}
-    summary={undefined}
-  />
-);
-
 /** Teammates at `search`, over `core`, with what `waits` on the person if core says. */
 const open = async (
   { teammates }: Pick<ReturnType<typeof fakeCore>, "teammates">,
@@ -676,6 +670,8 @@ const open = async (
       catalog: () => Promise<OfferedCatalog>;
     };
     skills?: { forChat: () => Promise<[]> };
+    soul?: typeof finn;
+    chatBarOnChat?: boolean;
   }
 ) => {
   const core = tabOn({
@@ -703,18 +699,31 @@ const open = async (
     path: "/teammates",
     getParentRoute: () => shell,
   } as never) as AnyRoute;
+  const ChatBar = () => (
+    <SoulBar
+      soul={extra?.soul ?? finn}
+      sourceNames={new Map()}
+      sources={[]}
+      summary={undefined}
+    />
+  );
   const chat = createRoute({
     getParentRoute: () => shell,
     path: "/teammates/chat",
-    component: FinnsBar,
+    component: ChatBar,
   });
   const chats = createRoute({
     getParentRoute: () => shell,
     path: "/chats/$chatId",
+    ...(extra?.chatBarOnChat === true ? { component: ChatBar } : {}),
   });
   const router = createRouter({
     routeTree: top.addChildren([shell.addChildren([page, chat, chats])]),
-    history: createMemoryHistory({ initialEntries: [`/teammates${search}`] }),
+    history: createMemoryHistory({
+      initialEntries: [
+        search.startsWith("/chats/") ? search : `/teammates${search}`,
+      ],
+    }),
     context: { core },
   });
   const host = document.createElement("div");
@@ -2136,6 +2145,52 @@ describe("teammates", () => {
       expect(pageText()).toContain(part);
     }
     expect(pageText()).not.toContain("Working on");
+  });
+
+  it("closes a routine view when opening its last answer in the same chat", async () => {
+    const core = fakeCore();
+    core.routines.push({
+      id: "routine-1",
+      teammateId: finn.teammateId,
+      name: "Morning inbox",
+      task: "Sum up my mail.",
+      days: "weekdays",
+      time: "08:00",
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      on: true,
+      lastChatId: chatIdSchema.parse("chat-1"),
+    });
+    await open(core, "/chats/chat-1", undefined, { chatBarOnChat: true });
+    await press("Finn");
+    await until(() => {
+      expect(pageText()).toContain("Morning inbox");
+    });
+    await press("Morning inbox Weekdays at 08:00");
+    await until(() => {
+      expect(pageText()).toContain("Open the last answer");
+    });
+    await act(async () => {
+      const link = [...document.querySelectorAll("a")].find(
+        (each) => each.textContent === "Open the last answer"
+      );
+      link?.click();
+      await Promise.resolve();
+    });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("hides New routine in a paused Soul's chat panel when it has no routines", async () => {
+    const pausedCore = fakeCore();
+    pausedCore.teammates.threads = async () =>
+      await Promise.resolve(listOf([]));
+    await open(pausedCore, "/chat", undefined, {
+      soul: { ...finn, state: "paused" },
+    });
+    await press("Finn");
+    await until(() => {
+      expect(pageText()).toContain("Who checks");
+    });
+    expect(pageText()).not.toContain("New routine");
   });
 
   it("offers its backup no details of a Soul that has none for them", async () => {

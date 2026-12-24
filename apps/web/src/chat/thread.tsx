@@ -2223,6 +2223,22 @@ const hasAnswerContent = (
   checking ||
   stepsByReply.some((steps) => steps.length > 0);
 
+/** Whether `AnswerSteps` shows its summary: always in Grasp's own chat, and in a Soul's when something waits or failed. */
+const showsWorkSummary = (
+  showSummary: boolean,
+  talks: boolean,
+  work: readonly AnswerWork[]
+): boolean =>
+  showSummary &&
+  (!talks ||
+    workWaits(work) ||
+    work.some(
+      (each) =>
+        each.kind === "step" &&
+        (each.step.status === "failed" ||
+          each.step.calls.some((call) => call.status === "failed"))
+    ));
+
 /** One answer of Grasp's: what it thought, its steps, its words, and what came of them, as one Message. */
 const AnswerRow = ({
   turn,
@@ -2287,8 +2303,9 @@ const AnswerRow = ({
         <TaskSteps live={turn.live} results={turn.results} />
         <AnswerSteps
           elsewhere={elsewhere}
-          // A Soul says what it did in its own words, as anyone in a chat.
-          showSummary={showSummary && !talks}
+          // A Soul says what it did in its own words, as anyone in a chat;
+          // what waits for the person or failed still shows.
+          showSummary={showsWorkSummary(showSummary, talks, work)}
           live={turn.live}
           line={line}
           working={working}

@@ -166,16 +166,20 @@ const styles = stylex.create({
     overflowWrap: "anywhere",
     color: {
       default: colors.bodyForeground,
-      ":hover:not([aria-disabled=true])": {
+      ":hover:not([aria-disabled=true]):not(:disabled)": {
         default: null,
         [media.hover]: colors.foreground,
       },
-      ":focus-visible:not([aria-disabled=true])": colors.foreground,
+      ":focus-visible:not([aria-disabled=true]):not(:disabled)":
+        colors.foreground,
     },
-    cursor: { default: "pointer", ":is([aria-disabled=true])": "default" },
+    cursor: {
+      default: "pointer",
+      ":is([aria-disabled=true], :disabled)": "default",
+    },
     opacity: {
       default: null,
-      ":is([aria-disabled=true])": size.opacityDisabled,
+      ":is([aria-disabled=true], :disabled)": size.opacityDisabled,
     },
     transitionProperty: "color",
     transitionDuration: duration.hover,
@@ -1034,12 +1038,25 @@ const usePlaceholder = ({
   return { label: placeholder, startsWith, placeholder };
 };
 
+/** Whether the chat's last model call failed, so the person can switch to another model. */
+const modelFailed = ({ view }: GlobalChat): boolean => {
+  if (view.stopped?.code.startsWith("model.") === true) {
+    return true;
+  }
+  const last = view.messages.findLast(
+    (message) => message.role === "assistant"
+  );
+  return last?.end === "failed" && last.failure !== undefined;
+};
+
 /** Which model a Soul thinks with is nothing to choose at each message, unless the one it has can't be called. */
 const withoutModels = (
-  { soulId }: GlobalChat,
+  chat: GlobalChat,
   unavailable: boolean
 ): { onModel?: undefined } =>
-  soulId === undefined || unavailable ? {} : { onModel: undefined };
+  chat.soulId === undefined || unavailable || modelFailed(chat)
+    ? {}
+    : { onModel: undefined };
 
 const ActiveFooter = ({
   chat,
