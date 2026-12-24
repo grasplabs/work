@@ -4725,7 +4725,7 @@ export class Onboarding extends CoreObject {
   /**
    * A team's pieces of work, as its map holds them, who is asked about
    * each, each as drawn from what its people agreed to, and how far it is
-   * known: for staff, and for the drawing of each piece.
+   * known: also where its map no longer stands (`#worksStanding`).
    */
   teamWorks(team: string): TeamWork[] {
     return this.#teamWorksOf(team).map(({ work }) => work);
@@ -11574,7 +11574,7 @@ export class Onboarding extends CoreObject {
 
   /**
    * How many people do each piece of work, by its Brain id (`intakeIds.workflow`), as the team's
-   * map has it: what an opportunity counted from people's own counts is sized by. A count of
+   * map has it, with whoever is asked about it: what an opportunity counted from people's own counts is sized by. A count of
    * whoever does it, never of who told it.
    */
   async doersOfWorkflows(): Promise<Record<string, number>> {

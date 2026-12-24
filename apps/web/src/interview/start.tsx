@@ -333,6 +333,7 @@ export const PickLanguage = ({
   );
 };
 
+/** The start: one decision, centred. */
 export const Consent = ({
   name,
   company: named,

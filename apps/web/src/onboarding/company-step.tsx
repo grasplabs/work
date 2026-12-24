@@ -230,9 +230,8 @@ const forgetTried = (): void => {
 
 /**
  * Starts connecting the directory of `suite`, the company's own or, as
- * `way` says, another of its accounts: the browser goes to its
- * sign-in and comes back here. False when it could not start: a domain no
- * account answers for, or a failure of the moment.
+ * `way` says, another of its accounts: the browser goes to its sign-in and
+ * comes back here. False when it could not start.
  */
 const startDirectory = async (
   core: ReturnType<typeof useCore>,
