@@ -275,6 +275,7 @@ describe("the brain's records", { timeout: 120_000 }, () => {
     const member = await signedInApi(idp, "user");
     const builder = await signedInApi(idp, "builder");
     const admin = await signedInApi(idp, "admin");
+    await admin.api.onboarding.saveRoster(await teamsMade(roster));
     const { ids, records } = interview(unique());
 
     const outcomes = [
