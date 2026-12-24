@@ -55,8 +55,8 @@ const keptAs = (text: string): string | null => {
 /** The longest each detail may be, as core takes them (`billingSettingsSchema`). */
 const longest = { email: 254, company: 120, address: 500, vatNumber: 14 };
 
-/** What the person typed, by detail. */
-type TypedDetails = Partial<Record<keyof typeof longest, string>>;
+/** What the person typed, by detail; none for one put back as it was. */
+type TypedDetails = Partial<Record<keyof typeof longest, string | undefined>>;
 
 /** Saves the billing details `change` names; whether core took it. */
 export type SaveBilling = (
@@ -81,7 +81,10 @@ const EditBilling = ({
   const fieldOf = (detail: keyof TypedDetails) => ({
     maxLength: longest[detail],
     onValueChange: (value: string): void => {
-      setTyped((all) => ({ ...all, [detail]: value }));
+      setTyped((all) => ({
+        ...all,
+        [detail]: value === (billing[detail] ?? "") ? undefined : value,
+      }));
     },
     value: typed[detail] ?? billing[detail] ?? "",
   });

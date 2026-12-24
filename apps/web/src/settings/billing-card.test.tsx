@@ -238,6 +238,30 @@ describe("Settings › Billing", () => {
     });
   });
 
+  it("leaves a detail put back alone after a save that failed, whatever another admin made of it since", async () => {
+    const { kept, changedElsewhere, loseAnswers } = await shown();
+
+    await press("Edit billing information");
+    await fill("Billing email", "a");
+    await fill("Billing email", "");
+    await company("Acme BV");
+    changedElsewhere({ email: "finance@acme.test" });
+    loseAnswers(true);
+    await press("Save");
+    loseAnswers(false);
+    await company("Acme NV");
+    // Save says for a moment that it didn't work, and takes no press then.
+    await vi.waitFor(async () => {
+      await press("Save");
+    }, 4000);
+
+    expect(kept()).toStrictEqual({
+      ...first,
+      company: "Acme NV",
+      email: "finance@acme.test",
+    });
+  });
+
   it("saves a detail put back after a save whose answer was lost", async () => {
     const { kept, loseAnswers } = await shown();
 
