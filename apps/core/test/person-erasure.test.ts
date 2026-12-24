@@ -874,7 +874,7 @@ describe("erasing a person", () => {
     });
   });
 
-  it("runs the inventory's list of areas, and no other, so every table it files under an area is erased", async () => {
+  it("runs every area the inventory files a table under, and no other", async () => {
     const { admin, person } = await removedPerson();
 
     const { areas } = await admin.api.members.erasure(person.userId);
