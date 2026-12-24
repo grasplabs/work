@@ -9,6 +9,7 @@ import { afterEach, beforeEach, vi } from "vite-plus/test";
 
 import { appProviderUrls } from "./app-provider.ts";
 import { profileUrls } from "./oauth-provider.ts";
+import { asFetchAnswers } from "./redirects.ts";
 
 /** One request that left connect. */
 export interface SentRequest {
@@ -53,7 +54,8 @@ export const fakeInternet = (
         headers: Object.fromEntries(request.headers),
         body: await request.clone().text(),
       });
-      return await answer(request, url);
+      const asked = request.clone();
+      return await asFetchAnswers(asked, await answer(request, url));
     });
   });
   afterEach(() => {

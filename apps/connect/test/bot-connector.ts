@@ -10,6 +10,7 @@
 import { afterEach, beforeEach, vi } from "vite-plus/test";
 
 import { teamsBot } from "./provider-config.ts";
+import { asFetchAnswers } from "./redirects.ts";
 
 /** Where the Bot Connector serves Teams in Europe. */
 export const botConnectorHost = "smba.trafficmanager.net";
@@ -177,7 +178,8 @@ export const fakeBotConnector = () => {
         return Response.json({ issuer: `https://${loginHost}/` });
       }
       if (url.hostname === botConnectorHost) {
-        return await botConnector(request, url);
+        const asked = request.clone();
+        return await asFetchAnswers(asked, await botConnector(request, url));
       }
       return new Response("Taken");
     });
