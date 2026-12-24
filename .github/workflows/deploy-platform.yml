@@ -62,7 +62,6 @@ on:
 
 permissions:
   contents: read
-  deployments: read
 
 jobs:
   # The deployer and the admin built for the stage, and the package
@@ -113,6 +112,9 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      deployments: read
     environment: ${{ inputs.stage }}
     outputs:
       current: ${{ steps.head.outputs.current }}
