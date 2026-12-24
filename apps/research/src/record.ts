@@ -189,6 +189,22 @@ const statusOf = (record: StudyInterview): LabRow["status"] => {
   return record.session === null ? "invited" : "opened";
 };
 
+/**
+ * How its review stands: while it runs, in progress whatever is stored,
+ * and once staff revoked the link, one still to come never comes.
+ */
+const reviewStatusOf = (
+  record: StudyInterview,
+  reviewing: boolean
+): LabDetail["reviewStatus"] => {
+  if (reviewing) {
+    return "pending";
+  }
+  return record.revoked && record.reviewStatus === "pending"
+    ? "unavailable"
+    : record.reviewStatus;
+};
+
 export const resultsOf = (record: StudyInterview, reviewing = false) => {
   const { progress } = record.state;
   if (progress?.person !== "completed") {
@@ -198,7 +214,7 @@ export const resultsOf = (record: StudyInterview, reviewing = false) => {
     progress,
     record.personaVersion,
     record.reviewStatus === "ready" ? record.discovered : undefined,
-    reviewing || record.reviewStatus === "pending",
+    reviewStatusOf(record, reviewing) === "pending",
     record.invite.locale
   );
 };
@@ -282,7 +298,7 @@ export const detailOf = (
     lineTimes: record.state.lineTimes,
     corrected: record.state.corrected,
     findings: record.reviewStatus === "ready" ? record.findings : [],
-    reviewStatus: reviewing ? "pending" : record.reviewStatus,
+    reviewStatus: reviewStatusOf(record, reviewing),
   };
 };
 

@@ -331,7 +331,8 @@ const AiReview = ({ interview, refresh }: DetailProps) => {
           : `AI review of how Stephen interviewed, graded by ${interview.grader}.`
       }
       action={
-        reviewStatus === "failed" || reviewStatus === "unavailable" ? (
+        interview.status !== "revoked" &&
+        (reviewStatus === "failed" || reviewStatus === "unavailable") ? (
           <Button variant="outline" size="sm" onClick={retry}>
             Run review again
           </Button>
