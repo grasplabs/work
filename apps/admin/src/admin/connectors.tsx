@@ -5,12 +5,11 @@
  * connections as a table (a card each on a phone), those that need a look
  * first, and its people's own counted by app. Once the lists are long, a
  * search finds an app in all of them, and a choice shows only what needs
- * a look (src/admin/connector-find.tsx). Only what its core's snapshot sends
- * (`integrations`): names only where the company's connections name who
- * connected them, people's own as counts. A company that hasn't signed
- * in has nothing connected; a core whose connect didn't answer sends
- * none, and the page says so. The apps it
- * asked Grasp to add are the admin's own record, shown either way.
+ * a look (src/admin/connector-find.tsx). Only what its core's snapshot
+ * sends (`integrations`): names only where the company's connections name
+ * who connected them, people's own as counts. A core whose connect didn't
+ * answer sends none, and the page says so. The apps it asked Grasp to add
+ * are the admin's own record, shown either way.
  */
 import type {
   AdminAppAsked,
@@ -297,7 +296,7 @@ const Connected = ({
   return (
     <Part aria-labelledby="connected">
       <SectionHeader
-        description="Sign-in, document storage, and workflow apps for this organization. Connections needing attention appear first."
+        description="Shared connections of this organization, such as document storage and workflow apps. Connections needing attention appear first."
         id="connected"
         size="sm"
         title="Organization connections"

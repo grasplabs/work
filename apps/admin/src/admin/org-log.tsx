@@ -3,8 +3,8 @@
  * from the prototype (grasplabs/prototype `components/admin/org-log.tsx`):
  * what happened at the company (the agreements, the first conversation,
  * the day the team was told, who talked, who came in), and what a person
- * at Grasp did by hand in this admin. The entries are the model's (`logItemsOf`, `logDays`,
- * `logHours`).
+ * at Grasp did by hand in this admin. The entries are the model's
+ * (`logItemsOf`, `logDays`, `logHours`).
  *
  * Made for looking something up in a long log: it says first what the log
  * holds and what it doesn't (`Scope`); it can be narrowed by a stretch of
