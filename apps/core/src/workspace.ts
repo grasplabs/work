@@ -65,6 +65,7 @@ import {
   isNotNull,
   isNull,
   ne,
+  not,
   or,
   sql,
 } from "drizzle-orm";
@@ -280,6 +281,21 @@ export const searchHitsMax = 50;
  * press again then.
  */
 export const homeBriefClaimMs = 10 * 60 * 1000;
+
+/** Whether a claim taken at `claimedAt` to make a brief still holds. */
+const isMaking = ({ claimedAt }: { claimedAt: Date | null }): boolean =>
+  claimedAt !== null && claimedAt.getTime() > Date.now() - homeBriefClaimMs;
+
+/**
+ * Which rows of `home_brief_threads` still count at `now`: those written
+ * within the mail window, and a mail of the person's own until as long
+ * after the day it comes back on (`followUpOn`).
+ */
+const threadStands = (now: number) => {
+  const { updatedAt, entryJson } = homeBriefThreads;
+  const cutoff = now - homeBriefMailWindowMs;
+  return sql`(${updatedAt} > ${cutoff} OR iif(json_valid(${entryJson}), coalesce(unixepoch(${entryJson} ->> 'followUpOn'), 0), 0) * 1000 > ${cutoff})`;
+};
 
 const cardStatesOf = async (brief: HomeBrief) =>
   new Map(
@@ -2461,7 +2477,7 @@ export class Workspace extends CoreObject {
   /**
    * The Home choices kept here and their version: no row before the first
    * save (version 0), which core reads as every connection the person may
-   * use (home-rpc.ts `homeChoicesOf`). Kept choices that can't be read are
+   * use (home-choices.ts `homeChoicesOf`). Kept choices that can't be read are
    * refused (`home.preferences_unreadable`, with the version kept, which a
    * save then replaces), never read as other than what was saved.
    */
@@ -2570,7 +2586,7 @@ export class Workspace extends CoreObject {
    * how many were added and removed, never the topics, which are the
    * person's own words. One that changes only topics is not: how their
    * own Home looks, which nobody else reads. Before the first save Home
-   * read `shown`, the connections core showed them as on (home-rpc.ts
+   * read `shown`, the connections core showed them as on (home-choices.ts
    * `homeChoicesOf`): a first save is weighed against those.
    */
   saveHomePreferences(
@@ -3345,15 +3361,17 @@ export class Workspace extends CoreObject {
         Date.now(),
         (key) => !cards.has(key)
       );
+      // One that can't be read may hold what is erased: all of it goes.
       const { brief } = this.#keptBrief(personId);
-      if (brief) {
-        this.#db
-          .update(homeBriefs)
-          .set({ brief: JSON.stringify(withoutHomeSources(brief, removed)) })
-          .run();
-      }
-      // Remove every dependency of the invalidated use so a later
-      // erasure of another message cannot decrement its count twice.
+      this.#db
+        .update(homeBriefs)
+        .set(
+          brief === null
+            ? { brief: null, madeBy: null }
+            : { brief: JSON.stringify(withoutHomeSources(brief, removed)) }
+        )
+        .run();
+      // Every dependency of what went, so no later brief carries it on.
       this.#db.run(sql`DELETE FROM home_sources WHERE (item, kind) IN (
         SELECT item, kind FROM home_sources WHERE ${match}
       )`);
@@ -3370,6 +3388,17 @@ export class Workspace extends CoreObject {
     return this.#keptBrief(personId);
   }
 
+  /** Whether a brief is being made for `personId` now: the page asks it over and over. */
+  makingHomeBrief(personId: string): boolean {
+    this.#ownPersonal(personId);
+    const row = this.#db
+      .select({ claimedAt: homeBriefs.claimedAt })
+      .from(homeBriefs)
+      .where(eq(homeBriefs.id, 1))
+      .get();
+    return row !== undefined && isMaking(row);
+  }
+
   #keptBrief(personId: string): {
     brief: HomeBrief | null;
     making: boolean;
@@ -3383,9 +3412,7 @@ export class Workspace extends CoreObject {
     if (row === undefined) {
       return { brief: null, making: false };
     }
-    const making =
-      row.claimedAt !== null &&
-      row.claimedAt.getTime() > Date.now() - homeBriefClaimMs;
+    const making = isMaking(row);
     if (row.brief === null) {
       return { brief: null, making };
     }
@@ -3411,11 +3438,10 @@ export class Workspace extends CoreObject {
   async homeBriefThreads(personId: string): Promise<HomeBriefThreadDecision[]> {
     await this.#reconcileHome(personId);
     this.#ownPersonal(personId);
-    const cutoff = new Date(Date.now() - homeBriefMailWindowMs);
     const rows = this.#db
       .select()
       .from(homeBriefThreads)
-      .where(gt(homeBriefThreads.updatedAt, cutoff))
+      .where(threadStands(Date.now()))
       .all();
     const cached: HomeBriefThreadDecision[] = [];
     for (const row of rows) {
@@ -3473,7 +3499,7 @@ export class Workspace extends CoreObject {
    * brief, returning why it was not claimed so the caller (`home.auto_refresh`)
    * can drop ineligible users or reschedule cooldown/busy users without losing
    * mail that arrived during the cooldown window:
-   * - `ineligible`: neither an existing Home brief nor saved Home preferences;
+   * - `ineligible`: they never made a Home brief nor saved Home preferences;
    * - `busy`: another run holds a live claim (`retryAt` in one minute);
    * - `cooldown`: within `minIntervalMs` of `auto_refreshed_at` (`retryAt` at
    *   `auto_refreshed_at + minIntervalMs`);
@@ -3492,7 +3518,6 @@ export class Workspace extends CoreObject {
     return this.ctx.storage.transactionSync((): AutoBriefClaim => {
       const existing = this.#db
         .select({
-          brief: homeBriefs.brief,
           claim: homeBriefs.claim,
           claimedAt: homeBriefs.claimedAt,
           autoRefreshedAt: homeBriefs.autoRefreshedAt,
@@ -3500,8 +3525,7 @@ export class Workspace extends CoreObject {
         .from(homeBriefs)
         .where(eq(homeBriefs.id, 1))
         .get();
-      const hasBrief = existing !== undefined && existing.brief !== null;
-      if (!hasBrief) {
+      if (existing === undefined) {
         const hasPrefs =
           this.#db
             .select({ id: homePreferences.id })
@@ -3682,12 +3706,7 @@ export class Workspace extends CoreObject {
         }
         this.#db
           .delete(homeBriefThreads)
-          .where(
-            lte(
-              homeBriefThreads.updatedAt,
-              new Date(updatedAt.getTime() - homeBriefMailWindowMs)
-            )
-          )
+          .where(not(threadStands(updatedAt.getTime())))
           .run();
         this.#db
           .delete(homeSources)
@@ -3770,7 +3789,7 @@ export class Workspace extends CoreObject {
    * Deletes the brief the run that held `claim` made, if it is still the
    * brief kept, and nothing else: not a brief another run made since, nor
    * a claim one holds. Once core can't read whether `personId`'s erasure
-   * was recorded as that run kept it (home-rpc.ts), so they make it again.
+   * was recorded as that run kept it (home-refresh.ts), so they make it again.
    * Only in their own object; refused nowhere else, even while it is being
    * erased.
    */
@@ -3805,11 +3824,12 @@ export class Workspace extends CoreObject {
   }
 
   /**
-   * Deletes what `parts` name of `personId`'s Home: their choices, their
-   * brief or both. Once core finds their erasure was recorded as it wrote
-   * them (home-rpc.ts), so a write that landed after this object was
-   * emptied leaves nothing of them. Only in their own object; refused
-   * nowhere else, even while it is being erased.
+   * Deletes what `parts` name of `personId`'s Home: their choices, with the
+   * language they have it in, their brief or both. Once core finds their
+   * erasure was recorded as it wrote them (home-refresh.ts), so a write
+   * that landed after this object was emptied leaves nothing of them. Only
+   * in their own object; refused nowhere else, even while it is being
+   * erased.
    */
   forgetHome(personId: string, parts: readonly HomePart[]): void {
     if (this.ctx.id.name !== `${personalWorkspacePrefix}${personId}`) {
@@ -3819,6 +3839,7 @@ export class Workspace extends CoreObject {
     this.ctx.storage.transactionSync(() => {
       if (forget.has("preferences")) {
         this.#db.delete(homePreferences).run();
+        this.ctx.storage.kv.delete(homeLanguageKey);
       }
       if (forget.has("brief")) {
         this.#db.delete(homeBriefs).run();

@@ -25,13 +25,12 @@ import type {
   ChoosableConnection,
   HomeApi,
   HomeBriefEntry,
-  HomeBriefView,
   HomeMutedSimilar,
   HomePreferencesView,
   OriginalEmail,
   PreparedCards,
 } from "@grasp-os/shared/home-preferences";
-import { connectionIdSchema } from "@grasp-os/shared/ids";
+import type { ConnectionId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
@@ -44,29 +43,26 @@ import type { z } from "zod";
 
 import { activeMember as activeMemberCondition } from "./auth/auth.ts";
 import { syncPersonalHomeDelta } from "./brain/sync.ts";
-import { offeredConnections, personOf } from "./connections.ts";
 import { homeItemState } from "./db/core/schema.ts";
-import { holds } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { workspace } from "./durable-objects.ts";
+import { standing } from "./home-brief.ts";
 import {
-  erasedSql,
-  makeHomeBrief,
-  pruneBriefStates,
-  standing,
-} from "./home-brief.ts";
-import { homeChoicesOf, usableBy } from "./home-choices.ts";
+  homeChoicesOf,
+  homeConnectionsOf,
+  suiteProductOf,
+  usableBy,
+} from "./home-choices.ts";
 import { prepareCards } from "./home-drafts.ts";
 import { originalEmailOf, signatureOf } from "./home-mail-read.ts";
+import { refreshHomeBrief, unlessErased } from "./home-refresh.ts";
 import { rewriteDraft } from "./home-rewrite.ts";
 import { clearReplyFiles, runFollowUp, sendReply } from "./home-send.ts";
-import { modelSettings } from "./models.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import { outOfSubrequests } from "./subrequests.ts";
-import { ownedBy } from "./ungranted-reads.ts";
 import { runFileTypeShown } from "./workflows/office-files.ts";
 import { isRunFileText } from "./workflows/run-files.ts";
 
@@ -89,10 +85,6 @@ import { isRunFileText } from "./workflows/run-files.ts";
 // longer theirs to choose stays stored and is left out wherever the
 // choices are read: the dialog neither shows it nor sends it back, so
 // their next save drops it.
-
-/** `person`'s own Workspace object. */
-const ownOf = (env: Env, person: Identity) =>
-  workspace(env, personalWorkspaceId(person.userId));
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
@@ -145,22 +137,10 @@ const briefMuteRuleOf = (
   return `${prefix}“${title}”${suffix}`;
 };
 
-/** Product-specific label for `entry` on a native suite, else the connection's name. */
-const muteSourceNameOf = (
-  entry: HomeBriefEntry,
-  connection: { source: string; provider: string; name: string } | undefined
-): string | undefined => {
-  if (connection === undefined) {
-    return undefined;
-  }
-  if (connection.source === "native" && connection.provider === "google") {
-    return entry.kind === "meeting" ? "Google Calendar" : "Gmail";
-  }
-  if (connection.source === "native" && connection.provider === "microsoft") {
-    return entry.kind === "meeting" ? "Outlook Calendar" : "Outlook";
-  }
-  return connection.name;
-};
+/** The connections Home showed as on, of `usable`, before a first save. */
+const shownUnsaved = (usable: ReadonlyMap<ConnectionId, unknown>) =>
+  homeChoicesOf({ preferences: noHomePreferences, version: 0 }, usable)
+    .enabledConnectionIds;
 
 export class HomeRpc extends CoreRpcTarget implements HomeApi {
   readonly #env: Env;
@@ -174,28 +154,16 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
 
   /** `person`'s own Workspace object. */
   #own(person: Identity) {
-    return ownOf(this.#env, person);
+    return workspace(this.#env, personalWorkspaceId(person.userId));
   }
 
   async preferences(): Promise<HomePreferencesView> {
     return await withPerson(this.#check, async (person) => {
-      const [kept, usable] = await Promise.all([
-        this.#own(person).homePreferences(person.userId),
-        usableBy(this.#env, person),
-      ]);
-      const choices = homeChoicesOf(kept, usable);
-      return {
-        version: kept.version,
-        preferences: {
-          ...choices,
-          // A connection they may no longer choose is left out here, never
-          // deleted from what they chose: one signed in to again, or no
-          // longer hidden, is theirs to read once more.
-          enabledConnectionIds: choices.enabledConnectionIds.filter((id) =>
-            usable.has(id)
-          ),
-        },
-      };
+      // A connection they may no longer choose is left out here, never
+      // deleted from what they chose: one signed in to again, or no longer
+      // hidden, is theirs to read once more.
+      const { choices, version } = await homeConnectionsOf(this.#env, person);
+      return { preferences: choices, version };
     });
   }
 
@@ -226,7 +194,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       const usable =
         chosen.length > 0 || replaces.data === 0
           ? await usableBy(this.#env, person)
-          : new Map<string, ChoosableConnection>();
+          : new Map<ConnectionId, ChoosableConnection>();
       if (!chosen.every((id) => usable.has(id))) {
         throw homePreferencesErrors.create("home.connection_not_accessible");
       }
@@ -241,8 +209,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         parsed.data,
         replaces.data,
         actorOf(person),
-        homeChoicesOf({ preferences: noHomePreferences, version: 0 }, usable)
-          .enabledConnectionIds
+        shownUnsaved(usable)
       );
       // The object can't read D1, so what is left between the read above
       // and its write is closed here. Someone removed meanwhile keeps a
@@ -272,7 +239,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         return saved;
       }
       try {
-        await this.#unlessErased(person, async (fresh) => {
+        await unlessErased(this.#env, person.userId, async (fresh) => {
           await fresh.forgetHome(person.userId, ["preferences"]);
         });
       } catch (error) {
@@ -286,94 +253,38 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
     });
   }
 
-  async brief(): Promise<HomeBriefView> {
-    return await withPerson(this.#check, async (person) => {
-      const [kept, settings] = await Promise.all([
-        this.#own(person).homeBrief(person.userId),
-        modelSettings(this.#env),
-      ]);
-      return { ...kept, canMake: settings.models.length > 0 };
-    });
+  async brief(): Promise<{ making: boolean }> {
+    return await withPerson(this.#check, async (person) => ({
+      making: await this.#own(person).makingHomeBrief(person.userId),
+    }));
   }
 
-  async makeBrief(): Promise<HomeBriefView> {
-    return await withPerson(this.#check, async (person) => {
+  async makeBrief(): Promise<void> {
+    await withPerson(this.#check, async (person) => {
       // Read again here, not only as the session was: someone removed or
       // erased since makes nothing.
       if (!(await standing(this.#env, person.userId))) {
         throw authErrors.create("auth.unauthenticated");
       }
-      const own = this.#own(person);
-      const [kept, usable] = await Promise.all([
-        own.homePreferences(person.userId),
-        usableBy(this.#env, person),
-      ]);
-      const choices = homeChoicesOf(kept, usable);
-      const enabledIds = choices.enabledConnectionIds.filter((id) =>
-        usable.has(id)
-      );
+      const home = await homeConnectionsOf(this.#env, person);
       // A delta can erase a source and fence any outstanding refresh.
       // Claim and read the cache only once those erasures have settled.
       const unread = await syncPersonalHomeDelta(
         this.#env,
         person.userId,
-        enabledIds
+        home.choices.enabledConnectionIds
       );
       const claim = crypto.randomUUID();
-      if (!(await own.claimHomeBrief(person.userId, claim))) {
+      if (!(await this.#own(person).claimHomeBrief(person.userId, claim))) {
         throw homePreferencesErrors.create("home.brief_running");
       }
-      let published:
-        | { status: "kept"; itemIds: string[] }
-        | { status: "lapsed" | "changed" };
+      let ended;
       try {
-        const [priorBrief, cached] = await Promise.all([
-          own.homeBrief(person.userId),
-          own.homeBriefThreads(person.userId),
-        ]);
-        const cachedMap = new Map(
-          cached.map((decision) => [decision.threadKey, decision])
-        );
-        const { brief, threadDecisions, reads } = await makeHomeBrief(
-          this.#env,
-          person,
-          choices,
-          usable,
-          new Date(),
-          priorBrief.brief,
-          cachedMap,
-          { unread }
-        );
-        published = await own.publishHomeBrief(
-          person.userId,
-          claim,
-          brief,
-          kept.version,
-          threadDecisions,
-          reads
-        );
+        ended = await refreshHomeBrief(this.#env, person, claim, home, {
+          now: new Date(),
+          unread,
+        });
       } catch (error) {
-        // The last brief stays; the claim goes, so they can press again.
-        try {
-          await this.#own(person).releaseHomeBrief(person.userId, claim);
-        } catch (error_) {
-          log.warn("home.brief_release_failed", errorFields(error_));
-        }
-        // An erasure that emptied their object meanwhile may be why it
-        // failed: then nothing of their Home is left, as below. Unread,
-        // a brief this run published before its answer was lost goes
-        // (`forgetHomeBrief` takes only its own); the run's own failure is
-        // what they are told either way but for an erasure.
-        try {
-          await this.#unlessErased(person, async (fresh) => {
-            await fresh.forgetHomeBrief(person.userId, claim);
-          });
-        } catch (error_) {
-          if (isExpectedError(error_)) {
-            throw error_;
-          }
-          log.warn("home.brief_check_failed", errorFields(error_));
-        }
         // The socket ran out of subrequests: the platform's own error, for
         // rpc.ts to close the socket on, as nothing more runs on it.
         if (isExpectedError(error) || outOfSubrequests(error)) {
@@ -382,26 +293,11 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         log.error("home.brief_failed", errorFields(error));
         throw homePreferencesErrors.create("home.brief_failed");
       }
-      // An erasure recorded while the brief was made emptied their object
-      // first, and a claim taken after it made the row the brief went
-      // into: checked here as for a first save of their choices.
-      await this.#unlessErased(person, async (fresh) => {
-        await fresh.forgetHomeBrief(person.userId, claim);
-      });
-      if (published.status === "lapsed") {
-        // Their claim lapsed and another run took it: that run's brief is
-        // the one kept.
-        throw homePreferencesErrors.create("home.brief_running");
+      if (ended !== "kept") {
+        throw homePreferencesErrors.create(
+          ended === "lapsed" ? "home.brief_running" : "home.preferences_changed"
+        );
       }
-      if (published.status !== "kept") {
-        // They saved their choices again while it was made: a brief for
-        // the choices before is not theirs now, and the last stays.
-        throw homePreferencesErrors.create("home.preferences_changed");
-      }
-      // Workspace now holds the new brief; prune aged D1 state rows for brief
-      // items no longer in it, keeping recent dismissals and active entries.
-      await pruneBriefStates(this.#env, person.userId, published.itemIds);
-      return { ...(await own.homeBrief(person.userId)), canMake: true };
     });
   }
 
@@ -427,43 +323,21 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       if (entry.kind !== "reply") {
         throw homePreferencesErrors.create("home.mute_not_supported");
       }
-      const offered = await offeredConnections(
-        this.#env,
-        await personOf(this.#env, person)
-      );
-      const ownConnections = offered.filter((connection) =>
-        ownedBy(connection, person.userId)
-      );
-      const sourceConnection = ownConnections.find(
-        (connection) => connection.id === entry.cites[0]?.connectionId
-      );
+      const usable = await usableBy(this.#env, person);
+      const [cite] = entry.cites;
+      const source = cite && usable.get(cite.connectionId);
       const rule = briefMuteRuleOf(
         entry,
-        muteSourceNameOf(entry, sourceConnection)
+        source && (suiteProductOf(entry, source)?.name ?? source.name)
       );
-      let shown: string[] = [];
-      try {
-        const current = await own.homePreferences(person.userId);
-        if (current.version === 0) {
-          shown = ownConnections
-            .flatMap((connection) => {
-              const id = connectionIdSchema.safeParse(connection.id);
-              return id.success ? [id.data] : [];
-            })
-            .slice(0, homePreferencesLimits.maxConnections);
-        }
-      } catch (error) {
-        if (
-          !isExpectedError(error) ||
-          error.code !== "home.preferences_unreadable"
-        ) {
-          throw error;
-        }
-      }
-      const muted = await own.addHomeMuteRule(person.userId, rule, shown);
+      const muted = await own.addHomeMuteRule(
+        person.userId,
+        rule,
+        shownUnsaved(usable)
+      );
       if (muted.added && muted.version === 1) {
         try {
-          await this.#unlessErased(person, async (fresh) => {
+          await unlessErased(this.#env, person.userId, async (fresh) => {
             await fresh.forgetHome(person.userId, ["preferences"]);
           });
         } catch (error) {
@@ -568,7 +442,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         entry.data,
         bytes
       );
-      await this.#unlessErased(person, async (fresh) => {
+      await unlessErased(this.#env, person.userId, async (fresh) => {
         await fresh.removeHomeAttachments(
           person.userId,
           { itemId, revision },
@@ -675,33 +549,5 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       set: state,
     });
     return written.meta.changes > 0;
-  }
-
-  /**
-   * Fails unless `person` is shown not erased: if their erasure is
-   * recorded, everything of their Home goes; if that can't be read, what
-   * this call wrote goes (`forgetWrote`), and only that, for them to do it
-   * again. Through a new stub, as the call's own may have broken.
-   */
-  async #unlessErased(
-    person: Identity,
-    forgetWrote: (own: ReturnType<typeof ownOf>) => Promise<void>
-  ) {
-    let erased: boolean | undefined;
-    try {
-      erased = await holds(this.#env, erasedSql(person.userId));
-    } finally {
-      if (erased === true) {
-        await this.#own(person).forgetHome(person.userId, [
-          "preferences",
-          "brief",
-        ]);
-      } else if (erased === undefined) {
-        await forgetWrote(this.#own(person));
-      }
-    }
-    if (erased) {
-      throw authErrors.create("auth.unauthenticated");
-    }
   }
 }

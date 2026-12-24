@@ -567,18 +567,13 @@ export const openHome = async ({
         return kept;
       },
       brief: async () =>
-        await Promise.resolve({
-          brief: null,
-          making: brief?.making ?? false,
-          canMake: brief?.canMake ?? true,
-        }),
+        await Promise.resolve({ making: brief?.making ?? false }),
       makeBrief: async () => {
         refreshes += 1;
         await (holdRefresh ? heldRefresh.promise : Promise.resolve(null));
         if (writtenOnRefresh !== undefined) {
           listed = [...writtenOnRefresh, ...listed];
         }
-        return { brief: null, making: false, canMake: true };
       },
       prepareCards: async (input: (typeof prepares)[number]) => {
         prepares.push(input);

@@ -32,7 +32,9 @@ const isMaking = async (core: Core): Promise<boolean | undefined> => {
 /** Asks core to make the brief anew; returns true once through, false if refused. */
 const makeBrief = async (core: Core): Promise<boolean> => {
   try {
-    await core.withSession(async (session) => await session.home.makeBrief());
+    await core.withSession(async (session) => {
+      await session.home.makeBrief();
+    });
     return true;
   } catch (error) {
     const tell =

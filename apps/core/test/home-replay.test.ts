@@ -154,7 +154,6 @@ describe("offline Home replay", () => {
           shown: brief.entries.flatMap((entry) =>
             entry.kind === "reply" ? [entry.subject] : []
           ),
-          pending: brief.sources.some((source) => source.more),
           settled: cache.size,
         };
       };
@@ -197,13 +196,11 @@ describe("offline Home replay", () => {
         missing: required.filter((subject) => !first.shown.includes(subject)),
         omitted: context.filter((words) => !prompts.includes(words)),
         revoked: revoked.shown,
-        pending: next.pending,
         settled: next.settled,
       }).toStrictEqual({
         missing: [],
         omitted: [],
         revoked: [],
-        pending: name === "aging" || name === "busy",
         settled: Math.min(
           name === "aging" ? 24 : 96,
           new Set(deliveries.map((d, i) => d.thread ?? i)).size

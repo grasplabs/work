@@ -10,13 +10,12 @@ import { z } from "zod";
 
 import type { Pin } from "./company-evidence.ts";
 
-/** Internal only. Counts include mail with no visible card. */
+/** The messages a brief read of one thread, by its key. */
 export interface HomeSourceRead {
   item: string;
   sources: string[];
   /** A newer message supplied fresh citations for an existing open card. */
   carried?: boolean;
-  count: "items" | "meetingsLeft" | null;
 }
 
 /** How far back a Home brief reads mail: the last two weeks. */

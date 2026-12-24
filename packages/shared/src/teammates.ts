@@ -221,14 +221,7 @@ export const teammateInputs = {
     ...page.shape,
     state: z.enum(["open", "closed"]).optional(),
   }),
-  draft: key.extend({
-    draftId,
-    /**
-     * With no text of its files (an empty `excerpt`), as much as 256 KB:
-     * for a look at whether it changed since it was read whole.
-     */
-    namesOnly: z.boolean().optional(),
-  }),
+  draft: key.extend({ draftId }),
   mailboxes: key,
   approveSend: copy.extend({
     connectionId: connectionIdSchema,
@@ -414,7 +407,6 @@ export type Card = Decision & {
   block: string;
   missing: string | null;
   noReplyReason: string | null;
-  reviewReason: Reason;
   reasons: Reason[];
   failure: "writing" | "prices" | null;
   /** Why it couldn't be written, where the AI model said so: a code of `modelErrors`. */
@@ -459,7 +451,7 @@ export interface TeammatesApi {
     }>
   >;
   calendar: (input: Input<"calendar">) => Promise<Profile>;
-  capabilities: () => Promise<{ available: boolean; canCreate: boolean }>;
+  capabilities: () => Promise<{ canCreate: boolean }>;
   list: (input: Input<"list">) => Promise<List<Public>>;
   people: (input: Input<"people">) => Promise<
     List<{

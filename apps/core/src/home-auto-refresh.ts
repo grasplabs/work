@@ -6,24 +6,17 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { memberOf } from "./connections.ts";
 import { accounts, homeBriefDue } from "./db/core/schema.ts";
-import { holds } from "./db/d1.ts";
 import { workspace } from "./durable-objects.ts";
 import {
   homeBriefAutoMinIntervalMs,
   homeCardRetryMs,
 } from "./home-brief-cache.ts";
-import {
-  daysAround,
-  erasedSql,
-  expired,
-  makeHomeBrief,
-  pruneBriefStates,
-  standing,
-} from "./home-brief.ts";
-import { homeChoicesOf, usableConnectionsFor } from "./home-choices.ts";
+import { daysAround, expired, standing } from "./home-brief.ts";
+import { homeConnectionsOf } from "./home-choices.ts";
 import { prepareCards } from "./home-drafts.ts";
 import { withDueFollowUps } from "./home-follow-ups.ts";
 import { withStandingDrafts } from "./home-knowledge.ts";
+import { refreshHomeBrief } from "./home-refresh.ts";
 import { setAsideAmong } from "./home-set-aside.ts";
 import { activeSmallModel, HomeSpentError } from "./home-spend.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
@@ -32,44 +25,6 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 // `home.auto_refresh` (clock.ts): whose, when, and what is made ready in
 // each. The brief itself is home-brief.ts, its cards' replies
 // home-drafts.ts, and what both may spend on a day home-spend.ts.
-
-/**
- * Post-write erasure guard for background auto-refresh: cleans up the user's
- * Home on recorded erasure (or forgets only this run's brief if D1 could not
- * be read) without ever throwing into `brain-sync`.
- */
-const checkAutoBriefErasure = async (
-  env: Env,
-  personId: string,
-  claim: string
-): Promise<boolean> => {
-  let erased: boolean | undefined;
-  try {
-    erased = await holds(env, erasedSql(personId));
-  } catch (error) {
-    log.warn("home.auto_refresh_erasure_check_failed", errorFields(error));
-  }
-  try {
-    if (erased === true) {
-      await workspace(env, personalWorkspaceId(personId)).forgetHome(personId, [
-        "preferences",
-        "brief",
-      ]);
-      return false;
-    }
-    if (erased === undefined) {
-      await workspace(env, personalWorkspaceId(personId)).forgetHomeBrief(
-        personId,
-        claim
-      );
-      return false;
-    }
-  } catch (error) {
-    log.warn("home.auto_refresh_cleanup_failed", errorFields(error));
-    return false;
-  }
-  return true;
-};
 
 /**
  * Prepares the first cards of the brief just kept that aren't yet, so Home
@@ -178,69 +133,27 @@ export const autoRefreshHomeBrief = async (
     if (claimed.status === "busy" || claimed.status === "cooldown") {
       return { status: "reschedule", retryAt: claimed.retryAt };
     }
-    let published:
-      | { status: "kept"; itemIds: string[] }
-      | { status: "lapsed" | "changed" };
-    try {
-      const [kept, priorBrief, cached, usable] = await Promise.all([
-        own.homePreferences(personId),
-        own.homeBrief(personId),
-        own.homeBriefThreads(personId),
-        usableConnectionsFor(env, resolved.person, personId),
-      ]);
-      const cachedMap = new Map(
-        cached.map((decision) => [decision.threadKey, decision] as const)
-      );
-      const { brief, threadDecisions, reads } = await makeHomeBrief(
-        env,
-        resolved.identity,
-        homeChoicesOf(kept, usable),
-        usable,
-        now,
-        priorBrief.brief,
-        cachedMap,
-        {
-          modelId,
-          caller: "background",
-        }
-      );
-      published = await own.publishHomeBrief(
-        personId,
-        claim,
-        brief,
-        kept.version,
-        threadDecisions,
-        reads
-      );
-    } catch (error) {
-      try {
-        await workspace(env, personalWorkspaceId(personId)).releaseHomeBrief(
-          personId,
-          claim
-        );
-      } catch (releaseError) {
-        log.warn("home.brief_release_failed", errorFields(releaseError));
-      }
-      const alive = await checkAutoBriefErasure(env, personId, claim);
-      if (alive && error instanceof HomeSpentError) {
-        // The last brief stays, for the person to refresh, until the
-        // company's next day.
-        const { tomorrow } = await daysAround(env, now);
-        return { status: "reschedule", retryAt: tomorrow.getTime() };
-      }
-      log.warn("home.auto_refresh_failed", errorFields(error));
+    const ended = await refreshHomeBrief(
+      env,
+      resolved.identity,
+      claim,
+      homeConnectionsOf(env, resolved.identity),
+      { now, modelId, caller: "background" }
+    );
+    if (ended !== "kept") {
       return { status: "failed" };
     }
-    const alive = await checkAutoBriefErasure(env, personId, claim);
-    if (!alive || published.status !== "kept") {
-      return { status: "failed" };
-    }
-    await pruneBriefStates(env, personId, published.itemIds);
     // Someone erased meanwhile keeps none of it: their object then holds
     // no card for it to be kept on (workspace.ts `keepHomeCards`).
     await prepareFirst(env, resolved.identity, now);
     return { status: "refreshed" };
   } catch (error) {
+    if (error instanceof HomeSpentError) {
+      // The last brief stays, for the person to refresh, until the
+      // company's next day.
+      const { tomorrow } = await daysAround(env, now);
+      return { status: "reschedule", retryAt: tomorrow.getTime() };
+    }
     log.warn("home.auto_refresh_failed", errorFields(error));
     return { status: "failed" };
   }
@@ -307,7 +220,8 @@ export const drainDueHomeBriefs = async (
       )
     )
     .orderBy(asc(homeBriefDue.dueAt), asc(homeBriefDue.markedAt))
-    .limit(rowsPerRun);
+    // One more, to tell a full run.
+    .limit(rowsPerRun + 1);
   if (due.length === 0) {
     return;
   }
@@ -353,6 +267,7 @@ export const drainDueHomeBriefs = async (
           .where(observed)
       : db.delete(homeBriefDue).where(observed));
   };
+  const beyond = due.splice(rowsPerRun).length;
   const lastStart = started.getTime() + startForMs;
   const lane = async (): Promise<void> => {
     while (clock().getTime() < lastStart) {
@@ -365,8 +280,9 @@ export const drainDueHomeBriefs = async (
     }
   };
   const ended = await Promise.allSettled(Array.from({ length: lanes }, lane));
-  if (due.length > 0) {
-    log.info("home.auto_refresh_run_full", { pending: due.length });
+  const pending = due.length + beyond;
+  if (pending > 0) {
+    log.info("home.auto_refresh_run_full", { pending });
   }
   // Only now: a run that failed is over for the clock, which starts the next.
   const failed = ended.find(({ status }) => status === "rejected");

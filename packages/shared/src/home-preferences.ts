@@ -237,7 +237,7 @@ export const homeBriefLimits = {
  * The shape of a brief kept now. One of another shape is none, and the
  * person makes it again.
  */
-export const homeBriefFormat = 13;
+export const homeBriefFormat = 14;
 
 /** An invitation answer on a meeting card (null on an attendee when unreported). */
 export const briefResponseSchema = z.enum(syncResponses);
@@ -269,28 +269,11 @@ export type NamedMail = z.output<typeof namedMailSchema>;
 /** What a brief read from one connection the person chose. */
 const briefSourceSchema = z.strictObject({
   connectionId: connectionIdSchema,
-  /** What it reaches, as people know it (Gmail, Outlook). */
-  name: z.string(),
-  /**
-   * How much of it the brief weighed: its meetings listed, and its mail
-   * threads that were weighed as they are now.
-   */
-  items: z.int().min(0),
-  /** Whether Grasp holds anything synced from it that they may read. */
-  synced: z.boolean(),
   /**
    * When its newest items couldn't be fetched before the brief was made
    * (ISO 8601), or null when they were, or weren't asked for.
    */
   unreadAt: z.iso.datetime().nullable(),
-  /** Whether more mail came in the window than the brief weighed. */
-  more: z.boolean(),
-  /**
-   * How many more events today and tomorrow it holds than the brief
-   * listed: events past what the brief read, which may be all-day ones
-   * until the calendar syncs keep a fact that says so, counted with them.
-   */
-  meetingsLeft: z.int().min(0),
 });
 
 /** Shared fields of one line of a brief. */
@@ -443,29 +426,12 @@ export const homeBriefSchema = z.strictObject({
   format: z.literal(homeBriefFormat),
   /** When it was made, ISO 8601. */
   madeAt: z.iso.datetime(),
-  /** What it covers: mail since then, ISO 8601. */
-  since: z.iso.datetime(),
   /** Most important first. */
   entries: z.array(briefEntrySchema).max(homeBriefLimits.maxEntries),
   /** Each chosen connection it read, in the order they were chosen. */
   sources: z.array(briefSourceSchema),
-  /** How many chosen connections they can't use now, so it didn't read. */
-  unreachable: z.int().min(0),
 });
 export type HomeBrief = z.output<typeof homeBriefSchema>;
-
-/** A person's brief as Home shows it. */
-export interface HomeBriefView {
-  /** The last brief made; null before the first. */
-  brief: HomeBrief | null;
-  /** Whether one is being made now. */
-  making: boolean;
-  /**
-   * Whether one can be made at all: false while the organization has no
-   * AI provider to make it with.
-   */
-  canMake: boolean;
-}
 
 /** A connection a person may choose for Home to read. */
 export interface ChoosableConnection {
@@ -757,8 +723,8 @@ export interface HomeApi {
     preferences: z.input<typeof homePreferencesSchema>,
     version: number
   ) => Promise<HomePreferencesView>;
-  /** Their last brief, and whether one is being made or can be. */
-  brief: () => Promise<HomeBriefView>;
+  /** Whether a brief is being made now. */
+  brief: () => Promise<{ making: boolean }>;
   /**
    * Makes a new brief from what Grasp synced from the connections Home
    * reads for them (`preferences`) and they can still use, and keeps it
@@ -768,7 +734,7 @@ export interface HomeApi {
    * choices saved again meanwhile is not kept
    * (`home.preferences_changed`).
    */
-  makeBrief: () => Promise<HomeBriefView>;
+  makeBrief: () => Promise<void>;
   /**
    * Builds a sanitized visible rule on core from the verified mail brief entry
    * `itemId`, adds it to the person's "Don't show me" list (`muteRules`), and

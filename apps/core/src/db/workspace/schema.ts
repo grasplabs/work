@@ -320,16 +320,14 @@ export const homeBriefs = sqliteTable(
 );
 
 /** Exact sync generations behind the current brief and cached decisions.
- * A thread counts once however many messages it read. Its decision can
- * outlive the brief, so its dependencies have their own lifetime. */
+ * A thread's decision can outlive the brief, so its dependencies have their
+ * own lifetime. */
 export const homeSources = sqliteTable(
   "home_sources",
   {
     source: text().notNull(),
     item: text().notNull(),
-    kind: text({
-      enum: ["decision", "entry", "items", "meetingsLeft", "connection"],
-    }).notNull(),
+    kind: text({ enum: ["decision", "entry", "connection"] }).notNull(),
   },
   (table) => [
     primaryKey({ columns: [table.source, table.item, table.kind] }),

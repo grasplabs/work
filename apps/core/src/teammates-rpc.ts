@@ -82,7 +82,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
   async capabilities() {
     return await withPerson(this.#check, async (by) => {
       const { canCreate } = await rightsOf(this.#env, by.userId);
-      return { available: true, canCreate };
+      return { canCreate };
     });
   }
   async people(input: Input<"people">): ReturnType<TeammatesApi["people"]> {

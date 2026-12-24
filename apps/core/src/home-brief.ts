@@ -182,9 +182,8 @@ import { ownedBy } from "./ungranted-reads.ts";
 //   person's Workspace object, which only their own session reaches.
 // - Size: what a brief reads is bounded for each connection
 //   (`perConnection`) and for the brief as a whole (`briefReads`, with
-//   the worst case in calls, well under a Worker's 1,000 subrequests), and
-//   the brief says where it stopped (`more`, `meetingsLeft`). Only the
-//   person's own connections are read, with their reader resolved once.
+//   the worst case in calls, well under a Worker's 1,000 subrequests).
+//   Only the person's own connections are read, with their reader resolved once.
 //   Meetings and mail each have their own room (`meetingsMax`,
 //   `shortlistMax`), so a flood of invitations pushes out no mail. What
 //   the model is told of a thread is bounded before its text: the
@@ -199,7 +198,7 @@ import { ownedBy } from "./ungranted-reads.ts";
 //   the claim on deletion and checks restored keys against the ledger.
 // - Two presses at once, or a run that dies: the claim and its lapse
 //   (workspace.ts, `claimHomeBrief`).
-// - Their erasure while a run is under way: home-rpc.ts checks it after
+// - Their erasure while a run is under way: home-refresh.ts checks it after
 //   the brief is kept; a read of their store after it began fails, and the
 //   last brief stays as it was.
 
@@ -250,7 +249,7 @@ const perConnection = {
  *
  * - their reader, once: a D1 batch, connect's account reads and one look
  *   per 100 shared audiences at whose they are, under 10;
- * - whose each connection is, including the recheck after triage: 2 per 100;
+ * - whose each connection is, checked again after triage: 1 per 100;
  * - the model's settings and the organization's days: under 5;
  * - `ownConnections` own connections, each at most one read of whether it
  *   holds anything: 8;
@@ -264,13 +263,12 @@ const perConnection = {
  *
  * The eight-mailbox short-page test exhausts the mail page and both text
  * budgets with seven delta fetches unavailable. It measures 150 Brain calls
- * (48 pages, 96 synced texts, 6 other reads) and 7 Connect calls, with a
+ * (48 pages, 96 synced texts, 6 other reads) and 6 Connect calls, with a
  * single triage. These counts exclude D1 and Workspace. Page attempts
  * consume budget before the call, including a failed read that aborts it.
- * Under 469 for the brief, and under 519 with what home-rpc.ts reads and
+ * Under 468 for the brief, and under 518 with what home-rpc.ts reads and
  * writes around it (the person, their connections, their object):
- * well under 1,000. Past a bound, the brief says so (`more`,
- * `meetingsLeft`).
+ * well under 1,000.
  */
 const briefReads = {
   ownConnections: 8,
@@ -322,7 +320,6 @@ const smallWindow = 32_000;
 /** A connection the brief reads: its ID, what it reaches, and its account. */
 export interface BriefConnection {
   id: ConnectionId;
-  name: string;
   source: string | null;
   provider: string | null;
   account: string | null;
@@ -498,11 +495,11 @@ const listEvents = async (
     });
     listed.push(...sources);
     if (next === null) {
-      return { listed, more: false };
+      break;
     }
     after = next;
   }
-  return { listed, more: true };
+  return listed;
 };
 
 /**
@@ -1138,13 +1135,8 @@ const meetingsOf = async (
   atCompany: (address: string) => boolean,
   calendar: Set<string>,
   budget: Budget
-): Promise<{
-  entries: MeetingBriefEntry[];
-  events: number;
-  left: number;
-  remaining: string[];
-}> => {
-  const { listed, more } = await listEvents(reader, connection, day, budget);
+): Promise<{ entries: MeetingBriefEntry[]; events: number }> => {
+  const listed = await listEvents(reader, connection, day, budget);
   const upcoming: (AboutSource & { about: EventFacts })[] = [];
   // Past and all-day events can establish contacts without spending a
   // description read that could instead show an upcoming meeting.
@@ -1224,19 +1216,7 @@ const meetingsOf = async (
       });
     }
   }
-  const kept = entries.slice(0, meetingsMax);
-  return {
-    entries: kept,
-    events: listed.length,
-    remaining: [
-      ...entries
-        .slice(kept.length)
-        .flatMap(({ cites }) => cites.map(({ key }) => key)),
-      ...sources.slice(read).map(citeKeyOf),
-    ],
-    left:
-      entries.length - kept.length + (sources.length - read) + (more ? 1 : 0),
-  };
+  return { entries: entries.slice(0, meetingsMax), events: listed.length };
 };
 
 /**
@@ -3050,8 +3030,6 @@ interface Replies {
   carried: ReadonlySet<string>;
   replies: ReplyBriefEntry[];
   decisions: HomeBriefThreadDecision[];
-  /** Threads left to weigh after a change or for want of room. */
-  left: ReadonlySet<string>;
 }
 
 // A card whose thread went on is still open, and the model's to settle.
@@ -3234,11 +3212,6 @@ const repliesOf = async (
           : [{ threadKey: entry.key, fingerprint, verdict: "reply", entry }];
       }),
     ],
-    left: new Set(
-      unsettled
-        .map(({ thread }) => thread.key)
-        .filter((key) => !read.has(key) && !unchanged.has(key))
-    ),
   };
 };
 
@@ -3354,39 +3327,12 @@ export const makeHomeBrief = async (
   // organization's model for small tasks, `smallModelOf`), which has a
   // model exactly when the organization has any. So none is made while it
   // has none, whatever there is to brief on, and nothing is read first:
-  // the rule `HomeBriefView.canMake` shows.
+  // the rule the feed shows (`canMake`, waiting-rpc.ts).
   const modelId = known ?? (await activeSmallModel(env));
   if (modelId === undefined) {
     throw modelErrors.create("model.no_provider");
   }
   const ids = preferences.enabledConnectionIds.filter((id) => usable.has(id));
-  const owners = await connectionOwnersOf(env, ids);
-  const owned = ownAddressesOf(person.userId, owners);
-  const ownEmailById = new Map(
-    owners.flatMap((owner) =>
-      ownedBy(owner, person.userId)
-        ? [[owner.id, owner.accountEmail] as const]
-        : []
-    )
-  );
-  const chosen = ids.flatMap((id): BriefConnection[] => {
-    const connection = usable.get(id);
-    const own = owned.get(id);
-    return connection === undefined
-      ? []
-      : [
-          {
-            id,
-            name: connection.name,
-            source: connection.source ?? null,
-            provider: connection.provider ?? null,
-            account:
-              addressIn(connection.account) ??
-              addressIn(ownEmailById.get(id) ?? null),
-            own: own ?? new Set<string>(),
-          },
-        ];
-  });
   const enabled = new Set(ids);
   const [reader, days, reach, language] = await Promise.all([
     ownSyncedReaderAs(env, person.userId),
@@ -3396,6 +3342,27 @@ export const makeHomeBrief = async (
       person.userId
     ),
   ]);
+  const owned = ownAddressesOf(person.userId, reach.owners);
+  const ownEmailById = new Map(
+    reach.owners.map(({ id, accountEmail }) => [id, accountEmail] as const)
+  );
+  const chosen = ids.flatMap((id): BriefConnection[] => {
+    const connection = usable.get(id);
+    const own = owned.get(id);
+    return connection === undefined
+      ? []
+      : [
+          {
+            id,
+            source: connection.source ?? null,
+            provider: connection.provider ?? null,
+            account:
+              addressIn(connection.account) ??
+              addressIn(ownEmailById.get(id) ?? null),
+            own: own ?? new Set<string>(),
+          },
+        ];
+  });
   // What Home may do is the person's own: their skills, met by their own
   // connections alone.
   const suite = await resolveHomeSkillsForPerson(
@@ -3434,7 +3401,7 @@ export const makeHomeBrief = async (
   const since = new Date(now.getTime() - homeBriefMailWindowMs);
   const budget: Budget = { ...briefReads };
   const nothing = {
-    meetings: { entries: [], events: 0, left: 0, remaining: [] },
+    meetings: { entries: [], events: 0 },
     mail: {
       sources: new Map<string, string[]>(),
       threads: [],
@@ -3530,7 +3497,7 @@ export const makeHomeBrief = async (
     reads.map(({ connection: { id }, mail }) => [String(id), mail] as const)
   );
   const threads = reads.flatMap(({ mail }) => mail.threads);
-  const { replies, decisions, left, carried } = await repliesOf(
+  const { replies, decisions, carried } = await repliesOf(
     env,
     person,
     reader,
@@ -3558,7 +3525,6 @@ export const makeHomeBrief = async (
       aside: await setAsideOf(env, person, cachedThreads, now, threads),
     }
   );
-  const listedMeetings = new Set(meetings.map(({ key }) => key));
   // With nothing new fetched from any of them, this is still what was known
   // when the last one was made, and says so.
   const old =
@@ -3568,59 +3534,23 @@ export const makeHomeBrief = async (
     )
       ? previous
       : null;
-  const sourceReads: HomeSourceRead[] = [];
   return {
     brief: {
       format: homeBriefFormat,
       madeAt: old?.madeAt ?? now.toISOString(),
-      since: since.toISOString(),
       entries: [...meetings, ...replies],
-      sources: reads.map(({ connection, meetings: met, mail, synced }) => {
-        const weighed = new Set(
-          mail.threads
-            .map(({ thread }) => thread.key)
-            .filter((key) => !left.has(key))
-        );
-        for (const [item, sources] of mail.sources) {
-          sourceReads.push({
-            item,
-            sources,
-            ...(carried.has(item) ? { carried: true } : {}),
-            count: weighed.has(item) ? "items" : null,
-          });
-        }
-        let shownMeetings = 0;
-        for (const { key, cites } of met.entries) {
-          const listed = listedMeetings.has(key);
-          if (listed) {
-            shownMeetings += 1;
-          }
-          sourceReads.push({
-            item: key,
-            sources: cites.map((cite) => cite.key),
-            count: listed ? "items" : "meetingsLeft",
-          });
-        }
-        for (const source of met.remaining) {
-          sourceReads.push({
-            item: source,
-            sources: [source],
-            count: "meetingsLeft",
-          });
-        }
-        return {
-          connectionId: connection.id,
-          name: connection.name,
-          items: shownMeetings + weighed.size,
-          synced,
-          unreadAt: unread.has(connection.id) ? now.toISOString() : null,
-          more: mail.more || weighed.size < mail.threads.length,
-          meetingsLeft: met.left + met.entries.length - shownMeetings,
-        };
-      }),
-      unreachable: preferences.enabledConnectionIds.length - chosen.length,
+      sources: reads.map(({ connection }) => ({
+        connectionId: connection.id,
+        unreadAt: unread.has(connection.id) ? now.toISOString() : null,
+      })),
     },
-    reads: sourceReads,
+    reads: reads.flatMap(({ mail }) =>
+      [...mail.sources].map(([item, sources]) => ({
+        item,
+        sources,
+        ...(carried.has(item) ? { carried: true } : {}),
+      }))
+    ),
     threadDecisions: decisions,
   };
 };
@@ -3636,29 +3566,6 @@ export const standing = async (env: Env, userId: string): Promise<boolean> =>
     env,
     sql`(${activeMember(env, userId)} AND NOT ${erasedSql(userId)})`
   );
-
-/**
- * Keeps the language `userId` has Grasp in, for what Home writes to them
- * from its next brief on. Never fails the page that says it.
- */
-export const keepHomeLanguage = async (
-  env: Env,
-  userId: string,
-  language: PageLanguage
-): Promise<void> => {
-  const own = workspace(env, personalWorkspaceId(userId));
-  try {
-    // Their erasure may have emptied the object just before: then it goes again.
-    if (
-      (await own.keepHomeLanguage(userId, language)) &&
-      (await holds(env, erasedSql(userId)).catch(() => true))
-    ) {
-      await own.keepHomeLanguage(userId, null);
-    }
-  } catch (error) {
-    log.warn("home.language_not_kept", errorFields(error));
-  }
-};
 
 /**
  * Deletes `userId`'s D1 `home_item_state` rows for brief items that are

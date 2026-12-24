@@ -143,7 +143,6 @@ const draftOf = (n: number, who: string): Card => ({
   unreadableFiles: [],
   missing: null,
   noReplyReason: null,
-  reviewReason: "missing",
   reasons: [],
   failure: null,
   failureCode: null,
@@ -338,7 +337,7 @@ const fakeCore = () => {
     },
     capabilities: async () => {
       await called("capabilities");
-      return { available: true, canCreate: true };
+      return { canCreate: true };
     },
     list: async ({ view }) => {
       await called("list");
@@ -1874,7 +1873,7 @@ describe("teammates", () => {
       await Promise.resolve(listOf([ada, finn, ...theirs, nobodys]));
     let canCreate = false;
     core.teammates.capabilities = async () =>
-      await Promise.resolve({ available: true, canCreate });
+      await Promise.resolve({ canCreate });
     const { readAgain } = await open(core, "?view=company");
     await until(() => {
       expect(namesOf('section[aria-label="Get to know them"] a')).toStrictEqual(
