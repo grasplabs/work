@@ -494,48 +494,56 @@ export const recallTextOf = (message: UserMessage): string | undefined => {
     .find((found) => found?.tag === "recall")?.text;
 };
 
-/** What a recall found, as far as `passagesOnce` reads it (brain/search.ts `forModel`). */
+/** What a recall found, as far as `recalledOnce` reads it (brain/search.ts `forModel`). */
 const recalledSchema = z.looseObject({
   returned: z.looseObject({
     evidence: z.array(z.looseObject({ text: z.string() })),
+    memories: z.array(z.looseObject({ memory: z.string() })),
   }),
 });
 
 /**
- * `messages` with each passage of a recall that an earlier one of them
- * holds, the same version word for word, named without its text (`above`):
- * it was sent, and paid for, once. Only as each request sends them, so one
- * whose earlier place is gone, summarized or withheld, is told whole
- * again, and what stays reads the same from one request to the next, as a
- * provider's cache needs. The chat keeps, shows and pins each recall whole.
+ * `messages` with each passage and memory of a recall that an earlier one
+ * of them holds, word for word, only named (`above`): a passage without its
+ * text, a memory by its ID. It was sent, and paid for, once. A memory that
+ * reads otherwise than when it was last told, as one since contested or
+ * replaced does, is told whole. Only as each request sends them, so one whose earlier place is
+ * gone, summarized or withheld, is told whole again, and what stays reads
+ * the same from one request to the next, as a provider's cache needs. The
+ * chat keeps, shows and pins each recall whole.
  */
-const passagesOnce = (messages: readonly Message[]): readonly Message[] => {
-  const told = new Set<string>();
+const recalledOnce = (messages: readonly Message[]): readonly Message[] => {
+  /** What was last told, by what names it. */
+  const told = new Map<string, string>();
+  /** `whole`, or its `name` alone where the same was last told as `key`. */
+  const once = (key: string, says: string, whole: object, name: object) => {
+    if (told.get(key) === says) {
+      return { ...name, above: true };
+    }
+    told.set(key, says);
+    return whole;
+  };
   const namedIn = (text: string): string => {
     const { data: recalled } = recalledSchema.safeParse(jsonOf(text));
     if (recalled === undefined) {
       return text;
     }
-    let named = false;
-    const evidence = recalled.returned.evidence.map((passage) => {
-      const { text: words, ...place } = passage;
-      const key = JSON.stringify([
-        place.source,
-        place.version,
-        place.place,
-        words,
-      ]);
-      if (told.has(key)) {
-        named = true;
-        return { ...place, above: true };
-      }
-      told.add(key);
-      return passage;
+    const { returned } = recalled;
+    const evidence = returned.evidence.map((passage) => {
+      const { text: words, ...at } = passage;
+      const key = JSON.stringify([at.source, at.version, at.place, words]);
+      return once(key, words, passage, at);
     });
-    return named
+    const memories = returned.memories.map((found) => {
+      // How this question found it is no part of what it says.
+      const { match, ...says } = found;
+      const { memory } = found;
+      return once(memory, JSON.stringify(says), found, { memory, match });
+    });
+    return [...evidence, ...memories].some((item) => "above" in item)
       ? JSON.stringify({
           ...recalled,
-          returned: { ...recalled.returned, evidence },
+          returned: { ...returned, evidence, memories },
         })
       : text;
   };
@@ -1562,7 +1570,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
                 // alone, and would change what a cache has before it.
                 viewingShown(
                   teammateShown(
-                    passagesOnce(withoutCutParts(messages)),
+                    recalledOnce(withoutCutParts(messages)),
                     teammate
                   ),
                   agent.viewing
