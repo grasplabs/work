@@ -360,7 +360,13 @@ const fakeCore = () => {
       return listOf(
         [...cards.values()]
           .filter((card) => (card.state === "done") === (state === "closed"))
-          .map(({ to, ...card }) => ({ ...card, contact: to }))
+          .map(({ to, ...card }) => ({
+            ...card,
+            contact: to,
+            ...(card.state === "writing" && card.failureCode !== null
+              ? { waiting: true as const }
+              : {}),
+          }))
       );
     },
     playbook: async () => {
@@ -1346,6 +1352,32 @@ describe("teammates", () => {
     await until(() => {
       expect(namesOf("output")).toContain("Dismissed");
     });
+  });
+
+  it("says why a reply failed for good, using the words for its code", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      state: "review",
+      body: null,
+      failure: "writing",
+      failureCode: "model.provider_out_of_credit",
+      actions: ["dismissDraft", "redraft"],
+    });
+    const { readAgain } = await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain("Ada couldn’t write this one.");
+    });
+    expect(pageText()).toContain(
+      "Your company's AI account has reached its limit."
+    );
+    core.change(idOf(1), { failureCode: null });
+    await readAgain();
+    await until(() => {
+      expect(pageText()).not.toContain(
+        "Your company's AI account has reached its limit."
+      );
+    });
+    expect(pageText()).toContain("Ada couldn’t write this one.");
   });
 
   it("lets no one finish a quote on a copy of what it said before", async () => {
