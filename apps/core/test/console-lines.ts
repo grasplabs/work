@@ -7,9 +7,9 @@ import { onTestFinished, vi } from "vite-plus/test";
 const isConsoleMethod = (name: string): name is keyof Console =>
   /^[a-z]/u.test(name) && typeof Reflect.get(console, name) === "function";
 
-/** `arg` as its line shows it: an error's words are lost to JSON. */
+/** `arg` as its line shows it: JSON keeps an error's own fields, but none of its words. */
 const written = (arg: unknown): unknown =>
-  arg instanceof Error ? (arg.stack ?? String(arg)) : arg;
+  arg instanceof Error ? [arg.stack ?? String(arg), Object.entries(arg)] : arg;
 
 /**
  * Keeps every line written to the console in `lines`, until the answer is
