@@ -1,6 +1,7 @@
 import { skillBodyOf } from "@grasp-os/brain/skills";
 import { homeSkillLimits } from "@grasp-os/shared/home-skills";
 import type { HomeFollowUpAction } from "@grasp-os/shared/home-skills";
+import type { PageLanguage } from "@grasp-os/shared/page-limits";
 
 import type { HomeSkillCard } from "./brain/skill-selection.ts";
 
@@ -114,11 +115,50 @@ export interface HomePrompt {
   prompt: string;
 }
 
-/** When the prompt is read, for the skill's relative dates. */
+/** When the prompt is read, for the skill's relative dates, and what the person reads. */
 interface HomeClock {
   now: string;
   timeZone: string;
+  /** The language they have Grasp in, where a page has said. */
+  language: PageLanguage | undefined;
 }
+
+/**
+ * What Home's words are written in, as the last line of a prompt and in
+ * that language itself: a small model follows what it read last, and the
+ * mail is often in another. A card has them alone, a draft a reply too.
+ */
+const lastLines: Record<PageLanguage, { card: string; draft: string }> = {
+  en: {
+    card: "Write title, summary and dismissLabel in English, whatever language the mail is in.",
+    draft:
+      "Write the reply in the language of the mail, and title, summary and everything else for the person in English.",
+  },
+  de: {
+    card: "Schreib title, summary und dismissLabel auf Deutsch, per Sie, in welcher Sprache die Mail auch ist.",
+    draft:
+      "Schreib die Antwort in der Sprache der Mail und title, summary und alles andere für die Person auf Deutsch, per Sie.",
+  },
+  nl: {
+    card: "Schrijf title, summary en dismissLabel in het Nederlands, met je en jij, in welke taal de mail ook is.",
+    draft:
+      "Schrijf het antwoord in de taal van de mail, en title, summary en al het andere voor de gebruiker in het Nederlands, met je en jij.",
+  },
+  es: {
+    card: "Escribe title, summary y dismissLabel en español, de tú, esté en el idioma que esté el correo.",
+    draft:
+      "Escribe la respuesta en el idioma del correo, y title, summary y todo lo demás para la persona en español, de tú.",
+  },
+  fr: {
+    card: "Écris title, summary et dismissLabel en français, en vouvoyant, quelle que soit la langue du mail.",
+    draft:
+      "Écris la réponse dans la langue du mail, et title, summary et tout le reste pour la personne en français, en vouvoyant.",
+  },
+};
+
+/** `what`'s last line for whoever `clock` is of; none before a page has said their language. */
+const lastLine = ({ language }: HomeClock, what: "card" | "draft"): string[] =>
+  language === undefined ? [] : [lastLines[language][what]];
 
 /**
  * The prompt that triages what changed for a person: `home-triage`'s
@@ -161,6 +201,7 @@ export const buildHomeTriagePrompt = ({
     tagged("context", clock),
     tagged("openStackCards", openStackCards),
     tagged("data", data),
+    ...lastLine(clock, "card"),
   ].join("\n\n"),
 });
 
@@ -238,6 +279,7 @@ export const buildHomeDraftPrompt = ({
     tagged("companyKnowledge", material.companyKnowledge),
     tagged("ownMails", material.ownMails),
     tagged("data", material.data),
+    ...lastLine(clock, "draft"),
   ].join("\n\n"),
 });
 

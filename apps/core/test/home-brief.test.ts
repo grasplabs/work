@@ -1321,6 +1321,7 @@ describe("a person's Home brief", slow, () => {
       at,
       end: null,
       organizer: null,
+      organizerAddress: null,
       attendees: [],
       myResponse: pending ? "pending" : null,
       pending,
@@ -1565,6 +1566,7 @@ describe("a person's Home brief", slow, () => {
           text: "Sign page four of the contract",
           at: hoursAgo(1).toISOString(),
           from: "bob@customer.test",
+          address: "bob@customer.test",
           subject: "Re: Contract",
           snippet: requestBody,
           bodyLength: requestBody.length,
@@ -1641,17 +1643,38 @@ describe("a person's Home brief", slow, () => {
       .bind(team.toUpperCase(), teammate.userId)
       .run();
     const guest = "lena@client.test";
+    const host = "host@client.test";
     await synced(
       me.userId,
       gmail,
       "",
       event("2027-03-10T09:00:00Z", "Review", {
         end: Date.parse("2027-03-10T09:30:00Z"),
-        attendees: [{ name: "Lena", address: guest, response: "accepted" }],
+        myResponse: "accepted",
+        // Outlook lists who organizes it here alone.
+        organizer: { name: "Hugo", address: host },
+        attendees: [
+          { name: "Lena", address: guest, response: "accepted" },
+          { name: "Me", address: mine, response: "accepted" },
+        ],
+      })
+    );
+    await synced(
+      me.userId,
+      gmail,
+      "",
+      event("2027-03-10T15:00:00Z", "Handover", {
+        myResponse: "accepted",
+        // Google lets who organizes it decline it themselves.
+        organizer: { name: "Away", address: "away@client.test" },
+        attendees: [
+          { name: "Away", address: "away@client.test", response: "declined" },
+        ],
       })
     );
     await Promise.all(
-      ["declined", "needsAction"].map(
+      // Of one sent to a group they are in, the calendar says no answer.
+      ["declined", "needsAction", "unsaid"].map(
         async (response) =>
           await synced(
             me.userId,
@@ -1659,7 +1682,7 @@ describe("a person's Home brief", slow, () => {
             "",
             event("2027-03-10T14:00:00Z", "Invite", {
               pending: response === "needsAction",
-              myResponse: response,
+              myResponse: response === "unsaid" ? null : response,
               attendees: [
                 {
                   name: "Guest",
@@ -1714,6 +1737,9 @@ describe("a person's Home brief", slow, () => {
         inInbox: true,
         category: "updates",
       },
+      { from: host, subject: "Agenda", inInbox: true, category: null },
+      // As anyone can write it.
+      { from: mine, subject: "Transfer", inInbox: true, category: null },
       {
         from: "declined@client.test",
         subject: "Invoice",
@@ -1723,6 +1749,18 @@ describe("a person's Home brief", slow, () => {
       {
         from: "needsaction@client.test",
         subject: "Invitation details",
+        inInbox: true,
+        category: null,
+      },
+      {
+        from: "unsaid@client.test",
+        subject: "Agenda points",
+        inInbox: true,
+        category: null,
+      },
+      {
+        from: "away@client.test",
+        subject: "Handover notes",
         inInbox: true,
         category: null,
       },
@@ -1803,6 +1841,8 @@ describe("a person's Home brief", slow, () => {
       { address: team, relation: { colleague: true } },
       { address: guest, relation: { calendarAttendee: true } },
       { address: "buyer@client.test", relation: { priorSentToSender: 1 } },
+      { address: host, relation: { calendarAttendee: true } },
+      { address: mine, relation: { calendarAttendee: false } },
       {
         address: "declined@client.test",
         relation: { calendarAttendee: false },
@@ -1811,6 +1851,11 @@ describe("a person's Home brief", slow, () => {
         address: "needsaction@client.test",
         relation: { calendarAttendee: false },
       },
+      {
+        address: "unsaid@client.test",
+        relation: { calendarAttendee: false },
+      },
+      { address: "away@client.test", relation: { calendarAttendee: false } },
       { address: "billing@client.test" },
       { address: "c@shop.test" },
       {
@@ -2491,7 +2536,7 @@ describe("a person's Home brief", slow, () => {
     });
   });
 
-  it("extracts meeting end times, cleaned attendees and mail card fields without carrying addresses", async () => {
+  it("extracts meeting end times, cleaned attendees and mail card fields, with no address in a name", async () => {
     const me = await signedInApi(idp, "user");
     const { id: cal } = await connectorConnection([], me.userId);
     const { id: gmail } = await connectorConnection([], me.userId);
@@ -4138,11 +4183,20 @@ describe("a person's Home brief", slow, () => {
         joinUrl: "https://meet.google.com/abc-defg-hij",
         eventUrl: "https://www.google.com/calendar/event?eid=ok1",
         attendees: [
-          { name: "Chen, Sarah", response: "accepted" },
-          { name: "Dan", response: "declined" },
-          { name: "Priya", response: "tentative" },
-          { name: "Bob (Sales)", response: null },
-          { name: "guest", response: "pending", externalDomain: "other.test" },
+          {
+            name: "Chen, Sarah",
+            address: "sarah@acme.test",
+            response: "accepted",
+          },
+          { name: "Dan", address: "dan@acme.test", response: "declined" },
+          { name: "Priya", address: "priya@acme.test", response: "tentative" },
+          { name: "Bob (Sales)", address: "bob@acme.test", response: null },
+          {
+            name: "guest",
+            address: "guest@other.test",
+            response: "pending",
+            externalDomain: "other.test",
+          },
         ],
         description:
           "Review Q4 priorities & hiring plan.\nCheck &lt;script&gt; escaping.\n\nSee agenda notes",
@@ -4153,10 +4207,14 @@ describe("a person's Home brief", slow, () => {
         joinUrl: "https://acme.zoom.us/j/987654321",
         eventUrl: "https://outlook.office365.com/owa/?itemid=ok2",
         attendees: [
-          { name: "Ann", response: "organizer" },
-          { name: "Unreported Person", response: null },
-          { name: "Eve (accepted)", response: null },
-          { name: "Strange", response: null },
+          { name: "Ann", address: "ann@acme.test", response: "organizer" },
+          {
+            name: "Unreported Person",
+            address: "old@acme.test",
+            response: null,
+          },
+          { name: "Eve (accepted)", address: null, response: null },
+          { name: "Strange", address: "s@acme.test", response: null },
         ],
         description: "Bring renewal numbers where a < b and c > d.",
       },
@@ -4176,7 +4234,7 @@ describe("a person's Home brief", slow, () => {
       hostileBig: {
         description: "Real agenda item.",
         attendeeCount: 20,
-        firstAttendee: { name: "Valid Guest", response: null },
+        firstAttendee: { name: "Valid Guest", address: null, response: null },
       },
       hostileNested: null,
     });

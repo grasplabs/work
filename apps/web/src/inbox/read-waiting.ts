@@ -13,6 +13,7 @@ import { deadline, unlessAborted } from "../core.ts";
 import type { Directory } from "../directory.ts";
 import { codeText } from "../error-words.ts";
 import { frameChanged } from "../frame/frame-read.ts";
+import { isLocale } from "../i18n.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { readWorkflowTitles, titledDecision } from "../workflows/reads.ts";
@@ -51,9 +52,11 @@ export const readWaitingFeed = async (
   core: Pick<CoreConnection, "withSession">,
   viewer: Viewer
 ): Promise<Loaded<WaitingFeed>> => {
+  const { locale } = i18n;
   const feed = await loadFromCore(
     core,
-    async (session) => await session.waiting.list()
+    async (session) =>
+      await session.waiting.list(isLocale(locale) ? locale : undefined)
   );
   return feed.state === "ready"
     ? { state: "ready", data: feedFor(feed.data, viewer) }

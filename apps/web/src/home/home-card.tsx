@@ -247,6 +247,7 @@ const HomeCardBody = ({
       <HomeMeetingBody
         act={act}
         entry={item.subject.entry}
+        mail={item.subject.meetingMail}
         prep={item.subject.meetingPrep}
       />
     ) : null}

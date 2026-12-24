@@ -4,13 +4,25 @@ import { homeSkillLimits } from "@grasp-os/shared/home-skills";
 import type { WaitingFeed, WaitingItem } from "@grasp-os/shared/waiting";
 
 import { recallAs } from "./brain/index.ts";
-import { shownLine } from "./home-brief.ts";
+import { comingTo, shownLine } from "./home-brief.ts";
 
 // An invitation can name anyone. It never grants access to a person's or
 // team's memories. Read company facts afresh, only for open cards, after
 // connection checks. Never store them with the calendar, send them to a
 // model, or give the invitation any tools. A recall failure costs no card.
 type Meeting = Extract<HomeBriefEntry, { kind: "meeting" }>;
+
+/** The meeting `item` is, unless the person declined it or set it aside. */
+const meetingIn = (
+  item: WaitingItem,
+  states: WaitingFeed["itemStates"]
+): Meeting | undefined =>
+  item.kind === "brief" &&
+  item.entry.kind === "meeting" &&
+  item.entry.myResponse !== "declined" &&
+  states[item.id] === undefined
+    ? item.entry
+    : undefined;
 
 // Match whole names, never a shared first name or a substring of a word.
 const words = (value: string): string =>
@@ -76,17 +88,12 @@ export const withMeetingPrep = async (
   now: number
 ): Promise<WaitingItem[]> => {
   const meetings = items.flatMap((item) => {
-    if (
-      item.kind !== "brief" ||
-      item.entry.kind !== "meeting" ||
-      states[item.id] !== undefined ||
-      item.entry.myResponse === "declined" ||
-      item.entry.at === null ||
-      Date.parse(item.entry.at) <= now
-    ) {
-      return [];
-    }
-    return [{ id: item.id, entry: item.entry, guests: guestsOf(item.entry) }];
+    const entry = meetingIn(item, states);
+    return entry === undefined ||
+      entry.at === null ||
+      Date.parse(entry.at) <= now
+      ? []
+      : [{ id: item.id, entry, guests: guestsOf(entry) }];
   });
   // Each name is at most 80 characters and a domain label at most 63.
   const terms = new Set(
@@ -147,4 +154,40 @@ export const withMeetingPrep = async (
   } catch {
     return items;
   }
+};
+
+/**
+ * With each meeting the open mail of who comes and who organizes it, two at
+ * most. Their address alone says whose a mail is: anyone can take a name.
+ */
+export const withMeetingMail = (
+  items: WaitingItem[],
+  states: WaitingFeed["itemStates"]
+): WaitingItem[] => {
+  const mails = items.flatMap((item) => {
+    if (
+      item.kind !== "brief" ||
+      item.entry.kind !== "reply" ||
+      item.entry.mailUrl === null ||
+      states[item.id] !== undefined
+    ) {
+      return [];
+    }
+    const { address, followUpOn, mailUrl, people, text } = item.entry;
+    // Of one the person sent, whom it went to.
+    const whose = followUpOn === undefined ? [address ?? ""] : people;
+    return [{ title: text, url: mailUrl, whose }];
+  });
+  return items.map((item) => {
+    const meeting = meetingIn(item, states);
+    if (meeting === undefined) {
+      return item;
+    }
+    const there = comingTo(meeting.organizerAddress, meeting.attendees);
+    const meetingMail = mails
+      .filter(({ whose }) => whose.some((address) => there.has(address)))
+      .slice(0, 2)
+      .map(({ title, url }) => ({ title, url }));
+    return meetingMail.length > 0 ? { ...item, meetingMail } : item;
+  });
 };

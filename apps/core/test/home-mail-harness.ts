@@ -1,4 +1,4 @@
-import { mailAbout } from "@grasp-os/runtime/connector";
+import { eventAbout, mailAbout } from "@grasp-os/runtime/connector";
 import { addressesOf } from "@grasp-os/runtime/connector/mail-addresses";
 import { fromBase64Url } from "@grasp-os/shared/encoding";
 import { syncItemLimits } from "@grasp-os/shared/sync-limits";
@@ -197,6 +197,49 @@ export const syncedMail = async (
     readers: { kind: "owner", personId: person.userId },
     group: { producer: "sync", id: connectionId },
     about: facts,
+  });
+};
+
+type EventRead = Parameters<typeof eventAbout>[0];
+
+/** A meeting in the calendar of `connectionId`, as its sync keeps it for `person`. */
+export const syncedMeeting = async (
+  person: Person,
+  connectionId: string,
+  {
+    from,
+    until,
+    ...read
+  }: Pick<EventRead, "attendees" | "title"> &
+    Partial<Pick<EventRead, "myResponse" | "organizer">> & {
+      from: Date;
+      until: Date;
+    }
+): Promise<void> => {
+  const about = eventAbout({
+    at: from.getTime(),
+    end: until.getTime(),
+    allDay: false,
+    html: false,
+    bodyLength: 0,
+    organizer: null,
+    pending: false,
+    myResponse: null,
+    joinUrl: null,
+    eventUrl: null,
+    location: null,
+    ...read,
+  });
+  await addSource(env, {
+    source: {
+      producer: "sync",
+      id: `${connectionId}/1/${crypto.randomUUID()}`,
+    },
+    change: crypto.randomUUID(),
+    text: `${read.title}\n\n`,
+    readers: { kind: "owner", personId: person.userId },
+    group: { producer: "sync", id: connectionId },
+    ...(about === undefined ? {} : { about }),
   });
 };
 

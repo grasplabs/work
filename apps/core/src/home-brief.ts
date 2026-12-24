@@ -24,6 +24,7 @@ import type { HomeTriageCard } from "@grasp-os/shared/home-skills";
 import type { ConnectionId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
+import type { PageLanguage } from "@grasp-os/shared/page-limits";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SyncAbout } from "@grasp-os/shared/sync";
 import { and, eq, isNull, lte, notInArray, or, sql } from "drizzle-orm";
@@ -203,7 +204,7 @@ import { ownedBy } from "./ungranted-reads.ts";
 //   last brief stays as it was.
 
 /** Version of the mail-triage prompt and output shape; bump to invalidate cached verdicts. */
-const briefPromptVersion = 8;
+const briefPromptVersion = 9;
 
 /**
  * Most threads the model weighs in a run. Deferred mail remains
@@ -685,21 +686,42 @@ const personNameOf = (
   if (name !== null) {
     return name;
   }
-  const local = addressIn(person?.address ?? null)?.split("@")[0];
+  const local = addressIn(person?.address)?.split("@")[0];
   return shownLine(local?.replaceAll(/[._+-]+/gu, " ") ?? "", most);
 };
 
-/** Only provider addresses from invitations the person didn't pass on establish a relationship. */
+/**
+ * The addresses of who comes to a meeting: its guests and who organizes it,
+ * whom Outlook doesn't list among them, but nobody who declined.
+ */
+export const comingTo = (
+  organizer: string | null | undefined,
+  guests: readonly Pick<BriefAttendee, "address" | "response">[]
+): ReadonlySet<string> => {
+  const declined = new Set(
+    guests
+      .filter(({ response }) => response === "declined")
+      .map(({ address }) => addressIn(address))
+  );
+  return new Set(
+    [organizer, ...guests.map(({ address }) => address)].flatMap((each) => {
+      const address = addressIn(each);
+      return address === null || declined.has(address) ? [] : [address];
+    })
+  );
+};
+
+/** Only provider addresses of a meeting the person made or said yes or maybe to establish a relationship. */
 const rememberAttendees = (
-  { attendees, myResponse, pending }: EventFacts,
+  { attendees, myResponse, organizer }: EventFacts,
   calendar: Set<string>
 ) => {
-  if (pending || myResponse === "declined" || myResponse === "pending") {
-    return;
-  }
-  for (const person of attendees) {
-    const address = addressIn(person.address);
-    if (address !== null && person.response !== "declined") {
+  if (
+    myResponse === "organizer" ||
+    myResponse === "accepted" ||
+    myResponse === "tentative"
+  ) {
+    for (const address of comingTo(organizer?.address, attendees)) {
       calendar.add(address);
     }
   }
@@ -730,6 +752,7 @@ const attendeesOf = (
     list.push({
       name,
       response: person.response,
+      address,
       ...(external ? { externalDomain: domain } : {}),
     });
   }
@@ -1187,6 +1210,7 @@ const meetingsOf = async (
           about.organizer,
           homeBriefLimits.maxOrganizerLength
         ),
+        organizerAddress: addressIn(about.organizer?.address),
         attendees: attendeesOf(about, atCompany),
         myResponse: about.myResponse,
         pending: about.pending,
@@ -1570,6 +1594,7 @@ const topicsWithin = (rules: readonly string[]): string[] => {
 export interface TriageContext {
   now: Date;
   timeZone: string;
+  language: PageLanguage | undefined;
   companyDay: string;
   modelId: string;
   caller: HomeCaller;
@@ -1592,8 +1617,9 @@ const senderRule = (rule: string) =>
  * the skill that judges it with the policies above it, and the version of
  * what core does with the answer. Not the day: a message's dates are read
  * against when it was sent, so a new day weighs no mail again. Nor the
- * skills a card may be routed to, so connecting an app weighs none again
- * either; what helps prepare a card is the card's own (`skills`).
+ * person's language: another one is for new cards alone. Nor the skills a
+ * card may be routed to, so connecting an app weighs none again either;
+ * what helps prepare a card is the card's own (`skills`).
  */
 const triageContextHashOf = async ({
   focusRules,
@@ -2223,7 +2249,8 @@ const messageOf = (
         [about.from, ...about.to].flatMap((each) => addressIn(each) ?? [])
       ),
     ].filter((address) => !context.own.has(address));
-  const whom = sentTo === undefined ? addressIn(about.from) : sentTo[0];
+  const from = addressIn(about.from);
+  const whom = sentTo === undefined ? from : sentTo[0];
   return {
     thread: about.thread.length <= 1024 ? about.thread : "",
     at: latestAt,
@@ -2232,6 +2259,8 @@ const messageOf = (
     bodyLength: about.bodyLength,
     people: people.slice(0, homeBriefLimits.maxPeople),
     from: mailSenderOf(about),
+    // `people` has none of the person's own, which anyone can write there.
+    address: from !== null && people.includes(from) ? from : null,
     subject,
     mailUrl: mailUrlOf(thread.connection, about),
     snippet,
@@ -2525,7 +2554,11 @@ const triageOf = async (
       triage: context.triage,
       mandatoryPolicies: suite.mandatoryPolicies,
       availableSpokes: offeredSpokes(suite, all),
-      clock: { now: context.now.toISOString(), timeZone: context.timeZone },
+      clock: {
+        now: context.now.toISOString(),
+        timeZone: context.timeZone,
+        language: context.language,
+      },
       preferences: {
         focusRules: topicsWithin(context.focusRules),
         muteRules: topicsWithin(context.muteRules),
@@ -3355,10 +3388,13 @@ export const makeHomeBrief = async (
         ];
   });
   const enabled = new Set(ids);
-  const [reader, days, reach] = await Promise.all([
+  const [reader, days, reach, language] = await Promise.all([
     ownSyncedReaderAs(env, person.userId),
     daysAround(env, now),
     homeReachOf(env, person, { usable, enabled }),
+    workspace(env, personalWorkspaceId(person.userId)).homeLanguage(
+      person.userId
+    ),
   ]);
   // What Home may do is the person's own: their skills, met by their own
   // connections alone.
@@ -3377,6 +3413,7 @@ export const makeHomeBrief = async (
   const context = {
     now,
     timeZone: days.timeZone,
+    language,
     companyDay: companyDayOf(now, days.timeZone),
     modelId,
     caller,
@@ -3440,6 +3477,10 @@ export const makeHomeBrief = async (
         )
     ),
   ]);
+  // Anyone can write the person's own address in a From.
+  for (const address of context.own) {
+    contacts.calendar.delete(address);
+  }
   const byConnection = new Map(
     chosen.map(({ id }, index) => [id, calendars[index]])
   );
@@ -3595,6 +3636,29 @@ export const standing = async (env: Env, userId: string): Promise<boolean> =>
     env,
     sql`(${activeMember(env, userId)} AND NOT ${erasedSql(userId)})`
   );
+
+/**
+ * Keeps the language `userId` has Grasp in, for what Home writes to them
+ * from its next brief on. Never fails the page that says it.
+ */
+export const keepHomeLanguage = async (
+  env: Env,
+  userId: string,
+  language: PageLanguage
+): Promise<void> => {
+  const own = workspace(env, personalWorkspaceId(userId));
+  try {
+    // Their erasure may have emptied the object just before: then it goes again.
+    if (
+      (await own.keepHomeLanguage(userId, language)) &&
+      (await holds(env, erasedSql(userId)).catch(() => true))
+    ) {
+      await own.keepHomeLanguage(userId, null);
+    }
+  } catch (error) {
+    log.warn("home.language_not_kept", errorFields(error));
+  }
+};
 
 /**
  * Deletes `userId`'s D1 `home_item_state` rows for brief items that are

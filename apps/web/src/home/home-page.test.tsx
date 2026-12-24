@@ -2438,22 +2438,39 @@ describe("Home", () => {
     ]);
   });
 
-  it("shows what the Brain knows of a meeting until it starts", async () => {
+  it("links the open mail of who comes to a meeting, and shows what the Brain knows of it until it starts", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
     vi.setSystemTime(at);
     const meeting = {
-      ...briefMeeting("3", "Planning"),
+      // Its organizer alone.
+      ...briefMeeting("3", "Planning", { attendees: [] }),
       meetingPrep: ["Northwind renews in September."],
+      meetingMail: [
+        {
+          title: "Send Lena the contract",
+          url: "https://mail.google.com/mail/#all/t3",
+        },
+      ],
     };
     await openHome({ items: [meeting] });
     const before = card(meeting.id).textContent;
+    const mail = [...card(meeting.id).querySelectorAll("a")].map(
+      ({ href, textContent }) => [href, textContent]
+    );
     await act(async () => {
       vi.setSystemTime("2026-11-17T10:00:00.000Z");
       await vi.advanceTimersByTimeAsync(60_000);
     });
 
+    expect(mail).toStrictEqual([
+      [
+        "https://mail.google.com/mail/#all/t3",
+        expect.stringContaining("Send Lena the contract"),
+      ],
+    ]);
     expect(before).toContain("From the Brain");
     expect(before).toContain("Northwind renews in September.");
+    expect(before).not.toContain("No context was found for this meeting.");
     expect(card(meeting.id).textContent).not.toContain(
       "Northwind renews in September."
     );

@@ -22,6 +22,7 @@ import type {
   TriggerStoppedNotification,
   TriggerWorkflowChangedNotification,
 } from "./notifications.ts";
+import type { PageLanguage } from "./page-limits.ts";
 import { grantReviewSchema } from "./permissions.ts";
 import type { Permission } from "./permissions.ts";
 import type { RoutineNews } from "./routines.ts";
@@ -228,6 +229,8 @@ export interface BriefItem extends ItemBase {
   entry: HomeBriefEntry;
   /** Current company facts for this meeting, read only when the feed is listed. */
   meetingPrep?: string[];
+  /** The open mail of this meeting's guests, worked out as the feed is listed. */
+  meetingMail?: { title: string; url: string }[];
   /** What was prepared for a mail card; null before, and for a meeting. */
   prepared: HomePrepared | null;
   /**
@@ -546,8 +549,10 @@ export interface WaitingApi {
    * Everything that waits on the person now, each kind as Grasp lists
    * it for them: permission requests and apps to approve only for
    * the organization's admins. Reading it marks nothing read.
+   * `language` is the one the page is in: Home writes to them in it from
+   * its next brief on.
    */
-  list: () => Promise<WaitingFeed>;
+  list: (language?: PageLanguage) => Promise<WaitingFeed>;
   /**
    * Gives a verdict on one item, through its kind's own call, which
    * checks again that the person may give it and records it as it

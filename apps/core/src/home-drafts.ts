@@ -21,6 +21,7 @@ import type { HomeDraftOutput } from "@grasp-os/shared/home-skills";
 import type { ConnectionId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { nameOfDomain } from "@grasp-os/shared/organization";
+import type { PageLanguage } from "@grasp-os/shared/page-limits";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
 
@@ -395,6 +396,8 @@ interface Run {
   reader: OwnSyncedReader;
   routed: readonly HomeSkill[];
   inputs: ToolInputs;
+  /** The language the person has Grasp in, where a page has said. */
+  language: PageLanguage | undefined;
 }
 
 /** The message as it was weighed, limited to the draft's share. */
@@ -989,7 +992,7 @@ const unreachableAmong = (
 
 /** What the model answers for the card of `material`, in a call of its own. */
 const answerFor = async (
-  { env, person, inputs }: Run,
+  { env, person, inputs, language }: Run,
   suite: HomeSkills & { draftSkill: HomeSkill },
   material: Material,
   { now, timeZone, offered }: FreeTime,
@@ -1008,7 +1011,7 @@ const answerFor = async (
         draft: suite.draftSkill,
         mandatoryPolicies: suite.mandatoryPolicies,
         routedSkills: spokes,
-        clock: { now: now.toISOString(), timeZone },
+        clock: { now: now.toISOString(), timeZone, language },
         you: { name: person.name },
         followUpTools: [...inputs].flatMap(([tool, { input }]) =>
           writeTools.has(tool) && input.length <= toolSchemaMax
@@ -1066,10 +1069,13 @@ const draftCards = async (
   connections: HomeConnections,
   { now, ahead }: { now: Date; ahead: boolean }
 ): Promise<Drafted> => {
-  const [reach, reader, { timeZone }] = await Promise.all([
+  const [reach, reader, { timeZone }, language] = await Promise.all([
     homeReachOf(env, person, connections),
     ownSyncedReaderAs(env, person.userId),
     daysAround(env, now),
+    workspace(env, personalWorkspaceId(person.userId)).homeLanguage(
+      person.userId
+    ),
   ]);
   const held = async () => await Promise.resolve(reach.held);
   const suite = await resolveHomeSkillsForPerson(env, reach.authority, held);
@@ -1092,7 +1098,16 @@ const draftCards = async (
     reach.tools.filter(({ action }) => named.has(action))
   );
   const { usable } = connections;
-  const run: Run = { env, person, usable, reach, reader, routed, inputs };
+  const run: Run = {
+    env,
+    person,
+    usable,
+    reach,
+    reader,
+    routed,
+    inputs,
+    language,
+  };
   const [free, all] = await Promise.all([
     freeTimeOf(
       run,

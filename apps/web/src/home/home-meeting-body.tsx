@@ -3,6 +3,7 @@ import type {
   BriefResponse,
   HomeBriefEntry,
 } from "@grasp-os/shared/home-preferences";
+import type { BriefItem } from "@grasp-os/shared/waiting";
 import { Avatar, AvatarFallback } from "@grasp-os/ui/components/avatar";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
@@ -17,6 +18,7 @@ import {
   CalendarIcon,
   ClockIcon,
   Icon,
+  MailIcon,
   MapPinIcon,
   UsersIcon,
   VideoIcon,
@@ -472,14 +474,16 @@ const PeopleRow = ({ entry }: { entry: MeetingEntry }) => {
   );
 };
 
-/** Meeting card content: structured when/where/who rows, cleaned description, and calendar link. */
+/** Meeting card content: structured when/where/who/mail rows, cleaned description, and calendar link. */
 const MeetingDetails = ({
   entry,
+  mail,
   when,
   length,
   proximity,
 }: {
   entry: MeetingEntry;
+  mail: BriefItem["meetingMail"];
   when: string | null;
   length: string | null;
   proximity: string | null;
@@ -490,12 +494,13 @@ const MeetingDetails = ({
       ? undefined
       : (videoProviderOf(entry.joinUrl) ??
         t({ message: "Video call", context: "a meeting's video link" }));
-  // A meeting with no attendees, no description, no call link, and no room says so in one line.
+  // A meeting with no attendees, no description, no call link, no room, and no mail says so in one line.
   const noContext =
     entry.location === null &&
     entry.joinUrl === null &&
     entry.attendees.length === 0 &&
-    entry.description === null;
+    entry.description === null &&
+    mail === undefined;
   const calendarApp =
     entry.eventUrl === null ? undefined : calendarAppOf(entry.eventUrl);
   return (
@@ -544,6 +549,13 @@ const MeetingDetails = ({
           </DetailRow>
         )}
         <PeopleRow entry={entry} />
+        {mail?.map(({ title, url }) => (
+          <DetailRow icon={MailIcon} key={url}>
+            <Link external href={url}>
+              {title}
+            </Link>
+          </DetailRow>
+        ))}
         {noContext ? (
           <DetailRow icon={CalendarIcon}>
             <span {...stylex.props(styles.muted)}>
@@ -573,8 +585,10 @@ const MeetingDetails = ({
 export const HomeMeetingBody = ({
   act,
   entry,
+  mail,
   prep,
 }: {
+  mail: BriefItem["meetingMail"];
   prep: readonly string[] | undefined;
   act: CardAct;
   entry: Extract<HomeBriefEntry, { kind: "meeting" }>;
@@ -599,6 +613,7 @@ export const HomeMeetingBody = ({
         <MeetingDetails
           entry={entry}
           length={length}
+          mail={mail}
           proximity={proximity}
           when={when}
         />
