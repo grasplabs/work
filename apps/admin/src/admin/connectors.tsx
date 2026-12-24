@@ -18,10 +18,8 @@ import type {
 } from "@grasp-os/shared/admin-snapshot";
 import { Badge } from "@grasp-os/ui/components/badge";
 import type { BadgeVariant } from "@grasp-os/ui/components/badge";
-import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -544,8 +542,8 @@ const Reported = ({
 };
 
 /**
- * The Connectors page: from a core that doesn't report connections, why;
- * else its figures and parts.
+ * The Connectors page: that its core couldn't read its connections, or
+ * its figures and parts.
  */
 export const Connectors = () => {
   const { admin } = useOrganization();
@@ -556,22 +554,12 @@ export const Connectors = () => {
         <Empty>
           <EmptyHeader>
             <EmptyMedia icon={CableIcon} variant="icon" />
-            <EmptyTitle level={2}>Connections are not reported</EmptyTitle>
+            <EmptyTitle level={2}>Connections couldn’t be read</EmptyTitle>
             <EmptyDescription>
-              This workspace may need an update to report app connections.
+              This organization’s Grasp couldn’t read its connections just now.
+              Try again in a moment.
             </EmptyDescription>
           </EmptyHeader>
-          <EmptyContent>
-            <Button asChild size="sm" variant="outline">
-              <Link
-                to="/organizations/$clientId/setup"
-                params={{ clientId: admin.client.id }}
-                search={{ tab: "releases" }}
-              >
-                Check release in Setup
-              </Link>
-            </Button>
-          </EmptyContent>
         </Empty>
         <AskedOfGrasp asked={asked} />
       </div>

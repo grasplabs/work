@@ -69,7 +69,7 @@ const integrationsOf = (root: Element) => {
     [...root.querySelectorAll("main h2")].map((heading) => heading.textContent)
   );
   return {
-    notReported: headings.has("Connections are not reported"),
+    notRead: headings.has("Connections couldn’t be read"),
     asked: headings.has("Requested from Grasp"),
     source: main.includes(
       "Connected apps and missing workflow connectors: not available from this workspace yet."
@@ -188,19 +188,14 @@ const expected = (state: string[]) => ({
 describe("an organization's integrations, workflows and members", () => {
   beforeAll(loadOrganizationPages, loadMs);
 
-  it("says when a company's core doesn't report its connections, with the apps it asked Grasp for", async () => {
+  it("says when a company's core couldn't read its connections, with the apps it asked Grasp for", async () => {
     const { container } = await openAcme("/connectors", {
       ...emptyAdminSnapshot("Acme"),
       asked: [{ id: "asked-1", name: "Exact Online", askedAt: daysAgo(2) }],
     });
 
-    expect(
-      container.querySelector(
-        'main a[href="/organizations/acme/setup?tab=releases"]'
-      )?.textContent
-    ).toBe("Check release in Setup");
     expect(integrationsOf(container)).toStrictEqual({
-      notReported: true,
+      notRead: true,
       asked: true,
       source: true,
       toCome: false,

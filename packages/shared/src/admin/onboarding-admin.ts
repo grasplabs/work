@@ -39,7 +39,7 @@ export type MemberRole = "owner" | "admin" | "builder" | "user" | "viewer";
 export const CHANNELS = ["email", "teams", "calendar", "card"] as const;
 export type Channel = (typeof CHANNELS)[number];
 
-/** One team, as the sign-in reads it, with its lead by name and what it does. */
+/** One team, as the staff list has it, with its lead by name and what it does. */
 export interface OrgTeam extends DirectoryTeam {
   /** The lead's full name, as the HR platform has it. */
   leader: string;
@@ -139,7 +139,7 @@ export interface VisionReading {
   >;
   /** For what was not said: the question to put to the sponsor. */
   ask: Partial<Record<VisionField, string>>;
-  /** The teams the sponsor named, before any sign-in is connected. */
+  /** The teams the sponsor named, before the staff list is in. */
   teams: { name: string; does: string; people?: number }[];
 }
 
@@ -541,7 +541,7 @@ export const turnsOf = (transcript: string): SaidTurn[] => {
   return turns;
 };
 
-/** Someone who works at the organization, as the sign-in and the HR platform have them. */
+/** Someone who works at the organization, as the staff list has them. */
 export interface Person {
   id: string;
   name: string;

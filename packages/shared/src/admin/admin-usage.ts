@@ -12,9 +12,10 @@ import type {
 
 /**
  * What an organization costs Grasp in AI, and the hours in its work. Both follow from what the
- * admin already knows: every interview and the first conversation. Nothing is typed in as a total. What the Worker counted as it
- * happened takes the place of the amounts worked out. The amounts one of each kind of use takes,
- * and the prices, are samples: the same for every organization, and in one place. Pure.
+ * admin already knows: every interview and the first conversation. Nothing is typed in as a total.
+ * What the Worker counted as it happened takes the place of the amounts worked out. The amounts one
+ * of each kind of use takes, and the prices, are samples: the same for every organization, and in
+ * one place. Pure.
  */
 
 /**
