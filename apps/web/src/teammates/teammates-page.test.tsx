@@ -385,12 +385,17 @@ const fakeCore = () => {
       unseen(draftId, seenCopy);
       return { text: body, seenCopy: cardOf(draftId).copied?.at ?? null };
     },
-    confirmCopy: async ({ draftId, edited, seenCopy }) => {
+    confirmCopy: async ({ draftId, text, seenCopy }) => {
       await called("confirmCopy");
-      if ((cardOf(draftId).copied?.at ?? null) !== seenCopy) {
+      const { body, block, copied, subject } = cardOf(draftId);
+      if ((copied?.at ?? null) !== seenCopy) {
         throw teammateErrors.create("teammate.copied_by_other");
       }
-      return change(draftId, { copied: { by: anna, at, edited } });
+      const edited = text !== [body, block].filter(Boolean).join("\n\n");
+      return change(draftId, {
+        copied: { by: anna, at, edited },
+        edit: edited ? { subject, text, copied: true } : undefined,
+      });
     },
     finishDraft: async ({ draftId }) => {
       await called("finishDraft");
@@ -400,7 +405,12 @@ const fakeCore = () => {
       await called("redraft");
       redrafts.push({ draftId, files, removeFiles });
       const { revision } = cardOf(draftId);
-      return change(draftId, { state: "writing", revision: revision + 1 });
+      return change(draftId, {
+        state: "writing",
+        revision: revision + 1,
+        copied: null,
+        edit: undefined,
+      });
     },
     dismissDraft: async ({ draftId }) => {
       await called("dismissDraft");
@@ -776,7 +786,7 @@ describe("teammates", () => {
 
   it("asks before a second person copies a reply, and never gives one's own words for what was sent", async () => {
     const core = fakeCore();
-    const { readAgain } = await open(core, at1);
+    const { go, readAgain } = await open(core, at1);
     await until(() => {
       expect(field()?.value).toBe("Hello Jess");
     });
@@ -786,9 +796,14 @@ describe("teammates", () => {
       expect(pageText()).toContain("Copied for jess@client.example.");
     });
     const copies = () => core.asked.filter((call) => call === "copyDraft");
+    const { subject } = core.cardOf(idOf(1));
+    const olgas = {
+      copied: { by: olga, at, edited: true },
+      edit: { subject, text: "Hi Jess", copied: true as const },
+    };
 
     // Olga copied hers since: that is said, whatever this person copied.
-    core.change(idOf(1), { copied: { by: olga, at, edited: true } });
+    core.change(idOf(1), olgas);
     await readAgain();
     await until(() => {
       expect(pageText()).toContain("Olga Park copied an edited version");
@@ -806,7 +821,7 @@ describe("teammates", () => {
     expect(copies()).toHaveLength(2);
 
     // Once more, as the page hasn't heard of it yet: core refuses, and it is asked the same.
-    core.change(idOf(1), { copied: { by: olga, at: later, edited: true } });
+    core.change(idOf(1), { ...olgas, copied: { ...olgas.copied, at: later } });
     await press("Copy again");
     await until(() => {
       expect(pageText()).toContain("Olga Park copied this already.");
@@ -816,21 +831,157 @@ describe("teammates", () => {
       expect(core.cardOf(idOf(1)).copied?.by).toStrictEqual(anna);
     });
 
+    const mine = "This is what you wrote in it:Dear Jess";
+    const adas = "This is what Ada wrote:Hello Jess";
+    const whose = [mine, "Hi Jess", adas];
+    const shownOf = (words: string[]) =>
+      words.filter((each) => pageText().includes(each));
+
     // Olga has the last word, and finishes it.
-    core.change(idOf(1), { copied: { by: olga, at, edited: true } });
+    core.change(idOf(1), olgas);
     core.settle(idOf(1), olga);
     await readAgain();
     await until(() => {
+      expect(shownOf(whose)).toStrictEqual([mine, "Hi Jess"]);
+    });
+
+    // When this viewer may no longer read what it rests on, her wording is withheld, not unsaved.
+    core.change(idOf(1), {
+      body: null,
+      edit: undefined,
+      reasons: ["withdrawn"],
+    });
+    await go(at2);
+    await go(at1);
+    await until(() => {
+      expect(pageText()).toContain("This text isn’t shown to you");
+    });
+    const withheld = {
+      who: pageText().includes("Olga Park copied an edited version"),
+      unsaved: pageText().includes("The final wording isn’t saved."),
+    };
+
+    // Olga is erased since: neither her name nor her words stay, and what stands here isn’t what went out.
+    core.change(idOf(1), {
+      body: "Hello Jess",
+      reasons: [],
+      copied: null,
+      edit: undefined,
+      copiedEdited: true,
+      settled: { by: null, at },
+    });
+    await go(at2);
+    await go(at1);
+    await until(() => {
       expect(pageText()).toContain(
-        "Olga Park copied an edited version. The final wording isn’t saved."
+        "An edited version was copied. Its wording isn’t kept."
       );
     });
-    expect(
-      [
-        "This is what you wrote in it:Dear Jess",
-        "This is what Ada wrote:Hello Jess",
-      ].filter((words) => !pageText().includes(words))
-    ).toStrictEqual([]);
+    expect({ withheld, shown: shownOf(whose) }).toStrictEqual({
+      withheld: { who: true, unsaved: false },
+      shown: [mine, adas],
+    });
+  });
+
+  it("treats a copied edit on reload or from a colleague as what stands there, not unsaved changes", async () => {
+    const core = fakeCore();
+    const { subject } = core.cardOf(idOf(1));
+    core.change(idOf(1), {
+      copied: { by: anna, at, edited: true },
+      edit: { subject, text: "Dear Jess", copied: true },
+    });
+    core.change(idOf(2), {
+      copied: { by: olga, at, edited: true },
+      edit: { subject: "Liv’s question", text: "Hi Liv", copied: true },
+    });
+    const state = () => ({
+      behind: pageText().includes("Your changes haven’t been copied."),
+      order: [...document.querySelectorAll("button")]
+        .map((button) => button.textContent.trim())
+        .filter((name) => name === "Done" || name === "Copy"),
+    });
+
+    const { go, readAgain } = await open(core, at1);
+    await until(() => {
+      expect(field()?.value).toBe("Dear Jess");
+    });
+    const reloaded = {
+      said: pageText().includes("You copied an edited version"),
+      ...state(),
+    };
+
+    // Editing it further makes it unsaved changes until copied or put back.
+    await write("Dear Jess!");
+    const edited = state();
+    await write("Dear Jess");
+    const restored = state();
+
+    // Redrafting after a reload keeps the person's own copied words a press away.
+    await press("Redraft");
+    await press("Write it again");
+    await until(() => {
+      expect(pageText()).toContain("Ada is writing…");
+    });
+    const firstRevision = core.cardOf(idOf(1)).revision;
+    core.change(idOf(1), {
+      state: "review",
+      revision: firstRevision + 1,
+      body: "Good day Jess",
+      copied: null,
+      edit: undefined,
+    });
+    await readAgain();
+    await until(() => {
+      expect(field()?.value).toBe("Good day Jess");
+    });
+    const ownPutBack = buttonsNamed("Put my text back").length;
+    await press("Put my text back");
+    const putBackValue = field()?.value;
+
+    // A colleague's copied edit is neither unsaved nor offered as this person's text after a redraft.
+    await go(at2);
+    await until(() => {
+      expect(field()?.value).toBe("Hi Liv");
+    });
+    const colleague = {
+      said: pageText().includes("Olga Park copied an edited version"),
+      ...state(),
+    };
+    await press("Redraft");
+    await press("Write it again");
+    await until(() => {
+      expect(pageText()).toContain("Ada is writing…");
+    });
+    const { revision } = core.cardOf(idOf(2));
+    core.change(idOf(2), {
+      state: "review",
+      revision: revision + 1,
+      body: "Good day Liv",
+      copied: null,
+      edit: undefined,
+    });
+    await readAgain();
+    await until(() => {
+      expect(field()?.value).toBe("Good day Liv");
+    });
+
+    expect({
+      reloaded,
+      edited,
+      restored,
+      ownPutBack,
+      putBackValue,
+      colleague,
+      putBack: buttonsNamed("Put my text back").length,
+    }).toStrictEqual({
+      reloaded: { said: true, behind: false, order: ["Done", "Copy"] },
+      edited: { behind: true, order: ["Copy", "Done"] },
+      restored: { behind: false, order: ["Done", "Copy"] },
+      ownPutBack: 1,
+      putBackValue: "Dear Jess",
+      colleague: { said: true, behind: false, order: ["Done", "Copy"] },
+      putBack: 0,
+    });
   });
 
   it("asks who sends a reply that two copied at one moment, and never says all is well", async () => {
