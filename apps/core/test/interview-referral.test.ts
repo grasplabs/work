@@ -1,10 +1,15 @@
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { referred } from "../src/onboarding/referral.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
-import { answering, eachAloneInTheStore } from "./interview-link.ts";
+import {
+  answering,
+  answeringWith,
+  eachAloneInTheStore,
+} from "./interview-link.ts";
 import { onboardingLog } from "./onboarding-log.ts";
 import { agree, anonymous, fact, mapped, team } from "./onboarding-team.ts";
 
@@ -29,6 +34,16 @@ const referralReply = (does: string, person: string) => ({
   inputTokens: 100,
   outputTokens: 20,
 });
+
+/** Whether the referral `person` made still waits for the model's reading. */
+const referralWaits = async (person: string): Promise<boolean> =>
+  await runInDurableObject(
+    onboardingStore(env),
+    (_store, { storage }) =>
+      storage.sql
+        .exec("SELECT person FROM referrals WHERE person = ?", person)
+        .toArray().length > 0
+  );
 
 describe("work someone says isn't theirs", () => {
   // The test draws itself, each with the model's answer it gives: the
@@ -92,6 +107,11 @@ describe("work someone says isn't theirs", () => {
     const store = onboardingStore(env);
     const ids = await team(["lea", "max", "mia", "mo", "pim"]);
     await mapped(ids);
+    const works = await store.teamWorks(ids.team);
+    const rota = works.find(({ name }) => name === "planning the rota");
+    if (rota === undefined) {
+      throw new Error("Expected the team's map");
+    }
     // Lea moves the line her map's tickets came from to only counted anonymously.
     await agree(
       ids.lea,
@@ -109,11 +129,13 @@ describe("work someone says isn't theirs", () => {
       fact("x1", "who", "Pim handles the new tickets, not Max."),
       fact("x2", "work", "Max plans the rota with Lea."),
     ]);
+    const waited = await referralWaits(ids.max);
     const sent: string[] = [];
     for (let round = 0; round < 3; round += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one thing due at a time, as the alarm takes them
-      const { requests } = await answering(
-        [],
+      const { requests } = await answeringWith(
+        // Were Max's words read all the same, they would move Max to the rota.
+        () => referralReply(rota.id, ids.pim),
         async () => await store.drawNext()
       );
       // What each request told the model from the store: its messages, not
@@ -128,10 +150,17 @@ describe("work someone says isn't theirs", () => {
     }
     const entries = await onboardingLog("interview.referred", store);
     expect({
+      waited,
+      waits: await referralWaits(ids.max),
       named: sent.some((said) => mapWords.some((word) => said.includes(word))),
       // The store is shared: only this test's Max counts.
       referred: entries.filter(({ about }) => about === ids.max).length,
-    }).toStrictEqual({ named: false, referred: 0 });
+    }).toStrictEqual({
+      waited: true,
+      waits: false,
+      named: false,
+      referred: 0,
+    });
   });
 
   it("names nobody outside the work's team, nobody away, and nobody who already talked", () => {
