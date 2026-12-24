@@ -138,8 +138,9 @@ const typedInTask = (
   if (asked === undefined && was?.typed === was?.task) {
     return task;
   }
-  const theirs = typedKeysOf(`${asked?.said ?? ""} ${was?.typed ?? ""}`);
-  return [...typedKeysOf(task)].filter((key) => theirs.has(key)).join(" ");
+  const theirs = typedKeysOf(`${asked?.said ?? ""}\n${was?.typed ?? ""}`);
+  // One a line so a word starting with `>` doesn't mark the rest as a quote.
+  return [...typedKeysOf(task)].filter((key) => theirs.has(key)).join("\n");
 };
 
 export class Routines {
@@ -173,25 +174,38 @@ export class Routines {
     });
   }
 
-  list(teammateId: RoutineInput["teammateId"]): Routine[] {
+  /** Those with Soul `soulId`, or with none given all. */
+  list(soulId?: RoutineInput["teammateId"]): Routine[] {
     return this.#db
       .select()
       .from(routines)
-      .where(eq(routines.teammateId, teammateId))
+      .where(soulId === undefined ? soulId : eq(routines.teammateId, soulId))
       .orderBy(asc(routines.time), asc(routines.name), asc(routines.id))
       .all()
-      .map(({ id, name, task, days, time, timeZone, nextAt, chatId }) => ({
-        id,
-        teammateId,
-        name,
-        task,
-        days,
-        time,
-        timeZone,
-        on: nextAt !== null,
-        lastChatId:
-          chatId !== null && this.#own.chat(chatId) !== null ? chatId : null,
-      }));
+      .map(
+        ({
+          id,
+          teammateId,
+          name,
+          task,
+          days,
+          time,
+          timeZone,
+          nextAt,
+          chatId,
+        }) => ({
+          id,
+          teammateId,
+          name,
+          task,
+          days,
+          time,
+          timeZone,
+          on: nextAt !== null,
+          lastChatId:
+            chatId !== null && this.#own.chat(chatId) !== null ? chatId : null,
+        })
+      );
   }
 
   /** Refuses one more switched on than one person has. */

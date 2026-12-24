@@ -3082,127 +3082,147 @@ describe("a chat's own page", () => {
     expect(asked).toStrictEqual(["search chat-a search-1 true"]);
   });
 
-  it("shows a routine a Soul proposes whole, keeps it on a yes at the page's own time, and then says so in one line", async () => {
-    const ask = {
-      id: "ask-1",
-      act: "make" as const,
-      was: null,
-      routine: {
-        id: "routine-1",
-        teammateId: teammateIdSchema.parse(`tm_${crypto.randomUUID()}`),
-        name: "Morning inbox",
-        task: "Sum up what came in overnight.\nThen what needs me.",
-        days: "weekdays" as const,
-        time: "08:00",
-        timeZone: null,
-      },
-    };
-    let update: ((next: ChatUpdate) => void) | undefined;
-    const { asked } = await opened(
-      "chat-a",
-      undefined,
-      async (_chatId, _after, onUpdate) => {
-        await Promise.resolve();
-        update = onUpdate;
-        onUpdate({
+  it.each([
+    { where: "its Soul's chat", with: {}, soul: [], line: "Morning inbox" },
+    {
+      where: "any other chat, with its Soul",
+      with: { soul: "Finn" },
+      soul: ["Finn"],
+      line: "Morning inbox · Finn",
+    },
+  ])(
+    "shows a routine proposed in $where whole, keeps it on a yes at the page's own time, and then says so in one line",
+    async ({ with: named, soul, line }) => {
+      const ask = {
+        id: "ask-1",
+        act: "make" as const,
+        ...named,
+        was: null,
+        routine: {
+          id: "routine-1",
+          teammateId: teammateIdSchema.parse(`tm_${crypto.randomUUID()}`),
+          name: "Morning inbox",
+          task: "Sum up what came in overnight.\nThen what needs me.",
+          days: "weekdays" as const,
+          time: "08:00",
+          timeZone: null,
+        },
+      };
+      let update: ((next: ChatUpdate) => void) | undefined;
+      const { asked } = await opened(
+        "chat-a",
+        undefined,
+        async (_chatId, _after, onUpdate) => {
+          await Promise.resolve();
+          update = onUpdate;
+          onUpdate({
+            ...answering([]),
+            partial: null,
+            running: false,
+            waits: {
+              at: 1,
+              waiting: [{ kind: "routine", item: ask }],
+              more: {},
+              refused: [],
+            },
+          });
+          return await Promise.withResolvers<never>().promise;
+        }
+      );
+      await settled();
+      const card = document.querySelector('[aria-label="New routine"]');
+      const facts = Array.from(
+        card?.querySelectorAll("dd") ?? [],
+        (node) => node.textContent
+      );
+      const { stop } = offered();
+      await press(buttonNamed("Create"));
+      await act(async () => {
+        update?.({
           ...answering([]),
+          messages: [
+            {
+              id: 2,
+              role: "assistant",
+              text: "",
+              code: [],
+              tools: [
+                {
+                  callId: "call-1",
+                  tool: "proposeRoutine",
+                  codeBefore: 0,
+                  input: {},
+                },
+                {
+                  callId: "call-2",
+                  tool: "proposeRoutine",
+                  codeBefore: 0,
+                  input: {},
+                },
+              ],
+              end: "done",
+              at: "2026-11-01T08:00:01.000Z",
+            },
+            {
+              id: 3,
+              role: "result",
+              callId: "call-1",
+              text: "They said yes.",
+              failed: false,
+              routine: { ...ask, yes: true },
+              at: "2026-11-01T08:00:09.000Z",
+            },
+            {
+              id: 4,
+              role: "result",
+              callId: "call-2",
+              text: "They said no.",
+              failed: false,
+              routine: { ...ask, id: "ask-2", yes: false },
+              at: "2026-11-01T08:00:09.500Z",
+            },
+            {
+              id: 5,
+              role: "assistant",
+              text: "I'll do that.",
+              code: [],
+              tools: [],
+              end: "done",
+              at: "2026-11-01T08:00:10.000Z",
+            },
+          ],
           partial: null,
           running: false,
-          waits: {
-            at: 1,
-            waiting: [{ kind: "routine", item: ask }],
-            more: {},
-            refused: [],
-          },
+          waits: { at: 2, waiting: [], more: {}, refused: [] },
         });
-        return await Promise.withResolvers<never>().promise;
-      }
-    );
-    await settled();
-    const card = document.querySelector('[aria-label="New routine"]');
-    const facts = Array.from(
-      card?.querySelectorAll("dd") ?? [],
-      (node) => node.textContent
-    );
-    const { stop } = offered();
-    await press(buttonNamed("Create"));
-    await act(async () => {
-      update?.({
-        ...answering([]),
-        messages: [
-          {
-            id: 2,
-            role: "assistant",
-            text: "",
-            code: [],
-            tools: [
-              {
-                callId: "call-1",
-                tool: "proposeRoutine",
-                codeBefore: 0,
-                input: {},
-              },
-              {
-                callId: "call-2",
-                tool: "proposeRoutine",
-                codeBefore: 0,
-                input: {},
-              },
-            ],
-            end: "done",
-            at: "2026-11-01T08:00:01.000Z",
-          },
-          {
-            id: 3,
-            role: "result",
-            callId: "call-1",
-            text: "They said yes.",
-            failed: false,
-            routine: { ...ask, yes: true },
-            at: "2026-11-01T08:00:09.000Z",
-          },
-          {
-            id: 4,
-            role: "result",
-            callId: "call-2",
-            text: "They said no.",
-            failed: false,
-            routine: { ...ask, id: "ask-2", yes: false },
-            at: "2026-11-01T08:00:09.500Z",
-          },
-          {
-            id: 5,
-            role: "assistant",
-            text: "I'll do that.",
-            code: [],
-            tools: [],
-            end: "done",
-            at: "2026-11-01T08:00:10.000Z",
-          },
-        ],
-        partial: null,
-        running: false,
-        waits: { at: 2, waiting: [], more: {}, refused: [] },
+        await Promise.resolve();
       });
-      await Promise.resolve();
-    });
-    await settled();
+      await settled();
 
-    expect({ facts, stop }).toStrictEqual({
-      facts: [ask.routine.name, "Weekdays at 08:00", ask.routine.task],
-      stop: true,
-    });
-    expect(asked).toStrictEqual([
-      `routine chat-a ask-1 true ${Intl.DateTimeFormat().resolvedOptions().timeZone}`,
-    ]);
-    expect(
-      Array.from(document.querySelectorAll('[data-slot="chat-note"]'), wordsOf)
-    ).toStrictEqual([
-      "Routine created: Morning inbox · Weekdays at 08:00",
-      "Request declined",
-    ]);
-    expect(document.querySelector('[aria-label="New routine"]')).toBeNull();
-  });
+      expect({ facts, stop }).toStrictEqual({
+        facts: [
+          ask.routine.name,
+          ...soul,
+          "Weekdays at 08:00",
+          ask.routine.task,
+        ],
+        stop: true,
+      });
+      expect(asked).toStrictEqual([
+        `routine chat-a ask-1 true ${Intl.DateTimeFormat().resolvedOptions().timeZone}`,
+      ]);
+      expect(
+        Array.from(
+          document.querySelectorAll('[data-slot="chat-note"]'),
+          wordsOf
+        )
+      ).toStrictEqual([
+        `Routine created: ${line} · Weekdays at 08:00`,
+        "Request declined",
+      ]);
+      expect(document.querySelector('[aria-label="New routine"]')).toBeNull();
+    }
+  );
 
   it("shows of a change to a routine only what becomes different, and keeps the card where the yes is refused, until a no", async () => {
     const was = {

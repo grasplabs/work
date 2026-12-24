@@ -17,6 +17,7 @@ import { useEffect, useId, useState } from "react";
 
 import { useAskInChat } from "../chat/global-chat.tsx";
 import { ExactText } from "../chat/held-writes.tsx";
+import { withQuote } from "../chat/quote.ts";
 import { codeText } from "../error-words.ts";
 import { formatList } from "../format.ts";
 import { useCore } from "../use-core.ts";
@@ -87,8 +88,9 @@ const styles = stylex.create({
 });
 
 /**
- * What a mail card's chat button starts with: the mail, what it asks, and
- * the reply as it stands, for the person to say what to change.
+ * What a mail card's chat button starts with: a question, for the person to
+ * say what to change, under the mail, what it asks, and the reply as it
+ * stands, all as one quote: those words are others', or a model's.
  */
 export const useMailQuestion = (
   item: HomeItem,
@@ -99,22 +101,18 @@ export const useMailQuestion = (
     return undefined;
   }
   const { entry } = item.subject;
-  const about = entry.subject ?? item.title;
-  const who = entry.from ?? about;
   const { text } = pickedOf(reply.prepared, reply.work);
   return {
     primary: reply.prepared !== null && needsAnswer(reply.prepared),
-    text: [
-      text === ""
-        ? t`Help me answer ${who} about “${about}”.`
-        : t`Help me adjust my reply to ${who} about “${about}”.`,
-      entry.summary,
-      reply.prepared?.ask ?? null,
-      text === "" ? null : t`This is my reply so far:`,
-      text === "" ? null : text,
-    ]
-      .filter((part) => part !== null)
-      .join("\n\n"),
+    text: withQuote(
+      text === "" ? t`Help me answer this mail.` : t`Help me adjust my reply.`,
+      [entry.from, entry.subject ?? item.title]
+        .filter((part) => part !== null)
+        .join(" · "),
+      entry.summary ?? undefined,
+      reply.prepared?.ask ?? undefined,
+      ...(text === "" ? [] : [t`This is my reply so far:`, text])
+    ),
   };
 };
 

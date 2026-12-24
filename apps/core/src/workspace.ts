@@ -2351,8 +2351,8 @@ export class Workspace extends CoreObject {
     return name;
   }
 
-  /** `personId`'s own routines with teammate `teammateId` (routines.ts). */
-  routines(personId: string, teammateId: Routine["teammateId"]): Routine[] {
+  /** `personId`'s own routines, with teammate `teammateId` or all (routines.ts). */
+  routines(personId: string, teammateId?: Routine["teammateId"]): Routine[] {
     this.#ownPersonal(personId);
     return this.#routines.list(teammateId);
   }

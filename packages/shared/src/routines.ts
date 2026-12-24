@@ -68,7 +68,7 @@ export const routineInputs = {
   remove: z.strictObject({ id: idSchema }),
 };
 
-/** What a Soul can ask its person's yes for, in a chat with them. */
+/** What a person's yes can be asked for, in a chat of theirs. */
 export const routineActs = [
   "make",
   "change",
@@ -81,12 +81,14 @@ export const routineActs = [
 const keptSchema = routineSchema.strip();
 
 /**
- * What a Soul asks its person's yes for (core's chat-routines.ts): the
+ * What a person's yes is asked for (core's chat-routines.ts): the
  * routine as it is once they say yes, or, for one to delete, as it was.
  */
 export const routineAskSchema = z.strictObject({
   id: idSchema,
   act: z.enum(routineActs),
+  /** The Soul's name, asked for anywhere but in the chat with it. */
+  soul: z.string().optional(),
   /** As it is now, of one to change: its card shows what differs. */
   was: keptSchema.nullable(),
   routine: keptSchema.extend({

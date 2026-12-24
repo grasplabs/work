@@ -174,6 +174,36 @@ const published = sql`${eligible(sql`b.marked_by`)}
   and exists(select 1 from teammates t where t.id=b.teammate_id and t.owner_id=b.marked_by and t.state='active')`;
 export const ownerName = sql`(select name from users where id=teammates.owner_id) owner_name`;
 export const names = sql`${ownerName},(select json_object('id',b.id,'description',json_extract(b.definition,'$.description')) from blueprints b where b.teammate_id=teammates.id and ${published}) shared,(select name from users where id=teammates.backup_id) backup_name,exists(select 1 from permissions p where p.subject_type='teammate' and p.subject_id=teammates.id and p.requested_by=teammates.owner_id and p.status='active') calendar`;
+/** Whether a teammate's owner, where it has one, may act: while they are suspended nobody finds it. */
+const ownerActs = sql`(owner_id is null or ${eligible(sql`teammates.owner_id`)})`;
+/**
+ * Of `user`'s own teammates the working ones (`theirs`), as their page
+ * lists them, and those of `ids` colleagues find now (`teammatesNow`). One
+ * of a colleague's, whose backup `user` may be, is named with its owner.
+ */
+export const soulsOf = async (
+  env: Env,
+  user: string,
+  ids: readonly string[]
+) => {
+  const rows = await drizzle(env.DB).all<
+    Pick<Row, "id" | "name" | "role" | "owner_id" | "owner_name"> & {
+      theirs: number;
+    }
+  >(
+    sql`select id,name,role,owner_id,${ownerName},${reviewedBy(user)} theirs from teammates where state!='erased' and (${reviewedBy(user)} or (id in (select value from json_each(${JSON.stringify(ids)})) and ${ownerActs})) order by lower(name),id`
+  );
+  return rows.map(({ id, name, role, owner_id, owner_name, theirs }) => ({
+    id,
+    name: cleanTeammateText(
+      owner_id === user || owner_name === null
+        ? name
+        : `${name} (${owner_name})`
+    ),
+    role: cleanTeammateText(role),
+    theirs: !!theirs,
+  }));
+};
 /** The teammates colleagues find now, of `ids` alone where given: one whose owner is suspended is found by nobody (`live`). */
 export const teammatesNow = async (
   env: Env,
@@ -183,7 +213,7 @@ export const teammatesNow = async (
     return [];
   }
   const rows = await drizzle(env.DB).all<Row>(
-    sql`select *,${names} from teammates where state!='erased' and (owner_id is null or ${eligible(sql`teammates.owner_id`)}) and ${ids === undefined ? sql`1` : sql`id in (select value from json_each(${JSON.stringify(ids)}))`} order by lower(name),id`
+    sql`select *,${names} from teammates where state!='erased' and ${ownerActs} and ${ids === undefined ? sql`1` : sql`id in (select value from json_each(${JSON.stringify(ids)}))`} order by lower(name),id`
   );
   return rows.map(publicOf);
 };

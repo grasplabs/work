@@ -88,6 +88,7 @@ describe(isRetryable, () => {
       "mutation.concurrent_change",
       "connect.server_unavailable",
       "model.rate_limited",
+      "model.timeout",
       "function.cpu_exceeded",
       "permission.declined",
     ];
@@ -100,6 +101,7 @@ describe(isRetryable, () => {
       "mutation.concurrent_change": true,
       "connect.server_unavailable": true,
       "model.rate_limited": true,
+      "model.timeout": true,
       "function.cpu_exceeded": false,
       "permission.declined": false,
     });

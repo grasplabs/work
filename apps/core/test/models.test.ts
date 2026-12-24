@@ -6,11 +6,13 @@ import type { AuditEvent } from "@grasp-os/shared/audit";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { isRecord } from "@grasp-os/shared/json";
 import type { ModelWait } from "@grasp-os/shared/models";
+import { teammateErrors } from "@grasp-os/shared/teammates";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { aiModelsKind } from "../src/ai-model-choice.ts";
+import { spendMonth } from "../src/model-spend.ts";
 import { modelFailureOf, models } from "../src/models.ts";
 import type { ModelCall } from "../src/models.ts";
 import { platformAi } from "../src/platform-ai.ts";
@@ -19,7 +21,11 @@ import { mockIdp } from "./idp.ts";
 import { runMinuteTasks } from "./maintenance.ts";
 import { countingEnv, fakeProviderFor } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
-import { answersRecorded } from "./model-usage.ts";
+import {
+  answersRecorded,
+  providerHealthRows,
+  recordedUsage,
+} from "./model-usage.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 
 // The provider behind connect is the outside system here: a fake that
@@ -98,6 +104,16 @@ const work = (): ModelCall<undefined>["work"] => {
   }
   return madeWork;
 };
+
+/** A caller's own check before each request that asks `stop`. */
+const checking = (
+  stop: () => void
+): Pick<ModelCall<undefined>, "reauthorize"> => ({
+  reauthorize: async () => {
+    await Promise.resolve();
+    stop();
+  },
+});
 
 /** A person no other test uses, so their audit events are this test's. */
 const newPerson = () =>
@@ -813,6 +829,104 @@ describe("model gateway", { timeout: 30_000 }, () => {
     });
   });
 
+  it.each([
+    [
+      "writing",
+      {
+        ...answer("The first words, then the rest."),
+        // Never released: the answer is still on its way at the deadline.
+        pause: { at: 9, until: Promise.withResolvers<boolean>().promise },
+      },
+    ],
+    [
+      "thinking",
+      {
+        ...answer("Words it never got to."),
+        thinking: {
+          text: "Weigh the options first.",
+          tokens: 40,
+          pause: { until: Promise.withResolvers<boolean>().promise },
+        },
+      },
+    ],
+  ])(
+    "fails a call whose model is still %s when its time is up as too slow, never as an outage, and audits it",
+    async (_doing, reply) => {
+      const trigger = newPerson();
+      const { providerEnv } = await withProvider([reply], {
+        models: [anthropic],
+      });
+
+      await expect(
+        outcome(
+          models(providerEnv).call({
+            model: anthropic,
+            input: "Hello.",
+            timeoutMs: 500,
+            purpose: "chat.turn",
+            trigger,
+            work: work(),
+          })
+        )
+      ).resolves.toBe("model.timeout");
+      const [event] = await auditedFor(trigger.userId, 1);
+      expect(event?.detail).toMatchObject({
+        outcome: "failed",
+        errorType: "timeout",
+      });
+    }
+  );
+
+  it.each([
+    { when: "before anything went out", first: [], checks: checking },
+    {
+      when: "at the last moment before anything went out",
+      first: [],
+      checks: (stop: () => void) => ({ beforeSend: stop }),
+    },
+    {
+      when: "once its provider asked it to wait",
+      first: [
+        {
+          status: 429,
+          errorType: "rate_limit_error",
+          headers: { "retry-after": "1" },
+        },
+      ],
+      checks: checking,
+    },
+    {
+      when: "as it asks again for an answer that fits",
+      first: [answer("Not JSON.")],
+      checks: checking,
+    },
+  ])(
+    "fails a call its caller stops $when with the caller's own word, sending nothing more, to no other model either",
+    async ({ first, checks }) => {
+      const { provider, providerEnv } = await withProvider(first);
+
+      const stopped = await outcome(
+        models(providerEnv).call({
+          input: "Hello.",
+          schema: z.object({ ok: z.boolean() }),
+          purpose: "chat.turn",
+          trigger: newPerson(),
+          work: work(),
+          ...checks(() => {
+            if (provider.requests.length === first.length) {
+              throw teammateErrors.create("teammate.changed");
+            }
+          }),
+        })
+      );
+
+      expect({ stopped, requests: provider.requests.length }).toStrictEqual({
+        stopped: "teammate.changed",
+        requests: first.length,
+      });
+    }
+  );
+
   it("leaves no timer behind once a call has answered", async () => {
     const { providerEnv } = await withProvider([answer("Hello.")]);
     // The call's own deadline, told apart from any other timer the isolate
@@ -1456,6 +1570,54 @@ describe("model gateway for agents", () => {
       expect(event?.detail).toMatchObject({ outcome: audited });
     }
   );
+
+  it("reads its provider as not answering once a stream it began goes silent, never for one still coming at the longest a stream may take", async () => {
+    const never = Promise.withResolvers<boolean>().promise;
+    const { providerEnv } = await withProvider(
+      [
+        {
+          ...answer("The first words, then nothing."),
+          pause: { at: 9, until: never },
+        },
+        answer("Fine again."),
+        {
+          ...answer("Words it never got to."),
+          thinking: {
+            text: "Weigh the options first.",
+            tokens: 40,
+            pause: { until: never },
+          },
+        },
+      ],
+      { models: [anthropic] }
+    );
+    const streamed = async (limits: Partial<Env>) => {
+      const trigger = newPerson();
+      const agent = await models({ ...providerEnv, ...limits }).agent({
+        model: anthropic,
+        purpose: "chat.turn",
+        trigger,
+        work: work(),
+      });
+      await agent.stream(agent.model, withTool("Hello.")).result();
+      // Its usage, and what it showed of its provider with it, are
+      // written in the background, after its last event.
+      await recordedUsage(spendMonth(env), 1, { personId: trigger.userId });
+      const rows = await providerHealthRows();
+      return rows.find(({ provider }) => provider === "anthropic")
+        ?.failingClass;
+    };
+
+    const silent = await streamed({ MODEL_STREAM_IDLE_MS: String(idleMs) });
+    const answeredAgain = await streamed({});
+    const slow = await streamed({ MODEL_STREAM_CEILING_MS: String(ceilingMs) });
+
+    expect({ silent, answeredAgain, slow }).toStrictEqual({
+      silent: "not_answering",
+      answeredAgain: null,
+      slow: null,
+    });
+  });
 
   // Each API's thinking: Anthropic's signed block, OpenAI's reasoning item
   // (its signature), and chat completions' reasoning, which has none.
