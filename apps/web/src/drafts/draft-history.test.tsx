@@ -793,9 +793,14 @@ describe("An App's History", () => {
     expect(asked).toStrictEqual([["discard", appId, 7]]);
   });
 
-  it("says why an earlier version wasn't restored", async () => {
-    const { session } = fakeApps({ role: "builder" });
+  it("says why an earlier version wasn't restored, without waiting for the page it reads again", async () => {
+    const { session, asked } = fakeApps({ role: "builder" });
     session.versions.restore = async () => {
+      session.apps.get = async () => {
+        asked.push(["read again"]);
+        const { promise } = Promise.withResolvers<never>();
+        return await promise;
+      };
       await Promise.reject(draftErrors.create("draft.conflict"));
     };
     await shown(session, person("user-owner", "builder"));
@@ -804,9 +809,12 @@ describe("An App's History", () => {
     await press(menuItem("Restore"));
     await press(button("Restore", dialog()));
 
-    expect(section("draft-published")?.textContent).toContain(
-      "Someone changed it meanwhile."
-    );
+    expect({
+      asked,
+      said: section("draft-published")?.textContent.includes(
+        "Someone changed it meanwhile."
+      ),
+    }).toStrictEqual({ asked: [["read again"]], said: true });
   });
 
   it("opens an earlier state, and a published version, in the workspace's preview, read-only", async () => {
