@@ -800,11 +800,12 @@ export const SkillsPage = ({
     show({ kind: "read", key: `proposal:${now.asked}` });
   };
 
+  /** How often the page was read, so an older read that answers late is told. */
+  const timesRead = useRef(0);
   /**
    * Shows what was read. What couldn't be read stays as the page had it,
    * with why above it, and Try again.
    */
-  const timesRead = useRef(0);
   const showPage = ({ overview: page, proposed }: Page) => {
     timesRead.current += 1;
     setOverview((current) =>
