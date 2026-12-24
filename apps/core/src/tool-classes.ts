@@ -40,6 +40,7 @@ import {
 import { inList } from "./db/d1.ts";
 import {
   nativeMailTools,
+  nativeTenants,
   nativeToolClasses,
 } from "./native-tool-classes.gen.ts";
 
@@ -57,7 +58,8 @@ import {
 // GRA-2383). The class switches no longer gate a chat's call for its person: for Google
 // Workspace and Microsoft 365 they still say which rights Grasp asks for
 // (`classesOn`, connect's provider-rights.ts), so a suite's tool whose
-// class is off for everyone is refused.
+// class is off for everyone is refused. Only theirs: any other native
+// app's tools rest on their choices alone, as a connector's do.
 //
 // It binds the chat's agent only, wherever it works (the web chat, a chat
 // app), not Apps or workflows: their admins approve each binding, tool by
@@ -100,6 +102,22 @@ export const classOf = (
   owner.source === "connector"
     ? owner.toolClasses?.[action]
     : nativeClasses.get(owner.provider)?.get(action);
+
+/**
+ * Whether `provider` is one of this release's suites: its connector pins
+ * its sign-in to the organization's own tenant (`nativeTenants`, from
+ * runtime/connector's `isSuite`), so connections to it are native and
+ * pinned to that tenant.
+ */
+export const isSuiteProvider = (provider: string): boolean =>
+  Object.hasOwn(nativeTenants, provider);
+
+/** Whether `owner`'s connection is to a suite, whose rights the class switches hold. */
+export const toSuite = ({
+  source,
+  provider,
+}: Pick<ConnectionOwner, "source" | "provider">): boolean =>
+  source === "native" && isSuiteProvider(provider);
 
 /** The classes of tools that only read, as connect counts reads. */
 const readClasses: ReadonlySet<ToolClass> = new Set([
@@ -489,8 +507,7 @@ const toolChoiceGate = (
   // A choice says what the chat's agent may do. On their own Home the
   // owner reads and presses themself (home-calls.ts), so a suite's tool
   // nobody chose runs there; one they set to Never doesn't.
-  const unchosenOnHome =
-    onHome && choice === undefined && owner.source === "native";
+  const unchosenOnHome = onHome && choice === undefined && toSuite(owner);
   if (!unchosenOnHome && (choice === undefined || choice === "never")) {
     throw connectErrors.create("connect.tool_off");
   }
@@ -511,7 +528,10 @@ const toolChoiceGate = (
   if (choice === "read" && !readClasses.has(toolClass)) {
     throw connectErrors.create("connect.tool_not_read_only");
   }
-  if (!on.includes(inMailbox(owner.provider, action, toolClass))) {
+  if (
+    toSuite(owner) &&
+    !on.includes(inMailbox(owner.provider, action, toolClass))
+  ) {
     throw classOff();
   }
   return {};
@@ -554,7 +574,7 @@ const classOffOf = (
   tool: string,
   on: readonly CompanyToolClass[]
 ): CompanyToolClass | undefined => {
-  if (owner?.source !== "native") {
+  if (owner === undefined || !toSuite(owner)) {
     return undefined;
   }
   const toolClass = checkedClassOf(owner.provider, tool);

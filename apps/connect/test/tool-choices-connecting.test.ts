@@ -234,7 +234,7 @@ describe("a new connection to a native suite", () => {
     });
   });
 
-  it("refuses a key's connection whose classes core didn't send, and starts one with none on with no Read, counting none", async () => {
+  it("refuses a key's connection whose classes core didn't send, and starts an app that is no suite with its reads whatever classes are on, counting them", async () => {
     const person = someone();
     const account = apps.account("sample-key", person.email);
     const request = {
@@ -256,8 +256,13 @@ describe("a new connection to a native suite", () => {
       counted: await connectEvent(connectionId),
     }).toStrictEqual({
       unsent: "connection.invalid",
-      choices: {},
-      counted: [0],
+      choices: {
+        "boards.files.list": "read",
+        "boards.items.forge": "read",
+        "boards.items.headers": "read",
+        "boards.items.list": "read",
+      },
+      counted: [4],
     });
   });
 

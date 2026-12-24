@@ -739,7 +739,7 @@ const hostsDetail = ({ hosts = {} }: Kept): Record<string, string> =>
 /**
  * Stores a new connection with its tokens, the reads it starts allowed
  * and its event, all or nothing: a native one starts Read only, each of
- * its tools that only reads allowed but those whose class is off for
+ * its tools that only reads allowed but a suite's whose class is off for
  * everyone (`classes`: tool-choices.ts `readsAllowedAtFirst`), and its one
  * `connection.connect` says how many (`readsAllowed`), counted in the
  * batch. Only here: signing in again, reconnecting, renewing in place and

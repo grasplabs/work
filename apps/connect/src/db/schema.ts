@@ -473,8 +473,8 @@ export const suiteBlockedTools = sqliteTable(
  * change). One row per connection and tool, set by an admin for a shared
  * connection and by its owner for a personal one (src/tool-choices.ts),
  * and, for a new connection to a native suite or app, by connecting: Read
- * for each tool that only reads and whose class is on, in the batch that
- * stores it (src/oauth.ts `storeConnection`). A tool with no row is
+ * for each tool that only reads, a suite's while its class is on, in the
+ * batch that stores it (src/oauth.ts `storeConnection`). A tool with no row is
  * refused, as one set to `never` is. A connector's
  * tool's row goes with the first read of its list kept that doesn't hold
  * it (src/mcp-connectors.ts `currentList`).

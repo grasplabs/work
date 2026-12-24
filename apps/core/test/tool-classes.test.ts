@@ -775,6 +775,43 @@ describe("the classes a company turned on", setUpTime, () => {
     });
   });
 
+  it("hold no other native app's tools: with Read the company's off, its reads start allowed and run in a chat, and one set to Never doesn't", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const { url } = await admin.api.connections.connectWithKey({
+      source: "native",
+      provider: "bouwmakers",
+      scope: "shared",
+      fields: { companyId: "3", apiKey: "a-key", apiSecret: "a-secret" },
+      hosts: { "{company}.bouwmakers.nl": "acme.bouwmakers.nl" },
+      returnTo: "/",
+    });
+    const id = new URL(url).searchParams.get("connection") ?? "";
+    await chooseAudience(admin.api, id, { kind: "everyone" });
+    const { tools } = await admin.api.connections.connectionToolChoices(id);
+    const projects = tools.find(({ name }) => name === "projects.list");
+    await choose(admin, id, "budgets.list", "never");
+    const chat = await chatOf(
+      admin.userId,
+      codeStep(
+        `const tried = async (action) => { try { await tools.connectionsCall({ connection: ${JSON.stringify(id)}, action, input: {} }); return "done"; } catch (error) { return error.message; } };
+        return { read: await tried("projects.list"), never: await tried("budgets.list") };`
+      ),
+      says("Done.")
+    );
+    await askSettled(chat, "List the projects and the budgets.");
+    const [result] = await codeResults(chat.stub, chat.chat.id);
+
+    expect({
+      started: projects?.choice,
+      classOff: projects?.classOff,
+      called: result === undefined ? undefined : settledResult(result.text),
+    }).toStrictEqual({
+      started: "read",
+      classOff: undefined,
+      called: returnedText({ read: "done", never: notChosen }),
+    });
+  });
+
   it("take back the reads a connection started with of a class turned off while connect stored it, keeping the other classes' reads and an earlier connection's, so turning it on again allows none", async () => {
     const admin = await signedInApi(idp, "admin");
     await admin.api.connections.setToolClass("read-company", {

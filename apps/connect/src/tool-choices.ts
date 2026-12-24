@@ -77,8 +77,8 @@ import type { McpTool } from "./mcp.ts";
 //
 // What a connection starts with: a new connection to a native suite or
 // app, or a client's connector, whose tools its manifest declares, starts
-// Read only: connecting allows as Read each tool that only reads, but
-// those whose class is off for everyone, in the batch that stores it
+// Read only: connecting allows as Read each tool that only reads, but a
+// suite's whose class is off for everyone, in the batch that stores it
 // (`readsAllowedAtFirst`); a connection to a connector, whose list is read
 // only once it is stored, starts with none. Nothing else writes a choice
 // by itself: signing in again, reconnecting, renewing in place and a new
@@ -103,12 +103,14 @@ import type { McpTool } from "./mcp.ts";
 //   still held for its person, as every Write is. Content others wrote
 //   (mail, shared files) now reaches the model without a press: accepted,
 //   as the reason to connect.
-// - Other people's content: the class switches still gate it. A read of
-//   the company's things or of others' conversations (`read-company`,
-//   `read-others`) starts allowed only while its class is on for anyone,
-//   and core refuses it while it is off. Only a release's mail tool whose
+// - Other people's content in a suite: the class switches still gate it. A
+//   read of the company's things or of others' conversations
+//   (`read-company`, `read-others`) starts allowed only while its class is
+//   on for anyone, and core refuses it while it is off. A mail tool whose
 //   resource is its mailbox counts as in its person's own mailbox
-//   (`switchedClassOf`), never a client's connector's (`readsOfClasses`).
+//   (`switchedClassOf`). The switches say what Grasp asks the suites for,
+//   so they hold no other app's or client's connector's reads: whoever
+//   connects one gives its key, and its audience opens it.
 // - A class switched while connecting: core sends the classes on before
 //   connect makes its outside calls, and reads the settings again once
 //   connect stored the connection; the Reads of a class changed in
@@ -819,22 +821,19 @@ const allowAsRead = (
 };
 
 /**
- * The tools of `manifest` whose switched class is among `classes`: each
- * that only reads, but those Grasp never runs and the paid ones, which ask
- * first. A release's mail tool whose
- * resource is its mailbox counts as in its person's own mailbox, as core
- * checks its calls (`switchedClassOf`). None of a client's connector's
- * tools is taken as one: a proposal declaring `mail` is refused
- * (client-connectors.ts), and a version approved before that was keeps
- * its tools' own classes.
+ * The tools of `manifest`, the connector of `provider`, that only read, but
+ * those Grasp never runs and the paid ones, which ask first: a suite's
+ * (`suiteRecord`) only those whose switched class is among `classes`. A
+ * mail tool of its whose resource is its mailbox counts as in its person's
+ * own mailbox, as core checks its calls (`switchedClassOf`).
  */
 const readsOfClasses = (
   manifest: ConnectorManifest,
-  server: string,
+  provider: string,
   classes: readonly CompanyToolClass[]
 ): string[] => {
   const of = new Set(classes);
-  const ofRelease = !clientConnectorIdSchema.safeParse(server).success;
+  const switched = suiteRecord(provider) !== undefined;
   return Object.entries(manifest.actions)
     .filter(([name, declared]) => {
       const toolClass = toolClassOf(declared);
@@ -842,12 +841,7 @@ const readsOfClasses = (
         neverIn(name, declared) === undefined &&
         onlyReads(toolClass) &&
         declared.paid !== true &&
-        of.has(
-          switchedClassOf(
-            toolClass,
-            ofRelease ? mailboxOf(declared) : undefined
-          )
-        )
+        (!switched || of.has(switchedClassOf(toolClass, mailboxOf(declared))))
       );
     })
     .map(([name]) => name)
@@ -859,9 +853,9 @@ const readsOfClasses = (
  * the act of connecting and nothing else): the write, for the batch that
  * stores it, that allows as Read each tool its connector's manifest
  * declares that only reads, but those Grasp never runs, the paid ones and
- * those whose class (`readsOfClasses`) is off for everyone (`classes`, the classes
- * on for anyone as core sent them with the consent or the key): what one
- * press of "Allow the tools that only read" allows on it right after
+ * a suite's whose class is off for everyone (`readsOfClasses`; `classes`,
+ * those on for anyone as core sent them with the consent or the key): what
+ * one press of "Allow the tools that only read" allows on it right after
  * (`allowReadTools`), blocks included, which the write's guard leaves
  * out. Whether a tool only reads is its manifest's declaration, by the
  * class rules, never a server's word. A client's connector's tools are
@@ -889,7 +883,7 @@ export const readsAllowedAtFirst = async (
   if (found?.manifest.provider !== connection.provider) {
     return [];
   }
-  const names = readsOfClasses(found.manifest, connection.server, classes);
+  const names = readsOfClasses(found.manifest, connection.provider, classes);
   if (names.length === 0) {
     return [];
   }
@@ -901,9 +895,9 @@ export const readsAllowedAtFirst = async (
 };
 
 /**
- * Takes back, as the system, the Reads connecting started the new native
- * connection `connectionId` with (`readsAllowedAtFirst`) for its tools of
- * `classes` (`ConnectApi.withdrawStartedReads`): core sends the classes it
+ * Takes back, as the system, the Reads connecting started the new
+ * connection `connectionId` to a suite with (`readsAllowedAtFirst`) for
+ * its tools of `classes` (`ConnectApi.withdrawStartedReads`): core sends the classes it
  * sent with the consent or the key that changed before it read them
  * again, once connect stored the connection (core's tool-classes.ts
  * `withdrawReadsChangedSince`). Turned off meanwhile, a class's reads
@@ -929,14 +923,18 @@ export const withdrawStartedReads = async (
     .from(connections)
     .where(eq(connections.id, connectionId))
     .get();
-  if (connection?.serverKind !== "native") {
+  // Any other app's reads started allowed whatever the classes.
+  if (
+    connection?.serverKind !== "native" ||
+    suiteRecord(connection.provider) === undefined
+  ) {
     return { withdrawn: 0 };
   }
   const found = await manifestFor(env, connection.server);
   if (found?.manifest.provider !== connection.provider) {
     return { withdrawn: 0 };
   }
-  const names = readsOfClasses(found.manifest, connection.server, classes);
+  const names = readsOfClasses(found.manifest, connection.provider, classes);
   if (names.length === 0) {
     return { withdrawn: 0 };
   }
