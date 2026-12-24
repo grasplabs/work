@@ -443,8 +443,8 @@ export default Object.freeze({
       listen: async (name, options) => await engine.listen(named(name, options)),
       decision: async (name, options) => {
         const task = named(name, options);
-        const { decision, deadline } = await engine.do(task, { input: { from: options.from } }, async () => await engine.openDecision({ step: task, from: options.from, description: options.description, timeout: msOf(options.timeout) }));
-        await engine.do(task + "#ask", { input: { from: options.from } }, async () => { await engine.askDecision(decision); });
+        const { decision, deadline } = await engine.do(task, {}, async () => await engine.openDecision({ step: task, from: options.from, description: options.description, timeout: msOf(options.timeout) }));
+        await engine.do(task + "#ask", {}, async () => { await engine.askDecision(decision); });
         const askedAt = await engine.do(task + "#asked", {}, async () => Date.now());
         const answer = await engine.waitForDecision(task + "#answer", { decision, timeout: Math.max(deadline - askedAt, 0), last: true });
         return answer.answered ? { timedOut: false, approved: answer.approved, by: answer.by, payload: answer.payload } : { timedOut: true };

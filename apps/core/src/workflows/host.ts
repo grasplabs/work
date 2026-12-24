@@ -563,7 +563,6 @@ const doOptionsSchema = z.object({
     })
     .optional(),
   timeout: z.int().positive().max(maxAttemptTimeoutMs).optional(),
-  input: z.json().optional(),
 });
 
 /** A time, in ms since the epoch, as a sleep until it takes it. */
