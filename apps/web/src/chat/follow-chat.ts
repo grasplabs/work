@@ -194,11 +194,11 @@ export const withOlder = (
 /**
  * The pauses before trying again to start following while core fails: only
  * a few, so a chat whose core keeps failing says so, and then goes on
- * trying as after a drop. The first try, as the chat opens, waits a few
- * seconds for the tab's connection, and says core can't be reached if none
- * comes; every later one waits for the next connection as long as it
- * takes, so a chat (or the list) is followed the moment core is back,
- * however long it was gone.
+ * trying as after a drop. Each try as the chat opens waits a few seconds
+ * for the tab's connection, and says core can't be reached if none comes;
+ * every one after it said so, or after a drop, waits for the next
+ * connection as long as it takes, so a chat (or the list) is followed the
+ * moment core is back, however long it was gone.
  */
 const startRetryMs = [1000, 2000, 4000] as const;
 
@@ -448,6 +448,7 @@ export const followChat = (
   onDropped?: () => void
 ): (() => void) => {
   let after: number | null = null;
+  let stopped = false;
   const received = (update: ChatUpdate): void => {
     const last = update.messages.at(-1);
     if (last !== undefined) {
@@ -455,15 +456,28 @@ export const followChat = (
     }
     onUpdate(update);
   };
-  return follow(
+  const stop = follow(
     core,
     async (session, ended) =>
       await session.chats.watch(
         chatId,
         after,
-        Object.assign(received, { [Symbol.dispose]: ended })
+        Object.assign(received, {
+          [Symbol.dispose]: () => {
+            // A watch can end after its first update and before core's
+            // answer: no follow yet, and the page is behind all the same.
+            if (!stopped) {
+              onDropped?.();
+            }
+            ended();
+          },
+        })
       ),
     onFailed,
     onDropped === undefined ? {} : { onDropped }
   );
+  return () => {
+    stopped = true;
+    stop();
+  };
 };

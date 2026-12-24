@@ -429,4 +429,31 @@ describe("following a chat across a dropped connection", () => {
       refused: { tries: 1, heard: ["failed"], held: 0 },
     });
   });
+
+  it("says the chat is behind once a watch ends before core answered it, though it had an update", async () => {
+    const heard: ("followed" | "dropped" | "failed")[] = [];
+    const stop = followChat(
+      // SAFETY: a stand-in for the parts of the session following a chat uses.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      watchedOver(Promise.resolve(true), async (onUpdate) => {
+        onUpdate(update());
+        onUpdate[Symbol.dispose]();
+        await Promise.resolve();
+        throw agentErrors.create("agent.chat_not_found");
+      }) as never,
+      "chat-1",
+      () => {
+        heard.push("followed");
+      },
+      () => {
+        heard.push("failed");
+      },
+      () => {
+        heard.push("dropped");
+      }
+    );
+    await delivered();
+    stop();
+    expect(heard).toStrictEqual(["followed", "dropped", "failed"]);
+  });
 });
