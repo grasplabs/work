@@ -87,16 +87,23 @@ describe("the Souls that lie on Home", () => {
     );
   });
 
-  it("are gone at once where it goes as they leave", async () => {
+  it("make way at once where it goes as they leave", async () => {
     const { home } = await mount({ arrive: false });
     await pass(60);
-    const gone = vi.fn<() => void>();
-    void home.call("ada");
-    void home.gone.then(gone);
+    const told = vi.fn<(what: string) => void>();
+    void home.call("ada").then(() => {
+      told("the page may go over to her");
+    });
+    void home.gone.then(() => {
+      told("all are gone");
+    });
     await pass(1);
-    expect(gone).not.toHaveBeenCalled();
+    expect(told).not.toHaveBeenCalled();
     loseCard();
     await pass(1);
-    expect(gone).toHaveBeenCalledOnce();
+    expect(told.mock.calls).toStrictEqual([
+      ["the page may go over to her"],
+      ["all are gone"],
+    ]);
   });
 });
