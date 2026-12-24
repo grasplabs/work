@@ -408,11 +408,13 @@ interface ConnectionSyncState {
  * Where the mail and calendar syncs of `connectionIds` stand, by connection:
  * connect reads them and says when it last could, and core keeps what it
  * read, and says when that failed (`brain_sync_sources`: `personId`'s own
- * rows alone, never a shared connection's or another person's). A read
- * that fails counts once the last whole one is long ago, or at once while
- * there was none: connect tries again in a minute, and one hiccup of an
- * Outlook folder it reads is no news. When
- * connect doesn't answer, only core's part is known.
+ * rows alone, never a shared connection's or another person's). When connect
+ * doesn't answer, only core's part is known.
+ *
+ * A read that fails counts once the last whole one is long ago, or at once
+ * while there was none: connect tries again in a minute, and one hiccup of
+ * an Outlook folder is no news. A folder deleted for good fails until
+ * connect next lists the folders, within a day.
  */
 const syncStatesOf = async (
   env: Env,
