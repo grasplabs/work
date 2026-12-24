@@ -1273,8 +1273,13 @@ export class InterviewLab extends DurableObject<Settings> {
         break;
       }
       case "review": {
+        if (record.revoked) {
+          return {
+            type: "error",
+            message: "This link was revoked, so no AI review can run.",
+          };
+        }
         if (
-          record.revoked ||
           record.state.progress?.person !== "completed" ||
           record.reviewAt !== null ||
           this.#reviewing === id

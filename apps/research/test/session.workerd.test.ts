@@ -3285,9 +3285,17 @@ describe("Grasp Research sessions", () => {
       const before = await readInterview(browser.id);
       await manage({ action: "revoke", id: browser.id });
 
-      expect([before, await readInterview(browser.id)]).toMatchObject([
+      expect([
+        before,
+        await readInterview(browser.id),
+        await manage({ action: "review", id: browser.id }),
+      ]).toMatchObject([
         { status: "completed", reviewStatus },
         { status: "revoked", reviewStatus: "unavailable" },
+        {
+          type: "error",
+          message: "This link was revoked, so no AI review can run.",
+        },
       ]);
     }
   );
