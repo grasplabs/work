@@ -1942,6 +1942,18 @@ describe("Home", () => {
     });
   });
 
+  it("asks core once for what waits after an act, for itself and the sidebar", async () => {
+    // The question is unread: Home marks it read.
+    const home = await openHome({ items: [heldWrite(), question] });
+    const before = home.asked.waiting;
+    await home.readAgain();
+
+    expect({
+      asked: home.asked.waiting - before,
+      counts: counts(),
+    }).toStrictEqual({ asked: 1, counts: { home: 2, sidebar: 2 } });
+  });
+
   it("counts what waits as the sidebar does through a snooze, its Undo, marking done and a verdict", async () => {
     const { asked } = await openHome({
       items: [heldWrite(), appMessage("note-2", "Invoices overdue")],
