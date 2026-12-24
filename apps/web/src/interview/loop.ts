@@ -21,6 +21,7 @@ import { openEar } from "./ear.ts";
 import type { Ear } from "./ear.ts";
 import {
   approveWhenKept,
+  holdDraft,
   keepNow,
   kindNow,
   isHeld,
@@ -1508,6 +1509,7 @@ const discard = (): void => {
     return;
   }
   keepResting();
+  holdDraft([]);
   update((progress) => withoutStranger(progress, before));
   keepNow();
 };
