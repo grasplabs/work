@@ -312,10 +312,11 @@ describe("model gateway", { timeout: 30_000 }, () => {
       expect(careful).toStrictEqual(await sentAt(model, effort));
     }
     const trigger = newPerson();
-    const { providerEnv } = await withProvider([answer("One")], {
-      models: [sonnet],
-    });
-    await models(providerEnv).call({
+    const { provider, providerEnv } = await withProvider(
+      [{ status: 401, errorType: "authentication_error" }, answer("Two")],
+      { models: [sonnet, sol] }
+    );
+    const result = await models(providerEnv).call({
       model: sonnet,
       input: "Take care.",
       effort: "careful",
@@ -323,8 +324,26 @@ describe("model gateway", { timeout: 30_000 }, () => {
       trigger,
       work: work(),
     });
-    const [event] = await auditedFor(trigger.userId, 1);
-    expect(event?.detail.effort).toBe("high");
+    expect({
+      model: result.model,
+      requests: provider.requests.length,
+      fallback: provider.requests[1]?.body,
+    }).toMatchObject({
+      model: sol,
+      requests: 2,
+      fallback: { reasoning: { effort: "medium" } },
+    });
+    const events = await auditedFor(trigger.userId, 3);
+    expect(
+      Object.fromEntries(
+        events
+          .filter(({ action }) => action === "model.call")
+          .map(({ model, detail }) => [model?.model, detail.effort])
+      )
+    ).toStrictEqual({
+      "claude-sonnet-5-5": "high",
+      "gpt-5.6-sol": "medium",
+    });
   });
 
   it("records in the audit log the effort each request asked its model for", async () => {

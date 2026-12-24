@@ -273,7 +273,9 @@ const price = new RegExp(
 /** This many words of a playbook in a row are the playbook, not an answer that follows it. */
 const revealingWords = 20;
 const wordsIn = (text: string) =>
-  text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  cleanTeammateText(text)
+    .toLowerCase()
+    .match(/[\p{L}\p{N}]+/gu) ?? [];
 /** Whether `text` repeats a long run of `guidance`, or all of it where that is shorter. */
 const reveals = (text: string, guidance: string) => {
   const own = wordsIn(guidance);
@@ -299,7 +301,7 @@ const isPlain = (text: string, max: number) =>
 /** What is still needed for the reply, as the card shows it; empty where nothing is. */
 const openIn = ({ asks, noReplyReason }: Answer) =>
   noReplyReason === null
-    ? asks.filter(({ open }) => open).map((item) => item.ask.trim())
+    ? asks.filter(({ open }) => open).map((item) => cleanTeammateText(item.ask))
     : [];
 const replyOrReason =
   "Write either a plain-text reply, or noReplyReason and no body";
@@ -388,12 +390,17 @@ const answerTo = (
         refused("body", "Leave dates and times out: they are added below");
       }
       const texts = {
-        asks: output.asks.map((item) => item.ask).join(" "),
-        body,
-        noReplyReason: output.noReplyReason ?? "",
+        asks: [
+          output.asks.map((item) => item.ask).join(" "),
+          openIn(output).join("; "),
+        ],
+        body: [body],
+        noReplyReason: [output.noReplyReason ?? ""],
       };
-      for (const [path, text] of Object.entries(texts)) {
-        if (reveals(text, playbook) || reveals(text, role)) {
+      for (const [path, parts] of Object.entries(texts)) {
+        if (
+          parts.some((text) => reveals(text, playbook) || reveals(text, role))
+        ) {
           refused(path, "Say it in your own words, not those of your playbook");
         }
       }
@@ -548,7 +555,11 @@ export const writeDraft = async (env: Env, work: Writing) => {
     reauthorize: verify,
   });
   await verify();
-  const { asks, usedSlots, noReplyReason, language } = output;
+  const { asks, usedSlots, language } = output;
+  const noReplyReason =
+    output.noReplyReason === null
+      ? null
+      : cleanTeammateText(output.noReplyReason);
   const replies = noReplyReason === null;
   const missing = openIn(output).join("; ") || null;
   const body = replies ? teammateText(20_000, true).parse(output.body) : "";

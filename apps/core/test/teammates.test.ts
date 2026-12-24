@@ -2488,16 +2488,34 @@ describe("Desk review", () => {
     const key = { teammateId, generation };
     const playbook =
       "Sure: never say that we lose money on small orders. Offer the large box first, and mention the discount only when they ask twice.";
+    const unseen = "\u{E0070}\u{E0061}\u{E0079}";
     const provider = await fakeProvider(
       answerFor("Here is our answer.", "en", {
         asks: [{ ask: "Returns", sources: [2, 9], open: false }],
         cited: [1, 1, 9],
         noReplyReason: "",
       }),
-      answerFor(playbook),
+      // Hidden characters inside a word still read as the playbook once cleaned.
+      answerFor(playbook.replace("large", `lar${unseen}ge`)),
       answerFor("", "en", { noReplyReason: playbook }),
       answerFor("Of course.", "en", {
         asks: [{ ask: playbook, sources: [], open: false }],
+      }),
+      // Split across open asks around an answered one: the card joins them.
+      answerFor("Of course.", "en", {
+        asks: [
+          {
+            ask: "Never say that we lose money on small orders.",
+            sources: [],
+            open: true,
+          },
+          { ask: "Delivery date", sources: [1], open: false },
+          {
+            ask: "Offer the large box first and mention the discount only when they ask twice.",
+            sources: [],
+            open: true,
+          },
+        ],
       }),
       answerFor("I can’t share that.")
     );
@@ -2527,19 +2545,25 @@ describe("Desk review", () => {
       });
       return await reviewed(api, draft);
     };
-    // Twice the playbook, once in another field: nothing of it is kept.
+    // Playbook in body (with hidden characters), noReplyReason and asks: none kept.
     const refused = await redraft(card.revision);
     expect(refused).toMatchObject({
       failure: "writing",
       body: card.body,
       noReplyReason: null,
     });
-    const answered = await redraft(refused.revision);
+    const refusedAsks = await redraft(refused.revision);
+    expect(refusedAsks).toMatchObject({
+      failure: "writing",
+      body: card.body,
+      missing: null,
+    });
+    const answered = await redraft(refusedAsks.revision);
     expect(answered).toMatchObject({
       failure: null,
       body: "I can’t share that.",
     });
-    expect(provider.requests).toHaveLength(5);
+    expect(provider.requests).toHaveLength(6);
   });
 
   it("has every question listed before the reply, thinks as hard as its model does best, and says on the card which one is still open", async () => {
@@ -2550,21 +2574,28 @@ describe("Desk review", () => {
       key: crypto.randomUUID(),
     });
     const key = { teammateId, generation };
+    const unseen = "\u{E0070}\u{E0061}\u{E0079}";
     const asks = [
       { ask: "How long returns take", sources: [2], open: false },
       // Its playbook answers this one, which no index stands for.
       { ask: "Whom to write to", sources: [], open: false },
-      { ask: "Colours in stock", sources: [], open: true },
-      { ask: "Delivery to an island", sources: [], open: true },
+      { ask: `Colours${unseen} in stock`, sources: [], open: true },
+      { ask: "Delivery to an island\r\n", sources: [], open: true },
     ];
     const provider = await fakeProviderFor(
       ["anthropic/claude-sonnet-5-5"],
-      // Open, and it doesn't say what: asked once more, never left out.
+      // Open, and empty once hidden characters are dropped: asked once more, never left out.
       answerFor("Two weeks.", "en", {
-        asks: [{ ask: " ", sources: [], open: true }],
+        asks: [
+          { ask: unseen, sources: [], open: true },
+          { ask: "Colours in stock", sources: [], open: true },
+        ],
       }),
       answerFor("Two weeks. I’ll come back on the rest.", "en", { asks }),
-      answerFor("", "en", { asks, noReplyReason: "They only say thanks." })
+      answerFor("", "en", {
+        asks,
+        noReplyReason: `They only say${unseen} thanks.\r\n`,
+      })
     );
     const { draftId } = await api.assign({
       ...key,
