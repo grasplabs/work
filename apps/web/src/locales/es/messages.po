@@ -4319,6 +4319,11 @@ msgstr "Una publicación anterior no terminó. Vuelve a publicar tus cambios par
 msgid "An earlier state, read-only"
 msgstr "Un estado anterior, solo lectura"
 
+#: src/teammates/checking.tsx
+#: src/teammates/draft-body.tsx
+msgid "An edited version was copied. Its wording isn’t kept."
+msgstr "Se copió una versión modificada. Su texto no se conserva."
+
 #: src/teammates/draft-body.tsx
 msgid "An edited version was sent. Its wording isn’t kept."
 msgstr "Se envió una versión modificada. Su texto no se conserva."
@@ -5255,6 +5260,10 @@ msgctxt "what a decision asks"
 msgid "Asked"
 msgstr "Pregunta"
 
+#: src/chat/thread.tsx
+msgid "Asked {soul}"
+msgstr "Se preguntó a {soul}"
+
 #: src/activity/audit-words.ts
 msgid "Asked a server what adding it as a connector needs"
 msgstr "Preguntó a un servidor qué hace falta para añadirlo como conector"
@@ -5419,6 +5428,10 @@ msgstr "Te preguntó sobre {list}"
 #: src/brain/page-properties.tsx
 msgid "Asking"
 msgstr "Preguntando"
+
+#: src/chat/thread.tsx
+msgid "Asking {soul}"
+msgstr "Preguntando a {soul}"
 
 #: src/chat/thread.tsx
 msgid "Asking to connect {binding}"

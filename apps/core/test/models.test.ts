@@ -458,6 +458,48 @@ describe("model gateway", { timeout: 30_000 }, () => {
     expect(result.output).toStrictEqual({ vendor: "Acme", total: 42.5 });
   });
 
+  it.each([
+    'It is 40 and "tax" of 2.\n{ "total": 42 }',
+    'With tax:\n```json\n{ "total": 42 }\n```',
+  ])("takes the JSON after words, asking once: %s", async (text) => {
+    const { provider, providerEnv } = await withProvider([answer(text)]);
+
+    const { output } = await models(providerEnv).call({
+      model: mistral,
+      input: "What's the total?",
+      schema: z.object({ total: z.number() }),
+      purpose: "workflow.step",
+      trigger: newPerson(),
+      work: work(),
+    });
+
+    expect({ output, asked: provider.requests.length }).toStrictEqual({
+      output: { total: 42 },
+      asked: 1,
+    });
+  });
+
+  it("asks again rather than take a piece of JSON cut short", async () => {
+    const { provider, providerEnv } = await withProvider([
+      answer('Both:\n{ "items": [{ "name": "one" },\n{ "name": "two" }'),
+      answer('{ "total": 2 }'),
+    ]);
+
+    const { output } = await models(providerEnv).call({
+      model: mistral,
+      input: "What's the total?",
+      schema: z.object({ total: z.number().optional() }),
+      purpose: "workflow.step",
+      trigger: newPerson(),
+      work: work(),
+    });
+
+    expect({ output, asked: provider.requests.length }).toStrictEqual({
+      output: { total: 2 },
+      asked: 2,
+    });
+  });
+
   it("asks once more when the answer doesn't match the schema", async () => {
     const trigger = newPerson();
     const { provider, providerEnv } = await withProvider([

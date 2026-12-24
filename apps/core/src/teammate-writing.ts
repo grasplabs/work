@@ -126,6 +126,11 @@ export type Proof = Omit<Answer, "asks" | "usedSlots" | "lines" | "language"> &
     reader: string;
     /** The company's skill it was given, whether it follows it or not. */
     skill?: SkillPin;
+    /**
+     * What reviewers asked to have changed, a redraft each, in order: empty
+     * where they said nothing, or were erased since.
+     */
+    asked?: { by: string | null; text: string }[];
   };
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 export const validateReferences = (files: Reference[]) => {

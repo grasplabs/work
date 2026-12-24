@@ -1438,7 +1438,16 @@ describe("an App's memories go with its data", setUpTime, () => {
     const db = steppedDb([
       [
         /insert into "audit_outbox"/iu,
-        async (run) => {
+        async (run, bound) => {
+          // Whatever else core records meanwhile goes on: a read begun at
+          // that would come before the erasure.
+          const recorded = JSON.stringify(bound);
+          if (
+            !recorded.includes("brain.memory.erased") ||
+            !recorded.includes(app.app)
+          ) {
+            return await run();
+          }
           gate.erased = true;
           await vi.waitUntil(() => gate.reading, { timeout: 10_000 });
           return await run();
