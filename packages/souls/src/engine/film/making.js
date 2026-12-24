@@ -83,7 +83,7 @@ const ARMS = { shoulder: [0.56, 0.72, 0.3], upper: 0.44, fore: 0.42, hand: 0.74 
 /** Where it comes to lie beside him, and stands afterwards; how much of the room is seen then; how far he steps aside for it, how far the picture
  * goes over to it, and up to it, as it opens its eyes, and how far he shrinks back. In a narrow picture they are nearer to each other. */
 const WIDE = { place: [2.5, 0.35], apart: 0.62, aside: 0.3, closer: 0.13, back: 0.22, middle: 1.3, across: 7.6, high: 7, floor: 0.53 };
-const TALL = { place: [1.98, 0.62], apart: 0.9, aside: 0, closer: 0, back: 0, middle: 1.0, across: 4.75, high: 7.6, floor: 0.51 };
+const TALL = { place: [1.98, 0.62], apart: 1.1, aside: 0, closer: 0, back: 0, middle: 1.0, across: 4.75, high: 7.6, floor: 0.51 };
 /** When each of these may be followed by the next, and when whoever asked for it is told. */
 const LEAST = { one: 1.9, two: 3.1, three: 1.7, name: 2.7, born: 99 };
 const TOLD = { one: 1.6, two: 2.4, three: 1.3, name: 2.7, born: 4.1 };
@@ -120,9 +120,11 @@ export function createMaking({ names, seed = 1, aspect: first_ = 1.6, from = nul
     const { shot: alone } = handover(aspect), b = s("born"), two = there(s("two"), 0.1, 1.2);
     // Nearer, where it opens its eyes; and back again before it leaps, so that all of both of them is seen.
     const near = there(s("name"), 0, 1.6) * (1 - there(b, 0.05, LEAPS - 0.1));
-    room = HOME.apart * there(s("three"), 0.2, 1.5);
-    const high = mix(Math.exp(alone.high), Math.max(HOME.high, (HOME.across + 1.9 * room) / aspect), two) * (1 - HOME.closer * near) * (1 + 0.03 * span(b, LEAPS, LEAPS + 0.1, LEAPS + 0.4, 2.6));
-    shot.x = mix(alone.x, HOME.middle, two) + HOME.aside * near - 0.5 * room;
+    // The picture is wider before he goes, so that he never leaves it.
+    const wider = HOME.apart * there(s("three"), 0, 0.9);
+    room = HOME.apart * there(s("three"), 0.5, 2.4);
+    const high = mix(Math.exp(alone.high), Math.max(HOME.high, (HOME.across + 2.4 * wider) / aspect), two) * (1 - HOME.closer * near) * (1 + 0.03 * span(b, LEAPS, LEAPS + 0.1, LEAPS + 0.4, 2.6));
+    shot.x = mix(alone.x, HOME.middle, two) + HOME.aside * near - 0.32 * wider;
     shot.z = 0;
     shot.top = mix(0.53, HOME.floor, two) - HEAD / high;
     shot.high = Math.log(high);
