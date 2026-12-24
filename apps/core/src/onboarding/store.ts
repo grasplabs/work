@@ -350,7 +350,6 @@ import type { WorkBrief, WorkKnown } from "./work-drawing.ts";
 /** The one store of a deployment, by the name it is reached under. */
 const storeName = onboardingStoreName;
 
-/** The deployment's onboarding store. */
 /**
  * The KV key of how often something was erased from what the onboarding
  * holds (`#purged`: the kickoff deleted, `deleteKickoff`): what anything
@@ -991,7 +990,6 @@ export const adminWho = "admin:";
  */
 const heardKey = (who: string): string => `${who}:heard`;
 
-/** What one interview turn knows of who it is with, from the store (`turnContext`). */
 /** What the drawing gets from one interview: only what its person agreed to. */
 export interface DrawInput {
   person: string;
@@ -1095,11 +1093,6 @@ const devPerson = {
 } as const;
 
 /**
- * An erasure the onboarding still owes the new Brain (`owedErasures`), for
- * core to do with `eraseSource` (onboarding/brain-bridge.ts): a source it
- * gave that no longer stands.
- */
-/**
  * A team claim that stands now: not owed an erasure. The one rule, for
  * the hand-over (`claimToHand`) and the Brain page (`standingClaims`). A
  * claim that stops standing (someone it rests on no longer counts, its
@@ -1153,6 +1146,11 @@ export interface StandingClaim {
   text: string;
 }
 
+/**
+ * An erasure the onboarding still owes the new Brain (`owedErasures`), for
+ * core to do with `eraseSource` (onboarding/brain-bridge.ts): a source it
+ * gave that no longer stands.
+ */
 export type OwedErasure =
   | {
       kind: "interview";
@@ -1385,6 +1383,7 @@ const agreedAbout = (
     return at === undefined ? [] : [[person, at]];
   });
 
+/** What one interview turn knows of who it is with, from the store (`turnContext`). */
 export interface TurnContext {
   kind: InterviewKind;
   /** Their first name, their team, and their lead's first name. */
@@ -2043,7 +2042,6 @@ export class Onboarding extends CoreObject {
       }
       const before = this.#roster();
       const { removed, erased, forgetting } = this.#writeRoster(roster, {
-        late: false,
         minted,
         hashes,
       });
@@ -2175,25 +2173,21 @@ export class Onboarding extends CoreObject {
 
   /**
    * Writes who works where, in the caller's transaction. Whoever left the
-   * list keeps nothing; with `late`, as staff put the list right, a team
-   * that takes part only now, once the team is told and its moment has
-   * passed, starts now, its lead first (`#lateTeams`). The company's admin
-   * replaces the whole list, so for them no team is new that way;
+   * list keeps nothing, and a team taken off no moment of its own in the
+   * plan (`#lateTeams`), where a team new on it starts as late only once
+   * the list is confirmed (`#confirmed`);
    * whoever moved, or is new, in a team with a map is asked about its work
    * (`#askNewcomers`). Returns how many left, and whose interviews it
    * erased (`#erase`), for `#afterForget`. An address kept out goes on
    * no entry, and an entry newly given one is erased as its person was
    * (`#keptOff`, GRA-2189).
    */
-
   #writeRoster(
     roster: Roster,
     {
-      late,
       minted,
       hashes,
     }: {
-      late: boolean;
       minted: ReadonlySet<string>;
       /** The keyed hash of each address on `roster`, made before the transaction (`#hashesOf`). */
       hashes: ReadonlyMap<string, string>;
@@ -2296,7 +2290,7 @@ export class Onboarding extends CoreObject {
       this.#db.delete(links).where(eq(links.person, person)).run();
       dropMailAbout(this.ctx.storage.sql, person);
     }
-    this.#lateTeams(late ? before : roster, roster, now);
+    this.#lateTeams(roster, roster, now);
     this.#askNewcomers(before, roster);
     // Someone in a team switched off no longer counts for the company's
     // opinions: nothing of theirs is kept for them, before the recount.
@@ -4658,11 +4652,6 @@ export class Onboarding extends CoreObject {
       .toSorted((a, b) => a.week.localeCompare(b.week));
   }
 
-  /**
-   * A team's pieces of work, as its map holds them, who is asked about
-   * each, each as drawn from what its people agreed to, and how far it is
-   * known: for staff, and for the drawing of each piece.
-   */
   /** The pieces of work asked for more voices, by their onboarding ids. */
   #moreVoicesWanted(): Set<string> {
     return new Set(
@@ -4728,6 +4717,11 @@ export class Onboarding extends CoreObject {
     };
   }
 
+  /**
+   * A team's pieces of work, as its map holds them, who is asked about
+   * each, each as drawn from what its people agreed to, and how far it is
+   * known: for staff, and for the drawing of each piece.
+   */
   teamWorks(team: string): TeamWork[] {
     return this.#teamWorksOf(team).map(({ work }) => work);
   }
@@ -4953,8 +4947,6 @@ export class Onboarding extends CoreObject {
     this.#deliverAudit();
     return await this.review();
   }
-
-  /** The list after `change`, held to the roster's rules; or why it can't be. */
 
   /**
    * Every piece of work, team by team in the roster's order, as staff see
@@ -9672,7 +9664,6 @@ export class Onboarding extends CoreObject {
         .map(({ id, name }) => [id, name])
     );
     const tellers = telling.map(({ person, facts }) => {
-      const who = roster.people.find(({ id }) => id === person);
       const of = asked.get(person);
       let about;
       if (leading.includes(person)) {
@@ -9682,7 +9673,6 @@ export class Onboarding extends CoreObject {
       }
       return {
         person,
-        title: who?.title ?? "",
         facts,
         // A file's name is said in the conversation, never read back or
         // approved (GRA-329): only approved facts leave the store.
@@ -11546,11 +11536,6 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * How many people do each piece of work, by its Brain id (`intakeIds.workflow`), as the team's
-   * map has it: what an opportunity counted from people's own counts is sized by. A count of
-   * whoever does it, never of who told it.
-   */
-  /**
    * What each person gave as their own count of each piece of work, by its Brain id: how many a
    * week, and how many minutes one takes them when they said, as the brain's intake checked them
    * (brain-intake.ts `checkedOwnCounts`), never as drawn. For Grasp's admins alone, as a figure
@@ -11580,6 +11565,11 @@ export class Onboarding extends CoreObject {
     return out;
   }
 
+  /**
+   * How many people do each piece of work, by its Brain id (`intakeIds.workflow`), as the team's
+   * map has it: what an opportunity counted from people's own counts is sized by. A count of
+   * whoever does it, never of who told it.
+   */
   async doersOfWorkflows(): Promise<Record<string, number>> {
     const rows = this.#db
       .select({ id: works.id, team: works.team, doers: works.doers })
@@ -12493,10 +12483,6 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Stops drawing a piece of work that keeps failing, until someone agrees
-   * to something new about it: what was drawn of it before stays.
-   */
-  /**
    * What Stephen learns from once someone said the work they were asked
    * about isn't theirs (GRA-1285): the work they do instead, as they said
    * it, from then on in their interview.
@@ -12566,12 +12552,6 @@ export class Onboarding extends CoreObject {
       });
   }
 
-  /**
-   * Someone said the work they were asked about isn't theirs: what they
-   * agreed to says which work they do and who does that one (referral.ts).
-   * The record is put right, whoever they named is asked about it next and
-   * sent their link at once, so that work is told by those who do it.
-   */
   /**
    * The piece of work `person` is asked about, and their team's
    * others, as a referral may name them: only pieces of a map that stands
@@ -12648,6 +12628,12 @@ export class Onboarding extends CoreObject {
     );
   }
 
+  /**
+   * Someone said the work they were asked about isn't theirs: what they
+   * agreed to says which work they do and who does that one (referral.ts).
+   * The record is put right, whoever they named is asked about it next and
+   * sent their link at once, so that work is told by those who do it.
+   */
   async #referOne(personId: string, at: string): Promise<void> {
     const done = () => {
       this.#db.delete(referrals).where(eq(referrals.person, personId)).run();

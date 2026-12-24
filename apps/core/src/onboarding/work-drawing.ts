@@ -39,7 +39,6 @@ export interface WorkBrief {
   /** Everyone who agreed to an interview about it, with what they agreed to. */
   tellers: {
     person: string;
-    title: string;
     facts: { tag: string; record: string }[];
     /** A file they shared as an example, by name. */
     example: string | null;
@@ -498,7 +497,6 @@ export const drawWork = async (
     tellers: brief.tellers.map((teller, index) => ({
       ...teller,
       person: labels[index] ?? "",
-      title: "",
     })),
   };
   const { output, usage } = await models(env).call({
