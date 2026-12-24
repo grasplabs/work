@@ -835,7 +835,7 @@ describe("a change on an organization's page", () => {
       linked:
         container
           .querySelector('section[aria-labelledby="contract-billing"]')
-          ?.textContent?.includes("All invoices paid.") ?? false,
+          ?.textContent?.includes("No invoices yet.") ?? false,
       asked: calls.filter(({ fn }) => fn === "fetchClientAdmin").length,
       // Once opened, and once in the reload that holds both.
     }).toStrictEqual({ forms: true, agreed: true, linked: true, asked: 2 });
@@ -976,7 +976,7 @@ describe("linking an organization to its Stripe customer", () => {
 
     expect({
       before: before.includes("Not linked to a Stripe customer yet."),
-      after: billing().includes("All invoices paid."),
+      after: billing().includes("No invoices yet."),
     }).toStrictEqual({ before: true, after: true });
   });
 });

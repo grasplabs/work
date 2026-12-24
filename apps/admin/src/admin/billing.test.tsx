@@ -147,7 +147,7 @@ describe("an organization's billing, as Stripe's answer reads", () => {
       invoices: ["NK-0002", "NK-0001"].map((number) =>
         invoices?.includes(number)
       ),
-      inStripe: invoices?.includes("Latest 2 from Stripe. All paid."),
+      inStripe: invoices?.includes("Latest 2 from Stripe. All invoices paid."),
       notConnected: contract.includes("Stripe is not connected"),
       needs: overview.includes("overdue"),
       // Its account at a glance, on its overview.
@@ -173,6 +173,44 @@ describe("an organization's billing, as Stripe's answer reads", () => {
       atAGlance: true,
     });
   });
+
+  it.each([
+    {
+      what: "has none yet",
+      invoices: [],
+      line: "No invoices yet.",
+      listed: "No invoices yet.",
+    },
+    {
+      what: "had one written off",
+      invoices: paid.invoices.map((invoice, at) =>
+        at === 0 ? { ...invoice, status: "uncollectible" as const } : invoice
+      ),
+      line: "No open invoices.",
+      listed: "Latest 2 from Stripe. No open invoices.",
+    },
+  ])(
+    "never says every invoice is paid for a company that $what",
+    async ({ invoices, line, listed }) => {
+      const page = await opened({
+        state: "read",
+        customerId,
+        account: { ...paid, invoices },
+      });
+
+      expect({
+        line: page.contract.includes(line),
+        listed: page.invoices?.includes(listed),
+        atAGlance: page.overview.includes(line),
+        allPaid: `${page.contract}${page.overview}`.includes("invoices paid"),
+      }).toStrictEqual({
+        line: true,
+        listed: true,
+        atAGlance: true,
+        allPaid: false,
+      });
+    }
+  );
 
   it("lists an overdue invoice in the sidebar's Inbox, leading to the Contract tab", async () => {
     const acme = gridRow();
