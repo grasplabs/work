@@ -260,6 +260,9 @@ const actor = (row: Row) =>
     ownerId: row.owner_id,
     generation: row.generation,
   });
+/** Who checks what `row`'s teammate writes. */
+const reviewersOf = ({ owner_id: owner, backup_id: backup }: Row) =>
+  [owner, backup].filter((id) => id !== null);
 const joined =
   "t.contact,t.contact_hash,t.subject,t.audience,t.person_id participant,m.person_id author,m.workflow from drafts d join threads t on d.thread_id=t.id join messages m on m.id=d.message_id";
 // Never the request's files, up to 512 KB of text: who shows or writes from
@@ -904,6 +907,7 @@ export class Teammate extends CoreObject {
             ? async (lookup) => await this.#lookUp(row, address, lookup)
             : null,
         sample: false,
+        reviewers: reviewersOf(row),
         check,
         signal,
         bookVersion: book.version,
@@ -1031,7 +1035,7 @@ export class Teammate extends CoreObject {
     const { lookUp } = await import("./teammate-lookup.ts");
     return await lookUp(this.env, {
       actor: actor(row),
-      reviewers: [row.owner_id, row.backup_id].filter((id) => id !== null),
+      reviewers: reviewersOf(row),
       address,
       lookup,
     });

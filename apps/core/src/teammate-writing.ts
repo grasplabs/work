@@ -46,7 +46,7 @@ import { readableSlots } from "./home-calls.ts";
 import { namesAppointment } from "./home-mail-facts.ts";
 import { allInOrder } from "./in-order.ts";
 import { knowledgeRules } from "./knowledge-rules.ts";
-import { refuse } from "./teammate-access.ts";
+import { mayAllRead, refuse } from "./teammate-access.ts";
 import type { Found, LookedUp } from "./teammate-lookup.ts";
 import { noQuote, quote, quoteLine } from "./teammate-quote.ts";
 import type { Quote } from "./teammate-quote.ts";
@@ -336,6 +336,8 @@ export interface Writing {
   bookVersion: number;
   suggestTimes: boolean;
   sample: boolean;
+  /** Who checks the reply: each may read what is looked up for it. */
+  reviewers: readonly string[];
   /** Looks up what an app says now of whom the reply goes to; null where nothing may be. */
   lookUp: ((lookup: SkillLookup) => Promise<LookedUp>) | null;
   check: () => Promise<void>;
@@ -681,6 +683,9 @@ export const writeDraft = async (env: Env, work: Writing) => {
   const verify = async () => {
     await requireCovered();
     requireCurrent(await verifyCompanyEvidence(env, reader, pins));
+    if (found) {
+      requireCurrent(await mayAllRead(env, work.reviewers, found.workflow));
+    }
     await check();
   };
   // What a first draft found was read just now, as `reader` may read it: only

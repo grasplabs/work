@@ -1,4 +1,8 @@
-import { chatIdSchema } from "@grasp-os/shared/ids";
+import {
+  chatIdSchema,
+  teammateActorSchema,
+  workflowResourceIdSchema,
+} from "@grasp-os/shared/ids";
 import { skillErrors } from "@grasp-os/shared/skills";
 import type { Card } from "@grasp-os/shared/teammates";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
@@ -11,13 +15,14 @@ import { chatAgentId } from "../src/agent-scope.ts";
 import { teammateObject } from "../src/durable-objects.ts";
 import { encodeBrainPin, readableSources } from "../src/history-access.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { lookUp } from "../src/teammate-lookup.ts";
 import { newTeam } from "./admin-teams.ts";
 import { requestGranted } from "./apps.ts";
 import { ownGmail, reachingOthers } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { appConnection } from "./mail-connection.ts";
-import { fakeProvider } from "./model-provider.ts";
+import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import { callAuth, outcome, signedInApi, unique } from "./sign-in.ts";
 import { answerFor, reviewed, setup, work } from "./teammate-review.ts";
 
@@ -61,8 +66,14 @@ const shop = async (
     before = [],
     audience = "everyone",
     records = "orders.records",
+    keeps = {},
+    retry,
   }: {
     action?: string;
+    /** The state it keeps between runs, as its format declares it. */
+    keeps?: Record<string, unknown>;
+    /** Has it ask in a `try`, which asks again so. */
+    retry?: Record<string, unknown>;
     before?: unknown[];
     audience?: "everyone" | { teamId: string };
     records?: string;
@@ -93,6 +104,13 @@ const shop = async (
     action,
   });
   const { id } = await workflowResources.create(`orders-${unique()}`);
+  const ask = {
+    id: "orders",
+    type: "call",
+    connection: "shop",
+    action,
+    args: { customer: { $expr: "args.address" } },
+  };
   const { revision } = await workflowResources.draft(id);
   const draft = await workflowResources.edit(id, {
     revision,
@@ -106,16 +124,29 @@ const shop = async (
         },
       }),
       result: { records: { $expr: records } },
+      ...keeps,
       bindings: { connectors: { shop: orders } },
       steps: [
         ...before,
-        {
-          id: "orders",
-          type: "call",
-          connection: "shop",
-          action,
-          args: { customer: { $expr: "args.address" } },
-        },
+        ...(retry === undefined
+          ? [ask]
+          : [
+              {
+                id: "asked",
+                type: "try",
+                try: [ask],
+                catch: {
+                  retry,
+                  do: [
+                    {
+                      id: "gone",
+                      type: "raise",
+                      error: { code: "shop.down", message: "Down." },
+                    },
+                  ],
+                },
+              },
+            ]),
       ],
     }),
   });
@@ -262,6 +293,17 @@ describe("a skill that looks things up", () => {
     const waiting = await shop(builder, admin, {
       before: [{ id: "hold", type: "wait", for: "1 second" }],
     });
+    const retrying = await shop(builder, admin, {
+      records: "[]",
+      retry: { attempts: 2, delay: "1 minute", backoff: "constant" },
+    });
+    await retrying.app.answers({ FIND_ORDERS: finds() });
+    // What an earlier run left is nothing an app says now.
+    const remembering = await shop(builder, admin, {
+      keeps: { state: { last: text } },
+      records: "state.last === undefined ? orders.records : []",
+    });
+    await remembering.app.answers({ FIND_ORDERS: finds() });
     const recalling = await shop(builder, admin, {
       before: [
         {
@@ -325,6 +367,8 @@ describe("a skill that looks things up", () => {
       changing: await outcomeOf(builder, changing),
       cancelled: await changing.app.ran(),
       waiting: await outcomeOf(builder, waiting),
+      retrying: await outcomeOf(builder, retrying),
+      remembering: await outcomeOf(builder, remembering),
       recalling: await outcomeOf(builder, recalling),
       loose: await outcomeOf(builder, loose),
       domain: await outcomeOf(builder, domain),
@@ -344,6 +388,8 @@ describe("a skill that looks things up", () => {
       changing: "skills.lookup_unfit",
       cancelled: [],
       waiting: "skills.lookup_unfit",
+      retrying: "skills.lookup_unfit",
+      remembering: "skills.lookup_unfit",
       recalling: "skills.lookup_unfit",
       loose: "skills.lookup_loose",
       domain: "skills.lookup_loose",
@@ -540,13 +586,18 @@ describe("a skill that looks things up", () => {
     };
     const silent = await again(first);
     const none = await again(silent);
+    const copied = async () =>
+      await outcome(
+        builder.api.teammates.copyDraft({
+          ...pressed(none),
+          body: none.body ?? "",
+        })
+      );
     await builder.api.workflowResources.pause(shopped.id);
-    const paused = await outcome(
-      builder.api.teammates.copyDraft({
-        ...pressed(none),
-        body: none.body ?? "",
-      })
-    );
+    const paused = await copied();
+    await builder.api.workflowResources.resume(shopped.id);
+    await shopped.app.unavailable();
+    const down = await copied();
 
     expect({
       told: told(provider).map(({ found, previous }) => [
@@ -555,6 +606,7 @@ describe("a skill that looks things up", () => {
       ]),
       reasons: [first.reasons, silent.reasons, none.reasons],
       paused,
+      down,
       sources: [silent, none].map(({ sources }) =>
         sources.map(({ kind, excerpt }) =>
           kind === "found" ? [kind, excerpt] : [kind]
@@ -571,8 +623,9 @@ describe("a skill that looks things up", () => {
         ["lookup", "missing", "outside"],
         ["missing", "outside"],
       ],
-      // It passes by itself, so nothing is said to have changed.
+      // Both pass by themselves, so nothing is said to have changed.
       paused: "teammate.unavailable",
+      down: "teammate.unavailable",
       sources: [[["skill"]], [["found", ""], ["skill"]]],
     });
   });
@@ -673,6 +726,69 @@ describe("a skill that looks things up", () => {
         [undefined, undefined],
       ],
     });
+  });
+
+  it("asks the model again without it, once a reviewer may no longer read it", async () => {
+    const { builder, admin, backup } = await people();
+    const teamId = await newTeam(admin, [builder, backup]);
+    const shopped = await shop(builder, admin, { audience: { teamId } });
+    await shopped.app.answers({ FIND_ORDERS: finds() });
+    await approved(builder, admin, shopped, "poudretteites");
+    await shopped.app.answers({ FIND_ORDERS: finds(order("Shipped")) });
+    const { ask } = await soulOf(builder, backup, "poudretteites");
+    const provider = await answeringProvider(async (requests) => {
+      if (requests.length > 1) {
+        return answerFor("Which order do you mean?");
+      }
+      await callAuth("/organization/remove-team-member", admin.session, {
+        teamId,
+        userId: backup.userId,
+      });
+      return answerFor("It has shipped.", "en", { cited: [1] });
+    });
+    const { body, reasons } = await ask();
+
+    expect({
+      body,
+      reasons,
+      told: told(provider).map(({ found }) => found?.records.length),
+    }).toStrictEqual({
+      body: "Which order do you mean?",
+      reasons: ["lookup", "missing", "outside"],
+      told: [1, undefined],
+    });
+  });
+
+  it("is silent, not refused, while connect can't say who may read it", async () => {
+    const { builder, admin } = await people();
+    const { id, version } = await shop(builder, admin);
+    const actor = teammateActorSchema.parse({
+      type: "teammate",
+      teammateId: `tm_${crypto.randomUUID()}`,
+      ownerId: builder.userId,
+      generation: 1,
+    });
+    const failing: Env = {
+      ...env,
+      CONNECT: new Proxy(env.CONNECT, {
+        get: (target, name): unknown =>
+          name === "connectionOwners"
+            ? async () => {
+                await Promise.resolve();
+                throw new Error("connect is unreachable");
+              }
+            : Reflect.get(target, name),
+      }),
+    };
+
+    await expect(
+      lookUp(failing, {
+        actor,
+        reviewers: [builder.userId],
+        address: work.to,
+        lookup: { workflow: workflowResourceIdSchema.parse(id), version },
+      })
+    ).resolves.toBe("silent");
   });
 
   it("shows whoever checks the reply one line for a record, whatever a customer typed in it", async () => {

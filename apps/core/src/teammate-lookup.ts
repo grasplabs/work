@@ -8,10 +8,10 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { skillErrors } from "@grasp-os/shared/skills";
 import { z } from "zod";
 
-import { mayReadWorkflowData } from "./app-provenance.ts";
 import { memberOf } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import { normalizedEmail } from "./erased-people.ts";
+import { mayAllRead } from "./teammate-access.ts";
 import { onlyLooksUp, requireWorkflowRole } from "./workflow-resources.ts";
 import { startWorkflow } from "./workflow-starts.ts";
 import { resourceRunFor, runOf } from "./workflows/resource-runs.ts";
@@ -63,6 +63,7 @@ const foundMax = 16_000;
 const passing: ReadonlySet<string> = new Set([
   "workflow.paused",
   "workflow.run_limit",
+  "connect.server_unavailable",
 ]);
 
 const saysSchema = z.array(z.record(z.string(), z.json()));
@@ -123,15 +124,15 @@ export const lookUp = async (
   }
 ): Promise<LookedUp> => {
   try {
-    const [owner, ...may] = await Promise.all([
+    const [owner, may] = await Promise.all([
       memberOf(env, actor.ownerId),
-      ...reviewers.map(
-        async (person) =>
-          await mayReadWorkflowData(env, lookup.workflow, person)
-      ),
+      mayAllRead(env, reviewers, lookup.workflow),
     ]);
-    if (owner === undefined || may.includes(false)) {
+    if (owner === undefined || may === "changed") {
       return "refused";
+    }
+    if (may === "unavailable") {
+      return "silent";
     }
     const records = await answered(env, { ...owner, actor }, lookup, address);
     const theirs = records?.flatMap(({ address: whose, ...says }) =>
