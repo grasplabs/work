@@ -12,8 +12,8 @@ import { inList } from "../db/d1.ts";
 import { listWorkflowResources } from "../workflow-resources.ts";
 
 // The workflows a person may ask Stephen for (workflow-offers.ts), apart
-// from the cards that offer them: the web's settings list them too, and
-// the cards bring the Chat SDK, which core then loads only for a chat app.
+// from the cards that offer them: those bring the Chat SDK, which core
+// loads only for a chat app.
 
 /** A workflow the person may ask for, as the chat's code reads it. */
 export interface AskableWorkflow {

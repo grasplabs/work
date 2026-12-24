@@ -4,7 +4,7 @@
  * Noordkade up in core through its public APIs (fixtures/stephen-world.ts):
  * its people and teams, what it knows in Knowledge, Lisa's own Microsoft
  * 365 account and the company's, each granted to the person's agent as
- * Settings › Stephen would (her mailbox; the register workbook), the
+ * Settings › Chat apps would (her mailbox; the register workbook), the
  * company's open to her team as its audience (GRA-2322), finance's own
  * account open to finance alone, and Graph's side of them in core's fake
  * Graph (stephen-graph-fake.ts), where finance's drive is its account's

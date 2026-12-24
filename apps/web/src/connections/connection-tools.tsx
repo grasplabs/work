@@ -25,7 +25,6 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -372,7 +371,7 @@ const UnreadNote = ({
 /**
  * Above a connection's groups, what to do before anything works: allow
  * the reads in one press, open a shared connection to someone, or the
- * kind of access a tool needs that isn't on.
+ * permission a tool needs that isn't on.
  */
 const ChoiceNotes = ({
   name,
@@ -452,16 +451,10 @@ const ChoiceNotes = ({
         </ToolsNote>
       ) : null}
       {off ? (
-        <ToolsNote
-          action={
-            admin ? (
-              <Button asChild size="xs" variant="outline">
-                <Link to="/settings/stephen">{t`Turn on access`}</Link>
-              </Button>
-            ) : undefined
-          }
-        >
-          {t`Some tools aren't available yet: your company hasn't turned on the kind of access they need.`}
+        <ToolsNote>
+          {admin
+            ? t`Some tools aren't available yet. Turn on the permission they need below, under Permissions Grasp asks for.`
+            : t`Some tools aren't available yet: your company hasn't turned on the permission they need.`}
         </ToolsNote>
       ) : null}
     </>

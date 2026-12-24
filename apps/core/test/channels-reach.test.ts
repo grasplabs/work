@@ -44,7 +44,7 @@ import {
   waitingOf,
 } from "./teams-press.ts";
 
-// Settings › Stephen at the door (src/channels/door.ts): a member he
+// Settings › Chat apps at the door (src/channels/door.ts): a member he
 // doesn't reach, in Teams or at all, is told so in one line, and nothing
 // they wrote is read or answered; once he reaches them, they are. And a
 // place where he only answers: whatever asks for a change there, and

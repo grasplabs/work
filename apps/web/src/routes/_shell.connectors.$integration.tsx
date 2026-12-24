@@ -39,6 +39,7 @@ import {
 } from "../connections/integrations.ts";
 import type { Integration } from "../connections/integrations.ts";
 import { mayRemove } from "../connections/remove-connector.tsx";
+import { SuiteAccess } from "../connections/suite-access.tsx";
 import {
   usePageChoices,
   useReadsAllowed,
@@ -207,6 +208,12 @@ const Notices = ({
   );
 };
 
+/** The other suite whose permissions are the same set as this one's, by a suite's key. */
+const otherSuites: Readonly<Record<string, string>> = {
+  "native:microsoft": "Google Workspace",
+  "native:google": "Microsoft 365",
+};
+
 /** One app's page: the library's app page, with its notices and its connections' access in its column. */
 const IntegrationPage = ({
   integration,
@@ -215,7 +222,7 @@ const IntegrationPage = ({
   integration: Integration;
   catalog: Loaded<OfferedCatalog>;
 }) => {
-  const { held, tools, uses, connectorTools, brain, skills } =
+  const { held, tools, uses, connectorTools, brain, skills, permissions } =
     Route.useLoaderData();
   const { identity } = Route.useRouteContext();
   const { tab, connection, again = false, approval } = Route.useSearch();
@@ -234,6 +241,7 @@ const IntegrationPage = ({
   const used = useSettled(uses);
   const previews = useSettled(integration.listed ? skills : undefined);
   const blockable = useSettled(connectorTools);
+  const otherSuite = otherSuites[integration.key];
   // What the Brain keeps of it, said among its facts once read; a read that
   // fails leaves the fact out, saying nothing.
   const kept = useSettled(brain);
@@ -299,6 +307,19 @@ const IntegrationPage = ({
               {t`Manage the connector added by address`}
             </Link>
           </Button>
+        )}
+        {permissions?.state === "ready" && otherSuite !== undefined ? (
+          <SuiteAccess
+            readTools={pageChoices.readHeld}
+            otherSuite={otherSuite}
+            settings={permissions.data}
+          />
+        ) : null}
+        {permissions === undefined ? null : (
+          <PartNotLoaded
+            page={permissions}
+            what={t`Permissions Grasp asks for`}
+          />
         )}
         <HeldNotLoaded held={held} />
         <ConnectionsAccess
@@ -431,6 +452,14 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
         );
       }
     }
+    // What Grasp may ask the suites for, asked for an admin alone.
+    const permissions =
+      isAdmin(identity.role) && Object.hasOwn(otherSuites, params.integration)
+        ? loadFromCore(
+            core,
+            async (session) => await session.connections.toolClasses()
+          )
+        : undefined;
     // What the Brain keeps of the shared connections this person may read,
     // not awaited either: a fact on the page, never a reason to wait.
     const brain = loadFromCore(
@@ -455,7 +484,14 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
           );
     const connectorTools =
       parsed?.source === "native" && !entry?.suite ? undefined : blockable;
-    return { ...read, tools, connectorTools, brain, skills };
+    return {
+      ...read,
+      tools,
+      connectorTools,
+      brain,
+      skills,
+      permissions: await permissions,
+    };
   },
   // No `shouldReload`: a tab, or a notice dropped (the search), keeps what
   // was read; opening this app or another reads it again, as does a change

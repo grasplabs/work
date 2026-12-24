@@ -1,5 +1,10 @@
 import type { BrainConnectedSource } from "@grasp-os/shared/brain-sources";
+import {
+  companyToolClasses,
+  defaultToolClassAudiences,
+} from "@grasp-os/shared/connect";
 import type {
+  CompanyToolClass,
   ConnectionAudienceSetting,
   ConnectionToolChoice,
   ConnectionToolChoices,
@@ -10,6 +15,8 @@ import type {
   OfferedCatalog,
   RevocationToDo,
   ToolChoice,
+  ToolClassAudience,
+  ToolClassSetting,
 } from "@grasp-os/shared/connect";
 import type { Identity } from "@grasp-os/shared/rpc";
 // @vitest-environment happy-dom
@@ -101,6 +108,21 @@ const microsoft: OfferedCatalog["entries"][number] = {
   auth: "managed",
   offered: true,
 };
+
+/** Google Workspace, whose permissions are the same set as Microsoft 365's. */
+const google: OfferedCatalog["entries"][number] = {
+  ...microsoft,
+  id: "google",
+  name: "Google Workspace",
+  products: ["Gmail", "Google Drive"],
+};
+
+/** What Grasp may ask the suites for, as core keeps it, and why it refuses a change. */
+const permissionAsks: {
+  given: Map<CompanyToolClass, ToolClassAudience>;
+  sets: [CompanyToolClass, ToolClassAudience][];
+  refusal: Error | undefined;
+} = { given: new Map(), sets: [], refusal: undefined };
 
 /** A built-in serving its vendor's own MCP server: a connector, under its release's ID. */
 const canva: OfferedCatalog["entries"][number] = {
@@ -257,7 +279,7 @@ const choiceAsks: {
 
 /**
  * A Linear connection's tools, as connect has them: one an admin blocked,
- * and one whose kind of access core found off; each blocked as last asked.
+ * and one whose permission core found off; each blocked as last asked.
  */
 const chosenTools = (
   choices: Map<string, ToolChoice> = choiceAsks.choices
@@ -498,6 +520,28 @@ const coreOf = (
                 },
               ]
         ),
+      toolClasses: async (): Promise<ToolClassSetting[]> =>
+        await Promise.resolve(
+          companyToolClasses.map((toolClass) => ({
+            toolClass,
+            audience:
+              permissionAsks.given.get(toolClass) ??
+              defaultToolClassAudiences[toolClass],
+            changedBy: null,
+            changedAt: null,
+          }))
+        ),
+      setToolClass: async (
+        toolClass: CompanyToolClass,
+        audience: ToolClassAudience
+      ): Promise<void> => {
+        await Promise.resolve();
+        if (permissionAsks.refusal !== undefined) {
+          throw permissionAsks.refusal;
+        }
+        permissionAsks.sets.push([toolClass, audience]);
+        permissionAsks.given.set(toolClass, audience);
+      },
       audiences: async () => await Promise.resolve(choiceAsks.audiences),
       connectorTools: async (
         connector: string,
@@ -777,6 +821,9 @@ const unmounted = (): void => {
   choiceAsks.held = Promise.resolve();
   choiceAsks.audiences = [];
   catalogOrder.linear = undefined;
+  permissionAsks.given = new Map();
+  permissionAsks.sets = [];
+  permissionAsks.refusal = undefined;
   coreAsks.sent = [];
   coreAsks.answers = 0;
   coreAsks.listFails = false;
@@ -799,6 +846,38 @@ const card = (): Element | undefined =>
   [...document.querySelectorAll("section h3")]
     .find((heading) => heading.textContent === "What Grasp may do")
     ?.closest("section") ?? undefined;
+
+/** The section of what Grasp asks the suites for, by its heading. */
+const permissionsSection = (): Element | undefined =>
+  [...document.querySelectorAll("section :is(h2, h3)")]
+    .find((heading) => heading.textContent === "Permissions Grasp asks for")
+    ?.closest("section") ?? undefined;
+
+/** Its line, and which of its switches are on; nothing where it isn't shown. */
+const permissions = ():
+  | { line: string | undefined; on: (string | undefined)[] }
+  | undefined => {
+  const section = permissionsSection();
+  return section === undefined
+    ? undefined
+    : {
+        line: section.querySelector("p")?.textContent,
+        on: [
+          ...section.querySelectorAll('[role="switch"][aria-checked="true"]'),
+        ].map(
+          (each) =>
+            each.closest('[data-slot="field"]')?.querySelector("label")
+              ?.textContent
+        ),
+      };
+};
+
+/** Its switch named `name`. */
+const permission = (name: string): Element | null | undefined =>
+  [...(permissionsSection()?.querySelectorAll("label") ?? [])]
+    .find((label) => label.textContent === name)
+    ?.closest('[data-slot="field"]')
+    ?.querySelector('[role="switch"]');
 
 /** The section's title, and what its head names or picks at its end. */
 const cardHead = (): string | undefined => {
@@ -1668,6 +1747,7 @@ describe("the Connectors pages, back from a sign-in", () => {
         "connections.catalogTools",
         "connections.list",
         "connections.suiteTools",
+        "connections.toolClasses",
         "permissions.list",
         "workflows.byConnection",
       ],
@@ -1955,12 +2035,12 @@ describe("the Connectors pages, back from a sign-in", () => {
       lineBefore: undefined,
       before: [
         "Nothing here can be used in chats yet: every tool is Off until you allow it.Allow the 1 tool that only reads",
-        "Some tools aren't available yet: your company hasn't turned on the kind of access they need.",
+        "Some tools aren't available yet: your company hasn't turned on the permission they need.",
       ],
       allows: ["c-linear"],
       line: "Reads run on their own; changes are off.",
       after: [
-        "Some tools aren't available yet: your company hasn't turned on the kind of access they need.",
+        "Some tools aren't available yet: your company hasn't turned on the permission they need.",
       ],
       // The tool whose kind is off is left out of the rule.
       rule: "Read only",
@@ -2194,7 +2274,7 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
   });
 
-  it("shows a blocked tool and one whose kind of access is off with no choice, and leads only an admin to where the kind is turned on", async () => {
+  it("shows a blocked tool and one whose permission is off with no choice, and tells only an admin where it is turned on", async () => {
     await shown(
       `/connectors/connector:${linear.id}?tab=settings`,
       [ownLinear],
@@ -2207,11 +2287,7 @@ describe("the Connectors pages, back from a sign-in", () => {
       sharedLinear,
     ]);
 
-    const turnOn = [...(card()?.querySelectorAll("a") ?? [])].find(
-      (each) => each.textContent === "Turn on access"
-    );
     const admin = notes().at(-1);
-    const to = turnOn?.getAttribute("href");
     unmounted();
     // A connection with those two alone: nothing in it can be allowed.
     choiceAsks.only = ["list_teams", "get_issue"];
@@ -2225,7 +2301,6 @@ describe("the Connectors pages, back from a sign-in", () => {
       lines,
       member,
       admin,
-      to,
       nothingToAllow: notes(),
     }).toStrictEqual({
       lines: [
@@ -2235,12 +2310,11 @@ describe("the Connectors pages, back from a sign-in", () => {
         "Create issue (off)",
       ],
       member:
-        "Some tools aren't available yet: your company hasn't turned on the kind of access they need.",
+        "Some tools aren't available yet: your company hasn't turned on the permission they need.",
       admin:
-        "Some tools aren't available yet: your company hasn't turned on the kind of access they need.Turn on access",
-      to: "/settings/stephen",
+        "Some tools aren't available yet. Turn on the permission they need below, under Permissions Grasp asks for.",
       nothingToAllow: [
-        "Some tools aren't available yet: your company hasn't turned on the kind of access they need.",
+        "Some tools aren't available yet: your company hasn't turned on the permission they need.",
       ],
     });
   });
@@ -3230,5 +3304,71 @@ describe("the Connectors pages, back from a sign-in", () => {
         access: "Personal and company-wide",
       },
     });
+  });
+
+  it("lets an admin turn what Grasp asks both suites for on or off on either's page, one for chosen teams on until it is pressed", async () => {
+    permissionAsks.given.set("read-company", {
+      who: "teams",
+      teams: ["t-sales"],
+    });
+    await shown(
+      "/connectors/native:microsoft?tab=settings",
+      [],
+      person(),
+      async () => await Promise.resolve({ entries: [microsoft, google] })
+    );
+    const onMicrosoft = permissions();
+    const untouched = [...permissionAsks.sets];
+    await press(permission("Read shared mail, calendars and files"));
+    await press(permission("Send mail and messages to others"));
+    const { sets } = permissionAsks;
+    await goTo?.("/connectors/native:google?tab=settings");
+    const onGoogle = permissions();
+    permissionAsks.refusal = new Error("Could not change it.");
+    await press(permission("Read Teams chats and meetings"));
+
+    expect({ onMicrosoft, untouched, sets, onGoogle }).toStrictEqual({
+      onMicrosoft: {
+        line: "A change here counts for Google Workspace too.",
+        on: [
+          "Read own mail, calendar and files",
+          "Read shared mail, calendars and files",
+          "Change own mail, calendar and files",
+        ],
+      },
+      untouched: [],
+      sets: [
+        ["read-company", { who: "nobody" }],
+        ["reach-others", { who: "everyone" }],
+      ],
+      onGoogle: {
+        line: "A change here counts for Microsoft 365 too.",
+        on: [
+          "Read own mail, calendar and files",
+          "Change own mail, calendar and files",
+          "Send mail and messages to others",
+        ],
+      },
+    });
+    // Refused: back as it was, with why.
+    expect({
+      on: permissions(),
+      why: document.body.textContent.includes("Could not change it."),
+    }).toStrictEqual({ on: onGoogle, why: true });
+  });
+
+  it("shows and sends someone who isn't an admin nothing of what Grasp asks the suites for", async () => {
+    await shown(
+      "/connectors/native:microsoft?tab=settings",
+      [mailbox("ada@example.com", "active")],
+      person({ role: "builder" })
+    );
+
+    expect({
+      shown: permissions(),
+      asked: coreAsks.sent.some(
+        ({ asked }) => asked === "connections.toolClasses"
+      ),
+    }).toStrictEqual({ shown: undefined, asked: false });
   });
 });

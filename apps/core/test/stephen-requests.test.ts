@@ -1,4 +1,4 @@
-import { dayFrom, weekOf } from "@grasp-os/shared/stephen-requests";
+import { dayFrom } from "@grasp-os/shared/stephen-requests";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -532,7 +532,6 @@ describe("a request a card's press belongs to", setUpTime, () => {
   afterEach(cleanUp);
 
   it("keeps a change whose confirmation failed before the answer was sorted as failed, once settled", async () => {
-    const owner = await signedInApi(idp, "admin");
     const today = await companyDay(env);
     const ids = Array.from({ length: 5 }, (_, at) => ({
       id: `teams:held-${at}`,
@@ -580,9 +579,11 @@ describe("a request a card's press belongs to", setUpTime, () => {
       });
     }
 
-    const week = await owner.api.stephenRequests.week();
-    expect(week.packs).toStrictEqual([
-      { pack: "microsoft", done: 0, failed: 5 },
+    const { results } = await env.DB.prepare(
+      "SELECT DISTINCT tools FROM stephen_requests"
+    ).all();
+    expect(results).toStrictEqual([
+      { tools: JSON.stringify([{ id: "microsoft.send_mail", ok: false }]) },
     ]);
   });
 
@@ -730,13 +731,13 @@ describe("the month billed", setUpTime, () => {
 describe("Stephen's week", setUpTime, () => {
   afterEach(cleanUp);
 
-  it("says who asked him, the share he answered, and what five or more asked that he couldn't, with the role to ask", async () => {
+  it("says how many asked him, and what five or more asked that he couldn't, with the role to ask", async () => {
     const owner = await signedInApi(idp, "admin");
     const today = await companyDay(env);
     const bonus = await named("When is the bonus paid out?", "HR adviser");
     await seed(today, [
       ...people(5, { ...bonus, outcome: "unanswered" }),
-      ...people(5, { tools: [{ id: "microsoft.calendar_list", ok: true }] }),
+      ...people(5, {}),
     ]);
     await seed(dayFrom(today, -20), people(2, {}));
 
@@ -744,37 +745,19 @@ describe("Stephen's week", setUpTime, () => {
 
     expect({
       asked: week.asked,
-      weeks: week.weeks.map(({ people: count }) => count),
-      answered: week.answered,
-      questions: week.questions,
       unanswered: week.unanswered.map(({ wording, people: count, role }) => ({
         wording,
         count,
         role,
       })),
-      packs: week.packs,
     }).toStrictEqual({
       asked: 10,
-      // Eight weeks, the quiet ones as none, this week last.
-      weeks: Array.from({ length: 8 }, (_, index) => {
-        const monday = dayFrom(weekOf(today), -7 * (7 - index));
-        if (monday === weekOf(today)) {
-          return 10;
-        }
-        return monday === weekOf(dayFrom(today, -20)) ? 2 : 0;
-      }),
-      answered: 7,
-      questions: 12,
       unanswered: [
         {
           wording: "When is the bonus paid out?",
           count: 5,
           role: "HR adviser",
         },
-      ],
-      packs: [
-        { pack: "brain", done: 7, failed: 0 },
-        { pack: "microsoft", done: 5, failed: 0 },
       ],
     });
   });

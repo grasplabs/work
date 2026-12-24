@@ -37,7 +37,6 @@ import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 
 import { listAppWorkflowBindings } from "./app-workflow-bindings.ts";
 import type { Acting } from "./auth/identity.ts";
-import { askableFor } from "./channels/askable-workflows.ts";
 import { EventSourcesRpc } from "./event-sources-rpc.ts";
 import { PageFollows } from "./page-follows.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
@@ -277,13 +276,6 @@ export class WorkflowResourcesRpc
       this.#check,
       async (person) => await workflowAskable(this.#env, person, id)
     );
-  }
-
-  async askableWorkflows(): Promise<{ id: string; name: string }[]> {
-    return await withPerson(this.#check, async (person) => {
-      const listed = await askableFor(this.#env, person);
-      return listed.map(({ id, name }) => ({ id, name }));
-    });
   }
 
   async setAskable(id: string, askable: unknown): Promise<void> {

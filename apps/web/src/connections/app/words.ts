@@ -55,7 +55,7 @@ export interface AppIntegrationWords {
   stalePaidNote: string;
   /** The same of a Write kept of a tool that only reads, where a read runs on its own or not at all. */
   staleReadNote: string;
-  /** In place of a tool's control: blocked over every connection, or its kind of access off. */
+  /** In place of a tool's control: blocked over every connection, or its permission off. */
   blockedWord: string;
   unavailableWord: string;
   /** A tool's switch in the block view, named: on while it is allowed, off while it is blocked. */

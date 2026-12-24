@@ -4,7 +4,7 @@ import { toolClassTeamsMax } from "./connect.ts";
 import type { ToolClassAudience } from "./connect.ts";
 import { identifierSchema } from "./ids.ts";
 
-// Settings › Stephen: who can reach the company's assistant in its chat
+// Settings › Chat apps: who can reach the company's assistant in its chat
 // apps (Teams first), and what each place lets him do. Not the
 // onboarding interviewer, who is also called Stephen (`StephenSetup`):
 // this is the assistant people chat with. A place only ever narrows what
@@ -45,7 +45,7 @@ export const appClassAudienceSchema = z.discriminatedUnion("who", [
 export type AppClassAudience = z.infer<typeof appClassAudienceSchema>;
 
 /**
- * The places Settings › Stephen always shows, set or not. A place is a
+ * The places Settings › Chat apps always shows, set or not. A place is a
  * chat platform, by its Chat SDK adapter's name (`chatPlatformSchema`).
  */
 export const stephenPlaces = ["teams"] as const;
@@ -62,16 +62,7 @@ export interface StephenPlaceSetting {
   changedAt: string | null;
 }
 
-/**
- * An app Stephen can act in, a native suite by its provider: what each of
- * its tools may do is chosen on each connection's page (GRA-2383), not
- * here.
- */
-export interface StephenAppSetting {
-  app: string;
-}
-
-/** Settings › Stephen, as the company has it now. */
+/** Settings › Chat apps, as the company has it now. */
 export interface StephenReach {
   /** Off, he answers nobody in any chat app; Grasp's own chat keeps working. */
   on: boolean;
@@ -80,12 +71,11 @@ export interface StephenReach {
   changedBy: string | null;
   changedAt: string | null;
   places: StephenPlaceSetting[];
-  apps: StephenAppSetting[];
   /** The company's teams, by name: what an audience may name. */
   teams: { teamId: string; name: string }[];
 }
 
-/** What Stephen does for one person in one place, as Settings › Stephen has it now. */
+/** What Stephen does for one person in one place, as Settings › Chat apps has it now. */
 export interface StephenFor {
   /** Whether he answers them there at all. */
   reaches: boolean;
@@ -93,15 +83,24 @@ export interface StephenFor {
   acts: boolean;
 }
 
-/** Settings › Stephen over `/rpc`, on `connections`: admins only; every change audited. */
+/** Settings › Chat apps over `/rpc`, on `connections`: admins only; every change audited. */
 export interface StephenReachApi {
   stephenReach: () => Promise<StephenReach>;
-  /** Turns him on or off in every chat app, and says who may reach him. */
-  setStephenReach: (on: boolean, audience: ToolClassAudience) => Promise<void>;
-  /** Narrows who reaches him in one place, and whether he acts there. */
+  /**
+   * Turns him on or off in every chat app, or says who may reach him; what
+   * is undefined stays as it is.
+   */
+  setStephenReach: (
+    on: boolean | undefined,
+    audience: ToolClassAudience | undefined
+  ) => Promise<void>;
+  /**
+   * Narrows who reaches him in one place, or says whether he acts there;
+   * what is undefined stays as it is.
+   */
   setStephenPlace: (
     place: string,
-    audience: PlaceAudience,
-    acts: boolean
+    audience: PlaceAudience | undefined,
+    acts: boolean | undefined
   ) => Promise<void>;
 }

@@ -86,7 +86,7 @@ export const agentErrors = defineErrorFamily({
   // A turn in Plan mode (`ChatQuestion.planMode`) changes nothing.
   "agent.plan_mode_read_only":
     "This turn is in Plan mode, which only reads: nothing was changed. Write the plan with writeAppPlan; the change is built once the person approves it.",
-  // A chat app where Settings › Stephen lets him only answer
+  // A chat app where Settings › Chat apps lets him only answer
   // (core's stephen-reach.ts `requireActs`). The line under the answer is
   // channels/words.ts' `answersOnly`.
   "agent.answers_only":

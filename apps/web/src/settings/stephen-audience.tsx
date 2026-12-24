@@ -1,10 +1,5 @@
-import type { AgentAudience } from "@grasp-os/shared/agents";
+import type { ToolClassAudience } from "@grasp-os/shared/connect";
 import type {
-  CompanyToolClass,
-  ToolClassAudience,
-} from "@grasp-os/shared/connect";
-import type {
-  AppClassAudience,
   PlaceAudience,
   StephenReach,
 } from "@grasp-os/shared/stephen-reach";
@@ -23,38 +18,26 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-// Who a setting of Settings › Stephen reaches (stephen-settings.tsx,
-// stephen-card.tsx): as the layer above, everyone, some teams, or nobody.
-// A layer only ever narrows the one above it; core holds it to that.
+// Who can talk to Stephen, in every chat app (stephen-card.tsx) or in one
+// (chat-apps-settings.tsx): one only ever narrows them all; core holds it
+// to that.
 
-export const classNames = {
-  "read-own": msg`Read their own`,
-  "read-company": msg`Read the company's`,
-  "change-own": msg`Change their own`,
-  "change-company": msg`Change the company's`,
-  "reach-others": msg`Reach others`,
-  "read-others": msg`Read others' words`,
-} as const satisfies Record<CompanyToolClass, MessageDescriptor>;
+/** Who a control may choose: as in every chat app, everyone, some teams, or nobody. */
+type Who = "same" | "everyone" | "teams" | "nobody";
 
-/**
- * Who a control may choose: as the layer above, everyone, some teams, or
- * nobody; for one of the company's agents, its maker alone too.
- */
-type Who = "same" | "everyone" | "teams" | "nobody" | "maker";
-
-/** An audience of any layer, as a control holds it. */
+/** An audience, as a control holds it. */
 interface Chosen {
   who: Who;
   teams: string[];
 }
 
 export const chosenOf = (
-  audience: AgentAudience | PlaceAudience | AppClassAudience
+  audience: ToolClassAudience | PlaceAudience
 ): Chosen => {
   if (audience.who === "teams") {
     return { who: "teams", teams: audience.teams };
   }
-  if (audience.who === "asStephen" || audience.who === "asClass") {
+  if (audience.who === "asStephen") {
     return { who: "same", teams: [] };
   }
   return { who: audience.who, teams: [] };
@@ -81,9 +64,8 @@ const styles = stylex.create({
 
 const whoLabels = {
   everyone: msg`Everyone`,
-  teams: msg`Chosen teams`,
-  nobody: msg`Nobody yet`,
-  maker: msg`Only whoever made it`,
+  teams: msg`Selected teams`,
+  nobody: msg`Nobody`,
 } as const satisfies Record<Exclude<Who, "same">, MessageDescriptor>;
 
 /**
@@ -103,7 +85,7 @@ export const AudienceControl = ({
   label: string;
   value: Chosen;
   offers: readonly Who[];
-  /** What "as the layer above" is called here, when it is offered. */
+  /** What "as in every chat app" is called, when it is offered. */
   same?: string;
   teams: StephenReach["teams"];
   editable: boolean;
@@ -117,6 +99,8 @@ export const AudienceControl = ({
         ? { who: "nobody", teams: [] }
         : chosen
     );
+    // Saved, `key` starts the control anew; refused, it goes back.
+    setWho(value.who);
   };
   const items = offers.map((one) => ({
     value: one,
@@ -180,14 +164,6 @@ export const audienceOf = ({ who, teams }: Chosen): ToolClassAudience => {
   return { who: who === "everyone" ? "everyone" : "nobody" };
 };
 
-/** An agent's audience as core takes it. */
-export const agentAudienceOf = (chosen: Chosen): AgentAudience =>
-  chosen.who === "maker" ? { who: "maker" } : audienceOf(chosen);
-
 /** A place's audience as core takes it. */
 export const placeAudienceOf = (chosen: Chosen): PlaceAudience =>
   chosen.who === "same" ? { who: "asStephen" } : audienceOf(chosen);
-
-/** An app's audience for a class as core takes it. */
-export const appAudienceOf = (chosen: Chosen): AppClassAudience =>
-  chosen.who === "same" ? { who: "asClass" } : audienceOf(chosen);

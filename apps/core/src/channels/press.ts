@@ -94,7 +94,7 @@ import type { ChannelLocale } from "./words.ts";
 //   anything on the card was decided leaves the card as it was, to press
 //   again, and isn't kept; one after others ran declines it with the rest.
 //   So does a Cancel whose decline didn't go through.
-// - [GRA-700 P?] A card from before Settings › Stephen had him only
+// - [GRA-700 P?] A card from before Settings › Chat apps had him only
 //   answer here. Each write asks again as it is confirmed
 //   (stephen-reach.ts `requireActs`): it and the rest are declined unrun,
 //   as the system's decline, so none runs should he be let to do things

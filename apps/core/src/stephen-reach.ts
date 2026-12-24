@@ -14,13 +14,13 @@ import {
 } from "@grasp-os/shared/stephen-reach";
 import type {
   PlaceAudience,
-  StephenAppSetting,
   StephenFor,
   StephenPlaceSetting,
   StephenReach,
 } from "@grasp-os/shared/stephen-reach";
 import { asc, eq, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import { z } from "zod";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
@@ -28,14 +28,13 @@ import { stephenPlaces, stephenReach, teams } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import {
   audienceOf,
-  nativeClasses,
   off,
   storedOf,
   storedTeamsSchema,
   takesIn,
 } from "./tool-classes.ts";
 
-// Settings › Stephen (GRA-727): the one place that says who can reach the
+// Settings › Chat apps (GRA-727): the one place that says who can reach the
 // company's assistant in its chat apps and what he may do for whom. Not
 // the onboarding interviewer, also called Stephen: this is the assistant
 // people chat with in Teams and the other chat apps.
@@ -47,8 +46,7 @@ import {
 //   there, as for Stephen or fewer, and whether he does things there or
 //   only answers.
 // What he may do with each tool of a suite or a connector is chosen on
-// each connection's page (tool-classes.ts `toolChoiceGate`, GRA-2383);
-// the apps listed here are only those he can act in.
+// each connection's page (tool-classes.ts `toolChoiceGate`, GRA-2383).
 //
 // The chat door asks `stephenFor` on every message, before it reads it,
 // so a change of who reaches him holds from the next message on. Whether
@@ -62,8 +60,9 @@ import {
 // changes nothing records nothing. The ways it can fail, which the tests
 // start from: a place or an app reaching more people than Stephen or the
 // class; someone outside the audience reaching him; a change made, held or
-// offered from a place where he only answers; a change left unaudited or
-// made by someone who isn't the company's admin.
+// offered from a place where he only answers; a change that puts back what
+// another admin changed beside it; a change left unaudited or made by
+// someone who isn't the company's admin.
 
 /** The one row Stephen as a whole has. */
 const stephenId = "stephen";
@@ -73,6 +72,15 @@ const defaultReach = { on: true, audience: { who: "everyone" } } as const;
 
 /** A place until an admin changes it: as for Stephen, and he acts there. */
 const defaultPlace = { audience: { who: "asStephen" }, acts: true } as const;
+
+const reachChangeSchema = z.object({
+  on: z.boolean().optional(),
+  audience: toolClassAudienceSchema.optional(),
+});
+const placeChangeSchema = z.object({
+  audience: placeAudienceSchema.optional(),
+  acts: z.boolean().optional(),
+});
 
 /** A stored place or app class audience, or off when it can't be read. */
 const narrowingOf = <Kept extends string>(
@@ -117,7 +125,7 @@ export const teamsDetail = (stored: string): Record<string, string> =>
       .map((team, index) => [`team${index + 1}`, team])
   );
 
-/** Settings › Stephen as the company has it now, for admins to read. */
+/** Settings › Chat apps as the company has it now, for admins to read. */
 export const readStephenReach = async (env: Env): Promise<StephenReach> => {
   const db = drizzle(env.DB);
   const [whole, places, companyTeams] = await Promise.all([
@@ -151,17 +159,14 @@ export const readStephenReach = async (env: Env): Promise<StephenReach> => {
             changedAt: row.changedAt.toISOString(),
           };
     }),
-    apps: [...nativeClasses.keys()]
-      .toSorted((a, b) => a.localeCompare(b))
-      .map((app): StephenAppSetting => ({ app })),
     teams: companyTeams,
   };
 };
 
 /**
- * Turns Stephen on or off in every chat app, and says who may reach him.
- * Throws `connection.invalid` for an audience that isn't one, or a team
- * the company doesn't have.
+ * Turns Stephen on or off in every chat app, or says who may reach him;
+ * what is left out stays as it is. Throws `connection.invalid` for an
+ * audience that isn't one, or a team the company doesn't have.
  */
 export const setStephenReach = async (
   env: Env,
@@ -170,31 +175,40 @@ export const setStephenReach = async (
   audience: unknown
 ): Promise<void> => {
   requireAdmin(identity);
-  const parsed = toolClassAudienceSchema.safeParse(audience);
-  if (!(typeof on === "boolean" && parsed.success)) {
+  const parsed = reachChangeSchema.safeParse({ on, audience });
+  if (!parsed.success) {
     throw connectionErrors.create("connection.invalid");
   }
-  const stored = storedOf(parsed.data);
-  await requireKnownTeams(env, stored.teams);
-  const now = new Date();
+  const stored =
+    parsed.data.audience === undefined
+      ? undefined
+      : storedOf(parsed.data.audience);
+  if (stored !== undefined) {
+    await requireKnownTeams(env, stored.teams);
+  }
+  const changed = { changedBy: identity.userId, changedAt: new Date() };
+  const next = {
+    on: parsed.data.on ?? sql`${stephenReach.on}`,
+    who: stored?.who ?? sql`${stephenReach.who}`,
+    teams: stored?.teams ?? sql`${stephenReach.teams}`,
+  };
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [
     db
       .insert(stephenReach)
       .values({
         id: stephenId,
-        on,
-        ...stored,
-        changedBy: identity.userId,
-        changedAt: now,
+        on: parsed.data.on ?? defaultReach.on,
+        ...(stored ?? storedOf(defaultReach.audience)),
+        ...changed,
       })
       .onConflictDoUpdate({
         target: stephenReach.id,
-        set: { on, ...stored, changedBy: identity.userId, changedAt: now },
+        set: { ...next, ...changed },
         setWhere: or(
-          sql`${stephenReach.on} IS NOT ${on}`,
-          sql`${stephenReach.who} IS NOT ${stored.who}`,
-          sql`${stephenReach.teams} IS NOT ${stored.teams}`
+          sql`${stephenReach.on} IS NOT ${next.on}`,
+          sql`${stephenReach.who} IS NOT ${next.who}`,
+          sql`${stephenReach.teams} IS NOT ${next.teams}`
         ),
       }),
     outboxedIfChanged(db, {
@@ -202,18 +216,19 @@ export const setStephenReach = async (
       action: "stephen.reach.changed",
       target: { type: "stephen", id: stephenId },
       detail: {
-        on: String(on),
-        who: stored.who,
-        ...teamsDetail(stored.teams),
+        ...(parsed.data.on === undefined ? {} : { on: String(parsed.data.on) }),
+        ...(stored === undefined
+          ? {}
+          : { who: stored.who, ...teamsDetail(stored.teams) }),
       },
     }),
   ]);
 };
 
 /**
- * Narrows who reaches Stephen in `place`, and says whether he acts there.
- * Throws `connection.invalid` for a place, audience or team that isn't
- * one.
+ * Narrows who reaches Stephen in `place`, or says whether he acts there;
+ * what is left out stays as it is. Throws `connection.invalid` for a
+ * place, audience or team that isn't one.
  */
 export const setStephenPlace = async (
   env: Env,
@@ -224,43 +239,43 @@ export const setStephenPlace = async (
 ): Promise<void> => {
   requireAdmin(identity);
   const parsedPlace = chatPlatformSchema.safeParse(place);
-  const parsedAudience = placeAudienceSchema.safeParse(audience);
-  if (!(
-    parsedPlace.success &&
-    parsedAudience.success &&
-    typeof acts === "boolean"
-  )) {
+  const parsed = placeChangeSchema.safeParse({ audience, acts });
+  if (!(parsedPlace.success && parsed.success)) {
     throw connectionErrors.create("connection.invalid");
   }
-  const stored = storedNarrowing(parsedAudience.data);
-  await requireKnownTeams(env, stored.teams);
-  const { who } = parsedAudience.data;
-  const now = new Date();
+  const stored =
+    parsed.data.audience === undefined
+      ? undefined
+      : {
+          who: parsed.data.audience.who,
+          teams: storedNarrowing(parsed.data.audience).teams,
+        };
+  if (stored !== undefined) {
+    await requireKnownTeams(env, stored.teams);
+  }
+  const changed = { changedBy: identity.userId, changedAt: new Date() };
+  const next = {
+    who: stored?.who ?? sql`${stephenPlaces.who}`,
+    teams: stored?.teams ?? sql`${stephenPlaces.teams}`,
+    acts: parsed.data.acts ?? sql`${stephenPlaces.acts}`,
+  };
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [
     db
       .insert(stephenPlaces)
       .values({
         place: parsedPlace.data,
-        who,
-        teams: stored.teams,
-        acts,
-        changedBy: identity.userId,
-        changedAt: now,
+        ...(stored ?? { who: defaultPlace.audience.who, teams: "[]" }),
+        acts: parsed.data.acts ?? defaultPlace.acts,
+        ...changed,
       })
       .onConflictDoUpdate({
         target: stephenPlaces.place,
-        set: {
-          who,
-          teams: stored.teams,
-          acts,
-          changedBy: identity.userId,
-          changedAt: now,
-        },
+        set: { ...next, ...changed },
         setWhere: or(
-          sql`${stephenPlaces.who} IS NOT ${who}`,
-          sql`${stephenPlaces.teams} IS NOT ${stored.teams}`,
-          sql`${stephenPlaces.acts} IS NOT ${acts}`
+          sql`${stephenPlaces.who} IS NOT ${next.who}`,
+          sql`${stephenPlaces.teams} IS NOT ${next.teams}`,
+          sql`${stephenPlaces.acts} IS NOT ${next.acts}`
         ),
       }),
     outboxedIfChanged(db, {
@@ -269,16 +284,19 @@ export const setStephenPlace = async (
       target: { type: "stephen_place", id: parsedPlace.data },
       detail: {
         place: parsedPlace.data,
-        who,
-        acts: String(acts),
-        ...teamsDetail(stored.teams),
+        ...(stored === undefined
+          ? {}
+          : { who: stored.who, ...teamsDetail(stored.teams) }),
+        ...(parsed.data.acts === undefined
+          ? {}
+          : { acts: String(parsed.data.acts) }),
       },
     }),
   ]);
 };
 
 /**
- * What Stephen does for `userId` in `place`, as Settings › Stephen has it
+ * What Stephen does for `userId` in `place`, as Settings › Chat apps has it
  * now: for the chat door to ask on every message, before it reads it, and
  * for `requireActs`. He
  * reaches them only while he is on, they are in his audience and in the

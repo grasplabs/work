@@ -5,6 +5,7 @@ import { z } from "zod";
 import { memberOf } from "../src/auth/identity.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { addSource } from "../src/brain/index.ts";
+import { askableFor } from "../src/channels/askable-workflows.ts";
 import { say } from "../src/channels/words.ts";
 import { pressOffer } from "../src/channels/workflow-offers.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
@@ -718,36 +719,34 @@ describe("a workflow its owner didn't open to asking", setUpTime, () => {
   });
 });
 
-describe(
-  "the workflows open to asking, as Settings › Stephen lists them",
-  setUpTime,
-  () => {
-    it("are those live and open to asking that the reader sees, in one read", async () => {
-      const by = await owner();
-      const ann = await signedInApi(idp, "user");
-      const open = await sharedWorkflow(by, ann.userId, true);
-      const closed = await sharedWorkflow(by, ann.userId, false);
-      // Open to asking, but never published, and published but not shared.
-      const unpublished = await createWorkflowResource(
-        env,
-        by,
-        `ask-${unique()}`
-      );
-      await setWorkflowAskable(env, by, unpublished.id, true);
-      const notShared = await createWorkflowResource(
-        env,
-        by,
-        `ask-${unique()}`
-      );
-      await publishDefinition(env, by, notShared.id, greetingOf());
-      await setWorkflowAskable(env, by, notShared.id, true);
+describe("the workflows a person may ask Stephen for", setUpTime, () => {
+  it("are those live and open to asking that they see", async () => {
+    const by = await owner();
+    const { userId } = await signedInApi(idp, "user");
+    const ann = await memberOf(env, userId);
+    if (ann === undefined) {
+      throw new Error("Expected Ann to be a member");
+    }
+    const open = await sharedWorkflow(by, ann.userId, true);
+    const closed = await sharedWorkflow(by, ann.userId, false);
+    // Open to asking, but never published, and published but not shared.
+    const unpublished = await createWorkflowResource(
+      env,
+      by,
+      `ask-${unique()}`
+    );
+    await setWorkflowAskable(env, by, unpublished.id, true);
+    const notShared = await createWorkflowResource(env, by, `ask-${unique()}`);
+    await publishDefinition(env, by, notShared.id, greetingOf());
+    await setWorkflowAskable(env, by, notShared.id, true);
 
-      const listed = await ann.api.workflowResources.askableWorkflows();
+    const listed = await askableFor(env, ann);
 
-      const ours = new Set([open.id, closed.id, unpublished.id, notShared.id]);
-      expect(listed.filter(({ id }) => ours.has(id))).toStrictEqual([
-        { id: open.id, name: open.name },
-      ]);
-    });
-  }
-);
+    const ours = new Set([open.id, closed.id, unpublished.id, notShared.id]);
+    expect(
+      listed
+        .filter(({ id }) => ours.has(id))
+        .map(({ id, name }) => ({ id, name }))
+    ).toStrictEqual([{ id: open.id, name: open.name }]);
+  });
+});
