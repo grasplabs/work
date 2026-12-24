@@ -783,10 +783,18 @@ msgstr "{count, plural, one {Una vez más} other {Hasta # veces más}}"
 msgid "{count, plural, one {Open a web page on {where}} other {Open web pages on {where}}}"
 msgstr "{count, plural, one {Abrir una página web en {where}} other {Abrir páginas web en {where}}}"
 
+#: src/chat/thread.tsx
+msgid "{count, plural, one {Read # file by itself} other {Read # files, each by itself}}"
+msgstr "{count, plural, one {# archivo leído por separado} other {# archivos leídos, cada uno por separado}}"
+
 #. Grasp reads the web pages it just found, before it answers; {first} and {second} are websites, such as nato.int, and # is how many more websites there are.
 #: src/chat/thread.tsx
 msgid "{count, plural, one {Reading {first}, {second} and # more} other {Reading {first}, {second} and # more}}"
 msgstr "{count, plural, one {Leyendo {first}, {second} y # más} other {Leyendo {first}, {second} y # más}}"
+
+#: src/chat/thread.tsx
+msgid "{count, plural, one {Reading # file by itself} other {Reading # files, each by itself}}"
+msgstr "{count, plural, one {Leyendo # archivo por separado} other {Leyendo # archivos, cada uno por separado}}"
 
 #: src/brain/thinking/use-thinking.ts
 msgid "{count, plural, one {Reading # piece of work} other {Reading # pieces of work}}"
@@ -14666,6 +14674,10 @@ msgstr "Se ejecuta en tu nombre, una vez publicado y aprobado."
 msgid "It runs once the rest is decided."
 msgstr "Se ejecuta cuando se decida el resto."
 
+#: src/teammates/checking.tsx
+msgid "It says “{sentence}”. {name} only writes, so make sure that really happened."
+msgstr "Pone «{sentence}». {name} solo escribe: comprueba que de verdad se hizo."
+
 #: src/apps/app-workspace.tsx
 msgid "It shows here as soon as there is something to see."
 msgstr "Aparece aquí en cuanto haya algo que ver."
@@ -18303,6 +18315,10 @@ msgstr "No muy bien"
 msgid "Not in a team"
 msgstr "Sin equipo"
 
+#: src/teammates/checking.tsx
+msgid "Not in anything {name} was given: {items}. Check it before you use it."
+msgstr "No está en nada de lo que recibió {name}: {items}. Compruébalo antes de usarlo."
+
 #: src/settings/directory-placement.tsx
 msgid "Not in the directory."
 msgstr "No está en el directorio."
@@ -19256,6 +19272,10 @@ msgstr "Solo yo"
 #: src/workflows/publish-facts.tsx
 msgid "Only people with access to its connections can start it."
 msgstr "Solo pueden iniciarlo las personas con acceso a sus conexiones."
+
+#: src/teammates/checking.tsx
+msgid "Only someone outside your company says this: {items}. Check it before you use it."
+msgstr "Solo lo dice alguien de fuera de tu empresa: {items}. Compruébalo antes de usarlo."
 
 #: src/error-words.ts
 msgid "Only someone who builds this App can decide on this."
@@ -21305,6 +21325,10 @@ msgstr "Leyó entidades del Cerebro"
 msgid "Read everyone's calls of unknown outcome"
 msgstr "Leyó las llamadas de resultado desconocido de todos"
 
+#: src/chat/thread.tsx
+msgid "Read files, each by itself"
+msgstr "Archivos leídos, cada uno por separado"
+
 #: src/connections/descriptions.ts
 msgid "Read financial statements and categorize transactions"
 msgstr "Lee estados financieros y clasifica transacciones"
@@ -21487,6 +21511,10 @@ msgstr "Leyendo un borrador"
 #: src/chat/thread.tsx
 msgid "Reading a skill"
 msgstr "Leyendo una skill"
+
+#: src/chat/thread.tsx
+msgid "Reading files, each by itself"
+msgstr "Leyendo archivos, cada uno por separado"
 
 #: src/home/home-item-details.ts
 msgid "Reading it kept failing, so nothing new from there reaches the Brain for now. Grasp keeps trying; if it doesn't come back, check the connection."

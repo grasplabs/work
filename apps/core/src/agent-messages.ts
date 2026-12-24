@@ -29,6 +29,9 @@ export const proposeAddMcpName = "proposeAddMcp";
  */
 export const proposeConnectAppName = "proposeConnectApp";
 
+/** The tool that reads several of the chat's files, each by itself (agent-read-alone.ts). */
+export const readAloneName = "readAlone";
+
 /** The tools of a Soul's chat for its person's routines with it (chat-routines.ts). */
 export const listRoutinesName = "listRoutines";
 export const proposeRoutineName = "proposeRoutine";
@@ -78,6 +81,7 @@ export const dedicatedToolNames = [
   "editWorkflow",
   "searchDocs",
   "readDocs",
+  readAloneName,
   "teammateDesk",
   "teammateDraft",
   listRoutinesName,

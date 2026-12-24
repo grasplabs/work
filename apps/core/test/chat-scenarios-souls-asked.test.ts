@@ -448,6 +448,75 @@ describe("a part of the work another Soul does", slow, () => {
     await expect(chatsWith(ann, teammateId)).resolves.toHaveLength(1);
   });
 
+  it("reads forty files of its own chat for who asks, however much that chat cost before", async () => {
+    const ann = await member(idp);
+    const { teammateId } = await soulOf(ann, "Finn");
+    const files: string[] = [];
+    const lead: ProviderReply[] = [
+      asks("Finn", "Say when you are ready"),
+      says("Send them."),
+    ];
+    const there: ProviderReply[] = [
+      // Past what a turn nobody is there for may cost.
+      { ...says("Ready."), outputTokens: 1_000_000 },
+      says("Forty came in."),
+    ];
+    const provider = await answeringProvider((requests) => {
+      const body = bodyOf(requests.at(-1));
+      if (body.includes("You read one document")) {
+        return says(JSON.stringify({ years: { answer: 3, quote: "3 years" } }));
+      }
+      return (body.includes(askedLeadText) ? there : lead).shift();
+    });
+    const { chats } = ann.api;
+    const chatId = await startChat(chats, "Who is best?");
+    const tab = await openTab(chats, chatId);
+    await answered(tab, "Who is best?");
+    const { id: chat } = await chatWith(ann, teammateId);
+    for (let at = 0; at < 40; at += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- in order, as a person attaches them
+      const { id } = await chats.attachFile(chat, {
+        name: `${at}.txt`,
+        bytes: new TextEncoder().encode(`mark-${at}; worked for 3 years.`),
+      });
+      files.push(id);
+    }
+    await chats.send(chat, { text: "Here they are.", model, files });
+    await answered(await openTab(chats, chat), "Here they are.");
+    lead.push(asks("Finn", "Rank them", { chat }), says("All alike."));
+    there.push(
+      toolStep("readAlone", {
+        files,
+        questions: [{ id: "years", question: "How long?", kind: "number" }],
+      }),
+      says("All have three years.")
+    );
+    await ask(chats, chatId, "Rank them.");
+    await answered(tab, "Rank them.");
+    const readers = provider.requests
+      .map(bodyOf)
+      .filter((body) => body.includes("You read one document"));
+    const own = provider.requests
+      .map(bodyOf)
+      .filter(
+        (body) =>
+          !body.includes("You read one document") &&
+          !body.includes(askedLeadText)
+      );
+
+    // One request a file, and none of them reaches who asked.
+    expect(
+      new Set(readers.map((body) => /mark-\d+;/u.exec(body)?.[0])).size
+    ).toBe(40);
+    expect(readers).toHaveLength(40);
+    expect(own.join("")).not.toContain("mark-");
+    await expect(askedIn(ann, chatId)).resolves.toContainEqual({
+      soul: "Finn",
+      chat,
+      answer: "All have three years.",
+    });
+  });
+
   it("takes what the words rest on along, both ways", async () => {
     const ann = await member(idp);
     const { teammateId } = await soulOf(ann, "Finn");
