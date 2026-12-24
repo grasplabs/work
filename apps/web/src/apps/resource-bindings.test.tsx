@@ -520,7 +520,7 @@ describe("an App's declared resources", () => {
               permissionId: "perm-1",
               contract: "google-workspace.gmail.users.messages@1",
             },
-            reviewed: { version: 1 },
+            reviewed: { version: 1, approval: null },
           },
         },
       ],

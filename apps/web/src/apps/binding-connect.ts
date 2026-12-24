@@ -17,6 +17,8 @@ import type {
   PermissionRequest,
   PermissionSubjectInput,
 } from "@grasp-os/shared/permissions";
+import { i18n } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 
 import { grantReviewed } from "../activity/pending.tsx";
 import { brands, isBrand, suiteByServer } from "../connections/brands.ts";
@@ -31,7 +33,7 @@ import type { Session } from "../core.ts";
 // binding name, and orchestrating request -> grant -> approve for admins
 // (or request alone for non-admin builders).
 
-type CatalogEntry = OfferedCatalog["entries"][number];
+export type CatalogEntry = OfferedCatalog["entries"][number];
 
 /** Minimal session slice needed to request, grant, and approve resource bindings. */
 export interface BindingConnectSession {
@@ -82,7 +84,7 @@ const humanizeSlug = (slug: string): string => {
     return brands[slug].name;
   }
   if (isUnnamedConnector(slug)) {
-    return "Connector";
+    return i18n._(msg`Connector`);
   }
   return slug
     .split(/[-_]+/u)
@@ -356,6 +358,8 @@ export interface ConnectConnectorParams {
   contract: string;
   actions: readonly string[];
   connectionId: string;
+  /** The approval the page showed; null for none (`bindingApprovalSchema`). */
+  approval: string | null;
 }
 
 /**
@@ -367,7 +371,8 @@ export const connectConnectorResource = async (
   session: BindingConnectSession,
   params: ConnectConnectorParams
 ): Promise<{ permission: Permission; approval: BindingApproval }> => {
-  const { appId, version, alias, contract, actions, connectionId } = params;
+  const { appId, version, alias, contract, actions, connectionId, approval } =
+    params;
   const parsed = parseConnectorContract(contract);
   if (parsed === null) {
     throw new Error(`Unsupported connector contract: ${contract}`);
@@ -394,7 +399,7 @@ export const connectConnectorResource = async (
   if (permission.status !== "active") {
     permission = await grantReviewed(session.permissions, permission, version);
   }
-  const approval = await session.bindingApprovals.approve(
+  const approved = await session.bindingApprovals.approve(
     { type: "app", id: appId },
     {
       alias,
@@ -403,10 +408,10 @@ export const connectConnectorResource = async (
         permissionId: permission.id,
         contract,
       },
-      reviewed: { version },
+      reviewed: { version, approval },
     }
   );
-  return { permission, approval };
+  return { permission, approval: approved };
 };
 
 /** Parameters for 1-click admin Grant & Bind of a Brain resource. */
@@ -414,6 +419,8 @@ export interface ConnectBrainParams {
   appId: string;
   version: number;
   alias: string;
+  /** The approval the page showed; null for none (`bindingApprovalSchema`). */
+  approval: string | null;
 }
 
 /**
@@ -425,7 +432,7 @@ export const connectBrainResource = async (
   session: BindingConnectSession,
   params: ConnectBrainParams
 ): Promise<{ permission: Permission; approval: BindingApproval }> => {
-  const { appId, version, alias } = params;
+  const { appId, version, alias, approval } = params;
   const existing = await session.permissions.list({ type: "app", appId });
   let permission = findMatchingBrainPermission(existing);
   if (permission === undefined) {
@@ -440,15 +447,15 @@ export const connectBrainResource = async (
   if (permission.status !== "active") {
     permission = await grantReviewed(session.permissions, permission, version);
   }
-  const approval = await session.bindingApprovals.approve(
+  const approved = await session.bindingApprovals.approve(
     { type: "app", id: appId },
     {
       alias,
       target: { kind: "brain", permissionId: permission.id },
-      reviewed: { version },
+      reviewed: { version, approval },
     }
   );
-  return { permission, approval };
+  return { permission, approval: approved };
 };
 
 /** Parameters for 1-click non-admin builder access request on a connector. */

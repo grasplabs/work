@@ -3115,8 +3115,7 @@ msgstr "El acceso termina cuando eliminas este chat. Sigues confirmando lo que G
 msgid "Access for {name}"
 msgstr "Acceso para {name}"
 
-#: src/apps/resource-bindings.tsx
-#: src/apps/unbound-resources-banner.tsx
+#: src/apps/resource-access.ts
 msgid "Access for {providerLabel} is already waiting for approval."
 msgstr "El acceso a {providerLabel} ya está esperando aprobación."
 
@@ -5820,8 +5819,7 @@ msgstr "Vinculado a"
 msgid "Brain"
 msgstr "Cerebro"
 
-#: src/apps/resource-bindings.tsx
-#: src/apps/unbound-resources-banner.tsx
+#: src/apps/resource-access.ts
 msgid "Brain access is already waiting for approval."
 msgstr "El acceso a Brain ya está esperando aprobación."
 
@@ -7886,8 +7884,7 @@ msgctxt "state of one app"
 msgid "Connected"
 msgstr "Conectada"
 
-#: src/apps/resource-bindings.tsx
-#: src/apps/unbound-resources-banner.tsx
+#: src/apps/resource-access.ts
 msgid "Connected {providerLabel}"
 msgstr "{providerLabel} conectado"
 
@@ -7917,8 +7914,7 @@ msgstr "Conectado para ti"
 msgid "Connected providers"
 msgstr "Proveedores conectados"
 
-#: src/apps/resource-bindings.tsx
-#: src/apps/unbound-resources-banner.tsx
+#: src/apps/resource-access.ts
 msgid "Connected the Brain"
 msgstr "Brain conectado"
 
@@ -7985,6 +7981,7 @@ msgstr "Conexiones"
 msgid "Connections service"
 msgstr "Servicio de conexiones"
 
+#: src/apps/binding-connect.ts
 #: src/apps/resource-bindings.tsx
 #: src/routes/_shell.connectors.$integration.tsx
 msgid "Connector"
@@ -8473,7 +8470,7 @@ msgstr "No se pudieron cargar más. Vuelve a intentarlo"
 msgid "Couldn't read a notification an App asked to send"
 msgstr "No se pudo leer una notificación que una aplicación pidió enviar"
 
-#: src/apps/app-settings.tsx
+#: src/apps/app-read.tsx
 msgid "Couldn't refresh. This may be out of date."
 msgstr "No se pudo actualizar. Puede que no esté al día."
 
@@ -22178,13 +22175,11 @@ msgstr "solicitado"
 msgid "Requested {date}"
 msgstr "Solicitada el {date}"
 
-#: src/apps/resource-bindings.tsx
-#: src/apps/unbound-resources-banner.tsx
+#: src/apps/resource-access.ts
 msgid "Requested access to {providerLabel}"
 msgstr "Acceso solicitado a {providerLabel}"
 
-#: src/apps/resource-bindings.tsx
-#: src/apps/unbound-resources-banner.tsx
+#: src/apps/resource-access.ts
 msgid "Requested access to the Brain"
 msgstr "Acceso solicitado a Brain"
 
@@ -30395,6 +30390,7 @@ msgstr "Prueba con un PDF más pequeño con texto seleccionable o usa un archivo
 #: ../research/client/pages.tsx
 #: ../research/client/results.tsx
 #: src/apps/app-owner.tsx
+#: src/apps/app-read.tsx
 #: src/apps/app-settings.tsx
 #: src/brain/own-export.tsx
 #: src/brain/skill-doc-dialog.tsx

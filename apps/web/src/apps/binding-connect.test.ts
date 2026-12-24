@@ -339,6 +339,7 @@ describe("1-click admin connect and builder request flows", () => {
       contract: "google-workspace.gmail.users.messages@1",
       actions: ["list", "get"],
       connectionId: "connection-1",
+      approval: "approval-lost",
     });
 
     expect(calls).toStrictEqual({
@@ -361,7 +362,8 @@ describe("1-click admin connect and builder request flows", () => {
               permissionId: "perm-1",
               contract: "google-workspace.gmail.users.messages@1",
             },
-            reviewed: { version: 2 },
+            // Only over the one the page showed, never over a newer.
+            reviewed: { version: 2, approval: "approval-lost" },
           },
         },
       ],
@@ -386,6 +388,7 @@ describe("1-click admin connect and builder request flows", () => {
       contract: "google-workspace.gmail.users.messages@1",
       actions: ["list", "get"],
       connectionId: "connection-1",
+      approval: null,
     });
 
     expect(calls.requests).toStrictEqual([]);
@@ -412,6 +415,7 @@ describe("1-click admin connect and builder request flows", () => {
       contract: "google-workspace.gmail.users.messages@1",
       actions: ["list"],
       connectionId: "connection-1",
+      approval: null,
     });
 
     const widerRequested = permissionOf({
@@ -428,6 +432,7 @@ describe("1-click admin connect and builder request flows", () => {
       contract: "google-workspace.gmail.users.messages@1",
       actions: ["list"],
       connectionId: "connection-1",
+      approval: null,
     });
 
     expect({
@@ -463,6 +468,7 @@ describe("1-click admin connect and builder request flows", () => {
       appId: "app-1",
       version: 1,
       alias: "brain",
+      approval: null,
     });
 
     expect({
@@ -509,6 +515,7 @@ describe("1-click admin connect and builder request flows", () => {
         contract: "google-workspace.gmail.users.messages@1",
         actions: ["list"],
         connectionId: "connection-1",
+        approval: null,
       })
     ).rejects.toThrow("Another version of this App was published");
   });
@@ -519,6 +526,7 @@ describe("1-click admin connect and builder request flows", () => {
       appId: "app-1",
       version: 1,
       alias: "brain",
+      approval: null,
     });
 
     expect(calls).toStrictEqual({
@@ -537,7 +545,7 @@ describe("1-click admin connect and builder request flows", () => {
           input: {
             alias: "brain",
             target: { kind: "brain", permissionId: "perm-1" },
-            reviewed: { version: 1 },
+            reviewed: { version: 1, approval: null },
           },
         },
       ],

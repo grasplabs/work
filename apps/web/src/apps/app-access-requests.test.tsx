@@ -16,6 +16,9 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { AppAccessRequests } from "./app-access-requests.tsx";
+import { readAppAccess } from "./app-access.ts";
+import { Read } from "./app-read.tsx";
+import { useAppRead } from "./use-app-read.ts";
 
 // Asking for access for an App's App on its Integrations tab, against
 // core's permissions and connections as the page reaches them over RPC
@@ -77,13 +80,10 @@ const fakeCore = ({
       },
     },
     permissions: {
-      list: async (subject: unknown, status: unknown) => {
+      list: async (subject: unknown) => {
         await Promise.resolve();
-        expect({ subject, status }).toStrictEqual({
-          subject: { type: "app", appId: "app-1" },
-          status: "requested",
-        });
-        return requested;
+        expect(subject).toStrictEqual({ type: "app", appId: "app-1" });
+        return [...requested];
       },
       grant: async (id: string, reviewed: unknown) => {
         await Promise.resolve();
@@ -151,6 +151,17 @@ const settled = async (): Promise<void> => {
   });
 };
 
+const Requests = ({ app, decides }: { app: ViewedApp; decides: boolean }) => {
+  const access = useAppRead(app.id, readAppAccess);
+  return (
+    <Read part="connections" read={access}>
+      {(held) => (
+        <AppAccessRequests access={held} app={app} decides={decides} />
+      )}
+    </Read>
+  );
+};
+
 const shown = async (
   session: ReturnType<typeof fakeCore>["session"],
   { app = crm, decides = false } = {}
@@ -161,7 +172,7 @@ const shown = async (
     ): Promise<T> => await run(session),
   };
   const rootRoute = createRootRoute({
-    component: () => <AppAccessRequests app={app} decides={decides} />,
+    component: () => <Requests app={app} decides={decides} />,
   });
   const router = createRouter({
     routeTree: rootRoute,
@@ -279,6 +290,10 @@ const waitingFor = (
   requestedAt: "2026-10-30T09:00:00.000Z",
   ...extra,
 });
+
+/** Whether the page has its part for the App's requests. */
+const listsRequests = (): boolean =>
+  document.querySelector('[aria-label="Access waiting for an admin"]') !== null;
 
 describe("Asking for access for an App, for its builders", () => {
   afterEach(() => {
@@ -399,9 +414,9 @@ describe("Asking for access for an App, for its builders", () => {
     unmount();
     await shown(fakeCore().session, { app: { ...crm, role: "user" } });
 
-    expect({ archivedAsks, user: document.body.textContent }).toStrictEqual({
+    expect({ archivedAsks, user: listsRequests() }).toStrictEqual({
       archivedAsks: false,
-      user: "",
+      user: false,
     });
   });
 });

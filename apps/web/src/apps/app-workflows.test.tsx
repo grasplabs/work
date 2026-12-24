@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { ViewedApp } from "@grasp-os/shared/apps";
+import type { DraftTold } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type {
   AppWorkflowBinding,
@@ -93,6 +94,8 @@ const fakeWorkflows = () => {
       ];
     },
   };
+  let draftRevision = 4;
+  let tell: ((told: DraftTold) => void) | undefined;
   const drafts = {
     get: async (subject: { kind: "app"; id: string }) => {
       await Promise.resolve();
@@ -102,16 +105,26 @@ const fakeWorkflows = () => {
         changed: [],
         deleted: [],
         definitionChanged: false,
-        revision: 4,
+        revision: draftRevision,
         updatedAt: null,
         updatedBy: null,
       };
     },
-    // Not followed here: the page reads the draft once.
-    watch: async (): Promise<never> => {
+    watch: async (_subject: unknown, onTold: (told: DraftTold) => void) => {
+      tell = onTold;
       await Promise.resolve();
-      throw new Error("Not followed");
+      return {
+        release: async () => {
+          await Promise.resolve();
+        },
+        [Symbol.dispose]: () => {},
+      };
     },
+  };
+  /** Moves the draft on, written elsewhere, which the page hears. */
+  const write = (): void => {
+    draftRevision += 1;
+    tell?.({ revision: draftRevision });
   };
   const apps = {
     define: async (
@@ -126,7 +139,7 @@ const fakeWorkflows = () => {
         : { ok: true };
     },
   };
-  return { session: { workflowResources, drafts, apps }, asked };
+  return { session: { workflowResources, drafts, apps }, asked, write };
 };
 
 let root: Root | undefined;
@@ -274,6 +287,24 @@ describe("The workflows an App starts, for its builders", () => {
       listed: [["summary", "Summarise the week"]],
       told: true,
     });
+  });
+
+  it("changes it over the draft the dialog opened on, for core to refuse once it moved on", async () => {
+    const { session, asked, write } = fakeWorkflows();
+    await shown(session);
+
+    await press(button("Change"));
+    await choose("Workflow", "Send an invoice");
+    act(write);
+    await settled();
+    await press(button("Change in the draft"));
+    await press(button("Change"));
+    await choose("Workflow", "Send an invoice");
+    await press(button("Change in the draft"));
+
+    expect(
+      asked.filter(([op]) => op === "define").map((each) => each[2])
+    ).toStrictEqual([4, 5]);
   });
 
   it("says why the draft took no change", async () => {
