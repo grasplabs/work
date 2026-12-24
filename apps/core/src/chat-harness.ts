@@ -101,6 +101,7 @@ import type {
 } from "./agent.ts";
 import { memberOf } from "./auth/identity.ts";
 import { readThinkingBrain } from "./brain/rpc.ts";
+import { unquoted } from "./chat-addresses.ts";
 import {
   chatAgent,
   guardedStream,
@@ -149,12 +150,7 @@ import {
 } from "./chat-routines.ts";
 import { viewedSubject } from "./chat-subjects.ts";
 import type { ChatTeammate } from "./chat-teammate.ts";
-import {
-  answeredAtIn,
-  asksPerson,
-  messageIdOf,
-  theirWords,
-} from "./chat-transcript.ts";
+import { answeredAtIn, asksPerson, messageIdOf } from "./chat-transcript.ts";
 import type { ChatTranscript, ShownMessage } from "./chat-transcript.ts";
 import { turnStopError, turnStopReason } from "./chat-turn.ts";
 import { codeTimeoutMs, describeRun } from "./code-mode.ts";
@@ -5106,8 +5102,10 @@ export class ChatHarness {
    * Only placed questions count, including queued ones. A user role alone
    * can be a host note or a summary. Even for a question only the first
    * part is theirs: files, connection notes and recall follow it. Of that,
-   * only what they typed (`theirWords`): nothing of a routine's task a Soul
-   * wrote, nor of an answer to the agent's own questions.
+   * nothing they quote (`unquoted`), and none of what others wrote with
+   * them: an answer to the agent's own questions (`asksPerson`), or a
+   * routine's task they didn't type whole, whose `typed` holds only words
+   * to find addresses by (routines.ts `typedInTask`).
    */
   async #recentQuestions() {
     const limit = 3;
@@ -5138,12 +5136,15 @@ export class ChatHarness {
             asked = undefined;
           }
           take();
-        } else if (kind === questionKind && message?.role === "user") {
+        } else if (
+          kind === questionKind &&
+          message?.role === "user" &&
+          !isSecretAnswer(questionDataOf(data).key)
+        ) {
           take();
-          const { key, typed } = questionDataOf(data);
-          if (!isSecretAnswer(key)) {
-            asked = { id, words: theirWords(message, typed) };
-          }
+          const text = questionText(message);
+          const { typed = text } = questionDataOf(data);
+          asked = { id, words: typed === text ? unquoted(text).trim() : "" };
         }
         if (messages.length === limit) {
           break;

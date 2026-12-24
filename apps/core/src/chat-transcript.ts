@@ -381,19 +381,11 @@ const foldAnswer = (
 export const asksPerson = (
   message: Extract<Shown["shown"]["message"], { role: "assistant" }>
 ): boolean =>
+  // Cut off by the model's limit, its calls never ran.
+  message.stopReason !== "length" &&
   message.content.some(
     (part) => part.type === "toolCall" && part.name === "askQuestions"
   );
-
-/**
- * What the person wrote of question `message`: `typed`, where they didn't
- * type it all (`questionDataOf`). Never asked of an answer to the agent's
- * questions (`asksPerson`), which the page writes from the model's words.
- */
-export const theirWords = (
-  message: Parameters<typeof questionText>[0],
-  typed: string | undefined
-): string => typed ?? questionText(message);
 
 /** `folded` with message `id`, `shown`, folded into it. */
 const fold = (folded: Folded, { id, shown }: Shown): void => {
@@ -407,7 +399,7 @@ const fold = (folded: Folded, { id, shown }: Shown): void => {
     folded.asked = asksPerson(message);
   } else if (message.role === "user") {
     if (!folded.asked) {
-      folded.said.push(theirWords(message, shown.typed));
+      folded.said.push(shown.typed ?? questionText(message));
     }
     folded.latest = folded.asked ? "" : questionText(message);
     folded.asked = false;

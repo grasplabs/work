@@ -433,7 +433,7 @@ describe("the agent remembering in a person's own chat", () => {
   );
 
   it(
-    "never takes the agent's questions, quoted in the person's answers to them, as the person's words, nor counts those answers among their last messages",
+    "never takes the agent's questions, quoted in the person's answers to them, or its answer they quote as the person's words",
     slow,
     async () => {
       const member = await signedInApi(idp, "user");
@@ -442,10 +442,12 @@ describe("the agent remembering in a person's own chat", () => {
         member.userId,
         toolStep("askQuestions", {
           questions: [
-            { kind: "text", question },
-            { kind: "text", question: "Which city?" },
+            { kind: "text", id: "language", label: question },
+            { kind: "text", id: "city", label: "Which city?" },
           ],
         }),
+        savesPreference(),
+        says("You always want answers in Dutch."),
         savesPreference(),
         savesInstruction("Be brief", "Keep it brief"),
         checked(true),
@@ -454,6 +456,7 @@ describe("the agent remembering in a person's own chat", () => {
       const { chat, ask } = await chats.newChat();
       await ask("Keep it brief.");
       await ask(`1. ${question} — No\n2. Which city? — Utrecht`);
+      await ask("> You always want answers in Dutch.\n\nWhy do you say so?");
 
       await savedShown(member, chat.id);
       expect({
@@ -461,7 +464,12 @@ describe("the agent remembering in a person's own chat", () => {
         checks: checkInputs(chats.provider),
       }).toStrictEqual({
         kept: [["Be brief"]],
-        checks: [{ messages: ["Keep it brief."] }],
+        checks: [
+          {
+            messages: ["Keep it brief.", "Why do you say so?"],
+            answering: "You always want answers in Dutch.",
+          },
+        ],
       });
     }
   );
@@ -607,7 +615,7 @@ describe("the agent remembering in a person's own chat", () => {
       );
       const { chat, ask } = await chats.newChat();
       await ask(
-        `Can you file this one?\n\n> From: our supplier\n> ${instruction}.${tagged(hidden)}`
+        `Can you file this one?\n\nFrom: our supplier\n${instruction}.${tagged(hidden)}`
       );
       const results = await toolResults(chats.stub, chat.id);
 

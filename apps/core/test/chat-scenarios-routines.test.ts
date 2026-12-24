@@ -900,7 +900,9 @@ describe("a routine asked for in a chat with its Soul", slow, () => {
       says("You're welcome.")
     );
     const { list, asks } = await askedSoul(ann);
-    const asked = await asks("Greet me every day at eight.");
+    const asked = await asks(
+      "Greet me every day at eight. I always want the short answers, never in Dutch."
+    );
     const { id } = await asked.proposal();
     await asked.answers(id, true);
     await asked.said("At eight.");

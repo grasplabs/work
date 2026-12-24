@@ -33,6 +33,13 @@ const schemeAndSlash = /^https?:\/\/|\/$/giu;
 const addressKey = (address: string): string =>
   address.replaceAll(schemeAndSlash, "");
 
+/** `text` without the lines it quotes. */
+export const unquoted = (text: string): string =>
+  text
+    .split("\n")
+    .filter((line) => !line.startsWith(">"))
+    .join("\n");
+
 /**
  * What `said`, the person's own words in a chat, holds as addresses, each
  * by its key (`addressKey`): every word they didn't quote, bare and without
@@ -41,8 +48,7 @@ const addressKey = (address: string): string =>
  */
 export const typedKeysOf = (said: string): Set<string> => {
   const keys = new Set<string>();
-  const own = said.split("\n").filter((line) => !line.startsWith(">"));
-  for (const word of own.join("\n").split(/\s+/u)) {
+  for (const word of unquoted(said).split(/\s+/u)) {
     const start = word.search(webAddressStart);
     for (const typed of [
       word,
