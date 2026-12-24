@@ -794,7 +794,13 @@ const readableMemoriesSql = `
 WITH ${readableSql}
 SELECT m.id AS id, m.source AS source, m.writer AS writer,
   m.learned_at AS learned_at, m.speaker AS speaker,
-  about.id AS about, object.id AS object
+  about.id AS about, object.id AS object,
+  (SELECT n.value FROM main.memories AS raw
+    JOIN entity_names AS n
+      ON n.entity = raw.entity AND n.memory = raw.row AND n.type = 'name'
+    WHERE raw.row = m.row
+    ORDER BY n.folded
+    LIMIT 1) AS about_name
 FROM json_each(?1) AS asked
 CROSS JOIN memories AS m ON m.id = asked.value
 JOIN entities AS about ON about.row = m.entity
@@ -848,6 +854,7 @@ const readableBatch = (
         speaker: string;
         about: string;
         object: string | null;
+        about_name: string | null;
       }>(
         readableMemoriesSql,
         JSON.stringify(asked),
@@ -889,6 +896,7 @@ const readableBatch = (
         speaker: speakerSchema.parse(JSON.parse(row.speaker)),
         about: placement.about,
         object: placement.object,
+        aboutName: row.about_name,
       },
     ];
   });
@@ -899,7 +907,7 @@ const readableBatch = (
  * retired (contract.ts `readableMemories`), or, with `about`, those about
  * that entity now, where their add linked them on evidence or they hold
  * a link, in the order asked, each once, with the entities each is on
- * now.
+ * now and the name it gave its subject.
  */
 export const readableMemories = (
   sql: SqlStorage,
