@@ -612,7 +612,7 @@ type CodeSplitting = Exclude<
 >;
 
 /** One file of the kit: its name, without `.js`, and the entries it holds. */
-export interface KitChunk {
+interface KitChunk {
   name: string;
   members: Entry[];
 }

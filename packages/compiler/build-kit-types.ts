@@ -129,7 +129,7 @@ const messageOf = ({ fileName, text }: TscDiagnostic): string =>
   `${fileName ?? ""} ${text}`.trim();
 
 /** A failed read of `file`, as tsrs's host says a path is missing. */
-export const missing = (file: string, error: unknown): never => {
+const missing = (file: string, error: unknown): never => {
   if (
     error instanceof Error &&
     "code" in error &&

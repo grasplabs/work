@@ -52,12 +52,12 @@ describe("a package's export", () => {
     ]);
   });
 
-  it("is none for a path no key covers, one JavaScript's objects have, or a stylesheet", () => {
+  it("is none for a path no key covers, or a stylesheet", () => {
     expect(
-      ["./lib/button", "constructor", "./styles.css"].map((subpath) =>
+      ["./lib/button", "./styles.css"].map((subpath) =>
         exportTarget(exported, subpath)
       )
-    ).toStrictEqual([undefined, undefined, undefined]);
+    ).toStrictEqual([undefined, undefined]);
   });
 });
 

@@ -120,7 +120,7 @@ const routeGeneratorStandIn: Plugin = {
     }
     const name = id.slice(standInPrefix.length);
     const exported = routeGeneratorStandIns[name] ?? [];
-    const stub = `() => { throw new Error(${JSON.stringify(`The route generator called ${name}, which the compiler leaves out (build.ts)`)}); }`;
+    const stub = `() => { throw new Error(${JSON.stringify(`The route generator called ${name}, which the compiler leaves out (build-isolates.ts)`)}); }`;
     return [
       ...exported.map((each) => `export const ${each} = ${stub};`),
       "export default {};",

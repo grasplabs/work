@@ -52,7 +52,7 @@ import { pageDataModel, pageReferences, testingSdk } from "./kit.ts";
 export type CompilerOptions = Readonly<Record<string, unknown>>;
 
 /**
- * How App code is checked, as a tsconfig writes it. `build.ts` loads the
+ * How App code is checked, as a tsconfig writes it. `build-kit-types.ts` loads the
  * kit with the same options to collect the files a check reads, so both
  * must agree.
  */

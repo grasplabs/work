@@ -305,7 +305,7 @@ const buildAppCompiler = async (
 // the runtime's: a release's are always the runtime's own.
 // One at a time per assets directory: the lock is taken before any source
 // is read and held until the version is written and old releases are gone.
-export const assets = posixPath(process.argv[2] ?? path.join(dist, "assets"));
+const assets = posixPath(process.argv[2] ?? path.join(dist, "assets"));
 const versionModule = posixPath(process.argv[3] ?? releaseVersionModule);
 const testCatalog = process.argv.at(4);
 await withBuildLock(compilerLock(assets), "the App compiler", async () => {
