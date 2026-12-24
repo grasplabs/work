@@ -200,8 +200,10 @@ describe("Research catalog", () => {
         type: "done",
       });
       // Its answer lost, it is sent again: refused, not created twice.
-      expect(catalog.manage(create, Date.now())).toMatchObject({
+      expect(catalog.manage(create, Date.now())).toStrictEqual({
         type: "error",
+        message:
+          "This persona was already created. Close this and refresh the page to see it.",
       });
       const reopened = reopen(storage);
       const added = reopened

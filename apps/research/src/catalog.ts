@@ -25,6 +25,13 @@ const conflict = {
   message: "This item has changed. Refresh and try again.",
 } as const;
 
+/** For a persona whose creation is sent again, its first answer lost. */
+const alreadyCreated = {
+  type: "error",
+  message:
+    "This persona was already created. Close this and refresh the page to see it.",
+} as const;
+
 const pick = <T>(items: readonly T[]): T | undefined =>
   items[Math.floor(Math.random() * items.length)];
 
@@ -268,7 +275,9 @@ export class ResearchCatalogStore {
         .from(personas)
         .where(eq(personas.id, command.id))
         .get();
-      // A persona created twice is refused too: it has a version by then.
+      if (command.version === undefined && previous !== undefined) {
+        return alreadyCreated;
+      }
       if (
         (previous !== undefined && previous.archivedAt !== null) ||
         previous?.version !== command.version
