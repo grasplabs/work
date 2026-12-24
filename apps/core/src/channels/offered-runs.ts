@@ -4,9 +4,7 @@ import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { chatWorkflowOffers } from "../db/core/schema.ts";
-import { postableLine } from "./cards.tsx";
 import { inertInMessage } from "./inert.ts";
-import { channelPoster } from "./poster.ts";
 import { channelLocales, say } from "./words.ts";
 import type { ChannelLocale } from "./words.ts";
 
@@ -64,6 +62,15 @@ export const tellOfferedRunEnd = async (
         )
       )
       .returning();
+    if (told.length === 0) {
+      return;
+    }
+    // What posts brings the Chat SDK and Slack's client, which core loads
+    // when first used, not with every run (GRA-1349).
+    const [{ postableLine }, { channelPoster }] = await Promise.all([
+      import("./cards.tsx"),
+      import("./poster.ts"),
+    ]);
     for (const offer of told) {
       if (offer.threadId === null) {
         continue;

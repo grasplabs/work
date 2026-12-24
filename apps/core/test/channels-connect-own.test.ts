@@ -31,11 +31,11 @@ import {
 } from "./teams-door.ts";
 import { connectDb } from "./test-env.ts";
 
-// A member's own Microsoft 365, connected from Teams (src/channels/
+// A member's own Microsoft 365, connected from a chat app (src/channels/
 // connect-own.ts): answered without it, they get one card a day with a link
 // to the deployment's own page; once they connect through connect's real
-// flow, with connect's fake OAuth provider behind it, Stephen says so in
-// Teams and answers what they asked again. These start from the ways it
+// flow, with connect's fake OAuth provider behind it, Stephen says so where
+// they asked and answers what they asked again. These start from the ways it
 // can fail: the link carries something that binds; someone else finishes
 // the flow, or connects an account that isn't theirs, and Stephen carries
 // on for them; a lapsed connection is never offered again; the card floods.
@@ -99,7 +99,7 @@ const consented = (flow: URL, subject: string) => ({
 /** `who`'s object id, as their sign-in keeps it. */
 const oidOf = (who: Member): string => who.teams.aadObjectId;
 
-describe("a member's own Microsoft 365, from Teams", setUpTime, () => {
+describe("a member's own Microsoft 365, from a chat app", setUpTime, () => {
   it("is offered on one card a day when they have none, with a link that carries nothing of theirs", async () => {
     const ann = await member(idp, says("Hi."), says("Still here."));
 
