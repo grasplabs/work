@@ -49,15 +49,28 @@ const said = (id: number, text: string): ChatMessage => ({
   at,
 });
 
-const proposes = (id: number, soul: ChatSoul): ChatMessage => ({
+const proposes = (
+  id: number,
+  soul: ChatSoul,
+  text = "Shall I?"
+): ChatMessage => ({
   id,
   role: "assistant",
-  text: "Shall I?",
+  text,
   code: [],
   tools: [],
   end: "done",
   at,
   soul,
+});
+
+const accepted = (id: number, callId: string): ChatMessage => ({
+  id,
+  role: "result",
+  callId,
+  text: "Proposed.",
+  failed: false,
+  at,
 });
 
 const refused = (id: number, callId: string): ChatMessage => ({
@@ -184,6 +197,7 @@ describe("a Soul proposed in a chat's thread", () => {
     await thread([
       said(1, "Get me somebody for the parcels."),
       proposes(2, { ...mira, starter: "quotes" }),
+      accepted(3, mira.callId),
     ]);
     const [card] = cards();
     const words = card?.textContent ?? "";
@@ -200,6 +214,7 @@ describe("a Soul proposed in a chat's thread", () => {
     const { yeses, show } = await thread([
       said(1, "Get me somebody for the parcels."),
       proposes(2, mira),
+      accepted(3, mira.callId),
     ]);
     await press(yesIn(cards()[0]));
     expect(yeses).toStrictEqual([
@@ -216,6 +231,7 @@ describe("a Soul proposed in a chat's thread", () => {
         ...mira,
         made: { teammateId, hue: "mint", shape: "orb", variant: null },
       }),
+      accepted(3, mira.callId),
     ]);
     expect({ answered, way: wayIn(cards()[0]) }).toStrictEqual({
       answered: { way: `/teammates?item=${teammateId}`, yes: undefined },
@@ -224,7 +240,7 @@ describe("a Soul proposed in a chat's thread", () => {
   });
 
   it("says why it wasn't made, and can be asked again", async () => {
-    await thread([proposes(2, mira)], {
+    await thread([proposes(2, mira), accepted(3, mira.callId)], {
       makeSoul: async () =>
         await Promise.reject(new Error("the connection dropped")),
     });
@@ -236,14 +252,18 @@ describe("a Soul proposed in a chat's thread", () => {
     expect(wayIn(cards()[0])).toBe("");
   });
 
-  it("offers a yes on the newest proposal alone, whatever was said since, and none on one that was refused", async () => {
+  it("offers a yes on the newest taken proposal alone, ignores stopped or refused ones, and keeps an earlier one when a later failed call reuses its ID", async () => {
     await thread([
       proposes(2, mira),
-      said(3, "Call her Nora."),
-      proposes(4, { ...mira, callId: "call-again", name: "Nora" }),
-      said(5, "Hm, let me think."),
-      proposes(6, { ...mira, callId: "call-refused", name: "Olga" }),
-      refused(7, "call-refused"),
+      accepted(3, mira.callId),
+      said(4, "Call her Nora."),
+      proposes(5, { ...mira, callId: "call-again", name: "Nora" }),
+      accepted(6, "call-again"),
+      said(7, "Hm, let me think."),
+      proposes(8, { ...mira, callId: "call-again", name: "Olga" }),
+      refused(9, "call-again"),
+      said(10, "Never mind."),
+      proposes(11, { ...mira, callId: "call-stopped", name: "Petra" }),
     ]);
     expect(cards().map((card) => yesIn(card)?.textContent)).toStrictEqual([
       undefined,
@@ -251,14 +271,53 @@ describe("a Soul proposed in a chat's thread", () => {
     ]);
   });
 
+  it("shows a card as soon as its result arrives while streaming, and shows a made Soul even without its result", async () => {
+    const { show } = await thread(
+      [said(1, "Get me a Soul."), proposes(2, mira, "")],
+      {
+        running: true,
+      }
+    );
+    const beforeResult = cards().length;
+    await show([
+      said(1, "Get me a Soul."),
+      proposes(2, mira, ""),
+      accepted(3, mira.callId),
+    ]);
+    const afterResult = { count: cards().length, yes: yesIn(cards()[0]) };
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    await thread([
+      proposes(2, {
+        ...mira,
+        made: { teammateId, hue: "mint", shape: "orb", variant: null },
+      }),
+    ]);
+    expect({
+      beforeResult,
+      afterResult,
+      olderMade: wayIn(cards()[0]),
+    }).toStrictEqual({
+      beforeResult: 0,
+      afterResult: { count: 1, yes: undefined },
+      olderMade: `/teammates?item=${teammateId}`,
+    });
+  });
+
   it("offers none while the chat works, or once it has ended", async () => {
-    await thread([proposes(2, mira)], { running: true });
+    await thread([proposes(2, mira), accepted(3, mira.callId)], {
+      running: true,
+    });
     const working = yesIn(cards()[0]);
     act(() => {
       root?.unmount();
     });
     document.body.replaceChildren();
-    await thread([proposes(2, mira)], { readOnly: true });
+    await thread([proposes(2, mira), accepted(3, mira.callId)], {
+      readOnly: true,
+    });
     expect({ working, ended: yesIn(cards()[0]) }).toStrictEqual({
       working: undefined,
       ended: undefined,

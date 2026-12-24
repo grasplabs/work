@@ -10,6 +10,7 @@ import {
 import {
   BrainIcon,
   Icon,
+  MailIcon,
   PaperclipIcon,
   ZapIcon,
 } from "@grasp-os/ui/lib/icons";
@@ -27,6 +28,7 @@ import { BookOpen02Icon } from "@hugeicons/core-free-icons";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
+import { formatDate } from "../format.ts";
 import { look } from "./look-styles.ts";
 
 // What a draft rests on, each a small pill by its name, a press away from
@@ -72,6 +74,7 @@ const icons = {
   passage: BookOpen02Icon,
   memory: BrainIcon,
   reference: PaperclipIcon,
+  reply: MailIcon,
   skill: ZapIcon,
 } as const satisfies Record<Preview["kind"], unknown>;
 
@@ -81,6 +84,17 @@ export const Sources = ({ sources }: Pick<DraftCard, "sources">) => {
     passage: t`Company document`,
     memory: t`The Brain`,
     reference: t`Attached file`,
+  };
+  const sourceOf = (item: Preview) => {
+    const { name } = item;
+    if (item.kind === "skill") {
+      return t`Skill: ${name}`;
+    }
+    if (item.kind === "reply") {
+      const date = formatDate(item.at);
+      return t`Earlier reply, ${date}`;
+    }
+    return name ?? kinds[item.kind];
   };
   // Of what it found by itself, only what it used; of what it was given, all, and which it left.
   const shown = sources
@@ -93,9 +107,9 @@ export const Sources = ({ sources }: Pick<DraftCard, "sources">) => {
       role="list"
       {...stylex.props(look.list, styles.list)}
     >
-      {shown.map(({ index, kind, name, excerpt, cited }) => {
-        const source =
-          kind === "skill" ? t`Skill: ${name}` : (name ?? kinds[kind]);
+      {shown.map((item) => {
+        const { index, kind, excerpt, cited } = item;
+        const source = sourceOf(item);
         const says = cited ? source : t`${source}, not used`;
         return (
           <li key={index} {...stylex.props(styles.one)}>

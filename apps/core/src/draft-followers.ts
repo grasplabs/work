@@ -11,11 +11,11 @@ import {
   watchersOf,
 } from "./socket-watchers.ts";
 
-// The pages that follow one App's or workflow's draft, held by the object
-// that holds the draft (an App's: app-preview.ts; a workflow's:
-// draft-watch.ts). Each is a socket core's Worker opened to it
-// (upstream.ts, drafts-rpc.ts), which hibernates with the object
-// (socket-watchers.ts): a draft nobody writes costs nothing, however many
+// The pages that follow one App's or workflow's draft, or a Soul's work,
+// held by the object that holds it (an App's: app-preview.ts; a workflow's:
+// draft-watch.ts; a Soul's: teammate.ts). Each is a socket core's Worker
+// opened to it (upstream.ts, drafts-rpc.ts, teammates-rpc.ts), which
+// hibernates with the object (socket-watchers.ts): a draft nobody writes costs nothing, however many
 // pages follow it. Every change the draft lands is told to each
 // (`tell`), so every open page of the subject takes it at once, whoever
 // made it; so is each build an App's preview settled of it (app-preview.ts
@@ -70,13 +70,17 @@ export type PreviewTold = z.infer<typeof previewToldSchema>;
 
 /**
  * A telling: its number, the revision it told, and, of an App's draft,
- * what its preview settled of it. What a follower's socket is sent, and
+ * what its preview settled of it; of a Soul's work, which draft changed, for
+ * core to know whose page may hear of it. What a follower's socket is sent, and
  * the latest one kept.
  */
 export const draftToldSchema = z.object({
   seq: z.int(),
   revision: z.int(),
   preview: previewToldSchema.optional(),
+  draft: z.string().optional(),
+  // Sent as the socket opened: what changed before isn't said, only that it may have.
+  opened: z.literal(true).optional(),
 });
 
 type DraftTold = z.infer<typeof draftToldSchema>;
@@ -100,13 +104,14 @@ export class DraftFollowers {
 
   /**
    * The draft is at `revision` now, its preview's build of it `preview`
-   * when one settled: every page that follows it hears so. The same as the
-   * latest telling is told nobody again: every page had that one, as it
-   * followed or since, an object started again too.
+   * when one settled, or `draft` the one of a Soul's that changed: every
+   * page that follows it hears so. The same as the latest telling is told
+   * nobody again: every page had that one, as it followed or since, an
+   * object started again too.
    */
-  tell(revision: number, preview?: PreviewTold): void {
+  tell(revision: number, of: Pick<DraftTold, "draft" | "preview"> = {}): void {
     const latest = this.#told();
-    const said = { revision, ...(preview === undefined ? {} : { preview }) };
+    const said = { revision, ...of };
     if (latest !== undefined) {
       const { seq: _seq, ...before } = latest;
       if (canonicalJson(before) === canonicalJson(said)) {
@@ -147,7 +152,7 @@ export class DraftFollowers {
     const { socket, response } = acceptWatcher(this.#ctx, { personId });
     const told = this.#told();
     if (told !== undefined && told.seq > after) {
-      sendFrame(socket, told);
+      sendFrame(socket, { ...told, opened: true });
     }
     return response;
   }

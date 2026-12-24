@@ -27,6 +27,7 @@ import { heldFrame } from "./page-frames.ts";
 import { endedCandidateRun, endedRun } from "./run-follows.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import { startedThrough } from "./started-chats.ts";
+import { setup } from "./teammate-review.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Every object a browser can call over core's connection, held to the
@@ -288,6 +289,15 @@ const calls = {
       held,
       await drafts.watch({ kind: "app", id: app }, page.stub)
     );
+  },
+  "authenticate.teammates.follow": async (teammates, { held }) => {
+    const { teammateId } = await teammates.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const page = pageStub();
+    // Held, and let go of, as a page does: it pushes only after a change.
+    return holding(held, await teammates.follow({ teammateId }, page.stub));
   },
   "authenticate.workflowResources.watchRun": async (
     workflowResources,
@@ -717,6 +727,7 @@ describe("what a browser reaches over core's connection", () => {
         "authenticate.drafts: DraftsRpc",
         "authenticate.drafts.watch: Subscription",
         "authenticate.chats.watch: Subscription",
+        "authenticate.teammates.follow: Subscription",
         "authenticate.pages.watchVersion: Subscription",
         "authenticate.workflowResources.watchRun: Subscription",
         "authenticate.workflowResources.watchCandidateRun: Subscription",

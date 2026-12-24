@@ -28,8 +28,9 @@ import { layout, surface } from "./home-mail-styles.ts";
 
 const styles = stylex.create({
   title: { margin: 0, fontWeight: font.weightNormal },
-  // The whole first row opens and folds the mail.
+  // The whole first row opens and folds the mail; its parts ask how wide it is.
   press: {
+    containerType: "inline-size",
     display: "flex",
     alignItems: "center",
     gap: space["3"],

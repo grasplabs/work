@@ -1,13 +1,21 @@
+import { teammateIdSchema } from "@grasp-os/shared/teammates";
+import type { Public } from "@grasp-os/shared/teammates";
 import { nothing } from "@grasp-os/ui/lib/utils";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useRef } from "react";
 
+import type { CoreConnection } from "../core-connection.ts";
+import { useCore } from "../use-core.ts";
+import { followSoul } from "./follow-souls.ts";
+
 // How what happens to a teammate's work reaches every place that shows it:
 // this page, the sidebar's count, Home, and the same in other windows. A
 // change tells them all, and each reads again what it shows; nothing of the
-// work itself is in what is told.
+// work itself is in what is told. While a Soul works, core tells of its
+// changes the same way (follow-souls.ts).
 
 const channelName = "grasp-teammates";
+type SoulId = Public["teammateId"];
 type Read = () => Promise<void>;
 const here = new Set<Read>();
 /** The tab's own, there while anything here listens. It never hears itself. */
@@ -94,8 +102,10 @@ const inTurn = (read: Read) => {
 /** How recent a read must be for the person coming back to ask for no other: going to and fro between windows reads nothing. */
 const returnMs = 15_000;
 
-/** When something is read again though nothing was told of it. */
+/** When something is read again though nothing here changed it. */
 interface Unasked {
+  /** Whenever core tells of a change in the work of these Souls. Only of those with something under way. */
+  follows?: { core: CoreConnection; souls: readonly SoulId[] };
   /** Every so often, while the window is seen. Only while what is shown is about to change, or couldn't be read. */
   everyMs?: number | undefined;
   /** As the person comes back to the window or to the line, unless it was read within `returnMs`. */
@@ -111,7 +121,7 @@ interface Unasked {
  */
 export const useReadAgain = (
   read: (signal: AbortSignal, tellOthers: Read) => Promise<void>,
-  { everyMs, onReturn = false }: Unasked,
+  { everyMs, follows, onReturn = false }: Unasked,
   of?: string
 ): void => {
   const again = useEffectEvent(read);
@@ -139,6 +149,24 @@ export const useReadAgain = (
       deaf();
     };
   }, [of]);
+  const core = follows?.core;
+  // One text, so that the same Souls are followed once, however often it renders.
+  const souls = [...new Set(follows?.souls)].toSorted().join(" ");
+  useEffect(() => {
+    if (core === undefined || souls === "") {
+      return nothing;
+    }
+    const stops = souls.split(" ").map((soul) =>
+      followSoul(core, teammateIdSchema.parse(soul), () => {
+        void current.current?.run();
+      })
+    );
+    return () => {
+      for (const stop of stops) {
+        stop();
+      }
+    };
+  }, [core, souls]);
   // How often it is read changes with what was read: that alone reads nothing.
   useEffect(() => {
     if (everyMs === undefined) {
@@ -173,21 +201,26 @@ export const useReadAgain = (
   }, [onReturn]);
 };
 
-/** How often what is being written is looked at. */
-export const writingMs = 2500;
+/** How often what is being written is looked at, though core tells of it: for a telling that never came. */
+export const writingMs = 15_000;
 
 /**
  * Keeps the page as core has it, and with it the frame's counts, which are
- * read again as a page is: every so often only while something on it is
- * being written, else as the person comes back to it.
+ * read again as a page is: while Souls have something under way on it
+ * (`working`), as core tells of them, else as the person comes back to it.
  */
-export const usePageInStep = (writing: boolean): void => {
+export const usePageInStep = (working: readonly SoulId[]): void => {
   const router = useRouter();
+  const core = useCore();
   useReadAgain(
     async () => {
       // Over only once what was read is on the page.
       await router.invalidate({ sync: true });
     },
-    { everyMs: writing ? writingMs : undefined, onReturn: true }
+    {
+      everyMs: working.length > 0 ? writingMs : undefined,
+      follows: { core, souls: working },
+      onReturn: true,
+    }
   );
 };

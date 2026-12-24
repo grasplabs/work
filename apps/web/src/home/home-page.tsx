@@ -505,8 +505,10 @@ export const HomePage = ({
   });
   const look = useLookAgain(read.feed.brief?.making === true);
   usePageInStep(
-    read.feed.items.some(
-      (item) => item.kind === "teammateDraft" && item.draft.state === "writing"
+    read.feed.items.flatMap((item) =>
+      item.kind === "teammateDraft" && item.draft.state === "writing"
+        ? [item.draft.teammateId]
+        : []
     )
   );
   const still = useReducedMotion();

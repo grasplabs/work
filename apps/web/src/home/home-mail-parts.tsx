@@ -41,6 +41,7 @@ import {
   mailTime,
   markOf,
   receiptWords,
+  waitedShortWords,
   waitedWords,
   whoOf,
 } from "./home-mail-words.ts";
@@ -54,6 +55,11 @@ import { HomeSourceBadge } from "./home-source-badge.tsx";
 // its ink says what comes first. The same parts draw a mail by itself and
 // each among others (home-mail-card.tsx).
 
+// A row narrow enough (a phone, or two columns beside an open chat) that
+// "Waiting for 5 days" would crowd the sender's name. Literal, as a container
+// query takes no var().
+const narrowRow = "@container (width < 28rem)";
+
 const styles = stylex.create({
   chevron: {
     [iconVars.size]: size.iconSm,
@@ -66,23 +72,49 @@ const styles = stylex.create({
   },
   turned: { transform: "rotate(180deg)" },
   who: {
+    containerType: "inline-size",
     display: "flex",
     alignItems: "center",
     gap: space["3"],
     boxSizing: "border-box",
+    width: "100%",
     minWidth: 0,
     minHeight: "4rem",
     paddingBlock: space["3"],
   },
-  // A long name gives way to what the mail still needs.
+  // A long name gives way to what the mail still needs, which stays within
+  // its share of the line so the name stays readable and never paints over
+  // the time.
   sender: { alignItems: "baseline", display: "flex", minWidth: 0 },
-  needs: { flexShrink: 0, whiteSpace: "pre" },
+  needs: {
+    flexShrink: 0,
+    maxWidth: "55%",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "pre",
+    color: colors.mutedForeground,
+  },
   // Centred on the two lines before it, never on the first alone.
   tail: {
+    position: "relative",
     display: "flex",
     flexShrink: 0,
     alignItems: "center",
     gap: space["3"],
+  },
+  // Full sentence where the row has room; hidden from the eye when narrow,
+  // still what a screen reader hears, while the short count stands in view.
+  waitedFull: {
+    whiteSpace: "nowrap",
+    position: { default: null, [narrowRow]: "absolute" },
+    width: { default: null, [narrowRow]: 1 },
+    height: { default: null, [narrowRow]: 1 },
+    overflow: { default: null, [narrowRow]: "hidden" },
+    clipPath: { default: null, [narrowRow]: "inset(50%)" },
+  },
+  waitedShort: {
+    display: { default: "none", [narrowRow]: "inline" },
+    whiteSpace: "nowrap",
   },
   why: {
     display: "flex",
@@ -221,9 +253,18 @@ export const MailLines = ({
       </span>
       <span {...stylex.props(styles.tail)}>
         <Text as="span" color="muted" size="xs">
-          {item.waited === undefined
-            ? mailTime(entry.latestAt, now)
-            : waitedWords(item.waited)}
+          {item.waited === undefined ? (
+            mailTime(entry.latestAt, now)
+          ) : (
+            <>
+              <span {...stylex.props(styles.waitedFull)}>
+                {waitedWords(item.waited)}
+              </span>
+              <span aria-hidden="true" {...stylex.props(styles.waitedShort)}>
+                {waitedShortWords(item.waited)}
+              </span>
+            </>
+          )}
         </Text>
         {end}
       </span>

@@ -1525,7 +1525,7 @@ export class AppPreview extends CoreObject {
       if (told === undefined || this.#stored().revision !== revision) {
         return;
       }
-      this.#followers.tell(revision, told);
+      this.#followers.tell(revision, { preview: told });
     } catch (error) {
       log.warn("preview.untold", { appId: this.#app, ...errorFields(error) });
     }

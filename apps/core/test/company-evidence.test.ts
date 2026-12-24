@@ -35,6 +35,7 @@ import {
 import { killStore } from "./brain-store-copy.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
+import { withCountedEmbedder } from "./question-embedder.ts";
 import { signedInWithRole } from "./sign-in.ts";
 
 const idp = mockIdp();
@@ -47,8 +48,8 @@ const add = async (
 ) =>
   await addSource(env, { source, readers, text, change: crypto.randomUUID() });
 
-const read = async (id: string, question: string) =>
-  await readCompanyEvidence(env, id, question);
+const read = async (id: string, text: string, subject?: string) =>
+  await readCompanyEvidence(env, id, text, { subject });
 
 const pinsOf = (evidence: Evidence[]) => evidence.map(({ pin }) => pin);
 
@@ -172,12 +173,77 @@ describe("company evidence", () => {
     await vi.waitUntil(() => Date.now() > asOf.getTime());
     await add("Rhodonite costs €25.", everyone, replaced.source);
     await add("Rhodonite comes in blue.");
-    const then = await readCompanyEvidence(env, userId, "Rhodonite", asOf);
+    const then = await readCompanyEvidence(env, userId, "Rhodonite", {
+      asOf,
+    });
     expect(then.map(({ text }) => text)).toStrictEqual([
       "Rhodonite ships on Monday.",
     ]);
     expect(then[0]?.pin).toMatchObject({ source: kept });
     await expect(stateOf(userId, then)).resolves.toBe("current");
+  });
+
+  it("finds the answer to each question of a long mail, and nothing twice", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const answers = [
+      "Early repayment of a mortgage is free up to a tenth of the loan.",
+      "A valuation report may be six months old at most.",
+      "The notary gets the money on the morning of the transfer.",
+      "Building insurance starts on the day the keys are handed over.",
+      "A holiday cabin needs a policy of its own.",
+    ];
+    // More about the first questions than one search returns.
+    const others = Array.from(
+      { length: 2 * recallLimit },
+      (_, index) => `Office ${index}: mortgage, valuation, notary.`
+    );
+    for (const text of [...others, ...answers]) {
+      // oxlint-disable-next-line no-await-in-loop -- one source at a time
+      await add(text);
+    }
+    // Past the end of what one search takes of a question.
+    const story = "We looked at many lovely houses together. ".repeat(60);
+    const evidence = await read(
+      userId,
+      `Hello,
+
+How much of the mortgage may we repay early each year? How old may the
+valuation report be? When does the notary get the money?
+
+${story}
+
+From which day do we need building insurance? And can our holiday
+cabin go on the same policy?
+
+Thanks!`,
+      "Buying our house"
+    );
+
+    const found = evidence.map(({ text }) => text);
+    expect(found).toStrictEqual(expect.arrayContaining(answers));
+    expect(new Set(found).size).toBe(found.length);
+  });
+
+  it("asks the embedder for one question of a mail at a time, and the whole mail last", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const counted = withCountedEmbedder(env);
+    const text = "How old may the report be? When does the notary pay?";
+
+    await readCompanyEvidence(counted.env, userId, text, {
+      subject: "House",
+    });
+
+    expect({
+      asked: counted.asked,
+      together: counted.count.together,
+    }).toStrictEqual({
+      asked: [
+        "House\n\nWhen does the notary pay?",
+        "House\n\nHow old may the report be?",
+        `House\n\n${text}`,
+      ],
+      together: 1,
+    });
   });
 
   it("distinguishes a read failure from a newer version and permanent erasure", async () => {

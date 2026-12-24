@@ -109,16 +109,19 @@ import {
   changedConnections,
   questionContent,
   questionText,
+  handedTextOf,
   recallTextOf,
   relayedStream,
   requestRefusal,
   runPart,
   withhold,
 } from "./chat-agent.ts";
+import { askSoul, SoulAnswered, waitsForAsk } from "./chat-ask-soul.ts";
 import type { Audience } from "./chat-audiences.ts";
 import { sameSubject } from "./chat-binding.ts";
 import type { ChatCodeRuns, CodeRunOpening } from "./chat-code-runs.ts";
 import {
+  isAskedKey,
   isRoutineKey,
   isSecretAnswer,
   ProfileEntry,
@@ -171,7 +174,12 @@ import {
   modelCredentialSchema,
   sameCredential,
 } from "./model-transport-connect.ts";
-import { inputTokens, modelFailureOf, models } from "./models.ts";
+import {
+  failurePasses,
+  inputTokens,
+  modelFailureOf,
+  models,
+} from "./models.ts";
 import type { AdmittedSession, AgentModel } from "./models.ts";
 import type { PendingWrite, PendingWriteRow } from "./pending-write.ts";
 import { isChannelWorkspace } from "./personal-workspace.ts";
@@ -349,6 +357,8 @@ export interface TurnShown {
   waiting: ModelWait | null;
   /** Whether the chat's last turn ended cut off (`cutOffIn`). */
   cutOff: boolean;
+  /** Whether what cut it off passes by itself (models.ts `failurePasses`). */
+  passes: boolean;
 }
 
 /** One question of a chat, as its Workspace hands it over. */
@@ -380,6 +390,8 @@ export interface TurnRequest {
     make?: ChatMake;
     /** Build it, said to the chat's plan: what core made of it (`ChatsApi.build`). */
     built?: QuestionBuilt;
+    /** The run its words rest on, where another chat of its person's asked it (agent-conversation.ts `#takeHanded`). */
+    handed?: string;
     /**
      * Asked in Plan mode (`ChatQuestion.planMode`): it reads what Plan
      * mode asks with it, and its entry keeps that it was. Its turn's
@@ -942,6 +954,7 @@ const questionInput = (
     | "make"
     | "built"
     | "plan"
+    | "handed"
     | "key"
   >,
   reactions: readonly Reaction[],
@@ -960,9 +973,11 @@ const questionInput = (
       built: question.built,
       plan: question.plan,
       routine: isRoutineKey(question.key),
+      asked: isAskedKey(question.key),
     },
     connected,
-    reactions.length === 0 ? undefined : reactionsNoteText(reactions)
+    reactions.length === 0 ? undefined : reactionsNoteText(reactions),
+    question.handed
   ),
   entry: {
     kind: questionKind,
@@ -1521,7 +1536,10 @@ const shownOf = (entry: EntryRecord, wentOn: boolean): ShownMessage[] => {
     const recalled = recall === undefined ? undefined : recallTextOf(message);
     return [
       {
-        message: { ...message, content: questionText(message) },
+        message: {
+          ...message,
+          content: handedTextOf(message) ?? questionText(message),
+        },
         ...details,
       },
       ...(recall === undefined || recalled === undefined
@@ -3692,6 +3710,33 @@ export class ChatHarness {
     return this.#askTask()?.kind;
   }
 
+  /** The calls that sleep until a Soul they asked may be done (chat-ask-soul.ts), each with the key it sleeps on. */
+  #soulWaits(): { taskId: TaskId; key: string }[] {
+    return Object.values(this.#tasks.tasks).flatMap((node) =>
+      node.conversationId === this.#conversation.id &&
+      !node.abortRequested &&
+      node.state.status === "sleeping"
+        ? (node.state.signals ?? []).flatMap(({ signal, key }) =>
+            signal === SoulAnswered.name ? [{ taskId: node.id, key }] : []
+          )
+        : []
+    );
+  }
+
+  /** Has the call that waits for ask `id` look at how it stands, if one sleeps. */
+  async soulAnswered(id: string): Promise<void> {
+    const wait = this.#soulWaits().find(({ key }) => waitsForAsk(key, id));
+    if (wait !== undefined) {
+      await this.#harness.signal(
+        wait.taskId,
+        SoulAnswered,
+        wait.key,
+        {},
+        context
+      );
+    }
+  }
+
   async heldAsk(personId: string): Promise<HeldAsk | undefined> {
     const held = this.#askTask();
     if (!held) {
@@ -4274,9 +4319,10 @@ export class ChatHarness {
    * Stops the turn under way once pi has committed nothing for
    * `turnIdleMs`, or it has run `turnMostMs`: it ends as overdue, as a
    * turn its guard stopped ends, rather than keeping its chat busy without
-   * end. A run parked on its person's decision (`#parked`) isn't one:
-   * nothing works for it while it waits, however long, and its time runs
-   * again from when it goes on (`#runningSince`).
+   * end. A run parked on its person's decision (`#parked`) or asleep until
+   * a Soul it asked is done (`#soulWaits`), whose own turn ends by itself,
+   * isn't one: nothing works for it while it waits, however long, and its
+   * time runs again from when it goes on (`#runningSince`).
    */
   async #watchdog(): Promise<void> {
     try {
@@ -4290,6 +4336,7 @@ export class ChatHarness {
         turn.ended ||
         !this.#running ||
         this.#parked() ||
+        this.#soulWaits().length > 0 ||
         turnId !== this.#active
       ) {
         return;
@@ -4364,11 +4411,18 @@ export class ChatHarness {
    * task that waits on a held write ends, the run's time runs again from
    * when it goes on (`#runningSince`); and whenever it starts or ends, the
    * chat's pages and list read it as waiting, or working again (`#sync`).
-   * Within pi's commit: it only records it.
+   * Its time runs again too once a Soul it asked may be done, while the
+   * chat goes on showing it as working. Within pi's commit: it only
+   * records it.
    */
   #tasksChanged(graph: TaskGraph): void {
     const parked = this.#parked();
+    const asleep = this.#soulWaits().length > 0;
     this.#tasks = graph;
+    if (asleep && this.#soulWaits().length === 0) {
+      this.#runningSince = Date.now();
+      this.#progressAt = Date.now();
+    }
     if (parked === this.#parked()) {
       return;
     }
@@ -5011,6 +5065,20 @@ export class ChatHarness {
                 waited
               ),
             }),
+        ...(request.context.helpers === undefined
+          ? {}
+          : {
+              askSoul: askSoul(turn, request.context.helpers, {
+                model: request.question.model,
+                ...(request.question.effort === undefined
+                  ? {}
+                  : { effort: request.question.effort }),
+                // The deployment's own is what a question that names none has.
+                ...(request.modelKey.credential === "platform"
+                  ? {}
+                  : { credential: request.modelKey.credential }),
+              }),
+            }),
         // Only where the answer reaches the person alone, in a turn they
         // started (`personal`, workspace.ts `answersAlone`): their own chat
         // in Grasp's app, or their direct message on a chat app (GRA-1920),
@@ -5327,9 +5395,20 @@ export class ChatHarness {
   async #showCutOff(running: boolean): Promise<void> {
     const cutOff = !running && (await this.cutOff());
     if (cutOff !== this.#told.cutOff) {
-      this.#host.show({ cutOff });
+      this.#host.show({ cutOff, passes: cutOff && (await this.#passes()) });
       this.#told.cutOff = cutOff;
     }
+  }
+
+  /** Whether what cut the last turn off passes by itself (models.ts `failurePasses`). */
+  async #passes(): Promise<boolean> {
+    const live = await this.#harness.snapshot(
+      LiveDoc,
+      this.#conversation.id,
+      context
+    );
+    const failed = live?.runFailure;
+    return failed?.reason === "model_error" && failurePasses(failed.detail);
   }
 
   /**

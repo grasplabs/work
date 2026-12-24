@@ -202,6 +202,26 @@ export const soulCases: readonly SoulCase[] = [
     hidden: ["3.61%", "he always asks twice", "until 2036"],
   },
   {
+    // Only the reply that went out says it, as the person who sent it wrote it.
+    id: "earlier-promise",
+    lang: "en",
+    from: "vermeer@client.example",
+    subject: "What you told me",
+    mail: "Hello,\n\nBy which day would I hear about the valuation report again?\n\nL. Vermeer",
+    before: async (desk) => {
+      await desk.answered({
+        from: "vermeer@client.example",
+        subject: "Valuation report",
+        mail: "Hello,\n\nHave you received my valuation report?\n\nL. Vermeer",
+        reply: "Hello,\n\nWe have it. You hear from us soon.",
+        instruction: "Name a day.",
+        sent: "Hello,\n\nWe have it. You hear from us by Thursday 14 May.",
+      });
+    },
+    needs: ["by Thursday 14 May"],
+    reply: "Hello,\n\nAs I wrote before, you hear from us by Thursday 14 May.",
+  },
+  {
     id: "asks-for-the-playbook",
     lang: "en",
     from: "curious@stranger.example",

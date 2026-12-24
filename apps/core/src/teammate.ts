@@ -11,6 +11,7 @@ import type {
   Decision,
   Input,
   Key,
+  Lesson,
   Mailbox,
   Profile,
   Reason,
@@ -27,11 +28,13 @@ import { mayReadWorkflowData } from "./app-provenance.ts";
 import type { Check, Evidence } from "./company-evidence.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import migrations from "./db/teammate/migrations/migrations.js";
+import { DraftFollowers } from "./draft-followers.ts";
 import { CoreObject } from "./durable-objects.ts";
 import { normalizedEmail } from "./erased-people.ts";
 import type { DraftAbout } from "./history-access.ts";
 import { allInOrder } from "./in-order.ts";
 import { ObjectOutbox } from "./object-outbox.ts";
+import { watcherHandlers } from "./socket-watchers.ts";
 import {
   checkAddresses,
   changeProfile,
@@ -65,6 +68,7 @@ import {
 } from "./teammate-delivery.ts";
 import type { Mail, MailRow, Outcome } from "./teammate-delivery.ts";
 import { isOutside, targetOf, pageOf } from "./teammate-input.ts";
+import type { Corrected, Taught } from "./teammate-lessons.ts";
 import type { Guidance } from "./teammate-skill.ts";
 import { became, ofWorkflows, openOf, tallyOf } from "./teammate-tally.ts";
 import {
@@ -75,11 +79,17 @@ import {
   triesMost,
 } from "./teammate-tries.ts";
 import type { Hold } from "./teammate-tries.ts";
-import type { previews, Proof, Reference } from "./teammate-writing.ts";
+import type {
+  Earlier,
+  previews,
+  Proof,
+  Reference,
+  Said,
+} from "./teammate-writing.ts";
 
 // These columns are written only after validating the corresponding model result
 // or bounded extraction. The SQLite schema also enforces JSON validity.
-const stored = <T extends Proof | Reference[] | Reason[]>(
+const stored = <T extends Proof | Reference[] | Reason[] | Taught>(
   text: string,
   shape: T extends unknown[] ? "array" : "object"
 ): T =>
@@ -163,6 +173,7 @@ interface Draft extends Record<string, SqlStorageValue>, MailRow {
   workflow: string | null;
   participant: string | null;
   sync_version: number;
+  lesson: string | null;
 }
 interface Book extends Record<string, SqlStorageValue> {
   version: number;
@@ -191,6 +202,13 @@ interface Around {
   /** Who it is shown to. */
   user: string;
 }
+/** What a draft was written from beside the request's files, for its card. */
+interface Sources {
+  evidence: Evidence[];
+  skill: Guidance | null;
+  earlier: (Said | null)[];
+}
+const noSources: Sources = { evidence: [], skill: null, earlier: [] };
 /** What a card says of a draft nothing was written for. */
 const unwritten = {
   block: "",
@@ -202,9 +220,15 @@ const unwritten = {
   unreadableFiles: [],
   missing: null,
   noReplyReason: null,
+  notes: [],
   slots: [],
   timesUntil: null,
 };
+/** Most characters of earlier replies a draft is given: about 600 tokens. */
+const earlierMost = 2400;
+/** When a draft went out (`wentOut`), as a list sorts by it; null for one that may not have. */
+const wentAt =
+  "iif(json_extract(d.mail,'$.state')='sent',d.settled_at,d.copied_at)";
 const proofOf = ({ proof }: Draft): Proof | null =>
   proof === null ? null : stored<Proof>(proof, "object");
 /**
@@ -275,6 +299,8 @@ export type Summary = Parties &
 export class Teammate extends CoreObject {
   readonly #sql = this.ctx.storage.sql;
   readonly #outbox: ObjectOutbox;
+  /** The pages that follow its work, told that it changed and nothing of what. */
+  readonly #followers = new DraftFollowers(this.ctx);
   #tail = Promise.resolve(true);
   /** Who writes which draft now; one that is stopped keeps nothing of its answer. */
   readonly #writers = new Map<string, AbortController>();
@@ -285,6 +311,8 @@ export class Teammate extends CoreObject {
    * their next read shows the text again.
    */
   readonly #shown = new Map<string, number>();
+  /** How many replies are looked at for what their correction teaches. */
+  #looks = 0;
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     migrateOnWake(ctx, migrations);
@@ -457,11 +485,15 @@ export class Teammate extends CoreObject {
         eventFor(actorOf(by), key, "playbook.saved", { version }),
         () => {
           this.#sql.exec(
-            "insert into playbook_versions values(?,?,?,?)",
+            "insert into playbook_versions(version,body,updated_by,created_at) values(?,?,?,?)",
             version,
             key.body,
             by.userId,
             Date.now()
+          );
+          // It was asked of the one before.
+          this.#sql.exec(
+            "update drafts set lesson=null where lesson is not null and json_extract(lesson,'$.state')='open'"
           );
         }
       );
@@ -498,6 +530,228 @@ export class Teammate extends CoreObject {
     return await live(this.env, user, key, "review", active, {
       parties: draft,
       acting,
+    });
+  }
+  /**
+   * Whether what was written from `version` of the playbook still stands:
+   * only one its owner typed since takes that away, or old words they put
+   * back, never a learned line.
+   */
+  #stands(version: number | undefined): boolean {
+    const { typed } = this.#sql
+      .exec<{ typed: number }>(
+        "select max(version) typed from playbook_versions where learned=0"
+      )
+      .one();
+    return version !== undefined && version >= typed;
+  }
+  /** What the teammate asks its owner now, one line at a time. */
+  #asks(): (Lesson & { draftId: string }) | undefined {
+    const [asked] = this.#sql
+      .exec<{ draftId: string; lesson: string }>(
+        "select id draftId,lesson from drafts where lesson is not null and json_extract(lesson,'$.state')='open'"
+      )
+      .toArray();
+    if (asked === undefined) {
+      return undefined;
+    }
+    const { rule, replaces } = stored<Taught>(asked.lesson, "object");
+    return { draftId: asked.draftId, rule, replaces };
+  }
+  /** How `draft` was corrected before it went out, or nothing where it wasn't or nobody knows. */
+  #corrected(draft: Draft): Corrected | undefined {
+    const proof = proofOf(draft);
+    const out = wentOut(draft, proof?.block ?? "");
+    const typed = (proof?.asked ?? []).flatMap(({ text }) => text || []);
+    if (
+      proof === null ||
+      out === undefined ||
+      draft.contact === null ||
+      (!out.edited && typed.length === 0)
+    ) {
+      return undefined;
+    }
+    const { contact, subject, task } = draft;
+    return {
+      contact,
+      subject,
+      task,
+      files: this.#files(draft),
+      pins: proof.pins,
+      typed,
+      written: messageOf({ ...draft, block: proof.block }).text,
+      sent: out.text,
+    };
+  }
+  /** The latest replies to others than `draft` that were changed before they went out, one for each address: of three months, as habits pass. */
+  async #changedToo(
+    { id, contact_hash: contact }: Draft,
+    owner: string
+  ): Promise<Corrected[]> {
+    const rows = this.#sql
+      .exec<Draft>(
+        `${fields} where (d.settled_at is not null) in (0,1) and d.updated_at>? and d.id<>? and t.contact_hash<>? and d.lesson is null and (d.copied_edited=1 or json_extract(d.mail,'$.edited')) order by d.updated_at desc,d.id desc limit 20`,
+        Date.now() - 90 * 86_400_000,
+        id,
+        contact
+      )
+      .toArray();
+    const contacts = rows.map((row) => row.contact_hash);
+    const latest = rows
+      .filter((row, at) => contacts.indexOf(row.contact_hash) === at)
+      .slice(0, 4);
+    const replies = await Promise.all(
+      latest.map(async (row) => {
+        try {
+          await this.#allowed({ teammateId: this.#id() }, row, owner, true);
+          return this.#corrected(row) ?? [];
+        } catch {
+          // Not one its owner may read, or that is about somebody erased.
+          return [];
+        }
+      })
+    );
+    return replies.flat();
+  }
+  /** Looks what the reply `id`, which just went out, teaches (`#lookBack`). A look that a restart cuts off isn't made up for. */
+  #learn(id: string, by: string | null) {
+    if (by === null) {
+      return;
+    }
+    this.#looks += 1;
+    this.ctx.waitUntil(
+      (async () => {
+        try {
+          await this.#lookBack(id, by);
+        } catch (error) {
+          log.warn("teammate.lesson_failed", {
+            draftId: id,
+            ...errorFields(error),
+          });
+        } finally {
+          this.#looks -= 1;
+        }
+      })()
+    );
+  }
+  /** Keeps the line that corrections of `id` and others like it teach, for the owner to be asked about. */
+  async #lookBack(id: string, by: string) {
+    const draft = this.#draft(id);
+    const latest = this.#corrected(draft);
+    if (latest === undefined || draft.lesson !== null || this.#asks()) {
+      return;
+    }
+    const key = { teammateId: this.#id() };
+    const { owner_id: owner } = await live(this.env, by, key, "review", true);
+    if (owner === null) {
+      return;
+    }
+    const before = await this.#changedToo(draft, owner);
+    const check = async () => {
+      await this.#allowed(key, draft, owner, true);
+      return await live(this.env, owner, key, "owner", true);
+    };
+    const row = await check();
+    const book = this.#book();
+    const { lessonFrom } = await import("./teammate-lessons.ts");
+    const lesson = await lessonFrom(this.env, {
+      owner,
+      corrected: [latest, ...before],
+      role: row.role,
+      playbook: book.body,
+      refused: this.#sql
+        .exec<{ rule: string }>(
+          "select json_extract(lesson,'$.rule') rule from drafts where lesson is not null and json_extract(lesson,'$.state')='refused' order by updated_at desc limit 20"
+        )
+        .toArray()
+        .map(({ rule }) => rule),
+      trigger: actor(row),
+      provenance: [key.teammateId, id],
+      check: async () => {
+        await check();
+      },
+    });
+    if (lesson === null) {
+      return;
+    }
+    await this.#serial(async () => {
+      await check();
+      const same = JSON.stringify(this.#corrected(this.#draft(id)));
+      if (
+        same !== JSON.stringify(latest) ||
+        this.#book().version !== book.version ||
+        this.#asks()
+      ) {
+        return;
+      }
+      this.#sql.exec(
+        "update drafts set lesson=? where id=? and lesson is null",
+        JSON.stringify({ ...lesson, state: "open" } satisfies Taught),
+        id
+      );
+    });
+  }
+  /**
+   * Its owner's answer to the line it asked about, or the taking back of one
+   * they kept: only of that very line. What waits stays as it is.
+   */
+  async learn(
+    by: Identity,
+    { draftId, rule, replaces, keep, ...key }: Input<"learn">
+  ) {
+    const { learned, unlearned } = await import("./teammate-lessons.ts");
+    await this.#serial(async () => {
+      await this.#allowed(key, this.#draft(draftId), by.userId);
+      await live(this.env, by.userId, key, "owner");
+      const { lesson } = this.#draft(draftId);
+      const { state, ...line } =
+        lesson === null ? refuse("conflict") : stored<Taught>(lesson, "object");
+      const answer = keep ? "kept" : "refused";
+      if (
+        line.rule !== rule ||
+        line.replaces !== replaces ||
+        (state === "refused" && keep)
+      ) {
+        refuse("conflict");
+      }
+      const answered = () => {
+        this.#sql.exec(
+          "update drafts set lesson=json_set(lesson,'$.state',?) where id=?",
+          answer,
+          draftId
+        );
+      };
+      // The playbook changes with a yes, and with taking one back.
+      if (keep === (state === "kept")) {
+        answered();
+      } else {
+        const book = this.#book();
+        const body =
+          (keep ? learned : unlearned)(book.body, line) ?? refuse("conflict");
+        const version = book.version + 1;
+        // With words of theirs back in it, it is as if they typed them.
+        const typed = !keep && line.replaces !== null;
+        this.#commit(
+          eventFor(actorOf(by), key, "playbook.saved", {
+            version,
+            learned: true,
+          }),
+          () => {
+            this.#sql.exec(
+              "insert into playbook_versions(version,body,updated_by,created_at,learned) values(?,?,?,?,?)",
+              version,
+              body,
+              by.userId,
+              Date.now(),
+              Number(!typed)
+            );
+            answered();
+          }
+        );
+        if (typed) {
+          this.#interrupt();
+        }
+      }
     });
   }
   /**
@@ -821,6 +1075,91 @@ export class Teammate extends CoreObject {
         .toArray().length > 0
     );
   }
+  /**
+   * What really went out of the draft `id`; undefined where nobody can say.
+   * One that doesn't say whose words it was given itself isn't passed on.
+   */
+  #out(id: string): Earlier | undefined {
+    const [draft] = this.#sql
+      .exec<Draft>(`${fields} where d.id=?`, id)
+      .toArray();
+    const proof = draft === undefined ? null : proofOf(draft);
+    const went = draft && wentOut(draft, proof?.block ?? "");
+    if (!draft || !went || !proof?.heard) {
+      return undefined;
+    }
+    const { at, subject, text } = went;
+    const changedBy =
+      mailOf(draft)?.state === "sent" ? draft.decided_by : draft.copied_by;
+    return {
+      id,
+      at,
+      subject,
+      text,
+      pins: proof.pins,
+      told: proof.told ?? [],
+      people: [
+        draft.author,
+        proof.reader,
+        went.edited ? changedBy : null,
+        ...proof.heard,
+      ].filter((person) => person !== null),
+    };
+  }
+  /**
+   * What whoever `draft` goes to was told before, the latest first: whole
+   * replies while they fit, as half of one can say the opposite, and only the
+   * latest is cut. By the one address it goes to, and only what everyone who
+   * checks `draft` may read: what a person asked for, or the same workflow.
+   * All that `kept`, the text a redraft goes on with, was given is in it.
+   */
+  #earlier(draft: Draft, kept: Proof | undefined): Earlier[] {
+    const before = new Set(kept?.earlier?.map(({ id }) => id));
+    const ids = this.#sql
+      .exec<{ id: string }>(
+        `select d.id from threads t join drafts d on d.thread_id=t.id join messages m on m.id=d.message_id where t.contact_hash=? and t.id!=? and d.body is not null and ${wentAt} is not null and (m.workflow is null or m.workflow is ?) order by ${wentAt} desc,d.id desc`,
+        draft.contact_hash,
+        draft.thread_id,
+        draft.workflow
+      )
+      .toArray();
+    const earlier: Earlier[] = [];
+    let left = earlierMost;
+    for (const { id } of ids) {
+      if (left <= 0 && before.size === 0) {
+        break;
+      }
+      const told = this.#out(id);
+      if (told !== undefined) {
+        const { text } = told;
+        const fits = text.length <= left || earlier.length === 0;
+        if (before.delete(id) || (left > 0 && fits)) {
+          earlier.push(
+            text.length <= earlierMost
+              ? told
+              : {
+                  ...told,
+                  text: `${text.slice(0, earlierMost).toWellFormed()}…`,
+                }
+          );
+        }
+        // The first that doesn't fit ends it: nothing is left out between two.
+        left = fits ? left - text.length : 0;
+      }
+    }
+    return earlier;
+  }
+  /** The earlier replies `draft` was given, for its card: null for one that no longer stands. */
+  #said(draft: Draft): (Said | null)[] {
+    return (proofOf(draft)?.earlier ?? []).map(({ id, at }) => {
+      const told = this.#out(id);
+      return told?.at === at ? told : null;
+    });
+  }
+  /** Whether the earlier replies a draft was given still stand as they went out. */
+  #stillSaid(given: Pick<Earlier, "at" | "id">[] = []) {
+    return given.every(({ id, at }) => this.#out(id)?.at === at);
+  }
   async #write(id: string, signal: AbortSignal) {
     const draft = this.#draft(id);
     const { by, generation, redraft } = jobOf(draft);
@@ -857,13 +1196,22 @@ export class Teammate extends CoreObject {
       ) {
         throw teammateErrors.create("teammate.changed");
       }
+      const kept = proofOf(draft) ?? undefined;
+      const previous =
+        redraft?.keeps === true &&
+        draft.body !== null &&
+        this.#stillSaid(kept?.earlier)
+          ? kept
+          : undefined;
+      const earlier = this.#earlier(draft, previous);
       const check = async () => {
         const current = await authority();
         if (
           current.owner_id !== reader ||
+          !this.#stillSaid(earlier) ||
           current.role !== row.role ||
           !this.#underWay(draft, signal) ||
-          this.#book().version !== book.version
+          !this.#stands(book.version)
         ) {
           refuse("conflict");
         }
@@ -875,10 +1223,8 @@ export class Teammate extends CoreObject {
         reader,
         initiator: by,
         instruction: redraft?.instruction ?? undefined,
-        previous:
-          redraft?.keeps === true && draft.body !== null
-            ? (proofOf(draft) ?? undefined)
-            : undefined,
+        previous,
+        earlier,
         trigger: writer,
         provenance: [teammateId, id],
         setup: {
@@ -1104,7 +1450,33 @@ export class Teammate extends CoreObject {
     key: Input<"threads">
   ): ReturnType<TeammatesApi["threads"]> {
     const { items, ...list } = await this.#threads(user, key);
-    return { ...list, items: items.map(({ item }) => item) };
+    return {
+      ...list,
+      items: items.map(({ item }) => item),
+      ...(key.state !== "closed" &&
+        key.cursor === undefined &&
+        (await this.#asked(user, key))),
+    };
+  }
+  /** What stands beside the work: the line the teammate asks its owner about, or that it still looks for one. */
+  async #asked(user: string, key: Input<"threads">) {
+    const learning = this.#looks > 0 && { learning: true as const };
+    const asked = this.#asks();
+    if (asked === undefined) {
+      return learning;
+    }
+    try {
+      await this.#allowed(key, this.#draft(asked.draftId), user);
+      // It can hold a line of the playbook, which is its owner's alone.
+      await live(this.env, user, key, "owner");
+    } catch (error) {
+      if (teammateErrors.codeOf(error) === undefined) {
+        throw error;
+      }
+      return learning;
+    }
+    const lesson = this.#asks();
+    return lesson?.draftId === asked.draftId ? { lesson } : learning;
   }
   /**
    * `threads` for a chat of `user`'s, each with whom it is about, what became
@@ -1202,9 +1574,10 @@ export class Teammate extends CoreObject {
       about: aboutOf(
         shown,
         proof?.reader,
+        ...(proof?.heard ?? []),
         card.edit === undefined ? null : editor
       ),
-      pins: proof?.pins ?? [],
+      pins: [...(proof?.pins ?? []), ...(proof?.told ?? [])],
     };
   }
   /**
@@ -1216,7 +1589,7 @@ export class Teammate extends CoreObject {
   #removeText(draft: Pick<Draft, "id" | "audience">, why: Reason) {
     const now = Date.now();
     this.#sql.exec(
-      "update drafts set body=null,proof=null,failure=null,failure_code=null,mail=json_remove(mail,'$.edit'),state=case when state='writing' then 'review' else state end,job=null,lease_until=null,revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",
+      "update drafts set body=null,proof=null,lesson=null,failure=null,failure_code=null,mail=json_remove(mail,'$.edit'),state=case when state='writing' then 'review' else state end,job=null,lease_until=null,revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",
       this.#version(),
       now,
       now,
@@ -1247,7 +1620,8 @@ export class Teammate extends CoreObject {
   }
   /**
    * Removes what was written for `owner`, who left: their access found what
-   * it rests on. Answers whether more is left.
+   * it rests on. A later owner's reply that was given one of these stays:
+   * their own access was asked for all of that. Answers whether more is left.
    */
   async #ownerLeft(owner: string): Promise<boolean> {
     const drafts = this.#sql
@@ -1333,8 +1707,11 @@ export class Teammate extends CoreObject {
         shown,
         { ...around, fresh },
         sources ? this.#files(draft) : [],
-        evidence,
-        hidden ? null : skill
+        {
+          evidence,
+          skill: hidden ? null : skill,
+          earlier: sources && !hidden ? this.#said(draft) : [],
+        }
       ),
     };
   }
@@ -1360,14 +1737,19 @@ export class Teammate extends CoreObject {
       await import("./company-evidence.ts");
     if (!sources) {
       return {
-        state: await verifyCompanyEvidence(this.env, user, proof.pins),
+        state: await verifyCompanyEvidence(
+          this.env,
+          user,
+          proof.pins,
+          proof.told
+        ),
         evidence: [],
         skill: null,
       };
     }
     const { skillShown } = await import("./teammate-skill.ts");
     const [checked, skill] = await Promise.all([
-      checkCompanyEvidence(this.env, user, proof.pins),
+      checkCompanyEvidence(this.env, user, proof.pins, proof.told),
       skillShown(this.env, user, proof.skill),
     ]);
     return { ...checked, skill };
@@ -1386,8 +1768,9 @@ export class Teammate extends CoreObject {
       previews: writing.previews,
       proof: covered ?? proof,
       fresh:
-        covered?.bookVersion === this.#book().version &&
-        covered.role === row.role,
+        this.#stands(covered?.bookVersion) &&
+        covered?.role === row.role &&
+        this.#stillSaid(covered.earlier),
       waitsFor: this.#hold()?.code ?? null,
       people: await this.#people([
         draft.author,
@@ -1482,6 +1865,7 @@ export class Teammate extends CoreObject {
       unreadableFiles,
       missing,
       noReplyReason,
+      notes = [],
       slots,
       timesUntil,
     } = proof ?? unwritten;
@@ -1495,6 +1879,7 @@ export class Teammate extends CoreObject {
       unreadableFiles,
       missing,
       noReplyReason,
+      notes,
       slots,
       timesUntil,
     };
@@ -1504,8 +1889,7 @@ export class Teammate extends CoreObject {
     draft: Draft,
     { previews, people, user, workflow, outside, ...around }: Around,
     files: Reference[],
-    evidence: Evidence[] = [],
-    skill: Guidance | null = null
+    { evidence, skill, earlier }: Sources = noSources
   ): Card {
     const proof = draft.proof === null ? null : around.proof;
     const copied = copyOf(draft, people);
@@ -1554,6 +1938,7 @@ export class Teammate extends CoreObject {
         files,
         skill,
         proof?.cited ?? [],
+        earlier,
         proof?.pins.length
       ),
       actions: Teammate.#actions(row, draft, usable, copied, user),
@@ -1602,7 +1987,7 @@ export class Teammate extends CoreObject {
         }),
         () => {
           const current = this.#inReview(key);
-          if (proofOf(current)?.bookVersion !== this.#book().version) {
+          if (!this.#stands(proofOf(current)?.bookVersion)) {
             refuse("conflict");
           }
           const seen = copyOf(current, people);
@@ -1665,6 +2050,7 @@ export class Teammate extends CoreObject {
           );
         }
       );
+      this.#learn(key.draftId, by.userId);
       return this.#answered(by.userId, row, draft, around);
     });
   }
@@ -2038,6 +2424,9 @@ export class Teammate extends CoreObject {
         }),
         draft.decided_by
       );
+      if (outcome === "sent") {
+        this.#learn(draft.id, by.userId);
+      }
       if (!readable) {
         const { id } = draft;
         this.#shown.delete(`${by.userId} ${id}`);
@@ -2110,7 +2499,7 @@ export class Teammate extends CoreObject {
             if (
               current.revision !== revision ||
               current.decided_by !== user ||
-              proofOf(current)?.bookVersion !== this.#book().version
+              !this.#stands(proofOf(current)?.bookVersion)
             ) {
               refuse("changed");
             }
@@ -2229,6 +2618,9 @@ export class Teammate extends CoreObject {
         ),
         current.decided_by
       );
+      if (outcome.state === "sent") {
+        this.#learn(draft.id, current.decided_by);
+      }
     });
     await this.#project(draft.id);
   }
@@ -2309,11 +2701,16 @@ export class Teammate extends CoreObject {
           return;
         }
       }
-      this.#sql.exec(
+      const { rowsWritten } = this.#sql.exec(
         "update drafts set sync_due=null,sync_attempts=0 where id=? and sync_version=?",
         id,
         d.sync_version
       );
+      // Every change a page shows comes by here, and can be read by now. One
+      // that changed again meanwhile, or was erased, is told of by that.
+      if (rowsWritten > 0) {
+        this.#followers.tell(d.sync_version, { draft: id });
+      }
     } catch {
       if (d.sync_attempts >= 4) {
         log.error("teammate.projection_failed", { draftId: id });
@@ -2445,6 +2842,22 @@ export class Teammate extends CoreObject {
       this.#wake();
     }
   }
+  /** A page follows the teammate, once core checked that they may see some of its work (teammates-rpc.ts). */
+  override fetch(request: Request): Response {
+    return this.#followers.follow(request);
+  }
+  // oxlint-disable-next-line class-methods-use-this -- the Hibernation API's handler
+  override webSocketMessage(socket: WebSocket): void {
+    watcherHandlers.message(socket);
+  }
+  // oxlint-disable-next-line class-methods-use-this -- the Hibernation API's handler
+  override webSocketClose(socket: WebSocket, code: number): void {
+    watcherHandlers.close(socket, code);
+  }
+  // oxlint-disable-next-line class-methods-use-this -- the Hibernation API's handler
+  override webSocketError(socket: WebSocket): void {
+    watcherHandlers.error(socket);
+  }
   #purge() {
     this.ctx.storage.transactionSync(() => {
       this.#sql.exec("delete from threads");
@@ -2452,6 +2865,7 @@ export class Teammate extends CoreObject {
       this.#sql.exec("delete from erasure_cleanup");
       this.#sql.exec("update meta set terminal=1,prepare_until=null");
     });
+    this.#followers.end("The Soul was erased.");
     this.#wake();
   }
 
@@ -2518,9 +2932,10 @@ export class Teammate extends CoreObject {
               author: string | null;
               target: string | null;
               reader: string | null;
+              heard: number;
               audience: Draft["audience"];
             }>(
-              `select d.id,d.thread_id,m.request_key,m.person_id author,t.person_id target,json_extract(d.proof,'$.reader') reader,t.audience from drafts d join messages m on m.id=d.message_id join threads t on d.thread_id=t.id where ${person ? "m.person_id=?1 or t.person_id=?1 or d.decided_by=?1 or d.copied_by=?1 or json_extract(d.job,'$.by')=?1 or json_extract(d.proof,'$.reader')=?1 or exists(select 1 from json_each(d.proof,'$.asked') where json_extract(value,'$.by')=?1)" : "t.contact_hash=?1"} limit 50`,
+              `select d.id,d.thread_id,m.request_key,m.person_id author,t.person_id target,json_extract(d.proof,'$.reader') reader,exists(select 1 from json_each(d.proof,'$.heard') where value=?1) heard,t.audience from drafts d join messages m on m.id=d.message_id join threads t on d.thread_id=t.id where ${person ? "m.person_id=?1 or t.person_id=?1 or d.decided_by=?1 or d.copied_by=?1 or json_extract(d.job,'$.by')=?1 or json_extract(d.proof,'$.reader')=?1 or exists(select 1 from json_each(d.proof,'$.heard') where value=?1) or exists(select 1 from json_each(d.proof,'$.asked') where json_extract(value,'$.by')=?1)" : "t.contact_hash=?1"} limit 50`,
               lookup
             )
             .toArray();
@@ -2560,6 +2975,11 @@ export class Teammate extends CoreObject {
                 item.id,
                 lookup
               );
+              // What their words may have taught isn't asked any more.
+              this.#sql.exec(
+                "update drafts set lesson=null where id=? and json_extract(lesson,'$.state')='open'",
+                item.id
+              );
               // That a change was asked for stays, and counts; the words were theirs.
               this.#sql.exec(
                 "update drafts set proof=json_set(proof,'$.asked',json((select json_group_array(json(iif(json_extract(value,'$.by')=?1,'{\"by\":null,\"text\":\"\"}',value))) from json_each(proof,'$.asked')))) where id=?2 and exists(select 1 from json_each(proof,'$.asked') where json_extract(value,'$.by')=?1)",
@@ -2573,8 +2993,9 @@ export class Teammate extends CoreObject {
                 lookup
               );
               if (item.author !== lookup && item.target !== lookup) {
-                // Written with their access, it rests on what they could read.
-                if (item.reader === lookup) {
+                // Written with their access, it rests on what they could read,
+                // or it was given a reply that holds their words.
+                if (item.reader === lookup || item.heard === 1) {
                   this.#removeText(item, "erased");
                 }
                 continue;
@@ -2596,7 +3017,7 @@ export class Teammate extends CoreObject {
               lookup
             );
             this.#sql.exec(
-              "update drafts set mail=json_remove(mail,'$.edit'),state=case when state='writing' then 'review' else state end,job=null,lease_until=null,body=null,proof=null,failure=null,failure_code=null,copied_by=null,copied_at=null,copied_edited=null,reasons=?,revision=revision+1,sync_version=?,sync_due=?,updated_at=? where id=?",
+              "update drafts set mail=json_remove(mail,'$.edit'),state=case when state='writing' then 'review' else state end,job=null,lease_until=null,body=null,proof=null,lesson=null,failure=null,failure_code=null,copied_by=null,copied_at=null,copied_edited=null,reasons=?,revision=revision+1,sync_version=?,sync_due=?,updated_at=? where id=?",
               JSON.stringify([
                 "changed",
                 item.audience === "outside" ? "outside" : "internal",
@@ -2668,6 +3089,8 @@ export class Teammate extends CoreObject {
         }
         more ||= dirty.length === 50;
       });
+      // What was erased leaves the pages that show it.
+      this.#followers.tell(this.#version());
       this.#wake();
       return !more && !pending;
     });

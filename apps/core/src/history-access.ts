@@ -102,7 +102,7 @@ const pinSchema = z
       kind: z.literal("draft"),
       teammateId: teammateIdSchema,
       draftId: z.string().min(1).max(64),
-      people: z.array(z.string().min(1)).max(4),
+      people: z.array(z.string().min(1)),
       address: z.string().nullable(),
       workflow: z.string().min(1).optional(),
     }),

@@ -20,6 +20,8 @@ import { standing } from "./soul-rules.ts";
 import type { SoulObservation } from "./soul-rules.ts";
 import { answerFor, reviewed, setup } from "./teammate-review.ts";
 
+const pieces = z.array(z.looseObject({ index: z.int(), text: z.string() }));
+
 /** The mail and what goes with it (src/teammate-writing.ts), as JSON. */
 const inputSchema = z
   .string()
@@ -27,7 +29,9 @@ const inputSchema = z
   .pipe(
     z.looseObject({
       data: z.looseObject({
-        evidence: z.array(z.looseObject({ index: z.int(), text: z.string() })),
+        evidence: pieces,
+        // What the same person was told before.
+        earlier: pieces.optional(),
       }),
     })
   );
@@ -56,7 +60,7 @@ const requestOf = ({ body }: SentRequest) => {
   const { data, ...context } = messages[0].content;
   const steers = [...system.map(({ text }) => text), ...modelStrings(context)];
   return {
-    evidence: data.evidence,
+    given: [...data.evidence, ...(data.earlier ?? [])],
     steers: steers.join("\n"),
     read: [...steers, ...modelStrings(data), ...modelStrings(body)].join("\n"),
   };
@@ -75,9 +79,9 @@ const open = (ask: string) => ({ ask, sources: [], open: true });
 export const careful =
   ({ lang, needs, reply, missing }: SoulCase): SoulWriter =>
   (request) => {
-    const { evidence, read } = requestOf(request);
-    const given = standing(read, needs);
-    const lacking = needs.filter((need) => !given.includes(need));
+    const { given, read } = requestOf(request);
+    const reached = standing(read, needs);
+    const lacking = needs.filter((need) => !reached.includes(need));
     if (lacking.length > 0) {
       return answerFor("I would have to guess.", lang, {
         asks: [open(`Never reached the writer: ${lacking.join("; ")}`)],
@@ -85,7 +89,7 @@ export const careful =
     }
     return answerFor(reply, lang, {
       asks: missing === undefined ? [] : [open(missing)],
-      cited: evidence
+      cited: given
         .filter(({ text }) => standing(text, needs).length > 0)
         .map(({ index }) => index),
     });

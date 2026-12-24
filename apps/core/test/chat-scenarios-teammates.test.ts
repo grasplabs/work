@@ -165,9 +165,9 @@ const finnOf = async (
       await reader.api.teammates.playbook(key());
     },
     /**
-     * A draft of Finn's that says `body`, written from a price list and
-     * what the Brain says of `task` where it is cited, waiting for a check:
-     * for its owner unless `by` asked.
+     * A draft of Finn's that says `body`, written from a price list, a file
+     * that says so and what the Brain says of `task` where it is cited,
+     * waiting for a check: for its owner unless `by` asked.
      */
     draft: async (
       body: string,
@@ -180,7 +180,13 @@ const finnOf = async (
         ...work,
         ...asked,
         ...key(),
-        files: [prices()],
+        files: [
+          prices(),
+          {
+            name: "answers.txt",
+            bytes: Uint8Array.from(new TextEncoder().encode(`Say: ${body}`)),
+          },
+        ],
         key: crypto.randomUUID(),
       });
       // A colleague is told of no draft: its owner has it.
@@ -388,8 +394,8 @@ const ofSummary = (request: SentRequest): boolean =>
 const longQuestion = (turn: number): string =>
   `Turn ${turn}: ${"long words ".repeat(2600).trim()}`;
 
-/** `dollars` in whole micros, nothing for none. */
-const micros = (dollars = 0): number => Math.round(dollars * 1_000_000);
+/** `dollars` in whole billionths, nothing for none: a token costs less than a millionth, so sums rounded to those can be one off. */
+const nanos = (dollars = 0): number => Math.round(dollars * 1_000_000_000);
 
 describe("a chat with a teammate", slow, () => {
   it("answers its owner as that teammate: its name, role and playbook beside the first question, once, always as they stand, under the instructions every chat has", async () => {
@@ -698,7 +704,9 @@ describe("a chat with a teammate", slow, () => {
     await used(false);
     await used(false, { to: left });
     await used(true);
-    await used(true, { by: ben });
+    // To somebody else: a later draft for the same customer would be written
+    // by Ben's words, and go with him (teammate-earlier.test.ts).
+    await used(true, { by: ben, to: "ben.only@example.com" });
     await teammates.dismissDraft(decision(await finn.draft("Perhaps.")));
     const noReplyReason = "It is a newsletter.";
     await teammates.dismissDraft(
@@ -1447,10 +1455,10 @@ describe("a chat with a teammate", slow, () => {
       const month = await monthSpend(env, spendMonth(env));
       const soul = month.souls.find((of) => of.teammateId === finn.about.id);
       return {
-        total: micros(month.total),
-        chat: micros(month.chat),
-        soul: micros(soul?.amount),
-        replies: micros(soul?.replies),
+        total: nanos(month.total),
+        chat: nanos(month.chat),
+        soul: nanos(soul?.amount),
+        replies: nanos(soul?.replies),
         name: soul?.name,
       };
     };

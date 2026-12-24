@@ -52,6 +52,8 @@ let delivery: Card["delivery"];
 let failure: Error | undefined;
 let read: DraftRead | undefined;
 let reads = 0;
+/** What core tells of the draft's Soul, while it is followed. */
+let tell: (() => void) | undefined;
 /** How often the page was read. */
 let pages = 0;
 /** How often what else shows teammates' work was told to read again. */
@@ -93,6 +95,17 @@ describe(useDraft, () => {
           return await Promise.resolve({ ...key, generation, state, delivery });
         },
         get: async () => await Promise.resolve({ generation }),
+        follow: async (_soul: unknown, changed: () => void) => {
+          tell = changed;
+          return await Promise.resolve({
+            release: async () => {
+              await Promise.resolve();
+            },
+            [Symbol.dispose]: () => {
+              tell = undefined;
+            },
+          });
+        },
       },
     });
     const Shown = () => {
@@ -139,6 +152,7 @@ describe(useDraft, () => {
     generation = 1;
     reads = 0;
     pages = 0;
+    tell = undefined;
     told = 0;
     settled.length = 0;
   });
@@ -149,7 +163,7 @@ describe(useDraft, () => {
     vi.useRealTimers();
   });
 
-  it("looks at one being written every so often, and no more once it is written", async () => {
+  it("reads one being written as core tells of its Soul, now and then without that, and no more once it is written", async () => {
     state = "writing";
     await open();
     expect(reads).toBe(1);
@@ -158,13 +172,15 @@ describe(useDraft, () => {
     expect(reads).toBe(3);
 
     state = "review";
-    await pass(writingMs);
+    tell?.();
+    await pass(0);
     // It says so to the rest of the page, and isn't read once more for it itself.
     expect({ state: read?.card?.state, reads, told }).toStrictEqual({
       state: "review",
       reads: 4,
       told: 1,
     });
+    expect(tell).toBeUndefined();
     await pass(10 * 60_000);
     expect(reads).toBe(4);
   });

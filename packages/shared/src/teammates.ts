@@ -13,6 +13,7 @@ import {
   identifierSchema,
 } from "./ids.ts";
 import type { BlueprintId } from "./ids.ts";
+import type { SubscriptionApi } from "./pages.ts";
 import type { Routine, RoutinesApi } from "./routines.ts";
 
 export const teammateErrors = defineErrorFamily({
@@ -254,6 +255,13 @@ export const teammateInputs = {
   eraseContact: key.extend({ address: email }),
   playbook: key.extend(page.shape),
   savePlaybook: key.extend({ version: generation, body: playbook }),
+  // The line as its owner was shown it, so that a yes is to that one.
+  learn: key.extend({
+    draftId,
+    rule: teammateText(200),
+    replaces: playbook.nullable(),
+    keep: z.boolean(),
+  }),
   assign: key.extend({
     to: email,
     subject,
@@ -345,18 +353,23 @@ export type Profile = Public &
       outsideMail: Setup["outsideMail"];
     } | null;
   };
+/** A line a teammate would add to its playbook, from how its replies were corrected. */
+export type Lesson = Pick<Input<"learn">, "rule" | "replaces">;
 export interface Slot {
   start: string;
   end: string;
   zone: string;
 }
-export interface Preview {
+export type Preview = {
   name: string | null;
   index: number;
-  kind: "passage" | "memory" | "reference" | "skill";
   excerpt: string;
   cited: boolean;
-}
+} & (
+  | { kind: "passage" | "memory" | "reference" | "skill" }
+  /** What the teammate told the same person before, and when it went out. */
+  | { kind: "reply"; at: string }
+);
 /**
  * Why a reviewer has to look at a draft.
  * changed: what it was written from says something else now.
@@ -411,6 +424,17 @@ export type Delivery = { edited?: true } & (
       code: NonNullable<ReturnType<typeof teammateErrors.codeOf>>;
     }
 );
+/** Something in a draft its reviewer has to look at before it is used. */
+export interface Note {
+  /**
+   * nowhere: it stands in nothing the writer was given. outsider: only
+   * someone outside the company says so. done: it says that something was
+   * done, and whoever wrote it only writes.
+   */
+  why: "nowhere" | "outsider" | "done";
+  /** The words of the draft it is about. */
+  shown: string;
+}
 export type Card = Decision & {
   /** The whole message as its reviewer last approved or copied it, in place of `body` and `block`, which stay as they were written. */
   edit?: { subject: string; text: string };
@@ -470,6 +494,7 @@ export type Card = Decision & {
   block: string;
   missing: string | null;
   noReplyReason: string | null;
+  notes: Note[];
   reasons: Reason[];
   failure: "writing" | "prices" | null;
   /**
@@ -571,6 +596,13 @@ export interface TeammatesApi {
   >;
   get: (input: Input<"get">) => Promise<Profile>;
   about: (input: Input<"about">) => Promise<About>;
+  /**
+   * Follows the Soul: `onTold` is called, with nothing, each time work of its
+   * that the person may see changed, once that can be read, and perhaps as it
+   * follows. Who checks its replies hears of all, who asked it for something
+   * only of that. Until the hold is released or they may see none any more.
+   */
+  follow: (input: Input<"get">, onTold: () => void) => Promise<SubscriptionApi>;
   create: (input: Input<"create">) => Promise<Profile>;
   /**
    * What `setup` would write, with nothing made, sent or kept: to a message
@@ -593,6 +625,8 @@ export interface TeammatesApi {
     input: Input<"playbook">
   ) => Promise<List<{ version: number; body: string; createdAt: string }>>;
   savePlaybook: (input: Input<"savePlaybook">) => Promise<{ version: number }>;
+  /** The owner's answer to a line the teammate asks about, or taking back the one they kept. */
+  learn: (input: Input<"learn">) => Promise<void>;
   assign: (
     input: Input<"assign">
   ) => Promise<Receipt & { draftId: string | null; existing: boolean }>;
@@ -613,6 +647,10 @@ export interface TeammatesApi {
     }> & {
       /** Some are left out: whether the person may see them couldn't be checked just now. */
       unread?: true;
+      /** What the teammate asks its owner: whether to always do so. */
+      lesson?: Lesson & { draftId: string };
+      /** It looks right now whether there is something to ask. */
+      learning?: true;
     }
   >;
   draft: (input: Input<"draft">) => Promise<Card>;

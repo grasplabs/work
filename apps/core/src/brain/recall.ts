@@ -95,6 +95,12 @@ const reachOf = ({ personal, company = false }: Recall): Reach => {
   return personal ? "person" : "teams";
 };
 
+/** What recalls that belong together get done for all of them at once. */
+interface Ready {
+  member: ReturnType<typeof memberGroupsOf>;
+  meaning: ReturnType<typeof meaningOf>;
+}
+
 /**
  * The Brain's request of a recall by the member `personId`, as core counts
  * them now: the question checked as the Brain checks it before the
@@ -107,7 +113,8 @@ const recallRequestAs = async (
   env: RecallEnv,
   personId: string,
   recall: Recall,
-  sources: "search" | "automatic" | "sdk"
+  sources: "search" | "automatic" | "sdk",
+  ready: Partial<Ready> = {}
 ): Promise<{ request: RecallRequest; company?: Reader }> => {
   const { question: asked, budget, asOf, teams } = recall;
   // Code can never ask for memories or have them affect its budget.
@@ -115,8 +122,9 @@ const recallRequestAs = async (
   const question = checked(questionSchema, asked);
   const reach = reachOf(recall);
   const [member, meaning] = await Promise.all([
-    memberGroupsOf(env, personId, sources === "sdk" ? "sdk" : reach),
-    asOf === undefined ? meaningOf(env, question) : {},
+    ready.member ??
+      memberGroupsOf(env, personId, sources === "sdk" ? "sdk" : reach),
+    ready.meaning ?? (asOf === undefined ? meaningOf(env, question) : {}),
   ]);
   const reader = readerFor(member, reach, teams);
   const company =
@@ -243,6 +251,53 @@ export const recallOwnedAs = async (
   return passFor(
     personId,
     await clientFor(env, personId).recallOwned(request, company)
+  );
+};
+
+/**
+ * Several searches of what the company may read, at one moment, in the order
+ * of `recalls`. The person's groups are read once. The questions are embedded
+ * one after another, the shortest first: the embedder takes one at a time, so
+ * asked together the last would spend their `questionVectorMs` in its queue
+ * and be looked up without their meaning. Once one gets no answer in time
+ * the rest don't wait for theirs.
+ */
+export const recallCompanyAs = async (
+  env: RecallEnv,
+  personId: string,
+  recalls: readonly Pick<Recall, "question" | "budget" | "asOf">[]
+): Promise<TurnPass[]> => {
+  const member = memberGroupsOf(env, personId, "company");
+  const meanings = new Map<string, Ready["meaning"]>();
+  let turn: Ready["meaning"] = Promise.resolve({});
+  // What was known at an earlier moment isn't found by meaning (`recallRequestAs`).
+  for (const { question } of recalls
+    .filter(({ asOf }) => asOf === undefined)
+    .toSorted((a, b) => a.question.length - b.question.length)) {
+    const before = turn;
+    const meaning = (async () => {
+      const earlier = await before;
+      return earlier.withoutMeaning === "timed_out"
+        ? earlier
+        : await meaningOf(env, checked(questionSchema, question));
+    })();
+    meanings.set(question, meaning);
+    turn = meaning;
+  }
+  return await Promise.all(
+    recalls.map(async (recall) => {
+      const { request } = await recallRequestAs(
+        env,
+        personId,
+        { ...recall, company: true, personal: false },
+        "search",
+        { member, meaning: meanings.get(recall.question) }
+      );
+      return passFor(
+        personId,
+        await clientFor(env, personId).recallOwned(request)
+      );
+    })
   );
 };
 

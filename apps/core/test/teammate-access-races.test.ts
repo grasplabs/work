@@ -32,6 +32,8 @@ interface Loss {
 
 /** What only the source that closes says. */
 const secret = "by mule";
+/** How long the teammate may take to be quiet: it asks again for 21 seconds whether a reply it paid for may be kept. */
+const quietMs = 60_000;
 /** The database itself, also while `env` has the one that is interrupted. */
 const { DB: database } = env;
 const run = async (query: string, ...values: unknown[]) =>
@@ -65,7 +67,11 @@ const trips = () => {
 };
 
 const as = (by: Identity): TeammatesApi =>
-  new TeammatesRpc(env, async () => await Promise.resolve(by));
+  new TeammatesRpc(
+    env,
+    async () => await Promise.resolve(by),
+    new AbortController().signal
+  );
 
 /** `request`, made by a run of a workflow for `by`. */
 const assignedByWorkflow = async (
@@ -118,9 +124,11 @@ const desk = async () => {
           id: string;
           body: string | null;
           revision: number;
+          reader: string | null;
           settled: number;
+          waits: number;
         }>(
-          "select id,body,revision,state!='writing' and sync_due is null settled from drafts order by created_at,id"
+          "select id,body,revision,json_extract(proof,'$.reader') reader,state!='writing' and sync_due is null settled,state='writing' and lease_until is null and sync_due is null waits from drafts order by created_at,id"
         )
         .toArray()
     );
@@ -130,12 +138,39 @@ const desk = async () => {
     return {
       drafts: all.length,
       texts: all.flatMap(({ body }) => body ?? []),
+      readers: all.flatMap(({ reader }) => reader ?? []),
       asked: provider.requests.length,
     };
   };
-  const isQuiet = async () => {
+  const isSettled = async () => {
     const all = await drafts();
     return all.every(({ settled }) => settled === 1);
+  };
+  // What stops the writing may be over soon, so a draft can go on waiting for
+  // that. Nothing happens to it until the teammate's hold is over.
+  const isQuiet = async () => {
+    const all = await drafts();
+    const holds = await runInDurableObject(
+      teammateObject(env, teammateId),
+      (_desk, { storage }) => storage.kv.get("hold") !== undefined
+    );
+    return all.every(
+      ({ settled, waits }) => settled === 1 || (holds && waits === 1)
+    );
+  };
+  /** Has what waits begun again now, as once the hold is over, until all is quiet. */
+  const beginAgain = async () => {
+    if (await isSettled()) {
+      return;
+    }
+    await runInDurableObject(
+      teammateObject(env, teammateId),
+      async (object, { storage }) => {
+        storage.kv.delete("hold");
+        await object.alarm();
+      }
+    );
+    await expect.poll(isQuiet, { timeout: quietMs }).toBeTruthy();
   };
   const losses = {
     asker: suspended(asker),
@@ -180,12 +215,15 @@ const desk = async () => {
   return {
     asker,
     backup,
+    beginAgain,
     drafts,
     during,
     isQuiet,
+    isSettled,
     kept,
     key: { teammateId, generation },
     losses,
+    other,
     owner,
   };
 };
@@ -196,9 +234,13 @@ type Desk = Awaited<ReturnType<typeof desk>>;
  * later trip, until it is over before that trip comes. Answers what each try
  * gave, with what was kept as the right went and once all was quiet again;
  * `whole` is what the last try gave, which lost nothing.
+ *
+ * A draft that waits is begun once more while the right is still gone, and
+ * must come to nothing by that too. Only then is the right given back, by
+ * which it is written, before the next try: a later one never finds it.
  */
 const landing = async <T>(
-  { during, isQuiet, kept }: Desk,
+  { beginAgain, during, isQuiet, isSettled, kept }: Desk,
   { take, giveBack }: Loss,
   act: (trip: number) => Promise<T>,
   /** Whether trips count yet. */
@@ -222,14 +264,17 @@ const landing = async <T>(
       },
       async () => {
         const answer = await act(trip).catch(() => null);
-        await expect.poll(isQuiet, { timeout: 30_000 }).toBeTruthy();
+        await expect.poll(isQuiet, { timeout: quietMs }).toBeTruthy();
         return answer;
       }
     );
-    await giveBack();
     if (atLoss !== undefined) {
+      await beginAgain();
       tries.push({ given, atLoss, after: await kept() });
     }
+    await giveBack();
+    await beginAgain();
+    await expect(isSettled()).resolves.toBeTruthy();
     return { given, lost: atLoss !== undefined };
   };
   for (let trip = 1; ; trip += 1) {
@@ -255,7 +300,7 @@ const eachOf = async (
 describe("A teammate whose rights end midway", () => {
   it("asks the model nothing and keeps no reply once the right to a first draft is gone", async () => {
     const own = await desk();
-    const { asker, drafts, isQuiet, key, losses } = own;
+    const { asker, drafts, isQuiet, key, losses, other } = own;
     await eachOf(
       ["asker", "owner", "customer", "paused", "moved"],
       async (name) => {
@@ -274,17 +319,26 @@ describe("A teammate whose rights end midway", () => {
           async () => !(await isQuiet())
         );
         const all = await drafts();
-        // Moved before the writing asked whose it is, it is the new owner's.
-        const lost = tries.slice(name === "moved" ? 1 : 0);
+        // One that moves is begun again, as the new owner's: what was written
+        // since is by their right, and by nobody's who lost it.
+        const lost = name === "moved" ? [] : tries;
         expect({
           name,
           after: lost.map(({ after }) => after),
+          since: [
+            ...new Set(
+              (name === "moved" ? tries : []).flatMap(({ atLoss, after }) =>
+                after.readers.slice(atLoss.readers.length)
+              )
+            ),
+          ],
           whole: whole !== null,
           written: all.at(-1)?.body !== null,
           drafts: all.length - before,
         }).toStrictEqual({
           name,
           after: lost.map(({ atLoss }) => atLoss),
+          since: name === "moved" ? [other.userId] : [],
           whole: true,
           written: true,
           drafts: tries.length + 1,
@@ -329,7 +383,7 @@ describe("A teammate whose rights end midway", () => {
           task: "How is Painite shipped?",
           key: crypto.randomUUID(),
         });
-        await expect.poll(isQuiet, { timeout: 30_000 }).toBeTruthy();
+        await expect.poll(isQuiet, { timeout: quietMs }).toBeTruthy();
         return await as(owner).draft(await latest());
       },
       async () => !(await isQuiet())

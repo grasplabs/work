@@ -177,7 +177,11 @@ const useWork = (soul: Soul): { work: Work[] | undefined; unread: boolean } => {
         setRead(answer.data);
       }
     },
-    { onReturn: true, everyMs: writing ? writingMs : undefined },
+    {
+      onReturn: true,
+      everyMs: writing ? writingMs : undefined,
+      follows: { core, souls: writing ? [soul.teammateId] : [] },
+    },
     soul.teammateId
   );
   return {

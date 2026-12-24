@@ -186,11 +186,40 @@ const usePriceNotes = (card: DraftCard, name: string): string[] => {
   return notes;
 };
 
+/** What stands in the text that the company never gave the Soul. */
+const useFactNotes = (card: DraftCard, name: string): string[] => {
+  const { t } = useLingui();
+  const shownFor = (why: DraftCard["notes"][number]["why"]) =>
+    card.notes.flatMap((note) => (note.why === why ? [note.shown] : []));
+  const nowhere = shownFor("nowhere");
+  const outsider = shownFor("outsider");
+  const notes: string[] = [];
+  if (nowhere.length > 0) {
+    const items = formatList(nowhere);
+    notes.push(
+      t`Not in anything ${name} was given: ${items}. Check it before you use it.`
+    );
+  }
+  if (outsider.length > 0) {
+    const items = formatList(outsider);
+    notes.push(
+      t`Only someone outside your company says this: ${items}. Check it before you use it.`
+    );
+  }
+  for (const sentence of shownFor("done")) {
+    notes.push(
+      t`It says “${sentence}”. ${name} only writes, so make sure that really happened.`
+    );
+  }
+  return notes;
+};
+
 /** What the person has to know of it before they use it, a line each. */
 const useNotes = (card: DraftCard, name: string): string[] => {
   const { t } = useLingui();
   const { missing, noReplyReason, reasons, failure, unmatched, lines } = card;
   const { timesUntil, slots } = card;
+  const factNotes = useFactNotes(card, name);
   const priceNotes = usePriceNotes(card, name);
   const noText = useNoText(card);
   const notes: string[] = [];
@@ -209,6 +238,7 @@ const useNotes = (card: DraftCard, name: string): string[] => {
       t`${name} found nothing in your company about this. Check the facts.`
     );
   }
+  notes.push(...factNotes);
   if (failure === "writing") {
     notes.push(t`${name} couldn’t write this one.`);
   }

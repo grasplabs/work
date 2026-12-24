@@ -1,4 +1,7 @@
-import { addWorkingDays, daysBetween } from "@grasp-os/shared/admin/org-record";
+import {
+  replyPressing,
+  replyWaitedDays,
+} from "@grasp-os/shared/home-preferences";
 import { dismissibleWaitingKinds } from "@grasp-os/shared/waiting";
 import type {
   HomeItemSource,
@@ -103,41 +106,21 @@ const orderBucket = ({ urgent, subject }: HomeItem): number => {
   return subject.entry.kind === "meeting" ? 1 : 2;
 };
 
-/** The working days after which a mail nobody answered has waited too long: as many as core gives those the person wrote to (home-follow-ups.ts). */
-const answeredWithin = 3;
-
-/**
- * For how many days a mail waits for the person's answer, once that is
- * `answeredWithin` working days or more; none for what they may leave
- * (priority 5), nor for a mail of their own that waits for someone else's.
- */
-const waitedDays = (
-  subject: WaitingItem,
-  readAt: string
-): number | undefined => {
-  if (
-    subject.kind !== "brief" ||
-    subject.entry.kind !== "reply" ||
-    subject.entry.followUpOn !== undefined ||
-    subject.entry.priority === 5
-  ) {
-    return undefined;
-  }
-  const came = dayOnClock(subject.entry.latestAt);
-  const today = dayOnClock(readAt);
-  return today >= addWorkingDays(came, answeredWithin)
-    ? daysBetween(came, today)
+/** For how many days a mail waits for the person's answer on the device's clock, once that is too long. */
+const waitedDays = (subject: WaitingItem, readAt: string): number | undefined =>
+  subject.kind === "brief" && subject.entry.kind === "reply"
+    ? replyWaitedDays(
+        subject.entry,
+        dayOnClock(subject.entry.latestAt),
+        dayOnClock(readAt)
+      )
     : undefined;
-};
 
 /** How pressing a mail is, 1 the most, and at least 2 once it has waited too long; 0 for anything else. */
-const pressing = ({ subject, waited }: HomeItem): number => {
-  if (subject.kind !== "brief" || subject.entry.kind !== "reply") {
-    return 0;
-  }
-  const { priority } = subject.entry;
-  return waited === undefined ? priority : Math.min(priority, 2);
-};
+const pressing = ({ subject, waited }: HomeItem): number =>
+  subject.kind === "brief" && subject.entry.kind === "reply"
+    ? replyPressing(subject.entry.priority, waited)
+    : 0;
 
 /**
  * Urgent first, then soonest meetings, then mail with the most pressing

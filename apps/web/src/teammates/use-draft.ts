@@ -153,6 +153,10 @@ export const useDraft = (
     readAgain,
     {
       everyMs: everyMs(),
+      follows: {
+        core,
+        souls: seen && !gone && card?.state === "writing" ? [teammateId] : [],
+      },
       // Someone else may have checked it meanwhile; what is settled or gone only hears of changes.
       onReturn:
         seen && !gone && card?.state !== "done" && card?.state !== "dismissed",

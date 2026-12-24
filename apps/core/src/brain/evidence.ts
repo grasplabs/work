@@ -25,7 +25,7 @@ import {
 import type { HistoryRead, MemoryBasis, PinnedMemory } from "./access.ts";
 import { readerOf } from "./readers.ts";
 import { pinnedPlacementKey } from "./recall-contract.ts";
-import { recallOwnedAs } from "./recall.ts";
+import { recallCompanyAs } from "./recall.ts";
 import { recordAccess } from "./record-access.ts";
 import { sourceKeyOf } from "./source-keys.ts";
 import type { SourceVersionRef } from "./source-keys.ts";
@@ -343,24 +343,18 @@ const pinAccessOf = async (
   return { denied, about };
 };
 
-const candidatesOf = async (
-  env: Env,
-  readerId: string,
-  question: string,
-  asOf?: Date
-): Promise<Candidate[]> => {
-  const { pack, fromOwn } = await recallOwnedAs(
-    env,
-    readerId,
-    {
-      question,
-      budget: { tokens: 4000 },
-      company: true,
-      personal: false,
-      ...(asOf === undefined ? {} : { asOf }),
-    },
-    "search"
-  );
+/** What one search looks for, and the most tokens of it that come back. */
+export interface Lookup {
+  question: string;
+  tokens: number;
+}
+
+const candidatesOf = async ({
+  pack,
+  fromOwn,
+}: Awaited<ReturnType<typeof recallCompanyAs>>[number]): Promise<
+  Candidate[]
+> => {
   if (fromOwn || pack.memories.some(({ store }) => store !== "shared")) {
     throw new Error("Company recall returned personal evidence");
   }
@@ -390,6 +384,28 @@ const candidatesOf = async (
     })
   );
   return [...passages, ...memories];
+};
+
+/** All that `lookups` find, each once, in their order. */
+const foundBy = async (
+  env: Env,
+  readerId: string,
+  lookups: readonly Lookup[],
+  asOf?: Date
+): Promise<Candidate[]> => {
+  const passes = await recallCompanyAs(
+    env,
+    readerId,
+    lookups.map(({ question, tokens }) => ({
+      question,
+      budget: { tokens },
+      ...(asOf === undefined ? {} : { asOf }),
+    }))
+  );
+  const found = await Promise.all(passes.map(candidatesOf));
+  return [
+    ...new Map(found.flat().map((pin) => [JSON.stringify(pin), pin])).values(),
+  ];
 };
 
 /** A memory `readCompanyEvidence` found, as the erasure ledger and a chat's history name it. */
@@ -450,12 +466,14 @@ const settledAccessOf = async (
 export const companyEvidenceAs = async (
   env: Env,
   readerId: string,
-  request: { question: string; asOf?: Date } | { pins: readonly Pin[] }
+  request:
+    | { lookups: readonly Lookup[]; asOf?: Date }
+    | { pins: readonly Pin[] }
 ): Promise<Result[]> => {
   const [pins, reader] = await Promise.all([
     "pins" in request
       ? request.pins
-      : candidatesOf(env, readerId, request.question, request.asOf),
+      : foundBy(env, readerId, request.lookups, request.asOf),
     readerOf(env, readerId, "company"),
   ]);
   const store = brain(env);

@@ -548,9 +548,11 @@ const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
 const workOn = (
   open: Data["open"],
   waiting: readonly WaitingDraft[]
-): readonly (Pick<Card, "delivery"> & { state: string })[] => {
+): readonly (Pick<Card, "delivery" | "teammateId"> & { state: string })[] => {
   if (open.view === "one") {
-    return open.threads?.items ?? open.requests?.items ?? [];
+    const { teammateId } = open.teammate;
+    const items = open.threads?.items ?? open.requests?.items ?? [];
+    return items.map((each) => ({ ...each, teammateId }));
   }
   return open.view === "overview" ? [...open.requests.items, ...waiting] : [];
 };
@@ -560,7 +562,20 @@ const Teammates = () => {
   const page = Route.useLoaderData();
   const { drafts } = useWaiting();
   const work = page.state === "ready" ? workOn(page.data.open, drafts) : [];
-  usePageInStep(work.some((each) => each.state === "writing" || isGoing(each)));
+  // What a correction taught it is worked out as the reply went out.
+  const learning =
+    page.state === "ready" &&
+    page.data.open.view === "one" &&
+    page.data.open.threads !== null &&
+    "learning" in page.data.open.threads
+      ? [page.data.open.teammate.teammateId]
+      : [];
+  usePageInStep([
+    ...learning,
+    ...work
+      .filter((each) => each.state === "writing" || isGoing(each))
+      .map(({ teammateId }) => teammateId),
+  ]);
   if (page.state === "missing") {
     return <Nowhere />;
   }

@@ -8,7 +8,9 @@ const asBinding = (value: unknown): never =>
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   value as never;
 
-const questionBinding = (embedMany: () => Promise<unknown>) => {
+const questionBinding = (
+  embedMany: (texts: readonly string[]) => Promise<unknown>
+) => {
   const namespace = {
     jurisdiction: () => namespace,
     getByName: () => ({ embedMany }),
@@ -30,6 +32,21 @@ export const withFixedMeaning = async (
     ...env,
     EMBEDDER: questionBinding(async () => await Promise.resolve([result])),
   };
+};
+
+/** Core's env, and what its question embedder is asked: at most `together` at once. */
+export const withCountedEmbedder = (env: Env) => {
+  const asked: string[] = [];
+  const count = { now: 0, together: 0 };
+  const EMBEDDER = questionBinding(async (texts) => {
+    asked.push(...texts);
+    count.now += 1;
+    count.together = Math.max(count.together, count.now);
+    await scheduler.wait(5);
+    count.now -= 1;
+    return [{ kind: "refused" }];
+  });
+  return { env: { ...env, EMBEDDER }, asked, count };
 };
 
 /**

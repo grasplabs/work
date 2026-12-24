@@ -96,6 +96,7 @@ import {
   parseModelRef,
 } from "./model-catalog.ts";
 import type { ModelRef } from "./model-catalog.ts";
+import { passes } from "./model-failures.ts";
 import {
   answerCapOf,
   canStart,
@@ -941,6 +942,8 @@ interface Request extends Route {
   waitsUntil: number;
   system: string | undefined;
   messages: Message[];
+  /** Whether the call asks one thing once (`input`), so its question isn't cached. */
+  asksOnce: boolean;
 }
 
 /**
@@ -1322,6 +1325,7 @@ const open = async (
     onBytes,
     cache,
     loop = false,
+    asksOnce,
   }: {
     signal: AbortSignal;
     endsAt: number;
@@ -1330,6 +1334,8 @@ const open = async (
     cache?: RequestCache;
     /** Whether an agent loop asks: a chat's turn, a builder (`loopAnswerCap`). */
     loop?: boolean;
+    /** Whether the call asks one thing once, so its question isn't cached. */
+    asksOnce: boolean;
   }
 ) => {
   const { endpoint, call } = route;
@@ -1485,7 +1491,6 @@ const open = async (
   const metered =
     route.way.credential === "platform" && route.way.feature === "organization";
   const countedBy = usageCounter(route.ref);
-  const asksOnce = !loop && "input" in call && call.input !== undefined;
   let basePayload: ((payload: unknown) => unknown) | undefined;
   if (model.api === "anthropic-messages") {
     basePayload = asksOnce ? withQuestionUncached : withSharedPrefixCached;
@@ -1592,6 +1597,17 @@ export const modelFailureOf = (
   modelErrors.codeOf({
     code: namedFailure.exec(errorMessage ?? "")?.groups?.code,
   }) ?? "model.failed";
+
+/** What a request failed with that its provider (a 4xx) or a permission refused. */
+const refusedFailure = /\((?:4\d\d\b|permission\.)/u;
+
+/**
+ * Whether what failed an answer with `errorMessage` passes by itself: its
+ * provider down, limiting or slow, never a request that was refused.
+ */
+export const failurePasses = (errorMessage: string | undefined): boolean =>
+  passes(modelFailureOf(errorMessage)) &&
+  !refusedFailure.test(errorMessage ?? "");
 
 /**
  * The provider's own stop reasons (pi's `rawStopReason`) that say the
@@ -2108,11 +2124,11 @@ const dispatchError = async (
 
 /** Sends one request through the gateway and waits for the whole answer. */
 const send = async (request: Request): Promise<Sent> => {
-  const { system, messages, signal, endsAt, waitsUntil } = request;
+  const { system, messages, signal, endsAt, waitsUntil, asksOnce } = request;
   const { events, response } = await open(
     request,
     normalizeContext({ systemPrompt: system, messages }),
-    { signal, endsAt, waitsUntil }
+    { signal, endsAt, waitsUntil, asksOnce }
   );
   const answer = await events.result();
   if (response.dispatchRefusal !== undefined) {
@@ -3057,6 +3073,7 @@ const callModel = async <Output>(
             ? call.system
             : structuredSystem(call.system, schema),
         messages: toMessages(call, route.endpoint.model),
+        asksOnce: call.input !== undefined,
       },
       schema,
       limit,
@@ -3427,6 +3444,7 @@ const relay = async (
           onBytes: limit.touch,
           cache,
           loop: true,
+          asksOnce: false,
         }),
         out,
         limit

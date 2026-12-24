@@ -284,7 +284,7 @@ export const sessionAreas = (
     // Read from and acting through the areas above, with their checks.
     teammates: once(ended, async () => {
       const { TeammatesRpc } = await import("./teammates-rpc.ts");
-      return new TeammatesRpc(env, check);
+      return new TeammatesRpc(env, check, closed);
     }),
     waiting: once(ended, async (): Promise<WaitingRpc> => {
       const [

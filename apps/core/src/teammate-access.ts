@@ -351,7 +351,7 @@ export const profileOf = (row: LiveRow, user: string): Profile => {
     rights.push("playbook");
   }
   if (owner) {
-    rights.push("savePlaybook", "eraseContact", "rehearse");
+    rights.push("savePlaybook", "learn", "eraseContact", "rehearse");
   }
   if (reviewsTeammate(row, user)) {
     rights.push("about", "draft", "threads", "mailboxes");
@@ -407,6 +407,26 @@ export const personIn = (
 ): Card["requester"] => {
   const name = userId === null ? undefined : people.get(userId);
   return userId === null || name === undefined ? null : { userId, name };
+};
+/**
+ * Whether `user` may see some of the work of the teammate `teammateId`, or the
+ * draft `draftId` of it: they check its replies, or asked for that themselves.
+ * Refused where they may not see the teammate itself.
+ */
+export const seesWork = async (
+  env: Env,
+  user: string,
+  teammateId: Key["teammateId"],
+  draftId?: string
+): Promise<boolean> => {
+  const requester = await digest(env, ["requests", user]);
+  const [row, asked] = await Promise.all([
+    live(env, user, { teammateId }),
+    drizzle(env.DB).get(
+      sql`select 1 from teammate_drafts where requester_key=${requester} and teammate_id=${teammateId} and ${draftId === undefined ? sql`1` : sql`draft_id=${draftId}`} limit 1`
+    ),
+  ]);
+  return reviewsTeammate(row, user) || asked !== undefined;
 };
 /** The workflow `id` as `user` may open it, by its role in it now; null where they can't, or it is gone. */
 export const workflowSeenBy = async (

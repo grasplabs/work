@@ -5,6 +5,8 @@ import {
   homeBriefFormat,
   homeBriefLimits,
   homePreferencesLimits,
+  replyPressing,
+  replyWaitedDays,
 } from "@grasp-os/shared/home-preferences";
 import type {
   BriefAttendee,
@@ -3163,12 +3165,25 @@ const repliesOf = async (
     carried: settled.carried,
     replies: [
       ...cards
-        .map(({ entry }) => entry)
-        .filter((entry) => !expired(entry, context.now.getTime()))
+        .filter(({ entry }) => !expired(entry, context.now.getTime()))
+        .map(({ entry }) => ({
+          entry,
+          waited: replyWaitedDays(
+            entry,
+            companyDayOf(new Date(entry.latestAt), context.timeZone),
+            context.companyDay
+          ),
+        }))
         .toSorted(
-          (a, b) => Number(isAside(a)) - Number(isAside(b)) || byPriority(a, b)
+          (a, b) =>
+            Number(isAside(a.entry)) - Number(isAside(b.entry)) ||
+            replyPressing(a.entry.priority, a.waited) -
+              replyPressing(b.entry.priority, b.waited) ||
+            (b.waited ?? 0) - (a.waited ?? 0) ||
+            cameAt(b.entry) - cameAt(a.entry)
         )
-        .slice(0, repliesMax - listed.length),
+        .slice(0, repliesMax - listed.length)
+        .map(({ entry }) => entry),
       ...listed,
     ],
     decisions: [

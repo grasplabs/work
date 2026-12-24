@@ -13,7 +13,7 @@ import { z } from "zod";
 
 import { resultRunId, textOf, withheldResult } from "./agent.ts";
 import { questionText } from "./chat-agent.ts";
-import { isSecretAnswer } from "./chat-entries.ts";
+import { isAskedKey, isSecretAnswer } from "./chat-entries.ts";
 import {
   chatMessageOf,
   planNameOf,
@@ -226,7 +226,8 @@ export type ChatListed = z.infer<typeof chatListedSchema>;
  * (`Workspace.chatChanged`): whether one runs, whether it waits on its
  * person's decision on a change instead, whether it waits on another
  * answer of theirs (`AskKind`), which no other list of what waits on them
- * holds, whether the last one ended cut off (`ChatState.cutOff`), and a
+ * holds, whether the last one ended cut off (`ChatState.cutOff`), by what
+ * passes by itself (`TurnShown.passes`) or not, and a
  * title for its first question with the seed it replaces; and what the chat
  * is about (null for nothing in particular, left out until that is decided)
  * and whether it is in Plan mode (chat-binding.ts).
@@ -236,6 +237,7 @@ export const turnToldSchema = z.strictObject({
   waiting: z.boolean().optional(),
   asks: z.boolean().optional(),
   cutOff: z.boolean().optional(),
+  passes: z.boolean().optional(),
   title: z
     .strictObject({ seed: z.string(), title: z.string().min(1) })
     .optional(),
@@ -399,7 +401,9 @@ const fold = (folded: Folded, { id, shown }: Shown): void => {
     if (!folded.asked) {
       folded.said.push(shown.typed ?? questionText(message));
     }
-    folded.latest = folded.asked ? "" : questionText(message);
+    // What another chat of theirs asked is no word of the person's.
+    folded.latest =
+      folded.asked || isAskedKey(shown.key) ? "" : questionText(message);
     folded.asked = false;
   }
   const run = runOf(message);
@@ -871,17 +875,21 @@ export class ChatTranscript {
   }
 
   /**
-   * The newest call to tool `name` that the tool took, with the message
-   * that made it; `undefined` where the chat shows none.
+   * The newest call to tool `name` that the tool took (a good result right
+   * after it), with the message that made it; `undefined` where the chat
+   * shows none.
    */
   async latestCall(
     name: string
   ): Promise<{ args: unknown; id: number } | undefined> {
-    const refused = new Set<string>();
+    const accepted = new Set<string>();
     let found: { args: unknown; id: number } | undefined;
     await this.#each("descending", {}, ({ id, shown: { message } }) => {
-      if (message.role === "toolResult" && message.isError) {
-        refused.add(message.toolCallId);
+      if (message.role === "toolResult") {
+        if (message.toolName === name && !message.isError) {
+          accepted.add(message.toolCallId);
+        }
+        return true;
       }
       if (message.role !== "assistant") {
         return true;
@@ -890,8 +898,9 @@ export class ChatTranscript {
         (each) =>
           each.type === "toolCall" &&
           each.name === name &&
-          !refused.has(each.id)
+          accepted.has(each.id)
       );
+      accepted.clear();
       if (part?.type !== "toolCall") {
         return true;
       }

@@ -284,7 +284,7 @@ const lookupsOf = async (
 const phraseWords = 6;
 
 /** What tells `text` apart: its longer figures, its addresses and its phrases. */
-const tellsOf = (text: string): Set<string> => {
+export const tellsOf = (text: string): Set<string> => {
   const plain = text.toLowerCase();
   const words = plain.match(/[\p{L}\p{N}]+/gu) ?? [];
   return new Set([
@@ -506,11 +506,9 @@ const knowledgeOf = async (
     return [];
   }
   try {
-    const found = await readCompanyEvidence(
-      env,
-      person.userId,
-      [subject ?? "", text].filter(Boolean).join("\n\n")
-    );
+    const found = await readCompanyEvidence(env, person.userId, text, {
+      subject,
+    });
     return found.filter(({ pin }) => !pin.contested);
   } catch (error) {
     log.warn("home.knowledge_unread", errorFields(error));

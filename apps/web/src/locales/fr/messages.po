@@ -883,6 +883,10 @@ msgstr "{day} à {time}"
 msgid "{day} of {days}"
 msgstr "{day} sur {days}"
 
+#: src/home/home-mail-words.ts
+msgid "{days, plural, one {# day} other {# days}}"
+msgstr "{days, plural, one {# jour} other {# jours}}"
+
 #: src/settings/audit-archive.tsx
 msgctxt "how long something is kept"
 msgid "{days, plural, one {# day} other {# days}}"
@@ -1482,6 +1486,10 @@ msgstr "{name} n’est pas arrivé à temps"
 msgid "{name} didn’t run"
 msgstr "{name} n’a pas été exécutée"
 
+#: src/teammates/lesson.tsx
+msgid "{name} does this from now on."
+msgstr "{name} fera ainsi désormais."
+
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} doesn't contain {against}"
 msgstr "{name} ne contient pas {against}"
@@ -1724,6 +1732,10 @@ msgstr "{name} était en pause à ce moment-là."
 #: src/home/home-item-text.ts
 msgid "{name} was switched off"
 msgstr "{name} a été désactivée"
+
+#: src/teammates/lesson.tsx
+msgid "{name} won’t ask this again."
+msgstr "{name} ne le demandera plus."
 
 #: src/teammates/draft-body.tsx
 msgid "{name} writes this as soon as that is resolved."
@@ -5251,6 +5263,10 @@ msgctxt "what a decision asks"
 msgid "Asked"
 msgstr "Demande"
 
+#: src/chat/thread.tsx
+msgid "Asked {soul}"
+msgstr "Question posée à {soul}"
+
 #: src/activity/audit-words.ts
 msgid "Asked a server what adding it as a connector needs"
 msgstr "A demandé à un serveur ce qu’il faut pour l’ajouter comme connecteur"
@@ -5415,6 +5431,10 @@ msgstr "Vous a demandé : {list}"
 #: src/brain/page-properties.tsx
 msgid "Asking"
 msgstr "Demande en cours"
+
+#: src/chat/thread.tsx
+msgid "Asking {soul}"
+msgstr "Question à {soul}"
 
 #: src/chat/thread.tsx
 msgid "Asking to connect {binding}"
@@ -10203,6 +10223,10 @@ msgstr "Messages précédents"
 msgid "Earlier messages didn't load. Try again"
 msgstr "Les messages précédents ne se sont pas chargés. Réessayer"
 
+#: src/teammates/sources.tsx
+msgid "Earlier reply, {date}"
+msgstr "Réponse précédente, {date}"
+
 #: src/teammates/details.tsx
 msgid "Earlier versions"
 msgstr "Versions précédentes"
@@ -14048,6 +14072,7 @@ msgid "In one chat only, for {requester}"
 msgstr "Dans une seule conversation, pour {requester}"
 
 #: src/chat/saved-memory.tsx
+#: src/teammates/lesson.tsx
 msgid "In place of: {replaced}"
 msgstr "À la place de : {replaced}"
 
@@ -14572,6 +14597,10 @@ msgstr "Il s’exécute en votre nom, une fois publié et approuvé."
 #: src/chat/approval-card.tsx
 msgid "It runs once the rest is decided."
 msgstr "Il s'exécute dès que le reste est décidé."
+
+#: src/teammates/checking.tsx
+msgid "It says “{sentence}”. {name} only writes, so make sure that really happened."
+msgstr "Il est écrit « {sentence} ». {name} ne fait qu’écrire : vérifiez que c’est bien fait."
 
 #: src/apps/app-workspace.tsx
 msgid "It shows here as soon as there is something to see."
@@ -17254,6 +17283,7 @@ msgstr "Connectons maintenant les outils où votre équipe stocke ses fichiers e
 #: src/chat/approval-parts.tsx
 #: src/chat/asked-questions-card.tsx
 #: src/inbox/json-fields.tsx
+#: src/teammates/lesson.tsx
 #: src/workflows/canvas/kind-words.ts
 #: src/workflows/run-result.tsx
 #: src/workflows/sample-fields.tsx
@@ -18178,6 +18208,10 @@ msgstr "Pas terrible"
 #: src/settings/directory-placement.tsx
 msgid "Not in a team"
 msgstr "Dans aucune équipe"
+
+#: src/teammates/checking.tsx
+msgid "Not in anything {name} was given: {items}. Check it before you use it."
+msgstr "Ne figure dans rien de ce que {name} a reçu : {items}. Vérifiez avant de l’utiliser."
 
 #: src/settings/directory-placement.tsx
 msgid "Not in the directory."
@@ -19124,6 +19158,10 @@ msgstr "Moi seul"
 #: src/workflows/publish-facts.tsx
 msgid "Only people with access to its connections can start it."
 msgstr "Seules les personnes ayant accès à ses connexions peuvent le lancer."
+
+#: src/teammates/checking.tsx
+msgid "Only someone outside your company says this: {items}. Check it before you use it."
+msgstr "Seule une personne extérieure à votre entreprise le dit : {items}. Vérifiez avant de l’utiliser."
 
 #: src/error-words.ts
 msgid "Only someone who builds this App can decide on this."
@@ -24460,6 +24498,10 @@ msgstr "Raccourcir des liens et suivre les clics"
 #: src/home/home-rewrite-strip.tsx
 msgid "Shorter"
 msgstr "Plus court"
+
+#: src/teammates/lesson.tsx
+msgid "Should {name} always do this?"
+msgstr "Faut-il que {name} fasse toujours ainsi ?"
 
 #: src/apps/app-data-model.tsx
 #: src/apps/apps-overview.tsx
@@ -30689,6 +30731,7 @@ msgstr "Votre accord initial vous permet aussi de supprimer uniquement l’audio
 #: src/settings/workspace-name.tsx
 #: src/teammates/draft-body.tsx
 #: src/teammates/going.tsx
+#: src/teammates/lesson.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Undo"
 msgstr "Annuler"
@@ -33538,6 +33581,10 @@ msgstr "Oui ou non, selon une règle"
 msgctxt "what a workflow input takes"
 msgid "Yes or no, optional"
 msgstr "Oui ou non, facultatif"
+
+#: src/teammates/lesson.tsx
+msgid "Yes, always"
+msgstr "Oui, toujours"
 
 #: src/interview/words.ts
 msgid "Yes, that’s correct."

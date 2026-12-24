@@ -149,6 +149,7 @@ const draftOf = (n: number, who: string): Card => ({
   failureCode: null,
   sources: [],
   slots: [],
+  notes: [],
   timesUntil: null,
   actions: ["dismissDraft", "finishDraft", "redraft", "copyDraft"],
   updatedAt: at,
@@ -1371,6 +1372,30 @@ describe("teammates", () => {
     });
   });
 
+  it("names what in a reply the company never gave the Soul, by why it needs a look", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      notes: [
+        { why: "nowhere", shown: "€1,150" },
+        { why: "done", shown: "I refunded you today" },
+        { why: "outsider", shown: "40%" },
+        { why: "nowhere", shown: "5 working" },
+      ],
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain(
+        "Not in anything Ada was given: €1,150 and 5 working. Check it before you use it."
+      );
+    });
+    expect(pageText()).toContain(
+      "Only someone outside your company says this: 40%. Check it before you use it."
+    );
+    expect(pageText()).toContain(
+      "It says “I refunded you today”. Ada only writes, so make sure that really happened."
+    );
+  });
+
   it("lets no one finish a quote on a copy of what it said before", async () => {
     const core = fakeCore();
     const { readAgain } = await open(core, at1);
@@ -1435,6 +1460,34 @@ describe("teammates", () => {
     await until(() => {
       expect(buttonsNamed("Use prices.csv again")).toHaveLength(1);
     });
+  });
+
+  it("says when the earlier reply a draft goes by went out, and nothing of one it left", async () => {
+    const core = fakeCore();
+    const reply = { kind: "reply" as const, name: null };
+    core.change(idOf(1), {
+      sources: [
+        {
+          ...reply,
+          index: 1,
+          at: "2026-03-05T10:00:00.000Z",
+          excerpt: "Your crate\n\nStorage is free.",
+          cited: true,
+        },
+        {
+          ...reply,
+          index: 2,
+          at: "2026-04-06T10:00:00.000Z",
+          excerpt: "Your crate\n\nIt left.",
+          cited: false,
+        },
+      ],
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(buttonsNamed("Earlier reply, Mar 5, 2026")).toHaveLength(1);
+    });
+    expect(pageText()).not.toContain("Apr 6");
   });
 
   it("names the reply that opens by itself in the address, so a bookmark finds it again", async () => {
@@ -1847,6 +1900,51 @@ describe("teammates", () => {
       expect(field()?.value).toBe("Hello Jess");
     });
     expect(namesOf('[aria-label="Details"]')).toStrictEqual([]);
+  });
+
+  it("asks its owner whether to always do as they corrected it, does as they say, and takes a yes back", async () => {
+    const core = fakeCore();
+    const { threads: work } = core.teammates;
+    const line = {
+      draftId: idOf(1),
+      rule: "Greet people by saying hi.",
+      replaces: "Use a formal tone.",
+    };
+    let asks = true;
+    const answers: Input<"learn">[] = [];
+    const teammates = {
+      ...core.teammates,
+      threads: async (input: Input<"threads">) => ({
+        ...((await work?.(input)) ?? { items: [], next: null }),
+        ...(asks && input.state !== "closed" && { lesson: line }),
+      }),
+      learn: async (input: Input<"learn">) => {
+        await Promise.resolve();
+        answers.push(input);
+        asks = false;
+      },
+    };
+    await open({ teammates }, at1);
+    await until(() => {
+      expect(pageText()).toContain("Should Ada always do this?");
+    });
+    const asked = pageText();
+    await press("Yes, always");
+    await until(() => {
+      expect(pageText()).toContain("Ada does this from now on.");
+    });
+    await press("Undo");
+    await until(() => {
+      expect(pageText()).toContain("Ada won’t ask this again.");
+    });
+    const answer = { teammateId, generation: 1, ...line };
+
+    expect(asked).toContain(line.rule);
+    expect(asked).toContain(`In place of: ${line.replaces}`);
+    expect(answers).toStrictEqual([
+      { ...answer, keep: true },
+      { ...answer, keep: false },
+    ]);
   });
 
   it("names nobody as who checks a request where its teammate has lost its owner", async () => {

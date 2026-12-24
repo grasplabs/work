@@ -1,8 +1,9 @@
 import { actorOf } from "@grasp-os/shared/audit";
+import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { teammateInputs } from "@grasp-os/shared/teammates";
+import { teammateErrors, teammateInputs } from "@grasp-os/shared/teammates";
 import type {
   Input,
   Key,
@@ -13,11 +14,14 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import { draftToldSchema } from "./draft-followers.ts";
 import { teammateObject } from "./durable-objects.ts";
+import { PageFollows } from "./page-follows.ts";
 import { RoutinesRpc } from "./routines-rpc.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
+import type { Subscription } from "./subscription.ts";
 import {
   createProfile,
   eligible,
@@ -28,20 +32,35 @@ import {
   refuse,
   requireCreator,
   rightsOf,
+  seesWork,
 } from "./teammate-access.ts";
 import type { Row } from "./teammate-access.ts";
 import { TeammateBlueprintsRpc } from "./teammate-blueprints.ts";
 import { pageOf, targetOf } from "./teammate-input.ts";
+
+/** The most Souls one connection follows at once: a page follows those at work on it. */
+const maxFollows = 10;
+/** The most a slow page's follow holds for it: a telling is a number. */
+const maxQueuedTellings = 64 * 1024;
+/** How a push to a page that follows a Soul is refused. */
+const refusals = {
+  invalid: () => teammateErrors.create("teammate.invalid"),
+  closed: () => teammateErrors.create("teammate.forbidden"),
+};
 
 export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
   readonly #env: Env;
   readonly #check: SessionCheck;
   readonly #blueprints: TeammateBlueprintsRpc;
   readonly #routines: RoutinesRpc;
-  constructor(env: Env, check: SessionCheck) {
+  /** This connection's follows of Souls, each until it's let go of. */
+  readonly #follows: PageFollows;
+  /** `closed`: aborted once the connection closes, which lets go of every follow of it. */
+  constructor(env: Env, check: SessionCheck, closed: AbortSignal) {
     super();
     this.#env = env;
     this.#check = check;
+    this.#follows = new PageFollows(closed, maxFollows);
     this.#blueprints = new TeammateBlueprintsRpc(env, this.#run.bind(this));
     this.#routines = new RoutinesRpc(env, this.#run.bind(this));
   }
@@ -175,6 +194,55 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
       }
     );
   }
+  /**
+   * Follows the Soul for one page, over a socket to its object that hibernates
+   * with it (draft-followers.ts). What the person may see is asked again before
+   * each telling: one of a draft that isn't theirs to see is kept from the
+   * page, as that others ask the Soul for something says something of them,
+   * and once they may see nothing of it the follow ends. The page is told no
+   * number, which would count everybody's.
+   */
+  async follow(input: Input<"get">, onTold: () => void): Promise<Subscription> {
+    return await this.#run(teammateInputs.get, input, async (by, key) => {
+      const { teammateId } = key;
+      if (!(await seesWork(this.#env, by.userId, teammateId))) {
+        return refuse("forbidden");
+      }
+      /** Whether they, as they are now, may see `draft`, or any. */
+      const sees = async (draft?: string): Promise<boolean> => {
+        try {
+          const { userId } = await this.#check();
+          return await seesWork(this.#env, userId, teammateId, draft);
+        } catch (error) {
+          if (isExpectedError(error)) {
+            return false;
+          }
+          throw error;
+        }
+      };
+      return await this.#follows.follow(onTold, {
+        stillOpen: async () => await sees(),
+        parse: (frame) => draftToldSchema.parse(frame),
+        // Each time its socket opens the page is told once, whatever changed:
+        // the object keeps the latest telling alone, so one of theirs may be
+        // behind somebody else's. One who may see nothing any more goes on to
+        // `stillOpen`, which ends it.
+        wanted: async ({ draft = "", opened }) =>
+          opened === true || (await sees(draft)) || !(await sees()),
+        refusals,
+        open: async () =>
+          await teammateObject(this.#env, teammateId).fetch(
+            `https://draft-followers/?${new URLSearchParams({ person: by.userId }).toString()}`,
+            { headers: { Upgrade: "websocket" } }
+          ),
+        toPage: async () => {
+          await Promise.resolve();
+        },
+        maxQueued: maxQueuedTellings,
+        logged: { teammateId },
+      });
+    });
+  }
   async create(input: Input<"create">): ReturnType<TeammatesApi["create"]> {
     return await this.#run(
       teammateInputs.create,
@@ -270,6 +338,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
           provenance,
           setup,
           to: sample.to,
+          earlier: [],
           task: sample.message,
           subject: sample.subject,
           audience,
@@ -418,6 +487,11 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
       input,
       async (desk, by, key) => await desk.savePlaybook(by, key)
     );
+  }
+  async learn(input: Input<"learn">): ReturnType<TeammatesApi["learn"]> {
+    await this.#ask(teammateInputs.learn, input, async (desk, by, key) => {
+      await desk.learn(by, key);
+    });
   }
   async draft(input: Input<"draft">): ReturnType<TeammatesApi["draft"]> {
     return await this.#ask(

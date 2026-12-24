@@ -25,6 +25,8 @@ interface PageFollow<T> extends Pick<
   stillOpen: StillOpen;
   /** How a push, or a callback that isn't one, is refused. */
   refusals: Refusals;
+  /** Whether a frame is for this page: one that isn't is passed over. All are, unless given. */
+  wanted?: (value: T) => Promise<boolean>;
   /** What the page is handed of a frame: the frame itself, unless given. */
   toPage?: (value: T) => Promise<unknown>;
   /** The page took `value`: where a socket opened again starts. */
@@ -67,7 +69,7 @@ export class PageFollows {
    */
   async follow<T>(
     onUpdate: unknown,
-    { stillOpen, refusals, toPage, delivered, ...watch }: PageFollow<T>
+    { stillOpen, refusals, wanted, toPage, delivered, ...watch }: PageFollow<T>
   ): Promise<Subscription> {
     if (!isStub(onUpdate)) {
       throw refusals.invalid();
@@ -93,7 +95,9 @@ export class PageFollows {
       following = await followObject({
         ...watch,
         deliver: async (value) => {
-          await page(toPage === undefined ? value : await toPage(value));
+          if (wanted === undefined || (await wanted(value))) {
+            await page(toPage === undefined ? value : await toPage(value));
+          }
           delivered?.(value);
         },
         ended: (code) => {
