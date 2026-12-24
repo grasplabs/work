@@ -2,7 +2,7 @@ import { definitionText } from "@grasp-os/runtime/definition";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { appErrors } from "@grasp-os/shared/apps";
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { appIdSchema } from "@grasp-os/shared/ids";
+import { workflowResourceIdSchema, appIdSchema } from "@grasp-os/shared/ids";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -15,6 +15,7 @@ import {
   readWorkflowVersion,
   releaseDefinitionOf,
 } from "../src/versions.ts";
+import { loadRunVersion } from "../src/workflow-builds.ts";
 import {
   createWorkflowResource,
   versionContract,
@@ -336,7 +337,7 @@ describe("reading a version", { timeout: 60_000 }, () => {
 
   it("has a workflow whose stored input this release can't read published again, and still reads the others'", async () => {
     const owner = await person("builder");
-    const published = async (): Promise<string> => {
+    const published = async () => {
       const { id } = await createWorkflowResource(
         env,
         owner,
@@ -345,7 +346,8 @@ describe("reading a version", { timeout: 60_000 }, () => {
       await publishDefinition(env, owner, id, greetingOf(undefined, "v1"));
       return id;
     };
-    const [read, unread, garbled] = await Promise.all([
+    const [read, unread, garbled, mistyped] = await Promise.all([
+      published(),
       published(),
       published(),
       published(),
@@ -362,8 +364,25 @@ describe("reading a version", { timeout: 60_000 }, () => {
       "not JSON",
       await sha256Hex("not JSON"),
     ]);
+    const notDescribed = JSON.stringify({ args: 5 });
+    await alteredVersion(mistyped, "contract = ?, contract_hash = ?", [
+      notDescribed,
+      await sha256Hex(notDescribed),
+    ]);
+    const { row, build } = await readWorkflowVersion(env, unread, 1);
+    // What a run of it under way reads as it goes on.
+    const underWay = await loadRunVersion(
+      env,
+      {
+        workflow: workflowResourceIdSchema.parse(unread),
+        version: 1,
+        manifest: row.manifestHash,
+      },
+      build.hash
+    );
     const inputs = await liveInputsOf(env, [
       { id: unread, currentVersion: 1 },
+      { id: mistyped, currentVersion: 1 },
       { id: garbled, currentVersion: 1 },
       { id: read, currentVersion: 1 },
     ]);
@@ -384,6 +403,7 @@ describe("reading a version", { timeout: 60_000 }, () => {
     );
 
     expect({
+      underWay: underWay.build.hash === build.hash,
       inputs: [...inputs.keys()],
       form,
       listed: [listed?.refused?.code, garbledListed?.refused?.code],
@@ -392,6 +412,7 @@ describe("reading a version", { timeout: 60_000 }, () => {
         async () => await workflowStartForm(env, owner, unread)
       ),
     }).toStrictEqual({
+      underWay: true,
       inputs: [read],
       form: "version.outdated",
       listed: ["version.outdated", "version.outdated"],
