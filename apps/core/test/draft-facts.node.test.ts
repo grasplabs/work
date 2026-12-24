@@ -539,6 +539,28 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ]);
   });
 
+  it("takes no loose number for a date's year, and reckons with nothing only a file that came with the mail says", () => {
+    const given: Given = {
+      ours: ["A set has 3 chairs. A desk costs €49.50."],
+      mail: ["How long is the guarantee, and what do desks cost?"],
+      files: ["order.csv", "4; desk; €49.50\n15%"],
+      outside: [],
+    };
+    const said = (draft: string) =>
+      unfoundedIn(draft, given).map(({ why, shown }) => [why, shown]);
+
+    expect(said("It runs until 3 November 2031.")).toStrictEqual([
+      ["nowhere", "2031"],
+    ]);
+    expect(said("It runs until 03/11/2031.")).toStrictEqual([
+      ["nowhere", "03/11/2031"],
+    ]);
+    expect(said("That comes to €198.00, less 15%.")).toStrictEqual([
+      ["outsider", "15%"],
+      ["nowhere", "€198.00"],
+    ]);
+  });
+
   it("names each thing once, however often the draft says it", () => {
     expect(
       unfoundedIn("It costs €99. Yes, €99, in 6 weeks.", desk)

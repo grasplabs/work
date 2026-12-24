@@ -85,8 +85,10 @@ const inKnown = (
 ) =>
   known.has(key) ||
   (asTime !== undefined && known.has(asTime)) ||
-  // "12 February" is as good as a 12 that may be of any month, and never as "12 January".
-  (kind === "other" && known.has(date ? String(date.day) : dayKey(key)));
+  // "12 February" is as good as a 12 that may be of any month, and never as "12 January". Its year stands on its own: no loose 12 says which.
+  (kind === "other" &&
+    key !== date?.year &&
+    known.has(date ? String(date.day) : dayKey(key)));
 
 /** The months as our five languages write them, whole or short, January first. */
 const months = [
@@ -595,8 +597,10 @@ const saysDone = new RegExp(
 export interface Given {
   /** The company's own: its evidence, the playbook, what a person asked for and the files they added to a draft. */
   ours: readonly string[];
-  /** What was sent to it: the mail it answers, with its files. */
+  /** What was sent to it: the mail it answers. */
   mail: readonly string[];
+  /** The files that came with that mail, by the same word. No sum is reckoned with what only they say: a list of any length holds every number, and then any sum would add up. */
+  files?: readonly string[];
   /** Evidence somebody outside the company may have written. */
   outside: readonly string[];
   /** What the reply is written around, such as its reader and the times it offers: it may name that, which is no price and proves nothing it says was done. */
@@ -628,11 +632,11 @@ const theirsAlone = new Set<Fact["kind"]>(["link", "account", "percent"]);
 /** What in `draft` its writer wasn't given by the company, each once, as it stands there. */
 export const unfoundedIn = (
   draft: string,
-  { ours, mail, outside, around = [], today = "" }: Given
+  { ours, mail, files = [], outside, around = [], today = "" }: Given
 ): Note[] => {
   const facts = factsOf(draft);
   const own = knownIn(ours);
-  const theirs = knownIn(mail);
+  const theirs = knownIn([...mail, ...files]);
   const others = knownIn(outside);
   const nameable = knownIn([...around, today]);
   const asked = mail.flatMap(factsOf);

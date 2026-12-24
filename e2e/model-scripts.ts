@@ -769,7 +769,7 @@ export const pictureSamples = (body: unknown): Answer | undefined =>
 export const scriptedAnswer = (body: unknown): Answer | undefined => {
   if (
     JSON.stringify(body)?.includes(
-      "Write one concise, courteous plain-text email for a human to review"
+      "Write one plain-text email as the best colleague at this company would"
     )
   ) {
     return says(
