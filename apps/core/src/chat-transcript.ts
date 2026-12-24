@@ -13,7 +13,7 @@ import { z } from "zod";
 
 import { resultRunId, textOf, withheldResult } from "./agent.ts";
 import { questionText } from "./chat-agent.ts";
-import { isSecretAnswer } from "./chat-entries.ts";
+import { isAskedKey, isSecretAnswer } from "./chat-entries.ts";
 import {
   chatMessageOf,
   planNameOf,
@@ -399,7 +399,9 @@ const fold = (folded: Folded, { id, shown }: Shown): void => {
     if (!folded.asked) {
       folded.said.push(shown.typed ?? questionText(message));
     }
-    folded.latest = folded.asked ? "" : questionText(message);
+    // What another chat of theirs asked is no word of the person's.
+    folded.latest =
+      folded.asked || isAskedKey(shown.key) ? "" : questionText(message);
     folded.asked = false;
   }
   const run = runOf(message);

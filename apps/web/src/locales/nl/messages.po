@@ -5255,6 +5255,10 @@ msgctxt "what a decision asks"
 msgid "Asked"
 msgstr "Gevraagd"
 
+#: src/chat/thread.tsx
+msgid "Asked {soul}"
+msgstr "{soul} gevraagd"
+
 #: src/activity/audit-words.ts
 msgid "Asked a server what adding it as a connector needs"
 msgstr "Een server gevraagd wat er nodig is om hem als connector toe te voegen"
@@ -5419,6 +5423,10 @@ msgstr "Vroeg je naar {list}"
 #: src/brain/page-properties.tsx
 msgid "Asking"
 msgstr "Vragen"
+
+#: src/chat/thread.tsx
+msgid "Asking {soul}"
+msgstr "Vraagt het {soul}"
 
 #: src/chat/thread.tsx
 msgid "Asking to connect {binding}"
