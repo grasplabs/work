@@ -67,6 +67,7 @@ import { capabilityTools, filesKnownIn } from "./agent-tools.ts";
 import {
   askQuestions,
   aboutNotes,
+  askedLeadText,
   codeParts,
   filesNoteText,
   offersPlans,
@@ -173,6 +174,8 @@ export interface ChatAgent {
   remember?: ToolRegistration;
   /** The tool that proposes a routine with the teammate the chat is with (chat-routines.ts), if it may. */
   routine?: ToolRegistration;
+  /** The tool that asks another Soul of the person's for a part of the work (chat-ask-soul.ts), if it may. */
+  askSoul?: ToolRegistration;
   /**
    * The code runs whose results the chat may no longer send (workspace.ts),
    * asked before every model request and every compaction.
@@ -361,7 +364,9 @@ const withoutCutParts = (messages: readonly Message[]): Message[] => {
 // question (`recallForTurn` in turn-recall.ts, `<recall>`), as pi takes
 // nothing between an input and the run's first request; and the answer
 // of a write a code step held, once decided (chat-harness.ts `#react`,
-// `<decided>`), a run of its own that rests on its step's reads too. Each
+// `<decided>`), a run of its own that rests on its step's reads too; and
+// the task another chat of the person's hands over (chat-ask-soul.ts,
+// `<handed>`), in a run that rests on all that chat read. Each
 // run has one entry in the context at most. The run is what a
 // revocation or an erasure withholds it by, as a code step's result
 // (`editsFor`). A tag, as Anthropic and OpenAI advise for context handed
@@ -369,10 +374,10 @@ const withoutCutParts = (messages: readonly Message[]): Message[] => {
 // the answer.
 
 /** The tags of a part that carries what a run read (`runPart`). */
-type RunTag = "recall" | "decided";
+type RunTag = "recall" | "decided" | "handed";
 
 const runPartPattern =
-  /^<(?<tag>recall|decided) run="(?<run>[^"\s]+)">\n(?<text>[\s\S]*)\n<\/\k<tag>>$/u;
+  /^<(?<tag>recall|decided|handed) run="(?<run>[^"\s]+)">\n(?<text>[\s\S]*)\n<\/\k<tag>>$/u;
 
 /** A part of a user message that carries `text`, which run `runId` read. */
 export const runPart = (
@@ -399,7 +404,7 @@ const runPartOf = (
     return undefined;
   }
   const { tag, run, text } = runPartPattern.exec(part.text ?? "")?.groups ?? {};
-  return (tag === "recall" || tag === "decided") &&
+  return (tag === "recall" || tag === "decided" || tag === "handed") &&
     run !== undefined &&
     text !== undefined
     ? { tag, run, text }
@@ -427,9 +432,12 @@ export const questionContent = (
   recall?: { runId: string; text: string },
   about: QuestionAbout = {},
   connected?: string,
-  reactions?: string
+  reactions?: string,
+  /** The run `text` rests on, where another chat of the person's wrote it. */
+  handed?: string
 ): UserMessage["content"] => [
-  { type: "text", text },
+  { type: "text", text: handed === undefined ? text : askedLeadText },
+  ...(handed === undefined ? [] : [runPart("handed", handed, text)]),
   ...aboutNotes(about).map((note) => ({ type: "text" as const, text: note })),
   ...(files.length === 0
     ? []
@@ -474,6 +482,14 @@ export const changedConnections = (
   }
   return connected;
 };
+
+/** What another chat of the person's asked in `message` (`questionContent`), if one did. */
+export const handedTextOf = (message: UserMessage): string | undefined =>
+  typeof message.content === "string"
+    ? undefined
+    : message.content
+        .map((part, index) => runPartOf(part, index))
+        .find((found) => found?.tag === "handed")?.text;
 
 /** The person's own words of a question, as `questionContent` put them first. */
 export const questionText = (message: UserMessage): string => {
@@ -592,7 +608,8 @@ const withRunPartsNoted = (
  * reads so as well: its summarizer read them as written. Only as each
  * request sends them: the chat keeps and shows each question as written.
  * Never a part of a run (`runPart`: a recall, a decided write's answer),
- * which its run showed so already; the first part is the person's words
+ * which its run showed so already, but for a task another chat's model wrote
+ * (`<handed>`); the first part is the person's words
  * (`questionContent`), however they look, so words written as such a tag
  * are shown too. The host's own notes and notices are its own words, or
  * text alone, and stay as they are.
@@ -603,11 +620,12 @@ const questionsShown = (messages: readonly Message[]): Message[] =>
       ? message
       : {
           ...message,
-          content: message.content.map((part, index) =>
-            part.type !== "text" || partRunOf(part, index) !== undefined
+          content: message.content.map((part, index) => {
+            const tag = runPartOf(part, index)?.tag;
+            return part.type !== "text" || tag === "recall" || tag === "decided"
               ? part
-              : { ...part, text: unseenShown(part.text) }
-          ),
+              : { ...part, text: unseenShown(part.text) };
+          }),
         }
   );
 
@@ -1459,7 +1477,7 @@ const offersSteps = (agent: ChatAgent, planning: boolean): boolean =>
  * capabilities as tools for scripts and the model as each says, the docs'
  * tools in a chat that builds, those that read a teammate's drafts for who
  * checks them in their chat with it, those for its person's routines
- * (`TurnContext.routines`), the thinking tool where it may,
+ * (`TurnContext.routines`), the one that asks another Soul of theirs, the thinking tool where it may,
  * `askQuestions` in Grasp's own chat only (bounded in a chat "Make
  * something" started), `proposePlan` there for who builds, `proposeSoul`
  * where a new Soul may be proposed (`TurnContext.souls`), and the guards
@@ -1511,13 +1529,16 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
       { env, apis: [...apis, ...soulApis(agent.context)], scope, runs, known },
       (each) => !callableBy(each, "code")
     ),
-    ...[agent.routine, agent.thinking].filter((tool) => tool !== undefined),
+    ...[agent.routine, agent.askSoul, agent.thinking].filter(
+      (tool) => tool !== undefined
+    ),
     ...(agent.remember === undefined || planning ? [] : [agent.remember]),
     // A chat app's chat asks in words: the questions take the composer's
     // place, which only Grasp's own chat has. A chat "Make something"
     // started asks a few in all, then proposes what to make: its questions
     // are counted from the transcript, and one past them refused as asked.
-    ...(agent.context.channel === undefined
+    // One another chat asked has nobody to ask.
+    ...(agent.context.channel === undefined && agent.context.asked !== true
       ? [askQuestions(questionsLeft(agent.history, agent.context.make))]
       : []),
     ...(planning ? [writeAppPlan(agent.planWritten)] : []),

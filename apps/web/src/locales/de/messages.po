@@ -4319,6 +4319,11 @@ msgstr "Eine frühere Veröffentlichung wurde nicht abgeschlossen. Veröffentlic
 msgid "An earlier state, read-only"
 msgstr "Ein früherer Stand, nur lesen"
 
+#: src/teammates/checking.tsx
+#: src/teammates/draft-body.tsx
+msgid "An edited version was copied. Its wording isn’t kept."
+msgstr "Eine geänderte Fassung wurde kopiert. Ihr Wortlaut wird nicht aufbewahrt."
+
 #: src/teammates/draft-body.tsx
 msgid "An edited version was sent. Its wording isn’t kept."
 msgstr "Eine geänderte Fassung wurde gesendet. Ihr Wortlaut wird nicht aufbewahrt."
@@ -5260,6 +5265,10 @@ msgctxt "what a decision asks"
 msgid "Asked"
 msgstr "Gefragt"
 
+#: src/chat/thread.tsx
+msgid "Asked {soul}"
+msgstr "{soul} gefragt"
+
 #: src/activity/audit-words.ts
 msgid "Asked a server what adding it as a connector needs"
 msgstr "Einen Server gefragt, was zum Hinzufügen als Connector nötig ist"
@@ -5424,6 +5433,10 @@ msgstr "Hat Sie zu {list} gefragt"
 #: src/brain/page-properties.tsx
 msgid "Asking"
 msgstr "Wird gefragt"
+
+#: src/chat/thread.tsx
+msgid "Asking {soul}"
+msgstr "{soul} wird gefragt"
 
 #: src/chat/thread.tsx
 msgid "Asking to connect {binding}"
@@ -19018,6 +19031,10 @@ msgstr "Sobald das Grasp-Team den Tag mit Ihnen geplant hat,"
 msgid "Once it has a version, it can be copied."
 msgstr "Sobald sie eine Version hat, kann sie kopiert werden."
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "Once the whole company has this skill, a Soul may tell a customer the lines that start with > word for word. The rest it says in its own words."
+msgstr "Sobald das ganze Unternehmen diesen Skill hat, darf ein Soul die Zeilen, die mit > beginnen, einem Kunden Wort für Wort sagen. Den Rest sagt er in eigenen Worten."
+
 #: src/brain/opportunity-assessments.tsx
 msgid "Once you publish an improved version, you can track its runs here apart from version {linked}."
 msgstr "Sobald du eine verbesserte Version veröffentlichst, kannst du ihre Ausführungen hier getrennt von Version {linked} verfolgen."
@@ -24968,6 +24985,10 @@ msgstr "Skill"
 msgctxt "a skill's miniature sheet"
 msgid "Skill · v{version}"
 msgstr "Skill · v{version}"
+
+#: src/teammates/sources.tsx
+msgid "Skill: {name}"
+msgstr "Skill: {name}"
 
 #: src/brain/skills-page.tsx
 #: src/chat/mentions.tsx

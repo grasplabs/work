@@ -423,6 +423,42 @@ describe("a routine", slow, () => {
     });
   });
 
+  it("counts what a Soul it asked cost with its own, and stops before its next request", async () => {
+    const ann = await member(idp);
+    const provider = await fakeProvider(
+      toolStep("askSoul", { soul: "Mia", task: "Count the orders." }),
+      { ...says("Seven."), outputTokens: 1_000_000 },
+      says("Never asked.")
+    );
+    const { chats } = await routineOf(ann);
+    await ann.api.teammates.create({
+      ...setup,
+      name: "Mia",
+      key: crypto.randomUUID(),
+    });
+    await own(ann).askRoutines(Date.now() + 2 * day);
+    const stopped = await told(ann);
+    const [chat] = await chats();
+    const chatId = chat?.id ?? "";
+    const tab = await openTab(ann.api.chats, chatId);
+    await vi.waitFor(
+      () => {
+        expect(tab.cutOff()).toBeTruthy();
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+
+    expect({
+      stopped,
+      requests: provider.requests.length,
+      why: tab.state().stopped,
+    }).toMatchObject({
+      stopped: { state: "stopped", chatId },
+      requests: 2,
+      why: { code: "agent.turn_spent" },
+    });
+  });
+
   it("keeps counting what a routine's turn spent through a restart in the middle, and stops at 5 dollars", async () => {
     const ann = await member(idp);
     // ~3 dollars each at the model's list price: under 5 alone, past 5 for two.
@@ -471,7 +507,7 @@ describe("a routine", slow, () => {
     });
   });
 
-  it("says that it asks its person something back", async () => {
+  it("says that it asks its person something back, though they looked", async () => {
     const ann = await member(idp);
     await fakeProvider(
       toolStep("askQuestions", {
@@ -484,10 +520,14 @@ describe("a routine", slow, () => {
         ],
       })
     );
-    await routineOf(ann);
+    const { chats } = await routineOf(ann);
     await own(ann).askRoutines(Date.now() + 2 * day);
+    const asked = await told(ann);
+    const [chat] = await chats();
+    await ann.api.chats.markRead(chat?.id ?? "");
 
-    await expect(told(ann)).resolves.toMatchObject({ state: "asks" });
+    expect(asked).toMatchObject({ state: "asks" });
+    await expect(homeOf(ann)).resolves.toStrictEqual([asked]);
   });
 
   it("skips a time its Soul is paused, says so, and switches itself off after three", async () => {
