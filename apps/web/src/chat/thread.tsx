@@ -139,7 +139,6 @@ import { StarterTip } from "./starter-tip.tsx";
 import { TalkBubble, TalkContext, TalkTime, useTalk } from "./talk-bubble.tsx";
 import type { TalkActions } from "./talk-bubble.tsx";
 import { TaskSteps } from "./task-steps.tsx";
-import { thinkingCueOf } from "./thinking-cue.ts";
 import { latestThoughtTitle } from "./thoughts.ts";
 import { turnsOf, workedFor } from "./turns.ts";
 import type { Turn } from "./turns.ts";
@@ -813,7 +812,6 @@ const useWorkingLabel = (): ((
       });
     }
     return {
-      reading: t`Reading the workspace`,
       thinking: t`Thinking`,
       writing: t`Writing`,
       working: t`Working on it`,
@@ -863,8 +861,6 @@ interface AnswerTurn {
   partial: ChatPartial | null;
   /** Grasp works on this answer now. */
   live: boolean;
-  /** What it answers, in the person's own words, while Grasp works on it. */
-  question?: string | undefined;
   /**
    * It answers a question asked again (`asksAgain`), which has no row of
    * its own: it is where the thread goes, as a question's row is.
@@ -1175,28 +1171,18 @@ const rowsOf = (
  */
 const withLive = (
   { rows: said, again }: ReturnType<typeof rowsOf>,
-  messages: readonly ChatMessage[],
   partial: ChatPartial | null
 ): Row[] => {
   const rows = [...said];
   const withdrawn = withdrawnOff(rows);
   const last = rows.at(-1);
-  const message = messages.findLast((each) => each.role === "user");
-  const question = message === undefined ? undefined : wordsAsked(message);
   if (!again && last?.kind === "answer") {
-    rows.splice(-1, 1, { ...last, partial, live: true, question });
+    rows.splice(-1, 1, { ...last, partial, live: true });
   } else {
     const asked = lastAsked(rows);
-    rows.push({
-      ...answerRow(
-        answerRowId(asked.id, asked.answers),
-        [],
-        partial,
-        again,
-        true
-      ),
-      question,
-    });
+    rows.push(
+      answerRow(answerRowId(asked.id, asked.answers), [], partial, again, true)
+    );
   }
   rows.push(...withdrawn);
   return rows;
@@ -1511,8 +1497,6 @@ interface AnswerContext extends StepContext {
   onWorks: (words?: string) => void;
   /** Only pure thought rotates through placeholder words. */
   thinkingOnly: boolean;
-  /** Nothing of the answer has come yet: what was asked is all there is to say. */
-  opening: boolean;
   /** What the line over it says while Grasp works on it. */
   workingLabel: string;
   /** Grasp checks the drafts it wrote, past its answer. */
@@ -1849,15 +1833,6 @@ interface WorkingOn {
   showSummary: boolean;
 }
 
-/** Whether Grasp only thinks, or hasn't begun; neither while it shows its thinking in its card. */
-const pureThought = (
-  doing: WorkState | undefined,
-  inBrain: boolean
-): Pick<AnswerContext, "thinkingOnly" | "opening"> => ({
-  thinkingOnly: doing === "thinking" && !inBrain,
-  opening: (doing === undefined || doing === "reading") && !inBrain,
-});
-
 /** The sites of the pages its last reply's web searches found, each once. */
 const sitesFound = ({ replies, results }: AnswerTurn): string[] => [
   ...new Set(
@@ -1893,12 +1868,10 @@ const useReadingLine = (): ((sites: readonly string[]) => string) => {
 /**
  * What the line says while Grasp works: the step, check or wait it is at;
  * else the web pages it just found (`reading`); else the model's title for
- * its thought; else what was asked, from the first moment; else that it
- * thinks.
+ * its thought; else that it thinks.
  */
 const workingNow = (
   work: readonly AnswerWork[],
-  question: string | undefined,
   context: AnswerContext,
   reading: string | undefined
 ): WorkingNow => {
@@ -1913,15 +1886,10 @@ const workingNow = (
   if (reading !== undefined) {
     return { words: reading, says: true, oneLine: true };
   }
-  const cue =
-    context.thinkingOnly || context.opening
-      ? thinkingCueOf(question)
-      : undefined;
   return {
     words: context.workingLabel,
-    says: !context.thinkingOnly && cue === undefined,
+    says: !context.thinkingOnly,
     title: context.thinkingOnly ? latestThoughtTitle(work) : undefined,
-    cue,
   };
 };
 
@@ -1944,7 +1912,7 @@ const useWorkOf = (): ((
   const summary = useWorkSummary();
   const readingLine = useReadingLine();
   return (turn, context, steps, thinking, notes) => {
-    const { replies, partial, live, question } = turn;
+    const { replies, partial, live } = turn;
     // Each reply's work as it happened: what it thought, its steps, what it asked.
     const rounds = [
       ...replies.map((reply) => ({
@@ -2007,7 +1975,6 @@ const useWorkOf = (): ((
         busy && !workWaits(work)
           ? workingNow(
               work,
-              question,
               context,
               sites.length === 0 ? undefined : readingLine(sites)
             )
@@ -2511,12 +2478,7 @@ const withLast = (
   // The first question opens the chat before its watch can say it is running.
   const answering: Row[] =
     live.running || again || rows.length === 0
-      ? [
-          {
-            ...answerRow(answerId, [], live.partial, again, true),
-            question: wordsAsked(pendingMessage(pending)),
-          },
-        ]
+      ? [answerRow(answerId, [], live.partial, again, true)]
       : [];
   return [...rows, ...asked, ...answering, ...queuedRows, ...ending];
 };
@@ -3044,7 +3006,7 @@ export const ChatThread = ({
   const { shown, doing, step } = progressOf(said.turns, partial, running);
   const file = readingFileOf({ doing, step, tools, messages });
   const rows = answersAbove(running, pending)
-    ? withLive(said, messages, shown)
+    ? withLive(said, shown)
     : said.rows;
   const liveRow = rows.findLast(
     (row): row is AnswerTurn => row.kind === "answer" && row.live
@@ -3057,12 +3019,9 @@ export const ChatThread = ({
       ? undefined
       : answerThinking.byReply.get(replies[0].id);
   const liveThinking = liveRow && thinkingOf(liveRow);
-  const fallback = workingLabelOf(
-    doing ?? "thinking",
-    file,
-    checking,
-    modelWait
-  );
+  // Before anything of the answer has come, it thinks.
+  const now = doing ?? "thinking";
+  const fallback = workingLabelOf(now, file, checking, modelWait);
   const thinkingStep = useThinkingStep(
     liveThinking,
     liveThinking === undefined ? [] : answerThinking.arrivals(liveThinking),
@@ -3096,7 +3055,6 @@ export const ChatThread = ({
     waiting,
     soulWaiting,
     thinkingOnly: false,
-    opening: false,
     workingLabel: "",
     checking: false,
     modelWaits: false,
@@ -3121,7 +3079,8 @@ export const ChatThread = ({
       answersLast &&
       turn.replies.includes(lastAnswer);
     return {
-      ...pureThought(doing, liveThinking !== undefined),
+      // Not while it shows its thinking in its card.
+      thinkingOnly: now === "thinking" && liveThinking === undefined,
       workingLabel,
       checking: turn.live && checking,
       modelWaits: turn.live && modelWait !== null,

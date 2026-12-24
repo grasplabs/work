@@ -7033,11 +7033,6 @@ msgstr "Wird geprüft"
 msgid "Checking {app} in the catalog"
 msgstr "{app} wird im Katalog geprüft"
 
-#. Shown while Grasp looks for something. {topic} is a few words of the question itself, such as 'Kenneth's email'.
-#: src/chat/working-words.tsx
-msgid "Checking {topic}"
-msgstr "Prüft {topic}"
-
 #: src/chat/thread.tsx
 msgid "Checking a connected app"
 msgstr "Verbundene App wird geprüft"
@@ -7340,11 +7335,6 @@ msgstr "Wählen Sie, wer interviewt wird"
 #: src/workflows/trigger-add.tsx
 msgid "Choose…"
 msgstr "Auswählen …"
-
-#. Shown while Grasp writes a message for the person.
-#: src/chat/working-words.tsx
-msgid "Choosing the right wording"
-msgstr "Sucht die richtigen Worte"
 
 #: src/activity/audit-words.ts
 msgid "Chose between Grasp AI and Organization AI"
@@ -7664,11 +7654,6 @@ msgstr "Pop-up-Ergebnisse vergleichen und E-Mail-Kampagnen vorbereiten"
 #: src/connections/descriptions.ts
 msgid "Compare website traffic and market trends"
 msgstr "Website-Traffic und Markttrends vergleichen"
-
-#. Shown while Grasp compares things. {topic} is those things in the person's own words, such as 'Notion and Confluence'.
-#: src/chat/working-words.tsx
-msgid "Comparing {topic}"
-msgstr "Vergleicht {topic}"
 
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
@@ -10101,11 +10086,6 @@ msgstr "Entwirf drei Betreffzeilen für unsere nächste Kampagne, jede in einem 
 msgctxt "drafts a skill from an opportunity, named for it"
 msgid "Draft: “{title}”"
 msgstr "Entwerfen: „{title}“"
-
-#. Shown while Grasp writes a message. {topic} is who it is for, such as Sophie or 'the team'.
-#: src/chat/working-words.tsx
-msgid "Drafting for {topic}"
-msgstr "Schreibt einen Entwurf für {topic}"
 
 #: src/chat/chat-chart.tsx
 msgid "Drawing chart…"
@@ -16075,16 +16055,6 @@ msgstr "Sucht"
 msgid "Looking for new items."
 msgstr "Neue Einträge werden gesucht."
 
-#. Shown while Grasp thinks about a question. {topic} is a few words of the question itself: a name such as Notion, or something like 'the Q3 report'.
-#: src/chat/working-words.tsx
-msgid "Looking into {topic}"
-msgstr "Informiert sich über {topic}"
-
-#. Shown while Grasp looks for something. {topic} is a few words of the question itself, such as 'Kenneth's email'.
-#: src/chat/working-words.tsx
-msgid "Looking up {topic}"
-msgstr "Sucht nach {topic}"
-
 #: src/teammates/soul-page.tsx
 msgid "Looks things up in your company’s Brain, and only in what you may see yourself."
 msgstr "Schlägt im Brain deiner Firma nach, und nur in dem, was du selbst sehen darfst."
@@ -21067,11 +21037,6 @@ msgctxt "a group of an app's tools"
 msgid "Pull requests"
 msgstr "Pull Requests"
 
-#. Shown while Grasp summarizes something.
-#: src/chat/working-words.tsx
-msgid "Pulling out the key points"
-msgstr "Arbeitet die wichtigsten Punkte heraus"
-
 #. Product name: keep it as it is
 #: src/brain/brain.ts
 msgid "Pulse"
@@ -21110,21 +21075,6 @@ msgstr "Meinen Text zurückholen"
 #: src/home/home-card.tsx
 msgid "Put off until later: {title}"
 msgstr "Auf später verschoben: {title}"
-
-#. Shown while Grasp thinks about a question. A short, calm phrase.
-#: src/chat/working-words.tsx
-msgid "Putting the answer together"
-msgstr "Stellt die Antwort zusammen"
-
-#. Shown while Grasp summarizes something.
-#: src/chat/working-words.tsx
-msgid "Putting the summary together"
-msgstr "Stellt die Zusammenfassung zusammen"
-
-#. Shown while Grasp explains something. {topic} is a few words of the question itself: a name such as Notion, or something like 'the Q3 report'.
-#: src/chat/working-words.tsx
-msgid "Putting together an overview of {topic}"
-msgstr "Stellt einen Überblick zusammen: {topic}"
 
 #. One of several words for thinking that follow each other while Grasp works on an answer. Any short, calm word or phrase for thinking will do, different from the others.
 #: src/chat/working-words.tsx
@@ -21539,10 +21489,6 @@ msgstr "Die Orte, die {label} öffnen kann, werden gelesen…"
 #: src/settings/event-sources.tsx
 msgid "Reading the runs…"
 msgstr "Ausführungen werden geladen…"
-
-#: src/chat/thread.tsx
-msgid "Reading the workspace"
-msgstr "Workspace wird gelesen"
 
 #: src/activity/audit-words.ts
 msgid "Reading what changed at a connection failed"
@@ -22703,16 +22649,6 @@ msgstr "Websuche prüfen"
 #: src/brain/opportunity-figures.tsx
 msgid "Reviewed by a person"
 msgstr "Von einer Person geprüft"
-
-#. Shown while Grasp summarizes something. {topic} is a few words of the question itself, such as 'Q3 financials'.
-#: src/chat/working-words.tsx
-msgid "Reviewing {topic}"
-msgstr "Geht {topic} durch"
-
-#. Shown while Grasp thinks about a question. A short, calm phrase.
-#: src/chat/working-words.tsx
-msgid "Reviewing the details"
-msgstr "Geht die Details durch"
 
 #: src/apps/release-controls.tsx
 #: src/apps/resource-bindings.tsx
@@ -28458,16 +28394,6 @@ msgctxt "how hard a model thinks"
 msgid "Thinking"
 msgstr "Denken"
 
-#. Shown while Grasp thinks about a question. {topic} is the one name the question holds, such as HubSpot.
-#: src/chat/working-words.tsx
-msgid "Thinking about {topic}"
-msgstr "Denkt über {topic} nach"
-
-#. Shown while Grasp thinks about a question. {topic} is a few words of the question itself: a name such as Notion, or something like 'the Q3 report'.
-#: src/chat/working-words.tsx
-msgid "Thinking through {topic}"
-msgstr "Durchdenkt {topic}"
-
 #: src/chat/composer.tsx
 msgctxt "thinking effort"
 msgid "Thinks it through first"
@@ -30562,11 +30488,6 @@ msgstr "Version {later} verfolgen"
 msgid "Tracked an improved version of an opportunity's workflow"
 msgstr "Eine verbesserte Version des Workflows einer Chance verfolgt"
 
-#. Shown while Grasp looks for something the person asked for.
-#: src/chat/working-words.tsx
-msgid "Tracking down the details"
-msgstr "Sucht die Details heraus"
-
 #: src/interview/page.tsx
 #: src/interview/transcript.tsx
 msgid "Transcript"
@@ -32150,11 +32071,6 @@ msgstr "Werktags"
 msgid "Weekdays at {time}"
 msgstr "Werktags um {time}"
 
-#. Shown while Grasp compares things the person named.
-#: src/chat/working-words.tsx
-msgid "Weighing the differences"
-msgstr "Wägt die Unterschiede ab"
-
 #: ../research/client/results.tsx
 msgid "Weighted score"
 msgstr "Gewichtete Punktzahl"
@@ -33597,16 +33513,6 @@ msgstr "In Arbeit"
 #: src/chat/use-creation-chat.ts
 msgid "Working on it"
 msgstr "Arbeitet daran"
-
-#. Shown while Grasp writes a message for the person.
-#: src/chat/working-words.tsx
-msgid "Working on your draft"
-msgstr "Arbeitet an Ihrem Entwurf"
-
-#. Shown while Grasp thinks about a question. {topic} is the one name the question holds, such as HubSpot.
-#: src/chat/working-words.tsx
-msgid "Working through {topic}"
-msgstr "Befasst sich mit {topic}"
 
 #: src/interview/role.tsx
 msgid "Working with others"
