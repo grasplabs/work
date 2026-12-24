@@ -53,7 +53,10 @@ import type {
 } from "@grasp-os/shared/routines";
 import type { ChatAbout } from "@grasp-os/shared/subject";
 import { teammateIdSchema } from "@grasp-os/shared/teammates";
-import { briefItemIdPattern } from "@grasp-os/shared/waiting";
+import {
+  briefItemIdPattern,
+  teammateChatNewsMs,
+} from "@grasp-os/shared/waiting";
 import type { TeammateChatNews } from "@grasp-os/shared/waiting";
 import {
   and,
@@ -376,9 +379,6 @@ const asksKeyPrefix = "asks:";
  * for a routine's question, whose routine tells of it.
  */
 const awaitedKeyPrefix = "awaited:";
-
-/** How long after its last activity Home tells of a chat with a Soul. */
-export const teammateChatNewsMs = 30 * 24 * 60 * 60 * 1000;
 
 /** What is kept of each chat beside its row, gone with it. */
 const chatKeyPrefixes = [

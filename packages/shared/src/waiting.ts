@@ -310,6 +310,8 @@ export interface TeammateChatNews {
   at: string;
   state: ChatOutcome;
 }
+/** How long after a chat with a Soul was last active Home tells of it. */
+export const teammateChatNewsMs = 30 * 24 * 60 * 60 * 1000;
 /** A chat of the person's with a Soul that ended, or asks something: gone once they open it. */
 export interface TeammateChatItem extends ItemBase {
   kind: "teammateChat";

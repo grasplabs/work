@@ -24,6 +24,7 @@ import {
   homeItemLimits,
   reopenItemSchema,
   snoozeItemSchema,
+  teammateChatNewsMs,
   waitingErrors,
   waitingParts,
   waitingVerdictSchema,
@@ -98,7 +99,6 @@ import type { SessionCheck } from "./session-check.ts";
 import type { SkillsRpc } from "./skills-rpc.ts";
 import { classesOn } from "./tool-classes.ts";
 import type { UnknownOutcomesRpc } from "./unknown-outcomes.ts";
-import { teammateChatNewsMs } from "./workspace.ts";
 
 // What waits on a person, in one feed (@grasp-os/shared/waiting). It
 // keeps nothing of its own: each part is read through the namespace the
