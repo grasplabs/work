@@ -44,8 +44,7 @@ const leavingSchemes: ReadonlySet<string> = new Set([
  * A link out of Grasp: a button until the person says yes, then opened in
  * a tab of its own without this page as its opener. The question names
  * where it leads as the browser will go there, in ASCII (link-address.ts),
- * and that is what opens; what isn't a URL is its words alone. A mail
- * address opens the mail app, which needs no tab.
+ * and that is what opens; what isn't a URL is its words alone.
  */
 export const LeavingLink = ({
   href,
@@ -101,11 +100,7 @@ export const LeavingLink = ({
             <AlertDialogAction
               onClick={() => {
                 setAsking(false);
-                if (mail) {
-                  window.location.assign(address.href);
-                } else {
-                  window.open(address.href, "_blank", "noopener,noreferrer");
-                }
+                window.open(address.href, "_blank", "noopener,noreferrer");
               }}
             >
               {mail ? <Trans>Open mail app</Trans> : <Trans>Open link</Trans>}
