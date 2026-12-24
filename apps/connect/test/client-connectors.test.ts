@@ -1,6 +1,8 @@
 import {
   manifestMethod,
   mcpProtocolVersion,
+  toolContractOf,
+  v,
 } from "@grasp-os/runtime/connector";
 import { connectionErrors } from "@grasp-os/shared/connect";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
@@ -740,7 +742,7 @@ describe("a client connector's versions", () => {
     });
   });
 
-  it("holds a client connector to v1's sign-in: refuses one taking a suite's name, signing in with a login, sending its key off its own hosts, reading the account's email as proof, or declaring a mail tool, keeping nothing of them", async () => {
+  it("holds a client connector to v1's sign-in: refuses one taking a suite's name, signing in with a login, sending its key off its own hosts, reading the account's email as proof, declaring a mail tool, or checking text by a pattern of its own, keeping nothing of them", async () => {
     const builder = someone("builder");
     const id = clientConnectorId();
     const manifest = await manifestOf(id);
@@ -811,6 +813,52 @@ describe("a client connector's versions", () => {
                 },
               },
       },
+      // A pattern that backtracks for minutes on one value, deep in what a
+      // tool answers.
+      pattern: {
+        ...manifest,
+        actions:
+          tool === undefined
+            ? actions
+            : {
+                ...actions,
+                [tool[0]]: {
+                  ...tool[1],
+                  contract: {
+                    input: { type: "object" },
+                    output: {
+                      type: "object",
+                      properties: {
+                        codes: {
+                          type: "array",
+                          items: { type: "string", pattern: "^(a+)+$" },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+      },
+      // The same, over a field's name.
+      patternOfNames: {
+        ...manifest,
+        actions:
+          tool === undefined
+            ? actions
+            : {
+                ...actions,
+                [tool[0]]: {
+                  ...tool[1],
+                  contract: {
+                    input: { type: "object" },
+                    output: {
+                      type: "object",
+                      patternProperties: { "^(a+)+$": { type: "string" } },
+                    },
+                  },
+                },
+              },
+      },
     };
 
     const refusals: Record<string, unknown> = {};
@@ -871,10 +919,58 @@ describe("a client connector's versions", () => {
             ],
           },
         },
+        pattern: {
+          code: "connection.invalid",
+          details: {
+            issues: [
+              "manifest.actions: A connector built in Grasp can't check text by a pattern of its own. Use the formats of @grasp-os/sdk/connector, or check the text in the tool's code.",
+            ],
+          },
+        },
+        patternOfNames: {
+          code: "connection.invalid",
+          details: {
+            issues: [
+              "manifest.actions: A connector built in Grasp can't check text by a pattern of its own. Use the formats of @grasp-os/sdk/connector, or check the text in the tool's code.",
+            ],
+          },
+        },
       },
       // No connector, as no version of it was kept.
       kept: undefined,
     });
+  });
+
+  it("takes a client connector whose tools take files and answer money, which the SDK checks by patterns of its own", async () => {
+    const id = clientConnectorId();
+    const manifest = await manifestOf(id);
+    const actions = z
+      .record(z.string(), z.looseObject({}))
+      .parse(manifest.actions);
+    const contract = toolContractOf(
+      {},
+      v.object({ total: v.money() }).descriptor,
+      true
+    );
+
+    await expect(
+      errorOf(
+        async () =>
+          await propose(
+            someone("builder"),
+            id,
+            answering({
+              ...manifest,
+              actions: Object.fromEntries(
+                Object.entries(actions).map(([name, tool]) => [
+                  name,
+                  { ...tool, contract },
+                ])
+              ),
+            })
+          )
+      )
+    ).resolves.toStrictEqual({ code: "kept" });
   });
 
   it("refuses a client connector that would reach a host off the internet: a cloud metadata service, a private network's name, one that carries an address, or a redirect there, keeping nothing of them", async () => {

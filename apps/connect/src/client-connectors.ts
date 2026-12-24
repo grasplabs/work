@@ -2,6 +2,7 @@ import { importsAsItRuns } from "@grasp-os/compiler/connector-imports";
 import {
   clientManifestMaxBytes as manifestMaxBytes,
   connectorManifestSchema,
+  contractPatterns,
   hostTemplateOf,
   storedConnectorManifestSchema,
 } from "@grasp-os/runtime/connector";
@@ -20,6 +21,7 @@ import type {
 } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { issuesOf } from "@grasp-os/shared/errors";
+import { isRecord } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
 import { canBuild, isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
@@ -67,6 +69,11 @@ import {
 //   built-in: its ID is `cc_` and 32 hex digits, which no other
 //   connector's name or provider takes, and its manifest, read from its
 //   code here, must be named and provided by that ID.
+// - A tool that passes for one of the release's mail tools, whose rules
+//   exempt what it does to its own mailbox: none may declare `mail`.
+// - A value that holds core for minutes: core checks an App's values by a
+//   contract's text patterns, and one can be written to backtrack. A
+//   contract holds only the SDK's own (`holdsOwnPattern`).
 // - Its key sent anywhere but where an admin approved it: it signs in
 //   with an API key alone, so its account lookup is its one sign-in
 //   endpoint; that lookup is on a host its key goes to, and those hosts
@@ -187,6 +194,8 @@ const issues = {
     "manifest.catalog: A connector built in Grasp has no catalog entry: leave it out.",
   events: "manifest.events: A connector built in Grasp can't take events yet.",
   mail: "manifest.actions: A connector built in Grasp can't declare a tool as reading, changing or sending email: Grasp holds only its own connectors' mail tools to its mail rules. Leave mail out.",
+  pattern:
+    "manifest.actions: A connector built in Grasp can't check text by a pattern of its own. Use the formats of @grasp-os/sdk/connector, or check the text in the tool's code.",
   accountEmail:
     "manifest.signIn.account.email: A connector built in Grasp can't read the account's email address: Grasp doesn't go by an address its lookup answers. Leave it out.",
   hashClash:
@@ -229,10 +238,39 @@ const offInternet = (name: string): boolean =>
   checkEndpoint(`https://${name}/`, { onPrem: false, privateHosts: [] });
 
 /**
+ * Whether `contract` (a tool's input and output schemas) holds a pattern
+ * but the SDK's own (`contractPatterns`). Any `pattern` holding text
+ * counts, wherever it is, and any `patternProperties`, whose names are
+ * patterns.
+ */
+const holdsOwnPattern = (contract: unknown): boolean => {
+  const left: unknown[] = [contract];
+  while (left.length > 0) {
+    const next = left.pop();
+    if (typeof next === "object" && next !== null) {
+      for (const [key, value] of Object.entries(next)) {
+        if (
+          (key === "pattern" &&
+            typeof value === "string" &&
+            !contractPatterns.has(value)) ||
+          (key === "patternProperties" && isRecord(value))
+        ) {
+          return true;
+        }
+        left.push(value);
+      }
+    }
+  }
+  return false;
+};
+
+/**
  * The issues of `manifest` with v1's rules for a client's connector `id`:
  * named and provided by its ID, signing in with an API key whose account
- * lookup names no email address, and with no MCP server, syncs or events
- * of its own, reaching only hosts on the internet (`offInternet`). Its
+ * lookup names no email address, with no tool declared a mail tool
+ * (Grasp's mail rules, and what they exempt, are for the release's own),
+ * no text pattern of its own (`holdsOwnPattern`), no MCP server, syncs or
+ * events, reaching only hosts on the internet (`offInternet`). Its
  * key's sign-in rules out an OAuth sign-in's reader of the
  * account's addresses (the manifest's schema); the company network is a
  * connection's, refused to a client's connector as it is connected
@@ -246,6 +284,11 @@ const rulesBroken = (manifest: ConnectorManifest, id: string): string[] =>
     manifest.signIn?.kind === "api_key" &&
       manifest.signIn.account.email !== undefined &&
       issues.accountEmail,
+    Object.values(manifest.actions).some(({ mail }) => mail !== undefined) &&
+      issues.mail,
+    Object.values(manifest.actions).some(({ contract }) =>
+      holdsOwnPattern(contract)
+    ) && issues.pattern,
     manifest.mcp !== undefined && issues.mcp,
     manifest.catalog !== undefined && issues.catalog,
     Object.keys(manifest.events ?? {}).length > 0 && issues.events,
@@ -539,8 +582,7 @@ const isRetry = (
  * proposes: core built `code` from its draft. Connect checks the person
  * first, then the code before it loads it (no import as it runs, within a
  * D1 row), then reads its manifest in an isolate that reaches nothing and
- * holds it to v1's rules (`rulesBroken`), and to declaring no mail tool
- * (Grasp's mail rules hold a release's alone), refusing each problem with
+ * holds it to v1's rules (`rulesBroken`), refusing each problem with
  * an issue that says what to change. Its hash is computed here. The
  * connector is written with its first version, and the version as
  * proposed, numbered one above its connector's highest in the same
@@ -599,16 +641,6 @@ export const proposeConnectorVersion = async (
   const read = manifestOrIssues(await manifestIn(env.LOADER, code), id);
   if ("issues" in read) {
     return await invalid(read.issues);
-  }
-  // Asked of a proposal alone, not of a version as it is read: one approved
-  // before this was refused keeps running, its `mail` only narrowing it: an
-  // agent's call reaches only the connection's own mailbox or a pointed one
-  // (mailboxes.ts), and the class switches hold only a suite's tools
-  // (tool-choices.ts `readsOfClasses`).
-  if (
-    Object.values(read.manifest.actions).some(({ mail }) => mail !== undefined)
-  ) {
-    return await invalid([issues.mail]);
   }
   const codeSha256 = await sha256Hex(code);
   const version = releaseNamed(id, codeSha256);

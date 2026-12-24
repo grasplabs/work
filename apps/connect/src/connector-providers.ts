@@ -186,7 +186,7 @@ export const storedManifest = (
  * release, a URL-made one's from its version, as connect read it from the
  * code when it added it. Every path reads what a connector is through
  * this, so the two kinds are taken the same way. Only the manifest: a
- * version's code is run for nothing else until GRA-1378 (db/schema.ts
+ * version's code is run for nothing else (db/schema.ts
  * `connectorVersions`). Undefined for any other ID, and for a URL-made one
  * whose manifest this release doesn't read. Every URL-made one has a
  * version.
