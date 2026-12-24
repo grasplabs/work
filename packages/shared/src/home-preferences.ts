@@ -247,6 +247,8 @@ export type BriefResponse = z.output<typeof briefResponseSchema>;
 export const briefAttendeeSchema = z.strictObject({
   name: z.string().min(1).max(homeBriefLimits.maxAttendeeLength),
   response: briefResponseSchema.nullable(),
+  /** Their address, when the invitation gives one: what ties mail to them. */
+  address: z.string().min(3).max(254).nullish(),
   /** Only a search hint for company facts, never a claim about employment. */
   externalDomain: z.hostname().max(253).optional(),
 });
@@ -379,6 +381,8 @@ export const replyBriefEntrySchema = z.strictObject({
   text: z.string().min(1).max(homeBriefLimits.maxReplyTitleLength),
   /** Cleaned display name of who sent the latest message (on a follow-up, of whom it went to), or their email address, or null. */
   from: z.string().min(1).max(homeBriefLimits.maxSenderLength).nullable(),
+  /** Who sent that message, by address; none where it can't be read, or is the person's own. */
+  address: z.string().min(3).max(254).nullish(),
   /** Cleaned thread subject, or null. */
   subject: z.string().min(1).max(homeBriefLimits.maxSubjectLength).nullable(),
   /** One or two plain sentences summarizing what the latest message asks, or null. */
@@ -405,6 +409,8 @@ const briefEntrySchema = z.discriminatedUnion("kind", [
       .min(1)
       .max(homeBriefLimits.maxOrganizerLength)
       .nullable(),
+    /** Their address: Outlook doesn't list them among the attendees. */
+    organizerAddress: z.string().min(3).max(254).nullish(),
     /** Cleaned attendee display names and their invitation answers. */
     attendees: z.array(briefAttendeeSchema).max(homeBriefLimits.maxAttendees),
     /** The person's own standing on this meeting, or null when unreported. */

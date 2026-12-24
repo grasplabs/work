@@ -1,6 +1,14 @@
 import type { Identity } from "@grasp-os/shared/rpc";
-import type { WaitingFeed } from "@grasp-os/shared/waiting";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import type { WaitingApi, WaitingFeed } from "@grasp-os/shared/waiting";
+import { i18n } from "@lingui/core";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { timeoutMs } from "../core.ts";
@@ -108,6 +116,25 @@ describe("what waits, read for Home", () => {
     await vi.advanceTimersByTimeAsync(timeoutMs + 1000);
 
     expect({ read, marks }).toStrictEqual({ read: "ready", marks: 1 });
+  });
+
+  it("tells core the language the page is in", async () => {
+    const list = vi.fn<WaitingApi["list"]>(
+      async () => await Promise.resolve({ ...feed, items: [] })
+    );
+    // SAFETY: `readWaiting` reaches only the feed, which lists nothing.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion, anti-slop/no-chained-type-assertions -- see SAFETY
+    const core = {
+      withSession: withSessionOn({ waiting: { list } }),
+    } as unknown as Pick<CoreConnection, "withSession">;
+    const { locale } = i18n;
+    onTestFinished(() => {
+      i18n.activate(locale);
+    });
+    i18n.loadAndActivate({ locale: "nl", messages: {} });
+    await readWaiting(core, identity);
+
+    expect(list.mock.calls).toStrictEqual([["nl"]]);
   });
 
   it("says a part it couldn't read in its own words, or a known code's", async () => {

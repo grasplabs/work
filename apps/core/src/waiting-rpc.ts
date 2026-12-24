@@ -12,6 +12,8 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import { noHomePreferences } from "@grasp-os/shared/home-preferences";
 import type { HomeBriefEntry } from "@grasp-os/shared/home-preferences";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { pageLanguages } from "@grasp-os/shared/page-limits";
+import type { PageLanguage } from "@grasp-os/shared/page-limits";
 import type { Permission } from "@grasp-os/shared/permissions";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -69,12 +71,12 @@ import type { DecisionsRpc } from "./decisions/rpc.ts";
 import { workspace } from "./durable-objects.ts";
 import type { HeldStartsRpc } from "./held-starts-rpc.ts";
 import { refreshHomeFirst } from "./home-auto-refresh.ts";
-import { expired } from "./home-brief.ts";
+import { expired, keepHomeLanguage } from "./home-brief.ts";
 import { suiteOf } from "./home-calls.ts";
 import { shownEntry, shownPrepared } from "./home-choices.ts";
 import { withDueFollowUps } from "./home-follow-ups.ts";
 import { withStandingDrafts } from "./home-knowledge.ts";
-import { withMeetingPrep } from "./home-meeting-prep.ts";
+import { withMeetingMail, withMeetingPrep } from "./home-meeting-prep.ts";
 import { clearReplyFiles } from "./home-send.ts";
 import { modelSettings } from "./models.ts";
 import { waitingNotifications, withinRole } from "./notifications.ts";
@@ -137,6 +139,8 @@ interface Reader {
   forMe: { type: "person"; userId: string };
   /** One of the organization's admins. */
   admin: boolean;
+  /** The language of the page that asks, if it said. */
+  language: PageLanguage | undefined;
 }
 
 /** How old a personal mail/calendar sync's last success may be before Home flags it stale. */
@@ -810,7 +814,7 @@ const parts: Parts = {
   // The person's own Home brief (meetings today/tomorrow, mail needing a
   // reply), kept only in their own Workspace object. Personal connections
   // only. Company facts are added separately to open meetings at read time.
-  brief: async ({ connections }, { env, person, forMe }) => {
+  brief: async ({ connections }, { env, person, forMe, language }) => {
     const own = workspace(env, personalWorkspaceId(person.userId));
     const readPrefs = async () => {
       try {
@@ -832,6 +836,9 @@ const parts: Parts = {
         modelSettings(env),
         connections.list(),
         classesOn(env),
+        language === undefined
+          ? undefined
+          : keepHomeLanguage(env, person.userId, language),
       ]
     );
 
@@ -1554,7 +1561,8 @@ const kindOf = (itemId: string): string => {
 const feedOf = async (
   env: Env,
   given: WaitingSources,
-  person: Identity
+  person: Identity,
+  language: PageLanguage | undefined
 ): Promise<WaitingFeed> => {
   const sources = { ...given, connections: askedOnce(given.connections) };
   const reader: Reader = {
@@ -1562,6 +1570,7 @@ const feedOf = async (
     person,
     forMe: { type: "person", userId: person.userId },
     admin: isAdmin(person.role),
+    language,
   };
   const now = Date.now();
   const [read, itemStates] = await Promise.all([
@@ -1600,7 +1609,10 @@ const feedOf = async (
   );
   return {
     readAt,
-    items: await withMeetingPrep(env, person.userId, listed, states, now),
+    items: withMeetingMail(
+      await withMeetingPrep(env, person.userId, listed, states, now),
+      states
+    ),
     itemStates: states,
     unread,
     unreadNotifications: counts?.unreadNotifications ?? 0,
@@ -1670,10 +1682,11 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
     this.#sources = sources;
   }
 
-  async list(): Promise<WaitingFeed> {
+  async list(language?: PageLanguage): Promise<WaitingFeed> {
+    const spoken = z.enum(pageLanguages).safeParse(language).data;
     return await withPerson(this.#check, async (person) => {
       waitUntil(refreshHomeFirst(this.#env, person.userId));
-      return await feedOf(this.#env, this.#sources, person);
+      return await feedOf(this.#env, this.#sources, person, spoken);
     });
   }
 

@@ -43,6 +43,7 @@ import {
 } from "@grasp-os/shared/ids";
 import type { ChatId, ChatRef, ConnectionId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
+import type { PageLanguage } from "@grasp-os/shared/page-limits";
 import { bindingNameSchema } from "@grasp-os/shared/permissions";
 import type {
   Routine,
@@ -308,6 +309,9 @@ const searchCheckMs = 3000;
  * who only knows a connection ID and thread/event ID. Wiped on `erasePerson`.
  */
 const briefIdSecretKey = "homeBriefIdSecret";
+
+/** The language the person last had Grasp in, for what Home writes to them. */
+const homeLanguageKey = "homeLanguage";
 
 /**
  * That its person's erasure began (`erasePerson`), as `erasing`: kept in
@@ -2528,6 +2532,26 @@ export class Workspace extends CoreObject {
   homePreferences(personId: string): HomePreferencesView {
     this.#ownPersonal(personId);
     return this.#keptHomePreferences();
+  }
+
+  /** The language `personId` last had Grasp in, if a page has said. */
+  homeLanguage(personId: string): PageLanguage | undefined {
+    this.#ownPersonal(personId);
+    return this.ctx.storage.kv.get<PageLanguage>(homeLanguageKey);
+  }
+
+  /** Keeps `language` as `personId`'s, or none of it with null: whether that changed anything. */
+  keepHomeLanguage(personId: string, language: PageLanguage | null): boolean {
+    this.#ownPersonal(personId);
+    const { kv } = this.ctx.storage;
+    if (language === null) {
+      return kv.delete(homeLanguageKey);
+    }
+    if (kv.get(homeLanguageKey) === language) {
+      return false;
+    }
+    kv.put(homeLanguageKey, language);
+    return true;
   }
 
   /**

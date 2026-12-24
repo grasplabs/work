@@ -562,7 +562,7 @@ export const rpcParamNames: ParamNames = {
   },
   "WaitingRpc": {
     "dismiss": ["input"],
-    "list": [],
+    "list": ["language"],
     "reopen": ["input"],
     "settle": ["verdict"],
     "snooze": ["input"],

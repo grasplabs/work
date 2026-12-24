@@ -841,6 +841,28 @@ describe("a person's Home choices", slow, () => {
     const { core: otherCore } = await openRpc(other.session, {
       coreEnv: erasuresUnreadAfterSave(),
     });
+    // The language their page is in, which it says as Home opens.
+    const reading = await signedInApi(idp, "user");
+    const erasedAsRead = steeredObjects(env.WORKSPACES, {
+      keepHomeLanguage:
+        (own) =>
+        async (...args) => {
+          if (args[1] !== null) {
+            await admin.api.members.remove(reading.userId);
+            await admin.api.members.erase(
+              reading.userId,
+              String(reading.person.name)
+            );
+          }
+          return await own(...args);
+        },
+    });
+    const { core: readingCore } = await openRpc(reading.session, {
+      // SAFETY: as above.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      coreEnv: { ...env, WORKSPACES: erasedAsRead as Env["WORKSPACES"] },
+    });
+    await outcome(readingCore.authenticate().waiting.list("nl"));
 
     const outcomes = {
       erased: await outcome(
@@ -859,7 +881,9 @@ describe("a person's Home choices", slow, () => {
       outcomes,
       erased: await objectOf(me).homePreferences(me.userId),
       unread: await objectOf(other).homePreferences(other.userId),
+      language: await objectOf(reading).homeLanguage(reading.userId),
     }).toStrictEqual({
+      language: undefined,
       outcomes: {
         erased: "auth.unauthenticated",
         unread: "home.preferences_not_kept",
