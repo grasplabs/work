@@ -100,9 +100,12 @@ const namespaces = (section: string): string[] =>
     ({ groups }) => groups?.name ?? ""
   );
 
+/** How the sections a turn's prompt holds by kind of chat, untagged, begin. */
+const untagged = ["Building in Grasp:", "Making something new"];
+
 /**
  * What a turn's system prompt is made of, not how it is worded: each
- * block's sections by their tags, in order. The first block is what every
+ * block's tagged sections, in order (`untagged` for the others). The first block is what every
  * chat of its kind shares, so it is what a provider caches.
  */
 const sectionsOf = (system: unknown): string[][] =>
@@ -217,6 +220,10 @@ describe("a chat's assistant", setUpTime, () => {
       who: typeof member
     ) => ({
       sections: sectionsOf(told.system),
+      untagged: untagged.filter((start) =>
+        (blocksOf(told.system)[0] ?? "").includes(`
+${start}`)
+      ),
       apis: namespaces(sectionOf(told.system, "codemode")),
       instructions: instructionsOf(told.system),
       named: sectionOf(told.system, "person").includes(String(who.person.name)),
@@ -242,6 +249,7 @@ describe("a chat's assistant", setUpTime, () => {
           ["docs", "style", "code", "progress", "charts", "codemode"],
           ["instructions", "skills", "person"],
         ],
+        untagged,
         apis: [
           "apps",
           "brain",
@@ -313,6 +321,7 @@ describe("a chat's assistant", setUpTime, () => {
           ["style", "code", "progress", "charts", "codemode"],
           ["instructions", "skills", "person"],
         ],
+        untagged: [],
         apis: ["apps", "brain", "chat", "connections", "skills", "workflows"],
         instructions: [
           ["company", "Company rule: be brief."],
@@ -347,6 +356,7 @@ describe("a chat's assistant", setUpTime, () => {
           ["code", "codemode"],
           ["instructions", "skills", "person", "channel"],
         ],
+        untagged: [],
         apis: ["apps", "brain", "chat", "connections", "skills", "workflows"],
         instructions: [
           ["company", "Company rule: be brief."],
