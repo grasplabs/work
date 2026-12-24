@@ -331,6 +331,7 @@ describe("Settings › Members › Teams", () => {
     });
     root = undefined;
     document.body.innerHTML = "";
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -448,6 +449,53 @@ describe("Settings › Members › Teams", () => {
     expect(
       document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value
     ).toBe("Legal");
+  });
+
+  it("starts the next team's name afresh though the dialog it follows is still closing", async () => {
+    await shownRead();
+    // The dialog's way out, still playing.
+    vi.spyOn(Element.prototype, "getAnimations").mockReturnValue([
+      Object.assign(new Animation(), {
+        finished: Promise.withResolvers<Animation>().promise,
+      }),
+    ]);
+    await click(found("button", "New team"));
+    await typedName("Support");
+    await click(found("button", "Cancel"));
+    const closing = document.querySelectorAll('[role="dialog"]').length;
+    await click(found("button", "New team"));
+
+    expect({
+      closing,
+      name: document.querySelector<HTMLInputElement>('[role="dialog"] input')
+        ?.value,
+    }).toStrictEqual({ closing: 1, name: "" });
+  });
+
+  it("keeps a team's dialog open when another's, closed since, is saved", async () => {
+    await shownRead({
+      teams: [
+        { id: "team-sales", name: "Sales", memberIds: [] },
+        { id: "team-legal", name: "Legal", memberIds: [] },
+      ],
+    });
+    const answered = Promise.withResolvers<Response>();
+    vi.stubGlobal("fetch", async () => await answered.promise);
+    await click(found("button", "Sales"));
+    await typedName("Field sales");
+    await click(found("button", "Save changes"));
+    await click(found("button", "Cancel"));
+    await click(found("button", "Legal"));
+    await typedName("Lawyers");
+    await act(async () => {
+      answered.resolve(Response.json({ ok: true }));
+      await answered.promise;
+    });
+    await settled();
+
+    expect(
+      document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value
+    ).toBe("Lawyers");
   });
 
   it("leaves a team its new name when a colleague renamed it while the dialog was open", async () => {

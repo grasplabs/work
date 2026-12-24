@@ -101,6 +101,7 @@ import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { RefusedBadge, SourceActivity } from "./event-source-activity.tsx";
 import { SettingsCard, SettingsStack } from "./section.tsx";
+import { useOpenings } from "./use-openings.ts";
 import { WebhooksHeader } from "./webhooks-header.tsx";
 
 // Workflows › Webhooks, for the organization's own admins: the event
@@ -798,43 +799,39 @@ const NewSourceForm = ({
  * A new source, in two steps of one dialog: its name, after its sender;
  * then what to give the sender, the secret shown this once. Kept mounted
  * above the list, so a read of the list after it, failed or empty, never
- * takes the secret away. `opening` is which opening of the dialog is open.
+ * takes the secret away.
  */
 const AddSource = ({
-  opening,
-  onClose,
+  openings: { open, opening, close },
   onChanged,
 }: {
-  opening: symbol | undefined;
-  onClose: () => void;
+  openings: ReturnType<typeof useOpenings>;
   onChanged: () => Promise<void>;
 }) => {
   const { t } = useLingui();
-  const [answered, setAnswered] = useState<MadeSource & { opening: symbol }>();
+  const [answered, setAnswered] = useState<MadeSource & { opening: number }>();
   // A secret shows only in the opening that asked for it, never in a later
   // one: what comes after its form was closed is never shown.
-  const made = answered?.opening === opening ? answered : undefined;
+  const made = open && answered?.opening === opening ? answered : undefined;
   return (
     <Dialog
       // Once the secret shows, only Done takes it away: never a stray press beside it.
       dismissible={made === undefined}
-      onOpenChange={(open) => {
-        if (!open) {
+      onOpenChange={(next) => {
+        if (!next) {
           setAnswered(undefined);
-          onClose();
+          close();
         }
       }}
-      open={opening !== undefined}
+      open={open}
     >
       <DialogContent>
         {made === undefined ? (
-          // Its own, so each opening starts with an empty name.
           <NewSourceForm
+            key={opening}
             onChanged={onChanged}
             onMade={(source) => {
-              if (opening !== undefined) {
-                setAnswered({ ...source, opening });
-              }
+              setAnswered({ ...source, opening });
             }}
           />
         ) : (
@@ -878,7 +875,7 @@ export const EventSourcesSettings = ({
   // reading it again never takes the secret away unseen.
   const [secret, setSecret] = useState<string>();
   const [opened, setOpened] = useState<string>();
-  const [adding, setAdding] = useState<symbol>();
+  const adding = useOpenings();
   // Beside the list where the page has room for both; in a Sheet otherwise.
   const holder = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(true);
@@ -900,7 +897,7 @@ export const EventSourcesSettings = ({
   const addButton = (
     <Button
       onClick={() => {
-        setAdding(Symbol("adding"));
+        adding.show();
       }}
       size="sm"
       variant="outline"
@@ -970,13 +967,7 @@ export const EventSourcesSettings = ({
           secret={secret}
           title={t`The new secret`}
         />
-        <AddSource
-          onChanged={changed}
-          onClose={() => {
-            setAdding(undefined);
-          }}
-          opening={adding}
-        />
+        <AddSource onChanged={changed} openings={adding} />
         {wide && open !== undefined ? (
           <div {...stylex.props(styles.split)}>
             {list}

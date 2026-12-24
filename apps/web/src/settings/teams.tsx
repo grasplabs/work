@@ -61,6 +61,7 @@ import { RowNote, SettingsGroup } from "./section.tsx";
 import { createTeam, deleteTeam } from "./team-changes.ts";
 import { isTaken, TeamDialog } from "./team-members-dialog.tsx";
 import type { TeamsData } from "./teams-read.ts";
+import { useOpenings } from "./use-openings.ts";
 import { useTeamChange } from "./use-team-change.ts";
 
 // Teams, for admins (GRA-1296): the organization's teams, each with how
@@ -178,15 +179,11 @@ const NewTeamButton = ({
   onChanged: () => Promise<void>;
 }) => {
   const { t } = useLingui();
-  // Which opening of the dialog is open: a team made in one closed since
-  // never closes a later one.
-  const [opening, setOpening] = useState<symbol>();
+  const { open, opening, show, close } = useOpenings();
   return (
     <>
       <Button
-        onClick={() => {
-          setOpening(Symbol("opening"));
-        }}
+        onClick={show}
         ref={ref}
         size="sm"
         // Quiet and at the fields' height, as Invite beside the people.
@@ -196,20 +193,18 @@ const NewTeamButton = ({
         {t`New team`}
       </Button>
       <Dialog
-        onOpenChange={(open) => {
-          if (!open) {
-            setOpening(undefined);
+        onOpenChange={(next) => {
+          if (!next) {
+            close();
           }
         }}
-        open={opening !== undefined}
+        open={open}
       >
         <DialogContent>
-          {/* Its own, so each opening starts with an empty name. */}
           <NewTeamForm
+            key={opening}
             onChanged={onChanged}
-            onMade={() => {
-              setOpening((now) => (now === opening ? undefined : now));
-            }}
+            onMade={close}
             teams={teams}
           />
         </DialogContent>
@@ -328,8 +323,10 @@ const TeamsList = ({
 }) => {
   const { t } = useLingui();
   const { teams, members } = data;
-  const [opened, setOpened] = useState<string>();
-  const open = teams.find(({ id }) => id === opened);
+  // An object of its own for each opening: a save that ends after its
+  // dialog was closed never closes a later one.
+  const [opened, setOpened] = useState<{ team: string }>();
+  const open = teams.find(({ id }) => id === opened?.team);
   const [asked, setAsked] = useState<Asked>();
   const removal = useTeamChange(onChanged);
   const newTeam = useRef<HTMLButtonElement>(null);
@@ -406,7 +403,7 @@ const TeamsList = ({
                   setAsked({ team, at, open: true });
                 }}
                 onOpen={() => {
-                  setOpened(team.id);
+                  setOpened({ team: team.id });
                 }}
                 team={team}
               />
@@ -419,7 +416,7 @@ const TeamsList = ({
           members={members}
           onChanged={onChanged}
           onClose={() => {
-            setOpened(undefined);
+            setOpened((now) => (now === opened ? undefined : now));
           }}
           team={open}
           teams={teams}

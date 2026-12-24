@@ -421,7 +421,7 @@ const asShown = (name: string): string =>
 /**
  * Whether `typed` is `name` as a page shows it, letter for letter: a
  * directory's name may hold two spaces, or an accent of its own, that
- * nobody can see to type.
+ * nobody can see to type. A name that shows as nothing is never typed.
  */
 export const isNameTyped = (typed: string, name: string): boolean =>
-  asShown(typed) === asShown(name);
+  asShown(name) !== "" && asShown(typed) === asShown(name);

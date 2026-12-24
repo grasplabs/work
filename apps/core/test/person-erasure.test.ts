@@ -797,14 +797,15 @@ describe("erasing a person", () => {
 
   it("erases their email and every sign-in, keeping only their name and ID", async () => {
     const { admin, person } = await removedPerson();
-    await env.DB.prepare("UPDATE users SET backdrop = ? WHERE id = ?")
-      .bind("dusk:grid:lime", person.userId)
+    // Two spaces, as a directory may have it: a page shows one to type.
+    const name = "Anouk  Bakker";
+    await env.DB.prepare("UPDATE users SET backdrop = ?, name = ? WHERE id = ?")
+      .bind("dusk:grid:lime", name, person.userId)
       .run();
-    const name = String(person.person.name);
     const email = String(person.person.email);
     const preview = await admin.api.members.erasure(person.userId);
 
-    const erased = await admin.api.members.erase(person.userId, name);
+    const erased = await admin.api.members.erase(person.userId, "Anouk Bakker");
 
     const row = await userRow(person.userId);
     expect({
