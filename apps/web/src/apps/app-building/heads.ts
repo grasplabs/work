@@ -76,8 +76,9 @@ const alive = (
   },
 });
 
-export const mountHeads = async (): Promise<BuilderHeads> => {
-  const drawing = await loadDrawing();
+/** `inPlain`: a plain head stands in for each Soul (usePlain in souls/drawing.ts). */
+export const mountHeads = async (inPlain: boolean): Promise<BuilderHeads> => {
+  const drawing = inPlain ? null : await loadDrawing();
   if (drawing === null) {
     return {
       heads: team.map(plain),
