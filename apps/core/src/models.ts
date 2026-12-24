@@ -91,6 +91,7 @@ import { keepAuditEvent } from "./audit-outbox.ts";
 import { allInOrder } from "./in-order.ts";
 import { adapterFor, catalogWindowOf, parseModelRef } from "./model-catalog.ts";
 import type { ModelRef } from "./model-catalog.ts";
+import { passes } from "./model-failures.ts";
 import {
   answerCapOf,
   canStart,
@@ -1582,6 +1583,17 @@ export const modelFailureOf = (
   modelErrors.codeOf({
     code: namedFailure.exec(errorMessage ?? "")?.groups?.code,
   }) ?? "model.failed";
+
+/** What a request its provider refused (a 4xx) failed with, where nothing names why. */
+const refusedFailure = /\(4\d\d\b/u;
+
+/**
+ * Whether what failed an answer with `errorMessage` passes by itself: its
+ * provider down, limiting or slow, never a request that was refused.
+ */
+export const failurePasses = (errorMessage: string | undefined): boolean =>
+  passes(modelFailureOf(errorMessage)) &&
+  !refusedFailure.test(errorMessage ?? "");
 
 /**
  * The provider's own stop reasons (pi's `rawStopReason`) that say the

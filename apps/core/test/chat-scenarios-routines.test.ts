@@ -11,7 +11,11 @@ import { z } from "zod";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { addSource } from "../src/brain/index.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { chatRequestKeys, routines } from "../src/db/workspace/schema.ts";
+import {
+  chatRequestKeys,
+  chats as chatRows,
+  routines,
+} from "../src/db/workspace/schema.ts";
 import { workspace } from "../src/durable-objects.ts";
 import {
   codeStep,
@@ -145,6 +149,43 @@ const told = async (person: Person) =>
       const items = await homeOf(person);
       expect(items).toHaveLength(1);
       return items[0];
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+
+/**
+ * Until `person`'s object was told that a routine's answer was cut off by
+ * what passes, for the `times`th time: the last message of its chat, after
+ * `last`, that of the time before.
+ */
+const cutOff = async (person: Person, times: number, last = 0) =>
+  await vi.waitFor(
+    async () => {
+      const { message, ...now } = await runInDurableObject(
+        own(person),
+        (_instance, state) => {
+          const db = drizzle(state.storage);
+          const claim = db.select().from(routines).get()?.claim;
+          const chat = db.select().from(chatRows).get();
+          const marked = (what: string) =>
+            state.storage.kv.get(`${what}:${chat?.id}`) === true;
+          return {
+            goesOn: claim?.goesOn,
+            tries: claim?.tries,
+            running: marked("running"),
+            passes: marked("passes"),
+            message: chat?.lastMessageId ?? 0,
+          };
+        }
+      );
+      expect(now).toStrictEqual({
+        goesOn: true,
+        tries: times,
+        running: false,
+        passes: true,
+      });
+      expect(message).toBeGreaterThan(last);
+      return message;
     },
     { timeout: 20_000, interval: 50 }
   );
@@ -468,6 +509,128 @@ describe("a routine", slow, () => {
       stopped: { state: "stopped", chatId },
       requests: 3,
       why: { code: "agent.turn_spent" },
+    });
+  });
+
+  describe("whose answer is cut off as the AI is down", () => {
+    const down: ProviderReply = { status: 529, errorType: "overloaded_error" };
+    const step: ProviderReply = { ...codeStep("return 1 + 1;"), text: "So." };
+
+    it("goes on where it stopped once the AI is back, with nobody there, and tells Home of nothing before", async () => {
+      const ann = await member(idp);
+      const provider = await fakeProvider(step, down, down, says("Two."));
+      const { chats } = await routineOf(ann);
+      await own(ann).askRoutines(Date.now() + 2 * day);
+      const first = await cutOff(ann, 1);
+      const early = await homeOf(ann);
+      await own(ann).askRoutines(Date.now() + minute + 1000);
+      await cutOff(ann, 2, first);
+      const still = await homeOf(ann);
+      await own(ann).askRoutines(Date.now() + 3 * minute + 1000);
+      const news = await told(ann);
+
+      const sent = provider.requests.map((request) => sentText([request]));
+      expect({
+        early,
+        still,
+        news,
+        chats: await chats(),
+        asked: sent.map((text) => text.split(said.task).length - 1),
+        remembers: provider.requests.map((request) =>
+          offered(request).includes("remember")
+        ),
+      }).toMatchObject({
+        early: [],
+        still: [],
+        news: { state: "done" },
+        chats: [{ title: said.name }],
+        asked: [1, 1, 1, 1],
+        remembers: [false, false, false, false],
+      });
+    });
+
+    it("says that it stopped after a quarter of an hour, and asks again the next time", async () => {
+      const ann = await member(idp);
+      const provider = await fakeProvider(
+        down,
+        down,
+        down,
+        down,
+        down,
+        says("None today.")
+      );
+      await routineOf(ann);
+      const due = Date.now() + 2 * day;
+      await own(ann).askRoutines(due);
+      let last = 0;
+      for (const tries of [1, 2, 3, 4]) {
+        // oxlint-disable-next-line no-await-in-loop -- one try after another
+        last = await cutOff(ann, tries, last);
+        // oxlint-disable-next-line no-await-in-loop -- see above
+        await own(ann).askRoutines(Date.now() + 15 * minute + 1000);
+      }
+      const news = await told(ann);
+      await own(ann).askRoutines(Date.now() + 60 * minute);
+      const asked = provider.requests.length;
+      await own(ann).askRoutines(due + day);
+
+      expect({ news, asked }).toMatchObject({
+        news: { state: "stopped" },
+        asked: 5,
+      });
+      await vi.waitFor(
+        async () => {
+          await expect(homeOf(ann)).resolves.toMatchObject([{ state: "done" }]);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+    });
+
+    it.each<{
+      how: string;
+      leaves: (
+        ann: Person,
+        routine: Awaited<ReturnType<typeof routineOf>>
+      ) => unknown;
+    }>([
+      {
+        how: "its person switched it off",
+        leaves: async (ann, { id }) => {
+          await ann.api.teammates.routines.switch({ id, on: false });
+        },
+      },
+      {
+        how: "its Soul is paused",
+        leaves: async (ann, { key }) => {
+          await ann.api.teammates.update({ ...key, state: "paused" });
+        },
+      },
+      {
+        how: "its person went on with it",
+        leaves: async (ann, { chats }) => {
+          const [chat] = await chats();
+          const chatId = chat?.id ?? "";
+          await ann.api.chats.continueTurn(chatId, { model });
+          await vi.waitFor(async () => {
+            const [now] = await chats();
+            expect(now).toMatchObject({ running: false, unread: true });
+          });
+          // Read, it is no news to them any more, and still theirs.
+          await ann.api.chats.markRead(chatId);
+        },
+      },
+    ])("leaves it once $how", async ({ leaves }) => {
+      const ann = await member(idp);
+      const provider = await fakeProvider(down, down, says("Never said."));
+      const routine = await routineOf(ann);
+      await own(ann).askRoutines(Date.now() + 2 * day);
+      await cutOff(ann, 1);
+      await leaves(ann, routine);
+      const before = provider.requests.length;
+      await own(ann).askRoutines(Date.now() + 15 * minute + 1000);
+      await own(ann).askRoutines(Date.now() + 15 * minute + 2000);
+
+      expect(provider.requests).toHaveLength(before);
     });
   });
 

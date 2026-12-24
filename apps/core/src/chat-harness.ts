@@ -176,7 +176,12 @@ import {
   modelCredentialSchema,
   sameCredential,
 } from "./model-transport-connect.ts";
-import { inputTokens, modelFailureOf, models } from "./models.ts";
+import {
+  failurePasses,
+  inputTokens,
+  modelFailureOf,
+  models,
+} from "./models.ts";
 import type { AdmittedSession, AgentModel } from "./models.ts";
 import type { PendingWrite, PendingWriteRow } from "./pending-write.ts";
 import { isChannelWorkspace } from "./personal-workspace.ts";
@@ -356,6 +361,8 @@ export interface TurnShown {
   stopped: ChatStop | null;
   /** Whether the chat's last turn ended cut off (`cutOffIn`). */
   cutOff: boolean;
+  /** Whether what cut it off passes by itself (models.ts `failurePasses`). */
+  passes: boolean;
 }
 
 /** One question of a chat, as its Workspace hands it over. */
@@ -5428,9 +5435,20 @@ export class ChatHarness {
   async #showCutOff(running: boolean): Promise<void> {
     const cutOff = !running && (await this.cutOff());
     if (cutOff !== this.#told.cutOff) {
-      this.#host.show({ cutOff });
+      this.#host.show({ cutOff, passes: cutOff && (await this.#passes()) });
       this.#told.cutOff = cutOff;
     }
+  }
+
+  /** Whether what cut the last turn off passes by itself (models.ts `failurePasses`). */
+  async #passes(): Promise<boolean> {
+    const live = await this.#harness.snapshot(
+      LiveDoc,
+      this.#conversation.id,
+      context
+    );
+    const failed = live?.runFailure;
+    return failed?.reason === "model_error" && failurePasses(failed.detail);
   }
 
   /**
