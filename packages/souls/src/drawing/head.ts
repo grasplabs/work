@@ -1,5 +1,6 @@
 // A Soul's head and its fine coat, in one shader: walked towards along each
 // pixel until it is hit. Adapted from Visi 0.2.0 (MIT, see LICENSE-visi.txt).
+import { BRISTLES } from "./bristles.ts";
 import type { Four, Pair, Rgb } from "./numbers.ts";
 
 /** The numbers that say how a Soul stands and feels in one frame. */
@@ -36,6 +37,9 @@ export interface Numbers {
   uPatch: readonly number[];
   uPatchColor: readonly number[];
   uGlow: number;
+  /** The hairs that stand up on its crown (bristles.ts): how thick, 0 while they are in, and where each goes from and to. */
+  uBristles: number;
+  uBristle: readonly number[];
   /** What the shader isn't told: how far its body leans, reaches, sags and breathes. */
   uSway: number;
   uReach: Pair;
@@ -84,6 +88,8 @@ const numbers: readonly (readonly [
   ["uWaveB", 4],
   ["uRag", 1],
   ["uSpike", 2],
+  ["uBristles", 1],
+  ["uBristle", 4, BRISTLES],
   ["uCrown", 1],
   ["uMist", 1],
   ["uCentre", 2],
@@ -361,6 +367,18 @@ void main() {
   vec3 paint = body.rgb;
   float alpha = body.a;
 
+  // How far it is to the nearest of the hairs on its crown, and how far along that.
+  vec2 hair = vec2(1.0, 0.0);
+  if (uBristles > 0.0) for (int i = 0; i < ${BRISTLES}; i++) {
+    vec2 from = (vec3(uBristle(i).xy, 0.0) * turn).xy;
+    vec2 way = (vec3(uBristle(i).zw, 0.0) * turn).xy - from;
+    from = p - vec2(0.0, uHead.z) - from;
+    float h = clamp(dot(from, way) / max(dot(way, way), 1e-7), 0.0, 1.0);
+    float one = length(from - way * h) - uBristles * (1.0 - h);
+    float w = clamp(0.5 + 0.5 * (hair.x - one) / 0.003, 0.0, 1.0);
+    hair = vec2(mix(hair.x, one, w) - 0.003 * w * (1.0 - w), mix(hair.y, h, w));
+  }
+
   const float START = 0.38;
   float edge = max(SOFT * 0.6, 1.3 * px);
   vec3 ro = vec3(p - headAt, START);
@@ -425,6 +443,15 @@ void main() {
     }
   }
   vec3 headHalf = vec3(uHead.x, uHead.y, 1.16 * uHead.x);
+  float rooted = 0.0;
+  if (uBristles > 0.0) {
+    // They are behind the head, over the body, and run softly into its outline.
+    float hairy = 1.0 - smoothstep(-edge, 0.0, hit ? hair.x : smin(hair.x, nearest - edge, 0.007));
+    vec3 at = turn * (vec3(ro.xy, 0.0) - pivot) + pivot;
+    paint = mix(headColour(unstretch(at) / headHalf, 0.0), vec3(1.0), 0.25 * hair.y) * hairy + paint * (1.0 - hairy);
+    alpha = hairy + alpha * (1.0 - hairy);
+    rooted = 1.0 - smoothstep(0.0, 0.03, hair.x);
+  }
   if (headAlpha > 0.0) {
     vec3 share = unstretch(local);
     vec3 normal = soulNormal(local);
@@ -440,7 +467,8 @@ void main() {
 #endif
     vec3 n = normal * turn;
     float facing = clamp(n.z, 0.0, 1.0);
-    float rim = hit ? 1.0 - facing : 1.0;
+    // Near one of its hairs it keeps its full colour, so that the two are one piece.
+    float rim = (hit ? 1.0 - facing : 1.0) * (1.0 - rooted);
     float key = clamp(dot(n, normalize(vec3(0.65, 0.76, 0.17))), 0.0, 1.0);
     vec3 light = mix(uRamp(0), vec3(1.0), 0.36);
     vec3 color = headColour(share / headHalf, rim);

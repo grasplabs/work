@@ -1,5 +1,6 @@
 // A head that can be a ball as well: how some Souls come in, before they stand up out of it.
 // Adapted from Visi 0.2.0 (MIT, see LICENSE-visi.txt).
+import { smooth } from "../drawing/ease.ts";
 import { BALL } from "../drawing/head.ts";
 import type { Numbers } from "../drawing/head.ts";
 import { mix } from "../drawing/numbers.ts";
@@ -114,11 +115,6 @@ vec3 ballWalk(vec3 o, vec3 d, float edge, vec2 left, vec2 right, float clear, ou
   return vec3(hit ? 1.0 : 1.0 - smoothstep(0.0, edge, nearest), clamp((r - ground) / max(uBall.w, 1e-4), 0.0, 1.0), risen);
 }`;
 
-/** From 0 at `a` to 1 at `b`, as the shaders ease. */
-const smooth = (a: number, b: number, v: number): number => {
-  const t = min(1, max(0, (v - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 /** How high its spikes stand, and how much of it its eyes take, and how far off its middle. */
 const SPIKES = 0.0047;
 const EYES = 0.64 * BALL;

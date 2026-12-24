@@ -1,6 +1,7 @@
 // What a Soul does while nothing is asked of it: it breathes, its colours drift, waves run through its
 // coat, and a feeling passes over its face. One step gives every number its drawing needs.
 // Adapted from Visi 0.2.0 (MIT, see LICENSE-visi.txt).
+import { createBristles } from "./bristles.ts";
 import { eyeRoom } from "./build.ts";
 import type { Build } from "./build.ts";
 import type { Numbers } from "./head.ts";
@@ -41,6 +42,8 @@ const REST = {
   swirl: 0.2,
   bounce: 0,
   pop: 0,
+  /** Whether hairs stand up on its crown: they do so on springs of their own (bristles.ts). */
+  crest: 0,
 };
 type Feel = typeof REST;
 
@@ -272,6 +275,7 @@ export const createClock = (
   let heading = 0.4;
   let first = wave(heading, 0, still ? 0.15 : START);
   let second = wave(heading, 0, GONE);
+  const bristles = createBristles(build);
 
   const advance = (dt: number) => {
     clock += dt;
@@ -282,6 +286,7 @@ export const createClock = (
       popSpeed += (-w * w * pop - 0.6 * w * popSpeed) * (dt / steps);
       pop += popSpeed * (dt / steps);
     }
+    bristles.step(dt, clock, to.crest > 0);
     flowedX += dt * 0.2 * feel.flowX;
     flowedY += dt * 0.2 * feel.flowY;
     swirled += dt * 0.2 * (0.4 + feel.swirl);
@@ -305,7 +310,10 @@ export const createClock = (
     const { eyes, half, pivot, top, wide, widest } = build;
     const flowSize = hypot(feel.flowX, feel.flowY);
     const patch = sqrt(min(1.2, widest / 0.34));
+    const headWide = feel.headWide / sqrt(stretch);
+    const headTall = feel.headTall * stretch;
     return {
+      ...bristles.numbers(headWide, headTall),
       uHead: [wide, half, pivot, 1.1],
       uTop: top,
       uTurn: [lookX * range, lookY * range * 0.6 - feel.nod, feel.roll],
@@ -330,9 +338,9 @@ export const createClock = (
       uSoft: 0,
       uShow: spikes,
       uRag: feel.furRag,
-      uWide: [feel.headWide / sqrt(stretch), feel.shoulders],
+      uWide: [headWide, feel.shoulders],
       uChin: clamp(feel.chin / 0.55),
-      uTall: feel.headTall * stretch,
+      uTall: headTall,
       uSag: feel.sag - 0.012 * bounce,
       uFlowed: [flowedX, flowedY, swirled],
       uFlow: [feel.flowX / flowSize, feel.flowY / flowSize, feel.swirl],

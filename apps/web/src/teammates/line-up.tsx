@@ -1,4 +1,4 @@
-import type { SoulDesign } from "@grasp-os/souls/draw";
+import type { Entrance, SoulDesign } from "@grasp-os/souls/draw";
 import {
   markScrollEdges,
   useScrollEdges,
@@ -27,6 +27,7 @@ import { SoulRing } from "../souls/soul-ring.tsx";
 import { useNarrow } from "../use-narrow.ts";
 import { look } from "./look-styles.ts";
 import type { Leads } from "./quiet-rows.tsx";
+import { useHug } from "./use-hug.ts";
 
 // The person's Souls beside each other on the page itself, Stephen in their
 // middle. The one that is pointed at waves on its ring, and in a short line
@@ -46,6 +47,8 @@ export interface Standing {
   to: Leads;
 }
 
+/** The place of the one that isn't made yet. */
+export const UNMADE = "new";
 /** In a line of more Souls than this the others don't turn to the one pointed at. */
 const FEW = 5;
 /** Stephen's place is this much wider than another's. */
@@ -169,12 +172,15 @@ const Place = ({
   soul,
   middle,
   inLine,
+  entrance,
   onPoint,
 }: {
   soul: Standing;
   /** Stephen's place. */
   middle: boolean;
   inLine: InLine;
+  /** What it takes part in Stephen's hug with. */
+  entrance: Entrance | undefined;
   onPoint: (on: boolean) => void;
 }) => {
   const { id, name, line, short, design, asleep, to } = soul;
@@ -215,15 +221,16 @@ const Place = ({
           shown={inLine.chosen}
           width={ring}
         />
-        <span {...stylex.props(styles.figure(box, foot))}>
+        <span data-part="figure" {...stylex.props(styles.figure(box, foot))}>
           <SoulFigure
             asleep={asleep}
             design={design}
+            entrance={entrance}
             inLine={inLine}
             size="fill"
           />
         </span>
-        <span {...stylex.props(styles.words)}>
+        <span data-part="words" {...stylex.props(styles.words)}>
           <span
             {...stylex.props(
               look.line,
@@ -273,10 +280,13 @@ const inTheMiddle = (scroller: HTMLElement): string | undefined => {
 
 export const LineUp = ({
   label,
+  you,
   stephen,
   souls,
 }: {
   label: string;
+  /** Whose line it is. */
+  you: string;
   stephen: Standing;
   /** Nearest Stephen first. */
   souls: readonly Standing[];
@@ -293,8 +303,17 @@ export const LineUp = ({
   });
   const line = roundStephen(stephen, souls);
   const middleAt = line.indexOf(stephen);
-  // Narrow, it is the middle one, unless the keyboard or a mouse is on another.
-  const chosen = pointed ?? (phone ? middle : undefined);
+  const hug = useHug(scroller, {
+    you,
+    // On a phone not two of them show whole.
+    souls: phone ? [] : line.filter(({ id }) => id !== UNMADE),
+    stephen: stephen.id,
+    pointed: pointed !== undefined,
+  });
+  // Narrow, it is the middle one, unless the keyboard or a mouse is on another. While they hug each has
+  // left its place: what is pointed at there is not who shows.
+  const chosen =
+    hug === undefined ? (pointed ?? (phone ? middle : undefined)) : undefined;
   const at = line.findIndex(({ id }) => id === chosen);
   const turn = !phone && at !== -1 && souls.length <= FEW;
 
@@ -333,6 +352,7 @@ export const LineUp = ({
       >
         {line.map((soul, index) => (
           <Place
+            entrance={hug?.get(soul.id)}
             inLine={{
               chosen: soul.id === chosen,
               toward: turn && index !== at ? towards(at - index) : undefined,

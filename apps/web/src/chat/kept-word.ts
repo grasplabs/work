@@ -9,28 +9,42 @@ import { useSyncExternalStore } from "react";
 /** One kind of kept word: `name` keys it, `first` stands until a person chooses. */
 export const keptWord = (name: string, first: string) => {
   const keyOf = (userId: string): string => `${name}:${userId}`;
+  /** What the browser refused to keep: it holds for as long as the page is open. */
+  const unkept = new Map<string, string>();
   const read = (userId: string): string => {
+    const key = keyOf(userId);
     try {
-      return localStorage.getItem(keyOf(userId)) ?? first;
+      return unkept.get(key) ?? localStorage.getItem(key) ?? first;
     } catch {
       return first;
     }
   };
   const onChange = (changed: () => void): (() => void) => {
+    const elsewhere = ({ key }: StorageEvent) => {
+      // Another tab kept one since, or cleared them all.
+      if (key === null) {
+        unkept.clear();
+      } else {
+        unkept.delete(key);
+      }
+      changed();
+    };
     document.addEventListener(name, changed);
-    window.addEventListener("storage", changed);
+    window.addEventListener("storage", elsewhere);
     return () => {
       document.removeEventListener(name, changed);
-      window.removeEventListener("storage", changed);
+      window.removeEventListener("storage", elsewhere);
     };
   };
   return {
     /** Keeps `word` as `userId`'s choice, and shows it wherever it is drawn. */
     keep: (userId: string, word: string): void => {
+      const key = keyOf(userId);
       try {
-        localStorage.setItem(keyOf(userId), word);
+        localStorage.setItem(key, word);
+        unkept.delete(key);
       } catch {
-        // Storage blocked: the first stays.
+        unkept.set(key, word);
       }
       document.dispatchEvent(new Event(name));
     },

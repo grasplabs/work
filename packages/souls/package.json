@@ -9,6 +9,7 @@
     "./arrival": "./src/arrival/arrival.ts",
     "./design": "./src/design.ts",
     "./draw": "./src/drawing/draw.ts",
+    "./hug": "./src/hug/hug.ts",
     "./loop": "./src/loop.ts"
   },
   "dependencies": {

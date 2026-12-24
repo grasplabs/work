@@ -76,7 +76,11 @@ export const SoulRing = ({
   ground: string;
   shown: boolean;
 }) => (
-  <span aria-hidden="true" {...stylex.props(styles.box(width, ground))}>
+  <span
+    aria-hidden="true"
+    data-part="ground"
+    {...stylex.props(styles.box(width, ground))}
+  >
     <span {...stylex.props(styles.shadow(colours[3]))} />
     <span
       {...stylex.props(styles.ring(pictureOf(colours)), shown && styles.shown)}

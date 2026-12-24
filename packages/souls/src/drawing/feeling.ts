@@ -376,8 +376,9 @@ export const createFeeling = ({
       }
       still = places.every(({ shift }) => shift.every((v) => abs(v) < 5e-5));
     },
-    /** Its arms' three colours, base, middle and light, or null while they are its own. */
-    tones: (): readonly Rgb[] | null => (still ? null : arms.map(flushed)),
+    /** Its arms' three colours now, base, middle and light. */
+    tones: (): readonly Rgb[] =>
+      arms.map((place) => (still ? place.own : flushed(place))),
     /** The light it gives the room it is in: its middle colour, as the feeling turns it. */
     air: (): Rgb =>
       flush(

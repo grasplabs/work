@@ -17,9 +17,15 @@ void main(){vec2 p=A[2].xy+a*A[2].zw,q=vec2(A[0].x*p.x+A[0].z*p.y,A[0].y*p.x+A[0
 // what the browser's own drawImage does at its best quality, so a head looks the same drawn either way.
 const PIECE = `#version 300 es
 precision highp float;in vec2 at,uv;uniform vec4 A[10];uniform sampler2D uTex;out vec4 o;
+// A whole figure whose arms have come off its sides: below the shoulders it is slimmer by what they took.
+// A[5]: its middle at the shoulders and at the foot, A[6].x: how far off they are, A[7]: its box.
+vec4 slim(vec2 q){float v=(q.y-A[5].y)/(A[5].w-A[5].y),f=1.,X=mix(A[5].x,A[5].z,v);
+ if(v>0.){float e=clamp(v/.62,0.,1.),r=clamp((v-.7)/.5,0.,1.);f-=A[6].x*(.15*e*e*(3.-2.*e)-.05*r*r*(3.-2.*r));}
+ vec2 s=(vec2(X+(q.x-X)/f,q.y)-A[7].xy)/A[7].zw;return s==clamp(s,0.,1.)?textureLod(uTex,mix(A[4].xy,A[4].zw,s),0.):vec4(0);}
 vec4 curve(float t){vec4 d=vec4(1.+t,t,1.-t,2.-t);vec4 q=d*d,c=q*d;return vec4(-7./18.*c.x+2.*q.x-10./3.*d.x+16./9.,7./6.*c.y-2.*q.y+8./9.,7./6.*c.z-2.*q.z+8./9.,-7./18.*c.w+2.*q.w-10./3.*d.w+16./9.);}
 void main(){float k=A[3].z;
- if(A[3].w<.5)o=texture(uTex,mix(A[4].xy,A[4].zw,uv))*k;
+ if(A[3].w<.5)o=textureLod(uTex,mix(A[4].xy,A[4].zw,uv),0.)*k;
+ else if(A[3].w>3.5)o=slim(at)*k;
  else if(A[3].w>2.5){vec2 p=mix(A[4].xy,A[4].zw,uv)*vec2(textureSize(uTex,0))-.5,f=fract(p);ivec2 i=ivec2(floor(p));vec4 X=curve(f.x),Y=curve(f.y),c=vec4(0);
   for(int y=0;y<4;y++)for(int x=0;x<4;x++)c+=X[x]*Y[y]*texelFetch(uTex,i+ivec2(x-1,y-1),0);c.a=clamp(c.a,0.,1.);o=vec4(clamp(c.rgb,0.,c.a),c.a)*k;}
  else if(A[3].w<1.5){float r=length(uv*2.-1.),s=A[4].w,m=s*.67;s=r<.4?mix(s,m,r*2.5):m*max(0.,(1.-r)/.6);o=vec4(A[4].rgb,1)*(s*k);}
@@ -37,7 +43,7 @@ interface Piece {
   at: Spot;
 }
 /** A piece that is drawn: its square is `px` pixels wide. */
-interface Drawn extends Piece {
+export interface Drawn extends Piece {
   px: number;
   draw: () => void;
 }
@@ -47,7 +53,7 @@ export interface Turn extends Drawn {
   ready: () => boolean;
   /** Says how big it is now: its `px` and `box`, and those of `raw`. */
   measure: () => void;
-  /** A small head is drawn larger first, and from there in its place. */
+  /** A small head is drawn larger first, a figure with its arms off its sides whole, and from there in its place. */
   raw: Drawn | null;
   /** Takes its piece of the sheet, from (x, y) on. */
   show: (sheet: HTMLCanvasElement, x: number, y: number) => void;
@@ -64,8 +70,10 @@ interface Pixels {
 type Picture = HTMLCanvasElement | Pixels;
 /** Laid over what is there, or only where something is there already. */
 type Lay = "atop" | "over";
-type Kind = "ball" | "head" | "limb" | "piece";
 const KINDS = ["piece", "limb", "head"] as const;
+/** What a head that can be a ball is drawn with, and Stephen's own arms: made once one was asked for. */
+type Late = "arm" | "ball";
+type Kind = Late | (typeof KINDS)[number];
 
 /** One under way to the graphics card, and once it is there where its numbers go. */
 interface Making {
@@ -130,16 +138,16 @@ const program = (
   gl.linkProgram(made);
   return { program: made, shaders };
 };
-/** What a head that can be a ball takes besides, once one was asked for. */
-let round: string | null = null;
+/** The shaders of each that was asked for. */
+const lates = new Map<Late, readonly [vertex: string, fragment: string]>();
 const compile = (gl: WebGL2RenderingContext) => {
   making = new Map<Kind, Making>([
     ["piece", program(gl, PIECE_VERTEX, PIECE)],
     ["limb", program(gl, LIMB_VERTEX, LIMB)],
     ["head", program(gl, HEAD_VERTEX, headShader())],
   ]);
-  if (round !== null) {
-    making.set("ball", program(gl, HEAD_VERTEX, headShader(round)));
+  for (const [kind, [vertex, fragment]] of lates) {
+    making.set(kind, program(gl, vertex, fragment));
   }
   programs = new Map();
   used = null;
@@ -231,16 +239,26 @@ const made = (gl: WebGL2RenderingContext, kind: Kind): boolean => {
 const ready = (gl: WebGL2RenderingContext): boolean =>
   KINDS.every((kind) => made(gl, kind));
 
-/** Whether a head can be a ball yet: `ball`, what that takes (arrival/ball.ts), compiles beside the page. */
-export const rounds = (ball: string): boolean => {
-  const { gl } = surfaceNow();
-  if (round === null) {
-    round = ball;
-    making.set("ball", program(gl, HEAD_VERTEX, headShader(ball)));
+/** Whether `kind` can be drawn yet, on a sheet that is there: from the first time asked on, what that takes compiles beside the page. */
+const lazily = (kind: Late, vertex: string, fragment: () => string) => {
+  if (surface === null || surface === undefined) {
+    return false;
+  }
+  const { gl } = surface;
+  if (!lates.has(kind)) {
+    const shaders = [vertex, fragment()] as const;
+    lates.set(kind, shaders);
+    making.set(kind, program(gl, ...shaders));
     gl.flush();
   }
-  return made(gl, "ball");
+  return made(gl, kind);
 };
+/** Whether a head can be a ball yet: `ball` is what that takes (arrival/ball.ts). */
+export const rounds = (ball: string): boolean =>
+  lazily("ball", HEAD_VERTEX, () => headShader(ball));
+/** Whether Stephen's own arms can be drawn yet, by their shader (hug/arms.ts). */
+export const armed = (arm: string): boolean =>
+  lazily("arm", LIMB_VERTEX, () => arm);
 
 const take = (gl: WebGL2RenderingContext, kind: Kind): Program | null => {
   const next = programs.get(kind) ?? null;
@@ -339,8 +357,8 @@ const place = (
 };
 const A = new Float32Array(40);
 const Q = new Float32Array(4);
-/** What of it is a texture, a soft light, a run of colours, or a texture made larger. */
-const AS = { picture: 0, light: 1, run: 2, larger: 3 };
+/** What of it is a texture, a soft light, a run of colours, a texture made larger, or one made slimmer. */
+const AS = { picture: 0, light: 1, run: 2, larger: 3, slim: 4 };
 const piece = (
   m: Matrix,
   x: number,
@@ -433,12 +451,14 @@ export const shade = (
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 };
 
-// A small head is drawn at twice its size first and turned from there: those stand on a sheet of
-// their own.
+// A small head is drawn at twice its size first and turned from there, and a figure with its arms off
+// its sides made slimmer: those stand on a sheet of their own.
 interface RawSheet {
   size: number;
   texture: WebGLTexture;
   frame: WebGLFramebuffer;
+  /** Its smaller copies are of what is on it now. */
+  soft: boolean;
 }
 let raw: RawSheet | null = null;
 const rawSheet = (gl: WebGL2RenderingContext, size: number): RawSheet => {
@@ -448,7 +468,12 @@ const rawSheet = (gl: WebGL2RenderingContext, size: number): RawSheet => {
   gl.deleteTexture(raw?.texture ?? null);
   const frame = raw?.frame ?? gl.createFramebuffer();
   const fresh = newTexture(gl);
-  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, size, size);
+  gl.texParameteri(
+    gl.TEXTURE_2D,
+    gl.TEXTURE_MIN_FILTER,
+    gl.LINEAR_MIPMAP_LINEAR
+  );
+  gl.texStorage2D(gl.TEXTURE_2D, Math.log2(size) + 1, gl.RGBA8, size, size);
   gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
   gl.framebufferTexture2D(
     gl.FRAMEBUFFER,
@@ -457,22 +482,53 @@ const rawSheet = (gl: WebGL2RenderingContext, size: number): RawSheet => {
     fresh,
     0
   );
-  raw = { size, texture: fresh, frame };
+  raw = { size, texture: fresh, frame, soft: false };
   return raw;
 };
-/** The head drawn in the first round, box and all, under a transform of its own. `larger`: made larger both ways. */
-export const stampRaw = (
-  m: Matrix,
-  { box: [x, y, w, h], at }: Piece,
-  larger: boolean
-): void => {
+/** The picture the first round was drawn on, and which part of it `piece` is: its left, top, right and bottom, as shares. */
+const inRaw = ({
+  box: { 2: w, 3: h },
+  at,
+}: Piece): { texture: WebGLTexture; part: Four } | null => {
   if (raw === null) {
-    return;
+    return null;
   }
-  const { size } = raw;
-  bind(surfaceNow().gl, 2, raw.texture);
-  A.set([at.x / size, (at.y + h) / size, (at.x + w) / size, at.y / size], 16);
-  piece(m, x, y, w, h, 1, larger ? "larger" : "picture", "over");
+  const { size, texture: picture } = raw;
+  return {
+    texture: picture,
+    part: [at.x / size, (at.y + h) / size, (at.x + w) / size, at.y / size],
+  };
+};
+/** The same, with smaller copies of it to take a colour from that is no single hair's. */
+export const softInRaw = (of: Piece): ReturnType<typeof inRaw> => {
+  if (raw !== null && !raw.soft) {
+    const { gl } = surfaceNow();
+    raw.soft = true;
+    bind(gl, 2, raw.texture);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.generateMipmap(gl.TEXTURE_2D);
+  }
+  return inRaw(of);
+};
+/** What was drawn in the first round, box and all, under a transform of its own. */
+const again = (m: Matrix, of: Piece, as: "larger" | "picture" | "slim") => {
+  const from = inRaw(of);
+  if (from !== null) {
+    bind(surfaceNow().gl, 2, from.texture);
+    A.set(from.part, 16);
+    piece(m, ...of.box, 1, as, "over");
+  }
+};
+/** A head. `larger`: made larger both ways. */
+export const stampRaw = (m: Matrix, head: Piece, larger: boolean): void => {
+  again(m, head, larger ? "larger" : "picture");
+};
+/** A figure, slimmer by `apart`. `trunk`: its middle at the shoulders and at the foot. */
+export const stampSlim = (figure: Piece, trunk: Four, apart: number): void => {
+  A.set(trunk, 20);
+  A[24] = apart;
+  A.set(figure.box, 28);
+  again([1, 0, 0, 1, 0, 0], figure, "slim");
 };
 
 const open = (): Surface | null => {
@@ -534,25 +590,33 @@ const fitting = <P extends Piece>(
 };
 
 // The sheet's size changes seldom, as the browser waits for the graphics card each time. It is small for
-// one head, else it starts with room for a few whole Souls and doubles when full. It takes a smaller
-// size only once half of that has been enough for a while.
+// one head, else it starts with room for a few whole Souls, and doubles when full or for a wider piece.
+// It takes a smaller size only once half of that has been enough for a while, or, for its usual width again, all of it.
 let roomy = 0;
 const fitSheet = <P extends Piece>(
   { sheet, most }: Surface,
   list: readonly P[]
 ): readonly P[] => {
   const { width, height } = sheet;
-  const less = height > HIGH ? [WIDE, height / 2] : [SMALL, SMALL];
-  const [lessWide = SMALL, lessHigh = SMALL] = less;
+  let [lessWide, lessHigh, enough] = [SMALL, SMALL, SMALL / 2];
+  if (width > WIDE) {
+    [lessWide, lessHigh, enough] = [WIDE, height, height];
+  } else if (height > HIGH) {
+    [lessWide, lessHigh, enough] = [WIDE, height / 2, height / 4];
+  }
   if (!fits(list, width, height)) {
+    let wide = WIDE;
+    while (wide * 2 <= most && list.some(({ box }) => box[2] > wide)) {
+      wide *= 2;
+    }
     let high = HIGH;
-    while (high * 2 <= most && !fits(list, WIDE, high)) {
+    while (high * 2 <= most && !fits(list, wide, high)) {
       high *= 2;
     }
-    sheet.width = WIDE;
+    sheet.width = wide;
     sheet.height = high;
     roomy = 0;
-  } else if (width > SMALL && fits(list, lessWide, lessHigh / 2)) {
+  } else if (width > SMALL && fits(list, lessWide, enough)) {
     roomy += 1;
     if (roomy > 240) {
       sheet.width = lessWide;
@@ -596,9 +660,10 @@ const drawRaws = (
     size *= 2;
   }
   const list = fitting(raws, size, size);
-  const { frame } = rawSheet(gl, size);
+  const sheet = rawSheet(gl, size);
+  sheet.soft = false;
   bind(gl, 2, null);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, sheet.frame);
   clean(gl, size, size);
   for (const each of list) {
     place(gl, each, size, size);
