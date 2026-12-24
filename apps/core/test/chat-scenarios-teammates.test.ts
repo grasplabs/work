@@ -174,9 +174,9 @@ const finnOf = async (
       await reader.api.teammates.playbook(key());
     },
     /**
-     * A draft of Finn's that says `body`, written from a price list and
-     * what the Brain says of `task` where it is cited, waiting for a check:
-     * for its owner unless `by` asked.
+     * A draft of Finn's that says `body`, written from a price list, a file
+     * that says so and what the Brain says of `task` where it is cited,
+     * waiting for a check: for its owner unless `by` asked.
      */
     draft: async (
       body: string,
@@ -189,7 +189,13 @@ const finnOf = async (
         ...work,
         ...asked,
         ...key(),
-        files: [prices()],
+        files: [
+          prices(),
+          {
+            name: "answers.txt",
+            bytes: Uint8Array.from(new TextEncoder().encode(`Say: ${body}`)),
+          },
+        ],
         key: crypto.randomUUID(),
       });
       // A colleague is told of no draft: its owner has it.

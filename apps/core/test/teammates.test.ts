@@ -47,6 +47,7 @@ import {
   fakeProvider,
   fakeProviderFor,
 } from "./model-provider.ts";
+import type { ProviderReply } from "./model-provider.ts";
 import { steppedDb } from "./racing-db.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
@@ -207,6 +208,26 @@ const knownCustomer = async (
     })),
   });
   return source;
+};
+
+/** What a draft's writer is given, in the first request for it. */
+const firstInputOf = (body: unknown) => {
+  const { messages } = z
+    .object({
+      messages: z.tuple([
+        z.object({ content: z.tuple([z.object({ text: z.string() })]) }),
+      ]),
+    })
+    .parse(body);
+  return z
+    .object({
+      context: z.object({ today: z.string() }),
+      data: z.object({
+        to: z.string(),
+        evidence: z.array(z.object({ text: z.string() })),
+      }),
+    })
+    .parse(JSON.parse(messages[0].content[0].text));
 };
 
 describe("Teammates", () => {
@@ -2285,6 +2306,177 @@ describe("Desk review", () => {
     });
   });
 
+  it("asks once more for a reply with a figure nobody gave, and says on the card what is left of it", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const readers = { kind: "everyone" } as const;
+    const { source } = await addSource(env, {
+      source: newSource(),
+      readers,
+      text: "Rhodizite ships in 12 days, for €95.",
+      change: crypto.randomUUID(),
+    });
+    const madeUp = "It ships in 12 days, for €80.";
+    const written = async (...replies: ProviderReply[]) => {
+      const provider = await fakeProvider(...replies);
+      const { draftId } = await api.assign({
+        ...key,
+        ...work,
+        task: "How is Rhodizite shipped? I want 40% off.",
+        key: crypto.randomUUID(),
+      });
+      const draft = { ...key, draftId: draftId ?? "" };
+      const card = await reviewed(api, draft);
+      await api.dismissDraft({ ...draft, revision: card.revision });
+      const { body, notes, failure } = card;
+      return {
+        card: { body, notes, failure },
+        asked: provider.requests.map(({ body: sent }) => {
+          const { messages } = z
+            .object({ messages: z.array(z.unknown()) })
+            .parse(sent);
+          return JSON.stringify(messages.at(-1)).includes("€80");
+        }),
+      };
+    };
+    const right = "It ships in 12 days, for €95.";
+    const left = [{ why: "nowhere", shown: "€80" }];
+    const cases = [
+      await written(answerFor(right)),
+      await written(answerFor(madeUp), answerFor(right)),
+      // No better, no answer at all, or none that fits: the first one stands.
+      await written(answerFor(madeUp), answerFor("It is €70, so not €85.")),
+      await written(answerFor(madeUp), {
+        status: 400,
+        errorType: "invalid_request_error",
+      }),
+      await written(answerFor(madeUp), says("Sorry!")),
+      // What only the customer says isn't asked about again.
+      await written(answerFor("You get your 40% off.")),
+    ];
+
+    // It would turn up beside other tests' requests.
+    await eraseSource(env, { source, readers, reason: "deleted" });
+
+    expect(cases).toStrictEqual([
+      { card: { body: right, notes: [], failure: null }, asked: [false] },
+      { card: { body: right, notes: [], failure: null }, asked: [false, true] },
+      {
+        card: { body: madeUp, notes: left, failure: null },
+        asked: [false, true],
+      },
+      {
+        card: { body: madeUp, notes: left, failure: null },
+        asked: [false, true],
+      },
+      {
+        card: { body: madeUp, notes: left, failure: null },
+        asked: [false, true],
+      },
+      {
+        card: {
+          body: "You get your 40% off.",
+          notes: [{ why: "outsider", shown: "40%" }],
+          failure: null,
+        },
+        asked: [false],
+      },
+    ]);
+  });
+
+  it("takes a reply that names today and whom it is to as it stands", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const provider = await answeringProvider((sent) => {
+      const { context, data } = firstInputOf(sent[0]?.body);
+      return answerFor(`On ${context.today} we wrote to ${data.to}.`);
+    });
+    const { draftId } = await api.assign({
+      ...key,
+      ...work,
+      key: crypto.randomUUID(),
+    });
+    const { body, notes, failure } = await reviewed(api, {
+      ...key,
+      draftId: draftId ?? "",
+    });
+    const { context, data } = firstInputOf(provider.requests[0]?.body);
+
+    expect({
+      asked: provider.requests.length,
+      body,
+      notes,
+      failure,
+    }).toStrictEqual({
+      asked: 1,
+      body: `On ${context.today} we wrote to ${data.to}.`,
+      notes: [],
+      failure: null,
+    });
+  });
+
+  it("keeps neither reply once its evidence is erased while the model is asked once more, and writes it again without", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const readers = { kind: "everyone" } as const;
+    const { source } = await addSource(env, {
+      source: newSource(),
+      readers,
+      text: "Jeremejevite ships by sledge.",
+      change: crypto.randomUUID(),
+    });
+    const provider = await answeringProvider(async (sent) => {
+      if (sent.length === 1) {
+        return answerFor("By sledge, for €80.", "en", { cited: [1] });
+      }
+      if (sent.length > 2) {
+        return answerFor("I’ll find out.");
+      }
+      await eraseSource(env, { source, readers, reason: "deleted" });
+      return { status: 400, errorType: "invalid_request_error" };
+    });
+    const { draftId } = await api.assign({
+      teammateId,
+      generation,
+      ...work,
+      task: "How is Jeremejevite shipped?",
+      key: crypto.randomUUID(),
+    });
+    const { body, notes, failure } = await reviewed(api, {
+      teammateId,
+      generation,
+      draftId: draftId ?? "",
+    });
+
+    expect({
+      told: provider.requests.map((request) =>
+        JSON.stringify(request.body).includes("by sledge")
+      ),
+      body,
+      notes,
+      failure,
+    }).toStrictEqual({
+      told: [true, true, false],
+      body: "I’ll find out.",
+      notes: [],
+      failure: null,
+    });
+  });
+
   it("reads the files of a first draft's evidence once, however often it is checked after", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
@@ -2559,24 +2751,7 @@ describe("Desk review", () => {
         });
       }
     }
-    const inputs = provider.requests.map(({ body }) => {
-      const { messages } = z
-        .object({
-          messages: z.tuple([
-            z.object({ content: z.tuple([z.object({ text: z.string() })]) }),
-          ]),
-        })
-        .parse(body);
-      return z
-        .object({
-          context: z.object({ today: z.string() }),
-          data: z.object({
-            to: z.string(),
-            evidence: z.array(z.object({ text: z.string() })),
-          }),
-        })
-        .parse(JSON.parse(messages[0].content[0].text));
-    });
+    const inputs = provider.requests.map(({ body }) => firstInputOf(body));
 
     expect(
       inputs.slice(0, 3).map(({ context, data }) => ({
@@ -2909,7 +3084,7 @@ describe("Desk review", () => {
     for (const [, body] of examples) {
       // oxlint-disable-next-line no-await-in-loop -- consume each scripted reply in order
       const result = await api.rehearse({
-        setup,
+        setup: { ...setup, playbook: "Refund €12.50, within 14 days." },
         sample: { to: work.to, subject: work.subject, message: work.task },
       });
       expect(result).toMatchObject({ outcome: "written", body });

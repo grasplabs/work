@@ -215,6 +215,7 @@ export const cardOf = (
   failureCode: null,
   sources: [],
   slots: [],
+  notes: [],
   timesUntil: null,
   actions: [],
   updatedAt: at,
