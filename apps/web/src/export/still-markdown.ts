@@ -1,7 +1,5 @@
 import { parseMarkdown } from "@grasp-os/ui/components/markdown";
 
-import { withoutFrontmatter } from "./export-file.tsx";
-
 // A Markdown file is opened in another program, which loads the pictures in
 // it at once. Something the text's writer read may have had it put what it
 // knows in a picture's address: opening the file would tell that address's
@@ -10,14 +8,21 @@ import { withoutFrontmatter } from "./export-file.tsx";
 
 /** What starts a tag: not an address, nor a line break, which many a table holds, but where it alone on its line starts a block of HTML. */
 const tag =
-  /<(?=[a-z/!?])(?!(?:https?:|mailto:)[^\s<>]*>|[\w.+-]+@[\w.-]+>)(?:(?!br\s*\/?>)|(?<=^[\t >*+\-\d.)]*<)(?=br\s*\/?>[\t ]*$))/gimu;
+  /<(?=[a-z/!?])(?!(?:https?:|mailto:)[^\s<>]*>|[\w.+-]+@[\w.-]+>)(?:(?!br\s*\/?>)|(?<=(?:^|\r)[\t >*+\-\d.)]*<)(?=br\s*\/?>[\t ]*(?:\r|$)))/gimu;
 
 const cleaned = (text: string): string =>
   text.replaceAll(/!+(?=\[)/gu, "").replaceAll(tag, "&lt;");
 
-/** A block of code every program knows for one: fenced to its end, with at most its language beside the fence. */
+/** Frontmatter forms Markdown programs may strip: YAML (`---` to `---` or `...`) and TOML (`+++` to `+++`). */
+const frontmatters = [
+  /^---[\t ]*\r?\n(?:[^\n]*\n)*?---[\t ]*(?:\r?\n|$)/u,
+  /^---[\t ]*\r?\n(?:[^\n]*\n)*?\.\.\.[\t ]*(?:\r?\n|$)/u,
+  /^\+\+\+[\t ]*\r?\n(?:[^\n]*\n)*?\+\+\+[\t ]*(?:\r?\n|$)/u,
+];
+
+/** A block of code every program knows for one: fenced to its end with the same mark, with at most its language beside the fence. */
 const fenced =
-  /^(?<fence>`{3,}|~{3,})[\w+#.-]*\r?\n(?:[^\n]*\n)*?\k<fence>[`~]*[\t ]*$/u;
+  /^(?<fence>(?<mark>[`~])\k<mark>{2,})[\w+#.-]*\r?\n(?:[^\n]*\n)*?\k<fence>\k<mark>*[\t ]*\r?$/u;
 
 /** Where the blocks of code in `text` start and end, counted from its end. */
 const codeIn = (text: string): string[] => {
@@ -51,10 +56,9 @@ export const stillMarkdown = (markdown: string): string => {
   const text = markdown.replaceAll(tag, "%");
   const [code = [], ...others] = [
     ...new Set(
-      [text, withoutFrontmatter(text)].flatMap((each) => [
-        each,
-        each.replaceAll("$", "%"),
-      ])
+      [text, ...frontmatters.map((matter) => text.replace(matter, ""))].flatMap(
+        (each) => [each, each.replaceAll("$", "%")]
+      )
     ),
   ].map(codeIn);
   let still = "";

@@ -72,6 +72,14 @@ describe(stillMarkdown, () => {
     ["behind many marks", `${"a* ".repeat(1001)}![a](${host})`],
     ["in a block of HTML's code", `<div ">\n\`<img src="${host}">\``],
     ["in code under a line break", `<br>\n\`\`\`\n<img src="${host}">\n\`\`\``],
+    [
+      "after a CRLF line break opening an HTML block",
+      `<br>\r\n\`\`\`\r\n\r\n![a](${host})\r\n\`\`\``,
+    ],
+    [
+      "after a CR line break opening an HTML block",
+      `<br>\r\`\`\`\n\n![a](${host})\n\`\`\``,
+    ],
     ["behind a backtick in maths", `$$\`$$ \`<img src="${host}">\``],
     [
       "behind a tag's backtick",
@@ -89,10 +97,13 @@ describe(stillMarkdown, () => {
       [
         `$$\`$$ ${picture} \``,
         `---\na: |\n  \`\`\`\n---\n${picture}\n\n\`\`\``,
+        `---\na: "\n\`\`\`\n"\n...\n${picture}\n\n\`\`\``,
+        `+++\na = """\n\`\`\`\n"""\n+++\n${picture}\n\n\`\`\``,
+        `\`\`\`\n${picture}\n\`\`\`~`,
         `| \` | \` ${picture} \` |\n| - | - |`,
         `\`\`\`a |\n---\n${picture}\n\`\`\``,
         `[^1]: - \t${picture} b`,
       ].map((markdown) => stillMarkdown(markdown).includes("!["))
-    ).toStrictEqual([false, false, false, false, false]);
+    ).toStrictEqual([false, false, false, false, false, false, false, false]);
   });
 });
