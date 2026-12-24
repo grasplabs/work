@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
+import { oneLineText } from "./one-line-text.ts";
 import { isTimeZone } from "./workflows.ts";
 
 /**
@@ -17,9 +18,7 @@ export const organizationNameSchema = z
   .trim()
   .min(1)
   .max(80)
-  // No control characters or line and paragraph separators: it is shown
-  // as one line.
-  .regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u);
+  .regex(oneLineText);
 
 /**
  * The name migration 0318 seeds the organization with, before anyone said

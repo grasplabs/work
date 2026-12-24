@@ -12,6 +12,7 @@ import { personOnChannel } from "../src/channels/accounts.ts";
 import { startAction } from "../src/channels/cards.tsx";
 import { channelResponse } from "../src/channels/door.ts";
 import type { ChannelMessage } from "../src/channels/door.ts";
+import { slackSenderOf } from "../src/channels/slack.ts";
 import { say } from "../src/channels/words.ts";
 import {
   channelConversations,
@@ -240,6 +241,18 @@ describe("who gets in from Slack", () => {
       name: `Ada ${slackUser}`,
       linked: "linked",
       sender: userId,
+    });
+  });
+
+  it("calls a sender by their name without what would turn the text around it", async () => {
+    const slackUser = `U${unique()}`;
+    await toldSlack(slackUser, {
+      ...slackPerson(slackUser),
+      real_name: `\u202EAda\u2028${slackUser}\u{E0041}`,
+    });
+
+    await expect(slackSenderOf(env, slackUser)).resolves.toMatchObject({
+      name: `Ada ${slackUser}`,
     });
   });
 

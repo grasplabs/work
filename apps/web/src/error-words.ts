@@ -584,7 +584,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "webhook.delivery_unavailable": msg`This delivery is no longer kept.`,
   "webhook.test_invalid": msg`A test event has a "type" and "data", of at most 64 KiB together.`,
   "document.old_format": msg`This is an old Office file. Save it as .docx, .xlsx or PDF and add it again.`,
-  "document.slides": msg`Grasp can't read slides yet. Save them as a PDF and add that instead.`,
+  "document.slides": msg`Grasp can't read Keynote or OpenDocument slides. Save them as PowerPoint (.pptx) or PDF and add that instead.`,
   "document.unsupported": msg`Grasp can't read this kind of file. Add a PDF, a Word, Excel or PowerPoint file, a web page or a text file.`,
   "document.too_large": msg`This file is larger than 10 MB. Choose a smaller file.`,
   "document.empty": msg`This file has no text Grasp can read. If it's a scan, save it with text recognition (OCR) first.`,

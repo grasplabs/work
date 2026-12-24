@@ -8,6 +8,7 @@ import {
 } from "./ids.ts";
 import type { Json } from "./json.ts";
 import { jsonPointerPattern, valueAtPointer } from "./json.ts";
+import { oneLineText } from "./one-line-text.ts";
 import type { PermissionRequest, PermissionStatus } from "./permissions.ts";
 import { workflowEventTypeSchema } from "./workflow-resources.ts";
 import { eventTypeSchema } from "./workflows.ts";
@@ -125,7 +126,7 @@ export const emailTriggerNameSchema = z
   .trim()
   .min(1)
   .max(80)
-  .regex(/^[^\r\n]+$/u, "One line");
+  .regex(oneLineText, "One line");
 
 /**
  * An email trigger's configuration: how each message to its address

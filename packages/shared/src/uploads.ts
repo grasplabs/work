@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { notInFileName } from "./app-file-limits.ts";
 import { defineErrorFamily } from "./errors.ts";
 
 // Uploads: a file whose text core extracts (core's files/extract.ts): into
@@ -60,19 +61,21 @@ export const uploadExtensionOf = (
     : undefined;
 };
 
-// oxlint-disable-next-line no-control-regex -- control characters are what it finds
-const notInFileName = /[\u0000-\u001F\u007F/\\[\]#|]/u;
+const usedByLinks = /[[\]#|]/u;
 
 /**
  * A file's name, which is also the path of its document: no folders, and
- * none of the characters links use.
+ * none of the characters links use. Invisible formatting is taken out
+ * rather than refused, as names in Arabic, Hebrew or Persian and emoji
+ * may hold it: left in, it could make a name read as another.
  */
 export const uploadNameSchema = z
   .string()
+  .overwrite((name) => name.replaceAll(/\p{Cf}/gu, ""))
   .trim()
   .min(1)
   .max(uploadNameMaxLength)
-  .refine((name) => !notInFileName.test(name), {
+  .refine((name) => !notInFileName.test(name) && !usedByLinks.test(name), {
     message: "A file name has no /, \\, [, ], #, | or control characters",
   })
   .refine((name) => name !== "." && name !== "..", {
