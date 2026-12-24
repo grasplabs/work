@@ -455,6 +455,25 @@ describe("a routine", slow, () => {
     });
   });
 
+  it("says that it asks its person something back", async () => {
+    const ann = await member(idp);
+    await fakeProvider(
+      toolStep("askQuestions", {
+        questions: [
+          {
+            kind: "choice",
+            question: "Which inbox?",
+            options: [{ label: "Mine" }, { label: "Ours" }],
+          },
+        ],
+      })
+    );
+    await routineOf(ann);
+    await own(ann).askRoutines(Date.now() + 2 * day);
+
+    await expect(told(ann)).resolves.toMatchObject({ state: "asks" });
+  });
+
   it("skips a time its Soul is paused, says so, and switches itself off after three", async () => {
     const ann = await member(idp);
     await fakeProvider(says("Back again."));

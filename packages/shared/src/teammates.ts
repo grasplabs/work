@@ -450,6 +450,22 @@ export interface List<T> {
   items: T[];
   next: string | null;
 }
+/** What became of a draft somebody settled (core's teammate-tally.ts). */
+export type Became =
+  /** Sent or copied as it was written. */
+  | "asWritten"
+  /** Sent or copied once a person had changed it. */
+  | "changed"
+  /** Dismissed. */
+  | "unused"
+  /** Dismissed, and it had said that nobody waits for an answer. */
+  | "noAnswer"
+  /** Dismissed with nothing written, as it couldn't be. */
+  | "unwritten"
+  /** Nobody can say any more: what tells it was erased since. */
+  | "unknown";
+/** What became of the drafts settled in the last `days`, each counted once. */
+export type Tally = Record<Became, number> & { days: number };
 export interface Receipt {
   id: string;
 }
