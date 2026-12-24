@@ -1880,6 +1880,9 @@ describe("teammates", () => {
         throw teammateErrors.create("teammate.conflict");
       }
       books.push({ version: version + 1, body, createdAt: at });
+      if (body === "Be quick.") {
+        throw new Error("The answer was lost");
+      }
       return { version: version + 1 };
     };
     const changed = "This changed since you began.";
@@ -1911,6 +1914,18 @@ describe("teammates", () => {
         "Be brief.",
       ]);
     });
+
+    // Their own save, its answer lost, is nobody else's change.
+    await press("Edit");
+    await writeIn(howItWorks(), "Be quick.");
+    await press("Save");
+    await until(() => {
+      expect(buttonsNamed("Save")[0]?.getAttribute("aria-disabled")).toBe(
+        "true"
+      );
+    });
+    await writeIn(howItWorks(), "Be quick and kind.");
+    expect(pageText()).not.toContain(changed);
   });
 
   it("saves of a teammate's name and look only what the person changed", async () => {

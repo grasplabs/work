@@ -458,7 +458,11 @@ const Written = ({ teammate, books }: { teammate: Profile; books: Books }) => {
                     ? undefined
                     : {
                         body: next,
-                        version: begun?.version ?? current.version,
+                        // Text core has already begins again from there.
+                        version:
+                          begun === undefined || same
+                            ? current.version
+                            : begun.version,
                       }
                 );
               }}
