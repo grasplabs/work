@@ -650,6 +650,7 @@ export const useAutosave = ({
 
   /** Saves `edits`, and holds what came of it. */
   const commit = async (edits: Texts, anyway: boolean): Promise<void> => {
+    setSaving(true);
     // Known before the draft can come back with it, and by the editor too:
     // the panel may close before this ends.
     kept.start(place, {
@@ -748,7 +749,6 @@ export const useAutosave = ({
       setTyped((now) => ({ ...written(now, edits), waiting: true }));
       return;
     }
-    setSaving(true);
     await commit(edits, anyway);
   };
 

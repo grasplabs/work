@@ -20,7 +20,7 @@ import { Textarea } from "@grasp-os/ui/components/textarea";
 import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { GroupLine, SettingsGroup } from "../frame/settings-group.tsx";
@@ -509,6 +509,13 @@ const ParamField = ({
     }
   }
   const [saved, setSaved] = useState(false);
+  // Whether anything was typed since the save on its way was sent: that
+  // stays, still to be saved.
+  const typedSince = useRef(false);
+  const edited = (): void => {
+    typedSince.current = true;
+    setSaved(false);
+  };
   const id = `param-${param.name}`;
   const fields = paramFieldsOf(param, base.text);
   const filled = fields === undefined ? undefined : filledIn(fields, draft);
@@ -523,6 +530,7 @@ const ParamField = ({
   const invalid = filled === undefined && typed.invalid;
   const save = async (change: Change): Promise<void> => {
     setSaved(false);
+    typedSince.current = false;
     const updated = await run(
       async (session) =>
         await session.workflowResources.setParams(
@@ -534,7 +542,6 @@ const ParamField = ({
       return;
     }
     onSaved(updated);
-    setSaved(true);
     // Shows what was saved, as read back (a sensitive value never is), at
     // the revision the save made.
     const savedParam = updated.params.find(({ name }) => name === param.name);
@@ -543,6 +550,10 @@ const ParamField = ({
         ? { ...base, revision: updated.revision }
         : baseOf(kind, savedParam, updated.revision);
     setBase(after);
+    if (typedSince.current) {
+      return;
+    }
+    setSaved(true);
     setText(after.text);
     setChecked(after.checked);
     setToggled(false);
@@ -577,11 +588,11 @@ const ParamField = ({
             onChecked={(next) => {
               setChecked(next);
               setToggled(true);
-              setSaved(false);
+              edited();
             }}
             onText={(next) => {
               setText(next);
-              setSaved(false);
+              edited();
             }}
             param={param}
             text={text}
@@ -594,7 +605,7 @@ const ParamField = ({
             name={param.label}
             onChange={(next) => {
               setDraft(next);
-              setSaved(false);
+              edited();
             }}
             shape={fields.shape}
           />

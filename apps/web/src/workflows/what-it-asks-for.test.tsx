@@ -145,7 +145,11 @@ const refusal = workflowResourceErrors.create("workflow.params_conflict");
 /** Renders `content` on a page whose core holds the parameters `held`, and records what is asked of it. */
 const shown = async (
   content: ReactElement,
-  held: WorkflowParams & { refused?: boolean } = declared
+  held: WorkflowParams & {
+    refused?: boolean;
+    /** What a save waits for. */
+    until?: Promise<boolean>;
+  } = declared
 ) => {
   const asked: unknown[] = [];
   const workflowResources = {
@@ -157,8 +161,8 @@ const shown = async (
       id: string,
       input: { expectedRevision: number; values: Record<string, unknown> }
     ): Promise<WorkflowParams> => {
-      await Promise.resolve();
       asked.push({ id, ...input });
+      await held.until;
       if (held.refused === true) {
         throw refusal;
       }
@@ -417,6 +421,53 @@ describe("what a workflow asks for, on its page", () => {
           expectedRevision: 3,
           values: { ledger: "Sales" },
         },
+      ],
+    });
+  });
+
+  it("keeps what is typed while a save is on its way, to be saved next", async () => {
+    const gate = Promise.withResolvers<boolean>();
+    const { asked } = await shown(
+      <ResourceParams
+        editable
+        live={2}
+        loaded={declared}
+        workflow="workflow-1"
+      />,
+      { ...declared, until: gate.promise }
+    );
+    const [ledger] = fields();
+    const type = async (value: string): Promise<void> => {
+      await act(async () => {
+        Reflect.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value"
+        )?.set?.call(ledger, value);
+        ledger?.dispatchEvent(new Event("input", { bubbles: true }));
+        await settled();
+      });
+    };
+    const save = async (): Promise<void> => {
+      await act(async () => {
+        ledger?.form?.requestSubmit();
+        await settled();
+      });
+    };
+    await type("Salse");
+    await save();
+    await type("Sales");
+    await act(async () => {
+      gate.resolve(true);
+      await settled();
+    });
+    const kept = ledger?.value;
+    await save();
+
+    expect({ kept, asked }).toStrictEqual({
+      kept: "Sales",
+      asked: [
+        { id: "workflow-1", expectedRevision: 3, values: { ledger: "Salse" } },
+        { id: "workflow-1", expectedRevision: 4, values: { ledger: "Sales" } },
       ],
     });
   });
