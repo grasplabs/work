@@ -26,8 +26,8 @@ import { follow, pauseAfter } from "./follow-chat.ts";
 // that moved above it, asked in meanwhile, never comes twice. Nothing
 // polls, and nothing is read again. A pinned chat further down is read on
 // its own (`usePastChats`). After a dropped connection the watch
-// starts again, and its first page replaces the pages the tab had; the
-// chats read on their own stay as they were until they are read again.
+// starts again, and its first page replaces the pages the tab had; what
+// it had of chats further down stays, and the pinned ones are read again.
 
 /** The person's chats, as the tab follows them. */
 export interface ChatList {

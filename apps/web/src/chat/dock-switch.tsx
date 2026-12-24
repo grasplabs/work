@@ -10,7 +10,7 @@ import { useWorkspaceSearch, versionSearch } from "../apps/workspace-search.ts";
 import { panelFoot } from "../frame/panels/open-margin.stylex.ts";
 import { showOwnChat, showPageChat, useActiveChat } from "./active-chat.ts";
 import type { ShownPage } from "./active-chat.ts";
-import { useListedChat } from "./chat-list.ts";
+import { useChatList } from "./chat-list.ts";
 import { subjectOf } from "./chat-subject.ts";
 import { useHasNewDraft } from "./drafts.ts";
 import { useGlobalChat } from "./global-chat.tsx";
@@ -43,7 +43,7 @@ const styles = stylex.create({
  */
 const BackToOwn = ({ chatId }: { chatId: string | undefined }) => {
   const { t } = useLingui();
-  const title = useListedChat(chatId)?.title;
+  const title = useChatList().chats.find(({ id }) => id === chatId)?.title;
   return (
     <Button
       onClick={showOwnChat}

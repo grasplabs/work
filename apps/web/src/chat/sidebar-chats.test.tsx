@@ -931,7 +931,10 @@ describe("renaming a recent chat from its row", () => {
   it("keeps a pinned chat past the first page on top, as core has it, and forgets the pin of one core has no more", async () => {
     const pinKey = "grasp.chat.pins:user-1";
     localStorage.setItem(pinKey, JSON.stringify(["old", "deleted"]));
+    // The jitter of the pause before another try: a tenth of a second.
+    const jitter = vi.spyOn(Math, "random").mockReturnValue(0.1);
     onTestFinished(() => {
+      jitter.mockRestore();
       localStorage.removeItem(pinKey);
     });
     const first = Array.from({ length: chatListPage }, (_, at) => ({
