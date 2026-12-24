@@ -2,6 +2,7 @@ import { appErrors } from "@grasp-os/shared/apps";
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
+import { waitedCallWallMs } from "@grasp-os/shared/function-limits";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import { storeIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, StoreId } from "@grasp-os/shared/ids";
@@ -173,9 +174,6 @@ import { followObject } from "./upstream.ts";
 //   results in between are dropped, and the subscription gets the latest
 //   once the page takes what it has. A result is kept only until every
 //   subscription has it: a later subscriber gets a fresh read.
-
-/** How long a read of a live query may take. */
-const evaluationMs = 30_000;
 
 /**
  * Most mutations whose answers wait for one connection's queries at once
@@ -1309,7 +1307,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
         app,
         build,
         request,
-        Date.now() + evaluationMs,
+        Date.now() + waitedCallWallMs,
         evaluation.refusalsKept,
         before.looked
       );

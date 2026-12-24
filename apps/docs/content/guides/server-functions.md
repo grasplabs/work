@@ -525,7 +525,7 @@ A function that works with sample data can reach these bounds with a company's r
 | Result of one function, as JSON | 256 KiB | `contract.result_too_large` |
 | Time for one call from a Page or a chat, nested functions included | 30 seconds | `function.deadline_exceeded` |
 | Time for a streaming action, or for a call from a workflow | 60 seconds | `function.deadline_exceeded` |
-| CPU time of one function | 10 seconds | `function.cpu_exceeded` |
+| CPU time of one call, nested functions included | 10 seconds | `function.cpu_exceeded` or `internal.unexpected` |
 | Reads, nested calls, and permission requests by one function | 100 | `function.call_limit` |
 | Reads by one call, nested functions included | 256 | `function.read_limit` |
 | Functions nested in one call, at any depth | 64 | `function.call_limit` |

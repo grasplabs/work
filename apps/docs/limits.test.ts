@@ -55,7 +55,9 @@ describe("the limits in the guides", () => {
       "Time for a streaming action, or for a call from a workflow": seconds(
         platformLimits.serverInvocationWallMs
       ),
-      "CPU time of one function": seconds(platformLimits.serverInvocationCpuMs),
+      "CPU time of one call, nested functions included": seconds(
+        platformLimits.serverInvocationCpuMs
+      ),
       "Reads, nested calls, and permission requests by one function": count(
         platformLimits.invocationHostCalls
       ),
