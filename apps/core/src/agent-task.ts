@@ -29,7 +29,11 @@ const documentParameters = lazy(() =>
 );
 
 /** What `args` hold by `schema`, or why not, told to the model. */
-const taken = <T>(name: string, schema: z.ZodType<T>, args: unknown): T => {
+export const taken = <T>(
+  name: string,
+  schema: z.ZodType<T>,
+  args: unknown
+): T => {
   const parsed = schema.safeParse(args);
   if (!parsed.success) {
     throw new Error(
