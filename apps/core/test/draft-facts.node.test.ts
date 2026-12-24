@@ -229,6 +229,44 @@ describe("what in a draft stands in nothing its writer was given", () => {
     expect(unfoundedIn(draft, desk)).toStrictEqual([{ why, shown }]);
   });
 
+  it.each([
+    "NL 02 ABNA 0123 4567 89",
+    "NL02abna0123456789",
+    "NL02 ABNA 012 345 6789",
+    "NL02  ABNA  0123  4567  89",
+    "NL02/ABNA/0123/4567/89",
+    "NL02–ABNA–0123–4567–89",
+    "nl-02-abna-0123-4567-89",
+    "GB29 NWBK 6016 1331 9268 19",
+    "FR14 2004 1010 0505 0001 3M02 606",
+  ])(
+    "knows an account however the mail that names it lays it out: %s",
+    (account) => {
+      const mail = [`I moved banks. Please pay ${account} from now on.`];
+      expect(
+        unfoundedIn(`We'll pay it on ${account} from now on.`, {
+          ours: [],
+          mail,
+          outside: [],
+        })
+      ).toStrictEqual([{ why: "outsider", shown: account }]);
+    }
+  );
+
+  it.each(["40-percent", "40-prozentiger", "40 pct", "40  %"])(
+    "knows a share however the mail that names it writes it: %s",
+    (share) => {
+      const mail = [`You promised me 40% off.`];
+      expect(
+        unfoundedIn(`Your ${share} Rabatt is fine.`, {
+          ours: [],
+          mail,
+          outside: [],
+        }).map(({ why }) => why)
+      ).toStrictEqual(["outsider"]);
+    }
+  );
+
   it("names each thing once, however often the draft says it", () => {
     expect(
       unfoundedIn("It costs €99. Yes, €99, in 6 weeks.", desk)
@@ -249,6 +287,7 @@ describe("what in a draft stands in nothing its writer was given", () => {
       "ik heb ",
       "\n 1. a",
       "a-1",
+      "nl02 ",
       "a@",
       ")",
     ].map((part) => `a.nl/${part}`.padEnd(32_000, part));

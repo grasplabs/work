@@ -138,11 +138,10 @@ export interface Reference {
   text: string;
   digest: string;
 }
-/** What code found in a draft for its reviewer to look at; none where it found nothing. */
-export type Proof = { notes?: Note[] } & Omit<
-  Answer,
-  "asks" | "usedSlots" | "lines" | "language"
-> &
+export type Proof = {
+  /** What code found in it for its reviewer to look at; none where it found nothing. */
+  notes?: Note[];
+} & Omit<Answer, "asks" | "usedSlots" | "lines" | "language"> &
   Omit<Quote, "ambiguous"> & {
     /** What the request asks that nothing the writer was given answers. */
     missing: string | null;

@@ -58,6 +58,71 @@ const timeKey = (hour: number, minute = "00") => `${hour}:${minute}`;
 const iban = (letter: string) =>
   String.raw`${letter}{2}\d{2}(?:[ .-]?(?:${letter}|\d){4}){2,7}(?:[ .-]?(?=${letter}{0,2}\d)(?:${letter}|\d){1,3})?`;
 
+/** How long an IBAN is, by its country. */
+const ibanLengths: Readonly<Record<string, number>> = {
+  AD: 24,
+  AT: 20,
+  BE: 16,
+  BG: 22,
+  CH: 21,
+  CY: 28,
+  CZ: 24,
+  DE: 22,
+  DK: 18,
+  EE: 20,
+  ES: 24,
+  FI: 18,
+  FR: 27,
+  GB: 22,
+  GR: 27,
+  HR: 21,
+  HU: 28,
+  IE: 22,
+  IS: 26,
+  IT: 27,
+  LI: 21,
+  LT: 20,
+  LU: 20,
+  LV: 21,
+  MC: 27,
+  MT: 31,
+  NL: 18,
+  NO: 15,
+  PL: 28,
+  PT: 25,
+  RO: 24,
+  SE: 24,
+  SI: 19,
+  SK: 24,
+  SM: 27,
+};
+/** Whether the check figures of an IBAN are right: moved to its end, its letters as 10 to 35, it leaves 1 when divided by 97. */
+const checksOut = (account: string): boolean => {
+  const figures = `${account.slice(4)}${account.slice(0, 4)}`.replaceAll(
+    /[A-Z]/gu,
+    (letter) => String(Number.parseInt(letter, 36))
+  );
+  return BigInt(figures) % 97n === 1n;
+};
+/**
+ * The IBANs in `text` in whatever layout: whoever sent it chose that. What
+ * only looks like one is told by its length and its check figures.
+ */
+const ibansIn = (text: string) =>
+  [
+    ...text.matchAll(
+      /(?<![\p{L}\p{N}])(?=(?<run>[a-z]{2}[^\p{L}\p{N}]{0,3}\d{2}(?:[^\p{L}\p{N}]{0,3}[a-z\d]){11,30}))/giu
+    ),
+  ].flatMap(({ index, groups }) => {
+    const { run = "" } = groups ?? {};
+    const length = ibanLengths[run.slice(0, 2).toUpperCase()] ?? Infinity;
+    const marks = [...run.matchAll(/[a-z\d]/giu)].slice(0, length);
+    const key = marks.join("").toUpperCase();
+    return marks.length === length && checksOut(key)
+      ? [{ index, key, shown: run.slice(0, (marks.at(-1)?.index ?? 0) + 1) }]
+      : [];
+  });
+
 /**
  * What a text can state, in the order it is looked for: each is taken out
  * before the next looks, so the figures of a date aren't also a price.
@@ -84,7 +149,7 @@ const patterns: [RegExp, Read][] = [
   ],
   [
     new RegExp(
-      String.raw`(?<of>${amount})\s?(?:%|${percentWord}(?!\p{L}))`,
+      String.raw`(?<of>${amount})[\s-]{0,3}(?:%|${percentWord}|pct(?!\p{L}))`,
       "giu"
     ),
     (_, { of = "" }) => [
@@ -161,11 +226,19 @@ const seen = (text: string) => stripIgnorables(text, "plain").normalize("NFKC");
 /** What `text` states in figures, links and accounts. */
 const factsOf = (text: string): Fact[] => {
   const facts: Fact[] = [];
-  let rest = seen(text).replaceAll(destination, (match) => {
+  const unlinked = seen(text).replaceAll(destination, (match) => {
     const shown = match.replace(/(?<![.,;:!?)])[.,;:!?)]+$/u, "");
     facts.push({ kind: "link", key: linkKey(shown), shown });
     return " ";
   });
+  let rest = "";
+  let from = 0;
+  for (const { index, key, shown } of ibansIn(unlinked)) {
+    facts.push({ kind: "account", key, shown });
+    rest += `${unlinked.slice(from, index)} `;
+    from = Math.max(from, index + shown.length);
+  }
+  rest += unlinked.slice(from);
   for (const [pattern, read] of patterns) {
     for (const { 0: shown, groups = {} } of rest.matchAll(pattern)) {
       for (const fact of read(shown, groups)) {
@@ -231,9 +304,10 @@ const addsUp = (
   }: { prices: number[]; counts: number[]; shares: number[] }
 ): boolean => {
   const cents = Math.round(sum * 100);
+  const each = new Set(prices.map((price) => Math.round(price * 100)));
   return prices.some(
     (price) =>
-      prices.some((other) => Math.round((price + other) * 100) === cents) ||
+      each.has(cents - Math.round(price * 100)) ||
       [1, ...counts].some((count) =>
         [0, ...shares].some(
           (share) =>
