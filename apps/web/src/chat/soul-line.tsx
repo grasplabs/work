@@ -26,6 +26,8 @@ const HEAD_AFTER = 500;
 const WORDS_AFTER = 700;
 /** It stays over a gap this short between two things it does. */
 const STAY = 150;
+/** It is gone once it has faded, in `duration.open`. */
+const LEAVES = 300;
 
 const comes = stylex.keyframes({ from: { opacity: 0 }, to: { opacity: 1 } });
 const goes = stylex.keyframes({ from: { opacity: 1 }, to: { opacity: 0 } });
@@ -61,9 +63,8 @@ const styles = stylex.create({
     lineHeight: font.textSmLine,
     color: colors.mutedForeground,
   },
-  head: {
-    display: "flex",
-    flexShrink: 0,
+  head: { display: "flex", flexShrink: 0 },
+  comes: {
     animationName: {
       default: `${comes}, ${grows}`,
       [media.reducedMotion]: comes,
@@ -86,6 +87,7 @@ const styles = stylex.create({
   },
   shrinks: {
     animationName: { default: shrinks, [media.reducedMotion]: "none" },
+    animationDuration: duration.open,
     animationTimingFunction: "ease-in",
     animationFillMode: "forwards",
   },
@@ -100,22 +102,32 @@ export const SoulLineRoom = () => (
   <div aria-hidden="true" {...stylex.props(styles.room)} />
 );
 
-type Shows = "head" | "leaving" | "nothing" | "words";
+/** How much of the line shows, and whether that is on its way out. */
+interface Stands {
+  shows: "head" | "nothing" | "words";
+  leaving: boolean;
+}
+const nothing: Stands = { shows: "nothing", leaving: false };
 
-/** What of the line shows, from whether there is work: what is next, and after how long. */
+/** What comes after how it `stands`, from whether there is work, and after how long. */
 const nextOf = (
-  shows: Shows,
+  { shows, leaving }: Stands,
   working: boolean
-): { next: Shows; after: number } | undefined => {
-  if (working && shows === "nothing") {
-    return { next: "head", after: HEAD_AFTER };
+): { next: Stands; after: number } | undefined => {
+  if (working) {
+    if (shows === "nothing") {
+      return { next: { shows: "head", leaving: false }, after: HEAD_AFTER };
+    }
+    return shows === "head"
+      ? { next: { shows: "words", leaving: false }, after: WORDS_AFTER }
+      : undefined;
   }
-  if (working && shows === "head") {
-    return { next: "words", after: WORDS_AFTER };
+  if (shows === "nothing") {
+    return undefined;
   }
-  return !working && (shows === "head" || shows === "words")
-    ? { next: "leaving", after: STAY }
-    : undefined;
+  return leaving
+    ? { next: nothing, after: LEAVES }
+    : { next: { shows, leaving: true }, after: STAY };
 };
 
 const Line = ({
@@ -130,32 +142,32 @@ const Line = ({
 }) => {
   const working = words !== undefined;
   const { end: away } = useMessageScrollerScrollable();
-  const [shows, setShows] = useState<Shows>("nothing");
+  const [stands, setStands] = useState(nothing);
+  const { shows, leaving } = stands;
   // What it did last stands until the line is gone.
   const [said, setSaid] = useState(words);
   if (working && said !== words) {
     setSaid(words);
   }
   // Back to work as it leaves: it never left.
-  if (working && shows === "leaving") {
-    setShows("words");
+  if (working && leaving) {
+    setStands({ shows: "words", leaving: false });
   }
   useEffect(() => {
-    const { next, after } = nextOf(shows, working) ?? {};
+    const { next, after } = nextOf(stands, working) ?? {};
     const timer =
       next === undefined
         ? undefined
         : setTimeout(() => {
-            setShows(next);
+            setStands(next);
           }, after);
     return () => {
       clearTimeout(timer);
     };
-  }, [shows, working]);
+  }, [stands, working]);
   if (shows === "nothing") {
     return null;
   }
-  const leaving = shows === "leaving";
   return (
     <div
       aria-hidden="true"
@@ -163,16 +175,21 @@ const Line = ({
       {...stylex.props(styles.over, away && styles.away)}
     >
       <div {...stylex.props(!compact && readingStyles.column)}>
-        <div
-          onAnimationEnd={({ target, currentTarget }) => {
-            if (leaving && target === currentTarget) {
-              setShows("nothing");
-            }
-          }}
-          {...stylex.props(styles.line, leaving && styles.leaves)}
-        >
-          <span {...stylex.props(styles.head, leaving && styles.shrinks)}>
-            <SoulHead beside={said} look={soul} mood="working" size="sm" />
+        <div {...stylex.props(styles.line, leaving && styles.leaves)}>
+          <span
+            {...stylex.props(
+              styles.head,
+              shows === "head" && styles.comes,
+              leaving && styles.shrinks
+            )}
+          >
+            <SoulHead
+              beside={said}
+              look={soul}
+              // Where nobody sees it, it rests.
+              mood={away ? "watching" : "working"}
+              size="sm"
+            />
           </span>
           {shows === "head" || said === undefined ? null : (
             <span {...stylex.props(styles.words)}>

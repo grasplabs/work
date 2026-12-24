@@ -36,7 +36,7 @@ import { useReadAgain, writingMs } from "../teammates/sync.ts";
 import { useCore } from "../use-core.ts";
 import { ChatBar, chatPill } from "./chat-bar.tsx";
 import { ChatMoreMenu } from "./chat-more.tsx";
-import { useChatWith } from "./chat-soul.ts";
+import { canBeAsked, useChatWith } from "./chat-soul.ts";
 import { ConnectionMark } from "./connection-mark.tsx";
 import type { SourceName } from "./sources.tsx";
 
@@ -140,7 +140,7 @@ const readWork = async ({ teammates }: Session, { teammateId }: Soul) => {
     const { items } = await teammates.threads({ teammateId, generation });
     return { threads: items, requests: [] };
   }
-  const { items } = await teammates.requests({ limit: 20 });
+  const { items } = await teammates.requests({ limit: 100 });
   return {
     threads: [],
     requests: items.filter(
@@ -287,6 +287,7 @@ const SoulPill = ({
   const pill = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const { name, role } = soul;
+  const mood = soul.state === "paused" ? "paused" : "watching";
   const about = t`About ${name}`;
   return (
     <>
@@ -300,7 +301,7 @@ const SoulPill = ({
         type="button"
         {...stylex.props(chatPill, stylex.defaultMarker(), focusRing)}
       >
-        <SoulHead look={soul} size="xs" />
+        <SoulHead look={soul} mood={mood} size="xs" />
         <span {...stylex.props(styles.name)}>{name}</span>
         <span aria-hidden="true" {...stylex.props(styles.more)}>
           <Icon icon={ChevronRightIcon} />
@@ -321,7 +322,7 @@ const SoulPill = ({
           />
           <SidePanelContent>
             <div {...stylex.props(styles.who)}>
-              <SoulHead look={soul} size="xl" />
+              <SoulHead look={soul} mood={mood} size="xl" />
               <Text size="lg" weight="medium">
                 {name}
               </Text>
@@ -370,9 +371,13 @@ export const SoulBar = ({
           <ChatMoreMenu
             chat={summary}
             key={summary.id}
-            onNew={() => {
-              void chatWith(soul, true);
-            }}
+            {...(canBeAsked(soul)
+              ? {
+                  onNew: () => {
+                    void chatWith(soul, true);
+                  },
+                }
+              : {})}
             sourceNames={sourceNames}
           />
         )

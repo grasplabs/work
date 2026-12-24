@@ -13,7 +13,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
-import { useChatWith } from "../chat/chat-soul.ts";
+import { canBeAsked, useChatWith } from "../chat/chat-soul.ts";
 import { folded } from "../folded.ts";
 import { useMinute } from "../use-minute.ts";
 import { ranWhen } from "../workflows/runs-view.ts";
@@ -144,11 +144,17 @@ const Ready = ({
   );
 };
 
-const ChatWith = ({ teammate }: { teammate: Teammate }) => {
+const ChatWith = ({
+  teammate,
+  way: { busy, chatWith },
+}: {
+  teammate: Teammate;
+  /** The one way into a chat all rows share: one is opened at a time. */
+  way: ReturnType<typeof useChatWith>;
+}) => {
   const { t } = useLingui();
-  const { busy, chatWith } = useChatWith();
-  const { name, ownerId, state } = teammate;
-  return state === "active" && ownerId !== null ? (
+  const { name } = teammate;
+  return canBeAsked(teammate) ? (
     <Button
       aria-label={t`Chat with ${name}`}
       disabled={busy}
@@ -196,6 +202,7 @@ export const Overview = ({
   sought: string;
 }) => {
   const { t } = useLingui();
+  const way = useChatWith();
   const jobs = useJobs();
   const whose = useWhose();
   const stands = useRequestStands();
@@ -229,7 +236,7 @@ export const Overview = ({
       {teammates.map((teammate) => (
         <QuietRow
           about={aboutOf(teammate)}
-          action={<ChatWith teammate={teammate} />}
+          action={<ChatWith teammate={teammate} way={way} />}
           key={teammate.teammateId}
           meta={doing(teammate) ?? teammate.role}
           mood={moodOf(teammate)}
@@ -356,7 +363,7 @@ export const Overview = ({
               {theirs.slice(0, SOME).map((teammate) => (
                 <QuietRow
                   about={aboutOf(teammate) ?? teammate.role}
-                  action={<ChatWith teammate={teammate} />}
+                  action={<ChatWith teammate={teammate} way={way} />}
                   key={teammate.teammateId}
                   meta={whose(teammate)}
                   mood={moodOf(teammate)}

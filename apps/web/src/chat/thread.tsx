@@ -2047,7 +2047,11 @@ const AnswerFailure = ({
   );
 };
 
-/** Tells the Soul's own line what the answer being written does now, for as long as it does; answers what it told. */
+/**
+ * Tells the Soul's own line what the answer being written does now, for as
+ * long as it does. Answers that in plain words, for a screen reader: the
+ * model's title for its thought is for the eye alone (working-words.tsx).
+ */
 const useWorksOn = (
   { soul, onWorks }: AnswerContext,
   working: WorkingNow | undefined
@@ -2064,7 +2068,7 @@ const useWorksOn = (
       tell();
     };
   }, [words]);
-  return words;
+  return soul === undefined ? undefined : working?.words;
 };
 
 /** One answer of Grasp's: what it thought, its steps, its words, and what came of them, as one Message. */
@@ -2577,12 +2581,15 @@ const OlderRow = ({
 /** What the page said before the first question, over it: only where the thread starts. */
 const GreetingRow = ({
   greeting,
+  loaded,
   older,
 }: {
   greeting: ReactNode;
+  /** Until then nobody knows where it starts. */
+  loaded: boolean;
   older: ThreadOlder | undefined;
 }) =>
-  greeting === undefined || older !== undefined ? null : (
+  greeting === undefined || !loaded || older !== undefined ? null : (
     <MessageScrollerItem aside>{greeting}</MessageScrollerItem>
   );
 
@@ -2878,7 +2885,12 @@ export const ChatThread = ({
                   older={loaded ? older : undefined}
                   rows={items}
                 />
-                <GreetingRow greeting={greeting} key="greeting" older={older} />
+                <GreetingRow
+                  greeting={greeting}
+                  key="greeting"
+                  loaded={loaded}
+                  older={older}
+                />
                 {loaded
                   ? items.slice(0, last).map((row, index) => (
                       <MessageScrollerItem

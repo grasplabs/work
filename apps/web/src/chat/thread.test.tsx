@@ -1040,23 +1040,55 @@ describe(ChatThread, () => {
         partial: null,
         running: false,
       });
-      wait(150);
-      act(() => {
-        document
-          .querySelector('[data-slot="soul-line"] [data-slot="soul-head"]')
-          ?.closest('[data-slot="soul-line"] > div > div')
-          ?.dispatchEvent(new Event("animationend", { bubbles: true }));
+      const fades = wait(150);
+      const after = wait(300);
+      // A turn that is over while only its head was there never says a word.
+      showNext({ messages: [aboutNotion], partial: searching, running: true });
+      wait(500);
+      showNext({
+        messages: [aboutNotion, answerBy(2, "It is there.")],
+        partial: null,
+        running: false,
       });
+      const brief = [wait(150), wait(300)];
 
-      expect({ atOnce, soon, later, readOut, after: soulLine() }).toStrictEqual(
-        {
-          atOnce: null,
-          soon: { head: true, says: false },
-          later: { head: true, says: true },
-          readOut: true,
-          after: null,
-        }
-      );
+      expect({
+        atOnce,
+        soon,
+        later,
+        readOut,
+        fades,
+        after,
+        brief,
+      }).toStrictEqual({
+        atOnce: null,
+        soon: { head: true, says: false },
+        later: { head: true, says: true },
+        readOut: true,
+        fades: { head: true, says: true },
+        after: null,
+        brief: [{ head: true, says: false }, null],
+      });
+      // The model's own title for its thought is for the eye alone.
+      showNext({
+        messages: [aboutNotion],
+        partial: {
+          text: "",
+          code: [],
+          tools: [],
+          reasoning: "**Comparing workspace options**\n\n",
+        },
+        running: true,
+      });
+      wait(500);
+      wait(700);
+
+      expect(
+        document.querySelector('[data-slot="soul-line"]')?.textContent
+      ).toContain("Comparing workspace options");
+      expect(
+        document.querySelector('article[aria-label="Ada"]')?.textContent
+      ).toMatch(/^Thinking/u);
     } finally {
       vi.useRealTimers();
     }

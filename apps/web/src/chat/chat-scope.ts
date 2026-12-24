@@ -1,15 +1,16 @@
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { workflowLabel } from "@grasp-os/shared/workflow-resources";
 import { useLingui } from "@lingui/react/macro";
+import { useEffect, useState } from "react";
 
 import type { Session } from "../core.ts";
-import { nullIfRefused } from "../load-from-core.tsx";
+import { loadFromCore, nullIfRefused } from "../load-from-core.tsx";
+import { useCore } from "../use-core.ts";
 import { stopViewing } from "./active-chat.ts";
 import type { ShownPage } from "./active-chat.ts";
 import type { ChatBuildsRead } from "./builds.tsx";
 import { subjectOf, workedOn, slotOf } from "./chat-subject.ts";
 import type { GlobalChat } from "./global-chat.tsx";
-import { useReadOf } from "./read-of.ts";
 
 // What Grasp's chat is about, as its box says it (subject-bar.tsx): the
 // App or workflow core bound it to, for good (`ChatBinding.about`), or the
@@ -38,6 +39,41 @@ export interface ChatScope {
 
 const readAgent = async (session: Session, id: string) =>
   await nullIfRefused(session.connections.agent(id));
+
+/** What `read` says of `id`, read once for each; none before core said, or for one gone or refused. */
+const useReadOf = <T>(
+  id: string | undefined,
+  read: (session: Session, id: string) => Promise<T | null>
+): T | undefined => {
+  const core = useCore();
+  const [last, setLast] = useState<{ id: string; data: T }>();
+  useEffect(() => {
+    const left = new AbortController();
+    const load = async (asked: string): Promise<void> => {
+      const answer = await loadFromCore(
+        core,
+        async (session) => await read(session, asked),
+        left.signal
+      );
+      // Out of reach says nothing new: what was read stays.
+      if (left.signal.aborted || answer.state === "offline") {
+        return;
+      }
+      setLast(
+        answer.state === "ready" && answer.data !== null
+          ? { id: asked, data: answer.data }
+          : undefined
+      );
+    };
+    if (id !== undefined) {
+      void load(id);
+    }
+    return () => {
+      left.abort();
+    };
+  }, [core, id, read]);
+  return last?.id === id ? last?.data : undefined;
+};
 
 /** What the person's own lists call `kind` `id`; none until they are read, or for one not in them. */
 const listedName = (

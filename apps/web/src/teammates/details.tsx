@@ -999,10 +999,8 @@ const Ends = ({ teammate }: { teammate: Profile }) => {
 };
 
 /** Whether there is anything behind `teammate` for this person to see. */
-export const hasDetails = ({ management, rights }: Profile): boolean =>
-  management !== null ||
-  rights.includes("calendar") ||
-  rights.includes("threads");
+export const hasDetails = ({ management, ownerId, rights }: Profile): boolean =>
+  management !== null || (rights.includes("calendar") && ownerId !== null);
 
 interface Behind {
   teammate: Profile;

@@ -10,6 +10,7 @@ import type {
   List,
   Profile,
   Public,
+  Request,
   TeammatesApi,
 } from "@grasp-os/shared/teammates";
 import { teammateErrors, teammateIdSchema } from "@grasp-os/shared/teammates";
@@ -180,6 +181,17 @@ const waitingOn = (n: number, who: string): WaitingFeed => {
     unreadNotifications: 0,
   };
 };
+
+/** A piece of work the person asked of `soul`, which it writes. */
+const requestOf = (soul: Public, n: number): Request => ({
+  ...soul,
+  id: `${soul.name}-${n}`,
+  to: "kim@client.example",
+  subject: `${soul.name}’s piece ${n}`,
+  at,
+  state: "writing",
+  checker: null,
+});
 
 const listOf = <T,>(items: T[]): List<T> => ({ items, next: null });
 
@@ -1095,6 +1107,52 @@ describe("teammates", () => {
       ],
       left: [],
     });
+  });
+
+  it("says what a Soul works on: all of it to who checks it, and to a colleague what they asked of it", async () => {
+    const core = fakeCore();
+    const seenBy = (rights: Profile["rights"]) => async () =>
+      await Promise.resolve({ ...profile, ...finn, rights, management: null });
+    core.teammates.get = seenBy(["assign", "threads"]);
+    const { go } = await open(core, "/chat");
+    await press("Finn");
+    await until(() => {
+      expect(pageText()).toContain("Liv’s question");
+    });
+
+    // A colleague's own come after much they asked of others.
+    const requests = [
+      ...Array.from({ length: 30 }, (_, n) => requestOf(ada, n)),
+      requestOf(finn, 1),
+      { ...requestOf(finn, 2), state: "done" as const },
+    ];
+    core.teammates.requests = async ({ limit = 50 }) =>
+      await Promise.resolve(listOf(requests.slice(0, limit)));
+    core.teammates.get = seenBy(["assign"]);
+    await go("");
+    await go("/chat");
+    await press("Finn");
+    await until(() => {
+      expect(pageText()).toContain("Finn’s piece 1");
+    });
+    expect(pageText()).not.toMatch(/Ada’s piece|Finn’s piece 2|Liv’s/u);
+  });
+
+  it("offers its backup no details of a Soul that has none for them", async () => {
+    const core = fakeCore();
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        ownerId: olga.userId,
+        ownerName: olga.name,
+        rights: ["assign", "draft", "threads", "mailboxes"],
+        management: null,
+      });
+    await open(core, at1);
+    await until(() => {
+      expect(field()?.value).toBe("Hello Jess");
+    });
+    expect(namesOf('[aria-label="Details"]')).toStrictEqual([]);
   });
 
   it("names nobody as who checks a request where its teammate has lost its owner", async () => {

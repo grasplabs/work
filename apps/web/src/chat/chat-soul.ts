@@ -5,14 +5,16 @@ import { toast } from "@grasp-os/ui/components/toast";
 import { colors } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
 
 import type { Session } from "../core.ts";
-import { nullIfRefused } from "../load-from-core.tsx";
+import { loadFromCore, nullIfRefused } from "../load-from-core.tsx";
+import { useReadAgain } from "../teammates/sync.ts";
 import { useCoreAction } from "../use-core-action.ts";
+import { useCore } from "../use-core.ts";
 import { chatLink } from "./chat-link.ts";
 import { startedWith, starting } from "./chat-starts.ts";
 import type { ChatView } from "./follow-chat.ts";
-import { useReadOf } from "./read-of.ts";
 
 // The Soul a chat is with, for good (`ChatBinding.about`), and the way into
 // a chat with one: the last the person had with it, or a new one, which its
@@ -57,37 +59,74 @@ export const useSentTo = (chatId: string | undefined): Soul | undefined => {
   return sent?.chatId === chatId ? sent?.soul : undefined;
 };
 
-/** Soul `id`, whom chat `chatId` is with; none for a chat with none, or one gone. */
+/** Soul `id`, whom chat `chatId` is with, as it is now; none for a chat with none, or one gone. */
 export const useChatSoul = (
   chatId: string | undefined,
   { loaded }: Pick<ChatView, "loaded">,
   id: string | undefined
 ): Soul | undefined => {
-  const read = useReadOf(id, readSoul);
+  const core = useCore();
   const sent = useSentTo(chatId);
-  return read ?? (loaded && id !== sent?.teammateId ? undefined : sent);
+  /** What core last said of it: null once it is gone. */
+  const [read, setRead] = useState<{ id: string; soul: Soul | null }>();
+  useReadAgain(
+    async (signal) => {
+      if (id === undefined) {
+        return;
+      }
+      const answer = await loadFromCore(
+        core,
+        async (session) => await readSoul(session, id),
+        signal
+      );
+      if (signal.aborted) {
+        return;
+      }
+      if (answer.state === "ready") {
+        setRead({ id, soul: answer.data });
+      } else if (answer.state === "missing") {
+        setRead({ id, soul: null });
+      }
+      // Any other failure says nothing new: what was read stays.
+    },
+    { onReturn: true },
+    id
+  );
+  if (read !== undefined && read.id === id) {
+    return read.soul ?? undefined;
+  }
+  return loaded && id !== sent?.teammateId ? undefined : sent;
 };
 
-/** Opens a chat with `soul`: the last one, or where there is none, or `fresh`, a new one. */
+/** Whether anyone can ask `soul` anything: it is awake, and somebody's. */
+export const canBeAsked = ({
+  state,
+  ownerId,
+}: Pick<Soul, "ownerId" | "state">): boolean =>
+  state === "active" && ownerId !== null;
+
+/**
+ * Opens a chat with `soul`: the last one, or where there is none, or `fresh`,
+ * a new one, which is the one the tab is still starting, if it is.
+ */
 export const useChatWith = () => {
   const navigate = useNavigate();
   const { busy, run } = useCoreAction();
   const chatWith = async (soul: Soul, fresh = false): Promise<void> => {
     const about = { kind: "teammate", id: soul.teammateId } as const;
-    let chatId = startedWith(about.id);
-    if (chatId === undefined && !fresh) {
-      const chats = await run(
-        async (session) => await session.chats.listForSubject(about),
-        (reason) => {
-          toast.error(reason);
-        },
-        { repeatable: true }
-      );
-      if (chats === undefined) {
-        return;
-      }
-      chatId = chats[0]?.id;
+    const had = fresh
+      ? []
+      : await run(
+          async (session) => await session.chats.listForSubject(about),
+          (reason) => {
+            toast.error(reason);
+          },
+          { repeatable: true }
+        );
+    if (had === undefined) {
+      return;
     }
+    let chatId = had[0]?.id ?? startedWith(about.id);
     if (chatId === undefined) {
       chatId = crypto.randomUUID();
       starting(chatId, { key: crypto.randomUUID(), title: soul.name, about });

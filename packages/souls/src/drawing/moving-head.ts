@@ -344,6 +344,10 @@ export const mountHead = (
     ];
   };
   const start = (name: ActName) => {
+    // What it felt in the act this one cuts short goes with that.
+    if (felt) {
+      feels.feel("calm");
+    }
     act = name;
     from = t;
     felt = false;
@@ -375,6 +379,7 @@ export const mountHead = (
     if (u >= seconds) {
       if (feeling !== undefined) {
         feels.feel("calm");
+        felt = false;
       }
       act = null;
       until = t + temper.rest * (1.3 + chance() * 1.6);

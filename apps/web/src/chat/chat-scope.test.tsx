@@ -10,6 +10,7 @@ import type {
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ChatSubject } from "@grasp-os/shared/subject";
+import { teammateErrors } from "@grasp-os/shared/teammates";
 import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
@@ -39,6 +40,7 @@ import {
 import { AppStart } from "../apps/app-start.tsx";
 import { validateWorkspaceSearch } from "../apps/workspace-search.ts";
 import { loadFromCore } from "../load-from-core.tsx";
+import { tellDesks } from "../teammates/sync.ts";
 import { withSessionOn } from "../test-core.ts";
 import { wordsOf } from "../test-words.ts";
 import { workflowSearchOf } from "../workflows/page-search.ts";
@@ -183,6 +185,16 @@ const firstOf = (id: string): ChatUpdate => ({
   },
 });
 
+/** Core's first word on the person's own chat, had with Ada. */
+const withAda = (): ChatUpdate => ({
+  ...firstOf(own),
+  binding: {
+    about: { kind: "teammate", id: ada.teammateId },
+    mode: "default",
+    plan: null,
+  },
+});
+
 /** An App with no page yet: it asks what it should do (apps/app-start.tsx). */
 const pageless = "pageless";
 
@@ -254,14 +266,24 @@ const UsedPage = () => {
 const DoorPage = () => {
   const { chatWith } = useChatWith();
   return (
-    <button
-      onClick={() => {
-        void chatWith(ada);
-      }}
-      type="button"
-    >
-      Chat
-    </button>
+    <>
+      <button
+        onClick={() => {
+          void chatWith(ada);
+        }}
+        type="button"
+      >
+        Chat
+      </button>
+      <button
+        onClick={() => {
+          void chatWith(ada, true);
+        }}
+        type="button"
+      >
+        New chat with Ada
+      </button>
+    </>
   );
 };
 
@@ -548,6 +570,18 @@ const filesHere = () => ({
   sends: seen.chat?.composer.inlineFiles.map(({ file }) => file.name),
 });
 
+/** Whether Ada says hello. */
+const greets = (): boolean =>
+  document.body.textContent.includes("Hi, I’m Ada.");
+
+/** Whom the bar over the chat says it is with. */
+const names = (): string[] =>
+  ["Ada", "Bea"].filter((name) => control(`About ${name}`) !== undefined);
+
+/** The colour of the first Soul's head on the page. */
+const hue = (): string | undefined =>
+  document.querySelector<HTMLElement>('[data-slot="soul-head"]')?.dataset.hue;
+
 describe("what Grasp's chat is about", () => {
   beforeEach(() => {
     openChat();
@@ -676,15 +710,7 @@ describe("what Grasp's chat is about", () => {
     const said = Promise.withResolvers<unknown>();
     const reads: string[] = [];
     await opened(`/chats/${own}`, {
-      following: async () =>
-        await Promise.resolve({
-          ...firstOf(own),
-          binding: {
-            about: { kind: "teammate", id: ada.teammateId },
-            mode: "default",
-            plan: null,
-          },
-        }),
+      following: async () => await Promise.resolve(withAda()),
       teammate: async ({ teammateId }) => {
         reads.push(teammateId);
         return await said.promise;
@@ -731,10 +757,55 @@ describe("what Grasp's chat is about", () => {
     });
   });
 
+  it("has the Soul a chat is with as it is now: under its new name and colour, and no more once it is gone", async () => {
+    const said: Soul[] = [ada];
+    const door = await opened("/door", {
+      forSubject: async () => await Promise.resolve([summaryOf(own)]),
+      following: async () => await Promise.resolve(withAda()),
+      teammate: async () => {
+        const [soul] = said;
+        await Promise.resolve();
+        if (soul === undefined) {
+          throw teammateErrors.create("teammate.not_found");
+        }
+        return soul;
+      },
+    });
+    // The way in says whom it is with, as it was then.
+    await press("Chat");
+    const changed = async (soul?: Soul) => {
+      said.splice(0, 1, ...(soul === undefined ? [] : [soul]));
+      await act(async () => {
+        await tellDesks();
+      });
+      await settled();
+      return { names: names(), hue: hue() };
+    };
+    const before = { names: names(), hue: hue() };
+    const renamed = await changed({ ...ada, name: "Bea", hue: "rose" });
+    const gone = await changed();
+
+    expect({
+      at: door.at(),
+      before,
+      renamed,
+      gone,
+      titled: document.body.textContent.includes("Quarterly numbers"),
+    }).toStrictEqual({
+      at: `/chats/${own}`,
+      before: { names: ["Ada"], hue: "leaf" },
+      renamed: { names: ["Bea"], hue: "rose" },
+      gone: { names: [], hue: undefined },
+      titled: true,
+    });
+  });
+
   it("opens the last chat the person had with a Soul, and a new one where there is none, which its first question makes", async () => {
     const about = { kind: "teammate", id: ada.teammateId } as const;
     const asks: ChatSubject[] = [];
     const had = [summaryOf(own), summaryOf(setup)];
+    const loads = Promise.withResolvers<ChatUpdate>();
+    const taken = Promise.withResolvers<null>();
     const door = await opened("/door", {
       forSubject: async (subject) => {
         asks.push(subject);
@@ -746,22 +817,47 @@ describe("what Grasp's chat is about", () => {
         if (chatId !== own) {
           throw agentErrors.create("agent.chat_not_found");
         }
-        return firstOf(chatId);
+        return await loads.promise;
+      },
+      taking: async () => {
+        await taken.promise;
       },
       teammate: async () => await Promise.resolve(ada),
     });
+    // A new one, twice over, and left with nothing asked in it.
+    await press("New chat with Ada");
+    const abandoned = door.at();
+    await door.go("/door");
+    await press("New chat with Ada");
+    const again = door.at();
+    await door.go("/door");
     await press("Chat");
     const last = door.at();
+    // Its hello waits for what the chat holds, which may be more than fits.
+    const greeted = [greets()];
+    await act(async () => {
+      loads.resolve(withAda());
+      await Promise.resolve();
+    });
+    await settled();
+    greeted.push(greets());
     await door.go("/door");
     await press("Chat");
     const fresh = door.at();
     const pill = control("About Ada") !== undefined;
+    greeted.push(greets());
     await asked("What is new?");
+    // The question still on its way.
+    greeted.push(greets());
+    taken.resolve(null);
+    await settled();
     const [{ chatId, question } = {}] = door.sent;
 
     expect({
       asks,
+      again,
       last,
+      greeted,
       isNew: ![own, builder, setup].includes(chatId ?? own),
       fresh,
       pill,
@@ -769,7 +865,10 @@ describe("what Grasp's chat is about", () => {
       start: question?.start,
     }).toStrictEqual({
       asks: [about, about],
+      // The one still empty is the new one, and never the last one.
+      again: abandoned,
       last: `/chats/${own}`,
+      greeted: [false, true, true, true],
       isNew: true,
       fresh: `/chats/${chatId ?? ""}`,
       pill: true,
