@@ -974,7 +974,8 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       return this.#schema;
     }
     const withheld = await this.#withheld([source]);
-    return !withheld.has(source);
+    // Asked again: the store may have been erased whole meanwhile.
+    return this.#schema && !withheld.has(source);
   }
 
   /** Whether this is a person's own store erased whole, once its ledger step is taken. */
@@ -1135,6 +1136,23 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       if (this.#erased) {
         // Nothing of the error is kept: it is the database's.
         throw new Error(erasedWhole, { cause: error });
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * What `read` answers, or `nothing` when this person's own store was
+   * erased whole while it waited for a file or an access check: its storage
+   * is gone under it, and it holds nothing, as a store erased before
+   * (`#readable`).
+   */
+  async #nothingOnceErased<T>(read: () => Promise<T>, nothing: T): Promise<T> {
+    try {
+      return await read();
+    } catch (error) {
+      if (this.#erased) {
+        return nothing;
       }
       throw error;
     }
@@ -1507,7 +1525,10 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     const asked = checked(versionRequestSchema, request);
     this.#mayRead(asked.reader);
     return (await this.#readable(asked.source))
-      ? await readVersion(this.#sources, asked)
+      ? await this.#nothingOnceErased(
+          async () => await readVersion(this.#sources, asked),
+          null
+        )
       : null;
   }
 
@@ -1531,6 +1552,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       return undefined;
     }
     const withheld = await this.#withheld(asked.sources);
+    if (!this.#schema) {
+      return undefined;
+    }
     return withheld.size === 0
       ? asked
       : {
@@ -1544,7 +1568,12 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     const asked = await this.#readableCurrent(
       checked(currentRequestSchema, request)
     );
-    return asked ? await readCurrent(this.#sources, asked) : [];
+    return asked
+      ? await this.#nothingOnceErased(
+          async () => await readCurrent(this.#sources, asked),
+          []
+        )
+      : [];
   }
 
   /** The same readable current versions, without fetching their files. */
@@ -1730,9 +1759,14 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     if (!(await this.#readable())) {
       return { skills: [], more: false };
     }
-    await prepareSkills(this.ctx.storage, this.#bucket, asked);
-    return await this.#readPrefixes(asked.prefixes, (withheld) =>
-      listSkillCards(this.ctx.storage.sql, asked, withheld)
+    return await this.#nothingOnceErased(
+      async () => {
+        await prepareSkills(this.ctx.storage, this.#bucket, asked);
+        return await this.#readPrefixes(asked.prefixes, (withheld) =>
+          listSkillCards(this.ctx.storage.sql, asked, withheld)
+        );
+      },
+      { skills: [], more: false }
     );
   }
 
@@ -1745,15 +1779,20 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       return { skills: [], overrides: [] };
     }
     await this.#wakeForModel(asked);
-    await prepareSkills(this.ctx.storage, this.#bucket, asked);
-    return await this.#readPrefixes(asked.prefixes, (withheld) =>
-      selectSkillCards(
-        this.ctx.storage.sql,
-        asked,
-        this.#kind.kind === "person",
-        this.builtInSkillPrefix,
-        withheld
-      )
+    return await this.#nothingOnceErased(
+      async () => {
+        await prepareSkills(this.ctx.storage, this.#bucket, asked);
+        return await this.#readPrefixes(asked.prefixes, (withheld) =>
+          selectSkillCards(
+            this.ctx.storage.sql,
+            asked,
+            this.#kind.kind === "person",
+            this.builtInSkillPrefix,
+            withheld
+          )
+        );
+      },
+      { skills: [], overrides: [] }
     );
   }
 
@@ -1772,7 +1811,10 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         personal: this.#kind.kind === "person",
         withheld,
       });
-    return await this.#readPrefixes(asked.prefixes, list);
+    return await this.#nothingOnceErased(
+      async () => await this.#readPrefixes(asked.prefixes, list),
+      { sources: [], more: false }
+    );
   }
 
   /** Only listings that overlap a revocable source range need a live check. */
@@ -1797,9 +1839,14 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     if (!(await this.#readable())) {
       return new RepeatedSources();
     }
-    return await this.#readPrefixes(
-      [asked.prefix],
-      (withheld) => new RepeatedSources(this.ctx.storage.sql, asked, withheld)
+    return await this.#nothingOnceErased(
+      async () =>
+        await this.#readPrefixes(
+          [asked.prefix],
+          (withheld) =>
+            new RepeatedSources(this.ctx.storage.sql, asked, withheld)
+        ),
+      new RepeatedSources()
     );
   }
 
@@ -2980,21 +3027,16 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     if (!(await this.#readable())) {
       return null;
     }
-    try {
-      return await exportFile(
-        this.ctx.storage.sql,
-        this.#bucket,
-        asked,
-        this.#sourceAccess()?.withheld
-      );
-    } catch (error) {
-      // Erased whole while the file was read: its storage is gone under
-      // it, and it holds nothing, as a store erased before (`#readable`).
-      if (this.#erased) {
-        return null;
-      }
-      throw error;
-    }
+    return await this.#nothingOnceErased(
+      async () =>
+        await exportFile(
+          this.ctx.storage.sql,
+          this.#bucket,
+          asked,
+          this.#sourceAccess()?.withheld
+        ),
+      null
+    );
   }
 
   /**
