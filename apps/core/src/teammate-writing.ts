@@ -562,10 +562,10 @@ const givenIn = (
   outside: toldBy(evidence, true),
   around: [
     to,
-    today,
     ...(timesUntil === null ? [] : [timesUntil]),
     ...slots.map(({ local }) => local),
   ],
+  today,
 });
 /** What of `notes` stands in nothing the writer was given. */
 const nowhereIn = (notes: Note[]) =>

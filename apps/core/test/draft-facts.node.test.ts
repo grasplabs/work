@@ -285,11 +285,8 @@ describe("what in a draft stands in nothing its writer was given", () => {
       ours: [],
       mail: [],
       outside: [],
-      around: [
-        "Thursday, 24 December 2026",
-        "customer@example.com",
-        "Tuesday, 5 January 2027 at 14:00",
-      ],
+      around: ["customer@example.com", "Tuesday, 5 January 2027 at 14:00"],
+      today: "Thursday, 24 December 2026",
     };
     const said = (draft: string) => unfoundedIn(draft, given);
 
@@ -375,6 +372,108 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ).toStrictEqual([{ why: "nowhere", shown: "€23,456" }]);
   });
 
+  // What the company allows, and the mail that names the same invoice.
+  const terms: Given = {
+    ours: [
+      "Invoice 2231: 1,240 euros. An invoice may be paid in two parts: half now and the rest within 30 days. A new top comes within five working days. A claim is answered within 2 weeks, at the latest within three months. A deposit of 30% holds a table of €900. Guarantee: 2 years. Delivered on 3 November 2026.",
+    ],
+    mail: ["I can't pay the 1,240 euros of invoice 2231 in one go."],
+    outside: [],
+    today: "Tuesday 12 January 2027",
+  };
+
+  it.each([
+    "That is 620 euros now and 620 euros within 30 days, so by 11 February if you pay the first half today.",
+    "Das sind jetzt 620 €, die Hälfte, und der Rest in 30 Tagen, also bis zum 11. Februar 2027.",
+    "Je betaalt nu de helft, € 620, en de rest binnen 30 dagen: uiterlijk 11 februari.",
+    "Paga ahora la mitad, 620 €, y el resto en 30 días, antes del 11 de febrero de 2027.",
+    "Vous payez la moitié, 620 €, puis le reste sous 30 jours, avant le 11/02/2027.",
+    // Working days, weeks, months and years, however the company counts them.
+    "Het nieuwe blad komt binnen vijf werkdagen, dus uiterlijk dinsdag 19 januari.",
+    "The new top comes within 5 working days, by January 19, 2027.",
+    "We answer within two weeks, by 26 January.",
+    "Nous répondons sous trois mois, avant le 12 avril.",
+    // From a day the reply names, and into another year.
+    "It came on 3 November with 2 years of guarantee, so until 3 November 2028.",
+    // A share of a price, and what it leaves.
+    "A deposit of 30% on the €900 is €270, which leaves €630.",
+  ])("takes for given what follows from it: %j", (draft) => {
+    expect(unfoundedIn(draft, terms)).toStrictEqual([]);
+  });
+
+  it.each([
+    // Next to right.
+    ["Pay the other half within 30 days, by 12 February.", "12 February"],
+    ["Pay the other half within 30 days, by 11 March.", "11 March"],
+    ["Half now is 640 euros.", "640 euros"],
+    // Counted as another kind of day than the company's.
+    ["It comes within five working days, by 17 January.", "17 January"],
+    ["It comes within 5 days, by 17 January.", "17 January"],
+    // Its reader can't see what it follows from.
+    ["Pay the rest by 11 February.", "11 February"],
+    ["You pay 620 euros now.", "620 euros"],
+    // The hour isn't a share.
+    ["Come at half past nine and bring 620 euros.", "620 euros"],
+  ])("finds what doesn't follow in %j: %s", (draft, shown) => {
+    expect(
+      unfoundedIn(draft, terms).filter((note) => note.shown === shown)
+    ).toStrictEqual([{ why: "nowhere", shown }]);
+  });
+
+  it("reads a day no calendar reaches without counting from it", () => {
+    const mail = ["My desk came on 31.12.9999, or on 31.02.2027."];
+    expect(
+      unfoundedIn(
+        "It came on 31.12.9999 or 31.02.2027, and we come within 5 working days.",
+        { ...terms, mail }
+      )
+    ).toStrictEqual([]);
+  });
+
+  it("reckons with the company's word alone, for a price, a half and a term", () => {
+    const draft =
+      "Pay half of the 1,240 euros now, 620 euros, and the rest within 30 days, by 11 February.";
+    const price = "Invoice 2231: 1,240 euros.";
+    const parts = "Half now, the rest within 30 days.";
+    const noted = (given: Partial<Given>) =>
+      unfoundedIn(draft, {
+        ours: [],
+        mail: [],
+        outside: [],
+        today: "Tuesday 12 January 2027",
+        ...given,
+      }).map(({ shown }) => shown);
+
+    expect(noted({ ours: [price, parts] })).toStrictEqual([]);
+    // Asked for in the mail, or told by another outsider: a person decides.
+    expect(noted({ ours: [price], mail: [parts] })).toStrictEqual([
+      "11 February",
+      "620 euros",
+    ]);
+    expect(noted({ ours: [price], outside: [parts] })).toContain("620 euros");
+    expect(noted({ ours: [parts], mail: [price] })).toStrictEqual([
+      "620 euros",
+    ]);
+  });
+
+  it("knows a day by its month, where one is said", () => {
+    const given = {
+      ours: ["Your order leaves on 14 January 2027. We bill on the 20th."],
+      mail: [],
+      outside: [],
+    };
+    const said = (draft: string) =>
+      unfoundedIn(draft, given).map(({ shown }) => shown);
+
+    expect(
+      said("It leaves on the 14th, 14/01/2027. We bill on 20 March.")
+    ).toStrictEqual([]);
+    expect(said("It leaves on 14 February. It costs €14.")).toStrictEqual([
+      "14 February",
+      "€14",
+    ]);
+  });
+
   it("names each thing once, however often the draft says it", () => {
     expect(
       unfoundedIn("It costs €99. Yes, €99, in 6 weeks.", desk)
@@ -446,6 +545,10 @@ describe("what in a draft stands in nothing its writer was given", () => {
       "01.55.",
       "a@",
       ")",
+      "5 days ",
+      "12 jan ",
+      "jan 12",
+      "half ",
     ].map((part) => `a.nl/${part}`.padEnd(32_000, part));
     for (const text of hostile) {
       expect(

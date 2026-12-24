@@ -1,3 +1,9 @@
+import { addMonths } from "@grasp-os/shared/admin/admin-account";
+import {
+  addDays,
+  addWorkingDays,
+  daysBetween,
+} from "@grasp-os/shared/admin/org-record";
 import { stripIgnorables } from "@grasp-os/shared/chat";
 import type { Note } from "@grasp-os/shared/teammates";
 
@@ -10,6 +16,12 @@ import { destination } from "./home-mail-facts.ts";
 // thing, a claim without a figure and a figure in words all pass. So it
 // tells a person where to look, and never decides about a reply.
 
+/** A day of the year, and the year where the text says it. */
+interface Dated {
+  day: number;
+  month: number;
+  year?: string;
+}
 /** Something a text states. */
 interface Fact {
   /** How freely an outsider's word for it can be repeated (`theirsAlone`). */
@@ -18,6 +30,8 @@ interface Fact {
   key: string;
   /** The time a bare dot number ("9.00", "16.30") can also mean. */
   asTime?: string;
+  /** The date it is the day or the year of, where its month is said too. */
+  date?: Dated;
   /** As it stands in the text. */
   shown: string;
   /** What it comes to, for what can be reckoned with. */
@@ -63,10 +77,44 @@ const asDotTime = (figures: string): string | undefined => {
   const { at, sharp } = dotTime.exec(figures)?.groups ?? {};
   return at === undefined ? undefined : timeKey(Number(at), sharp);
 };
+/** The day of a date alone, as "the 12th" can mean the one of any month. */
+const dayKey = (day: number | string) => `day ${day}`;
 const inKnown = (
-  { key, asTime }: Pick<Fact, "key" | "asTime">,
+  { kind, key, asTime, date }: Pick<Fact, "kind" | "key" | "asTime" | "date">,
   known: ReadonlySet<string>
-) => known.has(key) || (asTime !== undefined && known.has(asTime));
+) =>
+  known.has(key) ||
+  (asTime !== undefined && known.has(asTime)) ||
+  // "12 February" is as good as a 12 that may be of any month, and never as "12 January".
+  (kind === "other" && known.has(date ? String(date.day) : dayKey(key)));
+
+/** The months as our five languages write them, whole or short, January first. */
+const months = [
+  "jan(?:uary?|uari|v|vier)?|ene(?:ro)?",
+  "feb(?:ruary?|ruari|rero)?|févr?(?:ier)?",
+  "mar(?:ch|s|zo)?|märz?|maart|mrt|mrz",
+  "apr(?:il)?|abr(?:il)?|avr(?:il)?",
+  "may|mai|mei|mayo",
+  "june?|juni|juin|junio",
+  "july?|juli|juil(?:let)?|julio",
+  "aug(?:ust(?:us)?)?|ago(?:sto)?|août",
+  "sept?(?:ember|iembre|embre)?",
+  "o[ck]t(?:ober|obre|ubre)?",
+  "nov(?:ember|embre|iembre)?",
+  "de[cz](?:ember)?|déc(?:embre)?|dic(?:iembre)?",
+];
+const monthNames = months.map((names) => new RegExp(`^(?:${names})$`, "iu"));
+const monthOf = (word: string) =>
+  monthNames.findIndex((names) => names.test(word)) + 1;
+const month = String.raw`(?:${months.join("|")})(?!\p{L})`;
+const dayOfMonth = String.raw`(?:0?[1-9]|[12]\d|3[01])`;
+/** A day beside its month: its year, where one is said, is a fact of its own. */
+const datedFacts = (date: Dated, shown: string) => [
+  { kind: "other" as const, key: `${date.day}/${date.month}`, date, shown },
+  ...(date.year === undefined
+    ? []
+    : [{ kind: "other" as const, key: date.year, date, shown: date.year }]),
+];
 
 /** An IBAN, often written in fours, in letters of one case: a word after it is no part of it. */
 const iban = (letter: string) =>
@@ -176,11 +224,32 @@ const patterns: [RegExp, Read][] = [
   [/(?<![\d.-])0\d(?:[.-]\d{2}){4}(?![.-]?\d)/gu, dialled],
   // A day and a year, as a date with its month in words has them too.
   [
-    /(?<!\d)(?:(?<year>\d{4})[-/.]\d{1,2}[-/.](?<day>\d{1,2})|(?<first>\d{1,2})(?<mark>[-/.])\d{1,2}\k<mark>(?<last>\d{4}|\d{2}))(?!\d)/gu,
-    (_, { year, day, first, last = "" }) => [
-      { kind: "other", key: numberKey(day ?? first ?? "") },
-      { kind: "other", key: year ?? (last.length === 4 ? last : `20${last}`) },
-    ],
+    /(?<!\d)(?:(?<year>\d{4})[-/.](?<month>\d{1,2})[-/.](?<day>\d{1,2})|(?<first>\d{1,2})(?<mark>[-/.])(?<second>\d{1,2})\k<mark>(?<last>\d{4}|\d{2}))(?!\d)/gu,
+    (shown, { year, month: ofYear, day, first, second, last = "" }) =>
+      datedFacts(
+        {
+          day: Number(day ?? first),
+          month: Number(ofYear ?? second),
+          year: year ?? (last.length === 4 ? last : `20${last}`),
+        },
+        shown
+      ).map((fact) => ({ ...fact, shown })),
+  ],
+  // "11 February", "11. Februar 2027", "11 de febrero", "February 11, 2027".
+  [
+    new RegExp(
+      String.raw`(?:(?<!\d[.,:]?|\p{Sc}\s?)(?<said>(?<day>${dayOfMonth})(?:\.|st|nd|rd|th|er|o|e|de|ste)?[\s-]?(?:(?:de|of)\s)?(?<month>${month}))|(?<!\p{L})(?<said>(?<month>${month})\.?\s(?<day>${dayOfMonth})(?:st|nd|rd|th)?)(?!\p{L}|[.,:]?\d|\s?(?:%|\.?m(?!\p{L})|${currency}|${percentWord}|(?:de\s)?${month})))(?:\.?,?[\s-](?:de\s)?(?<year>(?:19|20)\d{2})(?!\d))?`,
+      "giu"
+    ),
+    (_, { said = "", day, month: name = "", year }) =>
+      datedFacts(
+        {
+          day: Number(day),
+          month: monthOf(name),
+          ...(year === undefined ? {} : { year }),
+        },
+        said
+      ),
   ],
   [
     new RegExp(
@@ -311,8 +380,11 @@ const writtenIn = (text: string): number[] =>
 const knownIn = (texts: readonly string[]): Set<string> => {
   const known = new Set<string>();
   for (const text of texts) {
-    for (const { kind, key, asTime, value } of factsOf(text)) {
+    for (const { kind, key, asTime, date, value } of factsOf(text)) {
       known.add(key);
+      if (date !== undefined) {
+        known.add(dayKey(date.day));
+      }
       if (asTime !== undefined) {
         known.add(asTime);
       }
@@ -331,10 +403,31 @@ const knownIn = (texts: readonly string[]): Set<string> => {
   return known;
 };
 
+/** A half, a third and a quarter in words, where they are no hour, no turn and no part of a year. */
+const partWords: [RegExp, number][] = [
+  [
+    /(?<!\p{L})(?:hal(?:f(?!(?:[\s-]+an?)?[\s-]+(?:hour|day|year|past|een|twee|drie|vier|vijf|zes|zeven|acht|negen|tien|elf|twaalf|uur|jaar|\d))|ves)|hälften?|helft|mitad|moitié)(?!\p{L})/iu,
+    50,
+  ],
+  [
+    /(?<!\p{L})(?:(?:a|one)[\s-]third|drittel|(?:een|één)[\s-]derde|tercio|(?:un|le)\stiers)(?!\p{L})/iu,
+    100 / 3,
+  ],
+  [
+    /(?<!\p{L})(?:(?:a|one)[\s-]quarter(?!\s(?:past|to|of\san))|viertel(?!\s(?:nach|vor))|kwart(?!\s(?:over|voor))|cuarta\sparte|(?:un|le)\squart(?!\sd))(?!\p{L})/iu,
+    25,
+  ],
+];
+/** The shares of a hundred that `text` says in words. */
+const partsIn = (text: string): number[] =>
+  partWords.flatMap(([words, share]) =>
+    words.test(seen(text)) ? [share] : []
+  );
+
 /**
  * Whether `sum` is one of `prices` so many times, or two of them together,
- * less one of `shares` or none. All of them stand in the reply beside it, so
- * its reader can follow the sum.
+ * or one of `shares` of that or what it leaves. All of them stand in the reply
+ * or in the mail it answers, so its reader can follow the sum.
  */
 const addsUp = (
   sum: number,
@@ -350,11 +443,75 @@ const addsUp = (
     (price) =>
       each.has(cents - Math.round(price * 100)) ||
       [1, ...counts].some((count) =>
-        [0, ...shares].some(
-          (share) =>
-            Math.round(price * count * (1 - share / 100) * 100) === cents
+        [0, ...shares.flatMap((share) => [share, 100 - share])].some(
+          (off) => Math.round(price * count * (1 - off / 100) * 100) === cents
         )
       )
+  );
+};
+
+const yearWord = "years?|jahre?n?|jaar|jaren|años?|ans?|années?";
+const saysYear = new RegExp(
+  String.raw`(?<!\p{L})(?:${yearWord})(?!\p{L})`,
+  "iu"
+);
+type Ends = (from: string, count: number) => string;
+/** What a term is counted in, and the ISO day it ends: working days first, as "days" stands in them. */
+const termUnits: [string, Ends][] = [
+  [
+    String.raw`(?:working|business)[\s-]days?|werktage?n?|arbeitstage?n?|werkdag(?:en)?|días?\s(?:hábil(?:es)?|laborables?)|jours?\s(?:ouvrés?|ouvrables?)`,
+    addWorkingDays,
+  ],
+  [String.raw`days?|tage?n?|dag(?:en)?|días?|jours?`, addDays],
+  [
+    "weeks?|wochen?|weken|semanas?|semaines?",
+    (from, count) => addDays(from, count * 7),
+  ],
+  ["months?|monate?n?|maand(?:en)?|mes(?:es)?|mois", addMonths],
+  [yearWord, (from, count) => addMonths(from, count * 12)],
+];
+const term = new RegExp(
+  String.raw`(?<![\p{L}\d]|\d[.,])(?<count>\d{1,3}|\p{L}+)[\s-](?:${termUnits
+    .map(([names], at) => `(?<unit${at}>${names})`)
+    .join("|")})(?!\p{L})`,
+  "giu"
+);
+/** The terms `text` names, such as "5 working days", each the same in any language, and the day one ends. */
+const termsIn = (text: string): Map<string, (from: string) => string> =>
+  new Map(
+    [...seen(text).matchAll(term)].flatMap(
+      ({ groups = {} }): [string, (from: string) => string][] => {
+        const said = groups.count?.toLowerCase() ?? "";
+        const count = written.get(said) ?? Number(said);
+        const at = termUnits.findIndex(
+          (_, unit) => groups[`unit${unit}`] !== undefined
+        );
+        const ends = termUnits[at]?.[1];
+        return ends && count > 0
+          ? [[`${count} ${at}`, (from) => ends(from, count)]]
+          : [];
+      }
+    )
+  );
+/** The ISO day of `date`, in the year nearest to the day `today` where it says none: none for a day no month has, or one too far off to count from. */
+const isoOf = (
+  { day, month: ofYear, year }: Dated,
+  today: string
+): string[] => {
+  const near = Number(today.slice(0, 4));
+  return (
+    (year === undefined ? [near - 1, near, near + 1] : [Number(year)])
+      .map((each) => new Date(Date.UTC(each, ofYear - 1, day, 12)))
+      .filter((each) => each.getUTCDate() === day)
+      .map((each) => each.toISOString().slice(0, 10))
+      // Past the year 9999 an ISO day is written longer, and `addWorkingDays` never ends.
+      .filter((each) => /^(?:19|20)/u.test(each))
+      .toSorted(
+        (one, other) =>
+          Math.abs(daysBetween(today, one)) -
+          Math.abs(daysBetween(today, other))
+      )
+      .slice(0, 1)
   );
 };
 
@@ -382,8 +539,10 @@ export interface Given {
   mail: readonly string[];
   /** Evidence somebody outside the company may have written. */
   outside: readonly string[];
-  /** What the reply is written around, such as the day and its reader: it may name that, which is no price and proves nothing it says was done. */
+  /** What the reply is written around, such as its reader and the times it offers: it may name that, which is no price and proves nothing it says was done. */
   around?: readonly string[];
+  /** The day it is written, in words with its year. It may be named as what is around it, and a term of the company's can begin on it. */
+  today?: string;
 }
 
 /** What the facts of these kinds come to, each value once. */
@@ -409,37 +568,64 @@ const theirsAlone = new Set<Fact["kind"]>(["link", "account", "percent"]);
 /** What in `draft` its writer wasn't given by the company, each once, as it stands there. */
 export const unfoundedIn = (
   draft: string,
-  { ours, mail, outside, around = [] }: Given
+  { ours, mail, outside, around = [], today = "" }: Given
 ): Note[] => {
   const facts = factsOf(draft);
   const own = knownIn(ours);
   const theirs = knownIn(mail);
   const others = knownIn(outside);
-  const nameable = knownIn(around);
-  const known = facts.filter(({ key }) => own.has(key));
+  const nameable = knownIn([...around, today]);
+  const asked = mail.flatMap(factsOf);
+  const isOwn = ({ key }: Fact) => own.has(key);
+  const ourParts = new Set(ours.flatMap(partsIn));
   const parts = {
-    prices: valuesOf(["money"], known),
-    shares: valuesOf(["percent"], known),
+    prices: valuesOf(["money"], [...facts, ...asked].filter(isOwn)),
+    shares: [
+      ...valuesOf(["percent"], facts.filter(isOwn)),
+      ...partsIn(draft).filter((share) => ourParts.has(share)),
+    ],
     counts: [
       ...new Set([
         ...valuesOf(
           ["other"],
           // An hour counts nothing.
-          [...facts, ...mail.flatMap(factsOf)].filter(
-            ({ asTime }) => asTime === undefined
-          )
+          [...facts, ...asked].filter(({ asTime }) => asTime === undefined)
         ),
         ...[draft, ...mail].flatMap(writtenIn),
+        // "€84 a month, so €1,008 a year".
+        ...(saysYear.test(draft) ? [12] : []),
       ]),
     ].filter((count) => Number.isInteger(count) && count > 1 && count <= 100),
   };
+  // The days on which a term of the company's that the reply repeats ends,
+  // from today or a day the reply names: "within 30 days, so by 11 February".
+  const ourTerms = new Set(ours.flatMap((text) => [...termsIn(text).keys()]));
+  const ends = new Set(
+    factsOf(today)
+      .flatMap(({ date }) => (date?.year === undefined ? [] : isoOf(date, "")))
+      .slice(0, 1)
+      .flatMap((day) => [
+        day,
+        ...facts
+          .filter((fact) => inKnown(fact, own) || inKnown(fact, theirs))
+          .flatMap(({ date }) => (date === undefined ? [] : isoOf(date, day))),
+      ])
+      .flatMap((from) =>
+        [...termsIn(draft)].flatMap(([named, endOf]) =>
+          ourTerms.has(named) ? [endOf(from)] : []
+        )
+      )
+  );
+  const isEnd = (date: Dated) =>
+    [...ends].some((end) => isoOf(date, end).includes(end));
   const whyNot = (fact: Fact): Note["why"] | null => {
-    const { kind, value } = fact;
+    const { kind, value, date } = fact;
     if (
       inKnown(fact, own) ||
       // The day of the month is no price.
       (kind !== "money" && inKnown(fact, nameable)) ||
-      (kind === "money" && value !== undefined && addsUp(value, parts))
+      (kind === "money" && value !== undefined && addsUp(value, parts)) ||
+      (date !== undefined && isEnd(date))
     ) {
       return null;
     }
