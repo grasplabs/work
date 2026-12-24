@@ -419,6 +419,7 @@ describe("a journal of another schema", () => {
     await exec("UPDATE run SET schema = 1");
     await exec("DROP TRIGGER history_attempt_ended");
     await exec("ALTER TABLE steps DROP COLUMN config");
+    await exec("ALTER TABLE events DROP COLUMN attributes");
     const before = await exec("SELECT * FROM activations");
     await exec(
       "INSERT INTO events (type, payload, key, accepted_at, reserved) VALUES ('approved', '1', 'delivery', 5, 0)"

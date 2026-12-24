@@ -330,13 +330,23 @@ export type EventOutcome =
   | "ended"
   | "missing";
 
-/** An event the inbox took, as a wake reads it. */
+/** An event the inbox took, as a delivery sent again finds it. */
 interface SentEvent extends Record<string, SqlStorageValue> {
   type: string;
+  payload: string;
   attributes: string | null;
   accepted_at: number;
   consumed_by: number | null;
 }
+
+/** The event the inbox took under delivery key `key`, if any. */
+const sentUnder = (sql: SqlStorage, key: string): SentEvent | undefined =>
+  sql
+    .exec<SentEvent>(
+      "SELECT type, payload, attributes, accepted_at, consumed_by FROM events WHERE key = ?",
+      key
+    )
+    .toArray()[0];
 
 interface EventDecision {
   outcome: EventOutcome;
@@ -2730,28 +2740,28 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
     if (!hasJournal(storage.sql)) {
       return null;
     }
-    const now = this.#now();
-    const { found, wake } = storage.transactionSync(() => {
-      // A run in another layout can't be woken, but says what it took.
-      const run = hasCurrentJournal(storage.sql)
-        ? readRun(storage.sql)
-        : undefined;
-      const [sent] = storage.sql
-        .exec<SentEvent & { payload: string }>(
-          "SELECT type, payload, attributes, accepted_at, consumed_by FROM events WHERE key = ?",
-          key
-        )
-        .toArray();
-      return {
-        found: sent,
-        wake:
+    // The columns every layout has: a run in another one can't be woken, but
+    // says what it took.
+    const [found] = storage.sql
+      .exec<{ type: string; payload: string; accepted_at: number }>(
+        "SELECT type, payload, accepted_at FROM events WHERE key = ?",
+        key
+      )
+      .toArray();
+    if (found !== undefined && hasCurrentJournal(storage.sql)) {
+      const now = this.#now();
+      const wake = storage.transactionSync(() => {
+        const run = readRun(storage.sql);
+        const sent = sentUnder(storage.sql, key);
+        return (
           run !== undefined &&
           sent !== undefined &&
-          this.#wakeAgain(run, sent, now),
-      };
-    });
-    if (wake) {
-      await storage.setAlarm(now);
+          this.#wakeAgain(run, sent, now)
+        );
+      });
+      if (wake) {
+        await storage.setAlarm(now);
+      }
     }
     return found === undefined
       ? null
@@ -2804,12 +2814,7 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
       // A delivery's key is looked up first: one sent again after the run
       // ended is still the event it was.
       if (command.key !== null) {
-        const [sent] = storage.sql
-          .exec<SentEvent & { payload: string }>(
-            "SELECT type, payload, attributes, accepted_at, consumed_by FROM events WHERE key = ?",
-            command.key
-          )
-          .toArray();
+        const sent = sentUnder(storage.sql, command.key);
         if (sent !== undefined) {
           const same =
             sent.type === command.type &&
