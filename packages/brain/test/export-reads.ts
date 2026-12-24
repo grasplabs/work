@@ -1,7 +1,7 @@
 // What the round-trip tests of exports share (exports-roundtrip.test.ts,
-// exports-interleave.test.ts): a tick, every public read of memories and
-// entities for a set of readers, and an export restored into an empty
-// store. Two stores answer alike when these reads are alike, but for what
+// exports-interleave.test.ts): every public read of memories and entities
+// for a set of readers, and an export restored into an empty store. Two
+// stores answer alike when these reads are alike, but for what
 // legitimately differs between them (`comparable`).
 import type { Reader } from "@grasp-os/brain/contract";
 

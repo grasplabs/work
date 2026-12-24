@@ -10,7 +10,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { shared } from "./entity-helpers.ts";
 
-/** A store, as its namespace gives it. */
 const everyone = "company";
 const readers: Access = { kind: "audience", group: everyone };
 const reader: Reader = { person: "reader", groups: [everyone] };

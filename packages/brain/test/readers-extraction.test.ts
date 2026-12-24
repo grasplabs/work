@@ -5,10 +5,10 @@ import type {
   ModelRequest,
   Reader,
 } from "@grasp-os/brain/contract";
-import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { shared } from "./entity-helpers.ts";
 import { tick } from "./quiet-host.ts";
 
 // Memories drawn from a source whose readers change (store.ts
@@ -18,8 +18,6 @@ import { tick } from "./quiet-host.ts";
 // the completed drawing for the readers it adds, and a narrowed reader reads none. Through
 // the shared store's own calls and its queue, the model answered by the
 // test.
-
-const shared = () => env.BRAIN_STORE.getByName("brain");
 
 const unique = (name: string): string => `${name}${crypto.randomUUID()}`;
 
