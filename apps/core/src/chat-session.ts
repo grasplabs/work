@@ -1399,6 +1399,7 @@ export class ChatSession extends ConversationObject {
         !running &&
         (conversation.write.get() !== undefined ||
           conversation.waitsOnWebSearch()),
+      cutOff: conversation.shown.cutOff,
       ...(about === undefined ? {} : { about }),
       planMode: conversation.binding.mode() === "plan",
     };

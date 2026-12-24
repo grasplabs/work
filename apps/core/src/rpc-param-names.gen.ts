@@ -472,6 +472,12 @@ export const rpcParamNames: ParamNames = {
     "test": ["keyId","model"],
     "update": ["request"],
   },
+  "RoutinesRpc": {
+    "list": ["input"],
+    "remove": ["input"],
+    "save": ["input"],
+    "switch": ["input"],
+  },
   "SessionRpc": {
     "backdrop": [],
     "dictationSetUp": [],

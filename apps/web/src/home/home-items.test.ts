@@ -1,5 +1,10 @@
+import { chatIdSchema } from "@grasp-os/shared/ids";
 import { teammateIdSchema } from "@grasp-os/shared/teammates";
-import type { WaitingFeed, WaitingItem } from "@grasp-os/shared/waiting";
+import type {
+  RoutineItem,
+  WaitingFeed,
+  WaitingItem,
+} from "@grasp-os/shared/waiting";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Directory } from "../directory.ts";
@@ -123,6 +128,67 @@ describe("Home's items", () => {
       },
     ]);
     expect(countOpenHomeItems(feed)).toBe(2);
+  });
+
+  it("says how a routine went by its name, and opens its answer or, where it has none, its teammate", () => {
+    const teammateId = teammateIdSchema.parse(
+      "tm_78aa2446-832b-43c7-8fa4-bfab4ca198be"
+    );
+    const chatId = chatIdSchema.parse("chat-1");
+    const routine = (
+      outcome: RoutineItem["routine"]["outcome"]
+    ): RoutineItem => ({
+      kind: "routine",
+      id: `routine:1:${JSON.stringify(outcome)}`,
+      at,
+      urgent: false,
+      waitsOn: { type: "person", userId: "owner" },
+      verdicts: [],
+      routine: { routineId: "1", teammateId, name: "Inbox", at, outcome },
+      teammate: {
+        teammateId,
+        name: "Ada",
+        hue: "leaf",
+        shape: "oval",
+        starter: "answers",
+      },
+    });
+    const code = "teammate.paused";
+    const { openItems } = homeItemsOf({
+      feed: feedOf([
+        routine({ state: "done", chatId }),
+        routine({ state: "stopped", chatId }),
+        routine({ state: "refused", code, off: false }),
+        routine({ state: "refused", code, off: true }),
+      ]),
+      directory,
+    });
+    expect(
+      openItems
+        .map(({ title, context, target }) => ({ title, context, target }))
+        .toSorted((a, b) => a.title.localeCompare(b.title, "en"))
+    ).toStrictEqual([
+      {
+        title: "Inbox didn’t run",
+        context: "Ada",
+        target: { kind: "teammate", teammate: teammateId },
+      },
+      {
+        title: "Inbox is ready",
+        context: "Ada",
+        target: { kind: "chat", chat: chatId },
+      },
+      {
+        title: "Inbox stopped before it was done",
+        context: "Ada",
+        target: { kind: "chat", chat: chatId },
+      },
+      {
+        title: "Inbox was switched off",
+        context: "Ada",
+        target: { kind: "teammate", teammate: teammateId },
+      },
+    ]);
   });
 
   it("draws each kind on its body, from the source core names, whatever the vendor", () => {

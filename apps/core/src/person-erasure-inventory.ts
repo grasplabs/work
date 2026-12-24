@@ -594,6 +594,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // day: theirs alone, erased with their workspace.
   "workspace.home_cards": { erased: "workspace" },
   "workspace.home_spend": { erased: "workspace" },
+  // What they ask their Souls at set times, in their own words
+  // (routines.ts): theirs alone, erased with their workspace.
+  "workspace.routines": { erased: "workspace" },
   // The onboarding: their interview, by its own deletion.
   // The company's roster (D5): their entry stays, without their address.
   "onboarding.people": { erased: "interview" },

@@ -13,6 +13,7 @@ import {
   identifierSchema,
 } from "./ids.ts";
 import type { BlueprintId } from "./ids.ts";
+import type { RoutinesApi } from "./routines.ts";
 
 export const teammateErrors = defineErrorFamily({
   "teammate.credential_found":
@@ -427,6 +428,7 @@ export interface TeammateBlueprintsApi {
 }
 export interface TeammatesApi {
   readonly blueprints: TeammateBlueprintsApi;
+  readonly routines: RoutinesApi;
   calendarOptions: (input: Input<"calendarOptions">) => Promise<
     List<{
       connectionId: string;

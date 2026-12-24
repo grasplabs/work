@@ -46,6 +46,11 @@ import {
 import type { ChatId, ChatRef, ConnectionId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { bindingNameSchema } from "@grasp-os/shared/permissions";
+import type {
+  Routine,
+  RoutineInput,
+  RoutineNews,
+} from "@grasp-os/shared/routines";
 import type { ChatAbout } from "@grasp-os/shared/subject";
 import { briefItemIdPattern } from "@grasp-os/shared/waiting";
 import {
@@ -145,6 +150,7 @@ import {
   personalWorkspacePrefix,
   personOfWorkspace,
 } from "./personal-workspace.ts";
+import { Routines } from "./routines.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
 
 export type Chat = typeof chats.$inferSelect;
@@ -321,6 +327,12 @@ const runningKeyPrefix = "running:";
 const waitingKeyPrefix = "waiting:";
 
 /**
+ * A chat whose last turn ended cut off, as `cutOff:<chat>`: what its own
+ * object last told (`chatChanged`), for what Home says of a routine's.
+ */
+const cutOffKeyPrefix = "cutOff:";
+
+/**
  * This person's own key for what core keeps of their personal
  * connections' events in D1 (`keyedHashes`): random, made on first use,
  * never leaving this object, and gone with its storage at their erasure.
@@ -399,6 +411,28 @@ export class Workspace extends CoreObject {
     return this.ctx.storage.kv.get(erasingKey) === true;
   }
 
+  /** The person's routines (routines.ts), which ask in chats of theirs. */
+  readonly #routines = new Routines(this.env, this.ctx.storage, {
+    person: () =>
+      this.#erasing ? undefined : personOfWorkspace(this.ctx.id.name),
+    alarmBy: async (time) => {
+      await this.#alarmBy(time);
+    },
+    outbox: (entry) => {
+      this.#outboxEntry(entry);
+    },
+    deliver: () => {
+      this.#deliverAudit();
+    },
+    chat: (id) => this.#routineChat(id),
+    startChat: (...started) => {
+      this.startChat(...started);
+    },
+    send: async (...asked) => {
+      await this.send(...asked);
+    },
+  });
+
   /** The deletions under way in this instance (`#finishDelete`), by chat. */
   readonly #finishing = new Map<ChatId, Promise<void>>();
 
@@ -436,6 +470,7 @@ export class Workspace extends CoreObject {
     // A deletion marked before a restart that cut its wake-up short.
     void ctx.blockConcurrencyWhile(async () => {
       await this.#armDeletes();
+      await this.#routines.arm();
     });
   }
 
@@ -1242,7 +1277,7 @@ export class Workspace extends CoreObject {
 
   /**
    * Finishes the chats being deleted, then delivers the audit events the
-   * log didn't take yet. A chat's turn is its own object's,
+   * log didn't take yet, and asks for the routines due. A chat's turn is its own object's,
    * which stays up for it (chat-session.ts).
    */
   override async alarm(): Promise<void> {
@@ -1251,6 +1286,7 @@ export class Workspace extends CoreObject {
     await this.#finishDeletes();
     // Audit events the log didn't take yet go first: a turn may run long.
     await this.#drainAudit(loneNotesPerDrain);
+    await this.#routines.ask(Date.now());
     // What deletions made room for, among what waits to be indexed: last,
     // as it reads chats' own objects.
     await this.#catchUpSearch();
@@ -1748,7 +1784,7 @@ export class Workspace extends CoreObject {
    */
   #keepTurnTold(
     chatId: ChatId,
-    { title, running, waiting, about, planMode }: TurnTold
+    { title, running, waiting, cutOff, about, planMode }: TurnTold
   ): boolean {
     const bound =
       about === undefined
@@ -1797,6 +1833,7 @@ export class Workspace extends CoreObject {
     };
     const ran = kept(runningKeyPrefix, running);
     const waited = kept(waitingKeyPrefix, waiting);
+    kept(cutOffKeyPrefix, cutOff);
     return (
       titled.length > 0 || bound.length > 0 || moded.length > 0 || ran || waited
     );
@@ -2256,6 +2293,7 @@ export class Workspace extends CoreObject {
       this.#db.insert(deletedChats).values({ id }).onConflictDoNothing().run();
       this.ctx.storage.kv.delete(`${runningKeyPrefix}${id}`);
       this.ctx.storage.kv.delete(`${waitingKeyPrefix}${id}`);
+      this.ctx.storage.kv.delete(`${cutOffKeyPrefix}${id}`);
       this.#outboxed(by, "chat.deleted", id, { declined: total });
       return true;
     });
@@ -2278,6 +2316,83 @@ export class Workspace extends CoreObject {
       throw authErrors.create("auth.unauthenticated");
     }
     return name;
+  }
+
+  /** `personId`'s own routines with teammate `teammateId` (routines.ts). */
+  routines(personId: string, teammateId: Routine["teammateId"]): Routine[] {
+    this.#ownPersonal(personId);
+    return this.#routines.list(teammateId);
+  }
+
+  /** Makes or changes `personId`'s own routine: whether it is new. */
+  async saveRoutine(
+    personId: string,
+    said: RoutineInput,
+    by: AuditActor,
+    now = Date.now()
+  ): Promise<boolean> {
+    this.#ownPersonal(personId);
+    return await this.#routines.save(said, by, now);
+  }
+
+  routineTeammate(personId: string, id: string): Routine["teammateId"] {
+    this.#ownPersonal(personId);
+    return this.#routines.teammateOf(id);
+  }
+
+  async switchRoutine(
+    personId: string,
+    id: string,
+    on: boolean,
+    by: AuditActor,
+    now = Date.now()
+  ): Promise<void> {
+    this.#ownPersonal(personId);
+    await this.#routines.switch(id, on, by, now);
+  }
+
+  removeRoutine(personId: string, id: string, by: AuditActor): void {
+    this.#ownPersonal(personId);
+    this.#routines.remove(id, by);
+  }
+
+  /** What `personId`'s Home says of their routines. */
+  routineNews(personId: string): RoutineNews[] {
+    this.#ownPersonal(personId);
+    return this.#routines.news();
+  }
+
+  /** Asks for the routines due at `now`: as the alarm goes, and as a test passes its clock. */
+  async askRoutines(now: number): Promise<void> {
+    await this.#routines.ask(now);
+  }
+
+  /**
+   * How chat `id` of a routine stands for its person's Home: unread once
+   * its turn is over and they haven't seen how it ended, its question
+   * alone where nothing answered it.
+   */
+  #routineChat(
+    id: ChatId
+  ): { at: string; unread: boolean; stopped: boolean } | null {
+    const chat = this.#db
+      .select()
+      .from(chats)
+      .where(and(eq(chats.id, id), notDeleting))
+      .get();
+    if (chat === undefined) {
+      return null;
+    }
+    const { lastAt, running, waiting, archived } = this.#summaryOf(chat);
+    const last = chat.lastAnswerId ?? chat.lastMessageId ?? 0;
+    return {
+      at: lastAt,
+      unread:
+        !running && !waiting && !archived && last > (chat.readUpTo ?? last),
+      stopped:
+        chat.lastAnswerId === null ||
+        this.ctx.storage.kv.get(`${cutOffKeyPrefix}${id}`) !== undefined,
+    };
   }
 
   /** A pending deletion already withdraws a private chat from learning. */

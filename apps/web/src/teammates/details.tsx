@@ -60,6 +60,7 @@ import { usePages } from "./pages.tsx";
 import type { Listed } from "./pages.tsx";
 import { Failed } from "./parts.tsx";
 import { PersonSelect } from "./person-select.tsx";
+import { Routines } from "./routines.tsx";
 import { Running } from "./running.tsx";
 import { letGoOf } from "./sending.ts";
 import { tellDesks, useReadAgain } from "./sync.ts";
@@ -1000,7 +1001,9 @@ const Ends = ({ teammate }: { teammate: Profile }) => {
 
 /** Whether there is anything behind `teammate` for this person to see. */
 export const hasDetails = ({ management, rights }: Profile): boolean =>
-  management !== null || rights.includes("calendar");
+  management !== null ||
+  rights.includes("calendar") ||
+  rights.includes("threads");
 
 interface Behind {
   teammate: Profile;
@@ -1025,6 +1028,7 @@ const Parts = ({ teammate, you, admin, open }: Behind) => {
       {admin && ownerId === null ? (
         <Owner people={people} teammate={teammate} />
       ) : null}
+      <Routines teammate={teammate} />
       {management === null ? null : (
         <Checks owns={owns} people={people} teammate={teammate} />
       )}

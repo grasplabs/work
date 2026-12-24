@@ -1,0 +1,104 @@
+import { z } from "zod";
+
+import type { ChatId } from "./ids.ts";
+import { teammateIdSchema, teammateText } from "./teammates.ts";
+import type { Public } from "./teammates.ts";
+import { isTimeZone, nextScheduledRun } from "./workflows.ts";
+
+// A routine is a question a person asks one of their Souls at set times, in
+// a chat of their own (core's routines.ts). It names days and one local
+// time, so it can ask at most once a day.
+
+const daysSchema = z.enum([
+  "weekdays",
+  "daily",
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday",
+]);
+export const routineDays = daysSchema.options;
+export type RoutineDays = z.infer<typeof daysSchema>;
+
+/** The days of each, as a cron expression has them. */
+const cronDays: Record<RoutineDays, string> = {
+  weekdays: "1-5",
+  daily: "*",
+  monday: "1",
+  tuesday: "2",
+  wednesday: "3",
+  thursday: "4",
+  friday: "5",
+  saturday: "6",
+  sunday: "0",
+};
+
+/** Longest name of a routine. */
+export const routineNameMax = 60;
+
+const idSchema = z.uuidv4();
+
+/** What a person says of a routine: `id` is its page's, so a repeat saves it once. */
+export const routineSchema = z.strictObject({
+  id: idSchema,
+  teammateId: teammateIdSchema,
+  name: teammateText(routineNameMax),
+  /** The question, in the person's own words. */
+  task: teammateText(4000, true),
+  days: daysSchema,
+  /** Local time, `08:00`. */
+  time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u),
+  timeZone: z.string().max(64).refine(isTimeZone),
+});
+export type RoutineInput = z.infer<typeof routineSchema>;
+
+export const routineInputs = {
+  list: routineSchema.pick({ teammateId: true }),
+  save: routineSchema,
+  switch: z.strictObject({ id: idSchema, on: z.boolean() }),
+  remove: z.strictObject({ id: idSchema }),
+};
+
+export interface Routine extends RoutineInput {
+  on: boolean;
+  /** The chat it last asked in, while that chat is there. */
+  lastChatId: ChatId | null;
+}
+
+/** When a routine asks next, strictly after `after`: a time that never was is skipped. */
+export const nextRoutineTime = (
+  { days, time, timeZone }: Pick<RoutineInput, "days" | "time" | "timeZone">,
+  after: Date
+): Date | undefined => {
+  const [hour, minute] = time.split(":").map(Number);
+  return nextScheduledRun(
+    { cron: `${minute} ${hour} * * ${cronDays[days]}`, timeZone },
+    after,
+    "skip"
+  );
+};
+
+/** What a person's Home says of a routine: its answer waits unread, or it couldn't ask. */
+export interface RoutineNews {
+  routineId: string;
+  teammateId: Public["teammateId"];
+  name: string;
+  /** When it answered, or was due (ISO 8601). */
+  at: string;
+  outcome:
+    | { state: "done" | "stopped"; chatId: ChatId }
+    /** `off`: it switched itself off. `code`: why it couldn't ask. */
+    | { state: "refused"; code: string; off: boolean };
+}
+
+/** A person's own routines, which nobody else can read or change. */
+export interface RoutinesApi {
+  list: (input: z.infer<typeof routineInputs.list>) => Promise<Routine[]>;
+  /** Makes it, or changes the one with its ID; one that is off stays off. */
+  save: (input: RoutineInput) => Promise<void>;
+  switch: (input: z.infer<typeof routineInputs.switch>) => Promise<void>;
+  remove: (input: z.infer<typeof routineInputs.remove>) => Promise<void>;
+}

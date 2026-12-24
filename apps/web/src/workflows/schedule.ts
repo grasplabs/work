@@ -108,7 +108,7 @@ export const cronOfParts = (parts: ScheduleParts): string => {
 /** The days of the week in the page's language, Monday first. */
 export const weekdayNames = (
   locale: string,
-  width: "narrow" | "long"
+  width: "narrow" | "short" | "long"
 ): string[] => {
   const names = new Intl.DateTimeFormat(locale, {
     weekday: width,

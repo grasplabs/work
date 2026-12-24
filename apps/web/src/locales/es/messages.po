@@ -889,6 +889,10 @@ msgstr "{cutOff, plural, one {# ejecución anterior de hoy no se muestra: solo c
 msgid "{date} by {by}"
 msgstr "{date} por {by}"
 
+#: src/teammates/routines.tsx
+msgid "{day} at {time}"
+msgstr "{day} a las {time}"
+
 #: src/brain/interviews.tsx
 msgid "{day} of {days}"
 msgstr "{day} de {days}"
@@ -1480,6 +1484,10 @@ msgstr "{name} determina el resultado de «{step}»."
 msgid "{name} didn't come in time"
 msgstr "{name} no llegó a tiempo"
 
+#: src/home/home-item-text.ts
+msgid "{name} didn’t run"
+msgstr "{name} no se ejecutó"
+
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} doesn't contain {against}"
 msgstr "{name} no contiene {against}"
@@ -1614,6 +1622,10 @@ msgstr "{name} se ha publicado"
 msgid "{name} is published. Reload the page to see the changes."
 msgstr "{name} se ha publicado. Vuelve a cargar la página para ver los cambios."
 
+#: src/home/home-item-text.ts
+msgid "{name} is ready"
+msgstr "{name} está lista"
+
 #: src/routes/_shell.settings.members.tsx
 msgid "{name} is removed."
 msgstr "{name} ha sido eliminado."
@@ -1695,6 +1707,10 @@ msgstr "Lo envía {name}"
 msgid "{name} still needs: {missing}"
 msgstr "A {name} aún le falta: {missing}"
 
+#: src/home/home-item-text.ts
+msgid "{name} stopped before it was done"
+msgstr "{name} se detuvo antes de terminar"
+
 #: src/frame/ui-words.tsx
 msgid "{name} uploaded."
 msgstr "{name} subido."
@@ -1702,6 +1718,14 @@ msgstr "{name} subido."
 #: src/home/home-item-text.ts
 msgid "{name} waits for your answer"
 msgstr "{name} espera tu respuesta"
+
+#: src/home/home-item-details.ts
+msgid "{name} was paused at that time."
+msgstr "{name} estaba en pausa en ese momento."
+
+#: src/home/home-item-text.ts
+msgid "{name} was switched off"
+msgstr "{name} se ha desactivado"
 
 #: src/teammates/draft-body.tsx
 msgid "{name}, {when}"
@@ -2813,6 +2837,10 @@ msgstr "Una respuesta solo llega a quienes ya participan en esta conversación."
 #: src/error-words.ts
 msgid "A reply with files also goes to whoever wrote to you. Add them to To, or remove the files."
 msgstr "Una respuesta con archivos también llega a quien te escribió. Añade a esa persona en Para o quita los archivos."
+
+#: src/activity/audit-words.ts
+msgid "A routine asked its question"
+msgstr "Una rutina hizo su pregunta"
 
 #: src/activity/audit-log.tsx
 msgid "A row per event: when, what, who for whom, what it was about, and its place and hash in the chain."
@@ -6115,6 +6143,7 @@ msgstr "No se puede ejecutar hasta que un administrador apruebe lo que usa"
 #: src/teammates/anew.tsx
 #: src/teammates/checking.tsx
 #: src/teammates/details.tsx
+#: src/teammates/routines.tsx
 #: src/workflows/files-and-apps.tsx
 msgid "Cancel"
 msgstr "Cancelar"
@@ -6373,6 +6402,10 @@ msgstr "Cambió un permiso"
 #: src/activity/audit-words.ts
 msgid "Changed a request for packages"
 msgstr "Cambió una solicitud de paquetes"
+
+#: src/activity/audit-words.ts
+msgid "Changed a routine"
+msgstr "Rutina modificada"
 
 #: src/activity/audit-words.ts
 msgid "Changed a Soul"
@@ -8352,6 +8385,10 @@ msgstr "No se pudo dejar de compartir"
 msgid "Couldn't upload"
 msgstr "No se pudo subir"
 
+#: src/teammates/routines.tsx
+msgid "Create"
+msgstr "Crear"
+
 #: src/workflows/canvas/action-picker.tsx
 msgctxt "words an action is searched by, apart by spaces"
 msgid "create add new"
@@ -8556,6 +8593,10 @@ msgstr "Clientes"
 msgctxt "cells cut out"
 msgid "Cut"
 msgstr "Cortado"
+
+#: src/teammates/routines.tsx
+msgid "Daily at {time}"
+msgstr "A diario, {time}"
 
 #: src/apps/app-settings.tsx
 msgid "Danger zone"
@@ -8804,6 +8845,7 @@ msgstr "Definición"
 #: src/settings/event-sources.tsx
 #: src/settings/teams.tsx
 #: src/teammates/details.tsx
+#: src/teammates/routines.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/step-inspector.tsx
 #: src/workflows/workflow-triggers.tsx
@@ -8955,6 +8997,10 @@ msgstr "Eliminó un archivo"
 #: src/activity/audit-words.ts
 msgid "Deleted a My AI key"
 msgstr "Clave de Mi IA eliminada"
+
+#: src/activity/audit-words.ts
+msgid "Deleted a routine"
+msgstr "Rutina eliminada"
 
 #: src/activity/audit-words.ts
 msgid "Deleted a Soul"
@@ -10689,6 +10735,10 @@ msgstr "Ninguna App, agente ni workflow podrá usarlo, y se descartan las accion
 msgid "Every client question or complaint, from the first message until it is solved."
 msgstr "Cada pregunta o queja de un cliente, desde el primer mensaje hasta que se resuelve."
 
+#: src/teammates/routines.tsx
+msgid "Every day"
+msgstr "Todos los días"
+
 #: src/workflows/schedule.ts
 msgid "Every day at {time}"
 msgstr "Todos los días a las {time}"
@@ -12067,6 +12117,10 @@ msgstr "Indica ambos minutos o deja los dos vacíos."
 #: src/workflows/output-fields.tsx
 msgid "Give each field a name."
 msgstr "Ponle un nombre a cada campo."
+
+#: src/teammates/routines.tsx
+msgid "Give it a name and say what to do."
+msgstr "Ponle un nombre y di qué hay que hacer."
 
 #: src/teammates/creator.tsx
 #: src/teammates/details.tsx
@@ -15790,6 +15844,10 @@ msgid "Lowest"
 msgstr "Mínimo"
 
 #: src/activity/audit-words.ts
+msgid "Made a routine"
+msgstr "Rutina creada"
+
+#: src/activity/audit-words.ts
 msgid "Made a webhook source a new secret"
 msgstr "Generó un secreto nuevo para una fuente de webhook"
 
@@ -16475,6 +16533,10 @@ msgstr "Más, {title}"
 msgid "More, sources"
 msgstr "Más, fuentes"
 
+#: src/teammates/routines.tsx
+msgid "Morning inbox"
+msgstr "Correo de la mañana"
+
 #: src/apps/field-editor.tsx
 msgid "Most characters"
 msgstr "Máximo de caracteres"
@@ -16649,6 +16711,7 @@ msgstr "Yo"
 #: src/settings/teams.tsx
 #: src/teammates/creator.tsx
 #: src/teammates/details.tsx
+#: src/teammates/routines.tsx
 #: src/workflows/files-and-apps.tsx
 #: src/workflows/workflow-settings.tsx
 msgid "Name"
@@ -16884,6 +16947,10 @@ msgstr "Opción nueva"
 #: src/teammates/details.tsx
 msgid "New owner"
 msgstr "Nuevo responsable"
+
+#: src/teammates/routines.tsx
+msgid "New routine"
+msgstr "Nueva rutina"
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
@@ -19211,6 +19278,10 @@ msgstr "Abrir la primera aprobación"
 #: src/workflows/publish-facts.tsx
 msgid "Open the first step"
 msgstr "Abrir el primer paso"
+
+#: src/teammates/routines.tsx
+msgid "Open the last answer"
+msgstr "Abrir la última respuesta"
 
 #: ../research/client/enroll.tsx
 msgid "Open the link on the phone or computer you’ll talk on. Keep it to yourself: it opens your interview."
@@ -22452,6 +22523,10 @@ msgctxt "a kind of thing the Brain remembers, as one"
 msgid "Routine"
 msgstr "Rutina"
 
+#: src/teammates/routines.tsx
+msgid "Routines"
+msgstr "Rutinas"
+
 #: src/brain/memories-page.tsx
 msgctxt "memories of a kind"
 msgid "Routines"
@@ -22806,6 +22881,7 @@ msgstr "Archivo de ejemplo. El paso que lo lee proporciona el texto."
 #: src/settings/instruction-file.tsx
 #: src/settings/org-card.tsx
 #: src/teammates/details.tsx
+#: src/teammates/routines.tsx
 #: src/workflows/resource-params.tsx
 #: src/workflows/trigger-add.tsx
 msgid "Save"
@@ -25632,6 +25708,10 @@ msgstr "Resume el gasto de este mes por categoría, comparado con el mes anterio
 msgid "Sum up this week's orders: the best sellers and what is running low"
 msgstr "Resume los pedidos de esta semana: los más vendidos y lo que se está agotando"
 
+#: src/teammates/routines.tsx
+msgid "Sum up what came in overnight and what needs me today."
+msgstr "Resume lo que llegó anoche y lo que me necesita hoy."
+
 #: src/connections/connector-prompts.ts
 msgid "Sum up what changed in our workspace this week, and what deserves my attention"
 msgstr "Resume qué cambió esta semana en nuestro espacio de trabajo y qué merece mi atención"
@@ -25749,6 +25829,10 @@ msgstr "¿Cambiar a la IA de la organización?"
 #: src/settings/ai-providers.tsx
 msgid "Switched"
 msgstr "Cambiado"
+
+#: src/activity/audit-words.ts
+msgid "Switched a routine on or off"
+msgstr "Rutina activada o desactivada"
 
 #: src/settings/ai-providers.tsx
 msgid "Switching"
@@ -29136,6 +29220,10 @@ msgstr "Este Soul está en pausa. Su responsable puede despertarlo."
 msgid "This Soul is paused. Wake it up first."
 msgstr "Este Soul está en pausa. Primero despiértalo."
 
+#: src/home/home-item-details.ts
+msgid "This Soul isn’t here any more."
+msgstr "Este Soul ya no está aquí."
+
 #: src/error-words.ts
 msgid "This Soul may not write to people outside the company."
 msgstr "Este Soul no puede escribir a personas de fuera de la empresa."
@@ -29482,6 +29570,7 @@ msgstr "Marca equipos para enviar el recordatorio de Grasp a todos los que en el
 msgid "Ticked"
 msgstr "Marcado"
 
+#: src/teammates/routines.tsx
 #: src/workflows/schedule-fields.tsx
 msgid "Time"
 msgstr "Hora"
@@ -31440,6 +31529,14 @@ msgstr "Webhooks"
 msgid "week {week}"
 msgstr "semana {week}"
 
+#: src/teammates/routines.tsx
+msgid "Weekdays"
+msgstr "Días laborables"
+
+#: src/teammates/routines.tsx
+msgid "Weekdays at {time}"
+msgstr "Laborables, {time}"
+
 #. Shown while Grasp compares things the person named.
 #: src/chat/working-words.tsx
 msgid "Weighing the differences"
@@ -31766,6 +31863,10 @@ msgstr "Lo que dicen las personas de toda la empresa"
 msgid "What people see instead of {name}."
 msgstr "Lo que la gente ve en lugar de {name}."
 
+#: src/teammates/routines.tsx
+msgid "What should {name} do?"
+msgstr "¿Qué debe hacer {name}?"
+
 #: src/teammates/composer.tsx
 msgid "What should {name} write? Paste the message, or say it in a few words."
 msgstr "¿Qué debe escribir {name}? Pega el mensaje o dilo en pocas palabras."
@@ -32069,6 +32170,7 @@ msgstr "Sea cual sea el fallo"
 
 #: src/activity/audit-event.tsx
 #: src/activity/audit-log.tsx
+#: src/teammates/routines.tsx
 msgid "When"
 msgstr "Cuándo"
 

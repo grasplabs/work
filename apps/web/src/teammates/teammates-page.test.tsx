@@ -2,6 +2,7 @@
 import { setTimeout } from "node:timers/promises";
 
 import { internalErrors } from "@grasp-os/shared/errors";
+import type { Routine } from "@grasp-os/shared/routines";
 import type {
   Card,
   List,
@@ -190,7 +191,37 @@ const fakeCore = () => {
       actions: by === null ? draftOf(1, "").actions : ["undoDraft"],
     });
   };
+  /** The person's own routines, whichever teammate they ask. */
+  const routines: Routine[] = [];
   const teammates: Partial<TeammatesApi> = {
+    routines: {
+      list: async () => await Promise.resolve([...routines]),
+      save: async (input) => {
+        await Promise.resolve();
+        const before = routines.findIndex(({ id }) => id === input.id);
+        const { on = true, lastChatId = null } = routines[before] ?? {};
+        const kept = { ...input, on, lastChatId };
+        if (before === -1) {
+          routines.push(kept);
+        } else {
+          routines[before] = kept;
+        }
+      },
+      switch: async ({ id, on }) => {
+        await Promise.resolve();
+        const its = routines.find((routine) => routine.id === id);
+        if (its !== undefined) {
+          its.on = on;
+        }
+      },
+      remove: async ({ id }) => {
+        await Promise.resolve();
+        routines.splice(
+          routines.findIndex((routine) => routine.id === id),
+          1
+        );
+      },
+    },
     capabilities: async () => {
       await called("capabilities");
       return { available: true, canCreate: true };
@@ -258,7 +289,17 @@ const fakeCore = () => {
       return profile;
     },
   };
-  return { teammates, asked, failing, held, redrafts, change, settle, cardOf };
+  return {
+    teammates,
+    routines,
+    asked,
+    failing,
+    held,
+    redrafts,
+    change,
+    settle,
+    cardOf,
+  };
 };
 
 let root: Root | undefined;
@@ -332,6 +373,10 @@ const labelled = (words: string): Element | null => {
 const inputOf = (words: string): HTMLInputElement | null => {
   const found = labelled(words);
   return found instanceof HTMLInputElement ? found : null;
+};
+const areaOf = (words: string): HTMLTextAreaElement | null => {
+  const found = labelled(words);
+  return found instanceof HTMLTextAreaElement ? found : null;
 };
 /** Whether the browser would ask before this page goes. */
 const asksToLeave = (): boolean =>
@@ -822,6 +867,69 @@ describe("teammates", () => {
     ]);
     await writeIn(inputOf("Name"), "Ada");
     expect(asksToLeave()).toBeFalsy();
+  });
+
+  it("lets a colleague have a teammate do something at set times: make it, change it, switch it off and delete it", async () => {
+    const core = fakeCore();
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        ...finn,
+        rights: ["assign"],
+        management: null,
+      });
+    await open(core, `?item=${finn.teammateId}`);
+    await until(() => {
+      expect(buttonsNamed("New routine")).toHaveLength(1);
+    });
+
+    // Nothing to make of a name alone.
+    await press("New routine");
+    await writeIn(inputOf("Name"), "Morning inbox");
+    await press("Create");
+    expect(core.routines).toStrictEqual([]);
+    await writeIn(areaOf("What should Finn do?"), "Sum up my mail.");
+    await press("Create");
+    await until(() => {
+      expect(pageText()).toContain("Morning inboxWeekdays at 08:00");
+    });
+    const made = structuredClone(core.routines);
+
+    await act(async () => {
+      document.querySelector<HTMLElement>('[role="switch"]')?.click();
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(core.routines).toMatchObject([{ on: false }]);
+    });
+
+    await press("Morning inboxWeekdays at 08:00");
+    await writeIn(inputOf("Time"), "17:30");
+    await press("Save");
+    await until(() => {
+      expect(pageText()).toContain("Morning inboxWeekdays at 17:30");
+    });
+    const changed = structuredClone(core.routines);
+
+    await press("Morning inboxWeekdays at 17:30");
+    await press("Delete");
+    await until(() => {
+      expect(pageText()).not.toContain("Morning inbox");
+    });
+    expect({ made, changed, left: core.routines }).toMatchObject({
+      made: [
+        {
+          teammateId: finn.teammateId,
+          name: "Morning inbox",
+          task: "Sum up my mail.",
+          days: "weekdays",
+          time: "08:00",
+          on: true,
+        },
+      ],
+      changed: [{ id: made[0]?.id, time: "17:30", on: false }],
+      left: [],
+    });
   });
 
   it("names nobody as who checks a request where its teammate has lost its owner", async () => {

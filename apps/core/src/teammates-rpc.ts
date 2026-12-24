@@ -14,6 +14,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { teammateObject } from "./durable-objects.ts";
+import { RoutinesRpc } from "./routines-rpc.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -35,14 +36,19 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
   readonly #env: Env;
   readonly #check: SessionCheck;
   readonly #blueprints: TeammateBlueprintsRpc;
+  readonly #routines: RoutinesRpc;
   constructor(env: Env, check: SessionCheck) {
     super();
     this.#env = env;
     this.#check = check;
     this.#blueprints = new TeammateBlueprintsRpc(env, this.#run.bind(this));
+    this.#routines = new RoutinesRpc(env, this.#run.bind(this));
   }
   get blueprints() {
     return this.#blueprints;
+  }
+  get routines() {
+    return this.#routines;
   }
   async #run<I, T>(
     schema: z.ZodType<I>,

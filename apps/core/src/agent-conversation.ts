@@ -60,6 +60,7 @@ import type { CodeRunOpening } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import {
   isSecretAnswer,
+  routineKeyPrefix,
   piTablePrefix,
   secretAnswerPrefix,
 } from "./chat-entries.ts";
@@ -653,6 +654,7 @@ export class AgentConversation {
         }
         if (now.cutOff !== undefined) {
           this.#ctx.storage.kv.put(cutOffKey, now.cutOff);
+          void this.#surface.tellList?.();
         }
         // Settled: what it ended in is the surface's to show.
         if (now.running === false) {
@@ -2973,6 +2975,18 @@ export class AgentConversation {
       // its own stable pi request ID, even across a restart. Never queue
       // a replay into a live turn under a different request ID.
       const { turnId } = await this.secretTurn(as.key);
+      await this.askOnce(
+        chat,
+        listed,
+        question,
+        { turnId, key: as.key },
+        ended
+      );
+      return;
+    }
+    if (as.key?.startsWith(routineKeyPrefix) === true) {
+      // Asked again after a restart lost whether it was (routines.ts).
+      const turnId = as.key.slice(routineKeyPrefix.length);
       await this.askOnce(
         chat,
         listed,

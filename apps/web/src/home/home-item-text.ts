@@ -1,6 +1,8 @@
 import type { PendingAction } from "@grasp-os/shared/connect";
 import type {
+  BindingApprovalItem,
   DroppedEventsItem,
+  RoutineItem,
   SkillShareItem,
   StoppedEventsItem,
   TeammateDraftItem,
@@ -171,6 +173,7 @@ type NoticeSubject = Extract<
       | "stoppedEvents"
       | "droppedEvents"
       | "appMessage"
+      | "routine"
       | "brief";
   }
 >;
@@ -201,6 +204,32 @@ const droppedEventsText = (
         : t`Your triggers missed events at ${name}`,
     context: name ?? event,
     target: accountTarget(subject),
+  };
+};
+
+/** A routine by how its last time went, which opens the answer, or its Soul where there is none. */
+const routineText = ({
+  routine: { name, outcome },
+  teammate,
+}: RoutineItem): ItemText => {
+  const context = teammate?.name ?? "Grasp";
+  if (outcome.state === "refused") {
+    return {
+      title: outcome.off ? t`${name} was switched off` : t`${name} didn’t run`,
+      context,
+      target:
+        teammate === null
+          ? undefined
+          : { kind: "teammate", teammate: teammate.teammateId },
+    };
+  }
+  return {
+    title:
+      outcome.state === "done"
+        ? t`${name} is ready`
+        : t`${name} stopped before it was done`,
+    context,
+    target: { kind: "chat", chat: outcome.chatId },
   };
 };
 
@@ -253,6 +282,9 @@ const noticeText = (subject: NoticeSubject): ItemText => {
     case "appMessage": {
       const { app, appName, title } = subject.notification;
       return { title, context: appName, target: { kind: "app", app } };
+    }
+    case "routine": {
+      return routineText(subject);
     }
     case "brief": {
       return {
@@ -344,6 +376,19 @@ const teammateText = (
   };
 };
 
+/** An App or a workflow, by what of it waits for an admin's approval. */
+const bindingText = ({ pending }: BindingApprovalItem): ItemText => {
+  const { id, name, type } = pending.subject;
+  return {
+    title: t`Approve what ${name} reaches`,
+    context: name,
+    target:
+      type === "app"
+        ? { kind: "app", app: id, place: "connections" }
+        : { kind: "independentWorkflow", workflow: id },
+  };
+};
+
 /** What Home calls the item, by its kind. */
 export const itemText = (
   subject: WaitingItem,
@@ -362,19 +407,12 @@ export const itemText = (
     case "stoppedEvents":
     case "droppedEvents":
     case "appMessage":
+    case "routine":
     case "brief": {
       return noticeText(subject);
     }
     case "bindingApproval": {
-      const { id, name, type } = subject.pending.subject;
-      return {
-        title: t`Approve what ${name} reaches`,
-        context: name,
-        target:
-          type === "app"
-            ? { kind: "app", app: id, place: "connections" }
-            : { kind: "independentWorkflow", workflow: id },
-      };
+      return bindingText(subject);
     }
     case "teammateHandover":
     case "teammateDraft": {

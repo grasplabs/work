@@ -158,6 +158,11 @@ export const actionWordList: readonly ActionWords[] = [
   },
   { action: "connection", text: msg`Changed a connection` },
   { action: "chat.created", text: msg`Started a chat` },
+  { action: "routine.made", text: msg`Made a routine` },
+  { action: "routine.changed", text: msg`Changed a routine` },
+  { action: "routine.switched", text: msg`Switched a routine on or off` },
+  { action: "routine.removed", text: msg`Deleted a routine` },
+  { action: "routine.asked", text: msg`A routine asked its question` },
   {
     action: "chat.history_withheld",
     text: msg`Kept something the chat can no longer read from the model`,

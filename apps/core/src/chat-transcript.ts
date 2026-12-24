@@ -220,7 +220,8 @@ export type ChatListed = z.infer<typeof chatListedSchema>;
 /**
  * What a chat's own object tells its person's list of its turn
  * (`Workspace.chatChanged`): whether one runs, whether it waits on its
- * person's decision on a change instead, and a title for its first
+ * person's decision on a change instead, whether the last one ended cut
+ * off (`ChatState.cutOff`), and a title for its first
  * question with the seed it replaces; and what the chat is about (null for
  * nothing in particular, left out until that is decided) and whether it is
  * in Plan mode (chat-binding.ts).
@@ -228,6 +229,7 @@ export type ChatListed = z.infer<typeof chatListedSchema>;
 export const turnToldSchema = z.strictObject({
   running: z.boolean().optional(),
   waiting: z.boolean().optional(),
+  cutOff: z.boolean().optional(),
   title: z
     .strictObject({ seed: z.string(), title: z.string().min(1) })
     .optional(),
