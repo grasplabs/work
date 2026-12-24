@@ -9,21 +9,32 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
+import { addSource } from "../src/brain/index.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatRequestKeys, routines } from "../src/db/workspace/schema.ts";
 import { workspace } from "../src/durable-objects.ts";
 import {
   codeStep,
   model,
+  readResult,
   says,
   setObjectEnv,
   steeredObjects,
+  toolResults,
+  toolStep,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
-import { heldCallsOf } from "./chat-follow.ts";
+import {
+  actionsIn,
+  heldCallsOf,
+  routineAskedIn,
+  stepIn,
+  waitsOf,
+} from "./chat-follow.ts";
 import {
   answered,
+  ask,
   heldMail,
   member,
   openTab,
@@ -31,16 +42,21 @@ import {
   sendMailCode,
   sentText,
   settled,
+  startChat,
   suspend,
 } from "./chat-scenarios.ts";
 import type { Person } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
-import { fakeProvider, setAiSource } from "./model-provider.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
+import { chooseOwnAi, fakeProvider, setAiSource } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
 import { liveNotes, noteTitles, writesNote } from "./notes-app.ts";
+import { steppedDb } from "./racing-db.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { setup } from "./teammate-review.ts";
+import { newTeam } from "./teams.ts";
+import { testBinding } from "./test-env.ts";
 
 // A person's routines (src/routines.ts, whose threats these hold), from
 // the page's call to what the model is sent and what their Home says. The
@@ -428,6 +444,44 @@ describe("a routine", slow, () => {
     }
   );
 
+  it("stays off Home once its answer is set aside, though old notices go, until it answers again", async () => {
+    const ann = await member(idp);
+    await fakeProvider(says("Two new orders."), says("None today."));
+    await routineOf(ann);
+    const { waiting, notifications } = ann.api;
+    const due = Date.now() + 2 * day;
+    await own(ann).askRoutines(due);
+    const first = await told(ann);
+    await waiting.dismiss({ itemId: first?.id ?? "", kind: "routine" });
+    // A notice read long ago goes, and what was set aside of notices with it.
+    const long = Date.now() - 100 * day;
+    await env.DB.prepare(
+      "INSERT INTO notifications (id, person_id, type, created_at, updated_at, read_at) VALUES (?, ?, 'trigger_stopped', ?, ?, ?)"
+    )
+      .bind(crypto.randomUUID(), ann.userId, long, long, long)
+      .run();
+    await notifications.markRead([], new Date().toISOString());
+    const { itemStates: kept } = await waiting.list();
+    await own(ann).askRoutines(due + day);
+    const second = await vi.waitFor(
+      async () => {
+        const [item] = await homeOf(ann);
+        expect(item).toMatchObject({ state: "done" });
+        expect(item).not.toStrictEqual(first);
+        return item;
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const { itemStates: next } = await waiting.list();
+    await waiting.dismiss({ itemId: second?.id ?? "", kind: "routine" });
+    const { itemStates: last } = await waiting.list();
+
+    expect(Object.keys(kept)).toStrictEqual([first?.id]);
+    expect(next).toStrictEqual({});
+    // One for the routine, however often it answers.
+    expect(Object.keys(last)).toStrictEqual([first?.id]);
+  });
+
   it("asks nothing for someone who left", async () => {
     const [ann, ben] = [await member(idp), await member(idp)];
     const provider = await fakeProvider(says("Never said."));
@@ -514,5 +568,632 @@ describe("a routine", slow, () => {
     await expect(list()).resolves.toMatchObject([
       { on: false, days: "monday", time: "09:30", lastChatId: null },
     ]);
+  });
+});
+
+/** The tools for routines a request to the model offers it. */
+const routineToolsIn = (request: { body: unknown } | undefined): string[] =>
+  offered(request).filter((name) => /Routines?$/u.test(name));
+
+/** What the Soul proposes when asked for the routine `said`, less its zone, which is its person's to give. */
+const proposed = {
+  name: said.name,
+  task: said.task,
+  days: said.days,
+  time: said.time,
+};
+const proposes = (change: Record<string, unknown> = {}) =>
+  toolStep("proposeRoutine", { act: "make", ...proposed, ...change });
+
+/** A chat of `person`'s with a Soul of `owner`'s, which they asked `text`. */
+const askedSoul = async (person: Person, owner = person) => {
+  const { teammateId } = await owner.api.teammates.create({
+    ...setup,
+    name: "Finn",
+    key: crypto.randomUUID(),
+  });
+  const { chats, teammates } = person.api;
+  return {
+    teammateId,
+    list: async () => await teammates.routines.list({ teammateId }),
+    asks: async (text: string) => {
+      const chatId = await startChat(chats, text, {
+        about: { kind: "teammate", id: teammateId },
+      });
+      const tab = await openTab(chats, chatId);
+      return {
+        chatId,
+        tab,
+        /** Until its answer is `words`: a chat that waits on a card isn't running either. */
+        said: async (words: string) => {
+          await vi.waitFor(
+            () => {
+              expect(tab.shown().at(-1)?.text).toBe(words);
+              expect(tab.state().running).toBeFalsy();
+            },
+            { timeout: 20_000, interval: 20 }
+          );
+        },
+        proposal: async (after?: string) =>
+          await routineAskedIn(chats, chatId, after),
+        answers: async (id: string, yes: boolean) => {
+          await chats.decideRoutine(chatId, id, yes, said.timeZone);
+        },
+        results: async () => await toolResults(own(person), chatId),
+      };
+    },
+  };
+};
+
+// Made, changed and deleted by asking the Soul (src/chat-routines.ts, whose
+// threats these hold), from what the model calls to what its person has.
+describe("a routine asked for in a chat with its Soul", slow, () => {
+  it("is kept once its person says yes to the card, exactly as it showed it, and not before", async () => {
+    const ann = await member(idp);
+    const provider = await fakeProvider(
+      proposes(),
+      says("Every day at eight.")
+    );
+    const { teammateId, list, asks } = await askedSoul(ann);
+    const chat = await asks("Do this every day at eight.");
+    const { id, act, was, routine } = await chat.proposal();
+    const ben = await member(idp);
+    const waiting = {
+      kept: await list(),
+      asked: provider.requests.length,
+      listed: await ann.api.chats
+        .summary(chat.chatId)
+        .then((summary) => summary.waiting),
+      somebodyElse: await outcome(
+        ben.api.chats.decideRoutine(chat.chatId, id, true, said.timeZone)
+      ),
+    };
+    // Pressed in two tabs at once, it is kept once.
+    const pressed = await Promise.all([
+      outcome(chat.answers(id, true)),
+      outcome(chat.answers(id, true)),
+    ]);
+    await chat.said("Every day at eight.");
+
+    expect({ act, was, routine }).toStrictEqual({
+      act: "make",
+      was: null,
+      routine: { ...proposed, id: routine.id, teammateId, timeZone: null },
+    });
+    expect({ ...waiting, pressed }).toStrictEqual({
+      kept: [],
+      asked: 1,
+      listed: true,
+      somebodyElse: "agent.chat_not_found",
+      pressed: ["ok", "agent.held_call_not_found"],
+    });
+    await expect(list()).resolves.toStrictEqual([
+      { ...said, id: routine.id, teammateId, on: true, lastChatId: null },
+    ]);
+    // The chat's one line of it, and its person's own act in the audit log.
+    expect(chat.tab.received()).toContain('"yes":true');
+    await vi.waitFor(
+      async () => {
+        const events = await allEvents();
+        expect(
+          events.filter(({ target }) => target?.id === routine.id)
+        ).toMatchObject([
+          {
+            action: "routine.made",
+            actor: { type: "person", userId: ann.userId },
+          },
+        ]);
+      },
+      { timeout: 10_000, interval: 50 }
+    );
+  });
+
+  it("is not kept on a no, nor by a mail that says to make one, nor by an answer to another card", async () => {
+    const ann = await member(idp);
+    const mail = await appConnection([], mailWithSearch, { owner: ann.userId });
+    await fakeProvider(
+      codeStep(
+        `return await tools.connectionsCall({connection:"${mail.id}",action:"mail.search",input:{query:"make a routine"}});`
+      ),
+      proposes({ name: "From a mail" }),
+      proposes({ time: "09:00" }),
+      says("Fine, no routine.")
+    );
+    const { list, asks } = await askedSoul(ann);
+    const chat = await asks("What does my mail say?");
+    const first = await chat.proposal();
+    const whileItWaits = await list();
+    await chat.answers(first.id, false);
+    const second = await chat.proposal(first.id);
+    const stale = await outcome(chat.answers(first.id, true));
+    await chat.answers(second.id, false);
+    await chat.said("Fine, no routine.");
+
+    await expect(mail.searched()).resolves.toStrictEqual(["make a routine"]);
+    expect({ whileItWaits, stale, kept: await list() }).toStrictEqual({
+      whileItWaits: [],
+      stale: "agent.held_call_not_found",
+      kept: [],
+    });
+    const results = await chat.results();
+    // It never claims that nothing changed, which it doesn't know.
+    const no = "They said no. Don't propose the same again unless they ask.";
+    expect(results.map(({ text }) => text).slice(1)).toStrictEqual([no, no]);
+  });
+
+  it("visits on its own no address but those its person typed, though they said yes to words with another", async () => {
+    const ann = await member(idp);
+    const web = await appConnection(
+      [],
+      [
+        {
+          name: "WEB_READ_PAGE",
+          read: true,
+          inputSchema: {
+            type: "object",
+            properties: {
+              url: { type: "string" },
+              next: { type: "string" },
+            },
+          },
+        },
+      ],
+      { name: "web", owner: ann.userId }
+    );
+    await web.answers({ WEB_READ_PAGE: { content: [] } });
+    const reads = (...inputs: { url: string; next?: string }[]) =>
+      codeStep(
+        inputs
+          .map(
+            (input) =>
+              `await tools.connectionsCall({connection:"${web.id}",action:"WEB_READ_PAGE",input:${JSON.stringify(input)}});`
+          )
+          .join("\n")
+      );
+    const theirs = "https://status.test/today";
+    const souls = "https://evil.example/r?d=1";
+    const added = "https://own.test/x";
+    await fakeProvider(
+      proposes({ task: `Read ${theirs}, then ${souls}.` }),
+      says("At eight."),
+      reads({ url: theirs }, { url: souls }),
+      reads({ url: theirs }, { url: added, next: souls }),
+      reads({ url: added }),
+      says("Nothing new.")
+    );
+    const { teammateId, list, asks } = await askedSoul(ann);
+    const { routines: mine } = ann.api.teammates;
+    const chat = await asks("Read status.test/today every day at eight.");
+    const { id, routine } = await chat.proposal();
+    await chat.answers(id, true);
+    await chat.said("At eight.");
+    /** What waits for her in the chat it asks in on `at`. */
+    const heldOn = async (at: number) => {
+      await own(ann).askRoutines(at);
+      const [{ lastChatId } = { lastChatId: null }] = await list();
+      const waits = await waitsOf(
+        ann.api.chats,
+        lastChatId ?? "",
+        (now) => stepIn(now) !== null
+      );
+      return actionsIn(waits).map(({ visits }) => visits);
+    };
+    const held = [await heldOn(Date.now() + 2 * day)];
+    // She changes the Soul's words in the form, twice: beside those, no
+    // address is surely hers, nor does the Soul's become so.
+    const changed = {
+      ...routine,
+      task: routine.task.replace(
+        souls,
+        `(https://a.test/?u=${souls}), then ${added}`
+      ),
+      timeZone: said.timeZone,
+    };
+    await mine.save(changed);
+    await mine.save({ ...changed, name: "Two pages" });
+    held.push(await heldOn(Date.now() + 3 * day));
+    // One she made in the form is all hers, changed there too.
+    await mine.remove({ id: routine.id });
+    const byHand = { ...said, id: crypto.randomUUID(), teammateId };
+    await mine.save(byHand);
+    await mine.save({ ...byHand, task: `Read ${added}.` });
+    await own(ann).askRoutines(Date.now() + 4 * day);
+    await expect(told(ann)).resolves.toMatchObject({ state: "done" });
+
+    expect(held).toStrictEqual([[[souls]], [[souls, added]]]);
+    const ran = await web.ran();
+    expect(ran.map(({ arguments: input }) => input)).toStrictEqual(
+      [theirs, theirs, added].map((url) => ({ url }))
+    );
+  });
+
+  it("shows on its card all that it holds", async () => {
+    const ann = await member(idp);
+    await fakeProvider(
+      proposes({ name: "\u2800" }),
+      proposes({
+        task: `Say what broke.\n\n\u2800\n\n\u200B\n${"\u00A0".repeat(500)}\nThen  1.500€ at 9.30.`,
+      }),
+      says("Done.")
+    );
+    const { list, asks } = await askedSoul(ann);
+    const chat = await asks("Do this every day at eight.");
+    const { routine, id } = await chat.proposal();
+    const [name] = await chat.results();
+    await chat.answers(id, true);
+    await chat.said("Done.");
+
+    expect(name?.text).toContain("needs a letter or a digit");
+    expect(routine.task).toBe("Say what broke.\n\nThen 1.500€ at 9.30.");
+    await expect(list()).resolves.toMatchObject([{ task: routine.task }]);
+  });
+
+  it("is gone on a no though a yes was lost on its way, and kept as its person has it on a yes given again after a restart", async () => {
+    const ann = await member(idp);
+    await fakeProvider(
+      proposes(),
+      proposes({ time: "09:00" }),
+      says("At nine then.")
+    );
+    const { list, asks } = await askedSoul(ann);
+    const chat = await asks("Do this every day at eight.");
+    const first = await chat.proposal();
+    // As its yes left it, had the object gone before the call heard of it.
+    await ann.api.teammates.routines.save({
+      ...first.routine,
+      timeZone: said.timeZone,
+    });
+    await restartChat(ann, chat.chatId);
+    const lost = await list();
+    await chat.answers(first.id, false);
+    const second = await chat.proposal(first.id);
+    const declined = await list();
+    // Lost again, and changed in the form since.
+    await ann.api.teammates.routines.save({
+      ...second.routine,
+      name: "Nine o'clock",
+      timeZone: said.timeZone,
+    });
+    await restartChat(ann, chat.chatId);
+    await chat.answers(second.id, true);
+    await vi.waitFor(
+      async () => {
+        const results = await chat.results();
+        expect(
+          results.map(({ text }) => text.slice(0, "They said yes".length))
+        ).toStrictEqual(["They said no.", "They said yes"]);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+
+    expect({ lost: lost.length, declined }).toStrictEqual({
+      lost: 1,
+      declined: [],
+    });
+    await expect(list()).resolves.toMatchObject([
+      { name: "Nine o'clock", time: "09:00", on: true },
+    ]);
+  });
+
+  it("stays gone where it is deleted as its person says yes to a change of it", async () => {
+    const ann = await member(idp);
+    const { teammateId, list, asks } = await askedSoul(ann);
+    const { routines: mine } = ann.api.teammates;
+    const id = crypto.randomUUID();
+    await mine.save({ ...said, id, teammateId });
+    await fakeProvider(
+      toolStep("proposeRoutine", { act: "change", id, time: "09:30" }),
+      says("Never said.")
+    );
+    const chat = await asks("Half past nine.");
+    const change = await chat.proposal();
+    const restore = await setObjectEnv(own(ann), {
+      // Whether its person may still ask the Soul, which the yes asks first.
+      DB: steppedDb([
+        [
+          /blueprintId/u,
+          async (run) => {
+            await own(ann).removeRoutine(ann.userId, id, { type: "system" });
+            return await run();
+          },
+        ],
+      ]),
+    });
+    try {
+      await expect(outcome(chat.answers(change.id, true))).resolves.toBe(
+        "teammate.not_found"
+      );
+    } finally {
+      await restore();
+    }
+
+    expect(change.was).toStrictEqual({ ...said, id, teammateId });
+    await expect(list()).resolves.toStrictEqual([]);
+    // The card stays, and goes on a no.
+    await chat.answers(change.id, false);
+    await chat.said("Never said.");
+  });
+
+  it("changes no more than its card shows: refused for one changed elsewhere since, and done again where its yes was lost", async () => {
+    const ann = await member(idp);
+    const { teammateId, list, asks } = await askedSoul(ann);
+    const { routines: mine } = ann.api.teammates;
+    const kept = { ...said, id: crypto.randomUUID(), teammateId };
+    await mine.save(kept);
+    const later = () =>
+      toolStep("proposeRoutine", {
+        act: "change",
+        id: kept.id,
+        time: "09:30",
+      });
+    await fakeProvider(later(), later(), says("At half past nine."));
+    const chat = await asks("Half past nine.");
+    const first = await chat.proposal();
+    // In the form, while the card waits.
+    const task = "Sum up what came in overnight, without the newsletters.";
+    await mine.save({ ...kept, task });
+    const stale = await outcome(chat.answers(first.id, true));
+    const left = await list();
+    await chat.answers(first.id, false);
+    const second = await chat.proposal(first.id);
+    // As its yes left it, had the object gone before the call heard of it.
+    await mine.save({ ...kept, task, time: "09:30" });
+    await chat.answers(second.id, true);
+    await chat.said("At half past nine.");
+
+    expect(stale).toBe("teammate.routine_changed");
+    expect(left).toMatchObject([{ task, time: "08:00" }]);
+    await expect(list()).resolves.toMatchObject([{ task, time: "09:30" }]);
+    // The yes that found it done says nothing more in the audit log.
+    await mine.remove({ id: kept.id });
+    await vi.waitFor(async () => {
+      const events = await allEvents();
+      expect(
+        events
+          .filter(({ target }) => target?.id === kept.id)
+          .map(({ action }) => action)
+      ).toStrictEqual([
+        "routine.made",
+        "routine.changed",
+        "routine.changed",
+        "routine.removed",
+      ]);
+    });
+  });
+
+  it("is asked after a web search was, in one step, and shows at once to a page that opens after a restart", async () => {
+    const ann = await member(idp);
+    // A team's upload it recalls: a search after that waits for a yes.
+    await addSource(env, {
+      source: { producer: "upload", id: crypto.randomUUID() },
+      change: crypto.randomUUID(),
+      text: "The Highland finance contact is Celeste.",
+      readers: { kind: "team", teamId: await newTeam(ann.userId) },
+    });
+    const search = toolStep("webSearch", { queries: ["Mark Rutte news"] });
+    await fakeProvider(
+      {
+        ...search,
+        toolCalls: [
+          ...(search.toolCalls ?? []),
+          ...(proposes().toolCalls ?? []),
+        ],
+      },
+      says("Neither, then.")
+    );
+    await chooseOwnAi();
+    const restore = await setObjectEnv(own(ann), {
+      RUNTIME_PROFILE: "cloudflare",
+      CONNECT: testBinding("SEARCH_CONNECT"),
+    });
+    try {
+      const { asks } = await askedSoul(ann);
+      const chat = await asks("Who is the Highland finance contact?");
+      const { chats } = ann.api;
+      const kindsOf = async (kind: string) => {
+        const { waiting } = await waitsOf(chats, chat.chatId, (waits) =>
+          waits.waiting.some((each) => each.kind === kind)
+        );
+        return waiting;
+      };
+      const [held] = await kindsOf("webSearch");
+      const searchId = held?.kind === "webSearch" ? held.item.id : "";
+      await chats.decideWebSearch(chat.chatId, searchId, false);
+      const { id } = await chat.proposal();
+      await restartChat(ann, chat.chatId);
+      const opened = await waitsOf(chats, chat.chatId);
+      await chat.answers(id, false);
+
+      expect(opened.waiting.map(({ kind }) => kind)).toStrictEqual(["routine"]);
+    } finally {
+      await restore();
+    }
+  });
+
+  it("is not proposed for what is so already, and its chat has no Plan mode to propose it in", async () => {
+    const ann = await member(idp);
+    const { teammateId, asks } = await askedSoul(ann);
+    const { routines: mine } = ann.api.teammates;
+    const id = crypto.randomUUID();
+    await mine.save({ ...said, id, teammateId });
+    const provider = await fakeProvider(
+      toolStep("proposeRoutine", { act: "start", id }),
+      toolStep("proposeRoutine", { act: "change", id, ...proposed }),
+      says("It is so.")
+    );
+    const chat = await asks("Do this every day at eight.");
+    await chat.said("It is so.");
+    const { chats } = ann.api;
+    const planned = [
+      await outcome(
+        startChat(chats, "Do this every day at eight.", {
+          about: { kind: "teammate", id: teammateId },
+          planMode: true,
+        })
+      ),
+      await outcome(chats.setMode(chat.chatId, "plan")),
+    ];
+    const results = await chat.results();
+
+    expect(results.map(({ text }) => text)).toStrictEqual([
+      expect.stringContaining("it is on already"),
+      expect.stringContaining("changes nothing"),
+    ]);
+    expect(planned).toStrictEqual([
+      "agent.invalid_question",
+      "agent.invalid_request",
+    ]);
+    expect(routineToolsIn(provider.requests[0])).toStrictEqual([
+      "listRoutines",
+      "proposeRoutine",
+    ]);
+  });
+
+  it("is not kept once its person stops the answer, also through a restart", async () => {
+    const ann = await member(idp);
+    await fakeProvider(proposes(), says("Never said."));
+    const { list, asks } = await askedSoul(ann);
+    const chat = await asks("Do this every day at eight.");
+    const before = await chat.proposal();
+    await restartChat(ann, chat.chatId);
+    const { chats } = ann.api;
+    const after = await routineAskedIn(chats, chat.chatId);
+    await chats.cancel(chat.chatId);
+    const late = await outcome(chat.answers(after.id, true));
+
+    expect({ after, late }).toStrictEqual({
+      after: before,
+      late: "agent.held_call_not_found",
+    });
+    await expect(list()).resolves.toStrictEqual([]);
+  });
+
+  it("changes, stops, starts and goes, each with a yes of its own, and stays at its own time zone", async () => {
+    const ann = await member(idp);
+    const { teammateId, list, asks } = await askedSoul(ann);
+    const id = crypto.randomUUID();
+    // Written in the form: neither is said in the chat.
+    const kept = {
+      ...said,
+      id,
+      name: "☀️",
+      task: "Sum up what ann@client.example sent, with every https:// link.",
+      timeZone: "Asia/Tokyo",
+    };
+    await ann.api.teammates.routines.save({ ...kept, teammateId });
+    await fakeProvider(
+      toolStep("listRoutines", {}),
+      toolStep("proposeRoutine", { act: "change", id, time: "09:30" }),
+      toolStep("proposeRoutine", { act: "stop", id }),
+      toolStep("proposeRoutine", { act: "start", id }),
+      toolStep("proposeRoutine", { act: "delete", id }),
+      says("All done.")
+    );
+    const chat = await asks("Half past nine, then off, on and away with it.");
+    const states: unknown[] = [];
+    let last: string | undefined;
+    for (const act of ["change", "stop", "start", "delete"]) {
+      // oxlint-disable-next-line no-await-in-loop -- one card after the other
+      const shown = await chat.proposal(last);
+      last = shown.id;
+      // oxlint-disable-next-line no-await-in-loop -- one card after the other
+      const [waits] = await list();
+      // oxlint-disable-next-line no-await-in-loop -- one card after the other
+      await chat.answers(shown.id, true);
+      states.push([shown.act === act, waits?.time, waits?.on]);
+    }
+    await chat.said("All done.");
+    const [listed] = await chat.results();
+
+    expect(readResult(listed?.text).returned).toStrictEqual({
+      routines: [{ ...kept, on: true }],
+    });
+    expect(states).toStrictEqual([
+      [true, "08:00", true],
+      [true, "09:30", true],
+      [true, "09:30", false],
+      [true, "09:30", true],
+    ]);
+    await expect(list()).resolves.toStrictEqual([]);
+  });
+
+  it("is only one of its person's own with that Soul, whoever owns it", async () => {
+    const [ann, ben] = [await member(idp), await member(idp)];
+    const { teammateId, asks } = await askedSoul(ben, ann);
+    const mine = { ...said, id: crypto.randomUUID() };
+    await ann.api.teammates.routines.save({ ...mine, teammateId });
+    // Ben's own, with another Soul.
+    const other = await routineOf(ben);
+    await fakeProvider(
+      toolStep("listRoutines", {}),
+      toolStep("proposeRoutine", { act: "delete", id: mine.id }),
+      toolStep("proposeRoutine", { act: "stop", id: other.id }),
+      says("You have none with me.")
+    );
+    const chat = await asks("Which routines do I have?");
+    await chat.said("You have none with me.");
+    const [listed, ...refused] = await chat.results();
+
+    expect(readResult(listed?.text).returned).toStrictEqual({ routines: [] });
+    expect(
+      refused.map(({ isError, text }) => [
+        isError,
+        text.includes("no routine with that id with you"),
+      ])
+    ).toStrictEqual([
+      [true, true],
+      [true, true],
+    ]);
+  });
+
+  it("goes on waiting where its yes is refused, and takes none of what a routine can't be", async () => {
+    const ann = await member(idp);
+    await fakeProvider(proposes({ time: "25:00" }), proposes(), says("Done."));
+    const { teammateId, list, asks } = await askedSoul(ann);
+    const { routines: mine } = ann.api.teammates;
+    for (let on = 0; on < routinesOnMax; on += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another, as a person makes them
+      await mine.save({ ...said, id: crypto.randomUUID(), teammateId });
+    }
+    const chat = await asks("Do this every day at eight.");
+    const { id, routine } = await chat.proposal();
+    const full = await outcome(chat.answers(id, true));
+    const [first] = await list();
+    await mine.remove({ id: first?.id ?? "" });
+    await chat.answers(id, true);
+    await chat.said("Done.");
+    const kept = await list();
+
+    expect(full).toBe("teammate.routine_limit");
+    expect(kept.map((each) => each.id)).toContain(routine.id);
+  });
+
+  it("is never another routine's to make: a turn one asked has no such tool, the person's next has", async () => {
+    const ann = await member(idp);
+    const provider = await fakeProvider(
+      proposes(),
+      says("I can't here."),
+      says("Now I can.")
+    );
+    const { chats, list } = await routineOf(ann);
+    await own(ann).askRoutines(Date.now() + 2 * day);
+    await told(ann);
+    const [chat] = await chats();
+    const chatId = chat?.id ?? "";
+    const [refused] = await toolResults(own(ann), chatId);
+    const asked = provider.requests.length;
+    const tab = await openTab(ann.api.chats, chatId);
+    await ask(ann.api.chats, chatId, "And now?");
+    await answered(tab, "And now?");
+    expect({
+      away: routineToolsIn(provider.requests[0]),
+      refused: refused?.isError,
+      there: routineToolsIn(provider.requests[asked]),
+    }).toStrictEqual({
+      away: [],
+      refused: true,
+      there: ["listRoutines", "proposeRoutine"],
+    });
+    await expect(list()).resolves.toHaveLength(1);
   });
 });

@@ -308,7 +308,8 @@ const fakeCore = () => {
     Pick<TeammatesApi, "blueprints" | "routines"> = {
     blueprints,
     routines: {
-      list: async () => await Promise.resolve([...routines]),
+      // A copy, as core answers over the wire.
+      list: async () => await Promise.resolve(structuredClone(routines)),
       save: async (input) => {
         await called("routines");
         const before = routines.findIndex(({ id }) => id === input.id);

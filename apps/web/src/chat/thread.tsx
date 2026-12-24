@@ -120,6 +120,7 @@ import { OwnReaction, ReactionPicker, useReaction } from "./reactions.tsx";
 import { KeepReadingPlace, openingPosition } from "./reading-place.ts";
 import { readingStyles } from "./reading.stylex.ts";
 import { recoveredSteps } from "./recovered.ts";
+import { RoutineLine } from "./routine-request.tsx";
 import { SavedMemoryLine } from "./saved-memory.tsx";
 import { SecretRequestCard } from "./secret-request-card.tsx";
 import { useSendFlight } from "./send-flight.ts";
@@ -370,7 +371,7 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       ? t`Searched the brain for ${query}`
       : t`Searching the brain for ${query}`;
   };
-  /** What a call that read a teammate's drafts did, or one of a tool with no line. */
+  /** What a call of a teammate's own tools did, or one of a tool with no line. */
   const deskLineOf = (tool: string, done: boolean): string => {
     switch (tool) {
       case "teammateDesk": {
@@ -378,6 +379,12 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       }
       case "teammateDraft": {
         return done ? t`Read a draft` : t`Reading a draft`;
+      }
+      case "listRoutines": {
+        return done ? t`Checked routines` : t`Checking routines`;
+      }
+      case "proposeRoutine": {
+        return done ? t`Proposed a routine` : t`Proposing a routine`;
       }
       // A tool's own name is code: a person reads that a step was taken.
       default: {
@@ -530,6 +537,8 @@ const toolKinds: Readonly<Record<string, StepKind>> = {
   skillsRead: "read",
   teammateDesk: "read",
   teammateDraft: "read",
+  listRoutines: "read",
+  proposeRoutine: "write",
   proposeAddMcp: "connect",
   proposeConnectApp: "connect",
   searchFiles: "search",
@@ -1626,6 +1635,19 @@ const AnswerBody = ({
             : [
                 <MessageAfter key={callId}>
                   <SavedMemoryLine saved={saved} />
+                </MessageAfter>,
+              ];
+        })
+      )}
+      {/* What the person said to a routine it proposed. */}
+      {stepped.flatMap((reply) =>
+        reply.tools.flatMap(({ callId }) => {
+          const answer = context.results.get(callId)?.routine;
+          return answer === undefined
+            ? []
+            : [
+                <MessageAfter key={callId}>
+                  <RoutineLine answer={answer} />
                 </MessageAfter>,
               ];
         })

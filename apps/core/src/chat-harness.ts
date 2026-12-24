@@ -52,6 +52,7 @@ import { auditEventSchema } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { shownMentionSchema } from "@grasp-os/shared/chat";
 import type {
+  ChatWaitingOf,
   ChatFile,
   ShownMention,
   ChatMake,
@@ -70,6 +71,7 @@ import type {
   ModelWait,
 } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
+import type { Identity } from "@grasp-os/shared/rpc";
 import { chatSkillTitle } from "@grasp-os/shared/skills";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { z } from "zod";
@@ -138,6 +140,12 @@ import {
 } from "./chat-reactions.ts";
 import type { Reaction, ToldReactions } from "./chat-reactions.ts";
 import { chatRefOf } from "./chat-ref.ts";
+import {
+  carryOut,
+  proposeRoutine,
+  RoutineDecided,
+  routineCheckpoint,
+} from "./chat-routines.ts";
 import { viewedSubject } from "./chat-subjects.ts";
 import type { ChatTeammate } from "./chat-teammate.ts";
 import { answeredAtIn, messageIdOf } from "./chat-transcript.ts";
@@ -357,6 +365,8 @@ export interface TurnRequest {
   modelKey: AdmittedSession["key"];
   question: {
     text: string;
+    /** Of `text`, what its person typed, where not all of it (`questionSchema`). */
+    typed?: string;
     /** `<provider>/<model>`, one the deployment allows. */
     model: string;
     effort?: ModelEffort;
@@ -843,6 +853,18 @@ const CaptureDoc = defineDocFamily<TurnCapture, TurnCapture>({
   checkpointWhen: () => true,
 });
 
+/**
+ * What a sequential tool of the turn's may ask its person, by the signal it
+ * sleeps on. pi sleeps the tool itself, so its ordinary result (a search's
+ * citation IDs and provenance) survives the answer.
+ */
+const askKinds: Readonly<Record<string, AskKind | undefined>> = {
+  [WebSearchDecided.name]: "webSearch",
+  [RoutineDecided.name]: "routine",
+};
+export type AskKind = "webSearch" | "routine";
+type HeldAsk = ChatWaitingOf<"webSearch"> | ChatWaitingOf<"routine">;
+
 // Keep each decision with its signal. A restart before the chat's outbox
 // takes it repeats delivery with the same event ID.
 const WebDecisionsDoc = defineDoc<{ events: string[] }>({
@@ -905,6 +927,7 @@ const questionInput = (
   question: Pick<
     TurnRequest["question"],
     | "text"
+    | "typed"
     | "files"
     | "subject"
     | "mentions"
@@ -961,6 +984,7 @@ const questionInput = (
         : {}),
       // Its page's key: with the question, never in its content.
       ...(question.key === undefined ? {} : { key: question.key }),
+      ...(question.typed === undefined ? {} : { typed: question.typed }),
       // Shown with the question, as asked in Plan mode.
       ...(question.plan === undefined ? {} : { plan: true }),
       // Shown with the person's Build it, as what it built.
@@ -1002,15 +1026,16 @@ type QuestionRecall = z.infer<typeof questionRecallSchema>;
 const shownMentionsSchema = z.array(shownMentionSchema);
 const questionFilesSchema = z.array(z.string());
 
-const questionKeySchema = z.string();
+const questionTextSchema = z.string();
 
 /**
  * What a question's entry keeps besides its message: the files it carries,
  * what its Build it built, its recall's call, so the chat shows the recall
- * as a step of its own, the key its page sent it with (`key`), whether it
- * was asked in Plan mode (`plan`), and the reactions it told the model of
- * (`reactions`). Each read on its own: one that doesn't
- * parse is left out alone, never the others with it. Only the shape this
+ * as a step of its own, the key its page sent it with (`key`), what of it
+ * its person typed (`typed`), whether it was asked in Plan mode (`plan`),
+ * and the reactions it told the model of (`reactions`). Each read on its
+ * own: one that doesn't parse is left out alone, never the others with it,
+ * and a `typed` that doesn't says they typed nothing. Only the shape this
  * code writes: nothing is released, so no older one is read.
  */
 export const questionDataOf = (
@@ -1022,6 +1047,7 @@ export const questionDataOf = (
   recall?: QuestionRecall;
   queued?: true;
   key?: string;
+  typed?: string;
   plan?: true;
   reactions?: ToldReactions;
 } => {
@@ -1033,7 +1059,8 @@ export const questionDataOf = (
   const files = questionFilesSchema.safeParse(field("files"));
   const built = shownBuiltSchema.safeParse(field("built"));
   const recall = questionRecallSchema.safeParse(field("recall"));
-  const key = questionKeySchema.safeParse(field("key"));
+  const key = questionTextSchema.safeParse(field("key"));
+  const typed = field("typed");
   const reactions = toldReactionsSchema.safeParse(field("reactions"));
   return {
     files: files.success ? files.data : [],
@@ -1042,6 +1069,9 @@ export const questionDataOf = (
     ...(recall.success ? { recall: recall.data } : {}),
     ...(field("queued") === true ? { queued: true as const } : {}),
     ...(key.success ? { key: key.data } : {}),
+    ...(typed === undefined
+      ? {}
+      : { typed: typeof typed === "string" ? typed : "" }),
     ...(field("plan") === true ? { plan: true as const } : {}),
     ...(reactions.success ? { reactions: reactions.data } : {}),
   };
@@ -1983,6 +2013,8 @@ export class ChatHarness {
   #withheldSeen: readonly string[] = [];
   /** Whether this Harness has asked the model anything (`retryPolicy`). */
   readonly #asked: Asked;
+  /** The routine whose answer is being taken, or was last (`decideRoutine`). */
+  #answering: string | undefined;
   /**
    * The turn a `run` takes now, from its first step: the one question the
    * object takes at a time. A call for the same turn waits on its end.
@@ -3621,9 +3653,8 @@ export class ChatHarness {
     return this.#running || this.#joining.size > 0 || this.#inbox.length > 0;
   }
 
-  // webSearch is sequential. pi sleeps the tool itself, so its ordinary
-  // result (including citation IDs and provenance) survives confirmation.
-  #webTask(): { taskId: TaskId; id: string } | undefined {
+  /** The tool's task that sleeps until its person answers (`askKinds`), if one does. */
+  #askTask(): { taskId: TaskId; id: string; kind: AskKind } | undefined {
     for (const node of Object.values(this.#tasks.tasks)) {
       if (
         node.conversationId !== this.#conversation.id ||
@@ -3632,24 +3663,23 @@ export class ChatHarness {
       ) {
         continue;
       }
-      const signal = node.state.signals?.find(
-        (each) => each.signal === WebSearchDecided.name
-      );
-      if (signal) {
-        return { taskId: node.id, id: signal.key };
+      for (const { signal, key } of node.state.signals ?? []) {
+        const kind = askKinds[signal];
+        if (kind !== undefined) {
+          return { taskId: node.id, id: key, kind };
+        }
       }
     }
     return undefined;
   }
 
-  waitsOnWebSearch(): boolean {
-    return this.#webTask() !== undefined;
+  /** What the turn's tool asks its person now, if it sleeps on their answer. */
+  asks(): AskKind | undefined {
+    return this.#askTask()?.kind;
   }
 
-  async heldWebSearch(
-    personId: string
-  ): Promise<z.infer<typeof webCheckpoint>["search"] | undefined> {
-    const held = this.#webTask();
+  async heldAsk(personId: string): Promise<HeldAsk | undefined> {
+    const held = this.#askTask();
     if (!held) {
       return undefined;
     }
@@ -3657,27 +3687,31 @@ export class ChatHarness {
     if (task?.state.status !== "sleeping") {
       return undefined;
     }
-    const {
-      checkpoint: { search },
-    } = z.object({ checkpoint: webCheckpoint }).parse(task.state.checkpoint);
+    const { checkpoint } = z
+      .object({ checkpoint: z.unknown() })
+      .parse(task.state.checkpoint);
+    const ask: HeldAsk =
+      held.kind === "webSearch"
+        ? { kind: held.kind, item: webCheckpoint.parse(checkpoint).search }
+        : { kind: held.kind, item: routineCheckpoint.parse(checkpoint).ask };
     const guard = await this.#host.own.turnGuard(personId);
     const stop =
       guard.stop ??
       ((await this.#withholds(guard.withheld)) ? "history_revoked" : undefined);
-    if (stop && this.#active !== undefined && this.#webTask()?.id === held.id) {
+    if (stop && this.#active !== undefined && this.#askTask()?.id === held.id) {
       this.#stop(this.#active, stop);
     }
     return !stop &&
       this.#stopped === undefined &&
-      this.#webTask()?.id === search.id
-      ? search
+      this.#askTask()?.id === ask.item.id
+      ? ask
       : undefined;
   }
 
   async decideWebSearch(personId: string, id: string, approve: boolean) {
-    const search = await this.heldWebSearch(personId);
-    const held = this.#webTask();
-    if (search?.id !== id || held?.id !== id) {
+    const ask = await this.heldAsk(personId);
+    const held = this.#askTask();
+    if (ask?.kind !== "webSearch" || ask.item.id !== id || held?.id !== id) {
       throw agentErrors.create("agent.held_call_not_found");
     }
     await this.#conversation.commit(async (tx) => {
@@ -3692,11 +3726,55 @@ export class ChatHarness {
       }
       const event = webDecisionEvent(
         request.scope,
-        search.queries.length,
+        ask.item.queries.length,
         approve
       );
       pending.events.push(JSON.stringify(event));
     }, context);
+    this.#syncSoon();
+  }
+
+  /**
+   * Answers the routine `id` its person was shown. A yes does it first, as
+   * them (chat-routines.ts `carryOut`), so what refuses it is said on the
+   * card, which goes on waiting; and the Soul then says no more than is so.
+   * A no takes back what a yes did whose answer was lost before it was told.
+   * One answer at a time: a second, from another tab, finds it answered.
+   */
+  async decideRoutine(
+    by: Identity,
+    id: string,
+    approve: boolean,
+    timeZone: string
+  ): Promise<void> {
+    const ask = await this.heldAsk(by.userId);
+    const held = this.#askTask();
+    if (
+      ask?.kind !== "routine" ||
+      ask.item.id !== id ||
+      held?.id !== id ||
+      this.#answering === id
+    ) {
+      throw agentErrors.create("agent.held_call_not_found");
+    }
+    this.#answering = id;
+    try {
+      await this.#synced();
+      const said = await this.#host.transcript.said();
+      await carryOut(this.#env, by, ask.item, { approve, timeZone, said });
+      await this.#conversation.commit(async (tx) => {
+        const told = await tx.signal(held.taskId, RoutineDecided, id, {
+          approve,
+        });
+        // Stopped meanwhile, the call takes no answer: a yes was done all the same.
+        if (!approve && told !== "delivered") {
+          throw agentErrors.create("agent.held_call_not_found");
+        }
+      }, context);
+    } catch (error) {
+      this.#answering = undefined;
+      throw error;
+    }
     this.#syncSoon();
   }
 
@@ -3714,12 +3792,12 @@ export class ChatHarness {
   }
 
   /**
-   * A run waits for one decision at a time. A search sleeps in its own
-   * tool task, a connector write in its round's waiting task.
+   * A run waits for one decision at a time. A search or a routine sleeps in
+   * its own tool task, a connector write in its round's waiting task.
    */
   #parked(): boolean {
     return (
-      this.waitsOnWebSearch() ||
+      this.asks() !== undefined ||
       (this.#write.get() !== undefined && this.#waitTaskId() !== undefined)
     );
   }
@@ -3811,7 +3889,7 @@ export class ChatHarness {
     const { items } = await tx.doc(InboxDoc, this.#conversation.id);
     return (
       this.#write.get() !== undefined ||
-      this.waitsOnWebSearch() ||
+      this.asks() !== undefined ||
       items.some(({ mode }) => mode === "followUp") ||
       (await decisionQueued(tx, items))
     );
@@ -3924,7 +4002,7 @@ export class ChatHarness {
       this.#active !== turnId ||
       this.#stopped !== undefined ||
       this.#inbox.length === 0 ||
-      this.waitsOnWebSearch() ||
+      this.asks() !== undefined ||
       this.#write.get() !== undefined
     ) {
       return;
@@ -4893,6 +4971,16 @@ export class ChatHarness {
           ? {}
           : { viewing: { question: request.question.text, subject: viewing } }),
         teammate,
+        ...(request.context.routines === undefined
+          ? {}
+          : {
+              routine: proposeRoutine(
+                env,
+                scope.personId,
+                request.context.routines,
+                waited
+              ),
+            }),
         // Only where the answer reaches the person alone, in a turn they
         // started (`personal`, workspace.ts `answersAlone`): their own chat
         // in Grasp's app, or their direct message on a chat app (GRA-1920),
@@ -5231,7 +5319,7 @@ export class ChatHarness {
     // it changes: it waits, or no longer does, whoever decided it (in the
     // chat, on a Teams card, in the Inbox, by Stop or a message instead).
     // Once a change.
-    const held = JSON.stringify(this.#webTask()?.id ?? this.heldStep());
+    const held = JSON.stringify(this.#askTask()?.id ?? this.heldStep());
     if (held !== this.#told.held) {
       this.#host.heldChanged();
       this.#told.held = held;

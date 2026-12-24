@@ -505,6 +505,13 @@
       "when": 1798067227464,
       "tag": "0071_crazy_photon",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "6",
+      "when": 1798094884986,
+      "tag": "0072_new_beyonder",
+      "breakpoints": true
     }
   ]
 }

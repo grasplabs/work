@@ -1,0 +1,138 @@
+import type { RoutineAnswer, RoutineAsk } from "@grasp-os/shared/routines";
+import { ClockIcon, Icon } from "@grasp-os/ui/lib/icons";
+import { Trans, useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
+import { useId, useState } from "react";
+
+import { PauseNote } from "../answer-pause.tsx";
+import type { AnswersPause } from "../answer-pause.tsx";
+import { whenText } from "../teammates/routine-when.ts";
+import { useChange } from "../teammates/use-change.ts";
+import { ownTimeZone } from "../workflows/schedule.ts";
+import { Facts } from "./approval-parts.tsx";
+import { CardDisc, CardFoot } from "./chat-card.tsx";
+import { DecisionButton } from "./decision-button.tsx";
+import { FailureLine } from "./failure-line.tsx";
+import { ChatNote } from "./note.tsx";
+import { RequestCard } from "./request-card.tsx";
+
+const styles = stylex.create({
+  task: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
+});
+
+/**
+ * A routine a Soul proposes in its chat with the person (core's
+ * chat-routines.ts): all of it, as a yes keeps it, as the form would, or,
+ * of a change, what becomes different.
+ */
+export const RoutineRequest = ({
+  chatId,
+  ask: { id, act, was, routine },
+  pause,
+}: {
+  chatId: string;
+  ask: RoutineAsk;
+  pause: AnswersPause;
+}) => {
+  const { t, i18n } = useLingui();
+  const { busy, failure, change } = useChange();
+  const [answered, setAnswered] = useState(false);
+  const pauseId = useId();
+  const pausedBy = pause.held ? pauseId : undefined;
+  const decide = async (approve: boolean) => {
+    const taken = await change(async ({ chats }) => {
+      await chats.decideRoutine(chatId, id, approve, ownTimeZone());
+      return true;
+    });
+    setAnswered(taken === true);
+  };
+  const { name } = was ?? routine;
+  const when = whenText(routine, i18n);
+  const { title, yes } = {
+    make: { title: t`New routine`, yes: t`Create` },
+    change: { title: t`Change “${name}”`, yes: t`Save` },
+    start: { title: t`Switch on “${name}”`, yes: t`Switch on` },
+    stop: { title: t`Switch off “${name}”`, yes: t`Switch off` },
+    delete: { title: t`Delete “${name}”`, yes: t`Delete` },
+  }[act];
+  return (
+    <RequestCard
+      defaultOpen
+      label={title}
+      lead={title}
+      mark={
+        <CardDisc>
+          <Icon icon={ClockIcon} />
+        </CardDisc>
+      }
+    >
+      {pause.held ? <PauseNote id={pauseId} /> : null}
+      <Facts
+        items={[
+          ...(act === "make" || routine.name !== name
+            ? [{ id: "name", label: t`Name`, value: routine.name }]
+            : []),
+          ...(was === null || when !== whenText(was, i18n)
+            ? [{ id: "when", label: t`When`, value: when }]
+            : []),
+          ...(routine.task === was?.task
+            ? []
+            : [
+                {
+                  id: "task",
+                  label: t`Task`,
+                  value: (
+                    <span {...stylex.props(styles.task)}>{routine.task}</span>
+                  ),
+                },
+              ]),
+        ]}
+      />
+      <FailureLine>{failure}</FailureLine>
+      <CardFoot>
+        <DecisionButton
+          disabled={busy || answered}
+          label={t`Decline`}
+          onPress={async () => {
+            await decide(false);
+          }}
+          pausedBy={pausedBy}
+          variant="ghost"
+        >
+          <Trans>Decline</Trans>
+        </DecisionButton>
+        <DecisionButton
+          disabled={busy || answered}
+          label={yes}
+          onPress={async () => {
+            await decide(true);
+          }}
+          pausedBy={pausedBy}
+        >
+          {yes}
+        </DecisionButton>
+      </CardFoot>
+    </RequestCard>
+  );
+};
+
+/** What became of a routine once the person answered, in one line. */
+export const RoutineLine = ({
+  answer: { act, routine, yes },
+}: {
+  answer: RoutineAnswer;
+}) => {
+  const { t, i18n } = useLingui();
+  const { name: title } = routine;
+  const when = whenText(routine, i18n);
+  const done = {
+    make: t`Routine created: ${title} · ${when}`,
+    change: t`Routine changed: ${title} · ${when}`,
+    start: t`Routine switched on: ${title} · ${when}`,
+    stop: t`Routine switched off: ${title}`,
+    delete: t`Routine deleted: ${title}`,
+  }[act];
+  return (
+    <ChatNote icon={ClockIcon}>{yes ? done : t`Request declined`}</ChatNote>
+  );
+};

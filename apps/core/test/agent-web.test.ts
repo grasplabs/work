@@ -507,9 +507,9 @@ describe("web search in a personal chat", () => {
       const reopened = chatObjectOf(chat.stub, chat.chat.id);
       await expect(
         runInDurableObject(reopened, (instance) =>
-          conversationIn(instance).waitsOnWebSearch()
+          conversationIn(instance).asks()
         )
-      ).resolves.toBeFalsy();
+      ).resolves.toBeUndefined();
       const listed = await api.chats.list();
       expect(listed.find(({ id }) => id === chat.chat.id)).toMatchObject({
         running: false,

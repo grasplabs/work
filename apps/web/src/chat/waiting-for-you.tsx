@@ -9,6 +9,7 @@ import { useApprovals } from "./approvals.tsx";
 import { ConnectionRequests } from "./connection-requests.tsx";
 import { FailureLine } from "./failure-line.tsx";
 import { PackageRequests } from "./package-requests.tsx";
+import { RoutineRequest } from "./routine-request.tsx";
 import type { SourceName } from "./sources.tsx";
 import { WebSearchRequest } from "./web-search-request.tsx";
 
@@ -57,6 +58,7 @@ export const useWaitingForYou = ({
     onConfirmed,
   });
   const searches = waits && waitingOf(waits, "webSearch");
+  const routines = waits && waitingOf(waits, "routine");
   const connections = waits && waitingOf(waits, "connection");
   const packages = waits && waitingOf(waits, "packages");
   // What reads otherwise holds every answer from the render that draws it:
@@ -64,7 +66,13 @@ export const useWaitingForYou = ({
   const listed =
     waits === undefined
       ? undefined
-      : JSON.stringify([approvals.shape, connections, packages, searches]);
+      : JSON.stringify([
+          approvals.shape,
+          connections,
+          packages,
+          searches,
+          routines,
+        ]);
   const [drawn, setDrawn] = useState(listed);
   if (listed !== drawn) {
     setDrawn(listed);
@@ -84,6 +92,19 @@ export const useWaitingForYou = ({
               key={search.id}
               search={search}
               chatId={chatId}
+              pause={pause}
+            />
+          ))
+        ))}
+      {routines &&
+        ("refused" in routines ? (
+          <FailureLine>{failureText(routines.refused, "own")}</FailureLine>
+        ) : (
+          routines.found.map((ask) => (
+            <RoutineRequest
+              ask={ask}
+              chatId={chatId}
+              key={ask.id}
               pause={pause}
             />
           ))

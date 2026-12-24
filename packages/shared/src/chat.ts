@@ -27,6 +27,7 @@ import {
   isMetadataHost,
 } from "./private-hosts.ts";
 import type { Role } from "./roles.ts";
+import type { RoutineAnswer, RoutineAsk } from "./routines.ts";
 import { chatTeammateSchema } from "./subject.ts";
 import type { ChatAbout, ChatSubject, ChatSubjectKind } from "./subject.ts";
 import type { ThinkingStep } from "./thinking.ts";
@@ -1527,6 +1528,8 @@ export type ChatMessage =
        * any other.
        */
       connectorProposal?: ChatConnectionProposal;
+      /** What the person said to a routine a Soul proposed (`proposeRoutine`); none for any other. */
+      routine?: RoutineAnswer;
       webSources?: WebSource[];
     };
 
@@ -1725,6 +1728,7 @@ export interface ChatStop {
  */
 export interface ChatWaitingKinds {
   webSearch: Pick<WebSearchRequest, "queries" | "freshness"> & { id: string };
+  routine: RoutineAsk;
   connection: ChatConnectionRequest;
   packages: DependencyRequest;
   step: ChatHeldStep;
@@ -2304,6 +2308,17 @@ export interface ChatsApi {
     chatId: string,
     id: string,
     approve: boolean
+  ) => Promise<void>;
+  /**
+   * Answers the routine a Soul proposes in this chat (`ChatWaits.routine`).
+   * A yes keeps it as the card showed it, a new one at the time of
+   * `timeZone`, the page's; what refuses that leaves it waiting.
+   */
+  decideRoutine: (
+    chatId: string,
+    id: string,
+    approve: boolean,
+    timeZone: string
   ) => Promise<void>;
   /**
    * Decides the write the chat waits on (`ChatWaits.step`), as the Inbox

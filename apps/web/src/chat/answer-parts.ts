@@ -105,6 +105,7 @@ export const answerParts = (
         return (
           pending.has(callId) ||
           result?.connectorProposal !== undefined ||
+          result?.routine !== undefined ||
           result?.thinking !== undefined
         );
       });

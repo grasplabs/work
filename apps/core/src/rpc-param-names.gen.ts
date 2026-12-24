@@ -172,6 +172,7 @@ export const rpcParamNames: ParamNames = {
     "connectors": [],
     "continueTurn": ["chatId","model"],
     "decide": ["chatId","decisions"],
+    "decideRoutine": ["chatId","id","approve","timeZone"],
     "decideWebSearch": ["chatId","id","approve"],
     "declineHeldCall": ["chatId","id"],
     "declineSecret": ["chatId","callId","target"],

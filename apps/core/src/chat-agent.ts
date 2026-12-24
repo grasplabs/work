@@ -82,6 +82,7 @@ import type {
   TurnContext,
 } from "./agent.ts";
 import { questionKind } from "./chat-entries.ts";
+import { routinesApi } from "./chat-routines.ts";
 import { teammateApi } from "./chat-teammate-tools.ts";
 import { codeRunHooks } from "./code-runs.ts";
 import { ChatSandbox } from "./codemode/chat-sandbox.ts";
@@ -163,6 +164,8 @@ export interface ChatAgent {
    * (agent-remember.ts): only in their own chat, in a turn they started.
    */
   remember?: ToolRegistration;
+  /** The tool that proposes a routine with the teammate the chat is with (chat-routines.ts), if it may. */
+  routine?: ToolRegistration;
   /**
    * The code runs whose results the chat may no longer send (workspace.ts),
    * asked before every model request and every compaction.
@@ -1360,9 +1363,11 @@ const roundTools = (tools: readonly ToolRegistration[]): ToolRegistration[] => {
   );
 };
 
-/** The API of the teammate the chat is with, for who checks its drafts. */
-const deskOf = ({ reviews }: TurnContext) =>
-  reviews === undefined ? [] : [teammateApi(reviews)];
+/** The APIs of the teammate the chat is with: its desk, for who checks its drafts, and the person's routines. */
+const soulApis = ({ reviews, routines }: TurnContext): AgentApi[] => [
+  ...(reviews === undefined ? [] : [teammateApi(reviews)]),
+  ...(routines === undefined ? [] : [routinesApi(routines)]),
+];
 
 /**
  * A chat's agent for one turn, as a pi-durable extension: the instructions
@@ -1371,7 +1376,8 @@ const deskOf = ({ reviews }: TurnContext) =>
  * (codemode/sandbox-host.ts) and their runs (code-runs.ts), the chat's
  * capabilities as tools for scripts and the model as each says, the docs'
  * tools in a chat that builds, those that read a teammate's drafts for who
- * checks them in their chat with it, the thinking tool where it may,
+ * checks them in their chat with it, those for its person's routines with
+ * it, the thinking tool where it may,
  * `askQuestions` in Grasp's own chat only (bounded in a chat "Make
  * something" started), `proposePlan` there for who builds, and the guards before every
  * request and compaction. A turn in Plan mode (`AgentScope.plan`) gets
@@ -1424,10 +1430,10 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     // The capabilities the model calls itself; a script's are each API's
     // own, in its namespace (`apiExtensions`).
     ...capabilityTools(
-      { env, apis: [...apis, ...deskOf(agent.context)], scope, runs, known },
+      { env, apis: [...apis, ...soulApis(agent.context)], scope, runs, known },
       (each) => !callableBy(each, "code")
     ),
-    ...(agent.thinking === undefined ? [] : [agent.thinking]),
+    ...[agent.routine, agent.thinking].filter((tool) => tool !== undefined),
     ...(agent.remember === undefined || planning ? [] : [agent.remember]),
     // A chat app's chat asks in words: the questions take the composer's
     // place, which only Grasp's own chat has. A chat "Make something"

@@ -972,7 +972,7 @@ describe("Home", () => {
       ],
     };
     await openHome({ items: [routineAnswered("Inbox")], chatMessages });
-    const answered = await pickRow(`routine:Inbox:${at}`);
+    const answered = await pickRow("routine:Inbox");
     const shown = () => ({
       words: answered.querySelector("strong")?.textContent,
       between: answered.textContent.includes("Let me look."),
@@ -1207,7 +1207,7 @@ describe("Home", () => {
     await vi.waitFor(() => {
       expect(
         names.map((name) => {
-          const { textContent } = card(`routine:${name}:${at}`);
+          const { textContent } = card(`routine:${name}`);
           return {
             part: /This part|Opening/u.test(textContent),
             way: textContent.includes("Open"),

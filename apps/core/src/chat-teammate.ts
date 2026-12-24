@@ -1,6 +1,7 @@
 import { teammateErrors, teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { Key, Setup } from "@grasp-os/shared/teammates";
 
+import type { AgentScope } from "./agent-scope.ts";
 import type { TurnContext } from "./agent.ts";
 import { teammateObject } from "./durable-objects.ts";
 import {
@@ -49,6 +50,20 @@ export const reviewsIn = (
   personal: boolean
 ): Pick<TurnContext, "reviews"> =>
   personal && teammate?.reviews === true ? { reviews: teammate.id } : {};
+
+/**
+ * And where a turn of `scope` may propose its person a routine with it
+ * (`TurnContext.routines`): in their own chat, never in Plan mode nor in a
+ * turn a routine asked, which finds nobody there.
+ */
+export const routinesIn = (
+  teammate: ChatTeammate | undefined,
+  personal: boolean,
+  { plan, unattended }: Pick<AgentScope, "plan" | "unattended">
+): Pick<TurnContext, "routines"> =>
+  personal && teammate !== undefined && plan !== true && unattended !== true
+    ? { routines: teammate.id }
+    : {};
 
 /**
  * Teammate `id` as `personId` may chat with it, each in a chat of their

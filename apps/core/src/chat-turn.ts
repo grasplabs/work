@@ -121,6 +121,8 @@ const instructionContextOf = (
  */
 export const questionSchema = z.strictObject({
   text: z.string().trim().min(1).max(100_000),
+  /** Of `text`, what its person typed, where they didn't type all of it (routines.ts): core's own word, never the page's. */
+  typed: z.string().optional(),
   /** `<provider>/<model>`, one the deployment allows; none for its default (a chat app's). */
   model: z.string().min(1).optional(),
   effort: z.enum(modelEfforts).optional(),
@@ -229,6 +231,7 @@ export interface QueuedAs {
 export const turnQuestion = (
   {
     text,
+    typed,
     model,
     effort,
     mentions,
@@ -249,6 +252,7 @@ export const turnQuestion = (
 ): TurnRequest["question"] => ({
   ...(key === undefined ? {} : { key }),
   text,
+  ...(typed === undefined ? {} : { typed }),
   model,
   ...(effort === undefined ? {} : { effort }),
   files,

@@ -891,7 +891,7 @@ msgstr "{cutOff, plural, one {# frühere Ausführung heute wird nicht gezeigt: e
 msgid "{date} by {by}"
 msgstr "{date} von {by}"
 
-#: src/teammates/routines.tsx
+#: src/teammates/routine-when.ts
 msgid "{day} at {time}"
 msgstr "{day} um {time}"
 
@@ -6309,6 +6309,10 @@ msgctxt "one change in a file"
 msgid "Change"
 msgstr "Änderung"
 
+#: src/chat/routine-request.tsx
+msgid "Change “{name}”"
+msgstr "„{name}“ ändern"
+
 #: src/frame/ui-words.tsx
 msgid "Change {at} {decision}"
 msgstr "Änderung {at} {decision}"
@@ -6918,6 +6922,10 @@ msgstr "Verbundene Apps geprüft"
 msgid "Checked drafts"
 msgstr "Entwürfe geprüft"
 
+#: src/chat/thread.tsx
+msgid "Checked routines"
+msgstr "Routinen geprüft"
+
 #: src/activity/audit-words.ts
 msgid "Checked the audit trail's chain"
 msgstr "Die Kette des Audit-Trails geprüft"
@@ -6954,6 +6962,10 @@ msgstr "Wird geprüft…"
 #: src/brain/own-export.tsx
 msgid "Checking on your export…"
 msgstr "Stand Ihres Exports wird geladen…"
+
+#: src/chat/thread.tsx
+msgid "Checking routines"
+msgstr "Routinen werden geprüft"
 
 #. Grasp checks the App it changed (its types, lint and preview) before its turn ends.
 #: src/chat/thread.tsx
@@ -8468,6 +8480,7 @@ msgstr "Konnte Teilen nicht beenden"
 msgid "Couldn't upload"
 msgstr "Hochladen fehlgeschlagen"
 
+#: src/chat/routine-request.tsx
 #: src/teammates/routines.tsx
 msgid "Create"
 msgstr "Erstellen"
@@ -8669,7 +8682,7 @@ msgctxt "cells cut out"
 msgid "Cut"
 msgstr "Ausgeschnitten"
 
-#: src/teammates/routines.tsx
+#: src/teammates/routine-when.ts
 msgid "Daily at {time}"
 msgstr "Täglich um {time}"
 
@@ -8803,6 +8816,7 @@ msgid "Decision not found"
 msgstr "Entscheidung nicht gefunden"
 
 #: src/brain/skill-doc-dialog.tsx
+#: src/chat/routine-request.tsx
 #: src/chat/secret-request-card.tsx
 #: src/chat/web-search-request.tsx
 #: src/home/home-mail-compose.tsx
@@ -8915,6 +8929,7 @@ msgstr "Definition"
 #: src/chat/chat-more.tsx
 #: src/chat/chat-window.tsx
 #: src/chat/delete-chat-dialog.tsx
+#: src/chat/routine-request.tsx
 #: src/chat/sidebar-chats.tsx
 #: src/settings/chat-accounts.tsx
 #: src/settings/event-sources.tsx
@@ -8931,6 +8946,10 @@ msgstr "Löschen"
 msgctxt "delete a workflow"
 msgid "Delete"
 msgstr "Löschen"
+
+#: src/chat/routine-request.tsx
+msgid "Delete “{name}”"
+msgstr "„{name}“ löschen"
 
 #: src/chat/delete-chat-dialog.tsx
 msgid "Delete “{title}”?"
@@ -10810,7 +10829,7 @@ msgstr "Keine App, kein Agent und kein Workflow kann ihn mehr nutzen, und Aktion
 msgid "Every client question or complaint, from the first message until it is solved."
 msgstr "Jede Frage oder Beschwerde eines Kunden, von der ersten Nachricht bis zur Lösung."
 
-#: src/teammates/routines.tsx
+#: src/teammates/routine-when.ts
 msgid "Every day"
 msgstr "Jeden Tag"
 
@@ -16835,6 +16854,7 @@ msgstr "Ich selbst"
 #: src/apps/field-editor.tsx
 #: src/brain/interview-links.tsx
 #: src/brain/skill-doc-dialog.tsx
+#: src/chat/routine-request.tsx
 #: src/connections/connector-form.tsx
 #: src/interview/role.tsx
 #: src/routes/_shell.settings.members.tsx
@@ -17086,6 +17106,7 @@ msgstr "Neue Option"
 msgid "New owner"
 msgstr "Neue verantwortliche Person"
 
+#: src/chat/routine-request.tsx
 #: src/teammates/routines.tsx
 msgid "New routine"
 msgstr "Neue Routine"
@@ -20710,6 +20731,10 @@ msgctxt "skills"
 msgid "Proposed"
 msgstr "Vorgeschlagen"
 
+#: src/chat/thread.tsx
+msgid "Proposed a routine"
+msgstr "Eine Routine vorgeschlagen"
+
 #: src/activity/audit-words.ts
 msgid "Proposed a version of the company's own connector"
 msgstr "Eine Version des eigenen Connectors des Unternehmens vorgeschlagen"
@@ -20721,6 +20746,10 @@ msgstr "Vorgeschlagene Anweisungen"
 #: src/activity/audit-words.ts
 msgid "Proposed packages"
 msgstr "Pakete vorgeschlagen"
+
+#: src/chat/thread.tsx
+msgid "Proposing a routine"
+msgstr "Routine wird vorgeschlagen"
 
 #: src/settings/ai-provider-fields.tsx
 msgid "Provider default"
@@ -22107,6 +22136,7 @@ msgstr "Eine App anfragen"
 msgid "Request app"
 msgstr "App anfragen"
 
+#: src/chat/routine-request.tsx
 #: src/chat/secret-request-card.tsx
 msgid "Request declined"
 msgstr "Anfrage abgelehnt"
@@ -22669,6 +22699,26 @@ msgctxt "a kind of thing the Brain remembers, as one"
 msgid "Routine"
 msgstr "Routine"
 
+#: src/chat/routine-request.tsx
+msgid "Routine changed: {title} · {when}"
+msgstr "Routine geändert: {title} · {when}"
+
+#: src/chat/routine-request.tsx
+msgid "Routine created: {title} · {when}"
+msgstr "Routine erstellt: {title} · {when}"
+
+#: src/chat/routine-request.tsx
+msgid "Routine deleted: {title}"
+msgstr "Routine gelöscht: {title}"
+
+#: src/chat/routine-request.tsx
+msgid "Routine switched off: {title}"
+msgstr "Routine ausgeschaltet: {title}"
+
+#: src/chat/routine-request.tsx
+msgid "Routine switched on: {title} · {when}"
+msgstr "Routine eingeschaltet: {title} · {when}"
+
 #: src/teammates/routines.tsx
 msgid "Routines"
 msgstr "Routinen"
@@ -23021,6 +23071,7 @@ msgstr "Beispieldatei. Der Schritt, der sie liest, liefert den Text."
 #: src/brain/goals-editor.tsx
 #: src/brain/interview-links.tsx
 #: src/brain/skill-doc-dialog.tsx
+#: src/chat/routine-request.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/company-step.tsx
 #: src/settings/billing-card.tsx
@@ -25975,6 +26026,22 @@ msgstr "Modus wechseln mit <0>{shortcut}</0>"
 msgid "Switch now"
 msgstr "Jetzt wechseln"
 
+#: src/chat/routine-request.tsx
+msgid "Switch off"
+msgstr "Ausschalten"
+
+#: src/chat/routine-request.tsx
+msgid "Switch off “{name}”"
+msgstr "„{name}“ ausschalten"
+
+#: src/chat/routine-request.tsx
+msgid "Switch on"
+msgstr "Einschalten"
+
+#: src/chat/routine-request.tsx
+msgid "Switch on “{name}”"
+msgstr "„{name}“ einschalten"
+
 #: src/frame/person-menu.tsx
 msgid "Switch organization"
 msgstr "Organisation wechseln"
@@ -26158,6 +26225,10 @@ msgstr "Mandarine"
 #: src/brain/brain.ts
 msgid "Target design agreed"
 msgstr "Zielbild abgestimmt"
+
+#: src/chat/routine-request.tsx
+msgid "Task"
+msgstr "Aufgabe"
 
 #: src/apps/app-data-model.tsx
 msgid "tasks"
@@ -29242,6 +29313,10 @@ msgid "This result can't be saved in Brain right now. After a run ends, it can t
 msgstr "Dieses Ergebnis kann gerade nicht in Brain gespeichert werden. Nach dem Ende einer Ausführung kann es einen Moment dauern, bis es dort ankommt."
 
 #: src/error-words.ts
+msgid "This routine changed in the meantime. Decline this, and ask again."
+msgstr "Diese Routine wurde inzwischen geändert. Lehne hier ab und frag noch einmal."
+
+#: src/error-words.ts
 msgid "This run can't wait for events of a personal connection until its owner approves this workflow's use of it. Ask the connection's owner to approve it."
 msgstr "Dieser Lauf kann nicht auf Ereignisse einer persönlichen Verbindung warten, bis deren Inhaber genehmigt, dass dieser Workflow sie nutzt. Bitten Sie den Inhaber der Verbindung, es zu genehmigen."
 
@@ -31737,11 +31812,11 @@ msgstr "Webhooks"
 msgid "week {week}"
 msgstr "KW {week}"
 
-#: src/teammates/routines.tsx
+#: src/teammates/routine-when.ts
 msgid "Weekdays"
 msgstr "Werktags"
 
-#: src/teammates/routines.tsx
+#: src/teammates/routine-when.ts
 msgid "Weekdays at {time}"
 msgstr "Werktags um {time}"
 
@@ -32395,6 +32470,7 @@ msgstr "Egal, was schiefging"
 
 #: src/activity/audit-event.tsx
 #: src/activity/audit-log.tsx
+#: src/chat/routine-request.tsx
 #: src/teammates/routines.tsx
 msgid "When"
 msgstr "Wann"

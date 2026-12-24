@@ -250,6 +250,25 @@ export const heldStartsIn = async (
 ): Promise<ChatWaitingKinds["start"][]> =>
   await foundOf(chats, chatId, "start");
 
+/** The routine chat `chatId`'s Soul proposes, once one other than `after` waits, as its page is sent it. */
+export const routineAskedIn = async (
+  chats: Watching,
+  chatId: string,
+  after?: string
+): Promise<ChatWaitingKinds["routine"]> => {
+  const found = ({ waiting }: ChatWaits) =>
+    waiting.flatMap((each) =>
+      each.kind === "routine" && each.item.id !== after ? [each.item] : []
+    );
+  const [ask] = found(
+    await waitsOf(chats, chatId, (waits) => found(waits).length > 0)
+  );
+  if (ask === undefined) {
+    throw new Error("No routine is proposed");
+  }
+  return ask;
+};
+
 /** The step that waits in `waits`, if one does and could be read. */
 export const stepIn = (waits: ChatWaits): ChatHeldStep | null => {
   const read = waitingOf(waits, "step");

@@ -608,8 +608,8 @@ const routineItems = async ({
   );
   return news.map((routine) => ({
     kind: "routine",
-    // Each time is an item of its own, so one set aside says nothing of the next.
-    id: `routine:${routine.routineId}:${routine.at}`,
+    // Set aside, it is back with what it has to tell next (`withoutAnswered`).
+    id: `routine:${routine.routineId}`,
     at: routine.at,
     urgent: false,
     waitsOn: forMe,
@@ -1519,10 +1519,22 @@ const dedupBriefItems = async (
   });
 };
 
+/** When the latest came of what `item` tells of; undefined for one that stays what it is. */
+const latestOf = (item: WaitingItem): string | undefined => {
+  if (item.kind === "routine") {
+    return item.routine.at;
+  }
+  // Of any mail the card answers, one added to it since too.
+  return item.kind === "brief" && item.entry.kind === "reply"
+    ? (item.entry.at ?? item.entry.latestAt)
+    : undefined;
+};
+
 /**
  * `states` without a mail card marked done before its conversation went
- * on: what they were done with was the message before. A mail dated later
- * than `now` says nothing of when it came, and would never stay done.
+ * on, and a routine set aside before it answered again: what they were
+ * done with was the message before. A mail dated later than `now` says
+ * nothing of when it came, and would never stay done.
  */
 const withoutAnswered = (
   states: WaitingFeed["itemStates"],
@@ -1533,14 +1545,12 @@ const withoutAnswered = (
     items.flatMap((item) => {
       const state = states[item.id];
       if (
-        item.kind !== "brief" ||
-        item.entry.kind !== "reply" ||
-        state?.status !== "dismissed"
+        state === undefined ||
+        (state.status === "snoozed" && item.kind !== "routine")
       ) {
         return [];
       }
-      // Of any mail the card answers, one added to it since too.
-      const latest = Date.parse(item.entry.at ?? item.entry.latestAt);
+      const latest = Date.parse(latestOf(item) ?? "");
       return latest > Date.parse(state.updatedAt) && latest <= now
         ? [item.id]
         : [];

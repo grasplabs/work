@@ -802,8 +802,8 @@ export const markNotificationsRead = async (
         )
       )
     ),
-    // A dismissal of a notification lasts as long as its notice; brief
-    // dismissals live across refreshes and days and are never dropped here.
+    // A dismissal of a notification lasts as long as its notice. One of a
+    // brief's card or a routine's answer has none, and is never dropped here.
     // Only look for orphans if the preceding statement actually dropped notices.
     db.delete(homeItemState).where(
       and(
@@ -811,6 +811,7 @@ export const markNotificationsRead = async (
         eq(homeItemState.userId, person.userId),
         eq(homeItemState.status, "dismissed"),
         sql`${homeItemState.itemId} NOT LIKE 'brief:%'`,
+        sql`${homeItemState.itemId} NOT LIKE 'routine:%'`,
         notExists(
           db
             .select({ id: notifications.id })
