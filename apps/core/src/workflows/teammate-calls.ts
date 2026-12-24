@@ -80,9 +80,9 @@ const unavailable = () =>
 /**
  * What the run is told of `error`, a refusal by the Soul, in a run's words:
  * that it isn't there to ask, that nobody can write to this address (one of
- * Grasp's own, the person's own, one of somebody who left), or to try again,
- * as something changed while it was asked. Any other (it is paused, it may
- * not write outside, a customer's data was removed) as it is.
+ * Grasp's own, one of somebody who left), or to try again, as something
+ * changed while it was asked. Any other (it is paused, it may not write
+ * outside, a customer's data was removed) as it is.
  */
 const toldOf = (error: unknown): unknown => {
   const code = teammateErrors.codeOf(error);

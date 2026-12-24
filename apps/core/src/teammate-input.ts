@@ -1,5 +1,4 @@
 import { fromBase64Url, toBase64Url } from "@grasp-os/shared/encoding";
-import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
 
 import {
@@ -13,14 +12,12 @@ import { refuse, rightsOf } from "./teammate-access.ts";
 
 export const targetOf = async (
   env: Env,
-  by: Pick<Identity, "email">,
   to: string,
   policy: "off" | "review"
 ) => {
   const address = normalizedEmail(to);
   const [, domain] = address.split("@");
   if (
-    address === normalizedEmail(by.email) ||
     domain === mailInbox(env)?.split("@")[1] ||
     domain === mailDomain(env) ||
     (await isErasedEmail(env, address))

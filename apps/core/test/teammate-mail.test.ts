@@ -295,6 +295,47 @@ describe("Approving a teammate's reply to be sent", () => {
     ]);
   });
 
+  it("can be tried on the person's own address, from the first try to the sent mail", async () => {
+    const { api, owner, key, box, alarm, gmail } = await fixture();
+    const { email } = await owner.api.whoami();
+    const to = email.toUpperCase();
+    // They have an account, so writing outside the company may be off.
+    const tried = {
+      setup: { ...setup, outsideMail: "off" as const },
+      sample: { to, subject: work.subject, message: work.task },
+    };
+    // An address nobody verified is no colleague's, their own neither.
+    await expect(outcome(api.rehearse(tried))).resolves.toBe(
+      "teammate.invalid"
+    );
+    await env.DB.prepare("update users set email_verified=1 where id=?")
+      .bind(owner.userId)
+      .run();
+    await fakeProvider(answerFor(body), answerFor(body));
+    await expect(api.rehearse(tried)).resolves.toMatchObject({
+      outcome: "written",
+      body,
+    });
+    const { draftId } = await api.assign({
+      ...work,
+      ...key,
+      to,
+      key: crypto.randomUUID(),
+    });
+    const draft = { ...key, draftId: draftId ?? "" };
+    const card = await reviewed(api, draft);
+    expect(card).toMatchObject({ to: email, body });
+    advance(await api.approveSend({ ...press(card, box), to: email }));
+    await alarm();
+    await alarm();
+    await expect(gmail.sent()).resolves.toMatchObject([
+      { to: email, subject: work.subject },
+    ]);
+    await expect(api.draft(draft)).resolves.toMatchObject({
+      delivery: { state: "sent" },
+    });
+  });
+
   it("says that sending is off where there is a mailbox that may not send", async () => {
     const { api, key, box, input } = await fixture();
     await reachingOthers(false);
