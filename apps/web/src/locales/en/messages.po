@@ -9654,6 +9654,15 @@ msgctxt "a source of the Brain"
 msgid "Document"
 msgstr "Document"
 
+#: src/chat/document-card.tsx
+msgctxt "what Grasp wrote for the person to keep"
+msgid "Document"
+msgstr "Document"
+
+#: src/chat/document-card.tsx
+msgid "Document: {title}"
+msgstr "Document: {title}"
+
 #: src/brain/brain.ts
 msgid "Documents"
 msgstr "Documents"
@@ -9719,6 +9728,7 @@ msgid "done"
 msgstr "done"
 
 #: src/apps/blueprints.tsx
+#: src/chat/task-steps.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list.tsx
 #: src/home/home-mail-body.tsx
@@ -9837,11 +9847,13 @@ msgstr "Download {path}"
 
 #: src/brain/note-actions.tsx
 #: src/chat/chat-more.tsx
+#: src/chat/document-card.tsx
 msgid "Download as Markdown"
 msgstr "Download as Markdown"
 
 #: src/brain/note-actions.tsx
 #: src/chat/chat-more.tsx
+#: src/chat/document-card.tsx
 msgid "Download as PDF"
 msgstr "Download as PDF"
 
@@ -19414,6 +19426,10 @@ msgstr "Open the approval"
 msgid "Open the connection"
 msgstr "Open the connection"
 
+#: src/chat/document-card.tsx
+msgid "Open the document: {title}"
+msgstr "Open the document: {title}"
+
 #: src/teammates/composer.tsx
 msgid "Open the existing request"
 msgstr "Open the existing request"
@@ -25708,6 +25724,7 @@ msgstr "Stephen, Grasp’s AI interviewer, asks how your work runs and notes wha
 msgid "Stephen, Grasp’s AI interviewer, holds a spoken conversation about someone’s work and notes the facts he learns. You see those facts as you go and can correct them."
 msgstr "Stephen, Grasp’s AI interviewer, holds a spoken conversation about someone’s work and notes the facts he learns. You see those facts as you go and can correct them."
 
+#: src/chat/task-steps.tsx
 #: src/onboarding/calm-frame.tsx
 #: src/workflows/run-steps.tsx
 msgid "Steps"
@@ -28720,6 +28737,7 @@ msgid "This costs your company money."
 msgstr "This costs your company money."
 
 #: src/brain/note-actions.tsx
+#: src/chat/document-card.tsx
 msgid "This couldn't be exported. Try again."
 msgstr "This couldn't be exported. Try again."
 
@@ -29283,6 +29301,10 @@ msgstr "This question is already closed."
 #: src/error-words.ts
 msgid "This question is no longer open. Reload the page."
 msgstr "This question is no longer open. Reload the page."
+
+#: src/error-words.ts
+msgid "This ran by itself and cost $5 so far, so it was stopped."
+msgstr "This ran by itself and cost $5 so far, so it was stopped."
 
 #: src/chat/draft-people.tsx
 msgid "This recipient is already on the list."
@@ -31565,6 +31587,7 @@ msgstr "Waiting for more voices"
 #: src/chat/answer-steps.tsx
 #: src/chat/chat-window.tsx
 #: src/chat/sidebar-chats.tsx
+#: src/chat/task-steps.tsx
 #: src/pages/frame-status.tsx
 #: src/workflows/runs-panel.tsx
 msgid "Waiting for you"

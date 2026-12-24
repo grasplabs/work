@@ -13,7 +13,7 @@ import {
   identifierSchema,
 } from "./ids.ts";
 import type { BlueprintId } from "./ids.ts";
-import type { RoutinesApi } from "./routines.ts";
+import type { Routine, RoutinesApi } from "./routines.ts";
 
 export const teammateErrors = defineErrorFamily({
   "teammate.credential_found":
@@ -171,8 +171,23 @@ export const soulYesSchema = setup
   .pick({ hue: true, shape: true, variant: true })
   .extend({ messageId: z.int().positive() });
 export type SoulYes = z.infer<typeof soulYesSchema>;
-const sample = z.strictObject({ to: email, subject, message: task });
 const generation = z.int().positive();
+const sample = z.strictObject({ to: email, subject, message: task });
+/** What a new teammate can be tried on, held to what a request is. */
+export const sampleSchema = sample;
+/** One mail of the person's own, as `TeammatesApi.trial` names it. */
+const trialMail = z.strictObject({
+  id: z.string().min(1).max(1000),
+  version: generation,
+});
+/**
+ * How far back the mails go that a new teammate is tried on (`trial`), in
+ * days. Whoever writes how one works learns from older ones only: tried on
+ * a mail whose answer it learned from, it would look better than it is.
+ */
+export const trialDays = 7;
+/** Most of them. */
+export const trialMailsMax = 4;
 const key = z.strictObject({ teammateId: teammateIdSchema, generation });
 const page = z.strictObject({
   cursor: z.string().max(4096).optional(),
@@ -210,6 +225,7 @@ export const teammateInputs = {
   }),
   people: page.extend({ query: z.string().max(255).optional() }),
   get: key.pick({ teammateId: true }),
+  about: key,
   create: setup.extend({
     key: z.uuidv4(),
     ownerId: person.optional(),
@@ -217,8 +233,10 @@ export const teammateInputs = {
   }),
   rehearse: z.union([
     z.strictObject({ setup, sample }),
+    z.strictObject({ setup, mail: trialMail }),
     key.extend({ bookVersion: generation, sample }),
   ]),
+  trial: z.strictObject({ setup }),
   update: z.union([
     key.extend({ profile }),
     key.extend({ backupId: person.nullable() }),
@@ -286,6 +304,19 @@ export type Starter = Setup["starter"];
 export type Shape = Setup["shape"];
 export type Hue = Setup["hue"];
 export type Sample = z.infer<typeof sample>;
+/** A mail the person answered themselves, that a new teammate can be tried on. */
+export interface TrialMail {
+  /** Names it to `rehearse`. */
+  mail: z.infer<typeof trialMail>;
+  /** When it came in. */
+  at: string;
+  /** Who wrote it, by name where their mail gives one. */
+  from: string;
+  subject: string;
+  message: string;
+  /** What the person wrote back. */
+  yours: string;
+}
 export type Key = z.infer<typeof key>;
 export type Decision = z.infer<typeof decision>;
 export type Public = Omit<Setup, "playbook" | "outsideMail"> &
@@ -482,6 +513,32 @@ export type Became =
   | "unknown";
 /** What became of the drafts settled in the last `days`, each counted once. */
 export type Tally = Record<Became, number> & { days: number };
+/**
+ * What a Soul knows, does and uses, for whoever checks its work: its owner
+ * or its backup. What it did is counted from the drafts of the last `days`
+ * each time, and only from those the reader may be shown.
+ */
+export interface About {
+  days: number;
+  knows: {
+    /** How it works, as it stands, for who may read it: its owner alone. */
+    playbook: { version: number; body: string; createdAt: string } | null;
+    /** The company's skills its drafts were written with that everybody may still read, the most used first. */
+    skills: { name: string; description: string; drafts: number }[];
+  };
+  does: {
+    /** The reader's own routines with it. */
+    routines: Routine[];
+    /** The workflows that asked it for a draft that the reader may open, the busiest first. */
+    workflows: { id: string; name: string; drafts: number }[];
+  };
+  uses: {
+    /** Whose calendars it looks in for free times; a backup sees their own alone. */
+    calendars: string[];
+  };
+  /** Some workflows are left out: whether the reader may see them couldn't be checked just now. */
+  unread?: true;
+}
 export interface Receipt {
   id: string;
 }
@@ -513,8 +570,22 @@ export interface TeammatesApi {
     }>
   >;
   get: (input: Input<"get">) => Promise<Profile>;
+  about: (input: Input<"about">) => Promise<About>;
   create: (input: Input<"create">) => Promise<Profile>;
+  /**
+   * What `setup` would write, with nothing made, sent or kept: to a message
+   * typed for it (`sample`), or to one of the person's own mails (`mail`,
+   * from `trial`), from only what Grasp knew when that came in.
+   */
   rehearse: (input: Input<"rehearse">) => Promise<RehearsalResult>;
+  /**
+   * The mails to try a new teammate on before there is one: the latest its
+   * person answered themselves, of the last {@link trialDays} days, that ask
+   * for what it would write, each with their answer. From their own
+   * mailboxes that are on for Home; none where nothing fits. Each is then
+   * asked of `rehearse`, by itself.
+   */
+  trial: (input: Input<"trial">) => Promise<TrialMail[]>;
   update: (input: Input<"update">) => Promise<Profile>;
   erase: (input: Key) => Promise<Receipt>;
   eraseContact: (input: Input<"eraseContact">) => Promise<Receipt>;

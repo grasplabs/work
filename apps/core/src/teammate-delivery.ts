@@ -12,6 +12,7 @@ export type Receipt = Pick<Mailbox, "provider" | "connectionId"> & {
  * Where an approved reply is, kept apart from what the teammate wrote.
  * `edit` is what its reviewer sends in its place, and outlives an undo;
  * erasing it leaves `edited`, and never frees a reply that may have gone out.
+ * `since` is when it first couldn't be asked whether it may go, or whether it went.
  * `copied`: `edit` is what someone copied, not what they approved. That
  * outlives being finished too.
  */
@@ -26,8 +27,14 @@ export type Mail = {
       generation: number;
       revision: number;
       mailbox: Mailbox | null;
+      since?: number;
     }
-  | { state: "sending"; generation: number; receipt: Receipt | null }
+  | {
+      state: "sending";
+      generation: number;
+      receipt: Receipt | null;
+      since?: number;
+    }
   | { state: "unknown"; receipt: Receipt | null }
   | Exclude<Outcome, { state: "unknown" }>
 );

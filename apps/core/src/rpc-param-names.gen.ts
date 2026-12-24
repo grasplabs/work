@@ -522,6 +522,7 @@ export const rpcParamNames: ParamNames = {
     "unmark": ["input"],
   },
   "TeammatesRpc": {
+    "about": ["input"],
     "approveSend": ["input"],
     "assign": ["input"],
     "calendar": ["input"],
@@ -546,6 +547,7 @@ export const rpcParamNames: ParamNames = {
     "resolveSend": ["input"],
     "savePlaybook": ["input"],
     "threads": ["input"],
+    "trial": ["input"],
     "undoDraft": ["input"],
     "undoSend": ["input"],
     "update": ["input"],

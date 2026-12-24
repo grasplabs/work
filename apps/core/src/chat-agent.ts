@@ -56,6 +56,12 @@ import {
 } from "./agent-propose-connector.ts";
 import { proposeSoulTool } from "./agent-propose-soul.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
+import {
+  openSteps,
+  showSteps,
+  stepsOpenText,
+  writeDocument,
+} from "./agent-task.ts";
 import { capabilityTools, filesKnownIn } from "./agent-tools.ts";
 import {
   askQuestions,
@@ -99,7 +105,8 @@ import { jsonOf } from "./request-body.ts";
 // Left out on purpose, as Claude Code and Codex do: no limit on the
 // requests a turn makes, the code it runs, the dedicated tools it calls or
 // the thinking it shows. A person stops a turn by cancelling it, and spend
-// is recorded per request by the model gateway, not capped. Nor a request
+// is recorded per request by the model gateway, capped only where nobody
+// is there to stop it (chat-harness.ts `unattendedMostUsd`). Nor a request
 // for an answer in words after a turn that only showed its thinking: a run
 // on pi-durable never ends on such a call, as only a round whose every call
 // asks to (`askQuestions`) ends a run without another request. Whether
@@ -1501,6 +1508,8 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     ...(agent.context.souls === true ? [proposeSoulTool(env, scope)] : []),
     ...(agent.context.channel === undefined && !planning
       ? [
+          showSteps,
+          writeDocument,
           proposeConnectAppTool(env, scope),
           requestSecret(env, scope, agent.canRequestSecret),
           connectChatSecret(env, scope),
@@ -1564,10 +1573,21 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
           // restart neither loses nor repeats it, a question queued
           // meanwhile goes first, a stop ends it, and its next request
           // passes every check any request does.
-          onYield: async (answer, api, context) =>
-            leftUnfinished(answer) && (await mayGoOn(api, context))
-              ? { kind: "continue" as const, continue: goOnText }
-              : undefined,
+          // So does one that ended by itself with steps of its own list
+          // still open; one cut off in its words is read as far as it came.
+          onYield: async (answer, api, context) => {
+            const open =
+              answer.stopReason === "stop"
+                ? await openSteps(api, startsTurn, context)
+                : [];
+            return (leftUnfinished(answer) || open.length > 0) &&
+              (await mayGoOn(api, context))
+              ? {
+                  kind: "continue" as const,
+                  continue: open.length > 0 ? stepsOpenText(open) : goOnText,
+                }
+              : undefined;
+          },
         }),
         // pi's summarizer reads the context as stored: declined while it
         // holds what is withheld, until the host withheld it; and while a

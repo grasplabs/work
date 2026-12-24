@@ -205,7 +205,7 @@ describe("a Soul proposed in a chat's thread", () => {
     expect(yeses).toStrictEqual([
       {
         chatId: "chat-1",
-        yes: { messageId: 2, ...lookFrom("chat-1") },
+        yes: { messageId: 2, ...lookFrom("chat-1"), variant: null },
       },
     ]);
     const answered = { way: wayIn(cards()[0]), yes: yesIn(cards()[0]) };

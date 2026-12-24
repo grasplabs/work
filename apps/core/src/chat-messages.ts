@@ -10,7 +10,9 @@ import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import {
   chatAppPlanSchema,
   chatAskSchema,
+  chatDocumentSchema,
   chatSecretRequestSchema,
+  chatStepsSchema,
   shownVisibly,
   chatPlanSchema,
   chatProposedPlanSchema,
@@ -23,6 +25,7 @@ import type {
   ChatAsked,
   ChatSecretRequest,
   ChatCode,
+  ChatDocumentWritten,
   ChatPlan,
   ChatFile,
   ChatMessage,
@@ -32,6 +35,7 @@ import type {
   ChatReplyEnd,
   ChatReplyUsage,
   ChatSoul,
+  ChatSteps,
   ChatToolCall,
 } from "@grasp-os/shared/chat";
 import { chatConnectionProposalSchema } from "@grasp-os/shared/connect";
@@ -51,8 +55,10 @@ import {
   proposeRoutineName,
   proposeSoulName,
   rememberName,
+  showStepsName,
   showThinkingName,
   writeAppPlanName,
+  writeDocumentName,
 } from "./agent-messages.ts";
 import { contextWindowOf, modelFailureOf } from "./models.ts";
 
@@ -79,6 +85,15 @@ const thinkingOf = (message: ToolResultMessage): ThinkingStep | undefined => {
   }
   const step = thinkingStepSchema.safeParse(message.details);
   return step.success ? step.data : undefined;
+};
+
+/** The steps a call of `showSteps` showed (agent-task.ts); none for any other result. */
+const stepsOf = (message: ToolResultMessage): { steps?: ChatSteps } => {
+  if (message.toolName !== showStepsName || message.isError) {
+    return {};
+  }
+  const shown = chatStepsSchema.safeParse(message.details);
+  return shown.success ? { steps: shown.data.steps } : {};
 };
 
 /**
@@ -324,6 +339,20 @@ const soulOf = (
     : { ...last, made: soul };
 };
 
+/**
+ * The documents a response wrote (`writeDocument`), as the tool took them,
+ * oldest first; one of a call that never ran, or was refused, has a failed
+ * result.
+ */
+const documentsOf = (message: AssistantMessage): ChatDocumentWritten[] =>
+  message.content.flatMap((part) => {
+    if (part.type !== "toolCall" || part.name !== writeDocumentName) {
+      return [];
+    }
+    const document = chatDocumentSchema.safeParse(part.arguments);
+    return document.success ? [{ callId: part.id, ...document.data }] : [];
+  });
+
 /** What became of the cards a chat's answers show, which their messages don't say. */
 export interface CardStates {
   /** The message whose accepted call asks for a credential, by that call. */
@@ -387,7 +416,7 @@ const cardsOf = (
   cards?: CardStates
 ): Pick<
   Extract<ChatMessage, { role: "assistant" }>,
-  "asked" | "planned" | "appPlan" | "secretRequest" | "soul"
+  "asked" | "planned" | "appPlan" | "documents" | "secretRequest" | "soul"
 > => {
   const secretRequest =
     cards === undefined ? undefined : secretCardOf(id, message, cards);
@@ -395,12 +424,14 @@ const cardsOf = (
   const planned = plannedOf(message);
   const appPlan = appPlannedOf(message);
   const soul = soulOf(id, message, cards?.soulMade);
+  const documents = documentsOf(message);
   return {
     ...(secretRequest === undefined ? {} : { secretRequest }),
     ...(asked === undefined ? {} : { asked }),
     ...(planned === undefined ? {} : { planned }),
     ...(appPlan === undefined ? {} : { appPlan }),
     ...(soul === undefined ? {} : { soul }),
+    ...(documents.length === 0 ? {} : { documents }),
   };
 };
 
@@ -592,6 +623,7 @@ export const chatMessageOf = (
       ...(saved === undefined ? {} : { saved }),
       ...(connectorProposal === undefined ? {} : { connectorProposal }),
       ...routineOf(message),
+      ...stepsOf(message),
       ...webPagesOf(message),
     };
   }

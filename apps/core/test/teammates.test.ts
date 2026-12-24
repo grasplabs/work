@@ -356,7 +356,6 @@ describe("Teammates", () => {
     const participant = invited.api.teammates;
     const key = { teammateId, generation };
     const initial = await participant.calendarOptions(key);
-    expect(initial.items).toStrictEqual([]);
     const teamId = await newTeam(admin, [owner, invited]);
     const consent = await participant.calendar({ ...key, share });
     const include = { teammateId, generation: consent.generation };
@@ -369,6 +368,8 @@ describe("Teammates", () => {
       })
     );
     const added = await api.calendar({ ...include, include: share });
+    const current = { teammateId, generation: added.generation };
+    const { uses } = await api.about(current);
     const events = await auditedDuring(async () => {
       const removed = await callAuth(
         "/organization/remove-team-member",
@@ -384,6 +385,12 @@ describe("Teammates", () => {
         detail: { generation: added.generation, field: "calendar" },
       })
     );
+    const { uses: left } = await api.about(current);
+    expect([initial.items, uses.calendars, left.calendars]).toStrictEqual([
+      [],
+      [invited.person.name],
+      [],
+    ]);
     await newTeam(admin, [owner, invited]);
     const fresh = await participant.calendarOptions({
       teammateId,
@@ -1738,6 +1745,7 @@ describe("Desk review", () => {
       answerFor("Second."),
       paused.reply,
       answerFor("Fourth."),
+      says("invalid"),
       says("invalid")
     );
     const receipt = await api.assign({

@@ -106,6 +106,7 @@ import { modelName } from "./composer.tsx";
 import { ConnectAiProvider, ToAiProviders } from "./connect-ai-provider.tsx";
 import { ConnectorProposalCard } from "./connector-proposal-card.tsx";
 import { CutOff } from "./cut-off.tsx";
+import { DocumentCard, documentsIn } from "./document-card.tsx";
 import { answerFailureMessage, endsCutOff, retryMends } from "./failure.ts";
 import { pendingCard } from "./make-card.tsx";
 import { useMarkdownCame } from "./markdown-came.ts";
@@ -135,6 +136,7 @@ import type { SourceName } from "./sources.tsx";
 import { StarterTip } from "./starter-tip.tsx";
 import { TalkBubble, TalkContext, TalkTime, useTalk } from "./talk-bubble.tsx";
 import type { TalkActions } from "./talk-bubble.tsx";
+import { TaskSteps } from "./task-steps.tsx";
 import { thinkingCueOf } from "./thinking-cue.ts";
 import { latestThoughtTitle } from "./thoughts.ts";
 import { turnsOf, workedFor } from "./turns.ts";
@@ -145,7 +147,7 @@ import {
   webPagesOf,
   withAddresses,
 } from "./web-citations.ts";
-import type { CitedAnswer } from "./web-citations.ts";
+import type { CitedAnswer, FoundPages } from "./web-citations.ts";
 import { Citations, WebSources } from "./web-sources.tsx";
 import { Working } from "./working-words.tsx";
 import type { WorkingNow } from "./working-words.tsx";
@@ -1645,11 +1647,14 @@ const AnswerBody = ({
   ending,
   status,
   cited,
+  found,
   actions,
 }: {
   /** What can be done with it beside its bubble, in a chat with a Soul; none elsewhere. */
   actions: TalkActions | undefined;
   cited: CitedAnswer;
+  /** The pages its web searches found, which a document it wrote may cite too. */
+  found: FoundPages;
   turn: AnswerTurn;
   context: AnswerContext;
   ending: Ending;
@@ -1711,6 +1716,11 @@ const AnswerBody = ({
       )}
       {replies.map((reply) => (
         <AnswerAfter context={context} key={reply.id} reply={reply} />
+      ))}
+      {documentsIn(replies, turn.results).map((document) => (
+        <MessageAfter key={document.title}>
+          <DocumentCard document={document} found={found} />
+        </MessageAfter>
       ))}
     </div>
   );
@@ -2193,6 +2203,7 @@ const AnswerRow = ({
       style={talks && styles.talk}
     >
       <MessageContent>
+        <TaskSteps live={turn.live} results={turn.results} />
         <AnswerSteps
           elsewhere={elsewhere}
           showSummary={showSummary}
@@ -2208,6 +2219,7 @@ const AnswerRow = ({
               actions={talks ? actions : undefined}
               cited={cited}
               context={context}
+              found={found}
               ending={ending}
               status={status}
               turn={turn}

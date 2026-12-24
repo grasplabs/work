@@ -4,7 +4,7 @@ import { z } from "zod";
 import { newTeam } from "./admin-teams.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
-import { signedInApi } from "./sign-in.ts";
+import { outcome, signedInApi } from "./sign-in.ts";
 import { answerFor, reviewed, setup, work } from "./teammate-review.ts";
 
 // A reply follows what an admin approved for the whole company, and only
@@ -227,6 +227,79 @@ describe("a reply by the company's skill", () => {
     expect({ body, asked: provider.requests.length }).toStrictEqual({
       body: standard,
       asked: 2,
+    });
+  });
+
+  it("shows its owner how it works, their own routines with it and the skills it wrote with, and its backup neither the first nor the second", async () => {
+    const [owner, admin, backup, colleague] = [
+      await signedInApi(idp, "user"),
+      await signedInApi(idp, "admin"),
+      await signedInApi(idp, "user"),
+      await signedInApi(idp, "user"),
+    ];
+    const about = "How we answer a customer whose parcel is late.";
+    await approved(
+      owner,
+      admin,
+      "late-parcels",
+      skill("late-parcels", about, "Say when it left us.")
+    );
+    const write = await teammateOf(owner);
+    await fakeProvider(
+      answerFor("It left us on Monday.", "en", { cited: [1] }),
+      answerFor("Hello!")
+    );
+    const { teammateId, generation } = await write(
+      "My parcel",
+      "My parcel is late, where is it?"
+    );
+    await write("Hello", "Good morning!");
+    const routine = {
+      id: crypto.randomUUID(),
+      teammateId,
+      name: "Late parcels",
+      task: "Which parcels are late?",
+      days: "weekdays",
+      time: "08:00",
+      timeZone: "Europe/Amsterdam",
+    } as const;
+    await owner.api.teammates.routines.save(routine);
+    const { generation: now } = await owner.api.teammates.update({
+      teammateId,
+      generation,
+      backupId: backup.userId,
+    });
+    const key = { teammateId, generation: now };
+    const read = async ({ api }: Owner) => {
+      const { knows, does } = await api.teammates.about(key);
+      return {
+        playbook: knows.playbook?.body,
+        skills: knows.skills,
+        routines: does.routines.map(({ id, on }) => ({ id, on })),
+      };
+    };
+    const mine = await read(owner);
+    const theirs = await read(backup);
+    await admin.api.skills.retire("late-parcels", "company");
+    const retired = await read(owner);
+
+    const skills = [{ name: "late-parcels", description: about, drafts: 1 }];
+    const routines = [{ id: routine.id, on: true }];
+    const { playbook } = setup;
+    expect({
+      mine,
+      theirs,
+      retired: retired.skills,
+      colleague: await outcome(colleague.api.teammates.about(key)),
+      admin: await outcome(admin.api.teammates.about(key)),
+      old: await outcome(owner.api.teammates.about({ teammateId, generation })),
+    }).toStrictEqual({
+      mine: { playbook, skills, routines },
+      theirs: { playbook: undefined, skills, routines: [] },
+      retired: [],
+      colleague: "teammate.forbidden",
+      admin: "teammate.forbidden",
+      old: "teammate.conflict",
     });
   });
 });

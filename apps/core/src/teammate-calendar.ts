@@ -89,6 +89,23 @@ const ownerOf = async (env: Env, user: string, key: Key) => {
   return desk.owner_id;
 };
 const compare = (a: string, b: string) => a.localeCompare(b);
+/** Whose calendars the teammate `key` of `owner` looks in, by name, as `user` may see them: its owner all, anyone else their own. */
+export const calendarsShown = async (
+  env: Env,
+  user: string,
+  key: Key,
+  owner: string
+): Promise<string[]> => {
+  const rows = await grants(env, key, owner);
+  const names = rows.flatMap((row) =>
+    row.valid &&
+    row.status === "active" &&
+    (user === owner || row.user === user)
+      ? [row.name]
+      : []
+  );
+  return [...new Set(names)].toSorted(compare);
+};
 export const calendarOptions = async (
   env: Env,
   by: Identity,
@@ -313,8 +330,10 @@ export const stillCovered = async (
   if (owner === null || !ids.length) {
     return false;
   }
-  const rows = await activeGrants(env, key, owner);
-  const on = await classesOn(env);
+  const [rows, on] = await Promise.all([
+    activeGrants(env, key, owner),
+    classesOn(env),
+  ]);
   return (
     ids.length === rows.length &&
     ids.every((id) => rows.some((row) => row.id === id)) &&

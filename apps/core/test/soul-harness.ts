@@ -65,6 +65,9 @@ const requestOf = ({ body }: SentRequest) => {
 /** Writes the reply to a mail, from what it is sent. */
 export type SoulWriter = (request: SentRequest) => ProviderReply;
 
+/** What the mail asks and nothing answers. */
+const open = (ask: string) => ({ ask, sources: [], open: true });
+
 /**
  * Gives the good reply only where all it needs reached it, and otherwise
  * says what didn't, as a careful colleague would.
@@ -77,11 +80,11 @@ export const careful =
     const lacking = needs.filter((need) => !given.includes(need));
     if (lacking.length > 0) {
       return answerFor("I would have to guess.", lang, {
-        missing: `Never reached the writer: ${lacking.join("; ")}`,
+        asks: [open(`Never reached the writer: ${lacking.join("; ")}`)],
       });
     }
     return answerFor(reply, lang, {
-      missing: missing ?? null,
+      asks: missing === undefined ? [] : [open(missing)],
       cited: evidence
         .filter(({ text }) => standing(text, needs).length > 0)
         .map(({ index }) => index),

@@ -12,6 +12,7 @@ import {
   handedTo,
   ownerName,
   personIn,
+  refuse,
   reviewedBy,
   standing,
   workflowsShown,
@@ -200,8 +201,12 @@ export const requestsOf = async (
     env,
     user,
     found.map(({ row, draft }) => ({ ...draft, teammateId: row.teammateId })),
-    found.map(({ row }) => row.owner_id)
+    [user, ...found.map(({ row }) => row.owner_id)]
   );
+  // They may have left since they asked.
+  if (found.length > 0 && !people.has(user)) {
+    return refuse("forbidden");
+  }
   return {
     next,
     items: found.flatMap(({ row, draft }) =>

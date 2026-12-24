@@ -429,7 +429,7 @@ const itemOf = (source: AboutSource["source"]): string => {
 };
 
 /** The Brain's key of a source, as an entry cites it. */
-const citeKeyOf = ({ source }: AboutSource): string =>
+export const citeKeyOf = ({ source }: Pick<AboutSource, "source">): string =>
   `${source.producer}:${source.id}`;
 
 /** `listed` as a card names it. */

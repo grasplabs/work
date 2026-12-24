@@ -8,7 +8,7 @@ import type { NewMemory } from "@grasp-os/brain/contract";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   addSource,
@@ -160,6 +160,24 @@ describe("company evidence", () => {
       state: "current",
       evidence,
     });
+  });
+
+  it("finds only what was known at a moment and still stands", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const kept = await add("Rhodonite ships on Monday.");
+    const replaced = await add("Rhodonite costs €20.");
+    const added = Date.now();
+    await vi.waitUntil(() => Date.now() > added);
+    const asOf = new Date();
+    await vi.waitUntil(() => Date.now() > asOf.getTime());
+    await add("Rhodonite costs €25.", everyone, replaced.source);
+    await add("Rhodonite comes in blue.");
+    const then = await readCompanyEvidence(env, userId, "Rhodonite", asOf);
+    expect(then.map(({ text }) => text)).toStrictEqual([
+      "Rhodonite ships on Monday.",
+    ]);
+    expect(then[0]?.pin).toMatchObject({ source: kept });
+    await expect(stateOf(userId, then)).resolves.toBe("current");
   });
 
   it("distinguishes a read failure from a newer version and permanent erasure", async () => {

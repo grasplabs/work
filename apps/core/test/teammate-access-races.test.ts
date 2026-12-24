@@ -1,0 +1,477 @@
+// What a teammate may do can end at any moment: whoever asked, checks or owns
+// is suspended, the customer is erased, it is paused or moves to somebody
+// else. Everything it reads and asks takes time, so each of these can land
+// between any two trips to the database. The ways that can go wrong: a reply
+// is kept or shown, a copy is given or the model is asked by a right that was
+// already gone. So here each right is taken away ahead of every single trip,
+// one after another, until there is no trip left to land ahead of.
+import type { Identity } from "@grasp-os/shared/rpc";
+import type { TeammatesApi } from "@grasp-os/shared/teammates";
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+
+import { addSource, changeSourceReaders } from "../src/brain/index.ts";
+import type { SourceReaders } from "../src/brain/index.ts";
+import { teammateObject } from "../src/durable-objects.ts";
+import { emailHashOf } from "../src/erased-people.ts";
+import { TeammatesRpc } from "../src/teammates-rpc.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { setObjectEnv } from "./agent-chat.ts";
+import { newSource, newTeam } from "./brain-leaks-harness.ts";
+import { answeringProvider } from "./model-provider.ts";
+import { interruptedDb } from "./racing-db.ts";
+import { person } from "./sealed-apps.ts";
+import { answerFor, reviewed, setup, work } from "./teammate-review.ts";
+
+/** A right somebody loses, and gets back for the next try. */
+interface Loss {
+  take: () => Promise<unknown>;
+  giveBack: () => Promise<unknown>;
+}
+
+/** What only the source that closes says. */
+const secret = "by mule";
+/** The database itself, also while `env` has the one that is interrupted. */
+const { DB: database } = env;
+const run = async (query: string, ...values: unknown[]) =>
+  await database
+    .prepare(query)
+    .bind(...values)
+    .run();
+const suspended = ({ userId }: Identity): Loss => ({
+  take: async () => await run("update users set banned=1 where id=?", userId),
+  giveBack: async () =>
+    await run("update users set banned=0 where id=?", userId),
+});
+
+/** The database's trips so far, and what to do ahead of one of them. */
+const trips = () => {
+  let ahead: (() => Promise<unknown>) | undefined;
+  return {
+    db: interruptedDb(async () => await ahead?.()),
+    during: async <T>(
+      before: () => Promise<unknown>,
+      act: () => Promise<T>
+    ): Promise<T> => {
+      ahead = before;
+      try {
+        return await act();
+      } finally {
+        ahead = undefined;
+      }
+    },
+  };
+};
+
+const as = (by: Identity): TeammatesApi =>
+  new TeammatesRpc(env, async () => await Promise.resolve(by));
+
+/** `request`, made by a run of a workflow for `by`. */
+const assignedByWorkflow = async (
+  by: Identity,
+  request: Parameters<TeammatesApi["assign"]>[0]
+) => {
+  const builder = await person("builder");
+  const { id: workflow } = await createWorkflowResource(
+    { ...env, DB: database },
+    { ...builder, role: "builder", teams: [], staff: false },
+    `orders-${crypto.randomUUID()}`
+  );
+  await teammateObject(env, request.teammateId).assign(
+    by,
+    { ...request, files: [], suggestTimes: false },
+    { workflow, run: crypto.randomUUID() }
+  );
+};
+
+/** A teammate with an owner, a backup and somebody who asks, their trips and its own in one count. */
+const desk = async () => {
+  const [owner, backup, asker, other] = await Promise.all([
+    person("user"),
+    person("user"),
+    person("user"),
+    person("user"),
+  ]);
+  const { teammateId, generation } = await as(owner).create({
+    ...setup,
+    backupId: backup.userId,
+    key: crypto.randomUUID(),
+  });
+  const { db, during } = trips();
+  const restore = await setObjectEnv(teammateObject(env, teammateId), {
+    DB: db,
+  });
+  onTestFinished(restore);
+  const customer = await emailHashOf(env, work.to);
+  // No two answers are the same, so a new text shows, and one says when it was
+  // given the source that closes.
+  const provider = await answeringProvider((requests) =>
+    answerFor(
+      `Reply ${"I".repeat(requests.length)}${JSON.stringify(requests.at(-1)?.body).includes(secret) ? `, ${secret}` : ""}.`
+    )
+  );
+  const drafts = async () =>
+    await runInDurableObject(teammateObject(env, teammateId), (_desk, state) =>
+      state.storage.sql
+        .exec<{
+          id: string;
+          body: string | null;
+          revision: number;
+          settled: number;
+        }>(
+          "select id,body,revision,state!='writing' and sync_due is null settled from drafts order by created_at,id"
+        )
+        .toArray()
+    );
+  /** The texts it keeps, and how often the model was asked. */
+  const kept = async () => {
+    const all = await drafts();
+    return {
+      drafts: all.length,
+      texts: all.flatMap(({ body }) => body ?? []),
+      asked: provider.requests.length,
+    };
+  };
+  const isQuiet = async () => {
+    const all = await drafts();
+    return all.every(({ settled }) => settled === 1);
+  };
+  const losses = {
+    asker: suspended(asker),
+    owner: suspended(owner),
+    backup: suspended(backup),
+    customer: {
+      take: async () =>
+        await run(
+          "update teammate_erasures set phase='pending',operation_id='test',next_at=? where teammate_id=? and lookup=?",
+          Number.MAX_SAFE_INTEGER,
+          teammateId,
+          customer
+        ),
+      giveBack: async () =>
+        await run(
+          "update teammate_erasures set phase='touched',operation_id=null,next_at=null where teammate_id=?",
+          teammateId
+        ),
+    },
+    paused: {
+      take: async () =>
+        await run("update teammates set state='paused' where id=?", teammateId),
+      giveBack: async () =>
+        await run("update teammates set state='active' where id=?", teammateId),
+    },
+    moved: {
+      take: async () =>
+        await run(
+          "update teammates set owner_id=?,backup_id=null where id=?",
+          other.userId,
+          teammateId
+        ),
+      giveBack: async () =>
+        await run(
+          "update teammates set owner_id=?,backup_id=? where id=?",
+          owner.userId,
+          backup.userId,
+          teammateId
+        ),
+    },
+  } satisfies Record<string, Loss>;
+  return {
+    asker,
+    backup,
+    drafts,
+    during,
+    isQuiet,
+    kept,
+    key: { teammateId, generation },
+    losses,
+    owner,
+  };
+};
+type Desk = Awaited<ReturnType<typeof desk>>;
+
+/**
+ * Does `act` again and again, each time taking the right `loss` ahead of a
+ * later trip, until it is over before that trip comes. Answers what each try
+ * gave, with what was kept as the right went and once all was quiet again;
+ * `whole` is what the last try gave, which lost nothing.
+ */
+const landing = async <T>(
+  { during, isQuiet, kept }: Desk,
+  { take, giveBack }: Loss,
+  act: (trip: number) => Promise<T>,
+  /** Whether trips count yet. */
+  counts = async () => await Promise.resolve(true)
+) => {
+  type Kept = Awaited<ReturnType<typeof kept>>;
+  const tries: { given: T | null; atLoss: Kept; after: Kept }[] = [];
+  const attempt = async (trip: number) => {
+    let passed = 0;
+    let atLoss: Kept | undefined;
+    const given = await during(
+      async () => {
+        if (!(await counts())) {
+          return;
+        }
+        passed += 1;
+        if (passed === trip) {
+          atLoss = await kept();
+          await take();
+        }
+      },
+      async () => {
+        const answer = await act(trip).catch(() => null);
+        await expect.poll(isQuiet, { timeout: 30_000 }).toBeTruthy();
+        return answer;
+      }
+    );
+    await giveBack();
+    if (atLoss !== undefined) {
+      tries.push({ given, atLoss, after: await kept() });
+    }
+    return { given, lost: atLoss !== undefined };
+  };
+  for (let trip = 1; ; trip += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one try at a time
+    const { given, lost } = await attempt(trip);
+    if (!lost) {
+      return { tries, whole: given };
+    }
+  }
+};
+
+/** `landing` for each of `losses`, in turn, with `check` on what each gave. */
+const eachOf = async (
+  names: readonly (keyof Desk["losses"])[],
+  land: (name: keyof Desk["losses"]) => Promise<void>
+) => {
+  for (const name of names) {
+    // oxlint-disable-next-line no-await-in-loop -- one right at a time
+    await land(name);
+  }
+};
+
+describe("A teammate whose rights end midway", () => {
+  it("asks the model nothing and keeps no reply once the right to a first draft is gone", async () => {
+    const own = await desk();
+    const { asker, drafts, isQuiet, key, losses } = own;
+    await eachOf(
+      ["asker", "owner", "customer", "paused", "moved"],
+      async (name) => {
+        const { length: before } = await drafts();
+        const { tries, whole } = await landing(
+          own,
+          losses[name],
+          async (trip) =>
+            await as(asker).assign({
+              ...key,
+              ...work,
+              subject: `${name} ${trip}`,
+              key: crypto.randomUUID(),
+            }),
+          // Taking the request is another matter: this is the writing.
+          async () => !(await isQuiet())
+        );
+        const all = await drafts();
+        // Moved before the writing asked whose it is, it is the new owner's.
+        const lost = tries.slice(name === "moved" ? 1 : 0);
+        expect({
+          name,
+          after: lost.map(({ after }) => after),
+          whole: whole !== null,
+          written: all.at(-1)?.body !== null,
+          drafts: all.length - before,
+        }).toStrictEqual({
+          name,
+          after: lost.map(({ atLoss }) => atLoss),
+          whole: true,
+          written: true,
+          drafts: tries.length + 1,
+        });
+      }
+    );
+  }, 300_000);
+
+  it("shows nothing written from a source that closed while it was read, written or opened", async () => {
+    const own = await desk();
+    const { asker, drafts, isQuiet, key, owner } = own;
+    const brain = { ...env, DB: database };
+    const { source } = await addSource(brain, {
+      source: newSource(),
+      readers: { kind: "everyone" },
+      text: `Painite ships ${secret}.`,
+      change: crypto.randomUUID(),
+    });
+    const team = await newTeam();
+    const readBy = async (readers: SourceReaders) =>
+      await changeSourceReaders(brain, {
+        source,
+        change: crypto.randomUUID(),
+        readers,
+      });
+    const closed = {
+      take: async () => await readBy({ kind: "teams", teamIds: [team] }),
+      giveBack: async () => await readBy({ kind: "everyone" }),
+    };
+    const latest = async () => {
+      const all = await drafts();
+      return { ...key, draftId: all.at(-1)?.id ?? "" };
+    };
+    const written = await landing(
+      own,
+      closed,
+      async (trip) => {
+        await as(asker).assign({
+          ...key,
+          ...work,
+          subject: `Painite ${trip}`,
+          task: "How is Painite shipped?",
+          key: crypto.randomUUID(),
+        });
+        await expect.poll(isQuiet, { timeout: 30_000 }).toBeTruthy();
+        return await as(owner).draft(await latest());
+      },
+      async () => !(await isQuiet())
+    );
+    const draft = await latest();
+    const opened = await landing(
+      own,
+      closed,
+      async () => await as(owner).draft(draft)
+    );
+    const said = (tries: (typeof written)["tries"]) =>
+      tries.flatMap(({ given }) => given?.body ?? []);
+    expect({
+      // Closed before it was found, the reply is written without it. Closed
+      // once the answer was checked, it is kept, and no one opens it.
+      written: said(written.tries).filter((body) => body.includes(secret)),
+      sources: written.whole?.sources.map(({ excerpt }) => excerpt),
+      // The last two ask who may look, once what it shows was read.
+      opened: said(opened.tries.slice(0, -2)),
+      whole: opened.whole?.body?.includes(secret),
+    }).toStrictEqual({
+      written: [],
+      sources: [`Painite ships ${secret}.`],
+      opened: [],
+      whole: true,
+    });
+  }, 300_000);
+
+  it.each(["a person", "a workflow"])(
+    "shows, copies and rewrites a draft %s asked for only by rights that hold as it does",
+    async (author) => {
+      const own = await desk();
+      const { asker, backup, drafts, key, losses, owner } = own;
+      const request = { ...key, ...work, key: crypto.randomUUID() };
+      await (author === "a person"
+        ? as(asker).assign(request)
+        : assignedByWorkflow(asker, request));
+      const [first] = await drafts();
+      const draft = { ...key, draftId: first?.id ?? "" };
+      await reviewed(as(owner), draft);
+      const api = as(backup);
+      const revision = async () => {
+        const [now] = await drafts();
+        return now?.revision ?? 0;
+      };
+      const gone = ["backup", "owner", "customer", "moved"] as const;
+      await eachOf(gone, async (name) => {
+        const { tries, whole } = await landing(
+          own,
+          losses[name],
+          async () => await api.draft(draft)
+        );
+        expect([
+          name,
+          tries.filter(({ given }) => given),
+          whole?.body,
+        ]).toStrictEqual([name, [], "Reply I."]);
+      });
+      await eachOf([...gone, "paused"], async (name) => {
+        const copy = {
+          ...draft,
+          revision: await revision(),
+          body: "Edited.",
+          seenCopy: null,
+        };
+        const { tries, whole } = await landing(
+          own,
+          losses[name],
+          async () => await api.copyDraft(copy)
+        );
+        expect([
+          name,
+          tries.filter(({ given }) => given),
+          whole?.text,
+        ]).toStrictEqual([name, [], "Edited."]);
+      });
+      await eachOf([...gone, "paused"], async (name) => {
+        const { tries, whole } = await landing(
+          own,
+          losses[name],
+          async () =>
+            await api.redraft({ ...draft, revision: await revision() })
+        );
+        expect([
+          name,
+          tries.map(({ after }) => after),
+          whole?.state,
+        ]).toStrictEqual([name, tries.map(({ atLoss }) => atLoss), "writing"]);
+      });
+    },
+    300_000
+  );
+
+  it("rehearses for nobody who may no longer", async () => {
+    const own = await desk();
+    const { key, losses, owner } = own;
+    await eachOf(["owner", "paused", "moved"], async (name) => {
+      const { tries, whole } = await landing(
+        own,
+        losses[name],
+        async () =>
+          await as(owner).rehearse({
+            ...key,
+            bookVersion: 1,
+            sample: { to: work.to, subject: work.subject, message: work.task },
+          })
+      );
+      expect([
+        name,
+        tries.filter(({ given }) => given?.outcome === "written"),
+        tries.map(({ after }) => after),
+        whole?.outcome,
+      ]).toStrictEqual([
+        name,
+        [],
+        tries.map(({ atLoss }) => atLoss),
+        "written",
+      ]);
+    });
+  }, 300_000);
+
+  it("lists nothing for whoever was suspended as they asked", async () => {
+    const own = await desk();
+    const { asker, key, losses } = own;
+    const api = as(asker);
+    await api.assign({ ...key, ...work, key: crypto.randomUUID() });
+    const lists = {
+      list: async () => await api.list({ view: "directory" }),
+      people: async () => await api.people({}),
+      requests: async () => await api.requests({}),
+    };
+    for (const list of Object.values(lists)) {
+      // oxlint-disable-next-line no-await-in-loop -- one list at a time
+      const { tries, whole } = await landing<{ items: unknown[] }>(
+        own,
+        losses.asker,
+        list
+      );
+      expect(tries.flatMap(({ given }) => given?.items ?? [])).toStrictEqual(
+        []
+      );
+      expect(whole?.items.length).toBeGreaterThan(0);
+    }
+  });
+});

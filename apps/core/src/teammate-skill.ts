@@ -70,6 +70,17 @@ export const skillFor = async (
   return best ? await guidanceAs(env, personId, best) : null;
 };
 
+/** What each of the company's skills is for, by name, as `personId` may read them now. */
+export const skillsKnown = async (
+  env: Env,
+  personId: string
+): Promise<Map<string, string>> => {
+  const cards = await listSkillsAs(env, personId, new Set(), {
+    reach: "company",
+  });
+  return new Map(cards.map(({ name, description }) => [name, description]));
+};
+
 /** What a draft's skill says, for whoever checks it: one that can't be read now is left out. */
 export const skillShown = async (
   env: Env,

@@ -812,6 +812,51 @@ describe("a workflow asking a Soul for a draft", () => {
     });
   });
 
+  it("names on its page the workflows that asked it only to who may open them, and counts only drafts they may be shown", async () => {
+    const set = await setUp();
+    const { owner, key, workflow } = set;
+    const { teammates } = owner.api;
+    const sources = await holdingShared(set);
+    await askedFor(set, "0");
+    await askedFor(set, "1");
+    const read = async () => {
+      const { does, unread } = await teammates.about(key);
+      return {
+        workflows: does.workflows.map(({ id, drafts }) => ({ id, drafts })),
+        unread,
+      };
+    };
+    const closed = await read();
+    await shareWorkflowResource(env, set.acting, workflow, {
+      type: "person",
+      id: owner.userId,
+      role: "user",
+    });
+    const open = await read();
+    const restore = await setObjectEnv(teammateObject(env, key.teammateId), {
+      CONNECT: connectBefore("connectionOwners", async () => {
+        await Promise.resolve();
+        throw new Error("Connect can't be reached");
+      }),
+    });
+    let unchecked: Awaited<ReturnType<typeof read>>;
+    try {
+      unchecked = await read();
+    } finally {
+      await restore();
+    }
+    await sources.readBy("team");
+    const narrowed = await read();
+
+    const none = { workflows: [], unread: undefined };
+    expect({ closed, open, unchecked, narrowed }).toStrictEqual({
+      closed: none,
+      open: { workflows: [{ id: workflow, drafts: 2 }], unread: undefined },
+      unchecked: { workflows: [], unread: true },
+      narrowed: none,
+    });
+  });
+
   it("takes back a reply a workflow asked for though connect can't say who may read it, for whoever approved it alone, and shows nothing of it", async () => {
     await reachingOthers(true);
     const set = await setUp();

@@ -158,6 +158,51 @@ const untilReached = async ({
   await expect.poll(reached, { timeout: 30_000, interval: 0 }).toBeTruthy();
 };
 
+type Stub = Awaited<ReturnType<typeof fixture>>["stub"];
+/** Has every reply that waits to be sent, or asked about, be due. */
+const dueNow = async (stub: Stub) => {
+  await runInDurableObject(stub(), (_obj, state) => {
+    state.storage.sql.exec(
+      "update drafts set mail_due=0 where mail_due is not null"
+    );
+  });
+};
+/** Sends what is due, but loses how that went, as a restart does. */
+const cutOff = async ({
+  stub,
+  alarm,
+}: Pick<Awaited<ReturnType<typeof fixture>>, "stub" | "alarm">) => {
+  await runInDurableObject(stub(), (_obj, state) => {
+    state.storage.sql.exec(
+      "create trigger lose_answer before update of mail on drafts when json_extract(new.mail,'$.state') in ('refused','sent') begin select raise(abort,'lost answer'); end"
+    );
+  });
+  await expect(alarm()).rejects.toThrow("lost answer");
+  await runInDurableObject(stub(), (_obj, state) => {
+    state.storage.sql.exec("drop trigger lose_answer");
+  });
+};
+/** Moves the clock to each next try until none is left, and says how many there were. */
+const untilOver = async (stub: Stub, alarm: () => Promise<boolean>) => {
+  const nextDue = async () =>
+    await runInDurableObject(stub(), (_obj, state) =>
+      state.storage.sql
+        .exec<{ at: number | null }>("select max(mail_due) at from drafts")
+        .one()
+    );
+  let tries = 0;
+  let { at } = await nextDue();
+  while (at !== null) {
+    vi.useFakeTimers({ toFake: ["Date"], now: at });
+    // oxlint-disable-next-line no-await-in-loop -- each try sets the next
+    await alarm();
+    tries += 1;
+    // oxlint-disable-next-line no-await-in-loop
+    ({ at } = await nextDue());
+  }
+  return tries;
+};
+
 describe("Approving a teammate's reply to be sent", () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -501,7 +546,7 @@ describe("Approving a teammate's reply to be sent", () => {
     await expect(gmail.sent()).resolves.toHaveLength(2);
   });
 
-  it("leaves a killed claim uncertain across alarms", async () => {
+  it("asks after a killed claim and never sends it again", async () => {
     const { api, gmail, input, draft, stub, alarm } = await fixture();
     const hold = await gmailHeld();
     const queued = await api.approveSend(input);
@@ -520,9 +565,10 @@ describe("Approving a teammate's reply to be sent", () => {
       await hold.release();
       await sending;
     }
-    await alarm();
+    await untilOver(stub, alarm);
     const after = await api.draft(draft);
-    expect(after.delivery).toStrictEqual({ state: "unknown" });
+    // Whether the call at connect outlived the object isn't the object's to say.
+    expect(["sent", "unknown"]).toContain(after.delivery?.state);
     await alarm();
     await expect(
       outcome(api.approveSend({ ...input, ...decision(after) }))
@@ -531,32 +577,128 @@ describe("Approving a teammate's reply to be sent", () => {
     expect(writes.length).toBeLessThanOrEqual(1);
   });
 
-  it("reopens after losing a definite refusal that connect kept", async () => {
-    const { api, gmail, input, draft, stub, alarm } = await fixture();
-    await gmail.failSend("refused");
-    const queued = await api.approveSend(input);
-    advance(queued);
-    await runInDurableObject(stub(), (_obj, state) => {
-      state.storage.sql.exec(
-        "create trigger lose_answer before update of mail on drafts when json_extract(new.mail,'$.state')='refused' begin select raise(abort,'lost answer'); end"
+  it.each([
+    { how: "a refusal", state: "refused", code: "teammate.send_refused" },
+    { how: "a send", state: "sent" },
+  ])(
+    "asks connect what became of $how whose answer was lost",
+    async ({ how: _how, ...delivery }) => {
+      const { api, gmail, input, draft, stub, alarm, box } = await fixture();
+      if (delivery.state === "refused") {
+        await gmail.failSend("refused");
+      }
+      const queued = await api.approveSend(input);
+      advance(queued);
+      await cutOff({ stub, alarm });
+      await alarm();
+      const after = await api.draft(draft);
+      expect(after.delivery).toStrictEqual(delivery);
+      await alarm();
+      await expect(gmail.sent()).resolves.toHaveLength(1);
+      await expect(outcome(api.approveSend(press(after, box)))).resolves.toBe(
+        delivery.state === "sent" ? "teammate.conflict" : "ok"
       );
-    });
-    await expect(alarm()).rejects.toThrow("lost answer");
-    await runInDurableObject(stub(), (_obj, state) => {
-      state.storage.sql.exec("drop trigger lose_answer");
-    });
+    }
+  );
+
+  it.each([
+    { how: "is still sending it", heldOutcome: { state: "sending" } },
+    { how: "doesn't answer", heldOutcome: null },
+  ])(
+    "asks again while connect $how, and never sends it again",
+    async (away) => {
+      const { api, gmail, input, draft, stub, alarm } = await fixture();
+      const queued = await api.approveSend(input);
+      advance(queued);
+      await cutOff({ stub, alarm });
+      const restore = await setObjectEnv(stub(), {
+        CONNECT: {
+          heldOutcome: async () => {
+            await Promise.resolve();
+            if (away.heldOutcome === null) {
+              throw new Error("Network connection lost.");
+            }
+            return away.heldOutcome;
+          },
+        },
+      });
+      try {
+        await alarm();
+        await expect(api.draft(draft)).resolves.toMatchObject({
+          delivery: { state: "sending" },
+          actions: [],
+        });
+        await untilOver(stub, alarm);
+        await expect(api.draft(draft)).resolves.toMatchObject({
+          delivery: { state: "unknown" },
+          actions: ["resolveSend"],
+        });
+      } finally {
+        await restore();
+      }
+      await expect(gmail.sent()).resolves.toHaveLength(1);
+    }
+  );
+
+  it("sends an approved reply once what has to check it answers again", async () => {
+    const { api, gmail, input, draft, stub, alarm } = await fixture();
+    const queued = await api.approveSend(input);
+    const restore = await setObjectEnv(stub(), { CONNECT: {} });
+    try {
+      await dueNow(stub);
+      await alarm();
+      const waiting = await api.draft(draft);
+      expect(waiting).toMatchObject({
+        revision: queued.revision,
+        delivery: { state: "queued" },
+      });
+      expect(waiting.actions).toContain("undoSend");
+    } finally {
+      await restore();
+    }
+    await dueNow(stub);
     await alarm();
-    const after = await api.draft(draft);
-    expect(after.delivery).toStrictEqual({ state: "unknown" });
-    const reopened = await api.resolveSend({
-      ...decision(after),
-      outcome: "not_sent",
-    });
-    expect(reopened.delivery).toStrictEqual({
-      state: "refused",
-      code: "teammate.send_refused",
+    await expect(api.draft(draft)).resolves.toMatchObject({
+      delivery: { state: "sent" },
     });
     await expect(gmail.sent()).resolves.toHaveLength(1);
+  });
+
+  it("gives an approved reply back where it can't be checked for a quarter of an hour", async () => {
+    const { api, gmail, input, draft, stub, alarm } = await fixture();
+    const queued = await api.approveSend(input);
+    advance(queued);
+    const restore = await setObjectEnv(stub(), { CONNECT: {} });
+    try {
+      const tries = await untilOver(stub, alarm);
+      expect(tries).toBeLessThan(12);
+    } finally {
+      await restore();
+    }
+    const given = await api.draft(draft);
+    expect(given.delivery).toStrictEqual({
+      state: "refused",
+      code: "teammate.unavailable",
+    });
+    expect(given.actions).toContain("approveSend");
+    await expect(gmail.sent()).resolves.toStrictEqual([]);
+  });
+
+  it("undoes an approved reply that waits to be checked", async () => {
+    const { api, gmail, input, draft, stub, alarm } = await fixture();
+    const queued = await api.approveSend(input);
+    const restore = await setObjectEnv(stub(), { CONNECT: {} });
+    try {
+      await dueNow(stub);
+      await alarm();
+    } finally {
+      await restore();
+    }
+    const undone = await api.undoSend(decision(queued));
+    expect(undone.delivery).toBeUndefined();
+    await alarm();
+    await expect(gmail.sent()).resolves.toStrictEqual([]);
+    await expect(api.draft(draft)).resolves.toMatchObject({ state: "review" });
   });
 
   const changes = ["pause", "transfer", "departure", "erase"] as const;

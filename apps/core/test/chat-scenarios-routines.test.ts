@@ -381,6 +381,43 @@ describe("a routine", slow, () => {
     await expect(told(ann)).resolves.toMatchObject({ state: "asks" });
   });
 
+  it("stops before its next request once it cost 5 dollars, and goes on without that end once its person continues it", async () => {
+    const ann = await member(idp);
+    // A million tokens written: past 5 dollars at the model's list price.
+    const dear = {
+      ...codeStep("return 1;"),
+      outputTokens: 1_000_000,
+    };
+    const provider = await fakeProvider(dear, dear, says("Two new orders."));
+    const { chats } = await routineOf(ann);
+    await own(ann).askRoutines(Date.now() + 2 * day);
+    const stopped = await told(ann);
+    const asked = provider.requests.length;
+    const [chat] = await chats();
+    const chatId = chat?.id ?? "";
+    const tab = await openTab(ann.api.chats, chatId);
+    const why = await vi.waitFor(
+      () => {
+        const { stopped: reason } = tab.state();
+        expect(reason).not.toBeNull();
+        return reason;
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    await ann.api.chats.continueTurn(chatId, { model });
+    await vi.waitFor(
+      () => {
+        expect(tab.shown().at(-1)?.text).toBe("Two new orders.");
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+
+    expect(stopped).toMatchObject({ state: "stopped", chatId });
+    expect(asked).toBe(1);
+    expect(why).toMatchObject({ code: "agent.turn_spent" });
+    expect(provider.requests).toHaveLength(3);
+  });
+
   it("skips a time its Soul is paused, says so, and switches itself off after three", async () => {
     const ann = await member(idp);
     await fakeProvider(says("Back again."));

@@ -460,6 +460,7 @@ export type TurnStop =
   | "teammate_paused"
   | "unreadable"
   | "overdue"
+  | "spent"
   | "lost"
   | "held_unheard";
 
@@ -665,6 +666,13 @@ const turnIdleMs = 20 * 60_000;
 
 /** Most a turn may run however it goes: a turn calling tools without end. */
 const turnMostMs = 4 * 60 * 60_000;
+
+/**
+ * Most a turn nobody is there for (`AgentScope.unattended`) may cost, in
+ * US dollars at list prices: it stops before its next request, for its
+ * person to continue. That turn is theirs, so it has no such end.
+ */
+const unattendedMostUsd = 5;
 
 /** Most reading who pays for a queued question may take (`queueQuestion`). */
 const payerReadMs = 10_000;
@@ -1435,11 +1443,11 @@ const unansweredShown = (entry: EntryRecord): ShownMessage[] => {
 
 /**
  * Whether a run went on by itself from a response the model's limit cut
- * off, `later` the entries after it: what it was told then (chat-agent.ts
- * `goOnText`), pi's plain input, comes before anything else of the turn or
- * the next. pi keeps it in the response's own commit, after the writes that
- * waited in its queue (a note, a summary). Unknown (`undefined`) while
- * `later` holds neither.
+ * off, or that left steps of its list open, `later` the entries after it:
+ * what it was told then (chat-agent.ts `onYield`), pi's plain input, comes
+ * before anything else of the turn or the next. pi keeps it in the
+ * response's own commit, after the writes that waited in its queue (a note,
+ * a summary). Unknown (`undefined`) while `later` holds neither.
  */
 const wentOnIn = (later: readonly EntryRecord[]): boolean | undefined => {
   const next = later.find(
@@ -1459,7 +1467,7 @@ const shownResponse = (
   message: AssistantMessage,
   wentOn: boolean
 ): AssistantMessage =>
-  message.stopReason === "length"
+  wentOn || message.stopReason === "length"
     ? {
         ...message,
         content: message.content.filter(
@@ -1692,6 +1700,9 @@ const stopOf = (error: unknown): TurnStop => {
     case "agent.held_unheard": {
       return "held_unheard";
     }
+    case "agent.turn_spent": {
+      return "spent";
+    }
     case "agent.turn_lost": {
       return "lost";
     }
@@ -1861,15 +1872,18 @@ const cutShort = async (
 };
 
 /**
- * Whether `entry` is a response the model's limit cut off that its run went
- * on from (`wentOnIn`), as the entries after it say.
+ * Whether `entry` is a response that calls no tool and that its run went on
+ * from (`wentOnIn`), as the entries after it say.
  */
 const wentOnFrom = async (
   conversation: Conversation,
   entry: EntryRecord
 ): Promise<boolean> => {
   const [message] = entry.model ?? [];
-  if (message?.role !== "assistant" || message.stopReason !== "length") {
+  if (
+    message?.role !== "assistant" ||
+    (message.stopReason !== "length" && message.stopReason !== "stop")
+  ) {
     return false;
   }
   let cursor: Cursor | undefined;
@@ -4721,6 +4735,16 @@ export class ChatHarness {
     return guard;
   }
 
+  /**
+   * What the chat's model requests cost so far, in US dollars, as pi keeps
+   * it with each answer, through a restart too. All of it is the turn's
+   * where nobody was there: such a question is the first of its chat.
+   */
+  async #spent(): Promise<number> {
+    const { models: spent } = await this.#harness.usage(context);
+    return Object.values(spent).reduce((sum, { cost }) => sum + cost.total, 0);
+  }
+
   /** What the turn's scripts and the model's own calls run with. */
   #codeTurn(request: TurnRequest): CodeTurn {
     const env = this.#env;
@@ -4856,6 +4880,12 @@ export class ChatHarness {
         }
         if (teammateRefused !== undefined) {
           throw teammateRefused;
+        }
+        if (
+          scope.unattended === true &&
+          (await this.#spent()) >= unattendedMostUsd
+        ) {
+          throw agentErrors.create("agent.turn_spent");
         }
         this.#withheldSeen = checked.withheld;
         return new Set(checked.withheld);
