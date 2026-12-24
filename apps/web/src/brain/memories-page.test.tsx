@@ -552,7 +552,7 @@ describe(MemoriesPage, () => {
     });
   });
 
-  it("settles a disagreement in the open memory, for whoever settles it, with Home's card and its call, its sides among the rest", async () => {
+  it("settles a disagreement in the open memory, for whoever settles it, on a card of its own, its sides among the rest", async () => {
     const { api, calls } = faked();
     const acmeAt = "/brain/memories?store=shared&entity=e-acme";
     // A member who wrote neither side: told of it, not asked.

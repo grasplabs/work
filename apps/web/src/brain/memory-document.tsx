@@ -83,7 +83,7 @@ import type { PanelPart } from "./shelf-parts.tsx";
 // (memories-page.tsx), as Sources opens a source in its own: the head
 // names it, says what it is and how much it holds, and downloads it as
 // Markdown. Under it, the facts sources disagree on that are the
-// person's to settle, each with the card Home settled it on (and To check
+// person's to settle, each with a card of its own (and To check
 // does), the same call; then what the Brain holds about it now, a
 // sentence each, its date beside it. A sentence opens a footnote under
 // it, one at a time: what the source said, where it came from, and what

@@ -80,11 +80,11 @@ import { shelfStyles } from "./shelf-parts.tsx";
 // memories in the page's panel beside the shelf (memory-document.tsx).
 // To check lists the facts sources disagree on that are the person's to
 // settle, one line each (inbox/conflicts.ts): one opens under its line on
-// a card of its own, and keeping a side opens the next, so they are settled
-// one after another without losing the place. Core answers each from what
-// they may read alone; what is theirs alone is marked with a lock. Under the shelf,
-// what they shared with others (GRA-1815). Texts are shown as text, never
-// markup.
+// a card of its own, and keeping a side opens the next, so they are
+// settled one after another without losing the place. Core answers each
+// from what they may read alone; what is theirs alone is marked with a
+// lock. Under the shelf, what they shared with others (GRA-1815). Texts
+// are shown as text, never markup.
 
 /** How long typing rests before the shelf is searched for it. */
 const searchRest = 250;
@@ -337,7 +337,7 @@ const useQuestion = (own: string | null) => {
 
 /**
  * To check: each fact sources disagree on that is the person's to settle,
- * one line each; one open under its line on the card Home settled it on.
+ * one line each; one open under its line on a card of its own.
  * Keeping a side opens the next (the one after, else the one before),
  * focus with it, so the person settles one after another in place.
  */
