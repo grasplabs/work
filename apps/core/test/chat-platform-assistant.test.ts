@@ -27,7 +27,7 @@ import { conversationTurn } from "./teams-door.ts";
 // Teams conversation; a chat whose stored agent is one of the company's
 // agents answering as it; what every chat is told, the sections of
 // its instructions and its tools, changing for everyone unnoticed (how
-// they are worded is agent-chat's to change).
+// they are worded is agent.ts's to change).
 
 const idp = mockIdp();
 
@@ -102,7 +102,7 @@ const namespaces = (section: string): string[] =>
 
 /** A section of a system prompt: tagged, or one of those that begin by their name. */
 const section =
-  /^(?:<(?<tag>[a-z]+)(?: [^>]*)?>\n[\s\S]*?\n<\/\k<tag>>$|(?<start>Building in Grasp|Making something new|Connecting apps)\b)/gmu;
+  /^(?:<(?<tag>[a-z-]+)(?: [^>]*)?>\n[\s\S]*?\n<\/\k<tag>>$|(?<start>You are the Grasp assistant|Building in Grasp|Making something new|Connecting apps)\b)/gmu;
 
 /**
  * What a turn's system prompt is made of, not how it is worded: each
@@ -242,6 +242,7 @@ describe("a chat's assistant", setUpTime, () => {
       builderWeb: {
         sections: [
           [
+            "You are the Grasp assistant",
             "Building in Grasp",
             "docs",
             "Making something new",
@@ -321,7 +322,14 @@ describe("a chat's assistant", setUpTime, () => {
       },
       memberWeb: {
         sections: [
-          ["style", "code", "progress", "charts", "codemode"],
+          [
+            "You are the Grasp assistant",
+            "style",
+            "code",
+            "progress",
+            "charts",
+            "codemode",
+          ],
           ["Connecting apps", "instructions", "skills", "person"],
         ],
         apis: ["apps", "brain", "chat", "connections", "skills", "workflows"],
@@ -355,7 +363,7 @@ describe("a chat's assistant", setUpTime, () => {
       },
       memberTeams: {
         sections: [
-          ["code", "codemode"],
+          ["You are the Grasp assistant", "code", "codemode"],
           ["instructions", "skills", "person", "channel"],
         ],
         apis: ["apps", "brain", "chat", "connections", "skills", "workflows"],
