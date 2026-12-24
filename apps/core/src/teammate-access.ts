@@ -280,9 +280,11 @@ export const edgesOf = (draft: Parties): Edge[] => [
 /**
  * The teammate `key` names, for `user` with the right `need` to it.
  * `active`: only one that works now, refused while it is paused; with
- * `"others"`, its owner has it paused too. `about`: a draft of its, refused
- * once somebody it is between is erased, and with `acting` once somebody who
- * takes part in it may no longer act.
+ * `"others"`, its owner has it paused too. `parties`: whom a draft of its is
+ * between, refused once one of them is erased, and with `acting` once one who
+ * takes part in it may no longer act. `gone` are those of `wrote`, whose work
+ * is in that draft, who were erased, also while the clean-up still has to
+ * take it.
  */
 export const live = async (
   env: Env,
@@ -296,7 +298,15 @@ export const live = async (
     | "admin"
     | "public" = "public",
   active: boolean | "others" = false,
-  about?: { parties: Parties; acting: boolean }
+  {
+    parties,
+    acting,
+    wrote = [],
+  }: {
+    parties?: Parties;
+    acting?: boolean;
+    wrote?: (string | null | undefined)[];
+  } = {}
 ) => {
   // While its owner is suspended it does no work, and admins can still find
   // it a new one.
@@ -304,11 +314,14 @@ export const live = async (
     active === false && need !== "owner" && need !== "review"
       ? eligible(user, true)
       : sql`0`;
-  const edges = about === undefined ? [] : edgesOf(about.parties);
-  const row = await drizzle(env.DB).get<LiveRow & { stands: number }>(
+  const edges = parties === undefined ? [] : edgesOf(parties);
+  const row = await drizzle(env.DB).get<
+    LiveRow & { stands: number; gone: string }
+  >(
     sql`select *,${names},${eligible(user, true)} as admin,
       (select id from blueprints where teammate_id=teammates.id) blueprintId,
-      ${edges.length === 0 ? sql`1` : permitted(key.teammateId, edges, about?.acting)} as stands
+      ${edges.length === 0 ? sql`1` : permitted(key.teammateId, edges, acting)} as stands,
+      (select json_group_array(user_id) from person_erasures where user_id in (select value from json_each(${JSON.stringify(wrote)}))) as gone
       from teammates where id=${key.teammateId} and state!='erased' and ${eligible(user)} and (owner_id is null or ${eligible(sql`teammates.owner_id`)} or ${managed})`
   );
   if (row === undefined) {
@@ -340,7 +353,8 @@ export const live = async (
   if (!row.stands) {
     return refuse("not_found");
   }
-  return row;
+  const gone = z.array(z.string()).parse(JSON.parse(row.gone));
+  return { ...row, gone: new Set<string | null>(gone) };
 };
 export const profileOf = (row: LiveRow, user: string): Profile => {
   const owner = row.owner_id === user;
