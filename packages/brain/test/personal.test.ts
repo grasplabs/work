@@ -1401,6 +1401,14 @@ describe("a person's own store", () => {
       own().listVersions({ source, reader }),
       own().currentVersionRefs({ sources: [source], reader }),
       own().listSources({ prefixes: ["test:"], reader }),
+      own().selectSkillCards({
+        task: "Dig",
+        prefixes: ["test:"],
+        reader,
+        shipped: [],
+        overrides: [],
+        held: [],
+      }),
     ]);
     await reached.promise;
     await eraseWhole();
@@ -1411,7 +1419,35 @@ describe("a person's own store", () => {
       { versions: [], more: false },
       [],
       { sources: [], more: false },
+      { skills: [], overrides: [] },
     ]);
+  });
+
+  it("gives no more of its person's repeated questions once erased whole between two pages", async () => {
+    await Promise.all(
+      Array.from(
+        { length: 3 },
+        async (_, index) =>
+          await own().addSource({
+            group: `test:${index}`,
+            source: `test:${index}/1`,
+            change: "1",
+            text: "How much leave do I have left this year?",
+            access: theirs(),
+          })
+      )
+    );
+    const request = { reader: { person, groups: [] }, prefix: "test:" };
+    using read = await own().repeatedSources(request);
+    using left = await own().repeatedSources(request);
+    const before = await read.next();
+    await eraseWhole();
+    const after = await Promise.all([read.next(), left.next()]);
+
+    expect({ before: before.length, after }).toStrictEqual({
+      before: 3,
+      after: [[], []],
+    });
   });
 
   it("wakes itself while it has work, and sleeps once it has none", async () => {

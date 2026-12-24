@@ -1836,17 +1836,18 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   ): Promise<RepeatedSources> {
     const asked = checked(repeatedSourcesSchema, request);
     this.#ownOnly(asked.reader.person);
+    const erased = () => this.#erased;
     if (!(await this.#readable())) {
-      return new RepeatedSources();
+      return new RepeatedSources(erased);
     }
     return await this.#nothingOnceErased(
       async () =>
         await this.#readPrefixes(
           [asked.prefix],
           (withheld) =>
-            new RepeatedSources(this.ctx.storage.sql, asked, withheld)
+            new RepeatedSources(erased, this.ctx.storage.sql, asked, withheld)
         ),
-      new RepeatedSources()
+      new RepeatedSources(erased)
     );
   }
 
