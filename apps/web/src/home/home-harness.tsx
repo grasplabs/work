@@ -942,3 +942,19 @@ export const counts = () => {
 /** What Home said was done, for a screen reader. */
 export const said = (): string =>
   document.querySelector("output[aria-live]")?.textContent ?? "";
+
+/** The shutter empty-state container, if mounted. */
+export const shutter = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>('[data-slot="home-done-shutter"]');
+
+/** The Orb's speech bubble inside the shutter, if mounted. */
+export const shutterBubble = (): HTMLElement | null =>
+  shutter()?.querySelector<HTMLElement>('[data-slot="shutter-bubble"]') ?? null;
+
+/** Whether `button` can't be pressed now. */
+export const off = (
+  button: HTMLButtonElement | undefined
+): boolean | undefined =>
+  button === undefined
+    ? undefined
+    : button.disabled || button.getAttribute("aria-disabled") === "true";
