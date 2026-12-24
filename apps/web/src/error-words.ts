@@ -537,7 +537,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "directory.not_admin": msg`The account used to connect the directory isn't allowed to read it. Connect it again with a Google Workspace admin account.`,
   "teammate.credential_found": msg`This looks like it contains a password or key. Remove it before sharing.`,
   "teammate.mailbox_unavailable": msg`You can’t send from this mailbox now. Choose another, or copy the reply.`,
-  "teammate.send_refused": msg`This reply wasn’t sent. Check your mailbox and approve it again.`,
+  "teammate.send_refused": msg`This reply wasn’t sent. Check your mailbox and send it again.`,
   "teammate.send_unknown": msg`It isn’t clear whether this reply was sent. Check your sent mail first.`,
   "teammate.copied_by_other": msg`This reply was copied again. Check which copy to send before continuing.`,
   "teammate.not_copied": msg`Copy this version before marking it done.`,

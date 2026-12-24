@@ -12,10 +12,12 @@ import {
 } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { teammateIdSchema } from "@grasp-os/shared/teammates";
+import type { Card } from "@grasp-os/shared/teammates";
 import type {
   BriefItem,
   HeldWriteItem,
   RoutineItem,
+  TeammateDraftItem,
   WaitingItem,
 } from "@grasp-os/shared/waiting";
 
@@ -128,6 +130,72 @@ export const routineAnswered = (
     shape: "oval",
     starter: "answers",
   },
+});
+
+/** A reply of Ada's to a customer, as far on its way as `delivery` says. */
+export const replyOfAda = (
+  delivery?: TeammateDraftItem["draft"]["delivery"]
+): TeammateDraftItem => ({
+  kind: "teammateDraft",
+  id: "teammateDraft:draft-1",
+  at,
+  urgent: false,
+  waitsOn: { type: "person", userId: person.userId },
+  verdicts: [],
+  draft: {
+    teammateId: ada,
+    generation: 1,
+    draftId: "draft-1",
+    revision: 1,
+    name: "Ada",
+    hue: "leaf",
+    shape: "oval",
+    starter: "answers",
+    ownerId: person.userId,
+    ownerName: null,
+    reviewerRole: "owner",
+    requester: null,
+    copied: null,
+    subject: "Opening hours",
+    contact: "jess@client.test",
+    outside: true,
+    failure: null,
+    state: "review",
+    ...(delivery === undefined ? {} : { delivery }),
+  },
+});
+
+/** What core gives of the draft Home lists as `draft`, once it is read. */
+export const cardOf = (
+  { contact, state, ...draft }: TeammateDraftItem["draft"],
+  changed: Partial<Card> = {}
+): Card => ({
+  ...draft,
+  state,
+  threadId: "thread-1",
+  to: contact,
+  task: "Jess asks",
+  body: "Hello Jess",
+  block: "",
+  lines: [],
+  questions: [],
+  uncounted: [],
+  unmatched: [],
+  priceFiles: [],
+  unreadableFiles: [],
+  missing: null,
+  noReplyReason: null,
+  reviewReason: "missing",
+  reasons: [],
+  failureCode: null,
+  sources: [],
+  slots: [],
+  timesUntil: null,
+  actions: [],
+  updatedAt: at,
+  requestedAt: at,
+  settled: null,
+  ...changed,
 });
 
 const briefConn = connectionIdSchema.parse("connection-google");

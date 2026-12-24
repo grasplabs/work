@@ -13,15 +13,17 @@ import { copyText } from "../copy.ts";
 import { CompletionCheckmark } from "../home/completion-checkmark.tsx";
 import { layout, prose, surface } from "../home/home-mail-styles.ts";
 import { mailTime } from "../home/home-mail-words.ts";
+import { useTakesFocus } from "../home/use-takes-focus.ts";
 import { SoulHead } from "../souls/soul-head.tsx";
 import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
-import { Checking, useAsk } from "./checking.tsx";
+import { Checking } from "./checking.tsx";
 import type { Checked, Writer } from "./checking.tsx";
 import { useCopied, useNoText } from "./draft-words.ts";
 import { Folded } from "./folded.tsx";
 import { useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
+import { isLocked, messageIn, wholeOf } from "./message.ts";
 import { Failed } from "./parts.tsx";
 import { Sources } from "./sources.tsx";
 import {
@@ -31,6 +33,7 @@ import {
   wordsSettled,
 } from "./undo-draft.ts";
 import type { Words } from "./undo-draft.ts";
+import { useAsk } from "./use-ask.ts";
 import type { DraftRead } from "./use-draft.ts";
 
 // One draft in whatever state it is, the same in its teammate's
@@ -49,6 +52,7 @@ const styles = stylex.create({
   was: { padding: space["4"], marginBlockEnd: space["2"] },
   rests: { paddingBlockEnd: space["4"] },
   whose: { paddingBlockEnd: space["2"] },
+  about: { marginBlockEnd: space["2"] },
 });
 
 /** In the place where the draft will open, for as long as it is being written. */
@@ -104,10 +108,13 @@ const Left = ({ why, text }: { why: string; text: string | undefined }) => {
 /** Words of a draft that is settled, to read; `whose` says who wrote them, where that isn't plain. */
 const Said = ({
   label,
+  subject,
   text,
   whose,
 }: {
   label: string;
+  /** What it was about, where that isn't what stands over it. */
+  subject?: string | undefined;
   text: string;
   whose?: string;
 }) => (
@@ -129,15 +136,42 @@ const Said = ({
         styles.was
       )}
     >
+      {subject === undefined ? null : (
+        <p {...stylex.props(prose.text, look.medium, styles.about)}>
+          {subject}
+        </p>
+      )}
       <Folded text={text} />
     </section>
   </>
 );
 
+/** Who copied it, or that what was sent isn't what stands here: what someone changed as they copied it is never kept. */
+const useKnown = (card: Checked["card"], you: string): string | undefined => {
+  const { t } = useLingui();
+  const now = useMinute();
+  const copiedBy = useCopied();
+  const { copied, delivery, edit } = card;
+  if (delivery !== undefined) {
+    return delivery.state === "sent" &&
+      delivery.edited === true &&
+      edit === undefined
+      ? t`An edited version was sent. Its wording isn’t kept.`
+      : copiedBy(card, you, now);
+  }
+  if (copied?.edited !== true) {
+    return copiedBy(card, you, now);
+  }
+  const copier = copied.by.name;
+  return copied.by.userId === you
+    ? t`You copied an edited version. The final wording isn’t saved.`
+    : t`${copier} copied an edited version. The final wording isn’t saved.`;
+};
+
 /**
- * What it said, to read without opening it again. What someone changed as
- * they copied it isn't kept, so nothing here is given for what was sent:
- * the person's own words are said to be theirs, and the teammate's its own.
+ * What it said, to read without opening it again: what was sent from here
+ * as it went out, else the person's own words said to be theirs, and the
+ * teammate's its own.
  */
 const Was = ({
   card,
@@ -149,25 +183,19 @@ const Was = ({
   you: string;
 }) => {
   const { t } = useLingui();
-  const now = useMinute();
-  const copiedBy = useCopied();
+  const who = useKnown(card, you);
   const noText = useNoText(card);
   const [settled] = useKept<Words>(settledWords(card));
   // Theirs still where someone else finished it under them.
   const [kept] = useKept<Words>(wordsIn(card));
-  const own = wordsSettled(card, [settled, kept]);
-  const { body, block, copied } = card;
-  const text =
-    body === null
-      ? ""
-      : [body, block].filter((each) => each !== "").join("\n\n");
-  const isEdited = copied?.edited === true;
-  const copier = copied?.by.name ?? "";
-  const edited =
-    copied?.by.userId === you
-      ? t`You copied an edited version. The final wording isn’t saved.`
-      : t`${copier} copied an edited version. The final wording isn’t saved.`;
-  const who = isEdited ? edited : copiedBy(card, you, now);
+  const own = wordsSettled(card, [kept, settled]);
+  const { body, copied, delivery, edit } = card;
+  const text = body === null ? "" : wholeOf(messageIn(card));
+  // Of what was sent from here, only words that were erased aren't what stands here.
+  const isTheirs =
+    delivery === undefined
+      ? copied?.edited === true || own !== undefined
+      : delivery.edited === true && edit === undefined;
   return (
     <>
       {who === undefined ? null : (
@@ -195,11 +223,12 @@ const Was = ({
         <Said
           label={t`The reply`}
           text={text}
-          whose={
-            isEdited || own !== undefined
-              ? t`This is what ${name} wrote:`
-              : undefined
+          subject={
+            edit === undefined || edit.subject === card.subject
+              ? undefined
+              : edit.subject
           }
+          whose={isTheirs ? t`This is what ${name} wrote:` : undefined}
         />
       )}
       {card.sources.length === 0 ? null : (
@@ -212,12 +241,20 @@ const Was = ({
 };
 
 /** One that was finished or dismissed: a line that says so, Undo, and what it said. */
-const Settled = ({ card, put, onSettled, writer, you }: Checked) => {
+const Settled = ({ card, put, onSettled, writer, you, pressed }: Checked) => {
   const { t } = useLingui();
   const now = useMinute();
   const { ask, busy, failed } = useAsk();
   const core = useCore();
-  const { settled } = card;
+  const { settled, delivery } = card;
+  // On from the line that said it was on its way.
+  const line = useTakesFocus<HTMLOutputElement>(pressed === "sent", {
+    left: true,
+  });
+  const words =
+    delivery?.state === "sent"
+      ? t`Sent`
+      : t({ message: "Dismissed", context: "a draft nobody will use" });
   const when = settled === null ? "" : mailTime(settled.at, now);
   const by = settled?.by;
   const name = by?.name;
@@ -232,10 +269,12 @@ const Settled = ({ card, put, onSettled, writer, you }: Checked) => {
           </span>
         )}
         <span {...stylex.props(look.stack, look.grow)}>
-          <output {...stylex.props(look.small, look.medium)}>
-            {card.state === "done"
-              ? t`Done`
-              : t({ message: "Dismissed", context: "a draft nobody will use" })}
+          <output
+            ref={line}
+            tabIndex={-1}
+            {...stylex.props(look.small, look.medium, layout.landing)}
+          >
+            {card.state === "done" && delivery === undefined ? t`Done` : words}
           </output>
           {typeof name === "string" ? (
             <span {...stylex.props(look.tiny, look.muted)}>
@@ -279,7 +318,7 @@ export const DraftBody = ({
   waiting,
   onSettled,
   onAnew,
-}: Omit<Checked, "card" | "put"> & {
+}: Omit<Checked, "card" | "onPressed" | "pressed" | "put"> & {
   read: DraftRead;
   teammateId: DraftCard["teammateId"];
   draftId: string;
@@ -287,6 +326,7 @@ export const DraftBody = ({
 }): ReactNode => {
   const { t } = useLingui();
   const [kept] = useKept<Words>(wordsIn({ teammateId, draftId }));
+  const [pressed, setPressed] = useState<Checked["pressed"]>();
   if (gone) {
     return (
       <Left text={kept?.text} why={t`This request is no longer available.`} />
@@ -302,11 +342,27 @@ export const DraftBody = ({
   if (card.state === "writing") {
     return <Writing writer={writer} />;
   }
-  const checked = { card, onAnew, onSettled, put, writer, you };
+  const checked = {
+    card,
+    onAnew,
+    onPressed: (next: "sent" | "undone") => {
+      setPressed(next);
+    },
+    onSettled,
+    pressed,
+    put,
+    writer,
+    you,
+  };
   return (
     <>
       {card.state === "review" ? (
-        <Checking {...checked} />
+        <>
+          <Checking {...checked} />
+          {isLocked(card) ? (
+            <Was card={card} name={writer.name} you={you} />
+          ) : null}
+        </>
       ) : (
         <Settled {...checked} />
       )}

@@ -11,13 +11,14 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { LoadingLines } from "../frame/page-states.tsx";
 import { DraftBody } from "../teammates/draft-body.tsx";
 import { useWhoAsked } from "../teammates/draft-words.ts";
 import { Folded } from "../teammates/folded.tsx";
+import { isGoing } from "../teammates/message.ts";
 import { withoutGaps } from "../teammates/request-words.ts";
 import { useDraft } from "../teammates/use-draft.ts";
 import { AskingWorkflow } from "../teammates/work.tsx";
@@ -66,22 +67,38 @@ export const HomeDraftBody = ({
   draft,
   you,
   onSettled,
+  onGoing,
 }: {
   draft: TeammateDraftItem["draft"];
   you: string;
   onSettled: (card: Card) => void;
+  /** Its reply is on its way out, as far as `delivery` says; or, without it, isn't. */
+  onGoing: (delivery: Card["delivery"]) => void;
 }) => {
   const { t } = useLingui();
   const navigate = useNavigate();
-  // Home may hold many: each is read once it is near the view.
+  // Home may hold many: each is read once it is near the view, or while it
+  // is on its way out, which only its own card says the end of.
   const top = useRef<HTMLDivElement>(null);
-  const read = useDraft(draft, onSettled, useSeen(top));
+  const seen = useSeen(top);
+  const read = useDraft(draft, onSettled, seen || isGoing(draft));
   const whoAsked = useWhoAsked();
-  const { teammateId, draftId, name, reviewerRole, ownerName } = draft;
+  const { teammateId, draftId, name, reviewerRole, ownerName, requester } =
+    draft;
   const { card, gone } = read;
-  const yours = card?.requester?.userId === you;
+  const { delivery } = card ?? draft;
+  const going = !gone && isGoing({ delivery });
+  const tellGoing = useEffectEvent((on: boolean) => {
+    onGoing(on ? delivery : undefined);
+  });
+  useEffect(() => {
+    tellGoing(going);
+  }, [going]);
   const byWorkflow = card?.workflow !== undefined;
-  const whose = yours ? t`What you asked` : t`What they asked`;
+  const asker = requester?.name;
+  const theirs =
+    asker === undefined ? t`What they asked` : t`What ${asker} asked`;
+  const whose = requester?.userId === you ? t`What you asked` : theirs;
   const desk = {
     to: "/teammates",
     search: { item: teammateId, draft: draftId },
@@ -107,12 +124,12 @@ export const HomeDraftBody = ({
             </CollapsibleTrigger>
             <CollapsibleContent>
               <div {...stylex.props(layout.stack, styles.words)}>
-                {yours && !byWorkflow ? null : (
+                {byWorkflow ? (
                   <Text as="p" color="muted" size="sm">
                     {whoAsked(card, you)}
                     <AskingWorkflow workflow={card.workflow} />
                   </Text>
-                )}
+                ) : null}
                 <Folded text={withoutGaps(card.task)} />
               </div>
             </CollapsibleContent>

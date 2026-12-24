@@ -250,6 +250,7 @@ export const HomePage = ({
     onOutcome,
     onBack,
     onHold,
+    onGoing,
     said,
     say,
   } = useDeparted(read, () => repliesUnderWay(core));
@@ -487,6 +488,7 @@ export const HomePage = ({
       await onLeft(place, of, outcome, words, action);
     },
     onRefused,
+    onGoing,
     outcome: outcomes.get(item.id),
     ...(isMail(item)
       ? {

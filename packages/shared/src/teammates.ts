@@ -21,7 +21,7 @@ export const teammateErrors = defineErrorFamily({
   "teammate.mailbox_unavailable":
     "You can’t send from this mailbox now. Choose another, or copy the reply.",
   "teammate.send_refused":
-    "This reply wasn’t sent. Check your mailbox and approve it again.",
+    "This reply wasn’t sent. Check your mailbox and send it again.",
   "teammate.send_unknown":
     "It isn’t clear whether this reply was sent. Check your sent mail first.",
   "teammate.copied_by_other":
@@ -404,6 +404,8 @@ export type Card = Decision & {
   threadId: string;
   state: "writing" | "review" | "done" | "dismissed";
   to: string | null;
+  /** Whether that is outside the company. */
+  outside: boolean;
   subject: string;
   task: string;
   body: string | null;

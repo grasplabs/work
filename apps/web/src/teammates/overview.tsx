@@ -23,6 +23,7 @@ import { LineUp } from "./line-up.tsx";
 import type { Standing } from "./line-up.tsx";
 import { look } from "./look-styles.ts";
 import type { Mood } from "./look.ts";
+import { isGoing } from "./message.ts";
 import { Unread } from "./pages.tsx";
 import { useWhose } from "./parts.tsx";
 import { QuietRow, QuietRows, QuietSection, SeeAll } from "./quiet-rows.tsx";
@@ -52,10 +53,8 @@ export interface Waits {
 }
 
 /** Whether it is the person's turn: written, and not on its way out. */
-const isReady = ({ draft: { state, delivery } }: TeammateDraftItem): boolean =>
-  state === "review" &&
-  delivery?.state !== "queued" &&
-  delivery?.state !== "sending";
+const isReady = ({ draft }: TeammateDraftItem): boolean =>
+  draft.state === "review" && !isGoing(draft);
 
 const toDraft = ({ teammateId, draftId }: TeammateDraftItem["draft"]) =>
   ({
@@ -104,7 +103,12 @@ const Ready = ({
     >
       <QuietRows>
         {items.slice(0, SOME).map(({ id, at, draft }) => {
-          const { name, subject, contact, failure } = draft;
+          const { name, subject, contact, failure, delivery } = draft;
+          // How it stands comes before who copied it once it was to be sent.
+          const stood =
+            failure === null && delivery === undefined
+              ? undefined
+              : stands(draft).words;
           const forWhom = contact === null ? "" : t`For ${contact}`;
           const when = at === null ? "" : ranWhen(at, now, i18n.locale);
           return (
@@ -124,8 +128,11 @@ const Ready = ({
               soul={draft}
               to={toDraft(draft)}
               words={
-                copied(draft, you, now) ??
-                (failure === null ? forWhom : stands(draft).words)
+                (delivery === undefined
+                  ? copied(draft, you, now)
+                  : undefined) ??
+                stood ??
+                forWhom
               }
             />
           );
@@ -224,6 +231,14 @@ export const Overview = ({
         one: "# ready for you",
         other: "# ready for you",
       });
+    }
+    if (
+      waiting.items.some(
+        ({ draft }) =>
+          draft.teammateId === teammate.teammateId && isGoing(draft)
+      )
+    ) {
+      return t`Sending…`;
     }
     const mood = moodOf(teammate);
     if (mood === "working") {

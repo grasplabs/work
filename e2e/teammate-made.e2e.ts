@@ -1,16 +1,18 @@
 import { expect } from "@playwright/test";
 
 import { test } from "./csp.ts";
+import { maySend, ownMailbox } from "./home-mail.ts";
 import { peopleIn } from "./people.ts";
 
 // A teammate from the first visit to a finished reply: made, given a
 // pasted message, its draft checked, copied as it is on screen, finished
 // and opened again, on Home and on a phone as well. Copied is what the
 // browser put on the clipboard, and a link to a customer's reply never
-// shows another's.
+// shows another's. With a mailbox to send from, a reply goes out from
+// there, and comes back as it was with an undo.
 
 test.use({ trace: "retain-on-failure" });
-test("an owner makes a teammate, gives it a message and checks, copies and finishes its reply", async ({
+test("an owner makes a teammate, gives it a message and checks, copies, finishes and sends its reply", async ({
   pageOf,
 }) => {
   const { member } = peopleIn("teammateMade");
@@ -161,7 +163,19 @@ test("an owner makes a teammate, gives it a message and checks, copies and finis
   ).toBeHidden();
   await expect(other).toHaveAttribute("aria-current", "page");
   await expect(field("The reply")).toHaveValue(reply);
+  // Who has a mailbox sends it from here, and has the words back while it waits to go.
+  await ownMailbox(member, `${member.userId}@acme.test`);
+  await maySend(member);
   await page.goto(ada);
+  await expect(field("Subject")).toHaveValue("Another customer");
+  await field("The reply").fill(own);
+  await press("Send");
+  await expect(
+    main.getByText("Sending to other@example.com").first()
+  ).toBeVisible();
+  await expect(field("The reply")).toBeHidden();
+  await press("Undo");
+  await expect(field("The reply")).toHaveValue(own);
   await press("Details");
   await field("The customer’s email address").fill("buyer@example.com");
   await page.getByRole("button", { name: "Remove this customer" }).click();

@@ -90,6 +90,7 @@ describe("Home's items", () => {
         requester: null,
         copied: null,
         contact: null,
+        outside: false,
         subject: "Question",
         teammateId,
         generation: 1,

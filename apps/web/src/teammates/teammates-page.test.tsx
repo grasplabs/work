@@ -2,12 +2,15 @@
 import { setTimeout } from "node:timers/promises";
 
 import { internalErrors } from "@grasp-os/shared/errors";
-import { blueprintIdSchema } from "@grasp-os/shared/ids";
+import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
+import { blueprintIdSchema, connectionIdSchema } from "@grasp-os/shared/ids";
 import type { BlueprintId } from "@grasp-os/shared/ids";
 import type { Routine } from "@grasp-os/shared/routines";
 import type {
   Card,
+  Input,
   List,
+  Mailbox,
   Profile,
   Public,
   Request,
@@ -46,6 +49,7 @@ import { person } from "../home/home-fixtures.ts";
 import { Route as teammatesRoute } from "../routes/_shell.teammates.tsx";
 import { tabOn } from "../test-core.ts";
 import { forget } from "./kept.ts";
+import { tellDesks } from "./sync.ts";
 
 // Teammates at its address, over the tab's connection to a fake core at its
 // RPC session, which keeps two drafts as core does: what a draft says of
@@ -148,11 +152,25 @@ const draftOf = (n: number, who: string): Card => ({
   timesUntil: null,
   actions: ["dismissDraft", "finishDraft", "redraft", "copyDraft"],
   updatedAt: at,
+  outside: false,
   requester: anna,
   requestedAt: at,
   copied: null,
   settled: null,
 });
+
+/** What may be done with one that can be sent from here. */
+const sendable: Card["actions"] = [...draftOf(1, "").actions, "approveSend"];
+/** Anna's own mailboxes. */
+const boxes: Mailbox[] = ["anna@acme.test", "sales@acme.test"].map(
+  (from, n) => ({
+    connectionId: connectionIdSchema.parse(
+      `0b5d2bd2-7b07-402d-8000-00000000002${n}`
+    ),
+    provider: "google",
+    from,
+  })
+);
 
 /** What waits on Anna: the draft to `who`, as Home's feed gives it. */
 const waitingOn = (n: number, who: string): WaitingFeed => {
@@ -171,6 +189,7 @@ const waitingOn = (n: number, who: string): WaitingFeed => {
           ...ada,
           ...card,
           contact,
+          outside: false,
           state: "review",
           reviewerRole: "owner",
         },
@@ -210,6 +229,9 @@ const fakeCore = () => {
     Parameters<TeammatesApi["redraft"]>[0],
     "draftId" | "files" | "removeFiles"
   >[] = [];
+  /** The person's own mailboxes, off where none may send, and what they had core send. */
+  let own: readonly Mailbox[] | "off" = boxes;
+  const sends: Input<"approveSend">[] = [];
   const called = async (call: Call) => {
     asked.push(call);
     await held.get(call);
@@ -252,6 +274,30 @@ const fakeCore = () => {
   };
   /** The person's own routines, whichever teammate they ask. */
   const routines: Routine[] = [];
+  /** Refuses what was decided of another version than the one there is. */
+  const fresh = (draftId: Card["draftId"], revision: number): Card => {
+    const card = cardOf(draftId);
+    if (card.revision !== revision) {
+      throw teammateErrors.create("teammate.conflict");
+    }
+    return card;
+  };
+  /** Where an approved reply is by now: a revision on. */
+  const move = (
+    draftId: Card["draftId"],
+    delivery: Card["delivery"],
+    changed: Partial<Card> = {}
+  ): Card => {
+    const { delivery: _, ...card } = cardOf(draftId);
+    cards.set(draftId, card);
+    return change(draftId, {
+      revision: card.revision + 1,
+      approvedBy: anna,
+      actions: [],
+      ...(delivery === undefined ? {} : { delivery }),
+      ...changed,
+    });
+  };
   const { promise: never } = Promise.withResolvers<never>();
   const blueprints: TeammatesApi["blueprints"] = {
     mark: async () => await never,
@@ -325,8 +371,9 @@ const fakeCore = () => {
       await called("draft");
       return cardOf(draftId);
     },
-    copyDraft: async ({ draftId, body, seenCopy }) => {
+    copyDraft: async ({ draftId, revision, body, seenCopy }) => {
       await called("copyDraft");
+      fresh(draftId, revision);
       unseen(draftId, seenCopy);
       return { text: body, seenCopy: cardOf(draftId).copied?.at ?? null };
     },
@@ -351,6 +398,44 @@ const fakeCore = () => {
       await called("undoDraft");
       return settle(draftId, null);
     },
+    mailboxes: async () => {
+      await called("mailboxes");
+      if (own === "off") {
+        throw homePreferencesErrors.create("home.sending_off");
+      }
+      return [...own];
+    },
+    approveSend: async (input) => {
+      const { draftId, revision, seenCopy, subject, text } = input;
+      await called("approveSend");
+      const card = fresh(draftId, revision);
+      if ((card.copied?.at ?? null) !== seenCopy) {
+        throw teammateErrors.create("teammate.copied_by_other");
+      }
+      sends.push(input);
+      return move(
+        draftId,
+        { state: "queued", sendAt: "2026-12-19T20:00:05.000Z" },
+        { edit: { subject, text }, actions: ["undoSend"] }
+      );
+    },
+    undoSend: async ({ draftId, revision }) => {
+      await called("undoSend");
+      fresh(draftId, revision);
+      return move(draftId, undefined, { actions: sendable });
+    },
+    resolveSend: async ({ draftId, revision, outcome }) => {
+      await called("resolveSend");
+      const { delivery } = fresh(draftId, revision);
+      if (outcome === "not_sent") {
+        throw teammateErrors.create("teammate.send_unknown");
+      }
+      return move(
+        draftId,
+        { ...(delivery?.edited ? { edited: true } : {}), state: "sent" },
+        { state: "done", settled: { by: anna, at } }
+      );
+    },
     update: async () => {
       await called("update");
       return profile;
@@ -363,9 +448,14 @@ const fakeCore = () => {
     failing,
     held,
     redrafts,
+    sends,
     change,
     settle,
+    move,
     cardOf,
+    connect: (mailboxes: readonly Mailbox[] | "off") => {
+      own = mailboxes;
+    },
   };
 };
 
@@ -386,6 +476,14 @@ const buttonsNamed = (name: string): HTMLButtonElement[] =>
   [...document.querySelectorAll("button")].filter(
     (button) => button.textContent.trim() === name
   );
+/** Whether Send is there and can be pressed. */
+const canSend = (): boolean =>
+  buttonsNamed("Send").some(
+    (button) => button.getAttribute("aria-disabled") !== "true"
+  );
+/** Whether Send anyway waits. */
+const anywayWaits = (): boolean =>
+  buttonsNamed("Send anyway")[0]?.getAttribute("aria-disabled") === "true";
 /** What each that `selector` finds is called. */
 const namesOf = (selector: string): string[] =>
   [...document.querySelectorAll(selector)].map(
@@ -410,6 +508,8 @@ const field = (): HTMLTextAreaElement | null =>
   document.querySelector<HTMLTextAreaElement>(
     'textarea[aria-label="The reply"]'
   );
+const subjectField = (): HTMLInputElement | null =>
+  document.querySelector<HTMLInputElement>('input[aria-label="Subject"]');
 const writeIn = async (
   into: HTMLInputElement | HTMLTextAreaElement | null,
   text: string
@@ -733,12 +833,487 @@ describe("teammates", () => {
     });
     expect(pageText()).not.toContain("Copied for");
 
+    // Somebody may be sending it right now: whatever shows it reads that.
+    expect(core.asked.slice(core.asked.lastIndexOf("confirmCopy"))).toContain(
+      "threads"
+    );
+
     core.teammates.confirmCopy = confirm;
     await press("I’ll send it");
     await until(() => {
       expect(pageText()).toContain("Copied for jess@client.example.");
     });
     expect(core.cardOf(idOf(1)).copied?.by).toStrictEqual(anna);
+  });
+
+  it("sends what stands here once, and gives the words back with an undo", async () => {
+    const core = fakeCore();
+    const block = "Oak desk × 2 = €900.00";
+    core.change(idOf(1), { block, actions: sendable, outside: true });
+    const answer = Promise.withResolvers<null>();
+    core.held.set("approveSend", answer.promise);
+    await open(core, at1);
+    await until(() => {
+      expect(canSend()).toBeTruthy();
+      expect(field()?.value).toBe("Hello Jess");
+      expect(pageText()).toContain(
+        "To jess@client.example · Outside the company"
+      );
+    });
+    // There is more than one to send it from.
+    expect(namesOf('[role="combobox"]')).toContain("From");
+    await write("Dear Jess");
+    await writeIn(subjectField(), "Your desks");
+    await act(async () => {
+      const [send] = buttonsNamed("Send");
+      send?.click();
+      send?.click();
+      await Promise.resolve();
+    });
+    // The second press did nothing at all: the first is on its way still.
+    expect({
+      busy: document.querySelectorAll('button[aria-busy="true"]').length,
+      since: core.asked.slice(core.asked.indexOf("approveSend")),
+    }).toStrictEqual({ busy: 1, since: ["approveSend"] });
+    await act(async () => {
+      answer.resolve(null);
+      await answer.promise;
+    });
+    await until(() => {
+      expect(pageText()).toContain("Sending to jess@client.example");
+    });
+    const { from, connectionId } = boxes[0] ?? {};
+    const sent = {
+      teammateId,
+      generation: 1,
+      draftId: idOf(1),
+      revision: 3,
+      seenCopy: null,
+      connectionId,
+      from,
+      to: "jess@client.example",
+      subject: "Your desks",
+      text: `Dear Jess\n\n${block}`,
+    };
+    expect(core.sends).toStrictEqual([sent]);
+    expect({
+      field: field(),
+      left: ["Send", "Copy", "Redraft", "Done"].flatMap(buttonsNamed),
+      heard: document.activeElement?.textContent,
+      asks: asksToLeave(),
+    }).toStrictEqual({
+      field: null,
+      left: [],
+      heard:
+        "Sending to jess@client.example It goes out in 5 seconds. You can undo it.",
+      asks: false,
+    });
+
+    await press("Undo");
+    await until(() => {
+      expect(field()?.value).toBe("Dear Jess");
+    });
+    // The prices stand under the words still, and are not in them twice.
+    expect({
+      subject: subjectField()?.value,
+      blocks: pageText().split(block).length - 1,
+    }).toStrictEqual({ subject: "Your desks", blocks: 1 });
+    await press("Send");
+    await until(() => {
+      expect(core.sends).toStrictEqual([sent, { ...sent, revision: 5 }]);
+    });
+  });
+
+  it("sends only from the mailbox it said, and asks for another once that one is gone", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), { actions: sendable });
+    const { readAgain } = await open(core, at1);
+    await until(() => {
+      expect(canSend()).toBeTruthy();
+    });
+    expect(pageText()).not.toContain("Outside the company");
+    core.connect(boxes.slice(1));
+    await readAgain();
+    await until(() => {
+      expect(pageText()).toContain("Choose a mailbox first.");
+    });
+    expect(namesOf('[role="combobox"]')).toContain("From");
+    await press("Send");
+    expect(core.sends).toStrictEqual([]);
+
+    // The only one there is, and the one it said: there is nothing to choose.
+    core.connect(boxes.slice(0, 1));
+    await readAgain();
+    await until(() => {
+      expect(canSend()).toBeTruthy();
+    });
+    expect(pageText()).toContain("Fromanna@acme.test");
+    expect(namesOf('[role="combobox"]')).not.toContain("From");
+  });
+
+  it("says of one whose approver left whom to ask, and that it was sent only once somebody says so", async () => {
+    const core = fakeCore();
+    core.move(
+      idOf(1),
+      { state: "unknown", edited: true },
+      { approvedBy: null, actions: ["resolveSend"] }
+    );
+    await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain(
+        "Ask the person it went to whether it arrived."
+      );
+    });
+    expect(pageText()).not.toContain("An edited version was sent.");
+    await press("It was sent");
+    await until(() => {
+      expect(pageText()).toContain("An edited version was sent.");
+    });
+    // On from the button, which is gone.
+    expect(document.activeElement?.textContent).toBe("Sent");
+  });
+
+  it("goes on to the words of a reply that turns out not to have been sent", async () => {
+    const core = fakeCore();
+    core.move(idOf(1), { state: "unknown" }, { actions: ["resolveSend"] });
+    core.teammates.resolveSend = async ({ draftId }) =>
+      await Promise.resolve(
+        core.move(
+          draftId,
+          { state: "refused", code: "teammate.send_refused" },
+          { actions: sendable }
+        )
+      );
+    await open(core, at1);
+    await until(() => {
+      expect(buttonsNamed("It wasn’t")).toHaveLength(1);
+    });
+    await press("It wasn’t");
+    await until(() => {
+      expect(field()?.value).toBe("Hello Jess");
+    });
+    expect(document.activeElement?.contains(field())).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("asks whether one went out that nobody can know of, and offers nothing else for it", async () => {
+    const core = fakeCore();
+    core.move(
+      idOf(1),
+      { state: "unknown" },
+      {
+        actions: ["resolveSend"],
+        edit: { subject: "Your desks", text: "Dear Jess" },
+      }
+    );
+    await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain("Look for it in your sent mail.");
+    });
+    const offered = ["Send", "Copy", "Undo", "Dismiss"].flatMap(buttonsNamed);
+    // Core knows better than to send it twice, whatever the person saw.
+    await press("It wasn’t");
+    await until(() => {
+      expect(pageText()).toContain("Grasp can’t rule out that it was sent");
+    });
+    await press("It was sent");
+    await until(() => {
+      expect(namesOf("output")).toContain("Sent");
+    });
+    expect(pageText()).toContain("Your desks");
+    expect([...offered, ...buttonsNamed("Undo"), ...core.sends]).toStrictEqual(
+      []
+    );
+  });
+
+  it("sends nothing that changed since it was read, and keeps what the person wrote", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), { actions: sendable });
+    await open(core, at1);
+    await until(() => {
+      expect(field()?.value).toBe("Hello Jess");
+      expect(canSend()).toBeTruthy();
+    });
+    await write("Dear Jess, [date]");
+    expect(canSend()).toBeFalsy();
+    await write("Dear Jess");
+
+    // Its Soul changes, and the page still says who it was, however often this is read.
+    const { draft, get } = core.teammates;
+    let refused = 0;
+    let told = false;
+    core.teammates.draft = async (input) => {
+      const card = await draft?.(input);
+      if (card === undefined || input.generation !== 2) {
+        refused += 1;
+        told = false;
+        throw teammateErrors.create("teammate.conflict");
+      }
+      return { ...card, generation: 2 };
+    };
+    core.teammates.get = async (input) => {
+      const now = { ...profile, ...(await get?.(input)) };
+      const generation = refused > 0 && !told ? 2 : 1;
+      told = true;
+      return { ...now, generation };
+    };
+    for (const _ of [1, 2, 3]) {
+      // oxlint-disable-next-line no-await-in-loop -- each look follows the one before
+      await act(async () => {
+        await tellDesks();
+      });
+    }
+    const followed = [refused, field()?.value];
+    Object.assign(core.teammates, { draft, get });
+
+    // Written again meanwhile, as this page hasn't heard.
+    core.change(idOf(1), { body: "Good day Jess", revision: 5 });
+    await press("Send");
+    await until(() => {
+      expect(field()?.value).toBe("Good day Jess");
+    });
+    expect(pageText()).toContain("This changed just now.");
+    await press("Put my text back");
+    expect(field()?.value).toBe("Dear Jess");
+
+    // Copied by a colleague meanwhile: two answers may be on their way.
+    core.change(idOf(1), { copied: { by: olga, at, edited: false } });
+    await press("Send");
+    await until(() => {
+      expect(pageText()).toContain("Olga Park copied this already.");
+    });
+    expect(core.sends).toHaveLength(0);
+
+    // Core has it, but the answer never came: that is read, not sent again.
+    const { approveSend } = core.teammates;
+    core.teammates.approveSend = async (input) => {
+      await approveSend?.(input);
+      throw internalErrors.create("internal.unexpected");
+    };
+    await press("Send anyway");
+    await until(() => {
+      expect(pageText()).toContain("Sending to jess@client.example");
+    });
+    // Core has the person's words: nothing would be lost, and they are here once.
+    const twice = pageText().includes("This is what you wrote in it:");
+    const asks = asksToLeave();
+    await press("Undo");
+    await until(() => {
+      expect(field()?.value).toBe("Dear Jess");
+    });
+    const back = buttonsNamed("Put my text back");
+    expect({
+      followed,
+      sends: core.sends.length,
+      twice,
+      asks,
+      back,
+    }).toStrictEqual({
+      followed: [1, "Dear Jess"],
+      sends: 1,
+      twice: false,
+      asks: false,
+      back: [],
+    });
+  });
+
+  it("shows that someone else sent it as this person copies it, and what they had written in it to the end", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), { actions: sendable });
+    const { readAgain } = await open(core, at1);
+    await until(() => {
+      expect(field()?.value).toBe("Hello Jess");
+    });
+    await write("Dear Jess");
+
+    // Olga sends it as she has it, as this page hasn't heard.
+    const theirs = {
+      approvedBy: olga,
+      edit: { subject: "Desks", text: "Hi from Olga" },
+    };
+    core.move(
+      idOf(1),
+      { state: "queued", sendAt: later },
+      { ...theirs, actions: ["undoSend"] }
+    );
+    await press("Copy");
+    const shows = async (words: string) => {
+      await until(() => {
+        expect(pageText()).toContain(words);
+      });
+      return {
+        field: field(),
+        mine: pageText().includes("This is what you wrote in it:Dear Jess"),
+        theirs: pageText().includes("Hi from Olga"),
+      };
+    };
+    const both = { field: null, mine: true, theirs: true };
+    await expect(shows("Approved by Olga Park")).resolves.toStrictEqual(both);
+    core.move(idOf(1), { state: "sending" }, theirs);
+    await readAgain();
+    await expect(shows("Sending…")).resolves.toStrictEqual(both);
+    core.move(
+      idOf(1),
+      { state: "sent" },
+      { ...theirs, state: "done", settled: { by: olga, at } }
+    );
+    await readAgain();
+    await expect(shows("Olga Park, ")).resolves.toStrictEqual(both);
+  });
+
+  it("has Send anyway wait, and says why, once the reply can't go out as it stands", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      actions: sendable,
+      copied: { by: olga, at, edited: false },
+    });
+    const { readAgain } = await open(core, at1);
+    await until(() => {
+      expect(canSend()).toBeTruthy();
+    });
+    await press("Send");
+    const before = anywayWaits();
+    core.connect(boxes.slice(1));
+    await readAgain();
+    await until(() => {
+      expect(pageText()).toContain("Choose a mailbox first.");
+    });
+    const without = anywayWaits();
+    core.connect(boxes);
+    await readAgain();
+    await until(() => {
+      expect(anywayWaits()).toBeFalsy();
+    });
+    await write("");
+    expect(pageText()).toContain("Write your message first.");
+    expect({ before, without, empty: anywayWaits() }).toStrictEqual({
+      before: false,
+      without: true,
+      empty: true,
+    });
+    await write("Dear Jess");
+    await press("Send anyway");
+    await until(() => {
+      expect(core.sends).toHaveLength(1);
+    });
+  });
+
+  it("names who approved a reply, and says why one wasn't sent, to be sent again", async () => {
+    const core = fakeCore();
+    core.move(
+      idOf(1),
+      { state: "sending" },
+      { approvedBy: olga, edit: { subject: "Desks", text: "Hi from Olga" } }
+    );
+    const { readAgain } = await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain("Approved by Olga Park");
+    });
+    expect(pageText()).toContain("Hi from Olga");
+    expect(
+      ["Undo", "Send", "Copy", "Dismiss"].flatMap(buttonsNamed)
+    ).toStrictEqual([]);
+
+    core.move(
+      idOf(1),
+      { state: "refused", code: "teammate.changed" },
+      { actions: sendable }
+    );
+    await readAgain();
+    await until(() => {
+      expect(pageText()).toContain(
+        "This wasn’t sent. Something changed since this was written."
+      );
+    });
+    expect(field()?.value).toBe("Hi from Olga");
+    // Whoever approved it may no longer send it: that is said of nobody else.
+    core.move(
+      idOf(1),
+      { state: "refused", code: "teammate.forbidden" },
+      { actions: sendable }
+    );
+    await readAgain();
+    await until(() => {
+      expect(namesOf('[role="alert"]')).toContain("This wasn’t sent.");
+    });
+    buttonsNamed("Send")[0]?.focus();
+    await press("Send");
+    await until(() => {
+      expect(core.sends).toHaveLength(1);
+    });
+
+    // Out by now: that is what focus is on, in place of the line before it.
+    core.move(
+      idOf(1),
+      { state: "sent" },
+      { state: "done", settled: { by: anna, at } }
+    );
+    await readAgain();
+    await until(() => {
+      expect(document.activeElement?.textContent).toBe("Sent");
+    });
+  });
+
+  it.each([
+    { state: "sending", says: "Sending…", waits: false },
+    { state: "unknown", says: "Check if sent", waits: true },
+  ] as const)(
+    "says $says on the first page of a reply that is $state",
+    async ({ state, says, waits }) => {
+      const feed = waitingOn(1, "Jess");
+      const { address } = await open(fakeCore(), "", {
+        ...feed,
+        items: feed.items.map((item) =>
+          item.kind === "teammateDraft"
+            ? { ...item, draft: { ...item.draft, delivery: { state } } }
+            : item
+        ),
+      });
+      await until(() => {
+        expect(pageText()).toContain(says);
+      });
+      expect(address()).toBe("/teammates");
+      // On its way out it waits on no one.
+      expect(pageText().includes("1 ready for you")).toBe(waits);
+    }
+  );
+
+  it("has Copy come first, with the way to a mailbox, for who has none to send from", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), { actions: sendable });
+    core.connect([]);
+    await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain("Connect your mailbox to send this.");
+    });
+    expect(buttonsNamed("Send")).toHaveLength(0);
+    expect(subjectField()).toBeNull();
+    const way = [...document.querySelectorAll("a")].find(
+      ({ textContent }) => textContent === "Connect your mailbox"
+    );
+    expect(way?.getAttribute("href")).toBe("/connectors");
+    await press("Copy");
+    await until(() => {
+      expect(pageText()).toContain(said("jess"));
+    });
+  });
+
+  it("has Copy come first, and says why, where the company keeps Grasp from sending", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), { actions: sendable });
+    core.connect("off");
+    await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain(
+        "Your company hasn't turned on sending mail from Grasp."
+      );
+    });
+    expect(pageText()).not.toContain("Connect your mailbox");
+    expect(buttonsNamed("Send")).toHaveLength(0);
+    await press("Copy");
+    await until(() => {
+      expect(pageText()).toContain(said("jess"));
+    });
   });
 
   it("lets no one finish a quote on a copy of what it said before", async () => {

@@ -3,10 +3,12 @@ import type { Card } from "@grasp-os/shared/teammates";
 import type { CoreConnection } from "../core-connection.ts";
 import type { Session } from "../core.ts";
 import { keep, keptAs, ofTeammate } from "./kept.ts";
+import { messageIn } from "./message.ts";
 import { tellDesks } from "./sync.ts";
 
 /** What the person made of a draft: their words, the revision they wrote them in, and whom it goes to. */
 export interface Words {
+  subject: string;
   text: string;
   revision: number;
   to: string | null;
@@ -35,16 +37,42 @@ export const settledWords = ({ teammateId, draftId }: Which): string =>
  * The person's words a settled draft was settled with: those they wrote in
  * the revision before it, as finishing or dismissing one moves it on by one.
  * Words from before it was written again by someone else are none of it.
+ * Each step of sending one moves it on as well: whatever they wrote in it
+ * before is theirs still.
  */
 export const wordsSettled = (
-  { revision }: Pick<Card, "revision">,
+  { revision, delivery }: Pick<Card, "delivery" | "revision">,
   kept: readonly (Words | undefined)[]
-): Words | undefined => kept.find((words) => words?.revision === revision - 1);
+): Words | undefined =>
+  kept.find(
+    (words) =>
+      words !== undefined &&
+      (delivery === undefined
+        ? words.revision === revision - 1
+        : words.revision < revision)
+  );
 
 const isWords = (value: unknown): value is Words =>
   typeof value === "object" && value !== null && "revision" in value;
 const isCopied = (value: unknown): value is Copied =>
   isWords(value) && "block" in value;
+
+/**
+ * Forgets what the person wrote in the version before this one once core
+ * has the same words: it took them to send, though its answer never came.
+ */
+export const forgetHeld = (core: CoreConnection, card: Card): void => {
+  const words = keptAs(core, wordsIn(card));
+  const { subject, text } = messageIn(card);
+  if (
+    isWords(words) &&
+    words.revision !== card.revision &&
+    words.subject === subject &&
+    words.text === text
+  ) {
+    keep(core, wordsIn(card));
+  }
+};
 
 /** Brings back a draft that was finished or dismissed, the person's own words in it. */
 export const undoDraft = async (
