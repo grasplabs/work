@@ -1,0 +1,641 @@
+import { chatIdSchema } from "@grasp-os/shared/ids";
+import { skillErrors } from "@grasp-os/shared/skills";
+import type { Card } from "@grasp-os/shared/teammates";
+import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
+
+import { chatAgentId } from "../src/agent-scope.ts";
+import { teammateObject } from "../src/durable-objects.ts";
+import { encodeBrainPin, readableSources } from "../src/history-access.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { newTeam } from "./admin-teams.ts";
+import { requestGranted } from "./apps.ts";
+import { ownGmail, reachingOthers } from "./home-mail-harness.ts";
+import { mockIdp } from "./idp.ts";
+import { objectSchema } from "./json-workflow-apps.ts";
+import { appConnection } from "./mail-connection.ts";
+import { fakeProvider } from "./model-provider.ts";
+import { callAuth, outcome, signedInApi, unique } from "./sign-in.ts";
+import { answerFor, reviewed, setup, work } from "./teammate-review.ts";
+
+// A reply says what is true right now, from a workflow the company's skill
+// names. It could go wrong by telling a customer about another's order, by
+// changing something while it looks, by showing somebody who checks the
+// reply what they may not read, by sending what is no longer so, or by
+// failing the reply over a shop that doesn't answer.
+const idp = mockIdp();
+type Person = Awaited<ReturnType<typeof signedInApi>>;
+
+const text = { kind: "string" };
+interface Order {
+  address: string;
+  number: string;
+  status: string;
+}
+const fieldsOf = (...names: string[]) => ({
+  type: "object",
+  properties: Object.fromEntries(
+    names.map((name) => [name, { type: "string" }])
+  ),
+  required: names,
+});
+/** What a shop's tool finds: the orders of whoever its workflow asks for. */
+const finds = (...records: Order[]) => ({
+  content: [{ type: "text", text: JSON.stringify({ records }) }],
+  structuredContent: { records },
+});
+
+/**
+ * A shop's server, one of its actions that finds orders and one that
+ * cancels them, and a published workflow of `builder`'s that calls `action`
+ * for an address, after `before`, and answers with `records`: what it says.
+ */
+const shop = async (
+  builder: Person,
+  admin: Person,
+  {
+    action = "FIND_ORDERS",
+    before = [],
+    audience = "everyone",
+    records = "orders.records",
+  }: {
+    action?: string;
+    before?: unknown[];
+    audience?: "everyone" | { teamId: string };
+    records?: string;
+  } = {}
+) => {
+  const tools = ["FIND_ORDERS", "CANCEL_ORDERS"].map((name) => ({
+    name,
+    read: name === "FIND_ORDERS",
+    inputSchema: fieldsOf("customer"),
+    outputSchema: {
+      type: "object",
+      properties: {
+        records: {
+          type: "array",
+          items: fieldsOf("address", "number", "status"),
+        },
+      },
+      required: ["records"],
+    },
+    annotations: { readOnlyHint: name === "FIND_ORDERS" },
+  }));
+  const app = await appConnection([], tools, { name: "Shop", audience });
+  await app.serves(tools);
+  const { workflowResources, drafts } = builder.api;
+  const orders = await workflowResources.prepareAction({
+    source: "connector",
+    connector: app.connector,
+    action,
+  });
+  const { id } = await workflowResources.create(`orders-${unique()}`);
+  const { revision } = await workflowResources.draft(id);
+  const draft = await workflowResources.edit(id, {
+    revision,
+    source: JSON.stringify({
+      $schema: workflowSchemaUrl,
+      args: objectSchema({ address: text }),
+      returns: objectSchema({
+        records: {
+          kind: "array",
+          item: objectSchema({ address: text, number: text, status: text }),
+        },
+      }),
+      result: { records: { $expr: records } },
+      bindings: { connectors: { shop: orders } },
+      steps: [
+        ...before,
+        {
+          id: "orders",
+          type: "call",
+          connection: "shop",
+          action,
+          args: { customer: { $expr: "args.address" } },
+        },
+      ],
+    }),
+  });
+  const { version } = await drafts.publish(
+    { kind: "workflow", id },
+    draft.revision
+  );
+  const permissionId = await requestGranted(idp, builder, {
+    subject: { type: "workflow", workflowId: id },
+    object: { type: "connection", connectionId: app.id },
+    actions: [action],
+    binding: "SHOP",
+  });
+  await admin.api.bindingApprovals.approve(
+    { type: "workflow", id },
+    {
+      alias: "shop",
+      target: {
+        kind: "connector",
+        permissionId,
+        contract: `connector.${app.connector}@1`,
+      },
+      reviewed: { version },
+    }
+  );
+  return { app, id, version };
+};
+
+/** What sharing a skill that looks things up with `lookup` comes to: a refusal's code, or `ok`. */
+const shared = async (
+  { api }: Person,
+  lookup: { id: string; version: number | string },
+  about = "How we answer where an order is."
+) => {
+  const name = `order-status-${unique()}`;
+  try {
+    const { version } = await api.skills.save(
+      `---\nname: ${name}\ndescription: ${about}\nlookup:\n  workflow: ${lookup.id}\n  version: ${lookup.version}\n---\n\nSay where the order is.`
+    );
+    const share = await api.skills.share(name, version, "company");
+    return { came: "ok", share: share.id };
+  } catch (error) {
+    return { came: skillErrors.codeOf(error) ?? String(error) };
+  }
+};
+/** One an admin approved for the whole company, about `parcels`: a word of its own, so that no other test's fits. */
+const approved = async (
+  builder: Person,
+  admin: Person,
+  lookup: { id: string; version: number },
+  parcels: string
+) => {
+  const { share, came } = await shared(
+    builder,
+    lookup,
+    `Where ${parcels} ordered from us are now, and when ${parcels} arrive.`
+  );
+  if (share === undefined) {
+    throw new Error(`Not shared: ${came}`);
+  }
+  await admin.api.skills.approve(share);
+};
+const order = (status: string, address = work.to): Order => ({
+  address,
+  number: "10234",
+  status,
+});
+const dataSchema = z.object({
+  data: z.object({
+    previous: z.string().optional(),
+    found: z
+      .object({ index: z.int(), records: z.array(z.unknown()) })
+      .nullable(),
+  }),
+});
+const requestSchema = z.object({
+  messages: z.tuple([
+    z.object({ content: z.tuple([z.object({ text: z.string() })]) }),
+  ]),
+});
+type Provider = Awaited<ReturnType<typeof fakeProvider>>;
+/** What each request told the model, of what was looked up and written before. */
+const told = ({ requests }: Provider) =>
+  requests.map(({ body }) => {
+    const [{ content }] = requestSchema.parse(body).messages;
+    return dataSchema.parse(JSON.parse(content[0].text)).data;
+  });
+/** A teammate of `owner`'s that `backup` stands in for, asked where `parcels` are. */
+const soulOf = async (owner: Person, backup: Person, parcels: string) => {
+  const api = owner.api.teammates;
+  const { teammateId, generation } = await api.create({
+    ...setup,
+    backupId: backup.userId,
+    key: crypto.randomUUID(),
+  });
+  const key = { teammateId, generation };
+  const ask = async (more = "") => {
+    const { draftId } = await api.assign({
+      ...key,
+      ...work,
+      subject: `My ${parcels}`,
+      task: `Where are the ${parcels} I ordered, and when do my ${parcels} arrive?${more}`,
+      key: crypto.randomUUID(),
+    });
+    return await reviewed(api, { ...key, draftId: draftId ?? "" });
+  };
+  return { key, ask };
+};
+/** Those who build it, approve it and check its replies. */
+const people = async () => {
+  const [builder, admin, backup] = [
+    await signedInApi(idp, "builder"),
+    await signedInApi(idp, "admin"),
+    await signedInApi(idp, "user"),
+  ];
+  return { builder, admin, backup };
+};
+const pressed = ({ teammateId, generation, draftId, revision }: Card) => ({
+  teammateId,
+  generation,
+  draftId,
+  revision,
+  seenCopy: null,
+});
+
+const outcomeOf = async (...asked: Parameters<typeof shared>) => {
+  const { came } = await shared(...asked);
+  return came;
+};
+
+describe("a skill that looks things up", () => {
+  it("is shared only once its workflow surely reads, and finds nothing for an address nobody has", async () => {
+    const [builder, admin] = [
+      await signedInApi(idp, "builder"),
+      await signedInApi(idp, "admin"),
+    ];
+    const outsider = await signedInApi(idp, "user");
+    const fit = await shop(builder, admin);
+
+    await fit.app.answers({ FIND_ORDERS: finds() });
+
+    const changing = await shop(builder, admin, { action: "CANCEL_ORDERS" });
+    await changing.app.answers({ CANCEL_ORDERS: finds() });
+    const waiting = await shop(builder, admin, {
+      before: [{ id: "hold", type: "wait", for: "1 second" }],
+    });
+    const recalling = await shop(builder, admin, {
+      before: [
+        {
+          id: "policy",
+          type: "call",
+          brain: "brain",
+          action: "recall",
+          args: { question: "Orders", budget: { tokens: 100 } },
+        },
+      ],
+    });
+    const loose = await shop(builder, admin);
+    await loose.app.answers({
+      FIND_ORDERS: finds({
+        address: "ada@example.com",
+        number: "10234",
+        status: "Shipped",
+      }),
+    });
+    // It searches by the domain.
+    const domain = await shop(builder, admin);
+    await domain.app.answers({
+      FIND_ORDERS: [finds(), finds(order("Shipped"))],
+    });
+    // It writes what it was asked for on whatever an app finds by part of it.
+    const claiming = await shop(builder, admin, {
+      records:
+        "[{ address: args.address, number: orders.records[0].number, status: orders.records[0].status }]",
+    });
+    await claiming.app.answers({ FIND_ORDERS: finds() });
+    // The same, by way of a step.
+    const carrying = await shop(builder, admin, {
+      before: [
+        {
+          id: "asked",
+          type: "value",
+          value: { address: { $expr: "args.address" } },
+        },
+      ],
+      records:
+        "[{ address: asked.address, number: orders.records[0].number, status: orders.records[0].status }]",
+    });
+    await carrying.app.answers({ FIND_ORDERS: finds() });
+    const silent = await shop(builder, admin);
+    await silent.app.answers({
+      FIND_ORDERS: { content: [{ type: "text", text: "No" }], isError: true },
+    });
+
+    const shares = await outcomeOf(builder, fit);
+    const asked = await fit.app.ran();
+    expect({
+      fit: shares,
+      asked: asked
+        .map((call) =>
+          JSON.stringify(call.arguments).replace(/nobody-.{36}@/u, "nobody-…@")
+        )
+        .toSorted(),
+      another: await outcomeOf(builder, { ...fit, version: 2 }),
+      outsider: await outcomeOf(outsider, fit),
+      malformed: await outcomeOf(builder, { ...fit, version: "latest" }),
+      changing: await outcomeOf(builder, changing),
+      cancelled: await changing.app.ran(),
+      waiting: await outcomeOf(builder, waiting),
+      recalling: await outcomeOf(builder, recalling),
+      loose: await outcomeOf(builder, loose),
+      domain: await outcomeOf(builder, domain),
+      claiming: await outcomeOf(builder, claiming),
+      carrying: await outcomeOf(builder, carrying),
+      claimed: [await claiming.app.ran(), await carrying.app.ran()],
+      silent: await outcomeOf(builder, silent),
+    }).toStrictEqual({
+      fit: "ok",
+      asked: [
+        '{"customer":"nobody-…@acme.test"}',
+        '{"customer":"nobody-…@example.invalid"}',
+      ],
+      another: "skills.lookup_unfit",
+      outsider: "skills.lookup_unfit",
+      malformed: "skills.invalid",
+      changing: "skills.lookup_unfit",
+      cancelled: [],
+      waiting: "skills.lookup_unfit",
+      recalling: "skills.lookup_unfit",
+      loose: "skills.lookup_loose",
+      domain: "skills.lookup_loose",
+      claiming: "skills.lookup_unfit",
+      carrying: "skills.lookup_unfit",
+      claimed: [[], []],
+      silent: "skills.lookup_unfit",
+    });
+  });
+
+  it("tells a customer where their own order is, and goes out only while that is still so", async () => {
+    const { builder, admin, backup } = await people();
+    await reachingOthers(true);
+    await ownGmail(builder);
+    const shopped = await shop(builder, admin);
+    const theirs = order("Shipped", "Customer@Example.com");
+    const another = order("Lost by us", "tom@painite.example");
+    await shopped.app.answers({ FIND_ORDERS: finds() });
+    await approved(builder, admin, shopped, "taaffeites");
+    await shopped.app.answers({
+      FIND_ORDERS: [
+        finds(theirs, another),
+        // As it is copied, in another order and with one more of another's.
+        finds(another, theirs, another),
+        finds(order("Delivered")),
+        finds(order("Delivered")),
+        { content: [{ type: "text", text: "No" }], isError: true },
+        finds(theirs),
+      ],
+    });
+    const { key, ask } = await soulOf(builder, backup, "taaffeites");
+    const provider = await fakeProvider(
+      answerFor("Your order 10234 has shipped.", "en", { cited: [1] })
+    );
+    const card = await ask();
+    const api = builder.api.teammates;
+    const [box] = await api.mailboxes(key);
+    if (box === undefined) {
+      throw new Error("Missing Gmail");
+    }
+    const { from, connectionId } = box;
+    const copy = async () =>
+      await outcome(api.copyDraft({ ...pressed(card), body: card.body ?? "" }));
+    const send = async () =>
+      await outcome(
+        api.approveSend({
+          ...pressed(card),
+          from,
+          connectionId,
+          to: work.to,
+          subject: card.subject,
+          text: card.body ?? "",
+        })
+      );
+    const [copied, copiesMoved, sendsMoved, sendsSilent, sent] = [
+      await copy(),
+      await copy(),
+      await send(),
+      await send(),
+      await send(),
+    ];
+    const asked = await shopped.app.ran();
+
+    expect(told(provider)).toMatchObject([
+      {
+        found: { index: 1, records: [{ number: "10234", status: "Shipped" }] },
+      },
+    ]);
+    expect(JSON.stringify(provider.requests)).not.toContain("Lost by us");
+    expect({
+      sources: card.sources,
+      reasons: card.reasons,
+      copied,
+      copiesMoved,
+      sendsMoved,
+      sendsSilent,
+      sent,
+      asked: new Set(
+        asked.slice(2).map((call) => JSON.stringify(call.arguments))
+      ),
+    }).toStrictEqual({
+      sources: [
+        {
+          kind: "found",
+          name: null,
+          index: 1,
+          cited: true,
+          excerpt: "number: 10234, status: Shipped",
+        },
+        expect.objectContaining({ kind: "skill", index: 2, cited: false }),
+      ],
+      reasons: ["outside"],
+      copied: "ok",
+      copiesMoved: "teammate.changed",
+      sendsMoved: "teammate.changed",
+      sendsSilent: "teammate.unavailable",
+      sent: "ok",
+      asked: new Set([`{"customer":"${work.to}"}`]),
+    });
+  });
+
+  it("writes without it, and says so, where the app is silent, and goes on from no text that was told of it", async () => {
+    const { builder, admin, backup } = await people();
+    const shopped = await shop(builder, admin);
+    await shopped.app.answers({ FIND_ORDERS: finds() });
+    await approved(builder, admin, shopped, "benitoites");
+    await shopped.app.answers({
+      FIND_ORDERS: [
+        finds(order("Shipped")),
+        { content: [{ type: "text", text: "No" }], isError: true },
+        finds(),
+      ],
+    });
+    const { ask } = await soulOf(builder, backup, "benitoites");
+    const provider = await fakeProvider(
+      answerFor("It has shipped.", "en", { cited: [1] }),
+      answerFor("Let me look that up."),
+      answerFor("I can't find an order of yours.")
+    );
+    const first = await ask();
+    const again = async (card: Card) => {
+      const { revision, ...draft } = pressed(card);
+      await builder.api.teammates.redraft({
+        teammateId: draft.teammateId,
+        generation: draft.generation,
+        draftId: draft.draftId,
+        revision,
+        instruction: "Shorter, please.",
+      });
+      return await reviewed(builder.api.teammates, {
+        teammateId: draft.teammateId,
+        generation: draft.generation,
+        draftId: draft.draftId,
+      });
+    };
+    const silent = await again(first);
+    const none = await again(silent);
+    await builder.api.workflowResources.pause(shopped.id);
+    const paused = await outcome(
+      builder.api.teammates.copyDraft({
+        ...pressed(none),
+        body: none.body ?? "",
+      })
+    );
+
+    expect({
+      told: told(provider).map(({ found, previous }) => [
+        found?.records,
+        previous,
+      ]),
+      reasons: [first.reasons, silent.reasons, none.reasons],
+      paused,
+      sources: [silent, none].map(({ sources }) =>
+        sources.map(({ kind, excerpt }) =>
+          kind === "found" ? [kind, excerpt] : [kind]
+        )
+      ),
+    }).toStrictEqual({
+      told: [
+        [[{ number: "10234", status: "Shipped" }], undefined],
+        [undefined, undefined],
+        [[], "Let me look that up."],
+      ],
+      reasons: [
+        ["outside"],
+        ["lookup", "missing", "outside"],
+        ["missing", "outside"],
+      ],
+      // It passes by itself, so nothing is said to have changed.
+      paused: "teammate.unavailable",
+      sources: [[["skill"]], [["found", ""], ["skill"]]],
+    });
+  });
+
+  it("looks up nothing one of its reviewers may not read, and shows them nothing that was", async () => {
+    const { builder, admin, backup } = await people();
+    const teamId = await newTeam(admin, [builder, backup]);
+    const shopped = await shop(builder, admin, { audience: { teamId } });
+    await shopped.app.answers({ FIND_ORDERS: finds() });
+    await approved(builder, admin, shopped, "jeremejevites");
+    await shopped.app.answers({ FIND_ORDERS: finds(order("Shipped")) });
+    const { key, ask } = await soulOf(builder, backup, "jeremejevites");
+    const provider = await fakeProvider(
+      answerFor("It has shipped.", "en", { cited: [1] }),
+      answerFor("Which order do you mean?"),
+      answerFor("Which order do you mean?")
+    );
+    const { draftId, revision } = await ask();
+    const asBackup = async () => {
+      const { body, reasons, sources } = await backup.api.teammates.draft({
+        ...key,
+        draftId,
+      });
+      return { body, reasons, sources: sources.map(({ kind }) => kind) };
+    };
+    const before = await asBackup();
+    // What a chat of theirs read of it goes the same way.
+    const { about } = await teammateObject(env, key.teammateId).draftForChat(
+      backup.userId,
+      { ...key, draftId }
+    );
+    const pin = encodeBrainPin({
+      kind: "draft",
+      teammateId: key.teammateId,
+      draftId,
+      ...about,
+    });
+    const recalled = async () => {
+      const { readable } = await readableSources(
+        env,
+        {
+          personId: backup.userId,
+          agentId: chatAgentId,
+          workspaceId: personalWorkspaceId(backup.userId),
+          chatId: chatIdSchema.parse(crypto.randomUUID()),
+        },
+        [pin]
+      );
+      return readable.size;
+    };
+    const chat = [await recalled()];
+    const removed = await callAuth(
+      "/organization/remove-team-member",
+      admin.session,
+      { teamId, userId: backup.userId }
+    );
+    chat.push(await recalled());
+    const after = await asBackup();
+    const next = await ask(" Please?");
+    // Written again, it rests on no app, so the backup reads it.
+    const owned = builder.api.teammates;
+    await owned.redraft({
+      ...key,
+      draftId,
+      revision,
+      instruction: "Ask which order it is.",
+    });
+    await reviewed(owned, { ...key, draftId });
+
+    expect(removed.ok).toBeTruthy();
+    expect({
+      before,
+      chat,
+      after,
+      next: [next.body, next.reasons],
+      again: await asBackup(),
+      told: told(provider).map(({ found, previous }) => [
+        found?.records.length,
+        previous,
+      ]),
+    }).toStrictEqual({
+      before: {
+        body: "It has shipped.",
+        reasons: ["outside"],
+        sources: ["found", "skill"],
+      },
+      chat: [1, 0],
+      after: { body: null, reasons: ["withdrawn", "outside"], sources: [] },
+      next: ["Which order do you mean?", ["lookup", "missing", "outside"]],
+      again: {
+        body: "Which order do you mean?",
+        reasons: ["lookup", "missing", "outside"],
+        sources: ["skill"],
+      },
+      told: [
+        [1, undefined],
+        [undefined, undefined],
+        [undefined, undefined],
+      ],
+    });
+  });
+
+  it("asks no app where a teammate is only tried out", async () => {
+    const { builder, admin } = await people();
+    const shopped = await shop(builder, admin);
+    await shopped.app.answers({ FIND_ORDERS: finds() });
+    await approved(builder, admin, shopped, "grandidierites");
+    const before = await shopped.app.ran();
+    await fakeProvider(answerFor("Which order do you mean?"));
+    const tried = await builder.api.teammates.rehearse({
+      setup,
+      sample: {
+        to: work.to,
+        subject: "My grandidierites",
+        message: "Where are the grandidierites I ordered?",
+      },
+    });
+    const after = await shopped.app.ran();
+
+    expect({
+      tried:
+        tried.outcome === "written" && tried.sources.map(({ kind }) => kind),
+      whileTried: after.length - before.length,
+    }).toStrictEqual({ tried: ["skill"], whileTried: 0 });
+  });
+});

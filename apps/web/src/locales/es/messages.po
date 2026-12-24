@@ -15971,6 +15971,10 @@ msgstr "Buscó el servidor MCP de una app por su sitio web"
 msgid "Looked in the brain"
 msgstr "Se consultó el cerebro"
 
+#: src/teammates/sources.tsx
+msgid "Looked up in your apps"
+msgstr "Consultado en tus aplicaciones"
+
 #: src/activity/audit-words.ts
 msgid "Looked up whether something was erased from the Brain"
 msgstr "Consultó si algo se borró del Brain"
@@ -18692,6 +18696,10 @@ msgstr "Aún no hay nada que ejecutar"
 #: src/apps/app-data.tsx
 msgid "Nothing was added. Fix these rows and try again."
 msgstr "No se ha añadido nada. Corrige estas filas e inténtalo de nuevo."
+
+#: src/teammates/sources.tsx
+msgid "Nothing was found."
+msgstr "No se encontró nada."
 
 #: src/pages/call-failed.tsx
 msgid "Nothing was sent or changed: it's a draft."
@@ -28763,6 +28771,10 @@ msgstr "Esto le cuesta dinero a tu empresa."
 msgid "This couldn't be exported. Try again."
 msgstr "No se ha podido exportar. Vuelve a intentarlo."
 
+#: src/teammates/checking.tsx
+msgid "This couldn’t be looked up in your apps. Check the facts yourself."
+msgstr "No se pudo consultar en tus aplicaciones. Comprueba los datos tú mismo."
+
 #: src/teammates/pages.tsx
 msgid "This couldn’t be read just now."
 msgstr "Ahora no se ha podido leer esto."
@@ -29547,6 +29559,10 @@ msgstr "Esta configuración ha finalizado. Abre un nuevo chat."
 msgid "This share was withdrawn or replaced. Share it again if you still want to."
 msgstr "Este uso compartido se retiró o se sustituyó. Vuelve a compartirlo si todavía quieres."
 
+#: src/error-words.ts
+msgid "This skill can't look things up with this workflow. It has to be live in the version the skill names, only read from your apps, take an address and answer with records."
+msgstr "Esta skill no puede consultar nada con este flujo de trabajo. Tiene que estar activo en la versión que indica la skill, solo leer de tus aplicaciones, recibir una dirección y responder con registros."
+
 #: src/brain/skill-doc-dialog.tsx
 #: src/connections/app/skills.tsx
 msgid "This skill has no instructions yet."
@@ -29555,6 +29571,10 @@ msgstr "Esta skill aún no tiene instrucciones."
 #: src/error-words.ts
 msgid "This skill or version no longer exists."
 msgstr "Esta skill o versión ya no existe."
+
+#: src/error-words.ts
+msgid "This skill's workflow found something for an address that nobody has. It may only answer with what belongs to exactly the address it is given."
+msgstr "El flujo de trabajo de esta skill encontró algo para una dirección que nadie tiene. Solo puede responder con lo que pertenece exactamente a la dirección indicada."
 
 #: src/workflows/soul-picker.tsx
 msgid "This Soul doesn't take work now. Choose another."

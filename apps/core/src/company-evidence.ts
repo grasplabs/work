@@ -60,7 +60,8 @@ export const readCompanyEvidence = async (
 // The most restrictive first: "changed" still shows what was written, so it
 // never stands for a pin whose access couldn't be told.
 const failures = ["erased", "withdrawn", "unavailable", "changed"] as const;
-const stateOf = (results: readonly (Check | Evidence)[]): Check =>
+/** How what rests on all of `results` stands: as its most restrictive. */
+export const stateOf = (results: readonly (Check | Evidence)[]): Check =>
   failures.find((state) => results.includes(state)) ?? "current";
 
 const stateOfFailure = (error: unknown): Check => {

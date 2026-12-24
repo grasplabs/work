@@ -231,6 +231,8 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
           audience,
           files: [],
           sample: true,
+          // An address typed to try it out is no customer.
+          lookUp: null,
           bookVersion: 0,
           suggestTimes: setup.starter === "demos",
           check,

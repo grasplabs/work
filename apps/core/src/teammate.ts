@@ -1,3 +1,4 @@
+import type { SkillLookup } from "@grasp-os/brain/skill-needs";
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditActor, AuditEvent } from "@grasp-os/shared/audit";
 import { connectErrors } from "@grasp-os/shared/connect";
@@ -30,12 +31,13 @@ import { z } from "zod";
 
 import { wakeFor } from "./alarms.ts";
 import { mayReadWorkflowData } from "./app-provenance.ts";
-import type { Check, Evidence } from "./company-evidence.ts";
+import type { Check } from "./company-evidence.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import migrations from "./db/teammate/migrations/migrations.js";
 import { CoreObject } from "./durable-objects.ts";
 import { normalizedEmail } from "./erased-people.ts";
 import type { DraftAbout } from "./history-access.ts";
+import { allInOrder } from "./in-order.ts";
 import { ObjectOutbox } from "./object-outbox.ts";
 import {
   checkAddresses,
@@ -71,7 +73,6 @@ import {
 } from "./teammate-delivery.ts";
 import type { Mail, MailRow, Outcome } from "./teammate-delivery.ts";
 import { isOutside, targetOf, pageOf } from "./teammate-input.ts";
-import type { Guidance } from "./teammate-skill.ts";
 import { became, ofWorkflows, openOf, tallyOf } from "./teammate-tally.ts";
 import {
   failureCodeOf,
@@ -81,7 +82,12 @@ import {
   triesMost,
 } from "./teammate-tries.ts";
 import type { Hold } from "./teammate-tries.ts";
-import type { previews, Proof, Reference } from "./teammate-writing.ts";
+import type {
+  previews,
+  Proof,
+  Reference,
+  WrittenFrom,
+} from "./teammate-writing.ts";
 
 // These columns are written only after validating the corresponding model result
 // or bounded extraction. The SQLite schema also enforces JSON validity.
@@ -197,6 +203,9 @@ interface Around {
   /** Who it is shown to. */
   user: string;
 }
+/** What a draft was written from beside the request's files, for its card. */
+type Sources = Omit<WrittenFrom, "files">;
+const noSources: Sources = { evidence: [], found: null, skill: null };
 /** What a card says of a draft nothing was written for. */
 const unwritten = {
   block: "",
@@ -230,7 +239,7 @@ const withheld = (draft: Draft, ...why: Reason[]): Draft => ({
  * Whom what a chat reads of a draft is about, `also` of whoever's access or
  * edit is in its text: erasing one of them takes it from the chat
  * (history-access.ts `erasedDrafts`). An address only as its keyed hash.
- * With the workflow that asked for it, whose data its reader may read.
+ * With the workflow whose data is in it, which its reader may read.
  */
 const aboutOf = (
   draft: Parties & Pick<Draft, "workflow">,
@@ -848,6 +857,7 @@ export class Teammate extends CoreObject {
       ) {
         throw teammateErrors.create("teammate.changed");
       }
+      const address = draft.contact;
       const check = async () => {
         const current = await authority();
         if (
@@ -882,12 +892,17 @@ export class Teammate extends CoreObject {
           playbook: book.body,
           outsideMail: row.outside_mail,
         },
-        to: draft.contact,
+        to: address,
         subject: draft.subject,
         task: draft.task,
         audience: draft.audience,
         files: this.#files(draft),
         suggestTimes: draft.suggest_times === 1,
+        // A workflow that asks for a draft hands over what it found itself.
+        lookUp:
+          draft.workflow === null
+            ? async (lookup) => await this.#lookUp(row, address, lookup)
+            : null,
         sample: false,
         check,
         signal,
@@ -1010,6 +1025,36 @@ export class Teammate extends CoreObject {
         }
       }
     );
+  }
+  /** What `lookup` finds now of `address`, whom a draft goes to. */
+  async #lookUp(row: Row, address: string, lookup: SkillLookup) {
+    const { lookUp } = await import("./teammate-lookup.ts");
+    return await lookUp(this.env, {
+      actor: actor(row),
+      reviewers: [row.owner_id, row.backup_id].filter((id) => id !== null),
+      address,
+      lookup,
+    });
+  }
+  /** Refuses `draft` once what was looked up for it says something else. */
+  async #requireFound(row: Row, draft: Draft) {
+    const found = proofOf(draft)?.found;
+    if (found === undefined) {
+      return;
+    }
+    const now = await this.#lookUp(
+      row,
+      draft.contact ?? refuse("changed"),
+      found
+    );
+    if (now === "silent") {
+      refuse("unavailable");
+      return;
+    }
+    const { sameFound } = await import("./teammate-lookup.ts");
+    if (now === "refused" || !sameFound(now, found)) {
+      refuse("changed");
+    }
   }
   /** The names of those of `ids` who may still act, by id. */
   async #people(ids: (string | null)[]): Promise<People> {
@@ -1178,7 +1223,11 @@ export class Teammate extends CoreObject {
       card,
       out: wentOut(shown, card.block),
       about: aboutOf(
-        shown,
+        // Nothing is looked up for what a workflow asked for, so one at most.
+        {
+          ...shown,
+          workflow: shown.workflow ?? proof?.found?.workflow ?? null,
+        },
         proof?.reader,
         card.edit === undefined ? null : editor
       ),
@@ -1280,11 +1329,7 @@ export class Teammate extends CoreObject {
     const row = await live(this.env, user, key, "review");
     const draft = this.#draft(key.draftId);
     await this.#allowed(key, draft, user);
-    const { state, evidence, skill } = await this.#evidenceOf(
-      user,
-      draft,
-      sources
-    );
+    const { state, from } = await this.#evidenceOf(user, draft, sources);
     if (state === "unavailable") {
       return refuse("unavailable");
     }
@@ -1315,8 +1360,7 @@ export class Teammate extends CoreObject {
         shown,
         { ...around, fresh },
         sources ? this.#files(draft) : [],
-        evidence,
-        hidden ? null : skill
+        hidden ? noSources : from
       ),
     };
   }
@@ -1329,30 +1373,43 @@ export class Teammate extends CoreObject {
     user: string,
     draft: Draft,
     sources: boolean
-  ): Promise<{
-    state: Check | null;
-    evidence: Evidence[];
-    skill: Guidance | null;
-  }> {
+  ): Promise<{ state: Check | null; from: Sources }> {
     const proof = proofOf(draft);
     if (proof === null) {
-      return { state: null, evidence: [], skill: null };
+      return { state: null, from: noSources };
     }
-    const { checkCompanyEvidence, verifyCompanyEvidence } =
+    const { checkCompanyEvidence, stateOf, verifyCompanyEvidence } =
       await import("./company-evidence.ts");
     if (!sources) {
-      return {
-        state: await verifyCompanyEvidence(this.env, user, proof.pins),
-        evidence: [],
-        skill: null,
-      };
+      const states = await Promise.all([
+        verifyCompanyEvidence(this.env, user, proof.pins),
+        this.#mayReadFound(user, proof),
+      ]);
+      return { state: stateOf(states), from: noSources };
     }
     const { skillShown } = await import("./teammate-skill.ts");
-    const [checked, skill] = await Promise.all([
+    const [{ state, evidence }, read, skill] = await Promise.all([
       checkCompanyEvidence(this.env, user, proof.pins),
+      this.#mayReadFound(user, proof),
       skillShown(this.env, user, proof.skill),
     ]);
-    return { ...checked, skill };
+    return {
+      state: stateOf([state, read]),
+      from: { evidence, found: proof.found ?? null, skill },
+    };
+  }
+  /** Whether `user` may read, now, what the workflow that was asked for a draft reads. */
+  async #mayReadFound(user: string, { found }: Proof): Promise<Check> {
+    if (found === undefined) {
+      return "current";
+    }
+    const { shown, unchecked } = await workflowsShown(this.env, user, [
+      found.workflow,
+    ]);
+    if (shown.length > 0) {
+      return "current";
+    }
+    return unchecked ? "unavailable" : "withdrawn";
   }
   async #around(
     key: Key,
@@ -1486,8 +1543,7 @@ export class Teammate extends CoreObject {
     draft: Draft,
     { previews, people, user, workflow, outside, ...around }: Around,
     files: Reference[],
-    evidence: Evidence[] = [],
-    skill: Guidance | null = null
+    from: Sources = noSources
   ): Card {
     const proof = draft.proof === null ? null : around.proof;
     const copied = copyOf(draft, people);
@@ -1531,9 +1587,7 @@ export class Teammate extends CoreObject {
               at: iso(draft.settled_at),
             },
       sources: previews(
-        evidence,
-        files,
-        skill,
+        { ...from, files },
         proof?.cited ?? [],
         proof?.pins.length
       ),
@@ -1564,6 +1618,7 @@ export class Teammate extends CoreObject {
     }
     const check = async () =>
       await live(this.env, by.userId, key, "review", true);
+    await this.#requireFound(await check(), this.#draft(key.draftId));
     if (card.slots.length > 0) {
       const row = await check();
       const { requireFree } = await import("./teammate-calendar.ts");
@@ -1949,13 +2004,13 @@ export class Teammate extends CoreObject {
     ) {
       return refuse("invalid");
     }
-    const mailbox = await this.#mailable(
-      by,
-      key,
-      this.#draft(key.draftId),
-      key,
-      text
-    );
+    const approved = this.#draft(key.draftId);
+    const [mailbox] = await allInOrder([
+      this.#mailable(by, key, approved, key, text),
+      live(this.env, userId, key, "review", true).then(async (row) => {
+        await this.#requireFound(row, approved);
+      }),
+    ]);
     const queued = await this.#serial(async () => {
       const draft = this.#draft(key.draftId);
       await this.#allowed(key, draft, userId, true);

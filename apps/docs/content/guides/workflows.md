@@ -385,6 +385,27 @@ The step takes the action `draft`.
 
 A workflow that answers incoming mail asks for a draft for every mail that starts it. Each trigger starts at most 60 runs an hour, and the Soul's owner can pause it at any time.
 
+### Looking something up for a Soul's reply
+
+A Soul can answer "Where is my order?" with what your app says at that moment. The company's skill for such a request names a workflow in its frontmatter, by its ID and version.
+
+```yaml
+name: order-status
+description: How we answer where an order is.
+lookup:
+  workflow: 13b89293-8d68-4d35-9b0a-20f9877264f3
+  version: 3
+```
+
+When a request fits the skill, the workflow runs once as the Soul writes, with `{ "address": "…" }`, the address the reply goes to. Nothing of the customer's mail reaches it. It returns `{ "records": [{ "address": "…", … }] }`, each record with the address it belongs to. The Soul gets only the records of the address the reply goes to.
+
+- **Only reading.** Its steps may only call actions that read, and may not wait, keep state or files, or ask a model, the Brain, an App, a Soul or a person. Grasp checks this when the skill is shared.
+- **Exactly that address.** Take each record's `address` from the record itself. Many apps repeat your question in their answer: that is not the record's address, and Grasp can't tell the two apart. What starts the workflow (`args`) may stand only in what it asks an app, not in its result or a condition: written on whatever an app found, it would put one customer's records in another's reply. When the skill is shared, Grasp also runs the workflow for two addresses nobody has, one of them at your own domain. It has to answer with no records, so compare the whole address and never search for what looks like it.
+- **What a customer may hear.** The Soul may tell the customer every other field of a record. Leave out margins, internal notes and what a customer typed, such as an order note, and a field that differs each time you ask, such as when it was read. Give amounts and days as a person would write them: `189.50`, not `18950` cents.
+- **Who runs it.** It runs for the Soul's owner, who needs a role in the workflow. The Soul's owner and their backup both have to be allowed to read the workflow's data.
+- **Without an answer.** After ten seconds, or when it can't run, the reply is written without it and says so to whoever checks it. A newer version of the workflow isn't used until the skill names it and is approved again.
+- **Before it leaves.** When the reply is copied or approved to send, Grasp looks again. It holds back a reply whose records changed since, so it can be redrafted.
+
 ### Run files and draft test fixtures
 
 A `call` step accesses a run's isolated files through a `files` binding (`ctx.files.<alias>.<action>`).
