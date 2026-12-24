@@ -35,7 +35,7 @@ import { Routines } from "../teammates/routines.tsx";
 import { useReadAgain, writingMs } from "../teammates/sync.ts";
 import { useCore } from "../use-core.ts";
 import { ChatBar, chatPill } from "./chat-bar.tsx";
-import { ChatMoreMenu } from "./chat-more.tsx";
+import { ChatMoreMenu, SoulMoreMenu } from "./chat-more.tsx";
 import { canBeAsked, useChatWith } from "./chat-soul.ts";
 import { ConnectionMark } from "./connection-mark.tsx";
 import type { SourceName } from "./sources.tsx";
@@ -367,7 +367,9 @@ export const SoulBar = ({
         </Button>
       }
       menu={
-        summary === undefined ? undefined : (
+        summary === undefined ? (
+          <SoulMoreMenu soul={soul} />
+        ) : (
           <ChatMoreMenu
             chat={summary}
             key={summary.id}
@@ -378,6 +380,7 @@ export const SoulBar = ({
                   },
                 }
               : {})}
+            soul={soul}
             sourceNames={sourceNames}
           />
         )

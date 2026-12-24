@@ -1,5 +1,6 @@
 import type { ChatSummary } from "@grasp-os/shared/chat";
 import { chatTitleMaxLength, chatTitleSchema } from "@grasp-os/shared/chat";
+import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { DropdownMenuMore } from "@grasp-os/ui/components/dropdown-menu";
 import type { DropdownMenuMoreItem } from "@grasp-os/ui/components/dropdown-menu";
 import { toast } from "@grasp-os/ui/components/toast";
@@ -8,10 +9,13 @@ import {
   FileDocIcon,
   FilePdfIcon,
   PencilIcon,
+  PinIcon,
+  PinOffIcon,
   TrashIcon,
 } from "@grasp-os/ui/lib/icons";
+import { announce } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
-import { useRouter } from "@tanstack/react-router";
+import { useRouteContext, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
@@ -22,6 +26,7 @@ import { useCoreAction } from "../use-core-action.ts";
 import { chatMarkdown } from "./chat-markdown.ts";
 import { readWhole, useFollowedChat } from "./chat-watch.ts";
 import { DeleteChatDialog } from "./delete-chat-dialog.tsx";
+import { usePins } from "./pins.ts";
 import type { SourceName } from "./sources.tsx";
 
 // The open chat at the head of its panel (chat-panel.tsx): its name,
@@ -81,20 +86,48 @@ export const useRenameChat = (
 };
 
 /**
+ * The item that pins `soul`, whom the chat is with, to the person's sidebar
+ * (pinned-souls.tsx), or unpins it.
+ */
+export const usePinItem = (soul: Soul | undefined): DropdownMenuMoreItem[] => {
+  const { t } = useLingui();
+  const { identity } = useRouteContext({ strict: false });
+  const { pinnedIds, togglePin } = usePins("soul", identity?.userId ?? "");
+  if (soul === undefined) {
+    return [];
+  }
+  const { teammateId, name } = soul;
+  const pinned = pinnedIds.includes(teammateId);
+  return [
+    {
+      label: pinned ? t`Unpin from sidebar` : t`Pin to sidebar`,
+      icon: pinned ? PinOffIcon : PinIcon,
+      onSelect: () => {
+        const nowPinned = togglePin(teammateId);
+        announce(nowPinned ? t`Pinned ${name}` : t`Unpinned ${name}`);
+      },
+    },
+  ];
+};
+
+/**
  * The chat's menu, as items: copy it as Markdown, download it as Markdown or
  * PDF, rename it (where `onRename` opens the rename) and delete it, after a
- * new one with the same Soul (where `onNew` starts it), with
+ * new one with the same Soul (where `onNew` starts it) and that Soul's pin, with
  * the delete's confirming dialog to stand beside whatever shows the items.
  * The docked chat's head puts them in its own "…" (chat-panel.tsx); the
  * chat's page in a menu of its own (`ChatMoreMenu`).
  */
 export const useChatMenu = ({
   chat,
+  soul,
   sourceNames,
   onRename,
   onNew,
 }: {
   chat: ChatSummary;
+  /** Whom it is with, where that is a Soul. */
+  soul?: Soul | undefined;
   sourceNames: ReadonlyMap<string, SourceName>;
   /** Opens the rename where the chat's name stands, where it can be opened from here. */
   onRename?: () => void;
@@ -102,6 +135,7 @@ export const useChatMenu = ({
   onNew?: () => void;
 }): { actions: DropdownMenuMoreItem[]; dialog: ReactNode } => {
   const { i18n, t } = useLingui();
+  const pin = usePinItem(soul);
   // The same watch the thread reads, so what is copied is what is shown.
   const { view } = useFollowedChat(chat.id);
   // Which chat the delete dialog was opened for: one opened for another
@@ -152,6 +186,7 @@ export const useChatMenu = ({
     ...(onNew === undefined
       ? []
       : [{ label: t`New chat`, icon: PencilIcon, onSelect: onNew }]),
+    ...pin,
     {
       label: t`Copy as Markdown`,
       icon: CopyIcon,
@@ -210,9 +245,22 @@ export const useChatMenu = ({
   return { actions, dialog };
 };
 
+/** The menu over a chat with `soul` that core has none of yet: what is the Soul's alone. */
+export const SoulMoreMenu = ({ soul }: { soul: Soul }) => {
+  const { t } = useLingui();
+  return (
+    <DropdownMenuMore
+      aria-label={t`More for this chat`}
+      items={usePinItem(soul)}
+      size="icon-xs"
+    />
+  );
+};
+
 /** The chat's menu on its own "…" button, for the chat's page. */
 export const ChatMoreMenu = (props: {
   chat: ChatSummary;
+  soul?: Soul;
   sourceNames: ReadonlyMap<string, SourceName>;
   onRename?: () => void;
   onNew?: () => void;

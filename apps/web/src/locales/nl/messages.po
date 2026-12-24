@@ -15614,6 +15614,7 @@ msgstr "Geladen"
 #: ../research/client/pages.tsx
 #: src/brain/forget.tsx
 #: src/brain/learned-section.tsx
+#: src/chat/pinned-souls.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/place-picker.tsx
 msgid "Loading"
@@ -20292,6 +20293,10 @@ msgstr "{name} vastmaken"
 msgid "Pin chat"
 msgstr "Chat vastmaken"
 
+#: src/chat/chat-more.tsx
+msgid "Pin to sidebar"
+msgstr "Vastmaken aan zijbalk"
+
 #: src/frame/ui-words.tsx
 msgid "Pin to the end"
 msgstr "Aan het eind vastzetten"
@@ -20299,6 +20304,14 @@ msgstr "Aan het eind vastzetten"
 #: src/frame/ui-words.tsx
 msgid "Pin to the start"
 msgstr "Aan het begin vastzetten"
+
+#: src/frame/app-sidebar.tsx
+msgid "Pinned"
+msgstr "Vastgemaakt"
+
+#: src/chat/chat-more.tsx
+msgid "Pinned {name}"
+msgstr "{name} vastgemaakt"
 
 #: src/chat/sidebar-chats.tsx
 msgid "Pinned {title}"
@@ -30717,6 +30730,14 @@ msgstr "{name} losmaken"
 #: src/chat/sidebar-chats.tsx
 msgid "Unpin chat"
 msgstr "Chat losmaken"
+
+#: src/chat/chat-more.tsx
+msgid "Unpin from sidebar"
+msgstr "Losmaken van zijbalk"
+
+#: src/chat/chat-more.tsx
+msgid "Unpinned {name}"
+msgstr "{name} losgemaakt"
 
 #: src/chat/sidebar-chats.tsx
 msgid "Unpinned {title}"

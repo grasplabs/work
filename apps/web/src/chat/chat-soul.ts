@@ -6,8 +6,10 @@ import * as stylex from "@stylexjs/stylex";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
+import type { CoreConnection } from "../core-connection.ts";
 import type { Session } from "../core.ts";
-import { loadFromCore, nullIfRefused } from "../load-from-core.tsx";
+import { codeOf } from "../error-words.ts";
+import { loadFromCore } from "../load-from-core.tsx";
 import { useReadAgain } from "../teammates/sync.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
@@ -52,11 +54,47 @@ export const useSoulIn = (
   return about?.kind === "teammate" ? about.id : undefined;
 };
 
-const readSoul = async (session: Session, id: string): Promise<Soul | null> => {
+/** Why core says no to who asks, whichever Soul it is. */
+const refusals = new Set(["role.forbidden", "teammate.forbidden"]);
+
+const readSoul = async (
+  session: Session,
+  id: string
+): Promise<Soul | "refused" | null> => {
   const { teammateIdSchema } = await import("@grasp-os/shared/teammates");
-  return await nullIfRefused(
-    session.teammates.get({ teammateId: teammateIdSchema.parse(id) })
+  const { success, data: teammateId } = teammateIdSchema.safeParse(id);
+  if (!success) {
+    return null;
+  }
+  try {
+    return await session.teammates.get({ teammateId });
+  } catch (error) {
+    if (refusals.has(codeOf(error) ?? "")) {
+      return "refused";
+    }
+    throw error;
+  }
+};
+
+/**
+ * Soul `id` as core has it now: null once it is gone, or not the person's to
+ * see any more; "refused" where they may see none; undefined where core
+ * couldn't say.
+ */
+export const soulNow = async (
+  core: CoreConnection,
+  id: string,
+  signal: AbortSignal
+): Promise<Soul | "refused" | null | undefined> => {
+  const answer = await loadFromCore(
+    core,
+    async (session) => await readSoul(session, id),
+    signal
   );
+  if (answer.state === "ready") {
+    return answer.data;
+  }
+  return answer.state === "missing" ? null : undefined;
 };
 
 /** Whom the way to chat `chatId`'s page said it is with. */
@@ -80,20 +118,11 @@ export const useChatSoul = (
       if (id === undefined) {
         return;
       }
-      const answer = await loadFromCore(
-        core,
-        async (session) => await readSoul(session, id),
-        signal
-      );
-      if (signal.aborted) {
-        return;
+      const soul = await soulNow(core, id, signal);
+      // Where core couldn't say, what was read stays.
+      if (!signal.aborted && soul !== undefined) {
+        setRead({ id, soul: soul === "refused" ? null : soul });
       }
-      if (answer.state === "ready") {
-        setRead({ id, soul: answer.data });
-      } else if (answer.state === "missing") {
-        setRead({ id, soul: null });
-      }
-      // Any other failure says nothing new: what was read stays.
     },
     { onReturn: true },
     id

@@ -32,7 +32,7 @@ import { useChatList, useMoreChats } from "./chat-list.ts";
 import { useChatsWindow } from "./chat-switcher.tsx";
 import { DeleteChatDialog } from "./delete-chat-dialog.tsx";
 import { useChatOpenBeside } from "./global-chat.tsx";
-import { usePinnedChatIds } from "./pinned-chats.ts";
+import { usePins } from "./pins.ts";
 
 // The person's recent chats in the sidebar, as the reference's (#2503's
 // chat/sidebar-chats.tsx): the most recently used first, a few of them,
@@ -165,7 +165,7 @@ export const useRecentChats = (
   const openChats = useChatsWindow();
   const changes = useRowChanges();
   const beside = useChatOpenBeside();
-  const { pinnedIds, togglePin } = usePinnedChatIds(userId, list.gone);
+  const { pinnedIds, togglePin } = usePins("chat", userId, list.gone);
   const pinnedSet = new Set(pinnedIds);
   const [deleting, setDeleting] = useState<ChatSummary>();
   // Pinned chats always stay at the top, followed by recent unpinned chats.

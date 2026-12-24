@@ -2,7 +2,10 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import type { WaitingItem } from "@grasp-os/shared/waiting";
 import { AppShellSidebar } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { AppShellNav } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
-import type { AppShellNavGroup } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
+import type {
+  AppShellNavGroup,
+  AppShellNavRow,
+} from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
 import { useSidebar } from "@grasp-os/ui/components/sidebar";
 import {
   BrainIcon,
@@ -23,6 +26,7 @@ import { useBrainSection } from "../brain/brain-section.tsx";
 import { leaveExpandedChat } from "../chat/chat-layout.ts";
 import { useChatsSearch } from "../chat/chat-switcher.tsx";
 import { offeredModels } from "../chat/global-chat.tsx";
+import { usePinnedSouls } from "../chat/pinned-souls.tsx";
 import { useRecentChats } from "../chat/sidebar-chats.tsx";
 import { useIntegrationsSection } from "../connections/integrations-sidebar.tsx";
 import type { CoreConnection } from "../core-connection.ts";
@@ -43,9 +47,9 @@ import type { Outside } from "./way-out.tsx";
 
 // The product's sidebar, as the reference's (#2503's
 // grasp/frame/grasp-sidebar.tsx): Home and Chat first, then the
-// Workspace sections and the person's recent chats; while a page of an
-// area with a navigation of its own is open (Settings, the Brain,
-// Integrations), that area's level in their place; the
+// Workspace sections, the Souls the person pinned and their recent chats;
+// while a page of an area with a navigation of its own is open (Settings,
+// the Brain, Integrations), that area's level in their place; the
 // person at the foot. An App keeps the main list: its workspace's views
 // stand in its own bar (apps/studio-views.tsx).
 
@@ -60,19 +64,24 @@ const workflowsWaitingLabel = (waiting: number): string =>
     other: "# workflows need you",
   });
 
-/** The product's sections, Home and Chat first, then Workspace and recent chats. */
+/** The product's sections, Home and Chat first, then Workspace, pinned Souls and recent chats. */
 const useGroups = ({
   waiting,
   waitingItems,
+  souls,
   chats,
 }: {
   waiting: number | undefined;
   waitingItems: readonly WaitingItem[] | undefined;
+  souls: AppShellNavRow[];
   chats: Pick<ReturnType<typeof useRecentChats>, "rows" | "more">;
 }): AppShellNavGroup[] => {
   const { t } = useLingui();
   const opened = useOpenedAt();
   const workflowsWaiting = workflowsWaitingIn(waitingItems);
+  // A pinned Soul's row stands for its page: Souls then doesn't, to a
+  // screen reader either (its link is to the first page alone).
+  const onPinned = souls.some(({ current }) => current === true);
   const at = (
     to:
       | "/teammates"
@@ -116,8 +125,8 @@ const useGroups = ({
         id: "teammates",
         label: t`Souls`,
         icon: SoulIcon,
-        render: <Link to="/teammates" />,
-        current: at("/teammates"),
+        render: <Link activeOptions={{ exact: onPinned }} to="/teammates" />,
+        current: at("/teammates") && !onPinned,
       },
       {
         id: "apps",
@@ -155,6 +164,8 @@ const useGroups = ({
       },
     ],
   };
+  const pinned: AppShellNavGroup[] =
+    souls.length === 0 ? [] : [{ id: "pinned", label: t`Pinned`, rows: souls }];
   // The person's recent chats: a group of their own under the workspace,
   // named, and a new chat a press away at its end, Chat's start, which
   // asks in a chat not made yet; the way to every chat after them, the
@@ -177,7 +188,7 @@ const useGroups = ({
             },
           },
         ];
-  return [sections, workspace, ...recent];
+  return [sections, workspace, ...pinned, ...recent];
 };
 
 /**
@@ -244,9 +255,11 @@ export const AppSidebar = ({
   const waiting = feed === undefined ? undefined : countOpenHomeItems(feed);
   const waitingItems = feed === undefined ? undefined : openWaitingItems(feed);
   const chats = useRecentChats(identity.userId);
+  const pinned = usePinnedSouls(identity.userId);
   const groups = useGroups({
     waiting,
     waitingItems,
+    souls: pinned.rows,
     chats,
   });
   // Kept here, where it stays as the levels come and go.
@@ -280,6 +293,7 @@ export const AppSidebar = ({
         </FrameLevels>
         <PersonMenu core={core} identity={identity} />
       </AppShellSidebar>
+      {pinned.reads}
       {chats.dialog}
     </>
   );

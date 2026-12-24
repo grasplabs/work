@@ -15614,6 +15614,7 @@ msgstr "Chargé"
 #: ../research/client/pages.tsx
 #: src/brain/forget.tsx
 #: src/brain/learned-section.tsx
+#: src/chat/pinned-souls.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/place-picker.tsx
 msgid "Loading"
@@ -20292,6 +20293,10 @@ msgstr "Épingler {name}"
 msgid "Pin chat"
 msgstr "Épingler le chat"
 
+#: src/chat/chat-more.tsx
+msgid "Pin to sidebar"
+msgstr "Épingler à la barre latérale"
+
 #: src/frame/ui-words.tsx
 msgid "Pin to the end"
 msgstr "Épingler à la fin"
@@ -20299,6 +20304,14 @@ msgstr "Épingler à la fin"
 #: src/frame/ui-words.tsx
 msgid "Pin to the start"
 msgstr "Épingler au début"
+
+#: src/frame/app-sidebar.tsx
+msgid "Pinned"
+msgstr "Épinglés"
+
+#: src/chat/chat-more.tsx
+msgid "Pinned {name}"
+msgstr "{name} épinglé"
 
 #: src/chat/sidebar-chats.tsx
 msgid "Pinned {title}"
@@ -30717,6 +30730,14 @@ msgstr "Désépingler {name}"
 #: src/chat/sidebar-chats.tsx
 msgid "Unpin chat"
 msgstr "Désépingler le chat"
+
+#: src/chat/chat-more.tsx
+msgid "Unpin from sidebar"
+msgstr "Désépingler de la barre latérale"
+
+#: src/chat/chat-more.tsx
+msgid "Unpinned {name}"
+msgstr "{name} désépinglé"
 
 #: src/chat/sidebar-chats.tsx
 msgid "Unpinned {title}"

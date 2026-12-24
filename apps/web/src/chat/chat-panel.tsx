@@ -38,7 +38,7 @@ import {
   useChatMorphing,
 } from "./chat-layout.ts";
 import { chatLink } from "./chat-link.ts";
-import { useChatMenu, useRenameChat } from "./chat-more.tsx";
+import { useChatMenu, usePinItem, useRenameChat } from "./chat-more.tsx";
 import { allows, useOpenChat } from "./chat-presence.ts";
 import { soulTint } from "./chat-soul.ts";
 import { DockSwitch } from "./dock-switch.tsx";
@@ -160,7 +160,7 @@ const OpenChatHead = ({
   fresh: readonly DropdownMenuMoreItem[];
 }) => {
   const { sourceNames, retitle, soul } = useGlobalChat();
-  const { actions, dialog } = useChatMenu({ chat, sourceNames });
+  const { actions, dialog } = useChatMenu({ chat, soul, sourceNames });
   const {
     onRename: handleRename,
     maxLength,
@@ -195,10 +195,11 @@ const PanelHeadOfChat = ({ expanded }: { expanded: boolean }) => {
   const { t } = useLingui();
   const { summary, soul } = useGlobalChat();
   const fresh = useFreshItem();
+  const pin = usePinItem(soul);
   return summary === undefined ? (
     <Head
       expanded={expanded}
-      menu={fresh}
+      menu={[...fresh, ...pin]}
       title={<PanelTitle>{soul?.name ?? t`New chat`}</PanelTitle>}
     />
   ) : (

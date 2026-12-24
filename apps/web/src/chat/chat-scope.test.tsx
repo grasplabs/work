@@ -49,6 +49,7 @@ import { openChat, resetChatLayout } from "./chat-layout.ts";
 import { LoadedChatPage } from "./chat-page.tsx";
 import { ChatPanel } from "./chat-panel.tsx";
 import { useChatWith } from "./chat-soul.ts";
+import { startOf } from "./chat-starts.ts";
 import { slotOf } from "./chat-subject.ts";
 import { draftFor, emptyDraft, forgetDrafts, keepDraft } from "./drafts.ts";
 import {
@@ -304,6 +305,8 @@ interface Answers {
   following?: (chatId: string) => Promise<ChatUpdate>;
   /** Who a teammate is. */
   teammate?: (input: { teammateId: string }) => Promise<unknown>;
+  /** What core's list has of a chat. */
+  summary?: (chatId: string) => Promise<ChatSummary>;
 }
 
 /** The app at `address`, the questions core was sent, and where each file went. */
@@ -314,6 +317,7 @@ const opened = async (
     taking,
     following,
     teammate,
+    summary = async (id) => await Promise.resolve(summaryOf(id)),
   }: Answers = {}
 ) => {
   const sent: { chatId: string; question: ChatQuestion }[] = [];
@@ -347,7 +351,7 @@ const opened = async (
       await taking?.();
       follows.get(chatId)?.(updateOf(sent.length + 1, question));
     },
-    summary: async (id: string) => await Promise.resolve(summaryOf(id)),
+    summary,
     watch: async (
       chatId: string,
       _after: number | null,
@@ -420,12 +424,16 @@ const opened = async (
           getParentRoute: () => shell,
           path: "/chats/$chatId",
           loader: ({ params: { chatId } }) => ({
-            page: loadFromCore(
-              // SAFETY: a stand-in for the parts of core's API the page reads.
-              // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-              core as never,
-              async (session) => await session.chats.summary(String(chatId))
-            ),
+            page:
+              startOf(String(chatId)) === undefined
+                ? loadFromCore(
+                    // SAFETY: a stand-in for the parts of core's API the page reads.
+                    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+                    core as never,
+                    async (session) =>
+                      await session.chats.summary(String(chatId))
+                  )
+                : undefined,
           }),
           component: ChatsPage,
         }),
@@ -517,6 +525,18 @@ const sendIn = async (which: "page" | "dock"): Promise<void> => {
     await Promise.resolve();
   });
   await settled();
+};
+
+/** The open menu's items, by what each says. */
+const menuItems = () =>
+  [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(
+    (each) => ({ each, says: wordsOf(each) })
+  );
+
+/** Core's word on a chat it has none of. */
+const noChat = async () => {
+  await Promise.resolve();
+  throw agentErrors.create("agent.chat_not_found");
 };
 
 /** Presses Fix on the page, which asks `text` in the App's chat. */
@@ -930,6 +950,44 @@ describe("what Grasp's chat is about", () => {
     stood.push(isAdas());
 
     expect(stood).toStrictEqual([true, true, true, true]);
+  });
+
+  it("lets a Soul be unpinned with no chat left with it, on the chat's page and beside another, paused too", async () => {
+    const pins = `grasp.soul.pins:${identity.userId}`;
+    localStorage.setItem(pins, JSON.stringify([ada.teammateId]));
+    try {
+      const door = await opened("/door", {
+        forSubject: async () => await Promise.resolve([]),
+        following: noChat,
+        summary: noChat,
+        teammate: async () =>
+          await Promise.resolve({ ...ada, ownerId: "user-2", state: "paused" }),
+      });
+      await press("Chat");
+      await press("More for this chat");
+      const onPage = menuItems();
+      await act(async () => {
+        onPage[0]?.each.click();
+        await Promise.resolve();
+      });
+      await settled();
+      const kept = localStorage.getItem(pins);
+      await door.go("/reading/invoices");
+      await press("More actions");
+      const beside = menuItems();
+
+      expect({
+        onPage: onPage.map(({ says }) => says),
+        kept,
+        beside: beside.map(({ says }) => says),
+      }).toStrictEqual({
+        onPage: ["Unpin from sidebar"],
+        kept: "[]",
+        beside: ["Open as a page", "New chat", "Pin to sidebar"],
+      });
+    } finally {
+      localStorage.removeItem(pins);
+    }
   });
 
   it("holds a Soul's hello in a chat still being read, whatever was asked there meanwhile", async () => {
