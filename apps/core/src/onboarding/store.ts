@@ -9645,7 +9645,9 @@ export class Onboarding extends CoreObject {
   ): Promise<{ brief: WorkBrief; lead: string | null } | "gone" | "nothing"> {
     const roster = this.#roster();
     const team = roster?.teams.find(({ id }) => id === due.team);
-    const work = this.#worksStanding(due.team).find(({ id }) => id === due.id);
+    const work = this.#worksStanding(due.team, roster).find(
+      ({ id }) => id === due.id
+    );
     if (roster === null || team === undefined || work === undefined) {
       return "gone";
     }
@@ -10042,7 +10044,9 @@ export class Onboarding extends CoreObject {
     // The pieces of work are the lead's map: none reach the brain while
     // what it was drawn from no longer counts (`#mapBacked`, as
     // `#worksStanding`).
-    const mapped = this.#mapBacked(teamId) ? this.#teamWorksOf(teamId) : [];
+    const mapped = this.#mapBacked(teamId)
+      ? this.#teamWorksOf(teamId, roster)
+      : [];
     return {
       team: { id: team.id, name: team.name },
       names: roster.people.map(({ name }) => name),
