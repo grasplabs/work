@@ -79,8 +79,10 @@
 //   its effects isn't cut short by a command.
 // - `delete` removes the run, its journal and its alarm. A stale
 //   activation of it is fenced by the run's identity: it can't act on the
-//   run, nor on one created again under the same ID. Its start key stays
-//   as a tombstone, so the same start delivered again creates nothing.
+//   run, nor on one created again under the same ID. It is ended once the
+//   write is made, rolling back or not, so a run created again under the ID
+//   gets its alarm without waiting for what is still out. The start key
+//   stays as a tombstone, so the same start delivered again creates nothing.
 //
 // Retention (retention.ts) starts when the run ends: the write of its end
 // also writes its purge time, its retention later, and the alarm is set to

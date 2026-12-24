@@ -915,7 +915,7 @@ describe("a run deleted while it rolls back", () => {
 });
 
 describe("a run deleted and created again", () => {
-  it("keeps its stream result whole when the first run's upload, still out, ends after it", async () => {
+  it("keeps its stream result whole when the first run's stream source, its upload ended with the run, answers after it", async () => {
     const id = newId();
     const first = hold(id, "stream", 1);
     await workflow("held-stream").create({ id });
@@ -924,10 +924,10 @@ describe("a run deleted and created again", () => {
     await old.delete();
 
     // Created again: its own upload of the same step runs and commits, in
-    // an alarm of its own, the first run's upload still out.
+    // an alarm of its own, the first run's source still out.
     await workflow("held-stream").create({ id });
     const status = await ended("held-stream", id);
-    // The first run's upload ends now, for no one: nothing says when.
+    // The first run's source answers now, for no one: nothing says when.
     first.release();
     await scheduler.wait(200);
 
