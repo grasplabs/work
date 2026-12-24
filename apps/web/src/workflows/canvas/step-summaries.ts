@@ -327,7 +327,7 @@ export const stepSummaries = (
     if (expression === undefined) {
       return wordsOf(value);
     }
-    const item = dataOf(stepDataAt(source, id, false, called), expression);
+    const item = dataOf(stepDataAt(document, id, false, called), expression);
     return item === undefined ? undefined : nameOf(item);
   };
   /** What step `id` prepares: each value by its name, or the one it is. */
@@ -371,7 +371,7 @@ export const stepSummaries = (
     task: DiagramTask,
     step: Readonly<Record<string, unknown>>
   ): string | undefined => {
-    const data = stepDataAt(source, task.id, false, called);
+    const data = stepDataAt(document, task.id, false, called);
     const asked = conditionIn(expressionOf(step.condition) ?? "", data);
     const before = passed.get(task.id) ?? [];
     const alone = asked?.rules.length === 1 ? asked.rules : [];

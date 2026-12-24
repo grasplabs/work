@@ -936,10 +936,8 @@ const useUnsaved = (
   return {
     unsaved,
     /** What a closed panel is of that holds what can't be, or wasn't, saved. */
-    unsavedIds: new Set(
-      held.flatMap(({ place, state }) =>
-        place !== open && state === "stuck" ? [idAt(place)] : []
-      )
+    unsavedIds: held.flatMap(({ place, state }) =>
+      place !== open && state === "stuck" ? [idAt(place)] : []
     ),
     closing: held.flatMap(({ place, state }) =>
       place !== open && (state === "waiting" || state === "typing")
