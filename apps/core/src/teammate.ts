@@ -444,7 +444,9 @@ export class Teammate extends CoreObject {
    * behind it did, they check the teammate's replies (`active`: of one that
    * works now), and nobody the draft is about was erased. `acting`: whoever
    * takes part in it may still act too. The workflow takes several questions,
-   * so it goes first: who may is the last thing asked, and in one.
+   * so it goes first: who may is the last thing asked, and in one. This is
+   * asked right before what it allows. Whoever doesn't check its replies was
+   * refused before (`live`), and heard nothing of the draft.
    */
   async #look(
     user: string,
@@ -452,9 +454,9 @@ export class Teammate extends CoreObject {
     draft: Parties & Pick<Draft, "workflow">,
     active = false,
     acting = active
-  ) {
+  ): Promise<void> {
     await this.#workflowShown(draft, user);
-    return await live(this.env, user, key, "review", active, {
+    await live(this.env, user, key, "review", active, {
       parties: draft,
       acting,
     });
@@ -1156,7 +1158,11 @@ export class Teammate extends CoreObject {
       await live(this.env, user, key, "review");
       return refuse("not_found");
     }
-    const row = await this.#look(user, key, draft);
+    const row = await live(this.env, user, key, "review", false, {
+      parties: draft,
+      acting: false,
+    });
+    await this.#workflowShown(draft, user);
     const [{ state, evidence }, around] = await allInOrder([
       this.#evidenceOf(user, draft, sources),
       this.#around(key, row, draft, user),
@@ -1453,9 +1459,10 @@ export class Teammate extends CoreObject {
   /** Notes that a copy reached the clipboard. It did, whatever has changed since it was allowed. */
   async confirmCopy(by: Identity, key: Input<"confirmCopy">): Promise<Card> {
     return await this.#serial(async () => {
+      const row = await live(this.env, by.userId, key, "review");
       const draft = this.#draft(key.draftId);
-      const row = await this.#look(by.userId, key, draft);
       const around = await this.#around(key, row, draft, by.userId);
+      await this.#look(by.userId, key, draft);
       this.#commit(
         eventFor(actorOf(by), key, "draft.copy_confirmed", {
           draftId: key.draftId,
@@ -1504,8 +1511,18 @@ export class Teammate extends CoreObject {
       check
     );
     const card = await this.#serial(async () => {
+      const profile = await live(this.env, by.userId, key, "review", redraft);
       const draft = this.#draft(key.draftId);
-      const profile = await this.#look(by.userId, key, draft, redraft);
+      // Read before it is done: after that, nothing may fail and say it wasn't.
+      // One brought back is in review again, its times checked as there.
+      const around = await this.#around(
+        key,
+        profile,
+        draft,
+        by.userId,
+        isClosed(draft) && action !== "undo"
+      );
+      await this.#look(by.userId, key, draft, redraft);
       if (
         draft.revision !== key.revision ||
         draft.state === "writing" ||
@@ -1517,15 +1534,6 @@ export class Teammate extends CoreObject {
       if (redraft && previous?.card.actions.includes("redraft") !== true) {
         return refuse("changed");
       }
-      // Read before it is done: after that, nothing may fail and say it wasn't.
-      // One brought back is in review again, its times checked as there.
-      const around = await this.#around(
-        key,
-        profile,
-        draft,
-        by.userId,
-        isClosed(draft) && action !== "undo"
-      );
       const now = Date.now();
       const state = {
         redraft: "writing",
@@ -1727,9 +1735,10 @@ export class Teammate extends CoreObject {
       text
     );
     const queued = await this.#serial(async () => {
+      const row = await live(this.env, userId, key, "review", true);
       const draft = this.#draft(key.draftId);
-      const row = await this.#look(userId, key, draft, true);
       const around = await this.#around(key, row, draft, userId);
+      await this.#look(userId, key, draft, true);
       this.#inReview(key);
       if (!around.fresh) {
         return refuse("changed");

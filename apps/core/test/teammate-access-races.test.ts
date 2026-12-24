@@ -124,18 +124,25 @@ const desk = async () => {
         )
         .toArray()
     );
-  /** The texts it keeps, and how often the model was asked. */
+  /** The texts it keeps, how often the model was asked, and the revision of its latest draft. */
   const kept = async () => {
     const all = await drafts();
     return {
-      drafts: all.length,
-      texts: all.flatMap(({ body }) => body ?? []),
-      asked: provider.requests.length,
+      revision: all.at(-1)?.revision ?? 0,
+      kept: {
+        drafts: all.length,
+        texts: all.flatMap(({ body }) => body ?? []),
+        asked: provider.requests.length,
+      },
     };
   };
   const isQuiet = async () => {
     const all = await drafts();
     return all.every(({ settled }) => settled === 1);
+  };
+  const revision = async () => {
+    const now = await kept();
+    return now.revision;
   };
   const losses = {
     asker: suspended(asker),
@@ -187,6 +194,7 @@ const desk = async () => {
     key: { teammateId, generation },
     losses,
     owner,
+    revision,
   };
 };
 type Desk = Awaited<ReturnType<typeof desk>>;
@@ -194,8 +202,8 @@ type Desk = Awaited<ReturnType<typeof desk>>;
 /**
  * Does `act` again and again, each time taking the right `loss` ahead of a
  * later trip, until it is over before that trip comes. Answers what each try
- * gave, with what was kept as the right went and once all was quiet again;
- * `whole` is what the last try gave, which lost nothing.
+ * gave, with what was kept, and at which revision, as the right went and once
+ * all was quiet again; `whole` is what the last try gave, which lost nothing.
  */
 const landing = async <T>(
   { during, isQuiet, kept }: Desk,
@@ -204,11 +212,17 @@ const landing = async <T>(
   /** Whether trips count yet. */
   counts = async () => await Promise.resolve(true)
 ) => {
-  type Kept = Awaited<ReturnType<typeof kept>>;
-  const tries: { given: T | null; atLoss: Kept; after: Kept }[] = [];
+  type Now = Awaited<ReturnType<typeof kept>>;
+  const tries: {
+    given: T | null;
+    atLoss: Now["kept"];
+    after: Now["kept"];
+    was: number;
+    is: number;
+  }[] = [];
   const attempt = async (trip: number) => {
     let passed = 0;
-    let atLoss: Kept | undefined;
+    let then: Now | undefined;
     const given = await during(
       async () => {
         if (!(await counts())) {
@@ -216,7 +230,7 @@ const landing = async <T>(
         }
         passed += 1;
         if (passed === trip) {
-          atLoss = await kept();
+          then = await kept();
           await take();
         }
       },
@@ -227,10 +241,17 @@ const landing = async <T>(
       }
     );
     await giveBack();
-    if (atLoss !== undefined) {
-      tries.push({ given, atLoss, after: await kept() });
+    if (then !== undefined) {
+      const now = await kept();
+      tries.push({
+        given,
+        atLoss: then.kept,
+        after: now.kept,
+        was: then.revision,
+        is: now.revision,
+      });
     }
-    return { given, lost: atLoss !== undefined };
+    return { given, lost: then !== undefined };
   };
   for (let trip = 1; ; trip += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one try at a time
@@ -362,7 +383,7 @@ describe("A teammate whose rights end midway", () => {
     "shows, copies and rewrites a draft %s asked for only by rights that hold as it does",
     async (author) => {
       const own = await desk();
-      const { asker, backup, drafts, key, losses, owner } = own;
+      const { asker, backup, drafts, key, losses, owner, revision } = own;
       const request = { ...key, ...work, key: crypto.randomUUID() };
       await (author === "a person"
         ? as(asker).assign(request)
@@ -371,10 +392,6 @@ describe("A teammate whose rights end midway", () => {
       const draft = { ...key, draftId: first?.id ?? "" };
       await reviewed(as(owner), draft);
       const api = as(backup);
-      const revision = async () => {
-        const [now] = await drafts();
-        return now?.revision ?? 0;
-      };
       const gone = ["backup", "owner", "customer", "moved"] as const;
       await eachOf(gone, async (name) => {
         const { tries, whole } = await landing(
@@ -415,9 +432,35 @@ describe("A teammate whose rights end midway", () => {
         );
         expect([
           name,
+          // Given, or changed, only before the right went.
+          tries.filter(({ given, was, is }) => (given?.revision ?? is) > was),
           tries.map(({ after }) => after),
           whole?.state,
-        ]).toStrictEqual([name, tries.map(({ atLoss }) => atLoss), "writing"]);
+        ]).toStrictEqual([
+          name,
+          [],
+          tries.map(({ atLoss }) => atLoss),
+          "writing",
+        ]);
+      });
+      await eachOf(gone, async (name) => {
+        const { copied } = await api.draft(draft);
+        const receipt = {
+          ...draft,
+          revision: await revision(),
+          seenCopy: copied?.at ?? null,
+          edited: false,
+        };
+        const { tries, whole } = await landing(
+          own,
+          losses[name],
+          async () => await api.confirmCopy(receipt)
+        );
+        expect([
+          name,
+          tries.filter(({ given }) => given),
+          whole?.copied?.by.userId,
+        ]).toStrictEqual([name, [], backup.userId]);
       });
     },
     300_000
