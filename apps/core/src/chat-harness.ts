@@ -5067,8 +5067,10 @@ export class ChatHarness {
       conversationId: this.#conversation.id,
     });
     // The same guard for what a tool of the turn asks a model: one that
-    // stops the turn has it ask nothing.
+    // stops the turn has it ask nothing. Whom the chat is with is read here,
+    // as no request of the turn's own does while a tool is at work.
     const mayAsk = async () => {
+      await teammate();
       const stop = await requestRefusal(guard, reader(), context);
       if (stop !== undefined) {
         guard.stop(stop);

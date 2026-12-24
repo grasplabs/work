@@ -21175,6 +21175,10 @@ msgstr "A lu des entités du Cerveau"
 msgid "Read everyone's calls of unknown outcome"
 msgstr "A lu les appels au résultat inconnu de tout le monde"
 
+#: src/chat/thread.tsx
+msgid "Read files, each by itself"
+msgstr "Fichiers lus, chacun séparément"
+
 #: src/connections/descriptions.ts
 msgid "Read financial statements and categorize transactions"
 msgstr "Lire les états financiers et catégoriser les transactions"
@@ -21353,6 +21357,10 @@ msgstr "Lecture d'un brouillon"
 #: src/chat/thread.tsx
 msgid "Reading a skill"
 msgstr "Lecture d'une skill"
+
+#: src/chat/thread.tsx
+msgid "Reading files, each by itself"
+msgstr "Lecture de fichiers, chacun séparément"
 
 #: src/home/home-item-details.ts
 msgid "Reading it kept failing, so nothing new from there reaches the Brain for now. Grasp keeps trying; if it doesn't come back, check the connection."

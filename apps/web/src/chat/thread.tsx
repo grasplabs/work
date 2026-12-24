@@ -399,6 +399,12 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       case "readAlone": {
         const { files } = input;
         const count = Array.isArray(files) ? files.length : 0;
+        // Which files hasn't come yet, as the call is still written.
+        if (count === 0) {
+          return done
+            ? t`Read files, each by itself`
+            : t`Reading files, each by itself`;
+        }
         return done
           ? plural(count, {
               one: "Read # file by itself",

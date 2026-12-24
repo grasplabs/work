@@ -21175,6 +21175,10 @@ msgstr "Entiteiten uit het Brein gelezen"
 msgid "Read everyone's calls of unknown outcome"
 msgstr "De aanroepen met onbekende uitkomst van iedereen gelezen"
 
+#: src/chat/thread.tsx
+msgid "Read files, each by itself"
+msgstr "Bestanden gelezen, elk apart"
+
 #: src/connections/descriptions.ts
 msgid "Read financial statements and categorize transactions"
 msgstr "Financiële overzichten lezen en transacties categoriseren"
@@ -21353,6 +21357,10 @@ msgstr "Een concept lezen"
 #: src/chat/thread.tsx
 msgid "Reading a skill"
 msgstr "Een skill lezen"
+
+#: src/chat/thread.tsx
+msgid "Reading files, each by itself"
+msgstr "Leest bestanden, elk apart"
 
 #: src/home/home-item-details.ts
 msgid "Reading it kept failing, so nothing new from there reaches the Brain for now. Grasp keeps trying; if it doesn't come back, check the connection."
