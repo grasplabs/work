@@ -494,9 +494,9 @@ Grasp generates `ctx.apps.notes.notes.create({ title: args.title }, { step: "mad
 | Items in one `forEach` list                         | 1,000      |
 | Items visited across all loops                      | 10,000     |
 | Model calls in one run                              | 100        |
-| Runs started below the first run, at any depth      | 100        |
-| Levels of runs starting runs, the first included    | 8          |
-| Working time of the first run and all runs below it | 30 minutes |
+| Runs below the first run, at any depth              | 100        |
+| Levels of runs below each other, the first included | 8          |
+| Working time of one run                             | 30 minutes |
 | Age of the first run and all runs below it          | 365 days   |
 
-A run that starts others shares the last four limits with all of them: a child run gets no allowance of its own, and age counts from the first run's start. Sleeps, event waits and decisions count toward age, not working time. A step that calls an App's function is also held to [that function's limits](/guides/server-functions#limits). Keep large content in run files and pass their references between steps.
+When something a run sends, such as an email, triggers another run, that run counts as below it. The first run and all runs below it share the limits on runs, levels and age, and age counts from the first run's start. Runs of one workflow triggered below the same first run also share one allowance of working time and one of model calls. Sleeps, event waits and decisions count toward age, not working time. A step that calls an App's function is also held to [that function's limits](/guides/server-functions#limits). Keep large content in run files and pass their references between steps.

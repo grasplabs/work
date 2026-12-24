@@ -91,15 +91,13 @@ describe("the limits in the guides", () => {
         platformLimits.workflowLoopIterations
       ),
       "Model calls in one run": count(platformLimits.lineageModelRequests),
-      "Runs started below the first run, at any depth": count(
+      "Runs below the first run, at any depth": count(
         platformLimits.workflowDescendantRuns
       ),
-      "Levels of runs starting runs, the first included": count(
+      "Levels of runs below each other, the first included": count(
         platformLimits.workflowNestingLevels
       ),
-      "Working time of the first run and all runs below it": minutes(
-        platformLimits.workflowActiveMs
-      ),
+      "Working time of one run": minutes(platformLimits.workflowActiveMs),
       "Age of the first run and all runs below it": days(
         platformLimits.workflowAgeMs
       ),
