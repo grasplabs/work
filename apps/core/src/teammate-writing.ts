@@ -590,8 +590,6 @@ const givenIn = (
     skill?.text,
     ...toldBy(evidence, false),
     ...files.flatMap(({ name, text }) => [name, text]),
-    // What the company's app says is its own word.
-    found && linesOf(found),
   ].filter((text) => typeof text === "string"),
   mail: [subject, task],
   outside: toldBy(evidence, true),
