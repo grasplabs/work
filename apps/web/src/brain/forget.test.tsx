@@ -225,20 +225,48 @@ describe("taking a source out of the brain", () => {
     });
   });
 
-  it("stays on the page and says so when core refuses", async () => {
-    const { at } = await brainOn(async () => {
-      await Promise.resolve();
-      throw brainErrors.create("brain.forget_missing");
-    });
+  it("counts anew when they say yes to the same again, so Undo still takes it back", async () => {
+    const { forgotten } = await brainOn();
     await remove();
+    await seconds(2);
+    await remove();
+    await seconds(4);
+    await press("Undo");
     await seconds(5);
 
-    expect({
-      at: at(),
-      told: document.querySelectorAll('[data-slot="toast-title"]').length,
-    }).toStrictEqual({
-      at: "/brain/one",
-      told: 1,
+    expect(forgotten).toStrictEqual([]);
+  });
+
+  it("takes it out as the tab is closed or reloaded, the browser asking first", async () => {
+    const { forgotten } = await brainOn();
+    await remove();
+    const leaving = new Event("beforeunload", { cancelable: true });
+    await act(async () => {
+      window.dispatchEvent(leaving);
+      await Promise.resolve();
+    });
+
+    expect({ forgotten, asks: leaving.defaultPrevented }).toStrictEqual({
+      forgotten: [{ source: "one" }],
+      asks: true,
     });
   });
+
+  it.each(["/brain/one", "/home"])(
+    "says so on %s when core refuses",
+    async (page) => {
+      const { at, go } = await brainOn(async () => {
+        await Promise.resolve();
+        throw brainErrors.create("brain.forget_missing");
+      });
+      await remove();
+      await go(page);
+      await seconds(5);
+
+      expect({
+        at: at(),
+        told: shown().includes("This is no longer in the Brain."),
+      }).toStrictEqual({ at: page, told: true });
+    }
+  );
 });

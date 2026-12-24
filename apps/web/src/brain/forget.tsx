@@ -28,7 +28,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouteContext, useRouter } from "@tanstack/react-router";
 import type { AnyRouter } from "@tanstack/react-router";
-import { createContext, use, useEffect, useRef, useState } from "react";
+import { createContext, use, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
@@ -36,6 +36,7 @@ import { changeFailureText } from "../core-dropped-error.ts";
 import { failureText } from "../error-words.ts";
 import { onItsWay } from "../newer-build.ts";
 import { useCore } from "../use-core.ts";
+import { useGrace } from "../use-grace.ts";
 
 // Taking something out of the brain, the same way wherever it is offered
 // (the prototype's `components/brain-forget.tsx`): it asks first and says
@@ -105,11 +106,9 @@ interface Asking {
   failure?: string;
 }
 
-/** A removal on its way: the target and the seconds left to take it back. */
-interface Going {
-  target: BrainForgetTarget;
-  left: number;
-}
+/** Whether both name the same source, or the same things said. */
+const isSame = (one: BrainForgetTarget, other: BrainForgetTarget): boolean =>
+  JSON.stringify(one) === JSON.stringify(other);
 
 /** Whether the page of the source `target` names is the one open. */
 const isOpen = (router: AnyRouter, target: BrainForgetTarget): boolean =>
@@ -154,7 +153,7 @@ const readingPreview = (asking: Asking | null): boolean =>
   asking.failure === undefined;
 
 /** The card at the foot of the page while a removal can still be taken back. */
-const UndoCard = ({ going, onUndo }: { going: Going; onUndo: () => void }) => {
+const UndoCard = ({ left, onUndo }: { left: number; onUndo: () => void }) => {
   const { t } = useLingui();
   return (
     <output {...stylex.props(styles.card)}>
@@ -172,7 +171,7 @@ const UndoCard = ({ going, onUndo }: { going: Going; onUndo: () => void }) => {
       <Progress
         aria-label={t`Time left to undo`}
         size="sm"
-        value={(going.left / graceSeconds) * 100}
+        value={(left / graceSeconds) * 100}
       />
     </output>
   );
@@ -197,45 +196,19 @@ export const ForgetProvider = ({ children }: { children: ReactNode }) => {
   const core = useCore();
   const router = useRouter();
   const [asking, setAsking] = useState<Asking | null>(null);
-  const [going, setGoing] = useState<Going | null>(null);
-  // What was said yes to and not yet taken out.
-  const pending = useRef<BrainForgetTarget | null>(null);
-
-  // A second at a time; after the last one it is taken out.
-  useEffect(() => {
-    const timer =
-      going === null
-        ? undefined
-        : setTimeout(() => {
-            if (going.left > 1) {
-              setGoing({ ...going, left: going.left - 1 });
-              return;
-            }
-            pending.current = null;
-            setGoing(null);
-            void takeOut(core, router, going.target);
-          }, 1000);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [going, core, router]);
+  const take = (target: BrainForgetTarget): void => {
+    void takeOut(core, router, target);
+  };
+  const { held, hold, undo } = useGrace<BrainForgetTarget>({
+    seconds: graceSeconds,
+    go: take,
+    goOnLeave: take,
+  });
 
   // Counting down to a removal: no navigation loads the page anew
-  // meanwhile (newer-build.ts), which would skip the removal below.
-  const counting = going !== null;
+  // meanwhile (newer-build.ts), which would only ask them to stay.
+  const counting = held !== null;
   useEffect(() => (counting ? onItsWay() : undefined), [counting]);
-
-  // The Brain is left while a removal is on its way: it happens now.
-  useEffect(
-    () => () => {
-      const target = pending.current;
-      if (target !== null) {
-        pending.current = null;
-        void takeOut(core, router, target);
-      }
-    },
-    [core, router]
-  );
 
   /** Reads what goes with `target` from core, into the question while it still asks about it. */
   const preview = async (target: BrainForgetTarget): Promise<void> => {
@@ -259,13 +232,12 @@ export const ForgetProvider = ({ children }: { children: ReactNode }) => {
     void preview(target);
   };
 
-  /** The yes to `target`; one still counting down is taken out now. */
+  /** The yes to `target`: anything else still counting down is taken out now, the same counts anew. */
   const remove = (target: BrainForgetTarget): void => {
-    if (pending.current !== null) {
-      void takeOut(core, router, pending.current);
+    if (held !== null && !isSame(held.value, target)) {
+      take(held.value);
     }
-    pending.current = target;
-    setGoing({ target, left: graceSeconds });
+    hold(target);
     setAsking(null);
   };
 
@@ -332,15 +304,7 @@ export const ForgetProvider = ({ children }: { children: ReactNode }) => {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      {going === null ? null : (
-        <UndoCard
-          going={going}
-          onUndo={() => {
-            pending.current = null;
-            setGoing(null);
-          }}
-        />
-      )}
+      {held === null ? null : <UndoCard left={held.left} onUndo={undo} />}
     </ForgetContext>
   );
 };
