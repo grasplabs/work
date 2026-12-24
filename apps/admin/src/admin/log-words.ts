@@ -20,7 +20,7 @@ export const topicWords: Record<LogTopic, string> = {
   interviews: "Interviews and links",
   work: "Workflows and drawings",
   people: "People and teams",
-  agreements: "Contract and agreements",
+  agreements: "Agreements",
   platform: "The platform",
   setup: "Setting up",
 };

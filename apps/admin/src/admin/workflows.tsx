@@ -522,11 +522,8 @@ const byPriority = (a: WorkflowRow, b: WorkflowRow): number =>
   b.missing - a.missing;
 
 /**
- * The section for `view`. Until the company's core draws the work from
- * its interviews at all (`view.unknown.works`), there is no work to list,
- * and the section says it isn't known yet rather than that none was found.
- * Once there is: the figures over all of it, then the list, what holds
- * work up first. A list longer than a glance is searched by name and
+ * The section for `view`: the figures over all of the work, then the
+ * list, what holds work up first. A list longer than a glance is searched by name and
  * narrowed by standing and team; what it shows is counted against all.
  */
 export const OrgWorkflows = ({

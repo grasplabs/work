@@ -1,4 +1,4 @@
-import { addMonths, monthOf } from "./admin-account.ts";
+import { monthOf } from "./admin-account.ts";
 import { WEEKS_PER_MONTH } from "./hours.ts";
 import { TALK_SHARE } from "./interviews.ts";
 import { dateOn, listenDays, RESEARCH_SOURCES } from "./onboarding-admin.ts";
@@ -247,8 +247,6 @@ export interface Usage {
   total: Use;
   /** The month the view is in, so far. */
   thisMonth: Use;
-  /** The last month that is over: which one, and what it took. None before there is one. */
-  lastMonth: { month: string; use: Use } | null;
   /** Every live workflow: how often it ran since it went live, and what that took. */
   works: { id: string; runs: number; use: Use }[];
   /** Counted by the Worker as it happened, where the organization is onboarded for real; worked out from what happened otherwise. */
@@ -407,8 +405,6 @@ export const usageOf = (view: OrgView, day: string): Usage => {
   }
   const purposes = purposesOf(matrix);
   const now = months.get(monthOf(day));
-  const before = monthOf(addMonths(`${monthOf(day)}-01`, -1));
-  const last = months.get(before);
   return {
     purposes,
     models: modelsOf(matrix),
@@ -429,7 +425,6 @@ export const usageOf = (view: OrgView, day: string): Usage => {
       })),
     total: sum(purposes),
     thisMonth: now ? sum(purposesOf(now)) : nothing(),
-    lastMonth: last ? { month: before, use: sum(purposesOf(last)) } : null,
     works,
     counted: metered.length > 0,
   };

@@ -23,17 +23,6 @@ export const addDays = (day: string, days: number): string => {
   return date.toISOString().slice(0, 10);
 };
 
-/** The ISO day `months` after `day`; a day the month does not have becomes its last. */
-export const addMonths = (day: string, months: number): string => {
-  const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
-  const first = new Date(Date.UTC(year, month - 1 + months, 1, 12));
-  const last = new Date(
-    Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0, 12)
-  ).getUTCDate();
-  first.setUTCDate(Math.min(date, last));
-  return first.toISOString().slice(0, 10);
-};
-
 /** The month an ISO day is in: "2026-10". */
 export const monthOf = (day: string) => day.slice(0, 7);
 

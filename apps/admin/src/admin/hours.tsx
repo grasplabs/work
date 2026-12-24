@@ -1,20 +1,16 @@
 import type { WorkHours } from "@grasp-os/shared/admin/admin-usage";
 /**
- * The hours in the work that is known, and what the workflows free of
- * them, ported from the prototype (grasplabs/prototype
+ * The hours in the work that is known, ported from the prototype (grasplabs/prototype
  * `components/admin/org-value.tsx`). The hours come from what the people
  * who do the work said in their interviews: how many they handle a week
  * and how long a normal one takes, averaged over those who gave both and
  * counted for everyone who does it (`valueOf`). Work nobody gave both
  * numbers for has no hours, never zero.
  *
- * The page: the hours in short (in the work with numbers, how much of
- * the work has them, and what workflows free once any run), where the
- * hours are, piece by piece, and every piece of work with its hours,
- * what they rest on and how far it is known, each leading to the
- * company's workflows. What an hour is worth in euros is not here: no
- * company's Grasp sends its hourly cost, and a value worked out at a
- * stand-in rate would be one nobody measured.
+ * The page: the hours in short (in the work with numbers, and how much
+ * of the work has them), where the hours are, piece by piece, and every
+ * piece of work with its hours, what they rest on and how far it is
+ * known, each leading to the company's workflows.
  *
  * Before there is any work: why none is known yet, and the way to where
  * the hours will come from.

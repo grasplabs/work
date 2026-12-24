@@ -498,8 +498,6 @@ describe("an organization's AI use and hours", () => {
       hours: figure("Hours per week"),
       without: figure("Missing estimates"),
       rows: table("Weekly hours by workflow"),
-      // Nothing runs yet: no hours freed are said, never as none.
-      freed: figure("Freed per week"),
       leads: markup.includes(`href="${base}/workflows"`),
     };
     await choose("Team", "Sales");
@@ -525,7 +523,6 @@ describe("an organization's AI use and hours", () => {
             "Still mapping",
           ],
         ],
-        freed: "",
         leads: true,
       },
       sales: [
