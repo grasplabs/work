@@ -2,13 +2,13 @@ import { connectErrors } from "@grasp-os/shared/connect";
 import type { ConnectionOwner } from "@grasp-os/shared/connect";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Authority } from "@grasp-os/shared/permissions";
-import { drizzle } from "drizzle-orm/d1";
 
-import { teamsOf } from "./auth/identity.ts";
 import { listedToChat } from "./chat-connections.ts";
-import { audiencesRead } from "./connection-audiences.ts";
+import { sharedFor } from "./connection-audiences.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import { readsOnly } from "./tool-classes.ts";
+
+export { sharedFor } from "./connection-audiences.ts";
 
 // What the chat's agent uses with no request and no grant (GRA-2203,
 // GRA-2219, GRA-2322; the plans and the threat models are on the issues).
@@ -42,28 +42,6 @@ import { readsOnly } from "./tool-classes.ts";
 //   (`ungrantedRead`), kept in the Brain (connection-capture.ts), and
 //   every call audited by connect with the agent and the person it acts
 //   for.
-
-/**
- * The shared connections whose audience holds `personId` now: everyone,
- * or a team they are in. One read of the audiences, as the Brain reads
- * them (`audiencesRead`: none of a connection being erased or closed), and
- * one of their teams.
- */
-export const sharedFor = async (
-  env: Env,
-  personId: string
-): Promise<ReadonlySet<string>> => {
-  const [audiences, teams] = await Promise.all([
-    audiencesRead(drizzle(env.DB)),
-    teamsOf(env, personId),
-  ]);
-  const theirs = new Set(teams.map(({ id }) => id));
-  return new Set(
-    audiences.flatMap(({ connectionId, teamId }) =>
-      teamId === null || theirs.has(teamId) ? [connectionId] : []
-    )
-  );
-};
 
 /**
  * Whether `owner` is a connection `personId` connected themself: their
