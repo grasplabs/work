@@ -111,6 +111,9 @@ const UnansweredRow = ({
       label={wording}
     >
       <Button
+        aria-label={
+          role === null ? t`Ask: ${wording}` : t`Ask the ${role}: ${wording}`
+        }
         disabled={busy}
         focusableWhenDisabled
         tooltip={busy ? t`Loading…` : undefined}
@@ -135,12 +138,12 @@ const UnansweredRow = ({
 export const StephenCard = ({
   reach,
   week,
-  can,
+  busy,
   change,
 }: {
   reach: StephenReach;
   week: StephenWeek | null;
-  can: boolean;
+  busy: boolean;
   change: Change;
 }) => {
   const { t } = useLingui();
@@ -166,7 +169,7 @@ export const StephenCard = ({
         >
           <Switch
             checked={answer.checked}
-            disabled={!can}
+            readOnly={busy}
             onCheckedChange={(on) => {
               if (on) {
                 answer.onCheckedChange(true);
@@ -178,8 +181,7 @@ export const StephenCard = ({
         </SettingRow>
         <SettingRow label={t`Who can talk to Stephen`}>
           <AudienceControl
-            editable={can}
-            key={JSON.stringify(reach.audience)}
+            busy={busy}
             label={t`Who can talk to Stephen`}
             offers={["everyone", "teams", "nobody"]}
             teams={reach.teams}

@@ -186,6 +186,9 @@ describe("Settings › Chat apps", setUpTime, () => {
           teams: [crypto.randomUUID()],
         })
       ),
+      nothingGiven: await outcome(
+        admin.api.connections.setStephenReach(undefined, undefined)
+      ),
       notAPlace: await outcome(
         admin.api.connections.setStephenPlace("web", everyone, true)
       ),
@@ -210,6 +213,7 @@ describe("Settings › Chat apps", setUpTime, () => {
       member: "role.forbidden",
       memberPlace: "role.forbidden",
       unknownTeam: "connection.invalid",
+      nothingGiven: "connection.invalid",
       notAPlace: "connection.invalid",
       classForSomeTeams: "connection.invalid",
       asClassForStephen: "connection.invalid",
@@ -237,8 +241,6 @@ describe("Settings › Chat apps", setUpTime, () => {
       });
       await connections.setStephenPlace("teams", undefined, false);
       await connections.setStephenPlace("teams", { who: "nobody" }, undefined);
-      // Nothing given changes nothing.
-      await connections.setStephenPlace("teams", undefined, undefined);
     });
 
     const { on, audience, places } = await connections.stephenReach();
@@ -258,6 +260,40 @@ describe("Settings › Chat apps", setUpTime, () => {
         { who: "teams", team1: team },
         { place: "teams", acts: "false" },
         { place: "teams", who: "nobody" },
+      ],
+    });
+  });
+
+  it("adds a place as it comes, and leaves one that is there as another admin set it", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const { connections } = admin.api;
+    const slack = async () => {
+      const { places } = await connections.stephenReach();
+      const found = places.find(({ place }) => place === "slack");
+      return { audience: found?.audience, acts: found?.acts };
+    };
+
+    let added: Awaited<ReturnType<typeof slack>> | undefined;
+    const events = await auditedDuring(async () => {
+      await connections.setStephenPlace("slack", undefined, undefined);
+      added = await slack();
+      await connections.setStephenPlace("slack", { who: "nobody" }, false);
+      // From a page read before both.
+      await connections.setStephenPlace("slack", undefined, undefined);
+    });
+
+    expect({
+      added,
+      after: await slack(),
+      audited: events
+        .filter(({ action }) => action.startsWith("stephen."))
+        .map(({ detail }) => detail),
+    }).toStrictEqual({
+      added: { audience: { who: "asStephen" }, acts: true },
+      after: { audience: { who: "nobody" }, acts: false },
+      audited: [
+        { place: "slack" },
+        { place: "slack", who: "nobody", acts: "false" },
       ],
     });
   });

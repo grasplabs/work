@@ -73,10 +73,12 @@ const defaultReach = { on: true, audience: { who: "everyone" } } as const;
 /** A place until an admin changes it: as for Stephen, and he acts there. */
 const defaultPlace = { audience: { who: "asStephen" }, acts: true } as const;
 
-const reachChangeSchema = z.object({
-  on: z.boolean().optional(),
-  audience: toolClassAudienceSchema.optional(),
-});
+const reachChangeSchema = z
+  .object({
+    on: z.boolean().optional(),
+    audience: toolClassAudienceSchema.optional(),
+  })
+  .refine(({ on, audience }) => on !== undefined || audience !== undefined);
 const placeChangeSchema = z.object({
   audience: placeAudienceSchema.optional(),
   acts: z.boolean().optional(),
@@ -165,8 +167,8 @@ export const readStephenReach = async (env: Env): Promise<StephenReach> => {
 
 /**
  * Turns Stephen on or off in every chat app, or says who may reach him;
- * what is left out stays as it is. Throws `connection.invalid` for an
- * audience that isn't one, or a team the company doesn't have.
+ * what is left out stays as it is. Throws `connection.invalid` for neither,
+ * an audience that isn't one, or a team the company doesn't have.
  */
 export const setStephenReach = async (
   env: Env,
@@ -227,7 +229,8 @@ export const setStephenReach = async (
 
 /**
  * Narrows who reaches Stephen in `place`, or says whether he acts there;
- * what is left out stays as it is. Throws `connection.invalid` for a
+ * what is left out stays as it is. With neither, adds the place as it comes
+ * (`defaultPlace`) unless it has a row. Throws `connection.invalid` for a
  * place, audience or team that isn't one.
  */
 export const setStephenPlace = async (

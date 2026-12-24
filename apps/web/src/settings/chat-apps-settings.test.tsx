@@ -33,7 +33,7 @@ const sales = { teamId: "team-sales", name: "Sales" };
 const support = { teamId: "team-support", name: "Support" };
 
 /** Core's settings, kept as an admin changes them, and each change asked. */
-const fakeConnections = () => {
+const fakeConnections = (given: Partial<StephenReach> = {}) => {
   const asked: unknown[][] = [];
   let reach: StephenReach = {
     on: true,
@@ -50,13 +50,15 @@ const fakeConnections = () => {
       },
     ],
     teams: [sales, support],
+    ...given,
   };
   const connections = {
     stephenReach: async (): Promise<StephenReach> => {
       await Promise.resolve();
       return reach;
     },
-    // What a change leaves out stays as it is, as core has it.
+    // What a change leaves out stays as it is, and one that gives nothing
+    // adds the place as it comes, as core has it.
     setStephenReach: async (
       on: boolean | undefined,
       audience: ToolClassAudience | undefined
@@ -76,17 +78,19 @@ const fakeConnections = () => {
     ) => {
       await Promise.resolve();
       asked.push(["place", place, audience, acts]);
+      const before = reach.places.find((one) => one.place === place);
       reach = {
         ...reach,
-        places: reach.places.map((one) =>
-          one.place === place
-            ? {
-                ...one,
-                audience: audience ?? one.audience,
-                acts: acts ?? one.acts,
-              }
-            : one
-        ),
+        places: [
+          ...reach.places.filter((one) => one !== before),
+          {
+            place,
+            audience: audience ?? before?.audience ?? { who: "asStephen" },
+            acts: acts ?? before?.acts ?? true,
+            changedBy: null,
+            changedAt: null,
+          },
+        ],
       };
     },
   };
@@ -254,6 +258,12 @@ const button = (name: string): HTMLElement => {
   return found;
 };
 
+/** What each place's row says. */
+const places = (): string[] =>
+  [...document.querySelectorAll('[data-slot="item"]')].map((each) =>
+    wordsOf(each)
+  );
+
 describe("Settings › Chat apps", () => {
   afterEach(() => {
     act(() => {
@@ -303,12 +313,27 @@ describe("Settings › Chat apps", () => {
           people: 5,
           role: "HR adviser",
         },
+        {
+          question: "parking",
+          wording: "Where can I park?",
+          people: 5,
+          role: null,
+        },
+        { question: "wifi", wording: "Which wifi?", people: 5, role: null },
       ],
     });
     const said = wordsOf(document.body);
     expect(said).toContain("Asked Stephen this week6 people");
     expect(said).toContain("How do I request leave?5 people asked");
-    expect(button("Ask the HR adviser").matches(":disabled")).toBeFalsy();
+    expect(
+      [...document.querySelectorAll("button")]
+        .map((each) => nameOf(each))
+        .filter((name) => name?.startsWith("Ask") === true)
+    ).toStrictEqual([
+      "Ask the HR adviser: How do I request leave?",
+      "Ask: Where can I park?",
+      "Ask: Which wifi?",
+    ]);
   });
 
   it("shows a refused Teams change only inside the open sheet, its choice back as it was", async () => {
@@ -341,7 +366,8 @@ describe("Settings › Chat apps", () => {
       const answer = toggle("Answer in chat apps");
       return {
         on: answer.getAttribute("aria-checked"),
-        held: answer.matches(":disabled, [aria-disabled=true]"),
+        // Held without `disabled`, which would take the focus off it.
+        held: answer.matches("[aria-readonly=true]:not(:disabled)"),
         why: document.querySelector("[role=alert]")?.textContent,
       };
     };
@@ -357,6 +383,82 @@ describe("Settings › Chat apps", () => {
     expect({ saving, refused: stands() }).toStrictEqual({
       saving: { on: "false", held: true, why: undefined },
       refused: { on: "true", held: false, why: "Could not change access." },
+    });
+  });
+
+  it("adds a chat app as it comes, and says what is narrower in a place only while Stephen answers there", async () => {
+    const { connections, asked } = fakeConnections({
+      places: [
+        {
+          place: "teams",
+          audience: { who: "asStephen" },
+          acts: false,
+          changedBy: null,
+          changedAt: null,
+        },
+      ],
+    });
+    await shown(connections);
+    await press(button("Add chat app"));
+    const slack = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ].find((each) => wordsOf(each) === "Slack");
+    if (slack === undefined) {
+      throw new TypeError("No Slack in the menu");
+    }
+    await press(slack);
+    const answering = places();
+    await press(toggle("Answer in chat apps"));
+    await press(button("Pause"));
+
+    expect({ asked, answering, paused: places() }).toStrictEqual({
+      asked: [
+        ["place", "slack", undefined, undefined],
+        ["reach", false, undefined],
+      ],
+      answering: [
+        "Grasp chatAlways on for everyone with GraspOn",
+        "Microsoft TeamsNo actionsOnManage",
+        "SlackOnManage",
+      ],
+      paused: [
+        "Grasp chatAlways on for everyone with GraspOn",
+        "Microsoft TeamsOffManage",
+        "SlackOffManage",
+      ],
+    });
+  });
+
+  it("offers and sends only teams the company has", async () => {
+    const who = "Who can talk to Stephen";
+    const offered = async () => {
+      await press(choice(who));
+      return [...document.querySelectorAll('[role="option"]')].map((each) =>
+        wordsOf(each)
+      );
+    };
+    await shown(fakeConnections({ teams: [] }).connections);
+    const withoutTeams = await offered();
+    act(() => {
+      root?.unmount();
+    });
+    document.body.innerHTML = "";
+    // Sales and a team that was deleted since.
+    const { connections, asked } = fakeConnections({
+      audience: { who: "teams", teams: [sales.teamId, "team-gone"] },
+    });
+    await shown(connections);
+    await tick(who, "Support");
+
+    expect({ withoutTeams, asked }).toStrictEqual({
+      withoutTeams: ["Everyone", "Nobody"],
+      asked: [
+        [
+          "reach",
+          undefined,
+          { who: "teams", teams: [sales.teamId, support.teamId] },
+        ],
+      ],
     });
   });
 

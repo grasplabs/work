@@ -79,7 +79,7 @@ export const AudienceControl = ({
   offers,
   same,
   teams,
-  editable,
+  busy,
   onSave,
 }: {
   label: string;
@@ -88,39 +88,45 @@ export const AudienceControl = ({
   /** What "as in every chat app" is called, when it is offered. */
   same?: string;
   teams: StephenReach["teams"];
-  editable: boolean;
+  /** Whether a change is being saved: nothing can be chosen, and the focus stays. */
+  busy: boolean;
   onSave: (chosen: Chosen) => Promise<void>;
 }) => {
   const { t, i18n } = useLingui();
-  const [who, setWho] = useState<Who>(value.who);
+  // What was chosen and isn't saved yet; then what core holds.
+  const [choosing, setChoosing] = useState<Who>();
+  const who = choosing ?? value.who;
   const save = async (chosen: Chosen): Promise<void> => {
     await onSave(
       chosen.who === "teams" && chosen.teams.length === 0
         ? { who: "nobody", teams: [] }
         : chosen
     );
-    // Saved, `key` starts the control anew; refused, it goes back.
-    setWho(value.who);
+    setChoosing(undefined);
   };
-  const items = offers.map((one) => ({
-    value: one,
-    label: one === "same" ? (same ?? "") : i18n._(whoLabels[one]),
-  }));
+  const items = offers
+    .filter(
+      (one) => one !== "teams" || teams.length > 0 || value.who === "teams"
+    )
+    .map((one) => ({
+      value: one,
+      label: one === "same" ? (same ?? "") : i18n._(whoLabels[one]),
+    }));
   return (
     <div {...stylex.props(styles.control)}>
       <Select
-        disabled={!editable}
         items={items}
         onValueChange={(chosen) => {
           const next = offers.find((one) => one === chosen);
           if (next === undefined) {
             return;
           }
-          setWho(next);
+          setChoosing(next);
           if (next !== "teams") {
             void save({ who: next, teams: [] });
           }
         }}
+        readOnly={busy}
         value={who}
       >
         <SelectTrigger aria-label={label} style={styles.fill} size="sm">
@@ -128,21 +134,25 @@ export const AudienceControl = ({
         </SelectTrigger>
         <SelectContent />
       </Select>
-      {who === "teams" ? (
+      {who === "teams" && teams.length > 0 ? (
         <ul aria-label={t`Teams for ${label}`} {...stylex.props(styles.teams)}>
           {teams.map(({ teamId, name }) => (
             <li key={teamId}>
               <Field orientation="horizontal">
                 <Checkbox
                   checked={value.teams.includes(teamId)}
-                  disabled={!editable}
                   onCheckedChange={(checked) => {
-                    const rest = value.teams.filter((one) => one !== teamId);
-                    void save({
-                      who: "teams",
-                      teams: checked === true ? [...rest, teamId] : rest,
-                    });
+                    // Of the teams there are: one deleted since is still stored.
+                    const chosen = teams
+                      .map((team) => team.teamId)
+                      .filter((one) =>
+                        one === teamId
+                          ? checked === true
+                          : value.teams.includes(one)
+                      );
+                    void save({ who: "teams", teams: chosen });
                   }}
+                  readOnly={busy}
                 />
                 <FieldContent>
                   <FieldLabel>{name}</FieldLabel>

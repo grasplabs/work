@@ -208,11 +208,23 @@ const Notices = ({
   );
 };
 
-/** The other suite whose permissions are the same set as this one's, by a suite's key. */
+/** The other suite whose permissions are the same set as this one's, both by key. */
 const otherSuites: Readonly<Record<string, string>> = {
-  "native:microsoft": "Google Workspace",
-  "native:google": "Microsoft 365",
+  "native:microsoft": "native:google",
+  "native:google": "native:microsoft",
 };
+
+/** That other suite's name, where the company is offered it. */
+const otherSuiteOf = (
+  { key }: Integration,
+  catalog: Loaded<OfferedCatalog>
+): string | undefined =>
+  catalog.state === "ready"
+    ? catalog.data.entries.find(
+        ({ source, id, offered }) =>
+          offered && integrationKey(source, id) === otherSuites[key]
+      )?.name
+    : undefined;
 
 /** One app's page: the library's app page, with its notices and its connections' access in its column. */
 const IntegrationPage = ({
@@ -241,7 +253,6 @@ const IntegrationPage = ({
   const used = useSettled(uses);
   const previews = useSettled(integration.listed ? skills : undefined);
   const blockable = useSettled(connectorTools);
-  const otherSuite = otherSuites[integration.key];
   // What the Brain keeps of it, said among its facts once read; a read that
   // fails leaves the fact out, saying nothing.
   const kept = useSettled(brain);
@@ -308,10 +319,10 @@ const IntegrationPage = ({
             </Link>
           </Button>
         )}
-        {permissions?.state === "ready" && otherSuite !== undefined ? (
+        {permissions?.state === "ready" ? (
           <SuiteAccess
             readTools={pageChoices.readHeld}
-            otherSuite={otherSuite}
+            otherSuite={otherSuiteOf(integration, catalog)}
             settings={permissions.data}
           />
         ) : null}

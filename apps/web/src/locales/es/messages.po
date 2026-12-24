@@ -5202,6 +5202,10 @@ msgstr "A quién preguntar: {role}"
 msgid "Ask the {role}: {question}"
 msgstr "Preguntar a {role}: {question}"
 
+#: src/settings/stephen-card.tsx
+msgid "Ask the {role}: {wording}"
+msgstr "A quién preguntar: {role} – {wording}"
+
 #: src/teammates/going.tsx
 msgid "Ask the person it went to whether it arrived."
 msgstr "Pregunta a la persona destinataria si le ha llegado."
@@ -5209,6 +5213,10 @@ msgstr "Pregunta a la persona destinataria si le ha llegado."
 #: src/chat/connect-ai-provider.tsx
 msgid "Ask your IT team to connect an AI provider."
 msgstr "Pide a tu equipo de TI que conecte un proveedor de IA."
+
+#: src/settings/stephen-card.tsx
+msgid "Ask: {wording}"
+msgstr "Preguntar: {wording}"
 
 #: src/apps/app-access-requests.tsx
 #: src/brain/page-properties.tsx
@@ -5344,7 +5352,7 @@ msgstr "Pidió a personas que llenaran una laguna del Brain"
 
 #: src/settings/stephen-card.tsx
 msgid "Asked Stephen this week"
-msgstr "Preguntaron a Stephen esta semana"
+msgstr "Uso de Stephen esta semana"
 
 #: src/activity/audit-words.ts
 msgid "Asked Stephen to hear more people about a piece of work"

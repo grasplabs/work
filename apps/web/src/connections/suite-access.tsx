@@ -52,17 +52,15 @@ const details: Partial<Record<CompanyToolClass, MessageDescriptor>> = {
 
 const Permission = ({
   setting: { toolClass, audience },
-  disabled,
+  busy,
   onSave,
 }: {
   setting: ToolClassSetting;
-  disabled: boolean;
+  busy: boolean;
   onSave: (toolClass: CompanyToolClass, on: boolean) => Promise<void>;
 }) => {
   const { i18n } = useLingui();
   const detail = details[toolClass];
-  // One given to chosen teams, from before it was on or off, is on, and
-  // stays theirs until an admin presses it.
   const permission = useSavedSwitch(audience.who !== "nobody", async (on) => {
     await onSave(toolClass, on);
   });
@@ -74,7 +72,7 @@ const Permission = ({
           <FieldDescription>{i18n._(detail)}</FieldDescription>
         )}
       </FieldContent>
-      <Switch {...permission} disabled={disabled} />
+      <Switch {...permission} readOnly={busy} />
     </Field>
   );
 };
@@ -85,8 +83,8 @@ export const SuiteAccess = ({
   readTools,
 }: {
   settings: readonly ToolClassSetting[];
-  /** The other suite these count for, by name. */
-  otherSuite: string;
+  /** The other suite these count for, by name, where the company has it. */
+  otherSuite: string | undefined;
   /** Reads the page's tools again: one may be on or off now. */
   readTools: () => Promise<void>;
 }) => {
@@ -107,7 +105,11 @@ export const SuiteAccess = ({
   return (
     <section aria-labelledby={id} {...stylex.props(styles.section)}>
       <SectionHeader
-        description={t`A change here counts for ${otherSuite} too.`}
+        description={
+          otherSuite === undefined
+            ? undefined
+            : t`A change here counts for ${otherSuite} too.`
+        }
         id={id}
         title={t`Permissions Grasp asks for`}
         variant="group"
@@ -118,7 +120,7 @@ export const SuiteAccess = ({
       <div>
         {settings.map((setting) => (
           <Permission
-            disabled={busy}
+            busy={busy}
             key={setting.toolClass}
             onSave={save}
             setting={setting}

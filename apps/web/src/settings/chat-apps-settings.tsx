@@ -73,14 +73,14 @@ const PlacePanel = ({
   place,
   off,
   teams,
-  can,
+  busy,
   change: save,
 }: {
   place: StephenPlaceSetting;
   /** Whether he answers nobody in any chat app, so nothing here has effect yet. */
   off: boolean;
   teams: StephenReach["teams"];
-  can: boolean;
+  busy: boolean;
   change: Change;
 }) => {
   const { t } = useLingui();
@@ -122,15 +122,14 @@ const PlacePanel = ({
         <AgentFailure>{failure}</AgentFailure>
         <FieldGroup controls="fit">
           <SettingRow label={t`Answer in ${name}`}>
-            <Switch {...answer} disabled={!can} />
+            <Switch {...answer} readOnly={busy} />
           </SettingRow>
           <SettingRow
             help={t`Never more people than in all chat apps.`}
             label={t`Who can talk to Stephen here`}
           >
             <AudienceControl
-              editable={can}
-              key={JSON.stringify(place.audience)}
+              busy={busy}
               label={t`Who can talk to Stephen here`}
               offers={["same", "teams", "nobody"]}
               same={t`Same as all chat apps`}
@@ -151,7 +150,7 @@ const PlacePanel = ({
             help={t`When off, Stephen only answers questions.`}
             label={t`Allow actions here`}
           >
-            <Switch {...act} disabled={!can} />
+            <Switch {...act} readOnly={busy} />
           </SettingRow>
         </FieldGroup>
       </SheetBody>
@@ -185,8 +184,8 @@ const AddPlace = ({
             void change(async (session) => {
               await session.connections.setStephenPlace(
                 place,
-                { who: "asStephen" },
-                true
+                undefined,
+                undefined
               );
             });
           }}
@@ -241,14 +240,13 @@ export const ChatAppsSettings = ({
 }) => {
   const { t } = useLingui();
   const { busy, change, failure } = useAgentChange();
-  const can = !busy;
   const [opened, setOpened] = useState<string | null>(null);
   const toAdd = addable.filter(
     (one) => !reach.places.some(({ place }) => place === one)
   );
   const off = !reach.on || reach.audience.who === "nobody";
   const openPlace = reach.places.find(({ place }) => opened === place);
-  /** What is narrower in a place than in every chat app; nothing for one that is off. */
+  /** What is narrower in a place than in every chat app. */
   const noteOf = ({
     audience: { who },
     acts,
@@ -256,16 +254,16 @@ export const ChatAppsSettings = ({
     if (who === "teams") {
       return acts ? t`Selected teams only` : t`Selected teams only, no actions`;
     }
-    return who === "nobody" || acts ? undefined : t`No actions`;
+    return acts ? undefined : t`No actions`;
   };
   return (
     <>
       <AgentFailure>{failure}</AgentFailure>
-      <StephenCard can={can} change={change} reach={reach} week={week} />
+      <StephenCard busy={busy} change={change} reach={reach} week={week} />
       <SettingsGroup
         actions={
           toAdd.length > 0 ? (
-            <AddPlace change={change} disabled={!can} places={toAdd} />
+            <AddPlace change={change} disabled={busy} places={toAdd} />
           ) : undefined
         }
         flush
@@ -281,13 +279,14 @@ export const ChatAppsSettings = ({
           />
           {reach.places.map((place) => {
             const name = placeName(place.place);
+            const on = !off && place.audience.who !== "nobody";
             return (
               <PlaceRow
                 icon={placeIcon(place.place)}
                 key={place.place}
                 name={name}
-                note={noteOf(place)}
-                on={!off && place.audience.who !== "nobody"}
+                note={on ? noteOf(place) : undefined}
+                on={on}
               >
                 <Button
                   aria-label={t`Manage ${name}`}
@@ -306,7 +305,7 @@ export const ChatAppsSettings = ({
       </SettingsGroup>
       <Sheet
         onOpenChange={(open, details) => {
-          if (!can) {
+          if (busy) {
             details.cancel();
             return;
           }
@@ -319,7 +318,7 @@ export const ChatAppsSettings = ({
         <SheetContent size="lg">
           {openPlace === undefined ? null : (
             <PlacePanel
-              can={can}
+              busy={busy}
               change={change}
               off={off}
               place={openPlace}

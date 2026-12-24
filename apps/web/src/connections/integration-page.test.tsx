@@ -117,6 +117,10 @@ const google: OfferedCatalog["entries"][number] = {
   products: ["Gmail", "Google Drive"],
 };
 
+/** A catalog of the two. */
+const suites = async (): Promise<OfferedCatalog> =>
+  await Promise.resolve({ entries: [microsoft, google] });
+
 /** What Grasp may ask the suites for, as core keeps it, and why it refuses a change. */
 const permissionAsks: {
   given: Map<CompanyToolClass, ToolClassAudience>;
@@ -2274,28 +2278,25 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
   });
 
-  it("shows a blocked tool and one whose permission is off with no choice, and tells only an admin where it is turned on", async () => {
-    await shown(
-      `/connectors/connector:${linear.id}?tab=settings`,
-      [ownLinear],
-      person({ role: "user" })
-    );
+  it("shows a suite's blocked tool and one whose permission is off with no choice, and tells only an admin where it is turned on", async () => {
+    const page = "/connectors/native:microsoft?tab=settings";
+    const shared = mailbox("ada@example.com", "active");
+    const own: ListedConnection = {
+      ...shared,
+      scope: "personal",
+      ownerUserId: "u1",
+    };
+    await shown(page, [own], person({ role: "user" }), suites);
     const lines = toolLines();
     const member = notes().at(-1);
     unmounted();
-    await shown(`/connectors/connector:${linear.id}?tab=settings`, [
-      sharedLinear,
-    ]);
+    await shown(page, [shared], person(), suites);
 
     const admin = notes().at(-1);
     unmounted();
     // A connection with those two alone: nothing in it can be allowed.
     choiceAsks.only = ["list_teams", "get_issue"];
-    await shown(
-      `/connectors/connector:${linear.id}?tab=settings`,
-      [ownLinear],
-      person({ role: "user" })
-    );
+    await shown(page, [own], person({ role: "user" }), suites);
 
     expect({
       lines,
@@ -3306,19 +3307,15 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
   });
 
-  it("lets an admin turn what Grasp asks both suites for on or off on either's page, one for chosen teams on until it is pressed", async () => {
-    permissionAsks.given.set("read-company", {
-      who: "teams",
-      teams: ["t-sales"],
-    });
+  it("lets an admin turn what Grasp asks both suites for on or off on either's page", async () => {
+    permissionAsks.given.set("read-company", { who: "everyone" });
     await shown(
       "/connectors/native:microsoft?tab=settings",
       [],
       person(),
-      async () => await Promise.resolve({ entries: [microsoft, google] })
+      suites
     );
     const onMicrosoft = permissions();
-    const untouched = [...permissionAsks.sets];
     await press(permission("Read shared mail, calendars and files"));
     await press(permission("Send mail and messages to others"));
     const { sets } = permissionAsks;
@@ -3327,7 +3324,7 @@ describe("the Connectors pages, back from a sign-in", () => {
     permissionAsks.refusal = new Error("Could not change it.");
     await press(permission("Read Teams chats and meetings"));
 
-    expect({ onMicrosoft, untouched, sets, onGoogle }).toStrictEqual({
+    expect({ onMicrosoft, sets, onGoogle }).toStrictEqual({
       onMicrosoft: {
         line: "A change here counts for Google Workspace too.",
         on: [
@@ -3336,7 +3333,6 @@ describe("the Connectors pages, back from a sign-in", () => {
           "Change own mail, calendar and files",
         ],
       },
-      untouched: [],
       sets: [
         ["read-company", { who: "nobody" }],
         ["reach-others", { who: "everyone" }],
@@ -3355,6 +3351,29 @@ describe("the Connectors pages, back from a sign-in", () => {
       on: permissions(),
       why: document.body.textContent.includes("Could not change it."),
     }).toStrictEqual({ on: onGoogle, why: true });
+  });
+
+  it("names the other suite only where the company is offered it", async () => {
+    await shown(
+      "/connectors/native:microsoft?tab=settings",
+      [],
+      person(),
+      async () =>
+        await Promise.resolve({
+          entries: [microsoft, { ...google, offered: false }],
+        })
+    );
+
+    expect({
+      on: permissions()?.on,
+      line: document.body.textContent.includes("A change here counts for"),
+    }).toStrictEqual({
+      on: [
+        "Read own mail, calendar and files",
+        "Change own mail, calendar and files",
+      ],
+      line: false,
+    });
   });
 
   it("shows and sends someone who isn't an admin nothing of what Grasp asks the suites for", async () => {

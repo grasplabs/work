@@ -88,7 +88,7 @@ export interface StephenReachApi {
   stephenReach: () => Promise<StephenReach>;
   /**
    * Turns him on or off in every chat app, or says who may reach him; what
-   * is undefined stays as it is.
+   * is undefined stays as it is, and one of the two is given.
    */
   setStephenReach: (
     on: boolean | undefined,
@@ -96,7 +96,8 @@ export interface StephenReachApi {
   ) => Promise<void>;
   /**
    * Narrows who reaches him in one place, or says whether he acts there;
-   * what is undefined stays as it is.
+   * what is undefined stays as it is. With neither, adds the place as it
+   * comes, and leaves one that was added or changed before as it is.
    */
   setStephenPlace: (
     place: string,
