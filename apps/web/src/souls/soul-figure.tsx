@@ -1,10 +1,9 @@
 import type { Entrance, Figure, SoulDesign } from "@grasp-os/souls/draw";
 import type { Place } from "@grasp-os/souls/loop";
-import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useEffectEvent, useRef } from "react";
 
-import { loadDrawing, usePlain } from "./drawing.ts";
+import { loadDrawing, useMotionless, usePlain } from "./drawing.ts";
 import { PlainHead } from "./plain-head.tsx";
 import { useSeed } from "./soul-head.tsx";
 import { usePointed } from "./use-pointed.ts";
@@ -12,7 +11,7 @@ import { usePointed } from "./use-pointed.ts";
 // A Soul's whole figure, alive where it is what the page is about: it
 // breathes, looks to the pointer, and waves when it is pointed at. One of
 // several on a page stands still until it is, or in a line until someone
-// there is. Under reduced motion it always does, and paused, its eyes shut.
+// there is. Where Souls hold still it always does, and paused, its eyes shut.
 
 const styles = stylex.create({
   box: {
@@ -74,7 +73,7 @@ export const SoulFigure = ({
   const place = useRef<Place>(null);
   const pointed = usePointed(box);
   const plain = usePlain();
-  const reduced = useReducedMotion();
+  const motionless = useMotionless();
   // Never 0, from which it would do the same thing for ever.
   const seed = 1 + (useSeed() % 11);
   const stands = still || inLine !== undefined;
@@ -103,7 +102,7 @@ export const SoulFigure = ({
   });
   /** Another figure, as its look changed, goes on where the one before it was. */
   const takeOver = useEffectEvent((figure: Figure) => {
-    if (entrance !== undefined && !reduced) {
+    if (entrance !== undefined && !motionless) {
       figure.enter(entrance);
     }
   });
@@ -137,6 +136,15 @@ export const SoulFigure = ({
         );
       };
       let told = false;
+      let rests: (() => boolean) | undefined;
+      if (motionless) {
+        rests = () => figure.drawn;
+      } else if (stands || asleep) {
+        rests = () =>
+          (asleep ||
+            (!now.current.pointed && now.current.toward === undefined)) &&
+          figure.settled;
+      }
       const staged = drawing.onStage(
         // Not its canvas: coming in, that is off the stage at times.
         around,
@@ -153,17 +161,7 @@ export const SoulFigure = ({
             tell();
           }
         },
-        {
-          rests:
-            stands || asleep
-              ? () =>
-                  (asleep ||
-                    (!now.current.pointed &&
-                      now.current.toward === undefined)) &&
-                  figure.settled
-              : undefined,
-          still: reduced,
-        }
+        { rests, still: motionless }
       );
       place.current = staged;
       stop = () => {
@@ -181,7 +179,7 @@ export const SoulFigure = ({
       gone = true;
       stop?.();
     };
-  }, [soul, colours, seed, asleep, stands, reduced, plain]);
+  }, [soul, colours, seed, asleep, stands, motionless, plain]);
 
   return (
     <span

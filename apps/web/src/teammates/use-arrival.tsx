@@ -1,9 +1,8 @@
 import type { Entrance, LookName, SoulDesign } from "@grasp-os/souls/draw";
-import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
-import { usePlain } from "../souls/drawing.ts";
+import { useMotionless } from "../souls/drawing.ts";
 import type { SoulArrival } from "./soul-arrival.tsx";
 
 // How a Soul comes in on its page: the first time it is opened in this window
@@ -48,8 +47,7 @@ export const useArrival = ({
   /** Its figure is drawn. */
   onDrawn: () => Promise<void> | void;
 } => {
-  const plain = usePlain();
-  const reduced = useReducedMotion();
+  const motionless = useMotionless();
   const [phase, setPhase] = useState<Phase>(() =>
     met.has(id) ? "rises" : "waits"
   );
@@ -59,7 +57,7 @@ export const useArrival = ({
   const [shape, setShape] = useState(soul);
   const arriving = phase === "waits" || phase === "comes";
   // Then it is over for good: it doesn't start anew once that has passed.
-  if (arriving && (asleep || plain || reduced)) {
+  if (arriving && (asleep || motionless)) {
     setPhase(phase === "waits" ? "rises" : "stands");
   }
   if (shape !== soul) {

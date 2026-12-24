@@ -1,10 +1,16 @@
-import { afresh, frame as paced, pace, spend } from "./drawing/pace.ts";
+import {
+  afresh,
+  frame as paced,
+  onStill,
+  pace,
+  spend,
+} from "./drawing/pace.ts";
 import { onCard } from "./drawing/sheet.ts";
 
 // One loop for every Soul that moves on the page: only what is on screen is
 // stepped, one at rest isn't, nothing runs in a hidden tab (the browser holds
 // the frames back) and the loop ends with the last of them, or while there is
-// no graphics card.
+// no graphics card, or the computer can't keep up with them (pace.ts).
 
 /** Steps one Soul; `pointer` is where the mouse is, far off the page where there is none. */
 type Step = (seconds: number, pointer: { x: number; y: number }) => void;
@@ -63,8 +69,8 @@ const tick = (now: number) => {
     }
   }
   spend(performance.now() - from);
-  paced(now);
   frame = requestAnimationFrame(tick);
+  paced(now);
   if (live.size === 0) {
     end();
   }
@@ -72,19 +78,25 @@ const tick = (now: number) => {
 
 let card = true;
 const run = () => {
-  if (card && live.size > 0 && frame === 0) {
+  if (card && !pace.still && live.size > 0 && frame === 0) {
     window.addEventListener("pointermove", moved, { passive: true });
     document.addEventListener("pointerleave", gone);
     frame = requestAnimationFrame(tick);
   }
 };
-onCard((here) => {
-  card = here;
-  if (here) {
+const go = (on: boolean) => {
+  if (on) {
     run();
   } else {
     end();
   }
+};
+onCard((here) => {
+  card = here;
+  go(here);
+});
+onStill((still) => {
+  go(!still);
 });
 
 const enter = (actor: Actor) => {
@@ -98,14 +110,16 @@ const leave = (actor: Actor) => {
   }
 };
 
-/** A few small steps, for a Soul to be drawn in its first pose. */
-const pose = (step: Step): (() => void) => {
+/** A few small steps, for a Soul to be drawn in its first pose: until it `rests`. */
+const pose = (step: Step, rests: Actor["rests"]): (() => void) => {
   let left = 12;
   const settle = () => {
     if (left > 0) {
       left -= 1;
       step(0.001, away);
-      requestAnimationFrame(settle);
+      if (rests?.() !== true) {
+        requestAnimationFrame(settle);
+      }
     }
   };
   settle();
@@ -123,7 +137,8 @@ export interface Place {
 
 /**
  * Runs `step` while `element` is on screen and, where it says when it
- * `rests`, until then. `still`, it only takes its first pose.
+ * `rests`, until then. `still`, it only takes its first pose, and `rests`
+ * says when it has.
  */
 export const onStage = (
   element: Element,
@@ -135,7 +150,7 @@ export const onStage = (
 ): Place => {
   if (still) {
     return {
-      leave: pose(step),
+      leave: pose(step, rests),
       wake: () => {
         // It stays in its pose.
       },

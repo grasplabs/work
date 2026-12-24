@@ -19,6 +19,7 @@ import { limb, newLimb } from "./limbs.ts";
 import type { Limb } from "./limbs.ts";
 import { blend, nth, rgb } from "./numbers.ts";
 import type { Box, Colours, Four, Matrix, Pair, Rgb } from "./numbers.ts";
+import { pace } from "./pace.ts";
 import { has, light, room, run, shade, stamp, texture } from "./sheet.ts";
 
 const { sin, cos, abs, max, min, sqrt, hypot, floor, ceil } = Math;
@@ -43,8 +44,9 @@ const tops: Partial<Record<Crown, number>> = {
   wing: 148,
 };
 
-export const reduced = (): boolean =>
-  matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** Whether Souls hold still here: less motion is asked for, or the computer can't keep up with them. */
+export const motionless = (): boolean =>
+  pace.still || matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // The head's six colours, crown to chin, out of a Soul's own four.
 const rampOf = (gold: Rgb, mint: Rgb, blue: Rgb, violet: Rgb): Rgb[] => {
@@ -104,7 +106,7 @@ const drawArm = (px: number, { list, box }: Limb) => {
 
 /**
  * `aura`: how strong the light round its head is, 0 to 1. `spacing`: how far apart its eyes stand.
- * `pose(u)` changes the numbers of a frame. Under reduced motion it holds still by itself.
+ * `pose(u)` changes the numbers of a frame. Where Souls hold still (`motionless`) it does by itself.
  */
 export const createPlayer = (
   { soul, colours }: SoulDesign,
@@ -124,7 +126,7 @@ export const createPlayer = (
   const clock = createClock(build, {
     ramp: rampOf(gold, mint, blue, violet),
     spikiness: 0.38,
-    still: reduced(),
+    still: motionless(),
   });
   const body = bodyOf(form);
   const { tall, span } = body;

@@ -5,4 +5,5 @@ export type { Entrance, Figure } from "./figure.ts";
 export { mountHead } from "./moving-head.ts";
 export type { Head } from "./moving-head.ts";
 export type { SoulDesign } from "./player.ts";
+export { onStill } from "./pace.ts";
 export { onCard, supported, there } from "./sheet.ts";

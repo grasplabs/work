@@ -2,7 +2,6 @@ import type { HeadDesign, Look } from "@grasp-os/souls/design";
 import { designOf, stephen } from "@grasp-os/souls/design";
 import type { Head } from "@grasp-os/souls/draw";
 import { duration, media } from "@grasp-os/ui/lib/tokens.stylex";
-import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import {
   useEffect,
@@ -14,7 +13,7 @@ import {
 } from "react";
 import type { RefObject } from "react";
 
-import { loadDrawing, usePlain } from "./drawing.ts";
+import { loadDrawing, useMotionless, usePlain } from "./drawing.ts";
 import { PlainHead } from "./plain-head.tsx";
 import { placeIn, settled, useStill } from "./stills.ts";
 import { usePointed } from "./use-pointed.ts";
@@ -318,7 +317,7 @@ const Awake = ({
   beside: string | undefined;
 }) => {
   const still = useStill(design, "open", side, stays);
-  const reduced = useReducedMotion();
+  const motionless = useMotionless();
   // Whether its still was there as it came; if not, it comes in softly.
   // oxlint-disable-next-line react/hook-use-state -- as it was when it came, never told anew
   const [first] = useState(still === undefined);
@@ -326,10 +325,10 @@ const Awake = ({
   const [moving, setMoving] = useState(false);
   /** The side of the box it was last drawn moving in: another size starts anew from its still. */
   const [drawnAt, setDrawnAt] = useState(0);
-  if (!moving && !reduced && (pointed || working)) {
+  if (!moving && !motionless && (pointed || working)) {
     setMoving(true);
   }
-  if (moving && reduced) {
+  if (moving && motionless) {
     // Back to its still at once.
     setMoving(false);
     setDrawnAt(0);

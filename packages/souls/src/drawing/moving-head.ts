@@ -7,7 +7,7 @@ import { createDots, melts } from "./dots.ts";
 import { createFeeling } from "./feeling.ts";
 import type { Numbers } from "./head.ts";
 import type { Box, Matrix } from "./numbers.ts";
-import { createPlayer, reduced } from "./player.ts";
+import { createPlayer, motionless } from "./player.ts";
 import type { Player, SoulDesign } from "./player.ts";
 import { ask, leave, room, stampRaw } from "./sheet.ts";
 import type { Turn } from "./sheet.ts";
@@ -436,7 +436,7 @@ export const mountHead = (
     step: (dt) => {
       // A page full of them starts one after the other, a few a frame.
       if (player === undefined) {
-        if (!reduced() && !room()) {
+        if (!motionless() && !room()) {
           return;
         }
         player = createPlayer(design, { aura: 0, spacing: 0.96, pose: posed });

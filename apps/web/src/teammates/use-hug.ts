@@ -1,10 +1,9 @@
 import type { Entrance, SoulDesign } from "@grasp-os/souls/draw";
-import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { keptWord } from "../chat/kept-word.ts";
-import { usePlain } from "../souls/drawing.ts";
+import { useMotionless } from "../souls/drawing.ts";
 import { nextHug, watchForHug } from "./hug-moments.ts";
 import type { Chance } from "./hug-moments.ts";
 import type { Hug } from "./hug.ts";
@@ -70,8 +69,7 @@ export const useHug = (
   by: Chance = chance
 ): ReadonlyMap<string, Entrance> | undefined => {
   const [entrances, setEntrances] = useState<ReadonlyMap<string, Entrance>>();
-  const plain = usePlain();
-  const still = useReducedMotion() || plain;
+  const still = useMotionless();
   const next = moment.useWord(you);
   const kept = useEffectEvent(() => {
     const at = Number(next);

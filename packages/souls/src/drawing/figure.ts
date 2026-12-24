@@ -8,7 +8,7 @@ import type { FeelingName } from "./feeling.ts";
 import type { Numbers } from "./head.ts";
 import type { Four, Pair, Rgb } from "./numbers.ts";
 import { pace } from "./pace.ts";
-import { createPlayer, reduced } from "./player.ts";
+import { createPlayer, motionless } from "./player.ts";
 import type { Player, SoulDesign } from "./player.ts";
 import { ask, leave, room, stampSlim } from "./sheet.ts";
 import type { Drawn, Turn } from "./sheet.ts";
@@ -400,7 +400,7 @@ export const mountFigure = (
     step: (dt) => {
       // A page full of them starts one after the other, a few a frame.
       if (player === undefined) {
-        if (!reduced() && !room()) {
+        if (!motionless() && !room()) {
           return;
         }
         player = createPlayer(design, { aura: 0.27, spacing: 0.9, pose });

@@ -6,15 +6,28 @@ import { nth } from "./numbers.ts";
 // when the page's own thread is. It only ever goes down while Souls are in
 // view, so nothing flips back and forth; it starts afresh once they have all
 // left.
+//
+// Without a graphics card the browser works every picture out itself, and the
+// page waits for each: a press can take seconds. Where so few frames come that
+// it is no movement any more, Souls stand still for a while.
 
-/** So many frames are looked at together. */
+/** So many frames are looked at together, or as many as come in `SPAN_MS`. */
 const SPAN = 45;
-/** The middle of the shortest half of them. */
-const USUAL = 11;
+const SPAN_MS = 1500;
+/** The longest a screen takes for a frame: what takes longer is late, however regular. */
+const SCREEN_MS = 34;
+/** Frames further apart than this are no movement any more. */
+const STUCK_MS = 120;
+/** How long Souls stand still then, until it is tried again. */
+const STILL_MS = 600_000;
+/** A gap this long is a pause, such as a hidden tab's, unless another follows it. */
+const PAUSE_MS = 250;
 const COARSER = [1, 0.85, 0.7];
 
 let frames = 0;
+let passed = 0;
 let last = 0;
+let paused = false;
 let late = 0;
 let level = 0;
 let refresh = 0;
@@ -22,7 +35,19 @@ let work = 0;
 let gaps: number[] = [];
 
 /** How much less is drawn where the computer can't keep up. */
-export const pace = { half: false, quality: 1 };
+export const pace = { half: false, quality: 1, still: false };
+
+const heard = new Set<(still: boolean) => void>();
+/** Tells when Souls are to stand still here, and when they may move again. */
+export const onStill = (hear: (still: boolean) => void): void => {
+  heard.add(hear);
+};
+const stand = (still: boolean) => {
+  pace.still = still;
+  for (const hear of heard) {
+    hear(still);
+  }
+};
 
 /** Adds to what the Souls take of the page's own thread this frame. */
 export const spend = (milliseconds: number): void => {
@@ -31,6 +56,7 @@ export const spend = (milliseconds: number): void => {
 
 const count = () => {
   frames = 0;
+  passed = 0;
   late = 0;
   work = 0;
   gaps = [];
@@ -46,27 +72,37 @@ export const afresh = (): void => {
 
 /** Told once a frame, with when it began. */
 export const frame = (now: number): void => {
-  const gap = now - last;
+  const gap = last === 0 ? 0 : now - last;
   last = now;
-  if (gap === now || gap > 250) {
+  const long = gap > PAUSE_MS;
+  const pause = long && !paused;
+  paused = long;
+  if (gap === 0 || pause) {
     return;
   }
-  // The screen's own rhythm: the middle of the shortest frames there have been.
   gaps.push(gap);
   frames += 1;
+  passed += gap;
   if (refresh > 0 && gap > refresh * 1.6) {
     late += 1;
   }
-  if (frames < SPAN) {
+  if (frames < SPAN && passed < SPAN_MS) {
     return;
   }
+  // The middle of the shortest half of them.
   const usual = nth(
     gaps.toSorted((a, b) => a - b),
-    USUAL
+    Math.floor(frames / 4)
   );
-  refresh = refresh > 0 ? Math.min(refresh, usual) : usual;
+  if (usual > STUCK_MS) {
+    stand(true);
+    setTimeout(stand, STILL_MS, false);
+    return;
+  }
+  // The screen's own rhythm: the shortest that has been.
+  refresh = Math.min(refresh > 0 ? refresh : SCREEN_MS, usual);
   const busy = work / frames;
-  const behind = late > SPAN * 0.08;
+  const behind = late > frames * 0.08;
   if (!pace.half && busy > refresh * (behind ? 0.3 : 0.5)) {
     pace.half = true;
   } else if (behind && busy < refresh * 0.3 && level < COARSER.length - 1) {
