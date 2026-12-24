@@ -98,6 +98,13 @@ export const rightsOf = async (env: Env, user: string, teammate = "") => {
     known: !!row.known,
   };
 };
+/** Refuses who may not make a teammate of their own now. */
+export const requireCreator = async (env: Env, user: string): Promise<void> => {
+  const { canCreate } = await rightsOf(env, user);
+  if (!canCreate) {
+    refuse("forbidden");
+  }
+};
 /**
  * Whether `user` may read the playbook of the teammate `row`: its owner
  * alone, in its settings and as what a chat with it goes by
