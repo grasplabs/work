@@ -174,8 +174,9 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
   }
   async rehearse(input: Input<"rehearse">): Promise<RehearsalResult> {
     return await this.#run(teammateInputs.rehearse, input, async (by, key) => {
-      // Whether they may, and what is rehearsed by what they may: each asked
-      // on its own, so that the first can be asked last.
+      // Whether they may, also for the address it goes to, and what is
+      // rehearsed by what they may: each asked on its own, so that the first
+      // can be asked last.
       const asked =
         "setup" in key
           ? {
@@ -186,13 +187,21 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
               book: async () => await Promise.resolve(key.setup.playbook),
             }
           : {
-              may: async () => {
+              may: async (contact: string | null = null) => {
                 const row = await live(
                   this.#env,
                   by.userId,
                   key,
                   "owner",
-                  true
+                  true,
+                  {
+                    parties: {
+                      author: null,
+                      participant: null,
+                      contact_hash: contact,
+                    },
+                    acting: true,
+                  }
                 );
                 return { ...row, outsideMail: row.outside_mail };
               },
@@ -221,28 +230,21 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
         playbook: await asked.book(),
       };
       const { sample } = key;
-      const target = async () => {
-        const found = await targetOf(
-          this.#env,
-          by,
-          sample.to,
-          setup.outsideMail
-        );
-        if ("teammateId" in key) {
-          await checkAddresses(this.#env, key.teammateId, [
-            { kind: "address", lookup: found.hash },
-          ]);
-        }
-        return found;
-      };
-      const { audience } = await target();
+      const target = async () =>
+        await targetOf(this.#env, by, sample.to, setup.outsideMail);
+      const { audience, hash } = await target();
+      if ("teammateId" in key) {
+        await checkAddresses(this.#env, key.teammateId, [
+          { kind: "address", lookup: hash },
+        ]);
+      }
       const check = async () => {
         const current = await target();
         if (current.audience !== audience) {
           refuse("changed");
         }
         await asked.book();
-        await asked.may();
+        await asked.may(hash);
       };
       try {
         const { writeDraft } = await import("./teammate-writing.ts");

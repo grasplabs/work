@@ -144,10 +144,10 @@ const desk = async () => {
     customer: {
       take: async () =>
         await run(
-          "update teammate_erasures set phase='pending',operation_id='test',next_at=? where teammate_id=? and lookup=?",
-          Number.MAX_SAFE_INTEGER,
+          "insert into teammate_erasures(teammate_id,kind,lookup,key_version,phase,operation_id,next_at) values(?,'address',?,1,'pending','test',?) on conflict do update set phase='pending',operation_id='test',next_at=excluded.next_at",
           teammateId,
-          customer
+          customer,
+          Number.MAX_SAFE_INTEGER
         ),
       giveBack: async () =>
         await run(
@@ -426,7 +426,7 @@ describe("A teammate whose rights end midway", () => {
   it("rehearses for nobody who may no longer", async () => {
     const own = await desk();
     const { key, losses, owner } = own;
-    await eachOf(["owner", "paused", "moved"], async (name) => {
+    await eachOf(["owner", "customer", "paused", "moved"], async (name) => {
       const { tries, whole } = await landing(
         own,
         losses[name],
