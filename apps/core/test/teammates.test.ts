@@ -2379,12 +2379,8 @@ describe("Desk review", () => {
       if (sent.length === 1) {
         return answerFor("By sledge, for €80.", "en", { cited: [1] });
       }
-      if (sent.length === 2) {
-        await eraseSource(env, { source, readers, reason: "deleted" });
-        return { status: 400, errorType: "invalid_request_error" };
-      }
-      // What it rests on changed, so it is begun again, from what is left.
-      return answerFor("A colleague will tell you.");
+      await eraseSource(env, { source, readers, reason: "deleted" });
+      return { status: 400, errorType: "invalid_request_error" };
     });
     const { draftId } = await api.assign({
       teammateId,
@@ -2400,18 +2396,11 @@ describe("Desk review", () => {
     });
 
     expect({
-      told: provider.requests.map((request) =>
-        JSON.stringify(request.body).includes("sledge")
-      ),
+      asked: provider.requests.length,
       body,
       notes,
       failure,
-    }).toStrictEqual({
-      told: [true, true, false],
-      body: "A colleague will tell you.",
-      notes: [],
-      failure: null,
-    });
+    }).toStrictEqual({ asked: 2, body: null, notes: [], failure: "writing" });
   });
 
   it("reads the files of a first draft's evidence once, however often it is checked after", async () => {
