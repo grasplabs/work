@@ -130,6 +130,8 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
         about: opt(
           str({
             minLength: 1,
+            // Each word is looked for in every draft while the desk waits.
+            maxLength: 200,
             description:
               "Only threads whose address, subject or request says each of these words: a customer's name, or an order's number. Finds nothing? Names are written in more than one way: try the one word that tells most, or their mail domain, before you say there is none.",
           })

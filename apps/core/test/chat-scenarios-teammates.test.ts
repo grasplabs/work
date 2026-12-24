@@ -743,6 +743,7 @@ describe("a chat with a teammate", slow, () => {
       cut: await found({ ...open, about: "Smit, Jan" }),
       domain: await found({ ...open, about: "Kestrel.example" }),
       nobody: await found({ ...open, about: "Kestrel Smithson" }),
+      signs: await found({ ...open, about: "€" }),
       // Its numbers would be of every customer's, so none are given.
       closed: await found({ state: "closed", about: "kestrel" }),
     }).toStrictEqual({
@@ -754,6 +755,7 @@ describe("a chat with a teammate", slow, () => {
       cut: { ids: [byRequest, bySubject], more: true, tally: undefined },
       domain: { ids: [byMail, older], more: false, tally: undefined },
       nobody: { ids: [], more: false, tally: undefined },
+      signs: { ids: [], more: false, tally: undefined },
       closed: { ids: [dismissed.draftId], more: false, tally: undefined },
     });
   });

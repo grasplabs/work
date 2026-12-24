@@ -1157,7 +1157,8 @@ export class Teammate extends CoreObject {
         `${summary} where (d.settled_at is not null)=? and ${ofWorkflows} and ${saysEach} and (d.updated_at,d.id)<(?,?) order by d.updated_at desc,d.id desc limit ?`,
         settled,
         JSON.stringify(shown),
-        JSON.stringify(about.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []),
+        // Signs alone are looked for as they are, never taken for everything.
+        JSON.stringify(about.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [about]),
         page.at ?? Number.MAX_SAFE_INTEGER,
         page.id,
         page.limit + 1
