@@ -287,9 +287,7 @@ const Connected = ({
     rows = (
       <Empty align="start" size="sm">
         <EmptyHeader>
-          <EmptyDescription>
-            No apps connected yet beyond sign-in.
-          </EmptyDescription>
+          <EmptyDescription>No shared connections yet.</EmptyDescription>
         </EmptyHeader>
       </Empty>
     );
@@ -547,41 +545,34 @@ const Reported = ({
 };
 
 /**
- * The Connectors page: before the company signed in, nothing; from a core
- * that doesn't report them, why; else its figures and parts.
+ * The Connectors page: from a core that doesn't report connections, why;
+ * else its figures and parts.
  */
 export const Connectors = () => {
-  const { view, admin } = useOrganization();
+  const { admin } = useOrganization();
   const { integrations, asked } = admin.snapshot;
-  if (view.state.client === "none" || integrations === null) {
-    const none = view.state.client === "none";
+  if (integrations === null) {
     return (
       <div {...stylex.props(styles.parts)}>
         <Empty>
           <EmptyHeader>
             <EmptyMedia icon={CableIcon} variant="icon" />
-            <EmptyTitle level={2}>
-              {none ? "Nothing connected yet" : "Connections are not reported"}
-            </EmptyTitle>
+            <EmptyTitle level={2}>Connections are not reported</EmptyTitle>
             <EmptyDescription>
-              {none
-                ? "This organization starts by configuring sign-in during onboarding. Other apps can be connected once team leads are named. Waiting on the organization admin."
-                : "This workspace may need an update to report app connections."}
+              This workspace may need an update to report app connections.
             </EmptyDescription>
           </EmptyHeader>
-          {none ? null : (
-            <EmptyContent>
-              <Button asChild size="sm" variant="outline">
-                <Link
-                  to="/organizations/$clientId/setup"
-                  params={{ clientId: admin.client.id }}
-                  search={{ tab: "releases" }}
-                >
-                  Check release in Setup
-                </Link>
-              </Button>
-            </EmptyContent>
-          )}
+          <EmptyContent>
+            <Button asChild size="sm" variant="outline">
+              <Link
+                to="/organizations/$clientId/setup"
+                params={{ clientId: admin.client.id }}
+                search={{ tab: "releases" }}
+              >
+                Check release in Setup
+              </Link>
+            </Button>
+          </EmptyContent>
         </Empty>
         <AskedOfGrasp asked={asked} />
       </div>
