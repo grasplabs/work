@@ -59,6 +59,7 @@ import type {
   ChatPartial,
   ChatPictureType,
   ChatQueued,
+  ChatStop,
 } from "@grasp-os/shared/chat";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { isExpectedError } from "@grasp-os/shared/errors";
@@ -150,6 +151,7 @@ import { viewedSubject } from "./chat-subjects.ts";
 import type { ChatTeammate } from "./chat-teammate.ts";
 import { answeredAtIn, messageIdOf } from "./chat-transcript.ts";
 import type { ChatTranscript, ShownMessage } from "./chat-transcript.ts";
+import { turnStopError, turnStopReason } from "./chat-turn.ts";
 import { codeTimeoutMs, describeRun } from "./code-mode.ts";
 import type { OutsideRead } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
@@ -347,6 +349,8 @@ export interface TurnShown {
   running: boolean;
   queued: ChatQueued[];
   waiting: ModelWait | null;
+  /** Why the chat's last turn stopped short, if core stopped it (`#settle`). */
+  stopped: ChatStop | null;
   /** Whether the chat's last turn ended cut off (`cutOffIn`). */
   cutOff: boolean;
 }
@@ -792,6 +796,15 @@ const tapped = (
  * too often (`#endOf`), told apart in its record.
  */
 const cutOffTooOften = "Restarts cut the turn off too often for it to go on.";
+
+/** Why a settled turn stopped short, as its person reads it; null when it didn't. */
+const settledStop = (
+  chatId: TurnRequest["scope"]["chatId"],
+  end: TurnEnd | undefined
+): ChatStop | null =>
+  end?.stopped === undefined
+    ? null
+    : turnStopReason(chatId, turnStopError(end.stopped));
 
 /**
  * Why a turn that ended as `end` failed, for its record: what stopped it
@@ -2746,6 +2759,9 @@ export class ChatHarness {
       return { request: settling, waitedMs: turn.waitedMs };
     }, context);
     const request = settled?.request ?? null;
+    if (request !== null) {
+      this.#host.show({ stopped: settledStop(request.scope.chatId, end) });
+    }
     // A `run` frees its claim however its record stood; the sync only the
     // turn it settled. After a restart, clearing a held write can tell the
     // list the turn runs before a sync sees it. Tell it again on release.
@@ -3589,6 +3605,7 @@ export class ChatHarness {
     this.#active = turnId;
     if ((await this.submissionFor(turnId)) === undefined) {
       await this.#restore(turnId);
+      this.#host.show({ stopped: null });
       return;
     }
     await this.#settle(turnId, {
