@@ -7,8 +7,8 @@
 //             connected, the ⋯ that manages it (when it has items), Settings and the host's main
 //             status/action; else Settings and Connect, or for a member who can't, who does
 //   hero      the host's: what to ask of the app
-//   about     what the app is for, as body copy; the workflows and agents that use it, only when
-//             something does; then the host's facts and its notices
+//   about     what the app is for, as body copy; the workflows that use it, only when something
+//             does; then the host's facts and its notices
 //
 // The settings, under the host's way back to the overview and a head of the mark, the name and
 // "Settings" under it, each part flat on the page's ground, a hairline between them:
@@ -32,7 +32,6 @@ import {
   ChevronRightIcon,
   Icon,
   SettingsIcon,
-  WandSparklesIcon,
   WorkflowIcon,
 } from "@grasp-os/ui/lib/icons";
 import {
@@ -43,11 +42,16 @@ import {
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
+import { Link } from "@tanstack/react-router";
 import { Fragment, useId } from "react";
 import type { ReactNode } from "react";
 
-import { useFollow } from "../follow-links.tsx";
-import type { App, AppConnection, AppToolChoice } from "./model.ts";
+import type {
+  App,
+  AppConnection,
+  AppToolChoice,
+  AppWorkflow,
+} from "./model.ts";
 import {
   AppMark,
   asksConnect,
@@ -285,10 +289,10 @@ export interface AppPageProps extends AppActions {
     changes: readonly { id: string; blocked: boolean }[]
   ) => Promise<unknown>;
   /**
-   * An account row's own actions, in place of Sign in again and Disconnect from `onSignIn` and
-   * `onDisconnect`: the host's triggers, so the dialogs they open grow from them.
+   * What can be done to an account, on its row: the host's triggers, so the dialogs they open grow
+   * from them.
    */
-  accountActions?: (connection: AppConnection) => ReactNode;
+  accountActions: (connection: AppConnection) => ReactNode;
   /** A line of the host's under an account's words: a notice of what can be done to it. */
   accountNote?: (connection: AppConnection) => ReactNode;
   /** What the host adds under the settings view's own sections, in the same column: a connection's access. */
@@ -356,7 +360,7 @@ const HeadActions = ({
   if (!asksConnect(app, actions)) {
     return (
       <>
-        <ManageMenu app={app} actions={actions} words={words} size="sm" icon />
+        <ManageMenu actions={actions} words={words} />
         {toThem}
         {primary}
       </>
@@ -366,20 +370,12 @@ const HeadActions = ({
   if (headSaysAdminConnects(app, actions)) {
     connect = <span {...stylex.props(styles.help)}>{words.adminConnects}</span>;
   } else if (canConnect(actions)) {
-    connect = (
-      <ConnectAction app={app} actions={actions} words={words} size="sm" />
-    );
+    connect = <ConnectAction app={app} actions={actions} words={words} />;
   }
   return (
     <>
       {actions.onRemove === undefined ? null : (
-        <ManageMenu
-          app={app}
-          actions={{ onRemove: actions.onRemove }}
-          words={words}
-          size="sm"
-          icon
-        />
+        <ManageMenu actions={{ onRemove: actions.onRemove }} words={words} />
       )}
       {toThem}
       {connect}
@@ -387,71 +383,22 @@ const HeadActions = ({
   );
 };
 
-/** What can be done to one account: the host's own, else Sign in again (where it asks) and Disconnect. */
-const AccountActions = ({
-  app,
-  connection,
-  actions,
-  words,
-}: {
-  app: App;
-  connection: AppConnection;
-  actions: AppActions;
-  words: AppIntegrationWords;
-}) => (
-  <>
-    {actions.onSignIn === undefined || connection.state !== "sign-in" ? null : (
-      <Button
-        onClick={() => {
-          actions.onSignIn?.(app, connection);
-        }}
-        size="sm"
-        variant="ghost"
-      >
-        {words.signInAgain}
-      </Button>
-    )}
-    {actions.onDisconnect === undefined ? null : (
-      <Button
-        onClick={() => {
-          actions.onDisconnect?.(app, connection);
-        }}
-        size="sm"
-        variant="ghost"
-      >
-        {words.disconnect}
-      </Button>
-    )}
-  </>
-);
-
 /** One account: who it is, who connected it and when, whose it is, its state, and its actions. */
 const AccountRow = ({
-  app,
   connection,
-  actions,
   words,
-  own,
+  actions,
   note,
 }: {
-  app: App;
   connection: AppConnection;
-  actions: AppActions;
   words: AppIntegrationWords;
-  own: ReactNode;
+  /** The host's buttons for it. */
+  actions: ReactNode;
   note: ReactNode;
 }) => {
   const name = connection.signedInAs ?? connection.account;
   const forWhom =
     connection.forWhom === "company" ? words.forCompany : words.forYou;
-  const acts = own ?? (
-    <AccountActions
-      app={app}
-      connection={connection}
-      actions={actions}
-      words={words}
-    />
-  );
   return (
     <li
       data-slot="app-account"
@@ -475,25 +422,21 @@ const AccountRow = ({
           <StateWord state={connection.state} words={words} />
         )}
       </span>
-      <span {...stylex.props(styles.accountActions)}>{acts}</span>
+      <span {...stylex.props(styles.accountActions)}>{actions}</span>
     </li>
   );
 };
 
 /** The accounts, flat on the page: a quiet word over a row for each. */
 const Accounts = ({
-  app,
   accounts,
-  actions,
   words,
-  own,
+  actions,
   note,
 }: {
-  app: App;
   accounts: readonly AppConnection[];
-  actions: AppActions;
   words: AppIntegrationWords;
-  own: AppPageProps["accountActions"];
+  actions: AppPageProps["accountActions"];
   note: AppPageProps["accountNote"];
 }) => {
   const id = useId();
@@ -502,18 +445,16 @@ const Accounts = ({
       aria-labelledby={id}
       {...stylex.props(styles.part, styles.accountsBox)}
     >
-      <p id={id} {...stylex.props(styles.kicker)}>
+      <h2 id={id} {...stylex.props(styles.kicker)}>
         {words.connectedAccounts(accounts.length)}
-      </p>
+      </h2>
       <ul aria-labelledby={id} {...stylex.props(styles.accounts)}>
         {accounts.map((each) => (
           <AccountRow
             key={each.id ?? each.signedInAs ?? each.account}
-            app={app}
             connection={each}
-            actions={actions}
             words={words}
-            own={own?.(each)}
+            actions={actions(each)}
             note={note?.(each)}
           />
         ))}
@@ -522,59 +463,42 @@ const Accounts = ({
   );
 };
 
-/** Used by: the workflows and agents that use it; nothing at all while nothing does. */
+/** Used by: the workflows that use it, each opening its page. */
 const UsedByRows = ({
-  app,
+  workflows,
   words,
 }: {
-  app: App;
+  workflows: readonly AppWorkflow[];
   words: AppIntegrationWords;
-}) => {
-  const follow = useFollow();
-  return (
-    <ItemGroup aria-label={words.usedBy}>
-      {(app.workflows ?? []).map(({ href, ...user }, index) => (
-        <Fragment key={href ?? user.name}>
-          {index > 0 && <ItemSeparator />}
-          <Item
-            onClick={
-              href === undefined
-                ? undefined
-                : (event) => {
-                    follow(href, event);
-                  }
-            }
-            size="xs"
-          >
+}) => (
+  <ItemGroup aria-label={words.usedBy}>
+    {workflows.map(({ id, name }, index) => (
+      <Fragment key={id}>
+        {index > 0 && <ItemSeparator />}
+        <Item asChild size="xs">
+          <Link params={{ workflow: id }} to="/workflows/$workflow">
             <ItemMedia>
-              <Icon
-                icon={user.kind === "agent" ? WandSparklesIcon : WorkflowIcon}
-              />
+              <Icon icon={WorkflowIcon} />
             </ItemMedia>
             <ItemContent>
               <ItemTitle>
-                {user.name}
+                {name}
                 <ItemDetail>
                   <span {...stylex.props(styles.kind)}>
-                    {user.kind === "agent" ? words.agent : words.workflow}
-                    {href === undefined ? null : (
-                      <span
-                        aria-hidden="true"
-                        {...stylex.props(styles.chevron)}
-                      >
-                        <Icon icon={ChevronRightIcon} />
-                      </span>
-                    )}
+                    {words.workflow}
+                    <span aria-hidden="true" {...stylex.props(styles.chevron)}>
+                      <Icon icon={ChevronRightIcon} />
+                    </span>
                   </span>
                 </ItemDetail>
               </ItemTitle>
             </ItemContent>
-          </Item>
-        </Fragment>
-      ))}
-    </ItemGroup>
-  );
-};
+          </Link>
+        </Item>
+      </Fragment>
+    ))}
+  </ItemGroup>
+);
 
 /** A section of the page: its title over a hairline, with its count where it has one. */
 export const PageSection = ({
@@ -678,11 +602,9 @@ export const AppPage = ({
             {offer}
             {accounts.length === 0 ? null : (
               <Accounts
-                app={app}
                 accounts={accounts}
-                actions={actions}
                 words={words}
-                own={accountActions}
+                actions={accountActions}
                 note={accountNote}
               />
             )}
@@ -721,7 +643,7 @@ export const AppPage = ({
         )}
         {workflows.length > 0 ? (
           <PageSection count={workflows.length} title={words.usedBy}>
-            <UsedByRows app={app} words={words} />
+            <UsedByRows workflows={workflows} words={words} />
           </PageSection>
         ) : null}
         {about}

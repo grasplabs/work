@@ -3895,7 +3895,6 @@ msgstr "Nach Schritt {position} gehen manche zu {system}: {step}"
 
 #: src/activity/audit-event.tsx
 #: src/chat/chat-scope.ts
-#: src/connections/app/words.ts
 msgid "Agent"
 msgstr "Agent"
 
@@ -5850,10 +5849,6 @@ msgstr "Aufschlüsselung"
 #: src/connections/connector-prompts.ts
 msgid "Brief me before my next customer call: their deals, recent contact and anything open"
 msgstr "Bereite mich auf mein nächstes Kundengespräch vor: ihre Deals, der letzte Kontakt und alles Offene"
-
-#: src/connections/connector-prompts.ts
-msgid "Brief me before my next customer call: their deals, recent emails and open tickets"
-msgstr "Bereite mich auf mein nächstes Kundengespräch vor: ihre Deals, die letzten E-Mails und offene Tickets"
 
 #: src/connections/connector-prompts.ts
 msgid "Brief me on my next meeting: who is coming, what we last emailed about, and three questions to raise"
@@ -25760,8 +25755,8 @@ msgid "Still to talk"
 msgstr "Müssen noch sprechen"
 
 #: src/connections/revocations-by-hand.tsx
-msgid "Still trying · {tries} tries"
-msgstr "Noch im Versuch · {tries} Versuche"
+msgid "Still trying · {tries, plural, one {# try} other {# tries}}"
+msgstr "Noch im Versuch · {tries, plural, one {# Versuch} other {# Versuche}}"
 
 #: src/brain/brain-list.tsx
 #: src/brain/brain-lists.tsx
