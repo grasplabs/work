@@ -12994,9 +12994,11 @@ export class Onboarding extends CoreObject {
       if (stood) {
         drawn.push(...outliving(before, drawn, members, asked));
       }
+      // A lead, a second one too, is asked about the whole team.
+      const leading = leadsOfTeam(still);
       const open = members.filter(
         ({ id, away }) =>
-          id !== still.lead &&
+          !leading.includes(id) &&
           !away &&
           !drawn.some((work) => work.id === asked.get(id))
       );

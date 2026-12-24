@@ -6,7 +6,15 @@ import { referred } from "../src/onboarding/referral.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { answering, eachAloneInTheStore } from "./interview-link.ts";
 import { onboardingLog } from "./onboarding-log.ts";
-import { agree, anonymous, fact, mapped, team } from "./onboarding-team.ts";
+import {
+  agree,
+  anonymous,
+  fact,
+  mapped,
+  rosterOf,
+  team,
+} from "./onboarding-team.ts";
+import type { Key } from "./onboarding-team.ts";
 
 // When someone says the work they were asked about isn't theirs
 // (GRA-1285, src/onboarding/referral.ts): once they agree to it, Grasp
@@ -28,6 +36,38 @@ const referralReply = (does: string, person: string) => ({
   text: JSON.stringify({ does, person }),
   inputTokens: 100,
   outputTokens: 20,
+});
+
+describe("who a team's map asks about which work", () => {
+  eachAloneInTheStore();
+
+  it("asks a second lead about none of it, as their interview is about the whole team, whatever job they share", async () => {
+    const store = onboardingStore(env);
+    const keys: Key[] = ["lea", "max", "mia", "mo", "pim"];
+    const ids = await team(keys);
+    const { teams, people } = rosterOf(ids, keys);
+    await store.saveRoster(
+      {
+        teams: teams.map((each) => ({ ...each, coLeads: [ids.pim] })),
+        people: people.map((person) => ({
+          ...person,
+          email: `${person.id}@acme.test`,
+        })),
+      },
+      { type: "system" }
+    );
+    await mapped(ids);
+
+    const works = await store.teamWorks(ids.team);
+    const tickets = works.find(({ name }) => name === "handling new tickets");
+    expect({
+      asked: tickets?.asked.toSorted(),
+      doer: tickets?.doers.includes(ids.pim),
+    }).toStrictEqual({
+      asked: [ids.max, ids.mia, ids.mo].toSorted(),
+      doer: false,
+    });
+  });
 });
 
 describe("work someone says isn't theirs", () => {
