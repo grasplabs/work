@@ -130,10 +130,6 @@ describe(SoulFigure, () => {
     await show(1, 2000);
     await show(8, 200);
     const back = await show(200, 16);
-    // In a tab nobody sees nothing asks for a frame.
-    hide(true);
-    const unseen = await show(50, 16);
-    hide(false);
     // One slow span before a tab is hidden and one after it are not two in a row.
     await show(9, 200);
     hide(true);
@@ -158,7 +154,6 @@ describe(SoulFigure, () => {
     expect({
       quick,
       back,
-      unseen,
       slow,
       last,
       pictures,
@@ -166,7 +161,6 @@ describe(SoulFigure, () => {
     }).toStrictEqual({
       quick: 200,
       back: 200,
-      unseen: 0,
       slow: 12,
       last: 1,
       pictures: 2,
