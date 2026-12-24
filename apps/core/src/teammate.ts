@@ -6,6 +6,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { cleanTeammateText, teammateErrors } from "@grasp-os/shared/teammates";
 import type {
+  Became,
   Card,
   Decision,
   Input,
@@ -38,6 +39,7 @@ import {
   eligible,
   digest,
   eraseProfile,
+  erasing,
   eventFor,
   live,
   permitted,
@@ -54,6 +56,7 @@ import type { Parties, People, Row } from "./teammate-access.ts";
 import { deliveryOf, isLocked, mailOf } from "./teammate-delivery.ts";
 import type { Mail, MailRow, Outcome } from "./teammate-delivery.ts";
 import { isOutside, targetOf, pageOf } from "./teammate-input.ts";
+import { became, ofWorkflows, tallyOf } from "./teammate-tally.ts";
 import {
   failureCodeOf,
   nextTry,
@@ -235,7 +238,7 @@ const joined =
 // Never the request's files, up to 512 KB of text: who shows or writes from
 // them reads them (`#files`).
 const fields = `select d.*,m.suggest_times,m.body task,${joined}`;
-const summary = `select d.id,d.thread_id,d.message_id,d.state,d.revision,d.failure,d.body is not null written,d.lease_until is null queued,d.sync_version,d.updated_at,d.copied_at,d.copied_by,d.copied_edited,json_remove(d.mail,'$.edit') mail,d.mail_due,d.decided_by,${joined}`;
+const summary = `select d.id,d.thread_id,d.message_id,d.state,d.revision,d.failure,d.body is not null written,d.lease_until is null queued,d.sync_version,d.updated_at,d.copied_at,d.copied_by,d.copied_edited,json_remove(d.mail,'$.edit') mail,d.mail_due,d.decided_by,${became} became,${joined}`;
 /** A draft as a list of them has it. */
 export type Summary = Parties &
   MailRow &
@@ -256,7 +259,7 @@ export type Summary = Parties &
     | "thread_id"
     | "updated_at"
     | "workflow"
-  > & { written: number; waiting: boolean };
+  > & { became: Became | null; waiting: boolean; written: number };
 type SummaryRow = Omit<Summary, "waiting"> &
   Record<string, SqlStorageValue> & { queued: number };
 export class Teammate extends CoreObject {
@@ -1010,7 +1013,7 @@ export class Teammate extends CoreObject {
         waiting: this.#waiting({ state: row.state, queued }),
       }));
   }
-  async #threads(user: string, key: Input<"threads">) {
+  async #threads(user: string, key: Input<"threads">, days?: number) {
     await live(this.env, user, key, "review");
     const page = pageOf(key);
     const settled = Number(key.state === "closed");
@@ -1029,7 +1032,7 @@ export class Teammate extends CoreObject {
     );
     const rows = this.#sql
       .exec<SummaryRow>(
-        `${summary} where (d.settled_at is not null)=? and (m.workflow is null or m.workflow in (select value from json_each(?))) and (d.updated_at,d.id)<(?,?) order by d.updated_at desc,d.id desc limit ?`,
+        `${summary} where (d.settled_at is not null)=? and ${ofWorkflows} and (d.updated_at,d.id)<(?,?) order by d.updated_at desc,d.id desc limit ?`,
         settled,
         JSON.stringify(shown),
         page.at ?? Number.MAX_SAFE_INTEGER,
@@ -1047,14 +1050,27 @@ export class Teammate extends CoreObject {
       items.map((row) => ({ ...row, teammateId: key.teammateId })),
       items.flatMap((row) => [row.author, row.copied_by, row.decided_by])
     );
+    // Only count once no erasure still has to clean this store: anything
+    // erased before this check has either cleaned it already or is seen here,
+    // and anything erased after was still there when asked.
+    const tally =
+      key.state === "closed" &&
+      days !== undefined &&
+      (await drizzle(this.env.DB).get<{ ok: number }>(
+        sql`select 1 ok where ${erasing(key.teammateId)}`
+      )) === undefined
+        ? tallyOf(this.#sql, shown, days)
+        : undefined;
     await live(this.env, user, key, "review");
     return {
       next,
       ...(unchecked && { unread: true as const }),
+      ...(tally !== undefined && { tally }),
       items: items
         .filter((row) => !hidden.has(row.id))
         .map((row) => ({
           about: aboutOf(row),
+          became: row.became,
           byWorkflow: row.workflow !== null,
           item: {
             state: row.state,
@@ -1079,9 +1095,13 @@ export class Teammate extends CoreObject {
     const { items, ...list } = await this.#threads(user, key);
     return { ...list, items: items.map(({ item }) => item) };
   }
-  /** `threads` for a chat of `user`'s, each with whom it is about and whether a workflow asked for it. For core alone. */
-  async threadsForChat(user: string, key: Input<"threads">) {
-    return await this.#threads(user, key);
+  /**
+   * `threads` for a chat of `user`'s, each with whom it is about, what became
+   * of it and whether a workflow asked for it, and beside the closed ones
+   * what became of all closed in the last `days`. For core alone.
+   */
+  async threadsForChat(user: string, key: Input<"threads">, days = 7) {
+    return await this.#threads(user, key, days);
   }
   async #covered(proof: Proof | null, key: Key, row: Row) {
     const { stillCovered } = await import("./teammate-calendar.ts");
