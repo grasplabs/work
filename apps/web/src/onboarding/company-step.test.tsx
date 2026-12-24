@@ -16,6 +16,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { wait as waitMs } from "../core.ts";
 import { TopErrorBar } from "../frame/top-error.tsx";
 import { stopSpeaking, useVoice } from "../voice/voice.ts";
 import { wait } from "./pixel-cursor.tsx";
@@ -103,6 +104,7 @@ const shown = async (
     readDirectory = async () =>
       await Promise.reject(new Error("No directory here")),
     connect = async () => await Promise.reject(new Error("No sign-in here")),
+    speechMs = 0,
   }: {
     /** Where the page opens: back from a sign-in, the connection in its address. */
     at?: string;
@@ -110,6 +112,8 @@ const shown = async (
     readDirectory?: () => Promise<never>;
     /** What core answers when asked for a directory sign-in's address, by its suite. */
     connect?: (suite: string) => Promise<{ url: string }>;
+    /** How long the voice takes to answer. */
+    speechMs?: number;
   } = {}
 ): Promise<{
   kept: RosterInput[];
@@ -122,15 +126,13 @@ const shown = async (
   // The voice refused, as when it can't be reached: each line read silently.
   vi.stubGlobal(
     "fetch",
-    vi.fn(
-      async () =>
-        await Promise.resolve(
-          Response.json(
-            { code: "speech.failed", message: "Not here" },
-            { status: 503 }
-          )
-        )
-    )
+    vi.fn(async () => {
+      await waitMs(speechMs);
+      return Response.json(
+        { code: "speech.failed", message: "Not here" },
+        { status: 503 }
+      );
+    })
   );
   i18n.loadAndActivate({ locale: "en", messages: {} });
   const kept: RosterInput[] = [];
@@ -272,6 +274,18 @@ describe("the staff step's voice", () => {
       said,
       onward: step.onward(),
     }).toStrictEqual({ kept: [2], said: [gotIt], onward: 1 });
+  });
+
+  it("goes on once the list is kept though the voice takes a minute to answer, its line read silently", async () => {
+    const step = await shown(data, { speechMs: 60_000 });
+    await after(50);
+    await chooseList();
+    await after(20_000);
+    const onward = step.onward();
+    // The answer comes, for nobody.
+    await after(60_000);
+
+    expect({ said, onward }).toStrictEqual({ said: [gotIt], onward: 1 });
   });
 
   it("brings its way on back when going on from it didn't leave, as on a last screen whose finish wasn't kept, and stays silent", async () => {

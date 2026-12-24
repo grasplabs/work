@@ -99,7 +99,7 @@ export const useVoice = (): VoiceState =>
   useSyncExternalStore(subscribe, current, current);
 
 /** The page's clock, in seconds: a line read silently is timed on it. */
-const voiceClock = (): number => performance.now() / 1000;
+export const voiceClock = (): number => performance.now() / 1000;
 
 let context: AudioContext | null = null;
 let analyser: AnalyserNode | null = null;
