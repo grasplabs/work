@@ -228,7 +228,7 @@ const doneOf = (snapshot: AdminSnapshot, client: AdminClient): CoreDone => {
   };
 };
 
-/** What the admin keeps by hand, as JSON: how the prototype's Worker kept it (`agreementsIn`). */
+/** What the admin keeps by hand, as JSON: how the prototype's Worker kept it. */
 const graspOf = (done: CoreDone): Record<string, Json> => ({
   ...(done.agreed === undefined ? {} : { agreed: { ...done.agreed } }),
   papers: { ...done.papers },
