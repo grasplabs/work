@@ -34,7 +34,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { appIdeaOf, appIdeas } from "../apps/app-ideas.ts";
 import type { AppIdea } from "../apps/app-ideas.ts";
@@ -228,6 +228,13 @@ let loadedThread: ThreadComponent | undefined;
 export const preloadThread = async (): Promise<void> => {
   const { default: thread } = await loadThread();
   loadedThread = thread;
+};
+
+/** The conversation in the code it began with: that loaded ahead meanwhile never draws it anew. */
+const Thread = (props: ComponentProps<ThreadComponent>) => {
+  // oxlint-disable-next-line react/hook-use-state -- fixed as it is first drawn, never set
+  const [ChatThread] = useState(() => loadedThread ?? LazyThread);
+  return <ChatThread {...props} />;
 };
 
 /** The chat loading, in the thread's place: the shape of a question and its answer. */
@@ -709,10 +716,9 @@ export const ChatConversation = ({
         forYou,
         onQuote: quotesInto(chat, focusBox),
       };
-  const ChatThread = loadedThread ?? LazyThread;
   return (
     <Suspense fallback={<Loading compact={compact} />}>
-      <ChatThread
+      <Thread
         chatId={chatId}
         soul={soul}
         compact={compact}
@@ -741,7 +747,7 @@ export const ChatConversation = ({
         tools={view.tools}
       >
         {turnFailureOf(chat, stopped, retry)}
-      </ChatThread>
+      </Thread>
     </Suspense>
   );
 };

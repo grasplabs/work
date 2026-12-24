@@ -5118,6 +5118,7 @@ msgstr "Pregunta sobre llamadas de ventas y negocios"
 msgid "Ask about this"
 msgstr "Pregunta sobre esto"
 
+#: src/chat/talk-bubble.tsx
 #: src/chat/thread.tsx
 msgid "Ask again"
 msgstr "Volver a preguntar"
@@ -8161,6 +8162,7 @@ msgstr "Copiado. Envíalo desde tu propio correo."
 msgid "Copies"
 msgstr "Copias"
 
+#: src/chat/talk-bubble.tsx
 #: src/frame/ui-words.tsx
 #: src/teammates/checking.tsx
 #: src/workflows/autosave.tsx
@@ -16390,6 +16392,7 @@ msgstr "Mensaje"
 msgid "Message {name}…"
 msgstr "Escribe a {name}…"
 
+#: src/chat/talk-bubble.tsx
 #: src/frame/ui-words.tsx
 msgid "Message actions"
 msgstr "Acciones del mensaje"
@@ -16542,6 +16545,7 @@ msgid "Months without this day are skipped."
 msgstr "Los meses sin este día se omiten."
 
 #: src/apps/app-workspace.tsx
+#: src/chat/talk-bubble.tsx
 #: src/drafts/publish-popover.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "More"
@@ -21032,6 +21036,7 @@ msgid "Reached through your company network at {address}."
 msgstr "Accesible a través de la red de tu empresa en {address}."
 
 #: src/chat/reactions.tsx
+#: src/chat/talk-bubble.tsx
 msgid "React"
 msgstr "Reaccionar"
 
@@ -22089,6 +22094,7 @@ msgstr "Reemplazó una solicitud de paquetes"
 msgid "Replaced an AI provider's key"
 msgstr "Sustituyó la clave de un proveedor de IA"
 
+#: src/chat/talk-bubble.tsx
 #: src/home/home-mail-compose.tsx
 msgid "Reply"
 msgstr "Responder"
@@ -30020,6 +30026,7 @@ msgctxt "when a web page was published"
 msgid "Today"
 msgstr "Hoy"
 
+#: src/chat/talk-bubble.tsx
 #: src/workflows/when-words.ts
 msgid "Today {time}"
 msgstr "Hoy {time}"

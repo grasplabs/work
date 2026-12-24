@@ -51,6 +51,8 @@ interface Save {
 let root: Root | undefined;
 /** What core was asked to keep, in order. */
 const saves: Save[] = [];
+/** Whether the thread is a Soul's: its answers' actions stand beside their bubbles. */
+let withSoul = false;
 /** Whether core leaves each save unanswered, for the test to answer. */
 let held = false;
 /** Sends an update of a chat, as core does. */
@@ -116,6 +118,9 @@ const Page = () => {
       onRetry={undefined}
       partial={view.partial}
       running={view.running}
+      {...(withSoul
+        ? { soul: { name: "Ada", hue: "leaf", shape: "oval" } }
+        : {})}
       sourceNames={new Map()}
     />
   );
@@ -220,8 +225,12 @@ const own = () =>
   )?.textContent;
 const asked = () => saves.map(({ emoji }) => emoji);
 
-describe("a reaction to an answer", () => {
+describe.each([
+  { of: "Grasp", soul: false },
+  { of: "a Soul", soul: true },
+])("a reaction to an answer of $of", ({ soul }) => {
   beforeEach(() => {
+    withSoul = soul;
     tests += 1;
     first = `first-${tests}`;
     second = `second-${tests}`;

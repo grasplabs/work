@@ -1,5 +1,6 @@
 import { chatReactions } from "@grasp-os/shared/chat";
 import type { ChatRating } from "@grasp-os/shared/chat";
+import { bubbleCorner } from "@grasp-os/ui/components/bubble.stylex";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Popover,
@@ -7,6 +8,11 @@ import {
   PopoverTrigger,
 } from "@grasp-os/ui/components/popover";
 import { toast } from "@grasp-os/ui/components/toast";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@grasp-os/ui/components/tooltip";
 import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
@@ -22,7 +28,7 @@ import { SmilePlusIcon } from "@hugeicons/core-free-icons";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
-import type { Ref } from "react";
+import type { ReactElement, Ref } from "react";
 
 import { useCore } from "../use-core.ts";
 import { rated } from "./chat-watch.ts";
@@ -30,7 +36,8 @@ import { rated } from "./chat-watch.ts";
 // The person's reaction to an answer: any one emoji, kept as the answer's
 // rating (`chats.rate`). The button among the answer's actions opens the
 // six at hand; More puts every emoji in their place. The one chosen stands
-// beside the actions, and a press on it takes it back.
+// beside the actions, or on the corner of the bubble of a Soul's answer
+// (talk-bubble.tsx), and a press on it takes it back.
 
 /** Every emoji in `locale`, and the grid that shows them. */
 const loadEmoji = async (locale: string) => {
@@ -40,6 +47,9 @@ const loadEmoji = async (locale: string) => {
   ]);
   return { Grid, data: await emojiIn(locale) };
 };
+
+/** Half as high as a reaction on a bubble's corner. */
+const cornerHalf = "0.9375rem";
 
 const styles = stylex.create({
   // The popover's own size, room and corner, for a bar of buttons.
@@ -87,6 +97,17 @@ const styles = stylex.create({
     transitionTimingFunction: duration.ease,
   },
   gone: { opacity: 0, transform: "scale(0.6)" },
+  // Half over the edge of its bubble's corner, in the room the bubble cuts for
+  // it. Anything longer grows outwards: its inner end stays where it is.
+  corner: {
+    "--damsko-control-sm": `calc(2 * ${cornerHalf})`,
+    "--tap-room-inline": null,
+    position: "absolute",
+    zIndex: 1,
+    insetBlockStart: `calc(-1 * (${bubbleCorner.over} + ${cornerHalf}))`,
+    insetInlineStart: `calc(100% - ${bubbleCorner.inside} - ${cornerHalf})`,
+    marginInlineStart: 0,
+  },
   // Where it only shows: as large as its button, with nothing to press.
   kept: {
     position: "relative",
@@ -219,13 +240,32 @@ export const useReaction = (
   return { answer: key, value: value ?? undefined, react };
 };
 
+/** An icon button of a message, its name on the `side` that covers nothing of it. */
+export const NamedAt = ({
+  side,
+  name,
+  children,
+}: {
+  side: "bottom" | "top";
+  name: string;
+  children: ReactElement;
+}) => (
+  <Tooltip>
+    <TooltipTrigger asChild>{children}</TooltipTrigger>
+    <TooltipContent side={side}>{name}</TooltipContent>
+  </Tooltip>
+);
+
 /** The button that opens the reactions, among an answer's actions. */
 export const ReactionPicker = ({
   ref,
+  side = "top",
   value,
   onPick,
 }: {
   ref: Ref<HTMLButtonElement>;
+  /** Where the six open: over the actions, unless they stand beside a bubble with a corner to keep free. */
+  side?: "bottom" | "top";
   value: string | undefined;
   /** Gets the emoji pressed, or `null` for the person's own, pressed again. */
   onPick: (reaction: string | null) => void;
@@ -256,20 +296,21 @@ export const ReactionPicker = ({
   return (
     <div {...stylex.props(every === undefined ? styles.bar : styles.card)}>
       <Popover open={open} onOpenChange={turn}>
-        <PopoverTrigger asChild>
-          <Button
-            ref={ref}
-            aria-label={t`React`}
-            size="icon-sm"
-            variant="ghost"
-          >
-            <Icon icon={SmilePlusIcon} />
-          </Button>
-        </PopoverTrigger>
+        <NamedAt name={t`React`} side={side}>
+          <PopoverTrigger asChild>
+            <Button
+              ref={ref}
+              aria-label={t`React`}
+              size="icon-sm"
+              variant="ghost"
+            >
+              <Icon icon={SmilePlusIcon} />
+            </Button>
+          </PopoverTrigger>
+        </NamedAt>
         <PopoverContent
           align="start"
-          // Over the actions, so it never covers the box under the last answer.
-          side="top"
+          side={side}
           style={[styles.popover, every !== undefined && styles.whole]}
         >
           {every === undefined ? (
@@ -318,9 +359,12 @@ export const ReactionPicker = ({
  * back, or it only shows, where nothing can (no `onRemove`).
  */
 export const OwnReaction = ({
+  corner = false,
   value,
   onRemove,
 }: {
+  /** Whether it stands on its bubble's corner. */
+  corner?: boolean;
   value: string | undefined;
   onRemove: (() => void) | undefined;
 }) => {
@@ -345,7 +389,11 @@ export const OwnReaction = ({
           setShown(undefined);
         }
       }}
-      {...stylex.props(styles.own, value === undefined && styles.gone)}
+      {...stylex.props(
+        styles.own,
+        corner && styles.corner,
+        value === undefined && styles.gone
+      )}
     >
       {onRemove === undefined ? (
         <span {...stylex.props(styles.kept)}>

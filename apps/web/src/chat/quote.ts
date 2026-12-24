@@ -34,3 +34,17 @@ export const withQuote = (words: string, quote: string | undefined): string =>
         .split("\n")
         .map((line) => `> ${line}`.trimEnd())
         .join("\n")}\n\n${words}`;
+
+/** How much of a message a reply quotes: its first lines, and no more of them than this. */
+const linesQuoted = 3;
+const lengthQuoted = 240;
+
+/** The start of `text` a reply to it quotes, cut at a word, with an ellipsis where it goes on. */
+export const startOf = (text: string): string => {
+  const lines = text.split("\n").filter((line) => line.trim() !== "");
+  const first = lines.slice(0, linesQuoted).join("\n");
+  if (first.length > lengthQuoted) {
+    return `${first.slice(0, lengthQuoted).replace(/\s+\S*$/u, "")}…`;
+  }
+  return lines.length > linesQuoted ? `${first}…` : first;
+};

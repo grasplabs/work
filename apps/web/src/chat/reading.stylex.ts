@@ -23,6 +23,9 @@ export const chatPage = stylex.defineConsts({
  */
 export const threadTop = stylex.defineVars({ room: "0px" });
 
+/** The line of a message in a chat with a Soul: its actions answer a pointer on it (talk-bubble.tsx). */
+export const talkMarker = stylex.defineMarker();
+
 export const readingStyles = stylex.create({
   // The same inset as the foot around the composer. The viewport
   // itself stays full width so both margins scroll the conversation. On a

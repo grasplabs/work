@@ -5118,6 +5118,7 @@ msgstr "Ask about sales calls and deals"
 msgid "Ask about this"
 msgstr "Ask about this"
 
+#: src/chat/talk-bubble.tsx
 #: src/chat/thread.tsx
 msgid "Ask again"
 msgstr "Ask again"
@@ -8161,6 +8162,7 @@ msgstr "Copied. Send it from your own email."
 msgid "Copies"
 msgstr "Copies"
 
+#: src/chat/talk-bubble.tsx
 #: src/frame/ui-words.tsx
 #: src/teammates/checking.tsx
 #: src/workflows/autosave.tsx
@@ -16390,6 +16392,7 @@ msgstr "Message"
 msgid "Message {name}…"
 msgstr "Message {name}…"
 
+#: src/chat/talk-bubble.tsx
 #: src/frame/ui-words.tsx
 msgid "Message actions"
 msgstr "Message actions"
@@ -16542,6 +16545,7 @@ msgid "Months without this day are skipped."
 msgstr "Months without this day are skipped."
 
 #: src/apps/app-workspace.tsx
+#: src/chat/talk-bubble.tsx
 #: src/drafts/publish-popover.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "More"
@@ -21032,6 +21036,7 @@ msgid "Reached through your company network at {address}."
 msgstr "Reached through your company network at {address}."
 
 #: src/chat/reactions.tsx
+#: src/chat/talk-bubble.tsx
 msgid "React"
 msgstr "React"
 
@@ -22089,6 +22094,7 @@ msgstr "Replaced a request for packages"
 msgid "Replaced an AI provider's key"
 msgstr "Replaced an AI provider's key"
 
+#: src/chat/talk-bubble.tsx
 #: src/home/home-mail-compose.tsx
 msgid "Reply"
 msgstr "Reply"
@@ -30020,6 +30026,7 @@ msgctxt "when a web page was published"
 msgid "Today"
 msgstr "Today"
 
+#: src/chat/talk-bubble.tsx
 #: src/workflows/when-words.ts
 msgid "Today {time}"
 msgstr "Today {time}"
