@@ -185,6 +185,18 @@ describe("taking a source out of the brain", () => {
     });
   });
 
+  it("takes the question away with the page it was asked on", async () => {
+    const { forgotten, go } = await brainOn();
+    await press("Remove");
+    await go("/brain/two");
+    await seconds(5);
+
+    expect({
+      asked: shown().includes("from the brain?"),
+      forgotten,
+    }).toStrictEqual({ asked: false, forgotten: [] });
+  });
+
   it("leaves it where it was when the person takes it back in time", async () => {
     const { forgotten, go, at } = await brainOn();
     await remove();

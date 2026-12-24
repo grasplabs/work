@@ -3,9 +3,9 @@ import type { RefObject } from "react";
 
 // A change someone confirmed that waits a few seconds with Undo before it
 // counts: answering what waits on them in Runs › Today, taking something
-// out of the Brain. Undo takes it
-// back; otherwise it goes when the seconds are over, or at once when the
-// page goes first, as the yes was given. Leaving is not a quiet undo.
+// out of the Brain. Undo takes it back; otherwise it goes when the seconds
+// are over, or at once when the page goes first, as the yes was given.
+// Leaving is not a quiet undo.
 //
 // How the page goes decides how sure that is. Another page of Grasp, or
 // the card closed: sent over the tab's connection, which stays open. A

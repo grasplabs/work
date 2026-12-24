@@ -26,7 +26,11 @@ import {
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useRouteContext, useRouter } from "@tanstack/react-router";
+import {
+  useLocation,
+  useRouteContext,
+  useRouter,
+} from "@tanstack/react-router";
 import type { AnyRouter } from "@tanstack/react-router";
 import { createContext, use, useEffect, useState } from "react";
 import type { ReactNode } from "react";
@@ -102,6 +106,8 @@ export const useCanForget = (): boolean => {
 interface Asking {
   target: BrainForgetTarget;
   what: string;
+  /** The page it was asked on: gone with it. */
+  at: string;
   preview?: BrainForgetPreview;
   failure?: string;
 }
@@ -195,7 +201,11 @@ export const ForgetProvider = ({ children }: { children: ReactNode }) => {
   const { t } = useLingui();
   const core = useCore();
   const router = useRouter();
+  const at = useLocation({ select: ({ pathname }) => pathname });
   const [asking, setAsking] = useState<Asking | null>(null);
+  if (asking !== null && asking.at !== at) {
+    setAsking(null);
+  }
   const take = (target: BrainForgetTarget): void => {
     void takeOut(core, router, target);
   };
@@ -228,7 +238,7 @@ export const ForgetProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const ask: Ask = (target, what) => {
-    setAsking({ target, what });
+    setAsking({ target, what, at });
     void preview(target);
   };
 
