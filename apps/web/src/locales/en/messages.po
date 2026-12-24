@@ -4319,6 +4319,11 @@ msgstr "An earlier publish didn't finish. Publish your changes again to finish i
 msgid "An earlier state, read-only"
 msgstr "An earlier state, read-only"
 
+#: src/teammates/checking.tsx
+#: src/teammates/draft-body.tsx
+msgid "An edited version was copied. Its wording isn’t kept."
+msgstr "An edited version was copied. Its wording isn’t kept."
+
 #: src/teammates/draft-body.tsx
 msgid "An edited version was sent. Its wording isn’t kept."
 msgstr "An edited version was sent. Its wording isn’t kept."
@@ -18982,6 +18987,10 @@ msgstr "Once Grasp’s team has planned the day with you"
 msgid "Once it has a version, it can be copied."
 msgstr "Once it has a version, it can be copied."
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "Once the whole company has this skill, a Soul may tell a customer the lines that start with > word for word. The rest it says in its own words."
+msgstr "Once the whole company has this skill, a Soul may tell a customer the lines that start with > word for word. The rest it says in its own words."
+
 #: src/brain/opportunity-assessments.tsx
 msgid "Once you publish an improved version, you can track its runs here apart from version {linked}."
 msgstr "Once you publish an improved version, you can track its runs here apart from version {linked}."
@@ -24925,6 +24934,10 @@ msgstr "Skill"
 msgctxt "a skill's miniature sheet"
 msgid "Skill · v{version}"
 msgstr "Skill · v{version}"
+
+#: src/teammates/sources.tsx
+msgid "Skill: {name}"
+msgstr "Skill: {name}"
 
 #: src/brain/skills-page.tsx
 #: src/chat/mentions.tsx
