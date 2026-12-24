@@ -84,15 +84,10 @@ test("a person finds a write held for them on Home, puts it off, brings it back 
   await expect(card.getByRole("button", { name: "Undo" })).toBeVisible();
   await expect(row).toHaveAttribute("data-home-row-stage", "done");
 
-  // Read afresh, it waits under the later pill (and the shutter rolls down to closed if nothing else waits), and comes back from there.
+  // Read afresh, it waits under the later pill (and the Souls lie there if nothing else waits), and comes back from there.
   await page.reload();
   if (before === 1) {
-    await expect(page.locator('[data-slot="home-done-shutter"]')).toBeVisible();
-    await page.clock.fastForward(100);
-    await page.clock.fastForward(4000);
-    await expect(
-      page.locator('[data-slot="home-done-shutter"]')
-    ).toHaveAttribute("data-shutter-state", "closed");
+    await expect(page.locator('[data-slot="home-done"]')).toBeVisible();
   }
   await page.getByRole("button", { name: /^\d+ later$/u }).click();
   await page
@@ -101,7 +96,7 @@ test("a person finds a write held for them on Home, puts it off, brings it back 
     .first()
     .click();
   await expect(card.getByRole("button", { name: "Confirm" })).toBeVisible();
-  await expect(page.locator('[data-slot="home-done-shutter"]')).toHaveCount(0);
+  await expect(page.locator('[data-slot="home-done"]')).toHaveCount(0);
   await expect.poll(async () => await homeCount(page)).toBe(before);
 
   // Declined, it is settled: row stays struck, card settles with no Undo, count drops, and after 15 s both fade out.
@@ -118,7 +113,7 @@ test("a person finds a write held for them on Home, puts it off, brings it back 
   await expect(card).toHaveCount(0);
   await expect(row).toHaveCount(0);
   if (before === 1) {
-    await expect(page.locator('[data-slot="home-done-shutter"]')).toBeVisible();
+    await expect(page.locator('[data-slot="home-done"]')).toBeVisible();
   }
 });
 
