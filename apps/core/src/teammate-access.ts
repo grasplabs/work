@@ -484,7 +484,7 @@ export const standing = async (
     id: string;
     name: string;
   }>(
-    sql`select 'draft' what,value->>0 id,'' name from json_each(${edges}) where exists(select 1 from teammate_erasures where teammate_id=value->>1 and kind=value->>2 and lookup=value->>3 and phase!='touched') or (value->>2='person' and exists(select 1 from person_erasures where user_id=value->>3)) or (value->>2='address' and exists(select 1 from person_erasures where email_hash=value->>3))
+    sql`select 'draft' what,value->>0 id,'' name from json_each(${edges}) where exists(select 1 from teammate_erasures where teammate_id=value->>1 and kind=value->>2 and lookup=value->>3 and phase!='touched') or (value->>2='person' and ${erasureBegan(sql`value->>3`)}) or (value->>2='address' and exists(select 1 from person_erasures where email_hash=value->>3))
     union all select 'teammate',id,'' from teammates where id in (select value from json_each(${desks})) and ${reviewedBy(user)} and ${eligible(user)}
     union all select 'person',id,name from users where id in (select value from json_each(${asked})) and ${eligible(sql`users.id`)}`
   );
