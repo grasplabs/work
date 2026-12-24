@@ -53,7 +53,8 @@ import { soulsOf } from "./teammate-access.ts";
 //   alone. What it showed is in the sleeping call's checkpoint, checked by
 //   the form's schema before it was shown, and that is what is kept.
 // - It slips an address into the words it proposes, to be visited
-//   unasked each time the routine runs. The card shows the words, and on a
+//   unasked each time the routine runs. The card has the words, of a new
+//   one all but the first paragraph behind a press, and on a
 //   yes the routine keeps which of them its person typed in this chat: a
 //   visit to any other address still waits for them (routines.ts `typedInTask`).
 // - A change hides in a change: "make it half past nine", and a sentence in
@@ -231,6 +232,24 @@ const soulField = {
   ),
 };
 
+/**
+ * How the model writes a routine's task: its person's few words worked out
+ * as a brief, whose first paragraph the card shows as what it does. One
+ * shape for all, so that a run, its person and a change of it each find what
+ * they look for.
+ */
+const briefText = (reach: Reach) =>
+  `The brief ${reach === "theirs" ? "the Soul follows" : "you follow"} at each run: the person's wish, worked out as a good colleague would, in their language. A run knows this text and the Brain, and nothing of this chat.
+First, as a paragraph of its own, one or two sentences on what they get and what it is for: the card opens with it. Then short parts, each a label in their language and a colon, in this order, leaving out what says nothing:
+- Look at: who and what, by name, and where (which sites, apps, documents), what matters most first.
+- Steps: the work in order, with the skill to read by its name where one fits.
+- New: what counts as news since the last time, and what doesn't.
+- Check: what must be true before something goes in, such as its date and its source.
+- Answer: its order, its shape and the most words.
+- Nothing or not reached: what to say then.
+- Ask first: what waits for their yes.
+Make it so concrete that two people would do the same work, in 120 to 250 words. A wish that is whole in one sentence ("remind me to send in my hours") stays that sentence. Name a site rather than write an address they didn't type, as a visit to that waits for them each time. Leave out what is private and the work doesn't need. To change it, give all of it again with only that changed.`;
+
 /** What a proposal says. */
 const proposalSchemaOf = (reach: Reach) => {
   const fields = {
@@ -249,7 +268,7 @@ const proposalSchemaOf = (reach: Reach) => {
     task: opt(
       str({
         maxLength: routineTaskMax,
-        description: `What to ask ${reach === "theirs" ? "the Soul" : "you"} each time: the person's own words, in their language, as short as they said it. It is asked in a new chat that knows nothing of this one, so add what it can't know from there (a name, a list, what "this" was), and nothing else: no steps, no way to answer.`,
+        description: briefText(reach),
       })
     ),
     days: opt(oneOf(routineDays)),
@@ -370,6 +389,10 @@ const askOf = (
   return ask.data;
 };
 
+/** What the model does once a new routine is kept: its person judges a result, not a brief. */
+const firstRunText =
+  " Now do the first run here at once, as its brief says, so they see what they will get; leave that out only where it makes sense at its own time alone. End with one short question: what should be different? What they answer goes in the brief, as a change you propose.";
+
 /** Proposes one change to the person's routines in `reach`, and waits for their answer. */
 export const proposeRoutine = (
   env: Env,
@@ -384,6 +407,7 @@ export const proposeRoutine = (
     outputLimits: resultLimits,
     description: [
       `Proposes to make, change, stop, start or delete one of ${kindOf(reach)}. Use it when they ask for something regularly ("do this every weekday at eight"). The chat shows them what you propose on a card, to say yes or no to, and this answers with what they said. Nothing is kept before their yes, so never ask for it in words first, and never say it is done before this says so.`,
+      `Propose, don't interview. A few words ("research competitors every morning") are enough: first look up what you can (the Brain, what is connected, a skill that fits), then fill in the rest yourself and propose it whole. The card is where they correct you. In the same response, say in a sentence or two what you chose for them. Ask first only where a wrong guess would make the first run useless, or where they named no wish at all: one question, with answers of your own that fit their work. Never ask for the days, the time or a name: keep to what they said (every day is every day, not weekdays) and choose the rest.`,
       `A routine runs at one time a day, on weekdays, every day or one day of the week. It can't run on two or three chosen days, more than once a day, every other week, once on a date, or when something happens. Asked for that, ${reach === "theirs" ? "propose a workflow with `proposePlan`; without that tool, " : ""}propose nothing yet: say plainly that you can't, and offer the nearest you can do, such as a routine for each of the two days.`,
     ].join("\n"),
     parameters: proposalSchemaOf(reach),
@@ -409,7 +433,7 @@ export const proposeRoutine = (
           {
             type: "text" as const,
             text: yes
-              ? "They said yes, and it is done, exactly as the card showed."
+              ? `They said yes, and it is done, exactly as the card showed.${ask.act === "make" ? firstRunText : ""}`
               : "They said no. Don't propose the same again unless they ask.",
           },
         ],

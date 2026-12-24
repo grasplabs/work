@@ -3109,7 +3109,7 @@ describe("a chat's own page", () => {
       line: "Morning inbox · Finn",
     },
   ])(
-    "shows a routine proposed in $where whole, keeps it on a yes at the page's own time, and then says so in one line",
+    "shows a routine proposed in $where, the rest of its brief one press away, keeps it on a yes at the page's own time, and then says so in one line",
     async ({ with: named, soul, line }) => {
       const ask = {
         id: "ask-1",
@@ -3120,7 +3120,7 @@ describe("a chat's own page", () => {
           id: "routine-1",
           teammateId: teammateIdSchema.parse(`tm_${crypto.randomUUID()}`),
           name: "Morning inbox",
-          task: "Sum up what came in overnight.\nThen what needs me.",
+          task: "What came in overnight, so you start calm.\n\nSteps: read the inbox.",
           days: "weekdays" as const,
           time: "08:00",
           timeZone: null,
@@ -3149,10 +3149,14 @@ describe("a chat's own page", () => {
       );
       await settled();
       const card = document.querySelector('[aria-label="New routine"]');
-      const facts = Array.from(
-        card?.querySelectorAll("dd") ?? [],
-        (node) => node.textContent
-      );
+      const factsShown = () =>
+        Array.from(
+          card?.querySelectorAll("dd") ?? [],
+          (node) => node.textContent
+        );
+      const facts = factsShown();
+      await press(buttonNamed("Show more"));
+      const brief = factsShown().at(-1);
       const { stop } = offered();
       await press(buttonNamed("Create"));
       await act(async () => {
@@ -3217,13 +3221,14 @@ describe("a chat's own page", () => {
       });
       await settled();
 
-      expect({ facts, stop }).toStrictEqual({
+      expect({ facts, brief, stop }).toStrictEqual({
         facts: [
           ask.routine.name,
           ...soul,
           "Weekdays at 08:00",
-          ask.routine.task,
+          "What came in overnight, so you start calm.Show more",
         ],
+        brief: `${ask.routine.task}Show less`,
         stop: true,
       });
       expect(asked).toStrictEqual([

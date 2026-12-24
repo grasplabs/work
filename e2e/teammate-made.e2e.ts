@@ -114,7 +114,7 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await expect(page).toHaveURL(/teammates\?item=tm_/u);
   // Its playbook is a whole one, written from those answers.
   await expect(main.getByText("Meanwhile answer the rest")).toBeVisible();
-  await main.getByRole("link", { name: "Give Ada one" }).click();
+  await main.getByRole("link", { name: "Give Ada work" }).click();
   await expect(
     main.getByRole("heading", { name: "What’s the first one?" })
   ).toBeVisible();
@@ -137,7 +137,7 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await main.getByRole("tab", { name: "Company" }).click();
   await main.getByLabel("Search Souls or people").fill("Ada");
   await main.getByRole("link", { name: "Ada", exact: true }).and(hers).click();
-  await main.getByRole("link", { name: "Give Ada one" }).click();
+  await main.getByRole("link", { name: "Give Ada work" }).click();
   await expect(field("To")).toHaveValue("buyer@example.com");
   await box.press("Enter");
   await expect(field("The reply")).toHaveValue(reply, { timeout: 30_000 });
