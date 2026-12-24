@@ -21531,6 +21531,7 @@ msgid "Ready"
 msgstr "Klaar"
 
 #: src/teammates/overview.tsx
+#: src/teammates/soul-page.tsx
 msgid "Ready for you"
 msgstr "Klaar voor jou"
 

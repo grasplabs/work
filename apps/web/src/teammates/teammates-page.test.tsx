@@ -2794,4 +2794,140 @@ describe("teammates", () => {
     });
     expect(pageText()).toContain("1 reply is ready for you to check");
   });
+
+  it("keeps polling requests quietly after Show earlier requests", async () => {
+    vi.useFakeTimers();
+    const core = fakeCore();
+    core.teammates.get = async () => {
+      core.asked.push("get");
+      return await Promise.resolve({
+        ...profile,
+        ...finn,
+        rights: ["assign"],
+        management: null,
+      });
+    };
+    core.teammates.requests = async ({ cursor }) => {
+      core.asked.push("requests");
+      return await Promise.resolve(
+        cursor === undefined
+          ? { items: [requestOf(finn, 1)], next: "page-2" }
+          : listOf([{ ...requestOf(finn, 2), state: "done" }])
+      );
+    };
+    await open(core, `?item=${finn.teammateId}`);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(buttonsNamed("Show earlier requests")).toHaveLength(1);
+    await press("Show earlier requests");
+    expect(pageText()).toContain("Finn’s piece 2");
+    core.asked.length = 0;
+
+    // Two ticks compare page 1 with page 1, so nothing reloads while Finn is still writing.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2 * writingMs);
+    });
+    expect({
+      requests: core.asked.filter((call) => call === "requests").length,
+      get: core.asked.filter((call) => call === "get").length,
+      list: core.asked.filter((call) => call === "list").length,
+    }).toStrictEqual({
+      requests: 2,
+      get: 0,
+      list: 0,
+    });
+  });
+
+  it("reloads a Soul's page when polled work becomes forbidden or gone", async () => {
+    vi.useFakeTimers();
+    const core = fakeCore();
+    core.change(idOf(1), { state: "writing" });
+    core.change(idOf(2), { state: "done" });
+    let failWith: "teammate.forbidden" | "teammate.not_found" | undefined;
+    const baseGet = core.teammates.get;
+    const baseThreads = core.teammates.threads;
+    core.teammates.get = async (input) => {
+      if (failWith === "teammate.forbidden") {
+        core.asked.push("get");
+        return await Promise.resolve({
+          ...profile,
+          rights: ["assign"],
+          management: null,
+        });
+      }
+      if (failWith === "teammate.not_found") {
+        core.asked.push("get");
+        throw teammateErrors.create("teammate.not_found");
+      }
+      return (await baseGet?.(input)) ?? profile;
+    };
+    core.teammates.threads = async (input) => {
+      if (failWith !== undefined) {
+        core.asked.push("threads");
+        throw teammateErrors.create(failWith);
+      }
+      return (await baseThreads?.(input)) ?? listOf([]);
+    };
+    const { go } = await open(core, `?item=${teammateId}`);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    core.asked.length = 0;
+    failWith = "teammate.forbidden";
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(writingMs);
+    });
+    expect(core.asked.filter((call) => call === "get")).toHaveLength(1);
+    core.asked.length = 0;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2 * writingMs);
+    });
+    expect(core.asked.filter((call) => call === "threads")).toHaveLength(0);
+
+    // Navigate back to a fresh Soul page and simulate it disappearing mid-poll.
+    failWith = undefined;
+    await go("");
+    await go(`?item=${teammateId}`);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    core.asked.length = 0;
+    failWith = "teammate.not_found";
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(writingMs);
+    });
+    expect(pageText()).toContain("This page is not here");
+    core.asked.length = 0;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2 * writingMs);
+    });
+    expect(core.asked.filter((call) => call === "threads")).toHaveLength(0);
+  });
+
+  it("omits partial ready counts and Show all when more work waits, and reports an unreadable playbook", async () => {
+    const core = fakeCore();
+    core.failing.add("playbook");
+    const six = [1, 2, 3, 4, 5, 6].map((n) => {
+      const { to: contact, ...card } = draftOf(n, `Person${n}`);
+      return { ...card, contact };
+    });
+    core.teammates.threads = async () =>
+      await Promise.resolve({ items: six, next: "page-2" });
+    await open(core, `?item=${teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain("See all work");
+    });
+    expect(pageText()).toContain("Ready for you");
+    expect(pageText()).not.toContain("6 replies are ready for you to check");
+    expect(pageText()).not.toContain("Show all 6");
+    expect(pageText()).toContain("How to work");
+    expect(pageText()).toContain("This couldn’t be read just now.");
+
+    core.failing.delete("playbook");
+    await press("Try again");
+    await until(() => {
+      expect(pageText()).toContain("Be kind.");
+    });
+  });
 });

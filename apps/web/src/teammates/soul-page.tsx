@@ -125,11 +125,21 @@ const useLead = ({ name, starter, ownerName }: OpenTeammate, owns: boolean) => {
   return `${does} ${t`${ownerName} checks it before it goes out.`}`;
 };
 
-const useKnows = (teammate: OpenTeammate, playbook: string | undefined) => {
+const useKnows = (
+  teammate: OpenTeammate,
+  playbook: string | undefined,
+  playbookUnread: boolean
+) => {
   const { t } = useLingui();
   const { starter } = teammate;
   const lines: Line[] = [];
-  if (playbook !== undefined && playbook.trim() !== "") {
+  if (playbookUnread) {
+    lines.push({
+      id: "how",
+      name: t`How to work`,
+      about: <Unread />,
+    });
+  } else if (playbook !== undefined && playbook.trim() !== "") {
     lines.push({
       id: "how",
       name: t`How to work`,
@@ -334,11 +344,12 @@ const Working = ({
       about: `${request.to} · ${requestStands(request)}`,
     })),
   ];
+  const moreThreads = seesWork && threads !== null && threads.next !== null;
   let more: ReactNode = moreRequests;
   if (seesWork) {
     if (threads?.unread === true) {
       more = <Unread />;
-    } else if (threads !== null && threads.next !== null) {
+    } else if (moreThreads) {
       more = (
         <Button asChild size="sm" style={styles.start} variant="outline">
           <Link search={{ item: teammateId, view: "work" }} to="/teammates">
@@ -351,7 +362,11 @@ const Working = ({
     }
   }
   return lines.length === 0 && more === null ? null : (
-    <Part lines={lines} title={seesWork ? t`Working on` : t`Your requests`}>
+    <Part
+      lines={lines}
+      title={seesWork ? t`Working on` : t`Your requests`}
+      whole={!moreThreads}
+    >
       {more}
     </Part>
   );
@@ -373,10 +388,10 @@ const Marks = ({ apps }: { apps: readonly App[] }) => (
 /** What to know of it right now, under its buttons. */
 const Now = ({
   teammate,
-  ready,
+  threads,
 }: {
   teammate: OpenTeammate;
-  ready: readonly Thread[];
+  threads: Listed<Thread> | null;
 }) => {
   const { show } = usePagePanelShown();
   const { teammateId, name, state, ownerId, rights } = teammate;
@@ -411,7 +426,11 @@ const Now = ({
       </div>
     );
   }
+  const ready = (threads?.items ?? []).filter(
+    (thread) => thread.state === "review" && !isGoing(thread)
+  );
   const [first] = ready;
+  const more = threads !== null && threads.next !== null;
   return first === undefined ? null : (
     <p {...stylex.props(styles.none, styles.note)}>
       <Link
@@ -419,10 +438,14 @@ const Now = ({
         to="/teammates"
         {...stylex.props(styles.plainLink, styles.onStage, focusRingText)}
       >
-        {plural(ready.length, {
-          one: "# reply is ready for you to check",
-          other: "# replies are ready for you to check",
-        })}
+        {more ? (
+          <Trans>Ready for you</Trans>
+        ) : (
+          plural(ready.length, {
+            one: "# reply is ready for you to check",
+            other: "# replies are ready for you to check",
+          })
+        )}
       </Link>
     </p>
   );
@@ -432,6 +455,7 @@ export const SoulPage = ({
   teammate,
   you,
   playbook,
+  playbookUnread,
   threads,
   requests,
   moreRequests,
@@ -443,6 +467,8 @@ export const SoulPage = ({
   you: string;
   /** How it works, for who may read that. */
   playbook: string | undefined;
+  /** Whether reading its playbook failed. */
+  playbookUnread: boolean;
   /** What it writes or has ready, for who sees its work. */
   threads: Listed<Thread> | null;
   /** What the person asked of it, where they don't. */
@@ -461,7 +487,7 @@ export const SoulPage = ({
   const { name, role, rights, ownerId, ownerName, shared, management } =
     teammate;
   const lead = useLead(teammate, ownerId === you);
-  const knows = useKnows(teammate, playbook);
+  const knows = useKnows(teammate, playbook, playbookUnread);
   const abilities = useAbilities(teammate);
   const routines = useRoutines(teammate);
   const apps = useApps(teammate, () => {
@@ -527,12 +553,7 @@ export const SoulPage = ({
             )}
           </div>
         ) : null}
-        <Now
-          ready={(threads?.items ?? []).filter(
-            (thread) => thread.state === "review" && !isGoing(thread)
-          )}
-          teammate={teammate}
-        />
+        <Now teammate={teammate} threads={threads} />
       </SoulStage>
       <div {...stylex.props(styles.page)}>
         <div {...stylex.props(styles.column)}>
