@@ -130,7 +130,7 @@ export interface Note {
   kind: NoteKind;
   title: string;
   /**
-   * Folders from the vault root down, as English ids, e.g. ["2 Inventory", "Statements", "Blockers"].
+   * Folders from the vault root down, as English ids, e.g. ["2 Inventory", "Tools", "Mentioned"].
    * `folderName` gives each its name in the reader's language.
    */
   path: string[];
@@ -375,20 +375,6 @@ const folderLabel: Record<string, MessageDescriptor> = {
     message: "Mentioned",
     context: "folder of the tools named in interviews",
   }),
-  "Seen, never mentioned": msg({
-    message: "Seen, never mentioned",
-    comment: "Folder of the applications seen in use that no team named",
-  }),
-  Statements: msg`Statements`,
-  Blockers: msg`Blockers`,
-  "Time sinks": msg`Time wasters`,
-  Handovers: msg`Handovers`,
-  "About tools": msg({
-    message: "About tools",
-    comment: "Folder of the statements about tools",
-  }),
-  Rules: msg`Rules`,
-  Wishes: msg`Wishes`,
   Candidates: msg({
     message: "Pieces of work",
     context: "a group of notes in the brain: work worth turning into workflows",

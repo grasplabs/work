@@ -78,7 +78,7 @@ const noteLink = (link: MarkdownLink): ReactNode => {
 
 /**
  * The notes the text may name, as links: everything around this note and in its properties, but
- * the statements and sources, which have their own places. The company is always nameable: the
+ * the sources, which have their own place. The company is always nameable: the
  * longest name wins, so "Noordkade Finance" never reads as the Finance team.
  */
 export const nameableFrom = (
