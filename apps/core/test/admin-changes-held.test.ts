@@ -271,6 +271,30 @@ describe("an admin's change by one demoted since their session was read", () => 
     await expect(stored()).resolves.toStrictEqual(before);
   });
 
+  it("takes no answer to a gap from someone who left meanwhile", async () => {
+    const [by, left] = await Promise.all([person("admin"), person("user")]);
+    const { tag } = await things(by);
+    const gap = `gap-open-${tag}`;
+    await env.DB.prepare("DELETE FROM members WHERE user_id = ?")
+      .bind(left.userId)
+      .run();
+    let refused: unknown;
+    const audited = await auditedDuring(async () => {
+      refused = await failure(
+        async () => await answerGap(env, left, gap, "About ninety.")
+      );
+    });
+    // Still open: a member's answer closes it.
+    const closed = await failure(
+      async () => await answerGap(env, by, gap, "About ninety.")
+    );
+    expect({ refused, audited, closed }).toStrictEqual({
+      refused: "role.forbidden",
+      audited: [],
+      closed: "ok",
+    });
+  });
+
   it("erases no App's data", async () => {
     const [by] = await Promise.all([person("admin"), person("admin")]);
     const { app } = await appWith(testApp({ tables: {} }));

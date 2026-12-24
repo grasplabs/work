@@ -1,10 +1,9 @@
 import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
 
 import { activeMember, memberMayAct } from "./auth/membership-sql.ts";
+import { holds } from "./db/d1.ts";
 
 // That someone is an admin of the organization as a write lands, whatever
 // their session said a moment ago: for everything only its admins change
@@ -41,15 +40,8 @@ export const stillAdminSql = (
  * guarded by `stillAdminSql` changed nothing, to tell "it already was so"
  * from "they stopped being an admin since their session was checked".
  */
-export const stillAdmin = async (
-  env: Env,
-  userId: string
-): Promise<boolean> => {
-  const row = await drizzle(env.DB).get<{ admin: number }>(
-    sql`SELECT ${stillAdminSql(env, { userId })} AS admin`
-  );
-  return row.admin === 1;
-};
+export const stillAdmin = async (env: Env, userId: string): Promise<boolean> =>
+  await holds(env, stillAdminSql(env, { userId }));
 
 /**
  * Refuses with `role.forbidden` unless `by` is an admin of the

@@ -26,6 +26,7 @@ import {
   notifications,
   users,
 } from "../db/core/schema.ts";
+import { holds } from "../db/d1.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { notificationWhere } from "../notifications.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
@@ -370,7 +371,7 @@ const close = async (
 ): Promise<Gap> => {
   const db = drizzle(env.DB);
   const answeredBy = answer === null ? null : person.userId;
-  const holds =
+  const allowed =
     answer === null
       ? stillAdminSql(env, person)
       : activeMember(env, person.userId);
@@ -385,7 +386,7 @@ const close = async (
         answer,
         answeredBy,
       },
-      holds
+      allowed
     ).onConflictDoUpdate({
       target: brainGapStates.gapId,
       set: {
@@ -404,8 +405,7 @@ const close = async (
   // Closed by this call only if its guarded write changed the row: of two
   // racing closes, the second changes nothing.
   if (closed.meta.changes === 0) {
-    const now = await db.get<{ held: number }>(sql`SELECT ${holds} AS held`);
-    if (now.held === 0) {
+    if (!(await holds(env, allowed))) {
       throw roleErrors.create("role.forbidden");
     }
     throw brainGapErrors.create("brain.gap_closed");

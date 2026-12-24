@@ -308,7 +308,8 @@ const viewOf = (
 
 /**
  * Keeps the test event `kept` that `by`, still an admin as it is written,
- * sent its source, marked a test, audited in the batch that keeps it: how it is listed. Counted nowhere.
+ * sent its source, marked a test, audited in the batch that keeps it: how
+ * it is listed. Counted nowhere.
  */
 export const recordTest = async (
   env: Env,
