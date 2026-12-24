@@ -111,13 +111,13 @@ const lastTry = ({ body, failure, failureCode }: Card) => [
   failure,
   failureCode,
 ];
-/** What a draft's reader has of it: its text, why it waits and if it can be copied. */
 type Look = Pick<Public, "shape" | "hue" | "variant">;
 const lookOf = ({ shape, hue, variant }: Look): Look => ({
   shape,
   hue,
   variant,
 });
+/** What a draft's reader has of it: its text, why it waits and if it can be copied. */
 const shown = ({ body: text, reasons, actions }: Card) => ({
   text,
   reason: reasons[0],
