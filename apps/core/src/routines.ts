@@ -45,15 +45,16 @@ import type { Workspace } from "./workspace.ts";
 //   person's own reach, read again for each turn (chat-teammate.ts).
 // - A mail it reads tells it to do something while nobody watches. Every
 //   change waits for its person's yes: connect holds each for an agent in
-//   a chat (connect's `mustHold`), and where a permission given for one chat
-//   lifts that, it never counts here, as each time is a new chat; a
-//   workflow's start is held always (held-starts.ts). An App's data and
-//   what is remembered would not wait in a chat that read nothing private
-//   or from outside, so the turn is marked (`AgentScope.unattended`): it
-//   holds the first and isn't offered the second. A web search is a read,
-//   refused or held as in any chat for what it would tell the web; one
-//   that needs a yes is refused here, as nobody is there to give it.
-//   Nothing it reads can make or change a routine.
+//   a chat (connect's `mustHold`), and a workflow's start is held always
+//   (held-starts.ts). An App's data and what is remembered would not wait
+//   in a chat that read nothing private or from outside, so the turn is
+//   marked (`AgentScope.unattended`): it holds the first and isn't offered
+//   the second. A web search is a read, refused or held as in any chat for
+//   what it would tell the web; one that needs a yes is refused here, as
+//   nobody is there to give it. What its person types before that turn is
+//   over joins it and is answered by the same rules; what they type after
+//   is a question like any other. Nothing it reads can make or change a
+//   routine.
 // - It asks twice. A due time is claimed in one write, which moves the
 //   next time on and names the new chat it will ask in. The chat, its
 //   start and its question all go by that name, so asking again after a

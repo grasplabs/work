@@ -193,11 +193,11 @@ const fakeCore = () => {
   };
   /** The person's own routines, whichever teammate they ask. */
   const routines: Routine[] = [];
-  const teammates: Partial<TeammatesApi> = {
+  const teammates: Partial<TeammatesApi> & Pick<TeammatesApi, "routines"> = {
     routines: {
       list: async () => await Promise.resolve([...routines]),
       save: async (input) => {
-        await Promise.resolve();
+        await called("routines");
         const before = routines.findIndex(({ id }) => id === input.id);
         const { on = true, lastChatId = null } = routines[before] ?? {};
         const kept = { ...input, on, lastChatId };
@@ -322,6 +322,13 @@ const buttonsNamed = (name: string): HTMLButtonElement[] =>
 const press = async (name: string): Promise<void> => {
   await act(async () => {
     buttonsNamed(name)[0]?.click();
+    await Promise.resolve();
+  });
+};
+/** Presses the page's one switch. */
+const flip = async (): Promise<void> => {
+  await act(async () => {
+    document.querySelector<HTMLElement>('[role="switch"]')?.click();
     await Promise.resolve();
   });
 };
@@ -888,6 +895,20 @@ describe("teammates", () => {
     await writeIn(inputOf("Name"), "Morning inbox");
     await press("Create");
     expect(core.routines).toStrictEqual([]);
+
+    // Refused, it says so for as long as it is open.
+    await writeIn(areaOf("What should Finn do?"), "Sum up my mail.");
+    core.failing.add("routines");
+    await press("Create");
+    await until(() => {
+      expect(pageText()).toContain("Something went wrong.");
+    });
+    await press("Cancel");
+    expect(pageText()).not.toContain("Something went wrong.");
+
+    core.failing.delete("routines");
+    await press("New routine");
+    await writeIn(inputOf("Name"), "Morning inbox");
     await writeIn(areaOf("What should Finn do?"), "Sum up my mail.");
     await press("Create");
     await until(() => {
@@ -895,17 +916,29 @@ describe("teammates", () => {
     });
     const made = structuredClone(core.routines);
 
-    // Made at home, then on a journey: it says whose time it is, and keeps it.
-    Object.assign(core.routines[0] ?? {}, { timeZone: "Asia/Tokyo" });
-    await act(async () => {
-      document.querySelector<HTMLElement>('[role="switch"]')?.click();
+    // Another window switches it on again as this one switches it off: it
+    // shows what core has.
+    const its = core.teammates.routines;
+    const { switch: turn } = its;
+    its.switch = async () => {
       await Promise.resolve();
+    };
+    await flip();
+    await until(() => {
+      expect(
+        document.querySelector('[role="switch"][aria-checked="true"]')
+      ).not.toBeNull();
     });
+    its.switch = turn;
+
+    // Made at home, then on a journey: it says whose time it is, and keeps it.
+    Object.assign(core.routines[0] ?? {}, { timeZone: "Pacific/Kiritimati" });
+    await flip();
     await until(() => {
       expect(core.routines).toMatchObject([{ on: false }]);
     });
 
-    await press("Morning inbox Weekdays at 08:00 · Japan Standard Time");
+    await press("Morning inbox Weekdays at 08:00 · Line Islands Time");
     await writeIn(inputOf("Time"), "17:30");
     await press("Save");
     await until(() => {
@@ -913,7 +946,7 @@ describe("teammates", () => {
     });
     const changed = structuredClone(core.routines);
 
-    await press("Morning inbox Weekdays at 17:30 · Japan Standard Time");
+    await press("Morning inbox Weekdays at 17:30 · Line Islands Time");
     await press("Delete");
     await until(() => {
       expect(pageText()).not.toContain("Morning inbox");
@@ -933,7 +966,7 @@ describe("teammates", () => {
         {
           id: made[0]?.id,
           time: "17:30",
-          timeZone: "Asia/Tokyo",
+          timeZone: "Pacific/Kiritimati",
           on: false,
         },
       ],

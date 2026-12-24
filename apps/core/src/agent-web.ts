@@ -329,7 +329,7 @@ export const webFor = async (
               );
               throw new Error(
                 alone
-                  ? "This search needs the person's yes, and they aren't here now. Answer without it, and say what you couldn't look up so they can ask for it here."
+                  ? "This search needs the person's yes, which a routine's answer never waits for. Answer without it, and say what you couldn't look up so they can ask for it here."
                   : "Search only the public part. Leave out personal details, identifiers and anything read from tools or the Brain."
               );
             }

@@ -539,7 +539,9 @@ describe("web search in a personal chat", () => {
       const answer = await turnEnded({ id, stub, chat });
       const [search] = await toolResults(stub, chat.id);
       expect(answer).toBe("I couldn't look up the weather.");
-      expect(readResult(search?.text).error).toContain("they aren't here now");
+      expect(readResult(search?.text).error).toContain(
+        "a routine's answer never waits for"
+      );
       await expect(searchCount()).resolves.toBe(0);
     } finally {
       await restore();

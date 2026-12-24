@@ -292,7 +292,7 @@ const RoutineForm = ({
 /** One routine: its name and when it runs, which opens it, and whether it is on. */
 const RoutineRow = ({
   routine,
-  action: { busy, failure, change },
+  action: { busy, change },
   onOpen,
 }: {
   routine: Routine;
@@ -304,9 +304,13 @@ const RoutineRow = ({
   const [asked, setAsked] = useState<boolean>();
   const { id, name, on, timeZone } = routine;
   const when = whenText(routine, i18n);
-  if (asked === on || (asked !== undefined && failure !== undefined)) {
+  const turn = async (next: boolean) => {
+    setAsked(next);
+    await change(async ({ teammates }) => {
+      await teammates.routines.switch({ id, on: next });
+    });
     setAsked(undefined);
-  }
+  };
   return (
     <Item onClick={onOpen} size="xs">
       <ItemMedia>
@@ -328,10 +332,7 @@ const RoutineRow = ({
           checked={asked ?? on}
           disabled={busy}
           onCheckedChange={(next) => {
-            setAsked(next);
-            void change(async ({ teammates }) => {
-              await teammates.routines.switch({ id, on: next });
-            });
+            void turn(next);
           }}
         />
       </ItemActions>
@@ -393,6 +394,8 @@ export const Routines = ({
     setDialog({ open: true, id: crypto.randomUUID() });
   };
   const close = () => {
+    // What the dialog said went wrong goes with it.
+    action.clear();
     setDialog((before) => ({ ...before, open: false }));
   };
   // Said in the dialog while that is open.
@@ -413,7 +416,7 @@ export const Routines = ({
           <Trans>New routine</Trans>
         </SidePanelSectionAdd>
       ) : (
-        <ItemGroup aria-label={t`Routines`} separated>
+        <ItemGroup aria-label={t`Routines`} separated stack>
           {list.map((routine) => (
             <RoutineRow
               action={action}

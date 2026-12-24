@@ -25,6 +25,8 @@ export const isSecretAnswer = (key: string | undefined) =>
 
 /** What the key of a routine's question starts with (routines.ts), before the ID of its chat. */
 export const routineKeyPrefix = "routine:";
+export const isRoutineKey = (key: string | undefined) =>
+  key?.startsWith(routineKeyPrefix) === true;
 
 /**
  * The last entry the chat shows (chat-harness.ts `#sync`): its transcript

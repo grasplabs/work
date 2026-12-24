@@ -59,6 +59,7 @@ import { ChatCodeRuns } from "./chat-code-runs.ts";
 import type { CodeRunOpening } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import {
+  isRoutineKey,
   isSecretAnswer,
   routineKeyPrefix,
   piTablePrefix,
@@ -2984,7 +2985,7 @@ export class AgentConversation {
       );
       return;
     }
-    if (as.key?.startsWith(routineKeyPrefix) === true) {
+    if (as.key !== undefined && isRoutineKey(as.key)) {
       // Asked again after a restart lost whether it was (routines.ts).
       const turnId = as.key.slice(routineKeyPrefix.length);
       await this.askOnce(
@@ -3393,7 +3394,7 @@ export class AgentConversation {
           targets: bothTargets(before?.targets, this.binding.targets(made)),
           approved: approval,
           // One its person continues or asks again has no key: they are there.
-          unattended: key?.startsWith(routineKeyPrefix) === true,
+          unattended: isRoutineKey(key),
         }),
         ...(over === undefined ? {} : { planOver: over }),
       },
