@@ -28,7 +28,7 @@ const takes = (properties: Record<string, Schema>) => ({
 
 const text = { type: "string" };
 
-/** What a tool that says something takes. */
+/** What a tool that comments or replies takes. */
 const said = takes({ id: text, body: text });
 
 /** The class of a tool on a person's own connection. */
@@ -38,102 +38,94 @@ const classOf = (
   hints: ToolHints = {}
 ) => classByRules({ name, inputSchema: input, annotations: hints }, "personal");
 
-describe(classByRules, () => {
-  describe("reads only when everything agrees", () => {
-    const tools: Row[] = [
-      ["get_or_create_issue", "change-own"],
-      ["getAndUpdateIssue", "change-own"],
-      ["list_and_archive", "change-own"],
-      [
-        "search",
-        "reach-others",
-        { type: "object", properties: { to: { type: "string" } } },
-      ],
-      [
-        "search_notes",
-        "reach-others",
-        {
-          type: "object",
-          anyOf: [{ type: "object", properties: { to: { type: "string" } } }],
-        },
-      ],
-      [
-        "create_event",
-        "reach-others",
-        {
-          type: "object",
-          properties: { event: { $ref: "#/$defs/Event" } },
-          $defs: {
-            Event: {
-              type: "object",
-              properties: { attendees: { type: "array" } },
-            },
+/** Each tool under the rule it shows. */
+const rules: Readonly<Record<string, readonly Row[]>> = {
+  "reads only when everything agrees, and never runs what Grasp never does": [
+    ["get_or_create_issue", "change-own"],
+    ["getAndUpdateIssue", "change-own"],
+    ["list_and_archive", "change-own"],
+    [
+      "search",
+      "reach-others",
+      { type: "object", properties: { to: { type: "string" } } },
+    ],
+    [
+      "search_notes",
+      "reach-others",
+      {
+        type: "object",
+        anyOf: [{ type: "object", properties: { to: { type: "string" } } }],
+      },
+    ],
+    [
+      "create_event",
+      "reach-others",
+      {
+        type: "object",
+        properties: { event: { $ref: "#/$defs/Event" } },
+        $defs: {
+          Event: {
+            type: "object",
+            properties: { attendees: { type: "array" } },
           },
         },
-      ],
-      [
-        "search_by",
-        "reach-others",
-        {
-          $ref: "#/definitions/Query",
-          definitions: {
-            Query: { type: "object", properties: { to: { type: "string" } } },
+      },
+    ],
+    [
+      "search_by",
+      "reach-others",
+      {
+        $ref: "#/definitions/Query",
+        definitions: {
+          Query: { type: "object", properties: { to: { type: "string" } } },
+        },
+      },
+    ],
+    [
+      "list_rooms",
+      "reach-others",
+      {
+        type: "object",
+        properties: {
+          slots: {
+            type: "array",
+            items: [{ type: "object", properties: { cc: { type: "string" } } }],
           },
         },
-      ],
-      [
-        "list_rooms",
-        "reach-others",
-        {
-          type: "object",
-          properties: {
-            slots: {
-              type: "array",
-              items: [
-                { type: "object", properties: { cc: { type: "string" } } },
-              ],
-            },
-          },
-        },
-      ],
-      ["find_and_send", "reach-others"],
-      ["read_messages", "read-others"],
-      ["list_sharepoint_sites", "read-own"],
-      ["get_payload", "read-own"],
-      ["dropbox_list_files", "read-own"],
-      // No server's name: a verb for saying, sending to a list.
-      [
-        "chat_list",
-        "reach-others",
-        takes({ list_id: { type: "string" }, body: { type: "string" } }),
-      ],
-      ["email_list", "reach-others"],
-      // A server's name, or what is read, before a verb that reads, a
-      // `list` of something too.
-      ["conversations_search_messages", "read-others"],
-      ["messages_list", "read-others"],
-      ["chat_search", "read-others"],
-      ["mail_get_message", "read-others"],
-      ["comments_list", "read-own"],
-      ["notifications_get", "read-own"],
-      ["mail_list_messages", "read-others"],
-      ["email_list_messages", "read-others"],
-      ["chat_list_channels", "read-others"],
-      ["mail_list_folders", "read-others"],
-      ["message_list_attachments", "read-others"],
-      ["dm_list_conversations", "read-others"],
-      ["chat-list-dms", "read-others"],
-      ["delete_issue", "never"],
-      ["share_document", "never"],
-    ];
-
-    it.for(tools)("%s is %s", ([name, toolClass, input, hints]) => {
-      expect(classOf(name, input, hints)).toBe(toolClass);
-    });
-  });
-
-  describe("reaches others where a change accepts or declines, as it answers the one who asked, a draft named so too, but not where it cancels", () => {
-    const tools: Row[] = [
+      },
+    ],
+    ["find_and_send", "reach-others"],
+    ["read_messages", "read-others"],
+    ["list_sharepoint_sites", "read-own"],
+    ["get_payload", "read-own"],
+    ["dropbox_list_files", "read-own"],
+    // No server's name: a verb for saying, sending to a list.
+    [
+      "chat_list",
+      "reach-others",
+      takes({ list_id: { type: "string" }, body: { type: "string" } }),
+    ],
+    ["email_list", "reach-others"],
+    // A server's name, or what is read, before a verb that reads, a
+    // `list` of something too.
+    ["conversations_search_messages", "read-others"],
+    ["messages_list", "read-others"],
+    ["chat_search", "read-others"],
+    ["mail_get_message", "read-others"],
+    ["comments_list", "read-own"],
+    ["notifications_get", "read-own"],
+    ["mail_list_messages", "read-others"],
+    ["email_list_messages", "read-others"],
+    ["chat_list_channels", "read-others"],
+    ["mail_list_folders", "read-others"],
+    ["message_list_attachments", "read-others"],
+    ["dm_list_conversations", "read-others"],
+    ["chat-list-dms", "read-others"],
+    ["delete_issue", "never"],
+    ["share_document", "never"],
+  ],
+  "reaches others where a change accepts or declines, as it answers the one who asked, a draft named so too, but not where it cancels":
+    [
       ["accept_event", "reach-others", takes({ event_id: text })],
       ["tentativelyAcceptEvent", "reach-others", takes({ eventId: text })],
       ["decline_meeting", "reach-others", takes({ meeting_id: text })],
@@ -146,15 +138,9 @@ describe(classByRules, () => {
         takes({ id: text, attendees: text }),
       ],
       ["save_draft_decline", "reach-others", takes({ id: text, to: text })],
-    ];
-
-    it.for(tools)("%s is %s", ([name, toolClass, input, hints]) => {
-      expect(classOf(name, input, hints)).toBe(toolClass);
-    });
-  });
-
-  describe("changes when a verb that reads is joined by one that changes, or by none the rules know", () => {
-    const tools: Row[] = [
+    ],
+  "changes when a verb that reads is joined by one that changes, or by none the rules know":
+    [
       ["search_replace", "change-own"],
       ["findReplace", "change-own"],
       ["list_mark_read", "change-own"],
@@ -168,15 +154,9 @@ describe(classByRules, () => {
       ["whoami", "reach-others", noInput, { readOnlyHint: true }],
       ["query_database", "reach-others"],
       ["list_flagged", "reach-others", noInput, { destructiveHint: true }],
-    ];
-
-    it.for(tools)("%s is %s", ([name, toolClass, input, hints]) => {
-      expect(classOf(name, input, hints)).toBe(toolClass);
-    });
-  });
-
-  describe("reaches others where a change delivers or names the people or places it acts on, and where a name can't be read", () => {
-    const tools: Row[] = [
+    ],
+  "reaches others where a change delivers or names the people or places it acts on, and where a name can't be read":
+    [
       ["post_to_channel", "reach-others", takes({ channel: text, text })],
       ["save_note", "reach-others", takes({ sendTo: text, body: text })],
       [
@@ -654,15 +634,9 @@ describe(classByRules, () => {
           $defs: { Flag: { anyOf: [{ type: "boolean" }, { type: "null" }] } },
         },
       ],
-    ];
-
-    it.for(tools)("%s is %s", ([name, toolClass, input, hints]) => {
-      expect(classOf(name, input, hints)).toBe(toolClass);
-    });
-  });
-
-  describe("reaches others where a change sets a record's owner by its id, not where a repository's owner names its account", () => {
-    const tools: Row[] = [
+    ],
+  "reaches others where a change sets a record's owner by its id, not where a repository's owner names its account":
+    [
       ["update_deal", "reach-others", takes({ deal_id: text, owner_id: text })],
       [
         "assign_contact",
@@ -676,15 +650,9 @@ describe(classByRules, () => {
         "change-own",
         takes({ owner: text, repo: text, branch: text }),
       ],
-    ];
-
-    it.for(tools)("%s is %s", ([name, toolClass, input, hints]) => {
-      expect(classOf(name, input, hints)).toBe(toolClass);
-    });
-  });
-
-  describe("reaches others where a change writes what it sends by its noun, a comment as a message, while tending to them or reading them doesn't", () => {
-    const tools: Row[] = [
+    ],
+  "reaches others where a change writes what it sends by its noun, a comment as a message, while tending to them or reading them doesn't":
+    [
       ["add_comment", "reach-others", said],
       ["add_issue_comment", "reach-others", said],
       ["add_comment_to_pending_review", "reach-others", said],
@@ -703,18 +671,21 @@ describe(classByRules, () => {
       ["create_comment_2", "reach-others", said],
       ["add_comment_beta", "reach-others", said],
       ["comments_batch_create", "reach-others", said],
-      ["save_comment", "reach-others", said],
       ["get_issue_comments", "read-own", said],
       ["list_replies", "read-own", said],
       ["sheets_values_append", "change-own", said],
       ["create_comment_template", "change-own", said],
       ["dismiss_notification", "change-own", said],
       ["mark_all_notifications_read", "change-own", said],
-      ["list_comments", "read-own", said],
-    ];
+    ],
+};
 
-    it.for(tools)("%s is %s", ([name, toolClass, input, hints]) => {
-      expect(classOf(name, input, hints)).toBe(toolClass);
-    });
+describe(classByRules, () => {
+  it.for(
+    Object.entries(rules).flatMap(([rule, tools]) =>
+      tools.map((row) => [rule, ...row] as const)
+    )
+  )("%s: %s is %s", ([, name, toolClass, input, hints]) => {
+    expect(classOf(name, input, hints)).toBe(toolClass);
   });
 });

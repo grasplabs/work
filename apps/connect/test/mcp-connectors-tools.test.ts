@@ -497,9 +497,17 @@ describe("a connector's tools", () => {
       ...linear.tools,
       tool("read_messages"),
       tool("search_replace"),
-      // Read by its input alone, which connect hands the rules too.
-      tool("search", takes({ to: { type: "string" } })),
-      // And by its hints.
+      // Its input says whom it reaches, where its schema points to: connect
+      // keeps and hands the rules the whole of it.
+      tool("search", {
+        inputSchema: {
+          $ref: "#/definitions/Query",
+          definitions: {
+            Query: { type: "object", properties: { to: { type: "string" } } },
+          },
+        },
+      }),
+      // Its hint says it changes something.
       tool("list_flagged", { annotations: { destructiveHint: true } }),
       tool("delete_issue"),
     ];
@@ -510,7 +518,10 @@ describe("a connector's tools", () => {
     const replaced = await called("search_replace");
 
     expect({
+      // Linear's own, as its server lists them.
       list_issues: classes.list_issues,
+      list_comments: classes.list_comments,
+      save_comment: classes.save_comment,
       read_messages: classes.read_messages,
       search_replace: classes.search_replace,
       search: classes.search,
@@ -522,6 +533,8 @@ describe("a connector's tools", () => {
         .map(({ name }) => name),
     }).toStrictEqual({
       list_issues: "read-own",
+      list_comments: "read-own",
+      save_comment: "reach-others",
       read_messages: "read-others",
       search_replace: "change-own",
       search: "reach-others",
