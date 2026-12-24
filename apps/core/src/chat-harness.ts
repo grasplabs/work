@@ -993,6 +993,8 @@ const questionInput = (
       // Its page's key: with the question, never in its content.
       ...(question.key === undefined ? {} : { key: question.key }),
       ...(question.typed === undefined ? {} : { typed: question.typed }),
+      // Whose words they are: the run they rest on, of another chat.
+      ...(question.handed === undefined ? {} : { handed: question.handed }),
       // Shown with the question, as asked in Plan mode.
       ...(question.plan === undefined ? {} : { plan: true }),
       // Shown with the person's Build it, as what it built.
@@ -1040,7 +1042,8 @@ const questionTextSchema = z.string();
  * What a question's entry keeps besides its message: the files it carries,
  * what its Build it built, its recall's call, so the chat shows the recall
  * as a step of its own, the key its page sent it with (`key`), what of it
- * its person typed (`typed`), whether it was asked in Plan mode (`plan`),
+ * its person typed (`typed`), the run its words rest on where another chat
+ * of theirs asked it (`handed`), whether it was asked in Plan mode (`plan`),
  * and the reactions it told the model of (`reactions`). Each read on its
  * own: one that doesn't parse is left out alone, never the others with it,
  * and a `typed` that doesn't says they typed nothing. Only the shape this
@@ -1056,6 +1059,7 @@ export const questionDataOf = (
   queued?: true;
   key?: string;
   typed?: string;
+  handed?: string;
   plan?: true;
   reactions?: ToldReactions;
 } => {
@@ -1069,6 +1073,7 @@ export const questionDataOf = (
   const recall = questionRecallSchema.safeParse(field("recall"));
   const key = questionTextSchema.safeParse(field("key"));
   const typed = field("typed");
+  const handed = questionTextSchema.safeParse(field("handed"));
   const reactions = toldReactionsSchema.safeParse(field("reactions"));
   return {
     files: files.success ? files.data : [],
@@ -1080,6 +1085,7 @@ export const questionDataOf = (
     ...(typed === undefined
       ? {}
       : { typed: typeof typed === "string" ? typed : "" }),
+    ...(handed.success ? { handed: handed.data } : {}),
     ...(field("plan") === true ? { plan: true as const } : {}),
     ...(reactions.success ? { reactions: reactions.data } : {}),
   };
@@ -5046,16 +5052,21 @@ export class ChatHarness {
         ...(request.context.helpers === undefined
           ? {}
           : {
-              askSoul: askSoul(turn, request.context.helpers, {
-                model: request.question.model,
-                ...(request.question.effort === undefined
-                  ? {}
-                  : { effort: request.question.effort }),
-                // The deployment's own is what a question that names none has.
-                ...(request.modelKey.credential === "platform"
-                  ? {}
-                  : { credential: request.modelKey.credential }),
-              }),
+              askSoul: askSoul(
+                turn,
+                request.context.helpers,
+                {
+                  model: request.question.model,
+                  ...(request.question.effort === undefined
+                    ? {}
+                    : { effort: request.question.effort }),
+                  // The deployment's own is what a question that names none has.
+                  ...(request.modelKey.credential === "platform"
+                    ? {}
+                    : { credential: request.modelKey.credential }),
+                },
+                request.turnId
+              ),
             }),
         // Only where the answer reaches the person alone, in a turn they
         // started (`personal`, workspace.ts `answersAlone`): their own chat

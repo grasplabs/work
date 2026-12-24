@@ -85,7 +85,7 @@ import { doublingMs } from "./backoff.ts";
 import { loneNotesPerDrain } from "./brain/handover-notes.ts";
 import { erasedHomeSources, repeatedChatRequestsAs } from "./brain/index.ts";
 import { turnNotedEvent } from "./brain/origins.ts";
-import { askedBySchema } from "./chat-ask-soul.ts";
+import { askedBySchema, asksMost, asksOfSchema } from "./chat-ask-soul.ts";
 import type { AskedBy, SoulAsk } from "./chat-ask-soul.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import { askedKeyPrefix, ownTurnOf } from "./chat-entries.ts";
@@ -390,6 +390,9 @@ const awaitedKeyPrefix = "awaited:";
  */
 const askedByKeyPrefix = "askedBy:";
 
+/** What a chat asked others for in its latest turn that asked any, as `asksOf:<chat>` (`asksOfSchema`). */
+const asksOfKeyPrefix = "asksOf:";
+
 /** What is kept of each chat beside its row, gone with it. */
 const chatKeyPrefixes = [
   runningKeyPrefix,
@@ -398,6 +401,7 @@ const chatKeyPrefixes = [
   asksKeyPrefix,
   awaitedKeyPrefix,
   askedByKeyPrefix,
+  asksOfKeyPrefix,
 ] as const;
 
 /**
@@ -1250,20 +1254,34 @@ export class Workspace extends CoreObject {
    * Has the Soul of `ask` do a part of the work of `personId`'s chat `from`,
    * in a chat of its own (chat-ask-soul.ts), and resolves once it has the
    * task; refused as `send` refuses one. Once, by its ID, however often it is
-   * asked. It goes on (`again`) only in a chat `from` asked before.
+   * asked. It goes on (`again`) only in a chat `from` asked before, and no
+   * longer waits for: a second ask there would hide the first from a stop.
+   * `full` where `from` asked as many as it may (`asksMost`).
    */
-  async askSoul(personId: string, from: ChatId, ask: SoulAsk): Promise<void> {
+  async askSoul(
+    personId: string,
+    from: ChatId,
+    ask: SoulAsk
+  ): Promise<"asked" | "full"> {
     this.#ownPersonal(personId);
     const { title } = this.#writableChat(from, personId);
-    const { id, chatId, teammateId } = ask;
+    const { id, chatId, teammateId, turnId } = ask;
     const about = { kind: "teammate", id: teammateId } as const;
     const key = `${askedKeyPrefix}${id}`;
     if (ask.again) {
       const { subjectId } = this.#writableChat(chatId, personId);
-      if (this.#askedBy(chatId)?.by !== from || subjectId !== teammateId) {
+      const before = this.#askedBy(chatId);
+      if (before?.by !== from || subjectId !== teammateId) {
         throw agentErrors.create("agent.chat_not_found");
       }
-    } else {
+      if (!before.over && before.id !== id) {
+        throw agentErrors.create("agent.busy");
+      }
+    }
+    if (!this.#countAsk(from, turnId, id)) {
+      return "full";
+    }
+    if (!ask.again) {
       const { by } = ask;
       this.startChat(chatId, personId, { key, title, about, by });
     }
@@ -1271,10 +1289,47 @@ export class Workspace extends CoreObject {
     this.#keepAskedBy(chatId, asked);
     try {
       await this.send(chatId, personId, { ...ask.question, about }, key);
+      return "asked";
     } catch (error) {
       this.#askOver(chatId, asked);
       throw error;
     }
+  }
+
+  /** Counts ask `id` of chat `from` in its turn `turnId`, once: false where it asked as many as it may. */
+  #countAsk(from: ChatId, turnId: string, id: string): boolean {
+    const key = `${asksOfKeyPrefix}${from}`;
+    const last = asksOfSchema.safeParse(this.ctx.storage.kv.get(key)).data;
+    const ids = last?.turnId === turnId ? last.ids : [];
+    if (ids.includes(id)) {
+      return true;
+    }
+    if (
+      ids.length >= asksMost.aTurn ||
+      // Of this turn alone: one before it that ended waits for nothing.
+      this.#waitedBy(from).filter((ask) => ids.includes(ask.id)).length >=
+        asksMost.atOnce
+    ) {
+      return false;
+    }
+    this.ctx.storage.kv.put(key, { turnId, ids: [...ids, id] });
+    return true;
+  }
+
+  /** What chat `id` asked other chats and still waits for. */
+  #waitedBy(id: ChatId): { id: string; chatId: ChatId }[] {
+    const kept = this.ctx.storage.kv.list({ prefix: askedByKeyPrefix });
+    return [...kept].flatMap(([key, value]) => {
+      const asked = askedBySchema.safeParse(value).data;
+      return asked?.by === id && !asked.over
+        ? [
+            {
+              id: asked.id,
+              chatId: chatIdSchema.parse(key.slice(askedByKeyPrefix.length)),
+            },
+          ]
+        : [];
+    });
   }
 
   /** `from` has the answer of the turn it asked, or waits for it no more: seen, as its person has it there. */
@@ -1352,20 +1407,8 @@ export class Workspace extends CoreObject {
 
   /** Stops what chat `id`, being deleted, asked other chats and still waits for. */
   async #stopAskedBy(id: ChatId, personId: string): Promise<void> {
-    const kept = this.ctx.storage.kv.list({ prefix: askedByKeyPrefix });
-    const waited = [...kept].flatMap(([key, value]) => {
-      const asked = askedBySchema.safeParse(value).data;
-      return asked?.by === id && !asked.over
-        ? [
-            {
-              id: asked.id,
-              chatId: chatIdSchema.parse(key.slice(askedByKeyPrefix.length)),
-            },
-          ]
-        : [];
-    });
     await Promise.all(
-      waited.map(async (ask) => {
+      this.#waitedBy(id).map(async (ask) => {
         try {
           await this.stopAsked(personId, id, ask);
         } catch (error) {

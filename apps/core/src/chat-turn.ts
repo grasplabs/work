@@ -201,6 +201,8 @@ export const questionSchema = z.strictObject({
    * rest on (chat-ask-soul.ts): core's own word, never the page's.
    */
   rests: restsSchema.optional(),
+  /** The run that took that over, as such a question is asked again (`ChatTranscript.lastQuestion`): core's own word too. */
+  handed: z.string().optional(),
 });
 export type Question = z.input<typeof questionSchema>;
 
@@ -243,11 +245,7 @@ export const turnQuestion = (
     mentions,
     built,
     handed,
-  }: Omit<z.output<typeof questionSchema>, "rests"> & {
-    model: string;
-    /** The run that took over what `rests` says (`TurnRequest`). */
-    handed?: string | undefined;
-  },
+  }: Omit<z.output<typeof questionSchema>, "rests"> & { model: string },
   files: { id: string; type: string }[],
   {
     subject,

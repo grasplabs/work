@@ -13,7 +13,7 @@ import { z } from "zod";
 
 import { resultRunId, textOf, withheldResult } from "./agent.ts";
 import { questionText } from "./chat-agent.ts";
-import { isAskedKey, isSecretAnswer } from "./chat-entries.ts";
+import { isSecretAnswer } from "./chat-entries.ts";
 import {
   chatMessageOf,
   planNameOf,
@@ -70,6 +70,8 @@ export interface TranscriptAnswer {
   text: string;
   /** Whether it has its whole answer: false while the turn still goes on. */
   ended: boolean;
+  /** Set for a question sent while a turn ran, which answered it too. */
+  queued?: true;
 }
 
 /** A message one of pi's entries shows the person (chat-harness.ts `shownOf`). */
@@ -86,6 +88,8 @@ export interface ShownMessage {
   key?: string;
   /** For a question its person didn't type all of: what of it they did (routines.ts). */
   typed?: string;
+  /** For a question another chat of its person's asked: the run its words rest on (chat-ask-soul.ts). */
+  handed?: string;
   /** For a response as it was just shown: how long it thought, as core timed it. */
   thinkingMs?: number;
   /** A question queued into its turn. */
@@ -399,9 +403,7 @@ const fold = (folded: Folded, { id, shown }: Shown): void => {
     if (!folded.asked) {
       folded.said.push(shown.typed ?? questionText(message));
     }
-    // What another chat of theirs asked is no word of the person's.
-    folded.latest =
-      folded.asked || isAskedKey(shown.key) ? "" : questionText(message);
+    folded.latest = folded.asked ? "" : (shown.typed ?? questionText(message));
     folded.asked = false;
   }
   const run = runOf(message);
@@ -750,6 +752,7 @@ export class ChatTranscript {
           askedAt: said === undefined ? Date.now() : shownAt(said),
           text: group.text,
           ended: over,
+          ...(group.question?.shown.queued === true ? { queued: true } : {}),
         },
       ];
     });
@@ -1023,11 +1026,13 @@ export class ChatTranscript {
   /**
    * The chat's last question, in the person's words (`questionText`), with
    * what of it they typed where they didn't type it all, and what Build it
-   * made where it is that: what a turn that continues it, or asks it again,
-   * goes on from. None before any, or for one of no words.
+   * made where it is that, and the run it rests on where another chat asked
+   * it: what a turn that continues it, or asks it again, goes on from. None
+   * before any, or for one of no words.
    */
   async lastQuestion(): Promise<
-    { text: string; typed?: string; built?: ShownBuilt } | undefined
+    | { text: string; typed?: string; handed?: string; built?: ShownBuilt }
+    | undefined
   > {
     const asked = await this.#askedBefore();
     const text = asked === undefined ? "" : wordsOf(asked);
@@ -1036,17 +1041,20 @@ export class ChatTranscript {
       : {
           text,
           ...(asked?.typed === undefined ? {} : { typed: asked.typed }),
+          ...(asked?.handed === undefined ? {} : { handed: asked.handed }),
           ...(asked?.built === undefined ? {} : { built: asked.built }),
         };
   }
 
   /**
    * The person's words of the last question before message `before` (of
-   * all, without it), trimmed; none for none, or one of no words.
+   * all, without it), trimmed; none for none, for one of no words, and for
+   * one another chat of theirs asked, whose words are none of the person's.
    */
   async #questionBefore(before?: number): Promise<string | undefined> {
     const asked = await this.#askedBefore(before);
-    const question = asked === undefined ? "" : wordsOf(asked);
+    const question =
+      asked === undefined || asked.handed !== undefined ? "" : wordsOf(asked);
     return question === "" ? undefined : question;
   }
 

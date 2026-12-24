@@ -1399,9 +1399,9 @@ export class AgentConversation {
     return this.#restsOn();
   }
 
-  #restsOn(): Rests {
+  #restsOn(of?: "everything"): Rests {
     return {
-      ...this.runs.restsOn(),
+      ...this.runs.restsOn(of),
       private: this.transcript.facts?.privateRead === true,
     };
   }
@@ -1515,14 +1515,20 @@ export class AgentConversation {
       undefined,
       true
     );
-    const answer = answers.find(
+    // What the person said there as it worked is part of the turn, and what
+    // it said last is its answer.
+    const from = answers.findIndex(
       ({ key }) => ownTurnOf(key ?? undefined) === turnId
     );
+    const next = answers.findIndex(
+      ({ queued }, at) => at > from && queued !== true
+    );
+    const end = next === -1 ? answers.length : next;
+    const answer = from === -1 ? undefined : answers[end - 1];
     return {
       text: answer?.text ?? "",
-      // Of the chat's last turn, which this was unless the person asked on there.
-      cut: this.shown.cutOff && answer === answers.at(-1),
-      rests: this.#restsOn(),
+      cut: this.shown.cutOff && answer !== undefined && end === answers.length,
+      rests: this.#restsOn("everything"),
     };
   }
 

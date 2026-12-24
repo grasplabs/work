@@ -846,9 +846,14 @@ export class ChatCodeRuns {
     }
   }
 
-  /** What the chat's words rest on, but for what the model no longer reads (`activeSources`). */
-  restsOn(): Omit<Rests, "private"> {
-    const withheld = this.contextWithheld();
+  /**
+   * What the chat's words rest on: what the model reads now (`activeSources`),
+   * or `everything` it ever read, for words it may have written before some of
+   * that was withheld.
+   */
+  restsOn(of?: "everything"): Omit<Rests, "private"> {
+    const withheld =
+      of === "everything" ? new Set<string>() : this.contextWithheld();
     const told = new Map<string, OutsideTextNote>();
     for (const { id, outsideText } of this.#db
       .select({ id: codeRuns.id, outsideText: codeRuns.outsideText })
@@ -861,7 +866,8 @@ export class ChatCodeRuns {
     }
     return {
       sources: this.sources(),
-      reads: this.activeSources(),
+      reads:
+        of === "everything" ? [...this.heldSources()] : this.activeSources(),
       told: [...told.values()],
       outside: this.readOutside(),
       attachment: this.readAttachment(),

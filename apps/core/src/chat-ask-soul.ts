@@ -22,6 +22,7 @@ import {
 import type { AgentScope } from "./agent-scope.ts";
 import { callAs } from "./agent-tools.ts";
 import type { CodeTurn, SoulNamed } from "./agent.ts";
+import { doublingMs } from "./backoff.ts";
 import type { Question } from "./chat-turn.ts";
 import { resultLimits } from "./code-mode.ts";
 import { conversation, workspace } from "./durable-objects.ts";
@@ -55,8 +56,11 @@ import { soulsOf } from "./teammate-access.ts";
 //   answer is data, as a mail is.
 // - Souls ask Souls without end. A turn that was asked isn't offered this
 //   tool (chat-teammate.ts `helpersIn`).
+// - One question, or a mail that talks the model into it, starts hundreds of
+//   turns. A chat waits for a few at once and asks no more than {@link asksMost}
+//   in one turn, counted by the person's object, through any restart.
 // - The call never ends. The other chat's own object says how it stands, and
-//   is asked again every {@link lookMs} whatever was lost on the way; every
+//   is asked again after {@link lookMs} whatever was lost on the way; every
 //   turn there ends by itself (chat-harness.ts `#watchdog`). One that waits on
 //   its person longer than {@link mostMs} goes on without this chat. A chat
 //   deleted, a Soul removed or paused meanwhile, a failed or stopped turn: all
@@ -73,10 +77,13 @@ export const SoulAnswered = defineSignal({
   schema: obj({}),
 });
 
-/** How long until the chat asked is looked at again, should its word get lost. */
-const lookMs = 20_000;
+/** How long until the chat asked is looked at again, should its word get lost: longer each time, up to the most. */
+const lookMs = { first: 20_000, most: 10 * 60_000 } as const;
 /** The longest a call waits: one that waits on its person has a day too. */
 const mostMs = 24 * 60 * 60_000;
+
+/** How many Souls a chat waits for at once, and how many it may ask in one turn: each is a turn of its own, on the company's account. */
+export const asksMost = { atOnce: 5, aTurn: 10 } as const;
 
 /** What the sleeping call keeps of what it asked. */
 const checkpointSchema = z.object({
@@ -87,6 +94,10 @@ const checkpointSchema = z.object({
   woken: z.number(),
 });
 type Asked = z.infer<typeof checkpointSchema>;
+
+/** The IDs of an ask, made and kept by this name before they are used. */
+const idsKept = "asked";
+const idsSchema = z.object({ id: z.uuid(), chatId: chatIdSchema });
 
 /** The key a call sleeps on: a new one each time, as one read is used up. */
 const wakeKey = ({ id, woken }: Pick<Asked, "id" | "woken">): string =>
@@ -100,7 +111,7 @@ export const waitsForAsk = (key: string, id: string): boolean =>
 const asleep = (asked: Asked, now: number) => ({
   kind: "sleep" as const,
   signals: [SoulAnswered.key(wakeKey(asked))],
-  until: now + lookMs,
+  until: now + doublingMs(lookMs.first, asked.woken + 1, lookMs.most),
   checkpoint: asked,
 });
 
@@ -167,7 +178,8 @@ export const askSoul = (
   turn: CodeTurn,
   helpers: readonly SoulNamed[],
   /** The model the turn runs on, which the Soul works with too, on the same account. */
-  model: Pick<Question, "credential" | "effort" | "model">
+  model: Pick<Question, "credential" | "effort" | "model">,
+  turnId: string
 ): ToolRegistration => {
   const { env, scope } = turn;
   const own = () => workspace(env, scope.workspaceId);
@@ -193,9 +205,11 @@ export const askSoul = (
       target: { type: "teammate", id: soul.id },
       detail: { chat: chatId.data },
     });
+    let asks: "asked" | "full";
     try {
-      await own().askSoul(scope.personId, scope.chatId, {
+      asks = await own().askSoul(scope.personId, scope.chatId, {
         id: ids.id,
+        turnId,
         by: delegateActorOf(chatAuthority(scope)),
         chatId: chatId.data,
         again: chat !== undefined,
@@ -205,6 +219,11 @@ export const askSoul = (
     } catch (error) {
       log.warn("chat.soul_not_asked", errorFields(error));
       throw refusalOf(error);
+    }
+    if (asks === "full") {
+      throw new Error(
+        `Not asked: you may wait for ${asksMost.atOnce} Souls at once and ask ${asksMost.aTurn} in one answer. Do this part yourself, or ask once those answered.`
+      );
     }
     return {
       id: ids.id,
@@ -256,7 +275,7 @@ export const askSoul = (
     execute: async (input, api, context) => {
       if (api.checkpoint === undefined) {
         const ids = await api.memo(
-          "asked",
+          idsKept,
           { id: crypto.randomUUID(), chatId: crypto.randomUUID() },
           context
         );
@@ -326,19 +345,32 @@ export const askSoul = (
       );
     },
     // The turn was stopped while the call waited: so is what it asked.
-    cancel: async (_input, api) => {
-      const asked = checkpointSchema.safeParse(api.checkpoint);
-      if (!asked.success) {
-        return;
-      }
+    cancel: async ({ chat }, api, context) => {
       try {
-        await own().stopAsked(scope.personId, scope.chatId, asked.data);
+        // Kept before anything was asked, also where a restart came between.
+        const ids = idsSchema
+          .optional()
+          .parse(await api.memo(idsKept, context));
+        if (ids === undefined) {
+          return;
+        }
+        const chatId = chatIdSchema.parse(chat ?? ids.chatId);
+        await own().stopAsked(scope.personId, scope.chatId, {
+          id: ids.id,
+          chatId,
+        });
       } catch (error) {
         log.warn("chat.soul_not_stopped", errorFields(error));
       }
     },
   });
 };
+
+/** What the person's object keeps of a chat that asks: the turn it asked in last, and the asks of that turn. */
+export const asksOfSchema = z.object({
+  turnId: z.string(),
+  ids: z.array(z.string()),
+});
 
 /** One ask, as the person's object keeps it by the chat asked (workspace.ts): who asked, which turn, and whether that still waits for it. */
 export const askedBySchema = z.object({
@@ -351,6 +383,8 @@ export type AskedBy = z.infer<typeof askedBySchema>;
 /** An ask as it reaches the person's object. */
 export interface SoulAsk {
   id: string;
+  /** The turn that asks. */
+  turnId: string;
   /** Who starts that chat, for the record: the assistant, for the person. */
   by: AuditActor;
   chatId: ChatId;

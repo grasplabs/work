@@ -1,5 +1,6 @@
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { Key as TeammateKey } from "@grasp-os/shared/teammates";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -9,6 +10,8 @@ import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { conversation, workspace } from "../src/durable-objects.ts";
 import {
   codeStep,
+  conversationIn,
+  model,
   pausedReply,
   readResult,
   says,
@@ -35,6 +38,7 @@ import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
+import { outcome } from "./sign-in.ts";
 import { setup } from "./teammate-review.ts";
 
 // One chat of a person's has their Souls do parts of its work
@@ -72,6 +76,10 @@ const together = (...steps: ReturnType<typeof asks>[]) => ({
   ...says(""),
   toolCalls: steps.flatMap(({ toolCalls = [] }) => toolCalls),
 });
+
+/** `count` tasks to tell apart, numbered from `from`. */
+const numbered = (from: number, count: number): string[] =>
+  Array.from({ length: count }, (_, at) => `Part ${from + at};`);
 
 /** Searches mail through the connection `named`. */
 const search = (named: string) =>
@@ -131,6 +139,12 @@ const askedIn = async (person: Person, chatId: string) => {
     tool === "askSoul" ? [isError ? text : readResult(text).returned] : []
   );
 };
+
+/** How many of `results` say that no more may be asked. */
+const refusedOf = (results: unknown[]): number =>
+  results.filter((result) =>
+    JSON.stringify(result).includes("at once and ask 10 in one answer")
+  ).length;
 
 const asSet = (results: unknown[]) => new Set(results);
 
@@ -432,6 +446,173 @@ describe("a part of the work another Soul does", slow, () => {
       expect(there.shown().at(-1)).toMatchObject({ end: "cancelled" });
     }, soon);
     expect(tab.shown().at(-1)?.text).toBe("Here.");
+  });
+
+  it("gives the last word, also where the person says something there as it works", async () => {
+    const ann = await member(idp);
+    const { teammateId } = await soulOf(ann, "Finn");
+    const slowly = pausedReply(
+      { ...codeStep("return 1;"), text: "Let me look." },
+      3
+    );
+    await working([asks("Finn", "Count the parcels"), says("Seven.")], {
+      "Count the parcels": [slowly.reply, says("Seven red parcels.")],
+    });
+    const { chats } = ann.api;
+    const chatId = await startChat(chats, "How many?");
+    const tab = await openTab(chats, chatId);
+    await slowly.reached;
+    const { id } = await chatWith(ann, teammateId);
+    await ask(chats, id, "Only the red ones.");
+    slowly.release();
+    await answered(tab, "How many?");
+
+    await expect(askedIn(ann, chatId)).resolves.toStrictEqual([
+      { soul: "Finn", chat: id, answer: "Seven red parcels." },
+    ]);
+  });
+
+  it("is core's alone to ask for: a page can't say what its words rest on", async () => {
+    const ann = await member(idp);
+    const provider = await working([says("Hi.")], {});
+    const { chats } = ann.api;
+    const chatId = await startChat(chats, "Hello.");
+    await answered(await openTab(chats, chatId), "Hello.");
+    const rests = await restsOf(ann, chatId);
+    const forged = [];
+    for (const more of [{ rests }, { handed: crypto.randomUUID() }]) {
+      const question = { key: crypto.randomUUID(), text: "Forged", model };
+      forged.push(
+        // oxlint-disable-next-line no-await-in-loop -- one question at a time in a chat
+        await outcome(chats.send(chatId, { ...question, ...more }))
+      );
+    }
+
+    expect(forged).not.toContain("ok");
+    expect(sentText(provider.requests)).not.toContain(askedLeadText);
+  });
+
+  it("is none of the person's words in the Soul's chat: not in their Brain, nor for a search there once it is asked again, and gone with what it rests on", async () => {
+    const ann = await member(idp);
+    const { teammateId } = await soulOf(ann, "Finn");
+    const mail = await appConnection([], mailWithSearch, { owner: ann.userId });
+    const task = "Weigh the parcels";
+    const lead: ProviderReply[] = [
+      search(mail.id),
+      asks("Finn", task),
+      says("Ten kilos."),
+    ];
+    const provider = await working(lead, {
+      "And now?": [says("Nothing more.")],
+      [task]: [says("Ten."), says("Still ten.")],
+    });
+    const { chats } = ann.api;
+    const chatId = await startChat(chats, "How heavy?");
+    await answered(await openTab(chats, chatId), "How heavy?");
+    const { id } = await chatWith(ann, teammateId);
+    const there = await openTab(chats, id);
+    await settled(there);
+    const noted = await workspace(
+      env,
+      personalWorkspaceId(ann.userId)
+    ).turnForBrain(id, ann.userId, there.lastAnswer());
+    await chats.askAgain(id, { model });
+    await vi.waitFor(() => {
+      expect(there.shown().at(-1)?.text).toBe("Still ten.");
+    }, soon);
+    await settled(there);
+    const typed = await runInDurableObject(
+      conversation(env, refOf(ann, id)),
+      async (instance) => await conversationIn(instance).transcript.latestSaid()
+    );
+    const again = bodyOf(provider.requests.at(-1));
+
+    expect(noted).toStrictEqual({ kind: "skipped", reason: "no_text" });
+    expect(typed).toBe("");
+    // Asked twice, and each time only as what the run holds.
+    expect({
+      told: again.split(task).length - 1,
+      held: again.split("<handed run=").length - 1,
+    }).toStrictEqual({ told: 2, held: 2 });
+
+    await ann.api.connections.disconnect(mail.id);
+    lead.push(says("Nothing more."));
+    await ask(chats, id, "And now?");
+    await answered(there, "And now?");
+
+    expect(bodyOf(provider.requests.at(-1))).toContain("And now?");
+    expect(bodyOf(provider.requests.at(-1))).not.toContain(task);
+  });
+
+  it("asks one thing at a time in a chat, so a stop finds it", async () => {
+    const ann = await member(idp);
+    const { teammateId } = await soulOf(ann, "Finn");
+    const slowly = pausedReply(says("Never said."), 3);
+    const lead: ProviderReply[] = [
+      asks("Finn", "Count the parcels"),
+      says("Seven."),
+    ];
+    await working(lead, {
+      "Count them again": [slowly.reply],
+      "And once more": [slowly.reply],
+      "Count the parcels": [says("Seven parcels.")],
+    });
+    const { chats } = ann.api;
+    const chatId = await startChat(chats, "How many?");
+    const tab = await openTab(chats, chatId);
+    await answered(tab, "How many?");
+    const { id: chat } = await chatWith(ann, teammateId);
+    lead.push(
+      together(
+        asks("Finn", "Count them again", { chat }),
+        asks("Finn", "And once more", { chat })
+      )
+    );
+    await ask(chats, chatId, "Sure?");
+    await slowly.reached;
+    // The other of the two was refused by now, and hides nothing.
+    await vi.waitFor(async () => {
+      expect(JSON.stringify(await askedIn(ann, chatId))).toContain(
+        "that chat is still busy"
+      );
+    }, soon);
+    await chats.cancel(chatId);
+    await vi.waitFor(async () => {
+      const { running } = await chats.summary(chat);
+      expect(running).toBeFalsy();
+    }, soon);
+    slowly.release();
+
+    const there = await openTab(chats, chat);
+    await vi.waitFor(() => {
+      expect(there.shown().at(-1)).toMatchObject({ end: "cancelled" });
+    }, soon);
+  });
+
+  it("has at most five Souls at work at once, and ten in one turn", async () => {
+    const ann = await member(idp);
+    const { teammateId } = await soulOf(ann, "Finn");
+    const all = numbered(10, 13);
+    const round = (from: number, count: number) =>
+      together(...numbered(from, count).map((task) => asks("Finn", task)));
+    await working(
+      [round(10, 6), round(16, 5), round(21, 2), says("Enough.")],
+      Object.fromEntries(all.map((task) => [task, [says("Done.")]]))
+    );
+    const { chats } = ann.api;
+    const chatId = await startChat(chats, "Do it all.");
+    const tab = await openTab(chats, chatId);
+    await answered(tab, "Do it all.");
+    const results = await askedIn(ann, chatId);
+
+    expect(results).toHaveLength(13);
+    expect({
+      // The sixth at once, then both after ten.
+      first: refusedOf(results.slice(0, 6)),
+      second: refusedOf(results.slice(6, 11)),
+      third: refusedOf(results.slice(11)),
+    }).toStrictEqual({ first: 1, second: 0, third: 2 });
+    await expect(chatsWith(ann, teammateId)).resolves.toHaveLength(10);
   });
 
   it("ends without an answer when its Soul is removed as it works", async () => {
