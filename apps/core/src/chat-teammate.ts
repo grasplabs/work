@@ -42,6 +42,25 @@ export interface ChatTeammate {
 }
 
 /**
+ * Whether a turn of `scope` may propose its person a new Soul
+ * (`TurnContext.souls`, agent-propose-soul.ts): in their own chat in
+ * Grasp, whose page has the card, with no teammate in it; never in Plan
+ * mode nor in a turn a routine asked, which finds nobody there.
+ */
+export const soulsIn = (
+  teammate: ChatTeammate | undefined,
+  personal: boolean,
+  { via, plan, unattended }: Pick<AgentScope, "plan" | "unattended" | "via">
+): Pick<TurnContext, "souls"> =>
+  personal &&
+  via === "web" &&
+  teammate === undefined &&
+  plan !== true &&
+  unattended !== true
+    ? { souls: true }
+    : {};
+
+/**
  * What a turn keeps of `teammate`, whom its chat is with
  * (`TurnContext.reviews`): its ID, where its person checks its drafts and
  * the answer reaches them alone (`personal`).

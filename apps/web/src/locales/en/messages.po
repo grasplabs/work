@@ -2751,6 +2751,10 @@ msgstr "A new file is created in a shared drive"
 msgid "A new record starts as"
 msgstr "A new record starts as"
 
+#: src/chat/soul-card.tsx
+msgid "A new Soul: {name}"
+msgstr "A new Soul: {name}"
+
 #: src/onboarding/people-add.tsx
 msgid "A new team"
 msgstr "A new team"
@@ -13608,6 +13612,7 @@ msgstr "Hours not known yet"
 msgid "How {about} is compared"
 msgstr "How {about} is compared"
 
+#: src/chat/soul-card.tsx
 #: src/teammates/details.tsx
 msgid "How {name} works"
 msgstr "How {name} works"
@@ -16050,6 +16055,10 @@ msgstr "Main"
 msgid "Main model"
 msgstr "Main model"
 
+#: src/chat/soul-card.tsx
+msgid "Make {name}"
+msgstr "Make {name}"
+
 #: src/routes/_shell.settings.members.tsx
 msgid "Make {name} an admin?"
 msgstr "Make {name} an admin?"
@@ -16627,6 +16636,10 @@ msgstr "More options"
 #: src/brain/work-knowledge.tsx
 msgid "More people are asked about it in the next interviews."
 msgstr "More people are asked about it in the next interviews."
+
+#: src/settings/ai-spend.tsx
+msgid "More Souls spent less."
+msgstr "More Souls spent less."
 
 #: src/inbox/conflict-detail.tsx
 msgid "More sources say something else. Memories shows them all."
@@ -19237,6 +19250,7 @@ msgstr "Open {app}"
 
 #: src/chat/connector-proposal-card.tsx
 #: src/chat/picture-view.tsx
+#: src/chat/soul-card.tsx
 #: src/connections/connector-form.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-draft-body.tsx
@@ -19561,6 +19575,10 @@ msgstr "or"
 msgctxt "between two rules"
 msgid "or"
 msgstr "or"
+
+#: src/chat/soul-card.tsx
+msgid "Or say in the chat what should be different."
+msgstr "Or say in the chat what should be different."
 
 #: src/onboarding/company-step.tsx
 msgid "Or use a staff list"
@@ -22065,6 +22083,10 @@ msgstr "Replaced a request for packages"
 #: src/activity/audit-words.ts
 msgid "Replaced an AI provider's key"
 msgstr "Replaced an AI provider's key"
+
+#: src/settings/ai-spend.tsx
+msgid "Replies {replies}, chats and routines {chats}"
+msgstr "Replies {replies}, chats and routines {chats}"
 
 #: src/chat/talk-bubble.tsx
 #: src/home/home-mail-compose.tsx
@@ -25018,6 +25040,10 @@ msgstr "Someone changed it meanwhile. Look at its history again, then try again.
 #: src/error-words.ts
 msgid "Someone changed this data at the same time. Try again."
 msgstr "Someone changed this data at the same time. Try again."
+
+#: src/chat/soul-card.tsx
+msgid "Someone checks each mail to people outside the company."
+msgstr "Someone checks each mail to people outside the company."
 
 #: src/error-words.ts
 msgid "Someone connected an account while this connector was being removed, so it's still here. Try removing it again."

@@ -28,7 +28,7 @@ import { z } from "zod";
 import { ownSyncedReaderAs } from "./brain/index.ts";
 import type { OwnSyncedReader } from "./brain/index.ts";
 import { companyDayOf } from "./company-day.ts";
-import { readCompanyEvidence } from "./company-evidence.ts";
+import { readCompanyEvidence, toldOf } from "./company-evidence.ts";
 import type { Evidence } from "./company-evidence.ts";
 import { workspace } from "./durable-objects.ts";
 import { companyEvidenceRead } from "./history-access.ts";
@@ -1024,7 +1024,7 @@ const answerFor = async (
         card: { type: entry.card, declineSuitable: entry.declineSuitable },
         calendarFreeSlots: entry.needsCalendar ? offered : [],
         lookups: material.lookups,
-        companyKnowledge: knowledge.map(({ text }) => text),
+        companyKnowledge: knowledge.map(toldOf),
         ownMails: material.habits,
         data: {
           ...(entry.followUpOn === undefined
