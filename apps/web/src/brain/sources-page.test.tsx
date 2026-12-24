@@ -198,7 +198,7 @@ interface Faked {
    */
   handbookDeletes?: "erase" | "remove" | null;
   /** Holds each search until it settles. */
-  searched?: Promise<boolean>;
+  searched?: (question: string) => Promise<boolean>;
   /** Holds each read of a source's first version until it settles. */
   firstRead?: Promise<boolean>;
   /** Lists no source at all. */
@@ -526,7 +526,7 @@ const shown = async (
     },
     search: async (question: string) => {
       calls.push(`search ${question}`);
-      await (searched ?? Promise.resolve());
+      await searched?.(question);
       if (question === unmatched) {
         return {
           items: [],
@@ -1974,7 +1974,9 @@ describe(SourcesPage, () => {
 
   it("asks one search at a time: a question sent while one is searched is not asked", async () => {
     const answered = Promise.withResolvers<boolean>();
-    const { calls } = await shown([], { searched: answered.promise });
+    const { calls } = await shown([], {
+      searched: async () => await answered.promise,
+    });
     await search("invoices");
     await search("refunds");
     answered.resolve(true);
@@ -1986,18 +1988,29 @@ describe(SourcesPage, () => {
     }).toStrictEqual({ calls: ["list", "search invoices"], shown: true });
   });
 
-  it("drops the answer of a search cleared meanwhile, also once another is asked", async () => {
-    const answered = Promise.withResolvers<boolean>();
-    await shown([], { searched: answered.promise });
+  it("drops the answer of a search that was cleared, and shows the one asked since", async () => {
+    const late = Promise.withResolvers<boolean>();
+    const since = Promise.withResolvers<boolean>();
+    await shown([], {
+      searched: async (question) =>
+        await (question === unmatched ? since : late).promise,
+    });
     await search("invoices");
     await press("Back to sources");
     await search(unmatched);
-    answered.resolve(true);
+    late.resolve(true);
+    await settle();
+    const before = document.body.textContent;
+    since.resolve(true);
     await settle();
 
-    expect(document.body.textContent).not.toContain(
-      "Invoices are paid monthly."
-    );
+    expect({
+      late: before.includes("Invoices are paid monthly."),
+      searching: before.includes("Searching"),
+      answered: document.body.textContent.includes(
+        "Nothing you may read matched."
+      ),
+    }).toStrictEqual({ late: false, searching: true, answered: true });
   });
 
   it("says what the Brain keeps of a person's own connections, marks each it keeps reads from and each that can't tell what changed in it, and leaves the section out when there are none", async () => {

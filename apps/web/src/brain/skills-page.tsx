@@ -776,6 +776,11 @@ export const SkillsPage = ({
     }
   };
   const reviewed = useRef<CoreConnection | undefined>(undefined);
+  // Whether a dialog is open now, for a read that answers later.
+  const openNow = useRef(open);
+  useEffect(() => {
+    openNow.current = open;
+  }, [open]);
   /** Opens the proposal a link asked for, once the page has read it. */
   const openRequested = (live: SkillProposal[]) => {
     if (requestedProposal === undefined) {
@@ -783,7 +788,7 @@ export const SkillsPage = ({
     }
     reviewed.current = core;
     // A late response cannot replace a dialog the person chose meanwhile.
-    if (open || !live.some(({ key }) => key === requestedProposal)) {
+    if (openNow.current || !live.some(({ key }) => key === requestedProposal)) {
       finishReview();
       return;
     }

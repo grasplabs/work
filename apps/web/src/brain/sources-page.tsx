@@ -1025,7 +1025,7 @@ const useSearch = () => {
   const [result, setResult] = useState<Read<BrainSearchPack>>();
   const ask = () => {
     const words = question.trim();
-    // One search at a time, so answers can't arrive out of order.
+    // Not asked while another is searched.
     if (words === "" || result?.state === "loading") {
       return;
     }

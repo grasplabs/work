@@ -199,7 +199,7 @@ const shown = async ({
   /** The skills proposed to the person. */
   proposed?: SkillProposal[];
   requested?: string;
-  beforeProposals?: Promise<boolean>;
+  beforeProposals?: () => Promise<boolean>;
 }) => {
   const calls: string[] = [];
   const saved: string[] = [];
@@ -214,7 +214,7 @@ const shown = async ({
   let proposalReads = 0;
   const skills = {
     proposals: async (): Promise<SkillProposal[]> => {
-      await beforeProposals;
+      await beforeProposals?.();
       proposalReads += 1;
       if (proposalRefusals.includes(proposalReads)) {
         throw new Error("Out of reach.");
@@ -887,7 +887,7 @@ describe("the skills page", () => {
     const { link } = await shown({
       admin: false,
       requested: key,
-      beforeProposals: ready.promise,
+      beforeProposals: async () => await ready.promise,
       proposed: [proposalOf(key, "monthly-report")],
     });
     await press(buttons("New skill")[0]);
@@ -901,6 +901,33 @@ describe("the skills page", () => {
       name: "order-reports",
       link: "",
     });
+  });
+
+  it("keeps a skill being written when Try again finds the linked draft late", async () => {
+    const ready = Promise.withResolvers<boolean>();
+    const key = "a".repeat(64);
+    let proposalsRead = Promise.resolve(true);
+    await shown({
+      admin: false,
+      requested: key,
+      beforeProposals: async () => await proposalsRead,
+      proposalRefusals: [1],
+      proposed: [proposalOf(key, "monthly-report")],
+    });
+    proposalsRead = ready.promise;
+    await press(buttons("Try again")[0]);
+    await press(buttons("New skill")[0]);
+    await enter("Name", "Order reports");
+    await act(async () => {
+      ready.resolve(true);
+      await ready.promise;
+    });
+    await settle();
+
+    expect({
+      name: field("Name").value,
+      listed: !!card("Monthly report"),
+    }).toStrictEqual({ name: "order-reports", listed: true });
   });
 
   it("leaves a replacement draft in the library when the linked draft is gone", async () => {
