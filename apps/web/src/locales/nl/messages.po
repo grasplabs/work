@@ -7309,7 +7309,6 @@ msgstr "Wissen"
 msgid "Clear all"
 msgstr "Alles wissen"
 
-#: src/apps/app-code.tsx
 #: src/brain/brain-list.tsx
 #: src/brain/brain-overview.tsx
 #: src/brain/interview-links.tsx
@@ -7392,7 +7391,6 @@ msgctxt "put away the card of one item"
 msgid "Close"
 msgstr "Sluiten"
 
-#: src/apps/app-code.tsx
 #: src/frame/ui-words.tsx
 msgid "Close {name}"
 msgstr "{name} sluiten"
@@ -17532,10 +17530,6 @@ msgstr "Niet meer aangeboden"
 msgid "No matches"
 msgstr "Geen overeenkomsten"
 
-#: src/apps/app-code.tsx
-msgid "No matching files"
-msgstr "Geen overeenkomende bestanden"
-
 #: src/chat/dictation.ts
 msgid "No microphone was found."
 msgstr "Er is geen microfoon gevonden."
@@ -23484,10 +23478,6 @@ msgstr "Uitgaven en declaraties doorzoeken en samenvatten"
 #: ../research/client/enroll.tsx
 msgid "Search fictional people"
 msgstr "Zoek een fictief persoon"
-
-#: src/apps/app-code.tsx
-msgid "Search files"
-msgstr "Bestanden zoeken"
 
 #: src/brain/memories-page.tsx
 msgid "Search finds names and what memories you may read say. Try other words."

@@ -245,10 +245,10 @@ const press = async (element: Element | undefined): Promise<void> => {
 };
 
 /** A tree entry's own name, without the entries inside it. */
-const entryName = (entry: Element): string =>
-  (entry.matches('[role="treeitem"]')
-    ? entry.querySelector('[data-slot="tree-label"]')?.textContent.trim()
-    : entry.textContent?.trim()) ?? "";
+const entryName = (entry: Element): string => {
+  const [nameId = ""] = entry.getAttribute("aria-labelledby")?.split(" ") ?? [];
+  return document.querySelector(`#${CSS.escape(nameId)}`)?.textContent ?? "";
+};
 
 /** The tree's entries. */
 const entries = '[role="tree"][aria-label="Files"] [role="treeitem"]';
@@ -263,11 +263,16 @@ const codeShown = (): string =>
   document.querySelector('section[aria-label^="Code of"] code')?.textContent ??
   "";
 
+/** The language the open file's code is highlighted as. */
+const language = (): string | undefined =>
+  document.querySelector<HTMLElement>('section[aria-label^="Code of"] code')
+    ?.dataset.language;
+
 /** Where the open file is, as the active tab over its code says it. */
 const pathShown = (): string | undefined =>
   document
     .querySelector(
-      'section[aria-label^="Code of"] [role="tab"][aria-selected="true"] [title]'
+      'section[aria-label^="Code of"] [role="tab"][aria-selected="true"]'
     )
     ?.textContent.trim();
 
@@ -275,7 +280,7 @@ const pathShown = (): string | undefined =>
 const tabsShown = (): string[] =>
   [
     ...document.querySelectorAll(
-      '[role="tablist"][aria-label="Open files"] [role="tab"] [data-slot="tab-path"]'
+      '[role="tablist"][aria-label="Open files"] [role="tab"]'
     ),
   ].map((each) => each.textContent?.trim() ?? "");
 
@@ -285,9 +290,7 @@ const tabFor = (path: string): HTMLButtonElement | undefined =>
     ...document.querySelectorAll<HTMLButtonElement>(
       '[role="tablist"][aria-label="Open files"] [role="tab"]'
     ),
-  ].find(
-    (each) => each.querySelector('[data-slot="tab-path"]')?.textContent === path
-  );
+  ].find((each) => each.textContent.trim() === path);
 
 /** The close button for open tab `path`. */
 const closeTabButton = (path: string): HTMLButtonElement | undefined =>
@@ -298,7 +301,7 @@ const closeTabButton = (path: string): HTMLButtonElement | undefined =>
 /** The file search input in the tree header. */
 const searchInput = (): HTMLInputElement => {
   const input = document.querySelector<HTMLInputElement>(
-    'input[aria-label="Search files"]'
+    'aside input[type="search"]'
   );
   if (input === null) {
     throw new Error("No file search input");
@@ -323,9 +326,8 @@ const sendKey = async (
 };
 
 /** The open tab path that currently holds keyboard focus, if any. */
-const focusedTab = (): string | null =>
-  document.activeElement?.querySelector('[data-slot="tab-path"]')
-    ?.textContent ?? null;
+const focusedTab = (): string | undefined =>
+  document.activeElement?.closest('[role="tab"]')?.textContent.trim();
 
 /** Sets the search input value as a person typing does. */
 const typeSearch = async (value: string): Promise<void> => {
@@ -633,8 +635,8 @@ describe("An App's Code", () => {
       focused: focusedTab(),
     };
 
-    // Closing the remaining tabs with Backspace/Delete moves focus to search input.
-    await sendKey(tabFor("schema.ts"), "Backspace");
+    // Closing the remaining tabs moves focus to search input.
+    await sendKey(tabFor("schema.ts"), "Delete");
     await sendKey(tabFor("grasp.config.ts"), "Delete");
     const afterLastClosed = {
       tabs: tabsShown(),
@@ -697,16 +699,16 @@ describe("An App's Code", () => {
     });
   });
 
-  it("filters files by name or path and restores folds when cleared", async () => {
+  it("filters files and folders by name and restores folds when cleared", async () => {
     await shown("builder");
     await press(named(entries, "src"));
     expect(treeShown()).toStrictEqual(["src", "grasp.config.ts", "schema.ts"]);
 
-    await typeSearch("routes/inbox");
+    await typeSearch("inbox");
     expect(treeShown()).toStrictEqual(["src", "routes", "inbox.tsx"]);
 
     await typeSearch("does-not-exist");
-    expect(document.body.textContent).toContain("No matching files");
+    expect(document.body.textContent).toContain("No matches");
 
     await act(async () => {
       searchInput().dispatchEvent(
@@ -817,51 +819,23 @@ describe("An App's Code", () => {
     }
   });
 
-  it("renders single-line non-wrapping file entries with tooltips, file-kind marks, chevron-only folders, and safe basename extensions", async () => {
-    const longFile = "very-long-invoice-reconciliation-controller-service.tsx";
+  it("reads a file as its name's own extension says, not a folder's", async () => {
     await shown("builder", 2, {
       2: {
         "grasp.config.ts": appV2,
-        [`src/routes/${longFile}`]: inboxText,
-        "data/settings.json": '{"ok":true}\n',
         "v1.0/Makefile": "all:\n\techo ok\n",
         "src/.gitignore": "dist\n",
       },
     });
-
-    const fileEntry = named(entries, longFile);
-    const fileLabel = fileEntry?.querySelector<HTMLElement>(
-      '[data-slot="tree-label"]'
-    );
-    const jsonEntry = named(entries, "settings.json");
-    const folderRow = named(entries, "src")?.querySelector(
-      ':scope > [data-slot="code-tree-row"]'
-    );
-
+    const config = language();
     await press(named(entries, "Makefile"));
-    const makefileLanguage = document.querySelector<HTMLElement>(
-      'section[aria-label^="Code of"] code'
-    )?.dataset.language;
-
+    const makefile = language();
     await press(named(entries, ".gitignore"));
-    const gitignoreLanguage = document.querySelector<HTMLElement>(
-      'section[aria-label^="Code of"] code'
-    )?.dataset.language;
 
-    expect({
-      longFileTitle: fileLabel?.getAttribute("title"),
-      tsxMark: fileEntry?.textContent.includes("TSX"),
-      jsonMark: jsonEntry?.textContent.includes("{}"),
-      folderSvgCount: folderRow?.querySelectorAll("svg").length,
-      makefileLanguage,
-      gitignoreLanguage,
-    }).toStrictEqual({
-      longFileTitle: longFile,
-      tsxMark: true,
-      jsonMark: true,
-      folderSvgCount: 1,
-      makefileLanguage: "text",
-      gitignoreLanguage: "text",
+    expect({ config, makefile, gitignore: language() }).toStrictEqual({
+      config: "ts",
+      makefile: "text",
+      gitignore: "text",
     });
   });
 });

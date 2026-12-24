@@ -7309,7 +7309,6 @@ msgstr "Effacer"
 msgid "Clear all"
 msgstr "Tout effacer"
 
-#: src/apps/app-code.tsx
 #: src/brain/brain-list.tsx
 #: src/brain/brain-overview.tsx
 #: src/brain/interview-links.tsx
@@ -7392,7 +7391,6 @@ msgctxt "put away the card of one item"
 msgid "Close"
 msgstr "Fermer"
 
-#: src/apps/app-code.tsx
 #: src/frame/ui-words.tsx
 msgid "Close {name}"
 msgstr "Fermer {name}"
@@ -17532,10 +17530,6 @@ msgstr "N’est plus proposé"
 msgid "No matches"
 msgstr "Aucune correspondance"
 
-#: src/apps/app-code.tsx
-msgid "No matching files"
-msgstr "Aucun fichier correspondant"
-
 #: src/chat/dictation.ts
 msgid "No microphone was found."
 msgstr "Aucun micro n'a été trouvé."
@@ -23484,10 +23478,6 @@ msgstr "Rechercher dépenses et notes de frais, et les résumer"
 #: ../research/client/enroll.tsx
 msgid "Search fictional people"
 msgstr "Rechercher un personnage fictif"
-
-#: src/apps/app-code.tsx
-msgid "Search files"
-msgstr "Rechercher des fichiers"
 
 #: src/brain/memories-page.tsx
 msgid "Search finds names and what memories you may read say. Try other words."
