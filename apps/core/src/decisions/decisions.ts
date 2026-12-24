@@ -48,7 +48,6 @@ import {
 } from "../audit-outbox.ts";
 import { mayAct, organizationId } from "../auth/auth.ts";
 import { signInConfig } from "../auth/config.ts";
-import type { Member } from "../auth/identity.ts";
 import { tellInChat } from "../channels/reach.ts";
 import { say } from "../channels/words.ts";
 import {
@@ -92,15 +91,13 @@ import type { ReviewContext } from "./confirmations.ts";
 // - Preparation is private. Only the authorized write that records the
 //   ask moves it to open. Replays use the same ID and deadline and cannot
 //   publish twice. Historical views also exclude prepared decisions.
-// - Only a signed-in member the decision is from answers it, as they are
-//   at that moment: who may answer is part of the one conditional update
-//   that takes the answer (`mayAnswer`), so someone removed, demoted or
+// - Only a signed-in member the decision is from answers it, as they are at
+//   that moment: who may answer is part of the one conditional update that
+//   takes the answer (`answerableByNow`), so someone removed, demoted or
 //   taken out of the team since they were asked can't, even mid-request.
 //   Grasp staff, who aren't members, are asked nothing.
 // - Nobody answers their own request (R8): the person the run acts for
-//   (`principal_id`) can't answer its decisions, unless the decision names
-//   exactly them (`person:<them>`), which is their own explicit
-//   confirmation.
+//   (`principal_id`) can't answer its decisions, even one that names them.
 // - A decision link is plain (`/decisions/<id>`) and grants nothing: it
 //   only leads there. Whoever opens it must still be signed in and one who
 //   may answer. Every answer is audited under who gave it.
@@ -143,7 +140,10 @@ import type { ReviewContext } from "./confirmations.ts";
 //   (`decision.unavailable`): an outage is no reason to reject. The next
 //   read whose check succeeds shows it as it is.
 
-type DecisionRow = typeof workflowDecisions.$inferSelect;
+type DecisionRow = Omit<
+  typeof workflowDecisions.$inferSelect,
+  "starterExcluded"
+>;
 
 /**
  * The run a decision belongs to (a JSON workflow's `grasp.decision` call):
@@ -341,8 +341,6 @@ export const prepareDecision = async (
     recipients?: readonly string[];
     description: string;
     timeout: number;
-    /** Never answered by the run's starter (`eligibleMembers`). */
-    starterExcluded: boolean;
     /** What it is about, shown with it: an independent run's only. */
     input?: Json;
     /**
@@ -359,7 +357,6 @@ export const prepareDecision = async (
     resourceRunId: run.runId,
     step: request.step,
     deciders: request.from,
-    starterExcluded: request.starterExcluded,
     description: descriptionOf(request.description),
     status: "prepared",
     openedAt: new Date(now),
@@ -497,47 +494,10 @@ export const decisionDeadline = async (
 };
 
 /**
- * Stored deciders (`role:admin`, `decidersSchema`) as their kind and ID:
- * the ID is everything after the first `:`.
+ * Members `deciders` names, a column holding `person:<id>`, `role:<role>` or
+ * `team:<id>`, as a condition on `members`.
  */
-const decidersOf = (deciders: string): { kind: string; id: string } => {
-  const colon = deciders.indexOf(":");
-  return colon === -1
-    ? { kind: "", id: "" }
-    : { kind: deciders.slice(0, colon), id: deciders.slice(colon + 1) };
-};
-
-/** Members the deciders name, as a condition on `members`. */
-const decidersCondition = (deciders: string): SQL => {
-  const { kind, id } = decidersOf(deciders);
-  switch (kind) {
-    case "person": {
-      return eq(members.userId, id);
-    }
-    case "role": {
-      return eq(members.role, id);
-    }
-    case "team": {
-      return sql`EXISTS (
-        SELECT 1 FROM ${teamMembers}
-        INNER JOIN ${teams} ON ${teams.id} = ${teamMembers.teamId}
-        WHERE ${teamMembers.userId} = ${members.userId}
-          AND ${teamMembers.teamId} = ${id}
-          AND ${teams.organizationId} = ${organizationId}
-      )`;
-    }
-    default: {
-      return sql`0`;
-    }
-  }
-};
-
-/**
- * Members a decision row's deciders column names, as a condition on
- * `members`: `decidersCondition` for a column, so one statement holds many
- * decisions to it, each by its own deciders.
- */
-const decidersColumnCondition = (deciders: SQLiteColumn): SQL => sql`(
+const namesMember = (deciders: SQL | SQLiteColumn): SQL => sql`(
   (substr(${deciders}, 1, 7) = 'person:'
     AND substr(${deciders}, 8) = ${members.userId})
   OR (substr(${deciders}, 1, 5) = 'role:'
@@ -551,103 +511,45 @@ const decidersColumnCondition = (deciders: SQLiteColumn): SQL => sql`(
 )`;
 
 /**
- * Members one of decision `decision`'s recipients names, when it has more
- * than one (`workflow_decision_recipients`), as a condition on `members`.
+ * The members who may answer each row's decision now, as a condition on
+ * `members` beside `workflow_decisions`: active members of the organization
+ * its deciders name, or one of its recipients when it has more than one, but
+ * never whoever started its run, the person it acts for (R8). The one place
+ * these rules live: who is asked, who counts toward the cap, and who may
+ * answer all go by it.
  */
-const recipientsCondition = (
-  decision: string | SQLiteColumn
-): SQL => sql`EXISTS (
-  SELECT 1 FROM ${workflowDecisionRecipients} AS named
-  WHERE named.decision_id = ${decision}
-    AND (
-      (substr(named.deciders, 1, 7) = 'person:'
-        AND substr(named.deciders, 8) = ${members.userId})
-      OR (substr(named.deciders, 1, 5) = 'role:'
-        AND substr(named.deciders, 6) = ${members.role})
-      OR (substr(named.deciders, 1, 5) = 'team:' AND EXISTS (
-        SELECT 1 FROM ${teamMembers}
-        INNER JOIN ${teams} ON ${teams.id} = ${teamMembers.teamId}
-        WHERE ${teamMembers.userId} = ${members.userId}
-          AND ${teamMembers.teamId} = substr(named.deciders, 6)
-          AND ${teams.organizationId} = ${organizationId}))
-    )
-)`;
-
-/**
- * The members who may answer a decision now, as a condition on `members`:
- * active members of the organization its deciders name, but never whoever
- * started its run (R8). A `person:` decision names one person, so it only
- * leaves out its starter by naming someone else; one naming exactly the
- * starter is their own confirmation, and stands, unless the decision
- * excludes its starter (`starterExcluded`: its reviewer was chosen at run
- * time, perhaps by the starter themselves). The one place these rules
- * live: who is asked, who counts toward the cap, and who may answer all go
- * by it. A run's starter is the person it acts for.
- */
-const eligibleMembers = (
-  deciders: string | SQLiteColumn,
-  run: {
-    /** The decision's ID: its recipients, if it has more than one. */
-    id: string | SQLiteColumn;
-    resourceRunId: string | null | SQLiteColumn;
-  },
-  starterExcluded: boolean | SQLiteColumn
-): SQL => {
-  const notStarter = sql`NOT EXISTS (
-    SELECT 1 FROM ${workflowResourceRuns}
-    WHERE ${workflowResourceRuns.id} = ${run.resourceRunId}
-      AND ${workflowResourceRuns.principalId} = ${members.userId}
-  )`;
-  let starter: SQL | undefined = notStarter;
-  if (typeof deciders !== "string") {
-    // As below, read from the row: a `person:` decision leaves out its
-    // starter only when it excludes them.
-    starter = sql`((substr(${deciders}, 1, 7) = 'person:' AND ${starterExcluded} = 0) OR ${notStarter})`;
-  } else if (decidersOf(deciders).kind === "person") {
-    if (typeof starterExcluded === "boolean") {
-      starter = starterExcluded ? notStarter : undefined;
-    } else {
-      starter = sql`(${starterExcluded} = 0 OR ${notStarter})`;
-    }
-  }
-  const named =
-    typeof deciders === "string"
-      ? decidersCondition(deciders)
-      : decidersColumnCondition(deciders);
-  return (
-    and(
-      eq(members.organizationId, organizationId),
-      mayAct(members.userId),
-      or(named, recipientsCondition(run.id)),
-      starter
-    ) ?? sql`0`
-  );
-};
+const eligibleMembers = (): SQL =>
+  and(
+    eq(members.organizationId, organizationId),
+    mayAct(members.userId),
+    or(
+      namesMember(workflowDecisions.deciders),
+      // One asked of several: any of them.
+      sql`EXISTS (
+        SELECT 1 FROM ${workflowDecisionRecipients} AS named
+        WHERE named.decision_id = ${workflowDecisions.id}
+          AND ${namesMember(sql`named.deciders`)}
+      )`
+    ),
+    sql`NOT EXISTS (
+      SELECT 1 FROM ${workflowResourceRuns}
+      WHERE ${workflowResourceRuns.id} = ${workflowDecisions.resourceRunId}
+        AND ${workflowResourceRuns.principalId} = ${members.userId}
+    )`
+  ) ?? sql`0`;
 
 /**
  * That `userId` may answer the decision of each row now, as a condition on
- * `workflow_decisions` (`eligibleMembers`, by each row's own deciders): for
- * a statement that lists decisions, so one nobody asks of them never
- * shapes its page. Staff, who aren't members, are asked nothing.
+ * `workflow_decisions` (`eligibleMembers`), so it holds in the very statement
+ * that lists decisions, or that answers one. Staff, who aren't members, are
+ * asked nothing.
  */
 export const answerableByNow = (db: DrizzleD1Database, userId: string): SQL =>
   exists(
     db
       .select({ one: sql`1` })
       .from(members)
-      .where(
-        and(
-          eq(members.userId, userId),
-          eligibleMembers(
-            workflowDecisions.deciders,
-            {
-              id: workflowDecisions.id,
-              resourceRunId: workflowDecisions.resourceRunId,
-            },
-            workflowDecisions.starterExcluded
-          )
-        )
-      )
+      .where(and(eq(members.userId, userId), eligibleMembers()))
   );
 
 /**
@@ -663,37 +565,6 @@ export const resourceDecisionPending = (now: Date): SQL =>
   and(
     stillOpen(workflowDecisions, now),
     resourceRunGoesOn(workflowDecisions.resourceRunId)
-  ) ?? sql`0`;
-
-/**
- * That `userId` may answer the decision now, as a condition on its row
- * (`eligibleMembers`), so it holds in the very statement that answers.
- */
-const mayAnswer = (
-  db: DrizzleD1Database,
-  userId: string,
-  deciders: string
-): SQL =>
-  and(
-    eq(workflowDecisions.deciders, deciders),
-    exists(
-      db
-        .select({ one: sql`1` })
-        .from(members)
-        .where(
-          and(
-            eq(members.userId, userId),
-            eligibleMembers(
-              deciders,
-              {
-                id: workflowDecisions.id,
-                resourceRunId: workflowDecisions.resourceRunId,
-              },
-              workflowDecisions.starterExcluded
-            )
-          )
-        )
-    )
   ) ?? sql`0`;
 
 /**
@@ -768,7 +639,6 @@ export const askDecision = async (
       resourceRunId: workflowDecisions.resourceRunId,
       step: workflowDecisions.step,
       deciders: workflowDecisions.deciders,
-      starterExcluded: workflowDecisions.starterExcluded,
       status: workflowDecisions.status,
       expiresAt: workflowDecisions.expiresAt,
       live: sql<number>`${liveRunOf(run)}`,
@@ -793,7 +663,12 @@ export const askDecision = async (
   }
   // A replay of a settled ask needs no evidence service to recover its outcome.
   const authority = await authorityOf();
-  const eligible = eligibleMembers(row.deciders, row, row.starterExcluded);
+  const eligible = exists(
+    db
+      .select({ one: sql`1` })
+      .from(workflowDecisions)
+      .where(and(eq(workflowDecisions.id, row.id), eligibleMembers()))
+  );
   const people = await db
     .select({ userId: members.userId })
     .from(members)
@@ -986,9 +861,9 @@ interface DecisionWithRun {
   sources: AppSources | undefined;
 }
 
-/** A decision's row with its run's, as `decisionWithRun` reads them. */
-const decisionRead = async (db: DrizzleD1Database, id: string) =>
-  await db
+/** The published decisions `which` holds for, each with its run's row. */
+const decisionsRead = (db: DrizzleD1Database, which: SQL | undefined) =>
+  db
     .select({
       decision: workflowDecisions,
       endedAt: workflowResourceRuns.endedAt,
@@ -1015,15 +890,17 @@ const decisionRead = async (db: DrizzleD1Database, id: string) =>
       eq(workflowStartReceipts.id, workflowResourceRuns.id)
     )
     .leftJoin(users, eq(users.id, workflowDecisions.decidedBy))
-    .where(and(eq(workflowDecisions.id, id), publishedDecision))
-    .get();
+    .where(and(which, publishedDecision));
+
+/** A decision's row with its run's, as `decisionsRead` reads them. */
+type FoundDecision = Awaited<ReturnType<typeof decisionsRead>>[number];
 
 /**
  * The run `found` names, with its workflow's name and its person, if it
  * has one.
  */
 const runOfRead = (
-  found: NonNullable<Awaited<ReturnType<typeof decisionRead>>>
+  found: FoundDecision
 ):
   | (Pick<DecisionWithRun, "run" | "name"> & { principal: string })
   | undefined => {
@@ -1052,6 +929,20 @@ type DecisionRead = Omit<DecisionWithRun, "evidence" | "sources"> & {
   principal: string;
 };
 
+/** `found` as read, its run unchecked; undefined for one of no run. */
+const readOf = (found: FoundDecision): DecisionRead | undefined => {
+  const ran = runOfRead(found);
+  return ran === undefined
+    ? undefined
+    : {
+        ...ran,
+        decision: retainedDecision(found),
+        policyGeneration: found.policyGeneration,
+        goesOn: found.goesOn === 1,
+        decidedByName: found.decidedByName,
+      };
+};
+
 /** Decision `decision` as read, its run unchecked; `decision.not_found` for none. */
 const decisionUnchecked = async (
   env: Env,
@@ -1061,18 +952,15 @@ const decisionUnchecked = async (
   if (!id.success) {
     throw notFound();
   }
-  const found = await decisionRead(drizzle(env.DB), id.data);
-  const ran = found === undefined ? undefined : runOfRead(found);
-  if (found === undefined || ran === undefined) {
+  const found = await decisionsRead(
+    drizzle(env.DB),
+    eq(workflowDecisions.id, id.data)
+  ).get();
+  const read = found === undefined ? undefined : readOf(found);
+  if (read === undefined) {
     throw notFound();
   }
-  return {
-    ...ran,
-    decision: retainedDecision(found),
-    policyGeneration: found.policyGeneration,
-    goesOn: found.goesOn === 1,
-    decidedByName: found.decidedByName,
-  };
+  return read;
 };
 
 /**
@@ -1115,7 +1003,7 @@ const decisionWithRun = async (
   return found;
 };
 
-/** Whether `by` may answer the decision now (`mayAnswer`). */
+/** Whether `by` may answer the decision now (`answerableByNow`). */
 const mayAnswerNow = async (
   env: Env,
   by: Identity,
@@ -1126,10 +1014,7 @@ const mayAnswerNow = async (
     .select({ id: workflowDecisions.id })
     .from(workflowDecisions)
     .where(
-      and(
-        eq(workflowDecisions.id, row.id),
-        mayAnswer(db, by.userId, row.deciders)
-      )
+      and(eq(workflowDecisions.id, row.id), answerableByNow(db, by.userId))
     )
     .get();
   return found !== undefined;
@@ -1256,68 +1141,18 @@ export const decisionFor = async (
 ): Promise<DecisionView> =>
   await toView(env, await allowedDecision(env, by, decision));
 
-/**
- * Of `decisions`, the ones `by` may answer now (`mayAnswer`). One query
- * per distinct set of deciders among them, all in one batch: one round
- * trip, and one snapshot.
- */
-export const answerableBy = async (
-  env: Env,
-  by: Member,
-  decisions: readonly { id: string; deciders: string }[]
-): Promise<Set<string>> => {
-  if (decisions.length === 0) {
-    return new Set();
-  }
-  const byDeciders = new Map<string, string[]>();
-  for (const { id, deciders } of decisions) {
-    byDeciders.set(deciders, [...(byDeciders.get(deciders) ?? []), id]);
-  }
-  const db = drizzle(env.DB);
-  const [first, ...rest] = [...byDeciders].map(([deciders, ids]) =>
-    db
-      .select({ id: workflowDecisions.id })
-      .from(workflowDecisions)
-      .where(
-        and(
-          inList(workflowDecisions.id, ids),
-          publishedDecision,
-          mayAnswer(db, by.userId, deciders)
-        )
-      )
-  );
-  // Never without one: there is a decision (see above).
-  if (first === undefined) {
-    return new Set();
-  }
-  const found = await db.batch([first, ...rest]);
-  return new Set(found.flat().map(({ id }) => id));
-};
-
-/**
- * The decisions waiting for `by` (`waitingDecisions`): the latest that many
- * listed at once, each its own read.
- */
+/** The most decisions waiting for `by` that `waitingDecisions` lists: the latest. */
 export const maxWaitingDecisions = 50;
 
-/** Open decisions `waitingDecisions` reads at once. */
-const waitingPageRows = 100;
-
 /**
- * The most open decisions `waitingDecisions` reads for one person: past
- * that, older ones they may answer wait for newer ones to close.
- */
-const waitingScanMax = 2000;
-
-/**
- * The open decisions `by` may answer now, latest first, at most
- * {@link maxWaitingDecisions}, so a person asked by a JSON workflow,
- * which has no App code of its own to tell them, finds it waiting for
- * them (their inbox). Read by
- * the deciders that could name them (themselves, their role, their teams),
- * a page at a time, then held to who may answer each now (`answerableBy`),
- * as answering is. Given `workflow`, the ID of a live workflow `by` was
- * checked to have a role in, only its runs' decisions, for its page.
+ * The open decisions `by` may answer now, latest first, at most {@link
+ * maxWaitingDecisions}, so a person asked by a JSON workflow, which has no
+ * App code of its own to tell them, finds it waiting for them (their inbox).
+ * Narrowed to the deciders that could name them (themselves, their role,
+ * their teams), then held to who may answer each now (`answerableByNow`), as
+ * answering is: their own run's (R8) never hide older ones they may answer.
+ * Given `workflow`, the ID of a live workflow `by` was checked to have a role
+ * in, only its runs' decisions, for its page.
  */
 export const waitingDecisions = async (
   env: Env,
@@ -1330,84 +1165,35 @@ export const waitingDecisions = async (
     `role:${by.role}`,
     ...by.teams.map(({ id }) => `team:${id}`),
   ];
-  const now = new Date();
-  const ids: string[] = [];
-  let after: { openedAt: Date; id: string } | undefined;
-  // A page at a time, latest first, until a page's worth they may answer:
-  // decisions naming them they don't answer (their own run's, R8) never
-  // hide older ones they do. At most `waitingScanMax` rows are read.
-  for (let scanned = 0; scanned < waitingScanMax;) {
-    // oxlint-disable-next-line no-await-in-loop -- one page after another
-    const page = await db
-      .select({
-        id: workflowDecisions.id,
-        deciders: workflowDecisions.deciders,
-        openedAt: workflowDecisions.openedAt,
-      })
-      .from(workflowDecisions)
-      .where(
-        and(
-          stillOpen(workflowDecisions, now),
-          or(
-            inList(workflowDecisions.deciders, naming),
-            // One asked of several, them among them.
-            inArray(
-              workflowDecisions.id,
-              db
-                .select({ id: workflowDecisionRecipients.decisionId })
-                .from(workflowDecisionRecipients)
-                .where(inList(workflowDecisionRecipients.deciders, naming))
-            )
-          ),
-          runUnended(),
-          workflow === undefined
-            ? undefined
-            : inArray(
-                workflowDecisions.resourceRunId,
-                db
-                  .select({ id: workflowResourceRuns.id })
-                  .from(workflowResourceRuns)
-                  .where(eq(workflowResourceRuns.workflowResourceId, workflow))
-              ),
-          after === undefined
-            ? undefined
-            : sql`(${workflowDecisions.openedAt}, ${workflowDecisions.id}) < (${after.openedAt.getTime()}, ${after.id})`
+  const waiting = await decisionsRead(
+    db,
+    and(
+      stillOpen(workflowDecisions, new Date()),
+      or(
+        inList(workflowDecisions.deciders, naming),
+        // One asked of several, them among them.
+        inArray(
+          workflowDecisions.id,
+          db
+            .select({ id: workflowDecisionRecipients.decisionId })
+            .from(workflowDecisionRecipients)
+            .where(inList(workflowDecisionRecipients.deciders, naming))
         )
-      )
-      .orderBy(desc(workflowDecisions.openedAt), desc(workflowDecisions.id))
-      .limit(waitingPageRows);
-    // oxlint-disable-next-line no-await-in-loop -- as its page was read
-    const answerable = await answerableBy(env, by, page);
-    for (const { id } of page) {
-      if (answerable.has(id) && ids.length < maxWaitingDecisions) {
-        ids.push(id);
-      }
-    }
-    scanned += page.length;
-    const last = page.at(-1);
-    if (
-      last === undefined ||
-      page.length < waitingPageRows ||
-      ids.length >= maxWaitingDecisions
-    ) {
-      break;
-    }
-    after = { openedAt: last.openedAt, id: last.id };
-  }
-  const read = await Promise.all(
-    ids.map(async (id) => {
-      try {
-        return [await decisionUnchecked(env, id)];
-      } catch (error) {
-        // One gone since it was listed leaves the rest of the inbox.
-        if (decisionErrors.codeOf(error) === "decision.not_found") {
-          return [];
-        }
-        throw error;
-      }
-    })
+      ),
+      runUnended(),
+      workflow === undefined
+        ? undefined
+        : eq(workflowResourceRuns.workflowResourceId, workflow),
+      answerableByNow(db, by.userId)
+    )
+  )
+    .orderBy(desc(workflowDecisions.openedAt), desc(workflowDecisions.id))
+    .limit(maxWaitingDecisions);
+  const checked = await checkedAll(
+    env,
+    by,
+    waiting.flatMap((row) => readOf(row) ?? [])
   );
-  const checked = await checkedAll(env, by, read.flat());
   return await Promise.all(
     checked.map(async (found) => await toView(env, found))
   );
@@ -1780,7 +1566,7 @@ export const answerDecision = async (
           // Before the deadline as the write runs, not only as it was read.
           sql`${workflowDecisions.expiresAt} > ${databaseNow}`,
           runUnended(),
-          mayAnswer(db, by.userId, row.deciders),
+          answerableByNow(db, by.userId),
           response.approved
             ? workflowSourcesHold(
                 found.run.workflow,

@@ -63,12 +63,12 @@ import {
 //   on replay closes a still-open ask in the refusal receipt's batch and
 //   fails the step with `workflow.call_denied`. A catch may handle the
 //   failure, and every later call checks its own authority.
-// - Recipients outside the binding. The host builds them from what the
-//   build sealed; exactly one, a person, team or role, that the binding's
-//   deciders cover now: a team or role it names exactly, a person it
-//   names, or one of its teams or roles holds (`coverage`). Never the run's
-//   own person (R8), whom the decision also excludes (`starterExcluded`),
-//   so a team or role recipient's member who started it can't answer.
+// - Recipients outside the binding. The host builds them from what the build
+//   sealed; exactly one, a person, team or role, that the binding's deciders
+//   cover now: a team or role it names exactly, a person it names, or one of
+//   its teams or roles holds (`coverage`). Never the run's own person (R8),
+//   who never answers it either (`eligibleMembers`), so a team or role
+//   recipient's member who started it can't answer.
 // - A replay or retry asking twice. Preparation pins the ID and deadline
 //   per run and step. Publication records one ask. If the host restarts
 //   after publication, replay checks authority again before refreshing
@@ -475,9 +475,6 @@ export const prepareRunDecision = async (
       ...(recipients.length > 1 ? { recipients } : {}),
       description,
       timeout: timeoutOf(run, call.timeoutMs, Date.now()),
-      // Its recipient is the run's choice: whoever it acts for, who may
-      // have made it, never answers it (R8).
-      starterExcluded: true,
       input,
       // An answer its call couldn't take is refused as it is given, never
       // recorded only to fail the run (`takeDecision` checks it again).
