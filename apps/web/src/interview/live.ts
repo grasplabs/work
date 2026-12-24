@@ -231,22 +231,29 @@ const typeWishes = [
   },
 ] as const;
 
-/** What may stand before the wish: a hesitation, a word that starts a sentence, or that they are tired of talking. */
+/** The one reason that may stand beside the ask: any other could be about their work. */
+const tired =
+  "i'm tired(?: of talking)?|ik ben moe|ich bin müde|je suis fatiguée?|estoy cansad[oa]";
+
+/** What may end the ask, besides that. */
+const afterAsk = "ok|okay|oké|stephen|thanks|thank you";
+
+/** What may stand before the wish, besides that: a hesitation, or a word that starts a sentence. */
 const beforeWish =
-  "uhm?|um|h+m+|eh|euh|oh|hey|hi|hé|ok|okay|oké|yes|yeah|no|sorry|so|well|and|but|actually|please|stephen|i|i think|i'm tired(?: of talking)?|ja|nee|en|maar|eigenlijk|ik|nein|und|aber|also|ich|sí|pues|pero|oui|non|mais|alors";
+  "uhm?|um|h+m+|eh|euh|oh|hey|hi|hé|ok|okay|oké|yes|yeah|no|sorry|so|well|and|but|actually|please|stephen|i|i think|ja|nee|en|maar|eigenlijk|ik|nein|und|aber|also|ich|sí|pues|pero|oui|non|mais|alors";
 
 /**
  * Asking out loud to type instead, in the languages of the interview: a
- * sentence that starts with the wish and says no more in that clause than
- * the typing. So typing as a part of their work ("I want to type the
- * orders over", "when they call, I type it") is no ask. The page's own ear
- * for it, beside the agent's tool, so a spoken "I wanna type instead"
+ * sentence that starts with the wish and says no more than the typing, or
+ * that they are tired. So typing as a part of their work ("I want to type
+ * the orders over", "when they call, I type it") is no ask. The page's own
+ * ear for it, beside the agent's tool, so a spoken "I wanna type instead"
  * always switches (Ruben, 2026-11-30).
  */
 const typeAsks = typeWishes.map(
   ({ wish, between, typing, after }) =>
     new RegExp(
-      `^(?:(?:${beforeWish}),? )*(?:${wish}),? (?:(?:${between}),? )*(?:${typing})(?:,? (?:${after}))*(?:,|$)`,
+      `^(?:(?:${beforeWish}|${tired}),? )*(?:${wish}),? (?:(?:${between}),? )*(?:${typing})(?:,? (?:${after}))*(?:,? (?:${tired}|${afterAsk}))*$`,
       "iu"
     )
 );

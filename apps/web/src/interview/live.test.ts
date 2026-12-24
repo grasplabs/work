@@ -725,6 +725,9 @@ describe("the live interview with the ElevenLabs agent", () => {
     "I actually want to type.",
     "I prefer typing.",
     "Hey Stephen, can I type instead?",
+    "Can I type instead, Stephen?",
+    "I'd rather type than talk.",
+    "Ik wil liever typen, ik ben moe.",
     "I would prefer typing.",
     "Oké, ik wil liever typen.",
     "Ik wil toch liever typen dan praten.",
@@ -746,6 +749,7 @@ describe("the live interview with the ElevenLabs agent", () => {
     "I want to type the order into SAP.",
     "When they call, I'll type it.",
     "The scanner fails, so I'd rather type it.",
+    "I'd rather type, because the scanner is broken.",
     "I'd rather not keep typing.",
     "I like typing.",
     "Ik wil niet meer typen.",
@@ -754,8 +758,8 @@ describe("the live interview with the ElevenLabs agent", () => {
     "Wenn die Mail kommt, kann ich tippen.",
     "Cuando llega el pedido, puedo teclear.",
     "Quand il appelle, je peux taper.",
-    // The ask's words, in a turn long enough to tell of their work.
-    "I'd rather type, because the scanner reads half of the invoice numbers wrong every time.",
+    // The ask itself, in a turn long enough to tell of their work.
+    "Most of my day goes to copying orders from mail into the system. I'd rather type.",
   ])("hears no ask to type in: %s", (said) => {
     expect(asksToType(said)).toBeFalsy();
   });
