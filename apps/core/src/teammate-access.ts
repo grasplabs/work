@@ -54,6 +54,7 @@ export const refuse = (
     | "conflict"
     | "changed"
     | "outside_off"
+    | "routine_limit"
     | "unavailable"
 ): never => {
   throw teammateErrors.create(`teammate.${code}`);

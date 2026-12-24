@@ -13,6 +13,7 @@ import {
   identifierSchema,
 } from "./ids.ts";
 import type { BlueprintId } from "./ids.ts";
+import type { RoutinesApi } from "./routines.ts";
 
 export const teammateErrors = defineErrorFamily({
   "teammate.credential_found":
@@ -41,6 +42,8 @@ export const teammateErrors = defineErrorFamily({
   "teammate.paused": "This Soul is paused. Its owner can wake it up.",
   "teammate.outside_off":
     "This Soul may not write to people outside the company.",
+  "teammate.routine_limit":
+    "You’ve reached the most routines you can have on. Switch one off first.",
   "teammate.changed":
     "Something changed since this was written. Redraft it first.",
   "teammate.unavailable": "This didn’t work just now. Try again.",
@@ -427,6 +430,7 @@ export interface TeammateBlueprintsApi {
 }
 export interface TeammatesApi {
   readonly blueprints: TeammateBlueprintsApi;
+  readonly routines: RoutinesApi;
   calendarOptions: (input: Input<"calendarOptions">) => Promise<
     List<{
       connectionId: string;

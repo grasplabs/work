@@ -18,7 +18,11 @@ import { ItemBadge } from "./home-source-badge.tsx";
 /** Whose a card is: the provider, with the account where the title doesn't name it; Grasp for what Grasp itself asks. */
 const useWhose = ({ source, title, subject, context }: HomeItem): string => {
   const { t } = useLingui();
-  if (subject.kind === "teammateDraft" || subject.kind === "teammateHandover") {
+  if (
+    subject.kind === "teammateDraft" ||
+    subject.kind === "teammateHandover" ||
+    subject.kind === "routine"
+  ) {
     return context;
   }
   const provider = source?.name ?? "Grasp";

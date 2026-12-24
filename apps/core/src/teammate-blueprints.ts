@@ -177,7 +177,8 @@ const unmarkBlueprint = async (
   }
 };
 
-type Run = <I, T>(
+/** Runs a call as its signed-in person, never a guest or Grasp's staff (`TeammatesRpc`). */
+export type Run = <I, T>(
   schema: z.ZodType<I>,
   input: I,
   run: (by: Identity, key: I) => Promise<T>

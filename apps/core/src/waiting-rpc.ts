@@ -33,6 +33,7 @@ import type {
   HeldWriteItem,
   HomeItemSource,
   HomeItemStateEntry,
+  RoutineItem,
   StoppedEventsItem,
   TeammateHandoverItem,
   WaitingApi,
@@ -579,6 +580,39 @@ const handovers = async ({
     teammate,
   }));
 };
+
+/** What the person's own routines have to tell them, each with its Soul's face (routines.ts). */
+const routineItems = async ({
+  env,
+  person,
+  forMe,
+}: Reader): Promise<RoutineItem[]> => {
+  const own = workspace(env, personalWorkspaceId(person.userId));
+  const news = await own.routineNews(person.userId);
+  if (news.length === 0) {
+    return [];
+  }
+  const { eligible } = await import("./teammate-access.ts");
+  const ids = [...new Set(news.map(({ teammateId }) => teammateId))];
+  // Only those the person can open: none while its owner is suspended.
+  const faces = await drizzle(env.DB).all<NonNullable<RoutineItem["teammate"]>>(
+    sql`select id teammateId,name,hue,shape,starter from teammates
+      where ${inList(sql`id`, ids)} and state!='erased'
+        and (owner_id is null or ${eligible(sql`teammates.owner_id`)})`
+  );
+  return news.map((routine) => ({
+    kind: "routine",
+    // Each time is an item of its own, so one set aside says nothing of the next.
+    id: `routine:${routine.routineId}:${routine.at}`,
+    at: routine.at,
+    urgent: false,
+    waitsOn: forMe,
+    verdicts: [],
+    routine,
+    teammate:
+      faces.find(({ teammateId }) => teammateId === routine.teammateId) ?? null,
+  }));
+};
 const parts: Parts = {
   teammates: async (_sources, reader) => {
     const { env, person, forMe } = reader;
@@ -611,7 +645,10 @@ const parts: Parts = {
       },
       ...(code === undefined ? {} : { partial: { part: "teammates", code } }),
     };
-    hydrated.items.push(...(await handovers(reader)));
+    hydrated.items.push(
+      ...(await handovers(reader)),
+      ...(await routineItems(reader))
+    );
     return hydrated;
   },
   held: async (sources, { env, person, forMe }) => {
@@ -981,6 +1018,10 @@ const askedOnce = (
   };
 };
 
+/** The connection of the first source a brief's item names. */
+const firstCited = ({ cites }: BriefItem["entry"]): string | undefined =>
+  cites[0]?.connectionId;
+
 /** The connection a connector's item is about; undefined for any other item. */
 const connectionOf = (item: WaitingItem): string | undefined => {
   switch (item.kind) {
@@ -998,10 +1039,11 @@ const connectionOf = (item: WaitingItem): string | undefined => {
       return item.notification.connection;
     }
     case "brief": {
-      return item.entry.cites[0]?.connectionId;
+      return firstCited(item.entry);
     }
     case "teammateHandover":
     case "teammateDraft":
+    case "routine":
     case "heldStart":
     case "permissionRequest":
     case "openQuestion":
@@ -1197,6 +1239,7 @@ const itemStatesOf = async (
 const kinds: Record<WaitingKind, true> = {
   teammateHandover: true,
   teammateDraft: true,
+  routine: true,
   heldWrite: true,
   heldStart: true,
   unknownOutcome: true,
@@ -1558,7 +1601,10 @@ const itemIdOf = (input: unknown): string => {
   return parsed.data;
 };
 
-type NoticeKind = Exclude<z.output<typeof dismissItemSchema>["kind"], "brief">;
+type NoticeKind = Exclude<
+  z.output<typeof dismissItemSchema>["kind"],
+  "brief" | "routine"
+>;
 
 /**
  * The Home item each stored notification type is shown as, for every type
@@ -1683,9 +1729,14 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
         log.info("home.item_dismissed", { userId, itemKind: kind });
         return { status: "dismissed", updatedAt: new Date(now).toISOString() };
       }
+      if (kind === "routine") {
+        await this.#set(userId, itemId, now, kind);
+        log.info("home.item_dismissed", { userId, itemKind: kind });
+        return { status: "dismissed", updatedAt: new Date(now).toISOString() };
+      }
       const id = itemId.slice(kind.length + 1);
       await this.#set(userId, itemId, now, { kind, id });
-      // Every dismissible kind is a notification: read once dismissed, so
+      // Every other dismissible kind is a notification: read once dismissed, so
       // the count of unread ones agrees. Best effort, as it is dismissed
       // already: one gone since is read enough.
       try {
@@ -1734,7 +1785,7 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
     userId: string,
     itemId: string,
     now: number,
-    choice: number | "brief" | { kind: NoticeKind; id: string }
+    choice: number | "brief" | "routine" | { kind: NoticeKind; id: string }
   ): Promise<void> {
     const db = drizzle(this.#env.DB);
     const state = {
@@ -1747,7 +1798,7 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
     // changed. None of these can leave a new row behind.
     const allowed = and(
       activeMember(this.#env, userId),
-      typeof choice === "number" || choice === "brief"
+      typeof choice === "number" || typeof choice === "string"
         ? undefined
         : exists(
             db

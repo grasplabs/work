@@ -19,6 +19,7 @@ export type Target =
   | { kind: "app"; app: string; place?: "connections" }
   | { kind: "integration"; integration: string }
   | { kind: "chat"; chat: string }
+  | { kind: "teammate"; teammate: string }
   | { kind: "brain" }
   | { kind: "skills" }
   | { kind: "decision"; decision: string }
@@ -62,6 +63,15 @@ export const TargetLink = ({
         params={{ integration: destination.integration }}
         search={{ tab: "settings" }}
         to="/connectors/$integration"
+        {...props}
+      />
+    );
+  }
+  if (destination.kind === "teammate") {
+    return (
+      <Link
+        search={{ item: destination.teammate }}
+        to="/teammates"
         {...props}
       />
     );

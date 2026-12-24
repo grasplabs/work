@@ -59,7 +59,9 @@ import { ChatCodeRuns } from "./chat-code-runs.ts";
 import type { CodeRunOpening } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import {
+  isRoutineKey,
   isSecretAnswer,
+  routineKeyPrefix,
   piTablePrefix,
   secretAnswerPrefix,
 } from "./chat-entries.ts";
@@ -653,6 +655,7 @@ export class AgentConversation {
         }
         if (now.cutOff !== undefined) {
           this.#ctx.storage.kv.put(cutOffKey, now.cutOff);
+          void this.#surface.tellList?.();
         }
         // Settled: what it ended in is the surface's to show.
         if (now.running === false) {
@@ -2982,6 +2985,18 @@ export class AgentConversation {
       );
       return;
     }
+    if (as.key !== undefined && isRoutineKey(as.key)) {
+      // Asked again after a restart lost whether it was (routines.ts).
+      const turnId = as.key.slice(routineKeyPrefix.length);
+      await this.askOnce(
+        chat,
+        listed,
+        question,
+        { turnId, key: as.key },
+        ended
+      );
+      return;
+    }
     if (question.built !== undefined) {
       await this.askOnce(
         chat,
@@ -3344,11 +3359,13 @@ export class AgentConversation {
       approval,
       before,
       planMode,
+      key,
     }: {
       turnId: string;
       approval: string | undefined;
       before: TurnScope | undefined;
       planMode: boolean;
+      key: string | undefined;
     }
   ) {
     const about = await this.#aboutFor(member);
@@ -3376,6 +3393,8 @@ export class AgentConversation {
           plan,
           targets: bothTargets(before?.targets, this.binding.targets(made)),
           approved: approval,
+          // One its person continues or asks again has no key: they are there.
+          unattended: isRoutineKey(key),
         }),
         ...(over === undefined ? {} : { planOver: over }),
       },
@@ -3711,7 +3730,7 @@ export class AgentConversation {
         chat,
         member,
         parsed.data.built,
-        { turnId, approval, before, planMode }
+        { turnId, approval, before, planMode, key }
       );
       const make = this.#stillMakes(listed.make);
       // The platform's assistant, acting for the chat's person, in this

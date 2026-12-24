@@ -504,9 +504,6 @@ export const HomePage = ({
   usePageInStep(
     read.feed.items.some(
       (item) => item.kind === "teammateDraft" && item.draft.state === "writing"
-    ),
-    read.feed.items.some(
-      ({ kind }) => kind === "teammateDraft" || kind === "teammateHandover"
     )
   );
   const still = useReducedMotion();

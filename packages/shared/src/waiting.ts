@@ -24,6 +24,7 @@ import type {
 } from "./notifications.ts";
 import { grantReviewSchema } from "./permissions.ts";
 import type { Permission } from "./permissions.ts";
+import type { RoutineNews } from "./routines.ts";
 import type { SkillShare } from "./skills.ts";
 import type { Card, Decision, Public } from "./teammates.ts";
 
@@ -284,8 +285,20 @@ export interface TeammateDraftItem extends ItemBase {
       failure: Card["failure"];
     };
 }
+/** A routine of the person's that answered, or couldn't ask: gone once they open its chat. */
+export interface RoutineItem extends ItemBase {
+  kind: "routine";
+  verdicts: never[];
+  routine: RoutineNews;
+  /** Its Soul's face; null once it is gone. */
+  teammate: Pick<
+    Public,
+    "teammateId" | "name" | "hue" | "shape" | "starter"
+  > | null;
+}
 export type WaitingItem =
   | TeammateDraftItem
+  | RoutineItem
   | TeammateHandoverItem
   | HeldWriteItem
   | UnknownOutcomeItem
@@ -362,6 +375,7 @@ const dismissibleKinds = [
   "droppedEvents",
   "appMessage",
   "brief",
+  "routine",
 ] as const satisfies readonly WaitingKind[];
 export const dismissibleWaitingKinds: ReadonlySet<WaitingKind> = new Set(
   dismissibleKinds

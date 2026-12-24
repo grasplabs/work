@@ -271,7 +271,7 @@ export const webFor = async (
           checked === "refuse" ||
           (checked.matches !== "allow" &&
             (await readMatches(conversation, request, checked.matches)));
-        if (
+        const needsYes =
           !refused &&
           !held &&
           !groundedQueries(checked.queries, latest) &&
@@ -282,8 +282,10 @@ export const webFor = async (
             env,
             scope.personId,
             reads.heldSources()
-          ))
-        ) {
+          ));
+        // With nobody there to ask, it would keep the whole answer waiting.
+        const alone = needsYes && scope.unattended === true;
+        if (needsYes && !alone) {
           const id = crypto.randomUUID();
           return {
             kind: "sleep" as const,
@@ -312,7 +314,7 @@ export const webFor = async (
           context.abortSignal,
           async (call, guard) => {
             await requireOpenRun(env, call.scope, "web.search");
-            if (refused) {
+            if (refused || alone) {
               await auditAgentCall(
                 env,
                 call.scope,
@@ -320,10 +322,15 @@ export const webFor = async (
                   method: "web.search",
                   detail: { queries: queries.length },
                 },
-                { outcome: "refused", reason: "web.query_refused" }
+                {
+                  outcome: "refused",
+                  reason: alone ? "web.unattended" : "web.query_refused",
+                }
               );
               throw new Error(
-                "Search only the public part. Leave out personal details, identifiers and anything read from tools or the Brain."
+                alone
+                  ? "This search needs the person's yes, which a routine's answer never waits for. Answer without it, and say what you couldn't look up so they can ask for it here."
+                  : "Search only the public part. Leave out personal details, identifiers and anything read from tools or the Brain."
               );
             }
             if (held) {

@@ -21,6 +21,7 @@ import { look } from "./look-styles.ts";
 import { OnItsWay, useUnder } from "./on-its-way.tsx";
 import { DetailsToggle, PageBar } from "./page-bar.tsx";
 import { page as pageStyles } from "./page-styles.ts";
+import { Routines } from "./routines.tsx";
 import { useSending } from "./sending.ts";
 import { RequestRows } from "./work-rows.tsx";
 
@@ -162,6 +163,8 @@ export const Profile = ({
                 </div>
               </OnItsWay>
             ))}
+            {/* Among its details where it has any. */}
+            {details === null ? <Routines teammate={teammate} /> : null}
             {requests.length === 0 && more === null ? null : (
               <section aria-label={t`Your requests`}>
                 <Heading level={2} size="xs">

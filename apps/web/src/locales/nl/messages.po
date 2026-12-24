@@ -897,6 +897,10 @@ msgstr "{cutOff, plural, one {# eerdere run van vandaag staat er niet bij: allee
 msgid "{date} by {by}"
 msgstr "{date} door {by}"
 
+#: src/teammates/routines.tsx
+msgid "{day} at {time}"
+msgstr "{day} om {time}"
+
 #: src/brain/interviews.tsx
 msgid "{day} of {days}"
 msgstr "{day} van {days}"
@@ -1492,6 +1496,10 @@ msgstr "{name} bepaalt de uitkomst van ‘{step}’."
 msgid "{name} didn't come in time"
 msgstr "{name} kwam niet op tijd binnen"
 
+#: src/home/home-item-text.ts
+msgid "{name} didn’t run"
+msgstr "{name} is niet uitgevoerd"
+
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} doesn't contain {against}"
 msgstr "{name} bevat geen {against}"
@@ -1626,6 +1634,10 @@ msgstr "{name} is gepubliceerd"
 msgid "{name} is published. Reload the page to see the changes."
 msgstr "{name} is gepubliceerd. Laad de pagina opnieuw om de wijzigingen te zien."
 
+#: src/home/home-item-text.ts
+msgid "{name} is ready"
+msgstr "{name} is klaar"
+
 #: src/routes/_shell.settings.members.tsx
 msgid "{name} is removed."
 msgstr "{name} is verwijderd."
@@ -1707,6 +1719,10 @@ msgstr "{name} verstuurt het"
 msgid "{name} still needs: {missing}"
 msgstr "{name} mist nog: {missing}"
 
+#: src/home/home-item-text.ts
+msgid "{name} stopped before it was done"
+msgstr "{name} stopte voordat het klaar was"
+
 #: src/frame/ui-words.tsx
 msgid "{name} uploaded."
 msgstr "{name} geüpload."
@@ -1714,6 +1730,14 @@ msgstr "{name} geüpload."
 #: src/home/home-item-text.ts
 msgid "{name} waits for your answer"
 msgstr "{name} wacht op je antwoord"
+
+#: src/home/home-item-details.ts
+msgid "{name} was paused at that time."
+msgstr "{name} was op dat moment gepauzeerd."
+
+#: src/home/home-item-text.ts
+msgid "{name} was switched off"
+msgstr "{name} is uitgezet"
 
 #: src/teammates/draft-body.tsx
 msgid "{name}, {when}"
@@ -2825,6 +2849,10 @@ msgstr "Een antwoord bereikt alleen mensen die al in dit gesprek zitten."
 #: src/error-words.ts
 msgid "A reply with files also goes to whoever wrote to you. Add them to To, or remove the files."
 msgstr "Een antwoord met bestanden gaat ook naar degene die je mailde. Zet die persoon bij Aan of verwijder de bestanden."
+
+#: src/activity/audit-words.ts
+msgid "A routine asked its question"
+msgstr "Een routine stelde haar vraag"
 
 #: src/activity/audit-log.tsx
 msgid "A row per event: when, what, who for whom, what it was about, and its place and hash in the chain."
@@ -6123,6 +6151,7 @@ msgstr "Kan pas draaien als een beheerder goedkeurt wat hij gebruikt"
 #: src/teammates/anew.tsx
 #: src/teammates/checking.tsx
 #: src/teammates/details.tsx
+#: src/teammates/routines.tsx
 #: src/workflows/files-and-apps.tsx
 msgid "Cancel"
 msgstr "Annuleren"
@@ -6381,6 +6410,10 @@ msgstr "Een toestemming gewijzigd"
 #: src/activity/audit-words.ts
 msgid "Changed a request for packages"
 msgstr "Een pakketaanvraag gewijzigd"
+
+#: src/activity/audit-words.ts
+msgid "Changed a routine"
+msgstr "Routine gewijzigd"
 
 #: src/activity/audit-words.ts
 msgid "Changed a Soul"
@@ -8356,6 +8389,10 @@ msgstr "Kon delen niet stoppen"
 msgid "Couldn't upload"
 msgstr "Uploaden mislukt"
 
+#: src/teammates/routines.tsx
+msgid "Create"
+msgstr "Maken"
+
 #: src/workflows/canvas/action-picker.tsx
 msgctxt "words an action is searched by, apart by spaces"
 msgid "create add new"
@@ -8560,6 +8597,10 @@ msgstr "Klanten"
 msgctxt "cells cut out"
 msgid "Cut"
 msgstr "Geknipt"
+
+#: src/teammates/routines.tsx
+msgid "Daily at {time}"
+msgstr "Dagelijks om {time}"
 
 #: src/apps/app-settings.tsx
 msgid "Danger zone"
@@ -8808,6 +8849,7 @@ msgstr "Definitie"
 #: src/settings/event-sources.tsx
 #: src/settings/teams.tsx
 #: src/teammates/details.tsx
+#: src/teammates/routines.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/step-inspector.tsx
 #: src/workflows/workflow-triggers.tsx
@@ -8959,6 +9001,10 @@ msgstr "Een bestand verwijderd"
 #: src/activity/audit-words.ts
 msgid "Deleted a My AI key"
 msgstr "Sleutel voor Mijn AI verwijderd"
+
+#: src/activity/audit-words.ts
+msgid "Deleted a routine"
+msgstr "Routine verwijderd"
 
 #: src/activity/audit-words.ts
 msgid "Deleted a Soul"
@@ -10693,6 +10739,10 @@ msgstr "Geen enkele App, agent of workflow kan hem nog gebruiken, en acties die 
 msgid "Every client question or complaint, from the first message until it is solved."
 msgstr "Elke vraag of klacht van een klant, van het eerste bericht tot ze is opgelost."
 
+#: src/teammates/routines.tsx
+msgid "Every day"
+msgstr "Elke dag"
+
 #: src/workflows/schedule.ts
 msgid "Every day at {time}"
 msgstr "Elke dag om {time}"
@@ -12089,6 +12139,10 @@ msgstr "Geef eerst een naam."
 #: src/connections/connector-form.tsx
 msgid "Give it a name of at most 80 characters."
 msgstr "Geef een naam van hoogstens 80 tekens."
+
+#: src/teammates/routines.tsx
+msgid "Give it a name, a task and a time."
+msgstr "Vul een naam, een taak en een tijd in."
 
 #: src/connections/connector-prompts.ts
 msgid "Give me three different takes on our product's one-line pitch"
@@ -15813,6 +15867,10 @@ msgid "Lowest"
 msgstr "Laagste"
 
 #: src/activity/audit-words.ts
+msgid "Made a routine"
+msgstr "Routine gemaakt"
+
+#: src/activity/audit-words.ts
 msgid "Made a webhook source a new secret"
 msgstr "Heeft een nieuw geheim gemaakt voor een webhookbron"
 
@@ -16493,6 +16551,10 @@ msgstr "Meer, {title}"
 msgid "More, sources"
 msgstr "Meer, bronnen"
 
+#: src/teammates/routines.tsx
+msgid "Morning inbox"
+msgstr "Ochtendmail"
+
 #: src/apps/field-editor.tsx
 msgid "Most characters"
 msgstr "Meeste tekens"
@@ -16667,6 +16729,7 @@ msgstr "Mezelf"
 #: src/settings/teams.tsx
 #: src/teammates/creator.tsx
 #: src/teammates/details.tsx
+#: src/teammates/routines.tsx
 #: src/workflows/files-and-apps.tsx
 #: src/workflows/workflow-settings.tsx
 msgid "Name"
@@ -16902,6 +16965,10 @@ msgstr "Nieuwe optie"
 #: src/teammates/details.tsx
 msgid "New owner"
 msgstr "Nieuwe eigenaar"
+
+#: src/teammates/routines.tsx
+msgid "New routine"
+msgstr "Nieuwe routine"
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
@@ -19227,6 +19294,10 @@ msgstr "Eerste goedkeuring openen"
 #: src/workflows/publish-facts.tsx
 msgid "Open the first step"
 msgstr "Eerste stap openen"
+
+#: src/teammates/routines.tsx
+msgid "Open the last answer"
+msgstr "Laatste antwoord openen"
 
 #: ../research/client/enroll.tsx
 msgid "Open the link on the phone or computer you’ll talk on. Keep it to yourself: it opens your interview."
@@ -22473,6 +22544,10 @@ msgctxt "a kind of thing the Brain remembers, as one"
 msgid "Routine"
 msgstr "Routine"
 
+#: src/teammates/routines.tsx
+msgid "Routines"
+msgstr "Routines"
+
 #: src/brain/memories-page.tsx
 msgctxt "memories of a kind"
 msgid "Routines"
@@ -22827,6 +22902,7 @@ msgstr "Voorbeeldbestand. De stap die het bestand leest, levert de tekst."
 #: src/settings/instruction-file.tsx
 #: src/settings/org-card.tsx
 #: src/teammates/details.tsx
+#: src/teammates/routines.tsx
 #: src/workflows/resource-params.tsx
 #: src/workflows/trigger-add.tsx
 msgid "Save"
@@ -25659,6 +25735,10 @@ msgstr "Vat de uitgaven van deze maand samen per categorie, vergeleken met vorig
 msgid "Sum up this week's orders: the best sellers and what is running low"
 msgstr "Vat de bestellingen van deze week samen: de bestsellers en wat bijna op is"
 
+#: src/teammates/routines.tsx
+msgid "Sum up what came in overnight and what needs me today."
+msgstr "Vat samen wat er vannacht binnenkwam en wat vandaag mijn aandacht nodig heeft."
+
 #: src/connections/connector-prompts.ts
 msgid "Sum up what changed in our workspace this week, and what deserves my attention"
 msgstr "Vat samen wat er deze week veranderd is in onze workspace, en wat mijn aandacht verdient"
@@ -25776,6 +25856,10 @@ msgstr "Overstappen op organisatie-AI?"
 #: src/settings/ai-providers.tsx
 msgid "Switched"
 msgstr "Overgestapt"
+
+#: src/activity/audit-words.ts
+msgid "Switched a routine on or off"
+msgstr "Routine aan- of uitgezet"
 
 #: src/settings/ai-providers.tsx
 msgid "Switching"
@@ -29163,6 +29247,10 @@ msgstr "Deze Soul staat op pauze. De eigenaar kan die wakker maken."
 msgid "This Soul is paused. Wake it up first."
 msgstr "Deze Soul staat op pauze. Maak die eerst wakker."
 
+#: src/home/home-item-details.ts
+msgid "This Soul isn’t here any more."
+msgstr "Deze Soul is er niet meer."
+
 #: src/error-words.ts
 msgid "This Soul may not write to people outside the company."
 msgstr "Deze Soul mag niet schrijven aan mensen buiten het bedrijf."
@@ -29509,6 +29597,7 @@ msgstr "Vink teams aan om de herinnering van Grasp te sturen naar iedereen daari
 msgid "Ticked"
 msgstr "Aangevinkt"
 
+#: src/teammates/routines.tsx
 #: src/workflows/schedule-fields.tsx
 msgid "Time"
 msgstr "Tijd"
@@ -31466,6 +31555,14 @@ msgstr "Webhooks"
 msgid "week {week}"
 msgstr "week {week}"
 
+#: src/teammates/routines.tsx
+msgid "Weekdays"
+msgstr "Werkdagen"
+
+#: src/teammates/routines.tsx
+msgid "Weekdays at {time}"
+msgstr "Werkdagen om {time}"
+
 #. Shown while Grasp compares things the person named.
 #: src/chat/working-words.tsx
 msgid "Weighing the differences"
@@ -31792,6 +31889,10 @@ msgstr "Wat mensen in het hele bedrijf zeggen"
 msgid "What people see instead of {name}."
 msgstr "Wat mensen zien in plaats van {name}."
 
+#: src/teammates/routines.tsx
+msgid "What should {name} do?"
+msgstr "Wat moet {name} doen?"
+
 #: src/teammates/composer.tsx
 msgid "What should {name} write? Paste the message, or say it in a few words."
 msgstr "Wat moet {name} schrijven? Plak het bericht of zeg het in een paar woorden."
@@ -32095,6 +32196,7 @@ msgstr "Wat er ook misging"
 
 #: src/activity/audit-event.tsx
 #: src/activity/audit-log.tsx
+#: src/teammates/routines.tsx
 msgid "When"
 msgstr "Wanneer"
 
@@ -33527,6 +33629,10 @@ msgstr "Je hebt vandaag zoveel gedicteerd als kan."
 #: src/error-words.ts
 msgid "You've reached the most active triggers you can have. Delete one first."
 msgstr "Je hebt het maximale aantal actieve triggers bereikt. Verwijder er eerst een."
+
+#: src/error-words.ts
+msgid "You’ve reached the most routines you can have on. Switch one off first."
+msgstr "Je hebt het maximale aantal routines aanstaan. Zet er eerst een uit."
 
 #: src/settings/ai-providers.tsx
 msgid "You’ve reached this month’s Grasp AI limit of {limit}. It resets next month."

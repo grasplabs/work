@@ -1,7 +1,9 @@
+import { internalErrors } from "@grasp-os/shared/errors";
 import type {
   BindingApprovalItem,
   DroppedEventsItem,
   PackageNoticeItem,
+  RoutineItem,
   SignInAgainItem,
   SkillShareItem,
   StoppedEventsItem,
@@ -10,6 +12,7 @@ import type {
 import { plural, t } from "@lingui/core/macro";
 
 import { eventNameOf } from "../connections/event-names.ts";
+import { codeText } from "../error-words.ts";
 import { formatDateTime } from "../format.ts";
 import { brainSourceOf, heardOf } from "./home-item-text.ts";
 import type { Heard } from "./home-item-text.ts";
@@ -42,6 +45,7 @@ export type DetailedItem = Extract<
       | "stoppedEvents"
       | "droppedEvents"
       | "appMessage"
+      | "routine"
       | "signInAgain"
       | "skillShare"
       | "bindingApproval";
@@ -214,6 +218,31 @@ const signInAgain = (_item: SignInAgainItem): ItemDetails => ({
   facts: [],
 });
 
+/** Why a routine couldn't ask; nothing where there is an answer to open. */
+const routine = ({
+  routine: { outcome },
+  teammate,
+}: RoutineItem): ItemDetails => {
+  if (outcome.state !== "refused") {
+    return { paragraphs: [], facts: [] };
+  }
+  if (outcome.code === "teammate.not_found") {
+    return {
+      paragraphs: [t`This Soul isn’t here any more.`],
+      facts: [],
+    };
+  }
+  if (outcome.code === "teammate.paused" && teammate !== null) {
+    const { name } = teammate;
+    return { paragraphs: [t`${name} was paused at that time.`], facts: [] };
+  }
+  const unexpected = internalErrors.create("internal.unexpected").message;
+  return {
+    paragraphs: [codeText(outcome.code, unexpected, "own")],
+    facts: [],
+  };
+};
+
 /** What a card says of the item, by its kind. */
 export const itemDetails = (item: DetailedItem): ItemDetails => {
   switch (item.kind) {
@@ -234,6 +263,9 @@ export const itemDetails = (item: DetailedItem): ItemDetails => {
     }
     case "signInAgain": {
       return signInAgain(item);
+    }
+    case "routine": {
+      return routine(item);
     }
     case "stoppedSchedule": {
       return {

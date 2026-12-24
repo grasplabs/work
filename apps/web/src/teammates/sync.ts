@@ -162,16 +162,15 @@ export const writingMs = 2500;
 /**
  * Keeps the page as core has it, and with it the frame's counts, which are
  * read again as a page is: every so often only while something on it is
- * being written, else as the person comes back to it. A page with nothing
- * of teammates on it (`shows` false) only hears of changes.
+ * being written, else as the person comes back to it.
  */
-export const usePageInStep = (writing: boolean, shows = true): void => {
+export const usePageInStep = (writing: boolean): void => {
   const router = useRouter();
   useReadAgain(
     async () => {
       // Over only once what was read is on the page.
       await router.invalidate({ sync: true });
     },
-    { everyMs: shows && writing ? writingMs : undefined, onReturn: shows }
+    { everyMs: writing ? writingMs : undefined, onReturn: true }
   );
 };

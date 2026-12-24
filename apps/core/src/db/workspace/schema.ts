@@ -8,7 +8,9 @@ import type {
   ConnectionPerson,
 } from "@grasp-os/shared/connect";
 import type { ChatId } from "@grasp-os/shared/ids";
+import type { RoutineDays } from "@grasp-os/shared/routines";
 import { chatAboutKinds } from "@grasp-os/shared/subject";
+import type { Key } from "@grasp-os/shared/teammates";
 import { sql } from "drizzle-orm";
 import {
   check,
@@ -413,4 +415,39 @@ export const homeSpend = sqliteTable("home_spend", {
   /** `YYYY-MM-DD`, in the company's time zone. */
   day: text().primaryKey(),
   microDollars: integer("micro_dollars").notNull(),
+});
+
+/** A due time a routine claimed, to ask in chat `chatId`, new for it alone. */
+export interface RoutineClaim {
+  at: number;
+  chatId: ChatId;
+  /** How often asking was tried. */
+  tries: number;
+}
+
+/** Why a routine couldn't ask when it was due, the last of `inARow` times. */
+export interface RoutineRefusal {
+  code: string;
+  at: number;
+  inARow: number;
+}
+
+/** This person's routines (routines.ts): what each asks which of their Souls, and when. */
+export const routines = sqliteTable("routines", {
+  id: text().primaryKey(),
+  teammateId: text("teammate_id").$type<Key["teammateId"]>().notNull(),
+  name: text().notNull(),
+  task: text().notNull(),
+  days: text().$type<RoutineDays>().notNull(),
+  /** Local time in `time_zone`, `08:00`. */
+  time: text().notNull(),
+  timeZone: text("time_zone").notNull(),
+  /** When it asks next; null while it is switched off. */
+  nextAt: integer("next_at", { mode: "timestamp_ms" }),
+  /** JSON: the due time it has yet to ask for. */
+  claim: text({ mode: "json" }).$type<RoutineClaim>(),
+  /** JSON: set while the last due time was refused. */
+  refused: text({ mode: "json" }).$type<RoutineRefusal>(),
+  /** The chat it last asked in. */
+  chatId: text("chat_id").$type<ChatId>(),
 });

@@ -20,6 +20,9 @@ import { layout } from "./home-mail-styles.ts";
 /** What a card says of an item it draws on its generic body: its sentences and facts. */
 export const ItemFacts = ({ subject }: { subject: DetailedItem }) => {
   const { paragraphs, facts } = itemDetails(subject);
+  if (paragraphs.length === 0 && facts.length === 0) {
+    return null;
+  }
   return (
     <div
       {...stylex.props(
@@ -97,6 +100,7 @@ export const HomeNoticeBody = ({
     subject.kind === "packageNotice" ||
     subject.kind === "stoppedEvents" ||
     subject.kind === "droppedEvents" ||
+    subject.kind === "routine" ||
     subject.kind === "appMessage";
   return notice ? <NoticeBody act={act} item={item} subject={subject} /> : null;
 };

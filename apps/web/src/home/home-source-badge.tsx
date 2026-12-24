@@ -23,7 +23,7 @@ export const HomeSourceBadge = ({
     <ProviderMark id={source.id} logo={source.logo} name={source.name} />
   );
 
-/** What stands beside an item's title, as large for each: a teammate's own face for its draft or itself, else where it comes from. */
+/** What stands beside an item's title, as large for each: a teammate's own face for its draft, a routine's answer or itself, else where it comes from. */
 export const ItemBadge = ({
   item: { source, subject },
 }: {
@@ -31,6 +31,16 @@ export const ItemBadge = ({
 }) => {
   if (subject.kind === "teammateHandover") {
     return <SoulHead look={subject.teammate} mood="paused" size="pick" />;
+  }
+  if (subject.kind === "routine" && subject.teammate !== null) {
+    const { state } = subject.routine.outcome;
+    return (
+      <SoulHead
+        look={subject.teammate}
+        mood={state === "done" ? "watching" : "paused"}
+        size="pick"
+      />
+    );
   }
   return subject.kind === "teammateDraft" ? (
     <SoulHead

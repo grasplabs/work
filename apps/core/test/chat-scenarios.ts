@@ -9,9 +9,12 @@ import type {
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { expect, onTestFinished, vi } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
+import { banStatements } from "../src/auth/bans.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import { model } from "./agent-chat.ts";
@@ -39,6 +42,18 @@ export type Chats = Person["api"]["chats"];
 /** A member signed in on a connection of their own. */
 export const member = async (idp: Idp): Promise<Person> =>
   await signedInApi(idp, "user");
+
+/** Suspends `person`, as the directory does. */
+export const suspend = async (person: Person): Promise<void> => {
+  const db = drizzle(env.DB);
+  const [ban, sessions] = banStatements(
+    db,
+    "directory",
+    sql`select ${person.userId}`,
+    new Date()
+  ).statements;
+  await db.batch([ban, sessions]);
+};
 
 /**
  * Another connection of `person`'s, as a second tab or a reconnected one

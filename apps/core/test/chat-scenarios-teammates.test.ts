@@ -9,7 +9,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { banStatements, liftStatement } from "../src/auth/bans.ts";
+import { liftStatement } from "../src/auth/bans.ts";
 import { addSource, eraseSource } from "../src/brain/index.ts";
 import type { SourceRef } from "../src/brain/index.ts";
 import { withheldSummary } from "../src/chat-agent.ts";
@@ -37,6 +37,7 @@ import {
   sentText,
   settled,
   startChat,
+  suspend,
   wakeChat,
   writing,
 } from "./chat-scenarios.ts";
@@ -227,18 +228,6 @@ const eraseMember = async (person: Person): Promise<void> => {
 const removeMember = async (person: Person): Promise<void> => {
   const admin = await signedInApi(idp, "admin");
   await admin.api.members.remove(person.userId);
-};
-
-/** Suspends `person`, as the directory does. */
-const suspend = async (person: Person): Promise<void> => {
-  const db = drizzle(env.DB);
-  const [ban, sessions] = banStatements(
-    db,
-    "directory",
-    sql`select ${person.userId}`,
-    new Date()
-  ).statements;
-  await db.batch([ban, sessions]);
 };
 
 /** Every note of a teammate `request` carried. */

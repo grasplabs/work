@@ -228,6 +228,14 @@ const typeRules: readonly {
   // A person changing which of their connections Home may read for them:
   // how many were added and removed, never which topics they chose.
   { action: "home.connections.changed", type: "config" },
+  // A person's own routine made, changed, switched on or off, or removed,
+  // and each time it asked its Soul (core's routines.ts): IDs alone,
+  // never its name or its words.
+  { action: "routine.made", type: "config" },
+  { action: "routine.changed", type: "config" },
+  { action: "routine.switched", type: "config" },
+  { action: "routine.removed", type: "config" },
+  { action: "routine.asked", type: "action" },
   // An admin asking to erase what the Brain kept from a shared connection,
   // and that erasure, or a disconnect's, ended (core's shared-reads.ts,
   // GRA-1831): the connection and how many records, by IDs and a count.

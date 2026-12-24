@@ -65,8 +65,9 @@ import { conversation } from "./durable-objects.ts";
 // `readFrom`, a connection's answer, shared or not, or its words an App's
 // answer or the Brain carried), which may carry instructions nobody in
 // the company wrote. A chat that used only the company's own data (its
-// Apps' own tables, its uploads, the person's words) isn't held. Which
-// writes those are:
+// Apps' own tables, its uploads, the person's words) isn't held, but for
+// a turn a routine asked (`AgentScope.unattended`), which is held whatever
+// it read, as nobody is there to see it. Which writes those are:
 // - A write to an App (`tools.appsCall`, a mutation or an action): its
 //   data is read by the App's members, and it may start a workflow that
 //   runs on its own. Held in the chat for its person
@@ -141,14 +142,16 @@ export const isPrivateRead = async (
   (await conversation(env, scope).isPrivateRead()) !== false;
 
 /**
- * Whether what the chat of `scope` writes where others read waits for its
- * person to confirm it: once it handed over restricted content or data
+ * Whether what the turn of `scope` writes where others read waits for its
+ * person to confirm it: always while they aren't there (`unattended`), and
+ * once its chat handed over restricted content or data
  * from outside, for good. Read fresh, from the chat's own
  * object. A chat that can't be found answers as marked, so nothing is let
  * through for want of it.
  */
 export const mustConfirmForOthers = async (
   env: Env,
-  scope: Pick<AgentScope, "workspaceId" | "chatId">
+  scope: Pick<AgentScope, "workspaceId" | "chatId" | "unattended">
 ): Promise<boolean> =>
+  scope.unattended === true ||
   (await conversation(env, scope).mustConfirmForOthers()) !== false;
