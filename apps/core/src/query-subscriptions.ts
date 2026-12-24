@@ -795,10 +795,17 @@ const pushOf = (
 
 /**
  * What a result is compared by with the one pushed last: equal results
- * have equal canonical JSON, so equal digests.
+ * have equal canonical JSON, so equal digests. An error's `requestId` is
+ * left out: each read has one of its own, so with it no two were equal.
  */
 const digestOf = async (result: Result): Promise<string> =>
-  await sha256Hex(canonicalText(result));
+  await sha256Hex(
+    canonicalText(
+      result.ok
+        ? result
+        : { ok: false, error: { ...result.error, requestId: "" } }
+    )
+  );
 
 /** Whether every subscription of `evaluation` has its latest result. */
 const allHaveLatest = (evaluation: Evaluation): boolean =>

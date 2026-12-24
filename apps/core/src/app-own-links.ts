@@ -18,6 +18,7 @@ import {
 } from "./apps.ts";
 import { auditedBatch, outboxedEventWhere } from "./audit-outbox.ts";
 import { apps } from "./db/core/schema.ts";
+import { isUniqueViolation } from "./db/d1.ts";
 
 // An App's own link (GRA-533, as the prototype's publish dialog gives one,
 // `components/apps/publish-dialog.tsx`): the last part of an address under
@@ -90,7 +91,7 @@ export const setAppLink = async (
       return toApp(changed);
     }
   } catch (error) {
-    if (!isExpectedError(error) && String(error).includes("UNIQUE")) {
+    if (isUniqueViolation(error)) {
       throw appErrors.create("app.link_taken");
     }
     throw error;

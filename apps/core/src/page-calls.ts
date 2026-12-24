@@ -6,7 +6,10 @@ import {
 } from "@grasp-os/shared/errors";
 import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
 import { functionErrors } from "@grasp-os/shared/functions";
-import type { AppErrorPayload } from "@grasp-os/shared/functions";
+import type {
+  FunctionResult,
+  AppErrorPayload,
+} from "@grasp-os/shared/functions";
 import { readAtMost } from "@grasp-os/shared/http";
 import { isRecord } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -425,6 +428,20 @@ const withheld = (
   details: { idempotencyKey: key, refusal: refusal.code },
 });
 
+/**
+ * What stands in for the answer of an action that ran, larger than a page
+ * takes in one: uncertain, as what it did is unknown to the page, not
+ * refused, with the key that recovers it.
+ */
+const ranTooLarge = (key: string, requestId: string): FunctionResult => ({
+  ok: false,
+  error: {
+    ...refusalOf(pageErrors.create("page.answer_too_large"), requestId),
+    category: "uncertain",
+    details: { idempotencyKey: key },
+  },
+});
+
 /** What a keyed action answers: what it ran, as far as its invocation keeps. */
 interface KeyedAnswer {
   readonly result: unknown;
@@ -543,23 +560,7 @@ const keyedAnswer = async (
   if (fitsAnswer(answer)) {
     return answer;
   }
-  // The action ran, and its receipt holds an answer larger than a page
-  // takes: what it did is unknown to the page, not refused.
-  const refusal = refusalOf(
-    pageErrors.create("page.answer_too_large"),
-    crypto.randomUUID()
-  );
-  return {
-    ...answer,
-    result: {
-      ok: false,
-      error: {
-        ...refusal,
-        category: "uncertain",
-        details: { idempotencyKey: key },
-      },
-    },
-  };
+  return { ...answer, result: ranTooLarge(key, crypto.randomUUID()) };
 };
 
 /**
@@ -687,6 +688,8 @@ const streamRecheckMs = 5000;
 interface RelayOptions {
   readonly env: Env;
   readonly call: MemberCall;
+  /** The invocation's idempotency key. */
+  readonly key: string;
   /** The access the request was admitted under (`accessOf`). */
   readonly access: string;
   /** The release versions the stream runs under, the caller's among them. */
@@ -706,7 +709,7 @@ interface RelayOptions {
  */
 const relay = (
   frames: ReadableStream<Uint8Array>,
-  { env, call, access, versions, requestId, cancel }: RelayOptions
+  { env, call, key, access, versions, requestId, cancel }: RelayOptions
 ): ReadableStream<Uint8Array> => {
   const reader = frames.pipeThrough(new TextDecoderStream()).getReader();
   const encoder = new TextEncoder();
@@ -841,13 +844,7 @@ const relay = (
           : JSON.stringify({
               type: "result",
               seq: 1,
-              result: {
-                ok: false,
-                error: refusalOf(
-                  pageErrors.create("page.answer_too_large"),
-                  requestId
-                ),
-              },
+              result: ranTooLarge(key, requestId),
             });
         controller.enqueue(encoder.encode(`${out}\n`));
         controller.close();
@@ -955,6 +952,7 @@ export const appStreamResponse = async (
       relay(frames, {
         env,
         call: admittedCall,
+        key,
         access,
         versions,
         requestId,
