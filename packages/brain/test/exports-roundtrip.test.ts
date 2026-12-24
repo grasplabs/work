@@ -21,9 +21,9 @@ import {
   everyRead,
   exportSettled,
   restoredAfterLoss,
-  tick,
 } from "./export-reads.ts";
 import type { Store } from "./export-reads.ts";
+import { tick } from "./quiet-host.ts";
 import { copyOf, kill, restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
 

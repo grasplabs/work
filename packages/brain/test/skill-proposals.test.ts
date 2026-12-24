@@ -6,8 +6,6 @@
 import { staleProposal, stillDeleting } from "@grasp-os/brain/contract";
 import type {
   AskModel,
-  Embedders,
-  HandOvers,
   ModelRequest,
   PersonReader,
   ProposalSettle,
@@ -18,26 +16,12 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { tagged, taggedShown } from "../../shared/test/tagged-text.ts";
+import { noEmbedders, noHandOvers } from "./quiet-host.ts";
 import { kill } from "./store-copy.ts";
 
 let person = "";
 const own = (who = person) => env.BRAIN_STORE.getByName(`person:${who}`);
 const readerOf = (who = person): PersonReader => ({ person: who, groups: [] });
-
-const noModel: Embedders = {
-  model: null,
-  embed: async () => {
-    await Promise.resolve();
-    return { kind: "unavailable" };
-  },
-};
-
-const noHandOvers: HandOvers = {
-  handOver: async (sources) => {
-    await Promise.resolve();
-    return sources.map(() => ({ kind: "nothing" as const }));
-  },
-};
 
 /** The draft every call answers. */
 const drafted = `---
@@ -70,7 +54,7 @@ const tick = async (
   await own().work({
     ask,
     at,
-    embedders: noModel,
+    embedders: noEmbedders,
     handOvers: noHandOvers,
     contextTokens: null,
     proposalSources: async () => await Promise.resolve([...picked]),
@@ -830,7 +814,7 @@ describe("skill proposals", () => {
     const drawing = own().work({
       ask: waiting.ask,
       at: new Date(),
-      embedders: noModel,
+      embedders: noEmbedders,
       handOvers: noHandOvers,
       contextTokens: null,
       proposalSources: async () => {

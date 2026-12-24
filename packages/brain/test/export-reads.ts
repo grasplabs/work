@@ -3,52 +3,14 @@
 // entities for a set of readers, and an export restored into an empty
 // store. Two stores answer alike when these reads are alike, but for what
 // legitimately differs between them (`comparable`).
-import type {
-  AskModel,
-  Embedders,
-  HandOvers,
-  Reader,
-} from "@grasp-os/brain/contract";
+import type { Reader } from "@grasp-os/brain/contract";
 
 import type { BrainStore } from "../src/store.ts";
+import { tick } from "./quiet-host.ts";
 import { restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
 
 export type Store = DurableObjectStub<BrainStore>;
-
-const quietAsk: AskModel = async () => {
-  await Promise.resolve();
-  return { kind: "answer", text: "", model: "test/model" };
-};
-
-const noHandOvers: HandOvers = {
-  handOver: async (sources) => {
-    await Promise.resolve();
-    return sources.map(() => ({ kind: "nothing" as const }));
-  },
-};
-
-const noEmbedders: Embedders = {
-  model: null,
-  embed: async () => {
-    await Promise.resolve();
-    return { kind: "unavailable" };
-  },
-};
-
-/** One tick of `store`, as the host's clock gives it (`at`, now unless given). */
-export const tick = async (
-  store: Store,
-  at: Date = new Date()
-): Promise<void> => {
-  await store.work({
-    ask: quietAsk,
-    at,
-    embedders: noEmbedders,
-    handOvers: noHandOvers,
-    contextTokens: null,
-  });
-};
 
 /**
  * `value` without what legitimately differs between two stores holding

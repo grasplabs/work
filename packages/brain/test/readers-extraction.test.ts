@@ -1,15 +1,15 @@
 import type {
   Access,
   AskModel,
-  Embedders,
   Extract,
-  HandOvers,
   ModelRequest,
   Reader,
 } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
+
+import { noEmbedders, noHandOvers } from "./quiet-host.ts";
 
 // Memories drawn from a source whose readers change (store.ts
 // `changeReaders`, GRA-1761): a memory is read only by a reader of both its
@@ -22,21 +22,6 @@ import { z } from "zod";
 const shared = () => env.BRAIN_STORE.getByName("brain");
 
 const unique = (name: string): string => `${name}${crypto.randomUUID()}`;
-
-const noModel: Embedders = {
-  model: null,
-  embed: async () => {
-    await Promise.resolve();
-    return { kind: "unavailable" };
-  },
-};
-
-const noHandOvers: HandOvers = {
-  handOver: async (sources) => {
-    await Promise.resolve();
-    return sources.map(() => ({ kind: "nothing" as const }));
-  },
-};
 
 /** Each test's answers, by the token its text holds. */
 const answers = new Map<string, unknown>();
@@ -74,7 +59,7 @@ const ticks = async (times = 3): Promise<void> => {
     await shared().work({
       ask,
       at: new Date(clock),
-      embedders: noModel,
+      embedders: noEmbedders,
       handOvers: noHandOvers,
       contextTokens: null,
     });

@@ -3,6 +3,7 @@
 // of the bucket and erased with them. The threat model is on GRA-1839; each
 // test names the threat it holds.
 import type { Access, PersonReader } from "@grasp-os/brain/contract";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -10,8 +11,9 @@ import { z } from "zod";
 
 import { fileGraceMs } from "../src/contract.ts";
 import { workItemTimeMs } from "../src/work.ts";
-import { tick } from "./export-reads.ts";
+import { called } from "./entity-helpers.ts";
 import type { Store } from "./export-reads.ts";
+import { tick } from "./quiet-host.ts";
 import { copyOf, kill, restore } from "./store-copy.ts";
 
 const unique = (): string => crypto.randomUUID();
@@ -21,26 +23,10 @@ const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 const alone = (person: string): Access => ({ kind: "owner", person });
 const readerOf = (person: string): PersonReader => ({ person, groups: [] });
 
-/**
- * An RPC call's answer as a plain promise, awaited: a refused call's
- * rejection is then the test's alone, never left unhandled.
- */
-const called = async <T>(rpc: Promise<T>): Promise<T> => await rpc;
-
-/** The SHA-256 of `text`, in hex. */
-const sha256 = async (text: string): Promise<string> =>
-  [
-    ...new Uint8Array(
-      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
-    ),
-  ]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-
 /** The keys of `person`'s exports' files in the bucket, as listed. */
 const exportKeysOf = async (person: string): Promise<string[]> => {
   const listed = await env.BRAIN_OBJECTS.list({
-    prefix: `people/${await sha256(person)}/exports/`,
+    prefix: `people/${await sha256Hex(person)}/exports/`,
   });
   return listed.objects.map(({ key }) => key);
 };
@@ -129,7 +115,7 @@ const downloaded = async (
  * write its file (files.ts `fileGraceMs`), as time passing would.
  */
 const ageErasure = async (person: string): Promise<void> => {
-  const key = `people/${await sha256(person)}/erased`;
+  const key = `people/${await sha256Hex(person)}/erased`;
   const record = await env.BRAIN_OBJECTS.get(key);
   const { reason, at } = z
     .object({ reason: z.string(), at: z.number() })

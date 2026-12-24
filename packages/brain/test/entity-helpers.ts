@@ -15,6 +15,12 @@ export type Store = DurableObjectStub<BrainStore>;
 
 export const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 
+/**
+ * An RPC call's answer as a plain promise, awaited: a refused call's
+ * rejection is then the test's alone, never left unhandled.
+ */
+export const called = async <T>(rpc: Promise<T>): Promise<T> => await rpc;
+
 /** The ids of the memories `store`'s `readableMemories` answers `request` with. */
 export const readableIds = async (
   store: { readableMemories: BrainStore["readableMemories"] },

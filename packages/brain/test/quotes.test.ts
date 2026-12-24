@@ -20,8 +20,9 @@ import { pairOf, quoteIndexOf } from "../src/quotes.ts";
 import type { BrainStore } from "../src/store.ts";
 import { reindexWords } from "../src/word-index.ts";
 import { sequenceOf } from "../src/words.ts";
-import { readableIds } from "./entity-helpers.ts";
+import { called, readableIds } from "./entity-helpers.ts";
 import { lookupContexts } from "./memory-contexts.ts";
+import { refusingAsk, tick } from "./quiet-host.ts";
 
 type Store = DurableObjectStub<BrainStore>;
 
@@ -36,37 +37,6 @@ const readerOf = (...groups: string[]): PersonReader => ({
   person: unique("p"),
   groups,
 });
-
-/** One tick of the store's clock, with no model and nothing to hand over. */
-const tick = async (): Promise<void> => {
-  await shared().work({
-    ask: async () => {
-      await Promise.resolve();
-      return { kind: "refused" };
-    },
-    at: new Date(),
-    embedders: {
-      model: null,
-      embed: async () => {
-        await Promise.resolve();
-        return { kind: "unavailable" };
-      },
-    },
-    handOvers: {
-      handOver: async (sources) => {
-        await Promise.resolve();
-        return sources.map(() => ({ kind: "nothing" as const }));
-      },
-    },
-    contextTokens: null,
-  });
-};
-
-/**
- * An RPC call's answer as a plain promise, awaited: a refused call's
- * rejection is then the test's alone, never left unhandled.
- */
-const called = async <T>(rpc: Promise<T>): Promise<T> => await rpc;
 
 /** Adds `text` as the next version of `source`: its number. */
 const version = async (
@@ -610,7 +580,7 @@ describe("what the store keeps of it", () => {
     );
     for (let round = 0; round < 5; round += 1) {
       // oxlint-disable-next-line no-await-in-loop -- the tick deletes what the erasure hid
-      await tick();
+      await tick(shared(), { ask: refusingAsk });
     }
     const foreignKeys = await runInDurableObject(
       shared(),
@@ -674,7 +644,7 @@ describe("what the store keeps of it", () => {
       });
     });
     const afterRules = await endOf(entity, memory, reader);
-    await tick();
+    await tick(shared(), { ask: refusingAsk });
 
     expect({
       out: out === (await addedAt(source, second, reader)),

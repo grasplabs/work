@@ -20,7 +20,8 @@ import { beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { audience, readerOf, shared, unique } from "./entity-helpers.ts";
-import { exportSettled, restoredAfterLoss, tick } from "./export-reads.ts";
+import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
+import { tick } from "./quiet-host.ts";
 import { copyOf } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
 

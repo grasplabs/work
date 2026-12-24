@@ -12,7 +12,7 @@ import { reset, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { tick } from "./export-reads.ts";
+import { tick } from "./quiet-host.ts";
 import { countRowsRead } from "./rows-read.ts";
 
 /** The shared store, from empty storage, its SQL's reads counted. */

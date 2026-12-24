@@ -18,7 +18,8 @@ import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { replayHashesPerStep } from "../src/people.ts";
 import type { BrainStore } from "../src/store.ts";
-import { exportSettled, restoredAfterLoss, tick } from "./export-reads.ts";
+import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
+import { tick } from "./quiet-host.ts";
 import { copyOf, restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
 
@@ -415,7 +416,7 @@ const restoreEnded = async (id: string): Promise<string | undefined> => {
       return status?.state;
     }
     // oxlint-disable-next-line no-await-in-loop -- one tick after another
-    await tick(shared(), new Date(Date.now() + ticks * 3_600_000));
+    await tick(shared(), { at: new Date(Date.now() + ticks * 3_600_000) });
   }
   return "running";
 };

@@ -6,11 +6,9 @@
 // question embedded by the same model.
 import type {
   Access,
-  AskModel,
   EmbedModel,
   Embedders,
   EmbeddingOverview,
-  HandOvers,
 } from "@grasp-os/brain/contract";
 import { questionEmbedder } from "@grasp-os/embed/embedder";
 import type { Embedder } from "@grasp-os/embed/embedder";
@@ -34,15 +32,8 @@ import { vectorModelNameOf } from "../src/contract.ts";
 import migrations from "../src/db/migrations/migrations.js";
 import { embedBatch } from "../src/embedding.ts";
 import { workAttemptsMax, workParkedMs, workParksMax } from "../src/work.ts";
+import { workRequest } from "./quiet-host.ts";
 import { countRowsRead } from "./rows-read.ts";
-
-/** No hand-overs: these tests hand nothing over. */
-const noHandOvers: HandOvers = {
-  handOver: async (sources) => {
-    await Promise.resolve();
-    return sources.map(() => ({ kind: "nothing" as const }));
-  },
-};
 
 /** The test models' identities, as their embedders give them. */
 let int8: EmbedModel;
@@ -64,12 +55,6 @@ const breakBulk = async (
       await namespace.getByName(`bulk-${index}`).breakAs(breakage);
     })
   );
-};
-
-/** The host's model: it is never asked here, and answers nothing. */
-const quietAsk: AskModel = async () => {
-  await Promise.resolve();
-  return { kind: "answer", text: "", model: "test/model" };
 };
 
 /**
@@ -96,13 +81,7 @@ const embeddersOf = (
 const clock = { at: Date.now() };
 const tick = async (embedders: Embedders, aheadMs = 0): Promise<void> => {
   clock.at = Math.max(clock.at, Date.now()) + aheadMs;
-  await store().work({
-    ask: quietAsk,
-    at: new Date(clock.at),
-    embedders,
-    handOvers: noHandOvers,
-    contextTokens: null,
-  });
+  await store().work(workRequest({ at: new Date(clock.at), embedders }));
 };
 
 /** A paragraph of its own, about 800 characters: one chunk. */

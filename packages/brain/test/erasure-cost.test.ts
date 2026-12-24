@@ -1,15 +1,10 @@
-import type {
-  Access,
-  AskModel,
-  EmbedModel,
-  Embedders,
-  HandOvers,
-} from "@grasp-os/brain/contract";
+import type { Access, EmbedModel, Embedders } from "@grasp-os/brain/contract";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { BrainStore } from "../src/store.ts";
+import { noHandOvers, quietAsk } from "./quiet-host.ts";
 import { countRowsRead } from "./rows-read.ts";
 
 // What erasing a group costs the store (GRA-1812; the threat model and
@@ -104,20 +99,6 @@ const refusing: Embedders = {
       model: refusingModel,
       results: texts.map(() => "unembeddable" as const),
     };
-  },
-};
-
-/** A model that answers nothing: no work here asks one. */
-const quietAsk: AskModel = async () => {
-  await Promise.resolve();
-  return { kind: "answer", text: "", model: "test/model" };
-};
-
-/** No side of hand-overs: a person's own store queues none. */
-const noHandOvers: HandOvers = {
-  handOver: async (sources) => {
-    await Promise.resolve();
-    return sources.map(() => ({ kind: "nothing" as const }));
   },
 };
 

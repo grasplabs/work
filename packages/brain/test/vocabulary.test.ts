@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
 import type { Store } from "./export-reads.ts";
+import { noEmbedders, noHandOvers } from "./quiet-host.ts";
 import { copyOf } from "./store-copy.ts";
 
 const fleet = (): Store => env.FLEET_STORE.getByName("brain");
@@ -102,17 +103,8 @@ describe("host vocabularies", () => {
           ),
         };
       },
-      embedders: {
-        model: null,
-        embed: async () =>
-          await Promise.resolve({ kind: "unavailable" as const }),
-      },
-      handOvers: {
-        handOver: async (sources) =>
-          await Promise.resolve(
-            sources.map(() => ({ kind: "nothing" as const }))
-          ),
-      },
+      embedders: noEmbedders,
+      handOvers: noHandOvers,
     });
     const verify = async () => {
       const card = await open().readCard({ reader, entity });

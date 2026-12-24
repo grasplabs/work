@@ -12,7 +12,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { eraseMemoriesPerBatch } from "../src/erasure.ts";
 import type { BrainStore } from "../src/store.ts";
-import { exportSettled, restoredAfterLoss, tick } from "./export-reads.ts";
+import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
+import { tick } from "./quiet-host.ts";
 import { copyOf, kill, restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
 
@@ -182,7 +183,7 @@ const restoredBy = async (id: string, ahead = 0): Promise<string> => {
   let state = "running";
   for (let ticks = 0; ticks < 40 && state === "running"; ticks += 1) {
     // oxlint-disable-next-line no-await-in-loop -- a tick at a time
-    await tick(shared(), new Date(Date.now() + ahead));
+    await tick(shared(), { at: new Date(Date.now() + ahead) });
     // oxlint-disable-next-line no-await-in-loop -- a tick at a time
     const status = await shared().restoreStatus(id);
     state = status?.state ?? "none";
