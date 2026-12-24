@@ -121,6 +121,7 @@ const opened = async (
   const overview = await openAdmin("/organizations/acme", answers);
   return {
     contract: contractText,
+    billing: billingPart?.textContent ?? "",
     lines,
     figures,
     opens,
@@ -132,7 +133,7 @@ const opened = async (
 
 describe("an organization's billing, as Stripe's answer reads", () => {
   it("shows a linked company's customer, how it pays, what it paid last and its next invoice, all paid, and nothing that needs Grasp", async () => {
-    const { contract, lines, figures, opens, invoices, overview } =
+    const { contract, billing, lines, figures, opens, invoices, overview } =
       await opened({
         state: "read",
         customerId,
@@ -140,7 +141,7 @@ describe("an organization's billing, as Stripe's answer reads", () => {
       });
 
     expect({
-      line: contract.includes("No open invoices."),
+      line: billing.includes("No open invoices."),
       lines,
       figures,
       opens,
@@ -175,14 +176,14 @@ describe("an organization's billing, as Stripe's answer reads", () => {
   });
 
   it("says there is no invoice to show of a company without one, not that they are paid", async () => {
-    const { contract, invoices, overview } = await opened({
+    const { billing, invoices, overview } = await opened({
       state: "read",
       customerId,
       account: { ...paid, invoices: [] },
     });
 
     expect(
-      [contract, invoices, overview].map((part) =>
+      [billing, invoices, overview].map((part) =>
         part?.includes("No invoices to show.")
       )
     ).toStrictEqual([true, true, true]);
