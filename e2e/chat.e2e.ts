@@ -732,11 +732,14 @@ test("a reader scrolls from either margin and the question rail while the chat c
   await expect(rail).toBeVisible();
   await expect(log).toHaveCSS("overscroll-behavior-y", "none");
   await expect(page.locator("html")).toHaveCSS("overscroll-behavior-y", "none");
-  // Rows run right up to the box, and the last rests clear of it.
+  // Rows fade out under the bar, and only where some are past it. They run
+  // right up to the box, and the last rests clear of it.
+  const faded = /rgba\(0, 0, 0, 0\)/u;
   const card = page.locator('[data-slot="chat-footer"] fieldset').first();
   const overBox = async (row: Locator) =>
     (await card.evaluate((el) => el.getBoundingClientRect().top)) -
     (await row.evaluate((el) => el.getBoundingClientRect().bottom));
+  await expect(log).toHaveCSS("mask-image", faded);
   await expect.poll(async () => await overBox(log)).toBe(0);
   await expect
     .poll(
@@ -770,6 +773,7 @@ test("a reader scrolls from either margin and the question rail while the chat c
   await page.mouse.move(view.x + 8, view.y + 200);
   await page.mouse.wheel(0, -10_000);
   await expect.poll(top).toBe(0);
+  await expect(log).not.toHaveCSS("mask-image", faded);
   expect(await controls()).toStrictEqual(start);
   await page.mouse.move(view.x + view.width - 8, view.y + 200);
   await page.mouse.wheel(0, 10_000);

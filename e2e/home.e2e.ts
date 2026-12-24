@@ -422,8 +422,8 @@ test("a person in a hurry sends only the mail they pressed Send on, can always t
   );
   const page = await pageOf(hasty);
   await page.setViewportSize({ width: 1280, height: 800 });
-  // The page's clock stands still but for what `calm` adds: the presses in
-  // between are all within the moment, however slow the machine.
+  // The page's clock stands still but for what `calm` and a person in a
+  // hurry add: it is always the same moment, however slow the machine.
   await page.clock.install();
   const replies = repliesOf(page);
   await page.goto("/inbox");
@@ -459,6 +459,7 @@ test("a person in a hurry sends only the mail they pressed Send on, can always t
   const place = await middleOf(button("Dock", "Send"));
   await page.mouse.click(...place);
   await expect.poll(async () => await shownAt(place)).toStrictEqual(auditsSend);
+  await page.clock.fastForward(300);
   await page.mouse.click(...place);
   await expect(how).toHaveText("1 sending · 2 remaining");
 
@@ -480,6 +481,7 @@ test("a person in a hurry sends only the mail they pressed Send on, can always t
   await button("Dock", "Send").click();
   await page.mouse.move(...aimed);
   await expect.poll(async () => await shownAt(aimed)).toStrictEqual(auditsSend);
+  await page.clock.fastForward(450);
   await page.mouse.click(...aimed);
   await expect(how).toHaveText("1 sending · 2 remaining");
   await button("Dock", "Undo").click();

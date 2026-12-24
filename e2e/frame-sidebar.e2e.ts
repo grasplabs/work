@@ -100,6 +100,18 @@ const focusIs = async (page: Page) =>
     return active.closest("aside") === null ? "page" : "sidebar";
   });
 
+test("an address no page or App has shows the missing page in the frame", async ({
+  pageOf,
+}) => {
+  const { member } = peopleIn("frameSidebar");
+  const page = await pageOf(member);
+  await page.goto("/no-such-page");
+  await expect(
+    page.getByRole("heading", { name: "This page is not here" })
+  ).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+});
+
 for (const width of [390, 1440]) {
   test(`the sidebar opens from the first Tab stop on Apps at ${width}px`, async ({
     pageOf,
