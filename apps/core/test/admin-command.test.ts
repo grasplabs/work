@@ -30,9 +30,8 @@ import {
 // make to a company's onboarding, from the admin. The ways it can fail,
 // tried first:
 //
-// - Anyone but the admin, or the admin signing for another company or for
-//   another purpose (the snapshot's key, the kickoff's, the chat's),
-//   changing the onboarding: refused, and nothing applies.
+// - Anyone but the admin changing the onboarding, unsigned: refused, and
+//   nothing applies (a wrong signature: admin-signed.test.ts).
 // - A command caught on its way delivered later, or one malformed.
 // - Grasp steering while the company keeps its staff out (its Grasp staff
 //   access off).

@@ -23,8 +23,8 @@ import { routed, signedInApi } from "./sign-in.ts";
 // The organization's AI, for the admin: which providers it connected and
 // how their calls last fared, from real calls through the gateway, and
 // never a key. The ways it can fail, tried first: anyone but the admin
-// reading it (unsigned, signed with another key or for another purpose,
-// sent long ago, no request at all), and an answer that carries a key or
+// reading it (unsigned, sent long ago, no request at all; a wrong
+// signature: admin-signed.test.ts), and an answer that carries a key or
 // its mask. And what Grasp's own features cost on its keys this month and
 // last, from the ledger's charges for real calls through the gateway,
 // where a call on the organization's own key never counts. The providers

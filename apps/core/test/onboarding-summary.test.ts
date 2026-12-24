@@ -19,8 +19,8 @@ import { routed } from "./sign-in.ts";
 // the admin may read it, and what it reads is numbers only. The ways it
 // can fail, tried here:
 //
-// - Anyone but the admin reading it: unsigned, signed with another key,
-//   sent long ago, or not a request at all.
+// - Anyone but the admin reading it: unsigned, sent long ago, or not a
+//   request at all (a wrong signature: admin-signed.test.ts).
 // - A name, a team or a word anyone said reaching the admin.
 
 /** A name nobody else uses, to look for where it must not be. */

@@ -22,9 +22,9 @@ import { auditedDuring, keepStaffOut, routed, signedInApi } from "./sign-in.ts";
 // The kickoff brought in from Grasp's admin (src/admin-kickoff.ts,
 // GRA-1099). The ways it can fail, tried first:
 //
-// - Anyone but the admin, or the admin signing for another company or for
-//   another purpose (the snapshot's key, the chat's), bringing a
-//   transcript in: refused before the model reads anything.
+// - Anyone but the admin bringing a transcript in, unsigned: refused
+//   before the model reads anything (a wrong signature:
+//   admin-signed.test.ts).
 // - A request caught on its way sent again later, or one malformed:
 //   refused.
 // - A file too large, not base64, or of a kind that isn't a transcript.

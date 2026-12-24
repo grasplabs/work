@@ -20,8 +20,8 @@ import { auditedDuring, keepStaffOut, routed, signedInApi } from "./sign-in.ts";
 // The opportunity deck asked for from Grasp's admin (src/admin-deck.ts).
 // The ways it can fail, tried first:
 //
-// - Anyone but the admin, or the admin signing for another company or for
-//   another purpose (the kickoff's key), asking: refused, nothing owed.
+// - Anyone but the admin asking, unsigned: refused, nothing owed (a wrong
+//   signature: admin-signed.test.ts).
 // - A request caught on its way sent again later, or one malformed.
 // - Grasp asking while the company keeps it out.
 //

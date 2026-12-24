@@ -39,10 +39,9 @@ import {
 // admin reads it, and what it reads is counts and dates. The ways it can
 // fail, tried first:
 //
-// - Anyone but the admin reading it: unsigned; signed with another
-//   client's key, or with this client's key for another purpose (the
-//   onboarding summary's); sent long ago or far ahead; a body over the
-//   bound; not a POST; not through the router.
+// - Anyone but the admin reading it: unsigned; sent long ago or far
+//   ahead; a body over the bound; not a POST; not through the router (a
+//   wrong signature: admin-signed.test.ts).
 // - A person reaching the admin: a member's name or email, or a name on
 //   the roster.
 // - A read in the company's audit log, when nobody's data is read.

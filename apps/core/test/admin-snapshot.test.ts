@@ -50,10 +50,9 @@ import { connectDb } from "./test-env.ts";
 // staff, through the admin, read it, and what they read has no word
 // anyone said in it. The ways it can fail, tried first:
 //
-// - Anyone but the admin reading it: unsigned, signed with a made-up
-//   signature, with the admin's key for another client or for another
-//   purpose, sent long ago, too large, malformed, or not through the
-//   router.
+// - Anyone but the admin reading it: unsigned, sent long ago, too large,
+//   malformed, or not through the router (a wrong signature:
+//   admin-signed.test.ts).
 // - Someone who holds a credential of this client but not the admin's
 //   key: a member's session, the company's admin's, a Grasp staff
 //   session, or one signed in for their interview.

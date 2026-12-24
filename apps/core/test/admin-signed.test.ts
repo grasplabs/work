@@ -48,7 +48,9 @@ import { signerFor } from "./admin-signing.ts";
 import { auditedDuring, routed } from "./sign-in.ts";
 import { adminCallSecret } from "./test-env.ts";
 
-// Which secret each kind of signed request to core is checked against
+// Who core takes a signed request from. Every call of the admin's refuses
+// one the admin didn't sign for that call and this company, and records
+// nothing. And which secret each kind of request is checked against
 // (src/console-signed.ts): the admin's calls against the admin call
 // secret alone, the deployer's probes against the auth secret alone. A
 // signature that checks out is answered otherwise than a forged one: read,

@@ -50,8 +50,8 @@ import {
 // naming the staff member. The ways it can fail, from its threat model
 // (GRA-1818), tried first:
 //
-// - Anyone but the admin asking: unsigned, with a member's session, or
-//   signed with the admin's key for the report or the actions.
+// - Anyone but the admin asking: unsigned, or with a member's session (a
+//   wrong signature: admin-signed.test.ts).
 // - A lookup the company can't see in its audit log, or one answered when
 //   the log can't take it; an event or an answer holding the key, the id
 //   or the hash the ledger names it by.

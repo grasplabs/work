@@ -58,11 +58,11 @@ import {
 // asked as the admin asks: through the router, signed for its purpose,
 // naming the staff member. The ways it can fail, tried first:
 //
-// - Anyone but the admin reading it or acting: unsigned, signed with a
-//   made-up signature, with the admin's key for another purpose or
-//   another client, sent long ago, too large, malformed, or with a
-//   member's session; a read's signed body sent as an action; a read
-//   signed with an action's key, or an action with a read's.
+// - Anyone but the admin reading it or acting: unsigned, sent long ago,
+//   too large, malformed, or with a member's session; a read's signed
+//   body sent as an action; a read signed with an action's key, or an
+//   action with a read's (any other wrong signature:
+//   admin-signed.test.ts).
 // - A read or an action the company can't see in its audit log, or one
 //   served or applied when the log can't take it.
 // - Content reaching staff: a source's text, a work item's key or what it
