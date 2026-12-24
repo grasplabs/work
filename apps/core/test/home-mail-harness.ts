@@ -460,10 +460,10 @@ export const askedText = ({ body }: SentRequest): string =>
 const isDraft = (request: SentRequest): boolean =>
   askedText(request).includes("# Home draft");
 
-/** What a call takes of a working day's mail: the triage of a dozen mails, and three drafts. */
+/** What a call takes of a working day's mail: the triage of a dozen mails, and one draft. */
 const usual = {
   triage: { inputTokens: 4000, outputTokens: 500 },
-  draft: { inputTokens: 4000, outputTokens: 900 },
+  draft: { inputTokens: 4000, outputTokens: 400 },
 };
 
 const asReply = (
@@ -491,6 +491,14 @@ export const drafted = (body: string, more: Record<string, unknown> = {}) => ({
   ...more,
 });
 
+/** The draft of each mail, by its subject. */
+export const draftsOf =
+  (drafts: Record<string, Record<string, unknown>>) =>
+  (asked: string): Record<string, unknown> =>
+    Object.entries(drafts).find(([subject]) =>
+      asked.includes(`"subject":"${subject}"`)
+    )?.[1] ?? {};
+
 /**
  * The organization's model, answering each triage with `triage` and each
  * draft with `draft`, given the text of the request; what it was asked.
@@ -505,26 +513,22 @@ export const homeModel = async ({
     cards: unknown[];
     resolvesCardIds?: string[];
   };
-  draft: (asked: string) => Record<string, Record<string, unknown>>;
+  /** At once, or once whatever it waits for has come. */
+  draft: (asked: string) => unknown;
 }) => {
-  const answerTo = (request: SentRequest): unknown => {
+  const answerTo = async (request: SentRequest): Promise<unknown> => {
     const asked = askedText(request);
     if (asked.includes("Rewrite the supplied email")) {
       return rewrite?.(asked) ?? null;
     }
     if (isDraft(request)) {
-      return {
-        drafts: Object.entries(draft(asked)).map(([cardId, each]) => ({
-          cardId,
-          draft: each,
-        })),
-      };
+      return await draft(asked);
     }
     return asked.includes("# Home triage") ? triage(asked) : null;
   };
-  const provider = await answeringProvider((requests) => {
+  const provider = await answeringProvider(async (requests) => {
     const last = requests.at(-1);
-    const answer = last === undefined ? null : answerTo(last);
+    const answer = last === undefined ? null : await answerTo(last);
     return last === undefined || answer === null
       ? undefined
       : asReply(answer, isDraft(last) ? usual.draft : usual.triage);

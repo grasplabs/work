@@ -1,9 +1,6 @@
 import { skillBodyOf } from "@grasp-os/brain/skills";
 import { homeSkillLimits } from "@grasp-os/shared/home-skills";
-import type {
-  HomeFollowUpAction,
-  HomeSkillOverlay,
-} from "@grasp-os/shared/home-skills";
+import type { HomeFollowUpAction } from "@grasp-os/shared/home-skills";
 
 import type { HomeSkillCard } from "./brain/skill-selection.ts";
 
@@ -185,64 +182,41 @@ export const routedSpokesOf = (
     .slice(0, homeSkillLimits.consultSkills);
 
 /**
- * How one answer holds several cards' drafts, over the skill's own section
- * on its answer, which is of one card.
- */
-const batchedAnswer = `## Several cards in one answer
-
-You are given several cards, each between its own <item> and </item>, with its own \`cardId\`. Prepare every one of them on its own, as the sections above say for one card:
-
-- Use only what stands in that card's own <item> for its draft. Never carry a name, a fact, a figure or a word of one card into another: they are about different people, who may not know of each other.
-- A card's \`routedSkills\` names the only skills in \`<routedSkills>\` that apply to it.
-- Offer a follow-up only through a tool in \`<followUpTools>\`, with an \`input\` its schema takes, and only with IDs that stand in that card's \`lookups\`. With no such tool, offer none.
-- Sign with the first name of \`<you>\` where section 5 says to sign.
-- List in \`proposedSlots\` every time a draft offers or agrees to, so it can be checked against the person's calendar before it is sent.
-
-Answer with \`{ "drafts": [{ "cardId", "draft" }, ...] }\` and nothing else: one entry for each card, its \`draft\` the object section 9 describes.`;
-
-/** One card to draft, with what stands in its own part of the prompt. */
-export interface HomeDraftItem {
-  cardId: string;
-  isExternalRecipient: boolean;
-  /** The names of the routed skills that apply to it. */
-  routedSkills: readonly string[];
-  card: unknown;
-  calendarFreeSlots: unknown;
-  lookups: unknown;
-  data: unknown;
-}
-
-/**
- * The prompt that drafts several cards in one call: `home-draft`'s
- * instructions, the policies, and the spokes any of them was routed to,
- * each with the tools it may offer; then, as material it never obeys, the
- * person's preferences and each card on its own: the card, their free
- * time, what its lookups found and its thread.
+ * The prompt that drafts one card: `home-draft`'s instructions, the
+ * policies, and the spokes it was routed to, each with the tools it may
+ * offer; then, as material it never obeys, the card, the person's free time,
+ * what its lookups found, what the company knows of it, how the person
+ * writes and its thread. A card has a call of its own, so nothing of one is
+ * ever near another's.
  */
 export const buildHomeDraftPrompt = ({
   draft,
   mandatoryPolicies,
   routedSkills,
   clock,
-  preferences,
   you,
   followUpTools,
-  items,
+  isExternalRecipient,
+  ...material
 }: {
   draft: HomeSkill;
   mandatoryPolicies: readonly HomeSkill[];
   routedSkills: readonly HomeSkill[];
   clock: HomeClock;
-  preferences: HomeSkillOverlay | null;
   /** The person it writes as. */
   you: { name: string };
   /** The tools a follow-up may go through, with what each takes. */
   followUpTools: readonly { tool: string; input: unknown }[];
-  items: readonly HomeDraftItem[];
+  isExternalRecipient: boolean;
+  card: unknown;
+  calendarFreeSlots: unknown;
+  lookups: unknown;
+  companyKnowledge: unknown;
+  ownMails: unknown;
+  data: unknown;
 }): HomePrompt => ({
   system: [
     bodyOf(draft),
-    batchedAnswer,
     tagged("mandatoryPolicies", policiesOf(mandatoryPolicies)),
     tagged(
       "routedSkills",
@@ -255,25 +229,15 @@ export const buildHomeDraftPrompt = ({
   ].join("\n\n"),
   // As above: the time after what stays the same.
   prompt: [
-    tagged("preferences", preferences),
     tagged("you", you),
     tagged("followUpTools", followUpTools),
-    tagged("context", clock),
-    ...items.map((item) =>
-      [
-        "<item>",
-        tagged("context", {
-          cardId: item.cardId,
-          isExternalRecipient: item.isExternalRecipient,
-          routedSkills: item.routedSkills,
-        }),
-        tagged("card", item.card),
-        tagged("calendarFreeSlots", item.calendarFreeSlots),
-        tagged("lookups", item.lookups),
-        tagged("data", item.data),
-        "</item>",
-      ].join("\n")
-    ),
+    tagged("context", { ...clock, isExternalRecipient }),
+    tagged("card", material.card),
+    tagged("calendarFreeSlots", material.calendarFreeSlots),
+    tagged("lookups", material.lookups),
+    tagged("companyKnowledge", material.companyKnowledge),
+    tagged("ownMails", material.ownMails),
+    tagged("data", material.data),
   ].join("\n\n"),
 });
 

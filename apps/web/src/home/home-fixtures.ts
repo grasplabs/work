@@ -257,6 +257,9 @@ export const briefReply = (
     consultSkills: [],
     skills: "",
     needsCalendar: false,
+    needsBrain: false,
+    earlier: [],
+    written: [],
     declineSuitable: false,
     thread: `thread-${hexChar}`,
     latestAt: sentAt,
@@ -294,5 +297,6 @@ export const preparedReply = (
   followUps: [],
   recipients: { to: ["lena@client.test"], cc: [], bcc: [] },
   sender: "lena@client.test",
+  sources: [],
   ...more,
 });

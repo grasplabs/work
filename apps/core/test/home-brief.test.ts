@@ -1371,7 +1371,7 @@ describe("a person's Home brief", slow, () => {
       sent: false,
       body: "Lunch on Friday? marker-answered",
     });
-    await mail(gmail, {
+    const toLena = await mail(gmail, {
       at: hoursAgo(2),
       thread: "answered",
       from: mine,
@@ -1551,6 +1551,16 @@ describe("a person's Home brief", slow, () => {
           priority: 3,
           consultSkills: [],
           needsCalendar: false,
+          needsBrain: false,
+          // Those before it, for its reply to be written from.
+          earlier: [asked1, ...earlier.slice(0, 5)].map((key) => ({
+            key,
+            connectionId: gmail,
+            version: 1,
+          })),
+          // The one mail to Bob is in the conversation itself: how they
+          // write to someone else outside the company stands in.
+          written: [{ key: toLena, connectionId: gmail, version: 1 }],
           declineSuitable: false,
           thread: "contract",
           latestAt: hoursAgo(1).toISOString(),

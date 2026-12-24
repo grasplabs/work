@@ -65,6 +65,9 @@ const triaged: Pick<
   | "consultSkills"
   | "skills"
   | "needsCalendar"
+  | "needsBrain"
+  | "earlier"
+  | "written"
   | "declineSuitable"
   | "thread"
   | "snippet"
@@ -80,6 +83,9 @@ const triaged: Pick<
   consultSkills: [],
   skills: "",
   needsCalendar: false,
+  needsBrain: false,
+  earlier: [],
+  written: [],
   declineSuitable: false,
   thread: "t-1",
   snippet: null,

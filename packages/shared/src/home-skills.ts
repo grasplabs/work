@@ -26,9 +26,6 @@ export const homeSkillLimits = {
   /** Options a decision offers: at least, at most. */
   optionsMin: 2,
   optionsMax: 3,
-  /** Prep bullets a meeting gets: at least, at most. */
-  prepBulletsMin: 1,
-  prepBulletsMax: 3,
 } as const;
 
 /**
@@ -99,24 +96,22 @@ export const homeDismissLabelSchema = z
 /** Text a draft holds: what would be sent, so several lines. */
 const draftText = z.string().trim().min(1).max(10_000);
 
-/** An ID Home gave something it shows the model (a thread, an event, a card). */
+/** An ID Home gave something it shows the model (a thread, a card). */
 const homeRefSchema = z.string().trim().min(1).max(200).regex(oneLineText);
 
-/** The four kinds of card Home shows. */
+/** The kinds of mail card Home shows. */
 export const homeCardTypeSchema = z.enum([
   "needs_reply",
   "needs_decision",
   "needs_action",
-  "needs_prep",
 ]);
 export type HomeCardType = z.infer<typeof homeCardTypeSchema>;
 
-/** What a card came from: a mail thread or a calendar event. */
-export const homeTriageSourceSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("thread"), id: homeRefSchema }),
-  z.strictObject({ kind: z.literal("event"), id: homeRefSchema }),
-]);
-export type HomeTriageSource = z.infer<typeof homeTriageSourceSchema>;
+/** What a card came from: a mail thread. */
+export const homeTriageSourceSchema = z.strictObject({
+  kind: z.literal("thread"),
+  id: homeRefSchema,
+});
 
 /** A skill's name, as the Agent Skills format has it. */
 const skillNameSchema = z
@@ -126,9 +121,9 @@ const skillNameSchema = z
 
 const isoDateTime = z.iso.datetime({ offset: true });
 
-/** One card of a triage. */
+/** One card of a triage: a field it doesn't name is dropped. */
 export const homeTriageCardSchema = z
-  .strictObject({
+  .object({
     type: homeCardTypeSchema,
     source: homeTriageSourceSchema,
     /** Other threads the card's one answer resolves too. */
@@ -151,24 +146,14 @@ export const homeTriageCardSchema = z
       .max(homeSkillLimits.consultSkills)
       .refine((names) => new Set(names).size === names.length)
       .default([]),
-    /** A high-stakes message the person sent that has gone unanswered. */
-    nudge: z.boolean().default(false),
-    /** Something the person committed to do, now due. */
-    commitment: z.boolean().default(false),
     expiresAt: isoDateTime.nullable().default(null),
-    nextEvaluationAt: isoDateTime.nullable().default(null),
+    /** Whether preparing it needs the person's free time. */
     needsCalendar: z.boolean().default(false),
+    /** Whether preparing it needs what the company knows. */
     needsBrain: z.boolean().default(false),
     declineSuitable: z.boolean().default(false),
   })
   .superRefine((card, context) => {
-    if (card.commitment && card.nextEvaluationAt === null) {
-      context.addIssue({
-        code: "custom",
-        path: ["nextEvaluationAt"],
-        message: "A commitment says when to look at it again",
-      });
-    }
     if (card.relatedThreads.includes(card.source.id)) {
       context.addIssue({
         code: "custom",
@@ -210,8 +195,8 @@ export const homeDraftConfidenceSchema = z.enum([
   "conflict",
 ]);
 
-/** A draft's fields, before its rules are checked. */
-const homeDraftFieldsSchema = z.strictObject({
+/** A draft's fields, before its rules are checked: one it doesn't name is dropped. */
+const homeDraftFieldsSchema = z.object({
   cardType: homeCardTypeSchema,
   confidence: homeDraftConfidenceSchema,
   title: displayLine(homeSkillLimits.title),
@@ -244,14 +229,6 @@ const homeDraftFieldsSchema = z.strictObject({
     .array(homeFollowUpActionSchema)
     .max(homeSkillLimits.followUpActions)
     .default([]),
-  prepBullets: z
-    .array(displayLine(homeSkillLimits.prepBullet))
-    .max(homeSkillLimits.prepBulletsMax)
-    .default([]),
-  rsvpRecommendation: z
-    .enum(["accept", "decline", "tentative"])
-    .nullable()
-    .default(null),
 });
 type HomeDraftFields = z.output<typeof homeDraftFieldsSchema>;
 
@@ -333,28 +310,7 @@ const draftRules: readonly DraftRule[] = [
         draft.followUpActions.length === 0,
       ["followUpActions", "An action card drafts or offers an action"]
     ),
-  // 5. Meeting prep: bullets and an answer to the invite, nothing to send.
-  (draft, { answering }) => {
-    if (draft.cardType !== "needs_prep") {
-      return when(
-        draft.prepBullets.length > 0 || draft.rsvpRecommendation !== null,
-        ["prepBullets", "Only meeting prep has bullets and an answer"]
-      );
-    }
-    return [
-      ...when(
-        answering &&
-          (draft.prepBullets.length < homeSkillLimits.prepBulletsMin ||
-            draft.rsvpRecommendation === null),
-        ["prepBullets", "Meeting prep has bullets and an answer"]
-      ),
-      ...when(draft.primaryDraft !== null, [
-        "primaryDraft",
-        "Meeting prep drafts no message",
-      ]),
-    ];
-  },
-  // 6. Slots are proposed only beside a draft that offers them.
+  // 5. Slots are proposed only beside a draft that offers them.
   (draft, { drafted }) =>
     when(draft.proposedSlots.length > 0 && !drafted, [
       "proposedSlots",
@@ -386,31 +342,3 @@ export const homeDraftOutputSchema = homeDraftFieldsSchema.superRefine(
   }
 );
 export type HomeDraftOutput = z.infer<typeof homeDraftOutputSchema>;
-
-const clockTime = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u);
-
-/**
- * How a person wants Home's drafts written, over a skill's own defaults:
- * their own, so read only for them.
- */
-export const homeSkillOverlaySchema = z.strictObject({
-  tone: z.enum(["warm", "neutral", "direct", "formal"]).optional(),
-  length: z.enum(["brief", "standard", "detailed"]).optional(),
-  /** Their own sign-off, such as "Best, Sam"; none to sign off with none. */
-  signOff: z.string().trim().max(80).regex(oneLineText).nullable().optional(),
-  /** Whether Home appends a separate signature block on send. */
-  appendClientSignature: z.boolean().optional(),
-  workingHours: z
-    .strictObject({
-      start: clockTime,
-      end: clockTime,
-      /** 0 is Sunday. */
-      days: z.array(z.int().min(0).max(6)).min(1).max(7),
-    })
-    .refine(({ start, end }) => start < end, {
-      message: "Working hours end after they start",
-    })
-    .optional(),
-  customNote: z.string().trim().max(500).optional(),
-});
-export type HomeSkillOverlay = z.infer<typeof homeSkillOverlaySchema>;

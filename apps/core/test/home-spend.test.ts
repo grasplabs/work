@@ -88,13 +88,7 @@ const answersAll: Parameters<typeof homeModel>[0] = {
       triaged(id)
     ),
   }),
-  draft: (asked) =>
-    Object.fromEntries(
-      [...new Set(asked.match(/(?<="cardId":")c\d+(?=")/gu))].map((id) => [
-        id,
-        drafted("Hi,\n\nConfirmed.\n\nSam"),
-      ])
-    ),
+  draft: () => drafted("Hi,\n\nConfirmed.\n\nSam"),
 };
 
 describe("what Home spends in a day", slow, () => {
@@ -199,15 +193,15 @@ describe("what Home spends in a day", slow, () => {
     expect([first, second]).toStrictEqual([3, 5]);
   });
 
-  it("goes on past the mails no reply can be written for, and tries those again one at a time once they waited", async () => {
+  it("goes on past the mails no reply can be written for, and tries those again once they waited", async () => {
     // The mails of the first three customers get no answer that fits.
     let failing = true;
     const model = await homeModel({
       ...answersAll,
-      draft: (asked) =>
+      draft: async (asked) =>
         failing && /Order [0-2]\b/u.test(asked)
-          ? { c1: { cardType: "no such type" } }
-          : answersAll.draft(asked),
+          ? { primaryDraft: "no such reply" }
+          : await answersAll.draft(asked),
     });
     const began = new Date("2027-03-10T07:00:00Z");
     const person = await signedInApi(idp, "user");
@@ -241,20 +235,13 @@ describe("what Home spends in a day", slow, () => {
     const early = await refreshed(3);
     failing = false;
     const waited = await refreshed(6);
-    const rest = await refreshed(7);
+    const later = ["Order 3", "Order 4", "Order 5"];
 
-    expect({ first, second, early, waited, rest }).toStrictEqual({
-      first: { calls: 1, ready: [] },
-      second: { calls: 2, ready: ["Order 3", "Order 4", "Order 5"] },
-      early: { calls: 2, ready: ["Order 3", "Order 4", "Order 5"] },
-      waited: {
-        calls: 3,
-        ready: ["Order 0", "Order 3", "Order 4", "Order 5"],
-      },
-      rest: {
-        calls: 4,
-        ready: ["Order 0", "Order 1", "Order 3", "Order 4", "Order 5"],
-      },
+    expect({ first, second, early, waited }).toStrictEqual({
+      first: { calls: 3, ready: [] },
+      second: { calls: 6, ready: later },
+      early: { calls: 6, ready: later },
+      waited: { calls: 9, ready: ["Order 0", "Order 1", "Order 2", ...later] },
     });
   });
 
@@ -293,10 +280,60 @@ describe("what Home spends in a day", slow, () => {
     ).toStrictEqual(before.slice(3).map(({ id }) => id));
   });
 
+  it("keeps the replies there was room for when its share runs out among them", async () => {
+    let most = 0;
+    let answer = drafted("Hi", { confidence: "no such word" });
+    const person = await signedInApi(idp, "user");
+    const own = workspace(env, personalWorkspaceId(person.userId));
+    const model = await homeModel({
+      ...answersAll,
+      draft: async () => {
+        // What one call holds while it is under way, on a day of its own.
+        most ||= await own.homeSpendOn(person.userId, "2027-03-10");
+        return answer;
+      },
+    });
+    const me = await person.api.whoami();
+    const gmail = await ownGmail(person);
+    for (let each = 0; each < 3; each += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one mail at a time
+      await gmail.receive({ ...mailAt(each), ago: 5 + each });
+    }
+    await person.api.home.makeBrief();
+    const cards = await cardsOf(person);
+    const itemIds = cards.map(({ id }) => id);
+    await prepareCards(
+      env,
+      me,
+      { itemIds: itemIds.slice(0, 1), ahead: true },
+      new Date("2027-03-10T09:00:00Z")
+    );
+    answer = drafted("Hi,\n\nConfirmed.\n\nSam");
+    await own.reserveHomeSpend(
+      person.userId,
+      "2027-03-11",
+      homeSpendLimits.ahead - Math.ceil(2.5 * most),
+      null
+    );
+    const { cards: answered } = await prepareCards(
+      env,
+      me,
+      { itemIds, ahead: true },
+      new Date("2027-03-11T09:00:00Z")
+    );
+
+    expect({
+      standings: Object.values(answered)
+        .map(({ status }) => status)
+        .toSorted(),
+      calls: model.drafts().length,
+    }).toStrictEqual({ standings: ["paused", "ready", "ready"], calls: 3 });
+  });
+
   it("makes nothing by itself on a model too dear for its share of the day, and still makes what the person asks for", async () => {
     const model = await homeModel({
       triage: () => ({ cards: [triaged("t1")] }),
-      draft: () => ({ c1: drafted("Hi,\n\nConfirmed.\n\nSam") }),
+      draft: () => drafted("Hi,\n\nConfirmed.\n\nSam"),
     });
     const person = await signedInApi(idp, "user");
     const gmail = await ownGmail(person);
@@ -371,13 +408,13 @@ describe("the share of each caller", slow, () => {
   });
 
   it("holds a call to its share at the price of the model it goes to, when the company chose another since it was reserved", async () => {
-    await homeModel({ ...answersAll, draft: () => ({ c1: drafted("Hi") }) });
+    await homeModel({ ...answersAll, draft: () => drafted("Hi") });
     const { person, me, day, own } = await atWork();
     const before = (await activeSmallModel(env)) ?? "";
     const dear = "anthropic/claude-fable-5";
     const content = {
       prompt: { system: "# Home draft", prompt: "One more." },
-      schema: z.object({ drafts: z.array(z.unknown()) }),
+      schema: z.record(z.string(), z.unknown()),
       maxTokens: 1000,
     };
     const [was, is] = [before, dear].map((model) =>
@@ -439,14 +476,14 @@ describe("the share of each caller", slow, () => {
   it("makes no call ahead whose request, the schema sent with it included, may pass its share", async () => {
     const model = await homeModel({
       ...answersAll,
-      draft: () => ({ c1: drafted("Hi") }),
+      draft: () => drafted("Hi"),
     });
     const { person, me, day, own } = await atWork();
     const prompt = { system: "# Home draft", prompt: "One more." };
     // As long as a draft's answer is described to the model.
-    const schema = z.object({
-      drafts: z.array(z.unknown()).describe("What it says. ".repeat(500)),
-    });
+    const schema = z
+      .record(z.string(), z.unknown())
+      .describe("What it says. ".repeat(500));
     const maxTokens = 100;
     const modelId = (await activeSmallModel(env)) ?? "";
     const most = projectedSpendOf(modelId, prompt, { schema, maxTokens });

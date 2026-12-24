@@ -13,6 +13,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 
 import { offeredConnections, personOf } from "./connections.ts";
 import { workspace } from "./durable-objects.ts";
+import type { KeptPrepared } from "./home-brief-cache.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { ownedBy } from "./ungranted-reads.ts";
 
@@ -113,22 +114,29 @@ export const homeConnectionsOf = async (
   };
 };
 
-/** `entry` while only `enabled` are on: without the other mails it answers that came to a mailbox that is off. */
+/**
+ * `entry` as the page has it while only `enabled` are on: without the other
+ * mails it answers that came to a mailbox that is off, and without the
+ * mails only its draft reads.
+ */
 export const shownEntry = (
   entry: ReplyBriefEntry,
   enabled: ReadonlySet<string>
 ): ReplyBriefEntry => ({
   ...entry,
+  earlier: [],
+  written: [],
   related: entry.related.filter(({ cite }) => enabled.has(cite.connectionId)),
 });
 
 /**
- * `prepared` as a card may show it while only `enabled` are on: without its
- * follow-ups once one goes through another connection. All of them, as a
- * press names one by its place.
+ * What is kept as prepared, as a card may show it while only `enabled` are
+ * on: without what it rests on, and without its follow-ups once one goes
+ * through another connection. All of them, as a press names one by its
+ * place.
  */
 export const shownPrepared = (
-  prepared: HomePrepared,
+  { pins: _pins, ...prepared }: KeptPrepared,
   enabled: ReadonlySet<string>
 ): HomePrepared =>
   prepared.followUps.every(({ connectionId }) => enabled.has(connectionId))

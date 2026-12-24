@@ -31891,6 +31891,7 @@ msgstr "Ce qu'il peut utiliser"
 msgid "What it reads"
 msgstr "Ce qu’elle lit"
 
+#: src/home/home-mail-body.tsx
 #: src/teammates/sources.tsx
 msgid "What it rests on"
 msgstr "Sur quoi cela repose"

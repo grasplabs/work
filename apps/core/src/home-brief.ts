@@ -11,6 +11,7 @@ import type {
   HomeBrief,
   HomeBriefEntry,
   HomePreferences,
+  NamedMail,
   RelatedThread,
   ReplyBriefEntry,
 } from "@grasp-os/shared/home-preferences";
@@ -32,8 +33,7 @@ import { defaultTreeAdapter, parse } from "parse5";
 import type { DefaultTreeAdapterTypes, TreeAdapter } from "parse5";
 import { z } from "zod";
 
-import { signInConfig } from "./auth/config.ts";
-import { activeMember } from "./auth/membership-sql.ts";
+import { activeMember, memberMayAct } from "./auth/membership-sql.ts";
 import { ownSyncedReaderAs } from "./brain/index.ts";
 import type {
   AboutAfter,
@@ -51,7 +51,7 @@ import type {
   HomeBriefThreadDecision,
   HomeSourceRead,
 } from "./home-brief-cache.ts";
-import { homeReachOf, ownAddressesOf } from "./home-calls.ts";
+import { companyAddresses, homeReachOf, ownAddressesOf } from "./home-calls.ts";
 import type { BriefUsableConnection } from "./home-choices.ts";
 import {
   automaticReply,
@@ -62,6 +62,7 @@ import {
   needsAttention,
   needsNobody,
   ownWordsOf,
+  passesOn,
   redactMail,
   triageTextMax,
 } from "./home-mail-text.ts";
@@ -310,7 +311,7 @@ export interface BriefConnection {
   own: ReadonlySet<string>;
 }
 
-/** Of `addresses`, those of people in the organization now. */
+/** Of `addresses`, those of the company's own people now: never Grasp's staff, nor a guest. */
 export const colleaguesAmong = async (
   env: Env,
   addresses: readonly string[]
@@ -325,7 +326,7 @@ export const colleaguesAmong = async (
     .where(
       and(
         sql`lower(${users.email}) IN (SELECT value FROM json_each(${JSON.stringify([...emails])}))`,
-        activeMember(env, users.id)
+        memberMayAct(users.id)
       )
     );
   return new Set(found.map(({ email }) => email.toLowerCase()));
@@ -337,6 +338,8 @@ interface Contacts {
   calendar: Set<string>;
   colleagues: Set<string>;
   sent: Map<string, number[]>;
+  /** The mails they sent, and to whom. */
+  written: { mail: NamedMail; at: number; to: string[] }[];
 }
 
 /** A message the brief read, and where it came from. */
@@ -365,6 +368,8 @@ interface Thread {
   participatedInThread: boolean;
   messages: number;
   cites: string[];
+  /** The messages before it that people wrote, the latest first (`maxEarlier`). */
+  earlier: NamedMail[];
 }
 
 /** Whether `about` is a mail's facts. */
@@ -402,6 +407,13 @@ const itemOf = (source: AboutSource["source"]): string => {
 const citeKeyOf = ({ source }: AboutSource): string =>
   `${source.producer}:${source.id}`;
 
+/** `listed` as a card names it. */
+const namedMailOf = ({ connection, source }: ListedMessage): NamedMail => ({
+  key: citeKeyOf(source),
+  connectionId: connection.id,
+  version: source.version,
+});
+
 const mailThreadKey = async (
   connectionId: string,
   thread: string,
@@ -420,15 +432,17 @@ const addressOf = (text: string | null): string | null => {
 };
 
 /** Each sent message counts once per recipient and once per domain. */
-const rememberSent = (contacts: Contacts, about: ListedMessage["about"]) => {
-  const keys = new Set<string>();
-  for (const to of about.to) {
-    const address = addressOf(to);
-    if (address !== null) {
-      keys.add(address);
-      keys.add(address.slice(address.lastIndexOf("@")));
-    }
-  }
+const rememberSent = (contacts: Contacts, message: ListedMessage) => {
+  const { about } = message;
+  const to = about.to.flatMap((address) => addressOf(address) ?? []);
+  contacts.written.push({
+    mail: namedMailOf(message),
+    at: Date.parse(about.at),
+    to,
+  });
+  const keys = new Set(
+    to.flatMap((address) => [address, address.slice(address.lastIndexOf("@"))])
+  );
   for (const key of keys) {
     const times = contacts.sent.get(key) ?? [];
     times.push(Date.parse(about.at));
@@ -685,7 +699,7 @@ const rememberAttendees = (
 
 const attendeesOf = (
   { attendees }: EventFacts,
-  internal: readonly string[]
+  atCompany: (address: string) => boolean
 ): BriefAttendee[] => {
   const seen = new Set<string>();
   const list: BriefAttendee[] = [];
@@ -699,11 +713,12 @@ const attendeesOf = (
       continue;
     }
     seen.add(name.toLowerCase());
-    const domain = addressOf(person.address)?.split("@")[1];
+    const address = addressOf(person.address);
+    const domain = address?.split("@")[1];
     const external =
-      domain !== undefined &&
+      address !== null &&
       z.hostname().safeParse(domain).success &&
-      !internal.some((own) => domain === own || domain.endsWith(`.${own}`));
+      !atCompany(address);
     list.push({
       name,
       response: person.response,
@@ -1089,7 +1104,7 @@ const meetingsOf = async (
   reader: OwnSyncedReader,
   connection: BriefConnection,
   day: { from: Date; until: Date; now: Date },
-  internal: readonly string[],
+  atCompany: (address: string) => boolean,
   calendar: Set<string>,
   budget: Budget
 ): Promise<{
@@ -1164,7 +1179,7 @@ const meetingsOf = async (
           about.organizer,
           homeBriefLimits.maxOrganizerLength
         ),
-        attendees: attendeesOf(about, internal),
+        attendees: attendeesOf(about, atCompany),
         myResponse: about.myResponse,
         pending: about.pending,
         location: locationOf(about.location),
@@ -1325,6 +1340,16 @@ const earlierNotices = (notices: readonly Thread[] = []) =>
     .toSorted((a, b) => priorityOfNotice(a) - priorityOfNotice(b))
     .slice(0, noticesMax - 1);
 
+/** Names `message`, which came before what `thread` names already, while there is room. */
+const addEarlier = ({ cites, earlier }: Thread, message: ListedMessage) => {
+  if (cites.length < homeBriefLimits.maxCitations) {
+    cites.push(citeKeyOf(message.source));
+  }
+  if (earlier.length < homeBriefLimits.maxEarlier) {
+    earlier.push(namedMailOf(message));
+  }
+};
+
 const addNotice = (
   automatic: Map<string, Thread>,
   key: string,
@@ -1337,6 +1362,7 @@ const addNotice = (
     participatedInThread: false,
     messages: 1,
     cites: [citeKeyOf(latest.source)],
+    earlier: [],
   };
   const first = automatic.get(key);
   if (first === undefined) {
@@ -1391,16 +1417,14 @@ const threadsOf = async (
       continue;
     }
     if (about.sent === true) {
-      rememberSent(contacts, about);
+      rememberSent(contacts, { connection, source, about });
     }
     const known = human.get(key);
     if (known !== undefined) {
       known.preceding ??= theirs ? "sent" : { connection, source, about };
       known.messages += 1;
       known.participatedInThread ||= about.sent === true;
-      if (known.cites.length < homeBriefLimits.maxCitations) {
-        known.cites.push(citeKeyOf(source));
-      }
+      addEarlier(known, { connection, source, about });
     } else if (!answered.has(key)) {
       if (theirs) {
         answered.add(key);
@@ -1412,6 +1436,7 @@ const threadsOf = async (
           participatedInThread: false,
           messages: 1,
           cites: [citeKeyOf(source)],
+          earlier: [],
         });
       }
     }
@@ -1508,6 +1533,7 @@ interface TriageContext {
   modelId: string;
   caller: HomeCaller;
   own: ReadonlySet<string>;
+  contacts: Contacts;
   focusRules: readonly string[];
   muteRules: readonly string[];
   triage: HomeSkill;
@@ -1654,6 +1680,26 @@ const sameMessage = (
   cites[0]?.key === latestKey;
 
 /**
+ * What was said before on a card that has `kept`, with `listed` now: as it
+ * was unless one came to light, as one that only slid out of what is
+ * listed is no reason to prepare the card again with less.
+ */
+const earlierOf = (
+  kept: readonly NamedMail[],
+  listed: readonly NamedMail[]
+): NamedMail[] => {
+  const versions = new Map(kept.map(({ key, version }) => [key, version]));
+  if (listed.every(({ key, version }) => versions.get(key) === version)) {
+    return [...kept];
+  }
+  const now = new Set(listed.map(({ key }) => key));
+  return [...listed, ...kept.filter(({ key }) => !now.has(key))].slice(
+    0,
+    homeBriefLimits.maxEarlier
+  );
+};
+
+/**
  * The cards of `cachedThreads` that still wait, and the keys of those that
  * surely don't: the person answered, or the thread is gone. A card this run
  * didn't come to stays as it was, however much mail came since: only an
@@ -1716,6 +1762,7 @@ const keptCardsOf = (
           ? {
               messages: thread.thread.messages,
               cites: citesOf(thread.thread),
+              earlier: earlierOf(entry.earlier, thread.thread.earlier),
             }
           : {}),
       },
@@ -1969,19 +2016,59 @@ const mailSubjectOf = (title: string, body: string) =>
     homeBriefLimits.maxSubjectLength
   );
 
+/** An earlier message of a conversation, or a mail the person sent, as a draft reads it. */
+export interface WrittenMail {
+  /** Whether the person sent it, as their mailbox says. */
+  yours: boolean;
+  from: string | null;
+  /** Who wrote it, by address. */
+  address: string | null;
+  subject: string | null;
+  /** The addresses its mailbox gives of who wrote it and whom it went to. */
+  people: string[];
+  at: number;
+  thread: string;
+  /** Its own words, without sign-in codes. */
+  text: string;
+  /** Whether those may hold a message of someone else (`passesOn`). */
+  passedOn: boolean;
+}
+
+/** The mail `named` as `reader` has it now; null once it is gone or is another version. */
+export const writtenMailOf = async (
+  reader: OwnSyncedReader,
+  { key, version }: NamedMail
+): Promise<WrittenMail | null> => {
+  const read = await reader.version({
+    source: { producer: "sync", id: key.slice("sync:".length) },
+    version,
+  });
+  if (read === null || !isMail(read.about)) {
+    return null;
+  }
+  const { about, body } = read;
+  return {
+    yours: about.sent === true,
+    from: mailSenderOf(about),
+    address: addressOf(about.from),
+    subject: mailSubjectOf(about.title, body),
+    people: [about.from, ...about.to].flatMap((who) => addressOf(who) ?? []),
+    at: Date.parse(about.at),
+    thread: about.thread,
+    text: redactMail(ownWordsOf(body), about.title),
+    passedOn: passesOn(body),
+  };
+};
+
 const snippetOf = (words: string) =>
   cutText(words, homeBriefLimits.maxSnippetLength) || null;
 
 /** Facts may refresh while the same text version is current. Do not draft
  * with a different message, sender or body from the one on the card. */
-export const messageAsWeighed = async (
-  entry: ReplyBriefEntry | RelatedThread,
-  {
-    about,
-    body,
-    source,
-  }: Pick<AboutSource, "about" | "source"> & { body: string }
-): Promise<{ text: string; address: string | null } | null> => {
+export const messageAsWeighed = (
+  entry: ReplyBriefEntry,
+  { about, body }: Pick<AboutSource, "about"> & { body: string }
+): { text: string; address: string | null } | null => {
   if (
     !isMail(about) ||
     about.sent === true ||
@@ -1996,14 +2083,6 @@ export const messageAsWeighed = async (
     text: redactMail(ownWordsOf(body), about.title),
     address: addressOf(about.from),
   };
-  if ("cite" in entry) {
-    return at === entry.sentAt &&
-      message.address === entry.address &&
-      (await mailThreadKey(entry.cite.connectionId, about.thread, source)) ===
-        entry.key
-      ? message
-      : null;
-  }
   return at === entry.latestAt &&
     about.thread === entry.thread &&
     snippetOf(message.text) === entry.snippet
@@ -2011,31 +2090,75 @@ export const messageAsWeighed = async (
     : null;
 };
 
+/** Whether `some` and `others` are, all of them, colleagues or, all of them, outside the company. */
+export const areAlike = (
+  some: readonly string[],
+  others: readonly string[],
+  colleagues: ReadonlySet<string>
+): boolean =>
+  some.length > 0 &&
+  others.length > 0 &&
+  new Set([...some, ...others].map((each) => colleagues.has(each))).size === 1;
+
+/**
+ * Mails the person sent that show how they write to `people`, those on
+ * `thread`'s latest message: their latest to its sender or, with none, to
+ * others who are all colleagues, or all outside the company, as `people`
+ * are.
+ */
+const writtenTo = (
+  { latest, earlier }: Thread,
+  people: readonly string[],
+  {
+    own,
+    contacts: { written, colleagues },
+  }: Pick<TriageContext, "contacts" | "own">
+): NamedMail[] => {
+  const address = addressOf(latest.about.from) ?? "";
+  // One of this very conversation is in it already.
+  const others = written
+    .filter(({ mail }) => !earlier.some(({ key }) => key === mail.key))
+    .toSorted((a, b) => b.at - a.at);
+  const same = others.filter(({ to }) => to.includes(address));
+  const alike = others.filter(({ to }) =>
+    areAlike(
+      to.filter((each) => !own.has(each)),
+      people,
+      colleagues
+    )
+  );
+  return (same.length > 0 ? same : alike)
+    .slice(0, homeBriefLimits.maxWritten)
+    .map(({ mail }) => mail);
+};
+
 /** What a card says of its own thread's latest message, read in `item`. */
 const messageOf = (
   { thread, subject, snippet }: ReadableThread,
-  own: ReadonlySet<string>
+  context: Pick<TriageContext, "contacts" | "own">
 ) => {
   const { about, source } = thread.latest;
   const latestAt = new Date(about.at).toISOString();
-  const people = [about.from, ...about.to].flatMap(
-    (address) => addressOf(address) ?? []
-  );
+  const people = [
+    ...new Set(
+      [about.from, ...about.to].flatMap((each) => addressOf(each) ?? [])
+    ),
+  ].filter((address) => !context.own.has(address));
   return {
     thread: about.thread.length <= 1024 ? about.thread : "",
     at: latestAt,
     latestAt,
     version: source.version,
     bodyLength: about.bodyLength,
-    people: [...new Set(people)]
-      .filter((address) => !own.has(address))
-      .slice(0, homeBriefLimits.maxPeople),
+    people: people.slice(0, homeBriefLimits.maxPeople),
     from: mailSenderOf(about),
     subject,
     mailUrl: mailUrlOf(thread.connection, about),
     snippet,
     messages: thread.messages,
     cites: citesOf(thread),
+    earlier: thread.earlier,
+    written: writtenTo(thread, people, context),
   };
 };
 
@@ -2043,7 +2166,7 @@ const messageOf = (
 const entryOf = (
   item: ReadableThread,
   card: HomeTriageCard,
-  own: ReadonlySet<string>,
+  context: Pick<TriageContext, "contacts" | "own">,
   prior: ReplyBriefEntry | undefined
 ): ReplyBriefEntry => {
   const { thread } = item;
@@ -2053,15 +2176,16 @@ const entryOf = (
   return {
     kind: "reply",
     key: thread.key,
-    // Meetings are prepared from the calendar alone: a thread is never one.
-    card: card.type === "needs_prep" ? "needs_action" : card.type,
+    card: card.type,
     priority: card.priority,
     expiresAt: card.expiresAt,
     consultSkills: card.consultSkills,
     skills: "",
     needsCalendar: card.needsCalendar,
+    needsBrain: card.needsBrain,
     declineSuitable: card.declineSuitable,
-    ...messageOf(item, own),
+    ...messageOf(item, context),
+    ...(unchanged && { earlier: earlierOf(prior.earlier, thread.earlier) }),
     related: [],
     dismissLabel: unchanged ? prior.dismissLabel : card.dismissLabel,
     text: unchanged ? prior.text : card.title,
@@ -2126,7 +2250,7 @@ interface OpenCard {
 
 /**
  * `entry`, still open, with what `card` says a newer message adds: what it
- * asks now, the skills and the calendar it needs, and how pressing it is.
+ * asks now, what preparing it needs, and how pressing it is.
  * What it is called and what it needs of the person stay: it is one ask.
  */
 const updatedBy = (
@@ -2141,6 +2265,7 @@ const updatedBy = (
     ...new Set([...card.consultSkills, ...entry.consultSkills]),
   ].slice(0, homeSkillLimits.consultSkills),
   needsCalendar: entry.needsCalendar || card.needsCalendar,
+  needsBrain: entry.needsBrain || card.needsBrain,
   declineSuitable: entry.declineSuitable || card.declineSuitable,
 });
 
@@ -2164,7 +2289,7 @@ const settledBy = (
   answer: z.output<typeof triageAnswerSchema>,
   weighed: readonly ReadableThread[],
   open: readonly OpenCard[],
-  { own, suite }: Pick<TriageContext, "own" | "suite">,
+  context: Pick<TriageContext, "contacts" | "own" | "suite">,
   priorReplies: ReadonlyMap<string, ReplyBriefEntry>
 ): Settled => {
   const threads = new Map<string, ReadableThread>(
@@ -2198,7 +2323,9 @@ const settledBy = (
       used.add(id);
       return [item];
     });
-  const spokes = new Set(suite.availableSpokes.map(({ card }) => card.name));
+  const spokes = new Set(
+    context.suite.availableSpokes.map(({ card }) => card.name)
+  );
   const read = answer.cards.flatMap((raw) => {
     const card = triageCardOf(raw);
     const named = homeTriageSourceSchema.safeParse(raw.source).data?.id;
@@ -2207,16 +2334,12 @@ const settledBy = (
       undecided.add(named ?? "");
       return [];
     }
-    return card.source.kind === "thread"
-      ? [
-          {
-            ...card,
-            consultSkills: card.consultSkills.filter((name) =>
-              spokes.has(name)
-            ),
-          },
-        ]
-      : [];
+    return [
+      {
+        ...card,
+        consultSkills: card.consultSkills.filter((name) => spokes.has(name)),
+      },
+    ];
   });
   /** The threads of the card `item` is the own thread of, which goes as `item` moves. */
   const leftBehind = (item: ReadableThread): RelatedThread[] => {
@@ -2247,7 +2370,7 @@ const settledBy = (
     } else if (into === undefined) {
       made.push({
         entry: joinedWith(
-          entryOf(item, card, own, priorReplies.get(item.thread.key)),
+          entryOf(item, card, context, priorReplies.get(item.thread.key)),
           [...joined, ...leftBehind(item)]
         ),
         fingerprint: item.fingerprint,
@@ -2271,7 +2394,7 @@ const settledBy = (
               ? { entry, fingerprint }
               : {
                   entry: joinedWith(
-                    { ...entry, ...messageOf(item, own) },
+                    { ...entry, ...messageOf(item, context) },
                     entry.related
                   ),
                   fingerprint: item.fingerprint,
@@ -2585,6 +2708,7 @@ const readConversation = async (
         participatedInThread: candidate.participatedInThread,
         messages: candidate.messages - 1,
         cites: candidate.cites.slice(1),
+        earlier: candidate.earlier.slice(1),
       },
       contacts
     );
@@ -2840,7 +2964,6 @@ const repliesOf = async (
   person: Identity,
   reader: OwnSyncedReader,
   run: MailRun,
-  contacts: Contacts,
   context: Omit<TriageContext, "triage">,
   {
     priorReplies,
@@ -2854,7 +2977,7 @@ const repliesOf = async (
     aside: ReadonlySet<string>;
   }
 ): Promise<Replies> => {
-  const { suite } = context;
+  const { contacts, suite } = context;
   const { kept, closed } = keptCardsOf(
     cachedThreads,
     run,
@@ -3139,6 +3262,12 @@ export const makeHomeBrief = async (
     reach.authority,
     async () => await Promise.resolve(reach.held)
   );
+  const contacts: Contacts = {
+    calendar: new Set(),
+    colleagues: new Set(),
+    sent: new Map(),
+    written: [],
+  };
   const context = {
     now,
     timeZone: days.timeZone,
@@ -3146,28 +3275,21 @@ export const makeHomeBrief = async (
     modelId,
     caller,
     own: new Set(chosen.flatMap(({ own }) => [...own])),
+    contacts,
     focusRules: preferences.focusRules,
     muteRules: preferences.muteRules,
     suite,
   };
-  const internal = [
-    ...(signInConfig(env)?.domains ?? []),
-    ...[
-      person.email,
-      ...context.own,
-      ...chosen.map(({ account }) => account),
-    ].flatMap((email) => addressOf(email)?.split("@")[1] ?? []),
-  ];
+  const atCompany = companyAddresses(env, [
+    person.email,
+    ...context.own,
+    ...chosen.map(({ account }) => account),
+  ]);
   const contextHash = await triageContextHashOf(context);
   const fingerprintOf = async (thread: Thread) =>
     await threadFingerprintOf(thread, contextHash, context);
   const since = new Date(now.getTime() - homeBriefMailWindowMs);
   const budget: Budget = { ...briefReads };
-  const contacts: Contacts = {
-    calendar: new Set(),
-    colleagues: new Set(),
-    sent: new Map(),
-  };
   const nothing = {
     meetings: { entries: [], events: 0, left: 0, remaining: [] },
     mail: {
@@ -3208,7 +3330,7 @@ export const makeHomeBrief = async (
           reader,
           connection,
           { from: days.today, until: days.after, now },
-          internal,
+          atCompany,
           contacts.calendar,
           budget
         )
@@ -3240,12 +3362,17 @@ export const makeHomeBrief = async (
     const synced = found || (await reader.holds(connection.id));
     return { connection, meetings, mail, synced, cursor: page.cursor };
   });
-  contacts.colleagues = await colleaguesAmong(
-    env,
-    reads.flatMap(({ mail }) =>
-      mail.threads.flatMap(({ thread }) => senderOf(requestOf(thread)) ?? [])
-    )
-  );
+  contacts.colleagues = await colleaguesAmong(env, [
+    ...reads.flatMap(({ mail }) =>
+      mail.threads.flatMap(({ thread }) => {
+        const about = requestOf(thread);
+        return [about.from, ...about.to].flatMap(
+          (each) => addressOf(each) ?? []
+        );
+      })
+    ),
+    ...contacts.written.flatMap(({ to }) => to),
+  ]);
   // The meetings of all, earliest first, in a room of their own.
   const meetings = reads
     .flatMap(({ meetings: { entries } }) => entries)
@@ -3280,7 +3407,6 @@ export const makeHomeBrief = async (
         );
       },
     },
-    contacts,
     context,
     {
       priorReplies,

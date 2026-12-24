@@ -390,7 +390,7 @@ export const homeCards = sqliteTable(
     claim: text(),
     claimedAt: integer("claimed_at", { mode: "timestamp_ms" }),
     failedAt: integer("failed_at", { mode: "timestamp_ms" }),
-    /** JSON: `HomePrepared` (@grasp-os/shared/home-preferences). */
+    /** JSON: `KeptPrepared` (home-brief-cache.ts). */
     prepared: text(),
     /**
      * Counts the sends that surely failed: a send's idempotency key names

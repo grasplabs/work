@@ -65,7 +65,7 @@ export const originalEmailOf = async (
     },
     version: entry.version,
   });
-  const weighed = read === null ? null : await messageAsWeighed(entry, read);
+  const weighed = read === null ? null : messageAsWeighed(entry, read);
   if (read === null || weighed === null) {
     throw homePreferencesErrors.create("home.mail_gone");
   }

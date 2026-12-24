@@ -27,7 +27,6 @@ import {
   homePreferencesLimits,
   homePreferencesSchema,
   homePreferencesVersionSchema,
-  homePreparedSchema,
   keptHomePreferencesVersionSchema,
   noHomePreferences,
 } from "@grasp-os/shared/home-preferences";
@@ -35,7 +34,6 @@ import type {
   HomeBrief,
   HomeBriefEntry,
   HomePreferences,
-  HomePrepared,
   HomePreferencesView,
 } from "@grasp-os/shared/home-preferences";
 import {
@@ -124,6 +122,7 @@ import {
   homeBriefThreadDecisionSchema,
   homeCardClaimMs,
   homeCardStateOf,
+  keptPreparedSchema,
 } from "./home-brief-cache.ts";
 import type {
   AutoBriefClaim,
@@ -131,6 +130,7 @@ import type {
   HomeCard,
   HomeFollowUpDone,
   HomeSourceRead,
+  KeptPrepared,
 } from "./home-brief-cache.ts";
 import {
   homeSourceUses,
@@ -2764,7 +2764,7 @@ export class Workspace extends CoreObject {
     entries: {
       id: string;
       entry: HomeBriefEntry;
-      prepared: HomePrepared | null;
+      prepared: KeptPrepared | null;
       /** When a run last failed to prepare it by itself. */
       failedAt: Date | null;
       /** Which state of a mail card this is (`homeCardStateOf`); null for a meeting. */
@@ -2888,10 +2888,10 @@ export class Workspace extends CoreObject {
     if (row === undefined) {
       return { prepared: null, claimed: false, failedAt: null, attempt: 0 };
     }
-    let prepared: HomePrepared | null = null;
+    let prepared: KeptPrepared | null = null;
     try {
       prepared =
-        homePreparedSchema.safeParse(JSON.parse(row.prepared ?? "null")).data ??
+        keptPreparedSchema.safeParse(JSON.parse(row.prepared ?? "null")).data ??
         null;
     } catch {
       // One that can't be read is none: the card is prepared again.
@@ -2995,7 +2995,8 @@ export class Workspace extends CoreObject {
   /**
    * Keeps what the run that holds `claim` prepared, by card key, and lets
    * go of the rest of its claim: those it failed to prepare, at `failedAt`,
-   * when it ran by itself. Only rows still claimed by it change, so a run
+   * when it ran by itself. Null for one it never got to, which is no failure.
+   * Only rows still claimed by it change, so a run
    * whose claim lapsed, or whose person was erased, keeps nothing.
    */
   async keepHomeCards(
@@ -3006,17 +3007,19 @@ export class Workspace extends CoreObject {
   ): Promise<void> {
     await this.#reconcileHome(personId);
     const kept = Object.entries(prepared).map(
-      ([key, each]) => [key, homePreparedSchema.parse(each)] as const
+      ([key, each]) =>
+        [key, each === null ? null : keptPreparedSchema.parse(each)] as const
     );
     this.ctx.storage.transactionSync(() => {
       for (const [key, each] of kept) {
         this.#db
           .update(homeCards)
           .set({
-            prepared: JSON.stringify(each),
             claim: null,
             claimedAt: null,
-            failedAt: null,
+            ...(each === null
+              ? {}
+              : { prepared: JSON.stringify(each), failedAt: null }),
           })
           .where(and(eq(homeCards.cardKey, key), eq(homeCards.claim, claim)))
           .run();
@@ -3033,20 +3036,31 @@ export class Workspace extends CoreObject {
     });
   }
 
-  /** Drops what was prepared for a card, so it is prepared again: what it said is no longer so. */
-  dropHomeCard(personId: string, key: string): void {
+  /**
+   * Drops the draft `revision` of a card, so it is prepared again: what it
+   * said is no longer so. Nothing once another draft stands there.
+   */
+  dropHomeCard(personId: string, key: string, revision: string): void {
     this.#ownPersonal(personId);
     this.ctx.storage.transactionSync(() => {
-      pruneAttachments(
-        this.ctx.storage.kv,
-        Date.now(),
-        (cardKey) => cardKey !== key
-      );
-      this.#db
+      const dropped = this.#db
         .update(homeCards)
         .set({ prepared: null })
-        .where(eq(homeCards.cardKey, key))
-        .run();
+        .where(
+          and(
+            eq(homeCards.cardKey, key),
+            sql`json_extract(${homeCards.prepared}, '$.revision') = ${revision}`
+          )
+        )
+        .returning({ key: homeCards.cardKey })
+        .all();
+      if (dropped.length > 0) {
+        pruneAttachments(
+          this.ctx.storage.kv,
+          Date.now(),
+          (cardKey) => cardKey !== key
+        );
+      }
     });
   }
 

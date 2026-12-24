@@ -7,6 +7,7 @@ import {
   needsNobody,
   ownWordsOf,
   redactMail,
+  writingHabitsOf,
 } from "../src/home-mail-text.ts";
 
 // What a mail says before any model reads it (home-mail-text.ts). The ways
@@ -380,5 +381,31 @@ describe("a mail that needs nobody", () => {
       optsOutLinked: false,
       askingWithFooter: false,
     });
+  });
+});
+
+describe("how someone writes", () => {
+  it.each([
+    [
+      "takes the greeting and the sign-off, without who it went to",
+      "Sehr geehrter Herr Vos,\n\nkönnten Sie uns die Pläne für Haus Meer schicken?\n\nMit freundlichen Grüßen\nSam",
+      {
+        greeting: "Sehr geehrter Herr",
+        signOff: "Mit freundlichen Grüßen\nSam",
+        words: 17,
+      },
+    ],
+    [
+      "takes nothing of what it says, nor a signature",
+      "hi lena, the margin is 38%\n\nMeerzicht pays 45,000.\nthanks for keeping it quiet\nGroet, Sam\n-- \nSam Jones, 06 1234",
+      { greeting: "hi", signOff: "Groet, Sam", words: 17 },
+    ],
+    [
+      "finds neither where a mail only says something",
+      "Dagmar tekent morgen.\nBest prijzig, die offerte",
+      { greeting: null, signOff: null, words: 7 },
+    ],
+  ])("%s", (_, words, habits) => {
+    expect(writingHabitsOf(words, "Sam Jones")).toStrictEqual(habits);
   });
 });

@@ -72,6 +72,7 @@ import type { HeldStartsRpc } from "./held-starts-rpc.ts";
 import { expired } from "./home-brief.ts";
 import { suiteOf } from "./home-calls.ts";
 import { shownEntry, shownPrepared } from "./home-choices.ts";
+import { withStandingDrafts } from "./home-knowledge.ts";
 import { withMeetingPrep } from "./home-meeting-prep.ts";
 import { clearReplyFiles } from "./home-send.ts";
 import { modelSettings } from "./models.ts";
@@ -858,14 +859,18 @@ const parts: Parts = {
           );
     const enabledSet = new Set(enabledIds);
     const now = Date.now();
-    const entries = keptBrief.entries.filter(({ entry }) => {
-      const connectionId = entry.cites[0]?.connectionId;
-      return (
-        connectionId !== undefined &&
-        enabledSet.has(connectionId) &&
-        !expired(entry, now)
-      );
-    });
+    const entries = await withStandingDrafts(
+      env,
+      person.userId,
+      keptBrief.entries.filter(({ entry }) => {
+        const connectionId = entry.cites[0]?.connectionId;
+        return (
+          connectionId !== undefined &&
+          enabledSet.has(connectionId) &&
+          !expired(entry, now)
+        );
+      })
+    );
     const items: BriefItem[] = entries.map(
       ({ id, entry, prepared, state }) => ({
         kind: "brief",

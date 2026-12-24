@@ -12,6 +12,9 @@ export const draftTextMax = 2000;
 /** Most characters of each other mail one card answers that its draft reads. */
 export const relatedTextMax = 600;
 
+/** Most characters of each earlier message its draft reads: under 8,000 for all of them. */
+export const earlierTextMax = 1300;
+
 /** A line as mail programs wrote it, without the marks a conversion to Markdown put around it. */
 const bare = (line: string): string => line.replaceAll(/[*_\\]+/gu, "").trim();
 
@@ -100,6 +103,68 @@ export const ownWordsOf = (text: string): string => {
       : "") ||
     body.trim()
   );
+};
+
+/**
+ * Whether what `ownWordsOf` keeps of `text` may hold a message it passes on:
+ * one is still in it, or nothing stood above the first. An answer below what
+ * it quotes counts too, as nothing tells the two apart.
+ */
+export const passesOn = (text: string): boolean => {
+  const lines = text.slice(0, mailBodyMax).split(/\r\n?|\n/u);
+  const quote = lines.findIndex((_, at) => opensQuote(lines, at));
+  const above = unquoted(quote === -1 ? lines : lines.slice(0, quote));
+  return above === "" || hasMailHistory(above);
+};
+
+/** The words of `text` a name is made of, in lower case. */
+const nameWords = (text: string): string[] =>
+  text.toLowerCase().match(/\p{L}+/gu) ?? [];
+
+/** How a mail opens, in the languages Grasp speaks, and whom it may name without a name. */
+const greeting =
+  /^(?:hi|hey|hello|dear|good (?:morning|afternoon|evening)|hoi|hallo|hai|dag|beste|geachte|lieve|goede(?:morgen|middag|navond|ndag|dag)|moin|servus|guten (?:tag|morgen|abend)|liebe[rs]?|sehr geehrte[rs]?|hola|buenos días|buenas (?:tardes|noches)|estimad[oa]s?|querid[oa]s?|bonjour|bonsoir|salut|chers?|chères?)(?!\p{L})(?: (?:all|everyone|team|mr|mrs|ms|allemaal|iedereen|heer|meneer|mevrouw|zusammen|herr|frau|damen und herren|a todos|señora?|à tous|monsieur|madame)(?!\p{L}))?/iu;
+
+/** How a mail closes, in the same languages, with who wrote it after it at most. */
+const signOff =
+  /^(?:(?:(?:kind|best|warm|warmest|many) )?regards|best(?: wishes)?|all the best|(?:many )?thanks(?: again)?|thank you|cheers|(?:yours )?sincerely|(?:met )?(?:vriendelijke|hartelijke) groet(?:en)?|groet(?:en|jes)?|gr|mvg|(?:alvast )?bedankt|dank je(?: wel)?|tot snel|liefs|(?:mit )?(?:freundlichen?|besten?|herzlichen?|lieben?|viele[n]?) gr(?:ü|ue)(?:ß|ss)en?|gru(?:ß|ss)|lg|vg|mfg|(?:vielen )?dank|danke|(?:un )?(?:cordial )?saludos?(?: cordial(?:es)?)?|atentamente|(?:muchas )?gracias|un abrazo|(?:bien )?cordialement|bien à (?:toi|vous)|salutations|merci(?: beaucoup)?|amicalement|à bientôt)(?!\p{L})[\s.,!]*(?<name>.*)$/iu;
+
+/** The last lines of a mail that may close it. */
+const closingLines = 4;
+
+/** How someone writes, as one mail of theirs shows it: none of what it says. */
+export interface WritingHabits {
+  /** The words they greet with, without the name. */
+  greeting: string | null;
+  /** How they close, with their own name alone. */
+  signOff: string | null;
+  /** How many words they write. */
+  words: number;
+}
+
+/**
+ * How `name` writes, as `text`, a mail of theirs, shows it. Of its words
+ * only those of a known greeting or sign-off are taken, and their own name,
+ * so nothing it is about, nor anyone it names, comes along.
+ */
+export const writingHabitsOf = (text: string, name: string): WritingHabits => {
+  const [body = ""] = text.split(/\n-- ?\n/u);
+  const lines = body
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const names = new Set(nameWords(name));
+  const isOwnName = (line: string) =>
+    /^[\p{L}.' -]*$/u.test(line) &&
+    nameWords(line).every((word) => names.has(word));
+  const closes = lines
+    .slice(-closingLines)
+    .filter((line) => isOwnName(signOff.exec(line)?.groups?.name ?? line));
+  return {
+    greeting: greeting.exec(lines[0] ?? "")?.[0] ?? null,
+    signOff: closes.join("\n") || null,
+    words: body.match(/[\p{L}\p{N}]+/gu)?.length ?? 0,
+  };
 };
 
 // A choice or an offer to send a document can be addressed to the
@@ -268,10 +333,6 @@ merci;merci beaucoup;parfait;d'accord;ça marche;bien reçu;super merci;de rien`
     .split(";")
     .map((phrase) => phrase.trim())
 );
-
-/** The words of `text` a name is made of, in lower case. */
-const nameWords = (text: string): string[] =>
-  text.toLowerCase().match(/\p{L}+/gu) ?? [];
 
 /**
  * Whether `words`, a mail's own, only acknowledge: a known phrase or emoji,

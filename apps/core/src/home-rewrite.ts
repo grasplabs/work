@@ -9,7 +9,13 @@ import { hasRewriteText } from "@grasp-os/shared/home-skills";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { z } from "zod";
 
+import { companyEvidenceRead } from "./history-access.ts";
 import { companyDayOf, daysAround, setAsideAmong } from "./home-brief.ts";
+import {
+  requirePins,
+  requireStanding,
+  withStandingDrafts,
+} from "./home-knowledge.ts";
 import { protectedParts } from "./home-mail-facts.ts";
 import { ownCard } from "./home-mail-read.ts";
 import { homeModelCall } from "./home-spend.ts";
@@ -31,12 +37,18 @@ export const rewriteDraft = async (
     instruction,
   }: z.output<typeof rewriteDraftSchema>
 ) => {
-  const { prepared, entry } = await ownCard(env, person, itemId);
+  const [card] = await withStandingDrafts(env, person.userId, [
+    await ownCard(env, person, itemId),
+  ]);
   // Whom it goes to, or whether Grasp may send it, is no part of its words:
   // a reply the person copies is rewritten as well.
-  if (prepared?.revision !== revision || !hasDraft(prepared)) {
+  if (card?.prepared?.revision !== revision || !hasDraft(card.prepared)) {
     throw homePreferencesErrors.create("home.thread_moved");
   }
+  const {
+    entry,
+    prepared: { pins },
+  } = card;
   const now = new Date();
   const aside = await setAsideAmong(
     env,
@@ -53,7 +65,7 @@ export const rewriteDraft = async (
   if (!hasRewriteText(passage)) {
     throw homePreferencesErrors.create("home.invalid_rewrite");
   }
-  const { replacement } = await homeModelCall(
+  const rewriting = homeModelCall(
     env,
     person,
     { day: companyDayOf(now, timeZone), caller: "asked" },
@@ -61,11 +73,19 @@ export const rewriteDraft = async (
       purpose: "home.rewrite",
       prompt: { system, prompt: JSON.stringify({ passage, instruction }) },
       schema: rewriteResultSchema,
-      provenance: entry.cites.slice(0, 1).map(({ key }) => key),
+      provenance: [
+        ...entry.cites.slice(0, 1).map(({ key }) => key),
+        ...pins.map(companyEvidenceRead),
+      ],
+      reauthorize: requirePins(env, person.userId, pins),
       maxTokens: Math.min(8192, 1024 + passage.length),
       timeoutMs: 30_000,
     }
   );
+  // Answered or failed, whether what it rests on still stands comes first.
+  await Promise.allSettled([rewriting]);
+  await requireStanding(env, person.userId, card);
+  const { replacement } = await rewriting;
   const reply = body.slice(0, start) + replacement + body.slice(end);
   if (
     reply.length > homeBriefLimits.maxReplyLength ||
