@@ -2366,10 +2366,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         const host = await this.alarmHost();
         // No side of hand-overs: a person's own store never queues one
         // (`handOver` refuses), so none is ever due here.
-        // Its report is counted as a write (`#report`).
-        await this.#changing(async () => {
-          let failed = true;
-          try {
+        let failed = true;
+        try {
+          await this.#changing(async () => {
             await this.#workNow(
               host.ask,
               new Date(),
@@ -2377,11 +2376,12 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
               host.contextTokens,
               { proposalSources: host.proposalSources }
             );
-            failed = false;
-          } finally {
-            await this.#report(host, failed);
-          }
-        });
+          });
+          failed = false;
+        } finally {
+          // Once its next alarm is set too: a tick that can't set one failed.
+          await this.#report(host, failed);
+        }
       }
     } catch (error) {
       // A tick that couldn't run (its ledger unreadable or still replaying,
