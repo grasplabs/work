@@ -1,7 +1,7 @@
 import { heldNothing } from "@grasp-os/brain/skill-needs";
 import { skillBodyOf } from "@grasp-os/brain/skills";
-import { stripIgnorables } from "@grasp-os/shared/chat";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { cleanTeammateText } from "@grasp-os/shared/teammates";
 
 import { asQuestion, listSkillsAs, readSkillAs } from "./brain/index.ts";
 
@@ -37,7 +37,7 @@ const guidanceAs = async (
         name,
         version,
         // An admin approved what they saw, so nobody is told what can't be seen.
-        text: stripIgnorables(skillBodyOf(read.text), "emoji").trim(),
+        text: cleanTeammateText(skillBodyOf(read.text)),
       };
 };
 

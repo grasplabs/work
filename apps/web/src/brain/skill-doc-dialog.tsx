@@ -12,6 +12,7 @@ import type {
   SkillTeam,
 } from "@grasp-os/shared/skills";
 import { unquoted } from "@grasp-os/shared/skills";
+import { cleanTeammateText } from "@grasp-os/shared/teammates";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -1097,6 +1098,9 @@ const Reader = ({
   const listed = listedOf(entry);
   const description =
     doc !== undefined && doc.description !== "" ? doc.description : listed;
+  // As a Soul reads it (core's teammate-skill.ts).
+  const said = cleanTeammateText(doc?.body ?? "");
+  const quotes = unquoted(said) !== said;
   const requires = doc?.requires ?? { connections: [], tools: [] };
   const providers = requires.connections.map((id) => {
     const listedProvider = catalog.find((each) => each.id === id);
@@ -1166,7 +1170,7 @@ const Reader = ({
             connections: providers.map((each) => each.name),
           }}
         />
-        {doc !== undefined && unquoted(doc.body) !== doc.body ? (
+        {quotes ? (
           <Text size="sm">
             <Trans>
               Once the whole company has this skill, a Soul may tell a customer
