@@ -191,6 +191,45 @@ describe(useDraft, () => {
     });
   });
 
+  it("slows a reply that keeps going after Undo's seconds, and still reads on return", async () => {
+    delivery = { state: "queued", sendAt: "2020-01-01T00:00:00.000Z" };
+    await open();
+    const fast = await readsOver(async () => {
+      await pass(9000);
+    });
+    await pass(1000);
+    const slow = await readsOver(async () => {
+      await pass(60_000);
+    });
+    const hidden = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden");
+    let whileAway = 0;
+    let onReturn = 0;
+    try {
+      whileAway = await readsOver(async () => {
+        await pass(aWhile);
+      });
+      hidden.mockReturnValue("visible");
+      onReturn = await readsOver(comeBack);
+    } finally {
+      hidden.mockRestore();
+    }
+    state = "done";
+    delivery = { state: "sent" };
+    await pass(aWhile);
+    const after = await readsOver(async () => {
+      await pass(10 * aWhile);
+    });
+    expect({ fast, slow, whileAway, onReturn, after }).toStrictEqual({
+      fast: 9,
+      slow: 4,
+      whileAway: 0,
+      onReturn: 1,
+      after: 0,
+    });
+  });
+
   it("reads one that waits again as the person comes back after a while, and not as they go to and fro", async () => {
     await open();
     await pass(aWhile - 1);
