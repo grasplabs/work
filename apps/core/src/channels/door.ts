@@ -15,7 +15,8 @@
  * - A resent message (a platform retries a delivery it thinks failed) is
  *   taken once: the door keeps each message's id for a day, before
  *   anything else, so a resend sends no second line and costs no second
- *   token. The Chat SDK dedupes again for its handlers.
+ *   token. Only one whose checks failed is forgotten, for its resend to be
+ *   taken. The Chat SDK dedupes again for its handlers.
  * - A flood from one person. Messages are limited per sender, by the id
  *   the platform verified, before anything is looked up; past the limit
  *   they are dropped, with one line a minute to say so.

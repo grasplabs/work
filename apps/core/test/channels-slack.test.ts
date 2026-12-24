@@ -1,17 +1,11 @@
 import { durableObjectState } from "@grasp-os/chat/state";
-import {
-  createExecutionContext,
-  waitOnExecutionContext,
-} from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { personOnChannel } from "../src/channels/accounts.ts";
 import { startAction } from "../src/channels/cards.tsx";
-import { channelResponse } from "../src/channels/door.ts";
-import type { ChannelMessage } from "../src/channels/door.ts";
 import { say } from "../src/channels/words.ts";
 import {
   channelConversations,
@@ -30,7 +24,6 @@ import {
   unique,
 } from "./sign-in.ts";
 import {
-  signature,
   toldSlack,
   slackSawIn,
   post,
@@ -338,56 +331,51 @@ describe("who gets in from Slack", () => {
       linkedAt: new Date(),
       linkedHow: "sign_in_link",
     });
-    // The first message is being handed over until the others have been.
-    const handed: ChannelMessage[] = [];
-    const answering = Promise.withResolvers<null>();
-    const handoff = async (message: ChannelMessage) => {
-      handed.push(message);
-      if (handed.length === 1) {
-        await answering.promise;
-      }
+    // The first message has read what they first asked, and is stopped
+    // before it takes it away, until the others have been handed on.
+    const read = Promise.withResolvers<null>();
+    const others = Promise.withResolvers<null>();
+    const held: Env = {
+      ...env,
+      CHAT_STATE: new Proxy(env.CHAT_STATE, {
+        get: (namespace, member): unknown =>
+          member === "getByName"
+            ? (name: string) => {
+                const stub = namespace.getByName(name);
+                return name === `key:door:slack:kept:${slackUser}`
+                  ? {
+                      get: async () => {
+                        const kept = await stub.get();
+                        read.resolve(null);
+                        await others.promise;
+                        return kept;
+                      },
+                      delete: async () => {
+                        await stub.delete();
+                      },
+                    }
+                  : stub;
+              }
+            : Reflect.get(namespace, member),
+      }),
     };
-    const sent = async (payload: unknown) => {
-      const body = JSON.stringify(payload);
-      const timestamp = Math.floor(Date.now() / 1000);
-      const ctx = createExecutionContext();
-      await channelResponse(
-        new Request("https://acme.grasp.test/api/channels/slack", {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-slack-request-timestamp": String(timestamp),
-            "x-slack-signature": await signature(body, timestamp),
-          },
-          body,
-        }),
-        env,
-        "slack",
-        "request-1",
-        ctx,
-        { handoff }
-      );
-      await waitOnExecutionContext(ctx);
-    };
-    const messages = [1, 2, 3].map((nth) => {
+    const question = (nth: number) => {
       const message = messageFrom(slackUser, { channel });
       message.event.text = `Question ${nth}`;
       return message;
-    });
-    const first = sent(messages[0]);
-    await vi.waitFor(() => {
-      expect(handed).toHaveLength(1);
-    });
-    await sent(messages[1]);
-    await sent(messages[2]);
-    const meanwhile = handed.map(({ message, kept }) => ({
-      text: message.text,
-      kept,
-    }));
-    answering.resolve(null);
-    await first;
+    };
+    const first = post(question(1), { doorEnv: held });
+    await read.promise;
+    const second = await post(question(2));
+    const third = await post(question(3));
+    others.resolve(null);
+    const { handed } = await first;
 
-    expect(meanwhile).toStrictEqual([
+    expect(
+      [...handed, ...second.handed, ...third.handed].map(
+        ({ message, kept }) => ({ text: message.text, kept })
+      )
+    ).toStrictEqual([
       { text: "Question 1", kept: asked.event.text },
       { text: "Question 2", kept: undefined },
       { text: "Question 3", kept: undefined },
