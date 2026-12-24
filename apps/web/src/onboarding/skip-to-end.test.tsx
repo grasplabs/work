@@ -35,7 +35,8 @@ import { aiDraft, orgConfirmed, orgDraft, planDraft } from "./visit.ts";
 // The setup's way straight to its end, once every screen is finished
 // (routes/setup.tsx), on the page itself over a fake core: a change made
 // on a step and not saved keeps it away, on that step and on any other
-// the admin goes to, until the step's own Continue saves it.
+// the admin goes to, until the step's own Continue saves it. And a step's
+// way on, pressed twice at once, goes one step on.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -163,7 +164,7 @@ const opened = async (
   ai?: AiProvidersListing
 ) => {
   let current = view;
-  const asked = { confirms: 0 };
+  const asked = { confirms: 0, plans: 0 };
   const core = tabOn({
     whoami: async () => await Promise.resolve(admin),
     ...(ai === undefined
@@ -188,6 +189,10 @@ const opened = async (
       confirmRoster: async (picks: Roster) => {
         asked.confirms += 1;
         current = { ...current, roster: picks };
+        return await Promise.resolve(current);
+      },
+      savePlan: async () => {
+        asked.plans += 1;
         return await Promise.resolve(current);
       },
     },
@@ -247,6 +252,39 @@ const opened = async (
         await Promise.resolve();
       });
       await settled();
+    },
+    /** A person's double click where the button named `name` stands: the page settles in between. */
+    doubleClick: async (name: string): Promise<void> => {
+      for (const detail of [1, 2]) {
+        // oxlint-disable-next-line no-await-in-loop -- one press after the other
+        await act(async () => {
+          button(name)?.dispatchEvent(
+            new MouseEvent("click", { bubbles: true, cancelable: true, detail })
+          );
+          await Promise.resolve();
+        });
+        // oxlint-disable-next-line no-await-in-loop -- one press after the other
+        await settled();
+      }
+    },
+    /** Enter on the page itself, held down long enough to repeat once. */
+    holdEnter: async (): Promise<void> => {
+      for (const repeat of [false, true]) {
+        // oxlint-disable-next-line no-await-in-loop -- one key after the other
+        await act(async () => {
+          document.body.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              bubbles: true,
+              cancelable: true,
+              key: "Enter",
+              repeat,
+            })
+          );
+          await Promise.resolve();
+        });
+        // oxlint-disable-next-line no-await-in-loop -- one key after the other
+        await settled();
+      }
     },
     /** Picks the AI step's way at `index`: our own system first, then a key of their own. */
     pick: async (index: number): Promise<void> => {
@@ -345,6 +383,36 @@ describe("the way straight to the end of a finished setup", () => {
       held: false,
       untouched: { step: "welcome", offered: true },
       picked: { step: "welcome", offered: false },
+    });
+  });
+});
+
+describe("a step's way on, pressed twice at once", () => {
+  beforeEach(() => {
+    forgetAll();
+    setVoiceOn(false);
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+  });
+
+  afterEach(forgetAll);
+
+  it("goes one step on and plans nothing on the step after, by a double click or Enter held down", async () => {
+    const page = await opened(withTeam, "leads");
+    await page.doubleClick("Continue");
+    const clicked = { step: page.step(), plans: page.asked.plans };
+    await page.press("Back");
+    await page.holdEnter();
+    const held = { step: page.step(), plans: page.asked.plans };
+    // Pressed on its own, the plan's Continue saves the day and goes on.
+    await page.press("Continue");
+    expect({
+      clicked,
+      held,
+      pressed: { step: page.step(), plans: page.asked.plans },
+    }).toStrictEqual({
+      clicked: { step: "team", plans: 0 },
+      held: { step: "team", plans: 0 },
+      pressed: { step: "about", plans: 1 },
     });
   });
 });

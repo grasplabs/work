@@ -2939,6 +2939,10 @@ msgctxt "a workflow step"
 msgid "A Soul"
 msgstr "Un Soul"
 
+#: src/teammates/overview.tsx
+msgid "A Soul is a teammate with one job, such as answering customers’ questions. It writes the replies, and nothing goes out before you have checked it."
+msgstr "Un Soul est un membre de l’équipe avec une seule tâche, comme répondre aux questions des clients. Il rédige les réponses, et rien ne part avant votre vérification."
+
 #: ../research/client/interview.tsx
 msgid "A spoken interview about your work"
 msgstr "Un entretien oral sur votre travail"
@@ -12327,10 +12331,6 @@ msgstr "Donnez à {name} la question d’un client. {name} cherche l’informati
 msgid "Give {name} a request for a demo. It finds free times and writes the reply."
 msgstr "Donnez à {name} une demande de démo. {name} trouve des créneaux libres et rédige la réponse."
 
-#: src/teammates/soul-page.tsx
-msgid "Give {name} one"
-msgstr "Confier une tâche à {name}"
-
 #: src/teammates/details.tsx
 msgid "Give {name} to {whom}?"
 msgstr "Donner {name} à {whom} ?"
@@ -12340,6 +12340,7 @@ msgid "Give {name} what a customer wants. It works out the quote from your price
 msgstr "Donnez à {name} ce que veut un client. {name} établit le devis à partir de vos prix."
 
 #: src/teammates/composer.tsx
+#: src/teammates/soul-page.tsx
 msgid "Give {name} work"
 msgstr "Donner du travail à {name}"
 
@@ -16097,6 +16098,10 @@ msgstr "A cherché le serveur MCP d’une app par son site web"
 msgid "Looked in the brain"
 msgstr "Le cerveau consulté"
 
+#: src/teammates/sources.tsx
+msgid "Looked up in your apps"
+msgstr "Consulté dans vos applications"
+
 #: src/activity/audit-words.ts
 msgid "Looked up whether something was erased from the Brain"
 msgstr "A vérifié si quelque chose a été effacé du Cerveau"
@@ -18853,6 +18858,10 @@ msgstr "Rien à exécuter pour l’instant"
 #: src/apps/app-data.tsx
 msgid "Nothing was added. Fix these rows and try again."
 msgstr "Rien n'a été ajouté. Corrigez ces lignes et réessayez."
+
+#: src/teammates/sources.tsx
+msgid "Nothing was found."
+msgstr "Rien n’a été trouvé."
 
 #: src/pages/call-failed.tsx
 msgid "Nothing was sent or changed: it's a draft."
@@ -29045,6 +29054,10 @@ msgstr "Cela coûte de l’argent à votre entreprise."
 msgid "This couldn't be exported. Try again."
 msgstr "Cela n’a pas pu être exporté. Réessayez."
 
+#: src/teammates/checking.tsx
+msgid "This couldn’t be looked up in your apps. Check the facts yourself."
+msgstr "Cela n’a pas pu être consulté dans vos applications. Vérifiez les faits vous-même."
+
 #: src/teammates/pages.tsx
 msgid "This couldn’t be read just now."
 msgstr "Impossible de lire ceci pour l’instant."
@@ -29829,6 +29842,10 @@ msgstr "Cette configuration est terminée. Ouvrez une nouvelle discussion."
 msgid "This share was withdrawn or replaced. Share it again if you still want to."
 msgstr "Ce partage a été retiré ou remplacé. Partagez-le à nouveau si vous le souhaitez toujours."
 
+#: src/error-words.ts
+msgid "This skill can't look things up with this workflow. It has to be live in the version the skill names, only read from your apps, take an address and answer with records."
+msgstr "Ce skill ne peut rien consulter avec ce workflow. Le workflow doit être en ligne dans la version que le skill indique, seulement lire vos applications, recevoir une adresse et répondre par des enregistrements."
+
 #: src/brain/skill-doc-dialog.tsx
 #: src/connections/app/skills.tsx
 msgid "This skill has no instructions yet."
@@ -29837,6 +29854,10 @@ msgstr "Ce skill n'a pas encore d'instructions."
 #: src/error-words.ts
 msgid "This skill or version no longer exists."
 msgstr "Ce skill ou cette version n’existe plus."
+
+#: src/error-words.ts
+msgid "This skill's workflow found something for an address that nobody has. It may only answer with what belongs to exactly the address it is given."
+msgstr "Le workflow de ce skill a trouvé quelque chose pour une adresse que personne n'a. Il ne doit répondre que par ce qui appartient exactement à l'adresse donnée."
 
 #: src/workflows/soul-picker.tsx
 msgid "This Soul doesn't take work now. Choose another."

@@ -41,6 +41,7 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useParams,
 } from "@tanstack/react-router";
 import type { AnyRoute } from "@tanstack/react-router";
 import { act } from "react";
@@ -55,6 +56,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { useSaidBefore } from "../chat/chat-soul.ts";
 import { draftKeyOf } from "../chat/drafts.ts";
 import { SoulBar } from "../chat/soul-bar.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
@@ -660,6 +662,11 @@ const give = async (text: string): Promise<void> => {
   });
 };
 
+/** What was said as a Soul was made, as its chat's page gets it. */
+const SaidThere = () => {
+  const { chatId } = useParams({ strict: false });
+  return useSaidBefore(chatId)?.map(({ words }) => <p key={words}>{words}</p>);
+};
 /** Teammates at `search`, over `core`, with what `waits` on the person if core says. */
 const open = async (
   { teammates }: Pick<ReturnType<typeof fakeCore>, "teammates">,
@@ -716,7 +723,7 @@ const open = async (
   const chats = createRoute({
     getParentRoute: () => shell,
     path: "/chats/$chatId",
-    ...(extra?.chatBarOnChat === true ? { component: ChatBar } : {}),
+    component: extra?.chatBarOnChat === true ? ChatBar : SaidThere,
   });
   const router = createRouter({
     routeTree: top.addChildren([shell.addChildren([page, chat, chats])]),
@@ -744,6 +751,8 @@ const open = async (
   });
   return {
     address: () => router.state.location.href,
+    /** What the browser's history keeps of where the person is. */
+    kept: () => JSON.stringify(router.history.location.state),
     go: async (to: string) => {
       await act(async () => {
         await router.navigate({ href: `/teammates${to}` });
@@ -2366,6 +2375,29 @@ describe("teammates", () => {
     });
   });
 
+  it("says what a Soul is to someone who has none", async () => {
+    const none = fakeCore();
+    none.teammates.list = async () => await Promise.resolve(listOf([]));
+    await open(none, "");
+    await until(() => {
+      expect(pageText()).toContain("A Soul is a teammate with one job");
+    });
+  });
+
+  it("has giving a Soul work come first on its page", async () => {
+    await open(fakeCore(), `?item=${teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain("Give Ada work");
+    });
+    const first = [...document.querySelectorAll("a")].find(
+      ({ textContent }) => textContent === "Give Ada work"
+    );
+    expect(first?.nextElementSibling?.textContent).toBe("Chat with Ada");
+    expect(first?.getAttribute("href")).toBe(
+      `/teammates?item=${teammateId}&view=work`
+    );
+  });
+
   it("shows Get to know them for someone without a Soul of their own and exposes its list role", async () => {
     const core = fakeCore();
     const theirs = ["Mila", "Otis", "Noor"].map((name, n) => another(n, name));
@@ -2889,7 +2921,7 @@ describe("teammates", () => {
     const core = fakeCore();
     core.teammates.create = async ({ name }) =>
       await Promise.resolve({ ...profile, name });
-    const { address } = await open(core, "?view=new");
+    const { address, kept } = await open(core, "?view=new");
     await say(asksName, "Mila");
     await say(
       "Mila, that’s a good name. What should Mila do for you?",
@@ -2909,6 +2941,12 @@ describe("teammates", () => {
       expect(address()).toContain("/chats/");
     });
     const chatId = address().replace("/chats/", "");
+    // What was said stands there, and not in the history, which stays after a sign-out.
+    await until(() => {
+      expect(pageText()).toContain("Short and warm");
+    });
+    expect(kept()).toContain(chatId);
+    expect(kept()).not.toContain("Short and warm");
     expect(
       localStorage.getItem(draftKeyOf(person.userId, chatId, "chat"))
     ).toContain("Good morning");

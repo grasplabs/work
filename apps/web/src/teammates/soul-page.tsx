@@ -31,7 +31,7 @@ import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { useRequestStands, useStands } from "./draft-words.ts";
 import type { Thread } from "./draft-words.ts";
-import { GetSoul, WhiteButton } from "./get-soul.tsx";
+import { GetSoul, WhiteButton, WhiteLink } from "./get-soul.tsx";
 import { isOwnJob, useJobs } from "./jobs.ts";
 import { look } from "./look-styles.ts";
 import { isGoing } from "./message.ts";
@@ -177,9 +177,13 @@ const useKnows = (
   return lines;
 };
 
+/** Whether the person can give it work, and talk with it, right now. */
+const givesWork = (teammate: OpenTeammate): boolean =>
+  teammate.rights.includes("assign") && canBeAsked(teammate);
+
 const useAbilities = (teammate: OpenTeammate) => {
   const { t } = useLingui();
-  const { teammateId, name, rights } = teammate;
+  const { teammateId, rights } = teammate;
   const kind = useJobOf(teammate);
   const core = useCore();
   const skills = useKept(core, skillsInChat);
@@ -205,17 +209,8 @@ const useAbilities = (teammate: OpenTeammate) => {
     },
   }[kind];
   let jobFoot: ReactNode;
-  if (rights.includes("assign")) {
-    jobFoot = (
-      <Link
-        search={{ item: teammateId, view: "work" }}
-        to="/teammates"
-        {...stylex.props(look.small, styles.plainLink, focusRingText)}
-      >
-        <Trans>Give {name} one</Trans>
-      </Link>
-    );
-  } else if (rights.includes("threads")) {
+  // Who can give it work has that at the top of the page.
+  if (rights.includes("threads") && !givesWork(teammate)) {
     jobFoot = (
       <Link
         search={{ item: teammateId, view: "work" }}
@@ -513,8 +508,7 @@ export const SoulPage = ({
   const apps = useApps(teammate, () => {
     show(true);
   });
-  const asks = rights.includes("assign");
-  const talks = asks && canBeAsked(teammate);
+  const talks = givesWork(teammate);
   const seesWork = rights.includes("threads");
   const about = shared?.description ?? role;
   return (
@@ -550,12 +544,23 @@ export const SoulPage = ({
               <GetSoul blueprint={blueprint} name={name} place="page" />
             )}
             {talks ? (
+              <WhiteLink
+                quiet={blueprint !== undefined}
+                to={{
+                  to: "/teammates",
+                  search: { item: teammate.teammateId, view: "work" },
+                }}
+              >
+                {t`Give ${name} work`}
+              </WhiteLink>
+            ) : null}
+            {talks ? (
               <WhiteButton
                 busy={busy}
                 onPress={() => {
                   void chatWith(teammate);
                 }}
-                quiet={blueprint !== undefined}
+                quiet
               >
                 {t`Chat with ${name}`}
               </WhiteButton>

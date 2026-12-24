@@ -72,7 +72,6 @@ import type {
   ChatHarness,
   ChatHost,
   HeldCheck,
-  openViewer,
   QueuedQuestion,
   TurnEnd,
   TurnRequest,
@@ -91,6 +90,7 @@ import type {
   HeldOutcome,
 } from "./chat-held-calls.ts";
 import type { ShownBody } from "./chat-messages.ts";
+import type { openViewer } from "./chat-shown.ts";
 import { soulsMadeIn } from "./chat-souls.ts";
 import { boundSubject, draftRevisionOf } from "./chat-subjects.ts";
 import {
@@ -2642,7 +2642,7 @@ export class AgentConversation {
       // waits for this page.
       this.#viewer ??= {
         opened: (async () => {
-          const { openViewer: open } = await import("./chat-harness.ts");
+          const { openViewer: open } = await import("./chat-shown.ts");
           // Read alone: pi runs nothing, so nothing is blanked first
           // (settled-calls.ts).
           return await open(await this.#piStorage());
