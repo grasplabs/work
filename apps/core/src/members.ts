@@ -749,10 +749,11 @@ const disconnectBatchesAtOnce = 4;
  * however many there are, and everyone removed within the last OAuth flow
  * lifetime, completed or not: a connection they were making with a key as
  * they were removed can still land after their disconnect completed (a
- * sign-in can't, its flow being spent), well within that time. First it revokes what their chats' agent was
- * granted or asked for (as the system), as `disconnectPersonal` does, so
- * a removal whose revoke failed ends revoked too. When nobody is pending,
- * it doesn't call connect at all. The clock calls it.
+ * sign-in can't, its flow being spent), well within that time. First it revokes
+ * what their chats' agent was granted or asked for (as the system), as
+ * `disconnectPersonal` does, so a removal whose revoke failed ends revoked
+ * too. When nobody is pending, it doesn't call connect at all. The clock
+ * calls it.
  */
 export const retryDisconnects = async (env: Env): Promise<void> => {
   const pending = await drizzle(env.DB)

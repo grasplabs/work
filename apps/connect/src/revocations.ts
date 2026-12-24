@@ -100,11 +100,11 @@ const underWayMs = 5 * 60 * 1000;
 export const owedForMs = 365 * 24 * 60 * 60 * 1000;
 
 /**
- * Most owed revokes one run of the clock tries, and how many at once: one provider
- * request each, of at most ten seconds (oauth-client.ts). Fifty a minute
- * clears a company-wide class turned on (a revoke owed per connection) of
- * a few thousand people within the hour, and keeps a run well under a
- * minute however slow the providers are.
+ * Most owed revokes one run of the clock tries, and how many at once: one
+ * provider request each, of at most ten seconds (oauth-client.ts). Fifty a
+ * minute clears a company-wide class turned on (a revoke owed per
+ * connection) of a few thousand people within the hour, and keeps a run
+ * well under a minute however slow the providers are.
  */
 const retryBatchSize = 50;
 const retriesAtOnce = 5;

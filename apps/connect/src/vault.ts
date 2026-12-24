@@ -2,9 +2,10 @@ import { fromBase64Url, toBase64Url, toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 
 // Seals what connect must keep secret at rest (tokens, AI keys, connectors'
-// client secrets, PKCE verifiers, chat secrets) with AES-256-GCM under `TOKEN_ENCRYPTION_KEY`, a secret only
-// connect holds. What D1 stores is useless without it: a copy of the
-// database, or anything that reads it but isn't connect, learns nothing.
+// client secrets, PKCE verifiers, chat secrets) with AES-256-GCM under
+// `TOKEN_ENCRYPTION_KEY`, a secret only connect holds. What D1 stores is
+// useless without it: a copy of the database, or anything that reads it
+// but isn't connect, learns nothing.
 //
 // Each sealed value names its key by a key ID (a hash of the key, never the
 // key), and is bound to what it belongs to (its context, such as the

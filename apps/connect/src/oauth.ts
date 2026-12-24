@@ -1282,7 +1282,7 @@ const keepTokens = async (
  * marks it disconnected and deletes the tokens, in one write with its
  * event, then drops the actions held for it, which can no longer run. A
  * revoke the provider wouldn't take is owed: a sealed copy of the tokens
- * stays with it, for the cron trigger to revoke with (src/revocations.ts).
+ * stays with it, for the clock to revoke with (src/revocations.ts).
  * One that can never be made, as its connector's row is off the sign-in its
  * manifest pins, is given up in that same write, with no copy kept.
  * Returns whether the provider revoked the grant, and whether this call
