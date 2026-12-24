@@ -8,7 +8,6 @@ import { appendAuditEvent } from "../src/audit-outbox.ts";
 import { builtins, fingerprintOf, thisRelease } from "../src/builtins-start.ts";
 import endedStaysOff from "../src/db/core/migrations/0316_staff_access_ended_off.sql";
 import { grantPermission, listPermissions } from "../src/permissions.ts";
-import { retryErasures } from "../src/person-erasure.ts";
 import { approvalContract } from "../src/release-contracts.ts";
 import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
 import { mockIdp } from "./idp.ts";
@@ -42,8 +41,9 @@ import {
 // they alone, keep them out with one switch (core's staff-access.ts). The
 // ways it can fail, tried here:
 //
-// - Staff reaching less than an admin, over `/rpc`, a route of core's own
-//   or a write that checks who acts as it lands.
+// - Staff erasing a person, which only the company's own admins do.
+// - Staff otherwise reaching less than an admin, over `/rpc`, a route of
+//   core's own or a write that checks who acts as it lands.
 // - Staff acting without a trace, or as someone else.
 // - A deployment that never set the switch keeping staff out.
 // - Staff flipping the switch themselves.
@@ -439,30 +439,28 @@ describe("Grasp's staff as admins", () => {
     });
   });
 
-  it("erase a removed person and let an erased address in again as an admin does, each on record as staff", async () => {
+  it("see a removed person and let an erased address in again as an admin does, but never erase anyone", async () => {
     const { api: admin } = await signedInApi(idp, "admin");
     const { api: removedOne, userId } = await signedInApi(idp, "user");
     const { name } = await removedOne.whoami();
     await admin.members.remove(userId);
     const { api: staff } = await staffOn();
-    const { userId: staffId } = await staff.whoami();
     const events = await auditedDuring(async () => {
-      await staff.members.erase(userId, name);
-      // Its areas, as the clock finishes them.
-      await retryErasures(env);
+      await expect(outcome(staff.members.erase(userId, name))).resolves.toBe(
+        "role.forbidden"
+      );
     });
-    const actorOfAction = (action: string) =>
-      events
-        .filter((event) => event.action === action)
-        .map(({ actor }) => actor);
+    const { removed, erasure } = await staff.members.erasure(userId);
 
     expect({
-      requested: actorOfAction("member.erasure.requested"),
-      erased: actorOfAction("member.erased"),
+      removed,
+      erasure,
+      recorded: events.filter(({ actor }) => actor.type === "staff"),
       released: await outcome(staff.members.releaseAddress("gone@acme.test")),
     }).toStrictEqual({
-      requested: [{ type: "staff", userId: staffId }],
-      erased: [{ type: "staff", userId: staffId }],
+      removed: true,
+      erasure: null,
+      recorded: [],
       released: "ok",
     });
   });
