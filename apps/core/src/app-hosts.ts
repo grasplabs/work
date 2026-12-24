@@ -176,7 +176,7 @@ import { inertAppPolicy, savedFilePolicy } from "./security-headers.ts";
 // - A person unshared, demoted, or the App archived or removed, with a
 //   cookie from before: refused at the next request (`mayUse`); a removed
 //   App has no address at all (app-removal.ts), which its modules may
-//   find for up to `moduleCheckMs` more (`appAtHostLately`).
+//   find for up to `moduleCheckMs` more (`appAsked`).
 // - Another App's frame, or a page of another site, asking this address:
 //   every request but a document's and a saved file's must be the
 //   address's own (`Sec-Fetch-Site: same-origin`); a document only
@@ -2023,7 +2023,8 @@ const atAppAddress = (response: Response): Response => {
 /**
  * The Apps at the addresses this isolate was asked for lately, each kept
  * `moduleCheckMs`, so a frame that loads its modules looks its host up
- * once. For modules alone: whatever else is asked reads it each time. An
+ * once: the frame's document, asked first, leaves it for them. Only
+ * modules are answered from it: whatever else is asked reads again. An
  * address is one App's for good (app-addresses.ts), so what is kept can
  * only be of an App removed since, whose modules are then served by their
  * own kept checks (above) or refused. A host with none is asked for again.
@@ -2033,14 +2034,17 @@ const hostsFound = new Map<
   { found: NonNullable<Awaited<ReturnType<typeof appAtHost>>>; at: number }
 >();
 
-/** The App at `host` (`appAtHost`), read again once `moduleCheckMs` passed. */
-const appAtHostLately = async (
-  env: Env,
-  host: string
-): ReturnType<typeof appAtHost> => {
+/** The App `url` asks (`appAtHost`): for a module, as found within `moduleCheckMs`. */
+const appAsked = async (env: Env, url: URL): ReturnType<typeof appAtHost> => {
+  const { host } = url;
   const now = Date.now();
   const kept = hostsFound.get(host);
-  if (kept !== undefined && now >= kept.at && now - kept.at < moduleCheckMs) {
+  if (
+    isModule(url) &&
+    kept !== undefined &&
+    now >= kept.at &&
+    now - kept.at < moduleCheckMs
+  ) {
     return kept.found;
   }
   hostsFound.delete(host);
@@ -2073,9 +2077,7 @@ const answerAt = async (
   if (answer !== undefined) {
     return answer;
   }
-  const found = isModule(url)
-    ? await appAtHostLately(env, url.host)
-    : await appAtHost(env, url.host);
+  const found = await appAsked(env, url);
   return found === undefined
     ? refusal(404)
     : await ownAnswer(env, request, url, {

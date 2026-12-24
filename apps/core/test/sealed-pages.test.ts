@@ -668,7 +668,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     }).toStrictEqual({ loaded: 200, files: count + 1, reads: 1, staged: 0 });
   });
 
-  it("looks up whose address a frame's is once for all the files it loads, and again once that moment is past", async () => {
+  it("looks up whose address a frame's is for its document and its entry, for none of the files it loads, and again for one once that moment is past", async () => {
     const { builder, app } = await releasedWithParts(6);
     let lookups = 0;
     const prepare = env.DB.prepare.bind(env.DB);
@@ -693,7 +693,7 @@ export const Route = createFileRoute("/")({ component: Desk });
       files: Object.keys(loaded?.packages ?? {}).length > 6,
       loading,
       later: lookups - atOpen - loading,
-    }).toStrictEqual({ files: true, loading: 1, later: 1 });
+    }).toStrictEqual({ files: true, loading: 3, later: 1 });
   });
 
   it("answers a published frame's ask for a file of its packages at a generation its release's artifact no longer has with a 404, and names the one it has at the next open", async () => {
