@@ -414,15 +414,16 @@ const buildsIn = ({
 
 /**
  * Whether a turn of `chat` answers its person alone, so its recall may
- * hold what only they may read (their own store): only in a chat of
- * theirs that no thread others share is in. That is their own chat in
- * Grasp, and their direct message on a chat app (their one chat there,
- * `thread` null), which only a message the platform itself names
- * one-to-one reaches (channels/door.ts `placeOf`): the person and the
- * agent alone (GRA-1821, decided 15 November 2026: the agent there
- * behaves as in their own chat in Grasp). The chat app keeps that answer too, where its admins and compliance exports
- * read it. A chat for a thread others share (`thread`) is read by all of
- * them, however few the platform says it holds.
+ * hold what only they may read (their own store): only in a chat of theirs
+ * that no thread others share is in. That is their own chat in Grasp, and
+ * their direct message on a chat app (their one chat there, `thread`
+ * null), which only a message the platform itself names one-to-one reaches
+ * (`ChannelPlace` in channels/door.ts): the person and the agent alone
+ * (GRA-1821, decided 15 November 2026: the agent there behaves as in their
+ * own chat in Grasp). The chat app keeps that answer too, where its admins
+ * and compliance exports read it. A chat for a thread others share
+ * (`thread`) is read by all of them, however few the platform says it
+ * holds.
  */
 export const answersAlone = ({ thread }: { thread: string | null }): boolean =>
   thread === null;

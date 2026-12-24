@@ -466,7 +466,10 @@ const shownInGrasp = (personId: string) =>
  */
 const ordinary = sql`${chats.subjectKind} is not 'teammate'`;
 
-/** A person's workspace: their chats, each run in its own object (chat-session.ts), and what is theirs alone. */
+/**
+ * A person's workspace: their chats, each run in its own object
+ * (chat-session.ts), and what is theirs alone.
+ */
 export class Workspace extends CoreObject {
   readonly #db = drizzle(this.ctx.storage);
 

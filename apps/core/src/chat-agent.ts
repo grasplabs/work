@@ -101,9 +101,10 @@ import { jsonOf } from "./request-body.ts";
 // longer read from the model. pi-durable runs the loop: the model answers
 // or calls tools until it answers, the transcript is stored entry by entry,
 // compacted when it grows, and a turn cut short resumes. The chat's own
-// object (chat-harness.ts) opens the Harness, installs a chat's extension for each turn,
-// with what that turn runs with, and selects it for the chat's
-// conversation only (`configure({ extensions: [chatAgent(...)] })`).
+// object (chat-harness.ts) opens the Harness, installs a chat's
+// extension for each turn, with what that turn runs with, and selects
+// it for the chat's conversation only (`configure({ extensions:
+// [chatAgent(...)] })`).
 //
 // Left out on purpose, as Claude Code and Codex do: no limit on the
 // requests a turn makes, the code it runs, the dedicated tools it calls or
@@ -1282,7 +1283,8 @@ type ShowPicture = (fileId: string, maxBytes: number) => Promise<ShownPicture>;
 
 /**
  * `read`, kept for the turn: each picture shown is read from the chat's
- * files and made base64 once, though every request of the turn shows it. One that didn't fit isn't read, or kept.
+ * files and made base64 once, though every request of the turn shows it.
+ * One that didn't fit isn't read, or kept.
  */
 const shown = (read: NonNullable<ChatAgent["picture"]>): ShowPicture => {
   const kept = new Map<string, NonNullable<ShownPicture>>();
