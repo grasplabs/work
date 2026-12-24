@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   act,
@@ -209,6 +209,9 @@ const throwUncaught = async (message: string, times: number) => {
 
 describe("the page's error reports", () => {
   it("sends an error the Worker refused as past its limit no second time within the minute", async () => {
+    // The minute has only begun, so it can't turn while the test runs.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-07T07:30:00.000Z"));
     const { calls } = await openAdmin("/platform/offboarded", {
       fetchOffboardedClients: [],
       reportPageErrorFn: { logged: false },
