@@ -22,7 +22,7 @@
  *   `env.staging` for staging;
  * - across the platform's configs, binds the deployer from the admin's
  *   alone, and gives the deployer the admin's Access application, set, and
- *   its MCP's, another one, in each stage;
+ *   its MCP's, another one, in each stage (`adminServiceErrors`);
  * - for the admin, binds only what its pages need, never the deploy
  *   pipeline's (`adminBindingErrors`);
  * - keeps, in every stage, main's Durable Object migrations first and

@@ -5447,7 +5447,7 @@ const unrankedNamesake = async (teamStatus?: string) => {
 };
 
 // Memories a recall handed over, read again on every later request
-// (history-access.ts `brainMemoryRead`), as a passage is: withheld once
+// (history-access.ts), as a passage is: withheld once
 // the person may no longer read it or its writer retired it; kept when a
 // newer memory replaced it (a correction, a source's newer version
 // extracted again), as an older version of a source stays readable. From

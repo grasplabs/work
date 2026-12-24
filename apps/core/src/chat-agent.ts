@@ -1549,7 +1549,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
       ? [searchDocs(assets), readDocs(assets)]
       : []),
     // The capabilities the model calls itself; a script's are each API's
-    // own, in its namespace (`apiExtensions`).
+    // own, in its namespace.
     ...capabilityTools(
       { env, apis: [...apis, ...soulApis(agent.context)], scope, runs, known },
       (each) => !callableBy(each, "code")
