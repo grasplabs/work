@@ -330,6 +330,15 @@ const settledRefusal = z.enum([
 ]);
 
 /**
+ * How `entry` is to settle, once that is decided and only its record is
+ * owed: as the refusal kept, or as given up once its hand-overs reached
+ * `limit`, the last having run out of time.
+ */
+const settledAs = (entry: OutboxEntry, limit: number): string | undefined =>
+  entry.pendingRefusal ??
+  (entry.attempts >= limit ? attemptsExhausted : undefined);
+
+/**
  * Delivers the sent event a committed mutation staged (see the header):
  * delivered once its run's inbox took the event, or had; settled
  * undeliverable, with the refusal's code and that refusal audited, for one
@@ -389,7 +398,8 @@ export const dispatchSendEventIntent = async (
   };
   // One that ran out of time may have reached the inbox.
   entry.reconcileOnTimeout?.();
-  let pending = entry.pendingRefusal;
+  const limit = entry.maxAttempts ?? defaultMaxAttempts;
+  let pending = settledAs(entry, limit);
   const remember = (code: string) => {
     requireLive(entry.signal);
     if (pending === undefined) {
@@ -457,9 +467,7 @@ export const dispatchSendEventIntent = async (
       });
       return { undeliverable: code };
     }
-    const last =
-      pending === undefined &&
-      entry.attempts + 1 >= (entry.maxAttempts ?? defaultMaxAttempts);
+    const last = pending === undefined && entry.attempts + 1 >= limit;
     if (code === undefined || last) {
       log.error("workflow.send_event_failed", {
         entry: entry.id,

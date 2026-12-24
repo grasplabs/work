@@ -19,6 +19,7 @@ import {
   releaseFormatVersion,
   releaseManifestSchema,
 } from "@grasp-os/shared/app-releases";
+import { whenAborted } from "@grasp-os/shared/deadline";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import { appIdSchema } from "@grasp-os/shared/ids";
@@ -49,7 +50,7 @@ import { workspace } from "../src/durable-objects.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
 import type { HostedApp, Runner } from "../src/function-host.ts";
 import { appRead, brainVersionRead } from "../src/history-access.ts";
-import type { OutboxConsumer } from "../src/outbox-delivery.ts";
+import type { DrainOptions, OutboxConsumer } from "../src/outbox-delivery.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import {
   grantPermission,
@@ -734,18 +735,25 @@ const stagedVersions = async (store: OpenStore) =>
 const drainWith = async (
   store: OpenStore,
   consumer: OutboxConsumer,
-  { at = Date.now(), maxAttempts }: { at?: number; maxAttempts?: number } = {}
+  {
+    at = Date.now(),
+    ...options
+  }: { at?: number } & Pick<DrainOptions, "maxAttempts" | "timeoutMs"> = {}
 ): Promise<void> => {
   await runInDurableObject(objectOf(store), async (_instance, state) => {
     await new StoreHost(state, env).drainOutbox(
       { "workflow.send_event": consumer },
-      {
-        now: new Date(at),
-        ...(maxAttempts === undefined ? {} : { maxAttempts }),
-      }
+      { now: new Date(at), ...options }
     );
   });
 };
+
+/** Core's database while it can't be reached. */
+const down = new Proxy(env.DB, {
+  get: () => {
+    throw new Error("The database is unavailable");
+  },
+});
 
 /** The dispatch as the store's outbox runs it. */
 const dispatch: OutboxConsumer = async (entry) =>
@@ -1238,48 +1246,98 @@ describe(
       });
     });
 
-    it("gives up an event its last attempt couldn't send, recorded once the database answers again and never sent after", async () => {
+    it.each<{
+      how: string;
+      last: OutboxConsumer;
+      undeliverable: string | null;
+    }>([
+      {
+        how: "failed with the database down",
+        last: async (entry) =>
+          await dispatchSendEventIntent({ ...env, DB: down }, entry),
+        undeliverable: "outbox.attempts_exhausted",
+      },
+      {
+        how: "ran out of time",
+        last: async (entry) => {
+          entry.reconcileOnTimeout?.();
+          return await whenAborted(entry.signal);
+        },
+        undeliverable: null,
+      },
+    ])(
+      "gives up an event whose last attempt $how, recorded once and never sent after",
+      async ({ last, undeliverable }) => {
+        const fx = await fixture();
+        const runId = await startedRun(fx, fx.ada);
+        await call(fx, fx.bob, "jobs.markDone", { runId, jobId: "job-1" });
+        await drainWith(fx.store, last, { maxAttempts: 1, timeoutMs: 1000 });
+        const queued = await outboxOf(fx.store);
+        await drainWith(fx.store, dispatch, {
+          at: Date.now() + hour,
+          maxAttempts: 1,
+        });
+        const abandoned = await auditedFor(
+          "workflow.send_event.abandoned",
+          runId
+        );
+
+        expect({
+          queued,
+          settled: await outboxOf(fx.store),
+          abandoned: abandoned.length,
+          sent: await auditedFor("workflow.event.sent", runId),
+          run: await liveStatus(runId),
+        }).toStrictEqual({
+          queued: [
+            { kind: "workflow.send_event", settled: false, undeliverable },
+          ],
+          settled: [
+            {
+              kind: "workflow.send_event",
+              settled: true,
+              undeliverable: "outbox.attempts_exhausted",
+            },
+          ],
+          abandoned: 1,
+          sent: [],
+          run: "waiting",
+        });
+        await terminateResourceRun(env, fx.ada, fx.workflowId, runId);
+        await ended(fx, runId);
+      }
+    );
+
+    it("records an event as sent when its last attempt ran out of time after its run took it", async () => {
       const fx = await fixture();
       const runId = await startedRun(fx, fx.ada);
       await call(fx, fx.bob, "jobs.markDone", { runId, jobId: "job-1" });
-      const down = new Proxy(env.DB, {
-        get: () => {
-          throw new Error("The database is unavailable");
-        },
-      });
       await drainWith(
         fx.store,
-        async (entry) =>
-          await dispatchSendEventIntent({ ...env, DB: down }, entry),
-        { maxAttempts: 1 }
+        async (entry) => {
+          await dispatchSendEventIntent(env, entry);
+          return await whenAborted(entry.signal);
+        },
+        { maxAttempts: 1, timeoutMs: 5000 }
       );
-      const undeliverable = "outbox.attempts_exhausted";
-      const queued = await outboxOf(fx.store);
-      await drainWith(fx.store, dispatch, { at: Date.now() + hour });
-      const abandoned = await auditedFor(
-        "workflow.send_event.abandoned",
-        runId
-      );
+      await drainWith(fx.store, dispatch, {
+        at: Date.now() + hour,
+        maxAttempts: 1,
+      });
+      await ended(fx, runId);
+      const sent = await auditedFor("workflow.event.sent", runId);
 
       expect({
-        queued,
         settled: await outboxOf(fx.store),
-        abandoned: abandoned.length,
-        sent: await auditedFor("workflow.event.sent", runId),
-        run: await liveStatus(runId),
+        sent: sent.map(({ detail }) => detail?.redelivered),
+        abandoned: await auditedFor("workflow.send_event.abandoned", runId),
       }).toStrictEqual({
-        queued: [
-          { kind: "workflow.send_event", settled: false, undeliverable },
-        ],
         settled: [
-          { kind: "workflow.send_event", settled: true, undeliverable },
+          { kind: "workflow.send_event", settled: true, undeliverable: null },
         ],
-        abandoned: 1,
-        sent: [],
-        run: "waiting",
+        sent: [false, true],
+        abandoned: [],
       });
-      await terminateResourceRun(env, fx.ada, fx.workflowId, runId);
-      await ended(fx, runId);
     });
 
     it("records an event it can't read once, though handed over again after the answer to that record was lost", async () => {
