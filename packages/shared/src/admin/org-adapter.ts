@@ -450,6 +450,9 @@ export const orgOfSnapshot = (snapshot: StaffSnapshot): Org => {
     ...(snapshot.known === undefined ? {} : { known: snapshot.known }),
     ...(snapshot.paused === undefined ? {} : { paused: snapshot.paused }),
     ...(snapshot.unknown === undefined ? {} : { unknown: snapshot.unknown }),
+    ...(snapshot.failingJobs === undefined
+      ? {}
+      : { failingJobs: snapshot.failingJobs }),
   };
 
   const skipped: ("sources" | "documents")[] = [

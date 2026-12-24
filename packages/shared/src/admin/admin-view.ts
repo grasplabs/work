@@ -59,12 +59,14 @@ export interface AdminView extends OrgView {
 }
 
 /**
- * What needs Grasp first: interviews it paused, as nobody gets on until it resumes them, then a
- * go to give, then what holds people up, then the first conversation
- * that Stephen prepares from, then what can wait a day.
+ * What needs Grasp first: interviews it paused, as nobody gets on until it
+ * resumes them, then background jobs that fail, as erasures and revocations
+ * may wait on them, then a go to give, then what holds people up, then the
+ * first conversation that Stephen prepares from, then what can wait a day.
  */
 export const NEED_ORDER: readonly Need["kind"][] = [
   "paused",
+  "jobs",
   "go",
   "short",
   "ending",
@@ -121,6 +123,10 @@ export const adminViewOf = (
     if (integration.again && integration.asked === null) {
       needs.push({ kind: "signin", integration });
     }
+  }
+  const { failingJobs = [] } = org.real;
+  if (failingJobs.length > 0) {
+    needs.push({ kind: "jobs", jobs: failingJobs });
   }
   // More AI than the contract covers: in the month that is running, or else in the last one that is over.
   if (contract.status === "signed" && contract.aiIncluded > 0) {

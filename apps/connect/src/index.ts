@@ -106,7 +106,10 @@ import type {
   SyncPlaceChoices,
   SyncPlaces,
 } from "@grasp-os/shared/sync";
-import type { ClockRegistration } from "@grasp-os/workerflow/clock";
+import type {
+  ClockRegistration,
+  ClockTaskState,
+} from "@grasp-os/workerflow/clock";
 import { WorkerEntrypoint } from "cloudflare:workers";
 
 import {
@@ -427,6 +430,13 @@ export default class Connect
     using registration = await clock(this.env).ensureRegistered();
     const { armed, tasks } = registration;
     return { armed, tasks };
+  }
+
+  /** The tasks connect's clock runs, as they stand, for core's report of the ones that fail. */
+  async clockTasks(): Promise<ClockTaskState[]> {
+    // As data, as `ensureClock` hands on its answer.
+    using tasks = await clock(this.env).tasks();
+    return tasks.map((task) => ({ ...task }));
   }
 
   /**

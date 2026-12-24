@@ -10,7 +10,11 @@
  * other sections it reads the admin's own records (apps/deployer/src/clients/setup.ts),
  * so it shows whether or not the company's core answers.
  */
-import type { AdminSoulSignals } from "@grasp-os/shared/admin-snapshot";
+import type {
+  AdminFailingJob,
+  AdminSoulSignals,
+} from "@grasp-os/shared/admin-snapshot";
+import { failingJobsLine } from "@grasp-os/shared/admin/admin-account";
 import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
 import type { DriftCheck } from "@grasp-os/shared/deployer";
 import { channelWords } from "@grasp-os/shared/deployer/channel-words";
@@ -140,7 +144,8 @@ type PlatformNeed =
   | { kind: "settings" }
   | { kind: "teams_bot_secret"; days: number }
   | { kind: "stephen"; over: number }
-  | { kind: "souls"; over: Set<SoulSignalKind> };
+  | { kind: "souls"; over: Set<SoulSignalKind> }
+  | { kind: "jobs"; jobs: AdminFailingJob[] };
 
 /** How many days before its Teams bot's secret expires its Setup says it needs a new one. */
 const botSecretWarnDays = 30;
@@ -211,6 +216,16 @@ const useSouls = (setup: ClientSetup): AdminSoulSignals | null => {
 const soulNeedsOf = (souls: AdminSoulSignals | null): PlatformNeed[] => {
   const over = souls === null ? null : soulsOverBars(souls);
   return over !== null && over.size > 0 ? [{ kind: "souls", over }] : [];
+};
+
+/** A look at a live company's background jobs, once its core answered that some don't do their work. */
+const useJobNeeds = (setup: ClientSetup): PlatformNeed[] => {
+  const read = useOrgReadNow();
+  const jobs =
+    setup.provisioning.state.live && read?.admin.state === "answered"
+      ? read.admin.snapshot.failingJobs
+      : [];
+  return jobs.length > 0 ? [{ kind: "jobs", jobs }] : [];
 };
 
 /** Whether its secrets rotated and no deploy has made them live since. */
@@ -338,6 +353,9 @@ const needWords = (need: PlatformNeed, stopWords: StopWords): ReactNode => {
   }
   if (need.kind === "teams_bot_secret") {
     return `${botSecretWords(need.days)} Create a new client secret in this organization's Entra tenant, then save it and its expiry date under Teams bot in Settings.`;
+  }
+  if (need.kind === "jobs") {
+    return failingJobsLine(need.jobs);
   }
   if (need.kind === "souls") {
     return [
@@ -532,6 +550,10 @@ const NeedAction = ({
     }
     case "souls": {
       return <JumpTo id="souls">View Souls</JumpTo>;
+    }
+    case "jobs": {
+      // Its logs say why: there is nothing on the admin's side to press.
+      return null;
     }
     default: {
       return need satisfies never;
@@ -1296,13 +1318,15 @@ export const Status = ({
   const going = shown && lines.state !== "ready";
   const stephen = useStephen(setup);
   const souls = useSouls(setup);
+  const jobNeeds = useJobNeeds(setup);
   const shownNeeds = [
     ...needs,
+    ...jobNeeds,
     ...stephenNeedsOf(stephen),
     ...soulNeedsOf(souls),
   ];
-  // Healthy by what the admin knows waits for how its Stephen and its Souls
-  // fare, which one read of its core says, and which
+  // Healthy by what the admin knows waits for how its background jobs, its
+  // Stephen and its Souls fare, which one read of its core says, and which
   // may still say it needs a look: never green, then amber. While his
   // numbers can't be read, as the admin knows it: his part says so.
   const known = standingOf(setup, shownNeeds);

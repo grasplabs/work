@@ -20,6 +20,8 @@ import {
   orgSettingsErrors,
   staffAccessOffCode,
 } from "@grasp-os/shared/org-settings";
+import { failingTasks } from "@grasp-os/workerflow/clock";
+import type { ClockTaskState } from "@grasp-os/workerflow/clock";
 
 import { adminIntegrationsOf } from "./admin-integrations.ts";
 import { appendAuditEvent } from "./audit-outbox.ts";
@@ -27,6 +29,7 @@ import { organizationId } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
 import { appsAsked } from "./catalog-requests.ts";
 import { stephenSignalsOf } from "./channels/signals.ts";
+import { clock } from "./clock-start.ts";
 import { adminSigned } from "./console-signed.ts";
 import { errorResponse } from "./errors.ts";
 import { graspAiForAdmin } from "./grasp-ai.ts";
@@ -286,6 +289,33 @@ const graspAiOf = async (env: Env): Promise<AdminSnapshot["graspAi"]> => {
   }
 };
 
+/** `tasks` of `worker`'s clock; none when it doesn't answer: the rest of the snapshot is still worth reading. */
+const clockTasksOf = async (
+  worker: "core" | "connect",
+  tasks: () => Promise<ClockTaskState[]>
+): Promise<ClockTaskState[]> => {
+  try {
+    return await tasks();
+  } catch (error) {
+    log.warn("admin.snapshot.clock_unread", { worker, ...errorFields(error) });
+    return [];
+  }
+};
+
+/** The background jobs, core's and connect's, that don't do their work at `now`. */
+const failingJobsOf = async (
+  env: Env,
+  now: string
+): Promise<AdminSnapshot["failingJobs"]> => {
+  const tasks = await Promise.all([
+    clockTasksOf("core", async () => await clock(env).tasks()),
+    clockTasksOf("connect", async () => await env.CONNECT.clockTasks()),
+  ]);
+  return failingTasks(tasks.flat(), Date.parse(now)).map(
+    ({ name, failures }) => ({ name, failures })
+  );
+};
+
 /**
  * Everything the admin reads of this client, from what core holds, at
  * `now`, for the admin's read below. Only what the schema names may
@@ -321,6 +351,7 @@ export const snapshotOf = async (
     roster,
     graspAi,
     suggested,
+    failingJobs,
   ] = await Promise.all([
     store.adminFacts(),
     store.agreements(),
@@ -342,6 +373,7 @@ export const snapshotOf = async (
     store.rosterAsMapped(),
     graspAiOf(env),
     suggestedOf(env),
+    failingJobsOf(env, now),
   ]);
   const config = signInConfig(env);
   const sent = new Map(facts.links.map((link) => [link.person, link]));
@@ -409,6 +441,7 @@ export const snapshotOf = async (
     stephen,
     reviews: facts.reviews,
     graspAi,
+    failingJobs,
   };
 };
 

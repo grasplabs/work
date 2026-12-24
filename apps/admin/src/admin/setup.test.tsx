@@ -992,6 +992,32 @@ describe("an organization's Setup", () => {
   });
 });
 
+describe("an organization's background jobs", () => {
+  it("need a look in its Setup, each by name, while its core says they don't do their work", async () => {
+    const answered = answeredAdmin({ client: acme });
+    const open = async (
+      failingJobs: typeof answered.snapshot.failingJobs
+    ): Promise<string> => {
+      const opened = await openSetup(setupOf(), undefined, {
+        fetchClientAdmin: {
+          ...answered,
+          snapshot: { ...answered.snapshot, failingJobs },
+        },
+      });
+      return opened.main();
+    };
+    const failing = await open([{ name: "members.erasures", failures: 7 }]);
+    const working = await open([]);
+
+    const line =
+      "A background job isn’t doing its work: members.erasures (7 failures in a row).";
+    expect({
+      failing: [failing.includes(line), failing.includes("Needs attention")],
+      working: [working.includes(line), working.includes("Healthy")],
+    }).toStrictEqual({ failing: [true, true], working: [false, true] });
+  });
+});
+
 /** Acme's Releases tab on Stable, the Worker answering each change; what it sent, by function. */
 const openReleasesOnStable = async (preview: ChangePreview) => {
   const page = await openAdmin("/organizations/acme/setup?tab=releases", {

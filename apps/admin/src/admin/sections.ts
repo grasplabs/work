@@ -174,6 +174,7 @@ const needSections: Record<Need["kind"], OrgSection> = {
   ending: "details",
   overdue: "details",
   signin: "integrations",
+  jobs: "setup",
   budget: "usage",
   read: "interviews",
 };

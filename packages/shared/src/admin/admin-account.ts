@@ -1,3 +1,4 @@
+import type { AdminFailingJob } from "../admin-snapshot.ts";
 import type {
   Agreed,
   Company,
@@ -241,6 +242,20 @@ export interface IntegrationView extends Integration {
   /** The day Grasp asked the company's admin to sign in again; none while nobody asked. */
   asked: string | null;
 }
+
+/** Which background jobs don't do their work, and how each fares, in a sentence. */
+export const failingJobsLine = (jobs: readonly AdminFailingJob[]): string => {
+  const each = jobs.map(({ name, failures }) =>
+    failures === 0
+      ? `${name} (overdue)`
+      : `${name} (${failures} ${failures === 1 ? "failure" : "failures"} in a row)`
+  );
+  const said =
+    jobs.length === 1
+      ? "A background job isn’t doing its work"
+      : `${jobs.length} background jobs aren’t doing their work`;
+  return `${said}: ${each.join(", ")}. The organization’s logs say why.`;
+};
 
 /**
  * What the company has connected by `asOf`. The sign-in comes first, in its own onboarding; its HR

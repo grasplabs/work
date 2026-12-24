@@ -1,3 +1,4 @@
+import { failingJobsLine } from "./admin-account.ts";
 import { briefOf } from "./admin-brief.ts";
 import { ADMIN_PHASES, brainOf, healthOf, phaseOf } from "./admin-health.ts";
 import type { AdminPhase, HealthSignal } from "./admin-health.ts";
@@ -348,13 +349,14 @@ export const namesData = (names: Names) => ({
 
 type AccountNeed = Extract<
   Need,
-  { kind: "contract" | "ending" | "signin" | "budget" | "overdue" }
+  { kind: "contract" | "ending" | "signin" | "jobs" | "budget" | "overdue" }
 >;
 
 const ACCOUNT_NEEDS: ReadonlySet<Need["kind"]> = new Set([
   "contract",
   "ending",
   "signin",
+  "jobs",
   "budget",
   "overdue",
 ]);
@@ -379,6 +381,9 @@ const accountNeedText = (
     }
     case "signin": {
       return `${integrationRef(names, view, need.integration)} stopped working until someone at the company signs in again.`;
+    }
+    case "jobs": {
+      return failingJobsLine(need.jobs);
     }
     case "budget": {
       return `More AI than the contract covers in ${need.month}: ${euros(need.spend)} against ${euros(need.included)}.`;

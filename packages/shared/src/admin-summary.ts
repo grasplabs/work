@@ -75,6 +75,7 @@ export const coreNeedKinds = {
   ask: "ask",
   budget: "budget",
   signin: "signin",
+  jobs: "jobs",
   split: "split",
   few: "few",
   read: "read",

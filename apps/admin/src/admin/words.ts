@@ -6,6 +6,7 @@
  * and nothing more: numbers, days, and names (the company's, its teams',
  * its leads' and its works'), never anything someone wrote or said.
  */
+import { failingJobsLine } from "@grasp-os/shared/admin/admin-account";
 import { VISION_FIELDS } from "@grasp-os/shared/admin/interviews";
 import type { Phase, WorkflowState } from "@grasp-os/shared/admin/interviews";
 import {
@@ -479,6 +480,9 @@ export const needLine = (need: Need, view: OrgView): string => {
     case "signin": {
       return `${need.integration.name} requires a new sign-in. Ask the organization admin to reconnect it.`;
     }
+    case "jobs": {
+      return failingJobsLine(need.jobs);
+    }
     case "budget": {
       return `Estimated AI cost in ${formatMonth(need.month)} · ${allowanceUse(need.spend, need.included, false).detail}.`;
     }
@@ -530,6 +534,7 @@ export const needKindLines: Record<Need["kind"], string> = {
   contract: "Contract not signed",
   ending: "Contract ending without renewal",
   signin: "Connectors needing sign-in",
+  jobs: "Background jobs failing",
   budget: "AI usage over contract limit",
   overdue: "Overdue invoices",
 };

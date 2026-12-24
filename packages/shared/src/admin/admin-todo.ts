@@ -79,6 +79,7 @@ const NEED_STAGE: Record<Need["kind"], Stage | null> = {
   contract: null,
   ending: null,
   signin: null,
+  jobs: null,
   budget: null,
   overdue: null,
 };

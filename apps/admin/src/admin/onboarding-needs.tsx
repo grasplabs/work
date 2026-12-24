@@ -102,6 +102,7 @@ const placeOf = (need: Need): Place | null => {
     case "ending":
     case "overdue":
     case "signin":
+    case "jobs":
     case "budget": {
       return null;
     }

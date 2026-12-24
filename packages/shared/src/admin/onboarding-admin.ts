@@ -1,3 +1,4 @@
+import type { AdminFailingJob } from "../admin-snapshot.ts";
 import type { ReviewTotals } from "../interview-review.ts";
 import type { InterviewFact, InterviewLine } from "./interview-turn.ts";
 import {
@@ -543,6 +544,8 @@ export interface RealHappened {
   paused?: boolean;
   /** What isn't known of the organization yet (`StaffSnapshot.unknown`): read as unknown, not as a draft or as nothing. */
   unknown?: Unknown;
+  /** Its background jobs that don't do their work (`StaffSnapshot.failingJobs`). */
+  failingJobs?: AdminFailingJob[];
 }
 
 /** Parts of an organization nothing is known of yet. */
@@ -1162,6 +1165,8 @@ export type Need =
   | { kind: "ending"; until: string; days: number }
   /** An integration stopped until someone at the company signs in again. */
   | { kind: "signin"; integration: Integration }
+  /** Background jobs of its platform keep failing, or don't run on time. */
+  | { kind: "jobs"; jobs: AdminFailingJob[] }
   /** More AI was used in a month than the contract covers, in euros. */
   | { kind: "budget"; month: string; spend: number; included: number }
   /**

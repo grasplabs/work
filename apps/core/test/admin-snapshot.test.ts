@@ -7,11 +7,14 @@ import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import type { Roster } from "@grasp-os/shared/onboarding";
 import { onboardingSummaryPurpose } from "@grasp-os/shared/onboarding-summary";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
-import { createExecutionContext } from "cloudflare:test";
+import { clockPeriods } from "@grasp-os/workerflow/clock";
+import type { ClockTaskState } from "@grasp-os/workerflow/clock";
+import { createExecutionContext, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { clock } from "../src/clock-start.ts";
 import worker from "../src/index.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
@@ -165,6 +168,31 @@ const running = async () => {
 /** The snapshot reads `events` recorded. */
 const snapshotReads = <T extends { action: string }>(events: T[]): T[] =>
   events.filter(({ action }) => action === "admin.snapshot.read");
+
+/** A task of connect's clock that failed `failures` times in a row. */
+const failedTask = (name: string, failures: number): ClockTaskState => ({
+  name,
+  dueAt: Date.now() + clockPeriods.day,
+  runs: failures,
+  outcome: "failed",
+  failures,
+  runningSince: null,
+});
+
+/** The test's environment, connect's clock answering with `clockTasks`. */
+const connectWith = (clockTasks: () => Promise<ClockTaskState[]>): Env => ({
+  ...env,
+  CONNECT: new Proxy(env.CONNECT, {
+    get: (target, name): unknown =>
+      name === "clockTasks" ? clockTasks : Reflect.get(target, name),
+  }),
+});
+
+/** The background jobs `asked` says don't do their work. */
+const failingJobsIn = async (asked: Env) => {
+  const response = await askAsConsole(asked);
+  return adminSnapshotSchema.parse(await response.json()).failingJobs;
+};
 
 describe("who reads the admin snapshot", () => {
   it("refuses anyone but the console: unsigned, signed otherwise, sent long ago, too large, malformed, or no request at all", async () => {
@@ -818,6 +846,45 @@ describe("what the snapshot says the company suggested to Grasp's catalog", () =
       suggested: snapshot.suggested,
       members: snapshot.members.length > 0,
     }).toStrictEqual({ status: 200, suggested: null, members: true });
+  });
+
+  it("names the background jobs that keep failing, core's and connect's, and none that work or had a bad minute", async () => {
+    await runInDurableObject(clock(env), (_, state) => {
+      for (const [name, failures] of [
+        ["members.erasures", 6],
+        ["brain.sync", 1],
+      ] as const) {
+        state.storage.sql.exec(
+          `INSERT INTO clock_schedule (name, due_at, failures) VALUES (?, ?, ?)
+           ON CONFLICT (name) DO UPDATE SET due_at = excluded.due_at, failures = excluded.failures, running_since = NULL`,
+          name,
+          Date.now() + clockPeriods.day,
+          failures
+        );
+      }
+    });
+    const both = await failingJobsIn(
+      connectWith(
+        async () =>
+          await Promise.resolve([
+            failedTask("oauth.revocations", 9),
+            failedTask("oauth.flows", 2),
+          ])
+      )
+    );
+    const connectDown = await failingJobsIn(
+      connectWith(
+        async () => await Promise.reject(new Error("Connect unavailable"))
+      )
+    );
+
+    expect({ both, connectDown }).toStrictEqual({
+      both: [
+        { name: "members.erasures", failures: 6 },
+        { name: "oauth.revocations", failures: 9 },
+      ],
+      connectDown: [{ name: "members.erasures", failures: 6 }],
+    });
   });
 
   it("carries nothing of a suggested server while the company keeps Grasp's staff out", async () => {

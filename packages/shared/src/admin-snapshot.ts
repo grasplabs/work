@@ -464,6 +464,16 @@ export const adminGraspAiSchema = z.object({
 });
 export type AdminGraspAi = z.output<typeof adminGraspAiSchema>;
 
+/**
+ * A background job that fails run after run, or doesn't run on time: the
+ * name the code gives it, and how often it failed in a row.
+ */
+export const adminFailingJobSchema = z.object({
+  name: z.string().min(1).max(64),
+  failures: z.int().min(0),
+});
+export type AdminFailingJob = z.infer<typeof adminFailingJobSchema>;
+
 export const adminSnapshotSchema = z.object({
   /** Core's clock when it answered: what the admin counts days to. */
   now: isoTime,
@@ -592,6 +602,13 @@ export const adminSnapshotSchema = z.object({
    * core.
    */
   souls: adminSoulSignalsSchema.nullable().default(null),
+  /**
+   * The background jobs that don't do their work, core's and connect's. A
+   * core older than the release that sends them answers without, read as
+   * none: the admin deploys before the cores it reads. Remove the default
+   * in the first release after this one is on every production core.
+   */
+  failingJobs: z.array(adminFailingJobSchema).default([]),
   /**
    * What the company's interview reviews come to (GRA-2604): totals only,
    * never one interview's; null while too few are reviewed to show any

@@ -40,6 +40,7 @@ const sidebarNames: Partial<Record<Need["kind"], string>> = {
   short: "Below threshold",
   ending: "Renewal due",
   signin: "Sign-in needed",
+  jobs: "Jobs failing",
   budget: "Over contract limit",
 };
 const setupSection: OrgSection = "setup";
