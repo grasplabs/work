@@ -40,3 +40,11 @@ MICROSOFT_DOCUMENTS_CLIENT_SECRET=
 # keeps any other private address out. A cloud metadata address is refused
 # whatever this names.
 AI_PRIVATE_HOSTS=
+
+# Optional hosted web search. Leave unset to disable. Use eu-zdr-approved
+# only with EU zero-data-retention approval (also required when jurisdiction
+# is omitted), or standard for jurisdiction none. The UTC daily budget is
+# a positive whole number of thousandths of a US dollar per organization.
+LINKUP_API_KEY=
+LINKUP_PROCESSING_POLICY=
+WEB_SEARCH_DAILY_MILLIDOLLARS=
