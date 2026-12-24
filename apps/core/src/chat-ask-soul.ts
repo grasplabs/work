@@ -59,9 +59,11 @@ import { soulsOf } from "./teammate-access.ts";
 //   tool (chat-teammate.ts `helpersIn`).
 // - One question, or a mail that talks the model into it, starts hundreds of
 //   turns. A chat waits for a few at once and asks no more than {@link asksMost}
-//   in one turn, counted by the person's object, through any restart. What
-//   they cost counts with a turn nobody is there for, which ends at the same
-//   amount as without them (chat-harness.ts `unattendedMostUsd`).
+//   in one turn, counted by the person's object, through any restart. Each
+//   ends by itself at the most a turn nobody is there for may cost
+//   (chat-harness.ts `unattendedMostUsd`), and so does who asks, if nobody is
+//   there either: what they cost counts with its own, but only once they end.
+//   So those at work at once may each spend that much before it stops.
 // - The call never ends. The other chat's own object says how it stands, and
 //   is asked again after {@link lookMs} whatever was lost on the way; every
 //   turn there ends by itself (chat-harness.ts `#watchdog`). One that waits on
@@ -337,13 +339,23 @@ export const askSoul = (
               note: `Its answer can't be given here: ${notReadable}. The person can read it in that chat.`,
             };
           }
+          const why = said.why === null ? "" : ` ${said.why}`;
+          // As a routine goes on after an outage, so can what it asked for.
+          const again = said.passes
+            ? " Its AI was down for a moment: ask it to go on, with this `chat`."
+            : "";
           if (said.text === "") {
-            return { ...from, note: "It stopped without an answer." };
+            return {
+              ...from,
+              note: `It stopped without an answer.${why}${again}`,
+            };
           }
           return {
             ...from,
             ...(said.cut
-              ? { note: "It stopped before it was done. It got this far." }
+              ? {
+                  note: `It stopped before it was done. It got this far.${why}${again}`,
+                }
               : {}),
             answer: said.text,
           };

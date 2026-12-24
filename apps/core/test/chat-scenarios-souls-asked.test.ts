@@ -205,6 +205,13 @@ describe("a part of the work another Soul does", slow, () => {
       "Count the parcels",
       "Seven parcels.",
     ]);
+    // The task is none of the person's words, which its page can tell.
+    expect(
+      [tab, there].map((each) => {
+        const [first] = each.messages();
+        return first?.role === "user" && first.fromChat === true;
+      })
+    ).toStrictEqual([false, true]);
     // Each Soul reads how it works itself; who asks reads none of it.
     const helped = new Set(parts.flatMap(offered));
     expect({
@@ -497,6 +504,40 @@ describe("a part of the work another Soul does", slow, () => {
     expect(provider.requests.length).toBeLessThanOrEqual(4);
   });
 
+  it("hears that the other's AI was down for a moment, and has it go on where it was", async () => {
+    const ann = await member(idp);
+    const { teammateId } = await soulOf(ann, "Finn");
+    const lead: ProviderReply[] = [
+      asks("Finn", "Count the parcels"),
+      says("Not yet."),
+    ];
+    await working(lead, {
+      "Count the parcels": [
+        { status: 529, errorType: "overloaded_error" },
+        says("Seven parcels."),
+      ],
+    });
+    const { chats } = ann.api;
+    const chatId = await startChat(chats, "How many?");
+    const tab = await openTab(chats, chatId);
+    await answered(tab, "How many?");
+    const { id } = await chatWith(ann, teammateId);
+    const missed = {
+      soul: "Finn",
+      chat: id,
+      note: "It stopped without an answer. Its AI was down for a moment: ask it to go on, with this `chat`.",
+    };
+    await expect(askedIn(ann, chatId)).resolves.toStrictEqual([missed]);
+    lead.push(asks("Finn", "Go on", { chat: id }), says("Seven."));
+    await ask(chats, chatId, "And now?");
+    await answered(tab, "And now?");
+
+    await expect(askedIn(ann, chatId)).resolves.toStrictEqual([
+      missed,
+      { soul: "Finn", chat: id, answer: "Seven parcels." },
+    ]);
+  });
+
   it("stops with the chat that asked, and the chat goes on after", async () => {
     const ann = await member(idp);
     const { teammateId } = await soulOf(ann, "Finn");
@@ -582,6 +623,50 @@ describe("a part of the work another Soul does", slow, () => {
     await expect(askedIn(ann, chatId)).resolves.toStrictEqual([
       { soul: "Finn", chat: id, answer: "Seven red parcels." },
     ]);
+  });
+
+  it("says why it stopped short: at 5 dollars, or as its person stopped it there", async () => {
+    const ann = await member(idp);
+    const [finn, mia] = [await soulOf(ann, "Finn"), await soulOf(ann, "Mia")];
+    // Past 5 dollars at the model's list price.
+    const dear = { ...codeStep("return 1;"), outputTokens: 1_000_000 };
+    const slowly = pausedReply(says("Never said."), 3);
+    await working(
+      [
+        together(asks("Finn", "Count all"), asks("Mia", "Name the day")),
+        says("Neither is done."),
+      ],
+      {
+        "Count all": [dear, says("Never asked.")],
+        "Name the day": [slowly.reply],
+      }
+    );
+    const { chats } = ann.api;
+    const chatId = await startChat(chats, "How many, and when?");
+    const tab = await openTab(chats, chatId);
+    await slowly.reached;
+    const [toFinn, toMia] = [
+      await chatWith(ann, finn.teammateId),
+      await chatWith(ann, mia.teammateId),
+    ];
+    await chats.cancel(toMia.id);
+    await answered(tab, "How many, and when?");
+    slowly.release();
+
+    await expect(askedIn(ann, chatId).then(asSet)).resolves.toStrictEqual(
+      asSet([
+        {
+          soul: "Finn",
+          chat: toFinn.id,
+          note: "It stopped without an answer. This ran by itself and cost $5 so far, so it was stopped.",
+        },
+        {
+          soul: "Mia",
+          chat: toMia.id,
+          note: "It stopped without an answer. The person stopped it there.",
+        },
+      ])
+    );
   });
 
   it("is core's alone to ask for: a page can't say what its words rest on", async () => {
@@ -763,7 +848,7 @@ describe("a part of the work another Soul does", slow, () => {
     await expect(askedIn(ann, chatId)).resolves.toMatchObject([
       {
         soul: "Finn",
-        note: "It stopped before it was done. It got this far.",
+        note: "It stopped before it was done. It got this far. This isn’t here any more. Go back to Souls.",
         answer: "Looking",
       },
     ]);
