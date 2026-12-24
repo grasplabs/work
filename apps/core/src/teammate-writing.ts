@@ -495,7 +495,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
     signal: work.signal,
   });
   // The answer is paid for, so it outlives a moment in which nobody can say.
-  await patiently(verify);
+  await patiently(verify, work.signal);
   const { usedSlots, noReplyReason, missing, language } = output;
   const cited = [...output.cited];
   const replies = noReplyReason === null;

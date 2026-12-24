@@ -283,6 +283,8 @@ export interface TeammateDraftItem extends ItemBase {
       "requester" | "copied" | "subject" | "outside" | "delivery" | "approvedBy"
     > & {
       state: "writing" | "review";
+      /** Held back until a problem passes or its Soul wakes. */
+      waiting?: true;
       reviewerRole: "owner" | "backup";
       contact: string | null;
       failure: Card["failure"];

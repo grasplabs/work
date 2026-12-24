@@ -72,21 +72,23 @@ export const failureCodeOf = (error: unknown): string => {
 /** The hold after one more failure for `trouble`: one still running stays, so several failing together count once. */
 const held = (
   trouble: Trouble,
-  error: unknown,
+  code: string | null,
   hold: Hold | undefined,
+  same: boolean,
   now: number
 ): Hold => {
   if (hold !== undefined && hold.until > now) {
     return hold;
   }
-  const times = (hold?.times ?? 0) + 1;
+  const kept = same ? hold : undefined;
+  const times = (kept?.times ?? 0) + 1;
   const asked =
     trouble.kind === "rate_limited" ? trouble.retryAfterSeconds * 1000 : 0;
   return {
-    since: hold?.since ?? now,
+    since: kept?.since ?? now,
     until: now + Math.max(asked, doublingMs(minuteMs, times, quarterMs)),
     times,
-    code: trouble.kind === "stumbled" ? null : failureCodeOf(error),
+    code: code ?? hold?.code ?? null,
   };
 };
 
@@ -125,8 +127,13 @@ export const nextTry = (
     // Somebody has to see to it, and may be away.
     account: 7 * dayMs,
   }[kind];
+  const code = kind === "stumbled" ? null : failureCodeOf(error);
+  // A different hold starts its own clock and wait; one stumble of our own
+  // keeps what an account or provider hold says.
+  const same =
+    hold !== undefined && (kind === "stumbled" || hold.code === code);
   // The time a teammate was asleep, or wrote for others, doesn't count.
-  if (now - Math.max(askedAt, hold?.since ?? now) >= longest) {
+  if (now - Math.max(askedAt, same ? hold.since : now) >= longest) {
     return undefined;
   }
   const counts =
@@ -136,27 +143,33 @@ export const nextTry = (
   }
   return {
     tries: counts ? tries : tries - 1,
-    hold: held(trouble, error, hold, now),
+    hold: held(trouble, code, hold, same, now),
   };
 };
 
 const patienceMs = [1000, 5000, 15_000];
 /**
  * `ask`, again after a moment where something of our own stumbled: what
- * hangs on its answer is worth more than the wait.
+ * hangs on its answer is worth more than the wait. Stops when `signal`
+ * aborts.
  */
-export const patiently = async <T>(ask: () => Promise<T>): Promise<T> => {
+export const patiently = async <T>(
+  ask: () => Promise<T>,
+  signal?: AbortSignal
+): Promise<T> => {
   for (const ms of patienceMs) {
+    signal?.throwIfAborted();
     try {
       // oxlint-disable-next-line no-await-in-loop -- each asks only once the one before failed
       return await ask();
     } catch (error) {
-      if (troubleOf(error).kind !== "stumbled") {
+      if (signal?.aborted === true || troubleOf(error).kind !== "stumbled") {
         throw error;
       }
     }
     // oxlint-disable-next-line no-await-in-loop
-    await scheduler.wait(ms);
+    await scheduler.wait(ms, signal === undefined ? undefined : { signal });
   }
+  signal?.throwIfAborted();
   return await ask();
 };

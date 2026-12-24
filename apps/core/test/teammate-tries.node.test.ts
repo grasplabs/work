@@ -140,6 +140,46 @@ describe(nextTry, () => {
       ]);
     }
   );
+
+  it("starts a new hold clock and wait when what it waits for changes", () => {
+    const afterTwoDays = start + 2 * day;
+    const accountHold: Hold = {
+      since: start,
+      until: afterTwoDays,
+      times: 200,
+      code: "model.provider_out_of_credit",
+    };
+
+    expect(nextTry(down, fresh, accountHold, afterTwoDays)).toStrictEqual({
+      tries: 0,
+      hold: {
+        since: afterTwoDays,
+        until: afterTwoDays + minute,
+        times: 1,
+        code: "model.provider_unavailable",
+      },
+    });
+  });
+
+  it("keeps what an account hold says when our own side stumbles once", () => {
+    const afterTwoDays = start + 2 * day;
+    const accountHold: Hold = {
+      since: start,
+      until: afterTwoDays,
+      times: 5,
+      code: "model.provider_out_of_credit",
+    };
+
+    expect(nextTry(broken, fresh, accountHold, afterTwoDays)).toStrictEqual({
+      tries: 1,
+      hold: {
+        since: start,
+        until: afterTwoDays + 15 * minute,
+        times: 6,
+        code: "model.provider_out_of_credit",
+      },
+    });
+  });
 });
 
 describe(failureCodeOf, () => {

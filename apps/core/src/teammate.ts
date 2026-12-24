@@ -235,7 +235,7 @@ const joined =
 // Never the request's files, up to 512 KB of text: who shows or writes from
 // them reads them (`#files`).
 const fields = `select d.*,m.suggest_times,m.body task,${joined}`;
-const summary = `select d.id,d.thread_id,d.message_id,d.state,d.revision,d.failure,d.body is not null written,d.sync_version,d.updated_at,d.copied_at,d.copied_by,d.copied_edited,json_remove(d.mail,'$.edit') mail,d.mail_due,d.decided_by,${joined}`;
+const summary = `select d.id,d.thread_id,d.message_id,d.state,d.revision,d.failure,d.body is not null written,d.lease_until is null queued,d.sync_version,d.updated_at,d.copied_at,d.copied_by,d.copied_edited,json_remove(d.mail,'$.edit') mail,d.mail_due,d.decided_by,${joined}`;
 /** A draft as a list of them has it. */
 export type Summary = Parties &
   MailRow &
@@ -256,7 +256,9 @@ export type Summary = Parties &
     | "thread_id"
     | "updated_at"
     | "workflow"
-  > & { written: number };
+  > & { written: number; waiting: boolean };
+type SummaryRow = Omit<Summary, "waiting"> &
+  Record<string, SqlStorageValue> & { queued: number };
 export class Teammate extends CoreObject {
   readonly #sql = this.ctx.storage.sql;
   readonly #outbox: ObjectOutbox;
@@ -293,15 +295,24 @@ export class Teammate extends CoreObject {
     }
   }
   #wake() {
-    const beat = Date.now() + beatMs;
+    const now = Date.now();
+    const beat = now + beatMs;
+    const hold = this.#hold();
+    // While somebody writes, stay a minute from now so a restart is noticed
+    // without spinning on a hold whose moment already passed. Otherwise a
+    // waiting draft's moment is fixed, so other work on the Soul can't push it.
+    const waiting = this.#writers.size > 0 ? beat : (hold?.until ?? now);
     wakeFor(this.ctx, [
       () => this.#outbox.nextWake(),
       () =>
         this.#sql
           .exec<{ at: number | null }>(
-            "select min(at) at from (select min(sync_due) at from drafts union all select min(mail_due) from drafts union all select min(iif(lease_until is null and body is null,?1,min(coalesce(lease_until,?2),?2))) from drafts where state='writing' union all select prepare_until from meta)",
-            Math.max(beat, this.#hold()?.until ?? 0),
-            beat
+            "select min(at) at from (select min(sync_due) at from drafts union all select min(mail_due) from drafts union all select min(case when lease_until is not null then min(lease_until,?1) when ?2=0 and body is not null and ?4 is not null then min(?3,max(updated_at,?4)+?5) else ?3 end) from drafts where state='writing' union all select prepare_until from meta)",
+            beat,
+            this.#writers.size,
+            waiting,
+            hold?.since ?? null,
+            quarterMs
           )
           .one().at,
     ]);
@@ -765,7 +776,7 @@ export class Teammate extends CoreObject {
   /** Has whoever writes the draft `id` stop, and gives their place to the next. */
   #stop(id: string) {
     this.#writers.get(id)?.abort();
-    this.#writers.delete(id);
+    return this.#writers.delete(id);
   }
   /** Whether `draft` is still being written as it was when its turn came. */
   #underWay({ id, revision }: Draft, signal: AbortSignal) {
@@ -872,7 +883,7 @@ export class Teammate extends CoreObject {
             this.ctx.storage.kv.delete(holdKey);
           }
         });
-      });
+      }, signal);
     } catch (error) {
       await this.#serial(() => {
         // A newer decision, an expiry or an erasure stays as it is.
@@ -951,15 +962,19 @@ export class Teammate extends CoreObject {
             id
           );
         }
-        this.#sql.exec(
-          "update drafts set state='review',revision=revision+1,job=null,lease_until=null,failure=?,failure_code=?,sync_version=?,sync_due=?,updated_at=? where id=?",
+        const { rowsWritten } = this.#sql.exec(
+          "update drafts set state='review',revision=revision+1,job=null,lease_until=null,failure=?,failure_code=?,sync_version=?,sync_due=?,updated_at=? where id=? and revision=? and state='writing'",
           failure,
           failureCode,
           this.#version(),
           now + projectGraceMs,
           now,
-          id
+          id,
+          revision
         );
+        if (rowsWritten === 0) {
+          refuse("conflict");
+        }
       }
     );
   }
@@ -974,14 +989,26 @@ export class Teammate extends CoreObject {
     );
     return new Map(found.map(({ id, name }) => [id, name]));
   }
+  /** Whether a queued draft is waiting on a hold that names why. */
+  #waiting({ state, queued }: Pick<SummaryRow, "state" | "queued">) {
+    return (
+      state === "writing" &&
+      queued === 1 &&
+      (this.#hold()?.code ?? null) !== null
+    );
+  }
   /** Those of `ids` that are still there. Whoever asks says who may see them (`standing`). */
   summaries(ids: string[]): Summary[] {
     return this.#sql
-      .exec<Summary & Record<string, SqlStorageValue>>(
+      .exec<SummaryRow>(
         `${summary} where d.id in (select value from json_each(?))`,
         JSON.stringify(ids)
       )
-      .toArray();
+      .toArray()
+      .map(({ queued, ...row }) => ({
+        ...row,
+        waiting: this.#waiting({ state: row.state, queued }),
+      }));
   }
   async #threads(user: string, key: Input<"threads">) {
     await live(this.env, user, key, "review");
@@ -1001,7 +1028,7 @@ export class Teammate extends CoreObject {
         .map(({ workflow }) => workflow)
     );
     const rows = this.#sql
-      .exec<Summary & Record<string, SqlStorageValue>>(
+      .exec<SummaryRow>(
         `${summary} where (d.settled_at is not null)=? and (m.workflow is null or m.workflow in (select value from json_each(?))) and (d.updated_at,d.id)<(?,?) order by d.updated_at desc,d.id desc limit ?`,
         settled,
         JSON.stringify(shown),
@@ -1031,6 +1058,7 @@ export class Teammate extends CoreObject {
           byWorkflow: row.workflow !== null,
           item: {
             state: row.state,
+            ...(this.#waiting(row) ? { waiting: true as const } : {}),
             failure: row.failure,
             requester: personIn(people, row.author),
             copied: copyOf(row, people),
@@ -1097,6 +1125,7 @@ export class Teammate extends CoreObject {
    * transaction.
    */
   #removeText(draft: Pick<Draft, "id" | "audience">, why: Reason) {
+    this.#stop(draft.id);
     const now = Date.now();
     this.#sql.exec(
       "update drafts set body=null,proof=null,failure=null,failure_code=null,mail=json_remove(mail,'$.edit'),state=case when state='writing' then 'review' else state end,job=null,lease_until=null,revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",
@@ -1126,6 +1155,7 @@ export class Teammate extends CoreObject {
           this.#removeText(draft, "erased");
         }
       );
+      this.#writeWaiting();
     });
   }
   /**
@@ -1161,6 +1191,7 @@ export class Teammate extends CoreObject {
         }
       }
     );
+    this.#writeWaiting();
     return drafts.length === 50;
   }
   /**
@@ -1636,7 +1667,7 @@ export class Teammate extends CoreObject {
               draft.message_id
             );
           }
-          this.#sql.exec(
+          const { rowsWritten } = this.#sql.exec(
             "update drafts set mail=null,lease_until=null,state=?,revision=revision+1,job=?,decided_by=?,settled_at=?,sync_version=?,sync_due=?,updated_at=? where id=? and revision=?",
             state,
             redraft ? JSON.stringify(job) : null,
@@ -1648,16 +1679,22 @@ export class Teammate extends CoreObject {
             draft.id,
             key.revision
           );
+          if (rowsWritten === 0) {
+            refuse("conflict");
+          }
         }
       );
-      this.#stop(draft.id);
-      return this.#answered(by.userId, profile, draft, around);
+      const stopped = this.#stop(draft.id);
+      return {
+        card: this.#answered(by.userId, profile, draft, around),
+        stopped,
+      };
     });
-    if (redraft) {
+    if (redraft || card.stopped) {
       this.#writeWaiting();
     }
     await this.#project(key.draftId);
-    return card;
+    return card.card;
   }
   /**
    * Moves the mail of a draft on, which takes a revision: whoever acts on
@@ -2242,6 +2279,9 @@ export class Teammate extends CoreObject {
     }
   }
   #purge() {
+    for (const id of this.#writers.keys()) {
+      this.#stop(id);
+    }
     this.ctx.storage.transactionSync(() => {
       this.#sql.exec("delete from threads");
       this.#sql.exec("delete from playbook_versions");
@@ -2332,6 +2372,7 @@ export class Teammate extends CoreObject {
                 operation,
                 floor
               );
+              this.#stop(item.id);
               this.#sql.exec("delete from threads where id=?", item.thread_id);
               continue;
             }
@@ -2353,11 +2394,14 @@ export class Teammate extends CoreObject {
                 lookup
               );
               // Nobody asks for it any more, so its turn ends without a reply.
-              this.#sql.exec(
-                "update drafts set job=json_set(job,'$.by',null,'$.redraft.instruction',null) where id=? and json_extract(job,'$.by')=?",
+              const { rowsWritten } = this.#sql.exec(
+                "update drafts set lease_until=null,job=json_set(job,'$.by',null,'$.redraft.instruction',null) where id=? and json_extract(job,'$.by')=?",
                 item.id,
                 lookup
               );
+              if (rowsWritten > 0) {
+                this.#stop(item.id);
+              }
               if (item.author !== lookup && item.target !== lookup) {
                 // Written with their access, it rests on what they could read.
                 if (item.reader === lookup) {
@@ -2376,6 +2420,7 @@ export class Teammate extends CoreObject {
                 item.thread_id
               );
             }
+            this.#stop(item.id);
             this.#sql.exec(
               `update threads set audience='former',contact=null,contact_hash=null,person_id=null where id=? and ${person ? "person_id" : "contact_hash"}=?`,
               item.thread_id,
@@ -2454,7 +2499,7 @@ export class Teammate extends CoreObject {
         }
         more ||= dirty.length === 50;
       });
-      this.#wake();
+      this.#writeWaiting();
       return !more && !pending;
     });
   }

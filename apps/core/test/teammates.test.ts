@@ -24,6 +24,7 @@ import { busySpans } from "../src/home-calls.ts";
 import { availableTimes } from "../src/teammate-calendar.ts";
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
 import { draftsShown, waitingDrafts } from "../src/teammate-lists.ts";
+import { patiently } from "../src/teammate-tries.ts";
 import type { Hold } from "../src/teammate-tries.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
@@ -3588,6 +3589,219 @@ describe("Desk recovery", () => {
     } finally {
       late.release();
     }
+  });
+
+  it("refuses a dismissal with a conflict when the draft expires while it reads", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const held = pausedReply(answerFor("Late."), 3);
+    await fakeProvider(held.reply);
+    const { draftId } = await api.assign({
+      ...key,
+      ...work,
+      key: crypto.randomUUID(),
+    });
+    const draft = { ...key, draftId: draftId ?? "" };
+    const desk = teammateObject(env, teammateId);
+    let restore: (() => Promise<void>) | undefined;
+    try {
+      await held.reached;
+      let expire: (() => Promise<void>) | undefined;
+      await runInDurableObject(desk, (instance, { storage }) => {
+        expire = async () => {
+          storage.sql.exec(
+            "update drafts set lease_until=0,job=json_set(job,'$.tries',5) where id=?",
+            draft.draftId
+          );
+          await instance.alarm();
+        };
+      });
+      restore = await setObjectEnv(desk, {
+        DB: steppedDb([
+          [
+            /^select id,name from users where id in/u,
+            async (run) => {
+              const names = await run();
+              const once = expire;
+              expire = undefined;
+              await once?.();
+              return names;
+            },
+          ],
+        ]),
+      });
+      let result: string | undefined;
+      const events = await auditedDuring(async () => {
+        result = await outcome(api.dismissDraft({ ...draft, revision: 1 }));
+      });
+      const current = await api.draft(draft);
+      expect({
+        result,
+        dismissedEvents: events.filter(
+          ({ action }) => action === "teammate.draft.dismissed"
+        ).length,
+        state: current.state,
+        revision: current.revision,
+        last: lastTry(current),
+      }).toStrictEqual({
+        result: "teammate.conflict",
+        dismissedEvents: 0,
+        state: "review",
+        revision: 2,
+        last: [null, "writing", "teammate.unavailable"],
+      });
+    } finally {
+      held.release();
+      await restore?.();
+    }
+  });
+
+  it("keeps a waiting draft's wake time fixed while other work is done on the Soul", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    await fakeProvider(answerFor("Ready."));
+    const assign = async (subject: string, to = work.to) => {
+      const { draftId } = await api.assign({
+        ...key,
+        ...work,
+        to,
+        subject,
+        key: crypto.randomUUID(),
+      });
+      return { ...key, draftId: draftId ?? "" };
+    };
+    const first = await assign("Ready");
+    const ready = await reviewed(api, first);
+    await answeringProvider(() => ({ status: 503 }));
+    const waiting = await assign("Waiting");
+    await vi.waitFor(async () => {
+      await expect(api.draft(waiting)).resolves.toMatchObject({
+        state: "writing",
+        failureCode: "model.provider_unavailable",
+      });
+    });
+    const listed = await api.threads(key);
+    expect(
+      listed.items.find(({ draftId }) => draftId === waiting.draftId)?.waiting
+    ).toBeTruthy();
+    const desk = teammateObject(env, teammateId);
+    const fixedUntil = Date.now() + 30_000;
+    await runInDurableObject(desk, (_instance, { storage }) => {
+      const hold = storage.kv.get<Hold>("hold");
+      if (hold !== undefined) {
+        storage.kv.put<Hold>("hold", { ...hold, until: fixedUntil });
+      }
+    });
+    await api.dismissDraft({ ...first, revision: ready.revision });
+    await vi.waitFor(async () => {
+      const alarm = await runInDurableObject(
+        desk,
+        async (_instance, { storage }) => await storage.getAlarm()
+      );
+      expect(alarm).toBe(fixedUntil);
+    });
+    // A kept redraft under a longer hold still wakes at its quarter-hour expiry.
+    const undone = await api.undoDraft({
+      ...first,
+      revision: ready.revision + 1,
+    });
+    const longHold: Hold = {
+      since: Date.now(),
+      until: Date.now() + 30 * 60_000,
+      times: 1,
+      code: "model.rate_limited",
+    };
+    await runInDurableObject(desk, (_instance, { storage }) => {
+      storage.sql.exec("update meta set prepare_until=null");
+      storage.kv.put<Hold>("hold", longHold);
+    });
+    await api.redraft({ ...first, revision: undone.revision });
+    await vi.waitFor(async () => {
+      const state = await runInDurableObject(
+        desk,
+        async (_instance, { storage }) => {
+          const row = storage.sql
+            .exec<{ updated_at: number }>(
+              "select updated_at from drafts where id=?",
+              first.draftId
+            )
+            .one();
+          return {
+            alarm: await storage.getAlarm(),
+            updatedAt: row.updated_at,
+          };
+        }
+      );
+      const expireAt = Math.max(state.updatedAt, longHold.since) + 15 * 60_000;
+      expect(state.alarm).toBe(expireAt);
+      expect(state.alarm).toBeLessThan(longHold.until);
+    });
+  });
+
+  it("stops an erased contact's writer so the next waiting draft starts, and aborts patiently", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const stuck = pausedReply(answerFor("Gone."), 3);
+    const provider = await fakeProvider(stuck.reply, answerFor("Next."));
+    const assign = async (subject: string, to: string) => {
+      const { draftId } = await api.assign({
+        ...key,
+        ...work,
+        to,
+        subject,
+        key: crypto.randomUUID(),
+      });
+      return draftId ?? "";
+    };
+    const firstId = await assign("Gone", "gone@client.example");
+    const desk = teammateObject(env, teammateId);
+    try {
+      await stuck.reached;
+      await runInDurableObject(desk, (_instance, { storage }) => {
+        storage.sql.exec(
+          "update drafts set job=json_set(job,'$.alone',json('true')) where id=?",
+          firstId
+        );
+      });
+      const secondId = await assign("Next", "keep@client.example");
+      expect(provider.requests).toHaveLength(1);
+      await api.eraseContact({ ...key, address: "gone@client.example" });
+      await cleanupTeammates(env, new Date());
+      const second = await reviewed(api, { ...key, draftId: secondId });
+      expect(second.body).toBe("Next.");
+    } finally {
+      stuck.release();
+    }
+    const controller = new AbortController();
+    const tried = Promise.withResolvers<boolean>();
+    let calls = 0;
+    const waiting = patiently(async () => {
+      await Promise.resolve();
+      calls += 1;
+      tried.resolve(true);
+      throw new Error("D1_ERROR: Network connection lost.");
+    }, controller.signal);
+    await tried.promise;
+    // Let patiently enter scheduler.wait before aborting it.
+    await scheduler.wait(10);
+    controller.abort();
+    await expect(waiting).rejects.toMatchObject({ name: "AbortError" });
+    expect(calls).toBe(1);
   });
 
   it("keeps a teammate with its owner through a suspension, for admins alone meanwhile, and not past a removal", async () => {

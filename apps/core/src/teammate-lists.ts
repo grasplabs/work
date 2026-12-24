@@ -156,6 +156,7 @@ export const waitingDrafts = async (
             hue: row.hue,
             shape: row.shape,
             state,
+            ...(draft.waiting ? { waiting: true as const } : {}),
             revision: draft.revision,
             failure: draft.failure,
           },
@@ -217,6 +218,7 @@ export const requestsOf = async (
               to: draft.contact,
               at: new Date(row.at).toISOString(),
               state: stateOf(draft),
+              ...(draft.waiting ? { waiting: true as const } : {}),
               checker: personIn(people, row.owner_id),
             },
           ]
