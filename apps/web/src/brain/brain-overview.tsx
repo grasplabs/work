@@ -20,12 +20,6 @@ import {
 } from "@grasp-os/ui/components/page-header";
 import { Section, SectionHeader } from "@grasp-os/ui/components/section-header";
 import {
-  markScrollEdges,
-  useScrollEdges,
-} from "@grasp-os/ui/hooks/use-scroll-edges";
-import {
-  ChevronLeftIcon,
-  ChevronRightIcon,
   FolderIcon,
   Icon,
   SearchIcon,
@@ -39,18 +33,18 @@ import { i18n } from "@lingui/core";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 
 import { useCoreRead } from "../apps/use-core-read.ts";
 import { useChatRemovalRevision } from "../chat/chat-list.ts";
 import { formatDay } from "../format.ts";
 import { PillTabs } from "../frame/pill-tabs.tsx";
-import { StephenEmpty } from "../souls/stephen-empty.tsx";
+import { useRail } from "../frame/use-rail.tsx";
+import { EmptySoul } from "../souls/empty-soul.tsx";
 import type { Atlas } from "./brain-atlas.ts";
 import { kindLabel } from "./brain.ts";
 import type { Brain } from "./brain.ts";
 import { FolderCard } from "./folder-card.tsx";
-import { useLessMotion } from "./less-motion.ts";
 import { pageMatches, shelvesOf } from "./overview-shelf.ts";
 import type { Shelf, ShelfPage } from "./overview-shelf.ts";
 import { PageCard } from "./page-card.tsx";
@@ -71,9 +65,6 @@ const PREVIEW = 8;
 
 /** A page's card in a space's row: about four stand in the widest page, the next peeking in. */
 const RAIL_CARD = "16rem";
-
-/** How far the row's buttons move it: most of a view, so the card at its end stays in sight. */
-const RAIL_STEP = 0.8;
 
 /** A filter of the shelf: every space, or one. */
 const ALL = "all";
@@ -139,7 +130,6 @@ const styles = stylex.create({
   railWide: {
     flexBasis: `min(calc(2 * ${RAIL_CARD} + ${space[4]}), 100%)`,
   },
-  steps: { display: "flex", alignItems: "center", gap: space[1] },
   library: { display: "flex", flexDirection: "column", gap: space[3] },
   // The Library's folders, by the room's width as the shelf's pages: one a row, then two, then all
   // of them in one row.
@@ -250,57 +240,12 @@ const ShelfSection = ({
 }) => {
   const { t } = useLingui();
   const id = useId();
-  const lessMotion = useLessMotion();
   const count = shelf.pages.length;
-  const row = useRef<HTMLElement | null>(null);
-  const [before, setBefore] = useState(false);
-  const [after, setAfter] = useState(false);
-  const edges = useScrollEdges({
-    onChange: (found, element) => {
-      markScrollEdges(found, element);
-      setBefore(found.start);
-      setAfter(found.end);
-    },
+  const { onRow, steps: moves } = useRail({
+    previous: t`Previous pages`,
+    next: t`Next pages`,
   });
-  /** Moves the row most of a view on, or back; right to left, the other way on the screen. */
-  const step = (forward: boolean) => {
-    const element = row.current;
-    if (element === null) {
-      return;
-    }
-    const sideways = getComputedStyle(element).direction === "rtl" ? -1 : 1;
-    element.scrollBy({
-      left: element.clientWidth * RAIL_STEP * (forward ? 1 : -1) * sideways,
-      behavior: lessMotion ? "auto" : "smooth",
-    });
-  };
-  const steps =
-    inRow && (before || after) ? (
-      <div {...stylex.props(styles.steps)}>
-        <Button
-          aria-label={t`Previous pages`}
-          disabled={!before}
-          onClick={() => {
-            step(false);
-          }}
-          size="icon-sm"
-          variant="ghost"
-        >
-          <Icon icon={ChevronLeftIcon} />
-        </Button>
-        <Button
-          aria-label={t`Next pages`}
-          disabled={!after}
-          onClick={() => {
-            step(true);
-          }}
-          size="icon-sm"
-          variant="ghost"
-        >
-          <Icon icon={ChevronRightIcon} />
-        </Button>
-      </div>
-    ) : null;
+  const steps = inRow ? moves : null;
   const showAll =
     onShowAll === undefined ? null : (
       <Button onClick={onShowAll} size="sm" variant="ghost">
@@ -334,10 +279,7 @@ const ShelfSection = ({
         {inRow ? (
           <div
             data-shelf-row=""
-            ref={(element) => {
-              row.current = element;
-              return edges(element);
-            }}
+            ref={onRow}
             {...stylex.props(styles.rail, scrollbarHidden, edgeFade)}
           >
             {cards}
@@ -456,7 +398,7 @@ const NoMatch = ({
   return (
     <Empty>
       <EmptyHeader>
-        <StephenEmpty />
+        <EmptySoul mood="search" />
         <EmptyTitle>
           <Trans comment="Use the quotation marks of your language.">
             No pages match “{query}”
@@ -556,7 +498,7 @@ export const BrainOverview = ({
       {empty ? (
         <Empty>
           <EmptyHeader>
-            <StephenEmpty />
+            <EmptySoul mood="nothing" size="lg" />
             <EmptyTitle>
               <Trans>Nothing in the Brain yet</Trans>
             </EmptyTitle>

@@ -3485,8 +3485,10 @@ interface Said {
   statement: string;
   /** Its status, a one-value attribute: two lineages saying two contest it. */
   status?: string;
-  /** The source it rests on, at version 1, its text holding the statement. */
+  /** The source it rests on, at version 1, its text holding the quote. */
   source?: SourceRef;
+  /** The source's words for it; the statement itself if left out. */
+  quote?: string;
 }
 
 /**
@@ -3503,7 +3505,7 @@ const rememberedAbout = async (
     change: crypto.randomUUID(),
     access: { kind: "audience", group },
     entities: [{ key: "c", kind: "customer", names: [name] }],
-    memories: said.map(({ statement, status, source }) => ({
+    memories: said.map(({ statement, status, source, quote = statement }) => ({
       about: "c",
       ...(status === undefined ? {} : { attribute: "status", value: status }),
       type: "fact" as const,
@@ -3516,7 +3518,7 @@ const rememberedAbout = async (
               kind: "source" as const,
               source: `${source.producer}:${source.id}`,
               version: 1,
-              quote: statement,
+              quote,
             },
     })),
   });
@@ -4128,6 +4130,66 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       after: { sent: 1, latest: named },
       since: { sent: 2, latest: { ...whole, contested: true } },
       still: { sent: 2, latest: named },
+    });
+  });
+
+  it("names a memory told with its quote where a later recall leaves the quote out, and tells it whole again with a quote it was told without", async () => {
+    const chat = await recallingChat(
+      says("Yes."),
+      says("They do."),
+      says("They do."),
+      says("Yes.")
+    );
+    const { group, readers } = await teamOf(chat.personId);
+    const depotOf = async () => {
+      const [name, gate] = [`Depot ${word()}`, word()];
+      const quote = `The shutters of ${gate} stay up from December to March.`;
+      const source = await added(quote, readers);
+      const [memory] = await rememberedAbout(group, name, [
+        { statement: `${name} is open all winter`, quote, source },
+      ]);
+      const asks = async (question: string) => {
+        chat.provider.analysisReplies.push(analysed(null));
+        await withRecallClock(async () => await chat.ask(question));
+        const recall = lastRecallIn(chat.provider.requests.at(-1)?.body)?.text;
+        const { evidence, memories } = recalledSchema.parse(
+          JSON.parse(recall ?? "")
+        ).returned;
+        const latest = memories.find((found) => found.memory === memory);
+        return {
+          found: evidence.some(
+            (passage) => passage.source === `${source.producer}:${source.id}`
+          ),
+          above: latest?.above,
+          quote: latest?.quote,
+        };
+      };
+      return {
+        quote,
+        alone: async () => await asks(`Is ${name} open in winter?`),
+        // The passage the quote stands in is found too, so the pack leaves
+        // the quote out.
+        beside: async () =>
+          await asks(
+            `Is ${name} open in winter, with the shutters of ${gate} up?`
+          ),
+      };
+    };
+    const quoted = await depotOf();
+    const quotedFirst = [await quoted.alone(), await quoted.beside()];
+    // Kept only now, so neither question before found it.
+    const covered = await depotOf();
+    const coveredFirst = [await covered.beside(), await covered.alone()];
+
+    expect({ quotedFirst, coveredFirst }).toStrictEqual({
+      quotedFirst: [
+        { found: false, above: undefined, quote: quoted.quote },
+        { found: true, above: true, quote: undefined },
+      ],
+      coveredFirst: [
+        { found: true, above: undefined, quote: null },
+        { found: false, above: undefined, quote: covered.quote },
+      ],
     });
   });
 
