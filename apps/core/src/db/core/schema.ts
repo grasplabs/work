@@ -2466,7 +2466,7 @@ export const workflowDecisions = sqliteTable(
       ),
     step: text().notNull(),
     deciders: text().notNull(),
-    /** Nothing reads it: a run's starter never answers. It goes with core's next migration. */
+    /** Nothing reads it: a run's starter never answers. A later migration drops it. */
     starterExcluded: integer("starter_excluded", { mode: "boolean" })
       .notNull()
       .default(false),

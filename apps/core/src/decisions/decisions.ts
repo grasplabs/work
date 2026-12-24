@@ -375,7 +375,11 @@ export const prepareDecision = async (
   await auditedBatch(env, db, [
     // One per run and step, whichever of the two unique indexes its run
     // falls under: a replay keeps the original decision.
-    db.insert(workflowDecisions).values(row).onConflictDoNothing(),
+    db
+      .insert(workflowDecisions)
+      // The mark only the release before this one reads, while it still runs.
+      .values({ ...row, starterExcluded: true })
+      .onConflictDoNothing(),
     db
       .delete(workflowDecisions)
       .where(and(eq(workflowDecisions.id, row.id), sql`NOT ${liveRun}`)),
