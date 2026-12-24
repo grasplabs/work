@@ -1,3 +1,4 @@
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -124,6 +125,43 @@ describe(
         // The admin's ask is on record once, naming the piece of work alone:
         // asking again changed nothing, and the member's was refused.
         events: [{ target: { type: "brain", id: brainId }, detail: {} }],
+      });
+    });
+
+    it("keeps and records nothing about a piece of work let go of while it was asked", async () => {
+      const store = onboardingStore(env);
+      const ids = await team(["lea", "max", "mia", "mo", "noor", "pim"]);
+      await mapped(ids);
+      const [work] = await store.teamWorks(ids.team);
+      if (work === undefined) {
+        throw new Error("The team's map names no work");
+      }
+      const brainId = await intakeIds.workflow(ids.team, work.id);
+
+      const kept = await runInDurableObject(
+        store,
+        async (instance, { storage }) => {
+          const logged = () =>
+            storage.sql
+              .exec(
+                "SELECT count(*) AS count FROM events WHERE what = 'brain.work.more_voices_asked'"
+              )
+              .one().count;
+          const before = logged();
+          const asking = instance.askMoreVoices(brainId, { type: "system" });
+          storage.sql.exec("DELETE FROM works WHERE id = ?", work.id);
+          return {
+            held: await asking,
+            asked: storage.sql.exec("SELECT work FROM more_voices").toArray(),
+            newlyLogged: logged() !== before,
+          };
+        }
+      );
+
+      expect(kept).toStrictEqual({
+        held: false,
+        asked: [],
+        newlyLogged: false,
       });
     });
   }
