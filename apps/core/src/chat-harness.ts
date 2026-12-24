@@ -5191,16 +5191,14 @@ export class ChatHarness {
           : {}),
         // A chat app's conversation carries no files.
         ...(isChannelWorkspace(scope.workspaceId)
-          ? {}
-          : {
-              readAlone: readAlone({
-                turn,
-                session: asked,
-                admitted: mayAsk,
-                affords,
-                provenance: () => this.#sources,
-              }),
-            }),
+          ? { toolHooks: [] }
+          : readAlone({
+              turn,
+              session: asked,
+              admitted: mayAsk,
+              affords,
+              provenance: () => this.#sources,
+            })),
         // Only in a person's own chat.
         ...(request.shared
           ? {}

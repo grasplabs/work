@@ -1,4 +1,4 @@
-import { defineTool } from "@earendil-works/pi-durable";
+import { defineTool, hook, ToolTask } from "@earendil-works/pi-durable";
 import type { ToolExecutionResult } from "@earendil-works/pi-durable";
 import { unsafe } from "@earendil-works/pi-schema";
 import { agentErrors } from "@grasp-os/shared/agent";
@@ -43,11 +43,12 @@ import type { AdmittedSession } from "./models.ts";
 // - It costs more than anyone meant. One request a file, on the model for
 //   small tasks (on Personal AI, the turn's own), at most as many files as a
 //   question carries, and none read twice in a call. What it costs counts for
-//   the turn (`usage`), a file that couldn't be read too, unless a restart
-//   came after it, and is asked before each request (`affords`): where
-//   nobody is there to stop it, the reading ends at the turn's limit with
-//   what it has, and the turn after it. The calls of a turn run one after
-//   another (chat-agent.ts `roundTools`), so each counts those before it.
+//   the turn (`counted`), a stopped call and a file that couldn't be read
+//   too, unless a restart came after, and is asked before each request
+//   (`affords`): where nobody is there to stop it, the reading ends at the
+//   turn's limit with what it has, and the turn after it. The calls of a turn
+//   run one after another (chat-agent.ts `roundTools`), so each counts those
+//   before it.
 // - The chat is stopped, or may no longer read: asked again before each
 //   file, and what is under way is cut off.
 
@@ -329,9 +330,11 @@ const resultOf = (files: readonly Answered[], unread: number) => {
   return forms.find(fits) ?? forms.at(-1);
 };
 
-/** Reads each of the chat's files named by itself, and answers the same questions of each. */
-export const readAlone = (reading: Reading) =>
-  defineTool({
+/** The tool that reads each of the chat's files named by itself, and answers the same questions of each, and what counts its cost. */
+export const readAlone = (reading: Reading) => {
+  /** What each call of the turn used so far, by its ID. */
+  const usedBy = new Map<string, Read["used"]>();
+  const tool = defineTool({
     name: readAloneName,
     callers: ["model"],
     // Each file read is kept, so a call a restart cut off goes on.
@@ -346,12 +349,13 @@ export const readAlone = (reading: Reading) =>
       const { abortSignal } = context;
       const reads = new Map<string, Read>();
       const spent = { input: 0, output: 0, cost: 0 };
+      usedBy.set(api.callId, spent);
       const spend = ({ input: read, output, cost }: Read["used"]) => {
         spent.input += read;
         spent.output += output;
         spent.cost += cost;
       };
-      const result = await callAs(
+      return await callAs(
         reading.turn,
         api.callId,
         readAloneName,
@@ -422,16 +426,29 @@ export const readAlone = (reading: Reading) =>
           );
         }
       );
-      return {
-        ...result,
-        // Counted with what the turn's own requests cost (chat-harness.ts `#spent`).
-        usage: {
-          ...noUsage,
-          input: spent.input,
-          output: spent.output,
-          totalTokens: spent.input + spent.output,
-          cost: { ...noUsage.cost, total: spent.cost },
-        },
-      };
     },
   });
+  // Counted with what the turn's own requests cost (chat-harness.ts
+  // `#spent`). As the call settles, not in what it returns: pi answers a
+  // stopped call itself, and what that read was paid for too.
+  const counted = hook(ToolTask, {
+    afterTool: async (call, result) => {
+      const used = usedBy.get(call.id);
+      return await Promise.resolve(
+        used === undefined
+          ? result
+          : {
+              ...result,
+              usage: {
+                ...noUsage,
+                input: used.input,
+                output: used.output,
+                totalTokens: used.input + used.output,
+                cost: { ...noUsage.cost, total: used.cost },
+              },
+            }
+      );
+    },
+  });
+  return { readAlone: tool, toolHooks: [counted] };
+};
