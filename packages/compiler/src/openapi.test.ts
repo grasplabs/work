@@ -1287,6 +1287,62 @@ describe("a spec as tools", () => {
     }).toStrictEqual({ shared: ["id", "name", "date"], circular: "record" });
   });
 
+  it("keeps an operation whose request is built from schemas that share a base, their required fields required", async () => {
+    const spec = await readSpec(
+      specText(
+        {
+          "/deals": {
+            post: {
+              requestBody: {
+                required: true,
+                content: {
+                  "application/json": {
+                    schema: { allOf: [onBase("name"), onBase("date")] },
+                  },
+                },
+              },
+              responses: ok({ type: "object", properties: {} }),
+            },
+          },
+        },
+        {
+          security: [],
+          components: {
+            schemas: {
+              Base: {
+                allOf: [
+                  {
+                    type: "object",
+                    required: ["id"],
+                    properties: { id: { type: "string" } },
+                  },
+                ],
+              },
+            },
+          },
+        }
+      ),
+      url
+    );
+    const [create] = spec.operations;
+    expect({
+      skipped: spec.skipped,
+      fields:
+        create?.args.kind === "object" &&
+        Object.entries(create.args.fields).map(([name, field]) => [
+          name,
+          field.presence,
+        ]),
+    }).toStrictEqual({
+      skipped: [],
+      fields: [
+        ["id", "required"],
+        ["name", "required"],
+        ["date", "required"],
+      ],
+    });
+  });
+
   it("names no tool by a vendor's name that is a standard action", async () => {
     const spec = await readSpec(
       specText({
