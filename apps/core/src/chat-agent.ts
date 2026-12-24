@@ -41,11 +41,7 @@ import type {
   ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
-import {
-  chatAskLimits,
-  chatPictureTypes,
-  isChatPictureType,
-} from "@grasp-os/shared/chat";
+import { chatPictureTypes, isChatPictureType } from "@grasp-os/shared/chat";
 import type { ChatPictureType } from "@grasp-os/shared/chat";
 import { toBase64 } from "@grasp-os/shared/encoding";
 import { unseenShown } from "@grasp-os/shared/unseen-shown";
@@ -57,6 +53,7 @@ import {
   proposeAddMcpTool,
   proposeConnectAppTool,
 } from "./agent-propose-connector.ts";
+import { proposeSoulTool } from "./agent-propose-soul.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import { capabilityTools, filesKnownIn } from "./agent-tools.ts";
 import {
@@ -64,10 +61,10 @@ import {
   aboutNotes,
   codeParts,
   filesNoteText,
-  makeQuestionsLeft,
   offersPlans,
   pictureLine,
   proposePlan,
+  questionsLeft,
   resultRunId,
   sectionsOf,
   viewingNoteText,
@@ -1379,9 +1376,10 @@ const soulApis = ({ reviews, routines }: TurnContext): AgentApi[] => [
  * checks them in their chat with it, those for its person's routines with
  * it, the thinking tool where it may,
  * `askQuestions` in Grasp's own chat only (bounded in a chat "Make
- * something" started), `proposePlan` there for who builds, and the guards before every
- * request and compaction. A turn in Plan mode (`AgentScope.plan`) gets
- * only what reads, `askQuestions` and `writeAppPlan`: its APIs hold only
+ * something" started), `proposePlan` there for who builds, `proposeSoul`
+ * where a new Soul may be proposed (`TurnContext.souls`), and the guards
+ * before every request and compaction. A turn in Plan mode
+ * (`AgentScope.plan`) gets only what reads, `askQuestions` and `writeAppPlan`: its APIs hold only
  * their capabilities that read (agent-apis.ts `apisFor`), and nothing
  * that proposes, keeps or changes anything is offered. Its system prompt
  * is the same as any turn's, so the cached prefix holds: what it is told
@@ -1391,12 +1389,6 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
   const { env, apis, scope, runs, assets } = agent;
   const picture =
     agent.picture === undefined ? undefined : shown(agent.picture);
-  // A chat "Make something" started counts its questions before a plan.
-  const { make } = agent.context;
-  const asksLeft =
-    make === undefined || make.kind === "agent"
-      ? chatAskLimits.questions
-      : makeQuestionsLeft(agent.history);
   const plans = offersPlans(agent.context);
   const { web } = agent;
   const told = sectionsOf({
@@ -1439,9 +1431,12 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     // place, which only Grasp's own chat has. A chat "Make something"
     // started asks a few in all, then proposes what to make: its questions
     // are counted from the transcript, and one past them refused as asked.
-    ...(agent.context.channel === undefined ? [askQuestions(asksLeft)] : []),
+    ...(agent.context.channel === undefined
+      ? [askQuestions(questionsLeft(agent.history, agent.context.make))]
+      : []),
     ...(planning ? [writeAppPlan(agent.planWritten)] : []),
     ...(plans && !planning ? [proposePlan] : []),
+    ...(agent.context.souls === true ? [proposeSoulTool(env, scope)] : []),
     ...(agent.context.channel === undefined && !planning
       ? [
           proposeConnectAppTool(env, scope),

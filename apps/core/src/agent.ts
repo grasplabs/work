@@ -248,12 +248,21 @@ export const refusedCallOf = (message: Message): string | undefined =>
     : undefined;
 
 /**
- * How many questions Make something may still ask in a chat with
- * `history`: {@link chatMakeLimits.questions} in all, less every question
- * an `askQuestions` call the tool took asked. Counted from the transcript,
- * so no turn, however it is told, asks past the bound.
+ * How many questions the next `askQuestions` call may ask in a chat with
+ * `history`: any chat, {@link chatAskLimits.questions}. One that came to
+ * make something (`make`), {@link chatMakeLimits.questions} in all, less
+ * every question a call the tool took asked; one that came to make a Soul,
+ * {@link chatMakeLimits.soulQuestions} in all, one at a time, so each can
+ * follow from the last answer. Counted from the transcript, so no turn,
+ * however it is told, asks past the bound.
  */
-export const makeQuestionsLeft = (history: readonly Message[]): number => {
+export const questionsLeft = (
+  history: readonly Message[],
+  make: ChatMake | undefined
+): number => {
+  if (make === undefined || make.kind === "agent") {
+    return chatAskLimits.questions;
+  }
   const refused = new Set(
     history.flatMap((message) => refusedCallOf(message) ?? [])
   );
@@ -273,7 +282,9 @@ export const makeQuestionsLeft = (history: readonly Message[]): number => {
       }
     }
   }
-  return Math.max(0, chatMakeLimits.questions - asked);
+  return make.kind === "soul"
+    ? Math.min(1, Math.max(0, chatMakeLimits.soulQuestions - asked))
+    : Math.max(0, chatMakeLimits.questions - asked);
 };
 
 /** `chatProposedPlanSchema` as JSON Schema: what the model is told is what core checks. */
@@ -529,10 +540,12 @@ export interface QuestionAbout {
 /**
  * What the model reads beside a question in a chat started to make
  * something: what the person came to make. How making an App or a workflow
- * goes is in the prompt's making section.
+ * goes is in the prompt's making section; how a Soul does is here.
  */
 const makeNoteText = ({ kind }: ChatMake): string =>
-  `The person started this chat from ${kind === "app" ? '"New app", to make an App: a page their team opens' : "Chat's start, to make a workflow: something that runs on its own"}. Make it as Grasp makes anything new: a plan first, with proposePlan.`;
+  kind === "soul"
+    ? `The person started this chat to get a Soul: a colleague of their own, who drafts one kind of reply for them. Until there is one, speak as that new colleague would on a first day, in the first person and by the name they gave it: curious, warm, short. Your first words are who you are and what you can take off their hands. You don't exist yet, so never say you did, read or know what you didn't. Ask one thing a turn with askQuestions, and skip what they told you already: what to take over; how they do that themselves (their rules, a real example, or offer to read how they answered the last few where you can reach their mail); when you must ask them first. Only if they gave no name, also what to call you, with two or three names to tap. That is at most ${chatMakeLimits.soulQuestions} questions in all, ${chatMakeLimits.soulQuestions - 1} once they gave a name. Let each question follow from their last answer. Then propose this Soul with proposeSoul. End every turn with a question or the proposal. If they turn out to want something else, help them with that, as the Grasp assistant.`
+    : `The person started this chat from ${kind === "app" ? '"New app", to make an App: a page their team opens' : "Chat's start, to make a workflow: something that runs on its own"}. Make it as Grasp makes anything new: a plan first, with proposePlan.`;
 
 /** What the model reads beside Build it: what was made, and building it. */
 const builtNoteText = ({ app, workflow }: QuestionBuilt): string => {
@@ -748,10 +761,13 @@ export interface TurnContext {
    */
   admin?: boolean;
   /**
-   * What the chat was started to make, if it was: for an App or a workflow,
-   * its questions before a plan are counted (`makeQuestionsLeft`).
+   * What the chat was started to make, if it was: for an App, a workflow or
+   * a Soul, its questions before a plan or proposal are counted
+   * (`questionsLeft`).
    */
   make?: ChatMake;
+  /** Whether the person may be proposed a new Soul here (chat-teammate.ts `soulsIn`): only then is `proposeSoul` offered. */
+  souls?: true;
 }
 
 /**

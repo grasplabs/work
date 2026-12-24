@@ -2743,6 +2743,10 @@ msgstr "Er wordt een nieuw bestand gemaakt op een gedeelde schijf"
 msgid "A new record starts as"
 msgstr "Een nieuw record begint als"
 
+#: src/chat/soul-card.tsx
+msgid "A new Soul: {name}"
+msgstr "Een nieuwe Soul: {name}"
+
 #: src/onboarding/people-add.tsx
 msgid "A new team"
 msgstr "Een nieuw team"
@@ -13600,6 +13604,7 @@ msgstr "Uren nog niet bekend"
 msgid "How {about} is compared"
 msgstr "Hoe {about} wordt vergeleken"
 
+#: src/chat/soul-card.tsx
 #: src/teammates/details.tsx
 msgid "How {name} works"
 msgstr "Hoe {name} werkt"
@@ -16041,6 +16046,10 @@ msgstr "Hoofdmenu"
 #: src/settings/ai-providers.tsx
 msgid "Main model"
 msgstr "Hoofdmodel"
+
+#: src/chat/soul-card.tsx
+msgid "Make {name}"
+msgstr "{name} maken"
 
 #: src/routes/_shell.settings.members.tsx
 msgid "Make {name} an admin?"
@@ -19229,6 +19238,7 @@ msgstr "{app} openen"
 
 #: src/chat/connector-proposal-card.tsx
 #: src/chat/picture-view.tsx
+#: src/chat/soul-card.tsx
 #: src/connections/connector-form.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-draft-body.tsx
@@ -19553,6 +19563,10 @@ msgstr "of"
 msgctxt "between two rules"
 msgid "or"
 msgstr "of"
+
+#: src/chat/soul-card.tsx
+msgid "Or say in the chat what should be different."
+msgstr "Of zeg in de chat wat er anders moet."
 
 #: src/onboarding/company-step.tsx
 msgid "Or use a staff list"
@@ -25010,6 +25024,10 @@ msgstr "Iemand heeft het intussen gewijzigd. Bekijk de geschiedenis nog eens en 
 #: src/error-words.ts
 msgid "Someone changed this data at the same time. Try again."
 msgstr "Iemand heeft deze gegevens tegelijk gewijzigd. Probeer het opnieuw."
+
+#: src/chat/soul-card.tsx
+msgid "Someone checks each mail to people outside the company."
+msgstr "Iemand controleert elke e-mail aan mensen buiten het bedrijf."
 
 #: src/error-words.ts
 msgid "Someone connected an account while this connector was being removed, so it's still here. Try removing it again."
