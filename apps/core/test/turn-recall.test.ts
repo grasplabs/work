@@ -1187,6 +1187,26 @@ describe("the recall before a chat's question", setUpTime, () => {
     }).toStrictEqual({ past500: true, found: true });
   });
 
+  it("finds by words alone what is asked under a pasted mail longer than a search takes", async () => {
+    const customer = word();
+    const chat = await recallingChat(says("Until March."));
+    await added(
+      `Storage for ${customer} is free until March`,
+      owner(chat.personId)
+    );
+    const mail = Array.from(
+      { length: 120 },
+      (_, i) => `Pallet${i} leaves dock${i} tomorrow.`
+    ).join(" ");
+
+    await chat.ask(`${mail}\n\nWhat did we agree with ${customer}?`);
+
+    expect(mail.length).toBeGreaterThan(2000);
+    expect(recallIn(chat.provider.requests[0]?.body)).toContain(
+      `Storage for ${customer} is free until March`
+    );
+  });
+
   it("shows the model every character the evidence it recalls hides, once, as a run's result does", async () => {
     const invoice = word();
     // An order spelt in tag characters: nobody sees it, a model reads it.
