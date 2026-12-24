@@ -137,6 +137,25 @@ const ibansIn = (text: string) =>
       : [];
   });
 
+/** The code of a country, or of a zone such as North America, after what calls abroad (ITU-T E.164). */
+const abroad =
+  /^(?:\+|00)(?:[17]|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58]|\d{3})(?=0?\d{7})/u;
+/**
+ * A phone number as it is dialled at home, without the 0 before it, so that
+ * "+31 6 …" is "06-…". One of eleven figures or more that begins with neither
+ * a "+" nor a 0 has left the "+" out.
+ */
+const dialled: Read = (shown) => [
+  {
+    kind: "other",
+    key: shown
+      .replaceAll(/[^+\d]/gu, "")
+      .replace(/^(?=[1-9]\d{10})/u, "+")
+      .replace(abroad, "")
+      .replace(/^0/u, ""),
+  },
+];
+
 /**
  * What a text can state, in the order it is looked for: each is taken out
  * before the next looks, so the figures of a date aren't also a price.
@@ -153,9 +172,11 @@ const patterns: [RegExp, Read][] = [
   ],
   // "1." and "2)" before the items of a list state nothing.
   [/(?<=^|[.:;!?]\s|\n\s*)\d{1,2}[.)](?=\s+\p{L})/gmu, () => []],
+  // French, in pairs: "01.55.50.14.32" begins as a date does.
+  [/(?<![\d.-])0\d(?:[.-]\d{2}){4}(?![.-]?\d)/gu, dialled],
   // A day and a year, as a date with its month in words has them too.
   [
-    /(?<!\d)(?:(?<year>\d{4})[-/.]\d{1,2}[-/.](?<day>\d{1,2})|(?<first>\d{1,2})[-/.]\d{1,2}[-/.](?<last>\d{4}|\d{2}))(?!\d)/gu,
+    /(?<!\d)(?:(?<year>\d{4})[-/.]\d{1,2}[-/.](?<day>\d{1,2})|(?<first>\d{1,2})(?<mark>[-/.])\d{1,2}\k<mark>(?<last>\d{4}|\d{2}))(?!\d)/gu,
     (_, { year, day, first, last = "" }) => [
       { kind: "other", key: numberKey(day ?? first ?? "") },
       { kind: "other", key: year ?? (last.length === 4 ? last : `20${last}`) },
@@ -184,18 +205,17 @@ const patterns: [RegExp, Read][] = [
       },
     ],
   ],
-  // Its last nine figures tell a phone number, with its country or without.
+  // Unbroken; from a "+" or 0, in groups of any size; or in groups of two to four.
+  // At least eight figures, and never "10 000 - 20 000" or "10 000-20 000".
   [
-    /(?<![\p{L}\d])(?:(?:\+|00)?\(?\d{1,4}\)?(?: ?\(0\) ?\d{1,4})?(?:[ -]\(?\d{2,4}\)?){2,5}|[+0]\d{8,14})(?!\d)/gu,
-    (shown) => [
-      { kind: "other", key: `tel:${shown.replaceAll(/\D/gu, "").slice(-9)}` },
-    ],
+    /(?<![\p{L}\d]|\p{L}-|\d (?=\d{3}(?!\d)))(?=(?:[+ /\p{Pd}().]{0,4}\d){8})(?:[+0]\d{8,14}|\(?[+0]\d{1,4}\)?(?: ?\(\d{1,5}\)[ /\p{Pd}]{0,3}|[ /\p{Pd}]{1,3}(?:\(?\d{1,5}(?!\d)\)?[ /\p{Pd}]{0,3})?)(?:\d{7,12}|\d(?:[ -]?\d){4,12})|\(\d{1,4}\) \d{2,4}[ -]\d{2,4}|\d{1,4}(?<sep>[ -])\d{2,4}(?:\k<sep>\d{2,4}){1,4})(?!\d)/gu,
+    dialled,
   ],
   [
     new RegExp(
       [
         String.raw`(?<!\d)(?<half>${clock})(?:[:.](?<past>[0-5]\d))?\s?(?<noon>[ap])(?:m(?!\p{L})|\.m\.)`,
-        String.raw`(?<!\d)(?<hour>${clock})(?:[:.](?<minute>[0-5]\d))?\s?(?:uur|uhr|h)(?!\p{L})(?:\s?(?<french>[0-5]\d)(?!\d))?`,
+        String.raw`(?<!\d[.,]?)(?<hour>${clock})(?:[:.](?<minute>[0-5]\d))?\s?(?:uur|uhr|h)(?!\p{L})(?:\s?(?<french>[0-5]\d)(?!\d))?`,
         String.raw`(?<!\d)(?<at>${clock}):(?<sharp>[0-5]\d)(?![.,]?\d)`,
       ].join("|"),
       "giu"
@@ -402,7 +422,13 @@ export const unfoundedIn = (
     shares: valuesOf(["percent"], known),
     counts: [
       ...new Set([
-        ...valuesOf(["other"], [...facts, ...mail.flatMap(factsOf)]),
+        ...valuesOf(
+          ["other"],
+          // An hour counts nothing.
+          [...facts, ...mail.flatMap(factsOf)].filter(
+            ({ asTime }) => asTime === undefined
+          )
+        ),
         ...[draft, ...mail].flatMap(writtenIn),
       ]),
     ].filter((count) => Number.isInteger(count) && count > 1 && count <= 100),
