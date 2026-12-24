@@ -100,8 +100,8 @@ import { jsonOf } from "./request-body.ts";
 // sections of its system prompt and the hooks that keep what a chat can no
 // longer read from the model. pi-durable runs the loop: the model answers
 // or calls tools until it answers, the transcript is stored entry by entry,
-// compacted when it grows, and a turn cut short resumes. The Workspace
-// (GRA-1544) opens the Harness, installs a chat's extension for each turn,
+// compacted when it grows, and a turn cut short resumes. The chat's own
+// object (chat-harness.ts) opens the Harness, installs a chat's extension for each turn,
 // with what that turn runs with, and selects it for the chat's
 // conversation only (`configure({ extensions: [chatAgent(...)] })`).
 //
@@ -1281,9 +1281,8 @@ type ShownPicture = { content: ImageContent; bytes: number } | undefined;
 type ShowPicture = (fileId: string, maxBytes: number) => Promise<ShownPicture>;
 
 /**
- * `read`, kept for the turn: each picture shown is read from the
- * Workspace and made base64 once, though every request of the turn shows
- * it. One that didn't fit isn't read, or kept.
+ * `read`, kept for the turn: each picture shown is read from the chat's
+ * files and made base64 once, though every request of the turn shows it. One that didn't fit isn't read, or kept.
  */
 const shown = (read: NonNullable<ChatAgent["picture"]>): ShowPicture => {
   const kept = new Map<string, NonNullable<ShownPicture>>();
@@ -1367,7 +1366,7 @@ const withPictures = async (
  * Most calls of one round that run at once: the rest wait for a slot, in
  * the order the model made them. pi starts every call of a parallel round
  * at once, with no bound of its own. Each read here holds a run open in
- * the Workspace and calls on other objects and services (the draft, the
+ * the chat's object and calls on other objects and services (the draft, the
  * brain's stores), and a Worker invocation keeps at most six connections
  * waiting for an answer, queueing the rest: four leaves the turn's own
  * calls room. A round of more reads than this is rare; Claude Code bounds

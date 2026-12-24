@@ -37,8 +37,9 @@ import { hasText, signatures } from "./files/upload-checks.ts";
 // - A picture large enough to hurt: refused past 5 MB, or past 8000 pixels
 //   a side, what the model providers take of one image.
 // - Someone else reading it: it is kept in the deployment's own bucket, under
-//   its chat's name (chat-file-store.ts), which only the chat's own object
-//   reads, for its person alone, and goes with the chat and with them.
+//   its chat's name (chat-file-store.ts), which only core reads,
+//   once the chat's own object said it is its person's, and goes with the
+//   chat and with them.
 
 /** Most text a chat file keeps, in bytes of UTF-8: what the extractor gives. */
 export const chatFileTextMaxBytes = 1024 * 1024;
