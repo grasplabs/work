@@ -110,8 +110,3 @@ export interface GateView {
    */
   openedAt: string | null;
 }
-
-/** The gate over `/rpc`: read by the company's admin and staff, moved by staff only. */
-export interface OnboardingGateApi {
-  view: () => Promise<GateView>;
-}

@@ -2327,8 +2327,7 @@ const graspRouting = async (
 /**
  * Where Grasp's own key for `provider` goes, as `routes` and the
  * deployment's hosts have it, or the code it is refused with: Grasp has no
- * key for it here, or it has no fixed host. The one decision a call and
- * `canListen` share, so neither says what the other doesn't.
+ * key for it here, or it has no fixed host.
  */
 const platformTargetOf = (
   env: Env,
@@ -4169,22 +4168,6 @@ const listenThrough = async (
   };
 };
 
-/**
- * Whether `model` could be asked to listen here: a transcription model of
- * the gateway's, whose provider Grasp has a key and a host for. What
- * `listenThrough` refuses as not allowed or unconfigured, asked without a
- * call: nothing is sent, charged or audited. The rules judge a call by
- * where it works, which this has none of.
- */
-const canListen = async (env: Env, model: string): Promise<boolean> => {
-  const ref = parseHearingRef(model);
-  if (ref === undefined) {
-    return false;
-  }
-  const routes = await routesOrFailed(env);
-  return typeof platformTargetOf(env, routes, ref.provider) !== "string";
-};
-
 // A conversation with one of Grasp's own voice agents (ElevenLabs's
 // agents: listening, the model and the voice in one live conversation,
 // which the browser joins itself with a token): admitted, judged and
@@ -4905,12 +4888,6 @@ export const models = (env: Env) => ({
     await speakLine(env, call, signal),
   listen: async (call: ListeningCall): Promise<Listening> =>
     await listenThrough(env, call),
-  /**
-   * Whether `listen` would take `model` at all, by Grasp's keys and hosts
-   * as they stand: asked before a call, with nothing sent or audited.
-   */
-  canListen: async (model: string): Promise<boolean> =>
-    await canListen(env, model),
   /**
    * Opens a conversation with one of Grasp's own voice agents
    * (`openConversation`): judged, refused and audited like a listening;

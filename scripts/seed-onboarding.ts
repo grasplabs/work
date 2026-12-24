@@ -333,9 +333,9 @@ const main = async (): Promise<void> => {
       }
     });
 
-    const gate = await staff.api.onboardingGate.view();
+    const plan = await staff.api.onboarding.campaign();
     console.info(
-      `Noordkade Finance is on day ${dayOfPlan} of ${planDays.usual} of its interviews, and Grasp knows ${gate.known}% of it (the go comes at ${gate.threshold}%).`
+      `Noordkade Finance is on day ${dayOfPlan} of ${planDays.usual} of its interviews, and Grasp knows ${plan?.known}% of it (the go comes at ${plan?.threshold}%).`
     );
     console.info(
       `Sign in at http://localhost:5173 as ${admin.email} (${admin.name}, the company's admin) for /setup, or as ${localStaff} through Grasp's sign-in for /onboarding.`
