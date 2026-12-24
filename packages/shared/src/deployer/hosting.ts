@@ -3,7 +3,6 @@
  * provisioning and offboarding, and why each was refused or stopped, as
  * the admin's pages show it (apps/deployer/src/hosting/).
  */
-import type { InstanceStatus } from "@grasp-os/workerflow/contracts";
 import { z } from "zod";
 
 import type { Channel } from "./channel-ids.ts";
@@ -47,7 +46,18 @@ export type NotStarted =
  * is under way), or `gone` for one the engine doesn't have after that
  * (its retention passed, or its creation failed).
  */
-export type RunStatus = InstanceStatus["status"] | "starting" | "gone";
+export type RunStatus =
+  | "starting"
+  | "queued"
+  | "running"
+  | "waiting"
+  | "waitingForPause"
+  | "paused"
+  | "rollingBack"
+  | "complete"
+  | "errored"
+  | "terminated"
+  | "gone";
 
 /**
  * What a client's status and its one operation mean together, worked out
