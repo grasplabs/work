@@ -137,4 +137,37 @@ describe("A playbook in parts", () => {
       filled: text,
     });
   });
+
+  it.each([
+    ["without a space after its marks", "##Good to know"],
+    ["far in", "      ## Good to know"],
+    ["at the end of a Windows line", "## Good to know\r"],
+    ["below a fence nobody closed", "```\nDear customer\n## Good to know"],
+    ["in a fence", "~~~\n## Good to know\n~~~"],
+    ["in a fence within the notes", "## Good to know\n```\n## Good to know"],
+  ])("shares no note where their heading stands %s", (_where, heading) => {
+    const text = `## Use when it is late\nSay so.\n${heading}\n## Good to know\n- Painite: pays late`;
+    const alone = `## Use when it is late\nSay so.\n${heading}\n- Painite: pays late`;
+    expect(
+      [text, alone].map((each) => ({
+        shared: playbookToShare(each).includes("pays late"),
+        guides: playbookParts(each).guides.includes("pays late"),
+      }))
+    ).toStrictEqual([
+      { shared: false, guides: false },
+      { shared: false, guides: false },
+    ]);
+  });
+
+  it("goes on after notes below a fence nobody closed, and lets no fence within them end them", () => {
+    expect(
+      [
+        "```\nHi\n## Good to know\n- Painite: pays late\n## Tone\nFriendly.",
+        "## Good to know\n```\n## Good to know\n## Prices\nPainite pays late\n```\n## Tone\nFriendly.",
+      ].map(playbookToShare)
+    ).toStrictEqual([
+      "```\nHi\n## Good to know\n- Painite:\n## Tone\nFriendly.",
+      "## Good to know\n## Tone\nFriendly.",
+    ]);
+  });
 });
