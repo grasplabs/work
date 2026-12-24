@@ -2,8 +2,7 @@
  * The definitions' published JSON Schemas (definition-schemas.ts), read
  * as an editor or an agent reads them, with a validator of their own
  * (@cfworker/json-schema): each accepts a definition of its kind and
- * refuses a shape error, and the committed files are what the generator
- * writes.
+ * refuses a shape error.
  */
 import {
   mkdirSync,

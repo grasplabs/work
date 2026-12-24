@@ -170,6 +170,10 @@ describe("a session on the on-prem sandbox", () => {
           .poll(() => small.stats().waiting, { timeout: 1500, interval: 20 })
           .toBe(1);
         await endRaw(parent, small.socket);
+        // As its parent ends, not once the process it waits for is up.
+        await expect
+          .poll(() => small.stats().waiting, { timeout: 1000, interval: 20 })
+          .toBe(0);
         const refused = await child;
         expect(refused.status).toBe(409);
         opened.socket?.destroy();

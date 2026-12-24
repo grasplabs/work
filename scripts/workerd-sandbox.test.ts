@@ -159,7 +159,6 @@ const callSupervisor = async (
   socket: string,
   { body, deadlineMs, waitMs, signal, worker = {} }: DirectCall
 ) => {
-  const started = Date.now();
   const payload = JSON.stringify({
     worker: {
       ...worker,
@@ -197,7 +196,6 @@ const callSupervisor = async (
       response.statusCode === 200
         ? answerSchema.parse(JSON.parse(text))
         : undefined,
-    ms: Date.now() - started,
   };
 };
 

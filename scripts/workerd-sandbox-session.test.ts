@@ -295,6 +295,13 @@ describe("a session on the on-prem sandbox", () => {
         })
         .toBe(1);
       await endRaw(parent);
+      // As its parent ends, not once its own wait (3 s) is over.
+      await expect
+        .poll(() => supervisor.stats().waitingForOwners, {
+          timeout: 1500,
+          interval: 50,
+        })
+        .toBe(0);
       const refused = await child;
       expect(refused.status).toBe(409);
       await expect

@@ -46,7 +46,6 @@ const outcomeSchema = z.union([
   z.object({
     ok: z.literal(true),
     value: z.unknown(),
-    ms: z.number(),
     logged: z.array(z.unknown()),
   }),
   z.object({
@@ -56,7 +55,6 @@ const outcomeSchema = z.union([
       message: z.string(),
       retryable: z.boolean(),
     }),
-    ms: z.number(),
     logged: z.array(z.unknown()),
   }),
 ]);
@@ -105,6 +103,9 @@ describe("an App's function on the on-prem sandbox", () => {
     return outcomeSchema.parse(await response.json());
   };
 
+  /** How many calls run on the sandbox host now. */
+  const running = (): number => supervisor.stats().inFlight;
+
   /** Fails unless core answers a request that runs no App code in time. */
   const coreAnswers = async (): Promise<void> => {
     const response = await fetch(coreUrl, {
@@ -125,10 +126,11 @@ describe("an App's function on the on-prem sandbox", () => {
   it(
     "ends a busy-looping function on its CPU-time budget while core keeps answering",
     async () => {
-      const { cpu } = supervisor.stats();
+      await expect.poll(running, { timeout: 5000 }).toBe(0);
       const busy = call("busy");
-      // Asked until the loop is ended, so some requests fall within it.
-      while (supervisor.stats().cpu === cpu) {
+      await expect.poll(running, { timeout: 5000 }).toBe(1);
+      // Asked until the call is over, so some requests fall within the loop.
+      while (running() > 0) {
         // oxlint-disable-next-line no-await-in-loop -- one after another, during the loop
         await coreAnswers();
         // oxlint-disable-next-line no-await-in-loop -- spread over the loop
