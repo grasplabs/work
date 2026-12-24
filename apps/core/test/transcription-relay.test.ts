@@ -1022,15 +1022,16 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
   });
 
   it("goes on listening for a member whose role changes while the socket is open", async () => {
-    const { session, userId } = await signedInWithRole(idp, "user");
-    const other = await signedInWithRole(idp, "user");
+    // The organization keeps an admin: the other one.
+    const other = await signedInWithRole(idp, "admin");
+    const { session, userId } = await signedInWithRole(idp, "admin");
 
     const { result } = await relaying(async () => {
       const page = await listen({ cookie: session });
       page.start(memberStart);
       const ready = await page.next();
       await env.DB.prepare("UPDATE members SET role = ? WHERE user_id = ?")
-        .bind("admin", userId)
+        .bind("user", userId)
         .run();
       // Opened after the first, so checked again after it: once this
       // one's check ends it, the first's has read the new role.
