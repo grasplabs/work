@@ -44,7 +44,6 @@ const dock = async (direction = "ltr") => {
           max={600}
           covered={false}
           narrow={false}
-          aside={false}
           resizeLabel="Resize chat"
           keep={{ current: 0 }}
           onNarrowChange={vi.fn<() => void>()}
