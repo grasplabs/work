@@ -42,6 +42,7 @@ import {
   CommandSeparator as SeparatorPrimitive,
   CommandShortcut as ShortcutPrimitive,
   CommandStatus,
+  createCommandController,
 } from "@ui-sdk/react/command";
 import type {
   CommandActionDetails,
@@ -231,6 +232,11 @@ export interface CommandProps {
    * @default false
    */
   loading?: boolean;
+  /**
+   * The command highlighted at first, once it is listed, such as the one a person comes back to.
+   * Without it, none is in a large CommandDialog, and the first one elsewhere.
+   */
+  defaultHighlighted?: string | undefined;
   /** Runs one of a command's `actions`, with the command's value and the action's. */
   onItemAction?: (value: string, action: string) => unknown;
   /** Layout only: margins, alignment and width. */
@@ -1463,6 +1469,7 @@ const CommandRoot = ({
   onInputValueChange,
   filter = true,
   loading = false,
+  defaultHighlighted,
   onItemAction,
   style,
   bare: inDialog = false,
@@ -1492,6 +1499,18 @@ const CommandRoot = ({
   // The words in the field, held by the page or here.
   const [queryHere, setQueryHere] = useState(defaultInputValue ?? "");
   const query = inputValue ?? queryHere;
+  // Set once its row is there, as UI SDK's own first value must be listed as the command mounts.
+  // oxlint-disable-next-line react/hook-use-state -- made once, never set
+  const [controller] = useState(createCommandController);
+  const listsDefault =
+    !loading &&
+    defaultHighlighted !== undefined &&
+    byValue.has(defaultHighlighted);
+  useEffect(() => {
+    if (listsDefault) {
+      controller.setValue(defaultHighlighted);
+    }
+  }, [controller, defaultHighlighted, listsDefault]);
   const run = (value: string, details: CommandActionDetails) =>
     runAction(
       () => onAction?.(value, details),
@@ -1525,6 +1544,7 @@ const CommandRoot = ({
       status={loading ? "loading" : "idle"}
       // A large palette opens calm, no row pointed at, until an arrow or the pointer picks one;
       // typing highlights the best match there too, so Enter runs it.
+      controller={controller}
       autoHighlight={!large || query.trim() !== ""}
       loop
       onAction={run}

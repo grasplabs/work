@@ -679,6 +679,45 @@ describe("the chats window", () => {
     expect([...archivedIds]).toStrictEqual([lease.id]);
   });
 
+  it("comes back from Rename with that chat's row highlighted, and opens on none the next time", async () => {
+    await shown();
+    await openWindow({ key: "k", ctrlKey: true });
+    const more = dialog()?.querySelector<HTMLElement>(
+      '[data-command-value="travel"] button'
+    );
+    await act(async () => {
+      more?.click();
+      await Promise.resolve();
+    });
+    const rename = await vi.waitFor(() => {
+      const found = [
+        ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+      ].find((item) => item.textContent === "Rename");
+      if (found === undefined) {
+        throw new Error("The row has no Rename");
+      }
+      return found;
+    });
+    await act(async () => {
+      rename.click();
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(dialog()?.textContent).toContain("Rename chat");
+    });
+    await press({ key: "Escape" });
+    await vi.waitFor(() => {
+      expect(highlighted()).toBe("travel");
+    });
+
+    await press({ key: "Escape" });
+    await vi.waitFor(() => {
+      expect(dialog()).toBeNull();
+    });
+    await openWindow({ key: "k", ctrlKey: true });
+    expect(highlighted()).toBeUndefined();
+  });
+
   it("shows a chat core found further down than the pages read, and no archived one among the rest", async () => {
     const old = { ...chat("old", "Old lease"), archived: true };
     await shown({
