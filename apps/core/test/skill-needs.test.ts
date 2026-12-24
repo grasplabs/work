@@ -197,14 +197,22 @@ describe("what a skill needs", setUpTime, () => {
   });
 
   it.each([
-    "Every morning research competitors and new ideas",
-    "Background on a company before I call them",
-    "Elke ochtend onderzoek naar concurrenten en nieuwe ideeën",
-    "Zoek uit wat onze concurrent doet",
-    "Jeden Morgen Wettbewerber und neue Ideen recherchieren",
-    "Fais une étude de marché sur nos concurrents",
-    "Investigar a nuestros competidores cada mañana",
-  ])("picks the research skill for: %s", async (task) => {
+    ["chat-research", "Every morning research competitors and new ideas"],
+    ["chat-research", "Background on a company before I call them"],
+    [
+      "chat-research",
+      "Elke ochtend onderzoek naar concurrenten en nieuwe ideeën",
+    ],
+    ["chat-research", "Zoek uit wat onze concurrent doet"],
+    ["chat-research", "Jeden Morgen Wettbewerber und neue Ideen recherchieren"],
+    ["chat-research", "Fais une étude de marché sur nos concurrents"],
+    ["chat-research", "Investigar a nuestros competidores cada mañana"],
+    ["chat-messages", "Which messages need an answer from me?"],
+    ["chat-messages", "Kun je deze mail beantwoorden?"],
+    ["chat-messages", "Kannst du diese E-Mail beantworten?"],
+    ["chat-messages", "Peux-tu répondre à ce mail ?"],
+    ["chat-messages", "Ayúdame a responder este correo"],
+  ])("picks %s for: %s", async (name, task) => {
     const author = await signedInApi(idp, "user");
     await savedAsOwn(author, [
       "chat-research",
@@ -218,7 +226,7 @@ describe("what a skill needs", setUpTime, () => {
       holdsNothing,
       { task }
     );
-    expect(best?.name).toBe("chat-research");
+    expect(best?.name).toBe(name);
   });
 
   it("previews connector instructions by audience, even before connecting, leaving Home to Home", async () => {
