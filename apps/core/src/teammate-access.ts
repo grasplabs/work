@@ -52,6 +52,7 @@ export const refuse = (
     | "send_unknown"
     | "excluded"
     | "invalid"
+    | "address_refused"
     | "forbidden"
     | "not_found"
     | "copied_by_other"

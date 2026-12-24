@@ -31,6 +31,8 @@ export const teammateErrors = defineErrorFamily({
   "teammate.excluded":
     "This customer’s data was removed here. Ask another Soul.",
   "teammate.invalid": "Something in this isn’t right. Check it and try again.",
+  "teammate.address_refused":
+    "A Soul can’t write to this address. Use another one.",
   "teammate.not_found": "This isn’t here any more. Go back to Souls.",
   "teammate.forbidden": "You can’t do that with this Soul.",
   "teammate.conflict": "This changed in the meantime. Load the page again.",
