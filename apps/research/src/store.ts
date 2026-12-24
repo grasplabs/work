@@ -1301,10 +1301,10 @@ export class InterviewLab extends DurableObject<Settings> {
   }
 
   /**
-   * Claims the interview for `who`'s browser. The session
-   * shows the retention deadline even before agreement. Once staff revoked the link,
-   * the browser that holds it sees only that, to take the interview back
-   * (`afterRevocation`); no other browser may claim it.
+   * Claims the interview for `who`'s browser. The session shows the
+   * retention deadline even before agreement. Once staff revoked the
+   * link, the browser that holds it sees only that, to take the interview
+   * back (`afterRevocation`); no other browser may claim it.
    */
   claim(who: Participant, invitation: string | null) {
     const record = this.#read(who.id);

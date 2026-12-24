@@ -341,7 +341,7 @@ const AiReview = ({ interview, refresh }: DetailProps) => {
     >
       {review === null ? (
         <PartNote>
-          {interview.completedAt === null
+          {interview.completedAt === null && interview.status !== "revoked"
             ? "AI review runs once the interview is completed."
             : reviewStates[reviewStatus]}
         </PartNote>

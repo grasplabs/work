@@ -190,19 +190,17 @@ const statusOf = (record: StudyInterview): LabRow["status"] => {
 };
 
 /**
- * How its review stands: while it runs, in progress whatever is stored,
- * and once staff revoked the link, one that isn't ready never comes.
+ * How its review stands: once staff revoked the link, one that isn't
+ * ready never comes, and while one runs, in progress whatever is stored.
  */
 const reviewStatusOf = (
   record: StudyInterview,
   reviewing: boolean
 ): LabDetail["reviewStatus"] => {
-  if (reviewing) {
-    return "pending";
+  if (record.revoked && record.reviewStatus !== "ready") {
+    return "unavailable";
   }
-  return record.revoked && record.reviewStatus !== "ready"
-    ? "unavailable"
-    : record.reviewStatus;
+  return reviewing ? "pending" : record.reviewStatus;
 };
 
 export const resultsOf = (record: StudyInterview, reviewing = false) => {

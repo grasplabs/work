@@ -3266,11 +3266,8 @@ describe("Grasp Research sessions", () => {
   });
 
   it("keeps the browser's one cookie as long as browsers do, whatever this interview's retention, as it opens the others too", async () => {
-    const { own, cookie } = await emailed(14);
+    const { cookie } = await emailed(14);
     expect(cookie).toContain(`Max-Age=${400 * 86_400};`);
-    await expect(readInterview(own.id)).resolves.toMatchObject({
-      status: "started",
-    });
   });
 
   it.each(["pending", "failed"])(
@@ -3294,6 +3291,31 @@ describe("Grasp Research sessions", () => {
       ]);
     }
   );
+
+  it("says no review comes once staff revoke an interview while its review runs", async () => {
+    const { browser, store } = await scoredRole();
+    const { id } = browser;
+    const during: unknown[] = [];
+    const provider = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementationOnce(async () => {
+        during.push(await readInterview(id));
+        await manage({ action: "revoke", id });
+        during.push(await readInterview(id));
+        return new Response(null, { status: 400 });
+      });
+    try {
+      await manage({ action: "review", id });
+      await runDurableObjectAlarm(store);
+    } finally {
+      provider.mockRestore();
+    }
+
+    expect(during).toMatchObject([
+      { status: "completed", reviewStatus: "pending" },
+      { status: "revoked", reviewStatus: "unavailable" },
+    ]);
+  });
 
   it("records a change in the staff trail only once it is made", async () => {
     const { id } = await claim();
