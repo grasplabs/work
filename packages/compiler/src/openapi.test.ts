@@ -171,6 +171,18 @@ const specText = (
     ...extra,
   });
 
+/** A schema that builds on `Base` with a field `name` of its own. */
+const onBase = (name: string) => ({
+  allOf: [
+    { $ref: "#/components/schemas/Base" },
+    {
+      type: "object",
+      required: [name],
+      properties: { [name]: { type: "string" } },
+    },
+  ],
+});
+
 const operation = (
   summary: unknown,
   path: string,
@@ -1221,6 +1233,58 @@ describe("a spec as tools", () => {
         ["choice", "union"],
       ],
     });
+  });
+
+  it("types an object two of whose allOf members build on the same schema, one they share, and never one that holds itself", async () => {
+    const base = {
+      allOf: [
+        {
+          type: "object",
+          required: ["id"],
+          properties: { id: { type: "string" } },
+        },
+      ],
+    };
+    const spec = await readSpec(
+      specText(
+        {
+          "/deals": {
+            get: {
+              operationId: "listDeals",
+              responses: ok({
+                type: "object",
+                properties: {
+                  shared: { allOf: [onBase("name"), onBase("date")] },
+                  circular: { $ref: "#/components/schemas/Circular" },
+                },
+              }),
+            },
+          },
+        },
+        {
+          security: [],
+          components: {
+            schemas: {
+              Base: base,
+              Circular: {
+                allOf: [
+                  { $ref: "#/components/schemas/Circular" },
+                  { type: "string" },
+                ],
+              },
+            },
+          },
+        }
+      ),
+      url
+    );
+    const [get] = spec.operations;
+    const fields = get?.returns.kind === "object" ? get.returns.fields : {};
+    expect({
+      shared:
+        fields.shared?.kind === "object" && Object.keys(fields.shared.fields),
+      circular: fields.circular?.kind,
+    }).toStrictEqual({ shared: ["id", "name", "date"], circular: "record" });
   });
 
   it("names no tool by a vendor's name that is a standard action", async () => {
