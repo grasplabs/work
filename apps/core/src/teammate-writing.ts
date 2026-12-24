@@ -595,6 +595,7 @@ const givenIn = (
   ].filter((text) => typeof text === "string"),
   mail: [subject, task],
   outside: toldBy(evidence, true),
+  app: found === null ? [] : [linesOf(found)],
   around: [
     to,
     today,
