@@ -37,7 +37,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { TopError } from "../frame/top-error.tsx";
 import { useCoreAction } from "../use-core-action.ts";
-import { useKeepAlive } from "../use-core-reach.ts";
+import { useHoldHeartbeat, useKeepAlive } from "../use-core-reach.ts";
 import { useCore } from "../use-core.ts";
 import { prepare, say } from "../voice/voice.ts";
 import { CalmStep } from "./calm-frame.tsx";
@@ -753,6 +753,7 @@ export const CompanyStep = (props: StepProps) => {
   const [stayed, setStayed] = useState(false);
   // A connection that dies while the list comes in is noticed, so the way on comes back.
   useKeepAlive(comingIn);
+  const holdHeartbeat = useHoldHeartbeat();
   // Whether the step still shows: a list or a sign-in ready after the admin left it moves them nowhere.
   const here = useRef(true);
   useEffect(() => {
@@ -784,12 +785,15 @@ export const CompanyStep = (props: StepProps) => {
     found: RosterInput,
     from: DirectorySuite | "list"
   ): Promise<boolean> => {
+    // A ping waits behind a long list going out: that is no dead connection.
+    const letGo = holdHeartbeat();
     const saved = await run(
       async (session) => await session.onboarding.saveRoster(found),
       () => {
         setProblem(t`I could not keep it. Try again in a moment.`);
       }
     );
+    letGo();
     if (saved === undefined) {
       setComingIn(false);
       return false;

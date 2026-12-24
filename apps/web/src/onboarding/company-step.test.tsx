@@ -103,6 +103,7 @@ const shown = async (
     readDirectory = async () =>
       await Promise.reject(new Error("No directory here")),
     connect = async () => await Promise.reject(new Error("No sign-in here")),
+    saveRoster = async () => await Promise.resolve(view),
   }: {
     /** Where the page opens: back from a sign-in, the connection in its address. */
     at?: string;
@@ -110,12 +111,15 @@ const shown = async (
     readDirectory?: () => Promise<never>;
     /** What core answers when asked for a directory sign-in's address, by its suite. */
     connect?: (suite: string) => Promise<{ url: string }>;
+    /** What core answers when asked to keep a staff list. */
+    saveRoster?: () => Promise<OnboardingView>;
   } = {}
 ): Promise<{
   kept: RosterInput[];
   onward: () => number;
   drawAgain: () => Promise<void>;
   address: () => string;
+  held: () => number;
 }> => {
   vi.useFakeTimers({
     toFake: ["setTimeout", "clearTimeout", "performance", "Date"],
@@ -136,7 +140,14 @@ const shown = async (
   i18n.loadAndActivate({ locale: "en", messages: {} });
   const kept: RosterInput[] = [];
   let onwards = 0;
+  let held = 0;
   const core = {
+    holdHeartbeat: () => {
+      held += 1;
+      return () => {
+        held -= 1;
+      };
+    },
     withSession: async <T,>(
       action: (session: {
         onboarding: {
@@ -152,7 +163,7 @@ const shown = async (
         onboarding: {
           saveRoster: async (roster) => {
             kept.push(roster);
-            return await Promise.resolve(view);
+            return await saveRoster();
           },
           readDirectory,
           readDirectoryAccount: async () => await readDirectory(),
@@ -209,6 +220,7 @@ const shown = async (
       });
     },
     address: () => router.state.location.href,
+    held: () => held,
   };
 };
 
@@ -268,6 +280,12 @@ const backFromGoogle: SetupData = {
 const unreadable = async (): Promise<never> => {
   await wait(5000, new AbortController().signal);
   throw new Error("No directory here");
+};
+
+/** A staff list that takes five seconds to go out, and isn't kept. */
+const notKept = async (): Promise<never> => {
+  await wait(5000, new AbortController().signal);
+  throw new Error("Not kept");
 };
 
 /** The admin leaves the step. */
@@ -382,6 +400,20 @@ describe("the staff step's voice", () => {
     expect({ reading, failed: ways() }).toStrictEqual({
       reading: [],
       failed: ["Skip for now"],
+    });
+  });
+
+  it("holds the connection's check off while the list goes out, however that ends", async () => {
+    const step = await shown(data, { saveRoster: notKept });
+    await after(50);
+    await chooseList();
+    await after(1000);
+    const sending = step.held();
+    await after(5000);
+
+    expect({ sending, after: step.held() }).toStrictEqual({
+      sending: 1,
+      after: 0,
     });
   });
 
