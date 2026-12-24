@@ -19379,6 +19379,10 @@ msgstr "Grasp voor het hele bedrijf geopend"
 msgid "Opening {provider}"
 msgstr "{provider} wordt geopend"
 
+#: src/home/home-notice-body.tsx
+msgid "Opening the answer…"
+msgstr "Antwoord openen…"
+
 #: src/home/home-mail-parts.tsx
 msgid "Opening the email…"
 msgstr "E-mail openen…"

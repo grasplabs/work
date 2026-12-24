@@ -19379,6 +19379,10 @@ msgstr "Opened Grasp to the whole company"
 msgid "Opening {provider}"
 msgstr "Opening {provider}"
 
+#: src/home/home-notice-body.tsx
+msgid "Opening the answer…"
+msgstr "Opening the answer…"
+
 #: src/home/home-mail-parts.tsx
 msgid "Opening the email…"
 msgstr "Opening the email…"

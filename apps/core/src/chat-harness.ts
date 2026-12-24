@@ -117,6 +117,7 @@ import type { Audience } from "./chat-audiences.ts";
 import { sameSubject } from "./chat-binding.ts";
 import type { ChatCodeRuns, CodeRunOpening } from "./chat-code-runs.ts";
 import {
+  isRoutineKey,
   isSecretAnswer,
   ProfileEntry,
   questionKind,
@@ -927,6 +928,7 @@ const questionInput = (
       make: question.make,
       built: question.built,
       plan: question.plan,
+      routine: isRoutineKey(question.key),
     },
     connected,
     reactions.length === 0 ? undefined : reactionsNoteText(reactions)

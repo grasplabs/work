@@ -1,8 +1,17 @@
+import type { ChatMessage } from "@grasp-os/shared/chat";
+import type { ChatId } from "@grasp-os/shared/ids";
 import { KeyValueList } from "@grasp-os/ui/components/key-value";
+import { Shimmer } from "@grasp-os/ui/components/shimmer";
 import { Text } from "@grasp-os/ui/components/text";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { lazy, Suspense, useState } from "react";
 
+import type { Session } from "../core.ts";
+import { loadFromCore } from "../load-from-core.tsx";
+import type { Loaded } from "../load-from-core.tsx";
+import { useReadAgain } from "../teammates/sync.ts";
+import { useCore } from "../use-core.ts";
 import { HomeAnswers } from "./home-answers.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct, DismissibleKind } from "./home-card.tsx";
@@ -13,9 +22,14 @@ import { layout } from "./home-mail-styles.ts";
 
 // The body of something to know (a schedule that stopped, a workflow that
 // changed, events that stopped or were dropped, a package's or an App's
-// message): what happened and what to do, its facts, and the way to where
-// it is dealt with. Mark done, which sets it aside for the person alone,
-// is among the card's own tools.
+// message, a routine that answered): what happened and what to do, its
+// facts, and the way to where it is dealt with. Mark done, which sets it
+// aside for the person alone, is among the card's own tools.
+
+const HomeAnswer = lazy(async () => {
+  const { HomeAnswer: answer } = await import("./home-answer.tsx");
+  return { default: answer };
+});
 
 /** What a card says of an item it draws on its generic body: its sentences and facts. */
 export const ItemFacts = ({ subject }: { subject: DetailedItem }) => {
@@ -47,6 +61,83 @@ export const ItemFacts = ({ subject }: { subject: DetailedItem }) => {
   );
 };
 
+/**
+ * The answer to a chat's last question, from the chat's newest page. None
+ * where it isn't there whole: it says nothing, ended early, asks something
+ * back, or is longer than a page. Its chat shows what there is.
+ */
+const answerIn =
+  (chatId: ChatId) =>
+  async ({ chats }: Session): Promise<ChatMessage[] | undefined> => {
+    // Before no message: the newest page.
+    const { messages } = await chats.history(chatId, Number.MAX_SAFE_INTEGER);
+    const asked = messages.findLastIndex(({ role }) => role === "user");
+    const answer = messages.slice(asked + 1);
+    const replies = answer.filter((message) => message.role === "assistant");
+    const last = replies.at(-1);
+    return asked !== -1 &&
+      last?.end === "done" &&
+      last.calls !== true &&
+      replies.some(({ text }) => text.trim() !== "")
+      ? answer
+      : undefined;
+  };
+
+/** How often an answer is asked for again while core can't be reached. */
+const retryMs = 15_000;
+
+/**
+ * What a Soul answered in `chatId`, read from the chat as it shows it now
+ * and kept nowhere else, so what the chat withholds is withheld here. The
+ * chat stays unread, and the card with it, until it is opened. Nothing
+ * where there is none to show: the way to the chat is under it.
+ */
+const ChatAnswer = ({ chatId }: { chatId: ChatId }) => {
+  const { t } = useLingui();
+  const core = useCore();
+  const [read, setRead] = useState<Loaded<ChatMessage[] | undefined>>();
+  const answer = read?.state === "ready" ? read.data : undefined;
+  useReadAgain(
+    async (signal) => {
+      const now = await loadFromCore(core, answerIn(chatId), signal);
+      if (!signal.aborted) {
+        // What was read stays while core can't be reached.
+        setRead((before) =>
+          now.state === "offline" && before?.state === "ready" ? before : now
+        );
+      }
+    },
+    { everyMs: read?.state === "offline" ? retryMs : undefined },
+    chatId
+  );
+  if (read !== undefined && answer === undefined) {
+    return null;
+  }
+  const opening = (
+    <Text color="muted" size="sm">
+      <Shimmer>{t`Opening the answer…`}</Shimmer>
+    </Text>
+  );
+  return (
+    <div
+      {...stylex.props(
+        layout.section,
+        layout.ruled,
+        layout.edge,
+        cardStyles.parts
+      )}
+    >
+      {answer === undefined ? (
+        opening
+      ) : (
+        <Suspense fallback={opening}>
+          <HomeAnswer messages={answer} />
+        </Suspense>
+      )}
+    </div>
+  );
+};
+
 /** The words on the way to where a notice is dealt with. */
 const useOpenLabel = (kind: DetailedItem["kind"]): string => {
   const { t } = useLingui();
@@ -73,6 +164,10 @@ const NoticeBody = ({
   return (
     <>
       <ItemFacts subject={subject} />
+      {subject.kind === "routine" &&
+      subject.routine.outcome.state === "done" ? (
+        <ChatAnswer chatId={subject.routine.outcome.chatId} />
+      ) : null}
       <HomeAnswers
         act={act}
         answers={

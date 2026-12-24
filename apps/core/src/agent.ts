@@ -522,6 +522,8 @@ export interface QuestionAbout {
   built?: QuestionBuilt | undefined;
   /** Asked in Plan mode (`ChatQuestion.planMode`). */
   plan?: true | undefined;
+  /** Asked by a routine of the person's (routines.ts), who isn't there. */
+  routine?: boolean;
 }
 
 /**
@@ -575,6 +577,18 @@ ${planSections("the real tables and connections it uses, any connection set up w
 - Make no change until they approve the plan: building starts in the turn after.
 </mode>`;
 
+/**
+ * What the model reads beside a question a routine asked: its person reads
+ * the answer later, on a card on their Home, among all else that waits.
+ */
+export const routineNoteText = `<routine>
+A routine of the person's asked this at its set time. They aren't here now: they read your answer later, on their Home, between other things.
+- Give what it asks for and nothing besides, what needs them first: what it is, from whom and by when. If there is nothing, say so in one sentence.
+- Keep it short enough to read at a glance, unless it asks for more. No greeting, no closing line, no account of how you worked.
+- Nobody answers while you work: rather than ask, take the likeliest reading and say in a few words that you did.
+- Say in one line what you couldn't read or do, so they know what is missing.
+</routine>`;
+
 /** One mention as the note lists it; its names quoted, as the person's data. */
 const mentionLine = (mention: QuestionMention): string => {
   const name = JSON.stringify(mention.name);
@@ -604,7 +618,8 @@ const mentionLine = (mention: QuestionMention): string => {
  * App" mean that App; and what the person picked with `/` or `@` as they wrote
  * it (`mentions`), so a name in their words means exactly that one; in a
  * chat "Make something" started (`make`), what it came to make; after Build it
- * (`built`), what Grasp made and how to build it; and in Plan mode
+ * (`built`), what Grasp made and how to build it; asked by a routine
+ * (`routine`), that nobody is there; and in Plan mode
  * (`plan`), how to plan, last, as it holds back what the others ask. The
  * names are the person's data, quoted.
  */
@@ -614,6 +629,7 @@ export const aboutNotes = ({
   make,
   built,
   plan,
+  routine,
 }: QuestionAbout): string[] => [
   ...(make === undefined || make.kind === "agent" ? [] : [makeNoteText(make)]),
   ...(built === undefined ? [] : [builtNoteText(built)]),
@@ -626,6 +642,7 @@ export const aboutNotes = ({
           ...mentions.map(mentionLine),
         ].join("\n"),
       ]),
+  ...(routine === true ? [routineNoteText] : []),
   ...(plan === true ? [planNoteText] : []),
 ];
 
