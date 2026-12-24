@@ -305,7 +305,7 @@ export const profileOf = (row: LiveRow, user: string): Profile => {
     rights.push("playbook");
   }
   if (owner) {
-    rights.push("savePlaybook", "eraseContact", "rehearse");
+    rights.push("savePlaybook", "learn", "eraseContact", "rehearse");
   }
   if (reviewsTeammate(row, user)) {
     rights.push("draft", "threads", "mailboxes");

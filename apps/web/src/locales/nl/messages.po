@@ -1495,6 +1495,10 @@ msgstr "{name} kwam niet op tijd binnen"
 msgid "{name} didn’t run"
 msgstr "{name} is niet uitgevoerd"
 
+#: src/teammates/lesson.tsx
+msgid "{name} does this from now on."
+msgstr "{name} doet dit vanaf nu."
+
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} doesn't contain {against}"
 msgstr "{name} bevat geen {against}"
@@ -1739,6 +1743,10 @@ msgstr "{name} was op dat moment gepauzeerd."
 #: src/home/home-item-text.ts
 msgid "{name} was switched off"
 msgstr "{name} is uitgezet"
+
+#: src/teammates/lesson.tsx
+msgid "{name} won’t ask this again."
+msgstr "{name} vraagt dit niet nog eens."
 
 #: src/teammates/draft-body.tsx
 msgid "{name} writes this as soon as that is resolved."
@@ -14141,6 +14149,7 @@ msgid "In one chat only, for {requester}"
 msgstr "Alleen in één chat, voor {requester}"
 
 #: src/chat/saved-memory.tsx
+#: src/teammates/lesson.tsx
 msgid "In place of: {replaced}"
 msgstr "In plaats van: {replaced}"
 
@@ -17373,6 +17382,7 @@ msgstr "Dan koppelen we nu de tools waarin je team bestanden en informatie opsla
 #: src/chat/approval-parts.tsx
 #: src/chat/asked-questions-card.tsx
 #: src/inbox/json-fields.tsx
+#: src/teammates/lesson.tsx
 #: src/workflows/canvas/kind-words.ts
 #: src/workflows/run-result.tsx
 #: src/workflows/sample-fields.tsx
@@ -24663,6 +24673,10 @@ msgstr "Links inkorten en kliks bekijken"
 msgid "Shorter"
 msgstr "Korter"
 
+#: src/teammates/lesson.tsx
+msgid "Should {name} always do this?"
+msgstr "Moet {name} dit altijd doen?"
+
 #: src/apps/app-data-model.tsx
 #: src/apps/apps-overview.tsx
 msgid "Show"
@@ -30917,6 +30931,7 @@ msgstr "Volgens je eerdere afspraak kun je ook alleen de audio verwijderen. Je i
 #: src/settings/workspace-name.tsx
 #: src/teammates/draft-body.tsx
 #: src/teammates/going.tsx
+#: src/teammates/lesson.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Undo"
 msgstr "Ongedaan maken"
@@ -33816,6 +33831,10 @@ msgstr "Ja of nee, volgens een regel"
 msgctxt "what a workflow input takes"
 msgid "Yes or no, optional"
 msgstr "Ja of nee, optioneel"
+
+#: src/teammates/lesson.tsx
+msgid "Yes, always"
+msgstr "Ja, altijd"
 
 #: src/interview/words.ts
 msgid "Yes, that’s correct."

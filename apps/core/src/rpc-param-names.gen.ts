@@ -536,6 +536,7 @@ export const rpcParamNames: ParamNames = {
     "eraseContact": ["input"],
     "finishDraft": ["input"],
     "get": ["input"],
+    "learn": ["input"],
     "list": ["input"],
     "mailboxes": ["input"],
     "people": ["input"],

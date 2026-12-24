@@ -99,12 +99,16 @@ const noteOn = (line: string): PlaybookNote | undefined => {
 
 export const playbookParts = (playbook: string) => {
   const parts = partsIn(playbook);
-  return {
-    /** How it works, its rules and skills: all but its notes. */
-    guides: parts
-      .filter(({ kind }) => kind !== "notes")
+  const textOf = (...kinds: Part["kind"][]) =>
+    parts
+      .filter(({ kind }) => kinds.includes(kind))
       .flatMap(({ heading, lines }) => [...heading, ...lines])
-      .join("\n"),
+      .join("\n");
+  return {
+    /** What counts for every reply: neither its notes nor its skills. */
+    rules: textOf("rules"),
+    /** How it works, its rules and skills: all but its notes. */
+    guides: textOf("rules", "skill"),
     /** Whether it has any. */
     notes: parts.some(
       ({ kind, lines }) => kind === "notes" && lines.some(noteOn)
