@@ -13,6 +13,7 @@ import { createApp } from "../src/apps.ts";
 import { testApp } from "./app-definitions.ts";
 import { setRole } from "./apps.ts";
 import { appWith, failure, person } from "./sealed-apps.ts";
+import { auditedDuring } from "./sign-in.ts";
 
 // Every change of an App, asked by someone whose rights were taken away
 // after their session was read: each write holds the right itself, so none
@@ -101,24 +102,28 @@ describe("a change of an App by someone whose rights were just taken away", () =
     await setRole(on.owner.userId, "user");
     await setRole(admin.userId, "builder");
     const refused: Record<string, string[]> = {};
-    for (const [name, change] of Object.entries(changes)) {
-      refused[name] = [
-        // oxlint-disable-next-line no-await-in-loop -- one at a time
-        await failure(async () => await change(on.owner, on)),
-        // oxlint-disable-next-line no-await-in-loop -- one at a time
-        await failure(async () => await change(admin, on)),
-      ];
-    }
+    const audited = await auditedDuring(async () => {
+      for (const [name, change] of Object.entries(changes)) {
+        refused[name] = [
+          // oxlint-disable-next-line no-await-in-loop -- one at a time
+          await failure(async () => await change(on.owner, on)),
+          // oxlint-disable-next-line no-await-in-loop -- one at a time
+          await failure(async () => await change(admin, on)),
+        ];
+      }
+    });
     // Not live, the App is there for its builders alone.
     const gone = ["app.not_found", "app.not_found"];
     expect({
       refused,
+      audited,
       changed:
         JSON.stringify(await storedOf(on.app)) !== JSON.stringify(before),
     }).toStrictEqual({
       refused: Object.fromEntries(
         Object.keys(changes).map((name) => [name, gone])
       ),
+      audited: [],
       changed: false,
     });
   });
@@ -129,29 +134,49 @@ describe("a change of an App by someone whose rights were just taken away", () =
       appWith(testApp({ tables: {} })),
     ]);
     const { owner } = archived;
+    const [admin] = await Promise.all([person("admin"), person("admin")]);
+    await addMember(env, owner, archived.app, {
+      type: "person",
+      id: admin.userId,
+      role: "builder",
+    });
     await setArchived(env, owner, archived.app, true);
     const before = await storedOf(archived.app);
     await setRole(owner.userId, "user");
     await setRole(marked.owner.userId, "user");
-    expect({
-      mark: await failure(
+    // Still one of its builders, but no longer an admin, nor its owner.
+    await setRole(admin.userId, "builder");
+    const refused: Record<string, string> = {};
+    const audited = await auditedDuring(async () => {
+      refused.mark = await failure(
         async () => await markBlueprint(env, marked.owner, marked.app, 1)
-      ),
-      restore: await failure(
+      );
+      refused.restore = await failure(
         async () => await setArchived(env, owner, archived.app, false)
-      ),
-      remove: await failure(async () => {
+      );
+      refused.remove = await failure(async () => {
         await removeApp(env, owner, archived.app);
-      }),
-      create: await failure(
+      });
+      refused.removeAsAdmin = await failure(async () => {
+        await removeApp(env, admin, archived.app);
+      });
+      refused.create = await failure(
         async () => await createApp(env, owner, { name: "One more" })
-      ),
+      );
+    });
+    expect({
+      refused,
+      audited,
       archived: await storedOf(archived.app),
     }).toStrictEqual({
-      mark: "app.not_found",
-      restore: "app.not_found",
-      remove: "app.not_found",
-      create: "role.forbidden",
+      refused: {
+        mark: "app.not_found",
+        restore: "app.not_found",
+        remove: "app.not_found",
+        removeAsAdmin: "app.remove_forbidden",
+        create: "role.forbidden",
+      },
+      audited: [],
       archived: before,
     });
   });

@@ -54,9 +54,9 @@ import {
 // Threat model, and how each is closed:
 //
 // - Removing without the right: only the App's owner, while they build it,
-//   or one of the organization's admins, read for this call. A builder
-//   who isn't its owner: `role.forbidden`; anyone without a role in it:
-//   `app.not_found`.
+//   or one of the organization's admins, read for this call and held by
+//   the write again. A builder who isn't its owner:
+//   `app.remove_forbidden`; anyone without a role in it: `app.not_found`.
 // - Running work outliving it: it must be archived first (its triggers
 //   stopped, its unfinished runs cancelled, app-status.ts), and is refused
 //   while the stops of runs it started are still settling
@@ -88,10 +88,11 @@ import {
 // - A race with a restore, or a second removal: the removal writes only
 //   over the App still archived, as read (when it was archived), and
 //   not removed; the rest of its batch only once that write made it
-//   removed. Otherwise nothing is written or recorded, and it is refused
-//   (`app.conflict`). A restore that read it archived before the removal
-//   writes only over an App not removed (app-status.ts), so it is refused
-//   in turn, never undoing the removal.
+//   removed. Otherwise nothing is written or recorded, and it is refused:
+//   `app.conflict` after a restore, `app.not_found` after another removal.
+//   A restore that read it archived before the removal writes only over an
+//   App not removed (app-status.ts), so it is refused in turn, never
+//   undoing the removal.
 // - Its default store's records stuck: a removed App has no builders, so
 //   the organization's admins can delete its default store without reading it
 //   (data-stores.ts, `managedBy`); the store's owner claim stays.

@@ -277,9 +277,10 @@ const planProcess = (
 /**
  * Changes App `app`'s settings, for its builders. Settings given as they
  * are already change and record nothing. The write goes through only
- * while `by` still builds the App, and while what it changes is still what
- * was read and whoever answers for it and whom it is made for still
- * qualify, or `app.conflict`; the change and its audit event are one batch.
+ * while what it changes is still what was read, and while whoever answers
+ * for it and whom it is made for still qualify, or `app.conflict`; and
+ * only while `by` still builds the App, or it is refused as any call of
+ * theirs then is. The change and its audit event are one batch.
  */
 export const updateApp = async (
   env: Env,

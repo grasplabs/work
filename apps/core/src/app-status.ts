@@ -51,9 +51,11 @@ import {
 //   start reads the App again once its row is written (`startRun`). A
 //   restore waits for the stops still settling (`cancelledBeforeRestore`),
 //   and its write lands only with none settling (`app.stops_pending`).
-// - A change by someone who lost their role: the role is read for the
-//   call, and the write only applies to the archive read (`app.conflict`
-//   otherwise). Each is audited with the change itself.
+// - A change by someone who lost their role or share: the write itself
+//   holds that they still build the App (`stillBuiltBy`), and refuses them
+//   as any call of theirs then would be. It also applies only to the
+//   archive read (`app.conflict` otherwise). Each is audited with the
+//   change itself.
 
 /** When App `app` was archived, in ms; null while it isn't. */
 const archivedAtOf = async (env: Env, app: string): Promise<number | null> => {
