@@ -58,6 +58,6 @@ new RuleTester().run("grasp/no-scrollbars", rule, {
   valid: [
     'stylex.create({ list: { overflowY: "auto", scrollbarWidth: "none" } });',
     'stylex.create({ pane: { overflow: "scroll", scrollbarWidth: "none" } });',
-    'const menu = { overflow: "hidden", label: "scroll" };',
+    'const menu = { overflow: "hidden", label: "scroll", toString: "a" };',
   ],
 });

@@ -27,7 +27,8 @@
  * no-slow-motion: Grasp answers within 300 ms (AGENTS.md, Design). It
  * reads the durations of motion only: a class list's `duration-*`, a
  * StyleX style's `transitionDuration` and `animationDuration` written out
- * (a token's time is the token's, in Damsko's tokens.css), a
+ * (a token's time is the token's, in Damsko's tokens.css, and a constant
+ * isn't followed), a
  * Motion `transition` (in seconds, as a `transition` prop or option, or
  * the options of Motion's `animate()`), and the Web Animations API's
  * `element.animate()` (in milliseconds, as an option or bare). It refuses
@@ -182,12 +183,16 @@ const nameOf = (node: Node | undefined): unknown =>
 /**
  * The texts a style's value may be: written as it is, or by condition
  * (`{ default: "auto", ":hover": "scroll" }`, `open ? "auto" : "scroll"`).
+ * A bare number is a duration's milliseconds, as StyleX takes it.
  */
 const styleTexts = (value: unknown): string[] => {
   if (!isNode(value)) {
     return [];
   }
   if (value.type === "Literal") {
+    if (typeof value.value === "number") {
+      return [`${value.value}ms`];
+    }
     return typeof value.value === "string" ? [value.value] : [];
   }
   if (value.type === "ObjectExpression") {

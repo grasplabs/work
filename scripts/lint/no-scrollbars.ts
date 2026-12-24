@@ -11,16 +11,16 @@ const scrollbarClass =
 const scrollbarSelector = /::-webkit-scrollbar|::scrollbar/u;
 
 /** The styles that set whether an area shows a bar, by whether a value shows one. */
-const scrollbarStyles: Record<string, (value: string) => boolean> = {
-  scrollbarWidth: (value) => value !== "none",
-  overflow: (value) => /\bscroll\b/u.test(value),
-  overflowX: (value) => value === "scroll",
-  overflowY: (value) => value === "scroll",
-};
+const scrollbarStyles = new Map<string, (value: string) => boolean>([
+  ["scrollbarWidth", (value) => value !== "none"],
+  ["overflow", (value) => /\bscroll\b/u.test(value)],
+  ["overflowX", (value) => value === "scroll"],
+  ["overflowY", (value) => value === "scroll"],
+]);
 
 /** Whether the style `name: value` shows a scrollbar. */
 export const showsScrollbar = (name: string, value: string): boolean =>
-  scrollbarStyles[name]?.(value) ?? false;
+  scrollbarStyles.get(name)?.(value) ?? false;
 
 /** What in `text` shows or styles a scrollbar, if anything does. */
 export const findScrollbar = (text: string): string | undefined => {

@@ -37,6 +37,7 @@ describe(findSlowStyle, () => {
     ["400ms", 400],
     ["150ms, 0.5s", 500],
     ["calc(max(1s, 0.2s) - 500ms), 100ms", 500],
+    ["100ms, max(100ms, calc(2 * 200ms))", 400],
   ])("finds the slow duration in %j", (value, ms) => {
     expect(findSlowStyle(value)).toStrictEqual({ ms });
   });

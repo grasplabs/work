@@ -63,6 +63,11 @@ tester.run("grasp/no-slow-motion", rule, {
       900
     ),
     slow(
+      "a style's transition as a bare number",
+      "stylex.create({ a: { transitionDuration: 500 } });",
+      500
+    ),
+    slow(
       "a transition beside a looping animation",
       'stylex.create({ a: { transitionDuration: "1s", animationIterationCount: "infinite" } });',
       1000
