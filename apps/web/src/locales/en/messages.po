@@ -16075,6 +16075,10 @@ msgstr "Looked for an app's MCP server by its website"
 msgid "Looked in the brain"
 msgstr "Looked in the brain"
 
+#: src/teammates/sources.tsx
+msgid "Looked up in your apps"
+msgstr "Looked up in your apps"
+
 #: src/activity/audit-words.ts
 msgid "Looked up whether something was erased from the Brain"
 msgstr "Looked up whether something was erased from the Brain"
@@ -18831,6 +18835,10 @@ msgstr "Nothing to run yet"
 #: src/apps/app-data.tsx
 msgid "Nothing was added. Fix these rows and try again."
 msgstr "Nothing was added. Fix these rows and try again."
+
+#: src/teammates/sources.tsx
+msgid "Nothing was found."
+msgstr "Nothing was found."
 
 #: src/pages/call-failed.tsx
 msgid "Nothing was sent or changed: it's a draft."
@@ -29017,6 +29025,10 @@ msgstr "This costs your company money."
 msgid "This couldn't be exported. Try again."
 msgstr "This couldn't be exported. Try again."
 
+#: src/teammates/checking.tsx
+msgid "This couldn’t be looked up in your apps. Check the facts yourself."
+msgstr "This couldn’t be looked up in your apps. Check the facts yourself."
+
 #: src/teammates/pages.tsx
 msgid "This couldn’t be read just now."
 msgstr "This couldn’t be read just now."
@@ -29801,6 +29813,10 @@ msgstr "This setup has ended. Open a new chat."
 msgid "This share was withdrawn or replaced. Share it again if you still want to."
 msgstr "This share was withdrawn or replaced. Share it again if you still want to."
 
+#: src/error-words.ts
+msgid "This skill can't look things up with this workflow. It has to be live in the version the skill names, only read from your apps, take an address and answer with records."
+msgstr "This skill can't look things up with this workflow. It has to be live in the version the skill names, only read from your apps, take an address and answer with records."
+
 #: src/brain/skill-doc-dialog.tsx
 #: src/connections/app/skills.tsx
 msgid "This skill has no instructions yet."
@@ -29809,6 +29825,10 @@ msgstr "This skill has no instructions yet."
 #: src/error-words.ts
 msgid "This skill or version no longer exists."
 msgstr "This skill or version no longer exists."
+
+#: src/error-words.ts
+msgid "This skill's workflow found something for an address that nobody has. It may only answer with what belongs to exactly the address it is given."
+msgstr "This skill's workflow found something for an address that nobody has. It may only answer with what belongs to exactly the address it is given."
 
 #: src/workflows/soul-picker.tsx
 msgid "This Soul doesn't take work now. Choose another."
