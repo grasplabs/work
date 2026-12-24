@@ -1,4 +1,3 @@
-import { appIdSchema } from "@grasp-os/shared/ids";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 
 // Where in an App its frame is, carried in the page's own address: the
@@ -75,8 +74,9 @@ export const isAppPath = (address: AppAddress, pathname: string): boolean =>
  * outside the shell alone (routes/guest.tsx) and is given the same links.
  */
 export const fullPageOf = (href: string): string | undefined => {
-  const app = appIdSchema.safeParse(href.split(/[/?#]/u)[2]).data;
-  if (app === undefined) {
+  const app = href.split(/[/?#]/u).at(2);
+  // `/apps/new` makes an App; it is none.
+  if (app === undefined || app === "" || app === "new") {
     return undefined;
   }
   const root = `/apps/${app}`;
