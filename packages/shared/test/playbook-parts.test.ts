@@ -92,8 +92,7 @@ describe("A playbook in parts", () => {
       shared: playbookToShare(playbook),
       filled: playbookFilledIn(playbook),
     }).toStrictEqual({
-      shared: without(/never ship|### Orders/u)
-        .replace(" a shop", "")
+      shared: without(/never ship|#1 customer|### Orders/u)
         .replace(" by mail", "")
         .replace(" oak chairs: garden and dining", "")
         .replace(" https://example.com/a", ""),
@@ -132,8 +131,7 @@ describe("A playbook in parts", () => {
       filled: playbookFilledIn(text),
     }).toStrictEqual({
       parts: { guides: "## Tone\nFriendly.", notes: true, skills: false },
-      shared:
-        "## Good to know\n#Use when asked:\n- Contact:\n## Tone\nFriendly.",
+      shared: "## Good to know\n- Contact:\n## Tone\nFriendly.",
       filled: text,
     });
   });
@@ -165,6 +163,14 @@ describe("A playbook in parts", () => {
       { shared: false, guides: false },
       { shared: false, guides: false },
     ]);
+  });
+
+  it("shares what a note is about only from a line that starts one", () => {
+    expect(
+      playbookToShare(
+        "## Good to know\n- Who buys from us: shops,\n  and Painite calls first: before ten\n- Painite pays late. Mind: be kind.\nPainite pays late. Mind: be kind.\n1. Painite gets 30% off: always"
+      )
+    ).toBe("## Good to know\n- Who buys from us:");
   });
 
   it("goes on after notes below a fence nobody closed, and lets no fence within them end them", () => {

@@ -152,9 +152,12 @@ export const playbookFilledIn = (playbook: string): string =>
 /**
  * `playbook` as others get their own copy of it: what its owner noted is
  * about them, so each note is a blank again, and one that doesn't say what
- * it is about is left out.
+ * it is about is left out. Only a line of its own that starts as a note says
+ * so: a colon after a sentence, or in what goes on from the line above, doesn't.
  */
 export const playbookToShare = (playbook: string): string =>
   withNotes(playbook, (line, { about }) =>
-    about === "" ? undefined : line.slice(0, line.indexOf(":") + 1)
+    about === "" || !/^[-*]\s(?![^:]*[.!?]\s)/u.test(line)
+      ? undefined
+      : line.slice(0, line.indexOf(":") + 1)
   );
