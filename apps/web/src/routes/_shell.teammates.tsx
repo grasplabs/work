@@ -646,23 +646,28 @@ const Views = ({
     />
   );
   const { length } = (company ? open.directory : open.mine).items;
+  // While something is looked for the field stays, also as the window gets narrow.
+  const seeks = phone ? length > MANY || sought !== "" : length > 0;
   return (
     <CalmPage>
       <PageHeader
+        // No empty row for them on the company's page: its tabs would stand lower.
         actions={
-          <>
-            {length > 0 && !phone && !company ? (
-              <span {...stylex.props(pageStyles.search)}>{field}</span>
-            ) : null}
-            {canCreate && !company ? (
-              <Button asChild>
-                <Link search={{ view: "new" }} to="/teammates">
-                  <Icon icon={PlusIcon} />
-                  {t`New Soul`}
-                </Link>
-              </Button>
-            ) : null}
-          </>
+          company ? undefined : (
+            <>
+              {seeks && !phone ? (
+                <span {...stylex.props(pageStyles.search)}>{field}</span>
+              ) : null}
+              {canCreate ? (
+                <Button asChild>
+                  <Link search={{ view: "new" }} to="/teammates">
+                    <Icon icon={PlusIcon} />
+                    {t`New Soul`}
+                  </Link>
+                </Button>
+              ) : null}
+            </>
+          )
         }
         style={calmPageStyles.heading}
         title={t`Souls`}
@@ -683,12 +688,12 @@ const Views = ({
       >
         <div {...stylex.props(pageStyles.view)}>
           {/* On a phone there is no room beside the title, and few are found at a glance. */}
-          {phone && !company && length > MANY ? field : null}
+          {phone && !company && seeks ? field : null}
           {open.view === "company" ? (
             <Everyone
               canCreate={canCreate}
               field={
-                length > 0 && !(phone && length <= MANY) ? (
+                seeks ? (
                   <span {...stylex.props(pageStyles.search)}>{field}</span>
                 ) : null
               }

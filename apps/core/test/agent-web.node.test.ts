@@ -272,4 +272,31 @@ describe("web searches", () => {
       )
     ).toStrictEqual([false, false, false, false, false, false]);
   });
+
+  it("allows names from an approved routine brief while still refusing untyped identifiers and opaque tokens", () => {
+    const brief =
+      "Each morning check Nightfall, AC-98231, 123456789, a9f4c2e8b1d073659284 and 550e8400-e29b-41d4-a716-446655440000.";
+    const typed = "Follow our competitors every day at eight.";
+
+    expect(queryGuard("Nightfall", brief, typed)).toBe("allow");
+    const withCommon = queryGuard("Nightfall pricing", brief, typed);
+    expect(
+      typeof withCommon === "function" &&
+        !read.some((entry) => withCommon(entry))
+    ).toBeTruthy();
+    expect(batchQueryGuard(["Nightfall"], brief, typed)).toMatchObject({
+      queries: ["Nightfall"],
+      matches: "allow",
+    });
+    for (const query of [
+      "AC-98231 status",
+      "123456789 invoice",
+      "a9f4c2e8b1d073659284",
+      "550e8400-e29b-41d4-a716-446655440000",
+    ]) {
+      expect(queryGuard(query, brief, typed)).toBe("refuse");
+      expect(batchQueryGuard([query], brief, typed)).toBe("refuse");
+    }
+    expect(queryGuard("AC-98231", brief, "Check AC-98231")).toBe("allow");
+  });
 });

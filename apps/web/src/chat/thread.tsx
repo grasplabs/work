@@ -6,6 +6,7 @@ import type {
   ChatMessage,
   ChatPartial,
   ChatQueued,
+  ChatReading,
   ShownMention,
   ChatToolCall,
   ChatToolEvent,
@@ -393,9 +394,28 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       ? t`Searched the brain for ${query}`
       : t`Searching the brain for ${query}`;
   };
-  /** What a call of a tool for Souls did, or one of a tool with no line. */
+  /** What a call of a tool for Souls or for many files did, or one of a tool with no line. */
   const deskLineOf = ({ tool, input }: ChatToolCall, done: boolean): string => {
     switch (tool) {
+      case "readAlone": {
+        const { files } = input;
+        const count = Array.isArray(files) ? files.length : 0;
+        // Which files hasn't come yet, as the call is still written.
+        if (count === 0) {
+          return done
+            ? t`Read files, each by itself`
+            : t`Reading files, each by itself`;
+        }
+        return done
+          ? plural(count, {
+              one: "Read # file by itself",
+              other: "Read # files, each by itself",
+            })
+          : plural(count, {
+              one: "Reading # file by itself",
+              other: "Reading # files, each by itself",
+            });
+      }
       case "askSoul": {
         const soul = fieldOf(input, "soul");
         return done ? t`Asked ${soul}` : t`Asking ${soul}`;
@@ -544,6 +564,8 @@ interface StepContext {
   held: ReadonlyMap<string, HeldStatus>;
   /** The calls of the chat's code, oldest first, each under the code step that made it. */
   tools: readonly ChatToolEvent[];
+  /** How far the call that reads many files now is (`ChatUpdate.reading`). */
+  reading: ChatReading | undefined;
   /** Whether the agent is working on the chat now. */
   running: boolean;
 }
@@ -686,6 +708,17 @@ const useAnswerSteps = (): ((
   const { t } = useLingui();
   const summary = useToolSummary();
   const callStep = useCallStep();
+  /** What a call says as it runs: how far it is, where it tells. */
+  const goingOf = (
+    call: ChatToolCall,
+    reading: ChatReading | undefined
+  ): string => {
+    if (reading?.callId !== call.callId) {
+      return summary(call, false);
+    }
+    const { read, of: count } = reading;
+    return t`${read} of ${count} files read`;
+  };
   /** The line over the answer names a search by its first question; its step, by all of them. */
   const searching = (input: Record<string, unknown>): string => {
     const [query] = queriesOf(input);
@@ -711,6 +744,7 @@ const useAnswerSteps = (): ((
           const finished =
             stepFinished(status) || status === "failed" || status === "waiting";
           if (step.kind === "tool") {
+            const going = goingOf(step.call, context.reading);
             return {
               id: callId,
               ...((step.call.tool === "connectionsSearch" ||
@@ -719,8 +753,8 @@ const useAnswerSteps = (): ((
                 ? { connection: step.call.input.connection }
                 : {}),
               kind: toolKinds[step.call.tool] ?? "tool",
-              label: summary(step.call, finished),
-              active: summary(step.call, false),
+              label: finished ? summary(step.call, true) : going,
+              active: going,
               ...(step.call.tool === "webSearch"
                 ? { now: searching(step.call.input) }
                 : {}),
@@ -1358,6 +1392,7 @@ const NotSent = ({ why, busy, onRetry, onEdit }: Unsent) => (
  * answer; anything else as they wrote it. One asked after the step whose
  * change waits (`waits`) says it is answered once they decide. One sent
  * while Grasp worked that a stop withdrew before it was asked (`unanswered`) says it wasn't answered.
+ * One another chat of theirs asked (`fromChat`) says so over it.
  */
 const Question = ({
   chatId,
@@ -1372,6 +1407,7 @@ const Question = ({
     text: string;
     mentions?: readonly ShownMention[];
     files?: readonly CardFile[];
+    fromChat?: true;
     at: string;
   };
   asked: Answer["asked"];
@@ -1407,6 +1443,13 @@ const Question = ({
       <MessageContent>
         <QuestionFiles chatId={chatId} files={message.files} />
         {quote === undefined ? null : <QuotedOver quote={quote} />}
+        {message.fromChat === true ? (
+          <div {...stylex.props(styles.standing)}>
+            <Text color="muted" size="xs">
+              <Trans>Asked from another chat</Trans>
+            </Text>
+          </div>
+        ) : null}
         {visible === "" ? <SentAt at={message.at} /> : null}
         {visible !== "" && talks ? (
           <TalkBubble actions={{ copyText: visible }} own>
@@ -2898,6 +2941,7 @@ export const ChatThread = ({
   checking = false,
   modelWait = null,
   tools = noTools,
+  reading,
   onRetry,
   onContinue,
   cutOffWhy,
@@ -2948,6 +2992,8 @@ export const ChatThread = ({
    * The calls the chat's code made: what it reads, while it reads it.
    */
   tools?: readonly ChatToolEvent[];
+  /** How far the call that reads many files now is (`ChatUpdate.reading`). */
+  reading?: ChatReading | undefined;
   /** Asks the last question again; none while it can't be asked again. */
   onRetry: (() => void) | undefined;
   /**
@@ -3070,6 +3116,7 @@ export const ChatThread = ({
     recovered,
     held,
     tools,
+    reading,
     worked,
     thinkingControl,
     readOnly,

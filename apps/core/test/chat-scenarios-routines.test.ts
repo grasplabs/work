@@ -12,15 +12,17 @@ import { z } from "zod";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { askedLeadText } from "../src/agent.ts";
 import { addSource } from "../src/brain/index.ts";
+import { ChatSession } from "../src/chat-session.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import {
   chatRequestKeys,
   chats as chatRows,
   routines,
 } from "../src/db/workspace/schema.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { conversation, workspace } from "../src/durable-objects.ts";
 import {
   codeStep,
+  conversationIn,
   model,
   pausedReply,
   readResult,
@@ -161,6 +163,130 @@ const told = async (person: Person) =>
   );
 
 /**
+ * A routine's turn, once it stopped, which its person sent eight files to
+ * judge while it ran: the model answers `answer` of each.
+ */
+const readingEight = async (ann: Person, answer: string) => {
+  const files: string[] = [];
+  const first = pausedReply(says("One moment."), 3);
+  const lead: ProviderReply[] = [first.reply];
+  const provider = await answeringProvider((requests) => {
+    if (!sentText(requests.slice(-1)).includes("You read one document")) {
+      return lead.shift();
+    }
+    // Dear on the small model too: one such answer is past the limit.
+    return {
+      ...says(answer),
+      outputTokens: 10_000_000,
+    };
+  });
+  const { chats } = await routineOf(ann);
+  await own(ann).askRoutines(Date.now() + 2 * day);
+  await first.reached;
+  const [chat] = await chats();
+  const chatId = chat?.id ?? "";
+  for (let at = 0; at < 8; at += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- in order, as a person attaches them
+    const { id } = await ann.api.chats.attachFile(chatId, {
+      name: `${at}.txt`,
+      bytes: new TextEncoder().encode("Worked for 3 years."),
+    });
+    files.push(id);
+  }
+  // Sent while it works: it joins the turn nobody was there for.
+  await ann.api.chats.send(chatId, { text: "Rank these.", model, files });
+  lead.push(
+    toolStep("readAlone", {
+      files,
+      questions: [{ id: "years", question: "How long?", kind: "number" }],
+    }),
+    says("Four are read.")
+  );
+  first.release();
+  const tab = await openTab(ann.api.chats, chatId);
+  const why = await vi.waitFor(
+    () => {
+      const { stopped } = tab.state();
+      expect(stopped).not.toBeNull();
+      return stopped;
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+  return { chatId, provider, tab, why };
+};
+
+/**
+ * A routine whose Soul asks another, Mia, to rank `count` files, which Mia
+ * reads each alone: the model answers `answer` of each. The routine's own
+ * request wrote `outputTokens`.
+ */
+const miaReading = async (
+  ann: Person,
+  count: number,
+  answer: () => ProviderReply,
+  outputTokens = 0
+) => {
+  const files: string[] = [];
+  const first = pausedReply(says("One moment."), 3);
+  const lead: ProviderReply[] = [
+    {
+      ...toolStep("askSoul", { soul: "Mia", task: "Rank them." }),
+      outputTokens,
+    },
+    first.reply,
+  ];
+  const provider = await answeringProvider((requests) =>
+    sentText(requests.slice(-1)).includes("You read one document")
+      ? answer()
+      : lead.shift()
+  );
+  const { chats } = await routineOf(ann);
+  const mia = await ann.api.teammates.create({
+    ...setup,
+    name: "Mia",
+    key: crypto.randomUUID(),
+  });
+  await own(ann).askRoutines(Date.now() + 2 * day);
+  await first.reached;
+  const [asked] = await ann.api.chats.listForSubject({
+    kind: "teammate",
+    id: mia.teammateId,
+  });
+  const there = asked?.id ?? "";
+  for (let at = 0; at < count; at += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- in order, as a person attaches them
+    const { id } = await ann.api.chats.attachFile(there, {
+      name: `${at}.txt`,
+      bytes: new TextEncoder().encode("Worked for 3 years."),
+    });
+    files.push(id);
+  }
+  await ann.api.chats.send(there, { text: "These.", model, files });
+  lead.push(
+    toolStep("readAlone", {
+      files,
+      questions: [{ id: "years", question: "How long?", kind: "number" }],
+    }),
+    says("Never asked.")
+  );
+  first.release();
+  return { chats, provider, there };
+};
+
+/** Why `person`'s chat `id` stopped, once its page says so. */
+const whyStopped = async (person: Person, id: string) => {
+  const tab = await openTab(person.api.chats, id);
+  return await vi.waitFor(
+    () => {
+      const { stopped } = tab.state();
+      expect(stopped).not.toBeNull();
+      return stopped?.code;
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+};
+
+/**
  * Until `person`'s object was told that a routine's answer was cut off by
  * what passes, for the `times`th time: the last message of its chat, after
  * `last`, that of the time before.
@@ -196,6 +322,48 @@ const cutOff = async (person: Person, times: number, last = 0) =>
     },
     { timeout: 20_000, interval: 50 }
   );
+
+/** `ann`'s routine asked, whose Soul asks others of hers: the names of those. */
+const askingRoutine = async (ann: Person, ...names: string[]) => {
+  const { chats } = await routineOf(ann);
+  const souls: TeammateKey[] = [];
+  for (const name of names) {
+    const key = crypto.randomUUID();
+    souls.push(
+      // oxlint-disable-next-line no-await-in-loop -- one after another
+      await ann.api.teammates.create({ ...setup, name, key })
+    );
+  }
+  await own(ann).askRoutines(Date.now() + 2 * day);
+  return {
+    /** The chat of Soul `at` of them, once it is there. */
+    chatOf: async (at: number) =>
+      await vi.waitFor(
+        async () => {
+          const id = z.string().parse(souls[at]?.teammateId);
+          const [chat] = await ann.api.chats.listForSubject({
+            kind: "teammate",
+            id,
+          });
+          return z.string().parse(chat?.id);
+        },
+        { timeout: 20_000, interval: 50 }
+      ),
+    /** Why the routine's own turn stopped, once it did. */
+    why: async () => {
+      await told(ann);
+      const [chat] = await chats();
+      const tab = await openTab(ann.api.chats, chat?.id ?? "");
+      await vi.waitFor(
+        () => {
+          expect(tab.cutOff()).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      return tab.state().stopped;
+    },
+  };
+};
 
 describe("a routine", slow, () => {
   it("asks its person's words in a new chat, once for all the times it missed, and Home tells of the answer until its chat is opened", async () => {
@@ -505,6 +673,87 @@ describe("a routine", slow, () => {
       requests: 2,
       why: { code: "agent.turn_spent" },
     });
+  });
+
+  it("lets each Soul at work at once spend its own 5 dollars, and asks nothing more itself after", async () => {
+    const ann = await member(idp);
+    const dear = { ...codeStep("return 1;"), outputTokens: 1_000_000 };
+    const both = ["Mia", "Noor"].map((soul) =>
+      toolStep("askSoul", { soul, task: "Count the orders." })
+    );
+    const provider = await fakeProvider(
+      {
+        ...says(""),
+        toolCalls: both.flatMap(({ toolCalls = [] }) => toolCalls),
+      },
+      dear,
+      dear,
+      says("Never asked.")
+    );
+    const routine = await askingRoutine(ann, "Mia", "Noor");
+
+    await expect(routine.why()).resolves.toMatchObject({
+      code: "agent.turn_spent",
+    });
+    expect(provider.requests).toHaveLength(3);
+  });
+
+  it("counts what a Soul it asked cost, also where its person stopped that one", async () => {
+    const ann = await member(idp);
+    // ~3 dollars each at the model's list price: past 5 only with the Soul's.
+    const part = { ...codeStep("return 1;"), outputTokens: 200_000 };
+    const cut = pausedReply(says("Never finished."), 0);
+    const provider = await fakeProvider(
+      part,
+      toolStep("askSoul", { soul: "Mia", task: "Count the orders." }),
+      part,
+      cut.reply,
+      says("Never asked.")
+    );
+    const routine = await askingRoutine(ann, "Mia");
+    await cut.reached;
+    await ann.api.chats.cancel(await routine.chatOf(0));
+
+    await expect(routine.why()).resolves.toMatchObject({
+      code: "agent.turn_spent",
+    });
+    cut.release();
+    expect(provider.requests).toHaveLength(4);
+  });
+
+  it("counts what a Soul it asked cost, also where its person said something else there before the answer was taken", async () => {
+    const ann = await member(idp);
+    const provider = await fakeProvider(
+      toolStep("askSoul", { soul: "Mia", task: "Count the orders." }),
+      { ...says("Seven."), outputTokens: 1_000_000 },
+      says("You're welcome."),
+      says("Never asked.")
+    );
+    // Told by a flag, never a promise: the chat's object runs in its own context.
+    const late = { heard: false };
+    // oxlint-disable-next-line typescript/unbound-method -- called with the object it ran on
+    const { answerTo } = ChatSession.prototype;
+    using _answering = vi
+      .spyOn(ChatSession.prototype, "answerTo")
+      .mockImplementation(async function hold(this: ChatSession, ...given) {
+        while (!late.heard) {
+          // oxlint-disable-next-line no-await-in-loop -- until the test says
+          await scheduler.wait(20);
+        }
+        return await answerTo.apply(this, given);
+      });
+    const routine = await askingRoutine(ann, "Mia");
+    const there = await routine.chatOf(0);
+    const tab = await openTab(ann.api.chats, there);
+    await settled(tab);
+    await ask(ann.api.chats, there, "Thanks!");
+    await answered(tab, "Thanks!");
+    late.heard = true;
+
+    await expect(routine.why()).resolves.toMatchObject({
+      code: "agent.turn_spent",
+    });
+    expect(provider.requests).toHaveLength(3);
   });
 
   it("keeps counting what a routine's turn spent through a restart in the middle, and stops at 5 dollars", async () => {
@@ -892,6 +1141,158 @@ describe("a routine", slow, () => {
 
     expect(asked).toMatchObject({ state: "asks" });
     await expect(homeOf(ann)).resolves.toStrictEqual([asked]);
+  });
+
+  it("counts the files a Soul it asked read: both stop at 5 dollars, and no file is read after", async () => {
+    const ann = await member(idp);
+    // Dear on the small model too: one such answer is past the limit.
+    const { chats, provider, there } = await miaReading(ann, 40, () => ({
+      ...says(JSON.stringify({ years: { answer: 3, quote: "3 years" } })),
+      outputTokens: 10_000_000,
+    }));
+    const stopped = await told(ann);
+    const [chat] = await chats();
+    const why = await Promise.all(
+      [chat?.id ?? "", there].map(async (id) => await whyStopped(ann, id))
+    );
+
+    expect({ stopped, why }).toMatchObject({
+      stopped: { state: "stopped", chatId: chat?.id },
+      why: ["agent.turn_spent", "agent.turn_spent"],
+    });
+    // The routine's one, the Soul's two, and the four files read at once.
+    expect(provider.requests).toHaveLength(7);
+  });
+
+  it("counts the files a Soul it asked had read when its person stopped that one", async () => {
+    const ann = await member(idp);
+    const held = pausedReply(says("Never finished."), 0);
+    let asked = 0;
+    // ~3 dollars each, the routine's own request and the one file read:
+    // past 5 only together.
+    const { chats, provider, there } = await miaReading(
+      ann,
+      5,
+      () => {
+        asked += 1;
+        return asked === 1
+          ? {
+              ...says(JSON.stringify({ years: { answer: 3, quote: "3" } })),
+              outputTokens: 6_000_000,
+            }
+          : held.reply;
+      },
+      200_000
+    );
+    // A fifth file is asked about only once one of the first four was paid for.
+    await vi.waitFor(
+      () => {
+        expect(asked).toBe(5);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const sent = provider.requests.length;
+    await ann.api.chats.cancel(there);
+    await told(ann);
+    const [chat] = await chats();
+    const why = await whyStopped(ann, chat?.id ?? "");
+    held.release();
+
+    expect(why).toBe("agent.turn_spent");
+    expect(provider.requests).toHaveLength(sent);
+  });
+
+  it("counts a file it read once, also where the model gives its next calls the same ID", async () => {
+    const ann = await member(idp);
+    const first = pausedReply(says("One moment."), 3);
+    const lead: ProviderReply[] = [first.reply];
+    // ~2 dollars: past 5 only if the refused calls count it too.
+    const provider = await answeringProvider((requests) =>
+      sentText(requests.slice(-1)).includes("You read one document")
+        ? {
+            ...says(JSON.stringify({ years: { answer: 3, quote: "3" } })),
+            outputTokens: 4_000_000,
+          }
+        : lead.shift()
+    );
+    const { chats } = await routineOf(ann);
+    await own(ann).askRoutines(Date.now() + 2 * day);
+    await first.reached;
+    const [chat] = await chats();
+    const chatId = chat?.id ?? "";
+    const { id } = await ann.api.chats.attachFile(chatId, {
+      name: "0.txt",
+      bytes: new TextEncoder().encode("Worked for 3 years."),
+    });
+    await ann.api.chats.send(chatId, { text: "Read it.", model, files: [id] });
+    const reads = (questions: Record<string, unknown>[]): ProviderReply => ({
+      ...says(""),
+      toolCalls: [
+        {
+          id: "call_1",
+          name: "readAlone",
+          arguments: { files: [id], questions },
+        },
+      ],
+    });
+    lead.push(
+      reads([{ id: "years", question: "How long?", kind: "number" }]),
+      reads([]),
+      reads([]),
+      says("Three years.")
+    );
+    first.release();
+    const tab = await openTab(ann.api.chats, chatId);
+    await answered(tab, "Read it.");
+
+    expect(tab.state().stopped).toBeNull();
+    expect(provider.requests).toHaveLength(6);
+  });
+
+  it("ends a long reading of files at the same 5 dollars, keeps what it read, and its person goes on from there", async () => {
+    const ann = await member(idp);
+    const { chatId, provider, tab, why } = await readingEight(
+      ann,
+      JSON.stringify({ years: { answer: 3, quote: "3 years" } })
+    );
+    const sent = provider.requests.length;
+    await ann.api.chats.continueTurn(chatId, { model });
+    await vi.waitFor(
+      () => {
+        expect(tab.shown().at(-1)?.text).toBe("Four are read.");
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const results = await toolResults(own(ann), chatId);
+    const { returned } = readResult(
+      results.find(({ tool }) => tool === "readAlone")?.text ?? ""
+    );
+    const read = z
+      .object({
+        note: z.array(z.string()),
+        files: z.array(z.object({ notRead: z.string().optional() })),
+      })
+      .parse(returned);
+    const wasRead = read.files.map(({ notRead }) => notRead === undefined);
+
+    expect(why).toMatchObject({ code: "agent.turn_spent" });
+    // The four read at once, and none after the first of them was paid for.
+    expect(read.note[0]).toContain("4 of 8 files weren't read");
+    expect(wasRead).toStrictEqual([
+      ...Array.from({ length: 4 }, () => true),
+      ...Array.from({ length: 4 }, () => false),
+    ]);
+    // The chat's two requests and the four files; then only the answer.
+    expect([sent, provider.requests.length]).toStrictEqual([6, 7]);
+  });
+
+  it("ends a reading at 5 dollars too where no answer could be used, and asks for none again", async () => {
+    const ann = await member(idp);
+    const { provider, why } = await readingEight(ann, "Three years, I think.");
+
+    expect(why).toMatchObject({ code: "agent.turn_spent" });
+    // The chat's two requests, and one for each of the four read at once.
+    expect(provider.requests).toHaveLength(6);
   });
 
   it("skips a time its Soul is paused, says so, and switches itself off after three", async () => {
@@ -1385,6 +1786,94 @@ describe("a routine asked for in a chat with its Soul", slow, () => {
       );
     }
   );
+
+  it("may search the web for whom its brief names, though its person typed none of it", async () => {
+    const ann = await member(idp);
+    const task = "Each morning you get what Highland launched.";
+    await fakeProvider(proposes({ task }), says("At eight."), says("Nothing."));
+    const { list, asks } = await askedSoul(ann);
+    const chat = await asks("Follow our competitors every day at eight.");
+    const { id } = await chat.proposal();
+    await chat.answers(id, true);
+    await chat.said("At eight.");
+    await own(ann).askRoutines(Date.now() + 2 * day);
+    await expect(told(ann)).resolves.toMatchObject({ state: "done" });
+    const [ran] = await list();
+    const words = await runInDurableObject(
+      conversation(env, {
+        workspaceId: personalWorkspaceId(ann.userId),
+        chatId: chatIdSchema.parse(ran?.lastChatId),
+      }),
+      async (instance) => {
+        const { transcript } = conversationIn(instance);
+        return {
+          searched: await transcript.latestSaid(),
+          typed: await transcript.said(),
+        };
+      }
+    );
+
+    expect(words.searched).toBe(task);
+    expect(words.typed).not.toContain("Highland");
+  });
+
+  it("may search for what an approved brief names on its first run in the chat, not after a no and not for untyped identifiers", async () => {
+    const ann = await member(idp);
+    await addSource(env, {
+      source: { producer: "upload", id: crypto.randomUUID() },
+      change: crypto.randomUUID(),
+      text: "Our main competitor is Highland; internal reference AC-98231.",
+      readers: { kind: "everyone" },
+    });
+    await chooseOwnAi();
+    const restore = await setObjectEnv(own(ann), {
+      RUNTIME_PROFILE: "cloudflare",
+      CONNECT: testBinding("SEARCH_CONNECT"),
+    });
+    try {
+      const { asks } = await askedSoul(ann);
+      const task =
+        "Each morning you get what Highland launched.\n\nLook at: Highland and AC-98231.";
+      await fakeProvider(
+        proposes({ task }),
+        toolStep("webSearch", { queries: ["Highland launch news"] }),
+        toolStep("webSearch", { queries: ["AC-98231 status"] }),
+        says("Done.")
+      );
+      const approved = await asks("Follow our competitors every day at eight.");
+      const { id: yesId } = await approved.proposal();
+      await approved.answers(yesId, true);
+      await approved.said("Done.");
+      const approvedResults = await approved.results();
+      const yesSearches = approvedResults.filter(
+        ({ tool }) => tool === "webSearch"
+      );
+
+      await fakeProvider(
+        proposes({ task }),
+        toolStep("webSearch", { queries: ["Highland launch news"] }),
+        says("Left it.")
+      );
+      const declined = await asks("Follow our competitors every day at eight.");
+      const { id: noId } = await declined.proposal();
+      await declined.answers(noId, false);
+      await declined.said("Left it.");
+      const declinedResults = await declined.results();
+      const noSearches = declinedResults.filter(
+        ({ tool }) => tool === "webSearch"
+      );
+
+      expect({
+        yes: yesSearches.map(({ isError }) => isError),
+        no: noSearches.map(({ isError }) => isError),
+      }).toStrictEqual({
+        yes: [false, true],
+        no: [true],
+      });
+    } finally {
+      await restore();
+    }
+  });
 
   it("shows on its card all that it holds", async () => {
     const ann = await member(idp);

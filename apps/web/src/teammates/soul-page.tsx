@@ -31,7 +31,8 @@ import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { useRequestStands, useStands } from "./draft-words.ts";
 import type { Thread } from "./draft-words.ts";
-import { GetSoul, WhiteButton } from "./get-soul.tsx";
+import { GetSoul, WhiteButton, WhiteLink } from "./get-soul.tsx";
+import { isOwnJob, useJobs } from "./jobs.ts";
 import { look } from "./look-styles.ts";
 import { isGoing } from "./message.ts";
 import { Unread } from "./pages.tsx";
@@ -86,6 +87,8 @@ const styles = stylex.create({
     display: "flex",
     flexWrap: "wrap",
     gap: space["2"],
+    // A long name is cut short in its button, not by the edge of a phone.
+    maxWidth: "100%",
     marginBlockStart: space["6"],
   },
   none: { margin: 0, fontSize: "1rem", lineHeight: "1.5rem" },
@@ -111,18 +114,26 @@ const skillsInChat: FrameRead<Loaded<ChatSkill[]>> = {
     await loadFromCore(core, async (session) => await session.skills.forChat()),
 };
 
-/** What it does, in a sentence or two, by its job. */
-const useLead = ({ name, starter, ownerName }: OpenTeammate, owns: boolean) => {
+/** Its job, or `own` where someone put it in their own words. */
+const useJobOf = (teammate: OpenTeammate) =>
+  isOwnJob(teammate, useJobs()) ? "own" : teammate.starter;
+
+/** What it does, in a sentence or two, by its job. One in someone's own words is said by them already. */
+const useLead = (teammate: OpenTeammate, owns: boolean) => {
   const { t } = useLingui();
+  const { name, ownerName } = teammate;
+  const job = useJobOf(teammate);
   const does = {
     answers: t`Give ${name} a customer’s question. It looks up the answer and writes the reply.`,
     quotes: t`Give ${name} what a customer wants. It works out the quote from your prices.`,
     demos: t`Give ${name} a request for a demo. It finds free times and writes the reply.`,
-  }[starter];
-  if (owns || ownerName === null) {
-    return `${does} ${t`Nothing goes out before you have checked it.`}`;
-  }
-  return `${does} ${t`${ownerName} checks it before it goes out.`}`;
+    own: undefined,
+  }[job];
+  const checked =
+    owns || ownerName === null
+      ? t`Nothing goes out before you have checked it.`
+      : t`${ownerName} checks it before it goes out.`;
+  return does === undefined ? checked : `${does} ${checked}`;
 };
 
 const useKnows = (
@@ -148,7 +159,7 @@ const useKnows = (
   }
   lines.push({
     id: "company",
-    name: t`Your company`,
+    name: t({ message: "Your company", context: "on a Soul's page" }),
     about: t`Looks things up in your company’s Brain, and only in what you may see yourself.`,
   });
   if (starter === "quotes") {
@@ -166,8 +177,14 @@ const useKnows = (
   return lines;
 };
 
-const useAbilities = ({ teammateId, name, starter, rights }: OpenTeammate) => {
+/** Whether the person can give it work, and talk with it, right now. */
+const givesWork = (teammate: OpenTeammate): boolean =>
+  teammate.rights.includes("assign") && canBeAsked(teammate);
+
+const useAbilities = (teammate: OpenTeammate) => {
   const { t } = useLingui();
+  const { teammateId, rights } = teammate;
+  const kind = useJobOf(teammate);
   const core = useCore();
   const skills = useKept(core, skillsInChat);
   useEffect(() => {
@@ -186,19 +203,14 @@ const useAbilities = ({ teammateId, name, starter, rights }: OpenTeammate) => {
       name: t`Suggest times for a demo`,
       about: t`Paste the request. It offers two free times in the customer’s time zone, and never books by itself.`,
     },
-  }[starter];
+    own: {
+      name: t`Do its job`,
+      about: t`Give it a task. It does the work and leaves the result for you to check.`,
+    },
+  }[kind];
   let jobFoot: ReactNode;
-  if (rights.includes("assign")) {
-    jobFoot = (
-      <Link
-        search={{ item: teammateId, view: "work" }}
-        to="/teammates"
-        {...stylex.props(look.small, styles.plainLink, focusRingText)}
-      >
-        <Trans>Give {name} one</Trans>
-      </Link>
-    );
-  } else if (rights.includes("threads")) {
+  // Who can give it work has that at the top of the page.
+  if (rights.includes("threads") && !givesWork(teammate)) {
     jobFoot = (
       <Link
         search={{ item: teammateId, view: "work" }}
@@ -221,10 +233,13 @@ const useAbilities = ({ teammateId, name, starter, rights }: OpenTeammate) => {
       about: t`Ask a question, talk something through, or have it take on a job for every day or week.`,
     },
   ];
-  for (const { id, name: skill, description } of skills?.state === "ready"
-    ? skills.data
-    : []) {
-    lines.push({ id, name: skillTitleOf(skill), about: description });
+  const ready = skills?.state === "ready" ? skills.data : [];
+  for (const { id, scope, name: skill, description } of ready) {
+    // Grasp's own are for the AI, under names nobody here gave them: the
+    // Skills page leaves them out too.
+    if (scope !== "grasp") {
+      lines.push({ id, name: skillTitleOf(skill), about: description });
+    }
   }
   return lines;
 };
@@ -493,8 +508,7 @@ export const SoulPage = ({
   const apps = useApps(teammate, () => {
     show(true);
   });
-  const asks = rights.includes("assign");
-  const talks = asks && canBeAsked(teammate);
+  const talks = givesWork(teammate);
   const seesWork = rights.includes("threads");
   const about = shared?.description ?? role;
   return (
@@ -530,12 +544,23 @@ export const SoulPage = ({
               <GetSoul blueprint={blueprint} name={name} place="page" />
             )}
             {talks ? (
+              <WhiteLink
+                quiet={blueprint !== undefined}
+                to={{
+                  to: "/teammates",
+                  search: { item: teammate.teammateId, view: "work" },
+                }}
+              >
+                {t`Give ${name} work`}
+              </WhiteLink>
+            ) : null}
+            {talks ? (
               <WhiteButton
                 busy={busy}
                 onPress={() => {
                   void chatWith(teammate);
                 }}
-                quiet={blueprint !== undefined}
+                quiet
               >
                 {t`Chat with ${name}`}
               </WhiteButton>
@@ -559,7 +584,9 @@ export const SoulPage = ({
         <div {...stylex.props(styles.column)}>
           <Facts>
             <Fact name={t`Works for`}>
-              {ownerId === you ? t`You` : (ownerName ?? t`No owner`)}
+              {ownerId === you
+                ? t({ message: "You", context: "whom a Soul works for" })
+                : (ownerName ?? t`No owner`)}
             </Fact>
             {management === null ? null : (
               <Fact name={t`Writes to`}>

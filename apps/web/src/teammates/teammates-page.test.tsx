@@ -10,6 +10,7 @@ import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
 import { blueprintIdSchema, connectionIdSchema } from "@grasp-os/shared/ids";
 import type { BlueprintId } from "@grasp-os/shared/ids";
 import type { Routine } from "@grasp-os/shared/routines";
+import type { ChatSkill } from "@grasp-os/shared/skills";
 import type {
   Card,
   Input,
@@ -36,6 +37,7 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useParams,
 } from "@tanstack/react-router";
 import type { AnyRoute } from "@tanstack/react-router";
 import { act } from "react";
@@ -50,6 +52,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { useSaidBefore } from "../chat/chat-soul.ts";
 import { draftKeyOf } from "../chat/drafts.ts";
 import { SoulBar } from "../chat/soul-bar.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
@@ -158,6 +161,7 @@ const draftOf = (n: number, who: string): Card => ({
   failureCode: null,
   sources: [],
   slots: [],
+  notes: [],
   timesUntil: null,
   actions: ["dismissDraft", "finishDraft", "redraft", "copyDraft"],
   updatedAt: at,
@@ -664,6 +668,12 @@ const FinnsBar = () => (
   />
 );
 
+/** What was said as a Soul was made, as its chat's page gets it. */
+const SaidThere = () => {
+  const { chatId } = useParams({ strict: false });
+  return useSaidBefore(chatId)?.map(({ words }) => <p key={words}>{words}</p>);
+};
+
 /** Teammates at `search`, over `core`, with what `waits` on the person if core says. */
 const open = async (
   { teammates }: Pick<ReturnType<typeof fakeCore>, "teammates">,
@@ -674,7 +684,7 @@ const open = async (
       list: () => Promise<ListedConnection[]>;
       catalog: () => Promise<OfferedCatalog>;
     };
-    skills?: { forChat: () => Promise<[]> };
+    skills?: { forChat: () => Promise<ChatSkill[]> };
   }
 ) => {
   const core = tabOn({
@@ -710,6 +720,7 @@ const open = async (
   const chats = createRoute({
     getParentRoute: () => shell,
     path: "/chats/$chatId",
+    component: SaidThere,
   });
   const router = createRouter({
     routeTree: top.addChildren([shell.addChildren([page, chat, chats])]),
@@ -733,6 +744,8 @@ const open = async (
   });
   return {
     address: () => router.state.location.href,
+    /** What the browser's history keeps of where the person is. */
+    kept: () => JSON.stringify(router.history.location.state),
     go: async (to: string) => {
       await act(async () => {
         await router.navigate({ href: `/teammates${to}` });
@@ -798,6 +811,9 @@ const wantStillness = () => {
     })
   );
 };
+/** The field to look for a Soul in. */
+const seeks = () =>
+  document.querySelector<HTMLInputElement>('input[type="search"]');
 const asksName = "What shall we call your new Soul?";
 const asksWay =
   "How do you do that today? Tell it as you would to a new colleague.";
@@ -1626,6 +1642,30 @@ describe("teammates", () => {
     expect(pageText()).toContain("Ada couldn’t write this one.");
   });
 
+  it("names what in a reply the company never gave the Soul, by why it needs a look", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      notes: [
+        { why: "nowhere", shown: "€1,150" },
+        { why: "done", shown: "I refunded you today" },
+        { why: "outsider", shown: "40%" },
+        { why: "nowhere", shown: "5 working" },
+      ],
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain(
+        "Not in anything Ada was given: €1,150 and 5 working. Check it before you use it."
+      );
+    });
+    expect(pageText()).toContain(
+      "Only someone outside your company says this: 40%. Check it before you use it."
+    );
+    expect(pageText()).toContain(
+      "It says “I refunded you today”. Ada only writes, so make sure that really happened."
+    );
+  });
+
   it("lets no one finish a quote on a copy of what it said before", async () => {
     const core = fakeCore();
     const { readAgain } = await open(core, at1);
@@ -2259,6 +2299,29 @@ describe("teammates", () => {
     });
   });
 
+  it("says what a Soul is to someone who has none", async () => {
+    const none = fakeCore();
+    none.teammates.list = async () => await Promise.resolve(listOf([]));
+    await open(none, "");
+    await until(() => {
+      expect(pageText()).toContain("A Soul is a teammate with one job");
+    });
+  });
+
+  it("has giving a Soul work come first on its page", async () => {
+    await open(fakeCore(), `?item=${teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain("Give Ada work");
+    });
+    const first = [...document.querySelectorAll("a")].find(
+      ({ textContent }) => textContent === "Give Ada work"
+    );
+    expect(first?.nextElementSibling?.textContent).toBe("Chat with Ada");
+    expect(first?.getAttribute("href")).toBe(
+      `/teammates?item=${teammateId}&view=work`
+    );
+  });
+
   it("shows Get to know them for someone without a Soul of their own and exposes its list role", async () => {
     const core = fakeCore();
     const theirs = ["Mila", "Otis", "Noor"].map((name, n) => another(n, name));
@@ -2437,10 +2500,24 @@ describe("teammates", () => {
       on: true,
       lastChatId: null,
     });
-    const { address } = await open(core, `?item=${teammateId}`);
+    const skill = { version: 1, description: "How we do it." };
+    const { address } = await open(core, `?item=${teammateId}`, undefined, {
+      skills: {
+        forChat: async () =>
+          await Promise.resolve([
+            { ...skill, id: "1", scope: "grasp", name: "chat-research" },
+            { ...skill, id: "2", scope: "company", name: "handle-refunds" },
+            { ...skill, id: "3", scope: "person", name: "my-weekly-notes" },
+          ]),
+      },
+    });
     await until(() => {
       expect(pageText()).toContain("Morning inbox");
+      expect(pageText()).toContain("Handle refunds");
     });
+    expect(pageText()).toContain("My weekly notes");
+    expect(pageText()).not.toContain("Chat research");
+    expect(pageText()).toContain("Can do4");
     expect(namesOf("main h2, section h2")).toStrictEqual([
       "What Ada already knows",
       "What Ada can do",
@@ -2459,6 +2536,61 @@ describe("teammates", () => {
     await until(() => {
       expect(address()).toContain("&draft=tmdraft_");
     });
+  });
+
+  it("says what a Soul does in the person's own words where those are its job, and in the job's words where not", async () => {
+    const core = fakeCore();
+    const answers = "customer’s question";
+    await open(core, `?item=${teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain(
+        "Customer questions. Nothing goes out before you have checked it."
+      );
+    });
+    expect(pageText()).toContain("Do its job");
+    expect(pageText()).not.toContain(answers);
+    act(() => {
+      root?.unmount();
+    });
+    core.teammates.get = async () =>
+      await Promise.resolve({ ...profile, role: "Answer Writer" });
+    await open(core, `?item=${teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain(answers);
+    });
+    expect(pageText()).toContain("Answer customer questions");
+  });
+
+  it("keeps the field while something is looked for as the window gets narrow", async () => {
+    let narrow = false;
+    const windows = new Set<EventTarget>();
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => {
+      const target = new EventTarget();
+      windows.add(target);
+      return Object.assign(target, {
+        get matches() {
+          return narrow && query.includes("width");
+        },
+        media: query,
+        onchange: null,
+        addListener: vi.fn<() => void>(),
+        removeListener: vi.fn<() => void>(),
+      });
+    });
+    await open(fakeCore(), "?view=company");
+    await until(() => {
+      expect(seeks()).not.toBeNull();
+    });
+    await writeIn(seeks(), "Nobody");
+    act(() => {
+      narrow = true;
+      for (const each of windows) {
+        each.dispatchEvent(new Event("change"));
+      }
+    });
+    expect(seeks()?.value).toBe("Nobody");
+    await writeIn(seeks(), "");
+    expect(seeks()).toBeNull();
   });
 
   it("shares a Soul in the words its owner read over, and takes it back", async () => {
@@ -2683,7 +2815,7 @@ describe("teammates", () => {
     const core = fakeCore();
     core.teammates.create = async ({ name }) =>
       await Promise.resolve({ ...profile, name });
-    const { address } = await open(core, "?view=new");
+    const { address, kept } = await open(core, "?view=new");
     await say(asksName, "Mila");
     await say(
       "Mila, that’s a good name. What should Mila do for you?",
@@ -2703,6 +2835,12 @@ describe("teammates", () => {
       expect(address()).toContain("/chats/");
     });
     const chatId = address().replace("/chats/", "");
+    // What was said stands there, and not in the history, which stays after a sign-out.
+    await until(() => {
+      expect(pageText()).toContain("Short and warm");
+    });
+    expect(kept()).toContain(chatId);
+    expect(kept()).not.toContain("Short and warm");
     expect(
       localStorage.getItem(draftKeyOf(person.userId, chatId, "chat"))
     ).toContain("Good morning");

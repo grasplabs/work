@@ -31,6 +31,7 @@ import {
   storedEvent,
 } from "./audit-outbox.ts";
 import { erasureBegan, memberMayAct } from "./auth/membership-sql.ts";
+import type { Check } from "./company-evidence.ts";
 import {
   permissions,
   teammateDrafts,
@@ -80,14 +81,30 @@ export const eligible = (user: string | SQL, admin = false) =>
 const allowed = sql`coalesce((select case when json_valid(value) then json_type(value,'$.on') is 'true' and (select count(*) from json_each(org_settings.value))=1 else 0 end from org_settings where kind='member_teammates'),1)`;
 const creation = (user: string) =>
   sql`(${eligible(user)} AND (${allowed} OR ${eligible(user, true)}))`;
-export const rightsOf = async (env: Env, user: string) => {
-  const row = await drizzle(env.DB).get<{ admin: number; allowed: number }>(
-    sql`select ${eligible(user, true)} as admin,${creation(user)} as allowed where ${eligible(user)}`
+/** What `user` may do, refused once they may not act; `known`: there is a `teammate`. */
+export const rightsOf = async (env: Env, user: string, teammate = "") => {
+  const row = await drizzle(env.DB).get<{
+    admin: number;
+    allowed: number;
+    known: number;
+  }>(
+    sql`select ${eligible(user, true)} as admin,${creation(user)} as allowed,exists(select 1 from teammates where id=${teammate} and state!='erased') as known where ${eligible(user)}`
   );
   if (row === undefined) {
     return refuse("forbidden");
   }
-  return { admin: !!row.admin, canCreate: !!row.allowed };
+  return {
+    admin: !!row.admin,
+    canCreate: !!row.allowed,
+    known: !!row.known,
+  };
+};
+/** Refuses who may not make a teammate of their own now. */
+export const requireCreator = async (env: Env, user: string): Promise<void> => {
+  const { canCreate } = await rightsOf(env, user);
+  if (!canCreate) {
+    refuse("forbidden");
+  }
 };
 /**
  * Whether `user` may read the playbook of the teammate `row`: its owner
@@ -228,10 +245,47 @@ export const teammatesNow = async (
   );
   return rows.map(publicOf);
 };
+interface Edge {
+  formerAllowed?: boolean;
+  kind: "person" | "address";
+  lookup: string;
+}
+export const permitted = (id: string, edges: Edge[], active = true) =>
+  sql.join(
+    edges.map(({ kind, lookup, formerAllowed }) => {
+      const person =
+        active && formerAllowed !== true
+          ? eligible(lookup)
+          : sql`NOT ${erasureBegan(lookup)}`;
+      return sql`(not exists(select 1 from teammate_erasures where teammate_id=${id} and kind=${kind} and lookup=${lookup} and phase!='touched') and ${kind === "person" ? person : sql`not exists(select 1 from person_erasures where email_hash=${lookup})`})`;
+    }),
+    sql` and `
+  );
+/** Whom a draft is between: erasing one of them hides it. */
+export interface Parties {
+  author: string | null;
+  participant: string | null;
+  contact_hash: string | null;
+}
+export const edgesOf = (draft: Parties): Edge[] => [
+  ...(draft.author === null
+    ? []
+    : [{ kind: "person" as const, lookup: draft.author, formerAllowed: true }]),
+  ...(draft.participant === null
+    ? []
+    : [{ kind: "person" as const, lookup: draft.participant }]),
+  ...(draft.contact_hash === null
+    ? []
+    : [{ kind: "address" as const, lookup: draft.contact_hash }]),
+];
 /**
  * The teammate `key` names, for `user` with the right `need` to it.
  * `active`: only one that works now, refused while it is paused; with
- * `"others"`, its owner has it paused too.
+ * `"others"`, its owner has it paused too. `parties`: whom a draft of its is
+ * between, refused once one of them is erased, and with `acting` once one who
+ * takes part in it may no longer act. `gone` are those of `wrote`, whose work
+ * is in that draft, who were erased, also while the clean-up still has to
+ * take it.
  */
 export const live = async (
   env: Env,
@@ -244,7 +298,16 @@ export const live = async (
     | "manage"
     | "admin"
     | "public" = "public",
-  active: boolean | "others" = false
+  active: boolean | "others" = false,
+  {
+    parties,
+    acting,
+    wrote = [],
+  }: {
+    parties?: Parties;
+    acting?: boolean;
+    wrote?: (string | null | undefined)[];
+  } = {}
 ) => {
   // While its owner is suspended it does no work, and admins can still find
   // it a new one.
@@ -252,9 +315,14 @@ export const live = async (
     active === false && need !== "owner" && need !== "review"
       ? eligible(user, true)
       : sql`0`;
-  const row = await drizzle(env.DB).get<LiveRow>(
+  const edges = parties === undefined ? [] : edgesOf(parties);
+  const row = await drizzle(env.DB).get<
+    LiveRow & { stands: number; gone: string }
+  >(
     sql`select *,${names},${eligible(user, true)} as admin,
-      (select id from blueprints where teammate_id=teammates.id) blueprintId
+      (select id from blueprints where teammate_id=teammates.id) blueprintId,
+      ${edges.length === 0 ? sql`1` : permitted(key.teammateId, edges, acting)} as stands,
+      (select json_group_array(user_id) from person_erasures where user_id in (select value from json_each(${JSON.stringify(wrote)}))) as gone
       from teammates where id=${key.teammateId} and state!='erased' and ${eligible(user)} and (owner_id is null or ${eligible(sql`teammates.owner_id`)} or ${managed})`
   );
   if (row === undefined) {
@@ -283,7 +351,11 @@ export const live = async (
   ) {
     return refusePaused(row, user);
   }
-  return row;
+  if (!row.stands) {
+    return refuse("not_found");
+  }
+  const gone = z.array(z.string()).parse(JSON.parse(row.gone));
+  return { ...row, gone: new Set<string | null>(gone) };
 };
 export const profileOf = (row: LiveRow, user: string): Profile => {
   const owner = row.owner_id === user;
@@ -341,11 +413,6 @@ export const eventFor = (
     },
     "core"
   );
-interface Edge {
-  formerAllowed?: boolean;
-  kind: "person" | "address";
-  lookup: string;
-}
 export const personEdges = async (env: Env, user: string): Promise<Edge[]> => {
   const email = await env.DB.prepare("select email from users where id=?")
     .bind(user)
@@ -358,34 +425,6 @@ export const personEdges = async (env: Env, user: string): Promise<Edge[]> => {
     { kind: "address", lookup: await emailHashOf(env, email) },
   ];
 };
-export const permitted = (id: string, edges: Edge[], active = true) =>
-  sql.join(
-    edges.map(({ kind, lookup, formerAllowed }) => {
-      const person =
-        active && formerAllowed !== true
-          ? eligible(lookup)
-          : sql`NOT ${erasureBegan(lookup)}`;
-      return sql`(not exists(select 1 from teammate_erasures where teammate_id=${id} and kind=${kind} and lookup=${lookup} and phase!='touched') and ${kind === "person" ? person : sql`not exists(select 1 from person_erasures where email_hash=${lookup})`})`;
-    }),
-    sql` and `
-  );
-/** Whom a draft is between: erasing one of them hides it. */
-export interface Parties {
-  author: string | null;
-  participant: string | null;
-  contact_hash: string | null;
-}
-export const edgesOf = (draft: Parties): Edge[] => [
-  ...(draft.author === null
-    ? []
-    : [{ kind: "person" as const, lookup: draft.author, formerAllowed: true }]),
-  ...(draft.participant === null
-    ? []
-    : [{ kind: "person" as const, lookup: draft.participant }]),
-  ...(draft.contact_hash === null
-    ? []
-    : [{ kind: "address" as const, lookup: draft.contact_hash }]),
-];
 /** Names by id, of whoever may still act: a card names no one else. */
 export type People = ReadonlyMap<string, string>;
 export const personIn = (
@@ -427,6 +466,21 @@ export const workflowsShown = async (
   const unchecked = new Set<string>();
   const readable = await readableWorkflows(env, asked, user, unchecked);
   return { shown: [...readable.keys()], unchecked: unchecked.size > 0 };
+};
+/** Whether each of `people` may read now what `workflow` found: `unavailable` where connect can't say. */
+export const mayAllRead = async (
+  env: Env,
+  people: readonly string[],
+  workflow: string
+): Promise<Check> => {
+  const each = await Promise.all(
+    people.map(async (user) => await workflowsShown(env, user, [workflow]))
+  );
+  const not = each.filter(({ shown }) => shown.length === 0);
+  if (not.length === 0) {
+    return "current";
+  }
+  return not.every(({ unchecked }) => unchecked) ? "unavailable" : "changed";
 };
 /** Who copied it last, as a card shows it. */
 export const copyOf = (

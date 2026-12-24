@@ -72,7 +72,6 @@ import type {
   ChatHarness,
   ChatHost,
   HeldCheck,
-  openViewer,
   QueuedQuestion,
   TurnEnd,
   TurnRequest,
@@ -91,6 +90,7 @@ import type {
   HeldOutcome,
 } from "./chat-held-calls.ts";
 import type { ShownBody } from "./chat-messages.ts";
+import type { openViewer } from "./chat-shown.ts";
 import { soulsMadeIn } from "./chat-souls.ts";
 import { boundSubject, draftRevisionOf } from "./chat-subjects.ts";
 import {
@@ -632,6 +632,7 @@ export class AgentConversation {
       running: ctx.storage.kv.get(runningKey) === true,
       queued: [],
       waiting: null,
+      reading: null,
       stopped:
         stoppedSchema.safeParse(ctx.storage.kv.get(stoppedKey)).data ?? null,
       cutOff: ctx.storage.kv.get(cutOffKey) === true,
@@ -1518,13 +1519,22 @@ export class AgentConversation {
    * How turn `turnId` stands, for the chat of `personId`'s that asked it
    * (chat-ask-soul.ts): `works` until it ended, whatever it waits on; then
    * its last words, empty for none, whether it was cut off before it was
-   * done, what they rest on, and what the turn cost, in US dollars.
+   * done, why, where core knows, and whether by what passes by itself; what
+   * they rest on, and what the turn cost, in US dollars.
    */
   async answerTo(
     personId: string,
     turnId: string
   ): Promise<
-    "works" | { text: string; cut: boolean; rests: Rests; usd: number }
+    | "works"
+    | {
+        text: string;
+        cut: boolean;
+        why: string | null;
+        passes: boolean;
+        rests: Rests;
+        usd: number;
+      }
   > {
     await this.ownedBy(personId);
     const active = await this.activeTurn();
@@ -1552,15 +1562,19 @@ export class AgentConversation {
     const end = next === -1 ? answers.length : next;
     const answer = from === -1 ? undefined : answers[end - 1];
     // As pi has it: what the chat shows of it comes a moment later.
-    const { cutOff, usd } = await this.work(async (harness) => ({
+    const { cutOff, passes, ended } = await this.work(async (harness) => ({
       cutOff: await harness.cutOff(),
-      usd: await harness.spentIn(turnId),
+      passes: await harness.passes(),
+      ended: (await harness.askedEnd(turnId)) ?? { why: null, usd: 0 },
     }));
+    const last = answer !== undefined && end === answers.length;
     return {
       text: answer?.text ?? "",
-      cut: cutOff && answer !== undefined && end === answers.length,
+      cut: ended.why !== null || (cutOff && last),
+      why: ended.why,
+      passes: cutOff && last && passes,
       rests: this.#restsOn("everything"),
-      usd,
+      usd: ended.usd,
     };
   }
 
@@ -2628,7 +2642,7 @@ export class AgentConversation {
       // waits for this page.
       this.#viewer ??= {
         opened: (async () => {
-          const { openViewer: open } = await import("./chat-harness.ts");
+          const { openViewer: open } = await import("./chat-shown.ts");
           // Read alone: pi runs nothing, so nothing is blanked first
           // (settled-calls.ts).
           return await open(await this.#piStorage());

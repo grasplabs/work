@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
 import { agentErrors } from "@grasp-os/shared/agent";
+import { chatFilesPerQuestionMax } from "@grasp-os/shared/chat";
 import type {
   ChatAsked,
   ChatBuild,
@@ -1643,8 +1644,13 @@ describe("a chat's own page", () => {
   it("keeps tray and inline changes in one tick and admits only the remaining files", async () => {
     await opened("chat-files");
     const composer = seen.chat?.composer;
+    // All but the last three places, taken before.
+    const before = Array.from(
+      { length: chatFilesPerQuestionMax - 3 },
+      (_, at) => `file-${at}.csv`
+    );
     act(() => {
-      composer?.onAttach([csvFile("one.csv"), csvFile("two.csv")]);
+      composer?.onAttach(before.map((name) => csvFile(name)));
       composer?.onInlineFiles([
         { id: "inline", file: csvFile("three.csv"), offset: 0 },
       ]);
@@ -1659,10 +1665,10 @@ describe("a chat's own page", () => {
       inline: seen.chat?.composer.inlineFiles.map(({ file }) => file.name),
       problem: seen.chat?.composer.failure,
     }).toStrictEqual({
-      tray: ["one.csv", "two.csv", "four.csv", "five.csv"],
+      tray: [...before, "four.csv", "five.csv"],
       inline: ["three.csv"],
       problem:
-        "A message can carry up to 5 files, and a chat up to 20. Start a new chat to attach more.",
+        "A message can carry up to 50 files, and a chat up to 200. Start a new chat to attach more.",
     });
   });
 
@@ -3103,7 +3109,7 @@ describe("a chat's own page", () => {
       line: "Morning inbox · Finn",
     },
   ])(
-    "shows a routine proposed in $where whole, keeps it on a yes at the page's own time, and then says so in one line",
+    "shows a routine proposed in $where, the rest of its brief one press away, keeps it on a yes at the page's own time, and then says so in one line",
     async ({ with: named, soul, line }) => {
       const ask = {
         id: "ask-1",
@@ -3114,7 +3120,7 @@ describe("a chat's own page", () => {
           id: "routine-1",
           teammateId: teammateIdSchema.parse(`tm_${crypto.randomUUID()}`),
           name: "Morning inbox",
-          task: "Sum up what came in overnight.\nThen what needs me.",
+          task: "What came in overnight, so you start calm.\n\nSteps: read the inbox.",
           days: "weekdays" as const,
           time: "08:00",
           timeZone: null,
@@ -3143,10 +3149,14 @@ describe("a chat's own page", () => {
       );
       await settled();
       const card = document.querySelector('[aria-label="New routine"]');
-      const facts = Array.from(
-        card?.querySelectorAll("dd") ?? [],
-        (node) => node.textContent
-      );
+      const factsShown = () =>
+        Array.from(
+          card?.querySelectorAll("dd") ?? [],
+          (node) => node.textContent
+        );
+      const facts = factsShown();
+      await press(buttonNamed("Show more"));
+      const brief = factsShown().at(-1);
       const { stop } = offered();
       await press(buttonNamed("Create"));
       await act(async () => {
@@ -3211,13 +3221,14 @@ describe("a chat's own page", () => {
       });
       await settled();
 
-      expect({ facts, stop }).toStrictEqual({
+      expect({ facts, brief, stop }).toStrictEqual({
         facts: [
           ask.routine.name,
           ...soul,
           "Weekdays at 08:00",
-          ask.routine.task,
+          "What came in overnight, so you start calm.Show more",
         ],
+        brief: `${ask.routine.task}Show less`,
         stop: true,
       });
       expect(asked).toStrictEqual([

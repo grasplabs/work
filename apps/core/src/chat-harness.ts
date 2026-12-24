@@ -5,7 +5,6 @@ import type {
   AssistantMessageEventStream,
   Message,
   Model,
-  ToolResultMessage,
   UserMessage,
 } from "@earendil-works/pi-ai";
 import { createModels, createProvider } from "@earendil-works/pi-ai/models";
@@ -20,7 +19,6 @@ import {
   Harness,
   InboxDoc,
   LiveDoc,
-  ROOT_CONVERSATION_ID,
   ToolResultEntry,
   UserEntry,
 } from "@earendil-works/pi-durable";
@@ -50,13 +48,12 @@ import type {
 import { agentErrors } from "@grasp-os/shared/agent";
 import { auditEventSchema } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
-import { shownMentionSchema } from "@grasp-os/shared/chat";
 import type {
   ChatWaitingOf,
   ChatFile,
-  ShownMention,
   ChatMake,
   ChatPartial,
+  ChatReading,
   ChatPictureType,
   ChatQueued,
   ChatStop,
@@ -85,7 +82,12 @@ import {
   markIfNotEveryones,
 } from "./agent-connections.ts";
 import type { TurnGuard } from "./agent-conversation.ts";
-import { isMessage, showThinkingName } from "./agent-messages.ts";
+import {
+  isMessage,
+  readAloneName,
+  showThinkingName,
+} from "./agent-messages.ts";
+import { readAlone } from "./agent-read-alone.ts";
 import { rememberTool } from "./agent-remember.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { showThinking } from "./agent-thinking.ts";
@@ -110,8 +112,6 @@ import {
   changedConnections,
   questionContent,
   questionText,
-  handedTextOf,
-  recallTextOf,
   relayedStream,
   requestRefusal,
   runPart,
@@ -131,18 +131,10 @@ import {
 } from "./chat-entries.ts";
 import { guidesFor } from "./chat-guides.ts";
 import type { HeldOutcome } from "./chat-held-calls.ts";
-import {
-  coreMessageProvider,
-  partialOf,
-  shownBuiltSchema,
-} from "./chat-messages.ts";
+import { partialOf } from "./chat-messages.ts";
 import type { ShownBody, ShownBuilt } from "./chat-messages.ts";
-import {
-  reactionsNoteText,
-  sameRating,
-  toldReactionsSchema,
-} from "./chat-reactions.ts";
-import type { Reaction, ToldReactions } from "./chat-reactions.ts";
+import { reactionsNoteText, sameRating } from "./chat-reactions.ts";
+import type { Reaction } from "./chat-reactions.ts";
 import { chatRefOf } from "./chat-ref.ts";
 import {
   carryOut,
@@ -150,6 +142,17 @@ import {
   RoutineDecided,
   routineCheckpoint,
 } from "./chat-routines.ts";
+import {
+  builtKind,
+  cutAttempt,
+  questionDataOf,
+  shownIn,
+  shownOf,
+  stoppedKind,
+  unansweredKind,
+  wentOnIn,
+} from "./chat-shown.ts";
+import type { ShownRange } from "./chat-shown.ts";
 import { viewedSubject } from "./chat-subjects.ts";
 import type { ChatTeammate } from "./chat-teammate.ts";
 import { answeredAtIn, messageIdOf } from "./chat-transcript.ts";
@@ -185,7 +188,7 @@ import {
 import type { AdmittedSession, AgentModel } from "./models.ts";
 import type { PendingWrite, PendingWriteRow } from "./pending-write.ts";
 import { isChannelWorkspace } from "./personal-workspace.ts";
-import { recallForTurn, turnRecallTool } from "./turn-recall.ts";
+import { recallForTurn } from "./turn-recall.ts";
 import type { TurnRecall } from "./turn-recall.ts";
 import type { ChatTurn } from "./turn-records.ts";
 
@@ -357,6 +360,8 @@ export interface TurnShown {
   running: boolean;
   queued: ChatQueued[];
   waiting: ModelWait | null;
+  /** How far its call that reads many files is, if one does. */
+  reading: ChatReading | null;
   /** Why the chat's last turn stopped short, if core stopped it (`#settle`). */
   stopped: ChatStop | null;
   /** Whether the chat's last turn ended cut off (`cutOffIn`). */
@@ -541,12 +546,6 @@ export interface QueuedQuestion {
 
 const context = BACKGROUND_CONTEXT;
 
-/** An entry's ID, from the number a bound of the chat's own makes of one. */
-const entryIdSchema = z.custom<EntryId>(
-  (value) => typeof value === "number" && Number.isSafeInteger(value)
-);
-const idOf = (id: number): EntryId => entryIdSchema.parse(id);
-
 /** The provider every request of the chat goes through: the model gateway. */
 const gateway = "grasp";
 
@@ -680,7 +679,8 @@ const decisionQueued = async (
 
 /**
  * Most a turn pi runs may go without pi committing anything (a word, a
- * step, a result) before it is stopped as overdue (`#watchdog`): past the
+ * step, a result), or a tool of it asking a model for more, before it is
+ * stopped as overdue (`#watchdog`): past the
  * gateway's 15 minutes for one request, which streams as it goes, and any
  * code run's limit. A turn that keeps going is never stopped for it.
  */
@@ -892,6 +892,36 @@ const CaptureDoc = defineDocFamily<TurnCapture, TurnCapture>({
   checkpointWhen: () => true,
 });
 
+/** What a turn another chat of its person's asked came to, for that chat (chat-ask-soul.ts). */
+interface AskedEnd extends JsonObject {
+  /** What it cost, in US dollars. */
+  usd: number;
+  /** Why it stopped short, in core's own words; null when it didn't. */
+  why: string | null;
+}
+
+/**
+ * Kept as such a turn settles (`#settle`), by its turn's ID: who asked may
+ * look only once its person has said something else there, whose turn takes
+ * its place in `TurnDoc`.
+ */
+const AskedEndDoc = defineDocFamily<AskedEnd, AskedEnd>({
+  kind: "grasp.asked-end",
+  version: 1,
+  scope: "session",
+  family: true,
+  initial: (end) => end,
+  checkpointWhen: () => true,
+});
+
+/** Why a turn that ended as `end` stopped short, for the chat that asked it. */
+const whyShort = (end: TurnEnd | undefined): string | null => {
+  if (end?.stopped !== undefined) {
+    return turnStopError(end.stopped).message;
+  }
+  return end?.outcome === "cancelled" ? "The person stopped it there." : null;
+};
+
 /**
  * What a sequential tool of the turn's may ask its person, by the signal it
  * sleeps on. pi sleeps the tool itself, so its ordinary result (a search's
@@ -1058,125 +1088,6 @@ const questionInput = (
   },
 });
 
-/** A question's recall's call (turn-recall.ts), as its entry keeps it. */
-const questionRecallSchema = z.object({
-  runId: z.string(),
-  callId: z.string(),
-  query: z.string(),
-  status: z.string(),
-});
-type QuestionRecall = z.infer<typeof questionRecallSchema>;
-
-const shownMentionsSchema = z.array(shownMentionSchema);
-const questionFilesSchema = z.array(z.string());
-
-const questionTextSchema = z.string();
-
-/**
- * What a question's entry keeps besides its message: the files it carries,
- * what its Build it built, its recall's call, so the chat shows the recall
- * as a step of its own, the key its page sent it with (`key`), what of it
- * its person typed (`typed`), the run its words rest on where another chat
- * of theirs asked it (`handed`), whether it was asked in Plan mode (`plan`),
- * and the reactions it told the model of (`reactions`). Each read on its
- * own: one that doesn't parse is left out alone, never the others with it,
- * and a `typed` that doesn't says they typed nothing. Only the shape this
- * code writes: nothing is released, so no older one is read.
- */
-export const questionDataOf = (
-  data: unknown
-): {
-  files: string[];
-  mentions?: ShownMention[];
-  built?: ShownBuilt;
-  recall?: QuestionRecall;
-  queued?: true;
-  key?: string;
-  typed?: string;
-  handed?: string;
-  plan?: true;
-  reactions?: ToldReactions;
-} => {
-  const field = (key: string): unknown =>
-    typeof data === "object" && data !== null
-      ? Reflect.get(data, key)
-      : undefined;
-  const mentions = shownMentionsSchema.safeParse(field("mentions"));
-  const files = questionFilesSchema.safeParse(field("files"));
-  const built = shownBuiltSchema.safeParse(field("built"));
-  const recall = questionRecallSchema.safeParse(field("recall"));
-  const key = questionTextSchema.safeParse(field("key"));
-  const typed = field("typed");
-  const handed = questionTextSchema.safeParse(field("handed"));
-  const reactions = toldReactionsSchema.safeParse(field("reactions"));
-  return {
-    files: files.success ? files.data : [],
-    ...(mentions.success ? { mentions: mentions.data } : {}),
-    ...(built.success ? { built: built.data } : {}),
-    ...(recall.success ? { recall: recall.data } : {}),
-    ...(field("queued") === true ? { queued: true as const } : {}),
-    ...(key.success ? { key: key.data } : {}),
-    ...(typed === undefined
-      ? {}
-      : { typed: typeof typed === "string" ? typed : "" }),
-    ...(handed.success ? { handed: handed.data } : {}),
-    ...(field("plan") === true ? { plan: true as const } : {}),
-    ...(reactions.success ? { reactions: reactions.data } : {}),
-  };
-};
-
-const noUsage = {
-  input: 0,
-  output: 0,
-  cacheRead: 0,
-  cacheWrite: 0,
-  totalTokens: 0,
-  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-};
-
-/**
- * A question's recall as the chat shows it: a search of the brain the
- * platform made before the first request, its call and its result, as the
- * model's own searches show. Only as the chat shows it: the model reads what
- * it found with the question.
- */
-const recallStepOf = (
-  recall: QuestionRecall,
-  text: string,
-  timestamp: number
-): Omit<ShownMessage, "entryId">[] => [
-  {
-    message: {
-      role: "assistant",
-      content: [
-        {
-          type: "toolCall",
-          id: recall.callId,
-          name: turnRecallTool,
-          arguments: { query: recall.query },
-        },
-      ],
-      api: coreMessageProvider,
-      provider: coreMessageProvider,
-      model: coreMessageProvider,
-      usage: noUsage,
-      stopReason: "toolUse",
-      timestamp,
-    },
-  },
-  {
-    message: {
-      role: "toolResult",
-      toolCallId: recall.callId,
-      toolName: turnRecallTool,
-      content: [{ type: "text", text }],
-      details: { status: recall.status, runId: recall.runId },
-      isError: recall.status !== "completed",
-      timestamp,
-    },
-  },
-];
-
 /** A turn's request, as `TurnDoc` keeps it: our own JSON, checked as an object. */
 const turnRequestSchema = z.custom<TurnRequest>(
   (value) => typeof value === "object" && value !== null
@@ -1292,6 +1203,20 @@ const liveSchema = z.object({
     .optional(),
 });
 
+/** What a call of `readAlone` tells as it runs (agent-read-alone.ts). */
+const readingSchema = z.object({ read: z.number(), of: z.number() });
+
+/** How far the call that reads many files now is, by `live`; `null` while none says. */
+const readingOf = (live: z.infer<typeof liveSchema>): ChatReading | null => {
+  for (const { callId, name, status, details } of live.tools ?? []) {
+    const told = readingSchema.safeParse(details);
+    if (name === readAloneName && status === "running" && told.success) {
+      return { callId, ...told.data };
+    }
+  }
+  return null;
+};
+
 /**
  * What the chat reads of `pi.inbox`: the inputs pi holds for the next
  * boundary, oldest first. A queued question (`ChatHarness.queueQuestion`) is one
@@ -1353,231 +1278,6 @@ const queuedOf = (question: InboxQuestion, host: ChatHost): ChatQueued => {
     ...(files.length === 0 ? {} : { files }),
     ...(mentions === undefined ? {} : { mentions }),
   };
-};
-
-/**
- * The entry that ends a turn stopped before the model said anything: no
- * message for the model, only the chat's own end (`cancelledMessage`), and
- * when it ended (`at`, ms). Written once a turn, under a request ID of its
- * own, so a turn asked again keeps one, and shown as every other entry is.
- */
-const stoppedKind = "grasp.stopped";
-
-/**
- * The entry of the person's Build it whose turn couldn't start
- * (`keepBuilt`): no message for the model, only what the chat shows, a
- * question with what it built, and when (`at`, ms).
- */
-const builtKind = "grasp.built";
-
-/**
- * The entry of a question queued into a turn that was stopped, by its
- * person or by the chat, which the stop withdrew before it was asked
- * (`#keepUnanswered`): no
- * message for the model, only what the chat shows, the person's question
- * as not answered, with its files, and when (`at`, ms).
- */
-const unansweredKind = "grasp.unanswered";
-
-/** A question a stop withdrew, as its entry keeps it (`unansweredKind`). */
-const unansweredDataSchema = z.object({
-  mentions: shownMentionsSchema.optional(),
-  text: z.string(),
-  files: z.array(z.string()),
-  key: z.string().optional(),
-  at: z.number(),
-});
-
-/** When a stopped turn ended, as its entry keeps it (`stoppedKind`). */
-const stoppedDataSchema = z.object({ at: z.number() });
-
-/** A Build it whose turn couldn't start, as its entry keeps it (`builtKind`). */
-const builtDataSchema = z.object({
-  text: z.string(),
-  built: shownBuiltSchema,
-  at: z.number(),
-});
-
-/**
- * The kinds of entry that follow a response in a turn: another response
- * (pi asking again for one a restart cut short), a call's result, a
- * stopped turn's end, or an input.
- */
-const turnKinds: ReadonlySet<string> = new Set([
-  "pi.assistant",
-  "pi.tool-result",
-  stoppedKind,
-  questionKind,
-  noticeKind,
-]);
-
-/**
- * How the chat ends a turn stopped before the model said anything, at
- * `timestamp`: core's own.
- */
-const cancelledMessage = (timestamp: number): AssistantMessage => ({
-  role: "assistant",
-  content: [],
-  api: coreMessageProvider,
-  provider: coreMessageProvider,
-  model: coreMessageProvider,
-  usage: noUsage,
-  stopReason: "aborted",
-  timestamp,
-});
-
-/** What pi keeps of a tool result's diagnostics, beside the rendered block. */
-const diagnosticsDataSchema = z.object({
-  diagnostics: z.array(z.object({ message: z.string() })),
-});
-
-/**
- * A tool result as the person reads it: pi ends the model's copy with its
- * diagnostics rendered as a `<harness>` block, which the chat shows as
- * their plain words instead.
- */
-const withPlainDiagnostics = (
-  message: ToolResultMessage,
-  data: unknown
-): ToolResultMessage => {
-  const parsed = diagnosticsDataSchema.safeParse(data);
-  if (!parsed.success || parsed.data.diagnostics.length === 0) {
-    return message;
-  }
-  return {
-    ...message,
-    content: [
-      ...message.content.slice(0, -1),
-      {
-        type: "text",
-        text: parsed.data.diagnostics.map((each) => each.message).join("\n"),
-      },
-    ],
-  };
-};
-
-/** The question a stop withdrew that `entry` keeps (`unansweredKind`), as the chat shows it. */
-const unansweredShown = (entry: EntryRecord): ShownMessage[] => {
-  const entryId = entry.id;
-  const unanswered = unansweredDataSchema.safeParse(entry.data);
-  return unanswered.success
-    ? [
-        {
-          entryId,
-          message: {
-            role: "unanswered",
-            content: unanswered.data.text,
-            timestamp: unanswered.data.at,
-          },
-          files: unanswered.data.files,
-          ...(unanswered.data.mentions === undefined
-            ? {}
-            : { mentions: unanswered.data.mentions }),
-          ...(unanswered.data.key === undefined
-            ? {}
-            : { key: unanswered.data.key }),
-        },
-      ]
-    : [];
-};
-
-/**
- * Whether a run went on by itself from a response the model's limit cut
- * off, or that left steps of its list open, `later` the entries after it:
- * what it was told then (chat-agent.ts `onYield`), pi's plain input, comes
- * before anything else of the turn or the next. pi keeps it in the
- * response's own commit, after the writes that waited in its queue (a note,
- * a summary). Unknown (`undefined`) while `later` holds neither.
- */
-const wentOnIn = (later: readonly EntryRecord[]): boolean | undefined => {
-  const next = later.find(
-    (entry) => UserEntry.is(entry) || turnKinds.has(entry.kind)
-  );
-  return next === undefined ? undefined : UserEntry.is(next);
-};
-
-/**
- * Response `message` as the chat shows it. The model's limit cut one off
- * (`length`): without its tool calls, which never ran, so none shows as a
- * step at work or a card to answer. One its run went on from (`wentOn`) is
- * no end of the answer, nor any of its words: only its thinking, and what
- * it took. The answer after it stands without them (`goOnText`).
- */
-const shownResponse = (
-  message: AssistantMessage,
-  wentOn: boolean
-): AssistantMessage =>
-  wentOn || message.stopReason === "length"
-    ? {
-        ...message,
-        content: message.content.filter(
-          ({ type }) => type === "thinking" || (type === "text" && !wentOn)
-        ),
-        stopReason: wentOn ? "stop" : "length",
-      }
-    : message;
-
-/**
- * The messages a committed entry shows the person: a question, then its
- * recall's step if it recalled; a response (`shownResponse`, `wentOn`
- * whether its run went on from it) or a tool's result; a stopped
- * turn's end; a Build it whose turn couldn't start; a question a stop
- * withdrew unanswered; or none. Only the shapes this code writes: one of
- * another shape shows nothing.
- */
-const shownOf = (entry: EntryRecord, wentOn: boolean): ShownMessage[] => {
-  const entryId = entry.id;
-  if (entry.kind === stoppedKind) {
-    const stopped = stoppedDataSchema.safeParse(entry.data);
-    return stopped.success
-      ? [{ entryId, message: cancelledMessage(stopped.data.at) }]
-      : [];
-  }
-  if (entry.kind === builtKind) {
-    const built = builtDataSchema.safeParse(entry.data);
-    return built.success
-      ? [
-          {
-            entryId,
-            message: {
-              role: "user",
-              content: built.data.text,
-              timestamp: built.data.at,
-            },
-            built: built.data.built,
-          },
-        ]
-      : [];
-  }
-  if (entry.kind === unansweredKind) {
-    return unansweredShown(entry);
-  }
-  const [message] = entry.model ?? [];
-  if (message === undefined) {
-    return [];
-  }
-  if (entry.kind === questionKind && message.role === "user") {
-    const { recall, ...details } = questionDataOf(entry.data);
-    const recalled = recall === undefined ? undefined : recallTextOf(message);
-    return [
-      {
-        message: {
-          ...message,
-          content: handedTextOf(message) ?? questionText(message),
-        },
-        ...details,
-      },
-      ...(recall === undefined || recalled === undefined
-        ? []
-        : recallStepOf(recall, recalled, message.timestamp)),
-    ].map((shown) => ({ ...shown, entryId }));
-  }
-  if (entry.kind === "pi.tool-result" && message.role === "toolResult") {
-    return [{ entryId, message: withPlainDiagnostics(message, entry.data) }];
-  }
-  return entry.kind === "pi.assistant" && message.role === "assistant"
-    ? [{ entryId, message: shownResponse(message, wentOn) }]
-    : [];
 };
 
 /**
@@ -1756,35 +1456,6 @@ const stopOf = (error: unknown): TurnStop => {
 };
 
 /**
- * Whether `entry` is a response a restart cut short that pi then asked
- * for again: kept by pi as aborted, outside the model's context, and
- * never shown, as the person gets the whole answer from the attempt
- * after it. One a stop cut short ends its run, and is shown. Unknown
- * (`undefined`) while it is the newest response and pi still runs
- * (`running`, as of before the entries were read). `later` are the
- * entries committed after it.
- */
-const cutAttempt = (
-  entry: EntryRecord,
-  later: readonly EntryRecord[],
-  running: boolean
-): boolean | undefined => {
-  const [message] = entry.model ?? [];
-  if (
-    entry.kind !== "pi.assistant" ||
-    message?.role !== "assistant" ||
-    message.stopReason !== "aborted"
-  ) {
-    return false;
-  }
-  const next = later.find(({ kind }) => turnKinds.has(kind));
-  if (next === undefined) {
-    return running ? undefined : false;
-  }
-  return next.kind === "pi.assistant";
-};
-
-/**
  * Turn `request`'s record (turn-records.ts), as it was done at `doneAt`:
  * its times from when its question reached the Workspace (`sentAt`), as
  * its object saw them (`Pace`), none for one a restart cut short, and
@@ -1866,199 +1537,6 @@ const decidedNote = (
           describeRun({ status: "completed" }, ran.readFrom, [held])
         ),
       ];
-
-/** Which of a chat's entries a read of its transcript takes (`shownIn`). */
-interface ShownRange {
-  after?: number;
-  before?: number;
-  order: "ascending" | "descending";
-}
-
-/**
- * Whether `entry`, one the chat shows up to `through`, is a response a
- * restart cut short that pi asked for again (`cutAttempt`), judged by the
- * entries after it up to there, as the sync judged it.
- */
-const cutShort = async (
-  conversation: Conversation,
-  through: EntryId,
-  entry: EntryRecord
-): Promise<boolean> => {
-  const [message] = entry.model ?? [];
-  if (
-    entry.kind !== "pi.assistant" ||
-    message?.role !== "assistant" ||
-    message.stopReason !== "aborted"
-  ) {
-    return false;
-  }
-  let cursor: Cursor | undefined;
-  do {
-    // oxlint-disable-next-line no-await-in-loop -- page after page, rare
-    const page = await conversation.entries(
-      {
-        order: "ascending",
-        minEntryId: idOf(entry.id + 1),
-        maxEntryId: through,
-      },
-      20,
-      cursor,
-      context
-    );
-    const cut = cutAttempt(entry, page.items, false);
-    if (page.items.some(({ kind }) => turnKinds.has(kind))) {
-      return cut === true;
-    }
-    cursor = page.next;
-  } while (cursor !== undefined);
-  return false;
-};
-
-/** Whether `entry` is a response whose run may have gone on from it (`wentOnIn`). */
-const mayHaveGoneOn = (entry: EntryRecord): boolean => {
-  const [message] = entry.model ?? [];
-  return (
-    entry.kind === "pi.assistant" &&
-    message?.role === "assistant" &&
-    (message.stopReason === "length" || message.stopReason === "stop")
-  );
-};
-
-/** Whether the run of response `entry` went on from it (`wentOnIn`), as pi's log says after it. */
-const wentOnFrom = async (
-  conversation: Conversation,
-  entry: EntryRecord
-): Promise<boolean> => {
-  let cursor: Cursor | undefined;
-  do {
-    // oxlint-disable-next-line no-await-in-loop -- page after page, rare
-    const page = await conversation.entries(
-      { order: "ascending", minEntryId: idOf(entry.id + 1) },
-      20,
-      cursor,
-      context
-    );
-    const wentOn = wentOnIn(page.items);
-    if (wentOn !== undefined) {
-      return wentOn;
-    }
-    cursor = page.next;
-  } while (cursor !== undefined);
-  return false;
-};
-
-/**
- * What the chat of `conversation` shows of its entries after entry `after`
- * and before entry `before` (each bound left out, none for no bound), up
- * to the last it shows (`through`, `ShownDoc`), in `order`: each entry's
- * messages, in order (`shownOf`), at most `limit` entries that show any.
- * Read from pi's own history (`Conversation.entries`), never a copy of it.
- */
-const shownIn = async (
-  conversation: Conversation,
-  through: EntryId | null,
-  range: ShownRange,
-  limit: number
-): Promise<ShownMessage[][]> => {
-  const newest =
-    through === null
-      ? undefined
-      : Math.min(through, (range.before ?? Number.POSITIVE_INFINITY) - 1);
-  if (
-    through === null ||
-    newest === undefined ||
-    (range.after ?? 0) >= newest
-  ) {
-    return [];
-  }
-  const shown: ShownMessage[][] = [];
-  // Newest first, the entries read so far are the ones after `entry`: what
-  // the last of them that says anything says of it (`wentOnIn`).
-  let readBefore: boolean | undefined;
-  let cursor: Cursor | undefined;
-  do {
-    // oxlint-disable-next-line no-await-in-loop -- page after page
-    const page = await conversation.entries(
-      {
-        order: range.order,
-        ...(range.after === undefined
-          ? {}
-          : { minEntryId: idOf(range.after + 1) }),
-        maxEntryId: idOf(newest),
-      },
-      Math.min(Math.max(limit, 4), 100),
-      cursor,
-      context
-    );
-    for (const [index, entry] of page.items.entries()) {
-      const wentOn =
-        range.order === "ascending"
-          ? wentOnIn(page.items.slice(index + 1))
-          : readBefore;
-      readBefore = wentOnIn([entry]) ?? readBefore;
-      const messages =
-        // oxlint-disable-next-line no-await-in-loop -- rare: a response cut short
-        (await cutShort(conversation, through, entry))
-          ? []
-          : shownOf(
-              entry,
-              mayHaveGoneOn(entry) &&
-                // oxlint-disable-next-line no-await-in-loop -- rare: an answer at a page's edge
-                (wentOn ?? (await wentOnFrom(conversation, entry)))
-            );
-      if (messages.length > 0) {
-        shown.push(messages);
-        if (shown.length >= limit) {
-          return shown;
-        }
-      }
-    }
-    cursor = page.next;
-  } while (cursor !== undefined);
-  return shown;
-};
-
-/**
- * The chat's transcript as its pi's log holds it, read by a Harness open
- * for reading only (pi's `readOnly`): it recovers, resumes and writes
- * nothing, so a read of a chat whose pi isn't open never starts its turn
- * again, and reads only the rows it shows. What it shows is what the
- * chat's own pi last showed (`ShownDoc`), which nothing moves until that
- * pi opens again.
- */
-export const openViewer = async (
-  storage: Storage
-): Promise<{
-  shown: (range: ShownRange, limit: number) => Promise<ShownMessage[][]>;
-  close: () => Promise<void>;
-}> => {
-  const harness = await Harness.open(
-    storage,
-    { models: createModels(), registry: createRegistry(), readOnly: true },
-    context
-  );
-  try {
-    // None yet for a chat pi never ran: it shows nothing.
-    const conversation = await harness.conversation(
-      ROOT_CONVERSATION_ID,
-      context
-    );
-    const shown = await harness.snapshot(ShownDoc, context);
-    const through = conversation === undefined ? null : (shown?.after ?? null);
-    return {
-      shown: async (range, limit) =>
-        conversation === undefined
-          ? []
-          : await shownIn(conversation, through, range, limit),
-      close: async () => {
-        await harness.close(context);
-      },
-    };
-  } catch (error) {
-    await harness.close(context);
-    throw error;
-  }
-};
 
 export class ChatHarness {
   readonly #host: ChatHost;
@@ -2142,6 +1620,8 @@ export class ChatHarness {
   #partial: AssistantMessage | null = null;
   /** What the turn's model request waits on now, as the gateway says. */
   #waiting: ModelWait | null = null;
+  /** How far its call that reads many files is, as `pi.live` has it now. */
+  #reading: ChatReading | null = null;
   /** Where the response streaming in began: the chat's newest entry then. */
   #streamedAfter: EntryId | null | undefined;
   /** pi's task graph (`Harness.observeTaskGraph`), as pi last adopted it. */
@@ -2161,6 +1641,8 @@ export class ChatHarness {
   readonly #told: {
     partial: AssistantMessage | null;
     waiting?: ModelWait | null;
+    /** How far a call that reads many files is, as JSON. */
+    reading: string;
     running?: boolean;
     queued?: string;
     /** The code step it was last told waits on its person (`ChatHost.parked`). */
@@ -2173,7 +1655,11 @@ export class ChatHarness {
      * reads the step as it opens.
      */
     held: string;
-  } = { partial: null, held: JSON.stringify(null) };
+  } = {
+    partial: null,
+    reading: JSON.stringify(null),
+    held: JSON.stringify(null),
+  };
   /** The chat's transcript and object brought up to date (`#sync`), once at a time. */
   #syncing: Promise<void> | undefined;
   /** Whether something changed since the sync under way began. */
@@ -2351,6 +1837,7 @@ export class ChatHarness {
     const running = live.success && live.data.run !== undefined;
     this.#running = running;
     this.#partial = partial;
+    this.#reading = live.success ? readingOf(live.data) : null;
     this.#inbox = inboxQuestionsOf(value.docs["pi.inbox"]);
     if (partial !== null) {
       this.#streamedAfter ??= value.entries.at(-1)?.id ?? null;
@@ -2779,6 +2266,7 @@ export class ChatHarness {
     // read up to, later, in the background (`#record`).
     const newest = end === undefined ? undefined : await this.#newest();
     const upTo = newest?.id;
+    const asked = await this.#askedEndOf(turnId, end);
     const settled = await this.#conversation.commit(async (tx) => {
       const turn = await tx.doc(TurnDoc);
       const settling = requestOf(turn);
@@ -2800,6 +2288,9 @@ export class ChatHarness {
         };
         await tx.doc(CaptureDoc, turnId, owed);
         turn.captureOwed = true;
+      }
+      if (asked !== undefined) {
+        await tx.doc(AskedEndDoc, turnId, asked);
       }
       return { request: settling, waitedMs: turn.waitedMs };
     }, context);
@@ -4376,7 +3867,7 @@ export class ChatHarness {
   }
 
   /**
-   * Stops the turn under way once pi has committed nothing for
+   * Stops the turn under way once it has made no progress for
    * `turnIdleMs`, or it has run `turnMostMs`: it ends as overdue, as a
    * turn its guard stopped ends, rather than keeping its chat busy without
    * end. A run parked on its person's decision (`#parked`) or asleep until
@@ -4851,8 +4342,9 @@ export class ChatHarness {
 
   /**
    * What the chat cost so far, in US dollars, as pi keeps it with each answer
-   * and result, through a restart too: its own model requests, and the chats
-   * it asked for a part of its work (chat-ask-soul.ts).
+   * and result, through a restart too: its own model requests, those of a
+   * tool that asked a model itself (agent-read-alone.ts), and the chats it
+   * asked for a part of its work (chat-ask-soul.ts).
    */
   async #spent(): Promise<number> {
     const { models: own, tools } = await this.#harness.usage(context);
@@ -4860,6 +4352,22 @@ export class ChatHarness {
       (sum, { cost }) => sum + cost.total,
       0
     );
+  }
+
+  /** What turn `turnId` comes to as it settles with `end`, where another chat asked it. */
+  async #askedEndOf(
+    turnId: string,
+    end: TurnEnd | undefined
+  ): Promise<AskedEnd | undefined> {
+    const request = await this.#requestNow();
+    return isAskedKey(request?.question.key)
+      ? { usd: await this.spentIn(turnId), why: whyShort(end) }
+      : undefined;
+  }
+
+  /** What the settled turn `turnId`, which another chat asked, came to (`AskedEndDoc`): none for one pi never had. */
+  async askedEnd(turnId: string): Promise<Readonly<AskedEnd> | undefined> {
+    return await this.#harness.snapshot(AskedEndDoc, turnId, context);
   }
 
   /**
@@ -4993,6 +4501,15 @@ export class ChatHarness {
         return undefined;
       }
     };
+    // What a turn nobody is there for may cost, `usd` under way with it.
+    const affords = async (usd: number) => {
+      if (
+        scope.unattended === true &&
+        (await this.spentIn(request.turnId)) + usd >= unattendedMostUsd
+      ) {
+        throw agentErrors.create("agent.turn_spent");
+      }
+    };
     // The turn's guard: no request while the write it held waits, and what
     // the chat may read now, asked before each request and each summary.
     // One that stops the turn is its answer, as one that can't be read is:
@@ -5009,12 +4526,7 @@ export class ChatHarness {
         if (teammateRefused !== undefined) {
           throw teammateRefused;
         }
-        if (
-          scope.unattended === true &&
-          (await this.spentIn(request.turnId)) >= unattendedMostUsd
-        ) {
-          throw agentErrors.create("agent.turn_spent");
-        }
+        await affords(0);
         this.#withheldSeen = checked.withheld;
         return new Set(checked.withheld);
       },
@@ -5059,6 +4571,20 @@ export class ChatHarness {
       reader: this.#harness,
       conversationId: this.#conversation.id,
     });
+    // The same guard for what a tool of the turn asks a model: one that
+    // stops the turn has it ask nothing. Whom the chat is with is read here,
+    // as no request of the turn's own does while a tool is at work.
+    const mayAsk = async () => {
+      await teammate();
+      const stop = await requestRefusal(guard, reader(), context);
+      if (stop !== undefined) {
+        guard.stop(stop);
+        throw stop;
+      }
+      // pi sees nothing of a tool at work, and one that goes on to its next
+      // request isn't overdue (`#watchdog`).
+      this.#progressAt = Date.now();
+    };
     const asking = guardedStream(guard, reader, context, sending);
     this.#models.setProvider(
       createProvider({
@@ -5107,7 +4633,10 @@ export class ChatHarness {
                     waited,
                     async () => {
                       await this.#synced();
-                      return await this.#host.transcript.latestSaid();
+                      return {
+                        said: await this.#host.transcript.latestSaid(),
+                        typed: await this.#host.transcript.latestTyped(),
+                      };
                     }
                   )
               )
@@ -5171,19 +4700,21 @@ export class ChatHarness {
                 env,
                 scope,
                 async () => await this.#recentQuestions(),
-                // The turn's guard, read as each request's is: one that
-                // stops the turn asks no check.
-                async () => {
-                  const stop = await requestRefusal(guard, reader(), context);
-                  if (stop !== undefined) {
-                    guard.stop(stop);
-                    throw stop;
-                  }
-                },
+                mayAsk,
                 asked
               ),
             }
           : {}),
+        // A chat app's conversation carries no files.
+        ...(isChannelWorkspace(scope.workspaceId)
+          ? { toolHooks: [] }
+          : readAlone({
+              turn,
+              session: asked,
+              admitted: mayAsk,
+              affords,
+              provenance: () => this.#sources,
+            })),
         // Only in a person's own chat.
         ...(request.shared
           ? {}
@@ -5437,6 +4968,7 @@ export class ChatHarness {
       this.#host.show({ waiting });
       this.#told.waiting = waiting;
     }
+    this.#showReading();
     if (left) {
       const settled = await this.#endOfTurn(turnId);
       if (settled !== undefined) {
@@ -5474,13 +5006,13 @@ export class ChatHarness {
   async #showCutOff(running: boolean): Promise<void> {
     const cutOff = !running && (await this.cutOff());
     if (cutOff !== this.#told.cutOff) {
-      this.#host.show({ cutOff, passes: cutOff && (await this.#passes()) });
+      this.#host.show({ cutOff, passes: cutOff && (await this.passes()) });
       this.#told.cutOff = cutOff;
     }
   }
 
   /** Whether what cut the last turn off passes by itself (models.ts `failurePasses`). */
-  async #passes(): Promise<boolean> {
+  async passes(): Promise<boolean> {
     const live = await this.#harness.snapshot(
       LiveDoc,
       this.#conversation.id,
@@ -5530,6 +5062,16 @@ export class ChatHarness {
     this.#told.partial = partial;
     if (partial !== null && textOf(partial) !== "") {
       this.#sawText(turnId);
+    }
+  }
+
+  /** Shows the chat's followers how far its call that reads many files is, once that changed. */
+  #showReading(): void {
+    const reading = this.#reading;
+    const now = JSON.stringify(reading);
+    if (now !== this.#told.reading) {
+      this.#host.show({ reading });
+      this.#told.reading = now;
     }
   }
 
