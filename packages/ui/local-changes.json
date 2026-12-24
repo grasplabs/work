@@ -495,6 +495,11 @@
     "since": "2026-12-24"
   },
   {
+    "path": "src/lib/styles.ts",
+    "reason": "A modifier held on its own, or a shortcut with the Command or Windows key, isn't the keyboard moving focus: taking a screenshot with one no longer draws the focus ring round whatever was pressed last.",
+    "since": "2026-12-24"
+  },
+  {
     "path": "src/styles/themes.css",
     "reason": "Each theme's sidebar-hover is clearly visible in the light (6% black, not 3.5%) and quieter in the dark (3.5% white, not 5%), and sidebar-accent, the row of the page you are on, is a raised card (the page's card in the light, a step above it in the dark), so a row under the pointer never outshines the page you are on. Keep input focus crisp and subtle across every field: the hover hairline is lighter, input-focus drops the outer 3px mint halo (removing the unused input-focus-halo token while keeping input-focus-halo-invalid for wrong fields), and ordinary fields use the theme's ink at the lowest opacity that keeps 3:1 contrast against the fill and its ground because selects and read-only fields show keyboard focus by the edge alone; prompt-input-border-focus stays lighter (under 3:1: about 1.7:1 in light and 2.2:1 in dark) as the owner's recorded choice for the chat box alone.",
     "since": "2026-12-12"

@@ -43,6 +43,8 @@ import type { AppIdea } from "../apps/app-ideas.ts";
 import { failureText } from "../error-words.ts";
 import { panelFoot } from "../frame/panels/open-margin.stylex.ts";
 import { notLoadedText } from "../load-from-core.tsx";
+import { SoulHead } from "../souls/soul-head.tsx";
+import { isOwnJob, useJobs } from "../teammates/jobs.ts";
 import { useMediaQuery } from "../use-media-query.ts";
 import { setActiveChat, showPageChat } from "./active-chat.ts";
 import type { ChatSlot } from "./active-chat.ts";
@@ -52,7 +54,7 @@ import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
 import type { ChatScope } from "./chat-scope.ts";
 import { useChatScope } from "./chat-scope.ts";
-import { useSaidBefore } from "./chat-soul.ts";
+import { canBeAsked, useSaidBefore } from "./chat-soul.ts";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
 import { newAppSlot, slotOf } from "./chat-subject.ts";
 import { useFollowedChat, useOlder } from "./chat-watch.ts";
@@ -67,7 +69,12 @@ import { unavailableText } from "./models-unavailable.tsx";
 import { isUnsent, taken, useQuestions } from "./pending-question.ts";
 import type { PendingQuestion, UnsentQuestion } from "./pending-question.ts";
 import { quoteOf, withQuote } from "./quote.ts";
-import { reading, readingStyles, threadTop } from "./reading.stylex.ts";
+import {
+  reading,
+  readingStyles,
+  speaking,
+  threadTop,
+} from "./reading.stylex.ts";
 import type { SoulAsking } from "./soul-asks.tsx";
 import { ChatSources } from "./sources.tsx";
 import { Speaker, speakerRoom } from "./speaker.tsx";
@@ -110,6 +117,28 @@ const styles = stylex.create({
     flexGrow: 1,
     minHeight: 0,
     overflowY: "auto",
+  },
+  meets: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: space["2"],
+    marginBlock: "auto",
+    paddingBlockStart: threadTop.room,
+    paddingInline: space["4"],
+    textAlign: "center",
+  },
+  // Level with what the Soul says.
+  openers: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: space["2"],
+    minWidth: 0,
+    margin: 0,
+    marginBlockStart: space["3"],
+    padding: 0,
+    paddingInlineStart: speaking.room,
+    borderWidth: 0,
   },
   centre: {
     display: "flex",
@@ -600,15 +629,20 @@ const greeterOver = (
 /** What stands over the box before the chat has a thread. */
 export const Standing = ({
   compact = false,
+  over,
   children,
 }: {
   compact?: boolean;
+  /** In the room left over it. */
+  over?: ReactNode;
   children: ReactNode;
 }) => (
+  // Its end is where it starts, also as it is read.
   <div {...stylex.props(styles.standing)}>
     <div {...stylex.props(styles.greeting, !compact && readingStyles.column)}>
       {children}
     </div>
+    {over}
   </div>
 );
 
@@ -700,6 +734,47 @@ const useSoulAsking = (
       };
 };
 
+/** What somebody can begin with who doesn't know what to say to `soul` yet: a press says it. */
+const Openers = ({
+  soul,
+  chat: { ask, composer },
+}: {
+  soul: Soul;
+  chat: GlobalChat;
+}) => {
+  const { t } = useLingui();
+  const own = isOwnJob(soul, useJobs());
+  const work = {
+    answers: t`Help me answer a customer`,
+    quotes: t`Help me write a quote`,
+    demos: t`Help me plan a demo`,
+  }[soul.starter];
+  const openers = [
+    ...(own ? [] : [work]),
+    t`What can you do for me?`,
+    t`Do something for me every day`,
+  ];
+  const off = composer.busy || lacksModel(composer.model);
+  return (
+    <fieldset {...stylex.props(styles.openers)}>
+      <legend {...stylex.props(visuallyHidden)}>{t`Start with`}</legend>
+      {openers.map((words) => (
+        <button
+          disabled={off}
+          key={words}
+          onClick={() => {
+            void ask(words);
+          }}
+          type="button"
+          {...stylex.props(styles.idea, focusRing)}
+        >
+          {words}
+        </button>
+      ))}
+    </fieldset>
+  );
+};
+
 /** A chat nothing is asked in yet. */
 const NothingAsked = ({
   chat,
@@ -707,13 +782,32 @@ const NothingAsked = ({
 }: {
   chat: GlobalChat;
   compact: boolean;
-}) => (
-  <Standing compact={compact}>
-    {chat.soul === undefined ? null : (
-      <Greeting chatId={chat.chatId} soul={chat.soul} />
-    )}
-  </Standing>
-);
+}) => {
+  const { soul, chatId } = chat;
+  const said = useSaidBefore(chatId);
+  if (soul === undefined) {
+    return <Standing compact={compact}>{null}</Standing>;
+  }
+  return (
+    <Standing
+      compact={compact}
+      // Whoever just made it saw it come: its head went up to its name.
+      over={
+        said === undefined ? (
+          <div {...stylex.props(styles.meets)}>
+            <SoulHead look={soul} size="xl" />
+            <Text color="muted" size="sm">
+              {soul.role}
+            </Text>
+          </div>
+        ) : undefined
+      }
+    >
+      <Greeting chatId={chatId} soul={soul} />
+      {canBeAsked(soul) ? <Openers chat={chat} soul={soul} /> : null}
+    </Standing>
+  );
+};
 
 /**
  * The conversation, or what to ask before there is one; `focusBox` takes
@@ -969,6 +1063,13 @@ const usePlaceholder = ({
   return { label: placeholder, startsWith, placeholder };
 };
 
+/** Which model a Soul thinks with is nothing to choose at each message, unless the one it has can't be called. */
+const withoutModels = (
+  { soulId }: GlobalChat,
+  unavailable: boolean
+): { onModel?: undefined } =>
+  soulId === undefined || unavailable ? {} : { onModel: undefined };
+
 const ActiveFooter = ({
   chat,
   docked,
@@ -1077,6 +1178,7 @@ const ActiveFooter = ({
         placeholder={placeholder}
         {...(answer === undefined ? {} : { answer })}
         unlit={chat.soul !== undefined}
+        {...withoutModels(chat, modelsUnavailable !== undefined)}
       />
     </div>
   );

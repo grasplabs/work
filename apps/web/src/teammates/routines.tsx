@@ -2,6 +2,7 @@ import {
   routineDays,
   routineNameMax,
   routineTaskMax,
+  nextRoutineTime,
 } from "@grasp-os/shared/routines";
 import type { Routine } from "@grasp-os/shared/routines";
 import type { Public } from "@grasp-os/shared/teammates";
@@ -27,6 +28,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
+import { KeyValueList } from "@grasp-os/ui/components/key-value";
 import {
   NativeSelect,
   NativeSelectOption,
@@ -49,10 +51,12 @@ import { chatLink } from "../chat/chat-link.ts";
 import { readWithin } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import { useCore } from "../use-core.ts";
+import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
 import { ownTimeZone } from "../workflows/schedule.ts";
+import { Folded } from "./folded.tsx";
 import { Failed } from "./parts.tsx";
-import { dayText, whenText } from "./routine-when.ts";
+import { dayText, nextDayText, whenText } from "./routine-when.ts";
 import { useReadAgain } from "./sync.ts";
 import { useChange } from "./use-change.ts";
 
@@ -66,6 +70,8 @@ const styles = stylex.create({
     gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
     gap: space["3"],
   },
+  view: { display: "grid", gap: space["5"] },
+  task: { display: "grid", gap: space["2"] },
   failed: { paddingBlock: space["2"], paddingInline: space["4"] },
 });
 
@@ -74,7 +80,7 @@ const fresh = { name: "", task: "", days: "weekdays", time: "08:00" } as const;
 
 type Teammate = Pick<Public, "teammateId" | "name">;
 
-/** Makes a routine with ID `id`, or changes or deletes `routine`, which has it. */
+/** Makes a routine with ID `id`, or changes `routine`, which has it. */
 const RoutineForm = ({
   teammate: { teammateId, name },
   id,
@@ -113,15 +119,6 @@ const RoutineForm = ({
       return true;
     });
     if (saved === true) {
-      onDone();
-    }
-  };
-  const remove = async () => {
-    const removed = await change(async ({ teammates }) => {
-      await teammates.routines.remove({ id });
-      return true;
-    });
-    if (removed === true) {
       onDone();
     }
   };
@@ -206,34 +203,15 @@ const RoutineForm = ({
               />
             </Field>
           </div>
-          {routine === undefined || routine.lastChatId === null ? null : (
-            <Text size="sm">
-              <Link {...chatLink(routine.lastChatId)}>
-                <Trans>Open the last answer</Trans>
-              </Link>
-            </Text>
-          )}
           <Failed why={failure} />
         </Form>
       </DialogBody>
       <DialogFooter>
-        {routine === undefined ? (
-          <DialogClose asChild>
-            <Button disabled={busy} variant="outline">
-              <Trans>Cancel</Trans>
-            </Button>
-          </DialogClose>
-        ) : (
-          <Button
-            disabled={busy}
-            onClick={() => {
-              void remove();
-            }}
-            variant="outline"
-          >
-            <Trans>Delete</Trans>
+        <DialogClose asChild>
+          <Button disabled={busy} variant="outline">
+            <Trans>Cancel</Trans>
           </Button>
-        )}
+        </DialogClose>
         <Why why={lacks ? t`Give it a name, a task and a time.` : undefined}>
           <Button
             disabled={lacks || busy}
@@ -284,6 +262,98 @@ export const RoutineSwitch = ({
   );
 };
 
+/** One routine as it is: whether it is on, when it runs, and all that is asked. */
+const RoutineView = ({
+  routine,
+  action,
+  onEdit,
+  onDone,
+}: {
+  routine: Routine;
+  action: ReturnType<typeof useChange>;
+  onEdit: () => void;
+  onDone: () => void;
+}) => {
+  const { t, i18n } = useLingui();
+  const now = useMinute();
+  const { id, name, task, on, lastChatId } = routine;
+  const next = on ? nextRoutineTime(routine, now) : undefined;
+  const remove = async () => {
+    const removed = await action.change(async ({ teammates }) => {
+      await teammates.routines.remove({ id });
+      return true;
+    });
+    if (removed === true) {
+      onDone();
+    }
+  };
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{name}</DialogTitle>
+      </DialogHeader>
+      <DialogBody>
+        <div {...stylex.props(styles.view)}>
+          <KeyValueList
+            items={[
+              {
+                id: "on",
+                label: t`Active`,
+                value: <RoutineSwitch action={action} routine={routine} />,
+              },
+              { id: "when", label: t`Runs`, value: whenText(routine, i18n) },
+              ...(next === undefined
+                ? []
+                : [
+                    {
+                      id: "next",
+                      label: t`Next time`,
+                      value: nextDayText(next, now, i18n),
+                    },
+                  ]),
+              ...(lastChatId === null
+                ? []
+                : [
+                    {
+                      id: "last",
+                      label: t`Last time`,
+                      value: (
+                        <Link {...chatLink(lastChatId)}>
+                          <Trans>Open the last answer</Trans>
+                        </Link>
+                      ),
+                    },
+                  ]),
+            ]}
+            orientation="horizontal"
+          />
+          <section aria-label={t`What it does`} {...stylex.props(styles.task)}>
+            <Text color="muted" size="sm">
+              <Trans>What it does</Trans>
+            </Text>
+            <Folded text={task} />
+          </section>
+          <Failed why={action.failure} />
+        </div>
+      </DialogBody>
+      <DialogFooter>
+        <Button
+          disabled={action.busy}
+          onClick={() => {
+            void remove();
+          }}
+          variant="outline"
+        >
+          <Trans>Delete</Trans>
+        </Button>
+        <Button disabled={action.busy} onClick={onEdit}>
+          <Trans>Edit</Trans>
+        </Button>
+      </DialogFooter>
+    </>
+  );
+};
+
 /** One routine: its name and when it runs, which opens it, and whether it is on. */
 const RoutineRow = ({
   routine,
@@ -324,7 +394,9 @@ export const useRoutines = (teammate: Teammate) => {
     open: boolean;
     id: string;
     routine?: Routine;
-  }>({ open: false, id: "" });
+    /** Whether it is being changed, not only looked at. */
+    editing: boolean;
+  }>({ open: false, id: "", editing: false });
   useReadAgain(
     async (signal) => {
       try {
@@ -347,14 +419,16 @@ export const useRoutines = (teammate: Teammate) => {
     teammateId
   );
   const { list = [], unread } = read;
-  const change = (routine: Routine) => {
+  const show = (routine: Routine, editing = false) => {
     action.clear();
-    setDialog({ open: true, id: routine.id, routine });
+    setDialog({ open: true, id: routine.id, routine, editing });
   };
+  // As core has it now; as it was, once it is gone and the dialog closes.
+  const shown = list.find(({ id }) => id === dialog.id) ?? dialog.routine;
   const add = () => {
     action.clear();
     // It has its ID from the start, so a repeat saves it once.
-    setDialog({ open: true, id: crypto.randomUUID() });
+    setDialog({ open: true, id: crypto.randomUUID(), editing: true });
   };
   const close = () => {
     // What the dialog said went wrong goes with it.
@@ -370,7 +444,10 @@ export const useRoutines = (teammate: Teammate) => {
     failed,
     action,
     add,
-    change,
+    /** Shows one as it is, to change or to delete there. */
+    look: (routine: Routine) => {
+      show(routine);
+    },
     dialog: (
       <Dialog
         onOpenChange={(open, details) => {
@@ -383,14 +460,25 @@ export const useRoutines = (teammate: Teammate) => {
         open={dialog.open}
       >
         <DialogContent>
-          <RoutineForm
-            action={action}
-            id={dialog.id}
-            key={dialog.id}
-            onDone={close}
-            routine={dialog.routine}
-            teammate={teammate}
-          />
+          {shown === undefined || dialog.editing ? (
+            <RoutineForm
+              action={action}
+              id={dialog.id}
+              key={dialog.id}
+              onDone={close}
+              routine={shown}
+              teammate={teammate}
+            />
+          ) : (
+            <RoutineView
+              action={action}
+              onDone={close}
+              onEdit={() => {
+                show(shown, true);
+              }}
+              routine={shown}
+            />
+          )}
         </DialogContent>
       </Dialog>
     ),
@@ -400,7 +488,7 @@ export const useRoutines = (teammate: Teammate) => {
 /** The person's routines with `teammate`, and the way to another. */
 export const Routines = ({ teammate }: { teammate: Teammate }) => {
   const { t } = useLingui();
-  const { list, failed, action, add, change, dialog } = useRoutines(teammate);
+  const { list, failed, action, add, look, dialog } = useRoutines(teammate);
   return (
     <SidePanelSection
       action={
@@ -423,7 +511,7 @@ export const Routines = ({ teammate }: { teammate: Teammate }) => {
               action={action}
               key={routine.id}
               onOpen={() => {
-                change(routine);
+                look(routine);
               }}
               routine={routine}
             />

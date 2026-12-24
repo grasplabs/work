@@ -2057,6 +2057,9 @@ describe("teammates", () => {
     });
 
     await press("Morning inbox Weekdays at 08:00 · Line Islands Time");
+    expect(pageText()).toContain("Sum up my mail.");
+    expect(pageText()).not.toContain("Next time");
+    await press("Edit");
     await writeIn(inputOf("Time"), "17:30");
     await press("Save");
     await until(() => {
@@ -2119,6 +2122,20 @@ describe("teammates", () => {
       expect(pageText()).toContain("Finn’s piece 1");
     });
     expect(pageText()).not.toMatch(/Ada’s piece|Finn’s piece 2|Liv’s/u);
+  });
+
+  it("has beside a chat with a Soul all its page has under Details, and nothing where it works on nothing", async () => {
+    const core = fakeCore();
+    core.teammates.threads = async () => await Promise.resolve(listOf([]));
+    await open(core, "/chat");
+    await press("Finn");
+    await until(() => {
+      expect(pageText()).toContain("Who checks");
+    });
+    for (const part of ["Routines", "How it works", "Name and look"]) {
+      expect(pageText()).toContain(part);
+    }
+    expect(pageText()).not.toContain("Working on");
   });
 
   it("offers its backup no details of a Soul that has none for them", async () => {
@@ -2910,7 +2927,7 @@ describe("teammates", () => {
     });
     await act(async () => {
       document
-        .querySelector<HTMLElement>('button[aria-label="Change Morning inbox"]')
+        .querySelector<HTMLElement>('button[aria-label="Open Morning inbox"]')
         ?.click();
       await Promise.resolve();
     });

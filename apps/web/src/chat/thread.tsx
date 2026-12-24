@@ -2287,7 +2287,8 @@ const AnswerRow = ({
         <TaskSteps live={turn.live} results={turn.results} />
         <AnswerSteps
           elsewhere={elsewhere}
-          showSummary={showSummary}
+          // A Soul says what it did in its own words, as anyone in a chat.
+          showSummary={showSummary && !talks}
           live={turn.live}
           line={line}
           working={working}
