@@ -1,4 +1,3 @@
-import { TeamsFormatConverter } from "@chat-adapter/teams";
 /**
  * The door chat platforms post to, `/api/channels/<platform>`: each a Chat
  * SDK adapter that checks every request it is handed as really sent by its
@@ -427,6 +426,7 @@ const keepFirstQuestion = async (
  */
 const newcomer = async (
   state: StateAdapter,
+  adapter: ConnectedTeamsAdapter,
   activity: Activity,
   oid: string
 ): Promise<{ line?: DoorLine }> => {
@@ -435,7 +435,7 @@ const newcomer = async (
     await keepFirstQuestion(
       state,
       keptKey("teams", oid),
-      new TeamsFormatConverter().toAst(activity.text ?? "")
+      adapter.parseMessage(activity).formatted
     );
   }
   const offered = await state.setIfNotExists(
@@ -611,7 +611,9 @@ const notKnown = async (
   oid: string
 ): Promise<{ line?: DoorLine }> => {
   const line = await unknownLine(env, adapter, activity);
-  return line === "signIn" ? await newcomer(state, activity, oid) : { line };
+  return line === "signIn"
+    ? await newcomer(state, adapter, activity, oid)
+    : { line };
 };
 
 /**
