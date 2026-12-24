@@ -395,6 +395,30 @@ const admittedOnce = (
 const keyOf = (tableId: string, recordId: string): string =>
   JSON.stringify([tableId, recordId]);
 
+/**
+ * The records whose deletion follows that of record `target` (each refers
+ * to it through fields that all say `onDelete: "cascade"`), past `after`
+ * in the order of their IDs. Read from an index alone.
+ */
+export const cascadingInto = (
+  db: DrizzleSqliteDODatabase,
+  target: { tableId: string; recordId: string },
+  after?: { tableId: string; recordId: string }
+) =>
+  db
+    .select({ tableId: recordRefs.tableId, recordId: recordRefs.recordId })
+    .from(recordRefs)
+    .where(
+      and(
+        eq(recordRefs.toTableId, target.tableId),
+        eq(recordRefs.toRecordId, target.recordId),
+        eq(recordRefs.cascade, true),
+        after === undefined
+          ? undefined
+          : sql`(${recordRefs.tableId}, ${recordRefs.recordId}) > (${after.tableId}, ${after.recordId})`
+      )
+    );
+
 /** A record's fields as stored: canonical, so equal fields store equal text. */
 const storedText = (fields: StoreFields): string => canonicalJson(fields);
 
@@ -3777,16 +3801,7 @@ export class StoreHost {
       // One more than the bound has room for is enough to plan a job: no
       // more is read here. (Records already staged are among them, but
       // are never more than the commit's own writes and what it cascaded.)
-      const referring = this.#db
-        .select({ tableId: recordRefs.tableId, recordId: recordRefs.recordId })
-        .from(recordRefs)
-        .where(
-          and(
-            eq(recordRefs.toTableId, gone.tableId),
-            eq(recordRefs.toRecordId, gone.recordId),
-            eq(recordRefs.cascade, true)
-          )
-        )
+      const referring = cascadingInto(this.#db, gone)
         .limit(commitMaxCascade - cascaded + staged.size + 1)
         .all();
       for (const { tableId, recordId } of referring) {
@@ -3879,22 +3894,7 @@ export class StoreHost {
       // `add` refuses at once.
       let after: { tableId: string; recordId: string } | undefined;
       for (;;) {
-        const referring = this.#db
-          .select({
-            tableId: recordRefs.tableId,
-            recordId: recordRefs.recordId,
-          })
-          .from(recordRefs)
-          .where(
-            and(
-              eq(recordRefs.toTableId, gone.tableId),
-              eq(recordRefs.toRecordId, gone.recordId),
-              eq(recordRefs.cascade, true),
-              after === undefined
-                ? undefined
-                : sql`(${recordRefs.tableId}, ${recordRefs.recordId}) > (${after.tableId}, ${after.recordId})`
-            )
-          )
+        const referring = cascadingInto(this.#db, gone, after)
           .orderBy(asc(recordRefs.tableId), asc(recordRefs.recordId))
           .limit(cascadePlanPage)
           .all();

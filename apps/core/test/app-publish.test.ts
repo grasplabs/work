@@ -8,7 +8,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import { addMember, removeMember } from "../src/app-members.ts";
-import { appSteps } from "../src/app-publish.ts";
 import { loadRelease, sealRelease } from "../src/app-releases.ts";
 import { activateVersion, appKind, findApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
@@ -88,26 +87,16 @@ const publishedOf = async (app: AppId, version: number): Promise<unknown> => {
   return row === null ? undefined : row.hash !== null;
 };
 
-/** The audit entries of `app` that say a publish of it failed: none. */
-const failuresAudited = async (app: AppId): Promise<unknown[]> => {
-  const events = await allEvents();
-  return events.filter(
-    ({ action, target }) => target?.id === app && action.includes("fail")
-  );
-};
-
-/** What the audit log says of publishing `app`: each entry's action and version. */
+/**
+ * Every entry of the audit log on `app` past its making and its commits:
+ * its action, and the version and code it names.
+ */
 const publishingOf = async (app: AppId): Promise<unknown[][]> => {
   const events = await allEvents();
   return events
     .filter(
       ({ action, target }) =>
-        target?.id === app &&
-        [
-          "app.release.sealed",
-          "app.version.built",
-          "version.published",
-        ].includes(action)
+        target?.id === app && !["app.created", "app.committed"].includes(action)
     )
     .map(({ action, detail }) => [
       action,
@@ -187,7 +176,7 @@ describe("publishing a version", { timeout: 120_000 }, () => {
     });
   });
 
-  it("refuses a version whose test fails, marks it failed, and leaves the current one", async () => {
+  it("refuses a version whose test fails, auditing nothing past its seal, and leaves the current one", async () => {
     const { owner, app } = await appWith(
       withFiles(helloFiles(), {
         ...helloTest("hello"),
@@ -203,7 +192,6 @@ describe("publishing a version", { timeout: 120_000 }, () => {
       published: await publishedOf(app, failing),
       byHand: await refusedByHand(app, failing),
       audited: await publishingOf(app),
-      failures: await failuresAudited(app),
     }).toStrictEqual({
       refused: "version.tests_failed",
       current: 1,
@@ -215,7 +203,6 @@ describe("publishing a version", { timeout: 120_000 }, () => {
         ["version.published", 1],
         ["app.release.sealed", 2],
       ],
-      failures: [],
     });
   });
 
@@ -515,10 +502,11 @@ export const hello = query({
     });
   });
 
-  it("records a failure no code names as an unexpected one, and leaves the current version", async () => {
+  it("passes on a failure no code names, auditing nothing, and leaves the current version", async () => {
     const { owner, app } = await appWith(helloFiles("one"));
     await makeLive(env, owner, app, 1);
     const next = await committed(owner, app, helloFiles("two"));
+    const before = await publishingOf(app);
     const put = env.FILES.put.bind(env.FILES);
     Reflect.set(env.FILES, "put", async () => {
       await Promise.resolve();
@@ -532,16 +520,17 @@ export const hello = query({
     } finally {
       Reflect.set(env.FILES, "put", put);
     }
+    const after = await publishingOf(app);
     expect({
       refused,
       current: await currentOf(app),
       published: await publishedOf(app, next),
-      failed: await failuresAudited(app),
+      audited: after.slice(before.length),
     }).toStrictEqual({
       refused: "Error: R2 is unavailable",
       current: 1,
       published: false,
-      failed: [],
+      audited: [],
     });
   });
 
@@ -600,20 +589,6 @@ export const hello = query({
       replaced: replaced.includes("apps are made current"),
       current: await currentOf(app),
     }).toStrictEqual({ inserted: true, replaced: true, current: 1 });
-  });
-
-  it("treats non-outdated expected release errors as not outdated", async () => {
-    const { owner, app } = await appWith(helloFiles());
-    const unsealed = await appSteps.outdated(env, app, 1);
-    await makeLive(env, owner, app, 1);
-    const admin = await person("admin");
-    await revokeRelease(env, admin, { app, version: 1 }, "Leaks data");
-    const revoked = await appSteps.outdated(env, app, 1);
-
-    expect({ unsealed, revoked }).toStrictEqual({
-      unsealed: false,
-      revoked: false,
-    });
   });
 
   it("caps app.draft_failed problems to draftCheckMaxProblems", async () => {

@@ -399,11 +399,11 @@ describe("shared bytes", { timeout: 120_000 }, () => {
     expect({
       current: made.version,
       sweeps: sweeps > 0,
-      readBack: release.manifestHash,
+      readBack: release.manifestHash.length,
     }).toStrictEqual({
       current: 1,
       sweeps: true,
-      readBack: release.manifestHash,
+      readBack: 64,
     });
   });
 

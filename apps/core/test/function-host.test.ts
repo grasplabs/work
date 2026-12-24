@@ -157,10 +157,6 @@ const ledgerSize = mutation({
   handler: async (ctx) => await ctx.db.query("ledger").count(),
 });
 
-/**
- * Stages `inserts` notes with bodies of `size` characters, then reads the
- * table `reads` times, for the bounds on what one mutation stages and reads.
- */
 /** Reads one more time than an invocation may, catching it, then inserts. */
 const readPastThenWrite = mutation({
   args: {},
@@ -598,15 +594,6 @@ const smuggled: Runner = async (_path, _args, channel) =>
         });
       },
     }) as never
-  );
-
-/** A runner whose App code throws an AppError in the connections' namespace. */
-const platformAppError: Runner = async () =>
-  await Promise.reject(
-    Object.assign(new Error("Connect the mailbox first."), {
-      name: "AppError",
-      code: "connection.not_offered",
-    })
   );
 
 describe("the Notes functions", () => {
@@ -1071,7 +1058,7 @@ describe("contracts", () => {
   });
 });
 
-describe("a mutation's own staged state", () => {
+describe("a run's own state", () => {
   it("gives every run its arguments as admitted, whatever an earlier run did to them", async () => {
     const fixture = await notes();
     const { owner } = fixture;
@@ -1115,9 +1102,7 @@ describe("a mutation's own staged state", () => {
       titles: ["first", "meanwhile"],
     });
   });
-});
 
-describe("audit follow-ups", () => {
   it("gives every run of a call its own reads, so reruns under contention still answer", async () => {
     const fixture = await notes();
     const { owner } = fixture;
@@ -1150,37 +1135,6 @@ describe("audit follow-ups", () => {
     }).toStrictEqual({ answer: 100, runs: 3 });
   });
 
-  it("gives every attempt of a mutation its own staged-bytes budget", async () => {
-    const fixture = await notes();
-    const { owner } = fixture;
-    let runs = 0;
-    const run: Runner = async (path, args, channel) => {
-      if (path === "notes.stress") {
-        runs += 1;
-      }
-      const answer = await runFunction(notesApp, path, args, channel);
-      if (path === "notes.stress" && runs === 1) {
-        await call(fixture, owner, "mutation", "notes.create", {
-          title: "meanwhile",
-        });
-      }
-      return answer;
-    };
-    expect({
-      answer: codeOf(
-        await call(
-          fixture,
-          owner,
-          "mutation",
-          "notes.stress",
-          { inserts: 6, size: 100_000, reads: 20 },
-          { run }
-        )
-      ),
-      runs,
-    }).toStrictEqual({ answer: "ok", runs: 2 });
-  });
-
   it("fails a mutation whose staged write was refused, awaited or not", async () => {
     const fixture = await notes();
     const { owner } = fixture;
@@ -1199,78 +1153,9 @@ describe("audit follow-ups", () => {
       stored: 0,
     });
   });
-
-  it("ends a mutation's reads by ID at its host call bound", async () => {
-    const fixture = await notes();
-    const { owner } = fixture;
-    const ids = await Promise.all(
-      Array.from({ length: 101 }, async (_, index) =>
-        valueOf(
-          await call(fixture, owner, "mutation", "notes.create", {
-            title: `n${index}`,
-          })
-        )
-      )
-    );
-    expect({
-      within: codeOf(
-        await call(fixture, owner, "mutation", "notes.assertMany", {
-          ids: ids.slice(0, 100),
-        })
-      ),
-      past: codeOf(
-        await call(fixture, owner, "mutation", "notes.assertMany", { ids })
-      ),
-    }).toStrictEqual({ within: "ok", past: "function.call_limit" });
-  });
-
-  it("counts each read of who calls as a host call", async () => {
-    const fixture = await notes();
-    const { owner } = fixture;
-    const result = await hostFunctionCall(
-      hosted(
-        misusing(async (channel) => {
-          for (
-            let index = 0;
-            index <= platformLimits.invocationHostCalls;
-            index += 1
-          ) {
-            // oxlint-disable-next-line no-await-in-loop -- one read after the other
-            await channel.people("user", {});
-          }
-        })
-      ),
-      withUser(invocationOf(fixture, owner)),
-      { path: "notes.list", kind: "query" },
-      { pagination: {} }
-    );
-    expect(codeOf(result)).toBe("function.call_limit");
-  });
-
-  it("reads who calls once for an invocation, as one host call", async () => {
-    const fixture = await notes();
-    const { owner } = fixture;
-    const code = notesAppOf({ ...notesFunctions, whoThenReads });
-    const run = async (reads: number) =>
-      await hostFunctionCall(
-        hosted(undefined, code),
-        withUser(invocationOf(fixture, owner)),
-        { path: "notes.whoThenReads", kind: "query" },
-        { reads }
-      );
-    // Asked twice, who calls takes one of the invocation's host calls.
-    const within = await run(platformLimits.invocationHostCalls - 1);
-    expect({
-      within: valueOf(within),
-      past: codeOf(await run(platformLimits.invocationHostCalls)),
-    }).toStrictEqual({
-      within: { same: true, id: owner.userId },
-      past: "function.call_limit",
-    });
-  });
 });
 
-describe("bounds on one mutation", () => {
+describe("bounds on one call", () => {
   it("refuses the staged write that takes a mutation past what its commit holds", async () => {
     const fixture = await notes();
     const { owner } = fixture;
@@ -1423,6 +1308,106 @@ describe("bounds on one mutation", () => {
       stored: 1,
     });
   });
+
+  it("gives every attempt of a mutation its own staged-bytes budget", async () => {
+    const fixture = await notes();
+    const { owner } = fixture;
+    let runs = 0;
+    const run: Runner = async (path, args, channel) => {
+      if (path === "notes.stress") {
+        runs += 1;
+      }
+      const answer = await runFunction(notesApp, path, args, channel);
+      if (path === "notes.stress" && runs === 1) {
+        await call(fixture, owner, "mutation", "notes.create", {
+          title: "meanwhile",
+        });
+      }
+      return answer;
+    };
+    expect({
+      answer: codeOf(
+        await call(
+          fixture,
+          owner,
+          "mutation",
+          "notes.stress",
+          { inserts: 6, size: 100_000, reads: 20 },
+          { run }
+        )
+      ),
+      runs,
+    }).toStrictEqual({ answer: "ok", runs: 2 });
+  });
+
+  it("ends a mutation's reads by ID at its host call bound", async () => {
+    const fixture = await notes();
+    const { owner } = fixture;
+    const ids = await Promise.all(
+      Array.from({ length: 101 }, async (_, index) =>
+        valueOf(
+          await call(fixture, owner, "mutation", "notes.create", {
+            title: `n${index}`,
+          })
+        )
+      )
+    );
+    expect({
+      within: codeOf(
+        await call(fixture, owner, "mutation", "notes.assertMany", {
+          ids: ids.slice(0, 100),
+        })
+      ),
+      past: codeOf(
+        await call(fixture, owner, "mutation", "notes.assertMany", { ids })
+      ),
+    }).toStrictEqual({ within: "ok", past: "function.call_limit" });
+  });
+
+  it("counts each read of who calls as a host call", async () => {
+    const fixture = await notes();
+    const { owner } = fixture;
+    const result = await hostFunctionCall(
+      hosted(
+        misusing(async (channel) => {
+          for (
+            let index = 0;
+            index <= platformLimits.invocationHostCalls;
+            index += 1
+          ) {
+            // oxlint-disable-next-line no-await-in-loop -- one read after the other
+            await channel.people("user", {});
+          }
+        })
+      ),
+      withUser(invocationOf(fixture, owner)),
+      { path: "notes.list", kind: "query" },
+      { pagination: {} }
+    );
+    expect(codeOf(result)).toBe("function.call_limit");
+  });
+
+  it("reads who calls once for an invocation, as one host call", async () => {
+    const fixture = await notes();
+    const { owner } = fixture;
+    const code = notesAppOf({ ...notesFunctions, whoThenReads });
+    const run = async (reads: number) =>
+      await hostFunctionCall(
+        hosted(undefined, code),
+        withUser(invocationOf(fixture, owner)),
+        { path: "notes.whoThenReads", kind: "query" },
+        { reads }
+      );
+    // Asked twice, who calls takes one of the invocation's host calls.
+    const within = await run(platformLimits.invocationHostCalls - 1);
+    expect({
+      within: valueOf(within),
+      past: codeOf(await run(platformLimits.invocationHostCalls)),
+    }).toStrictEqual({
+      within: { same: true, id: owner.userId },
+      past: "function.call_limit",
+    });
+  });
 });
 
 // A write that isn't JSON (NaN), caught, then a valid one.
@@ -1507,27 +1492,6 @@ describe("App code misusing its channel", () => {
       await call(fixture, owner, "query", "notes.list", { pagination: {} })
     );
     expect(fieldOf(page, "items")).toStrictEqual([]);
-  });
-
-  it("can't use a channel after its call ended", async () => {
-    const fixture = await notes();
-    let kept: FunctionChannel | undefined;
-    await call(
-      fixture,
-      fixture.owner,
-      "query",
-      "notes.list",
-      { pagination: {} },
-      {
-        run: async (path, args, channel) => {
-          kept = channel;
-          return await runFunction(notesApp, path, args, channel);
-        },
-      }
-    );
-    await expect(
-      kept?.write({ kind: "insert", table: "notes", fields: { title: "Late" } })
-    ).rejects.toMatchObject({ code: "function.ended" });
   });
 
   it("refuses every use of a channel kept past its call, however the call ended", async () => {
@@ -1621,8 +1585,16 @@ describe("App code misusing its channel", () => {
         code: "auth.unauthenticated",
       })
     );
-    expect([forged, sql, disguised].map(failureOf)).toStrictEqual(
-      Array.from({ length: 3 }, () => ({
+    const disguisedElsewhere = await thrown(
+      Object.assign(new Error("Connect the mailbox first."), {
+        name: "AppError",
+        code: "connection.not_offered",
+      })
+    );
+    expect(
+      [forged, sql, disguised, disguisedElsewhere].map(failureOf)
+    ).toStrictEqual(
+      Array.from({ length: 4 }, () => ({
         code: "internal.unexpected",
         message: expectedMessageOf("internal.unexpected"),
         category: "operational",
@@ -1705,22 +1677,6 @@ describe("App code misusing its channel", () => {
         retryable: false,
       },
     });
-  });
-
-  it("can't throw an AppError in any platform namespace", async () => {
-    const fixture = await notes();
-    expect(
-      failureOf(
-        await call(
-          fixture,
-          fixture.owner,
-          "query",
-          "notes.get",
-          { id: "0190a0a0-0000-7000-8000-000000000000" },
-          { run: platformAppError }
-        )
-      ).code
-    ).toBe("internal.unexpected");
   });
 
   it("can't rewrite an error the host raised to it, now or after it rethrew it", async () => {
@@ -1832,7 +1788,7 @@ describe("App code misusing its channel", () => {
     }).toStrictEqual({ value: "2", stored: 1 });
   });
 
-  it("refuses a 31-level nested JSON patch as data.invalid with exhaustion parity", async () => {
+  it("refuses a 31-level nested JSON patch as data.invalid, saying it is too large to check", async () => {
     const fixture = await notes();
     const { owner } = fixture;
     // 31 array wrappers around a scalar: passes the channel depth limit (34)

@@ -1454,7 +1454,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     });
   });
 
-  it("says its draft's read that an outdated version is live, publishes the unchanged draft of it, sealing the same source, and no other unchanged draft", async () => {
+  it("says its draft's read that an outdated version is live, publishes the unchanged draft of it, sealing the same source, and no other unchanged draft, nor says so of a revoked one", async () => {
     const { builder, app, id } = await published(withHello);
     const subject = { kind: "app", id: app } as const;
     const publishUnchanged = async () => {
@@ -1476,6 +1476,14 @@ export const Route = createFileRoute("/")({ component: Desk });
       versionFiles(env, id, 1),
       versionFiles(env, id, republished.version),
     ]);
+    const again = await failure(publishUnchanged);
+    const againRead = await outdated();
+    await revokeRelease(
+      env,
+      await actingPerson("admin"),
+      { app: id, version: republished.version },
+      "Leaks data"
+    );
 
     expect({
       current,
@@ -1486,8 +1494,9 @@ export const Route = createFileRoute("/")({ component: Desk });
       // Its frame is served, and every module it loads.
       opens:
         frame !== null && !Object.values(frame.modules).includes("Not found"),
-      again: await failure(publishUnchanged),
-      againRead: await outdated(),
+      again,
+      againRead,
+      revokedRead: await outdated(),
     }).toStrictEqual({
       current: "draft.empty",
       currentRead: false,
@@ -1497,6 +1506,7 @@ export const Route = createFileRoute("/")({ component: Desk });
       opens: true,
       again: "draft.empty",
       againRead: false,
+      revokedRead: false,
     });
   });
 

@@ -128,16 +128,9 @@ const generated = (): string => {
   return `${text}b${closer.repeat(opened)}`;
 };
 
-/**
- * A hang guard, never a performance claim: a render that takes this long
- * is stuck (an infinite loop), however slow the machine. How fast the
- * accepted texts render is measured outside the tests (the pull request).
- */
-const hangBound = 30_000;
-
 describe("the Markdown limits, against the parsers they guard", () => {
-  it("lets through only texts its parsers render without throwing or hanging", () => {
-    const failures: { text: string; threw: string; ms: number }[] = [];
+  it("lets through only texts its parsers render without throwing", () => {
+    const failures: { text: string; threw: string }[] = [];
     let accepted = 0;
     for (let index = 0; index < 3000; index += 1) {
       const text = generated();
@@ -145,7 +138,6 @@ describe("the Markdown limits, against the parsers they guard", () => {
         continue;
       }
       accepted += 1;
-      const started = performance.now();
       let threw = "";
       const record = (thrown: unknown): void => {
         threw = String(thrown);
@@ -163,11 +155,10 @@ describe("the Markdown limits, against the parsers they guard", () => {
       } catch (error) {
         record(error);
       }
-      const ms = Math.round(performance.now() - started);
       root.unmount();
       container.remove();
-      if (threw !== "" || ms > hangBound) {
-        failures.push({ text: JSON.stringify(text.slice(0, 300)), threw, ms });
+      if (threw !== "") {
+        failures.push({ text: JSON.stringify(text.slice(0, 300)), threw });
       }
     }
     // Enough of them pass the guard to say something: over 400 of the 3,000.

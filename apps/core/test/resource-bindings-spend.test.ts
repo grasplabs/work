@@ -119,7 +119,7 @@ describe("model binding spend", { timeout: 120_000 }, () => {
       ],
       twice: true,
       idle: 0,
-      month: read.month,
+      month: new Date().toISOString().slice(0, 7),
     });
 
     // A revoked binding isn't listed; one whose target can't be read

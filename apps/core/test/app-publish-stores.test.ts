@@ -578,7 +578,7 @@ describe(
       );
       await expect(
         failure(async () => await makeLive(env, owner, app, 2))
-      ).resolves.not.toBe("ok");
+      ).resolves.toBe("version.inspection_failed");
       await expect(currentOf(app)).resolves.toBe(1);
     });
   }

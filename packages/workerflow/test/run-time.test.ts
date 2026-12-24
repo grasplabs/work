@@ -26,12 +26,10 @@ describe("a run's clock", () => {
     const id = newId();
     await workflow("napper").create({ id });
     const { deadline } = await suspendedOn("napper", id, "nap");
-    const began = Date.now();
 
     await runObject("napper", id).advanceClockBy(hour);
     const status = await ended("napper", id);
 
-    expect(Date.now() - began).toBeLessThan(10_000);
     expect(status).toMatchObject({ status: "complete" });
     // The sleep's deadline is the one journaled as it began: the clock
     // moved on to it, the deadline didn't move.

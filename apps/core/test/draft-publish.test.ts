@@ -260,6 +260,20 @@ export default appTest(schema, {
 });
 `;
 
+/** What `run` answers while the file store refuses every write. */
+const withoutFiles = async <T>(run: () => Promise<T>): Promise<T> => {
+  const put = env.FILES.put.bind(env.FILES);
+  Reflect.set(env.FILES, "put", async () => {
+    await Promise.resolve();
+    throw new Error("R2 is unavailable");
+  });
+  try {
+    return await run();
+  } finally {
+    Reflect.set(env.FILES, "put", put);
+  }
+};
+
 describe("publishing an App's draft", { timeout: 180_000 }, () => {
   it("makes it live in one step, as the person, and empties the draft over the new version with a checkpoint", async () => {
     const builder = await signedInApi(idp, "builder");
@@ -516,20 +530,10 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
     const subject = { kind: "app", id: app } as const;
     const files = await builder.api.drafts.files(subject);
     const { revision } = await builder.api.drafts.get(subject);
-    // A transient failure as it builds: storage refusing its release.
-    const put = env.FILES.put.bind(env.FILES);
-    Reflect.set(env.FILES, "put", async () => {
-      await Promise.resolve();
-      throw new Error("R2 is unavailable");
-    });
-    let failed: string;
-    try {
-      failed = await outcome(
-        publish(env, appKind, await builder.api.whoami(), app, revision)
-      );
-    } finally {
-      Reflect.set(env.FILES, "put", put);
-    }
+    const person = await builder.api.whoami();
+    const failed = await withoutFiles(
+      async () => await outcome(publish(env, appKind, person, app, revision))
+    );
     const after = {
       files: await builder.api.drafts.files(subject),
       preview: await outcome(builder.api.apps.preview.open(app)),
@@ -618,11 +622,10 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
     });
   });
 
-  it("publishes a fix of a blueprint App whose first publish failed", async () => {
+  it("publishes a blueprint App changed before its first publish as its second version", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await fromBlueprint(builder);
     const subject = { kind: "app", id: app } as const;
-    // As a failed build of its first version leaves it: nothing published.
     const written = await writeDraft(builder, app, deskSaying("Fixed"));
 
     const made = await builder.api.drafts.publish(subject, written);
@@ -669,16 +672,24 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
     const builder = await signedInApi(idp, "builder");
     const app = await appOf(builder);
     const subject = { kind: "app", id: app } as const;
-    await writeDraft(builder, app, deskSaying("Approve"));
+    const revision = await writeDraft(builder, app, deskSaying("Approve"));
     const files = await builder.api.drafts.files(subject);
-    // Another publish committed version 1, whose build failed: nothing
-    // published.
-    await commitApp(builder.api, app, deskSaying("Approve"));
+    const other = await signedInApi(idp, "builder");
+    await builder.api.apps.members.add(app, {
+      type: "person",
+      id: other.userId,
+      role: "builder",
+    });
+
+    const failed = await withoutFiles(
+      async () => await outcome(other.api.drafts.publish(subject, revision))
+    );
 
     expect({
+      failed: failed !== "ok",
       files: await builder.api.drafts.files(subject),
       preview: await outcome(builder.api.apps.preview.open(app)),
-    }).toStrictEqual({ files, preview: "ok" });
+    }).toStrictEqual({ failed: true, files, preview: "ok" });
   });
 
   it("discards back to the base the draft stores, never onto a version a publish built and never made live", async () => {
@@ -724,7 +735,7 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
     }).toStrictEqual({ base: 1, files });
   });
 
-  it("builds a blueprint App's first version once for two publishes of it at once, answering both as made", async () => {
+  it("builds a blueprint App's first version once for two publishes of it at once, answering whoever it was made for, and the other the same or that the draft moved", async () => {
     const [builder, other] = await Promise.all([
       signedInApi(idp, "builder"),
       signedInApi(idp, "builder"),
@@ -750,8 +761,10 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
     const events = await allEvents();
 
     expect({
-      made: outcomes.filter((each) => each === 1).length,
-      others: outcomes.filter((each) => each !== 1),
+      made: outcomes.includes(1),
+      others: outcomes.filter(
+        (each) => each !== 1 && each !== "draft.conflict"
+      ),
       built: events.filter(
         ({ action, target, detail }) =>
           action === "app.version.built" &&
@@ -759,10 +772,7 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
           detail.version === 1
       ).length,
       live: await liveOf(builder, app),
-    }).toMatchObject({ built: 1, live: 1 });
-    expect(
-      outcomes.every((each) => each === 1 || each === "draft.conflict")
-    ).toBeTruthy();
+    }).toStrictEqual({ made: true, others: [], built: 1, live: 1 });
   });
 
   it("publishes nothing over a revision the draft moved past", async () => {
