@@ -813,17 +813,21 @@ const answerText = (answer: AssistantMessage): string =>
     .flatMap((block) => (block.type === "text" ? [block.text] : []))
     .join("");
 
-const jsonFencePattern = /^```(?:json)?\s*(?<body>[\s\S]*?)\s*```$/u;
+/**
+ * What a model may put around the JSON it was asked for alone: a code fence,
+ * and words before it, where it worked the answer out first. The JSON starts
+ * at the first bracket of all, so a piece of one cut short never counts.
+ */
+const aroundJsonPattern = /^(?!")[^[{]*(?=[[{])|^```(?:json)?|```$/gu;
 
 /** The answer's JSON parsed with the schema, or why it doesn't fit. */
 const parseOutput = <Output>(
   text: string,
   schema: z.ZodType<Output>
 ): { ok: true; output: Output } | { ok: false; problem: string } => {
-  const trimmed = text.trim();
   let value: unknown;
   try {
-    value = JSON.parse(jsonFencePattern.exec(trimmed)?.groups?.body ?? trimmed);
+    value = JSON.parse(text.trim().replaceAll(aroundJsonPattern, ""));
   } catch {
     return { ok: false, problem: "it isn't JSON." };
   }
