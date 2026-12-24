@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vite-plus/test";
 
-import { testSecondsIn, updatedDurations } from "./e2e-durations.ts";
+import { durationsOf, testSecondsIn } from "./e2e-durations.ts";
 import { listable, partOf, testsIn } from "./e2e-parts.ts";
 
 const test = (file: string, title: string) => ({
@@ -220,15 +220,11 @@ describe("recording the e2e tests' times", () => {
     );
   });
 
-  it("takes the median of runs, and keeps tests no run named", () => {
+  it("takes the median of runs", () => {
     const asks = "[chromium] › chat.e2e.ts › a describe block › asks";
 
-    expect(
-      updatedDurations({ "[chromium] › old.e2e.ts › gone": 9, [asks]: 99 }, [
-        run(10),
-        run(20),
-        run(40),
-      ])
-    ).toStrictEqual({ "[chromium] › old.e2e.ts › gone": 9, [asks]: 20 });
+    expect(durationsOf([run(10), run(20), run(40)])).toStrictEqual({
+      [asks]: 20,
+    });
   });
 });

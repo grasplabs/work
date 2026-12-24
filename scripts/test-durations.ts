@@ -11,8 +11,9 @@
 // Several runs make it steadier: each file takes the median of the runs
 // it passed in. A run where a file failed a test gives it no time: a test
 // cut at its timeout, and again on its retry, is two timeouts, not the
-// file's time. Files the logs don't name keep the time they had. Rewrites
-// scripts/test-durations.json.
+// file's time. Rewrites scripts/test-durations.json with the files the logs
+// name and no other, so a file that is gone leaves it too: give it whole
+// runs, never a part of one.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -108,11 +109,10 @@ export const parseDurations = (json: string): Record<string, number> =>
   z.record(z.string(), z.number()).parse(JSON.parse(json));
 
 /**
- * `known` updated from `logs`: each file the logs name takes the median of
- * its times in them, rounded to a tenth of a second; the rest keep theirs.
+ * What each file takes by `logs`: the median of its times in them, rounded
+ * to a tenth of a second.
  */
-export const updatedDurations = (
-  known: Readonly<Record<string, number>>,
+export const durationsOf = (
   logs: readonly string[]
 ): Record<string, number> => {
   const runs = new Map<string, number[]>();
@@ -121,12 +121,28 @@ export const updatedDurations = (
       runs.set(key, [...(runs.get(key) ?? []), seconds]);
     }
   }
-  const durations = new Map(Object.entries(known));
-  for (const [key, seconds] of runs) {
-    durations.set(key, Math.round(median(seconds) * 10) / 10);
-  }
-  return Object.fromEntries([...durations].toSorted(([a], [b]) => byKey(a, b)));
+  return Object.fromEntries(
+    [...runs]
+      .toSorted(([a], [b]) => byKey(a, b))
+      .map(([key, seconds]) => [key, Math.round(median(seconds) * 10) / 10])
+  );
 };
+
+/** The median file's time in each project, by its name, from `durations`. */
+export const projectMedians = (
+  durations: Readonly<Record<string, number>>
+): Map<string, number> =>
+  new Map(
+    [
+      ...Map.groupBy(Object.entries(durations), ([key]) =>
+        // A project's name can hold a space; a file's path has none.
+        key.slice(0, key.lastIndexOf(" "))
+      ),
+    ].map(([project, files]) => [
+      project,
+      median(files.map(([, seconds]) => seconds)),
+    ])
+  );
 
 /** Where the durations are kept. */
 export const durationsFile = fileURLToPath(
@@ -139,9 +155,7 @@ if (import.meta.main) {
     console.error("Usage: vp run test:durations <test-progress.log>...");
     process.exitCode = 1;
   } else {
-    const known = parseDurations(readFileSync(durationsFile, "utf-8"));
-    const durations = updatedDurations(
-      known,
+    const durations = durationsOf(
       logs.map((log) => readFileSync(log, "utf-8"))
     );
     // Through a file of its own, so an interrupted write never leaves the
