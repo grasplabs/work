@@ -44,10 +44,10 @@ import { apisHost } from "./google.ts";
 // listing, page by page, whose last page gives a sync token; from then on,
 // only what changed since that token, cancelled events included, which are the
 // page's deleted IDs. A listing names none: a cancelled occurrence of a
-// repeating event it lists is left out, though the text of the event, which
-// says its rule alone, then still names that day. A token Google no longer
-// takes is a restart (`isTokenGone`). A repeating event is one item, its rule
-// in its text; an exception to it is an item of its own.
+// repeating event it lists is left out. A token Google no longer takes is a
+// restart (`isTokenGone`). A repeating event is one item, its rule in its
+// text; an exception to it is an item of its own. The text says the rule
+// alone, so it still counts a day whose occurrence was cancelled.
 
 const event = `${primaryEvents}/{item}`;
 
