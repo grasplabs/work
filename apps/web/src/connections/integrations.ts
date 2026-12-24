@@ -267,12 +267,12 @@ export const keeps = (
 
 /**
  * The connectors most companies look for first, in the order they are shown
- * before the rest of the alphabet, by their ids in packages/connectors: a
- * list that opens on names few know says little about what is in it.
+ * before the rest of the alphabet, by the ids the catalog gives them: a list
+ * that opens on names few know says little about what is in it.
  */
 const knownFirst = [
-  "microsoft-365",
-  "google-workspace",
+  "microsoft",
+  "google",
   "notion",
   "github",
   "linear",

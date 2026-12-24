@@ -280,7 +280,7 @@ export const canConnect = (actions: AppActions) =>
  * Whether the app asks to be connected (again) before anything else: none
  * yet; or it stopped, and Connect is offered here, or it is the company's
  * and waits for an admin (`member`). One that stopped which is connected
- * again some other way (disconnected first, from Manage), and a member's
+ * again some other way (disconnected first), and a member's
  * own, which never waits for an admin, keep their Manage menu.
  */
 export const asksConnect = (app: App, actions: AppActions) =>
