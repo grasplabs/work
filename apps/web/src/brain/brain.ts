@@ -70,7 +70,6 @@ export type Group =
   | "vision"
   | "teams"
   | "tools"
-  | "statements"
   | "candidates"
   | "gaps"
   | "sources";
@@ -213,7 +212,6 @@ export const groupLabel: Record<Group, MessageDescriptor> = {
   vision: msg`Vision`,
   teams: msg`Teams`,
   tools: msg`Tools`,
-  statements: msg`Statements`,
   candidates: msg({
     message: "Pieces of work",
     context: "a group of notes in the brain: work worth turning into workflows",
