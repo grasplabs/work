@@ -79,10 +79,11 @@
 //   its effects isn't cut short by a command.
 // - `delete` removes the run, its journal and its alarm. A stale
 //   activation of it is fenced by the run's identity: it can't act on the
-//   run, nor on one created again under the same ID. It is ended once the
-//   write is made, rolling back or not, so a run created again under the ID
-//   gets its alarm without waiting for what is still out. The start key
-//   stays as a tombstone, so the same start delivered again creates nothing.
+//   run, nor on one created again under the same ID. The latest is ended
+//   once the write is made, rolling back or not, so a run created again
+//   under the ID gets its alarm without waiting for what is still out. The
+//   start key stays as a tombstone, so the same start delivered again
+//   creates nothing.
 //
 // Retention (retention.ts) starts when the run ends: the write of its end
 // also writes its purge time, its retention later, and the alarm is set to
@@ -1443,7 +1444,10 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
     this.#running?.supersede();
   }
 
-  /** The forward activation this object's alarm handler runs now, if any. */
+  /**
+   * The forward activation this object's alarm handler runs now, if any:
+   * the latest, should an alarm run while another is still out.
+   */
   #running: Activation | undefined;
 
   /**
@@ -2370,7 +2374,10 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
       activation.execute(resolved),
       activation.stopped,
     ]).finally(() => {
-      this.#running = undefined;
+      // A later one's, if an alarm ran beside this one, stays held.
+      if (this.#running === activation) {
+        this.#running = undefined;
+      }
     });
     if (settlement === superseded || settlement === suspended) {
       // A later activation owns the run, or the run waits for the alarm
@@ -2453,7 +2460,9 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
       activation.compensate(definition),
       activation.stopped,
     ]).finally(() => {
-      this.#compensating = undefined;
+      if (this.#compensating === activation) {
+        this.#compensating = undefined;
+      }
     });
     if (result === superseded || result === suspended) {
       // A later activation owns the run, or a rollback waits for its

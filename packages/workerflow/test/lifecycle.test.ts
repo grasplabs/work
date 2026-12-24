@@ -914,21 +914,37 @@ describe("a run deleted while it rolls back", () => {
   });
 });
 
+/**
+ * Creates run `id`, its first activation held in step `label`, with a second
+ * beside it, as a duplicate alarm starts one, held there too: a deletion
+ * ends the second, and leaves the first to its fence.
+ */
+const overlapping = async (definition: string, id: string, label: string) => {
+  const first = hold(id, label, 1);
+  const second = hold(id, label, 2);
+  await workflow(definition).create({ id });
+  await first.held;
+  void deliverAlarm(definition, id);
+  await second.held;
+  return { first, second };
+};
+
 describe("a run deleted and created again", () => {
-  it("keeps its stream result whole when the first run's stream source, its upload ended with the run, answers after it", async () => {
+  it("keeps its stream result whole when an upload of the first run's, still out, ends after it", async () => {
     const id = newId();
-    const first = hold(id, "stream", 1);
-    await workflow("held-stream").create({ id });
-    await first.held;
+    const { first, second } = await overlapping("held-stream", id, "stream");
     const old = await instance("held-stream", id);
     await old.delete();
 
-    // Created again: its own upload of the same step runs and commits, in
-    // an alarm of its own, the first run's source still out.
+    // Created again: its own upload of the same step runs and commits, the
+    // first run's first upload still out. That one's alarm handler still
+    // runs, so the new run's alarm waits for it, and is delivered here.
     await workflow("held-stream").create({ id });
+    await deliverAlarm("held-stream", id);
     const status = await ended("held-stream", id);
-    // The first run's source answers now, for no one: nothing says when.
+    // The first run's uploads end now, for no one: nothing says when.
     first.release();
+    second.release();
     await scheduler.wait(200);
 
     const stored = await runInDurableObject(
@@ -950,18 +966,20 @@ describe("a run deleted and created again", () => {
 
   it("can't be acted on by the first run's activation, though it holds the same generation", async () => {
     const id = newId();
-    const charge = hold(id, "charge");
-    await workflow("orders").create({ id });
-    await charge.held;
-    const first = await instance("orders", id);
+    const { first, second } = await overlapping("orders", id, "charge");
+    const old = await instance("orders", id);
     const firstKey = effectsOf(id, "charge")[0]?.key;
-    await first.delete();
+    await old.delete();
     await workflow("orders").create({ id });
 
-    // The new run's activation is its generation 1, as the first run's
-    // was, whose step answers only now.
-    await seenTimes(id, "charge", 2);
-    charge.release();
+    // The first run's first alarm handler still runs, so the new run's
+    // alarm waits for it, and is delivered here: an activation of the new
+    // run, generation 1 as the one still out is.
+    const delivered = deliverAlarm("orders", id);
+    await seenTimes(id, "charge", 3);
+    first.release();
+    second.release();
+    await delivered;
     const status = await ended("orders", id);
 
     // The new run's charge is its own: the first run's answer, under the
