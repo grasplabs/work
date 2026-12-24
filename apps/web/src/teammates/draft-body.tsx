@@ -64,20 +64,19 @@ const outages: ReadonlySet<string> = new Set([
   "model.rate_limited",
 ]);
 
-/** In the place where the draft will open, until it is written: that it is being written, or what that waits for. */
-const Writing = ({
-  card,
-  onSettled,
-  put,
+/** In the place where a draft will open, until it is written: that it is being written, or `why` it waits. */
+export const Writing = ({
   writer,
-}: Pick<Checked, "card" | "onSettled" | "put" | "writer">) => {
+  why = "",
+  failed,
+  children,
+}: Pick<Checked, "writer"> & {
+  why?: string;
+  failed?: string | undefined;
+  children?: ReactNode;
+}) => {
   const { t } = useLingui();
-  const { ask, busy, failed } = useAsk();
-  const { teammateId, generation, draftId, revision, failureCode } = card;
   const { name } = writer;
-  const why = outages.has(failureCode ?? "")
-    ? t`The AI model isn’t answering right now.`
-    : codeText(failureCode, "");
   const waits = why !== "";
   return (
     <div {...stylex.props(layout.edge, styles.writing)}>
@@ -93,6 +92,26 @@ const Writing = ({
         </span>
         <Failed why={failed} />
       </output>
+      {children}
+    </div>
+  );
+};
+
+/** A draft that isn't written yet: what it waits for, and that nobody needs it any more. */
+const Unwritten = ({
+  card,
+  onSettled,
+  put,
+  writer,
+}: Pick<Checked, "card" | "onSettled" | "put" | "writer">) => {
+  const { t } = useLingui();
+  const { ask, busy, failed } = useAsk();
+  const { teammateId, generation, draftId, revision, failureCode } = card;
+  const why = outages.has(failureCode ?? "")
+    ? t`The AI model isn’t answering right now.`
+    : codeText(failureCode, "");
+  return (
+    <Writing failed={failed} why={why} writer={writer}>
       {card.actions.includes("dismissDraft") ? (
         <Button
           disabled={busy}
@@ -119,7 +138,7 @@ const Writing = ({
           {t({ message: "Dismiss", context: "a draft nobody will use" })}
         </Button>
       ) : null}
-    </div>
+    </Writing>
   );
 };
 
@@ -391,7 +410,7 @@ export const DraftBody = ({
   }
   if (card.state === "writing") {
     return (
-      <Writing card={card} onSettled={onSettled} put={put} writer={writer} />
+      <Unwritten card={card} onSettled={onSettled} put={put} writer={writer} />
     );
   }
   const checked = {
