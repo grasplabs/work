@@ -3,7 +3,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { describe, expect, it } from "vite-plus/test";
 
-import { escapedLine, escapeMarkdown } from "./markdown-text.ts";
+import { escapedLabel, escapedLine, escapeMarkdown } from "./markdown-text.ts";
 
 // Someone's words as Markdown, read back by a GFM reader: they stand as
 // they were typed.
@@ -77,6 +77,7 @@ describe(escapeMarkdown, () => {
     ["`https://x.example/r`", "`", "`"],
     ["[see https://x.example/r]", "[see ", "]"],
     ["|https://x.example/r|", "|", "|"],
+    ["https://x.example/r<br>", "", "&lt;br&gt;"],
   ])(
     "keeps what closes around an address out of it: %s",
     (typed, before, after) => {
@@ -103,6 +104,15 @@ describe(escapeMarkdown, () => {
   it("shows an entity as it was typed", () => {
     expect(read(escapeMarkdown("R&amp;D & more"))).toBe(
       "<p>R&amp;amp;D &amp; more</p>"
+    );
+  });
+});
+
+describe(escapedLabel, () => {
+  it("keeps an address's own characters, and closes no link early", () => {
+    const typed = "https://x.example/__init__.py](https://evil.example) &amp;";
+    expect(read(`[${escapedLabel(typed)}](/note)`)).toBe(
+      `<p><a href="/note">${typed.replace("&", "&amp;")}</a></p>`
     );
   });
 });

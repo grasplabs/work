@@ -2,7 +2,7 @@ import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
 
 import { formatDay } from "../format.ts";
-import { escapedLine, escapeMarkdown } from "../markdown-text.ts";
+import { escapedLabel, escapedLine, escapeMarkdown } from "../markdown-text.ts";
 import {
   folderName,
   given,
@@ -56,7 +56,7 @@ export const noteMarkdown = (
   { baseUrl, exportedOn }: ExportOptions
 ): string => {
   const link = (ref: NoteRef) => {
-    const label = escapedLine(ref.label);
+    const label = escapedLabel(ref.label);
     if (given(ref.workflowId)) {
       return `[${label}](${baseUrl}/workflows/${pathPart(ref.workflowId)})`;
     }
@@ -66,11 +66,11 @@ export const noteMarkdown = (
         : "";
       return `[${label}](${baseUrl}/brain/${pathPart(ref.to)}${statement})`;
     }
-    return label;
+    return escapedLine(ref.label);
   };
   /** A link to where something was said in a source. */
   const quoteLink = (text: string, sourceId: string, statementId: string) =>
-    `[${escapedLine(statementWords(statementId, text))}](${baseUrl}/brain/${pathPart(sourceId)}#${pathPart(statementId)})${isTeamClaim(statementId) ? ` (${escapedLine(teamClaimBasis(statementId))})` : ""}`;
+    `[${escapedLabel(statementWords(statementId, text))}](${baseUrl}/brain/${pathPart(sourceId)}#${pathPart(statementId)})${isTeamClaim(statementId) ? ` (${escapedLine(teamClaimBasis(statementId))})` : ""}`;
   const eventLine = (entry: NoteEvent) => [
     `- **${formatDay(entry.date)}** · ${link({ label: entry.title, to: entry.to, workflowId: entry.workflowId })}${given(entry.detail) ? ` · ${escapedLine(entry.detail)}` : ""}`,
     ...entry.quotes.map(

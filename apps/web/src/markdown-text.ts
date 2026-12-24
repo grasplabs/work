@@ -8,6 +8,8 @@
  */
 const addressOrMarkup =
   /(?<![a-z0-9])(?:https?:\/\/|www\.)[\p{L}\p{N}.-]{1,253}(?![\p{L}\p{N}_-])[^\s<]*|https?:(?=\/\/)|www\.|[\\`*_[\]<>#!|~]|&(?=#?[a-z0-9]{1,32};)/giu;
+/** What Markdown reads as markup or an entity anywhere in a line. */
+const markup = /[\\`*_[\]<>#!|~]|&(?=#?[a-z0-9]{1,32};)/giu;
 /** What closes around an address rather than being its end: `**https://…**.` */
 const addressEnd = /[`*\]|>.,:;!?'")]*$/u;
 /** Each mark there as an entity, which a GFM reader leaves out of the link, as it doesn't a backslash. */
@@ -25,11 +27,18 @@ const percentEncoded = (character: string): string =>
   `%${(character.codePointAt(0) ?? 0).toString(16).toUpperCase()}`;
 /** The start of an address no reader links: its last character escaped, so none takes the escapes after it for a part of one. */
 const addressStart = /^(?:https?:|www\.)$/iu;
-/** A bare address that leads where it did, and what closes around it, as text. */
-const escapedAddress = (found: string): string => {
+/**
+ * A bare address that leads where it did, and what closes around it, as
+ * text; `cutShort` where a `<` follows, whose backslash a reader would take
+ * for a part of it, so the address stands in brackets of its own.
+ */
+const escapedAddress = (found: string, cutShort: boolean): string => {
   const end = found.search(addressEnd);
+  const address = found
+    .slice(0, end)
+    .replaceAll(markupInAddress, percentEncoded);
   return (
-    found.slice(0, end).replaceAll(markupInAddress, percentEncoded) +
+    (cutShort && /^http/iu.test(address) ? `<${address}>` : address) +
     found
       .slice(end)
       .replaceAll(/[`*\]|>]/gu, (mark) => closingMarks[mark] ?? mark)
@@ -50,10 +59,10 @@ const orderedStart = /^(?<number>[ \t]*\d+)(?<mark>[.)])/gmu;
  */
 export const escapeMarkdown = (text: string): string =>
   text
-    .replaceAll(addressOrMarkup, (found) =>
+    .replaceAll(addressOrMarkup, (found, at: number) =>
       found.length === 1 || addressStart.test(found)
         ? `${found.slice(0, -1)}\\${found.slice(-1)}`
-        : escapedAddress(found)
+        : escapedAddress(found, text[at + found.length] === "<")
     )
     .replaceAll(blockStart, "$<indent>\\$<mark>")
     .replaceAll(orderedStart, "$<number>\\$<mark>");
@@ -61,3 +70,7 @@ export const escapeMarkdown = (text: string): string =>
 /** `text` for one line, a heading's or a list item's: its line breaks as spaces, then escaped. */
 export const escapedLine = (text: string): string =>
   escapeMarkdown(text.replaceAll(/\s+/gu, " ").trim());
+
+/** `text` as a link's label, on one line: an address in it is words like any other, as no reader links one there. */
+export const escapedLabel = (text: string): string =>
+  text.replaceAll(/\s+/gu, " ").trim().replaceAll(markup, "\\$&");

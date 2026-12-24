@@ -5,7 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
 import type { ReactNode } from "react";
 
-import { escapeMarkdown } from "../markdown-text.ts";
+import { escapedLabel, escapeMarkdown } from "../markdown-text.ts";
 import { brainSections, findFolder, shownCount } from "./brain-sections.ts";
 import { folderTree, groupLabel } from "./brain.ts";
 import type { Brain, Group } from "./brain.ts";
@@ -194,7 +194,7 @@ export const useCompanyText = (brain: Brain): string => {
     if (!folder) {
       return [];
     }
-    const name = escapeMarkdown(i18n._(groupLabel[section.group]));
+    const name = escapedLabel(i18n._(groupLabel[section.group]));
     const count = shownCount(folder);
     return [
       `## [${name}](/brain/sections/${section.slug})`,

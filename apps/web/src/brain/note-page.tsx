@@ -10,7 +10,7 @@ import { useId } from "react";
 import type { ReactNode } from "react";
 
 import { LeavingLink } from "../chat/answer-words.tsx";
-import { escapeMarkdown } from "../markdown-text.ts";
+import { escapedLabel, escapeMarkdown } from "../markdown-text.ts";
 import {
   isTeamClaim,
   mentionParts,
@@ -120,7 +120,7 @@ const noteText = (note: Note, byId: ReadonlyMap<string, Note>): string => {
       .map((part) =>
         typeof part === "string"
           ? escapeMarkdown(part)
-          : `[${escapeMarkdown(part.label)}](/brain/${encodeURIComponent(part.id)})`
+          : `[${escapedLabel(part.label)}](/brain/${encodeURIComponent(part.id)})`
       )
       .join("");
   return [
