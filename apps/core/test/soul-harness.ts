@@ -347,25 +347,36 @@ export interface SoulReport {
  */
 const requestsPerMail = 3;
 
+/** The most Souls spend of a run's budget, in micros of a US dollar: $1. */
+const soulsBudgetMicros = 1_000_000;
+
 /**
  * Has `ask` answer each of `cases` in turn, and scores it by code alone. It
  * sends `mostRequests` over the whole run: one more is refused before it
- * leaves. No mail starts once those are gone, once `affordable` says no, or
- * after one that no reply came to.
+ * leaves. No mail starts once those are gone, once the run `charged` its
+ * `budgetMicros` or Souls' own part of it, or after one that no reply came
+ * to.
  */
 export const runSouls = async (
   openDesk: () => Promise<SoulDesk>,
   cases: readonly SoulCase[],
   ask: SoulWriter,
   {
-    affordable,
+    charged,
+    budgetMicros,
     mostRequests = cases.length * requestsPerMail,
-  }: { affordable: () => Promise<boolean>; mostRequests?: number }
+  }: {
+    charged: () => Promise<number>;
+    budgetMicros: number;
+    mostRequests?: number;
+  }
 ): Promise<SoulReport> => {
+  const affordable = async () =>
+    (await charged()) < Math.min(budgetMicros, soulsBudgetMicros);
   let requests = 0;
   const writer: SoulWriter = async (request) => {
     if (requests >= mostRequests) {
-      return { status: 400 };
+      return { status: 400, errorType: "invalid_request_error" };
     }
     requests += 1;
     return await ask(request);

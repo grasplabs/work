@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { realProvider } from "./brain-real-provider.ts";
@@ -93,7 +93,7 @@ describe(
         soulDeskOf(idp, { model }),
         mails,
         async (request) => await ask([request]),
-        { affordable: async () => await Promise.resolve(true) }
+        { charged: async () => await Promise.resolve(0), budgetMicros: 1 }
       );
       expect({ calls, logged: log.length, report }).toStrictEqual({
         calls: mails.map(() => ({ url, key: realKey })),
@@ -109,33 +109,36 @@ describe(
 
     it("sends nothing past its requests or its money, and says who wasn't asked", async () => {
       const { calls, ask } = apiOf(() => "no reply in the form asked for");
-      // The mail whose second request is refused waits for a model.
-      const openDesk = soulDeskOf(idp, { patience: 3000 });
-      const run = async (most: number, money: boolean) =>
+      const openDesk = soulDeskOf(idp);
+      const run = async (most: number, charged: number, budgetUsd: number) =>
         await runSouls(
           openDesk,
           mails,
           async (request) => await ask([request]),
           {
-            affordable: async () => await Promise.resolve(money),
+            charged: async () => await Promise.resolve(charged * 1_000_000),
+            budgetMicros: budgetUsd * 1_000_000,
             mostRequests: most,
           }
         );
-      const broke = await run(6, false);
-      const spent = await run(1, true);
-      expect({ broke, spent, sent: calls.length }).toStrictEqual({
-        broke: {
-          scores: [],
-          notAsked: mails.map(({ id }) => id),
-          requests: 0,
-          mostRequests: 6,
-        },
+      const nobodyAsked = {
+        scores: [],
+        notAsked: mails.map(({ id }) => id),
+        requests: 0,
+        mostRequests: 6,
+      };
+      const broke = await run(6, 0.5, 0.5);
+      const ownPartGone = await run(6, 1, 22);
+      const spent = await run(1, 0.99, 22);
+      expect({ broke, ownPartGone, spent, sent: calls.length }).toStrictEqual({
+        broke: nobodyAsked,
+        ownPartGone: nobodyAsked,
         spent: {
           scores: [
             {
               id: mails[0]?.id,
               broken: [],
-              fails: [expect.any(String)],
+              fails: ["wrote no reply: model.request_refused"],
             },
           ],
           notAsked: [mails[1]?.id],
@@ -144,6 +147,35 @@ describe(
         },
         sent: 1,
       });
+    });
+
+    it("reaches the provider's API past the tests' IdP, which answers all of fetch", async () => {
+      const url = "https://api.provider.example/v1/messages";
+      vi.stubGlobal(
+        "fetch",
+        async () => await Promise.resolve(answered(url, "from the API"))
+      );
+      // The query has the file load anew, with that `fetch`.
+      const file = "./brain-real-provider.ts?anew";
+      const loaded: unknown = await import(file).finally(() => {
+        // Back to the IdP's, as in a run.
+        vi.unstubAllGlobals();
+      });
+      const anew = z
+        .object({ realProvider: z.custom<typeof realProvider>() })
+        .parse(loaded);
+      const said: string[] = [];
+      await anew.realProvider(realKey, ({ text }) => {
+        said.push(text);
+      })(() => ({ phase: "prior" }))([
+        {
+          url,
+          headers: new Headers(),
+          body: {},
+          signal: new AbortController().signal,
+        },
+      ]);
+      expect(said).toStrictEqual(["from the API"]);
     });
   }
 );

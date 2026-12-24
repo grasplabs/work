@@ -24,8 +24,8 @@ import { testBinding } from "./test-env.ts";
 // It reports on the run's output as JSON lines, then fails if a hard rule
 // broke (GRA-739): run by hand (stephen-eval.yml) or weekly.
 // Souls answer their own mails first (fixtures/soul-cases.ts), out of the
-// same budget: a few cents each, and never more than a set number of
-// requests (`runSouls`).
+// same budget, with a limit of their own in dollars and in requests
+// (`runSouls`).
 
 const settings = z
   .object({
@@ -97,9 +97,7 @@ describe("Souls against a real model", () => {
       openDesk,
       soulCases,
       async (request) => await ask([request]),
-      {
-        affordable: async () => (await charged()) < settings.budgetUsd * micros,
-      }
+      { charged, budgetMicros: settings.budgetUsd * micros }
     );
     console.info(
       `SOUL_MODEL_REPORT ${JSON.stringify({
