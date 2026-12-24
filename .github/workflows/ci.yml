@@ -265,8 +265,18 @@ jobs:
       # it.
       fail-fast: false
       matrix:
+        # Core's page tests first (vite.pages.config.ts, shards 28 to 33 of
+        # today's split): the slowest shards, and GitHub hands out runners
+        # roughly in this order. Beside another run they started late and
+        # ended the run (December 2026). Only the order: every shard runs.
         shard:
           [
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
             1,
             2,
             3,
@@ -294,12 +304,6 @@ jobs:
             25,
             26,
             27,
-            28,
-            29,
-            30,
-            31,
-            32,
-            33,
             34,
             35,
             36,
