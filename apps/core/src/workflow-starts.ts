@@ -503,9 +503,11 @@ export const appStartHoldsSql = (
 ): SQL => appGrantHoldsSql(env, app, appVersion, person, workflow, "start");
 
 /**
- * That App `app`, at `appVersion`, may send events to `person`'s runs of
- * workflow `workflow` now, as SQL: as `appStartHoldsSql`, by the App's own
- * `send` grant, which its `start` grant doesn't imply (spec 10.4.6).
+ * That App `app`, at `appVersion`, acting for `person`, may send events to
+ * the runs of workflow `workflow` it started, whoever it started them for,
+ * now, as SQL: as `appStartHoldsSql`, by the App's own `send` grant, which
+ * its `start` grant doesn't imply (spec 10.4.6). Whose run it is, its caller
+ * checks.
  */
 export const appSendHoldsSql = (
   env: Pick<Env, "SIGN_IN">,

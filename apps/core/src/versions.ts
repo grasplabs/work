@@ -20,6 +20,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { appVersions, workflowResourceVersions } from "./db/core/schema.ts";
+import { keepRecent } from "./keep-recent.ts";
 import {
   buildOf,
   requireManifestFormat,
@@ -71,18 +72,11 @@ const keptByHash = <Read>(): ((hash: string, read: () => Read) => Read) => {
   return (hash, read) => {
     const warm = kept.get(hash);
     if (warm !== undefined) {
-      kept.delete(hash);
-      kept.set(hash, warm);
+      keepRecent(kept, keptMax, hash, warm);
       return warm;
     }
     const fresh = deepFreeze(read());
-    kept.set(hash, fresh);
-    if (kept.size > keptMax) {
-      const [oldest] = kept.keys();
-      if (oldest !== undefined) {
-        kept.delete(oldest);
-      }
-    }
+    keepRecent(kept, keptMax, hash, fresh);
     return fresh;
   };
 };

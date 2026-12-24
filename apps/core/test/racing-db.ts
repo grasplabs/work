@@ -17,9 +17,12 @@ export const writes = (statements: readonly D1PreparedStatement[]): boolean =>
 /**
  * Core's database, with `first` run just before each batch that writes
  * lands: a change made by someone else between a check and the write it
- * allowed.
+ * allowed. `after` runs once it landed.
  */
-export const racingDb = (first: (db: D1Database) => unknown): D1Database =>
+export const racingDb = (
+  first: (db: D1Database) => unknown,
+  after?: () => unknown
+): D1Database =>
   new Proxy(env.DB, {
     get: (target, property) => {
       if (property === "batch") {
@@ -27,7 +30,11 @@ export const racingDb = (first: (db: D1Database) => unknown): D1Database =>
           if (writes(statements)) {
             await Promise.resolve(first(target));
           }
-          return await target.batch(statements);
+          const results = await target.batch(statements);
+          if (writes(statements)) {
+            await Promise.resolve(after?.());
+          }
+          return results;
         };
       }
       const value: unknown = Reflect.get(target, property);
