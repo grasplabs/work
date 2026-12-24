@@ -30,6 +30,8 @@ test("Grasp's staff sign in as an admin while the company lets them, and are sig
     await outside.click();
     await staffPage.getByRole("button", { name: "Pause", exact: true }).click();
     await expect(outside).toHaveAttribute("aria-checked", "false");
+    // It shows the new state at once, and takes no press while that saves.
+    await expect(outside).not.toHaveAttribute("aria-readonly", "true");
     await outside.click();
     await expect(outside).toHaveAttribute("aria-checked", "true");
 
