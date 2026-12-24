@@ -8,6 +8,7 @@ import { appendAuditEvent } from "../src/audit-outbox.ts";
 import { builtins, fingerprintOf, thisRelease } from "../src/builtins-start.ts";
 import endedStaysOff from "../src/db/core/migrations/0316_staff_access_ended_off.sql";
 import { grantPermission, listPermissions } from "../src/permissions.ts";
+import { retryErasures } from "../src/person-erasure.ts";
 import { approvalContract } from "../src/release-contracts.ts";
 import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
 import { mockIdp } from "./idp.ts";
@@ -463,6 +464,27 @@ describe("Grasp's staff as admins", () => {
       recorded: [],
       released: "ok",
     });
+  });
+
+  it("stay named as staff once an erasure they asked for, when they still could, is done", async () => {
+    const { api: admin } = await signedInApi(idp, "admin");
+    const { userId } = await signedInApi(idp, "user");
+    await admin.members.remove(userId);
+    const { api: staff } = await staffOn();
+    const { userId: staffId } = await staff.whoami();
+    await env.DB.prepare(
+      "INSERT INTO person_erasures (user_id, name, email_key_version, requested_by, requested_at) VALUES (?, 'Gone', 1, ?, ?)"
+    )
+      .bind(userId, staffId, Date.now())
+      .run();
+    const events = await auditedDuring(async () => {
+      await retryErasures(env);
+    });
+    expect(
+      events
+        .filter(({ action }) => action === "member.erased")
+        .map(({ actor }) => actor)
+    ).toStrictEqual([{ type: "staff", userId: staffId }]);
   });
 
   it('are found by the audit log\'s "Only Grasp staff", with what an agent did for them', async () => {
