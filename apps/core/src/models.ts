@@ -131,7 +131,10 @@ import {
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { platformAi } from "./platform-ai.ts";
 import { usualHostsOf } from "./platform-hosts.ts";
-import { withSharedPrefixCached } from "./prompt-cache.ts";
+import {
+  withQuestionUncached,
+  withSharedPrefixCached,
+} from "./prompt-cache.ts";
 import {
   charactersOf,
   conversationCostOf,
@@ -1458,9 +1461,10 @@ const open = async (
   const metered =
     route.way.credential === "platform" && route.way.feature === "organization";
   const countedBy = usageCounter(route.ref);
+  const asksOnce = !loop && "input" in call && call.input !== undefined;
   let basePayload: ((payload: unknown) => unknown) | undefined;
   if (model.api === "anthropic-messages") {
-    basePayload = withSharedPrefixCached;
+    basePayload = asksOnce ? withQuestionUncached : withSharedPrefixCached;
   } else if (cap === "none") {
     basePayload = withoutAnswerCap;
   }
@@ -1474,7 +1478,10 @@ const open = async (
   const streamSimple = await adapterFor(model.api);
   const events = streamSimple(model, context, {
     ...endpoint.auth,
-    ...cache,
+    // OpenAI's own way to write nothing (pi: `prompt_cache_options`).
+    ...(asksOnce && model.api === "openai-responses"
+      ? { cacheRetention: "none" as const }
+      : cache),
     fetch: measured,
     signal,
     maxTokens: cap === "none" ? undefined : cap,
