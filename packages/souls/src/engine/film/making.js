@@ -68,11 +68,6 @@ export function eggOf(like, add = addBuild) {
 const SAGS = as("show", { x: 1.22, y: 0.62, z: 1.2, ax: 0.2, ay: -0.24, az: 0.94, px: -0.1, py: 0.96, pz: 0.26, ex: 0.9, ey: -0.5, ez: -0.2, reach: 1.2, curl: 0.3 });
 /** Both hands under it, before his belly. */
 const CRADLE = as("show", { x: 0.36, y: 0.62, z: 1.55, ax: -0.6, ay: 0.25, az: 0.7, px: -0.45, py: 0.85, pz: -0.1, ex: 1, ey: -0.2, ez: 0, reach: 1.22, curl: 0.34 });
-/** And down with it, to the floor beside him. */
-const LOW = {
-  L: as("show", { x: -0.42, y: 0.36, z: 1.72, ax: 0.5, ay: -0.1, az: 0.86, px: 0.5, py: 0.8, pz: 0.1, ex: 0.7, ey: 0.5, ez: 0, reach: 1.5, curl: 0.3 }),
-  R: as("show", { x: 1.36, y: 0.36, z: 1.36, ax: -0.2, ay: -0.1, az: 0.94, px: -0.7, py: 0.66, pz: 0.1, ex: 1, ey: 0.3, ez: 0, reach: 1.4, curl: 0.3 }),
-};
 const TALKS = as("gives", { x: 1.36, y: 1.14, z: 0.94 });
 const ASKS = as("show", { x: 1.12, y: 1.32, z: 1.1, ax: 0.42, ay: 0.5, az: 0.7, px: -0.3, py: 0.62, pz: 0.72, reach: 1.12, curl: 0.16 });
 
@@ -81,14 +76,15 @@ const ARMS = { shoulder: [0.56, 0.72, 0.3], upper: 0.44, fore: 0.42, hand: 0.74 
 
 /** Where it comes to lie beside him, and stands afterwards; how much of the room is seen then; how far he steps aside for it, how far the picture
  * goes over to it, and up to it, as it opens its eyes, and how far he shrinks back. In a narrow picture they are nearer to each other. */
-const WIDE = { place: [2.5, 0.35], apart: 0.62, aside: 0.3, closer: 0.13, back: 0.22, middle: 1.3, across: 7.6, high: 7, floor: 0.53 };
-const TALL = { place: [1.98, 0.62], apart: 1.1, aside: 0, closer: 0, back: 0, middle: 1.0, across: 4.75, high: 7.6, floor: 0.51 };
+const WIDE = { place: [2.5, 0.35], apart: 0.62, aside: 0.3, closer: 0.13, back: 0.22, middle: 1.3, slides: 0.2, across: 7.6, wider: 1.6, high: 7, floor: 0.53 };
+const TALL = { place: [1.98, 0.62], apart: 1.1, aside: 0, closer: 0, back: 0, middle: 0.78, slides: 0.13, across: 5.6, wider: 2.0, high: 7.6, floor: 0.51 };
 /** When each of these may be followed by the next, and when whoever asked for it is told. */
 const LEAST = { one: 1.9, two: 3.1, three: 1.7, name: 2.7, born: 99 };
 const TOLD = { one: 1.6, two: 2.4, three: 1.3, name: 2.7, born: 4.1 };
 const STAGES = ["one", "two", "three", "name", "born"];
 const POPS = 0.4; // it has a skin
-const LANDS = 1.62; // it lies on the floor
+const RISES = 0.45; // it leaves his hands
+const LANDS = 1.9; // it lies on the floor
 const WAKES = 1.16; // it opens its eyes
 const LEAPS = 1.14; // and up it springs
 const HELLO = 1.8; // so long its first wave is
@@ -121,10 +117,10 @@ export function createMaking({ names, seed = 1, aspect: first_ = 1.6, from = nul
     // Nearer, where it opens its eyes; and back again before it leaps, so that all of both of them is seen.
     const near = there(s("name"), 0, 1.6) * (1 - there(b, 0.05, LEAPS - 0.1));
     // The picture is wider before he goes, so that he never leaves it.
-    const wider = HOME.apart * there(s("three"), 0, 0.9);
-    room = HOME.apart * there(s("three"), 0.5, 2.4);
-    const high = mix(Math.exp(alone.high), Math.max(HOME.high, (HOME.across + 2.6 * wider) / aspect), two) * (1 - HOME.closer * near) * (1 + 0.03 * span(b, LEAPS, LEAPS + 0.1, LEAPS + 0.4, 2.6));
-    shot.x = mix(alone.x, HOME.middle, two) + HOME.aside * near - 0.32 * wider;
+    const wider = there(s("three"), 0, 0.9);
+    room = HOME.apart * (0.25 * there(s("two"), 0.6, LANDS) + 0.75 * there(s("three"), 0.5, 2.4));
+    const high = mix(Math.exp(alone.high), Math.max(HOME.high, (HOME.across + HOME.wider * wider) / aspect), two) * (1 - HOME.closer * near) * (1 + 0.03 * span(b, LEAPS, LEAPS + 0.1, LEAPS + 0.4, 2.6));
+    shot.x = mix(alone.x, HOME.middle, two) + HOME.aside * near - HOME.slides * wider;
     shot.z = 0;
     shot.top = mix(0.53, HOME.floor, two) - HEAD / high;
     shot.high = Math.log(high);
@@ -171,6 +167,8 @@ export function createMaking({ names, seed = 1, aspect: first_ = 1.6, from = nul
   const egg = { at: [px, R, pz], size: 0.06, sv: 0, y: 0, vy: 0, roll: 0, rv: 0, nod: 0, nv: 0 };
   /** Where the middle of it is. */
   const heart = [px, R, pz];
+  /** Where his hands had it last. */
+  const held = [px, R, pz];
   const kicks = [];
   let next = 0;
   function moves() {
@@ -183,13 +181,18 @@ export function createMaking({ names, seed = 1, aspect: first_ = 1.6, from = nul
     const r = R * egg.size, hands = stephen.out?.hands;
     // In his hand, in both his hands, and on the floor.
     if (hands && d < LANDS) {
-      const [L, Q] = hands, two = there(o, 1.14, 1.5), down = there(d, LANDS - 0.42, LANDS), apart = Math.min(0.94 * r, 0.5 * Math.hypot(L.middle[0] - Q.middle[0], L.middle[2] - Q.middle[2]));
+      const [L, Q] = hands, two = there(o, 1.14, 1.5), apart = Math.min(0.94 * r, 0.5 * Math.hypot(L.middle[0] - Q.middle[0], L.middle[2] - Q.middle[2]));
       // It comes out of the light where that is, and drops into his hand.
       const lies = Math.sqrt(Math.max(0.01, (r + 0.07) ** 2 - apart * apart)), falls = clamp((o - POPS - 0.03) / 0.15) ** 2;
       for (let k = 0; k < 3; k++) {
         const one = mix(sun.at[k], Q.middle[k] + (k === 1 ? r + 0.07 : 0), falls), all = (L.middle[k] + Q.middle[k]) / 2 + (k === 1 ? lies : k === 2 ? 0.02 : 0);
-        egg.at[k] = mix(mix(one, all, two), k === 1 ? r : HOME.place[k ? 1 : 0], down);
+        if (d < RISES) held[k] = mix(one, all, two);
       }
+      // From there it goes by itself: up a little, round before him, and down beside him. Nobody has to carry it.
+      const goes = smooth(RISES, LANDS, d), over = Math.sin(Math.PI * goes);
+      egg.at[0] = mix(held[0], px, goes);
+      egg.at[1] = mix(held[1], r, goes) + 0.5 * over;
+      egg.at[2] = mix(held[2], pz, goes) + 0.4 * over;
       egg.y = 0;
     } else {
       if (egg.y > 0 || egg.vy > 0) egg.vy -= 21 * dt;
@@ -228,16 +231,15 @@ export function createMaking({ names, seed = 1, aspect: first_ = 1.6, from = nul
   // ---------------------------------------------------------- Stephen
   function stephenDoes(p, me) {
     const o = s("one"), d = s("two"), h = s("three"), n = s("name"), b = s("born"), still_ = hush(), away = span(b, 0.3, 1.0, 1.9, 3);
-    // A step towards where it is to lie, and back; and a step back when it gets too bright.
-    const goes = span(d, 0.35, 1.25, LANDS + 0.7, LANDS + 1.7);
-    me.put({ x: 0.66 * goes - HOME.back * away - room, y: 0, z: 0.12 * goes });
+    // A step back when it gets too bright.
+    me.put({ x: -HOME.back * away - room, y: 0, z: 0 });
     both(p, "rest", 1);
 
     // What he does while there is talk: how much of him is free for it.
     const lamp = 1 - there(o, POPS + 0.02, POPS + 0.26), sags = span(o, POPS + 0.02, POPS + 0.26, 0.86, 1.34);
-    const cradle = there(o, 0.74, 1.32), sets = there(d, 0.55, 1.4), lets = 1 - there(d, LANDS + 0.02, LANDS + 0.55);
+    const cradle = there(o, 0.74, 1.32), lets = 1 - there(d, RISES, RISES + 0.75);
     // From the last answer on he only watches, and his arms hang down: what happens there is not his to do.
-    const L = (1 - clamp(cradle * lets + goes)) * (1 - there(h, 0, 0.5) * (1 - there(b, 6, 6.6))), Q = L * (1 - lamp) * (1 - sags);
+    const L = (1 - clamp(cradle * lets + span(d, 0, 0.3, LANDS, LANDS + 0.6))) * (1 - there(h, 0, 0.5) * (1 - there(b, 6, 6.6))), Q = L * (1 - lamp) * (1 - sags);
     const listens = is.listen * (1 - is.think), thinks = is.think, says = is.say * (1 - is.listen) * (1 - is.think) * (1 - still_);
     // Where he looks: at what is there with him, and at you; and where all of it is about that one, only there.
     const last = kicks.at(-1), since = last && h < 0 ? t - last.from : 9, bright = span(b, LEAPS - 0.42, LEAPS - 0.06, LEAPS + 0.22, LEAPS + 0.72);
@@ -264,7 +266,7 @@ export function createMaking({ names, seed = 1, aspect: first_ = 1.6, from = nul
     p.upper -= 0.06 * oh;
     glad(p, span(o, 1.36, 1.56, 2.5, 2.8) * (1 - there(d, 0, 0.2)));
 
-    // Even larger, and heavier: he has to lean back. And then down with it, with great care.
+    // Even larger: he has to lean back. Then it leaves his hands, they go down, and he looks after it.
     const heavy = span(d, 0.05, 0.4, 0.6, 1.0);
     p.leanZ -= 0.12 * heavy;
     p.squash -= 0.035 * heavy;
@@ -272,14 +274,10 @@ export function createMaking({ names, seed = 1, aspect: first_ = 1.6, from = nul
     p.Ly -= 0.1 * there(d, 0.05, 0.4) * lets;
     p.Ry -= 0.1 * there(d, 0.05, 0.4) * lets;
     p.headUp += 0.07 * heavy;
-    for (const side of SIDES) hold(p, side, LOW[side], sets * lets);
-    const bends = span(d, 0.5, 1.4, LANDS + 0.3, LANDS + 1.3);
-    p.turn += 0.62 * bends;
-    p.leanZ += 0.42 * bends;
-    p.squash -= 0.2 * bends;
-    p.leanX += 0.1 * bends;
-    p.nod -= 0.1 * bends;
-    p.headZ += 0.05 * bends;
+    const after = span(d, 0.6, 1.5, LANDS + 0.5, LANDS + 1.5);
+    p.turn += 0.2 * after;
+    p.leanX += 0.05 * after;
+    p.roll += 0.06 * after;
     p.lower += 0.12 * span(d, 0.7, 1.0, LANDS, LANDS + 0.2);
     glad(p, span(d, LANDS + 0.6, LANDS + 0.8, LANDS + 2.2, LANDS + 2.5) * (1 - there(h, 0, 0.2)));
 
