@@ -10,10 +10,10 @@
  * runner it replaces (none, for a client without one), audited in the
  * same batch. However many act at once, one claim wins and only its
  * caller goes on, so a client has one runner: the precondition of a
- * deploy's D1 migrations and router map write. A
- * deploy releases its claim once it's done with the client; a
- * provisioning run's stays, naming the client's last run. No runner takes
- * a client from another still going.
+ * deploy's D1 migrations and router map write. A deploy releases its
+ * claim once it's done with the client; a provisioning run's stays,
+ * naming the client's last run. No runner takes a client from another
+ * still going.
  *
  * One set of rules for every runner: each is a run, and it holds the
  * client while `client_runs` names it and its run hasn't ended

@@ -3128,10 +3128,10 @@ const upload = async (
  * Records each Worker's version live, as its probe found it, on what the
  * client runs (`client_workers`): what drift compares against
  * (src/rollout/drift.ts). Core's is the version its probe answered as;
- * connect's, read from its script in an account's own Workers, or in a
- * namespace, whose versions Cloudflare's API doesn't list, the version
- * connect named to core in the probe (`connectVersion`), or none when it
- * named none. Only while the runner holds the client.
+ * connect's the version connect named to core in the probe
+ * (`connectVersion`), or none when it named none, as Cloudflare's API
+ * doesn't list the versions of a namespace's script. Only while the
+ * runner holds the client.
  */
 const recordLiveVersions = async (
   context: ProvisionContext,
