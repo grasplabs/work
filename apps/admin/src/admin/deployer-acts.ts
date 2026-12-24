@@ -217,6 +217,7 @@ const deliverHeldMail = async (
   const answer = await giveCommand(env, staff, {
     clientId,
     id: crypto.randomUUID(),
+    givenAgoMs: 0,
     command: { type: "onboarding.deliver_mail", payload: {} },
   });
   if (answer.refused !== null) {

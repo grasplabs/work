@@ -79,10 +79,7 @@ const onAcme = async (
   journey: (
     router: Awaited<ReturnType<typeof openAdmin>>["router"]
   ) => Promise<void>,
-  command: () => unknown = () => ({
-    refused: null,
-    issuedAt: new Date().toISOString(),
-  }),
+  command: () => unknown = () => ({ refused: null }),
   {
     applies = true,
     held,
@@ -417,7 +414,7 @@ describe("a change on an organization's page", () => {
       async () => {},
       async () => {
         await through.promise;
-        return { refused: null, issuedAt: new Date().toISOString() };
+        return { refused: null };
       }
     );
     const askedBefore = asked();
@@ -473,7 +470,7 @@ describe("a change on an organization's page", () => {
         async () => {},
         async () => {
           await through.promise;
-          return { refused: null, issuedAt: new Date().toISOString() };
+          return { refused: null };
         }
       );
       const open = [...container.querySelectorAll("button")].find(
@@ -540,7 +537,7 @@ describe("a change on an organization's page", () => {
         async () => {},
         async () => {
           await through.promise;
-          return { refused: null, issuedAt: new Date().toISOString() };
+          return { refused: null };
         }
       );
       const askedBefore = asked();
@@ -644,7 +641,7 @@ describe("a change on an organization's page", () => {
       async () => {},
       async () => {
         await through.promise;
-        return { refused: null, issuedAt: new Date().toISOString() };
+        return { refused: null };
       },
       // Read again's read (Acme's second) is slow.
       { held: { call: 2, until: slow.promise } }
@@ -800,7 +797,7 @@ describe("a change on an organization's page", () => {
       ...sectionReads,
       commandFn: () => {
         agreed = true;
-        return { refused: null, issuedAt: new Date().toISOString() };
+        return { refused: null };
       },
       setStripeCustomerFn: () => {
         linked = true;

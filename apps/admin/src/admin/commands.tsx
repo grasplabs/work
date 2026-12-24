@@ -98,36 +98,40 @@ const refusals: Readonly<Record<CommandRefusal, string>> = {
 export const useCommand = (clientId: string) => {
   const router = useRouter();
   const action = useAction(refusals);
-  // The last command given until its answer comes, with its id and, once
-  // the admin said, when it issued it: core may have applied one whose
-  // answer never came, so giving it again keeps both, and core applies it
-  // once.
-  const unanswered = useRef<{
-    key: string;
-    id: string;
-    issuedAt?: string;
-  } | null>(null);
+  // The last command given until its answer comes, with its id and when it
+  // was first given: core may have applied one whose answer never came, so
+  // giving it again keeps both, and core applies it once.
+  const unanswered = useRef<{ key: string; id: string; at: number } | null>(
+    null
+  );
   /** Gives `command`: whether it applied. */
   const give = async (command: AdminCommand): Promise<boolean> => {
     const key = JSON.stringify(command);
     const given =
       unanswered.current?.key === key
         ? unanswered.current
-        : { key, id: crypto.randomUUID() };
+        : { key, id: crypto.randomUUID(), at: Date.now() };
     unanswered.current = given;
-    const { id, issuedAt } = given;
     let applied = false;
     await action.run(async () => {
       const answer = await thenRefresh(
         async () =>
-          await commandFn({ data: { clientId, id, issuedAt, command } }),
+          await commandFn({
+            data: {
+              clientId,
+              id: given.id,
+              // Never less than none: a clock set back meanwhile.
+              givenAgoMs: Math.max(0, Date.now() - given.at),
+              command,
+            },
+          }),
         async () => {
           await router.invalidate();
         }
       );
       unanswered.current =
         answer.refused === "not_answered" || answer.refused === "pending"
-          ? { key, id, issuedAt: answer.issuedAt }
+          ? given
           : null;
       applied = answer.refused === null;
       return answer;
