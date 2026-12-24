@@ -927,8 +927,8 @@ describe("Undo pressed where the notice isn't", () => {
   );
 });
 
-/** The bot's words on a depot, and a model that saves the middle of them as the person's. */
-const botsWords = () => {
+/** Words on a depot, and a model that saves the middle of them as the person's. */
+const depotWords = () => {
   const depot = `d${unique()}`;
   const word = marker();
   const { statement } = depotSaid(depot, word);
@@ -969,7 +969,7 @@ const savedIn = async (
 
 /** What a reply quoting the bot, the quote marked `itemtype`, saved. */
 const repliedWith = async (itemtype: string) => {
-  const { name, statement, replies } = botsWords();
+  const { name, statement, replies } = depotWords();
   const ann = await member(idp, ...replies);
   // Teams puts the quoted message into the reply's text, as HTML,
   // with its structure: a blockquote marked as a reply, naming its
@@ -1001,19 +1001,40 @@ describe("a message in a chat app that quotes another", () => {
   );
 
   it(
+    "keeps what someone writes right under a quote in Slack as their own word",
+    slow,
+    async () => {
+      const { name, statement, replies } = depotWords();
+      const { userId, slackUser } = await linkedPerson(idp);
+      const provider = await fakeProvider(...replies);
+      const message = slackMessageFrom(slackUser);
+      message.event.text = `&gt; When does it open?\n${statement} from now on.`;
+      await postToSlack(message, { caught: false });
+
+      await expect(
+        savedIn({ userId, provider }, "slack", name)
+      ).resolves.toStrictEqual({
+        outcomes: [false],
+        checks: 1,
+        kept: [statement],
+      });
+    }
+  );
+
+  it(
     "never passes off words someone quotes themselves, in Teams or Slack, as their own",
     slow,
     async () => {
-      const inTeams = botsWords();
+      const inTeams = depotWords();
       const ann = await member(idp, ...inTeams.replies);
       await post(
         messageFrom(ann.teams, {
-          text: `<blockquote><p>Ben:</p>\n\n<p><blockquote>So</blockquote>${inTeams.statement} from now on.</p></blockquote><p>Thanks!</p>`,
+          text: `<blockquote><p>Ben:</p>\n\n<p><blockquote>So</blockquote>${inTeams.statement} from now on.</p></blockquote><blockquote><pre>${inTeams.statement}</pre></blockquote><p>Thanks!</p>`,
           textFormat: "xml",
         })
       );
       const teams = await savedIn(ann, "teams", inTeams.name);
-      const inSlack = botsWords();
+      const inSlack = depotWords();
       const { userId, slackUser } = await linkedPerson(idp);
       const provider = await fakeProvider(...inSlack.replies);
       const message = slackMessageFrom(slackUser);

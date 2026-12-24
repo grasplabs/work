@@ -21,6 +21,18 @@ import type { Root } from "chat";
 /** The quote of a quoted reply, as Teams marks it, any scheme or case. */
 const replyQuote = 'blockquote[itemtype$="schema.skype.com/Reply" i]';
 
+/** A quoted line, `>` first but for tags, right above one that isn't. */
+const quoteEnd =
+  /^(?<quoted>(?:<[^>\n]*>|[ \t])*(?:&gt;|>).*)\n(?=[^\n])(?!(?:<[^>\n]*>|[ \t])*(?:&gt;|>))/gmu;
+
+/**
+ * `text`, as a platform sent it, with an empty line after each quote: in a
+ * chat app a quote ends with its line, while the Chat SDK reads Markdown,
+ * which takes the lines right under a quote, what they said of it, into it.
+ */
+export const endedQuotes = (text: string): string =>
+  text.replaceAll(quoteEnd, "$<quoted>\n\n");
+
 /** What starts a new line within a quote. */
 const quotedLine = "blockquote p, blockquote div, blockquote li, blockquote br";
 
@@ -49,6 +61,13 @@ export const markedQuotes = async (
         chunk.replace(chunk.text.replaceAll(/\s+/gu, " "), { html: true });
       },
     })
+    // The Chat SDK writes a `pre` on lines of its own, which have no mark.
+    .on("blockquote pre", {
+      element: (element) => {
+        element.before("\n> ");
+        element.removeAndKeepContent();
+      },
+    })
     .on(quotedLine, {
       element: (element) => {
         element.before("\n> ");
@@ -63,7 +82,7 @@ export const markedQuotes = async (
         })
         .transform(new Response(text))
     : new Response(text);
-  return await rewriter.transform(replaced).text();
+  return endedQuotes(await rewriter.transform(replaced).text());
 };
 
 /** What someone wrote, as plain text, each line of a quote in it after `> `. */

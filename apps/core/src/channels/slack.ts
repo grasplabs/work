@@ -33,6 +33,7 @@ import { log } from "@grasp-os/shared/log";
 import type { Logger } from "chat";
 import { z } from "zod";
 
+import { SlackWords } from "./slack-words.ts";
 import { connectSend, throughConnect } from "./through-connect.ts";
 
 /** How far a request's timestamp may be from core's clock. */
@@ -182,6 +183,10 @@ const adapterSendOf = (env: Env): Send => {
   return adapterSend;
 };
 
+class ReadingSlackAdapter extends SlackAdapter {
+  protected override readonly formatConverter = new SlackWords();
+}
+
 /**
  * Slack's adapter for this client's app, every request it is handed checked
  * by {@link verifiedSlackRequest}. Slack's Web API client sends through
@@ -194,7 +199,7 @@ const adapterSendOf = (env: Env): Send => {
  */
 export const slackAdapter = (env: Env): SlackAdapter => {
   const send = adapterSendOf(env);
-  return new SlackAdapter({
+  return new ReadingSlackAdapter({
     webhookVerifier: async (request, body) =>
       await verifiedSlackRequest(env, request, body),
     botToken: channelCredentialPlaceholder,

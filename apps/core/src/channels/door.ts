@@ -1,4 +1,3 @@
-import { SlackFormatConverter } from "@chat-adapter/slack";
 import { TeamsFormatConverter } from "@chat-adapter/teams";
 /**
  * The door chat platforms post to, `/api/channels/<platform>`: each a Chat
@@ -104,6 +103,7 @@ import { pressCard } from "./press.ts";
 import { markedQuotes, wordsWithQuotes } from "./quoted-reply.ts";
 import { isSetUp } from "./set-up.ts";
 import { countSignal } from "./signals.ts";
+import { SlackWords } from "./slack-words.ts";
 import { slackAdapter, slackSenderOf, verifiedSlackRequest } from "./slack.ts";
 import { rateRequest } from "./stephen-requests.ts";
 import type { ConnectedTeamsAdapter } from "./teams-adapter.ts";
@@ -952,7 +952,7 @@ const slackGate = async (
   await keepFirstQuestion(
     state,
     keptKey("slack", event.user),
-    new SlackFormatConverter().toAst(event.text ?? "")
+    new SlackWords().toAst(event.text ?? "")
   );
   return { link: true };
 };
