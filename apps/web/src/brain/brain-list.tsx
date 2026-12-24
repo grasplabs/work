@@ -311,23 +311,18 @@ export const BrainList = <Row extends ListRow>({
   const { t } = useLingui();
   const textOf = useCellText();
   const all = groups.flatMap((group) => group.rows);
-  // A choice the address names that this list doesn't have shows every row.
-  const chosen = options.find((option) => option.value === search.show);
-  // The box holds what is typed, which the address follows a moment later;
-  // an address changed by anything else, a link or Back, the box follows.
-  const asked = search.q ?? "";
-  const [typed, setTyped] = useState(asked);
-  /** How many searches the address is still on its way to. */
-  const [onTheWay, setOnTheWay] = useState(0);
-  if (onTheWay === 0 && typed !== asked) {
-    setTyped(asked);
-  }
+  // What was typed or chosen shows at once, the address a moment later; an
+  // address changed by anything else, a link or Back, shows as it is.
+  const [sent, setSent] = useState({ search, onTheWay: 0 });
+  const now = sent.onTheWay === 0 ? search : sent.search;
   const goTo = async (next: ListSearch): Promise<void> => {
-    setTyped(next.q ?? "");
-    setOnTheWay((before) => before + 1);
+    setSent(({ onTheWay }) => ({ search: next, onTheWay: onTheWay + 1 }));
     await onSearch(next);
-    setOnTheWay((before) => before - 1);
+    setSent((last) => ({ ...last, onTheWay: last.onTheWay - 1 }));
   };
+  const typed = now.q ?? "";
+  // A choice the address names that this list doesn't have shows every row.
+  const chosen = options.find((option) => option.value === now.show);
   const query = folded(typed).trim();
   const headings = groups.some((group) => group.name !== undefined);
   // A row is found by every word shown with it, its group's heading too where headings show.

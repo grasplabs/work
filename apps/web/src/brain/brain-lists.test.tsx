@@ -639,6 +639,33 @@ describe("the Brain's lists", () => {
     });
   });
 
+  it("keeps a filter pressed while the address follows when a search is typed after it", async () => {
+    const router = await listOn("/brain/sections/sources", testWorkspace());
+    await untilShown("table");
+    // The router, slow: nothing has reached the address yet.
+    const go = router.navigate;
+    const waiting: (() => Promise<void>)[] = [];
+    vi.spyOn(router, "navigate").mockImplementation(async (options) => {
+      const there = Promise.withResolvers<null>();
+      waiting.push(async () => {
+        await go(options);
+        there.resolve(null);
+      });
+      await there.promise;
+    });
+    await choose("Said");
+    await type("board");
+    for (const follow of waiting) {
+      // oxlint-disable-next-line no-await-in-loop -- one address after another
+      await act(follow);
+    }
+
+    expect({ ...router.state.location.search }).toStrictEqual({
+      show: "said",
+      q: "board",
+    });
+  });
+
   it("follows a link to the same list without its search", async () => {
     const router = await listOn("/brain/sections/sources", testWorkspace());
     await untilShown("table");
