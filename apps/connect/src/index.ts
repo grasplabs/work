@@ -381,18 +381,21 @@ const unknownOutcome = (details?: ErrorPayload["details"]): Error =>
 const codeOf = (error: unknown): string | undefined =>
   connectErrors.codeOf(error) ?? capabilityErrors.codeOf(error);
 
+export { Clock } from "./clock.ts";
+export { SyncIndex } from "./sync-index.ts";
+
 /**
  * The connector layer. Every external call from agents, Apps and the
  * knowledge indexer passes through here: scoped, approved, logged.
  *
  * Only core reaches it, over its service binding; it has no route and no
- * public address. Even so it trusts no call on its own: each one carries a
- * capability core made for exactly that call, and connect checks it first.
- * Every call goes into the audit log, refused ones too.
+ * public address. Even so a call of a connector's tool or a model isn't
+ * trusted for that: it carries a capability or grant core signed for
+ * exactly that call, checked first. The rest (connecting, disconnecting,
+ * keys, admins' settings) takes core's word for who asks and their role,
+ * and checks the role itself where it takes an admin. What changes
+ * something goes into the audit log, a refused call too.
  */
-export { Clock } from "./clock.ts";
-export { SyncIndex } from "./sync-index.ts";
-
 export default class Connect
   extends WorkerEntrypoint<Env>
   implements ConnectApi

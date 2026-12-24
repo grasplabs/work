@@ -48,7 +48,7 @@ import {
   relayedClientOf,
 } from "@grasp-os/shared/oauth-relay";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
-import { and, desc, eq, isNull, like, lt, lte, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
@@ -127,7 +127,7 @@ import {
   grantedScopesOf,
 } from "./tokens.ts";
 import { readsAllowedAtFirst } from "./tool-choices.ts";
-import { resealBatchSize, vaultFor } from "./vault.ts";
+import { vaultFor } from "./vault.ts";
 import type { Vault } from "./vault.ts";
 
 // Connecting an account: the OAuth 2.0 authorization code flow with PKCE,
@@ -185,7 +185,6 @@ const isOwnAccount = (
 type ConnectionRow = typeof connections.$inferSelect;
 type FlowRow = typeof oauthFlows.$inferSelect;
 
-/** The live connection that already holds `accountId`, if any. */
 /**
  * Who a connection is for: the person, for their own connection; the
  * company, for a shared one.
@@ -195,6 +194,7 @@ const ownerOf = (
   person: ConnectionPerson
 ): string => (flow.scope === "shared" ? "company" : `person:${person.userId}`);
 
+/** The live connection that already holds `accountId`, if any. */
 const connectionHolding = async (
   env: Env,
   provider: string,
@@ -2646,9 +2646,8 @@ export const disconnect = async (
  * none of them finishes into a new connection, and drops their personal AI
  * key and every action held for them. For the admin who removed
  * them, or for core itself (`person` null), which retries until a call
- * completes; core calls it only for people it removed. A flow already
- * past its spending when this runs can still finish; core's retry catches
- * that connection.
+ * completes; core calls it only for people it removed. A connection being
+ * made with a key when this runs can still land; core's retry catches it.
  * Returns how many connections this call stopped.
  */
 export const disconnectPersonal = async (
@@ -2715,51 +2714,6 @@ export const disconnectPersonal = async (
     person
   );
   return { disconnected };
-};
-
-/**
- * Seals the verifiers of flows under way again with the current key, after
- * a rotation, as `resealTokens` does for tokens: a flow started just before
- * still finishes once the previous key is gone. The clock calls it.
- */
-export const resealFlows = async (env: Env): Promise<void> => {
-  const vault = await vaultFor(env);
-  if (vault?.sealedWithPrevious === undefined) {
-    return;
-  }
-  const db = drizzle(env.DB);
-  const flows = await db
-    .select()
-    .from(oauthFlows)
-    .where(like(oauthFlows.verifier, vault.sealedWithPrevious))
-    .limit(resealBatchSize);
-  for (const flow of flows) {
-    const context = flowContext(flow.stateHash);
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- a small batch, in turn
-      const verifier = await vault.open(flow.verifier, context);
-      // oxlint-disable-next-line no-await-in-loop -- a small batch, in turn
-      const sealed = await vault.seal(verifier, context);
-      // oxlint-disable-next-line no-await-in-loop -- a small batch, in turn
-      await db
-        .update(oauthFlows)
-        .set({ verifier: sealed })
-        .where(
-          and(
-            eq(oauthFlows.stateHash, flow.stateHash),
-            eq(oauthFlows.verifier, flow.verifier)
-          )
-        );
-    } catch (error) {
-      // Changed at rest: it can never finish, so it goes rather than hold
-      // up the rest.
-      log.error("vault.open_failed", errorFields(error));
-      // oxlint-disable-next-line no-await-in-loop -- a small batch, in turn
-      await db
-        .delete(oauthFlows)
-        .where(eq(oauthFlows.stateHash, flow.stateHash));
-    }
-  }
 };
 
 /** Deletes OAuth flows nobody finished in time. The clock calls it. */

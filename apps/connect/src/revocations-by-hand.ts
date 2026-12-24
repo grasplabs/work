@@ -260,7 +260,7 @@ export const revocationsByHand = async (
     .slice(0, revocationsListed);
 };
 
-/** Forgets the given-up revokes no longer listed. The cron trigger calls it. */
+/** Forgets the given-up revokes no longer listed. The clock calls it. */
 export const pruneGivenUpRevocations = async (env: Env): Promise<void> => {
   await drizzle(env.DB)
     .delete(givenUpRevocations)
