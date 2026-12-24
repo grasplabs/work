@@ -861,10 +861,11 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
     pastModuleChecks();
     const archived = await statuses();
     await builder.api.apps.remove(app);
-    const removed = await statuses();
     const tab = await routedTo(new URL(own?.page.entry ?? "").origin, {
       "sec-fetch-dest": "document",
     });
+    pastModuleChecks();
+    const removed = await statuses();
 
     expect({
       before,

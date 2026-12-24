@@ -175,7 +175,8 @@ import { inertAppPolicy, savedFilePolicy } from "./security-headers.ts";
 //   only once the session its cookie names has ended.
 // - A person unshared, demoted, or the App archived or removed, with a
 //   cookie from before: refused at the next request (`mayUse`); a removed
-//   App has no address at all (app-removal.ts).
+//   App has no address at all (app-removal.ts), which its modules may
+//   find for up to `moduleCheckMs` more (`appAtHostLately`).
 // - Another App's frame, or a page of another site, asking this address:
 //   every request but a document's and a saved file's must be the
 //   address's own (`Sec-Fetch-Site: same-origin`); a document only
@@ -1933,6 +1934,10 @@ const frameNavigationAnswer = async (
     : refusal(404);
 };
 
+/** Whether `url` is under the address an App's modules are served at. */
+const isModule = (url: URL): boolean =>
+  url.pathname.startsWith(`${pageModulePath}/`);
+
 /**
  * What App `app`'s address answers `request` for `url` (`host`: Grasp's
  * own origin): a tab sent to Grasp, a frame's navigations
@@ -1981,7 +1986,7 @@ const ownAnswer = async (
       requestId,
     });
   }
-  return url.pathname.startsWith(`${pageModulePath}/`)
+  return isModule(url)
     ? await moduleResponse(env, request, url, { app, draft })
     : refusal(404);
 };
@@ -2018,10 +2023,10 @@ const atAppAddress = (response: Response): Response => {
 /**
  * The Apps at the addresses this isolate was asked for lately, each kept
  * `moduleCheckMs`, so a frame that loads its modules looks its host up
- * once. An address is one App's for good (app-addresses.ts), so what is
- * kept can only be of an App removed since: its address then answers what
- * a module's own kept checks allow (above) or what reads nothing of the
- * App, and refuses the rest. A host with none is asked for again.
+ * once. For modules alone: whatever else is asked reads it each time. An
+ * address is one App's for good (app-addresses.ts), so what is kept can
+ * only be of an App removed since, whose modules are then served by their
+ * own kept checks (above) or refused. A host with none is asked for again.
  */
 const hostsFound = new Map<
   string,
@@ -2068,7 +2073,9 @@ const answerAt = async (
   if (answer !== undefined) {
     return answer;
   }
-  const found = await appAtHostLately(env, url.host);
+  const found = isModule(url)
+    ? await appAtHostLately(env, url.host)
+    : await appAtHost(env, url.host);
   return found === undefined
     ? refusal(404)
     : await ownAnswer(env, request, url, {
