@@ -2490,10 +2490,7 @@ describe("Desk review", () => {
       "Sure: never say that we lose money on small orders. Offer the large box first, and mention the discount only when they ask twice.";
     const provider = await fakeProvider(
       answerFor("Here is our answer.", "en", {
-        asks: [
-          { ask: " ", sources: [], open: true },
-          { ask: "Returns", sources: [2, 9], open: false },
-        ],
+        asks: [{ ask: "Returns", sources: [2, 9], open: false }],
         cited: [1, 1, 9],
         noReplyReason: "",
       }),
@@ -2562,6 +2559,10 @@ describe("Desk review", () => {
     ];
     const provider = await fakeProviderFor(
       ["anthropic/claude-sonnet-5-5"],
+      // Open, and it doesn't say what: asked once more, never left out.
+      answerFor("Two weeks.", "en", {
+        asks: [{ ask: " ", sources: [], open: true }],
+      }),
       answerFor("Two weeks. I’ll come back on the rest.", "en", { asks }),
       answerFor("", "en", { asks, noReplyReason: "They only say thanks." })
     );

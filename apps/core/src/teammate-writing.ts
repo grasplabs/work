@@ -296,41 +296,43 @@ const bodyRules: [(body: string) => boolean, string][] = [
 ];
 const isPlain = (text: string, max: number) =>
   teammateText(max, true).safeParse(text).success;
-/** The asks, as one line a card shows. */
-const listed = (asks: Answer["asks"]) =>
-  asks
-    .map((item) => item.ask.trim())
-    .filter((text) => text !== "")
-    .join("; ");
-/** What is still needed for the reply; nothing where none is. */
+/** What is still needed for the reply, as the card shows it; empty where nothing is. */
 const openIn = ({ asks, noReplyReason }: Answer) =>
   noReplyReason === null
-    ? listed(asks.filter(({ open }) => open)) || null
-    : null;
+    ? asks.filter(({ open }) => open).map((item) => item.ask.trim())
+    : [];
+const replyOrReason =
+  "Write either a plain-text reply, or noReplyReason and no body";
 /** What the text of each field has to be, whatever the reply is about. */
-const textIssues = ({ body, noReplyReason, asks }: Answer) =>
-  [
+const textIssues = (output: Answer) => {
+  const { body, noReplyReason } = output;
+  const open = openIn(output);
+  return [
     ...(noReplyReason === null
-      ? [{ path: "body", wrong: !isPlain(body, 20_000) }]
+      ? [
+          {
+            path: "body",
+            wrong: !isPlain(body, 20_000),
+            message: replyOrReason,
+          },
+        ]
       : [
-          { path: "body", wrong: body.trim() !== "" },
-          { path: "noReplyReason", wrong: !isPlain(noReplyReason, 4000) },
+          { path: "body", wrong: body.trim() !== "", message: replyOrReason },
+          {
+            path: "noReplyReason",
+            wrong: !isPlain(noReplyReason, 4000),
+            message: replyOrReason,
+          },
         ]),
     {
       path: "asks",
-      wrong: listed(asks) !== "" && !isPlain(listed(asks), 4000),
+      wrong:
+        open.includes("") ||
+        (open.length > 0 && !isPlain(open.join("; "), 4000)),
+      message: "Say each open ask in a few plain words",
     },
-  ].flatMap(({ path, wrong }) =>
-    wrong
-      ? [
-          {
-            path,
-            message:
-              "Write either a plain-text reply, or noReplyReason and no body",
-          },
-        ]
-      : []
-  );
+  ].filter(({ wrong }) => wrong);
+};
 /**
  * The answer a draft can be made from. A slip that changes nothing is set
  * right (indices out of order, an empty string for none). What the reply
@@ -386,7 +388,7 @@ const answerTo = (
         refused("body", "Leave dates and times out: they are added below");
       }
       const texts = {
-        asks: listed(output.asks),
+        asks: output.asks.map((item) => item.ask).join(" "),
         body,
         noReplyReason: output.noReplyReason ?? "",
       };
@@ -548,7 +550,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
   await verify();
   const { asks, usedSlots, noReplyReason, language } = output;
   const replies = noReplyReason === null;
-  const missing = openIn(output);
+  const missing = openIn(output).join("; ") || null;
   const body = replies ? teammateText(20_000, true).parse(output.body) : "";
   const slots = replies
     ? usedSlots.flatMap((index) => offered.slice(index - 1, index))
