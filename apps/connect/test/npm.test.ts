@@ -1419,7 +1419,7 @@ describe("OSV.dev's malware reports, through connect", () => {
         () =>
           new Response(null, {
             status: 302,
-            headers: { location: `${osv.origin}/v1/querybatch` },
+            headers: { location: "https://elsewhere.example/querybatch" },
           })
       ),
       invalidName: await outcome(
