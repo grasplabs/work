@@ -21463,6 +21463,10 @@ msgstr "De mensen uit de directory gelezen"
 msgid "Read the HR system for the onboarding"
 msgstr "Het hr-systeem voor de onboarding gelezen"
 
+#: src/chat/thread.tsx
+msgid "Read the last answer"
+msgstr "Vorig antwoord gelezen"
+
 #: src/activity/audit-words.ts
 msgid "Read the onboarding kickoff"
 msgstr "De aftrap van de onboarding gelezen"
@@ -21544,6 +21548,10 @@ msgstr "Het lezen bleef mislukken, dus je triggers daar starten voorlopig niets 
 #: src/brain/skill-doc-dialog.tsx
 msgid "Reading the instructions…"
 msgstr "Instructies lezen…"
+
+#: src/chat/thread.tsx
+msgid "Reading the last answer"
+msgstr "Vorig antwoord lezen"
 
 #: src/connections/sync-places.tsx
 msgid "Reading the places"

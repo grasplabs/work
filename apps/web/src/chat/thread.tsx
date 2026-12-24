@@ -429,6 +429,9 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       case "listRoutines": {
         return done ? t`Checked routines` : t`Checking routines`;
       }
+      case "answerBefore": {
+        return done ? t`Read the last answer` : t`Reading the last answer`;
+      }
       case "proposeRoutine": {
         return done ? t`Proposed a routine` : t`Proposing a routine`;
       }
@@ -587,6 +590,7 @@ const toolKinds: Readonly<Record<string, StepKind>> = {
   teammateDesk: "read",
   teammateDraft: "read",
   listRoutines: "read",
+  answerBefore: "read",
   proposeRoutine: "write",
   proposeAddMcp: "connect",
   proposeConnectApp: "connect",

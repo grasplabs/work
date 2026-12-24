@@ -449,4 +449,6 @@ export const routines = sqliteTable("routines", {
   refused: text({ mode: "json" }).$type<RoutineRefusal>(),
   /** The chat it last asked in. */
   chatId: text("chat_id").$type<ChatId>(),
+  /** The one it asked in before that. */
+  beforeChatId: text("before_chat_id").$type<ChatId>(),
 });
