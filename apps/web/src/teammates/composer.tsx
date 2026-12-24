@@ -43,7 +43,6 @@ import { toText } from "@ui-sdk/react/token-input";
 import { useEffect, useId, useRef, useState } from "react";
 import type { Ref, RefObject } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import { formatList } from "../format.ts";
 import { isAddress } from "../home/home-recipients.ts";
@@ -52,7 +51,7 @@ import { blank, changeOf, isBlank, priceLists, requestTo } from "./begun.ts";
 import type { Before, Begun, PriceLists } from "./begun.ts";
 import type { Thread } from "./draft-words.ts";
 import { fileKinds, problemWithFiles, readFiles, withFiles } from "./files.ts";
-import { keep, keptAs, ofTeammate, useKept } from "./kept.ts";
+import { keptAs, useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 import { PriceColumns } from "./parts.tsx";
 import { filesNamed } from "./price-trouble.ts";
@@ -133,15 +132,6 @@ const bare = (words: string | null): string =>
 /** Whether two addresses, subjects or requests are the same, however they were typed. */
 const same = (one: string | null, other: string): boolean =>
   bare(one) === bare(other);
-
-/** The name of the mark on a teammate that was just made: its box takes the focus once. */
-const freshOne = (teammateId: string): string =>
-  ofTeammate(teammateId, "made just now");
-
-/** Has `teammateId`'s box take the focus as its page opens. */
-export const beginWith = (core: CoreConnection, teammateId: string): void => {
-  keep(core, freshOne(teammateId), true, true);
-};
 
 const Line = ({
   label,
@@ -607,7 +597,6 @@ export const Composer = ({
   onSent,
 }: ComposerProps) => {
   const { t } = useLingui();
-  const core = useCore();
   const { teammateId, starter, name } = teammate;
   const sending = useSending(teammateId);
   const { begun, last, problem, twin, busy, change, add, submit, addToTwin } =
@@ -629,14 +618,8 @@ export const Composer = ({
     // What was pressed to write it again is gone: its words take the focus.
     if (changes) {
       words.current?.focus();
-      return;
     }
-    // Just made, the first thing to do is to give it work.
-    if (keptAs(core, freshOne(teammateId)) === true) {
-      keep(core, freshOne(teammateId));
-      words.current?.focus();
-    }
-  }, [changes, core, teammateId]);
+  }, [changes]);
   const give = async () => {
     const went = await submit();
     if (!went) {
