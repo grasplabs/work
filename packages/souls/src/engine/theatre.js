@@ -11,7 +11,7 @@ import { hold, onGone, release, roll, say } from "./who.js";
 const SMOOTH = { antialias: (globalThis.devicePixelRatio || 1) < 1.75 }; // on large pixels his hands and what grows on him would end in steps
 let sheet = null;
 let painter = null;
-let refused = false; // no WebGL2 here
+let refused = false; // no WebGL2 here, or no graphics card for it
 const places = new Set();
 const asked = new Set();
 const ready = new Map(); // whose surfaces are on the graphics card, and when he was last painted
@@ -30,9 +30,15 @@ function open() {
   });
   sheet.addEventListener("webglcontextrestored", () => {
     painter = createPainter(sheet, SMOOTH);
+    // The browser may go on without the card.
+    refused = !painter;
     cards.clear();
     ready.clear();
-    for (const p of places) {
+    for (const p of [...places]) {
+      if (refused) {
+        fail(p);
+        continue;
+      }
       p.painted = 0;
       p.lost?.();
       p.ask();

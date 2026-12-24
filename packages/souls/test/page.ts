@@ -12,6 +12,15 @@ export const SIDE = 240;
 let sheet: HTMLCanvasElement | undefined;
 export const paintedOn = (): HTMLCanvasElement | undefined => sheet;
 
+const CARD = "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics Direct3D11)";
+/** WebGL's number for the name of what it draws with. */
+const RENDERER = 7937;
+let card = CARD;
+/** What the browser draws with from now on, by its name for it. */
+export const drawWith = (name: string): void => {
+  card = name;
+};
+
 const cardOf = (canvas: HTMLCanvasElement): unknown => {
   sheet = canvas;
   return new Proxy(
@@ -22,22 +31,34 @@ const cardOf = (canvas: HTMLCanvasElement): unknown => {
           return canvas;
         }
         // Its constants are numbers.
+        if (name === "RENDERER") {
+          return RENDERER;
+        }
         if (typeof name === "string" && /^[A-Z\d_]+$/u.test(name)) {
           return 1;
         }
         if (name === "isContextLost") {
           return () => false;
         }
-        return name === "getExtension" ? () => null : () => 4;
+        return name === "getExtension"
+          ? () => null
+          : (asked: unknown) => (asked === RENDERER ? card : 4);
       },
     }
   );
 };
-const paper = {
-  setTransform: vi.fn<() => void>(),
-  drawImage: vi.fn<() => void>(),
-  miterLimit: 10,
-};
+const gradient = { addColorStop: vi.fn<() => void>() };
+/** Takes every line and every fill, and shows none. */
+const paper = new Proxy(
+  {
+    setTransform: vi.fn<() => void>(),
+    drawImage: vi.fn<() => void>(),
+    miterLimit: 10,
+  },
+  {
+    get: (has, name): unknown => Reflect.get(has, name) ?? (() => gradient),
+  }
+);
 
 const contextOf = function contextOf(this: HTMLCanvasElement, kind: string) {
   return kind === "webgl2" ? cardOf(this) : paper;
@@ -93,6 +114,7 @@ export const pass = async (
 
 export const openPage = (): void => {
   waiting = [];
+  card = CARD;
   vi.useFakeTimers({
     toFake: [
       "requestAnimationFrame",

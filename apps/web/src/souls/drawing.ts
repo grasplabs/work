@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from "react";
 
 // The code that draws Souls, loaded with the first one on screen. Where this
-// browser can't run it (it takes WebGL2), it didn't load, or the graphics card
-// went and stays away, a plain head stands in for each (plain-head.tsx).
+// browser can't run it (it takes WebGL2 and a graphics card), it didn't load,
+// or the card went and stays away, a plain head stands in for each
+// (plain-head.tsx).
 
 /** How long the graphics card may be gone before the plain heads stand in. */
 const AWAY_MS = 3000;
