@@ -632,6 +632,7 @@ export class AgentConversation {
       running: ctx.storage.kv.get(runningKey) === true,
       queued: [],
       waiting: null,
+      reading: null,
       stopped:
         stoppedSchema.safeParse(ctx.storage.kv.get(stoppedKey)).data ?? null,
       cutOff: ctx.storage.kv.get(cutOffKey) === true,

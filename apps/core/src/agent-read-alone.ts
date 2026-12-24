@@ -401,6 +401,13 @@ export const readAlone = (reading: Reading) => {
                 reads.set(id, read);
                 // oxlint-disable-next-line no-await-in-loop -- as above
                 await api.memo(`read:${id}`, read, context);
+                if (files.length > 1) {
+                  // oxlint-disable-next-line no-await-in-loop -- as above
+                  await api.details(
+                    { read: reads.size, of: files.length },
+                    context
+                  );
+                }
               } catch (error) {
                 failed.set(id, error);
                 if (!isOfOneFile(error)) {
