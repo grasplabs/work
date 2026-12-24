@@ -1,8 +1,9 @@
 import { nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
+import { usePlain } from "../../souls/drawing.ts";
 import { styles } from "./app-building.stylex.ts";
 import { advanceTime, largest, stillTime } from "./choreography.ts";
 import { mountHeads } from "./heads.ts";
@@ -15,6 +16,10 @@ const useScene = (paused: boolean) => {
   const canvas = useRef<HTMLCanvasElement>(null);
   const playback = useRef<(pause: boolean, still: boolean) => void>(null);
   const reduced = useReducedMotion();
+  const plain = usePlain();
+  const plays = useEffectEvent(() => {
+    playback.current?.(paused, reduced);
+  });
   useEffect(() => {
     const element = canvas.current;
     const ctx = element?.getContext("2d");
@@ -74,7 +79,7 @@ const useScene = (paused: boolean) => {
       }
     };
     const start = async () => {
-      const heads = await mountHeads();
+      const heads = await mountHeads(plain);
       if (gone) {
         heads.stop();
         return;
@@ -125,6 +130,7 @@ const useScene = (paused: boolean) => {
       }
       update();
     };
+    plays();
     return () => {
       gone = true;
       playback.current = null;
@@ -137,7 +143,7 @@ const useScene = (paused: boolean) => {
       window.removeEventListener("resize", resize);
       document.removeEventListener("visibilitychange", update);
     };
-  }, []);
+  }, [plain]);
   useEffect(() => {
     playback.current?.(paused, reduced);
   }, [paused, reduced]);

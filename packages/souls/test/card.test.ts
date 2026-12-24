@@ -35,8 +35,12 @@ describe("the graphics card", () => {
 
     paintedOn()?.dispatchEvent(new Event("webglcontextlost"));
     expect(heard.mock.calls).toStrictEqual([[false]]);
+    // Who asks only now, as a page opened since does, hears it too.
+    const late = vi.fn<(here: boolean) => void>();
+    onCard(late);
     paintedOn()?.dispatchEvent(new Event("webglcontextrestored"));
     expect(heard.mock.calls).toStrictEqual([[false], [true]]);
+    expect(late.mock.calls).toStrictEqual([[false], [true]]);
     head.stop();
   });
 });

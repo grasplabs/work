@@ -7,9 +7,12 @@ import { supported, takePlace } from "#engine/theatre.js";
 
 let back: PromiseWithResolvers<null> | null = null;
 const heard = new Set<(here: boolean) => void>();
-/** Tells `hear` each time the graphics card went, and when it is back. */
+/** Tells `hear` each time the graphics card went, and when it is back; at once, where it is gone now. */
 export const onCard = (hear: (here: boolean) => void): void => {
   heard.add(hear);
+  if (back !== null) {
+    hear(false);
+  }
 };
 /** Once there is a graphics card to draw with: at once, unless it went. */
 export const there = async (): Promise<void> => {
