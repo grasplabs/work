@@ -916,7 +916,10 @@ export const TodayLanes = ({
       announce(
         [nameOfLane(shown.lane), ...(asks === undefined ? [] : [asks])].join(
           " · "
-        )
+        ),
+        "polite",
+        // Another run pressed meanwhile is the one to hear of.
+        "today-run"
       );
     }
   };

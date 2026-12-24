@@ -273,9 +273,6 @@ describe("a run of Today that waits on the reader", () => {
   });
 
   it("reads Today again when a confirmed approval is refused, and shows what it asks withheld, Reject alone", async () => {
-    // The confirmation's delay and the seconds to undo it, on the test's
-    // own clock.
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     let today = todayWith();
     const view = {
       id: "decision-1",
