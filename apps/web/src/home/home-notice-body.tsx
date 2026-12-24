@@ -1,12 +1,17 @@
+import type { ChatMessage } from "@grasp-os/shared/chat";
 import type { ChatId } from "@grasp-os/shared/ids";
 import { KeyValueList } from "@grasp-os/ui/components/key-value";
 import { Shimmer } from "@grasp-os/ui/components/shimmer";
 import { Text } from "@grasp-os/ui/components/text";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
 
-import { useCoreRead } from "../apps/use-core-read.ts";
+import type { Session } from "../core.ts";
+import { loadFromCore } from "../load-from-core.tsx";
+import type { Loaded } from "../load-from-core.tsx";
+import { useReadAgain } from "../teammates/sync.ts";
+import { useCore } from "../use-core.ts";
 import { HomeAnswers } from "./home-answers.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct, DismissibleKind } from "./home-card.tsx";
@@ -56,23 +61,46 @@ export const ItemFacts = ({ subject }: { subject: DetailedItem }) => {
   );
 };
 
+/** The answer to a chat's last question, from the chat's newest page; none where it says nothing. */
+const answerIn =
+  (chatId: ChatId) =>
+  async ({ chats }: Session): Promise<ChatMessage[] | undefined> => {
+    // Before no message: the newest page.
+    const { messages } = await chats.history(chatId, Number.MAX_SAFE_INTEGER);
+    const answer = messages.slice(
+      messages.findLastIndex(({ role }) => role === "user") + 1
+    );
+    return answer.some(
+      ({ role, text }) => role === "assistant" && text.trim() !== ""
+    )
+      ? answer
+      : undefined;
+  };
+
 /**
  * What a Soul answered in `chatId`, read from the chat as it shows it now
  * and kept nowhere else, so what the chat withholds is withheld here. The
  * chat stays unread, and the card with it, until it is opened. Nothing
- * where it can't be read: the way to the chat is under it.
+ * while it can't be read, which is tried again as the person comes back:
+ * the way to the chat is under it.
  */
 const ChatAnswer = ({ chatId }: { chatId: ChatId }) => {
   const { t } = useLingui();
-  const read = useCoreRead(chatId, async ({ chats }) => {
-    // Before no message: the newest page.
-    const { messages } = await chats.history(chatId, Number.MAX_SAFE_INTEGER);
-    return messages
-      .flatMap((message) => (message.role === "assistant" ? message.text : []))
-      .findLast((text) => text.trim() !== "");
-  });
+  const core = useCore();
+  const [read, setRead] = useState<Loaded<ChatMessage[] | undefined>>();
   const answer = read?.state === "ready" ? read.data : undefined;
-  if (read !== undefined && answer === undefined) {
+  const unread = read !== undefined && answer === undefined;
+  useReadAgain(
+    async (signal) => {
+      const now = await loadFromCore(core, answerIn(chatId), signal);
+      if (!signal.aborted) {
+        setRead(now);
+      }
+    },
+    { onReturn: unread },
+    chatId
+  );
+  if (unread) {
     return null;
   }
   const opening = (
@@ -93,7 +121,7 @@ const ChatAnswer = ({ chatId }: { chatId: ChatId }) => {
         opening
       ) : (
         <Suspense fallback={opening}>
-          <HomeAnswer text={answer} />
+          <HomeAnswer messages={answer} />
         </Suspense>
       )}
     </div>
@@ -127,7 +155,7 @@ const NoticeBody = ({
     <>
       <ItemFacts subject={subject} />
       {subject.kind === "routine" &&
-      subject.routine.outcome.state !== "refused" ? (
+      subject.routine.outcome.state === "done" ? (
         <ChatAnswer chatId={subject.routine.outcome.chatId} />
       ) : null}
       <HomeAnswers

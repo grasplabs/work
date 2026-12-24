@@ -103,8 +103,11 @@ export const appMessage = (id: string, title: string): WaitingItem => ({
 
 const ada = teammateIdSchema.parse("tm_78aa2446-832b-43c7-8fa4-bfab4ca198be");
 
-/** The person's routine `name`, which Ada answered in chat `name`. */
-export const routineAnswered = (name: string): RoutineItem => ({
+/** The person's routine `name`, which Ada answered in chat `name`, or stopped in. */
+export const routineAnswered = (
+  name: string,
+  state: "done" | "stopped" = "done"
+): RoutineItem => ({
   kind: "routine",
   id: `routine:${name}:${at}`,
   at,
@@ -116,7 +119,7 @@ export const routineAnswered = (name: string): RoutineItem => ({
     teammateId: ada,
     name,
     at,
-    outcome: { state: "done", chatId: chatIdSchema.parse(name) },
+    outcome: { state, chatId: chatIdSchema.parse(name) },
   },
   teammate: {
     teammateId: ada,

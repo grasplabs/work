@@ -310,6 +310,10 @@ describe("a routine", slow, () => {
       remembers: false,
     });
     expect(offered(provider.requests[asked])).toContain("remember");
+    // That nobody is there is said of the routine's question alone.
+    expect(
+      sentText(provider.requests.slice(-1)).split("<routine>")
+    ).toHaveLength(2);
     await expect(noteTitles(ann.userId, app, release)).resolves.toStrictEqual([
       "Asked",
     ]);

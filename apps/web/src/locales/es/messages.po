@@ -24334,7 +24334,6 @@ msgstr "Mostrar clave"
 #: src/chat/approval-parts.tsx
 #: src/chat/held-writes.tsx
 #: src/frame/ui-words.tsx
-#: src/home/home-answer.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-list-foot.tsx
 #: src/home/home-meeting-body.tsx
@@ -24354,7 +24353,6 @@ msgstr "Muéstrame"
 #: src/chat/approval-parts.tsx
 #: src/drafts/draft-history.tsx
 #: src/frame/ui-words.tsx
-#: src/home/home-answer.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-meeting-body.tsx
 #: src/onboarding/place-picker.tsx

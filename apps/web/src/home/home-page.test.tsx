@@ -408,6 +408,19 @@ const adminConnectors = ["Asana", "Basecamp", "ClickUp", "Dropbox"].map(
   })
 );
 
+/** What a Soul replied in a chat, before the results of a web search it asked for (`searches`). */
+const replied = (id: number, text: string, searches = false) => ({
+  id,
+  role: "assistant" as const,
+  text,
+  code: [],
+  tools: searches
+    ? [{ callId: "a", tool: "webSearch", codeBefore: 0, input: {} }]
+    : [],
+  end: "done" as const,
+  at,
+});
+
 describe("Home", () => {
   afterEach(() => {
     closeHome();
@@ -883,34 +896,60 @@ describe("Home", () => {
     });
   });
 
-  it("shows what a Soul answered a routine, the rest of a long one a press away, and the way to its chat where it can't be read", async () => {
-    const rest = Array.from({ length: 20 }, (_, line) => `- Mail ${line}`);
+  it("shows what a Soul answered a routine as its chat does, and only the way to that chat where it stopped or can't be read", async () => {
+    const asked = { id: 1, role: "user", text: "What needs me?", at } as const;
+    const strike = {
+      id: "w1",
+      title: "Strike on Friday",
+      url: "https://trains.example.com/strike",
+      host: "trains.example.com",
+    };
     await openHome({
-      items: ["Inbox", "Report"].map(routineAnswered),
-      chatAnswers: { Inbox: ["**Two** need you.", "", ...rest].join("\n") },
+      items: [
+        routineAnswered("Inbox"),
+        routineAnswered("Report", "stopped"),
+        routineAnswered("Plans"),
+      ],
+      chatMessages: {
+        Inbox: [
+          asked,
+          replied(2, "Let me look.", true),
+          {
+            id: 3,
+            role: "result",
+            callId: "a",
+            text: "{}",
+            failed: false,
+            at,
+            webSources: [strike],
+          },
+          replied(4, "**Two** need you. No trains [1](w1)."),
+        ],
+        Report: [asked, replied(2, "Half of it")],
+      },
     });
     const answered = await pickRow(`routine:Inbox:${at}`);
     await vi.waitFor(() => {
       expect(answered.querySelector("strong")?.textContent).toBe("Two");
     });
-    const short = answered.textContent;
-    await press(buttonIn(answered, "Show more"));
-    const whole = answered.textContent;
-    const unread = await pickRow(`routine:Report:${at}`);
-
-    expect({
-      first: short.includes("Mail 0"),
-      cut: !short.includes("Mail 19"),
-      whole: whole.includes("Mail 19"),
+    const shown = {
+      between: answered.textContent.includes("Let me look."),
+      source: answered
+        .querySelector('[aria-label="Source 1: Strike on Friday"]')
+        ?.getAttribute("href"),
       done: buttonIn(answered, "Mark done") !== undefined,
-      unread: unread.textContent.includes("Open"),
-    }).toStrictEqual({
-      first: true,
-      cut: true,
-      whole: true,
+    };
+    const stopped = await pickRow(`routine:Report:${at}`);
+    const unread = await pickRow(`routine:Plans:${at}`);
+
+    expect(shown).toStrictEqual({
+      between: false,
+      source: strike.url,
       done: true,
-      unread: true,
     });
+    expect(stopped.textContent).not.toContain("Half of it");
+    expect(stopped.textContent).toContain("Open");
+    expect(unread.textContent).toContain("Open");
   });
 
   it("confirms a held write for exactly the input shown, and offers no Undo once it is through", async () => {
