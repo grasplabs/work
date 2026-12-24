@@ -1830,8 +1830,8 @@ describe("a client's connector", { timeout: 60_000 }, () => {
         )
     );
 
-    // Each connector a list shows looked up once, its code never, as a call
-    // of it does.
+    // Each connector a list shows is looked up once, its code never read. A
+    // call reads it, which shows the count works.
     expect({
       called: called.code,
       held: { ...held, listed: held.listed.length },

@@ -256,6 +256,7 @@ describe("web search", () => {
         }),
       })
     );
+    expect(http.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
     const audit = await events();
     expect(audit[0]).toMatchObject({
       action: "web.search",

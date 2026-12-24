@@ -10,6 +10,7 @@ import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import { contentServer, eventServer } from "../src/connectors.ts";
@@ -252,6 +253,11 @@ const said = (
   changedBy: null,
   partOf,
 });
+
+/** The records of a page core takes. */
+const handedSchema = z
+  .object({ payload: z.object({ records: z.array(z.json()) }) })
+  .transform(({ payload }) => payload.records);
 
 /** A message's text in v2 format: format header, header lines, then body. */
 const textOf = (name: string) => ({
@@ -886,7 +892,7 @@ describe("an item's content, read by its ID", () => {
     });
   });
 
-  it("starts a message's text with its format, says Graph's webLink as Link, and folds newlines in headers", async () => {
+  it("hands core a message a scheduled sync found, its text starting with its format, Graph's webLink as Link, and newlines in headers folded", async () => {
     const { connectionId, mailbox } = await connected();
     // Keep the well-known excluded folders so folder discovery succeeds with only root + inbox.
     mailbox.parents = {
@@ -912,17 +918,19 @@ describe("an item's content, read by its ID", () => {
       syncs: [declaredType],
       dropped: [],
     });
-    const initialPages = await exports.default.takeBrainPages();
+    const pages = await exports.default.takeBrainPages();
     await exports.default.ackBrainPages({
-      done: initialPages.map(({ id }) => id),
+      done: pages.map(({ id }) => id),
       failed: [],
       triggered: [],
       expired: [],
       rejected: [],
     });
-
     const read = await contentOf(connectionId, "inbox", ["inbox/linked"]);
 
+    expect(
+      pages.flatMap(({ event }) => handedSchema.parse(JSON.parse(event)))
+    ).toMatchObject([{ id: "inbox/linked", version: "v3:linked-1" }]);
     expect(read.contents[0]?.about).toMatchObject({
       fromName: "Ann",
       link: "https://outlook.office365.com/owa/?ItemID=linked",

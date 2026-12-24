@@ -9,7 +9,7 @@ import { outcome } from "./connect.ts";
 // its actions, and the tools of each.
 
 describe("the catalog", () => {
-  it("lists the native providers by how many tools each has, then by name, then the release's connectors", async () => {
+  it("lists the native providers by how many tools each has, then by ID, then the release's connectors", async () => {
     const { entries } = await exports.default.catalog();
     const natives = entries.filter(({ source }) => source === "native");
     const servers = entries.slice(natives.length);
@@ -21,8 +21,7 @@ describe("the catalog", () => {
       natives
         .toSorted(
           (a, b) =>
-            (b.toolCount ?? 0) - (a.toolCount ?? 0) ||
-            a.name.localeCompare(b.name)
+            (b.toolCount ?? 0) - (a.toolCount ?? 0) || a.id.localeCompare(b.id)
         )
         .map(({ id }) => id)
     );
