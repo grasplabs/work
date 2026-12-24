@@ -88,6 +88,7 @@ import type { ForTeam, HeldRecords, OnboardingHeld } from "./records.ts";
 import { takesBrainSync } from "./sync.ts";
 import { saveTeamGroups, teamGroupsOf } from "./team-groups.ts";
 import { askMorePeople, workKnowledge } from "./work-rpc.ts";
+import type { KnowledgeGround } from "./work-rpc.ts";
 
 // The company brain's workspace (`brain.read`), assembled from what core
 // already holds, each part as the person may read it, so the brain shows
@@ -1291,14 +1292,35 @@ export const readBrainTools = async (
   };
 };
 
+/**
+ * What a piece of work's knowledge is told from, as `person` may read it
+ * (`brain.work`). Narrower than `readBrain`: nothing of connections, so
+ * connect isn't asked, and a slow connect never holds the tab back. Each
+ * conversation counts by its own id.
+ */
+const knowledgeGround = async (
+  env: Env,
+  person: Identity
+): Promise<KnowledgeGround> => {
+  const core = await readBrainCore(env, person, "counted");
+  const { records, teams } = core;
+  const sources = await recordSources(env, core);
+  return {
+    candidates: records.candidates,
+    sources: sources.map((source) => witnessed(teams, source)),
+    statements: records.statements,
+    teams,
+    workflows: records.workflows,
+  };
+};
+
 /** The brain's workspace, as `person` may read it. */
 export const readBrain = async (
   env: Env,
-  person: Identity,
-  conversations: Conversations = "pooled"
+  person: Identity
 ): Promise<Workspace> => {
   const [core, name, connections, kept, weeks] = await Promise.all([
-    readBrainCore(env, person, conversations),
+    readBrainCore(env, person),
     organizationName(env),
     connectionsOf(env, person),
     teamGroupsOf(env),
@@ -1399,7 +1421,7 @@ export class BrainRpc extends CoreRpcTarget implements BrainApi {
           this.#env,
           person,
           id,
-          async () => await readBrain(this.#env, person, "counted")
+          async () => await knowledgeGround(this.#env, person)
         )
     );
   }
@@ -1412,7 +1434,7 @@ export class BrainRpc extends CoreRpcTarget implements BrainApi {
           this.#env,
           person,
           id,
-          async () => await readBrain(this.#env, person, "counted")
+          async () => await knowledgeGround(this.#env, person)
         )
     );
   }

@@ -121,12 +121,9 @@ describe(
         events: events.map(({ target, detail }) => ({ target, detail })),
       }).toStrictEqual({
         askedAbout: smaller.id,
-        // Each of the admin's asks is on record, naming the piece of work
-        // alone; the member's, refused, is not.
-        events: [
-          { target: { type: "brain", id: brainId }, detail: {} },
-          { target: { type: "brain", id: brainId }, detail: {} },
-        ],
+        // The admin's ask is on record once, naming the piece of work alone:
+        // asking again changed nothing, and the member's was refused.
+        events: [{ target: { type: "brain", id: brainId }, detail: {} }],
       });
     });
   }
