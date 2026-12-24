@@ -172,13 +172,28 @@ const tokenSchema = z.object({
 const requestJson = async (
   provider: "elevenlabs" | "mistral",
   url: URL,
-  init: RequestInit,
-  maxBytes = 65_536,
-  classifyBadRequest?: (response: Response) => Promise<ProviderFailure>
+  { signal, ...init }: RequestInit,
+  {
+    maxBytes = 65_536,
+    timeoutMs = 10_000,
+    classifyBadRequest,
+  }: {
+    maxBytes?: number;
+    /** For the whole answer, its body included. */
+    timeoutMs?: number;
+    classifyBadRequest?: (response: Response) => Promise<ProviderFailure>;
+  } = {}
 ): Promise<unknown> => {
   let response: Response;
   try {
-    response = await fetch(url, { ...init, redirect: "manual" });
+    response = await fetch(url, {
+      ...init,
+      redirect: "manual",
+      signal: AbortSignal.any([
+        AbortSignal.timeout(timeoutMs),
+        ...(signal ? [signal] : []),
+      ]),
+    });
   } catch (error) {
     throw new ProviderError(
       provider,
@@ -194,9 +209,11 @@ const requestJson = async (
     await response.body?.cancel();
     throw new ProviderError(provider, "http", response.status);
   }
-  const json = await boundedText(response.body, maxBytes).catch(() => {
-    throw new ProviderError(provider, "network");
-  });
+  const json = await boundedText(response.body, maxBytes, timeoutMs).catch(
+    () => {
+      throw new ProviderError(provider, "network");
+    }
+  );
   if (json === undefined) {
     throw new ProviderError(provider, "too_large");
   }
@@ -252,7 +269,6 @@ export const joinInterview = async (
   }
   const body = await requestJson("elevenlabs", url, {
     headers: { "xi-api-key": key },
-    signal: AbortSignal.timeout(10_000),
   });
   const token = tokenSchema.safeParse(body);
   if (!token.success) {
@@ -469,12 +485,8 @@ export const readElevenLabsAgents = async (
     const body = await requestJson(
       "elevenlabs",
       url,
-      {
-        headers: { "xi-api-key": key },
-        signal: AbortSignal.timeout(10_000),
-      },
-      1_048_576,
-      classifyAgentBadRequest
+      { headers: { "xi-api-key": key } },
+      { maxBytes: 1_048_576, classifyBadRequest: classifyAgentBadRequest }
     );
     return command.action === "listAgents"
       ? agentPage(body, key, command.cursor)
@@ -697,10 +709,7 @@ export const evaluateInterview = async (
         Authorization: `Bearer ${key}`,
         "Content-Type": "application/json",
       },
-      signal: AbortSignal.any([
-        AbortSignal.timeout(rubric.timeout),
-        ...(signal ? [signal] : []),
-      ]),
+      signal: signal ?? null,
       body: JSON.stringify({
         model: grader,
         max_tokens: rubric.tokens,

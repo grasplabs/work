@@ -71,7 +71,9 @@ export const readAtMost = async (
         await reader.cancel();
         return undefined;
       }
-      chunks.push(value);
+      // A copy: workerd gives each read a view over a buffer of its own of
+      // 4 KB, so a body sent a byte at a time would hold 4 KB a byte.
+      chunks.push(new Uint8Array(value));
     }
   } finally {
     clearTimeout(timer);
