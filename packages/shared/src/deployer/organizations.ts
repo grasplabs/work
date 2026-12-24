@@ -270,9 +270,9 @@ export interface ClientSetup {
     startedAt: Date;
   } | null;
   /**
-   * Everything the audit log keeps of it, the newest first: staff's
-   * changes and its provisioning and deploys, the latest
-   * `historyLimit` (apps/deployer/src/clients/queries.ts).
+   * What the audit log keeps of it, the newest first: staff's changes and
+   * its provisioning and deploys, without how far each step was, the
+   * latest `historyLimit`.
    */
   history: HistoryEntry[];
 }
