@@ -67,6 +67,10 @@ export const companyDayOf = (at: Date, timeZone: string): string =>
     day: "2-digit",
   }).format(at);
 
+/** The day of `at` in `timeZone` in words, as a model reads it: "Thursday, 24 December 2026". */
+export const dayInWords = (at: Date, timeZone: string): string =>
+  new Intl.DateTimeFormat("en-GB", { timeZone, dateStyle: "full" }).format(at);
+
 const dayMs = 24 * 60 * 60 * 1000;
 
 /** When the day `date` (`YYYY-MM-DD`) begins in `timeZone`. */

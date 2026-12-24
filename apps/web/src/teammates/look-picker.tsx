@@ -18,7 +18,7 @@ import type { ReactNode } from "react";
 
 import { SoulHead } from "../souls/soul-head.tsx";
 import { colours, shapes } from "./look.ts";
-import type { Colour, Look, Shape } from "./look.ts";
+import type { Colour, DrawnShape, Look } from "./look.ts";
 
 // What a teammate looks like, chosen by sight: a row of its colours and a
 // row of its shapes, each shape in the colour it has now. Two groups of
@@ -114,7 +114,7 @@ const styles = stylex.create({
 });
 
 /** Each shape by what tells it from the others. */
-const shapeSays: Readonly<Record<Shape, MessageDescriptor>> = {
+const shapeSays: Readonly<Record<DrawnShape, MessageDescriptor>> = {
   orb: msg({ message: "Curl", context: "a teammate's shape" }),
   oval: msg({ message: "Tuft", context: "a teammate's shape" }),
   squircle: msg({ message: "Block", context: "a teammate's shape" }),

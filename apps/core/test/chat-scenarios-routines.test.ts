@@ -98,6 +98,7 @@ const homeOf = async (person: Person) => {
             id: item.id,
             name: item.routine.name,
             soul: item.teammate?.name ?? null,
+            variant: item.teammate?.variant,
             ...item.routine.outcome,
           },
         ]
@@ -188,7 +189,13 @@ describe("a routine", slow, () => {
       timesAsked: 1,
       home: [],
       routines: [{ on: true, lastChatId: chat?.id }],
-      news: { name: said.name, soul: "Finn", state: "done", chatId: chat?.id },
+      news: {
+        name: said.name,
+        soul: "Finn",
+        variant: setup.variant,
+        state: "done",
+        chatId: chat?.id,
+      },
       shown: [
         { role: "user", text: said.task },
         { role: "assistant", text: "Two new orders." },
@@ -321,6 +328,8 @@ describe("a routine", slow, () => {
       notes: await noteTitles(ann.userId, app, release),
       held: await heldCallsOf(ann.api.chats, chatId),
       remembers: offered(provider.requests[0]).includes("remember"),
+      steps: offered(provider.requests[0]).includes("showSteps"),
+      document: offered(provider.requests[0]).includes("writeDocument"),
     };
     const asked = provider.requests.length;
     const tab = await openTab(ann.api.chats, chatId);
@@ -331,8 +340,15 @@ describe("a routine", slow, () => {
       notes: [],
       held: [{ appId: app, function: "notes.create" }],
       remembers: false,
+      steps: false,
+      document: true,
     });
-    expect(offered(provider.requests[asked])).toContain("remember");
+    const back = offered(provider.requests[asked]);
+    expect({
+      remembers: back.includes("remember"),
+      steps: back.includes("showSteps"),
+      document: back.includes("writeDocument"),
+    }).toStrictEqual({ remembers: true, steps: true, document: true });
     // That nobody is there is said of the routine's question alone.
     expect(
       sentText(provider.requests.slice(-1)).split("<routine>")
@@ -353,6 +369,25 @@ describe("a routine", slow, () => {
     await own(ann).askRoutines(Date.now() + 2 * day);
 
     await expect(told(ann)).resolves.toMatchObject({ state: "stopped" });
+  });
+
+  it("says that it asks its person something back", async () => {
+    const ann = await member(idp);
+    await fakeProvider(
+      toolStep("askQuestions", {
+        questions: [
+          {
+            kind: "choice",
+            question: "Which inbox?",
+            options: [{ label: "Mine" }, { label: "Ours" }],
+          },
+        ],
+      })
+    );
+    await routineOf(ann);
+    await own(ann).askRoutines(Date.now() + 2 * day);
+
+    await expect(told(ann)).resolves.toMatchObject({ state: "asks" });
   });
 
   it("skips a time its Soul is paused, says so, and switches itself off after three", async () => {
