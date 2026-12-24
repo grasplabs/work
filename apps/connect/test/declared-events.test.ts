@@ -20,12 +20,7 @@ import { z } from "zod";
 
 import { connections } from "../src/db/schema.ts";
 import { pollTimeoutMs } from "../src/declared-events.ts";
-import {
-  failedLimit,
-  outboxMax,
-  pollIntervalMs,
-  syncTimeMs,
-} from "../src/events.ts";
+import { failedLimit, outboxMax, pollIntervalMs } from "../src/events.ts";
 import {
   auditEvents,
   classesNow,
@@ -81,11 +76,12 @@ let relayPolls: Record<string, unknown>[] = [];
 /** How long each poll of the relay takes, by the clock. */
 let relayTakesMs = 0;
 /**
- * How many of its first polls the relay's vendor holds until the test
- * lets them answer: plain values, which the request's context looks for,
- * as a resolver made in the test can't be used there.
+ * How many of its first polls the relay's vendor holds, and whether the
+ * CRM holds its deals, until the test lets them answer: plain values,
+ * which the request's context looks for, as a resolver made in the test
+ * can't be used there.
  */
-const relayHold = { held: 0, letGo: false };
+const hold = { held: 0, deals: false, letGo: false };
 /** Microsoft Graph, for a mailbox's events beside a connector's. */
 let graph: GraphEventsFake = graphEventsFake();
 
@@ -157,7 +153,7 @@ const internet = fakeInternet(async (request, url) => {
   if (poll !== null) {
     const index = relayPolls.length;
     relayPolls.push(z.record(z.string(), z.unknown()).parse(JSON.parse(poll)));
-    while (index < relayHold.held && !relayHold.letGo) {
+    while (index < hold.held && !hold.letGo) {
       // oxlint-disable-next-line no-await-in-loop -- waits for the test
       await scheduler.wait(5);
     }
@@ -165,6 +161,10 @@ const internet = fakeInternet(async (request, url) => {
     return Response.json(relayAnswers.shift() ?? nothingNew);
   }
   if (url.pathname === "/api/v2/deals") {
+    while (hold.deals && !hold.letGo) {
+      // oxlint-disable-next-line no-await-in-loop -- waits for the test
+      await scheduler.wait(5);
+    }
     return dealsPage(url.searchParams);
   }
   const inPipeline = pipelinePath.exec(url.pathname)?.groups?.pipeline;
@@ -209,6 +209,22 @@ const listener = (
     : "deals.list",
   ...changes,
 });
+
+/** Someone's connected Outlook account, and a trigger of theirs listening for its mail. */
+const ownMailbox = async () => {
+  const person = someone();
+  const account = ownAccount(person);
+  const mailbox: EventListener = {
+    type: "m365.mail.received",
+    connection: connectionIdSchema.parse(
+      await connectAccount(providers, person, account)
+    ),
+    resource: null,
+    owner: person.userId,
+    action: "users.messages.list",
+  };
+  return { account, mailbox };
+};
 
 const sync = async (listeners: EventListener[]): Promise<void> => {
   await exports.default.syncEventSources({
@@ -258,6 +274,20 @@ const outboxed = async (): Promise<Record<string, unknown>[]> => {
 const outboxedIds = async (): Promise<unknown[]> => {
   const events = await outboxed();
   return events.map(({ id }) => id);
+};
+
+/** Puts `count` events of `connectionId` in the outbox, which core hasn't taken. */
+const fillOutbox = async (
+  count: number,
+  connectionId: string
+): Promise<void> => {
+  await env.DB.prepare(
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+    INSERT INTO connector_events (id, key, connection_id, event, attempts, retry_at, created_at)
+    SELECT 'held-' || i, json_array('held', i), ?, '{}', 0, ?, ? FROM n`
+  )
+    .bind(count, connectionId, Date.now(), Date.now())
+    .run();
 };
 
 /**
@@ -349,8 +379,9 @@ describe("events a connector declares", () => {
     relayAnswers = [];
     relayPolls = [];
     relayTakesMs = 0;
-    relayHold.held = 0;
-    relayHold.letGo = false;
+    hold.held = 0;
+    hold.deals = false;
+    hold.letGo = false;
     graph = graphEventsFake();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-02T09:00:00Z"));
@@ -744,7 +775,7 @@ describe("events a connector declares", () => {
         _meta: { [droppedEventsMetaKey]: 2 },
       }),
     ];
-    relayHold.held = 1;
+    hold.held = 1;
     const slow = sync(listeners);
     while (relayPolls.length < 1) {
       // oxlint-disable-next-line no-await-in-loop -- waiting on the poll
@@ -754,7 +785,7 @@ describe("events a connector declares", () => {
     later(3 * pollIntervalMs);
     const began = Date.now();
     await sync(listeners);
-    relayHold.letGo = true;
+    hold.letGo = true;
     await slow;
     const raced = await outboxedIds();
     // The vendor answers the deal the overtaken poll read to the next
@@ -886,46 +917,54 @@ describe("events a connector declares", () => {
     });
   });
 
-  it("read a mailbox due after a slow connector's source in the very next sync, once the connector's poll took all of one", async () => {
-    const person = someone();
-    const account = ownAccount(person);
-    const outlook = connectionIdSchema.parse(
-      await connectAccount(providers, person, account)
-    );
-    const relay = await connected("sample-relay");
-    const listeners = [
-      listener(relay, relayWon),
-      {
-        type: "m365.mail.received",
-        connection: outlook,
-        resource: null,
-        owner: person.userId,
-        action: "users.messages.list",
-      },
-    ];
-    await sync(listeners);
-    later();
-    // The connector's source is due the longest, so it is polled first.
-    await env.DB.prepare(
-      "UPDATE event_sources SET poll_at = poll_at - 1000 WHERE type = ?"
-    )
-      .bind(relayWon)
-      .run();
-    const mail = invoiceMail(account.subject, 1, new Date().toISOString());
-    graph.receive(account.subject, mail);
-    relayPolls = [];
-    relayTakesMs = syncTimeMs;
-    await sync(listeners);
-    const slowSync = await outboxedIds();
-    relayTakesMs = 0;
-    await sync(listeners);
+  it.each([
+    ["one connection's sources, one of them at a time", 1, 1],
+    ["many connections' sources, four of them at a time", 6, 4],
+  ])(
+    "read a mailbox while a connector whose sources are due longer hangs on %s",
+    async (_, connectionCount, atOnce) => {
+      const { account, mailbox } = await ownMailbox();
+      const relays: Connected[] = [];
+      for (let at = 0; at < connectionCount; at += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- connected in turn
+        relays.push(await connected("sample-relay"));
+      }
+      const pipelines = relays.flatMap((relay) =>
+        ["1", "2"].map((resource) =>
+          listener(relay, relayPipelineWon, { resource })
+        )
+      );
+      const listeners = [mailbox, ...pipelines];
+      await sync(listeners);
+      later();
+      await env.DB.prepare(
+        "UPDATE event_sources SET poll_at = poll_at - 1000 WHERE type = ?"
+      )
+        .bind(relayPipelineWon)
+        .run();
+      const mail = invoiceMail(account.subject, 1, new Date().toISOString());
+      graph.receive(account.subject, mail);
+      relayPolls = [];
+      hold.held = pipelines.length;
+      const syncing = sync(listeners);
+      let read = await outboxedIds();
+      while (read.length === 0 || relayPolls.length < atOnce) {
+        // oxlint-disable-next-line no-await-in-loop -- waiting on the polls
+        await scheduler.wait(5);
+        // oxlint-disable-next-line no-await-in-loop -- waiting on the polls
+        read = await outboxedIds();
+      }
+      const whileHanging = relayPolls.length;
+      hold.letGo = true;
+      await syncing;
 
-    expect({
-      polls: relayPolls.length,
-      slowSync,
-      next: await outboxedIds(),
-    }).toStrictEqual({ polls: 1, slowSync: [], next: [mail.id] });
-  });
+      expect({ read, whileHanging, polls: relayPolls.length }).toStrictEqual({
+        read: [mail.id],
+        whileHanging: atOnce,
+        polls: pipelines.length,
+      });
+    }
+  );
 
   it("prime a new source while the outbox is full, however many sources with a position are due longer", async () => {
     const relay = await connected("sample-relay");
@@ -940,13 +979,7 @@ describe("events a connector declares", () => {
       .bind(Date.now() - pollIntervalMs)
       .run();
     // The outbox full: core hasn't taken what it holds.
-    await env.DB.prepare(
-      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
-      INSERT INTO connector_events (id, key, connection_id, event, attempts, retry_at, created_at)
-      SELECT 'held-' || i, json_array('held', i), ?, '{}', 0, ?, ? FROM n`
-    )
-      .bind(outboxMax, relay.id, Date.now(), Date.now())
-      .run();
+    await fillOutbox(outboxMax, relay.id);
     later();
     relayPolls = [];
     const fresh = listener(relay, relayPipelineWon, { resource: "new" });
@@ -968,18 +1001,7 @@ describe("events a connector declares", () => {
   });
 
   it("read a due mailbox however many new sources wait for their first poll, due longer", async () => {
-    const person = someone();
-    const account = ownAccount(person);
-    const outlook = connectionIdSchema.parse(
-      await connectAccount(providers, person, account)
-    );
-    const mailbox: EventListener = {
-      type: "m365.mail.received",
-      connection: outlook,
-      resource: null,
-      owner: person.userId,
-      action: "users.messages.list",
-    };
+    const { account, mailbox } = await ownMailbox();
     const relay = await connected("sample-relay");
     const pipelines = Array.from({ length: 51 }, (_, at) =>
       listener(relay, relayPipelineWon, { resource: String(at + 1) })
@@ -1004,111 +1026,102 @@ describe("events a connector declares", () => {
     }).toStrictEqual({ outbox: [mail.id], primed: 25 });
   });
 
-  it("read a mailbox due longer than new sources whose first polls hang and fail, and poll no more of them once one took their connector's share of the sync", async () => {
-    const person = someone();
-    const account = ownAccount(person);
-    const outlook = connectionIdSchema.parse(
-      await connectAccount(providers, person, account)
-    );
-    const mailbox: EventListener = {
-      type: "m365.mail.received",
-      connection: outlook,
-      resource: null,
-      owner: person.userId,
-      action: "users.messages.list",
-    };
-    await sync([mailbox]);
-    later(pollIntervalMs + 1000);
-    const relay = await connected("sample-relay");
-    const pipelines = Array.from({ length: 5 }, (_, at) =>
-      listener(relay, relayPipelineWon, { resource: String(at + 1) })
-    );
-    relayAnswers = pipelines.map(() => ({
-      error: { code: -32_603, message: "The vendor didn't answer" },
-    }));
-    relayTakesMs = pollTimeoutMs;
+  it("read a mailbox while two connectors hang, more of whose sources are due longer than a sync polls at once", async () => {
+    const { account, mailbox } = await ownMailbox();
+    const slow: EventListener[] = [];
+    for (const [provider, type] of [
+      ["sample-relay", relayWon],
+      ["sample-deals", dealWon],
+    ] as const) {
+      for (let at = 0; at < 4; at += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- connected in turn
+        slow.push(listener(await connected(provider), type));
+      }
+    }
+    const listeners = [mailbox, ...slow];
+    await sync(listeners);
+    later();
+    await env.DB.prepare(
+      "UPDATE event_sources SET poll_at = poll_at - 1000 WHERE type IN (?, ?)"
+    )
+      .bind(relayWon, dealWon)
+      .run();
     const mail = invoiceMail(account.subject, 1, new Date().toISOString());
     graph.receive(account.subject, mail);
-    await sync([mailbox, ...pipelines]);
-    const after = await sources();
+    hold.held = Number.POSITIVE_INFINITY;
+    hold.deals = true;
+    const syncing = sync(listeners);
+    let read = await outboxedIds();
+    while (read.length === 0) {
+      // oxlint-disable-next-line no-await-in-loop -- waiting on the poll
+      await scheduler.wait(5);
+      // oxlint-disable-next-line no-await-in-loop -- waiting on the poll
+      read = await outboxedIds();
+    }
+    hold.letGo = true;
+    await syncing;
 
-    expect({
-      outbox: await outboxedIds(),
-      firstPolls: relayPolls.map(({ arguments: args }) => args),
-      untouched: after.filter(
-        ({ type, failures }) => type === relayPipelineWon && failures === 0
-      ).length,
-    }).toStrictEqual({
-      outbox: [mail.id],
-      firstPolls: [{ pipeline: "1" }],
-      untouched: 4,
-    });
+    expect(read).toStrictEqual([mail.id]);
   });
 
-  it("read a mailbox due after a connector's new sources in the same sync, once the connector's polls took their share of it, and its other sources first in the next", async () => {
-    const person = someone();
-    const account = ownAccount(person);
-    const outlook = connectionIdSchema.parse(
-      await connectAccount(providers, person, account)
-    );
-    const mailbox: EventListener = {
-      type: "m365.mail.received",
-      connection: outlook,
-      resource: null,
-      owner: person.userId,
-      action: "users.messages.list",
-    };
+  it("read no more sources at once than the outbox has room for all they can find", async () => {
     const relay = await connected("sample-relay");
-    const pipelines = Array.from({ length: 8 }, (_, at) =>
+    const relays = [
+      listener(relay, relayWon),
+      listener(await connected("sample-relay"), relayWon),
+      listener(await connected("sample-relay"), relayWon),
+    ];
+    await sync(relays);
+    // Room for one read, which leaves too little for another.
+    const waiting = outboxMax - 200;
+    await fillOutbox(waiting, relay.id);
+    later();
+    relayPolls = [];
+    relayAnswers = relays.map((_, from) =>
+      answered({
+        events: Array.from({ length: 100 }, (__, at) =>
+          occurrence(`${from}-${at}@a`)
+        ),
+      })
+    );
+    await sync(relays);
+    const read = await outboxedIds();
+
+    expect({
+      polls: relayPolls.length,
+      kept: read.length - waiting,
+    }).toStrictEqual({ polls: 1, kept: 100 });
+  });
+
+  it("poll a slow connector's sources for as long as a sync has time, and those left first in the next", async () => {
+    const relay = await connected("sample-relay");
+    const pipelines = Array.from({ length: 10 }, (_, at) =>
       listener(relay, relayPipelineWon, { resource: String(at + 1) })
     );
-    const listeners = [mailbox, ...pipelines];
-    await sync(listeners);
-    // The connector's sources all new again, and due longer than the
-    // mailbox.
-    await env.DB.prepare(
-      "UPDATE event_sources SET cursor = NULL, failures = 0, poll_at = ? WHERE type = ?"
-    )
-      .bind(Date.now() - 1000, relayPipelineWon)
-      .run();
+    await sync(pipelines);
     later();
-    const mail = invoiceMail(account.subject, 1, new Date().toISOString());
-    graph.receive(account.subject, mail);
-    // Each poll answers well inside its own time, eight of them more than
-    // the sync's.
     relayTakesMs = 6000;
     relayPolls = [];
-    await sync(listeners);
+    await sync(pipelines);
     const first = relayPolls.map(({ arguments: args }) => args);
-    const firstOutbox = await outboxedIds();
     relayPolls = [];
     later();
-    await sync(listeners);
+    await sync(pipelines);
 
+    // A poll starts every 6 s of the sync's 45.
     expect({
       first,
-      firstOutbox,
-      next: relayPolls.map(({ arguments: args }) => args),
+      next: relayPolls.slice(0, 3).map(({ arguments: args }) => args),
     }).toStrictEqual({
-      first: [{ pipeline: "1" }, { pipeline: "2" }],
-      firstOutbox: [mail.id],
-      next: [{ pipeline: "3" }, { pipeline: "4" }],
+      first: Array.from({ length: 8 }, (_, at) => ({
+        pipeline: String(at + 1),
+      })),
+      next: ["9", "10", "1"].map((pipeline) => ({ pipeline })),
     });
   });
 
-  it("read a mailbox and prime another connector's new source in the same sync, however many of a slow connector's sources fill the places ahead of them", async () => {
-    const person = someone();
-    const account = ownAccount(person);
-    const outlook = connectionIdSchema.parse(
-      await connectAccount(providers, person, account)
-    );
-    const mailbox: EventListener = {
-      type: "m365.mail.received",
-      connection: outlook,
-      resource: null,
-      owner: person.userId,
-      action: "users.messages.list",
-    };
+  it("read a mailbox and prime another connector's new source in the same sync, however many of a slow connector's sources are due ahead of them", async () => {
+    const { account, mailbox } = await ownMailbox();
     const crm = await connected();
     await sync([mailbox, listener(crm)]);
     const relay = await connected("sample-relay");
@@ -1117,9 +1130,9 @@ describe("events a connector declares", () => {
     );
     const listeners = [mailbox, listener(crm), ...pipelines];
     await sync(listeners);
-    // Half the connector's sources with a position and half new, more of
-    // each than a sync has places for, all due longer than the mailbox
-    // and the CRM's source, which is new again.
+    // Half the connector's sources with a position and half new, more than
+    // a sync has time for, all due longer than the mailbox and the CRM's
+    // source, which is new again.
     await env.DB.prepare(
       `UPDATE event_sources SET failures = 0, poll_at = ?,
         cursor = CASE WHEN CAST(resource AS INTEGER) <= 30 THEN 'relay-cursor' END
@@ -1145,11 +1158,11 @@ describe("events a connector declares", () => {
       .first<{ cursor: string | null }>();
 
     expect({
-      relayPolls: relayPolls.length,
+      relayPollsAll: relayPolls.length === pipelines.length,
       outbox: await outboxedIds(),
       dealsPrimed: typeof crmSource?.cursor,
     }).toStrictEqual({
-      relayPolls: 2,
+      relayPollsAll: false,
       outbox: [mail.id],
       dealsPrimed: "string",
     });
@@ -1163,7 +1176,7 @@ describe("events a connector declares", () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     vi.setSystemTime(now);
     relayAnswers = [answered({ events: [occurrence("late@a")] })];
-    relayHold.held = 1;
+    hold.held = 1;
     const polling = connectWith({}).syncEventSources({
       listeners,
       classesOn: classesNow.classes,
@@ -1173,7 +1186,7 @@ describe("events a connector declares", () => {
       await scheduler.wait(5);
     }
     vi.advanceTimersByTime(pollTimeoutMs);
-    relayHold.letGo = true;
+    hold.letGo = true;
     await polling;
     const source = await theSource();
 

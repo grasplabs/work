@@ -4066,8 +4066,8 @@ export interface ConnectApi
    * `connections` for the Brain, and only there: starts a source of each
    * where connect's rules let it (a sync of the whole connection, or a
    * place an admin picked on a shared one), stops every other Brain source
-   * in the call's ID range and polls once in due order after the last
-   * range. Core names every connection and sync in that range,
+   * in the call's ID range and polls the sources due, each once, after
+   * the last range. Core names every connection and sync in that range,
    * so one it no longer names stops at this call, its pages waiting in
    * the outbox with it, as each place core names
    * as dropped does. Never a workflow's source, nor its events. Answers

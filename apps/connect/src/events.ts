@@ -257,13 +257,12 @@ import { accessTokenFor, markIfGrantLacks, pausedWait } from "./tokens.ts";
 // whose events many runs wait for never stops reading for every source. Events of a connection disconnected before core
 // took them are never delivered, and are dropped. One sync sends at most
 // `requestsPerSync` requests to providers, of every source together, and
-// starts polls only for `syncTimeMs`, in the order they fell due, with
-// places of their own for sources to prime and sources to read: once too
-// few requests or no time is left, it stops, and the sources still due
-// are polled by the next, before every source of their kind this one
-// polled (`pollDue`). A connector's declared events share one poll's time
-// of each sync: once its polls have taken that, its other sources wait
-// for the next (`connectorShareMs`).
+// starts polls only for `syncTimeMs`, a few at once (`pollsAtOnce`): once
+// too few requests or no time is left, it stops, and the sources still due
+// are polled by the next, before every source of their connector this one
+// polled (`pollDue`). One connector polls fewer at once
+// (`connectorPollsAtOnce`), and a place that frees goes to the one that
+// holds the fewest, so a slow or hanging one never holds up the others.
 
 /**
  * Every event type connect reports itself, by type: exactly the release's
@@ -352,7 +351,7 @@ export const pollIntervalMs = 60_000;
  * How long a sync goes on starting polls, from when it begins polling
  * (after it has reconciled where it listens and dropped what core will
  * never get; the Brain's, from before it reads its listings of places,
- * which take a connector's share of it at most: brain-listings.ts): it
+ * which take one poll's time of it at most: brain-listings.ts): it
  * starts none after. A poll begun just before overruns
  * it: a declared event's by reading, and maybe refreshing, the
  * connection's credential and then its own `pollTimeoutMs`
@@ -360,29 +359,24 @@ export const pollIntervalMs = 60_000;
  * of its requests' `requestTimeoutMs` (event-kinds.ts).
  */
 export const syncTimeMs = 45_000;
+/** Most sources one sync polls at once. */
+const pollsAtOnce = 6;
 /**
- * How long the polls of one connector's declared events may take in a
- * sync before its other sources wait for the next: one poll's time
- * (declared-events.ts `pollTimeoutMs`). A connector whose poll hangs, or
- * whose vendor answers each poll just inside its time, takes no more of
- * the sync than that, and the sources due after its own are polled in
- * the same sync; the poll begun just before its share ends can take as
- * long again. Connect's own types have none: a read of a few pages of one
- * mailbox may take longer, and every mailbox would wait for it.
+ * Most sources of one connector a sync polls at once (`connectorOfType`):
+ * fewer than `pollsAtOnce`, so a connector that hangs leaves room for the
+ * others.
  */
-const connectorShareMs = pollTimeoutMs;
+const connectorPollsAtOnce = 4;
 /** How long a read holds its source, so no other reads it at once. */
 const readLeaseMs = 2 * 60_000;
 /** How long a source of a connection that isn't active waits. */
 export const inactiveWaitMs = 15 * 60_000;
-/** Most sources one sync reads. */
-const readsPerSync = 25;
 /**
  * Requests one sync sends out, at most, priming and reading together,
  * whichever the provider, each access token too (it may be refreshed):
- * well inside a Worker invocation's 1,000 subrequests, with room for the
- * rest of the sync. A hard bound: a read that would pass it stops there
- * and keeps its cursor (`RequestBudget.spend`).
+ * well inside the subrequests a Worker invocation may send. A hard bound:
+ * a read that would pass it stops there and keeps its cursor
+ * (`RequestBudget.spend`).
  */
 export const requestsPerSync = 400;
 /**
@@ -522,14 +516,6 @@ interface ListenedAs {
   description: string;
   /** Whether a source of it is a part of the connection: never, either way, or always. */
   resource: ConnectionEvent["resource"];
-  /** Whether its sources are primed before they're read (`EventKind.primed`). */
-  primed: boolean;
-  /**
-   * The connector whose code polls it, whose polls share one poll's time
-   * of a sync (`connectorShareMs`): a declared event's; none of connect's
-   * own types.
-   */
-  connector: string | undefined;
   /** Whether `connection` reports it. */
   reports: (connection: Connection) => boolean;
   /** Whether a permission's `resource` (a part of the connection) is one of its sources. */
@@ -552,9 +538,6 @@ const listenedAsDeclared = (declared: DeclaredEvent): ListenedAs => ({
   action: declared.declared.action,
   description: declared.declared.description,
   resource: declared.action.resource === null ? "none" : "required",
-  // A sync's source is never primed: its listing starts from none.
-  primed: declared.declared.sync !== true,
-  connector: declared.connector.manifest.name,
   reports: (connection) => reportsDeclared(declared, connection),
   isSource: () => true,
   readAs: {
@@ -574,8 +557,6 @@ const listenedOf = (type: string): Listened | undefined => {
       action: kind.action,
       description: kind.description,
       resource: kind.wholeConnection ? "optional" : "required",
-      primed: kind.primed,
-      connector: undefined,
       reports: (connection) =>
         connection.serverKind === "native" &&
         connection.provider === kind.provider &&
@@ -2394,9 +2375,9 @@ interface PolledSource {
 
 /**
  * Reads one source that is due, and keeps what it found, if the outbox
- * has `room` for it: how many events it kept, or `null` when it had no
- * room or the sync's budget ran out (the source is left as it was, due,
- * for a later sync).
+ * has `room` for it: how many events it kept, none when it had no room or
+ * the sync's budget ran out (the source is left as it was, due, for a
+ * later sync).
  */
 const readSource = async (
   env: Env,
@@ -2406,7 +2387,7 @@ const readSource = async (
   room: number,
   budget: RequestBudget,
   refusals: Refusals
-): Promise<number | null> => {
+): Promise<number> => {
   const db = drizzle(env.DB);
   const now = Date.now();
   if (!(await takeSource(env.DB, source, now))) {
@@ -2420,7 +2401,7 @@ const readSource = async (
         .update(eventSources)
         .set({ pollAt: source.pollAt })
         .where(eq(eventSources.id, source.id));
-      return null;
+      return 0;
     }
     await keepRead(
       env,
@@ -2438,7 +2419,7 @@ const readSource = async (
         .update(eventSources)
         .set({ pollAt: source.pollAt })
         .where(eq(eventSources.id, source.id));
-      return null;
+      return 0;
     }
     if (
       await waitedForConnection(
@@ -2717,7 +2698,7 @@ const readSyncSource = async (
 /**
  * Reads one source that is due as its kind is read: a sync's a page
  * (`readSyncSource`), any other's as far as `room` allows
- * (`readSource`). How many events it kept, or `null` to stop reading.
+ * (`readSource`). How many events it kept.
  */
 const readDue = async (
   env: Env,
@@ -2727,7 +2708,7 @@ const readDue = async (
   room: number,
   budget: RequestBudget,
   refusals: Refusals
-): Promise<number | null> =>
+): Promise<number> =>
   listened.sync === undefined
     ? await readSource(
         env,
@@ -2738,7 +2719,14 @@ const readDue = async (
         budget,
         refusals
       )
-    : await readSyncSource(env, listened, source, connection, budget, refusals);
+    : ((await readSyncSource(
+        env,
+        listened,
+        source,
+        connection,
+        budget,
+        refusals
+      )) ?? 0);
 
 /** Most sources one sync primes. */
 const primesPerSync = 25;
@@ -2763,7 +2751,7 @@ export const primeMaxWaitMs = 5 * 60_000;
  * (`EventKind.primed`) stands now, as its first cursor, by a poll from now
  * (`cursor: null`, which answers no events), under the same lease as a
  * read, so two syncs never prime one source at once. It is read from the
- * next sync on. Whether the sync goes on: not once its budget is spent.
+ * next sync on, or primed by it once this one's budget is spent.
  *
  * Such a provider can't replay what arrived before its position was
  * taken. So a prime that fails is tried again after at most
@@ -2779,11 +2767,11 @@ const primeSource = async (
   connection: Connection,
   budget: RequestBudget,
   refusals: Refusals
-): Promise<boolean> => {
+): Promise<void> => {
   const db = drizzle(env.DB);
   const now = Date.now();
   if (!(await takeSource(env.DB, source, now))) {
-    return true;
+    return;
   }
   try {
     const { cursor } = await pollSource(
@@ -2806,7 +2794,7 @@ const primeSource = async (
       .where(sameCursor(source));
     if (source.failures === 0) {
       await primed;
-      return true;
+      return;
     }
     // Since it lost its cursor, or, never primed, since it started.
     const since = (source.lostAt ?? source.createdAt).getTime();
@@ -2819,14 +2807,13 @@ const primeSource = async (
       { from: eventSources, where: sameCursor(source) ?? sql`0` },
       [primed]
     );
-    return true;
   } catch (error) {
     if (error instanceof SourceError && error.spent) {
       await db
         .update(eventSources)
         .set({ pollAt: source.pollAt })
         .where(eq(eventSources.id, source.id));
-      return false;
+      return;
     }
     if (
       !(await waitedForConnection(
@@ -2839,7 +2826,6 @@ const primeSource = async (
     ) {
       await failRead(env, source, error, primeMaxWaitMs);
     }
-    return true;
   }
 };
 
@@ -2874,133 +2860,167 @@ const outboxHeld = async (
   return row?.held ?? 0;
 };
 
+/** That a source is none of `ids`, as SQL. */
+const noneOf = (ids: readonly string[]): SQL =>
+  sql`${eventSources.id} NOT IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`;
+
+/** That the connection of a row of `event_sources` isn't active, as SQL. */
+const inactiveSql = (db: DrizzleD1Database): SQL =>
+  notExists(
+    db
+      .select({ id: connections.id })
+      .from(connections)
+      .where(
+        and(
+          eq(connections.id, eventSources.connectionId),
+          eq(connections.status, "active")
+        )
+      )
+  );
+
 /**
- * How long each connector's polls took in one sync, by its name, against
- * its share (`connectorShareMs`). Connect's own types have no connector
- * here, and no share.
+ * Has `consumer`'s due sources of connections that aren't active wait, but
+ * none of `skipped`; those with no position yet stay due, to be primed as
+ * soon as their connection is active again.
  */
-const connectorShares = () => {
-  const took = new Map<string, number>();
-  const spent: string[] = [];
-  return {
-    /** The connectors whose polls took their share of the sync. */
-    spent: (): readonly string[] => spent,
-    /**
-     * Counts a poll of `connector`'s, begun at `started`, against its
-     * share: whether that spent it.
-     */
-    count: (connector: string | undefined, started: number): boolean => {
-      if (connector === undefined) {
-        return false;
-      }
-      const tookMs = (took.get(connector) ?? 0) + Date.now() - started;
-      took.set(connector, tookMs);
-      if (tookMs < connectorShareMs) {
-        return false;
-      }
-      spent.push(connector);
-      log.info("events.connector_share_spent", { connector, tookMs });
-      return true;
-    },
-  };
+const waitInactive = async (
+  db: DrizzleD1Database,
+  consumer: SourceConsumer,
+  skipped: readonly string[]
+): Promise<void> => {
+  const now = Date.now();
+  await db
+    .update(eventSources)
+    .set({ pollAt: new Date(now + inactiveWaitMs) })
+    .where(
+      and(
+        eq(eventSources.consumer, consumer),
+        lte(eventSources.pollAt, new Date(now)),
+        not(unprimedSql()),
+        noneOf(skipped),
+        inactiveSql(db)
+      )
+    );
 };
 
-/** The places a sync has left: for sources to prime, and to read. */
-type Places = Record<"prime" | "read", number>;
+/** A source that is due, as `dueSources` lists it. */
+interface DueSource {
+  id: string;
+  connectionId: string;
+  type: string;
+  pollAt: Date;
+  /** Whether it has no position yet, and is primed rather than read. */
+  unprimed: boolean;
+}
 
 /**
- * The sources due, in the order they fell due, each with its connection
- * and the kind of place it takes: the longest due `places.prime` of those
- * with no position yet, on active connections, and, while `reading`, the
- * longest due `places.read` of the rest. None this sync `polled` already,
- * and none of a connector whose polls took their share of it (`spent`):
- * those keep their place for the next sync, and give the places of this
- * one to the sources due after them. Nor a sync's source with a page core
- * hasn't taken yet: its pages reach core one at a time, in order
- * (declared-syncs.ts); one whose triggers core started (`triggered_at`)
- * is taken, its routing to waiting runs put off.
+ * The sources due on active connections, in the order they fell due, but
+ * none of `skipped`. Nor a sync's source with a page core hasn't taken
+ * yet: its pages reach core one at a time, in order (declared-syncs.ts);
+ * one whose triggers core started (`triggered_at`) is taken, its routing
+ * to waiting runs put off.
  */
 const dueSources = async (
   db: D1Database,
   consumer: SourceConsumer,
-  places: Places,
-  reading: boolean,
-  polled: readonly string[],
-  spent: readonly string[]
-) => {
-  // A declared event's type starts with its connector's name and the
-  // separator; connect's own types have no separator, so nothing.
-  const prefixes = spent.map((name) => `${name}${declaredTypeSeparator}`);
-  const eligible = sql`substr(${eventSources.type}, 1, instr(${eventSources.type}, ${declaredTypeSeparator}))
-    NOT IN (SELECT value FROM json_each(${JSON.stringify(prefixes)}))
-    AND ${eventSources.id} NOT IN (SELECT value FROM json_each(${JSON.stringify(polled)}))
-    AND NOT (${isSyncSql()} AND ${eventSources.id} IN (
-      SELECT ${sourceOfEventSql} FROM ${connectorEvents}
-        WHERE ${connectorEvents.triggeredAt} IS NULL
-    ))`;
-  const dueOf = async (
-    where: SQL | undefined,
-    limit: number,
-    place: keyof Places
-  ) => {
-    if (limit <= 0) {
-      return [];
-    }
-    const rows = await drizzle(db)
-      .select({ source: eventSources, connection: connections })
-      .from(eventSources)
-      .innerJoin(connections, eq(connections.id, eventSources.connectionId))
-      .where(
-        and(
-          eq(eventSources.consumer, consumer),
-          consumerMayRead(consumer, sourceAtSql),
-          lte(eventSources.pollAt, new Date()),
-          not(connectionOwnerErased()),
-          eligible,
-          where
-        )
+  skipped: readonly string[]
+): Promise<DueSource[]> =>
+  await drizzle(db)
+    .select({
+      id: eventSources.id,
+      connectionId: eventSources.connectionId,
+      type: eventSources.type,
+      pollAt: eventSources.pollAt,
+      unprimed: sql`${unprimedSql()}`.mapWith(Boolean),
+    })
+    .from(eventSources)
+    .innerJoin(connections, eq(connections.id, eventSources.connectionId))
+    .where(
+      and(
+        eq(eventSources.consumer, consumer),
+        consumerMayRead(consumer, sourceAtSql),
+        lte(eventSources.pollAt, new Date()),
+        not(connectionOwnerErased()),
+        eq(connections.status, "active"),
+        noneOf(skipped),
+        sql`NOT (${isSyncSql()} AND ${eventSources.id} IN (
+          SELECT ${sourceOfEventSql} FROM ${connectorEvents}
+            WHERE ${connectorEvents.triggeredAt} IS NULL
+        ))`
       )
-      .orderBy(eventSources.pollAt)
-      .limit(limit);
-    return rows.map((row) => ({ ...row, place }));
-  };
-  return [
-    ...(await dueOf(
-      and(unprimedSql(), eq(connections.status, "active")),
-      places.prime,
-      "prime"
-    )),
-    ...(reading ? await dueOf(not(unprimedSql()), places.read, "read") : []),
-  ].toSorted(
-    (one, other) => one.source.pollAt.getTime() - other.source.pollAt.getTime()
-  );
+    )
+    .orderBy(eventSources.pollAt);
+
+/** `due` with its connection, unless its next read moved since it was listed. */
+const stillDue = async (
+  db: D1Database,
+  due: DueSource
+): Promise<{ source: EventSource; connection: Connection } | undefined> => {
+  const [row] = await drizzle(db)
+    .select({ source: eventSources, connection: connections })
+    .from(eventSources)
+    .innerJoin(connections, eq(connections.id, eventSources.connectionId))
+    .where(
+      and(eq(eventSources.id, due.id), eq(eventSources.pollAt, due.pollAt))
+    );
+  return row;
 };
 
 /**
- * Polls the sources that are due, in the order they fell due: the
+ * Has a source connect doesn't poll now wait: one of a type nothing
+ * listens for (`listened` none), or whose connection isn't active. Only
+ * while it is as this sync found it, as `takeSource` takes it, and its
+ * connection still not active: a read under way, or a sign-in since, keeps
+ * its own time.
+ */
+const waitUnpolled = async (
+  env: Env,
+  listened: Listened | undefined,
+  source: EventSource
+): Promise<void> => {
+  const db = drizzle(env.DB);
+  await db
+    .update(eventSources)
+    .set({ pollAt: new Date(Date.now() + inactiveWaitMs) })
+    .where(
+      and(
+        eq(eventSources.id, source.id),
+        eq(eventSources.pollAt, source.pollAt),
+        listened === undefined ? undefined : inactiveSql(db)
+      )
+    );
+};
+
+/**
+ * Who answers the polls of sources of `type`: the provider of one of
+ * connect's own types, or the connector a declared type's name starts with.
+ */
+const connectorOfType = (type: string): string =>
+  kindOf(type)?.provider ?? type.slice(0, type.indexOf(declaredTypeSeparator));
+
+/**
+ * Polls the sources that are due, a few at once (`pollsAtOnce`): the
  * longest due `primesPerSync` of those that have no position yet, each
- * primed (`primeSource`), and the longest due `readsPerSync` of the rest,
- * each read (`readSource`). Each kind has its own places, so new sources
- * are primed however many others are due, and a source is read however
- * many new ones wait, their first polls hanging or not. Reads only while
- * the outbox has room for all a read can find, so it never holds more
- * than `outboxMax`, and while the sync's request budget has a read's
- * worth left; primes go on meanwhile. Every poll only until `until`.
+ * primed (`primeSource`), and the rest, each read (`readDue`). Reads only
+ * while the outbox has room for all the reads under way can find, so it
+ * never holds more than `outboxMax`, and while the sync's request budget
+ * has their worth left; primes go on meanwhile. Every poll starts before
+ * `until`.
  *
- * A source a sync doesn't poll keeps its place: it is due longer than
- * every source of its kind the sync polled, each of which now waits for
- * its next poll, so the next sync comes to it before any of them. A slow
- * or failing source is polled at most once a sync, never ahead of one of
- * its kind due longer. Once a connector's polls have taken their share
- * of the sync (`connectorShareMs`), the sync polls none of its other
- * sources, and the places they held go to the sources due after them
- * (`dueSources`): a connector whose sources fill every place still leaves
- * the rest of the sync to the others. It polls none of `skipped`: the
- * sources this sync's reconcile meant to stop and couldn't, which the
- * next sync stops again. A poll the vendor refuses is weighed against
- * `classesOn`, the classes core says are on (`markIfRefusedForRights`);
- * once a read finds its connection stopped, the connection's other
- * sources wait as an inactive connection's do (`waitedForConnection`).
+ * Each source is polled at most once a sync, one of a connection at a
+ * time, as providers limit how many requests one account may have out,
+ * and at most `connectorPollsAtOnce` of a connector. A place that frees
+ * goes to the connector that holds the fewest, to its longest due source.
+ * A source a sync doesn't poll keeps its place: it is due longer than the
+ * sources of its connector the sync polled, each of which now waits for
+ * its next poll.
+ *
+ * It polls none of `skipped`: the sources this sync's reconcile meant to
+ * stop and couldn't, which the next sync stops again. A poll the vendor
+ * refuses is weighed against `classesOn`, the classes core says are on
+ * (`markIfRefusedForRights`); once a read finds its connection stopped,
+ * the connection's other sources wait as an inactive connection's do
+ * (`waitedForConnection`).
  */
 const pollDue = async (
   env: Env,
@@ -3010,119 +3030,117 @@ const pollDue = async (
   classesOn: readonly CompanyToolClass[],
   skipped: readonly string[]
 ): Promise<void> => {
-  const db = drizzle(env.DB);
   let room = outboxMax - (await outboxHeld(env.DB, consumer));
-  let reading = room >= eventsPerRead;
-  if (!reading) {
-    log.warn("events.outbox_full", { room });
-  }
-  const shares = connectorShares();
-  const places: Places = { prime: primesPerSync, read: readsPerSync };
-  const polled: string[] = [...skipped];
+  let primes = primesPerSync;
   const refusals: Refusals = { classesOn, stopped: new Set() };
-  let due = await dueSources(env.DB, consumer, places, reading, polled, []);
-  for (let next = due.shift(); next !== undefined; next = due.shift()) {
-    const { source, connection, place } = next;
-    if (budget.left < requestsPerPrime) {
-      log.info("events.budget_spent", { left: budget.left });
-      return;
+  await waitInactive(drizzle(env.DB), consumer, skipped);
+  const due = await dueSources(env.DB, consumer, skipped);
+  /** The polls under way, by their connection. */
+  const polling = new Map<string, Promise<void>>();
+  /** How many polls each connector has under way. */
+  const held = new Map<string, number>();
+
+  /** Polls `next`, with `free` room in the outbox: how many events it kept. */
+  const poll = async (next: DueSource, free: number): Promise<number> => {
+    const found = await stillDue(env.DB, next);
+    if (found === undefined) {
+      return 0;
     }
-    if (Date.now() >= until) {
-      log.info("events.time_spent", { left: budget.left });
-      return;
-    }
+    const { source, connection } = found;
     const listened = listenedOf(source.type);
-    places[place] -= 1;
-    polled.push(source.id);
-    const started = Date.now();
-    try {
-      if (listened === undefined || !activeNow(connection, refusals)) {
-        // Only while it is as this sync found it, as `takeSource` takes
-        // it, and its connection still not active: a read under way, or a
-        // sign-in since, keeps its own time.
-        // oxlint-disable-next-line no-await-in-loop -- sources in turn, bounded
-        await db
-          .update(eventSources)
-          .set({ pollAt: new Date(Date.now() + inactiveWaitMs) })
-          .where(
-            and(
-              eq(eventSources.id, source.id),
-              eq(eventSources.pollAt, source.pollAt),
-              listened === undefined
-                ? undefined
-                : notExists(
-                    db
-                      .select({ id: connections.id })
-                      .from(connections)
-                      .where(
-                        and(
-                          eq(connections.id, source.connectionId),
-                          eq(connections.status, "active")
-                        )
-                      )
-                  )
-            )
-          );
-      } else if (
-        listened.sync === undefined &&
-        listened.primed &&
-        source.cursor === null
-      ) {
-        if (
-          // oxlint-disable-next-line no-await-in-loop -- sources in turn, bounded
-          !(await primeSource(
-            env,
-            listened,
-            source,
-            connection,
-            budget,
-            refusals
-          ))
-        ) {
-          log.info("events.budget_spent", { left: budget.left });
-          return;
-        }
-      } else if (reading && budget.left < requestsPerRead) {
-        reading = false;
-        log.info("events.budget_spent", { left: budget.left });
-      } else if (reading) {
-        // oxlint-disable-next-line no-await-in-loop -- sources in turn, bounded
-        const kept = await readDue(
-          env,
-          listened,
-          source,
-          connection,
-          room,
-          budget,
-          refusals
-        );
-        if (kept === null) {
-          log.warn("events.read_stopped", { room, left: budget.left });
-          return;
-        }
-        room -= kept;
-        if (room < eventsPerRead) {
-          reading = false;
-          log.warn("events.outbox_full", { room });
-        }
+    if (listened === undefined || !activeNow(connection, refusals)) {
+      await waitUnpolled(env, listened, source);
+      return 0;
+    }
+    if (next.unprimed && listened.sync === undefined) {
+      await primeSource(env, listened, source, connection, budget, refusals);
+      return 0;
+    }
+    return await readDue(
+      env,
+      listened,
+      source,
+      connection,
+      free,
+      budget,
+      refusals
+    );
+  };
+
+  /** Starts polling `next`, holding its places until it ends. */
+  const start = (next: DueSource): void => {
+    const connector = connectorOfType(next.type);
+    const reserved = next.unprimed ? 0 : eventsPerRead;
+    const free = room;
+    room -= reserved;
+    primes -= next.unprimed ? 1 : 0;
+    held.set(connector, (held.get(connector) ?? 0) + 1);
+    const run = async (): Promise<void> => {
+      let kept = 0;
+      try {
+        kept = await poll(next, free);
+      } catch (error) {
+        log.error("events.source_failed", {
+          type: next.type,
+          ...errorFields(error),
+        });
       }
-    } catch (error) {
-      log.error("events.source_failed", {
-        type: source.type,
-        ...errorFields(error),
-      });
+      room += reserved - kept;
+      polling.delete(next.connectionId);
+      held.set(connector, (held.get(connector) ?? 1) - 1);
+    };
+    polling.set(next.connectionId, run());
+  };
+
+  /**
+   * The source to poll next: of those that may start, the longest due of
+   * the connector that holds the fewest places.
+   */
+  const nextOf = (): DueSource | undefined => {
+    // The reads under way may still take their worth of it.
+    const mayRead =
+      room >= eventsPerRead &&
+      budget.left >= requestsPerRead * (polling.size + 1);
+    let next: DueSource | undefined;
+    let fewest = connectorPollsAtOnce;
+    for (const source of due) {
+      const holds = held.get(connectorOfType(source.type)) ?? 0;
+      if (
+        holds < fewest &&
+        !polling.has(source.connectionId) &&
+        (source.unprimed ? primes > 0 : mayRead)
+      ) {
+        next = source;
+        fewest = holds;
+      }
     }
-    if (shares.count(listened?.connector, started)) {
-      // oxlint-disable-next-line no-await-in-loop -- once a connector, bounded
-      due = await dueSources(
-        env.DB,
-        consumer,
-        places,
-        reading,
-        polled,
-        shares.spent()
-      );
+    return next;
+  };
+
+  for (;;) {
+    const goesOn =
+      polling.size < pollsAtOnce &&
+      budget.left >= requestsPerPrime &&
+      Date.now() < until;
+    const next = goesOn ? nextOf() : undefined;
+    if (next !== undefined) {
+      due.splice(due.indexOf(next), 1);
+      start(next);
+    } else if (polling.size > 0) {
+      // oxlint-disable-next-line no-await-in-loop -- each poll that ends may let the next start
+      await Promise.race(polling.values());
+    } else {
+      break;
     }
+  }
+  if (due.length > 0) {
+    log.info("events.sources_left", {
+      consumer,
+      count: due.length,
+      room,
+      requests: budget.left,
+      timeMs: Math.max(until - Date.now(), 0),
+    });
   }
 };
 
@@ -3417,10 +3435,10 @@ const brainPicksOf = async (
  * Brain source in the range is stopped, its index erased and its waiting pages
  * with it, before this call returns. Then what core's copy follows is
  * read (`brainPicksOf`, brain-listings.ts `brainListedOf`), and which dropped places a stop that failed left
- * read (`heldOf`). The last range polls in global due order with the
- * time and requests left after all listings. It fills only the Brain's
- * lane of the outbox (`laneOf`), so a big listing for the Brain never
- * holds a workflow's events back, nor the reverse.
+ * read (`heldOf`). The last range polls every range's due sources
+ * (`pollDue`) with the time and requests left after all listings. It
+ * fills only the Brain's lane of the outbox (`laneOf`), so a big listing
+ * for the Brain never holds a workflow's events back, nor the reverse.
  */
 export const syncBrainSources = async (
   env: Env,
@@ -3451,7 +3469,7 @@ export const syncBrainSources = async (
   }
   const budget = requestBudget(left);
   // All ranges share one listing window and spend from the poll budget.
-  const listUntil = startedAt + connectorShareMs;
+  const listUntil = startedAt + pollTimeoutMs;
   if (Date.now() < listUntil && budget.left > 0) {
     await listBrainPlaces(env, named, budget, listUntil);
   }
