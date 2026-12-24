@@ -234,6 +234,19 @@ const styles = stylex.create({
   closeClearOfChat: {
     marginInlineEnd: `calc(${cornerInsetEnd} + ${size.sidebarIconButton} + ${space["1"]} - ${space["2"]})`,
   },
+  // The close of a panel with no head: a page bar's height, and no room.
+  headless: {
+    position: "sticky",
+    insetBlockStart: 0,
+    zIndex: 1,
+    display: "flex",
+    flexShrink: 0,
+    alignItems: "center",
+    alignSelf: "flex-end",
+    height: size.appShellBar,
+    marginBlockEnd: `calc(-1 * ${size.appShellBar})`,
+    paddingInlineEnd: space["3"],
+  },
   // Before the chat's button, when the frame lays it at the card's end.
   inCardCloseBesideChat: {
     insetInlineEnd: `calc(${cornerInsetEnd} + ${size.sidebarIconButton} + ${space["1"]})`,
@@ -672,6 +685,21 @@ export const PagePanelHeader = ({
       {...header}
     />
   );
+};
+
+/**
+ * The close of a panel with no head: over its top end, whatever scrolls
+ * under it. None in the card or the sheet, whose own closes it.
+ */
+export const PagePanelClose = ({ onClose }: { onClose: () => void }) => {
+  const { close } = useI18n().sidePanel;
+  return use(SeatContext)?.placement === "beside" ? (
+    <div {...stylex.props(styles.headless)}>
+      <Button aria-label={close} onClick={onClose} size="icon" variant="ghost">
+        <Icon icon={XIcon} />
+      </Button>
+    </div>
+  ) : null;
 };
 
 /**

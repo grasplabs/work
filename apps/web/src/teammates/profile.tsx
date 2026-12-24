@@ -9,7 +9,6 @@ import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useRef } from "react";
 import type { ReactNode } from "react";
 
 import { layout } from "../home/home-mail-styles.ts";
@@ -20,14 +19,13 @@ import { Foot } from "./foot.tsx";
 import { look } from "./look-styles.ts";
 import { OnItsWay, useUnder } from "./on-its-way.tsx";
 import { page as pageStyles } from "./page-styles.ts";
-import { Routines } from "./routines.tsx";
 import { useSending } from "./sending.ts";
 import { UnderStage, useStage } from "./soul-stage.tsx";
 import { RequestRows } from "./work-rows.tsx";
 
 const styles = stylex.create({
   about: {
-    // No gap where nothing is asked and its routines stand among its details.
+    // No gap where nothing is asked.
     display: { default: "flex", ":empty": "none" },
     gap: space["6"],
     paddingBlock: space["6"],
@@ -89,12 +87,10 @@ export const Profile = ({
 }) => {
   const { t } = useLingui();
   const { teammateId, name, ownerName } = teammate;
-  const box = useRef<HTMLDivElement>(null);
   const { stage, bar } = useStage({
     teammate,
     blueprint,
     detailed: details !== null,
-    box,
   });
   const sending = useSending(teammateId);
   const under = useUnder(sending, new Set(requests.map(({ id }) => id)), name);
@@ -135,8 +131,6 @@ export const Profile = ({
                 </div>
               </OnItsWay>
             ))}
-            {/* Among its details where it has any. */}
-            {details === null ? <Routines teammate={teammate} /> : null}
             {requests.length === 0 && more === null ? null : (
               <section aria-label={t`Your requests`}>
                 <Heading level={2} size="xs">
@@ -155,7 +149,7 @@ export const Profile = ({
             <UnderStage>{others}</UnderStage>
           ) : null}
         </div>
-        <Foot box={box} onOpen={openNone} teammate={teammate} threads={none} />
+        <Foot onOpen={openNone} teammate={teammate} threads={none} />
       </MessageScrollerProvider>
       {details}
     </>

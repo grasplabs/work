@@ -82,7 +82,8 @@ export const useRenameChat = (
 
 /**
  * The chat's menu, as items: copy it as Markdown, download it as Markdown or
- * PDF, rename it (where `onRename` opens the rename) and delete it, with
+ * PDF, rename it (where `onRename` opens the rename) and delete it, after a
+ * new one with the same Soul (where `onNew` starts it), with
  * the delete's confirming dialog to stand beside whatever shows the items.
  * The docked chat's head puts them in its own "…" (chat-panel.tsx); the
  * chat's page in a menu of its own (`ChatMoreMenu`).
@@ -91,11 +92,14 @@ export const useChatMenu = ({
   chat,
   sourceNames,
   onRename,
+  onNew,
 }: {
   chat: ChatSummary;
   sourceNames: ReadonlyMap<string, SourceName>;
   /** Opens the rename where the chat's name stands, where it can be opened from here. */
   onRename?: () => void;
+  /** Starts another chat with whom this one is with. */
+  onNew?: () => void;
 }): { actions: DropdownMenuMoreItem[]; dialog: ReactNode } => {
   const { i18n, t } = useLingui();
   // The same watch the thread reads, so what is copied is what is shown.
@@ -145,6 +149,9 @@ export const useChatMenu = ({
     }
   };
   const actions: DropdownMenuMoreItem[] = [
+    ...(onNew === undefined
+      ? []
+      : [{ label: t`New chat`, icon: PencilIcon, onSelect: onNew }]),
     {
       label: t`Copy as Markdown`,
       icon: CopyIcon,
@@ -208,6 +215,7 @@ export const ChatMoreMenu = (props: {
   chat: ChatSummary;
   sourceNames: ReadonlyMap<string, SourceName>;
   onRename?: () => void;
+  onNew?: () => void;
 }) => {
   const { t } = useLingui();
   const { actions, dialog } = useChatMenu(props);

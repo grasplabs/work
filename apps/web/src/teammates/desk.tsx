@@ -16,7 +16,7 @@ import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { Writer } from "./checking.tsx";
@@ -233,12 +233,10 @@ export const Desk = ({
   const [opened] = useState(draft);
   // It keeps to its newest work once some is opened or asked for, never away from the stage by itself.
   const [follows, setFollows] = useState(draft !== undefined);
-  const box = useRef<HTMLDivElement>(null);
   const { stage, bar } = useStage({
     teammate,
     blueprint,
     detailed: details !== null,
-    box,
   });
   const empty =
     threads.length === 0 && under.length === 0 && !linked && earlier === null;
@@ -332,7 +330,6 @@ export const Desk = ({
           <MessageScrollerButton />
         </MessageScroller>
         <Foot
-          box={box}
           onOpen={go}
           onSent={() => {
             setFollows(true);

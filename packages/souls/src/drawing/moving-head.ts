@@ -3,6 +3,7 @@
 import { acts, blink } from "./acts.ts";
 import type { ActName, HeadPose, Ways } from "./acts.ts";
 import type { HeadName } from "./build.ts";
+import { createDots, melts } from "./dots.ts";
 import { createFeeling } from "./feeling.ts";
 import type { Numbers } from "./head.ts";
 import type { Box, Matrix } from "./numbers.ts";
@@ -70,6 +71,11 @@ const facing = (): HeadPose => ({
   size: 1,
   uneven: 0,
   smile: 0,
+  ball: 0,
+  drop: 0,
+  part: 0,
+  bob: 0,
+  bobs: 0,
 });
 
 /** Where a head is drawn: `size` px big, on a canvas 2.5 times that, so its hops have room. */
@@ -88,8 +94,10 @@ export interface Head {
   readonly front: boolean;
   /** Its player is there: until then a step does nothing. */
   readonly ready: boolean;
-  /** Someone points at it: a glance, a small start. */
+  /** Someone points at it, or there is something new beside it: a glance, a small start. */
   notice: () => void;
+  /** It turns into three dots and back, over a wait: under way it is never broken off. */
+  dots: () => void;
   /** Starts no act of its own for so many seconds. */
   quiet: (seconds: number) => void;
   /** Whether it has its own small movement, which comes and goes gently, and whether it starts acts of its own. */
@@ -102,7 +110,7 @@ export interface Head {
 
 /** Its turn on the sheet (sheet.ts): drawn at twice the size it is shown at, facing up, and turned from there. */
 const turnOf = (
-  soul: HeadName,
+  { soul, colours }: SoulDesign & { soul: HeadName },
   player: Player,
   poseNow: () => HeadPose,
   out: HeadPaper
@@ -126,6 +134,10 @@ const turnOf = (
   const rh = (first.hh * first.scale) / raw.px;
   let sized = false;
   let larger = false;
+  let dots: ReturnType<typeof createDots> | undefined;
+  /** How wide and high it is on its canvas, and how far it is moved clear of the words. */
+  let full = 0;
+  let aside = 0;
   const turn: Turn = {
     px: 0,
     box: [0, 0, 0, 0],
@@ -138,7 +150,7 @@ const turnOf = (
       const unit = out.size * sharp;
       const foot = unit * 0.5;
       const wide = round(out.size * 2.5 * sharp);
-      const full = round(
+      full = round(
         min((foot / (0.42 * rw + 0.58 * rh)) * (SIZE[soul] ?? 1), foot / rw)
       );
       turn.px = wide;
@@ -156,16 +168,26 @@ const turnOf = (
         ceil(min(px, hx + far)) - left,
         ceil(min(px, hy + far)) - top,
       ];
+      const high = rh * full;
+      aside =
+        (1 - p.ball) *
+        max(
+          0,
+          reachOf(p, rw * full, high) +
+            p.x * unit -
+            (ROOM * out.size * sharp) / 28
+        );
+      // Melting, it is taken as it was drawn first, and turned as it melts.
+      if (melts(p)) {
+        turn.raw = null;
+        turn.px = px;
+        turn.box = raw.box;
+        return;
+      }
+      turn.raw = raw;
       // At this size a head stretched as far as the big one does is no longer that head.
       const sx = max(0.92, p.sx);
       const sy = min(1.12, p.sy);
-      const high = rh * full;
-      const over = max(
-        0,
-        reachOf(p, rw * full, high) +
-          p.x * unit -
-          (ROOM * out.size * sharp) / 28
-      );
       const k = full / px;
       const c = cos(p.rot);
       const s = sin(p.rot);
@@ -177,7 +199,7 @@ const turnOf = (
       m[4] =
         wide / 2 +
         p.x * unit -
-        over +
+        aside +
         s * sy * high -
         m[0] * bx * px -
         m[2] * by * px;
@@ -207,7 +229,11 @@ const turnOf = (
       ];
     },
     draw: () => {
-      stampRaw(m, raw, larger);
+      if (turn.raw === null) {
+        raw.draw();
+      } else {
+        stampRaw(m, raw, larger);
+      }
     },
     show: (sheet, sx, sy) => {
       const { canvas } = out;
@@ -215,12 +241,44 @@ const turnOf = (
       if (paper === null) {
         return;
       }
-      if (canvas.width !== turn.px) {
-        canvas.width = turn.px;
-        canvas.height = turn.px;
+      const sharp = sharpness();
+      const wide = round(out.size * 2.5 * sharp);
+      if (canvas.width !== wide) {
+        canvas.width = wide;
+        canvas.height = wide;
       }
-      paper.globalCompositeOperation = "copy";
-      paper.drawImage(sheet, sx, sy, w, h, x, y, w, h);
+      if (turn.raw !== null) {
+        paper.globalCompositeOperation = "copy";
+        paper.drawImage(sheet, sx, sy, w, h, x, y, w, h);
+        return;
+      }
+      const k = full / turn.px;
+      paper.globalCompositeOperation = "source-over";
+      paper.clearRect(0, 0, wide, wide);
+      paper.save();
+      paper.translate(-aside, 0);
+      dots ??= createDots(colours);
+      dots(poseNow(), {
+        context: paper,
+        wide,
+        unit: out.size * sharp,
+        halfWide: rw * full,
+        halfHigh: rh * full,
+        head: (to) => {
+          to.drawImage(
+            sheet,
+            sx,
+            sy,
+            w,
+            h,
+            x * k - bx * full,
+            y * k - by * full,
+            w * k,
+            h * k
+          );
+        },
+      });
+      paper.restore();
     },
     shown: () => {
       out.drawn = true;
@@ -351,7 +409,12 @@ export const mountHead = (
       return player !== undefined;
     },
     notice: () => {
-      start("notice");
+      if (act !== "dots") {
+        start("notice");
+      }
+    },
+    dots: () => {
+      start("dots");
     },
     quiet: (seconds) => {
       until = max(until, t + seconds);
@@ -385,7 +448,8 @@ export const mountHead = (
       if (player === undefined) {
         return;
       }
-      const turn = turns.get(paper) ?? turnOf(soul, player, () => pose, paper);
+      const turn =
+        turns.get(paper) ?? turnOf(design, player, () => pose, paper);
       turns.set(paper, turn);
       ask(turn);
     },

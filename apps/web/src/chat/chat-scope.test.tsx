@@ -10,6 +10,7 @@ import type {
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ChatSubject } from "@grasp-os/shared/subject";
+import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -45,6 +46,7 @@ import { activeChat, forgetActiveChats, setActiveChat } from "./active-chat.ts";
 import { openChat, resetChatLayout } from "./chat-layout.ts";
 import { LoadedChatPage } from "./chat-page.tsx";
 import { ChatPanel } from "./chat-panel.tsx";
+import { useChatWith } from "./chat-soul.ts";
 import { slotOf } from "./chat-subject.ts";
 import { draftFor, emptyDraft, forgetDrafts, keepDraft } from "./drafts.ts";
 import {
@@ -91,6 +93,23 @@ const identity: Identity = {
 
 const invoices: ChatSubject = { kind: "app", id: "invoices" };
 const invoicesSlot = slotOf(invoices);
+
+/** A Soul of the person's own. */
+const ada: Soul = {
+  // SAFETY: an ID of the form core gives them, which only core makes.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  teammateId: "tm_0b5d2bd2-7b07-402d-8000-000000000001" as Soul["teammateId"],
+  name: "Ada",
+  role: "Customer questions",
+  hue: "leaf",
+  shape: "oval",
+  starter: "answers",
+  ownerId: identity.userId,
+  ownerName: identity.name,
+  offersTimes: false,
+  state: "active",
+  shared: null,
+};
 
 /** The person's chats: their own, about nothing, the one about the App, and one that set up an agent. */
 const own = "chat-own";
@@ -231,6 +250,21 @@ const UsedPage = () => {
   return <ChatPanel />;
 };
 
+/** Where a chat with Ada is opened from. */
+const DoorPage = () => {
+  const { chatWith } = useChatWith();
+  return (
+    <button
+      onClick={() => {
+        void chatWith(ada);
+      }}
+      type="button"
+    >
+      Chat
+    </button>
+  );
+};
+
 const ChatsPage = () => {
   const { chatId } = chatRoute.useParams();
   return (
@@ -349,6 +383,11 @@ const opened = async (
           path: "/workflows/$workflow",
           validateSearch: workflowSearchOf,
           component: WorkflowPage,
+        }),
+        createRoute({
+          getParentRoute: () => shell,
+          path: "/door",
+          component: DoorPage,
         }),
         createRoute({
           getParentRoute: () => shell,
@@ -633,8 +672,7 @@ describe("what Grasp's chat is about", () => {
     }).toStrictEqual({ labels: [], sent: [{ chatId: own, says: false }] });
   });
 
-  it("says which teammate a chat is with once core has said, keeping what is being typed", async () => {
-    const ada = "tm_0b5d2bd2-7b07-402d-8000-000000000001";
+  it("names the Soul a chat is with once core has said, keeping what is being typed", async () => {
     const said = Promise.withResolvers<unknown>();
     const reads: string[] = [];
     await opened(`/chats/${own}`, {
@@ -642,7 +680,7 @@ describe("what Grasp's chat is about", () => {
         await Promise.resolve({
           ...firstOf(own),
           binding: {
-            about: { kind: "teammate", id: ada },
+            about: { kind: "teammate", id: ada.teammateId },
             mode: "default",
             plan: null,
           },
@@ -661,40 +699,82 @@ describe("what Grasp's chat is about", () => {
       typeInPrompt(box, "Can you");
       await Promise.resolve();
     });
-    const before = labels();
+    const before = control("About Ada") !== undefined;
     await act(async () => {
-      said.resolve({
-        teammateId: ada,
-        name: "Ada",
-        hue: "leaf",
-        shape: "oval",
-      });
+      said.resolve(ada);
       await Promise.resolve();
     });
     await settled();
-    const [label] = labels();
-    const drawn = document.querySelector<HTMLElement>(
-      '[data-slot="badge"] [data-slot="soul-head"]'
-    );
+    const pill = control("About Ada");
+    const drawn = pill?.querySelector<HTMLElement>('[data-slot="soul-head"]');
 
     expect({
       reads,
       before,
-      says: label?.says.trim(),
-      goes: label?.goes,
+      says: pill === undefined ? undefined : wordsOf(pill),
+      back: control("Back to Ada")?.getAttribute("href"),
+      labels: labels(),
       look: [drawn?.dataset.hue, drawn?.dataset.shape],
       placeholder: box.getAttribute("aria-placeholder"),
       typed: wordsOf(box),
       typing: document.activeElement === box,
     }).toStrictEqual({
-      reads: [ada],
-      before: [],
+      reads: [ada.teammateId],
+      before: false,
       says: "Ada",
-      goes: `/teammates?item=${ada}`,
+      back: `/teammates?item=${ada.teammateId}`,
+      labels: [],
       look: ["leaf", "oval"],
       placeholder: "Message Ada…",
       typed: "Can you",
       typing: true,
+    });
+  });
+
+  it("opens the last chat the person had with a Soul, and a new one where there is none, which its first question makes", async () => {
+    const about = { kind: "teammate", id: ada.teammateId } as const;
+    const asks: ChatSubject[] = [];
+    const had = [summaryOf(own), summaryOf(setup)];
+    const door = await opened("/door", {
+      forSubject: async (subject) => {
+        asks.push(subject);
+        return await Promise.resolve(had.splice(0));
+      },
+      // Core has no chat before its first question.
+      following: async (chatId) => {
+        await Promise.resolve();
+        if (chatId !== own) {
+          throw agentErrors.create("agent.chat_not_found");
+        }
+        return firstOf(chatId);
+      },
+      teammate: async () => await Promise.resolve(ada),
+    });
+    await press("Chat");
+    const last = door.at();
+    await door.go("/door");
+    await press("Chat");
+    const fresh = door.at();
+    const pill = control("About Ada") !== undefined;
+    await asked("What is new?");
+    const [{ chatId, question } = {}] = door.sent;
+
+    expect({
+      asks,
+      last,
+      isNew: ![own, builder, setup].includes(chatId ?? own),
+      fresh,
+      pill,
+      about: question?.about,
+      start: question?.start,
+    }).toStrictEqual({
+      asks: [about, about],
+      last: `/chats/${own}`,
+      isNew: true,
+      fresh: `/chats/${chatId ?? ""}`,
+      pill: true,
+      about,
+      start: { key: question?.start?.key, title: "What is new?", about },
     });
   });
 

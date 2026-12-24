@@ -28,8 +28,8 @@ const notify = (): void => {
 export const startOf = (chatId: string | undefined): ChatStart | undefined =>
   chatId === undefined ? undefined : starts.get(chatId);
 
-/** Whether the tab is still starting chat `chatId` (`startOf`), followed as it changes. */
-export const useStarting = (chatId: string | undefined): boolean =>
+/** `startOf`, followed as it changes. */
+export const useStart = (chatId: string | undefined): ChatStart | undefined =>
   useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
@@ -37,8 +37,16 @@ export const useStarting = (chatId: string | undefined): boolean =>
         listeners.delete(listener);
       };
     },
-    () => startOf(chatId) !== undefined
+    () => startOf(chatId)
   );
+
+/** Whether the tab is still starting chat `chatId`. */
+export const useStarting = (chatId: string | undefined): boolean =>
+  useStart(chatId) !== undefined;
+
+/** The chat with teammate `teammateId` the tab is still starting, if it is: what is typed in it waits there. */
+export const startedWith = (teammateId: string): string | undefined =>
+  [...starts].find(([, { about }]) => about?.id === teammateId)?.[0];
 
 /** Keeps that the tab is starting chat `chatId` with `start`. */
 export const starting = (chatId: string, start: ChatStart): void => {

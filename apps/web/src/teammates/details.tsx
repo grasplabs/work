@@ -59,7 +59,6 @@ import { usePages } from "./pages.tsx";
 import type { Listed } from "./pages.tsx";
 import { Failed } from "./parts.tsx";
 import { PersonSelect } from "./person-select.tsx";
-import { Routines } from "./routines.tsx";
 import { Running } from "./running.tsx";
 import { letGoOf } from "./sending.ts";
 import { Share } from "./share.tsx";
@@ -1028,7 +1027,6 @@ const Parts = ({ teammate, you, admin, open }: Behind) => {
       {admin && ownerId === null ? (
         <Owner people={people} teammate={teammate} />
       ) : null}
-      <Routines shown={open} teammate={teammate} />
       {management === null ? null : (
         <Checks owns={owns} people={people} teammate={teammate} />
       )}

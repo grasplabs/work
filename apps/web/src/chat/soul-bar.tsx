@@ -1,0 +1,384 @@
+import type { ChatSummary } from "@grasp-os/shared/chat";
+import type { Public as Soul } from "@grasp-os/shared/teammates";
+import { Button } from "@grasp-os/ui/components/button";
+import {
+  SidePanel,
+  SidePanelContent,
+  SidePanelSection,
+} from "@grasp-os/ui/components/side-panel";
+import { Text } from "@grasp-os/ui/components/text";
+import { ArrowLeftIcon, ChevronRightIcon, Icon } from "@grasp-os/ui/lib/icons";
+import { focusRing } from "@grasp-os/ui/lib/styles";
+import {
+  colors,
+  duration,
+  font,
+  media,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
+import { iconVars, motionVars } from "@grasp-os/ui/lib/vars.stylex";
+import { Trans, useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
+import { Link } from "@tanstack/react-router";
+import { useRef, useState } from "react";
+import type { ComponentProps } from "react";
+
+import type { Session } from "../core.ts";
+import { PagePanel, PagePanelClose } from "../frame/page-panel.tsx";
+import { LoadingLines } from "../frame/page-states.tsx";
+import { loadFromCore } from "../load-from-core.tsx";
+import { SoulHead } from "../souls/soul-head.tsx";
+import { useRequestStands, useStands } from "../teammates/draft-words.ts";
+import { Routines } from "../teammates/routines.tsx";
+import { useReadAgain, writingMs } from "../teammates/sync.ts";
+import { useCore } from "../use-core.ts";
+import { ChatBar, chatPill } from "./chat-bar.tsx";
+import { ChatMoreMenu } from "./chat-more.tsx";
+import { useChatWith } from "./chat-soul.ts";
+import { ConnectionMark } from "./connection-mark.tsx";
+import type { SourceName } from "./sources.tsx";
+
+// The bar over a chat with a Soul: the way back to its own page, where its
+// work is checked, and in the middle its head and its name on one pill. Behind
+// that, beside the chat, what it works on, what the person asks it at set
+// times, and what the chat read.
+
+const styles = stylex.create({
+  name: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  // It comes out from under the name's end as the pill is pointed at.
+  more: {
+    display: "grid",
+    placeItems: "center",
+    overflow: "hidden",
+    width: {
+      default: 0,
+      [stylex.when.ancestor(":hover")]: "0.875rem",
+      [stylex.when.ancestor(":focus-visible")]: "0.875rem",
+    },
+    marginInlineStart: {
+      default: "-0.5rem",
+      [stylex.when.ancestor(":hover")]: "-0.25rem",
+      [stylex.when.ancestor(":focus-visible")]: "-0.25rem",
+    },
+    opacity: {
+      default: 0,
+      [stylex.when.ancestor(":hover")]: 1,
+      [stylex.when.ancestor(":focus-visible")]: 1,
+    },
+    color: colors.mutedForeground,
+    transitionProperty: "width, margin-inline-start, opacity",
+    transitionDuration: motionVars.hover,
+    transitionTimingFunction: duration.ease,
+  },
+  who: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: space["1"],
+    textAlign: "center",
+    paddingBlock: `${space["8"]} ${space["4"]}`,
+  },
+  // The section's card draws its edge.
+  list: {
+    display: "flex",
+    flexDirection: "column",
+    margin: 0,
+    padding: space["1"],
+    listStyleType: "none",
+  },
+  quiet: { padding: space["3"] },
+  row: {
+    [iconVars.size]: size.iconSm,
+    display: "flex",
+    alignItems: "center",
+    gap: space["2"],
+    boxSizing: "border-box",
+    minHeight: "2.25rem",
+    paddingBlock: space["2"],
+    paddingInline: space["2"],
+    borderRadius: radius.lg,
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: colors.foreground,
+    textDecorationLine: "none",
+  },
+  leads: {
+    backgroundColor: {
+      default: "transparent",
+      ":hover": { default: null, [media.hover]: colors.muted },
+    },
+  },
+  what: { flexGrow: 1 },
+  stands: {
+    flexShrink: 0,
+    fontSize: font.textXs,
+    color: colors.mutedForeground,
+  },
+});
+
+/** A piece of its work: what it is about, how it stands, and where it is. */
+interface Work {
+  id: string;
+  subject: string;
+  stands: string;
+  /** Its draft, for who may look at it. */
+  draft?: string;
+}
+
+/** What it works on that the person may see: all its work, or what they asked of it. */
+const readWork = async ({ teammates }: Session, { teammateId }: Soul) => {
+  const { rights, generation } = await teammates.get({ teammateId });
+  if (rights.includes("threads")) {
+    const { items } = await teammates.threads({ teammateId, generation });
+    return { threads: items, requests: [] };
+  }
+  const { items } = await teammates.requests({ limit: 20 });
+  return {
+    threads: [],
+    requests: items.filter(
+      (each) =>
+        each.teammateId === teammateId &&
+        (each.state === "writing" || each.state === "checking")
+    ),
+  };
+};
+
+/** What `soul` works on, as it changes; none before core said. */
+const useWork = (soul: Soul): { work: Work[] | undefined; unread: boolean } => {
+  const core = useCore();
+  const threadStands = useStands();
+  const requestStands = useRequestStands();
+  const [read, setRead] = useState<Awaited<ReturnType<typeof readWork>>>();
+  const [unread, setUnread] = useState(false);
+  const { threads = [], requests = [] } = read ?? {};
+  const writing = [...threads, ...requests].some(
+    ({ state }) => state === "writing"
+  );
+  useReadAgain(
+    async (signal) => {
+      const answer = await loadFromCore(
+        core,
+        async (session) => await readWork(session, soul),
+        signal
+      );
+      if (signal.aborted) {
+        return;
+      }
+      setUnread(answer.state !== "ready");
+      if (answer.state === "ready") {
+        setRead(answer.data);
+      }
+    },
+    { onReturn: true, everyMs: writing ? writingMs : undefined },
+    soul.teammateId
+  );
+  return {
+    unread: unread && read === undefined,
+    work: read && [
+      ...threads.map((thread) => ({
+        id: thread.threadId,
+        subject: thread.subject,
+        stands: threadStands(thread).words,
+        draft: thread.draftId,
+      })),
+      ...requests.map((request) => ({
+        id: request.id,
+        subject: request.subject,
+        stands: requestStands(request),
+      })),
+    ],
+  };
+};
+
+const WorksOn = ({ soul }: { soul: Soul }) => {
+  const { t } = useLingui();
+  const { work, unread } = useWork(soul);
+  const { teammateId: item } = soul;
+  const quiet = (
+    <Text as="p" color="muted" size="sm">
+      {unread ? (
+        <Trans>Its work couldn’t be read just now.</Trans>
+      ) : (
+        <Trans>Nothing right now.</Trans>
+      )}
+    </Text>
+  );
+  let shown = (
+    <div {...stylex.props(styles.quiet)}>
+      {work === undefined && !unread ? <LoadingLines lines={2} /> : quiet}
+    </div>
+  );
+  if (work !== undefined && work.length > 0) {
+    shown = (
+      <ul
+        // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
+        role="list"
+        {...stylex.props(styles.list)}
+      >
+        {work.map(({ id, subject, stands, draft }) => (
+          <li key={id}>
+            <Link
+              search={draft === undefined ? { item } : { item, draft }}
+              to="/teammates"
+              {...stylex.props(styles.row, styles.leads, focusRing)}
+            >
+              <span {...stylex.props(styles.name, styles.what)}>{subject}</span>
+              <span {...stylex.props(styles.stands)}>{stands}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  return <SidePanelSection title={t`Working on`}>{shown}</SidePanelSection>;
+};
+
+/** What the chat read, by name; what the page can't name stays out. */
+const Sources = ({
+  ids,
+  names,
+}: {
+  ids: readonly string[];
+  names: ReadonlyMap<string, SourceName>;
+}) => {
+  const { t } = useLingui();
+  const known = ids.flatMap((id) => {
+    const source = names.get(id);
+    return source === undefined ? [] : [{ id, source }];
+  });
+  return known.length === 0 ? null : (
+    <SidePanelSection title={t`Sources`}>
+      <ul
+        // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
+        role="list"
+        {...stylex.props(styles.list)}
+      >
+        {known.map(({ id, source }) => (
+          <li key={id} {...stylex.props(styles.row)}>
+            <ConnectionMark source={source} />
+            <span {...stylex.props(styles.name)}>{source.name}</span>
+          </li>
+        ))}
+      </ul>
+    </SidePanelSection>
+  );
+};
+
+/** The Soul's pill, and what is behind it. */
+const SoulPill = ({
+  soul,
+  sources,
+  sourceNames,
+}: {
+  soul: Soul;
+  /** What the chat read, by ID. */
+  sources: readonly string[];
+  sourceNames: ReadonlyMap<string, SourceName>;
+}) => {
+  const { t } = useLingui();
+  const pill = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const { name, role } = soul;
+  const about = t`About ${name}`;
+  return (
+    <>
+      <button
+        aria-expanded={open}
+        aria-label={about}
+        onClick={() => {
+          setOpen(!open);
+        }}
+        ref={pill}
+        type="button"
+        {...stylex.props(chatPill, stylex.defaultMarker(), focusRing)}
+      >
+        <SoulHead look={soul} size="xs" />
+        <span {...stylex.props(styles.name)}>{name}</span>
+        <span aria-hidden="true" {...stylex.props(styles.more)}>
+          <Icon icon={ChevronRightIcon} />
+        </span>
+      </button>
+      <PagePanel
+        byRequest
+        finalFocus={() => pill.current}
+        label={about}
+        onOpenChange={setOpen}
+        open={open}
+      >
+        <SidePanel aria-label={about}>
+          <PagePanelClose
+            onClose={() => {
+              setOpen(false);
+            }}
+          />
+          <SidePanelContent>
+            <div {...stylex.props(styles.who)}>
+              <SoulHead look={soul} size="xl" />
+              <Text size="lg" weight="medium">
+                {name}
+              </Text>
+              <Text color="muted" size="sm">
+                {role}
+              </Text>
+            </div>
+            <WorksOn soul={soul} />
+            <Routines teammate={soul} />
+            <Sources ids={sources} names={sourceNames} />
+          </SidePanelContent>
+        </SidePanel>
+      </PagePanel>
+    </>
+  );
+};
+
+/** The bar over a chat with `soul`. */
+export const SoulBar = ({
+  summary,
+  ...pill
+}: ComponentProps<typeof SoulPill> & {
+  /** The chat, once it is read. */
+  summary: ChatSummary | undefined;
+}) => {
+  const { t } = useLingui();
+  const { chatWith } = useChatWith();
+  const { soul, sourceNames } = pill;
+  const { teammateId, name } = soul;
+  const label = t`Back to ${name}`;
+  return (
+    <ChatBar
+      back={
+        <Button aria-label={label} asChild size="icon" variant="ghost">
+          <Link
+            aria-label={label}
+            search={{ item: teammateId }}
+            to="/teammates"
+          >
+            <Icon icon={ArrowLeftIcon} />
+          </Link>
+        </Button>
+      }
+      menu={
+        summary === undefined ? undefined : (
+          <ChatMoreMenu
+            chat={summary}
+            key={summary.id}
+            onNew={() => {
+              void chatWith(soul, true);
+            }}
+            sourceNames={sourceNames}
+          />
+        )
+      }
+    >
+      <SoulPill {...pill} />
+    </ChatBar>
+  );
+};

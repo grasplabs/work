@@ -22,6 +22,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
+import { useChatWith } from "../chat/chat-soul.ts";
 import { useSidebarAway } from "../frame/back-pill.tsx";
 import { useOwnSidebarTrigger } from "../frame/header-presence.tsx";
 import { usePagePanelShown } from "../frame/page-panel.tsx";
@@ -33,7 +34,7 @@ import type { Back } from "./page-bar.tsx";
 
 // The top of a Soul's own page, from edge to edge: the Soul whole in a night
 // of its own colours, the same in light and dark, with its name, what it does
-// and one button. It comes up from behind the stage's own edge, once.
+// and what it can be asked for. It comes up from behind the stage's own edge, once.
 
 const PHONE = "@container agents (width < 40rem)";
 /** Where the page's column begins, and how wide it is. */
@@ -128,7 +129,12 @@ const styles = stylex.create({
     textWrap: { default: "pretty", [PHONE]: "balance" },
     opacity: 0.85,
   },
-  action: { maxWidth: { default: WORDS, [PHONE]: "100%" } },
+  action: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: 8,
+    maxWidth: { default: WORDS, [PHONE]: "100%" },
+  },
   // As high as the button it stands in for, so the words keep their place.
   rests: { lineHeight: "36px", opacity: 0.7 },
   corner: {
@@ -255,7 +261,7 @@ const Stage = ({
   /** Scrolled out of sight, with what its corners hold, which the bar has then. */
   gone: boolean;
   detailed: boolean;
-  /** Its one button. */
+  /** What it can be asked for. */
   action: ReactNode;
 }) => {
   const { t } = useLingui();
@@ -330,17 +336,15 @@ export const useStage = ({
   teammate,
   blueprint,
   detailed,
-  box,
 }: {
   teammate: OpenTeammate;
   /** What the person can get their own of, where it is shared with them. */
   blueprint: BlueprintId | undefined;
   /** There is something behind it for this person. */
   detailed: boolean;
-  /** The box to ask it something in. */
-  box: RefObject<HTMLDivElement | null>;
 }) => {
   const { t } = useLingui();
+  const { busy, chatWith } = useChatWith();
   const corner = useRef<HTMLDivElement>(null);
   const [gone, setGone] = useState(false);
   useEffect(() => {
@@ -357,20 +361,25 @@ export const useStage = ({
   const { name, rights } = teammate;
   // Whoever sees its work has it among their own.
   const back: Back = rights.includes("threads") ? {} : { view: "company" };
-  let action: ReactNode = null;
-  if (blueprint !== undefined) {
-    action = <GetSoul blueprint={blueprint} name={name} place="page" />;
-  } else if (rights.includes("assign")) {
-    action = (
-      <WhiteButton
-        onPress={() => {
-          box.current?.focus();
-        }}
-      >
-        {t({ message: `Ask ${name}`, context: "ask a Soul something" })}
-      </WhiteButton>
-    );
-  }
+  const action = (
+    <>
+      {blueprint === undefined ? null : (
+        <GetSoul blueprint={blueprint} name={name} place="page" />
+      )}
+      {rights.includes("assign") ? (
+        <WhiteButton
+          busy={busy}
+          label={t`Chat with ${name}`}
+          onPress={() => {
+            void chatWith(teammate);
+          }}
+          quiet={blueprint !== undefined}
+        >
+          {t({ message: "Chat", context: "open a chat with a Soul" })}
+        </WhiteButton>
+      ) : null}
+    </>
+  );
   return {
     stage: (
       <Stage

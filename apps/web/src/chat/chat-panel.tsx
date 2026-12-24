@@ -40,6 +40,7 @@ import {
 import { chatLink } from "./chat-link.ts";
 import { useChatMenu, useRenameChat } from "./chat-more.tsx";
 import { allows, useOpenChat } from "./chat-presence.ts";
+import { soulTint } from "./chat-soul.ts";
 import { DockSwitch } from "./dock-switch.tsx";
 import { useGlobalChat } from "./global-chat.tsx";
 import { readingStyles } from "./reading.stylex.ts";
@@ -158,7 +159,7 @@ const OpenChatHead = ({
   expanded: boolean;
   fresh: readonly DropdownMenuMoreItem[];
 }) => {
-  const { sourceNames, retitle } = useGlobalChat();
+  const { sourceNames, retitle, soul } = useGlobalChat();
   const { actions, dialog } = useChatMenu({ chat, sourceNames });
   const {
     onRename: handleRename,
@@ -171,13 +172,17 @@ const OpenChatHead = ({
         expanded={expanded}
         menu={[...fresh, ...actions]}
         title={
-          <PanelTitle
-            onRename={handleRename}
-            renameErrorText={errorText}
-            renameMaxLength={maxLength}
-          >
-            {chat.title}
-          </PanelTitle>
+          soul === undefined ? (
+            <PanelTitle
+              onRename={handleRename}
+              renameErrorText={errorText}
+              renameMaxLength={maxLength}
+            >
+              {chat.title}
+            </PanelTitle>
+          ) : (
+            <PanelTitle>{soul.name}</PanelTitle>
+          )
         }
       />
       {dialog}
@@ -188,13 +193,13 @@ const OpenChatHead = ({
 /** The panel's head, for a chat not made yet or the open one. */
 const PanelHeadOfChat = ({ expanded }: { expanded: boolean }) => {
   const { t } = useLingui();
-  const { summary } = useGlobalChat();
+  const { summary, soul } = useGlobalChat();
   const fresh = useFreshItem();
   return summary === undefined ? (
     <Head
       expanded={expanded}
       menu={fresh}
-      title={<PanelTitle>{t`New chat`}</PanelTitle>}
+      title={<PanelTitle>{soul?.name ?? t`New chat`}</PanelTitle>}
     />
   ) : (
     // Its own for each chat: a delete opened for one is never another's.
@@ -303,7 +308,11 @@ const Body = ({ open, expanded }: { open: boolean; expanded: boolean }) => {
           column, as on its own page, the thread over the box. */}
       <section
         aria-label={summary?.title ?? words.title}
-        {...stylex.props(panelStyles.body, expanded && panelStyles.barless)}
+        {...stylex.props(
+          panelStyles.body,
+          expanded && panelStyles.barless,
+          soulTint(chat.soul)
+        )}
       >
         <DockSwitch inColumn={expanded} />
         <PanelBody fill inset={!expanded}>

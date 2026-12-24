@@ -53,17 +53,27 @@ const styles = stylex.create({
     },
     outlineOffset: size.ringOffset,
   },
+  // Beside the first: the Soul's own colours show through it.
+  quiet: {
+    backgroundColor: {
+      default: "rgb(255 255 255 / 14%)",
+      ":hover": { default: null, [media.hover]: "rgb(255 255 255 / 24%)" },
+    },
+    color: "#fff",
+  },
 });
 
-/** The one button on a Soul's own colours. */
+/** A button on a Soul's own colours; `quiet`, the second one there. */
 export const WhiteButton = ({
   label,
   busy = false,
+  quiet = false,
   onPress,
   children,
 }: {
   label?: string;
   busy?: boolean;
+  quiet?: boolean;
   onPress: () => void;
   children: ReactNode;
 }) => (
@@ -73,7 +83,13 @@ export const WhiteButton = ({
     disabled={busy}
     onClick={onPress}
     type="button"
-    {...stylex.props(look.press, look.gives, styles.white, tapTargetAfter)}
+    {...stylex.props(
+      look.press,
+      look.gives,
+      styles.white,
+      quiet && styles.quiet,
+      tapTargetAfter
+    )}
   >
     <span {...stylex.props(look.line)}>{children}</span>
   </button>

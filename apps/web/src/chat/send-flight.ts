@@ -71,6 +71,7 @@ const fly = (log: HTMLElement, id: string): (() => void) | undefined => {
     pointerEvents: "none",
     willChange: "transform, width, height",
     color: look.color,
+    backgroundColor: look.backgroundColor,
     font: look.font,
   });
   copy.setAttribute("aria-hidden", "true");

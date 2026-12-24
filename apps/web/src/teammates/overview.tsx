@@ -13,6 +13,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
+import { useChatWith } from "../chat/chat-soul.ts";
 import { folded } from "../folded.ts";
 import { useMinute } from "../use-minute.ts";
 import { ranWhen } from "../workflows/runs-view.ts";
@@ -143,16 +144,22 @@ const Ready = ({
   );
 };
 
-const OpenSoul = ({ teammate }: { teammate: Teammate }) => {
+const ChatWith = ({ teammate }: { teammate: Teammate }) => {
   const { t } = useLingui();
-  const { teammateId, name, ownerId, state } = teammate;
+  const { busy, chatWith } = useChatWith();
+  const { name, ownerId, state } = teammate;
   return state === "active" && ownerId !== null ? (
-    <RowButton
-      label={t`Open ${name}`}
-      to={{ to: "/teammates", search: { item: teammateId } }}
+    <Button
+      aria-label={t`Chat with ${name}`}
+      disabled={busy}
+      onClick={() => {
+        void chatWith(teammate);
+      }}
+      size="sm"
+      variant="secondary"
     >
-      {t({ message: "Open", context: "open a Soul's own page" })}
-    </RowButton>
+      {t({ message: "Chat", context: "open a chat with a Soul" })}
+    </Button>
   ) : null;
 };
 
@@ -222,7 +229,7 @@ export const Overview = ({
       {teammates.map((teammate) => (
         <QuietRow
           about={aboutOf(teammate)}
-          action={<OpenSoul teammate={teammate} />}
+          action={<ChatWith teammate={teammate} />}
           key={teammate.teammateId}
           meta={doing(teammate) ?? teammate.role}
           mood={moodOf(teammate)}
@@ -349,7 +356,7 @@ export const Overview = ({
               {theirs.slice(0, SOME).map((teammate) => (
                 <QuietRow
                   about={aboutOf(teammate) ?? teammate.role}
-                  action={<OpenSoul teammate={teammate} />}
+                  action={<ChatWith teammate={teammate} />}
                   key={teammate.teammateId}
                   meta={whose(teammate)}
                   mood={moodOf(teammate)}

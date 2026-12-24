@@ -38,6 +38,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { SoulBar } from "../chat/soul-bar.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
 import { PageWithPanel } from "../frame/page-panel.tsx";
 import { person } from "../home/home-fixtures.ts";
@@ -415,6 +416,23 @@ const writeIn = async (
 const write = async (text: string): Promise<void> => {
   await writeIn(field(), text);
 };
+/** Adds a file called `name` to the box that gives a teammate work. */
+const addFile = async (name: string): Promise<void> => {
+  await act(async () => {
+    const picker = document.querySelector('input[aria-label="Add files"]');
+    if (picker !== null) {
+      Object.defineProperty(picker, "files", {
+        configurable: true,
+        value: [new File(["Oak desk"], name)],
+      });
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    await Promise.resolve();
+  });
+};
+/** Whether it says what a price list looks like. */
+const saysColumns = (): boolean =>
+  pageText().includes("Each line of a price list has");
 /** Opens what is behind the teammate, beside its page. */
 const openDetails = async (): Promise<void> => {
   await until(() => {
@@ -461,6 +479,16 @@ const give = async (text: string): Promise<void> => {
   });
 };
 
+/** The bar over the person's chat with Finn. */
+const FinnsBar = () => (
+  <SoulBar
+    soul={finn}
+    sourceNames={new Map()}
+    sources={[]}
+    summary={undefined}
+  />
+);
+
 /** Teammates at `search`, over `core`, with what `waits` on the person if core says. */
 const open = async (
   { teammates }: Pick<ReturnType<typeof fakeCore>, "teammates">,
@@ -488,8 +516,13 @@ const open = async (
     path: "/teammates",
     getParentRoute: () => shell,
   } as never) as AnyRoute;
+  const chat = createRoute({
+    getParentRoute: () => shell,
+    path: "/teammates/chat",
+    component: FinnsBar,
+  });
   const router = createRouter({
-    routeTree: top.addChildren([shell.addChildren([page])]),
+    routeTree: top.addChildren([shell.addChildren([page, chat])]),
     history: createMemoryHistory({ initialEntries: [`/teammates${search}`] }),
     context: { core },
   });
@@ -941,6 +974,30 @@ describe("teammates", () => {
     expect(asksToLeave()).toBeFalsy();
   });
 
+  it("says what a price list looks like once one is asked for, or was no good", async () => {
+    const core = fakeCore();
+    core.teammates.get = async () =>
+      await Promise.resolve({ ...profile, starter: "quotes" });
+    core.teammates.threads = async () => await Promise.resolve(listOf([]));
+    await open(core, `?item=${teammateId}`);
+    await until(() => {
+      expect(buttonsNamed("Add a price list")).toHaveLength(1);
+    });
+    expect(saysColumns()).toBeFalsy();
+    await addFile("prices.xlsx");
+    expect(saysColumns()).toBeTruthy();
+    await addFile("prices.csv");
+    expect(saysColumns()).toBeFalsy();
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('[aria-label="Remove prices.csv"]')
+        ?.click();
+      await Promise.resolve();
+    });
+    await press("Add a price list");
+    expect(saysColumns()).toBeTruthy();
+  });
+
   it("lets a colleague have a teammate do something at set times: make it, change it, switch it off and delete it", async () => {
     const core = fakeCore();
     core.teammates.get = async () =>
@@ -950,7 +1007,8 @@ describe("teammates", () => {
         rights: ["assign"],
         management: null,
       });
-    await open(core, `?item=${finn.teammateId}`);
+    await open(core, "/chat");
+    await press("Finn");
     await until(() => {
       expect(buttonsNamed("New routine")).toHaveLength(1);
     });

@@ -57,8 +57,9 @@ import {
 } from "./chat-presence.ts";
 import type { ChatPresence } from "./chat-presence.ts";
 import { isRepairing } from "./chat-repairs.ts";
+import { soulIn, useChatSoul } from "./chat-soul.ts";
 import { stageOf } from "./chat-stage.ts";
-import { useStarting } from "./chat-starts.ts";
+import { useStart, useStarting } from "./chat-starts.ts";
 import {
   isAbout,
   newAppSlot,
@@ -186,21 +187,17 @@ const useChatWords = (): ChatWords => {
  * What a question asked now says the person has open, in their own chat
  * (`slot`) beside a page about something: that, until they say not to
  * (`tells`); nothing the chat is about already (`binding`), nor in a chat
- * with a teammate, who only answers and works on nothing here, nor in a
- * subject's own slot, whose questions say it themselves.
+ * with a Soul (`soulId`), who only answers and works on nothing here, nor in
+ * a subject's own slot, whose questions say it themselves.
  */
 const viewingOf = (
   slot: ChatSlot,
   page: ShownPage | undefined,
   tells: boolean,
-  { binding }: ChatView
+  { binding }: ChatView,
+  soulId: string | undefined
 ): ChatSubject | undefined => {
-  if (
-    slot !== "chat" ||
-    page === undefined ||
-    !tells ||
-    binding?.about?.kind === "teammate"
-  ) {
+  if (slot !== "chat" || page === undefined || !tells || soulId !== undefined) {
     return undefined;
   }
   const about = workedOn(binding?.about);
@@ -600,10 +597,12 @@ const useGlobalChatValue = () => {
   const make = useShownMake();
   const { view, failure, gone } = useFollowedChat(chatId);
   const left = useLeft(chatId, gone);
-  const begun = useStarting(chatId);
+  const start = useStart(chatId);
+  const soulId = soulIn(view, start);
+  const soul = useChatSoul(chatId, view, soulId);
   // Plan mode, in an App's chat alone (app-plan.ts).
   const planNow = usePlanNow(slot, about, chatId, view);
-  const viewing = viewingOf(slot, page, useTellsViewing(), view);
+  const viewing = viewingOf(slot, page, useTellsViewing(), view, soulId);
   const asking = useAsk(chatId, offered?.models, offered?.efforts, slot, {
     ...askOptions(make, about, viewing, planNow),
     ...offeredAskOptions(offered),
@@ -685,7 +684,7 @@ const useGlobalChatValue = () => {
      */
     empty:
       chatId === undefined ||
-      (view.loaded ? view.messages.length === 0 : begun),
+      (view.loaded ? view.messages.length === 0 : start !== undefined),
     // In an App's chat, the box turns Plan mode on and off.
     composer: {
       ...withPlanToggle(composer, planNow, slot, chatId, asking.setMode),
@@ -718,6 +717,8 @@ const useGlobalChatValue = () => {
     builds,
     /** The questions the chat's agent asked last, answered in the person's next message. */
     asking: pendingAsk(view.messages, view.running),
+    /** The Soul the chat is with, once it is known; none for Grasp's own. */
+    soul,
     /** The open chat's summary: its title, once core has said it. */
     summary,
     /** Shows a new name the person gave the open chat at once. */

@@ -19,7 +19,7 @@ import type {
   ModelEffort,
   ModelEfforts,
 } from "@grasp-os/shared/models";
-import type { ChatSubject } from "@grasp-os/shared/subject";
+import type { ChatAbout, ChatSubject } from "@grasp-os/shared/subject";
 import { announce } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import { useRouteContext } from "@tanstack/react-router";
@@ -326,14 +326,18 @@ export const askedWith = (asked: {
  * What a question says of the page it is asked on. In a subject's own slot
  * (`AskOptions.subject`), its chat's first says what the chat is about, for
  * good: one that starts the chat, or is the first in one core has (`view`);
- * a later one only says what the person looks at. In any other chat, each
- * says what they look at (`AskOptions.viewing`), if anything.
+ * a later one only says what the person looks at. The first in a chat with a
+ * teammate says whom it is with. In any other chat, each says what they look
+ * at (`AskOptions.viewing`), if anything.
  */
 const saidOf = (
   { subject, viewing }: Pick<AskOptions, "subject" | "viewing">,
   { loaded, messages }: Pick<ChatView, "loaded" | "messages">,
-  start: object | undefined
-): { about?: ChatSubject; viewing?: ChatSubject } => {
+  start: ChatStart | undefined
+): { about?: ChatAbout; viewing?: ChatSubject } => {
+  if (start?.about !== undefined) {
+    return { about: start.about };
+  }
   if (subject === undefined) {
     return viewing === undefined ? {} : { viewing };
   }
@@ -395,13 +399,21 @@ const chatFor = (
   unsent: Unsent | undefined,
   key: string,
   newChat: Omit<ChatStart, "key">
-): { chatId: string; start: ChatStart | undefined } =>
-  chatId === undefined
-    ? {
-        chatId: unsent?.key === key ? unsent.chatId : crypto.randomUUID(),
-        start: { key, ...newChat },
-      }
-    : { chatId, start: startOf(chatId) };
+): { chatId: string; start: ChatStart | undefined } => {
+  if (chatId === undefined) {
+    return {
+      chatId: unsent?.key === key ? unsent.chatId : crypto.randomUUID(),
+      start: { key, ...newChat },
+    };
+  }
+  const start = startOf(chatId);
+  // One with a teammate was opened before anything was asked in it.
+  return {
+    chatId,
+    start:
+      start?.about === undefined ? start : { ...start, title: newChat.title },
+  };
+};
 
 /**
  * Removes a starter's prompt from `draft` after a retry succeeds, only

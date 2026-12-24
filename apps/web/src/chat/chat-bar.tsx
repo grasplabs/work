@@ -24,7 +24,9 @@ import { chatPage, reading } from "./reading.stylex.ts";
 // of its own wherever the thread runs under it: the sidebar's button at the
 // start, the chat's name in the middle, its menu at the end. Nothing is
 // painted behind them, and only they take presses. Where the name fits
-// beside the reading column, it stands there as bare words.
+// beside the reading column, it stands there as bare words. In a chat with a
+// Soul the middle is the Soul's own pill (soul-bar.tsx) at every width, and
+// the way back to its page stands at the start.
 
 // Narrower than this, the column runs under the parts at the bar's ends.
 const narrow = "@container chat-page (width < 54rem)";
@@ -129,6 +131,33 @@ const styles = stylex.create({
     lineHeight: font.textSmLine,
     fontWeight: font.weightMedium,
   },
+  // With a way back: the middle stays in the middle at every width.
+  led: {
+    "--chat-bar-side": PILL,
+    display: "grid",
+    height: "3.5rem",
+    gridTemplateColumns:
+      "minmax(var(--chat-bar-side), 1fr) minmax(0, auto) minmax(var(--chat-bar-side), 1fr)",
+    justifyContent: null,
+    gap: space["2"],
+    paddingInline: space["3"],
+  },
+  ledByTwo: { "--chat-bar-side": `calc(2 * ${PILL})` },
+  // One pill under both, each in the middle of its own round.
+  lead: { gridColumn: "1", justifySelf: "start", width: "auto" },
+  round: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: PILL,
+    height: PILL,
+  },
+  middle: {
+    gridColumn: "2",
+    gridRow: "1",
+    minWidth: 0,
+    pointerEvents: "auto",
+  },
   // Clear of the sidebar's button, which stands there while it is away.
   nameAfterTrigger: {
     paddingInlineStart: {
@@ -138,16 +167,73 @@ const styles = stylex.create({
   },
 });
 
-/** The bar over a chat's page: the chat's name as `children`, and its `menu` once the chat is read. */
+/** What a pill over the thread looks like, for one that is a button itself. */
+export const chatPill = stylex.create({
+  pill: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["2"],
+    boxSizing: "border-box",
+    maxWidth: "100%",
+    height: PILL,
+    margin: 0,
+    paddingInlineStart: space["2"],
+    paddingInlineEnd: space["4"],
+    borderWidth: EDGE,
+    borderStyle: "solid",
+    borderColor: colors.border,
+    borderRadius: radius.full,
+    backgroundColor: {
+      default: colors.card,
+      ":hover": { default: null, [media.hover]: colors.muted },
+    },
+    boxShadow: LIFT,
+    color: colors.foreground,
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    fontWeight: font.weightMedium,
+    cursor: "pointer",
+  },
+}).pill;
+
+/**
+ * The bar over a chat's page: the chat's name as `children`, and its `menu`
+ * once the chat is read; or, with a way `back`, a pill of its own there.
+ */
 export const ChatBar = ({
+  back,
   menu,
   children,
 }: {
+  back?: ReactNode;
   menu: ReactNode;
   children: ReactNode;
 }) => {
   useOwnSidebarTrigger();
   const away = useSidebarAway();
+  if (back !== undefined) {
+    return (
+      <header
+        {...stylex.props(styles.bar, styles.led, away && styles.ledByTwo)}
+      >
+        <div {...stylex.props(styles.end, styles.lead)}>
+          {away ? (
+            <span {...stylex.props(styles.round)}>
+              <span {...stylex.props(sidebarTriggerPlace)}>
+                <SidebarTrigger />
+              </span>
+            </span>
+          ) : null}
+          <span {...stylex.props(styles.round)}>{back}</span>
+        </div>
+        <div {...stylex.props(styles.middle)}>{children}</div>
+        {menu === undefined ? null : (
+          <div {...stylex.props(styles.end, styles.menu)}>{menu}</div>
+        )}
+      </header>
+    );
+  }
   return (
     <header {...stylex.props(styles.bar)}>
       <div

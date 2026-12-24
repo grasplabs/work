@@ -287,6 +287,33 @@ const useCueWords = (): ((
   };
 };
 
+/** `words`, and what they took the place of on its way out, for the eye alone. */
+export const TurningWords = ({ words: word }: { words: string }) => {
+  const reduced = useReducedMotion();
+  // What shows, and what it took the place of, however it came to change.
+  const [shown, setShown] = useState<{
+    turn: number;
+    word: string;
+    before: string | undefined;
+  }>({ turn: 0, word, before: undefined });
+  if (shown.word !== word) {
+    setShown({ turn: shown.turn + 1, word, before: shown.word });
+  }
+  // The one that goes is the very element that came: it keeps its place.
+  return (
+    <span aria-hidden="true" {...stylex.props(styles.turning)}>
+      {shown.before === undefined ? null : (
+        <span key={shown.turn - 1} {...stylex.props(styles.going)}>
+          <Shimmer active={false}>{shown.before}</Shimmer>
+        </span>
+      )}
+      <span key={shown.turn} {...stylex.props(styles.coming)}>
+        <Shimmer active={!reduced}>{shown.word}</Shimmer>
+      </span>
+    </span>
+  );
+};
+
 /** The words for thinking, one after another, or the model's `title` while it gives one; the first alone under reduced motion. */
 const Thinking = ({
   words,
@@ -316,28 +343,7 @@ const Thinking = ({
   }, [turns]);
   const word =
     title ?? words[reduced ? 0 : (from + at) % words.length] ?? words[0];
-  // What shows, and what it took the place of, however it came to change.
-  const [shown, setShown] = useState<{
-    turn: number;
-    word: string;
-    before: string | undefined;
-  }>({ turn: 0, word, before: undefined });
-  if (shown.word !== word) {
-    setShown({ turn: shown.turn + 1, word, before: shown.word });
-  }
-  // The one that goes is the very element that came: it keeps its place.
-  return (
-    <span aria-hidden="true" {...stylex.props(styles.turning)}>
-      {shown.before === undefined ? null : (
-        <span key={shown.turn - 1} {...stylex.props(styles.going)}>
-          <Shimmer active={false}>{shown.before}</Shimmer>
-        </span>
-      )}
-      <span key={shown.turn} {...stylex.props(styles.coming)}>
-        <Shimmer active={!reduced}>{shown.word}</Shimmer>
-      </span>
-    </span>
-  );
+  return <TurningWords words={word} />;
 };
 
 /**

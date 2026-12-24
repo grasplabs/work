@@ -234,6 +234,7 @@ const Files = ({
 const Needs = ({
   starter,
   last,
+  explains,
   onFiles,
   onPick,
   onCalendars,
@@ -241,6 +242,8 @@ const Needs = ({
   starter: OpenTeammate["starter"];
   /** The files that gave the last quote its prices. */
   last: File[] | undefined;
+  /** Says what a price list looks like: one is being chosen, or was no good. */
+  explains: boolean;
   onFiles: (files: readonly File[]) => void;
   onPick: () => void;
   onCalendars: () => void;
@@ -251,7 +254,7 @@ const Needs = ({
     last === undefined ? t`Add a price list` : t`Add another price list`;
   return (
     <div {...stylex.props(look.stack, styles.needs, fadeIn)}>
-      {starter === "quotes" ? <PriceColumns /> : null}
+      {starter === "quotes" && explains ? <PriceColumns /> : null}
       {starter === "quotes" ? (
         <Suggestions aria-label={t`Price list`}>
           {last === undefined ? null : (
@@ -407,7 +410,8 @@ const useRequest = ({
     setProblem(undefined);
     setTwin(undefined);
   };
-  const add = (added: readonly File[]) => {
+  /** Whether they can go with it. */
+  const add = (added: readonly File[]): boolean => {
     const all = withFiles(files, added);
     const why = problemWithFiles(all);
     if (why === undefined) {
@@ -415,6 +419,7 @@ const useRequest = ({
     } else {
       setProblem(why);
     }
+    return why === undefined;
   };
   /** It is with its teammate now: the box is free, unless more was written in it meanwhile. */
   const over = () => {
@@ -552,8 +557,6 @@ interface ComposerProps {
   /** Opens a piece of its work. */
   onOpen: (draftId: string) => void;
   onSent: () => void;
-  /** Its words, for the page to give them the focus. */
-  box?: RefObject<HTMLDivElement | null>;
 }
 
 /** What goes with the words: files, and times where its work has them. */
@@ -602,7 +605,6 @@ export const Composer = ({
   onCalendars,
   onOpen,
   onSent,
-  box,
 }: ComposerProps) => {
   const { t } = useLingui();
   const core = useCore();
@@ -611,10 +613,10 @@ export const Composer = ({
   const { begun, last, problem, twin, busy, change, add, submit, addToTwin } =
     useRequest({ teammate, threads, instead, onOpen });
   const [inside, setInside] = useState(false);
+  const [explains, setExplains] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const toField = useRef<HTMLInputElement>(null);
-  const ownWords = useRef<HTMLDivElement>(null);
-  const words = box ?? ownWords;
+  const words = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const { to, subject, own, text, files } = begun;
   const changes = instead !== undefined;
@@ -634,7 +636,7 @@ export const Composer = ({
       keep(core, freshOne(teammateId));
       words.current?.focus();
     }
-  }, [changes, core, teammateId, words]);
+  }, [changes, core, teammateId]);
   const give = async () => {
     const went = await submit();
     if (!went) {
@@ -654,6 +656,9 @@ export const Composer = ({
   const hint = t`Paste their message, or say what to write`;
   const pick = () => {
     picker.current?.click();
+  };
+  const take = (chosen: readonly File[]) => {
+    setExplains(!add(chosen));
   };
   return (
     <div
@@ -686,10 +691,14 @@ export const Composer = ({
       )}
       {offers && needs && twin === undefined ? (
         <Needs
+          explains={explains}
           last={last}
           onCalendars={onCalendars}
-          onFiles={add}
-          onPick={pick}
+          onFiles={take}
+          onPick={() => {
+            setExplains(true);
+            pick();
+          }}
           starter={starter}
         />
       ) : null}
@@ -702,7 +711,7 @@ export const Composer = ({
           const chosen = [...(currentTarget.files ?? [])];
           currentTarget.value = "";
           if (chosen.length > 0) {
-            add(chosen);
+            take(chosen);
           }
         }}
         ref={picker}
@@ -713,7 +722,7 @@ export const Composer = ({
         compact={!open}
         onFiles={(chosen, insert) => {
           insert([]);
-          add(chosen);
+          take(chosen);
         }}
         onSubmit={give}
         onValueChange={(value) => {

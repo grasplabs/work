@@ -21,7 +21,8 @@ import { usePointed } from "./use-pointed.ts";
 
 // The one head a Soul has wherever only its head stands: a row, a chip, a
 // message, a picker. At rest it is a still (stills.ts); under the pointer,
-// and while the Soul is writing, the same head moves in the same place. It is
+// and while the Soul is writing, the same head moves in the same place.
+// Beside what it says it does, it turns into three dots now and then. It is
 // decoration: the words beside it always say its name and what it does.
 
 /** What a Soul is doing: paused it sleeps, working it moves by itself. */
@@ -82,8 +83,8 @@ const styles = stylex.create({
 });
 
 const sizes = stylex.create({
-  /** Before a name on a small badge. */
-  "2xs": { width: "0.875rem", height: "0.875rem" },
+  /** Before its name over its chat. */
+  xs: { width: "1.5rem", height: "1.5rem" },
   sm: { width: "1.75rem", height: "1.75rem" },
   pick: { width: "2rem", height: "2rem" },
   md: { width: "2.5rem", height: "2.5rem" },
@@ -93,6 +94,8 @@ const sizes = stylex.create({
     height: { default: "3.25rem", [media.maxSm]: "2.5rem" },
   },
   lg: { width: "3.5rem", height: "3.5rem" },
+  /** Over its name, where it is told about. */
+  xl: { width: "6rem", height: "6rem" },
 });
 
 /** The side of its box as laid out, read before it is first painted; 0 while it is hidden. */
@@ -126,12 +129,38 @@ export const useSeed = (): number => {
   return seed + 1;
 };
 
+/** The dots are for a real wait: first after so many seconds, then every so many. */
+const FIRST = 3.5;
+const AGAIN = 9;
+/** So long into a wait new words come with the dots rather than a glance. */
+const LONG = 5;
+
+/** What a head beside words does over a wait: a glance at new ones, its dots now and then. */
+const useWait = (beside: string | undefined) => {
+  const wait = useRef({ passed: 0, patience: FIRST, words: beside });
+  return (head: Head, seconds: number) => {
+    const { passed, patience, words } = wait.current;
+    const news = words !== undefined && words !== beside;
+    wait.current = { passed: passed + seconds, patience, words: beside };
+    if (beside === undefined || head.act === "dots") {
+      return;
+    }
+    if ((news && passed > LONG) || (head.act === null && passed > patience)) {
+      head.dots();
+      wait.current = { passed: 0, patience: AGAIN, words: beside };
+    } else if (news) {
+      head.notice();
+    }
+  };
+};
+
 /** The head in motion, over its still: it starts as the still is, and ends as it. */
 const MovingHead = ({
   look: { shape, hue },
   side,
   pointed,
   working,
+  beside,
   onDrawn,
   onRest,
 }: {
@@ -139,6 +168,7 @@ const MovingHead = ({
   side: number;
   pointed: boolean;
   working: boolean;
+  beside: string | undefined;
   onDrawn: () => void;
   /** It faces front and is still again. */
   onRest: () => void;
@@ -156,6 +186,7 @@ const MovingHead = ({
       onRest();
     }
   });
+  const waits = useEffectEvent(useWait(beside));
   const { size, wide, left, top } = placeIn({ shape, hue }, side);
 
   useEffect(() => {
@@ -186,6 +217,9 @@ const MovingHead = ({
       let shown = false;
       const { leave } = drawing.onStage(at, (seconds) => {
         if (ready) {
+          if (shown) {
+            waits(head, seconds);
+          }
           head.step(shown ? seconds : 0);
         } else {
           // To where its still was drawn, so that the one becomes the other unseen.
@@ -271,12 +305,14 @@ const Awake = ({
   stays,
   pointed,
   working,
+  beside,
 }: {
   look: Look;
   side: number;
   stays: boolean;
   pointed: boolean;
   working: boolean;
+  beside: string | undefined;
 }) => {
   const still = useStill(look, "open", side, stays);
   const reduced = useReducedMotion();
@@ -298,6 +334,7 @@ const Awake = ({
       />
       {moving && still !== undefined ? (
         <MovingHead
+          beside={beside}
           key={side}
           look={look}
           onDrawn={() => {
@@ -321,11 +358,14 @@ export const SoulHead = ({
   look,
   mood = "watching",
   size = "md",
+  beside,
   tried = false,
 }: {
   look: Look;
   mood?: Mood;
   size?: keyof typeof sizes;
+  /** What it says it does, in the words beside it: it glances at new ones, and over a wait turns into dots. */
+  beside?: string | undefined;
   /** A look that is only tried on: its stills aren't kept past this page. */
   tried?: boolean;
 }) => {
@@ -344,6 +384,7 @@ export const SoulHead = ({
     ) : (
       // Another look starts anew from its own still.
       <Awake
+        beside={beside}
         key={`${shape}-${hue}`}
         look={look}
         pointed={pointed}
