@@ -1043,6 +1043,42 @@ describe("the skills page", () => {
     });
   });
 
+  it("keeps a skill just saved when a read asked for before it answers after it", async () => {
+    const before = Promise.withResolvers<boolean>();
+    let proposalsRead = Promise.resolve(true);
+    await shown({
+      admin: false,
+      requested: "a".repeat(64),
+      savedSkill: { name: "expenses", version: 1, description: "Receipts" },
+      beforeProposals: async () => await proposalsRead,
+      proposalRefusals: [1],
+      // The read after the save.
+      overviewRefusals: [3],
+    });
+    // Closing a dialog drops the link, and the page is read again, slowly.
+    proposalsRead = before.promise;
+    await press(buttons("New skill")[0]);
+    await closeDialog();
+    proposalsRead = Promise.resolve(true);
+    await press(buttons("New skill")[0]);
+    await inDialog("Edit as SKILL.md");
+    await enter(
+      "SKILL.md",
+      "---\nname: expenses\ndescription: Receipts\n---\nKeep them."
+    );
+    await inDialog("Save");
+    await act(async () => {
+      before.resolve(true);
+      await before.promise;
+    });
+    await settle();
+
+    expect({ opened: title(), listed: !!card("Expenses") }).toStrictEqual({
+      opened: "Expenses Skill",
+      listed: true,
+    });
+  });
+
   it("shows the read asked for last, whichever answers last", async () => {
     const key = "a".repeat(64);
     const tried = Promise.withResolvers<boolean>();

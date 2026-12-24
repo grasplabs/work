@@ -886,6 +886,8 @@ export const SkillsPage = ({
     setFailed(undefined);
     void (async () => {
       const answer = await callSkills(core, call);
+      // A read asked for before the change would show the page without it.
+      shownRead.current = timesAsked.current + 1;
       if (answer.state === "refused") {
         setFailed(answer.message);
       } else if (answer.state === "ready") {
