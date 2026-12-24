@@ -302,9 +302,10 @@ const newRunId = (): string =>
  * runner (`client_runs`, replacing `replacing`, a run that ended, or none)
  * and its deploy (`client_deploys`, replacing the row as read, by its
  * run). Either changed since, the client was offboarded, moved channel or
- * pin, or got another window, or the rollout it's for no longer runs (halted, or superseded by a channel
- * move), and nothing is claimed: the
- * runner claim is undone in the same batch when the deploy's lost.
+ * pin, or got another window or leave to deploy outside it, or the rollout
+ * it's for no longer runs (halted, or superseded by a channel move), and
+ * nothing is claimed: the runner claim is undone in the same batch when
+ * the deploy's lost.
  */
 const claim = async (
   db: AdminDatabase,
