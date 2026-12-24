@@ -138,7 +138,9 @@ export const readDescriptor = (
 
 /**
  * The schema a descriptor of unknown origin describes, read whole
- * (`readDescriptor`) within one descriptor's budget.
+ * (`readDescriptor`) within one descriptor's budget. For data already parsed
+ * or built by the reader's own code; a host reads what others wrote from its
+ * text (`schemaFromDescriptor`).
  */
 export const readValueSchema = (descriptor: unknown): AnySchema =>
   schemaOf(readDescriptor(descriptor, 1, { nodes: 0 }));

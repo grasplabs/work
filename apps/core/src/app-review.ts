@@ -2,8 +2,8 @@ import { appCodeFiles } from "@grasp-os/compiler";
 import {
   declaredBinding,
   declaredBindings,
-  descriptorFromText,
   ownFiles,
+  readValueSchema,
 } from "@grasp-os/runtime/host";
 import type {
   AppManifest,
@@ -103,9 +103,7 @@ const contractTakesFile = (contract: string): boolean => {
     return false;
   }
   try {
-    return takesStartFiles(
-      descriptorFromText(JSON.stringify(parsed.data.args))
-    );
+    return takesStartFiles(readValueSchema(parsed.data.args).descriptor);
   } catch {
     return false;
   }

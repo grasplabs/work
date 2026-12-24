@@ -1,6 +1,6 @@
 import {
   declaredWorkflows,
-  schemaFromDescriptor,
+  readValueSchema,
   workflowFingerprint,
   workflowFunctions,
 } from "@grasp-os/runtime/host";
@@ -295,7 +295,7 @@ export const checkedValue = (
   value: unknown,
   code: "contract.invalid_args" | "contract.invalid_return"
 ): Json => {
-  const schema = schemaFromDescriptor(JSON.stringify(descriptor));
+  const schema = readValueSchema(descriptor);
   const result = schema["~standard"].validate(value);
   if (result instanceof Promise || result.issues !== undefined) {
     throw functionErrors.create(code);
@@ -652,9 +652,7 @@ export const resultAsDeclared = (declared: unknown, result: unknown): Json => {
     // retention, there is none to show.
     throw workflowResourceErrors.create("workflow.run_details_removed");
   }
-  const checked = schemaFromDescriptor(JSON.stringify(declared))[
-    "~standard"
-  ].validate(result);
+  const checked = readValueSchema(declared)["~standard"].validate(result);
   if (checked instanceof Promise || checked.issues !== undefined) {
     throw functionErrors.create("contract.invalid_return");
   }

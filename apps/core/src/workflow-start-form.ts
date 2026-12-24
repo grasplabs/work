@@ -1,5 +1,9 @@
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
-import { descriptorFromText, jsonSchemaOf } from "@grasp-os/runtime/host";
+import {
+  descriptorFromText,
+  jsonSchemaOf,
+  readValueSchema,
+} from "@grasp-os/runtime/host";
 import type { JsonSchema } from "@grasp-os/runtime/host";
 import { actorOf } from "@grasp-os/shared/audit";
 import {
@@ -207,9 +211,7 @@ const inputOf = async (
     workflowId: workflow.id,
     version,
     descriptor:
-      contract === undefined
-        ? null
-        : descriptorFromText(JSON.stringify(contract.args)),
+      contract === undefined ? null : readValueSchema(contract.args).descriptor,
   };
 };
 

@@ -1,4 +1,4 @@
-import { jsonSchemaOf, schemaFromDescriptor } from "@grasp-os/runtime/host";
+import { jsonSchemaOf, readValueSchema } from "@grasp-os/runtime/host";
 import { actorOf } from "@grasp-os/shared/audit";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
@@ -143,7 +143,7 @@ const acceptedValue = (
       issues: [`${name}: The workflow has no such parameter.`],
     });
   }
-  const schema = schemaFromDescriptor(JSON.stringify(declared.descriptor));
+  const schema = readValueSchema(declared.descriptor);
   const checked = schema["~standard"].validate(value);
   if ("then" in checked || checked.issues !== undefined) {
     throw workflowResourceErrors.create("workflow.params_invalid", {
@@ -251,7 +251,7 @@ const currentContract = async (
  */
 const schemaOfParam = (descriptor: Json): Json => {
   try {
-    const read = schemaFromDescriptor(JSON.stringify(descriptor)).descriptor;
+    const read = readValueSchema(descriptor).descriptor;
     const schema = jsonSchemaOf(read, { exact: true });
     // Money and a schedule are marked, as the start form marks a person,
     // so the page takes each in fields of its own: an amount and a
