@@ -181,12 +181,12 @@ const readReferences = async (
   files: Input<"assign">["files"],
   check: () => Promise<void>
 ) => {
-  const { readChatFile } = await import("./chat-files.ts");
+  const { extractChatFile } = await import("./chat-files.ts");
   const result: Reference[] = [];
 
   for (const file of files) {
     // oxlint-disable-next-line no-await-in-loop -- never expand two documents at once
-    const parsed = await readChatFile(env, file).catch((error: unknown) => {
+    const parsed = await extractChatFile(env, file).catch((error: unknown) => {
       if (agentErrors.codeOf(error) === "agent.file_too_large") {
         throw teammateErrors.create("teammate.file_limit", { name: file.name });
       }

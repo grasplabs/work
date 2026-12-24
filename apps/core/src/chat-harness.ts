@@ -55,7 +55,7 @@ import type {
   ChatWaitingOf,
   ChatFile,
   ShownMention,
-  ChatMake,
+  KeptChatMake,
   ChatPartial,
   ChatPictureType,
   ChatQueued,
@@ -392,7 +392,7 @@ export interface TurnRequest {
     /** What the person picked with `@` in it, each by name. */
     mentions?: QuestionMention[];
     /** What the chat was started to make, if it was, and still makes. */
-    make?: ChatMake;
+    make?: KeptChatMake;
     /** Build it, said to the chat's plan: what core made of it (`ChatsApi.build`). */
     built?: QuestionBuilt;
     /** The run its words rest on, where another chat of its person's asked it (agent-conversation.ts `#takeHanded`). */

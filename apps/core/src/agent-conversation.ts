@@ -13,7 +13,7 @@ import { createAuditEvent, delegateActorOf } from "@grasp-os/shared/audit";
 import type {
   ChatChannel,
   ChatHeldStep,
-  ChatMake,
+  KeptChatMake,
   ChatProvenance,
   ChatStop,
   ChatToolEvent,
@@ -3658,7 +3658,7 @@ export class AgentConversation {
    * had one made or worked on one, and a Soul no more once it made one, so
    * its agent isn't told to make one again.
    */
-  #stillMakes(make: ChatMake | null): ChatMake | null {
+  #stillMakes(make: KeptChatMake | null): KeptChatMake | null {
     if (make?.kind === "soul") {
       return soulsMadeIn(this.#ctx.storage.kv).size === 0 ? make : null;
     }

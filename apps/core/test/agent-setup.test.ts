@@ -7,7 +7,7 @@ import { workspace } from "../src/durable-objects.ts";
 import { model } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
-import { startedChat, startedThrough } from "./started-chats.ts";
+import { startedChat } from "./started-chats.ts";
 
 const idp = mockIdp();
 describe("agent setup history", () => {
@@ -18,16 +18,24 @@ describe("agent setup history", () => {
     const start = {
       key: crypto.randomUUID(),
       title: "New agent",
-      make: { kind: "agent" as const, toolClasses: [] },
+      make: { kind: "agent" },
     };
     await expect(
-      outcome(chats.send(crypto.randomUUID(), { text: "Hi", model, start }))
-    ).resolves.toBe("agent.invalid_request");
+      outcome(
+        chats.send(crypto.randomUUID(), {
+          text: "Hi",
+          model,
+          // @ts-expect-error -- no chat starts to make one, as an old page could ask
+          start,
+        })
+      )
+    ).resolves.toBe("agent.invalid_question");
+    const file = { name: "start.txt", bytes: new TextEncoder().encode("Hi") };
     await expect(
-      outcome(startedThrough(chats, start.title, start))
-    ).resolves.toBe("agent.invalid_request");
-    await expect(
-      outcome(startedChat(person, start.title, start))
+      outcome(
+        // @ts-expect-error -- as above, with a file first
+        chats.attachFile(crypto.randomUUID(), file, crypto.randomUUID(), start)
+      )
     ).resolves.toBe("agent.invalid_request");
     const chat = await startedChat(person, "Notes");
     await expect(
@@ -35,10 +43,11 @@ describe("agent setup history", () => {
         chats.send(chat.id, {
           text: "Hi",
           model,
+          // @ts-expect-error -- nor is an agent mentioned any more
           mentions: [{ kind: "agent", id: "organization" }],
         })
       )
-    ).resolves.toBe("agent.invalid_request");
+    ).resolves.toBe("agent.invalid_question");
   });
 
   it("opens a saved setup but refuses turns and decisions before they have effects", async () => {
