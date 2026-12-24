@@ -282,36 +282,56 @@ describe("reading a version", { timeout: 60_000 }, () => {
     });
   });
 
-  it("lists a workflow's versions without their definitions, one that is damaged beside the others, refused", async () => {
+  it("lists a workflow's versions reading the live one's definition alone, each that is damaged or outdated refused beside the others", async () => {
     const owner = await person("builder");
-    const { id } = await createWorkflowResource(env, owner, `flow-${unique()}`);
-    await publishDefinition(env, owner, id, greetingOf(undefined, "v1"));
-    await publishDefinition(env, owner, id, greetingOf(undefined, "v2"));
-    await alteredVersion(id, "manifest_hash = ?", ["0".repeat(64)]);
-    let listed: Awaited<ReturnType<typeof workflowVersions>> = [];
-    const queries = await recordedQueries(async () => {
-      listed = await workflowVersions(env, owner, id);
-    });
-
-    expect({
-      listed: listed.map(({ version, refused, build }) => ({
+    const flow = async (texts: readonly string[]): Promise<string> => {
+      const { id } = await createWorkflowResource(
+        env,
+        owner,
+        `flow-${unique()}`
+      );
+      for (const text of texts) {
+        // oxlint-disable-next-line no-await-in-loop -- one version after another
+        await publishDefinition(env, owner, id, greetingOf(undefined, text));
+      }
+      return id;
+    };
+    const [damaged, earlier] = await Promise.all([
+      flow(["v1", "v2"]),
+      flow(["v1"]),
+    ]);
+    await alteredVersion(damaged, "manifest_hash = ?", ["0".repeat(64)]);
+    await storedBefore(earlier);
+    const listed = async (id: string) => {
+      const all = await workflowVersions(env, owner, id);
+      return all.map(({ version, refused, build }) => ({
         version,
         refused: refused?.code,
         built: build !== null,
-      })),
+      }));
+    };
+    let versions: Awaited<ReturnType<typeof listed>> = [];
+    const queries = await recordedQueries(async () => {
+      versions = await listed(damaged);
+    });
+
+    expect({
+      versions,
       definitionsRead: queries.filter(({ query }) =>
-        /"(?:definition|contract)"/u.test(query)
-      ),
+        query.includes('"definition"')
+      ).length,
+      earlier: await listed(earlier),
     }).toStrictEqual({
-      listed: [
+      versions: [
         { version: 2, refused: undefined, built: true },
         { version: 1, refused: "workflow.version_corrupt", built: false },
       ],
-      definitionsRead: [],
+      definitionsRead: 1,
+      earlier: [{ version: 1, refused: "version.outdated", built: false }],
     });
   });
 
-  it("asks for nothing on the form of a workflow whose stored input this release can't read, and keeps the others'", async () => {
+  it("has a workflow whose stored input this release can't read published again, and still reads the others'", async () => {
     const owner = await person("builder");
     const published = async (): Promise<string> => {
       const { id } = await createWorkflowResource(
@@ -338,8 +358,10 @@ describe("reading a version", { timeout: 60_000 }, () => {
 
     expect({
       inputs: [...inputs.keys()],
-      form: await workflowStartForm(env, owner, unread),
-    }).toStrictEqual({ inputs: [read], form: { version: 1, args: null } });
+      form: await endOf(
+        async () => await workflowStartForm(env, owner, unread)
+      ),
+    }).toStrictEqual({ inputs: [read], form: "version.outdated" });
   });
 
   it("keeps a cached workflow definition's collections frozen across reads", async () => {

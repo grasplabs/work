@@ -263,8 +263,8 @@ export const releaseDefinitionOf = async (
 export type WorkflowVersionRow = typeof workflowResourceVersions.$inferSelect;
 
 /** A workflow's version, read (`readWorkflowVersion`). */
-export interface WorkflowVersionRead<Row = WorkflowVersionRow> {
-  row: Row;
+export interface WorkflowVersionRead {
+  row: WorkflowVersionRow;
   /** Its definition, exactly as published. */
   definition: string;
   /** Its definition, parsed and checked as this release reads one. */
@@ -321,9 +321,10 @@ const currentManifest = async (row: ManifestRow): Promise<unknown> => {
 
 /**
  * The build `row`, a workflow's version, seals, by its manifest and seal
- * alone, each checked as `readWorkflowRow` checks them: what a listing of
- * many versions reads of each, whose definitions it neither shows nor
- * runs. A definition this release can't read is refused where it is read.
+ * alone, each checked as `readWorkflowRow` checks them: what a listing
+ * reads of a workflow's older versions, whose definitions it neither shows
+ * nor runs. A definition that is damaged, or that this release can't read,
+ * is refused where it is read.
  */
 export const readWorkflowBuild = async (
   row: ManifestRow & Pick<WorkflowVersionRow, "sealId">
@@ -421,11 +422,9 @@ export const readContract = async (
  * definition and build parsed (`version.outdated` for what an earlier
  * Grasp stored).
  */
-export const readWorkflowRow = async <
-  Row extends DefinitionRow & Pick<WorkflowVersionRow, "sealId">,
->(
-  row: Row
-): Promise<WorkflowVersionRead<Row>> => {
+export const readWorkflowRow = async (
+  row: WorkflowVersionRow
+): Promise<WorkflowVersionRead> => {
   await requireHashed(row);
   requireSeal(row.sealId);
   const result = definitionCheck(row);

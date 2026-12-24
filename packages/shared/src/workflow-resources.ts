@@ -882,7 +882,8 @@ export interface WorkflowResourceVersion {
    * published it, in a format this one doesn't read (`version.outdated`),
    * and it is to be published again; or what it stores is damaged
    * (`workflow.version_corrupt`). It never runs, starts, is reviewed or
-   * exported, so nothing of its build is shown.
+   * exported, so nothing of its build is shown. A list checks the
+   * definition of the live version only; an older one's when it is opened.
    */
   refused?: {
     code: "version.outdated" | "workflow.version_corrupt";

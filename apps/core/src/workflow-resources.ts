@@ -1741,16 +1741,18 @@ const refusalOf = (error: unknown): WorkflowResourceVersion["refused"] => {
 };
 
 /**
- * A version's row, as the registry answers it, its build read (versions.ts,
- * `readWorkflowBuild`): one an earlier Grasp stored, or a damaged one, is
- * listed as refused, with nothing of its build, where its run, start,
- * review and export are refused. So one version never hides the others.
+ * A version's row, as the registry answers it: one an earlier Grasp stored,
+ * or a damaged one, is listed as refused, with nothing of its build, where
+ * its run, start, review and export are refused. So one version never hides
+ * the others. Read `whole` (versions.ts, `readWorkflowVersion`), that covers
+ * its definition; else its build alone (`readWorkflowBuild`).
  */
 const versionOf = async (
   env: Env,
   lookup: CatalogLookup,
   row: ListedVersionRow,
-  bindings: WorkflowVersionBinding[]
+  bindings: WorkflowVersionBinding[],
+  whole: boolean
 ): Promise<WorkflowResourceVersion> => {
   const listed = {
     kind: "workflow" as const,
@@ -1766,7 +1768,9 @@ const versionOf = async (
     createdAt: row.createdAt.toISOString(),
   };
   try {
-    const build = await readWorkflowBuild(row);
+    const { build } = whole
+      ? await readWorkflowVersion(env, row.workflowResourceId, row.version)
+      : { build: await readWorkflowBuild(row) };
     const sealedBindings = sealedBindingsOf(row);
     const modelSteeredWrites = await steeringReview(
       lookup,
@@ -2261,10 +2265,18 @@ export const workflowVersions = async (
   );
   // One lookup for the whole listing: each contract read once.
   const lookup = catalogOnce(env);
+  // The live version whole, as it is the one that runs: checking every
+  // older one's definition would cost each visit to the workflow's page.
   return await Promise.all(
     rows.map(
       async (row) =>
-        await versionOf(env, lookup, row, bindings.get(row.version) ?? [])
+        await versionOf(
+          env,
+          lookup,
+          row,
+          bindings.get(row.version) ?? [],
+          row.version === workflow.currentVersion
+        )
     )
   );
 };
@@ -2298,7 +2310,8 @@ export const workflowVersion = async (
     env,
     catalogOnce(env),
     row,
-    bindings.get(row.version) ?? []
+    bindings.get(row.version) ?? [],
+    true
   );
 };
 

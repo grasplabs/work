@@ -25,6 +25,7 @@ import type { Acting } from "./auth/identity.ts";
 import { workflowResourceVersions } from "./db/core/schema.ts";
 import { stateOfObject } from "./object-drafts.ts";
 import { organizationPeopleAndTeams } from "./sharing.ts";
+import { isOutdated, outdated } from "./versions.ts";
 import { draftedAt, liveOf } from "./workflow-editor.ts";
 import {
   requireWorkflowRole,
@@ -134,23 +135,14 @@ export const startSchemaOf = (descriptor: ValueDescriptor): JsonSchema => {
 };
 
 /**
- * The input descriptor workflow `workflow`'s live version stores as `text`;
- * null, and logged, for one this release can't read, which an earlier one
- * may have stored: that workflow's form then asks for nothing, and no other
- * workflow's is lost with it.
+ * The input descriptor a version stores as `text`: `version.outdated` for
+ * one this release can't read, which an earlier one stored.
  */
-const storedInput = (
-  workflow: string,
-  text: string
-): ValueDescriptor | null => {
+const storedInput = (text: string): ValueDescriptor => {
   try {
     return descriptorFromText(text);
   } catch (error) {
-    if (error instanceof ValueDefinitionError) {
-      log.error("workflow.input_unreadable", { workflow, code: error.code });
-      return null;
-    }
-    throw error;
+    throw error instanceof ValueDefinitionError ? outdated() : error;
   }
 };
 
@@ -232,7 +224,7 @@ const inputOf = async (
     descriptor:
       contract === undefined
         ? null
-        : storedInput(workflow.id, JSON.stringify(contract.args)),
+        : storedInput(JSON.stringify(contract.args)),
   };
 };
 
@@ -282,10 +274,19 @@ export const liveInputsOf = async (
       .array(z.object({ workflow: z.string(), args: z.string().nullable() }))
       .parse(rows)
       .flatMap(({ workflow, args }): [string, JsonSchema][] => {
-        const descriptor = args === null ? null : storedInput(workflow, args);
-        return descriptor === null
-          ? []
-          : [[workflow, startSchemaOf(descriptor)]];
+        if (args === null) {
+          return [];
+        }
+        try {
+          return [[workflow, startSchemaOf(storedInput(args))]];
+        } catch (error) {
+          // One workflow to publish again never hides the others.
+          if (isOutdated(error)) {
+            log.error("workflow.input_unreadable", { workflow });
+            return [];
+          }
+          throw error;
+        }
       })
   );
 };
