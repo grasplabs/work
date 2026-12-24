@@ -174,11 +174,6 @@ const FakeAudioContext = function FakeAudioContext() {
     state: "running",
     currentTime: 0,
     destination: {},
-    audioWorklet: {
-      addModule: async () => {
-        await Promise.reject(new Error("No worklets here."));
-      },
-    },
     createAnalyser: () => ({
       fftSize: 1024,
       connect: vi.fn<() => void>(),

@@ -321,8 +321,8 @@ export default defineConfig(({ command, isSsrBuild }) => {
     server: {
       // Core (wrangler dev) serves the API and Cap'n Web.
       proxy: {
-        // With its WebSockets: the interview's live line to the transcriber
-        // (/api/transcription) is one, and without `ws` it never opens here.
+        // With its WebSockets: a chat's dictation (/api/transcription)
+        // is one, and without `ws` it never opens here.
         "/api": { target: "http://localhost:8787", ws: true },
         "/rpc": { target: "ws://localhost:8787", ws: true },
         // The SDK docs, which core's build adds to its static files.

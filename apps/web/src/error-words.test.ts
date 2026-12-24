@@ -20,7 +20,6 @@ import {
 import { eventSourceErrors } from "@grasp-os/shared/event-sources";
 import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
 import { hrErrors } from "@grasp-os/shared/hr";
-import { hearErrors } from "@grasp-os/shared/interview-hear";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
 import { memberErrors } from "@grasp-os/shared/members";
 import { modelErrors } from "@grasp-os/shared/models";
@@ -542,13 +541,6 @@ const settingsCodes: [string, string][] = [
     "transcription.expired": true,
     "transcription.unavailable": true,
     "transcription.failed": true,
-  }),
-  ...personCodes(hearErrors, {
-    "hear.invalid": false,
-    "hear.limited": true,
-    "hear.busy": true,
-    "hear.unavailable": true,
-    "hear.failed": true,
   }),
   ...personCodes(homePreferencesErrors, {
     "home.invalid_preferences": true,
