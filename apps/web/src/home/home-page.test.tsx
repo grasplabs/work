@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
 import type { ChatMessage, ChatReplyEnd } from "@grasp-os/shared/chat";
+import { connectionIdSchema } from "@grasp-os/shared/ids";
 import type { OpportunityDiscovery } from "@grasp-os/shared/opportunities";
+import type { Profile } from "@grasp-os/shared/teammates";
+import { teammateErrors } from "@grasp-os/shared/teammates";
 import type { WaitingItem } from "@grasp-os/shared/waiting";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -22,10 +25,12 @@ import {
   at,
   briefMeeting,
   briefReply,
+  cardOf,
   heldAction,
   heldWrite,
   person,
   preparedReply,
+  replyOfAda,
   routineAnswered,
 } from "./home-fixtures.ts";
 import {
@@ -437,6 +442,35 @@ const replied = (
   end,
   ...(searches ? { calls: true as const } : {}),
   at,
+});
+
+/** The timers a test passes itself, in which a Soul's reply goes out. */
+const faked = [
+  "Date",
+  "setTimeout",
+  "clearTimeout",
+  "setInterval",
+  "clearInterval",
+] as const;
+const pass = async (ms: number): Promise<void> => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
+/** The item of `replyOfAda`. */
+const reply = "teammateDraft:draft-1";
+
+/** The Soul of `replyOfAda`, as core has her at `generation`. */
+const adaAt = (generation: number): Profile => ({
+  ...replyOfAda().draft,
+  generation,
+  role: "Answers questions",
+  offersTimes: false,
+  state: "active",
+  shared: null,
+  rights: [],
+  calendar: null,
+  management: null,
 });
 
 describe("Home", () => {
@@ -962,6 +996,193 @@ describe("Home", () => {
       await tellDesks();
     });
     expect(shown()).toStrictEqual(whole);
+  });
+
+  it("follows a Soul's reply that is on its way out, though nobody looks at its card", async () => {
+    vi.useFakeTimers({ toFake: [...faked] });
+    vi.setSystemTime(at);
+    const items: WaitingItem[] = [replyOfAda({ state: "sending" })];
+    await openHome({
+      items,
+      teammates: {
+        draft: async () =>
+          await Promise.resolve(
+            items[0]?.kind === "teammateDraft"
+              ? cardOf(items[0].draft)
+              : Promise.reject(new Error("No draft"))
+          ),
+      },
+    });
+    expect(card(reply).textContent).toContain(
+      "Ada, to jess@client.test · Outside the company"
+    );
+    items[0] = replyOfAda({ state: "unknown" });
+    await pass(1000);
+    expect(document.querySelector("[data-home-row]")?.textContent).toContain(
+      "Check if sent"
+    );
+  });
+
+  it("keeps a Soul's reply on its way out in place, though Home lists it no more, until its card says it was sent", async () => {
+    vi.useFakeTimers({ toFake: [...faked] });
+    vi.setSystemTime(at);
+    const going = replyOfAda({ state: "sending" });
+    let draft = cardOf(going.draft);
+    const { change, readAgain } = await openHome({
+      items: [going],
+      teammates: {
+        draft: async ({ generation }) =>
+          await (generation === draft.generation
+            ? Promise.resolve(draft)
+            : Promise.reject(teammateErrors.create("teammate.conflict"))),
+        get: async () => await Promise.resolve(adaAt(draft.generation)),
+      },
+    });
+    await pass(0);
+    card(reply).querySelector("a")?.focus();
+
+    // Core sent it, and Home is read again before the card asks after it.
+    await change([]);
+    await readAgain();
+    expect({
+      text: card(reply).textContent.includes("Sending…"),
+      stage: card(reply).dataset.homeCardStage,
+      focused: card(reply).contains(document.activeElement),
+    }).toStrictEqual({ text: true, stage: "open", focused: true });
+
+    // Its Soul changes, which Home can't say of a reply it doesn't list.
+    draft = { ...draft, generation: 2 };
+    await pass(1000);
+    await pass(1000);
+    expect(card(reply).textContent).toContain("Sending…");
+
+    draft = cardOf(going.draft, {
+      generation: 2,
+      state: "done",
+      delivery: { state: "sent" },
+      settled: { by: { userId: person.userId, name: person.name }, at },
+    });
+    await pass(1000);
+    expect(said()).toBe("Sent your reply: Opening hours");
+    expect(card(reply).contains(document.activeElement)).toBeTruthy();
+
+    // It leaves as any other once nobody rests on it, and no read brings it back.
+    await act(async () => {
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      await Promise.resolve();
+    });
+    await pass(DEPART_BEAT_MS);
+    await pass(DEPART_HOLD_MS);
+    await pass(DEPART_LEAVE_MS);
+    await readAgain();
+    expect(document.querySelector(`[data-home-item="${reply}"]`)).toBeNull();
+  });
+
+  it.each([
+    ["is gone", undefined],
+    ["was refused", { state: "refused", code: "teammate.send_refused" }],
+    ["may have been sent", { state: "unknown" }],
+  ] as const)(
+    "lets go of a Soul's reply Home lists no more once its card says it %s",
+    async (_, delivery) => {
+      vi.useFakeTimers({ toFake: [...faked] });
+      vi.setSystemTime(at);
+      const going = replyOfAda({ state: "sending" });
+      let answer = async () => await Promise.resolve(cardOf(going.draft));
+      const { change } = await openHome({
+        items: [going, question],
+        teammates: { draft: async () => await answer() },
+      });
+      await pass(0);
+      await change([question]);
+      const waited = rows().length;
+      answer = async () =>
+        await (delivery === undefined
+          ? Promise.reject(teammateErrors.create("teammate.not_found"))
+          : Promise.resolve(cardOf(going.draft, { delivery })));
+      await pass(1000);
+      expect([waited, rows().length]).toStrictEqual([2, 1]);
+      expect(document.querySelector(`[data-home-item="${reply}"]`)).toBeNull();
+    }
+  );
+
+  it("follows a Soul's reply sent from Home to its end, though Home never lists it on its way", async () => {
+    vi.useFakeTimers({ toFake: [...faked] });
+    vi.setSystemTime(at);
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        heard: (seen: { isIntersecting: boolean }[]) => void;
+        constructor(heard: (seen: { isIntersecting: boolean }[]) => void) {
+          this.heard = heard;
+        }
+        observe() {
+          this.heard([{ isIntersecting: true }]);
+        }
+        // oxlint-disable-next-line class-methods-use-this -- as the browser's
+        unobserve() {
+          // Everything stays in view.
+        }
+        // oxlint-disable-next-line class-methods-use-this -- as the browser's
+        disconnect() {
+          // Everything stays in view.
+        }
+      }
+    );
+    const waits = replyOfAda();
+    const by = { userId: "user-2", name: "Ben Cole" };
+    let draft = cardOf(waits.draft, {
+      actions: ["dismissDraft", "copyDraft", "approveSend"],
+    });
+    const { change } = await openHome({
+      items: [waits],
+      teammates: {
+        draft: async () => await Promise.resolve(draft),
+        mailboxes: async () =>
+          await Promise.resolve([
+            {
+              connectionId: connectionIdSchema.parse("connection-google"),
+              provider: "google" as const,
+              from: "ada@acme.test",
+            },
+          ]),
+        approveSend: async () => {
+          draft = cardOf(waits.draft, { delivery: { state: "sending" } });
+          return await Promise.resolve(draft);
+        },
+      },
+    });
+    await pass(0);
+    // Its mailboxes are read once the draft is.
+    await pass(0);
+    await press(buttonIn(card(reply), "Send"));
+    await pass(0);
+    await change([]);
+    expect(card(reply).textContent).toContain("Sending…");
+    expect(document.querySelector("[data-home-row]")?.textContent).toContain(
+      "Sending…"
+    );
+
+    // A colleague's Send went first.
+    draft = cardOf(waits.draft, {
+      state: "done",
+      delivery: { state: "sent" },
+      settled: { by, at },
+    });
+    await pass(1000);
+    expect(said()).toBe("Sent by Ben Cole: Opening hours");
+    await act(async () => {
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      await Promise.resolve();
+    });
+    await pass(DEPART_BEAT_MS);
+    await pass(DEPART_HOLD_MS);
+    await pass(DEPART_LEAVE_MS);
+    expect(document.querySelector(`[data-home-item="${reply}"]`)).toBeNull();
   });
 
   it("shows only the way to its chat where a routine's answer isn't there whole", async () => {

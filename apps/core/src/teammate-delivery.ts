@@ -15,7 +15,12 @@ export type Receipt = Pick<Mailbox, "provider" | "connectionId"> & {
  */
 export type Mail = { edited?: true; edit?: NonNullable<Card["edit"]> } & (
   | { state: "draft" }
-  | { state: "queued"; generation: number; revision: number; mailbox: Mailbox }
+  | {
+      state: "queued";
+      generation: number;
+      revision: number;
+      mailbox: Mailbox | null;
+    }
   | { state: "sending"; generation: number; receipt: Receipt | null }
   | { state: "unknown"; receipt: Receipt | null }
   | Exclude<Outcome, { state: "unknown" }>

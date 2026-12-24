@@ -1,4 +1,5 @@
 import { teammateMailPrefix } from "@grasp-os/shared/connect";
+import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { Card, Mailbox, Slot } from "@grasp-os/shared/teammates";
 
@@ -16,27 +17,35 @@ import type { Receipt } from "./teammate-delivery.ts";
 const mailAction = (mailbox: Pick<Mailbox, "provider">) =>
   mailbox.provider === "google" ? sendActionOf(mailbox) : "users.sendMail";
 
-/** The mailboxes `person` may send a teammate's reply from: their own, each at its primary address. */
+/** The person's own mailboxes, each at its primary address, and whether each may send. */
+const ownMailboxesOf = async (env: Env, person: Identity) => {
+  const { suites, tools } = await homeReachOf(env, person);
+  return suites
+    .filter(({ primary }) => primary === true)
+    .map(({ connectionId, provider, mailbox }) => ({
+      mailbox: { connectionId, provider, from: mailbox },
+      sends: tools.some(
+        (tool) =>
+          tool.connectionId === connectionId &&
+          tool.action === mailAction({ provider })
+      ),
+    }));
+};
+
+/**
+ * The mailboxes `person` may send a teammate's reply from. None where they
+ * have none; where they have, but none may send, their company hasn't turned
+ * that on, and it says so.
+ */
 export const mailboxesOf = async (
   env: Env,
   person: Identity
 ): Promise<Mailbox[]> => {
-  const { suites, tools } = await homeReachOf(env, person);
-  return suites
-    .filter(
-      (suite) =>
-        suite.primary === true &&
-        tools.some(
-          (tool) =>
-            tool.connectionId === suite.connectionId &&
-            tool.action === mailAction(suite)
-        )
-    )
-    .map(({ connectionId, provider, mailbox }) => ({
-      connectionId,
-      provider,
-      from: mailbox,
-    }));
+  const own = await ownMailboxesOf(env, person);
+  if (own.length > 0 && !own.some(({ sends }) => sends)) {
+    throw homePreferencesErrors.create("home.sending_off");
+  }
+  return own.flatMap(({ mailbox, sends }) => (sends ? [mailbox] : []));
 };
 
 /** The mailbox `person` chose, if they may still send from it. */
@@ -45,12 +54,12 @@ export const mailboxOf = async (
   person: Identity,
   { connectionId, from }: Pick<Mailbox, "connectionId" | "from">
 ): Promise<Mailbox> => {
-  const mailboxes = await mailboxesOf(env, person);
+  const own = await ownMailboxesOf(env, person);
   return (
-    mailboxes.find(
-      (mailbox) =>
-        mailbox.connectionId === connectionId && mailbox.from === from
-    ) ?? refuse("mailbox_unavailable")
+    own.find(
+      ({ mailbox, sends }) =>
+        sends && mailbox.connectionId === connectionId && mailbox.from === from
+    )?.mailbox ?? refuse("mailbox_unavailable")
   );
 };
 

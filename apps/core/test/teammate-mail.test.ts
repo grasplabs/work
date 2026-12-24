@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { addSource, eraseSource } from "../src/brain/index.ts";
 import { teammateObject } from "../src/durable-objects.ts";
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
+import { setObjectEnv } from "./agent-chat.ts";
 import { eventsAfter, logHead } from "./audit-events.ts";
 import { newSource } from "./brain-leaks-harness.ts";
 import { gmailHeld } from "./gmail-mailbox.ts";
@@ -21,6 +22,7 @@ import {
 } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
+import { steppedDb } from "./racing-db.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import {
   answerFor,
@@ -193,6 +195,17 @@ describe("Approving a teammate's reply to be sent", () => {
     ]);
   });
 
+  it("says that sending is off where there is a mailbox that may not send", async () => {
+    const { api, key, box, input } = await fixture();
+    await reachingOthers(false);
+    await expect(outcome(api.mailboxes(key))).resolves.toBe("home.sending_off");
+    await expect(outcome(api.approveSend(input))).resolves.toBe(
+      "teammate.mailbox_unavailable"
+    );
+    await reachingOthers(true);
+    await expect(api.mailboxes(key)).resolves.toStrictEqual([box]);
+  });
+
   it("keeps the winning edit across restart and sends only those words once", async () => {
     const { api, gmail, input, stub, alarm, draft } = await fixture();
     const head = await logHead();
@@ -238,18 +251,49 @@ describe("Approving a teammate's reply to be sent", () => {
   });
 
   it("returns an undone subject and text without turning them into the generated draft", async () => {
-    const { api, input, draft, stub, key, alarm, gmail } = await fixture();
+    const { api, owner, input, draft, stub, key, alarm, gmail } =
+      await fixture();
     const edit = {
       subject: "Handwritten subject",
       text: "A private correction.",
     };
     const queued = await api.approveSend({ ...input, ...edit });
-    const undone = await api.undoSend(decision(queued));
-    expect([undone.body, undone.edit, undone.delivery]).toStrictEqual([
-      body,
-      edit,
-      undefined,
-    ]);
+    // Somebody reads it just as it is undone: they get it as it is by then.
+    const by = await owner.api.whoami();
+    let undone: Card | undefined;
+    let looks = 0;
+    const restore = await setObjectEnv(stub(), {
+      DB: steppedDb([
+        [
+          /^select id,name from users where id in/u,
+          async (run) => {
+            const names = await run();
+            looks += 1;
+            if (looks === 1) {
+              undone = await stub().reviewSend(by, decision(queued));
+            }
+            return names;
+          },
+        ],
+      ]),
+    });
+    const meanwhile = await api.draft(draft);
+    await restore();
+    expect(
+      [undone, meanwhile].map((each) => [
+        each?.revision,
+        each?.body,
+        each?.edit,
+        each?.delivery,
+      ])
+    ).toStrictEqual(
+      Array.from({ length: 2 }, () => [
+        queued.revision + 1,
+        body,
+        edit,
+        undefined,
+      ])
+    );
     await evictDurableObject(stub());
     await expect(api.draft(draft)).resolves.toMatchObject({ edit });
     await api.eraseContact({ ...key, address: work.to });
@@ -291,7 +335,7 @@ describe("Approving a teammate's reply to be sent", () => {
     const home = await owner.api.waiting.list();
     expect(
       home.items.find((item) => item.kind === "teammateDraft")
-    ).toMatchObject({ draft: { delivery: queued.delivery } });
+    ).toMatchObject({ draft: { delivery: queued.delivery, outside: true } });
     vi.setSystemTime(now + 4999);
     await alarm();
     vi.setSystemTime(now + 5001);
@@ -749,6 +793,50 @@ describe("Approving a teammate's reply to be sent", () => {
       after.delivery,
       after.actions,
     ]).toStrictEqual([undefined, null, { state: "sent", edited: true }, []]);
+  });
+
+  it("never sends what an erased person approved, and says so once it was due", async () => {
+    const { backup, gmail, key, draft, card, alarm, stub } = await fixture();
+    const admin = await signedInApi(idp, "admin");
+    await ownGmail(backup);
+    const second = backup.api.teammates;
+    const [box] = await second.mailboxes(key);
+    if (!box) {
+      throw new Error("Missing mailbox");
+    }
+    const queued = await second.approveSend(press(card, box));
+    const head = await logHead();
+    const kept = async () =>
+      await runInDurableObject(stub(), (_obj, state) =>
+        state.storage.sql
+          .exec("select mail,mail_due,decided_by from drafts")
+          .toArray()
+      );
+    await admin.api.members.remove(backup.userId);
+    await admin.api.members.erase(backup.userId, String(backup.person.name));
+    await cleanupTeammates(env, new Date());
+    // Neither their address nor their connection stays until it is due.
+    const [waiting] = await kept();
+    expect(waiting?.mail).toContain('"mailbox":null');
+    advance(queued);
+    await alarm();
+    await expect(kept()).resolves.toStrictEqual([
+      {
+        mail: JSON.stringify({
+          state: "refused",
+          code: "teammate.forbidden",
+        }),
+        mail_due: null,
+        decided_by: null,
+      },
+    ]);
+    const events = await eventsAfter(head);
+    expect(
+      events.filter((event) => event.action === "teammate.mail.finished")
+    ).toMatchObject([
+      { detail: { draftId: draft.draftId, outcome: "teammate.forbidden" } },
+    ]);
+    await expect(gmail.sent()).resolves.toStrictEqual([]);
   });
 
   it("uses the backup's primary address and never the owner's connection", async () => {

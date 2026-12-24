@@ -1,3 +1,4 @@
+import type { Card } from "@grasp-os/shared/teammates";
 import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
@@ -21,7 +22,9 @@ import type { SentReply } from "./home-send-grace.ts";
 // `DEPART_LEAVE_MS`). A card read open again since it left (put back
 // elsewhere, or a due reminder) is open again here. A reply on its way
 // left too, but stays as it is for as long as core hasn't answered: the
-// reads that come meanwhile still list its mail as open.
+// reads that come meanwhile still list its mail as open. A Soul's reply on
+// its way out is followed by its own card (home-draft-body.tsx): once core
+// lists it no more, it stays open here for as long as that card says so.
 
 /** Beat between the left row's strike-through and the right card settling. */
 export const DEPART_BEAT_MS = durations.mark;
@@ -98,6 +101,25 @@ export const useDeparted = (
     return outcome.kind === "setAside" && state !== undefined
       ? { ...outcome, state }
       : outcome;
+  };
+
+  // The Souls' replies on their way out, as their cards say.
+  const [going, setGoing] = useState<HomeItem[]>([]);
+  const listed = new Set(read.feed.items.map(({ id }) => id));
+  const unlisted = going.filter(
+    ({ id }) => !listed.has(id) && !keptIds.has(id)
+  );
+  /** The reply of `item` is on its way out, as far as `delivery` says; or, without it, isn't any more. */
+  const onGoing = (item: HomeItem, delivery?: Card["delivery"]) => {
+    const { subject } = item;
+    setGoing((was) => {
+      const others = was.filter(({ id }) => id !== item.id);
+      if (delivery === undefined || subject.kind !== "teammateDraft") {
+        return others.length === was.length ? was : others;
+      }
+      const draft = { ...subject.draft, delivery };
+      return [...others, { ...item, subject: { ...subject, draft } }];
+    });
   };
 
   const [wasStill, setWasStill] = useState(still);
@@ -205,6 +227,7 @@ export const useDeparted = (
 
   const cards = [
     ...openItems.filter(({ id }) => !keptIds.has(id)),
+    ...unlisted,
     ...kept.map(({ item }) => item),
   ].toSorted(homeOrder);
   const outcomes = new Map(kept.map((left) => [left.item.id, outcomeOf(left)]));
@@ -230,6 +253,7 @@ export const useDeparted = (
   ): Promise<void> => {
     const now = clock();
     if (outcome !== undefined) {
+      onGoing(item);
       setDeparted((was) => {
         const before = was.find((left) => left.item.id === item.id);
         return [
@@ -303,6 +327,7 @@ export const useDeparted = (
     onOutcome,
     onBack,
     onHold,
+    onGoing,
     said,
     say,
   };

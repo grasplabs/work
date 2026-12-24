@@ -428,6 +428,10 @@ msgstr "{connection}, {resource}"
 msgid "{connection}, {resource} ({tool})"
 msgstr "{connection}, {resource} ({tool})"
 
+#: src/home/home-card-head.tsx
+msgid "{context} · Outside the company"
+msgstr "{context} · Hors de l’entreprise"
+
 #: src/teammates/draft-body.tsx
 msgid "{copier} copied an edited version. The final wording isn’t saved."
 msgstr "{copier} a copié une version modifiée. Le texte final n’est pas enregistré."
@@ -1418,6 +1422,10 @@ msgstr "{name} a déjà cette demande."
 msgid "{name} already has this request. Send again to ask for another one."
 msgstr "{name} a déjà cette demande. Envoyez-la de nouveau pour en faire une autre."
 
+#: src/teammates/going.tsx
+msgid "{name} approved it. Ask them to look in their sent mail."
+msgstr "{name} l’a approuvé. Demandez-lui de regarder dans ses e-mails envoyés."
+
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} came in time"
 msgstr "{name} est arrivé à temps"
@@ -2063,6 +2071,10 @@ msgstr "{runs, plural, one {# terminée} other {# terminées}}"
 msgid "{runs, plural, one {# of yours done} other {# of yours done}}"
 msgstr "{runs, plural, one {# des vôtres terminée} other {# des vôtres terminées}}"
 
+#: src/teammates/going.tsx
+msgid "{seconds, plural, one {It goes out in # second. You can undo it.} other {It goes out in # seconds. You can undo it.}}"
+msgstr "{seconds, plural, one {Cela part dans # seconde. Vous pouvez annuler.} other {Cela part dans # secondes. Vous pouvez annuler.}}"
+
 #: src/frame/ui-words.tsx
 msgid "{seconds, plural, one {Thought for # second} other {Thought for # seconds}}"
 msgstr "{seconds, plural, one {A réfléchi # seconde} other {A réfléchi # secondes}}"
@@ -2497,6 +2509,10 @@ msgstr "**Vous :**"
 #: src/brain/memory-share.tsx
 msgid "<0>{label}</0>: {held}"
 msgstr "<0>{label}</0> : {held}"
+
+#: src/teammates/mailing.tsx
+msgid "<0><1>Connect your mailbox</1></0> to send this."
+msgstr "<0><1>Connectez votre boîte mail</1></0> pour l’envoyer."
 
 #: src/chat/thread.tsx
 msgid "<0>Not sent.</0> {why}"
@@ -3381,6 +3397,10 @@ msgstr "Ajoutez dans « {way} » de « {name} » ({id}) une étape qui "
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Add a step to {way}"
 msgstr "Ajouter une étape à {way}"
+
+#: src/teammates/mailing.tsx
+msgid "Add a subject first."
+msgstr "Ajoutez d’abord un objet."
 
 #: src/workflows/step-inspector.tsx
 msgid "Add a value"
@@ -4286,6 +4306,10 @@ msgstr "Une publication précédente ne s’est pas terminée. Publiez à nouvea
 msgid "An earlier state, read-only"
 msgstr "Un état antérieur, en lecture seule"
 
+#: src/teammates/draft-body.tsx
+msgid "An edited version was sent. Its wording isn’t kept."
+msgstr "Une version modifiée a été envoyée. Son texte n’est pas conservé."
+
 #: src/apps/field-kinds.tsx
 msgid "An email address"
 msgstr "Une adresse e-mail"
@@ -4805,6 +4829,10 @@ msgstr "Accès IA approuvé"
 msgid "Approved by {approver} on {at}"
 msgstr "Approuvé par {approver} le {at}"
 
+#: src/teammates/going.tsx
+msgid "Approved by {name}"
+msgstr "Approuvé par {name}"
+
 #: src/inbox/decision-card.tsx
 msgid "Approved by {name} on {date}."
 msgstr "Approuvé par {name} le {date}."
@@ -5177,6 +5205,10 @@ msgstr "Demander à {role}"
 #: src/brain/page-properties.tsx
 msgid "Ask the {role}: {question}"
 msgstr "Demander à {role} : {question}"
+
+#: src/teammates/going.tsx
+msgid "Ask the person it went to whether it arrived."
+msgstr "Demandez à la personne destinataire si elle l’a bien reçu."
 
 #: src/chat/connect-ai-provider.tsx
 msgid "Ask your IT team to connect an AI provider."
@@ -6786,6 +6818,10 @@ msgstr "Consulter les builds, les logs et les tests en échec"
 msgid "Check data alerts, tables, and lineage"
 msgstr "Vérifier alertes de données, tables et lignage"
 
+#: src/teammates/draft-words.ts
+msgid "Check if sent"
+msgstr "Envoi à vérifier"
+
 #: src/connections/descriptions.ts
 msgid "Check keywords, backlinks, and site authority"
 msgstr "Analyser les mots-clés, les backlinks et l'autorité des sites"
@@ -7009,6 +7045,14 @@ msgstr "Choisissez un fichier dans l’arborescence pour lire son code."
 #: src/workflows/step-fields.tsx
 msgid "Choose a list"
 msgstr "Choisissez une liste"
+
+#: src/teammates/send-lines.tsx
+msgid "Choose a mailbox"
+msgstr "Choisir une boîte mail"
+
+#: src/teammates/mailing.tsx
+msgid "Choose a mailbox first."
+msgstr "Choisissez d’abord une boîte mail."
 
 #: src/workflows/value-editor.tsx
 msgid "Choose a name nothing here has yet."
@@ -11952,6 +11996,7 @@ msgstr "Fréquence"
 
 #: src/chat/call-body.tsx
 #: src/home/home-mail-envelope.tsx
+#: src/teammates/send-lines.tsx
 msgctxt "an email's field"
 msgid "From"
 msgstr "De"
@@ -12615,6 +12660,10 @@ msgstr "Grasp ne peut pas lire quel modèle d’IA {app} utilise, ses requêtes 
 #: src/settings/directory-reads.tsx
 msgid "Grasp can’t read your company directory with its current connection. Connect it again with an admin account of your directory."
 msgstr "Grasp ne peut pas lire l’annuaire de votre entreprise avec la connexion actuelle. Reconnectez-le avec un compte administrateur de votre annuaire."
+
+#: src/teammates/going.tsx
+msgid "Grasp can’t rule out that it was sent, so it won’t send it again. If it isn’t in your sent mail, send it from there."
+msgstr "Grasp ne peut pas exclure que ce soit parti et ne le renverra donc pas. Si ce n’est pas dans vos e-mails envoyés, envoyez-le de là."
 
 #: src/error-words.ts
 msgid "Grasp can't run this App's tests yet, so it wasn't published. Contact Grasp support."
@@ -14610,9 +14659,17 @@ msgstr "Il attend votre équipe, {team}, depuis {since}."
 msgid "It was a former member's account: remove Grasp's access in {app}'s admin settings."
 msgstr "C’était le compte d’un ancien membre : retirez l’accès de Grasp dans les réglages d’administration de {app}."
 
+#: src/teammates/going.tsx
+msgid "It was sent"
+msgstr "Envoyé"
+
 #: src/settings/ai-provider-list.tsx
 msgid "It was too busy and asked to wait."
 msgstr "Il était trop occupé et a demandé d’attendre."
+
+#: src/teammates/going.tsx
+msgid "It wasn’t"
+msgstr "Pas envoyé"
 
 #: src/workflows/today-lanes.tsx
 msgid "It went through no other workflow today."
@@ -14629,6 +14686,10 @@ msgstr "Il ne travaille dans aucune application."
 #: src/home/home-held-write-body.tsx
 msgid "It would visit {hosts}."
 msgstr "Il visiterait {hosts}."
+
+#: src/teammates/going.tsx
+msgid "It’s too late to undo this."
+msgstr "Il est trop tard pour annuler."
 
 #: src/frame/ui-words.tsx
 msgid "item"
@@ -15724,6 +15785,10 @@ msgstr "Regarde mon agenda de demain et planifie une journée réaliste, avec de
 #: src/connections/find-server.tsx
 msgid "Look for it"
 msgstr "Chercher"
+
+#: src/teammates/going.tsx
+msgid "Look for it in your sent mail."
+msgstr "Regardez dans vos e-mails envoyés."
 
 #: src/connections/descriptions.ts
 msgid "Look into bug reports and website feedback"
@@ -18228,6 +18293,7 @@ msgid "Not saved yet. Trying again."
 msgstr "Pas encore enregistré. Nouvel essai en cours."
 
 #: src/settings/invitations.tsx
+#: src/teammates/draft-words.ts
 msgid "Not sent"
 msgstr "Non envoyé"
 
@@ -18976,6 +19042,10 @@ msgstr "Seulement « {said} »"
 #: src/settings/sign-in-settings.tsx
 msgid "Only {accounts}"
 msgstr "Uniquement {accounts}"
+
+#: src/teammates/going.tsx
+msgid "Only {soul}’s owner can say whether it was."
+msgstr "Seul le propriétaire de {soul} peut dire si c’est le cas."
 
 #: src/error-words.ts
 msgid "Only a connector your company added by its address can be removed. This one wasn't, so it's still here."
@@ -23773,6 +23843,7 @@ msgid "Send"
 msgstr "Envoyer"
 
 #: src/home/home-mail-body.tsx
+#: src/teammates/mailing.tsx
 msgctxt "sends a mail reply"
 msgid "Send"
 msgstr "Envoyer"
@@ -23803,6 +23874,7 @@ msgid "Send answer"
 msgstr "Envoyer la réponse"
 
 #: src/home/home-mail-body.tsx
+#: src/teammates/checking.tsx
 msgid "Send anyway"
 msgstr "Envoyer quand même"
 
@@ -23895,6 +23967,7 @@ msgid "Sending a message…"
 msgstr "Envoi d'un message…"
 
 #: src/home/home-mail-words.ts
+#: src/teammates/going.tsx
 msgid "Sending to {to}"
 msgstr "Envoi à {to}"
 
@@ -23905,6 +23978,12 @@ msgstr "Envoi de votre lien…"
 #: src/home/home-page.tsx
 msgid "Sending your reply: {title}"
 msgstr "Envoi de votre réponse : {title}"
+
+#: src/teammates/draft-words.ts
+#: src/teammates/going.tsx
+#: src/teammates/overview.tsx
+msgid "Sending…"
+msgstr "Envoi…"
 
 #: src/workflows/resource-params.tsx
 msgid "Sensitive"
@@ -23917,6 +23996,8 @@ msgstr "Enregistrements sensibles"
 #: src/brain/interview-links.tsx
 #: src/home/home-item-details.ts
 #: src/home/home-mail-words.ts
+#: src/teammates/draft-body.tsx
+#: src/teammates/draft-words.ts
 msgid "Sent"
 msgstr "Envoyé"
 
@@ -23953,6 +24034,14 @@ msgstr "A envoyé un événement à un workflow"
 msgid "Sent an App's event to a webhook"
 msgstr "A envoyé un événement d'une application à un webhook"
 
+#: src/home/home-mail-words.ts
+msgid "Sent by {by}"
+msgstr "Envoyé par {by}"
+
+#: src/home/home-card.tsx
+msgid "Sent by {colleague}: {title}"
+msgstr "Envoyé par {colleague} : {title}"
+
 #: src/inbox/decision-confirmation.tsx
 msgctxt "what an App's page sends with an answer to a decision"
 msgid "Sent by the app"
@@ -23970,6 +24059,7 @@ msgstr "Envoyé à"
 msgid "Sent to {to}"
 msgstr "Envoyé à {to}"
 
+#: src/home/home-card.tsx
 #: src/home/home-page.tsx
 msgid "Sent your reply: {title}"
 msgstr "Votre réponse est envoyée : {title}"
@@ -25720,6 +25810,7 @@ msgstr "Objet"
 
 #: src/chat/call-body.tsx
 #: src/home/home-held-write-body.tsx
+#: src/teammates/send-lines.tsx
 #: src/workflows/step-inspector.tsx
 msgctxt "an email's field"
 msgid "Subject"
@@ -28397,6 +28488,10 @@ msgstr "Cette modification casserait des workflows qui utilisent cette applicati
 msgid "This changed in the meantime. Load the page again."
 msgstr "Ceci a changé entre-temps. Rechargez la page."
 
+#: src/teammates/checking.tsx
+msgid "This changed just now. Read it again before you send it."
+msgstr "Cela vient de changer. Relisez avant d’envoyer."
+
 #: src/settings/chat-accounts.tsx
 msgid "This chat account is linked to someone else. They need to unlink it first."
 msgstr "Ce compte de chat est relié à quelqu’un d’autre. Cette personne doit d’abord le dissocier."
@@ -28918,6 +29013,10 @@ msgstr "Cette boucle"
 msgid "This mail can't be answered from Home. Answer it in your mailbox."
 msgstr "Impossible de répondre à ce mail depuis l’accueil. Répondez-y depuis votre boîte mail."
 
+#: src/teammates/going.tsx
+msgid "This may have been sent."
+msgstr "Ceci a peut-être été envoyé."
+
 #: src/connections/connector-form.tsx
 #: src/error-words.ts
 msgid "This MCP server is already added."
@@ -29113,8 +29212,8 @@ msgid "This reply was copied again. Check which copy to send before continuing."
 msgstr "Cette réponse a été copiée à nouveau. Vérifiez quelle copie envoyer avant de continuer."
 
 #: src/error-words.ts
-msgid "This reply wasn’t sent. Check your mailbox and approve it again."
-msgstr "Cette réponse n’a pas été envoyée. Vérifiez votre boîte mail et approuvez-la de nouveau."
+msgid "This reply wasn’t sent. Check your mailbox and send it again."
+msgstr "Cette réponse n’a pas été envoyée. Vérifiez votre boîte mail et envoyez-la de nouveau."
 
 #: src/error-words.ts
 msgid "This request changed since you opened it. Reload the page, then decide."
@@ -29575,6 +29674,14 @@ msgstr "Cela a déjà été tranché ou modifié ailleurs."
 msgid "This was settled or changed elsewhere. Look at it again in Memories."
 msgstr "Cela a déjà été tranché ou modifié ailleurs. Revoyez-le dans Souvenirs."
 
+#: src/teammates/checking.tsx
+msgid "This wasn’t sent."
+msgstr "Ceci n’a pas été envoyé."
+
+#: src/teammates/checking.tsx
+msgid "This wasn’t sent. {why}"
+msgstr "Ceci n’a pas été envoyé. {why}"
+
 #: src/error-words.ts
 msgid "This webhook can't be added. Check its name and try again."
 msgstr "Ce webhook ne peut pas être ajouté. Vérifiez son nom, puis réessayez."
@@ -29774,6 +29881,10 @@ msgstr "À"
 #: src/teammates/work.tsx
 msgid "To {contact}"
 msgstr "À {contact}"
+
+#: src/teammates/work.tsx
+msgid "To {contact} · Outside the company"
+msgstr "À {contact} · Hors de l’entreprise"
 
 #: src/chat/call-head.tsx
 msgid "To {first}"
@@ -30461,6 +30572,7 @@ msgstr "Votre accord initial vous permet aussi de supprimer uniquement l’audio
 #: src/frame/ui-words.tsx
 #: src/settings/workspace-name.tsx
 #: src/teammates/draft-body.tsx
+#: src/teammates/going.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Undo"
 msgstr "Annuler"
@@ -31681,6 +31793,10 @@ msgstr "est passé à des personnes"
 #: src/binding-approvals.tsx
 msgid "What {alias} reaches"
 msgstr "Ce que {alias} atteint"
+
+#: src/home/home-draft-body.tsx
+msgid "What {asker} asked"
+msgstr "Ce que {asker} a demandé"
 
 #: src/drafts/draft-history.tsx
 msgid "What <0/> changed"
@@ -33186,6 +33302,7 @@ msgstr "Rédigez votre message"
 
 #: src/home/home-mail-body.tsx
 #: src/home/home-rewrite-strip.tsx
+#: src/teammates/mailing.tsx
 msgid "Write your message first."
 msgstr "Rédigez d’abord votre message."
 
@@ -34122,6 +34239,10 @@ msgstr "Votre dernière conversation est encore en cours de fermeture. Réessaye
 #: src/interview/closed.tsx
 msgid "Your link expires and the lab deletes your interview on {date}."
 msgstr "Votre lien expire et le laboratoire supprime votre entretien le {date}."
+
+#: src/teammates/mailing.tsx
+msgid "Your mailbox couldn’t be read just now."
+msgstr "Votre boîte mail n’a pas pu être lue pour l’instant."
 
 #: src/interview/transcript-looks.tsx
 msgid "Your message"

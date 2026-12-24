@@ -7,6 +7,7 @@ import type { TeammateDraftItem } from "@grasp-os/shared/waiting";
 import { useLingui } from "@lingui/react/macro";
 
 import { formatSince } from "../format.ts";
+import { isGoing } from "./message.ts";
 
 // How a piece of a teammate's work stands, in a word or two, the same in
 // its conversation, on the first page, in the sidebar and on Home.
@@ -18,12 +19,27 @@ export type Thread = Awaited<
 /** One as it waits on whoever checks it. */
 export type WaitingDraft = TeammateDraftItem["draft"];
 
-export type Stands = Pick<DraftCard, "failure" | "state">;
+export type Stands = Pick<DraftCard, "delivery" | "failure" | "state">;
 
 /** The badge a piece of work wears. */
 export const useStands = () => {
   const { t } = useLingui();
-  return ({ state, failure }: Stands) => {
+  return ({ state, failure, delivery }: Stands) => {
+    if (delivery?.state === "sent") {
+      return { words: t`Sent`, variant: "success" } as const;
+    }
+    if (isGoing({ delivery })) {
+      return { words: t`Sending…`, variant: "info" } as const;
+    }
+    if (delivery?.state === "unknown") {
+      return {
+        words: t`Check if sent`,
+        variant: "warning",
+      } as const;
+    }
+    if (delivery?.state === "refused") {
+      return { words: t`Not sent`, variant: "destructive" } as const;
+    }
     if (state === "writing") {
       return { words: t`Writing…`, variant: "info" } as const;
     }

@@ -7,6 +7,7 @@ import {
   isErasedEmail,
   normalizedEmail,
 } from "./erased-people.ts";
+import { companyAddresses } from "./home-calls.ts";
 import { mailInbox, mailDomain } from "./mail.ts";
 import { refuse, rightsOf } from "./teammate-access.ts";
 
@@ -50,6 +51,17 @@ export const targetOf = async (
     audience: user ? ("member" as const) : ("outside" as const),
   };
 };
+/**
+ * Whether what goes to `contact` goes outside the company: to nobody with an
+ * account, nor at one of its domains. Whom a teammate may write to
+ * (`outside_mail`) goes by the account alone (`audience`).
+ */
+export const isOutside = (
+  env: Env,
+  { audience, contact }: { audience: string; contact: string | null }
+): boolean =>
+  audience === "outside" &&
+  (contact === null || !companyAddresses(env, [])(contact));
 type Anchor = [number | string, string];
 const anchorSchema = z.tuple([z.union([z.int(), z.string()]), z.string()]);
 /**

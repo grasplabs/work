@@ -3,9 +3,12 @@ import { useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 
 import { readWithin } from "../core-connection.ts";
+import type { Session } from "../core.ts";
 import { codeOf, failureText } from "../error-words.ts";
 import { useCore } from "../use-core.ts";
+import { isGoing } from "./message.ts";
 import { useReadAgain, writingMs } from "./sync.ts";
+import { forgetHeld } from "./undo-draft.ts";
 
 // One draft as core has it, followed while it is open. What was read stays
 // through a read that fails: the person may be writing in it. Only core
@@ -13,6 +16,9 @@ import { useReadAgain, writingMs } from "./sync.ts";
 
 /** How often one that couldn't be read is tried again, as the person is told it is. */
 const retryMs = 15_000;
+
+/** How often one that is on its way out is looked at: Undo is there for seconds. */
+const goingMs = 1000;
 
 /** Core's answers that mean this draft is not the person's to check any more. */
 const goneCodes = new Set(["teammate.not_found", "teammate.forbidden"]);
@@ -28,8 +34,41 @@ export interface DraftRead {
   put: (card: DraftCard) => void;
 }
 
-export const useDraft = (
+/**
+ * The draft as its Soul has it, by the generation known here. Where the Soul
+ * is at another by now (an owner, a backup), under that, once `changed` is told.
+ */
+const readDraft = async (
+  session: Session,
   { teammateId, generation, draftId }: Input<"draft">,
+  changed: () => void
+): Promise<DraftCard> => {
+  try {
+    return await session.teammates.draft({ teammateId, generation, draftId });
+  } catch (error) {
+    if (codeOf(error) !== "teammate.conflict") {
+      throw error;
+    }
+  }
+  const now = await session.teammates.get({ teammateId });
+  changed();
+  return await session.teammates.draft({
+    teammateId,
+    generation: now.generation,
+    draftId,
+  });
+};
+
+export const useDraft = (
+  {
+    teammateId,
+    generation,
+    draftId,
+    state,
+    delivery,
+  }: Input<"draft"> &
+    /** What the page says of it already, before it is first read. */
+    Partial<Pick<DraftCard, "delivery" | "state">>,
   /** Finished or dismissed while it was open here, in another window or by someone else. */
   onSettled?: (card: DraftCard) => void,
   /** Whether it is on screen, or was: until then nothing of it is read. */
@@ -56,11 +95,29 @@ export const useDraft = (
       const read = await readWithin(
         core,
         async (session) =>
-          await session.teammates.draft({ teammateId, generation, draftId })
+          await readDraft(
+            session,
+            {
+              teammateId,
+              // The page may never hear of its Soul's next one, as of a reply Home lists no more.
+              generation: Math.max(generation, card?.generation ?? 0),
+              draftId,
+            },
+            () => {
+              // Who it is now, and what the person may do there, is the page's to say.
+              void router.invalidate({ sync: true });
+            }
+          )
       );
       if (newest()) {
         setCard(read);
-        if (card !== undefined && card.state !== read.state) {
+        forgetHeld(core, read);
+        const was = card ?? { state, delivery };
+        if (
+          was.state !== undefined &&
+          (was.state !== read.state ||
+            was.delivery?.state !== read.delivery?.state)
+        ) {
           if (read.state === "done" || read.state === "dismissed") {
             onSettled?.(read);
           }
@@ -72,16 +129,10 @@ export const useDraft = (
       }
     } catch (error) {
       if (newest()) {
-        const why = failureText(error);
-        const code = codeOf(error) ?? "";
-        if (goneCodes.has(code)) {
+        if (goneCodes.has(codeOf(error) ?? "")) {
           setGone(true);
-        } else if (code === "teammate.conflict") {
-          // Its teammate changed (an owner, a backup): the page reads who it
-          // is now, and this is read again under that.
-          await router.invalidate();
         } else {
-          setFailed(why);
+          setFailed(failureText(error));
         }
       }
     }
@@ -93,7 +144,10 @@ export const useDraft = (
     if (card?.state === "writing") {
       return writingMs;
     }
-    return card === undefined || failed !== undefined ? retryMs : undefined;
+    if (card === undefined || failed !== undefined) {
+      return retryMs;
+    }
+    return isGoing(card) ? goingMs : undefined;
   };
   useReadAgain(
     readAgain,

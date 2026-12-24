@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { connectionIdSchema } from "@grasp-os/shared/ids";
 import type { Card } from "@grasp-os/shared/teammates";
 import { teammateErrors } from "@grasp-os/shared/teammates";
 import type { TeammateDraftItem } from "@grasp-os/shared/waiting";
@@ -17,6 +18,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { tabOn } from "../test-core.ts";
 import { HomeDraftBody } from "./home-draft-body.tsx";
+import { cardOf } from "./home-fixtures.ts";
 
 // Teammates' drafts on Home, which may be many: core is asked for each
 // only once its card is near the view, and each leads to itself on its
@@ -38,10 +40,11 @@ const draftOf = (n: number): TeammateDraftItem["draft"] => ({
   ownerId: "user-1",
   ownerName: null,
   reviewerRole: "owner",
-  requester: null,
+  requester: { userId: "user-2", name: "Ben Cole" },
   copied: null,
   subject: `Question ${n}`,
   contact: null,
+  outside: false,
   failure: null,
   state: "review",
 });
@@ -88,7 +91,12 @@ const scrollTo = async (n: number) => {
 };
 
 /** Three drafts on Home, over `core`. */
-const shown = async (core: ReturnType<typeof tabOn>) => {
+const shown = async (
+  core: ReturnType<typeof tabOn>,
+  onSettled: (card: Card) => void = () => {
+    // None is settled here.
+  }
+) => {
   const router = createRouter({
     routeTree: createRootRoute({
       component: () =>
@@ -96,9 +104,10 @@ const shown = async (core: ReturnType<typeof tabOn>) => {
           <div data-card={n} key={n}>
             <HomeDraftBody
               draft={draftOf(n)}
-              onSettled={() => {
-                // None is settled here.
+              onGoing={() => {
+                // Home isn't here to keep it.
               }}
+              onSettled={onSettled}
               you="user-1"
             />
           </div>
@@ -132,6 +141,12 @@ const wayTo = (n: number) => [
   "Open Ada",
   `/teammates?item=${draftOf(n).teammateId}&draft=draft-${n}`,
 ];
+
+/** The Send button that can be pressed. */
+const send = () =>
+  [...document.querySelectorAll("button")].find(
+    ({ textContent, disabled }) => textContent.trim() === "Send" && !disabled
+  );
 
 describe(HomeDraftBody, () => {
   afterEach(() => {
@@ -183,5 +198,71 @@ describe(HomeDraftBody, () => {
       );
     });
     expect(links()).toStrictEqual([1, 3].map(wayTo));
+  });
+
+  it("sends a reply from its card, and has Home told once it went out", async () => {
+    vi.stubGlobal("IntersectionObserver", Watcher);
+    const from = "anna@acme.test";
+    const connectionId = connectionIdSchema.parse(
+      "0b5d2bd2-7b07-402d-8000-000000000020"
+    );
+    let card = cardOf(draftOf(2), {
+      to: "jess@client.test",
+      actions: ["dismissDraft", "copyDraft", "approveSend"],
+    });
+    const settled: Card[] = [];
+    await shown(
+      tabOn({
+        teammates: {
+          draft: async () => await Promise.resolve(card),
+          mailboxes: async () =>
+            await Promise.resolve([{ connectionId, provider: "google", from }]),
+          approveSend: async () => {
+            const { actions: _, ...sent } = card;
+            card = {
+              ...sent,
+              revision: 3,
+              state: "done",
+              delivery: { state: "sent" },
+              approvedBy: { userId: "user-1", name: "Anna" },
+              settled: {
+                by: { userId: "user-1", name: "Anna" },
+                at: sent.updatedAt,
+              },
+              actions: [],
+            };
+            return await Promise.resolve({
+              ...card,
+              revision: 2,
+              state: "review",
+              settled: null,
+              delivery: { state: "sending" },
+            } satisfies Card);
+          },
+        },
+      }),
+      (done) => {
+        settled.push(done);
+      }
+    );
+    await scrollTo(2);
+    await vi.waitFor(() => {
+      expect(send()).toBeDefined();
+    });
+    // With one mailbox there is nothing to choose, and it says which.
+    expect(document.querySelector('[role="combobox"]')).toBeNull();
+    expect(document.body.textContent).toContain(`From${from}`);
+    expect(document.body.textContent).toContain("What Ben Cole asked");
+    await act(async () => {
+      send()?.click();
+      await Promise.resolve();
+    });
+    // Core is asked again by itself, until it says it is out.
+    await vi.waitFor(
+      () => {
+        expect(settled).toStrictEqual([card]);
+      },
+      { timeout: 5000 }
+    );
   });
 });

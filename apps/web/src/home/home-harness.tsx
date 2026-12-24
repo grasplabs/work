@@ -17,6 +17,7 @@ import type {
 } from "@grasp-os/shared/home-preferences";
 import type { OpportunityDiscovery } from "@grasp-os/shared/opportunities";
 import type { Identity } from "@grasp-os/shared/rpc";
+import type { TeammatesApi } from "@grasp-os/shared/teammates";
 import type {
   HomeItemStateEntry,
   WaitingBriefMeta,
@@ -134,6 +135,7 @@ export const openHome = async ({
   unread = [],
   models,
   chatMessages,
+  teammates,
   preferences = noHomePreferences,
   unreadableAt,
   holdSaves = false,
@@ -197,6 +199,8 @@ export const openHome = async ({
   models?: readonly string[];
   /** What each chat holds, by its ID, or why it can't be read now; core has no other chat. */
   chatMessages?: Record<string, ChatMessage[] | Error>;
+  /** What core answers about Souls and their drafts. */
+  teammates?: Partial<TeammatesApi>;
   /**
    * The person's connections, as core lists them: to Google Workspace
    * unless `provider` names another app, by `source` (native unless given).
@@ -351,6 +355,7 @@ export const openHome = async ({
   };
   const core = tabOn({
     opportunities: { discovery },
+    teammates,
     whoami: async () => await Promise.resolve(current),
     connections: {
       list: async () => {

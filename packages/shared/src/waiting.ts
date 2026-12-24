@@ -277,7 +277,7 @@ export interface TeammateDraftItem extends ItemBase {
     > &
     Pick<
       Card,
-      "requester" | "copied" | "subject" | "delivery" | "approvedBy"
+      "requester" | "copied" | "subject" | "outside" | "delivery" | "approvedBy"
     > & {
       state: "writing" | "review";
       reviewerRole: "owner" | "backup";

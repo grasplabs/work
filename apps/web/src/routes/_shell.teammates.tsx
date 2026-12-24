@@ -1,5 +1,6 @@
 import type { BlueprintId } from "@grasp-os/shared/ids";
 import type {
+  Card,
   Public,
   Request as OwnRequest,
   Starter,
@@ -31,6 +32,7 @@ import { Desk } from "../teammates/desk.tsx";
 import { Details, hasDetails } from "../teammates/details.tsx";
 import type { WaitingDraft } from "../teammates/draft-words.ts";
 import type { Mood } from "../teammates/look.ts";
+import { isGoing } from "../teammates/message.ts";
 import { Overview } from "../teammates/overview.tsx";
 import { page as pageStyles } from "../teammates/page-styles.ts";
 import { listed, usePages } from "../teammates/pages.tsx";
@@ -542,11 +544,11 @@ const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
   return <Views canCreate={canCreate} open={open} you={you} />;
 };
 
-/** What on the page core may still be writing; `waiting`, what waits on the person, stands on the first page alone. */
+/** What on the page core may still be writing or sending; `waiting`, what waits on the person, stands on the first page alone. */
 const workOn = (
   open: Data["open"],
   waiting: readonly WaitingDraft[]
-): readonly { state: string }[] => {
+): readonly (Pick<Card, "delivery"> & { state: string })[] => {
   if (open.view === "one") {
     return open.threads?.items ?? open.requests?.items ?? [];
   }
@@ -558,7 +560,7 @@ const Teammates = () => {
   const page = Route.useLoaderData();
   const { drafts } = useWaiting();
   const work = page.state === "ready" ? workOn(page.data.open, drafts) : [];
-  usePageInStep(work.some(({ state }) => state === "writing"));
+  usePageInStep(work.some((each) => each.state === "writing" || isGoing(each)));
   if (page.state === "missing") {
     return <Nowhere />;
   }

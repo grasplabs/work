@@ -54,7 +54,7 @@ import {
 import type { Parties, People, Row } from "./teammate-access.ts";
 import { deliveryOf, isLocked, mailOf } from "./teammate-delivery.ts";
 import type { Mail, MailRow, Outcome } from "./teammate-delivery.ts";
-import { targetOf, pageOf } from "./teammate-input.ts";
+import { isOutside, targetOf, pageOf } from "./teammate-input.ts";
 import type { previews, Proof, Reference } from "./teammate-writing.ts";
 
 // These columns are written only after validating the corresponding model result
@@ -153,6 +153,8 @@ interface Around {
   fresh: boolean;
   people: People;
   workflow?: Card["workflow"];
+  /** Whom it goes to is outside the company. */
+  outside: boolean;
   /** Who it is shown to. */
   user: string;
 }
@@ -221,6 +223,7 @@ export type Summary = Parties &
   MailRow &
   Pick<
     Draft,
+    | "audience"
     | "contact"
     | "copied_at"
     | "copied_by"
@@ -1094,7 +1097,8 @@ export class Teammate extends CoreObject {
     await this.#allowed(key, draft, user);
     await live(this.env, user, key, "review");
     if (this.#draft(draft.id).revision !== draft.revision) {
-      return refuse("conflict");
+      // It changed meanwhile: what it is now is read, as whoever acts on it compares its revision.
+      return await this.#read(user, key, sources);
     }
     const fresh = state === "current" && around.fresh;
     const hidden = state === "withdrawn";
@@ -1160,6 +1164,7 @@ export class Teammate extends CoreObject {
       ...(draft.workflow === null
         ? {}
         : { workflow: await workflowSeenBy(this.env, user, draft.workflow) }),
+      outside: isOutside(this.env, draft),
       user,
     };
   }
@@ -1260,7 +1265,7 @@ export class Teammate extends CoreObject {
   static #card(
     row: Row,
     draft: Draft,
-    { previews, people, user, workflow, ...around }: Around,
+    { previews, people, user, workflow, outside, ...around }: Around,
     files: Reference[],
     evidence: Evidence[] = []
   ): Card {
@@ -1281,6 +1286,7 @@ export class Teammate extends CoreObject {
       threadId: draft.thread_id,
       state: draft.state,
       to: draft.contact,
+      outside,
       subject: draft.subject,
       task: draft.task,
       body: draft.body,
@@ -1686,22 +1692,36 @@ export class Teammate extends CoreObject {
     await this.#project(key.draftId);
     return queued;
   }
-  /** Takes back a reply that waits to be sent, or settles one nobody knows was. */
+  /**
+   * Takes back a reply that waits to be sent, or settles one nobody knows was.
+   * While nobody can say whether `by` may read it, only whoever approved it,
+   * who had read it, takes it back, and is given it without what is in it.
+   */
   async reviewSend(
     by: Identity,
     key: Decision | Input<"resolveSend">
   ): Promise<Card> {
     const outcome = "outcome" in key ? key.outcome : "undone";
     const undo = outcome === "undone";
+    const check = async () =>
+      await live(this.env, by.userId, key, undo ? "review" : "owner");
     const card = await this.#serial(async () => {
+      const row = await check();
       const draft = this.#draft(key.draftId);
-      await this.#allowed(key, draft, by.userId);
-      const row = await live(
-        this.env,
-        by.userId,
-        key,
-        undo ? "review" : "owner"
-      );
+      let readable = true;
+      try {
+        await this.#allowed(key, draft, by.userId);
+      } catch (error) {
+        // While connect can't say, a send is still taken back in time.
+        if (
+          !undo ||
+          draft.decided_by !== by.userId ||
+          teammateErrors.codeOf(error) !== "teammate.unavailable"
+        ) {
+          throw error;
+        }
+        readable = false;
+      }
       const mail = mailOf(draft);
       if (
         draft.revision !== key.revision ||
@@ -1720,7 +1740,15 @@ export class Teammate extends CoreObject {
           return refuse("send_unknown");
         }
       }
-      const around = await this.#around(key, row, draft, by.userId);
+      // Nothing is offered on one that isn't shown or was sent, so its times aren't checked.
+      const around = await this.#around(
+        key,
+        row,
+        draft,
+        by.userId,
+        !readable || outcome === "sent"
+      );
+      await check();
       const next = {
         undone: { state: "draft" },
         sent: { state: "sent" },
@@ -1736,6 +1764,17 @@ export class Teammate extends CoreObject {
         }),
         draft.decided_by
       );
+      if (!readable) {
+        const { id } = draft;
+        this.#shown.delete(`${by.userId} ${id}`);
+        const unread = { contact: null, subject: "", task: "" };
+        return Teammate.#card(
+          row,
+          { ...withheld(this.#draft(id), "withdrawn"), ...unread },
+          { ...around, outside: false },
+          []
+        );
+      }
       return this.#answered(by.userId, row, draft, around);
     });
     await this.#project(key.draftId);
@@ -1755,7 +1794,10 @@ export class Teammate extends CoreObject {
       edit,
     }: Extract<Mail, { state: "queued" }>
   ): Promise<Outcome> {
-    const user = draft.decided_by ?? refuse("forbidden");
+    const user = draft.decided_by;
+    if (user === null || chosen === null) {
+      return refuse("forbidden");
+    }
     const { memberOf } = await import("./connections.ts");
     const member = await memberOf(this.env, user);
     if (!member || member.identity.staff || member.identity.guest) {
@@ -2163,11 +2205,10 @@ export class Teammate extends CoreObject {
             }
             if (person) {
               this.#sql.exec(
-                // What they approved and still waits isn't sent; what may have gone out stays locked.
-                `update drafts set decided_by=null,mail_due=case json_extract(mail,'$.state') when 'queued' then null else mail_due end,
-                 mail=case json_extract(mail,'$.state')
-                 when 'queued' then json_set(json_remove(mail,'$.edit','$.mailbox','$.generation','$.revision'),'$.state','refused','$.code','teammate.forbidden')
+                // What they approved and still waits is refused as it is due, by nobody; what may have gone out stays locked.
+                `update drafts set decided_by=null,mail=case json_extract(mail,'$.state')
                  when 'draft' then null
+                 when 'queued' then json_set(json_remove(mail,'$.edit'),'$.mailbox',null)
                  when 'sending' then json_set(json_remove(mail,'$.edit'),'$.receipt',null)
                  when 'unknown' then json_set(json_remove(mail,'$.edit'),'$.receipt',null)
                  else json_remove(mail,'$.edit') end where id=? and decided_by=?`,

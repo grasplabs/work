@@ -215,17 +215,20 @@ const HomeCardBody = ({
   act,
   you,
   onChecked,
+  onGoing,
 }: {
   item: HomeItem;
   directory: Directory;
   act: CardAct;
   you: string;
   onChecked: (card: TeammateCard) => void;
+  onGoing: (delivery: TeammateCard["delivery"]) => void;
 }) => (
   <div {...stylex.props(cardStyles.body)}>
     {item.subject.kind === "teammateDraft" ? (
       <HomeDraftBody
         draft={item.subject.draft}
+        onGoing={onGoing}
         onSettled={onChecked}
         you={you}
       />
@@ -265,14 +268,14 @@ const useNeeds = (reply: MailReply | undefined): string | undefined => {
     : undefined;
 };
 
-/** Whether `outcome` can be undone: never a verdict, which acted already, nor a reply core has. */
+/** Whether `outcome` can be undone: never a verdict, which acted already, nor a reply core has or a Soul's that was sent. */
 const isUndoable = (
   outcome: CardOutcome | undefined,
   takesBack: boolean
 ): boolean =>
   outcome?.kind === "setAside" ||
   outcome?.kind === "muted" ||
-  outcome?.kind === "checked" ||
+  (outcome?.kind === "checked" && outcome.card.actions.includes("undoDraft")) ||
   (outcome?.kind === "sending" && takesBack);
 
 /**
@@ -294,6 +297,7 @@ export const HomeCard = ({
   onSend,
   onTakeBack,
   onHold,
+  onGoing,
 }: {
   item: HomeItem;
   /** Who and what the read names, by ID. */
@@ -324,6 +328,8 @@ export const HomeCard = ({
   onTakeBack?: ((mail: MailAction) => void) | undefined;
   /** Pauses or resumes the 15 s hold timer while the done card is hovered or focused. */
   onHold?: (id: string, held: boolean) => void;
+  /** Whether a Soul's reply is on its way out, as its card read it (home-departed.ts). */
+  onGoing: (item: HomeItem, delivery: TeammateCard["delivery"]) => void;
 }) => {
   const { t } = useLingui();
   const core = useCore();
@@ -552,18 +558,27 @@ export const HomeCard = ({
             return;
           }
           const by = card.settled?.by ?? undefined;
+          const colleague = by?.userId === you ? undefined : by?.name;
+          let done = t`Marked done: ${title}`;
+          if (card.delivery?.state === "sent" && by !== undefined) {
+            done =
+              colleague === undefined
+                ? t`Sent your reply: ${title}`
+                : t`Sent by ${colleague}: ${title}`;
+          }
           void onOutcome(
             item,
             {
               kind: "checked",
               card,
-              ...(by === undefined || by.userId === you ? {} : { by: by.name }),
+              ...(colleague === undefined ? {} : { by: colleague }),
             },
-            card.state === "done"
-              ? t`Marked done: ${title}`
-              : t`Dismissed: ${title}`,
+            card.state === "done" ? done : t`Dismissed: ${title}`,
             focusNow()
           );
+        }}
+        onGoing={(delivery) => {
+          onGoing(item, delivery);
         }}
         you={you}
       />

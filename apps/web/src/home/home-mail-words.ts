@@ -183,6 +183,13 @@ export const receiptWords = (
     }
     case "checked": {
       const { by, card } = outcome;
+      if (card.delivery?.state === "sent") {
+        const { to } = card;
+        if (by !== undefined) {
+          return t`Sent by ${by}`;
+        }
+        return to === null ? t`Sent` : t`Sent to ${to}`;
+      }
       if (by !== undefined) {
         return card.state === "done" ? t`Done by ${by}` : t`Dismissed by ${by}`;
       }

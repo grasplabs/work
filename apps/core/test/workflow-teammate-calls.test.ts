@@ -17,6 +17,7 @@ import {
 import { newTeam } from "./admin-teams.ts";
 import { connectBefore, setObjectEnv } from "./agent-chat.ts";
 import { newSource } from "./brain-leaks-harness.ts";
+import { ownGmail, reachingOthers } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
 import { answeringProvider } from "./model-provider.ts";
@@ -790,6 +791,87 @@ describe("a workflow asking a Soul for a draft", () => {
       hidden: Array.from({ length: 4 }, () => "teammate.not_found"),
       cleaned: [],
       cleared: [null, "erased"],
+    });
+  });
+
+  it("takes back a reply a workflow asked for though connect can't say who may read it, for whoever approved it alone, and shows nothing of it", async () => {
+    await reachingOthers(true);
+    const set = await setUp();
+    const { owner, key } = set;
+    const { teammates, waiting } = owner.api;
+    const sources = await holdingShared(set);
+    const gmail = await ownGmail(owner);
+    const [box] = await teammates.mailboxes(key);
+    if (box === undefined) {
+      throw new Error("Missing Gmail");
+    }
+    const draft = { ...key, draftId: await askedFor(set, "Where is it?") };
+    const card = await teammates.draft(draft);
+    const feed = await waiting.list();
+    const send = async (revision: number) =>
+      await teammates.approveSend({
+        ...draft,
+        from: box.from,
+        connectionId: box.connectionId,
+        revision,
+        seenCopy: null,
+        to: inside,
+        subject: card.subject,
+        text: card.body ?? "",
+      });
+    const backup = await signedInApi(idp, "user");
+    await env.DB.prepare("update teammates set backup_id=? where id=?")
+      .bind(backup.userId, key.teammateId)
+      .run();
+    const { revision } = await send(card.revision);
+    const byBackup = async () =>
+      await outcome(backup.api.teammates.undoSend({ ...draft, revision }));
+    const restore = await setObjectEnv(teammateObject(env, key.teammateId), {
+      CONNECT: connectBefore("connectionOwners", async () => {
+        await Promise.resolve();
+        throw new Error("Connect can't be reached");
+      }),
+    });
+    // The same to the backup whether or not it still waits to be sent.
+    const others = [await byBackup()];
+    const undone = await teammates.undoSend({ ...draft, revision });
+    others.push(await byBackup());
+    await restore();
+    const again = await teammates.draft(draft);
+    const { revision: queued } = await send(again.revision);
+    await sources.readBy("team");
+    const refused = await outcome(
+      teammates.undoSend({ ...draft, revision: queued })
+    );
+
+    expect({
+      // Ben is no member yet, at the company's own domain.
+      outside: [
+        card.outside,
+        ...feed.items.flatMap((item) =>
+          item.kind === "teammateDraft" ? [item.draft.outside] : []
+        ),
+      ],
+      others,
+      undone,
+      again: [again.delivery, again.body],
+      refused,
+      sent: await gmail.sent(),
+    }).toMatchObject({
+      outside: [false, false],
+      others: ["teammate.unavailable", "teammate.unavailable"],
+      undone: {
+        to: null,
+        subject: "",
+        task: "",
+        body: null,
+        reviewReason: "withdrawn",
+        sources: [],
+        actions: ["dismissDraft"],
+      },
+      again: [undefined, card.body],
+      refused: "teammate.not_found",
+      sent: [],
     });
   });
 

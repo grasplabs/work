@@ -46,9 +46,14 @@ const key = {
 
 // Core's side, and what was seen of it: each test starts them anew.
 let state: Card["state"] = "review";
+/** Which its Soul is at: the page goes on saying the first. */
+let generation = 1;
+let delivery: Card["delivery"];
 let failure: Error | undefined;
 let read: DraftRead | undefined;
 let reads = 0;
+/** How often the page was read. */
+let pages = 0;
 /** How often what else shows teammates' work was told to read again. */
 let told = 0;
 const settled: Card["state"][] = [];
@@ -77,13 +82,17 @@ describe(useDraft, () => {
   const open = async ({ seen = true }: { seen?: boolean } = {}) => {
     const core = tabOn({
       teammates: {
-        draft: async () => {
+        draft: async (input: typeof key) => {
           reads += 1;
+          if (input.generation !== generation) {
+            throw teammateErrors.create("teammate.conflict");
+          }
           if (failure !== undefined) {
             throw failure;
           }
-          return await Promise.resolve({ ...key, state });
+          return await Promise.resolve({ ...key, generation, state, delivery });
         },
+        get: async () => await Promise.resolve({ generation }),
       },
     });
     const Shown = () => {
@@ -104,7 +113,12 @@ describe(useDraft, () => {
       return null;
     };
     const router = createRouter({
-      routeTree: createRootRoute({ component: Shown }),
+      routeTree: createRootRoute({
+        component: Shown,
+        loader: () => {
+          pages += 1;
+        },
+      }),
       history: createMemoryHistory({ initialEntries: ["/"] }),
       context: { core },
     });
@@ -119,9 +133,12 @@ describe(useDraft, () => {
     vi.useFakeTimers();
     root = createRoot(document.createElement("div"));
     state = "review";
+    delivery = undefined;
     failure = undefined;
     read = undefined;
+    generation = 1;
     reads = 0;
+    pages = 0;
     told = 0;
     settled.length = 0;
   });
@@ -150,6 +167,28 @@ describe(useDraft, () => {
     });
     await pass(10 * 60_000);
     expect(reads).toBe(4);
+  });
+
+  it("follows one on its way out every second, whatever the clock here says, until it is over", async () => {
+    // Long past by this clock, which may be wrong: core says when it is over.
+    delivery = { state: "queued", sendAt: "2020-01-01T00:00:00.000Z" };
+    await open();
+    await pass(3000);
+    expect({ reads, told }).toStrictEqual({ reads: 4, told: 0 });
+
+    delivery = { state: "sending" };
+    await pass(1000);
+    expect(told).toBe(1);
+    state = "done";
+    delivery = { state: "sent" };
+    await pass(1000);
+    const over = reads;
+    await pass(10 * 60_000);
+    expect({ settled, told, after: reads - over }).toStrictEqual({
+      settled: ["done"],
+      told: 2,
+      after: 0,
+    });
   });
 
   it("reads one that waits again as the person comes back after a while, and not as they go to and fro", async () => {
@@ -187,6 +226,34 @@ describe(useDraft, () => {
     await pass(10 * aWhile);
     await comeBack();
     expect(reads).toBe(1);
+  });
+
+  it("follows one whose Soul changed under who it is now, and has the page read once, until it isn't the person's to check", async () => {
+    await open();
+    generation = 2;
+    await pass(aWhile);
+    // Asked for under the old one, then the new; from then on under the new alone.
+    const found = await readsOver(comeBack);
+    await pass(aWhile);
+    const later = await readsOver(comeBack);
+    expect({ found, later, pages, gone: read?.gone }).toStrictEqual({
+      found: 2,
+      later: 1,
+      pages: 2,
+      gone: false,
+    });
+
+    // It changes again just as it is asked for: that is tried again, what was read staying.
+    generation = 3;
+    failure = teammateErrors.create("teammate.conflict");
+    await pass(aWhile);
+    await comeBack();
+    expect(read).toMatchObject({ card: { generation: 2 }, gone: false });
+    expect(read?.failed).toBeDefined();
+
+    failure = teammateErrors.create("teammate.forbidden");
+    await pass(aWhile);
+    expect(read?.gone).toBeTruthy();
   });
 
   it("tries one that couldn't be read again until it is, what was read staying", async () => {

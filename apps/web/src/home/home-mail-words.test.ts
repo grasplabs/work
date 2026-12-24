@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { Card } from "@grasp-os/shared/teammates";
 import { describe, expect, it } from "vite-plus/test";
 
 import { receiptWords, whoGets } from "./home-mail-words.ts";
@@ -69,5 +70,25 @@ describe(receiptWords, () => {
       new Date(2026, 11, 17, 19, 7)
     );
     expect(words.replaceAll("\u202F", " ")).toBe(says);
+  });
+
+  it.each([
+    { by: undefined, sent: true, says: "Sent to jess@client.test" },
+    { by: "Olga Park", sent: true, says: "Sent by Olga Park" },
+    { by: undefined, sent: false, says: "Done" },
+  ])("says $says of a Soul's reply", ({ by, sent, says }) => {
+    // SAFETY: the part of a draft its receipt is made of.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const card = {
+      state: "done",
+      to: "jess@client.test",
+      ...(sent ? { delivery: { state: "sent" } } : {}),
+    } as Card;
+    expect(
+      receiptWords(
+        { kind: "checked", card, ...(by === undefined ? {} : { by }) },
+        new Date(2026, 11, 17, 19, 7)
+      )
+    ).toBe(says);
   });
 });

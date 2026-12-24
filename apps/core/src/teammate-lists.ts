@@ -18,7 +18,7 @@ import {
 } from "./teammate-access.ts";
 import type { Row } from "./teammate-access.ts";
 import { deliveryOf } from "./teammate-delivery.ts";
-import { pageOf } from "./teammate-input.ts";
+import { isOutside, pageOf } from "./teammate-input.ts";
 import type { Summary } from "./teammate.ts";
 
 // The lists of drafts across teammates: what waits on a reviewer, and what
@@ -147,6 +147,7 @@ export const waitingDrafts = async (
             ...deliveryOf(draft, people),
             subject: draft.subject,
             contact: draft.contact,
+            outside: isOutside(env, draft),
             starter: row.starter,
             ownerId: row.owner_id,
             ownerName: row.owner_name,

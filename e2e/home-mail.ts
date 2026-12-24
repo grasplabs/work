@@ -54,7 +54,7 @@ export const ownMailbox = async (
   const connection = randomUUID();
   const now = String(Date.now());
   await execute(
-    `INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, account_id, account_name, connected_by, created_at, updated_at) VALUES (${[
+    `INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, account_id, account_name, account_email, connected_by, created_at, updated_at) VALUES (${[
       quoted(connection),
       quoted("microsoft"),
       quoted("personal"),
@@ -63,6 +63,7 @@ export const ownMailbox = async (
       quoted("native"),
       quoted("microsoft-365"),
       quoted(`account-${connection}`),
+      quoted(account),
       quoted(account),
       quoted(person.userId),
       now,
@@ -74,8 +75,8 @@ export const ownMailbox = async (
 
 /**
  * Lets Grasp write to others for `person` alone, as an admin's choice for a
- * team of theirs: Send is then there to press on their Home. Nothing
- * leaves: their mailbox (`ownMailbox`) has no account behind it.
+ * team of theirs, beside those another scene chose: Send is then there to
+ * press. Nothing leaves: their mailbox (`ownMailbox`) has no account behind it.
  */
 export const maySend = async (person: Person): Promise<void> => {
   const team = randomUUID();
@@ -84,7 +85,7 @@ export const maySend = async (person: Person): Promise<void> => {
     [
       `INSERT INTO teams (id, name, organization_id, created_at) SELECT ${quoted(team)}, ${quoted(`Senders ${team}`)}, id, ${now} FROM organizations LIMIT 1`,
       `INSERT INTO team_members (id, team_id, user_id, created_at) VALUES (${quoted(randomUUID())}, ${quoted(team)}, ${quoted(person.userId)}, ${now})`,
-      `INSERT OR REPLACE INTO tool_class_settings (tool_class, who, teams, changed_by, changed_at) VALUES ('reach-others', 'teams', ${quoted(JSON.stringify([team]))}, 'e2e', ${now})`,
+      `INSERT INTO tool_class_settings (tool_class, who, teams, changed_by, changed_at) VALUES ('reach-others', 'teams', ${quoted(JSON.stringify([team]))}, 'e2e', ${now}) ON CONFLICT (tool_class) DO UPDATE SET who = excluded.who, teams = json_insert(teams, '$[#]', ${quoted(team)})`,
     ].join("; "),
     "core"
   );

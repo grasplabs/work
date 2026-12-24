@@ -32,6 +32,7 @@ import { useCopied, useStands, useWhoAsked } from "./draft-words.ts";
 import type { Thread } from "./draft-words.ts";
 import { Folded } from "./folded.tsx";
 import { look } from "./look-styles.ts";
+import { isLocked } from "./message.ts";
 import { Face } from "./parts.tsx";
 import { withoutGaps } from "./request-words.ts";
 import { tellDesks } from "./sync.ts";
@@ -118,10 +119,13 @@ export const Asked = ({
 export const Head = ({
   subject,
   contact,
+  outside = false,
   end,
 }: {
   subject: string;
   contact: string | null;
+  /** The address isn't the company's. */
+  outside?: boolean;
   end: ReactNode;
 }) => (
   <div {...stylex.props(layout.row, layout.edge, styles.head)}>
@@ -132,7 +136,11 @@ export const Head = ({
       </Heading>
       {contact === null ? null : (
         <span {...stylex.props(look.tiny, look.muted, styles.to)}>
-          <Trans>To {contact}</Trans>
+          {outside ? (
+            <Trans>To {contact} · Outside the company</Trans>
+          ) : (
+            <Trans>To {contact}</Trans>
+          )}
         </span>
       )}
     </div>
@@ -169,7 +177,10 @@ const OpenWork = ({
   onSettled,
   onOpen,
 }: {
-  work: Pick<Thread, "contact" | "draftId" | "failure" | "state" | "subject">;
+  work: Pick<
+    Thread,
+    "contact" | "delivery" | "draftId" | "failure" | "state" | "subject"
+  >;
   read: Read;
   writer: Writer;
   you: string;
@@ -207,12 +218,13 @@ const OpenWork = ({
             contact={contact}
             end={
               // What is written below says the other states itself.
-              (card ?? work).state === "review" ? (
+              (card ?? work).state === "review" && !isLocked(card ?? work) ? (
                 <Badge dot variant={variant}>
                   {words}
                 </Badge>
               ) : null
             }
+            outside={card?.outside}
             subject={subject}
           />
           {changing && card?.state === "review" ? (
