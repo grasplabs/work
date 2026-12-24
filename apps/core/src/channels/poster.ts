@@ -1,0 +1,62 @@
+import type { ChatChannel } from "@grasp-os/shared/chat";
+import type { PostableCard } from "chat";
+
+import { countSignal } from "./signals.ts";
+import { slackAdapter } from "./slack.ts";
+import { teamsAdapter } from "./teams.ts";
+
+// What Stephen says outside a request of the platform's own (an answer, a
+// run that ended, a question carried on with) is posted through here, to
+// any platform.
+
+/**
+ * Where an answer goes: a conversation it can post and type in. A Chat
+ * SDK thread is one; so is a kept conversation posted to through the
+ * adapter.
+ */
+export interface Conversation {
+  id: string;
+  post: (message: string | PostableCard) => Promise<unknown>;
+  startTyping: () => Promise<void>;
+}
+
+/** The adapter that posts to `platform`'s conversations, if Grasp has one. */
+const adapterFor = async (env: Env, platform: string) => {
+  if (platform === "teams") {
+    return await teamsAdapter(env);
+  }
+  return platform === "slack" ? slackAdapter(env) : undefined;
+};
+
+/**
+ * What posts in `platform`'s conversation `threadId` through its adapter:
+ * a post it refused as forbidden is counted as the app uninstalled
+ * (`uninstalled`: Teams answers 403 to a bot no longer in the chat, which
+ * its adapter throws as a `PermissionError`). Throws what posting threw.
+ */
+export const channelPoster = async (
+  env: Env,
+  platform: ChatChannel,
+  threadId: string
+): Promise<Conversation> => {
+  const adapter = await adapterFor(env, platform);
+  if (adapter === undefined) {
+    throw new Error(`No adapter posts to ${platform}`);
+  }
+  return {
+    id: threadId,
+    post: async (content) => {
+      try {
+        return await adapter.postMessage(threadId, content);
+      } catch (error) {
+        if (error instanceof Error && error.name === "PermissionError") {
+          await countSignal(env, platform, "uninstalled");
+        }
+        throw error;
+      }
+    },
+    startTyping: async () => {
+      await adapter.startTyping(threadId);
+    },
+  };
+};

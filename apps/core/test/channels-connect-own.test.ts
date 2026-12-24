@@ -13,6 +13,12 @@ import { mockIdp } from "./idp.ts";
 import { acmeTenant, clientOrigin } from "./sign-in-config.ts";
 import { coreOrigin } from "./sign-in.ts";
 import {
+  linkedTo,
+  messageFrom as slackMessageFrom,
+  post as postToSlack,
+  slackSawIn,
+} from "./slack-door.ts";
+import {
   member,
   memberAnsweredBy,
   mentionIn,
@@ -157,6 +163,33 @@ describe("a member's own Microsoft 365, from Teams", setUpTime, () => {
     );
     const after = await reached(ann.teams.conversation);
     expect(after.activities).toHaveLength(before.activities.length);
+  });
+
+  it("carries on in Slack with what they asked there", async () => {
+    const ann = await member(
+      idp,
+      says("I can't see your calendar yet."),
+      says("You have the board meeting at ten.")
+    );
+    const asked = slackMessageFrom(await linkedTo(ann.userId));
+    asked.event.text = "What's on my calendar?";
+    await postToSlack(asked, { caught: false });
+
+    await backFromProvider(
+      ann.session,
+      consented(await started(ann), oidOf(ann))
+    );
+
+    await vi.waitFor(
+      async () => {
+        const sent = JSON.stringify(await slackSawIn(asked.event.channel));
+        expect(sent).toContain(
+          "Your Microsoft 365 is connected. I'll carry on with what you asked."
+        );
+        expect(sent).toContain("You have the board meeting at ten.");
+      },
+      { timeout: 20_000 }
+    );
   });
 
   it("carries nothing on when someone else finishes the flow, or the account isn't theirs", async () => {

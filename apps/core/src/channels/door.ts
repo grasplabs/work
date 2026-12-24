@@ -91,7 +91,7 @@ import {
   cancelAction,
   confirmAction,
   helpfulAction,
-  lineCard,
+  postableLine,
   notHelpfulAction,
   signInCard,
   startAction,
@@ -756,13 +756,13 @@ const onPresses = (
       locale,
     });
     // The workflow's name, which the model may have written, inert
-    // (inert.ts); on Slack on a card, where no mention in it resolves.
+    // (inert.ts).
     const line = pressSaid(
       pressed.line,
       locale,
       inertInMessage(platform)(pressed.workflow ?? "")
     );
-    await event.thread.post(platform === "slack" ? lineCard(line) : line);
+    await event.thread.post(postableLine(platform, line));
   });
 };
 

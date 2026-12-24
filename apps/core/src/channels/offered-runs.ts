@@ -1,10 +1,12 @@
+import { chatChannelSchema } from "@grasp-os/shared/chat";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { chatWorkflowOffers } from "../db/core/schema.ts";
+import { postableLine } from "./cards.tsx";
 import { inertInMessage } from "./inert.ts";
-import { teamsAdapter } from "./teams.ts";
+import { channelPoster } from "./poster.ts";
 import { channelLocales, say } from "./words.ts";
 import type { ChannelLocale } from "./words.ts";
 
@@ -58,23 +60,22 @@ export const tellOfferedRunEnd = async (
         and(
           eq(chatWorkflowOffers.runId, run.id),
           isNull(chatWorkflowOffers.toldAt),
-          isNotNull(chatWorkflowOffers.threadId),
-          eq(chatWorkflowOffers.platform, "teams")
+          isNotNull(chatWorkflowOffers.threadId)
         )
       )
       .returning();
-    const adapter = told.length === 0 ? undefined : await teamsAdapter(env);
     for (const offer of told) {
-      if (adapter === undefined || offer.threadId === null) {
+      if (offer.threadId === null) {
         continue;
       }
+      const platform = chatChannelSchema.parse(offer.platform);
       // oxlint-disable-next-line no-await-in-loop -- at most one per run
-      await adapter.postMessage(
-        offer.threadId,
-        // The workflow's name as the line shows it, inert (inert.ts).
-        say(line, localeOf(offer.locale), {
-          workflow: inertInMessage("teams")(offer.workflowName),
-        })
+      const poster = await channelPoster(env, platform, offer.threadId);
+      // The workflow's name as the line shows it, inert (inert.ts).
+      const workflow = inertInMessage(platform)(offer.workflowName);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await poster.post(
+        postableLine(platform, say(line, localeOf(offer.locale), { workflow }))
       );
     }
   } catch (error) {

@@ -440,6 +440,15 @@ export const lineCard = (line: string): PostableCard => ({
 });
 
 /**
+ * A line of Stephen's that names what someone else wrote, as `platform` is
+ * posted it: on Slack on a card, where no mention in it resolves.
+ */
+export const postableLine = (
+  platform: string,
+  line: string
+): string | PostableCard => (platform === "slack" ? lineCard(line) : line);
+
+/**
  * Where a held write is: waiting for the press, or as the press ran it;
  * `skipped`, declined unrun as an earlier write on the card failed;
  * `notRun`, not run: it says so itself, but for on a card whose foot
