@@ -124,6 +124,19 @@ const file = (name: string, text: string): KickoffInput => ({
   },
 });
 
+/** What its readings took so far, whatever the day. */
+const readings = async () => {
+  const took = { calls: 0, tokensIn: 0, tokensOut: 0 };
+  for (const each of await onboardingStore(env).usage()) {
+    if (each.purpose === "reading") {
+      took.calls += each.calls;
+      took.tokensIn += each.tokensIn;
+      took.tokensOut += each.tokensOut;
+    }
+  }
+  return took;
+};
+
 describe("the kickoff", { timeout: 60_000 }, () => {
   // First in the file: no test has connected a provider yet.
   it("is not read while the company connected no AI provider", async () => {
@@ -200,6 +213,20 @@ describe("the kickoff", { timeout: 60_000 }, () => {
     expect(
       requests.map(({ url }) => url.includes("api.openai.com"))
     ).toStrictEqual([true]);
+  });
+
+  it("counts its reading in the onboarding's own use", async () => {
+    const before = await readings();
+    await answering(
+      [answer(reading)],
+      async () => await adminKickoff().saveKickoff(pasted(dutch))
+    );
+    const after = await readings();
+    expect({
+      calls: after.calls - before.calls,
+      tokensIn: after.tokensIn - before.tokensIn,
+      tokensOut: after.tokensOut - before.tokensOut,
+    }).toStrictEqual({ calls: 1, tokensIn: 900, tokensOut: 300 });
   });
 
   it("gives both roles the organization's default, and none while it chose none", () => {

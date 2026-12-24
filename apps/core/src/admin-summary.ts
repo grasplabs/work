@@ -25,6 +25,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { snapshotOf } from "./admin-snapshot.ts";
 import { auditLog } from "./audit-log.ts";
 import { organizationId } from "./auth/auth.ts";
+import { appsAskedCount } from "./catalog-requests.ts";
 import { adminSigned } from "./console-signed.ts";
 import {
   agents,
@@ -221,7 +222,7 @@ export const adminSummaryOf = async (
   // While the company keeps Grasp's staff out, only what running the
   // service needs: how it uses Grasp isn't read at all.
   const shared = await staffAccessOn(env);
-  const [snapshot, activity] = await Promise.all([
+  const [snapshot, use] = await Promise.all([
     // Read as the admin reads it: what the admin's view is worked out from.
     // How its Souls fare has no part in it, and would wake each of them.
     (async () =>
@@ -231,11 +232,13 @@ export const adminSummaryOf = async (
       }))(),
     shared
       ? (async () => {
-          const [running, activePeople] = await Promise.all([
+          const [running, activePeople, asked] = await Promise.all([
             runningOf(env, at),
             activePeopleOf(env, at),
+            // Counted, as the snapshot lists only the latest.
+            appsAskedCount(env),
           ]);
-          return { ...running, activePeople };
+          return { activity: { ...running, activePeople }, asked };
         })()
       : null,
   ]);
@@ -258,8 +261,8 @@ export const adminSummaryOf = async (
     needs: needsOf(snapshot),
     connectors: connectorsOf(snapshot.integrations),
     staffAccess: shared ? "on" : "off",
-    asked: shared ? snapshot.asked.length : null,
-    activity,
+    asked: use?.asked ?? null,
+    activity: use?.activity ?? null,
   };
 };
 

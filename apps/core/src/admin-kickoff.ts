@@ -38,7 +38,7 @@ import { staffAccessOn } from "./staff-access.ts";
 //   key reaches it (console-signed.ts); anything else is 401 or 403.
 // - Grasp's staff act here only while the company lets them in
 //   (staff-access.ts), and once more after the reading, which takes a
-//   while, before anything is kept.
+//   while, before anything of it is kept but what the reading took.
 // - The admin gets what it brought and the questions it left, never the
 //   words it rests on (`adminKickoffViewOf`).
 
@@ -62,7 +62,7 @@ const transcriptInput = (
   return { file: { name: transcript.file.name, bytes } };
 };
 
-/** Brings `ask`'s transcript in and reads it; nothing is kept when the company shut Grasp out meanwhile. */
+/** Brings `ask`'s transcript in and reads it; nothing of it is kept when the company shut Grasp out meanwhile. */
 const save = async (
   env: Env,
   ask: Extract<AdminAsk, { kind: "save" }>,
@@ -75,9 +75,11 @@ const save = async (
     env,
     transcriptInput(ask.transcript)
   );
-  const reading = await readKickoff(env, text, ask.locale, by);
+  const { reading, took } = await readKickoff(env, text, ask.locale, by);
+  await store.meter(took);
   // The reading takes a while: the company may have ended Grasp's
-  // access meanwhile. Nothing is kept unless they are still in.
+  // access meanwhile. Nothing of it is kept unless they are still in, only
+  // what the reading took.
   if (!(await staffAccessOn(env))) {
     return "shut_out";
   }

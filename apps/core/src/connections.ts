@@ -71,16 +71,11 @@ import type { CodedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { platformChangeSchema } from "@grasp-os/shared/platform-change";
-import {
-  guestRole,
-  isAdmin,
-  requireAdmin,
-  roleErrors,
-} from "@grasp-os/shared/roles";
+import { isAdmin, requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { StephenReach } from "@grasp-os/shared/stephen-reach";
 import { waitUntil } from "cloudflare:workers";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -108,15 +103,11 @@ import {
 import { mayHoldCapturesOf } from "./connection-capture-key.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import { adminReaches } from "./console-signed.ts";
-import {
-  accounts,
-  hiddenConnectors,
-  members,
-  users,
-} from "./db/core/schema.ts";
+import { accounts, hiddenConnectors, users } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { errorResponse } from "./errors.ts";
 import { entryKey, hiddenAmong, hiddenEntries } from "./hidden-connectors.ts";
+import { memberNamesOf } from "./member-names.ts";
 import { nativeTenants } from "./native-tool-classes.gen.ts";
 import {
   relayedAuthorizationUrl,
@@ -660,17 +651,9 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   async list(): Promise<ListedConnection[]> {
     const person = await this.#person();
     const listed = await this.#env.CONNECT.listConnections(person);
-    const ids = [
+    const names = await memberNamesOf(this.#env, [
       ...new Set(listed.flatMap(({ connectedBy }) => connectedBy ?? [])),
-    ];
-    const people =
-      ids.length === 0
-        ? []
-        : await drizzle(this.#env.DB)
-            .select({ id: users.id, name: users.name })
-            .from(users)
-            .where(inList(users.id, ids));
-    const names = new Map(people.map(({ id, name }) => [id, name]));
+    ]);
     // A shared connection the Brain may hold reads of (shared-reads.ts):
     // its disconnect erases them, so the page says so, as for a person's
     // own (`mayHoldCapturesOf`). Said to admins alone, who disconnect and
@@ -710,19 +693,9 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
             .from(users)
             .where(inList(users.id, ids));
     const names = new Map(people.map(({ id, name }) => [id, name]));
-    // A removed member keeps their user row and name: only a membership
-    // says they are still here. A guest's is no member's (roles.ts
-    // `guestRole`); someone suspended is still one.
-    const current =
-      ids.length === 0
-        ? []
-        : await drizzle(this.#env.DB)
-            .select({ userId: members.userId })
-            .from(members)
-            .where(
-              and(inList(members.userId, ids), ne(members.role, guestRole))
-            );
-    const memberIds = new Set(current.map(({ userId }) => userId));
+    // Someone removed keeps their name here: only a membership says they
+    // are still in the company.
+    const current = await memberNamesOf(this.#env, ids);
     // A personal connection's owner by name, as admins see members.
     return listed.map((each) => ({
       ...each,
@@ -730,8 +703,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
         each.ownerUserId === null
           ? null
           : (names.get(each.ownerUserId) ?? null),
-      ownerIsMember:
-        each.ownerUserId !== null && memberIds.has(each.ownerUserId),
+      ownerIsMember: each.ownerUserId !== null && current.has(each.ownerUserId),
     }));
   }
 

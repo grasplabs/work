@@ -565,8 +565,8 @@ export const adminSnapshotSchema = z.object({
    */
   integrations: adminIntegrationsSchema.nullable(),
   /**
-   * The apps the company asked Grasp to add, oldest first: what Grasp's
-   * admin lists as apps asked for.
+   * The latest apps the company asked Grasp to add, oldest of them first:
+   * what Grasp's admin lists as apps asked for.
    */
   asked: z.array(adminAppAskedSchema),
   /**
