@@ -1091,7 +1091,7 @@ export class InterviewLab extends DurableObject<Settings> {
         })
   ): LabResult {
     const now = Date.now();
-    return this.#db.transaction((): LabResult => {
+    return this.#logged(staff, command.action, () => {
       if (command.action === "addVersion") {
         if (
           !this.#versions.add(command.version, staff, now, command.provider)
@@ -1112,7 +1112,6 @@ export class InterviewLab extends DurableObject<Settings> {
         }
         this.#catalog.retireVersion(command.label, staff, now);
       }
-      this.#log(staff, command.action, null);
       return { type: "done" };
     });
   }

@@ -191,7 +191,7 @@ const statusOf = (record: StudyInterview): LabRow["status"] => {
 
 /**
  * How its review stands: while it runs, in progress whatever is stored,
- * and once staff revoked the link, one still to come never comes.
+ * and once staff revoked the link, one that isn't ready never comes.
  */
 const reviewStatusOf = (
   record: StudyInterview,
@@ -200,7 +200,7 @@ const reviewStatusOf = (
   if (reviewing) {
     return "pending";
   }
-  return record.revoked && record.reviewStatus === "pending"
+  return record.revoked && record.reviewStatus !== "ready"
     ? "unavailable"
     : record.reviewStatus;
 };

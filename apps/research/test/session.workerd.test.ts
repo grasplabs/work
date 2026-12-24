@@ -3273,17 +3273,27 @@ describe("Grasp Research sessions", () => {
     });
   });
 
-  it("says no review comes once staff revoke a completed interview before it ran", async () => {
-    const browser = await agreed();
-    await complete(browser);
-    const before = await readInterview(browser.id);
-    await manage({ action: "revoke", id: browser.id });
+  it.each(["pending", "failed"])(
+    "says no review comes once staff revoke a completed interview whose review is %s",
+    async (reviewStatus) => {
+      const browser = await agreed();
+      await complete(browser);
+      await runInDurableObject(env.LAB.getByName("research"), (_, state) => {
+        state.storage.sql.exec(
+          "UPDATE interviews SET record_json = json_set(record_json, '$.reviewStatus', ?) WHERE id = ?",
+          reviewStatus,
+          browser.id
+        );
+      });
+      const before = await readInterview(browser.id);
+      await manage({ action: "revoke", id: browser.id });
 
-    expect([before, await readInterview(browser.id)]).toMatchObject([
-      { status: "completed", reviewStatus: "pending" },
-      { status: "revoked", reviewStatus: "unavailable" },
-    ]);
-  });
+      expect([before, await readInterview(browser.id)]).toMatchObject([
+        { status: "completed", reviewStatus },
+        { status: "revoked", reviewStatus: "unavailable" },
+      ]);
+    }
+  );
 
   it("records a change in the staff trail only once it is made", async () => {
     const { id } = await claim();
