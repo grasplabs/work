@@ -481,7 +481,7 @@ export interface Receipt {
   id: string;
 }
 export interface TeammateBlueprintsApi {
-  /** Replaces any previous edition. The owner reviews and supplies the public text. */
+  /** Replaces any previous edition. The owner reviews and supplies the public text; its notes go as blanks (`playbookToShare`). */
   mark: (input: Input<"markBlueprint">) => Promise<{ id: BlueprintId }>;
   unmark: (input: Input<"unmarkBlueprint">) => Promise<void>;
   create: (input: Input<"createFromBlueprint">) => Promise<Profile>;
