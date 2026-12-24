@@ -788,7 +788,7 @@ const WaitsOnYou = ({ run }: { run: LaneRun }) => {
           hold(answering);
         }}
         pending={pending}
-        source="page"
+        source="person"
       />
     </div>
   );

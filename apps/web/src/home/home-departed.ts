@@ -79,49 +79,14 @@ export const useDeparted = (
   const say = (words: string) => {
     setSaid(({ count }) => ({ words, count: count + 1 }));
   };
-  const { openItems, snoozedItems, dismissedItems } = homeItemsOf(read);
-  const openIds = new Set(openItems.map(({ id }) => id));
-  const setAside = new Map(
-    [...snoozedItems, ...dismissedItems].map((item) => [item.id, item.state])
-  );
   const { readAt: thisRead } = read.feed;
   // What an act started before the last read finishes after it, in this one.
   const latestRead = useRef(thisRead);
   useLayoutEffect(() => {
     latestRead.current = thisRead;
   }, [thisRead]);
-  const kept = departed.filter(
-    ({ item, outcome, readAt }) =>
-      outcome.kind === "sending" ||
-      !(openIds.has(item.id) && readAt !== thisRead)
-  );
-  const keptIds = new Set(kept.map(({ item }) => item.id));
-  const outcomeOf = ({ outcome, item }: Departed): CardOutcome => {
-    const state = setAside.get(item.id);
-    return outcome.kind === "setAside" && state !== undefined
-      ? { ...outcome, state }
-      : outcome;
-  };
-
   // The Souls' replies on their way out, as their cards say.
   const [going, setGoing] = useState<HomeItem[]>([]);
-  const listed = new Set(read.feed.items.map(({ id }) => id));
-  const unlisted = going.filter(
-    ({ id }) => !listed.has(id) && !keptIds.has(id)
-  );
-  /** The reply of `item` is on its way out, as far as `delivery` says; or, without it, isn't any more. */
-  const onGoing = (item: HomeItem, delivery?: Card["delivery"]) => {
-    const { subject } = item;
-    setGoing((was) => {
-      const others = was.filter(({ id }) => id !== item.id);
-      if (delivery === undefined || subject.kind !== "teammateDraft") {
-        return others.length === was.length ? was : others;
-      }
-      const draft = { ...subject.draft, delivery };
-      return [...others, { ...item, subject: { ...subject, draft } }];
-    });
-  };
-
   const [wasStill, setWasStill] = useState(still);
   // Switching to reduced motion mid-flight skips any striking beat or leaving slide.
   if (wasStill !== still) {
@@ -147,6 +112,39 @@ export const useDeparted = (
       );
     }
   }
+
+  // What is shown, with no hook from here until it is made: the compiler
+  // couldn't keep it then, and all of Home would be drawn anew on every key.
+  const { openItems, snoozedItems, dismissedItems } = homeItemsOf(read);
+  const openIds = new Set(openItems.map(({ id }) => id));
+  const setAside = new Map(
+    [...snoozedItems, ...dismissedItems].map((item) => [item.id, item.state])
+  );
+  const kept = departed.filter(
+    ({ item, outcome, readAt }) =>
+      outcome.kind === "sending" ||
+      !(openIds.has(item.id) && readAt !== thisRead)
+  );
+  const keptIds = new Set(kept.map(({ item }) => item.id));
+  const outcomeOf = ({ outcome, item }: Departed): CardOutcome => {
+    const state = setAside.get(item.id);
+    return outcome.kind === "setAside" && state !== undefined
+      ? { ...outcome, state }
+      : outcome;
+  };
+  const listed = new Set(read.feed.items.map(({ id }) => id));
+  const cards = [
+    ...openItems.filter(({ id }) => !keptIds.has(id)),
+    ...going.filter(({ id }) => !listed.has(id) && !keptIds.has(id)),
+    ...kept.map(({ item }) => item),
+  ].toSorted(homeOrder);
+  const outcomes = new Map(kept.map((left) => [left.item.id, outcomeOf(left)]));
+  const stages = new Map(kept.map((left) => [left.item.id, left.stage]));
+  const rows: HomeRow[] = cards.map((item) => ({
+    item,
+    outcome: outcomes.get(item.id),
+    stage: stages.get(item.id),
+  }));
 
   // Advance striking → done → leaving → gone on deterministic timers.
   useEffect(() => {
@@ -225,18 +223,18 @@ export const useDeparted = (
     };
   }, [kept, still, clock]);
 
-  const cards = [
-    ...openItems.filter(({ id }) => !keptIds.has(id)),
-    ...unlisted,
-    ...kept.map(({ item }) => item),
-  ].toSorted(homeOrder);
-  const outcomes = new Map(kept.map((left) => [left.item.id, outcomeOf(left)]));
-  const stages = new Map(kept.map((left) => [left.item.id, left.stage]));
-  const rows: HomeRow[] = cards.map((item) => ({
-    item,
-    outcome: outcomes.get(item.id),
-    stage: stages.get(item.id),
-  }));
+  /** The reply of `item` is on its way out, as far as `delivery` says; or, without it, isn't any more. */
+  const onGoing = (item: HomeItem, delivery?: Card["delivery"]) => {
+    const { subject } = item;
+    setGoing((was) => {
+      const others = was.filter(({ id }) => id !== item.id);
+      if (delivery === undefined || subject.kind !== "teammateDraft") {
+        return others.length === was.length ? was : others;
+      }
+      const draft = { ...subject.draft, delivery };
+      return [...others, { ...item, subject: { ...subject, draft } }];
+    });
+  };
   const readAgain = async () => {
     // `sync` waits for the read: the sidebar's frame read follows it.
     await router.invalidate({ sync: true });

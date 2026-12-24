@@ -10,8 +10,28 @@ import { useEffect, useEffectEvent, useRef } from "react";
 const channelName = "grasp-teammates";
 type Read = () => Promise<void>;
 const here = new Set<Read>();
-/** This window among those told: a channel reaches the window that speaks as well, which reads by itself. */
-const thisWindow = crypto.randomUUID();
+/** The tab's own, there while anything here listens. It never hears itself. */
+let channel: BroadcastChannel | undefined;
+
+/** Has `read` told of each change, until it is called off. */
+const listen = (read: Read): (() => void) => {
+  if (channel === undefined) {
+    channel = new BroadcastChannel(channelName);
+    channel.addEventListener("message", () => {
+      for (const each of here) {
+        void each();
+      }
+    });
+  }
+  here.add(read);
+  return () => {
+    here.delete(read);
+    if (here.size === 0) {
+      channel?.close();
+      channel = undefined;
+    }
+  };
+};
 
 /**
  * Tells every page and window that shows teammates' work to read it again;
@@ -19,10 +39,12 @@ const thisWindow = crypto.randomUUID();
  * what it just read itself.
  */
 export const tellDesks = async (except?: Read): Promise<void> => {
-  const channel = new BroadcastChannel(channelName);
+  const out = channel ?? new BroadcastChannel(channelName);
   // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel takes none: it reaches this site alone
-  channel.postMessage(thisWindow);
-  channel.close();
+  out.postMessage("changed");
+  if (out !== channel) {
+    out.close();
+  }
   await Promise.allSettled(
     [...here]
       .filter((read) => read !== except)
@@ -104,22 +126,17 @@ export const useReadAgain = (
       }
     });
     current.current = turns;
-    const run = () => {
-      void turns.run();
-    };
-    const channel = new BroadcastChannel(channelName);
-    channel.addEventListener("message", ({ data }) => {
-      if (data !== thisWindow) {
-        run();
-      }
-    });
-    here.add(turns.run);
-    const soon = of === undefined ? undefined : setTimeout(run, 0);
+    const deaf = listen(turns.run);
+    const soon =
+      of === undefined
+        ? undefined
+        : setTimeout(() => {
+            void turns.run();
+          }, 0);
     return () => {
       over.abort();
       clearTimeout(soon);
-      channel.close();
-      here.delete(turns.run);
+      deaf();
     };
   }, [of]);
   // How often it is read changes with what was read: that alone reads nothing.

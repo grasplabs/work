@@ -1,9 +1,8 @@
 import { useRouter } from "@tanstack/react-router";
-import { useSyncExternalStore } from "react";
 
+import { connectionStore } from "../connection-store.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { frameChanged } from "../frame/frame-read.ts";
-import { tellEach } from "../listeners.ts";
 import { useCore } from "../use-core.ts";
 import { give } from "./give-core.ts";
 import type { MailWork } from "./home-mail-stack.ts";
@@ -25,40 +24,7 @@ export interface Hears {
   onRefused: (reply: SentReply, refusal: Refusal) => void;
 }
 
-interface Kept {
-  works: Works;
-  /** The replies core was given and hasn't answered yet, by item. */
-  underWay: Map<string, SentReply>;
-  owner: number | undefined;
-  hears: Hears | undefined;
-  listeners: Set<() => void>;
-}
-
-const kept = new WeakMap<CoreConnection, Kept>();
-
-const keptOn = (core: CoreConnection): Kept => {
-  let one = kept.get(core);
-  if (one === undefined) {
-    one = {
-      works: {},
-      underWay: new Map(),
-      owner: undefined,
-      hears: undefined,
-      listeners: new Set(),
-    };
-    kept.set(core, one);
-  }
-  return one;
-};
-
-const changeWorks = (
-  core: CoreConnection,
-  change: (was: Works) => Works
-): void => {
-  const one = keptOn(core);
-  one.works = change(one.works);
-  tellEach(one.listeners);
-};
+const works = connectionStore<Works>({});
 
 /** What the person did to their replies, and how to change it, on the page or after it. */
 export const useWorks = (): [
@@ -66,26 +32,31 @@ export const useWorks = (): [
   (change: (was: Works) => Works) => void,
 ] => {
   const core = useCore();
-  const works = useSyncExternalStore(
-    (listener) => {
-      const { listeners } = keptOn(core);
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    () => keptOn(core).works
-  );
   return [
-    works,
+    works.usePart((now) => now),
     (change) => {
-      changeWorks(core, change);
+      works.change(core, change);
     },
   ];
 };
 
 /** What the person did to their replies, as it is now. */
-export const worksOf = (core: CoreConnection): Works => keptOn(core).works;
+export const worksOf = (core: CoreConnection): Works => works.of(core);
+
+interface Answers {
+  /** The replies core was given and hasn't answered yet, by item. */
+  underWay: Map<string, SentReply>;
+  owner?: number | undefined;
+  hears?: Hears | undefined;
+}
+
+const answers = new WeakMap<CoreConnection, Answers>();
+
+const answersOn = (core: CoreConnection): Answers => {
+  const one = answers.get(core) ?? { underWay: new Map() };
+  answers.set(core, one);
+  return one;
+};
 
 /** Has `hears` told what becomes of each reply, until it is called off. */
 export const hearReplies = (
@@ -93,7 +64,7 @@ export const hearReplies = (
   owner: number,
   hears: Hears
 ): (() => void) => {
-  const one = keptOn(core);
+  const one = answersOn(core);
   one.owner = owner;
   one.hears = hears;
   return () => {
@@ -106,7 +77,7 @@ export const hearReplies = (
 
 /** The replies core hasn't answered yet: Home, opened again, still shows them on their way. */
 export const repliesUnderWay = (core: CoreConnection): SentReply[] => [
-  ...keptOn(core).underWay.values(),
+  ...answersOn(core).underWay.values(),
 ];
 
 /**
@@ -123,7 +94,7 @@ export const useGiveReply = (
     reply: SentReply,
     { leavingOwner }: { leavingOwner?: number } = {}
   ): Promise<void> => {
-    const one = keptOn(core);
+    const one = answersOn(core);
     // A send flushed as Home leaves must never notify that departing mount
     // (even if it re-renders before unmount), while still reaching a fresh
     // Home mount if the person returns before core answers.
@@ -139,7 +110,7 @@ export const useGiveReply = (
         ? undefined
         : one.hears;
     if (given.went) {
-      changeWorks(core, (was) =>
+      works.change(core, (was) =>
         Object.fromEntries(Object.entries(was).filter(([item]) => item !== id))
       );
       if (active !== undefined) {
@@ -156,7 +127,7 @@ export const useGiveReply = (
       return;
     }
     const { reason, code } = given;
-    changeWorks(core, (was) => {
+    works.change(core, (was) => {
       const work = was[id];
       return work === undefined
         ? was

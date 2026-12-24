@@ -86,7 +86,7 @@ export const confirmAndAnswer = async (
  * Who wrote the answer's payload: the person, on the decision's page, or
  * an App's page, which asked to answer.
  */
-export type AnswerSource = "page";
+export type AnswerSource = "person" | "app";
 
 /** A payload that is a comment and nothing else. */
 const commentAlone = z.strictObject({ comment: z.string() });
@@ -114,12 +114,12 @@ const usePayloadItems = (
   }
   const alone = commentAlone.safeParse(payload);
   const comment =
-    source === "page" && alone.success ? alone.data.comment : undefined;
+    source === "person" && alone.success ? alone.data.comment : undefined;
   let label = t({
     message: "Details",
     context: "what else an answer to a decision says",
   });
-  if (source === "page") {
+  if (source === "app") {
     label = t({
       message: "Sent by the app",
       context: "what an App's page sends with an answer to a decision",

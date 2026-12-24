@@ -13,7 +13,10 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { DecisionConfirmDialog } from "./decision-confirmation.tsx";
-import type { PendingConfirmation } from "./decision-confirmation.tsx";
+import type {
+  AnswerSource,
+  PendingConfirmation,
+} from "./decision-confirmation.tsx";
 
 // Grasp's own confirmation of an answer to a decision: focus starts on
 // Cancel, the safe answer, never on the body or a copy button inside it;
@@ -76,10 +79,10 @@ const waited = async (ms: number): Promise<void> => {
 };
 
 /**
- * Opens the confirmation of `pending`, as the decision's page does: it
+ * Opens the confirmation of `pending`, written by `source`: it
  * closes once the answer is confirmed or cancelled.
  */
-const opened = async () => {
+const opened = async (source: AnswerSource = "app") => {
   const onConfirm = vi.fn<(confirmed: PendingConfirmation) => void>();
   const onCancel = vi.fn<(cancelled: PendingConfirmation) => void>();
   const Page = () => {
@@ -97,7 +100,7 @@ const opened = async () => {
           onConfirm(confirmed);
         }}
         pending={asked}
-        source="page"
+        source={source}
       />
     );
   };
@@ -137,6 +140,17 @@ describe("the confirmation of an answer to a decision", () => {
     });
     root = undefined;
     document.body.replaceChildren();
+  });
+
+  it.each([
+    ["the person's own comment as theirs", "person", ["Comment"]],
+    ["what an App's page sends as the App's", "app", ["Sent by the app"]],
+  ] as const)("shows %s", async (_, source, expected) => {
+    await opened(source);
+    const words = document.querySelector("[role='dialog']")?.textContent ?? "";
+    expect(
+      ["Comment", "Sent by the app"].filter((each) => words.includes(each))
+    ).toStrictEqual(expected);
   });
 
   it("starts on Cancel, holds Confirm for a second, then confirms that answer", async () => {

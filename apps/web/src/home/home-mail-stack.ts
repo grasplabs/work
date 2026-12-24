@@ -9,11 +9,12 @@ import type {
 import type { BriefItem } from "@grasp-os/shared/waiting";
 import { plural } from "@lingui/core/macro";
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { fileMediaType } from "../chat/chat-files.tsx";
 import { changeFailureText } from "../core-dropped-error.ts";
 import { codeText } from "../error-words.ts";
+import { askBeforeGoing } from "../unsaved.ts";
 import { useCore } from "../use-core.ts";
 import type { CardOutcome, CardRequest } from "./home-card.tsx";
 import type { HomeItem } from "./home-items.ts";
@@ -30,7 +31,6 @@ import {
 } from "./home-recipients.ts";
 import type { Copy, Line } from "./home-recipients.ts";
 import type { Writing } from "./home-rewrite-history.ts";
-import { keepUnsent } from "./home-unsent.ts";
 import { useAddressChange } from "./use-address-change.ts";
 
 // All of Home's mail is one card, and one row of its list, from two mails
@@ -543,23 +543,27 @@ export const useMailStack = ({
     };
   }, [rechecks, mounted]);
 
+  const askAhead = useEffectEvent((wanted: readonly MailItem[]) => {
+    void ask(wanted, true);
+  });
+  const unprepared = open.filter((item) => preparedOf(item) === null);
   useEffect(() => {
     if (!canPrepare) {
       return;
     }
     const isAt = (item: MailItem, state: "again" | "fresh") =>
-      preparedOf(item) === null &&
+      unprepared.includes(item) &&
       !asking.current.has(keyOf(item)) &&
       (asks[keyOf(item)]?.state ?? "fresh") === state;
     // What is shown waits for no other.
     if (shown !== undefined && isAt(shown, "again")) {
-      void ask([shown], true);
+      askAhead([shown]);
       return;
     }
     const spent = open.some((item) => asks[keyOf(item)]?.state === "paused");
     if (asking.current.size > 0 || spent || halted) {
       if (shown !== undefined && isAt(shown, "fresh")) {
-        void ask([shown], true);
+        askAhead([shown]);
       }
       return;
     }
@@ -567,28 +571,26 @@ export const useMailStack = ({
     const turns = [...new Set([...first, ...open])];
     const fresh = turns.filter((item) => isAt(item, "fresh"));
     if (fresh.length > 0) {
-      void ask(fresh.slice(0, homeBriefLimits.maxPrepared), true);
+      askAhead(fresh.slice(0, homeBriefLimits.maxPrepared));
     }
-  });
+  }, [canPrepare, unprepared, asks, shown, coming, open, halted]);
 
-  useEffect(() => {
-    // Done or dismissed, a mail's reply is no longer wanted; one on its way may still be refused.
-    const wanted = [...cards, ...later].filter((item) => {
-      const outcome = outcomes.get(item.id);
-      return (
-        isMail(item) &&
-        (outcome === undefined ||
-          outcome.kind === "sending" ||
-          (outcome.kind === "setAside" && outcome.state.status === "snoozed"))
-      );
-    });
-    keepUnsent(core, () => {
-      const kept = worksOf(core);
-      return wanted.some(
-        (item) => isMail(item) && isChanged(kept[item.id], preparedOf(item))
-      );
-    });
+  // Done or dismissed, a mail's reply is no longer wanted; one on its way may still be refused.
+  const wanted = [...cards, ...later].flatMap((item) => {
+    const outcome = outcomes.get(item.id);
+    return isMail(item) &&
+      (outcome === undefined ||
+        outcome.kind === "sending" ||
+        (outcome.kind === "setAside" && outcome.state.status === "snoozed"))
+      ? [{ id: item.id, prepared: preparedOf(item) }]
+      : [];
   });
+  useEffect(() => {
+    askBeforeGoing("home", () => {
+      const kept = worksOf(core);
+      return wanted.some(({ id, prepared }) => isChanged(kept[id], prepared));
+    });
+  }, [core, wanted]);
 
   /** Prepares `item` now, because the person asked. */
   const askFor = (item: MailItem) => {

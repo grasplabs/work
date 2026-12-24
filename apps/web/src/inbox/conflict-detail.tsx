@@ -134,12 +134,10 @@ const keep = async (
 const Side = ({
   side,
   off,
-  pausedBy,
   onKeep,
 }: {
   side: BrainMemoryShown;
   off: boolean;
-  pausedBy: string | undefined;
   onKeep: () => void;
 }) => {
   const { t } = useLingui();
@@ -167,10 +165,8 @@ const Side = ({
       />
       <span {...stylex.props(styles.keep)}>
         <Button
-          aria-describedby={pausedBy}
           aria-label={t`Keep this one: ${statement}`}
           disabled={off}
-          focusableWhenDisabled={pausedBy !== undefined}
           onClick={onKeep}
           size="sm"
           type="button"
@@ -253,7 +249,6 @@ export const ConflictBody = ({
             onKeep={() => {
               void onKeep(side);
             }}
-            pausedBy={undefined}
             side={side}
           />
         ))}

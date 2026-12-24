@@ -603,7 +603,7 @@ const QuestionDialogs = ({ asked }: { asked: Asked<FrameQuestion> | null }) => {
           }
         }}
         pending={question?.kind === "decision" ? question.review : undefined}
-        source="page"
+        source="app"
       />
       <LinkConfirmDialog
         onCancel={(review) => {

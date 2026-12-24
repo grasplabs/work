@@ -50,10 +50,8 @@ import { useWaitingFeed } from "../inbox/sidebar-inbox.tsx";
 import { Route as homeRoute } from "../routes/_shell.inbox.tsx";
 import { tabOn } from "../test-core.ts";
 import { untilShown } from "../test-dom.ts";
-import { useCore } from "../use-core.ts";
 import { at, person } from "./home-fixtures.ts";
 import { countOpenHomeItems } from "./home-items.ts";
-import { useUnsentGuard } from "./home-unsent.ts";
 
 // Home at its address in tests, under a frame that counts what waits as
 // the sidebar's Home row does (`useWaitingFeed`) and holds Grasp's chat
@@ -105,7 +103,6 @@ const ChatBox = () => <ChatFooter chat={useGlobalChat()} listening={false} />;
 /** The frame's count of what waits, as the sidebar's Home row shows it, and the chat's box. */
 const Frame = ({ who }: { who: Identity }) => {
   const feed = useWaitingFeed(who);
-  useUnsentGuard(useCore());
   return (
     <>
       {feed === undefined ? null : (
