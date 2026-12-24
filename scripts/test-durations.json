@@ -1483,7 +1483,6 @@
   "@grasp-os/web src/workflows/share-workflow.test.tsx": 0.3,
   "@grasp-os/web src/workflows/start-input.test.ts": 0.1,
   "@grasp-os/web src/workflows/start-run.test.tsx": 4.8,
-  "@grasp-os/web src/workflows/step-body.test.ts": 0.1,
   "@grasp-os/web src/workflows/step-data.test.ts": 0.3,
   "@grasp-os/web src/workflows/step-inspector.test.tsx": 10.8,
   "@grasp-os/web src/workflows/test-draft.test.tsx": 10.6,
