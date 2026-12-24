@@ -3579,7 +3579,7 @@ describe(
       );
       const first = completeOwedForgets(hangs, on(10));
       let finishedMeanwhile: unknown;
-      let second: Promise<void> | undefined;
+      let second: typeof first | undefined;
       try {
         await vi.waitFor(
           () => {
