@@ -4,6 +4,12 @@ export const rise = (a: number, b: number, t: number): number => {
   return v * v * v * (v * (v * 6 - 15) + 10);
 };
 
+/** The same by a shorter way, as the shaders ease. */
+export const smooth = (a: number, b: number, t: number): number => {
+  const v = Math.min(1, Math.max(0, (t - a) / (b - a)));
+  return v * v * (3 - 2 * v);
+};
+
 /** Up from `a` to `b`, there until `c`, and back by `d`. */
 export const hold = (
   t: number,

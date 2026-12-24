@@ -19,7 +19,7 @@ import { useMinute } from "../use-minute.ts";
 import { ranWhen } from "../workflows/runs-view.ts";
 import { useCopied, useRequestStands, useStands } from "./draft-words.ts";
 import { useJobs } from "./jobs.ts";
-import { LineUp } from "./line-up.tsx";
+import { LineUp, UNMADE } from "./line-up.tsx";
 import type { Standing } from "./line-up.tsx";
 import { look } from "./look-styles.ts";
 import type { Mood } from "./look.ts";
@@ -310,7 +310,7 @@ export const Overview = ({
   // Until there are two, a white one stands where the next would be.
   if (canCreate && whole && own.length < 2) {
     standing.push({
-      id: "new",
+      id: UNMADE,
       name: t`New Soul`,
       line: "",
       short: "",
@@ -325,6 +325,7 @@ export const Overview = ({
       <LineUp
         label={t`My Souls`}
         souls={standing}
+        you={you}
         stephen={{
           id: "stephen",
           name: "Stephen",

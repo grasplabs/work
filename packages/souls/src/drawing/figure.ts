@@ -6,12 +6,12 @@ import { bell, hold } from "./ease.ts";
 import { createFeeling } from "./feeling.ts";
 import type { FeelingName } from "./feeling.ts";
 import type { Numbers } from "./head.ts";
-import type { Rgb } from "./numbers.ts";
+import type { Four, Pair, Rgb } from "./numbers.ts";
 import { pace } from "./pace.ts";
 import { createPlayer, reduced } from "./player.ts";
 import type { Player, SoulDesign } from "./player.ts";
-import { ask, leave, room } from "./sheet.ts";
-import type { Turn } from "./sheet.ts";
+import { ask, leave, room, stampSlim } from "./sheet.ts";
+import type { Drawn, Turn } from "./sheet.ts";
 import { tempers } from "./temper.ts";
 
 const { abs, exp, max, min, round, sin, sqrt } = Math;
@@ -123,7 +123,23 @@ export interface Body {
   /** Feels something, `much` of it, and shows it as `face`. The light that gives. */
   feel: (name: FeelingName, much: number, face: Bearing | Face) => Rgb;
 }
-/** How a figure comes in on a stage (arrival/arrival.ts), in place of its own acts. */
+/** An arm that lies along its side: its joints and how thick it is, in a square of 512. */
+interface Lies {
+  shoulder: Pair;
+  elbow: Pair;
+  wrist: Pair;
+  thick: number;
+}
+/** What there is of its arms while they lie along its sides, as Stephen's do. */
+export interface Lying {
+  /** The left one first. */
+  arms: readonly [Lies, Lies];
+  /** Its three colours now, from the deepest to the lightest. */
+  tones: readonly Rgb[];
+  /** The figure as it is drawn, whose colours they wear. */
+  from: Drawn;
+}
+/** How a figure comes in on a stage (arrival/arrival.ts) or takes part in the hug (hug/hug.ts), in place of its own acts. */
 export interface Entrance {
   /** How many times as large as it stands it is seen at most. */
   near: number;
@@ -133,8 +149,10 @@ export interface Entrance {
   step: (seconds: number, pose: Pose, body: Body) => number | null;
   /** Changes the numbers it is drawn by. */
   paint: (u: Numbers, pose: Pose) => void;
-  /** Puts what was drawn in its place. */
-  show: (canvas: HTMLCanvasElement, pose: Pose) => void;
+  /** Puts what was drawn in its place, where that isn't where it stands. */
+  show?: (canvas: HTMLCanvasElement, pose: Pose) => void;
+  /** Draws its own arms, off its sides. How far: it is that much slimmer. */
+  arms?: (lying: Lying, pose: Pose) => number;
 }
 
 /** A figure at work: `mountFigure` makes one. */
@@ -277,6 +295,17 @@ export const mountFigure = (
     p.roll += near.x * 0.05;
   };
 
+  /** With its arms off its sides it is drawn aside first, and slimmer from there: how much, and round what. */
+  let apart = 0;
+  let trunk: Four = [0, 0, 0, 0];
+  const aside: Drawn = {
+    px: 0,
+    box: [0, 0, 0, 0],
+    at: { x: 0, y: 0 },
+    draw: () => {
+      player?.drawFigure(aside.px, aside.box, feels.turned(), apart);
+    },
+  };
   // Its turn on the sheet (sheet.ts). Always as sharp as for a 2x screen, whatever this one is: drawn
   // smaller, the crisp edge ate the head.
   const turn: Turn = {
@@ -293,9 +322,16 @@ export const mountFigure = (
       );
       turn.box =
         player?.measureFigure(turn.px, limbs, feels.tones()) ?? turn.box;
+      ({ px: aside.px, box: aside.box } = turn);
     },
     draw: () => {
-      player?.drawFigure(turn.px, turn.box, feels.turned());
+      if (turn.raw === null) {
+        player?.drawFigure(turn.px, turn.box, feels.turned());
+      } else {
+        const [x, y, X, Y] = trunk;
+        const k = turn.px / 512;
+        stampSlim(aside, [x * k, y * k, X * k, Y * k], apart);
+      }
     },
     show: (sheet, x, y) => {
       const { px, box } = turn;
@@ -318,7 +354,7 @@ export const mountFigure = (
       paper.globalCompositeOperation = "copy";
       paper.drawImage(sheet, x, y, w, h, X * k, Y * k, w * k, h * k);
       drawn = true;
-      if (entrance === undefined) {
+      if (entrance?.show === undefined) {
         canvas.style.transformOrigin = `50% ${FOOT * 100}%`;
         canvas.style.transform = `translate(${p.x * f}px,${p.y * f}px) rotate(${p.bank}rad) scale(${p.sx},${p.sy})`;
       } else {
@@ -351,6 +387,10 @@ export const mountFigure = (
       }
     },
     enter: (next) => {
+      if (entrance !== undefined || act !== null) {
+        // Cut short, it would go on feeling what it did.
+        feel("calm", 1, "calm");
+      }
       entrance = next;
       ease();
     },
@@ -390,6 +430,13 @@ export const mountFigure = (
       limbs = [left.step(on), right.step(on)];
       wide = canvas.clientWidth;
       player.step(on, { x: p.lookX, y: p.lookY });
+      turn.raw = null;
+      if (entrance?.arms !== undefined) {
+        const { arms, trunk: middle } = player.sides();
+        trunk = middle;
+        apart = entrance.arms({ arms, tones: feels.tones(), from: aside }, p);
+        turn.raw = aside;
+      }
       ask(turn);
     },
     stop: () => {

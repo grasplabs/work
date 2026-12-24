@@ -113,7 +113,7 @@ const play = (seconds: number) => {
       if (on === null || on === undefined) {
         return;
       }
-      now?.entrance?.show(canvas, pose);
+      now?.entrance?.show?.(canvas, pose);
       last.pose = pose;
       last.seconds = t;
     }

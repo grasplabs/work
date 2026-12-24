@@ -1,8 +1,8 @@
-import type { LookName } from "../drawing/build.ts";
-import type { Bearing, Face } from "../drawing/clock.ts";
 // A Soul arrives on its own page: the figure that stands there comes in as itself, once, followed by a
 // camera. What is behind it and in the air round it the stage draws (`Scene`).
+import type { LookName } from "../drawing/build.ts";
 import { rise } from "../drawing/ease.ts";
+import { faces } from "../drawing/faces.ts";
 import type { FeelingName } from "../drawing/feeling.ts";
 import { FOOT } from "../drawing/figure.ts";
 import type { Entrance, Pose } from "../drawing/figure.ts";
@@ -28,82 +28,6 @@ const STOOD = 1.05 * ROOM - 1.06 * ROOM * (1 - FOOT);
 /** The camera where the figure stands as it does on the page without one. */
 const HOME = [FLOOR - (STOOD - ROOM / 2) / STANDS, STANDS] as const;
 
-/** Every feeling's face, but none with larger eyes: those stay as large as they are. */
-const faces: Record<FeelingName, Bearing | Face> = {
-  calm: "calm",
-  happy: "happy",
-  shy: "shy",
-  surprised: {
-    eyeTilt: -25,
-    headWide: 0.93,
-    headTall: 1.15,
-    shoulders: 0.9,
-    sag: -0.05,
-    lift: 0.03,
-    nod: -0.06,
-    lean: -0.03,
-    furPace: 2.6,
-    furLength: 0.3,
-    furUp: 1,
-    furOften: 1,
-    flowX: 0,
-    flowY: 3,
-    pop: 1.6,
-  },
-  curious: {
-    eyeTilt: -13,
-    headTall: 1.04,
-    shoulders: 0.97,
-    lift: 0.01,
-    nod: 0.03,
-    roll: 0.24,
-    lean: 0.04,
-    furPace: 1.1,
-    furLength: 0.35,
-    flowX: 1.6,
-    flowY: 0.3,
-    swirl: 0.3,
-    pop: 0.5,
-  },
-  proud: {
-    eyeTilt: -19,
-    lidBottom: 0.3,
-    lidBottomLean: 0.2,
-    headWide: 1.05,
-    headTall: 0.98,
-    shoulders: 1.02,
-    chin: 0.25,
-    sag: 0.012,
-    nod: 0.04,
-    roll: 0.06,
-    furPace: 0.4,
-    furLength: 0.9,
-    flowX: 0.2,
-    flowY: 0.7,
-    swirl: 0.3,
-    pop: -0.5,
-  },
-  unsure: {
-    eyeTall: 0.96,
-    eyeTilt: -21,
-    lidTop: 0.7,
-    lidTopLean: -0.3,
-    headWide: 0.98,
-    headTall: 0.98,
-    shoulders: 0.94,
-    chin: 0.1,
-    sag: 0.02,
-    lift: -0.01,
-    nod: 0.03,
-    roll: -0.09,
-    furPace: 0.9,
-    furLength: 0.22,
-    flowX: -0.6,
-    flowY: 0.2,
-    swirl: 0.9,
-    pop: -0.3,
-  },
-};
 /** How much of a feeling the room takes on. */
 const airs: Record<FeelingName, number> = {
   calm: 0,

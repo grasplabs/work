@@ -18,7 +18,7 @@ import type { Numbers } from "./head.ts";
 import { limb, newLimb } from "./limbs.ts";
 import type { Limb } from "./limbs.ts";
 import { blend, nth, rgb } from "./numbers.ts";
-import type { Box, Colours, Matrix, Rgb } from "./numbers.ts";
+import type { Box, Colours, Four, Matrix, Pair, Rgb } from "./numbers.ts";
 import { has, light, room, run, shade, stamp, texture } from "./sheet.ts";
 
 const { sin, cos, abs, max, min, sqrt, hypot, floor, ceil } = Math;
@@ -189,10 +189,15 @@ export const createPlayer = (
           (1.2 * hypot(hx * max(u.uWide[0], 1.04 * hw), hy * max(u.uTall, 1)) +
             0.4 * abs(hz) +
             u.uFur +
-            0.04)
+            (u.uBristles > 0 ? 0.24 : 0.04))
       ) + 2
     );
   };
+  /** Where a point of the body is. */
+  const onBody = (x: number, y: number): Pair => [
+    B[0] * x + B[2] * y + B[4],
+    B[3] * y + B[5],
+  ];
   /** How the shader finds the body under the coat. */
   const coatOn = (px: number) => {
     const det = B[0] * B[3];
@@ -321,14 +326,13 @@ export const createPlayer = (
       return;
     }
     const k = 512 / px;
-    const x = side * body.armX;
-    const y = 96 - body.armY;
+    const [X, Y] = onBody(side * body.armX, 96 - body.armY);
     limb(
       to,
       arm,
       {
-        x: (B[0] * x + B[2] * y + B[4]) * k,
-        y: (B[3] * y + B[5]) * k,
+        x: X * k,
+        y: Y * k,
         side,
         scale: H[0] * k * (1 - 0.7 * ball),
       },
@@ -339,15 +343,15 @@ export const createPlayer = (
   };
   /**
    * What of its square it fills, in whole pixels. `poses`: both arms as they stand. `tones`: the three
-   * colours they have while a feeling turns them, else null.
+   * colours those have now.
    */
   const measureFigure = (
     px: number,
     poses: readonly [ArmPose, ArmPose],
-    tones: readonly Rgb[] | null
+    tones: readonly Rgb[]
   ): Box => {
     layBody(px);
-    const [base = blue, middle = mint, tip = gold] = tones ?? [];
+    const [base = blue, middle = mint, tip = gold] = tones;
     layArm(px, arms[0], poses[0], -1, [base, base, base]);
     layArm(px, arms[1], poses[1], 1, [middle, middle, tip]);
     const x = clamp(floor(rect[0]), 0, px);
@@ -359,7 +363,8 @@ export const createPlayer = (
       max(1, clamp(ceil(rect[3]), 0, px) - y),
     ];
   };
-  const drawBody = () => {
+  /** `apart`: how far its arms have come off its sides. */
+  const drawBody = (apart: number) => {
     const own = texture(names.body, () => paintBody(body, colours));
     if (!body.tall) {
       stamp(B, own, -152, -37, 304, 266, solid);
@@ -387,7 +392,7 @@ export const createPlayer = (
         43,
         40,
         220,
-        solid
+        solid * (1 - apart)
       );
     }
     light(
@@ -474,13 +479,29 @@ export const createPlayer = (
     },
     bodyReady,
     measureFigure,
-    /** `felt`: how far a feeling has coloured it. */
-    drawFigure: (px: number, box: Box, felt: number): void => {
+    /**
+     * Where a tall one's arms lie along its sides, the left one first, and its middle at the shoulders and at the foot, in a
+     * square of 512.
+     */
+    sides: () => {
+      layBody(512);
+      const w = span / 100;
+      const arm = (side: -1 | 1) => ({
+        shoulder: onBody(side * 62 * w, 100),
+        elbow: onBody(side * 78 * w, 158),
+        wrist: onBody(side * 70 * w, 214),
+        thick: B[0] * 13 * w,
+      });
+      const trunk: Four = [...onBody(0, 96), ...onBody(0, 300)];
+      return { arms: [arm(-1), arm(1)] as const, trunk };
+    },
+    /** `felt`: how far a feeling has coloured it. `apart`: how far a tall one's arms have come off its sides. */
+    drawFigure: (px: number, box: Box, felt: number, apart = 0): void => {
       const on = felt > 0.004;
       const much = on ? felt : 0;
       const flood = floodOf();
       if (solid > 0) {
-        drawBody();
+        drawBody(apart);
         if (on) {
           drawFlood(flood, much);
         }
