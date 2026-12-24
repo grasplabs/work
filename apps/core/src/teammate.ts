@@ -1522,6 +1522,10 @@ export class Teammate extends CoreObject {
    * transaction.
    */
   #removeText(draft: Pick<Draft, "id" | "audience">, why: Reason) {
+    // What it asks can rest on this one, and be kept with another.
+    if (this.#asks()?.from.includes(draft.id) === true) {
+      this.#unask();
+    }
     const now = Date.now();
     this.#sql.exec(
       "update drafts set body=null,proof=null,lesson=null,failure=null,failure_code=null,mail=json_remove(mail,'$.edit'),state=case when state='writing' then 'review' else state end,job=null,lease_until=null,revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",

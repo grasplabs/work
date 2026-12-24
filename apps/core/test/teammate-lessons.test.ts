@@ -561,7 +561,8 @@ describe("a line a correction teaches", () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
     const line = { rule: "Leave out closing phrases.", replaces: null };
-    await teaching(line);
+    const next = { rule: "Greet people by first name.", replaces: null };
+    await teaching(line, next);
     const key = await soulOf(owner);
     const readers = { kind: "everyone" } as const;
     const source = newSource();
@@ -591,7 +592,13 @@ describe("a line a correction teaches", () => {
     await expect(asked(api, key)).resolves.toBeUndefined();
     await expect(
       outcome(api.learn({ ...key, draftId, ...line, keep: true }))
-    ).resolves.toBe("teammate.not_found");
+    ).resolves.toBe("teammate.conflict");
+
+    // Nor does it stand in the way of the next.
+    const later = await asks(api, key, { to: "third@example.org" });
+    await redraft(api, later, "Always greet by first name.");
+    await copy(api, later);
+    await expect(asked(api, key)).resolves.toMatchObject(next);
   });
 
   it("still asks what somebody's wish led to where another reply is changed as it looks", async () => {
