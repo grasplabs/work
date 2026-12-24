@@ -438,7 +438,9 @@ test("a person in a hurry sends only the mail they pressed Send on, can always t
   await expect(button("Dock", "Send")).toBeVisible({ timeout: 20_000 });
   await mail.getByRole("button", { name: "Expand all" }).click();
   await expect(button("Lease", "Send")).toBeVisible();
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  // A clock stops at a time ahead of it, never behind: two seconds on, which
+  // reading it and stopping it never take.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 2000));
   /** The button at a point, and the mail it is of. */
   const shownAt = async (point: readonly [number, number]) =>
     await page.evaluate(([atX, atY]) => {
