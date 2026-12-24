@@ -280,11 +280,19 @@ const draftOf = (
 };
 
 /**
- * A bound as typed, for a field of `type`: null while the box is empty,
- * undefined while it reads as none. Text counts its characters, in whole
- * numbers from 0.
+ * A bound as typed, for a field of `type` that has `held`: `held` itself
+ * while its text stands as it came, which can show fewer decimals than it
+ * has; null while the box is empty, undefined while it reads as none. Text
+ * counts its characters, in whole numbers from 0.
  */
-const boundOf = (type: FieldType, text: string): number | null | undefined => {
+const boundOf = (
+  type: FieldType,
+  held: number | null,
+  text: string
+): number | null | undefined => {
+  if (text === boundText(held)) {
+    return held;
+  }
   if (text.trim() === "") {
     return null;
   }
@@ -293,6 +301,12 @@ const boundOf = (type: FieldType, text: string): number | null | undefined => {
     bound !== undefined && Number.isSafeInteger(bound) && bound >= 0;
   return type.kind === "number" || counts ? bound : undefined;
 };
+
+/** Both of `type`'s bounds as typed (`boundOf`); null each for a type of none. */
+const typedBounds = (type: FieldType, { min, max }: TypedBounds) =>
+  "min" in type
+    ? { min: boundOf(type, type.min, min), max: boundOf(type, type.max, max) }
+    : { min: null, max: null };
 
 /** Whether the fewest is more than the most. */
 const crossed = (min: number | null, max: number | null): boolean =>
@@ -315,8 +329,7 @@ const typeOf = (draft: Draft): FieldType | undefined => {
     return type.table === "" ? undefined : type;
   }
   if ("min" in type) {
-    const min = boundOf(type, draft.bounds.min);
-    const max = boundOf(type, draft.bounds.max);
+    const { min, max } = typedBounds(type, draft.bounds);
     return min === undefined || max === undefined || crossed(min, max)
       ? undefined
       : { ...type, min, max };
@@ -418,8 +431,7 @@ const Bounds = ({
   disabled: boolean;
   onChange: (bounds: TypedBounds) => void;
 }) => {
-  const min = boundOf(type, bounds.min);
-  const max = boundOf(type, bounds.max);
+  const { min, max } = typedBounds(type, bounds);
   const isCrossed = crossed(min ?? null, max ?? null);
   const minWrong = min === undefined || isCrossed;
   const maxWrong = max === undefined || isCrossed;

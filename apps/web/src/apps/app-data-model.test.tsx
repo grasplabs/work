@@ -1284,6 +1284,35 @@ describe("an App's data model, changed in its workspace", () => {
     });
   });
 
+  it("keeps a bound smaller than its box can show while only the other one changes", async () => {
+    const model = notesModel();
+    const sent = await shown(
+      withField(model, {
+        id: "id-score",
+        name: "score",
+        type: { kind: "number", integer: false, min: 1e-101, max: null },
+        required: true,
+        code: "v.number().min(1e-101)",
+        nullable: false,
+        defaultCode: null,
+      }),
+      () => ({ ok: true, model, plan: nothingPlanned })
+    );
+
+    await showFields();
+    await openField("score");
+    await type("Highest", "10");
+    await press(button("Save"));
+
+    expect(
+      sent
+        .flatMap(({ operation }) => operationsIn(operation))
+        .map((operation) =>
+          operation.op === "changeField" ? operation.type : operation.op
+        )
+    ).toStrictEqual(["v.number().min(1e-101).max(10)"]);
+  });
+
   it("asks nothing more of a field its records' answer is null for, and says which records hold null", async () => {
     const model = notesModel();
     const score: DataModelField = {
