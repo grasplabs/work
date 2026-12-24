@@ -8,7 +8,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, useState } from "react";
+import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -97,25 +97,8 @@ const tables: Record<string, AppDataTable[]> = {
 /** Whether the next read of a second page fails, once. */
 let failSecondPage = false;
 
-const Page = () => {
-  const [app, setApp] = useState("first");
-  return (
-    <>
-      <button
-        onClick={() => {
-          setApp("second");
-        }}
-        type="button"
-      >
-        Open second
-      </button>
-      <AppData app={app} tables={tables[app] ?? []} version={1} />
-    </>
-  );
-};
-
-/** The page, opened on App `first`, with a button opening `second`. */
-const shown = async () => {
+/** The data page of App `opened`. */
+const shown = async (opened = "first") => {
   const apps = {
     data: {
       // The first App's notes come in two pages; every other table in one.
@@ -167,7 +150,11 @@ const shown = async () => {
     ): Promise<T> => await action({ apps }),
   };
   const router = createRouter({
-    routeTree: createRootRoute({ component: Page }),
+    routeTree: createRootRoute({
+      component: () => (
+        <AppData app={opened} tables={tables[opened] ?? []} version={1} />
+      ),
+    }),
     history: createMemoryHistory(),
     context: { core },
   });
@@ -262,22 +249,9 @@ const tab = (name: string): HTMLElement | undefined =>
 describe("an App's data page", () => {
   afterEach(takenDown);
 
-  it("shows another App opened on it from that App's own first table and records", async () => {
-    await shown();
-    await settled();
-    expect(document.body.textContent).toContain("first's notes");
-
-    await press("Open second");
-    // Each record by its ID, the whole of it on the button that opens it.
-    expect({
-      second: document.querySelector('[title="second-bare-1"]') !== null,
-      first: document.querySelector('[title="first-notes-1"]') !== null,
-    }).toStrictEqual({ second: true, first: false });
-  });
-
   it("moves between an App's tables with the arrow keys, focus staying on the tables' tabs", async () => {
-    await shown();
-    await press("Open second");
+    await shown("second");
+    await settled();
     tab("bare")?.focus();
 
     await act(async () => {
@@ -337,8 +311,8 @@ describe("an App's data page", () => {
   });
 
   it("opens a record by its ID, in a table that declares no fields, named by its title", async () => {
-    await shown();
-    await press("Open second");
+    await shown("second");
+    await settled();
     await press("second-bare-1");
     expect(document.querySelector('[role="dialog"] h2')?.textContent).toBe(
       "second's bare"

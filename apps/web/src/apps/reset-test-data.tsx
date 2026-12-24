@@ -1,3 +1,4 @@
+import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -33,14 +34,14 @@ export const ResetTestData = ({
   const { t } = useLingui();
   const { busy, failure, run } = useCoreAction();
   const [asking, setAsking] = useState(false);
-  // Refused, it says so in the dialog, which stays open to try again.
+  // Refused, the dialog says why, and stays open to try again.
   const reset = async (): Promise<void> => {
     const done = await run(async (session) => {
       await session.apps.preview.resetData(app);
       return true;
     });
     if (done === undefined) {
-      throw new Error(failure ?? t`The test data wasn't reset. Try again.`);
+      throw new Error("Not reset");
     }
     onReset();
   };
@@ -65,6 +66,11 @@ export const ResetTestData = ({
               {t`Every test record goes, for everyone who builds this App. The App's live data isn't touched.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {failure === undefined ? null : (
+            <Alert variant="destructive">
+              <AlertTitle>{failure}</AlertTitle>
+            </Alert>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel />
             <Button
