@@ -1565,7 +1565,7 @@ export class Teammate extends CoreObject {
       redraft ? (key.files ?? []) : [],
       check
     );
-    const card = await this.#serial(async () => {
+    const { card, stopped } = await this.#serial(async () => {
       const draft = this.#draft(key.draftId);
       await this.#allowed(key, draft, by.userId, redraft);
       const profile = await live(this.env, by.userId, key, "review", redraft);
@@ -1684,17 +1684,16 @@ export class Teammate extends CoreObject {
           }
         }
       );
-      const stopped = this.#stop(draft.id);
       return {
+        stopped: this.#stop(draft.id),
         card: this.#answered(by.userId, profile, draft, around),
-        stopped,
       };
     });
-    if (redraft || card.stopped) {
+    if (redraft || stopped) {
       this.#writeWaiting();
     }
     await this.#project(key.draftId);
-    return card.card;
+    return card;
   }
   /**
    * Moves the mail of a draft on, which takes a revision: whoever acts on

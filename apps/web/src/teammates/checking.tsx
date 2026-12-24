@@ -183,7 +183,7 @@ const usePriceNotes = (card: DraftCard, name: string): string[] => {
   if (missing.length === 0 && noList) {
     notes.push(t`There is no price list to quote from yet.`);
   }
-  return [...new Set(notes)];
+  return notes;
 };
 
 /** What the person has to know of it before they use it, a line each. */
