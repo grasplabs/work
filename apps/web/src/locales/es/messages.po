@@ -20337,6 +20337,10 @@ msgstr "Fijar {name}"
 msgid "Pin chat"
 msgstr "Fijar chat"
 
+#: src/chat/chat-more.tsx
+msgid "Pin to sidebar"
+msgstr "Fijar en la barra lateral"
+
 #: src/frame/ui-words.tsx
 msgid "Pin to the end"
 msgstr "Fijar al final"
@@ -20344,6 +20348,14 @@ msgstr "Fijar al final"
 #: src/frame/ui-words.tsx
 msgid "Pin to the start"
 msgstr "Fijar al principio"
+
+#: src/frame/app-sidebar.tsx
+msgid "Pinned"
+msgstr "Fijados"
+
+#: src/chat/chat-more.tsx
+msgid "Pinned {name}"
+msgstr "{name} fijado"
 
 #: src/chat/sidebar-chats.tsx
 msgid "Pinned {title}"
@@ -30747,6 +30759,14 @@ msgstr "Desfijar {name}"
 #: src/chat/sidebar-chats.tsx
 msgid "Unpin chat"
 msgstr "Desfijar chat"
+
+#: src/chat/chat-more.tsx
+msgid "Unpin from sidebar"
+msgstr "Desfijar de la barra lateral"
+
+#: src/chat/chat-more.tsx
+msgid "Unpinned {name}"
+msgstr "{name} desfijado"
 
 #: src/chat/sidebar-chats.tsx
 msgid "Unpinned {title}"

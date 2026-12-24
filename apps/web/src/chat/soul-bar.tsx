@@ -378,6 +378,7 @@ export const SoulBar = ({
                   },
                 }
               : {})}
+            soul={soul}
             sourceNames={sourceNames}
           />
         )

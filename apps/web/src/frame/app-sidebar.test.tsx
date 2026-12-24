@@ -1,7 +1,14 @@
 // @vitest-environment happy-dom
-import type { ChatListUpdate, ChatSummary } from "@grasp-os/shared/chat";
+import type {
+  ChatListUpdate,
+  ChatSummary,
+  ChatUpdate,
+} from "@grasp-os/shared/chat";
 import { catalogGroups } from "@grasp-os/shared/connect-names";
 import type { Identity } from "@grasp-os/shared/rpc";
+import type { ChatAbout } from "@grasp-os/shared/subject";
+import { teammateErrors, teammateIdSchema } from "@grasp-os/shared/teammates";
+import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -13,16 +20,19 @@ import {
   Outlet,
   redirect,
   RouterProvider,
+  useParams,
 } from "@tanstack/react-router";
 import type { AnyRoute } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { buildBrain } from "../brain/brain.ts";
 import { testWorkspace } from "../brain/test-workspace.ts";
+import { ChatMoreMenu } from "../chat/chat-more.tsx";
 import { CoreConnection } from "../core-connection.ts";
+import { tellDesks } from "../teammates/sync.ts";
 import { coreStandIn } from "../test-core.ts";
 import { untilShown } from "../test-dom.ts";
 import { AppSidebar } from "./app-sidebar.tsx";
@@ -61,17 +71,107 @@ const boardWeek: ChatSummary = {
   planMode: false,
 };
 
+/** A Soul, as core says who it is; `last` ends its ID. */
+const soulNamed = (last: number, name: string, hue: Soul["hue"]): Soul => ({
+  teammateId: teammateIdSchema.parse(
+    `tm_0b5d2bd2-7b07-402d-8000-00000000000${last}`
+  ),
+  name,
+  role: "Customer questions",
+  hue,
+  shape: "oval",
+  starter: "answers",
+  ownerId: identity.userId,
+  ownerName: identity.name,
+  offersTimes: false,
+  state: "active",
+  shared: null,
+});
+const finn = soulNamed(1, "Finn", "leaf");
+const ada = soulNamed(2, "Ada", "rose");
+
+const withFinn: ChatSummary = {
+  ...boardWeek,
+  id: "chat-finn",
+  title: "Late deliveries",
+  about: { kind: "teammate", id: finn.teammateId },
+};
+/** One too old for the list core sends first. */
+const longAgo: ChatSummary = { ...withFinn, id: "chat-old" };
+
+/** The person's Souls as core has them, and what it was asked of them. */
+const soulsOf = (
+  ...souls: Soul[]
+): {
+  all: Map<string, Soul>;
+  /** Core can't be reached for this one. */
+  unreachable?: string;
+  asked: string[];
+} => ({
+  all: new Map(souls.map((soul) => [soul.teammateId, soul])),
+  asked: [],
+});
+
 /**
- * Core signing `identity` in, listing one recent chat, and answering
- * none of the sidebar's other reads: each says nothing, as while core
- * can't be read.
+ * Core signing `who` in, listing their recent chats, saying who each of
+ * `souls` is, and answering none of the sidebar's other reads: each says
+ * nothing, as while core can't be read.
  */
-const coreListing = (): CoreConnection => {
+const coreListing = (
+  who: Identity,
+  listed: ChatSummary[],
+  souls: ReturnType<typeof soulsOf>
+): CoreConnection => {
+  const teammates = {
+    get: async ({ teammateId }: { teammateId: string }) => {
+      await Promise.resolve();
+      souls.asked.push(teammateId);
+      if (teammateId === souls.unreachable) {
+        throw new Error("Grasp can't be reached right now.");
+      }
+      const soul = souls.all.get(teammateId);
+      if (soul === undefined) {
+        throw teammateErrors.create("teammate.not_found");
+      }
+      return soul;
+    },
+  };
   const chats = {
+    listForSubject: async (about: ChatAbout) =>
+      await Promise.resolve(about.id === finn.teammateId ? [withFinn] : []),
+    watch: async (
+      chatId: string,
+      _after: number | null,
+      onUpdate: (update: ChatUpdate) => void
+    ) => {
+      onUpdate({
+        messages: [],
+        partial: null,
+        running: false,
+        stopped: null,
+        cutOff: false,
+        checking: false,
+        waiting: null,
+        worked: [],
+        binding: {
+          about: chatId === boardWeek.id ? null : withFinn.about,
+          mode: "default",
+          plan: null,
+        },
+      });
+      return await Promise.resolve({
+        release: async () => {
+          await Promise.resolve();
+        },
+        [Symbol.dispose]: () => {
+          // Nothing to let go of.
+        },
+      });
+    },
     watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
       onUpdate({
         kind: "first",
-        chats: [boardWeek],
+        chats: listed,
         archived: 0,
         searchComplete: true,
       });
@@ -99,10 +199,13 @@ const coreListing = (): CoreConnection => {
               {
                 get: (_, part) => {
                   if (part === "whoami") {
-                    return async () => await Promise.resolve(identity);
+                    return async () => await Promise.resolve(who);
                   }
                   if (part === "chats") {
                     return chats;
+                  }
+                  if (part === "teammates") {
+                    return teammates;
                   }
                   return new Proxy(
                     {},
@@ -164,6 +267,19 @@ const currentRows = (): string[] =>
 const onMainList = (): boolean =>
   named('nav[aria-label="Main"] a').includes("Apps");
 
+/** A chat's page: over one with Finn, its menu. */
+const AChat = () => {
+  const { chatId } = useParams({ strict: false });
+  const chat = [withFinn, longAgo].find(({ id }) => id === chatId);
+  return (
+    <div data-page="A chat">
+      {chat === undefined ? null : (
+        <ChatMoreMenu chat={chat} soul={finn} sourceNames={new Map()} />
+      )}
+    </div>
+  );
+};
+
 /** A page that shows at once. */
 const page = (parent: AnyRoute, path: string, name: string) =>
   createRoute({
@@ -192,21 +308,24 @@ const slow = (
  * fails; an old address that leads on to Workflows; the Brain, with
  * Sources and Opportunities (which reads first); Connectors, its kinds in
  * the address (`?group=`), which reads first; Settings, with Profile and
- * Teams.
+ * Teams. A chat with Finn has its menu, as over it.
  */
-const sidebarOn = async (start: string) => {
+const sidebarOn = async (
+  start: string,
+  { who = identity, listed = [boardWeek], souls = soulsOf() } = {}
+) => {
   const gates = {
     apps: Promise.withResolvers<boolean>(),
     workflows: Promise.withResolvers<boolean>(),
     opportunities: Promise.withResolvers<boolean>(),
     connectors: Promise.withResolvers<boolean>(),
   };
-  const core = coreListing();
+  const core = coreListing(who, listed, souls);
   const workspace = testWorkspace();
   const top = createRootRoute({
     component: () => (
       <SidebarProvider>
-        <AppSidebar core={core} identity={identity} />
+        <AppSidebar core={core} identity={who} />
         <Outlet />
       </SidebarProvider>
     ),
@@ -215,7 +334,7 @@ const sidebarOn = async (start: string) => {
   const shell = createRoute({
     getParentRoute: () => top,
     id: "_shell",
-    beforeLoad: () => ({ identity }),
+    beforeLoad: () => ({ identity: who }),
   });
   // The Brain as its layout reads it: its level lists its pages.
   const brain = createRoute({
@@ -305,7 +424,11 @@ const sidebarOn = async (start: string) => {
       shell.addChildren([
         page(shell, "/", "Chat"),
         page(shell, "inbox", "Home"),
-        page(shell, "chats/$chatId", "A chat"),
+        createRoute({
+          getParentRoute: () => shell,
+          path: "chats/$chatId",
+          component: AChat,
+        }),
         page(shell, "teammates", "Souls"),
         slow(shell, "apps", "Apps", gates.apps.promise),
         slow(shell, "workflows", "Workflows", gates.workflows.promise),
@@ -395,7 +518,7 @@ const sidebarOn = async (start: string) => {
     });
     await resolved.promise;
   };
-  return { gates, go, back };
+  return { gates, go, back, at: () => router.state.location.pathname };
 };
 
 describe("the sidebar's rows", () => {
@@ -740,6 +863,203 @@ describe("the sidebar's rows", () => {
       found: true,
       said: null,
       home: { active: ["Home"], current: ["Home"] },
+    });
+  });
+});
+
+/** The pinned Souls in the sidebar, by the words a screen reader hears, each with its head. */
+const pinnedRows = () =>
+  reachable('nav[aria-label="Main"] button:has([data-soul])').map((row) => [
+    heard(row),
+    row.querySelector<HTMLElement>("[data-soul]")?.dataset.soul,
+  ]);
+
+/** The names of the sidebar's groups. */
+const groupNames = () => named('[data-slot="sidebar-group-label"]');
+
+const click = async (found: Element | undefined): Promise<void> => {
+  if (!(found instanceof HTMLElement)) {
+    throw new TypeError("Nothing to press");
+  }
+  await act(async () => {
+    found.click();
+    await Promise.resolve();
+  });
+};
+
+/** Chooses `label` in the open chat's menu. */
+const chooseInMenu = async (label: string): Promise<void> => {
+  await click(await untilShown('button[aria-label="More for this chat"]'));
+  await untilShown('[role="menuitem"]');
+  await click(
+    [...document.querySelectorAll('[role="menuitem"]')].find(
+      (item) => heard(item) === label
+    )
+  );
+};
+
+/** What is said to a screen reader now. */
+const said = () =>
+  [...document.querySelectorAll("[aria-live]")].map(heard).join(" ");
+
+const pinsOf = (userId: string) => `grasp.soul.pins:${userId}`;
+const keepPins = (userId: string, ...souls: Soul[]) => {
+  localStorage.setItem(
+    pinsOf(userId),
+    JSON.stringify(souls.map(({ teammateId }) => teammateId))
+  );
+};
+
+/** One row marked as the page, by both marks. */
+const alone = (row: string) => ({ active: [row], current: [row] });
+
+/** The pinned Souls once the page is told that Souls changed. */
+const told = async () => {
+  await act(async () => {
+    await tellDesks();
+  });
+  return pinnedRows();
+};
+
+describe("the Souls pinned to the sidebar", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+    localStorage.clear();
+  });
+
+  it("are pinned and unpinned from a Soul's chat, open that chat, and are the one current row on it and on the Soul's page", async () => {
+    const souls = soulsOf(finn, ada);
+    const { go, at } = await sidebarOn(`/chats/${withFinn.id}`, {
+      listed: [withFinn, boardWeek],
+      souls,
+    });
+    const before = {
+      asked: [...souls.asked],
+      groups: groupNames(),
+      marked: marked(),
+    };
+    await chooseInMenu("Pin to sidebar");
+    await vi.waitFor(() => {
+      expect(pinnedRows()).toStrictEqual([["Finn", "oval-leaf"]]);
+    });
+    await vi.waitFor(() => {
+      expect(said()).toContain("Pinned Finn");
+    });
+    const inChat = { groups: groupNames(), marked: marked() };
+    const seen = [];
+    for (const [to, search] of [
+      ["/teammates", { item: finn.teammateId }],
+      ["/teammates", { item: ada.teammateId }],
+      ["/teammates", {}],
+      ["/chats/chat-old", {}],
+      [`/chats/${boardWeek.id}`, {}],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one page after the other, as a person goes
+      await act(async () => {
+        await go(to, search);
+      });
+      seen.push(marked());
+    }
+    await click(reachable('nav[aria-label="Main"] button:has([data-soul])')[0]);
+    await untilShown('button[aria-label="More for this chat"]');
+    const opened = { at: at(), marked: marked() };
+    await chooseInMenu("Unpin from sidebar");
+
+    expect({
+      before,
+      inChat,
+      seen,
+      opened,
+      after: {
+        pinned: pinnedRows(),
+        groups: groupNames(),
+        marked: marked(),
+      },
+    }).toStrictEqual({
+      before: {
+        asked: [],
+        groups: ["Workspace", "Chats"],
+        marked: alone("Late deliveries"),
+      },
+      inChat: {
+        groups: ["Workspace", "Pinned", "Chats"],
+        marked: alone("Finn"),
+      },
+      seen: [
+        alone("Finn"),
+        alone("Souls"),
+        alone("Souls"),
+        alone("Finn"),
+        alone("This week for the board"),
+      ],
+      opened: { at: `/chats/${withFinn.id}`, marked: alone("Finn") },
+      after: {
+        pinned: [],
+        groups: ["Workspace", "Chats"],
+        marked: alone("Late deliveries"),
+      },
+    });
+    await vi.waitFor(() => {
+      expect(said()).toContain("Unpinned Finn");
+    });
+  });
+
+  it("show each as core has it now, the newest pin first: under its new name and colour, as it was while core can't say, and gone for good once it is deleted", async () => {
+    keepPins("me", ada, finn);
+    const souls = soulsOf(finn, ada);
+    await sidebarOn("/", { souls });
+    await vi.waitFor(() => {
+      expect(pinnedRows()).toStrictEqual([
+        ["Ada", "oval-rose"],
+        ["Finn", "oval-leaf"],
+      ]);
+    });
+    souls.all.set(finn.teammateId, { ...finn, name: "Bea", hue: "rose" });
+    const renamed = await told();
+    souls.unreachable = finn.teammateId;
+    const unreachable = await told();
+    souls.all.delete(ada.teammateId);
+    const deleted = await told();
+
+    expect({
+      renamed,
+      unreachable,
+      deleted,
+      kept: localStorage.getItem(pinsOf("me")),
+    }).toStrictEqual({
+      renamed: [
+        ["Ada", "oval-rose"],
+        ["Bea", "oval-rose"],
+      ],
+      unreachable: [
+        ["Ada", "oval-rose"],
+        ["Bea", "oval-rose"],
+      ],
+      deleted: [["Bea", "oval-rose"]],
+      kept: JSON.stringify([finn.teammateId]),
+    });
+  });
+
+  it("are each person's own in one browser, the last one's forgotten as another signs in, and stay away while core can't say who they are", async () => {
+    keepPins("me", finn);
+    keepPins("you", ada, finn);
+    const souls = soulsOf(finn, ada);
+    souls.unreachable = finn.teammateId;
+    await sidebarOn("/", { who: { ...identity, userId: "you" }, souls });
+    await vi.waitFor(() => {
+      expect(pinnedRows()).toStrictEqual([["Ada", "oval-rose"]]);
+    });
+
+    expect({
+      me: localStorage.getItem(pinsOf("me")),
+      you: localStorage.getItem(pinsOf("you")),
+    }).toStrictEqual({
+      me: null,
+      you: JSON.stringify([ada.teammateId, finn.teammateId]),
     });
   });
 });

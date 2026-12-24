@@ -9,7 +9,7 @@ import { forgetClosedNotices } from "./apps/test-data-closed.ts";
 import { forgetActiveChats } from "./chat/active-chat.ts";
 import { forgetDrafts } from "./chat/drafts.ts";
 import { forgetQuestions, restoreQuestions } from "./chat/pending-question.ts";
-import { forgetPins } from "./chat/pinned-chats.ts";
+import { forgetPins } from "./chat/pins.ts";
 import { CoreDroppedError } from "./core-dropped-error.ts";
 import {
   connectCore,

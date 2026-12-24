@@ -19,12 +19,13 @@ import { size } from "@grasp-os/ui/lib/tokens.stylex";
 import { announce } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link, useRouter } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { useOpenedAt } from "../current-page.ts";
+import { RowLink } from "../frame/unmarked-link.tsx";
 import { StephenMark } from "../souls/stephen-mark.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { chatLink, useGoToChat } from "./chat-link.ts";
@@ -32,7 +33,7 @@ import { useChatList, useMoreChats } from "./chat-list.ts";
 import { useChatsWindow } from "./chat-switcher.tsx";
 import { DeleteChatDialog } from "./delete-chat-dialog.tsx";
 import { useChatOpenBeside } from "./global-chat.tsx";
-import { usePinnedChatIds } from "./pinned-chats.ts";
+import { usePins } from "./pins.ts";
 
 // The person's recent chats in the sidebar, as the reference's (#2503's
 // chat/sidebar-chats.tsx): the most recently used first, a few of them,
@@ -165,7 +166,7 @@ export const useRecentChats = (
   const openChats = useChatsWindow();
   const changes = useRowChanges();
   const beside = useChatOpenBeside();
-  const { pinnedIds, togglePin } = usePinnedChatIds(userId, list.gone);
+  const { pinnedIds, togglePin } = usePins("chat", userId, list.gone);
   const pinnedSet = new Set(pinnedIds);
   const [deleting, setDeleting] = useState<ChatSummary>();
   // Pinned chats always stay at the top, followed by recent unpinned chats.
@@ -206,7 +207,7 @@ export const useRecentChats = (
       // In the sections' weight above them: a chat is a place like they are.
       label: title,
       // The chat's own page (chat-link.ts), marked while it is open.
-      render: <Link {...chatLink(chat.id)} />,
+      render: <RowLink {...chatLink(chat.id)} />,
       current,
       // Pinned to the top of the sidebar list; its pin beside the ⋯
       // pins or unpins it in one press.

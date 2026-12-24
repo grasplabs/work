@@ -20337,6 +20337,10 @@ msgstr "Pin {name}"
 msgid "Pin chat"
 msgstr "Pin chat"
 
+#: src/chat/chat-more.tsx
+msgid "Pin to sidebar"
+msgstr "Pin to sidebar"
+
 #: src/frame/ui-words.tsx
 msgid "Pin to the end"
 msgstr "Pin to the end"
@@ -20344,6 +20348,14 @@ msgstr "Pin to the end"
 #: src/frame/ui-words.tsx
 msgid "Pin to the start"
 msgstr "Pin to the start"
+
+#: src/frame/app-sidebar.tsx
+msgid "Pinned"
+msgstr "Pinned"
+
+#: src/chat/chat-more.tsx
+msgid "Pinned {name}"
+msgstr "Pinned {name}"
 
 #: src/chat/sidebar-chats.tsx
 msgid "Pinned {title}"
@@ -30747,6 +30759,14 @@ msgstr "Unpin {name}"
 #: src/chat/sidebar-chats.tsx
 msgid "Unpin chat"
 msgstr "Unpin chat"
+
+#: src/chat/chat-more.tsx
+msgid "Unpin from sidebar"
+msgstr "Unpin from sidebar"
+
+#: src/chat/chat-more.tsx
+msgid "Unpinned {name}"
+msgstr "Unpinned {name}"
 
 #: src/chat/sidebar-chats.tsx
 msgid "Unpinned {title}"

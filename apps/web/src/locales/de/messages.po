@@ -20337,6 +20337,10 @@ msgstr "{name} anheften"
 msgid "Pin chat"
 msgstr "Chat anheften"
 
+#: src/chat/chat-more.tsx
+msgid "Pin to sidebar"
+msgstr "An Seitenleiste anheften"
+
 #: src/frame/ui-words.tsx
 msgid "Pin to the end"
 msgstr "Am Ende anheften"
@@ -20344,6 +20348,14 @@ msgstr "Am Ende anheften"
 #: src/frame/ui-words.tsx
 msgid "Pin to the start"
 msgstr "Am Anfang anheften"
+
+#: src/frame/app-sidebar.tsx
+msgid "Pinned"
+msgstr "Angeheftet"
+
+#: src/chat/chat-more.tsx
+msgid "Pinned {name}"
+msgstr "{name} angeheftet"
 
 #: src/chat/sidebar-chats.tsx
 msgid "Pinned {title}"
@@ -30747,6 +30759,14 @@ msgstr "{name} lösen"
 #: src/chat/sidebar-chats.tsx
 msgid "Unpin chat"
 msgstr "Chat lösen"
+
+#: src/chat/chat-more.tsx
+msgid "Unpin from sidebar"
+msgstr "Von Seitenleiste lösen"
+
+#: src/chat/chat-more.tsx
+msgid "Unpinned {name}"
+msgstr "{name} gelöst"
 
 #: src/chat/sidebar-chats.tsx
 msgid "Unpinned {title}"

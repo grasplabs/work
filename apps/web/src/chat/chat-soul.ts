@@ -6,6 +6,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
+import type { CoreConnection } from "../core-connection.ts";
 import type { Session } from "../core.ts";
 import { loadFromCore, nullIfRefused } from "../load-from-core.tsx";
 import { useReadAgain } from "../teammates/sync.ts";
@@ -59,6 +60,26 @@ const readSoul = async (session: Session, id: string): Promise<Soul | null> => {
   );
 };
 
+/**
+ * Soul `id` as core has it now: null once it is gone, or not the person's to
+ * see any more; undefined where core couldn't say.
+ */
+export const soulNow = async (
+  core: CoreConnection,
+  id: string,
+  signal: AbortSignal
+): Promise<Soul | null | undefined> => {
+  const answer = await loadFromCore(
+    core,
+    async (session) => await readSoul(session, id),
+    signal
+  );
+  if (answer.state === "ready") {
+    return answer.data;
+  }
+  return answer.state === "missing" ? null : undefined;
+};
+
 /** Whom the way to chat `chatId`'s page said it is with. */
 export const useSentTo = (chatId: string | undefined): Soul | undefined => {
   const sent = useLocation({ select: ({ state }) => state.chatWith });
@@ -80,20 +101,11 @@ export const useChatSoul = (
       if (id === undefined) {
         return;
       }
-      const answer = await loadFromCore(
-        core,
-        async (session) => await readSoul(session, id),
-        signal
-      );
-      if (signal.aborted) {
-        return;
+      const soul = await soulNow(core, id, signal);
+      // Where core couldn't say, what was read stays.
+      if (!signal.aborted && soul !== undefined) {
+        setRead({ id, soul });
       }
-      if (answer.state === "ready") {
-        setRead({ id, soul: answer.data });
-      } else if (answer.state === "missing") {
-        setRead({ id, soul: null });
-      }
-      // Any other failure says nothing new: what was read stays.
     },
     { onReturn: true },
     id
