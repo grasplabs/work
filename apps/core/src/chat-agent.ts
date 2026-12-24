@@ -53,6 +53,7 @@ import { unseenShown } from "@grasp-os/shared/unseen-shown";
 import { callableBy } from "./agent-capabilities.ts";
 import { requestSecret, connectChatSecret } from "./agent-chat-secret.ts";
 import { readDocs, searchDocs } from "./agent-docs.ts";
+import { showStepsName } from "./agent-messages.ts";
 import {
   proposeAddMcpTool,
   proposeConnectAppTool,
@@ -314,7 +315,8 @@ const mayGoOn = async (api: HookApi, context: Context): Promise<boolean> => {
           return false;
         }
       } else if (ToolResultEntry.is(entry) && message?.role === "toolResult") {
-        stepped ||= !message.isError;
+        // Showing the steps list again isn't work done toward them.
+        stepped ||= !message.isError && message.toolName !== showStepsName;
       }
     }
     cursor = page.next;
@@ -1450,7 +1452,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     ...(plans && !planning ? [proposePlan] : []),
     ...(agent.context.channel === undefined && !planning
       ? [
-          showSteps,
+          ...(scope.unattended === true ? [] : [showSteps]),
           writeDocument,
           proposeConnectAppTool(env, scope),
           requestSecret(env, scope, agent.canRequestSecret),
@@ -1516,7 +1518,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
           // still open; one cut off in its words is read as far as it came.
           onYield: async (answer, api, context) => {
             const open =
-              answer.stopReason === "stop"
+              answer.stopReason === "stop" && scope.unattended !== true
                 ? await openSteps(api, startsTurn, context)
                 : [];
             return (leftUnfinished(answer) || open.length > 0) &&

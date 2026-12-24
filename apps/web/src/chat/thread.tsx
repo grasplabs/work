@@ -1641,7 +1641,7 @@ const AnswerBody = ({
   ending: Ending;
   status: MessageStatus;
 }) => {
-  const { replies, partial } = turn;
+  const { replies, results, partial } = turn;
   const stepped: Stepped[] = partial === null ? replies : [...replies, partial];
   // Until Markdown can draw the numbers, the words without them: their source never shows.
   const text = useMarkdownCame(cited.citations.size > 0)
@@ -1698,7 +1698,7 @@ const AnswerBody = ({
       {replies.map((reply) => (
         <AnswerAfter context={context} key={reply.id} reply={reply} />
       ))}
-      {documentsIn(replies, turn.results).map((document) => (
+      {documentsIn(replies, results).map((document) => (
         <MessageAfter key={document.title}>
           <DocumentCard document={document} found={found} />
         </MessageAfter>
@@ -1708,13 +1708,15 @@ const AnswerBody = ({
 };
 
 /**
- * The reply is the turn's last word: it called for nothing that would bring
- * another. It is saved a moment before the turn is
+ * The reply is the turn's last word: it said something and called for nothing
+ * that would bring another (an empty `done` reply without calls was sent back
+ * to go on). It is saved a moment before the turn is
  * said to be over, and a working line kept until then stood over the answer it
  * had waited for.
  */
 const isLastWord = (reply: Answer | undefined): boolean =>
-  reply !== undefined && (reply.end !== "done" || reply.calls !== true);
+  reply !== undefined &&
+  (reply.end !== "done" || (reply.calls !== true && reply.text.trim() !== ""));
 
 /** The reply being written still thinks: its thoughts come, nothing else yet. */
 const stillThinks = (partial: ChatPartial | null): boolean =>
@@ -2133,7 +2135,7 @@ const AnswerRow = ({
   const admin = useAdmin();
   const answerSteps = useAnswerSteps();
   const workOf = useWorkOf();
-  const { replies, partial } = turn;
+  const { replies, results, partial } = turn;
   const stepped = partial === null ? replies : [...replies, partial];
   const writing = stepped.map(
     (_, at) => partial !== null && at === stepped.length - 1
@@ -2145,7 +2147,7 @@ const AnswerRow = ({
     context.tools,
     context.results
   );
-  const found = webPagesOf(replies, turn.results);
+  const found = webPagesOf(replies, results);
   const cited = citedAnswer(body, found, turn.live);
   const written = copyText !== "";
   const { last, ending, status } = answerStateOf(

@@ -1313,7 +1313,6 @@ export const chatStepsSchema = z.strictObject({
         waits: z.boolean().optional(),
       })
     )
-    .min(1)
     .max(chatStepsLimits.steps),
 });
 export type ChatSteps = z.infer<typeof chatStepsSchema>["steps"];

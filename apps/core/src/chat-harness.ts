@@ -1860,6 +1860,16 @@ const cutShort = async (
   return false;
 };
 
+/** Whether `entry` is a response whose run may have gone on from it (`wentOnIn`). */
+const mayHaveGoneOn = (entry: EntryRecord): boolean => {
+  const [message] = entry.model ?? [];
+  return (
+    entry.kind === "pi.assistant" &&
+    message?.role === "assistant" &&
+    (message.stopReason === "length" || message.stopReason === "stop")
+  );
+};
+
 /**
  * Whether `entry` is a response that calls no tool and that its run went on
  * from (`wentOnIn`), as the entries after it say.
@@ -1868,11 +1878,7 @@ const wentOnFrom = async (
   conversation: Conversation,
   entry: EntryRecord
 ): Promise<boolean> => {
-  const [message] = entry.model ?? [];
-  if (
-    message?.role !== "assistant" ||
-    (message.stopReason !== "length" && message.stopReason !== "stop")
-  ) {
+  if (!mayHaveGoneOn(entry)) {
     return false;
   }
   let cursor: Cursor | undefined;
@@ -1918,6 +1924,9 @@ const shownIn = async (
     return [];
   }
   const shown: ShownMessage[][] = [];
+  // For descending reads, entries already seen come after the ones read now,
+  // so the last decisive entry seen is the first one after `entry`.
+  let afterWentOn: boolean | undefined;
   let cursor: Cursor | undefined;
   do {
     // oxlint-disable-next-line no-await-in-loop -- page after page
@@ -1933,13 +1942,29 @@ const shownIn = async (
       cursor,
       context
     );
-    for (const entry of page.items) {
+    for (const [index, entry] of page.items.entries()) {
+      const known =
+        range.order === "ascending"
+          ? wentOnIn(page.items.slice(index + 1))
+          : afterWentOn;
+      if (
+        range.order === "descending" &&
+        (UserEntry.is(entry) || turnKinds.has(entry.kind))
+      ) {
+        afterWentOn = UserEntry.is(entry);
+      }
       const messages =
         // oxlint-disable-next-line no-await-in-loop -- rare: a response cut short
         (await cutShort(conversation, through, entry))
           ? []
-          : // oxlint-disable-next-line no-await-in-loop -- rare: one cut off
-            shownOf(entry, await wentOnFrom(conversation, entry));
+          : shownOf(
+              entry,
+              mayHaveGoneOn(entry)
+                ? (known ??
+                    // oxlint-disable-next-line no-await-in-loop -- rare: a finished answer at a page's edge
+                    (await wentOnFrom(conversation, entry)))
+                : false
+            );
       if (messages.length > 0) {
         shown.push(messages);
         if (shown.length >= limit) {

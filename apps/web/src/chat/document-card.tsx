@@ -54,20 +54,33 @@ type Result = Extract<ChatMessage, { role: "result" }>;
 /**
  * The documents an answer wrote, by its `replies` and the `results` of
  * their calls: one of each title, as it was written last. A call that has
- * no result, or a failed one, wrote nothing: a stop may have cut it off
- * halfway.
+ * no result of its own response, or a failed one, wrote nothing: a stop
+ * may have cut it off halfway, and another response may have used the
+ * same call ID.
  */
 export const documentsIn = (
-  replies: readonly Pick<Reply, "documents">[],
-  results: readonly Pick<Result, "callId" | "failed">[]
+  replies: readonly Pick<Reply, "id" | "documents" | "tools" | "code">[],
+  results: readonly Pick<Result, "id" | "callId" | "failed">[]
 ): ChatDocumentWritten[] => {
-  const written = new Set(
-    results.filter(({ failed }) => !failed).map(({ callId }) => callId)
-  );
   const latest = new Map<string, ChatDocumentWritten>();
-  for (const { documents = [] } of replies) {
+  for (const [at, { id, documents = [], tools, code }] of replies.entries()) {
+    if (documents.length === 0) {
+      continue;
+    }
+    const next = replies[at + 1]?.id ?? Number.POSITIVE_INFINITY;
+    const own = results.filter((result) => result.id > id && result.id < next);
+    const called = [...tools, ...code, ...documents].map(
+      ({ callId }) => callId
+    );
     for (const document of documents) {
-      if (written.has(document.callId)) {
+      const [result, ...others] = own.filter(
+        ({ callId }) => callId === document.callId
+      );
+      if (
+        result?.failed === false &&
+        others.length === 0 &&
+        called.filter((each) => each === document.callId).length === 1
+      ) {
         latest.set(document.title, document);
       }
     }

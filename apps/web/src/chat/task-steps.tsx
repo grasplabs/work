@@ -55,8 +55,8 @@ export const TaskSteps = ({
   live: boolean;
 }) => {
   const { t } = useLingui();
-  const steps = results.findLast((result) => result.steps)?.steps;
-  if (steps === undefined) {
+  const steps = results.findLast((result) => result.steps !== undefined)?.steps;
+  if (steps === undefined || steps.length === 0) {
     return null;
   }
   const now = live

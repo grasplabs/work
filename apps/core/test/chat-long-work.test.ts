@@ -1,9 +1,18 @@
+import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
 import type { ChatMessage } from "@grasp-os/shared/chat";
+import { chatIdSchema } from "@grasp-os/shared/ids";
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { stepsOpenText } from "../src/agent-task.ts";
+import { piTablePrefix } from "../src/chat-entries.ts";
+import { openViewer } from "../src/chat-harness.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { chatSession } from "../src/durable-objects.ts";
 import { codeStep, pausedReply, says, toolStep } from "./agent-chat.ts";
 import {
+  answered,
   ask,
   connectionOf,
   member,
@@ -184,12 +193,47 @@ describe("work that takes a while", slow, () => {
     }
   );
 
-  it("is sent on twice at most, then its answer stands", async () => {
+  it("clears all steps when none can be done, and its answer stands", async () => {
+    const ann = await member(idp);
+    const provider = await fakeProvider(
+      steps(0),
+      toolStep("showSteps", { steps: [] }),
+      says("I can't read the offers without access to the mailbox.")
+    );
+    const chatId = await startChat(ann.api.chats, "Compare our suppliers.");
+    const tab = await openTab(ann.api.chats, chatId);
+    await settled(tab);
+
+    expect({
+      last: tab.shown().at(-1),
+      asked: provider.requests.length,
+      latestSteps: tab
+        .messages()
+        .flatMap((message) =>
+          message.role === "result" && message.steps !== undefined
+            ? [message.steps]
+            : []
+        )
+        .at(-1),
+    }).toStrictEqual({
+      last: {
+        role: "assistant",
+        text: "I can't read the offers without access to the mailbox.",
+        end: "done",
+      },
+      asked: 3,
+      latestSteps: [],
+    });
+  });
+
+  it("is sent on twice at most, even when it shows the list again in between", async () => {
     const ann = await member(idp);
     const provider = await fakeProvider(
       steps(1),
       says("Done."),
+      steps(1),
       says("Really."),
+      steps(1),
       says("I can't do the rest."),
       says("You're welcome.")
     );
@@ -205,12 +249,154 @@ describe("work that takes a while", slow, () => {
     }).toStrictEqual({
       last: { role: "assistant", text: "I can't do the rest.", end: "done" },
       early: [],
-      asked: 4,
+      asked: 6,
     });
     // The next question starts with a clean slate.
     await ask(ann.api.chats, chatId, "Thanks.");
     await vi.waitFor(() => {
-      expect(provider.requests).toHaveLength(5);
+      expect(provider.requests).toHaveLength(7);
+    });
+  });
+
+  it("reads what follows an answer from the same page in both orders, asking pi's log only at the edge", async () => {
+    const ann = await member(idp);
+    await fakeProvider(
+      steps(0),
+      says("All done!"),
+      steps(3),
+      says("First answer."),
+      says("Second answer."),
+      says("Third answer."),
+      says("Fourth answer.")
+    );
+    const chatId = await startChat(ann.api.chats, "First question.");
+    const tab = await openTab(ann.api.chats, chatId);
+    await settled(tab);
+    for (const question of [
+      "Second question.",
+      "Third question.",
+      "Fourth question.",
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one turn after another
+      await ask(ann.api.chats, chatId, question);
+      // oxlint-disable-next-line no-await-in-loop -- wait for each turn's answer
+      await answered(tab, question);
+    }
+
+    const object = chatSession(env, {
+      workspaceId: personalWorkspaceId(ann.userId),
+      chatId: chatIdSchema.parse(chatId),
+    });
+    const read = await runInDurableObject(object, async (_instance, state) => {
+      let entryReads = 0;
+      const sql = new Proxy(state.storage.sql, {
+        get(target, prop) {
+          if (prop === "exec") {
+            return (...args: Parameters<SqlStorage["exec"]>) => {
+              if (args[0].includes(`${piTablePrefix}entries`)) {
+                entryReads += 1;
+              }
+              return target.exec(...args);
+            };
+          }
+          const value: unknown = Reflect.get(target, prop);
+          return typeof value === "function"
+            ? (...args: unknown[]): unknown =>
+                Reflect.apply(value, target, args)
+            : value;
+        },
+      });
+      const wrapped = new Proxy(state.storage, {
+        get(target, prop) {
+          if (prop === "sql") {
+            return sql;
+          }
+          const value: unknown = Reflect.get(target, prop);
+          return typeof value === "function"
+            ? (...args: unknown[]): unknown =>
+                Reflect.apply(value, target, args)
+            : value;
+        },
+      });
+      const storage = await openDurableObjectSqliteStorage(wrapped, {
+        prefix: piTablePrefix,
+      });
+      const viewer = await openViewer(storage);
+      try {
+        entryReads = 0;
+        const ascending = await viewer.shown({ order: "ascending" }, 50);
+        const ascendingReads = entryReads;
+
+        entryReads = 0;
+        const descending = await viewer.shown({ order: "descending" }, 50);
+        const descendingReads = entryReads;
+
+        // Cut a descending page right on the sent-back answer (the empty
+        // `stop` assistant entry in the first turn): the edge lookup still strips it.
+        const sentBackEntry = ascending
+          .flat()
+          .find(
+            ({ message }) =>
+              message.role === "assistant" &&
+              message.stopReason === "stop" &&
+              message.content.every(({ type }) => type !== "text")
+          )?.entryId;
+        const edge =
+          sentBackEntry === undefined
+            ? []
+            : await viewer.shown(
+                { order: "descending", before: sentBackEntry + 1 },
+                2
+              );
+        const texts = (pages: typeof ascending) =>
+          pages.flatMap((group) =>
+            group.flatMap(({ message }) => {
+              if (message.role !== "assistant") {
+                return [];
+              }
+              const text = message.content
+                .flatMap((part) => (part.type === "text" ? [part.text] : []))
+                .join("");
+              return text === "" ? [] : [text];
+            })
+          );
+        const edgeFirst = edge[0]?.[0]?.message;
+        return {
+          ascendingReads,
+          descendingReads,
+          ascendingTexts: texts(ascending),
+          descendingTexts: texts(descending).toReversed(),
+          sentBackFound: sentBackEntry !== undefined,
+          edgeText:
+            edgeFirst?.role === "assistant"
+              ? edgeFirst.content
+                  .flatMap((part) => (part.type === "text" ? [part.text] : []))
+                  .join("")
+              : undefined,
+        };
+      } finally {
+        await viewer.close();
+      }
+    });
+
+    expect(read).toStrictEqual({
+      // One read for the page and at most one at its trailing/leading edge.
+      ascendingReads: 2,
+      descendingReads: 2,
+      ascendingTexts: [
+        "First answer.",
+        "Second answer.",
+        "Third answer.",
+        "Fourth answer.",
+      ],
+      descendingTexts: [
+        "First answer.",
+        "Second answer.",
+        "Third answer.",
+        "Fourth answer.",
+      ],
+      sentBackFound: true,
+      edgeText: "",
     });
   });
 });

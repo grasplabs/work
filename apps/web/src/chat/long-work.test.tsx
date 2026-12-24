@@ -49,7 +49,12 @@ const replies = (
 const result = (
   id: number,
   callId: string,
-  more: { failed?: boolean; done?: number; waits?: number } = {}
+  more: {
+    failed?: boolean;
+    done?: number;
+    waits?: number;
+    empty?: boolean;
+  } = {}
 ): ChatMessage => ({
   id,
   role: "result",
@@ -57,6 +62,7 @@ const result = (
   text: "",
   failed: more.failed ?? false,
   at,
+  ...(more.empty === true ? { steps: [] } : {}),
   ...(more.done === undefined
     ? {}
     : {
@@ -203,14 +209,56 @@ describe("work that takes a while, in its chat", () => {
     });
   });
 
-  it("shows no document of a call that was cut off or refused", async () => {
+  it("shows nothing once the steps list is cleared", async () => {
     await thread([
       asked,
-      replies(2, "", [comparison("call-refused", "Half of")]),
-      result(3, "call-refused", { failed: true }),
-      replies(4, "", [comparison("call-cut", "Half of")]),
+      replies(2, ""),
+      result(3, "call-1", { done: 0 }),
+      replies(4, ""),
+      result(5, "call-2", { empty: true }),
+      replies(6, "Couldn't read the offers."),
     ]);
-    expect(document.body.textContent).toContain("Compare our suppliers.");
-    expect(openers()).toHaveLength(0);
+    expect(document.querySelector('[aria-label="Steps"]')).toBeNull();
+  });
+
+  it("shows no document of a call that was cut off or refused, even when an earlier response reused its call ID", async () => {
+    await thread([
+      asked,
+      replies(2, "", [comparison("1", "First version.")]),
+      result(3, "1"),
+      replies(4, "", [
+        { callId: "1", title: "Refused report", markdown: "Half of" },
+      ]),
+      result(5, "1", { failed: true }),
+      replies(6, "", [
+        { callId: "1", title: "Cut off report", markdown: "Half of" },
+      ]),
+    ]);
+    expect(openers().map((each) => each.textContent)).toHaveLength(1);
+    expect(openers()[0]?.textContent).toContain("Suppliers compared");
+  });
+
+  it("keeps showing a live working line after an answer is sent back", async () => {
+    await thread(
+      [
+        asked,
+        {
+          id: 2,
+          role: "assistant",
+          text: "",
+          code: [{ callId: "c1", code: "1", description: "Read offers" }],
+          tools: [],
+          end: "done",
+          calls: true,
+          at,
+        },
+        result(3, "c1"),
+        // Sent back: empty done reply without calls while the turn still runs.
+        replies(4, ""),
+      ],
+      true
+    );
+    expect(document.querySelector('[data-slot="working"]')).not.toBeNull();
+    expect(document.body.textContent).not.toContain("Worked");
   });
 });
