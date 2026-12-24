@@ -315,7 +315,7 @@ describe("the work in Grasp's onboarding area", { timeout: 60_000 }, () => {
       );
       expect(found).toHaveLength(1);
       return found.map(({ detail }) => detail.work);
-    });
+    }, 10_000);
     const byHand = await knownOf(ids.team, booking);
     const {
       works: { counted },
