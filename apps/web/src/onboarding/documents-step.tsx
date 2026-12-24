@@ -12,6 +12,7 @@ import { CoreTimeoutError } from "../core.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { isLocale } from "../i18n.ts";
 import { useCoreAction } from "../use-core-action.ts";
+import { useHoldHeartbeat, useKeepAlive } from "../use-core-reach.ts";
 import { useCore } from "../use-core.ts";
 import { CalmStep } from "./calm-frame.tsx";
 import { readable } from "./document-files.ts";
@@ -94,6 +95,11 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
   const kept = data.documents;
   // The files on their way: each sent the moment it is added, and once read, one of the documents shared.
   const [coming, setComing] = useState<Sending[]>([]);
+  // The way on waits for them: a refusal shows on this step alone.
+  const sending = coming.some(({ problem }) => problem === null);
+  // A connection that dies meanwhile is noticed, so the file says it wasn't read.
+  useKeepAlive(sending);
+  const holdHeartbeat = useHoldHeartbeat();
   const [removeProblem, setRemoveProblem] = useState<string>();
   let left = documentsLeft.some;
   if (kept.length === 0) {
@@ -110,6 +116,8 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
     );
   };
   const upload = async (file: File): Promise<void> => {
+    // A ping waits behind a large file going out: that is no dead connection.
+    const letGo = holdHeartbeat();
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       await core.withSession(
@@ -129,6 +137,7 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
     } catch (error) {
       change(file, { problem: problemOf(error) });
     }
+    letGo();
   };
   const send = (files: File[]) => {
     setComing((now) => [
@@ -166,6 +175,7 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
             void onward();
           }}
           size="lg"
+          status={sending ? "loading" : "idle"}
         >
           {t`Continue`}
         </Button>
