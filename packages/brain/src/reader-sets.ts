@@ -88,23 +88,28 @@ const accessOfPrincipals = (
     : undefined;
 };
 
+/** The principals the set of readers keyed `key` holds, each as written there: none for a key that isn't one. */
+const principalsHeld = (key: string): ReadonlySet<string> => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(key);
+  } catch {
+    return new Set();
+  }
+  return new Set(
+    (keyPrincipalsSchema.safeParse(parsed).data ?? []).map((principal) =>
+      JSON.stringify(principal)
+    )
+  );
+};
+
 /**
  * Whether `access` names a principal the set of readers keyed `before`
  * doesn't: a change of readers that adds one. A key that isn't one adds
  * every principal.
  */
 export const addsReaders = (before: string, access: Access): boolean => {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(before);
-  } catch {
-    return true;
-  }
-  const held = new Set(
-    (keyPrincipalsSchema.safeParse(parsed).data ?? []).map((principal) =>
-      JSON.stringify(principal)
-    )
-  );
+  const held = principalsHeld(before);
   return principalsOf(access).some(
     ({ kind, principal }) => !held.has(JSON.stringify([kind, principal]))
   );
@@ -117,17 +122,7 @@ export const addsReaders = (before: string, access: Access): boolean => {
  * `before` isn't a key: a key it can't read gives nobody anything.
  */
 export const narrowedAccess = (before: string, access: Access): Access => {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(before);
-  } catch {
-    return { kind: "none" };
-  }
-  const held = new Set(
-    (keyPrincipalsSchema.safeParse(parsed).data ?? []).map((principal) =>
-      JSON.stringify(principal)
-    )
-  );
+  const held = principalsHeld(before);
   const kept = principalsOf(access).flatMap(({ kind, principal }) =>
     held.has(JSON.stringify([kind, principal]))
       ? [[kind, principal] as const]
