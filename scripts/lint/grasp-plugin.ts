@@ -195,6 +195,10 @@ const styleTexts = (value: unknown): string[] => {
     }
     return typeof value.value === "string" ? [value.value] : [];
   }
+  if (value.type === "TemplateLiteral") {
+    const [text, ...rest] = value.quasis ?? [];
+    return text !== undefined && rest.length === 0 ? [text.value.raw] : [];
+  }
   if (value.type === "ObjectExpression") {
     return (value.properties ?? []).flatMap((each) => styleTexts(each.value));
   }
@@ -962,9 +966,14 @@ const noSlowMotion = {
       },
       Property: (node: Node): void => {
         const name = nameOf(node.key);
+        // A loop is one in every condition, and for every animation listed.
+        const counts = styleBeside(node, "animationIterationCount").flatMap(
+          (text) => text.split(",").map((count) => count.trim())
+        );
         const loops =
           name === "animationDuration" &&
-          styleBeside(node, "animationIterationCount").includes("infinite");
+          counts.length > 0 &&
+          counts.every((count) => count === "infinite");
         if (
           (name === "animationDuration" || name === "transitionDuration") &&
           !loops
