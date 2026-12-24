@@ -77,7 +77,6 @@ const Unfinished = () => {
 const shown = async (
   label: string | null,
   {
-    draftBlocked = false,
     reading = false,
     identity = ada,
     members = [],
@@ -89,7 +88,6 @@ const shown = async (
     live = 3,
     worked,
   }: {
-    draftBlocked?: boolean;
     /** Whether its draft is still being read. */
     reading?: boolean;
     identity?: Identity;
@@ -206,7 +204,7 @@ const shown = async (
       <>
         <ShareWithTeam
           draft={reading ? undefined : draft}
-          draftBlocked={draftBlocked}
+          draftBlocked={false}
           members={read}
           onShared={() => {
             setShares((before) => before + 1);

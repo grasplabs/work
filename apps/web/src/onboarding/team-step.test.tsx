@@ -318,6 +318,15 @@ const calendars = [["ar-SA"], ["fa-IR"], ["th-TH"], ["ja-JP-u-ca-japanese"]];
 const languages = ["en", "nl", "de", "fr", "es"];
 
 describe("the locale a day is typed in", () => {
+  // The picker's example is in the year of the device's clock.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(`${today}T09:00:00Z`) });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("is the page's language in the browser's region, else its first language's", () => {
     expect({
       uk: dateLocale("en", ["en-GB", "en"]),

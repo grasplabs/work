@@ -914,7 +914,7 @@ describe("the picker's steps", () => {
     expect(stepRecordAt("nope", "/steps/0")).toBeUndefined();
   });
 
-  it("makes, of every kind, a step the format's own check passes, in a draft that declares what it needs or nothing yet", () => {
+  it("makes, of every kind, a step the format's own check passes, and in an empty draft each kind that declares what it needs itself", () => {
     const text = JSON.stringify({
       $schema: "https://joingrasp.app/schemas/workflow.v1.json",
       bindings: {

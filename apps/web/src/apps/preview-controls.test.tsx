@@ -280,7 +280,10 @@ describe("the preview's controls", () => {
     // Listed only while a page of the App serves it.
     await pressNamed("Drop the order page");
     await press(button("Page: "));
-    const dropped = document.querySelector('[data-slot="command-group"]');
+    const dropped = {
+      listed: options(),
+      group: document.querySelector('[data-slot="command-group"]'),
+    };
 
     expect({ listed, before, offered, now, group, dropped }).toStrictEqual({
       listed: ["Home/", "Orders/orders", "Orders/orders/…"],
@@ -288,7 +291,7 @@ describe("the preview's controls", () => {
       offered: ["Go to Orders/orders/12", "Orders/orders/…"],
       now: "Page: Orders",
       group: "OpenedOrders/orders/12",
-      dropped: null,
+      dropped: { listed: ["Home/", "Orders/orders"], group: null },
     });
   });
 
