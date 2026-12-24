@@ -559,6 +559,7 @@ export const mountFigure = (
       gone = true;
       lenders.delete(canvas);
       seat.leave(soul);
+      soul = undefined;
       answer();
     },
   };

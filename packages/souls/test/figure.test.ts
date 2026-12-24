@@ -111,6 +111,20 @@ describe("a figure", () => {
     expect(who()?.stance.head.yaw).toBeCloseTo(0, 1);
   });
 
+  it("does not build a new soul when a lent figure is returned after stop", async () => {
+    const one = mount({});
+    comeIntoView();
+    await pass(200, { step, until: () => one.drawn });
+    const lender = lenders.get(canvas);
+    lender?.lend();
+    one.stop();
+    const drawn = vi.fn<() => void>();
+    lender?.back(drawn);
+    await pass(2);
+    expect(drawn).toHaveBeenCalledOnce();
+    expect(lender?.ready).toBeFalsy();
+  });
+
   it("ends as the one it was asked to be last, though another was still being made ready", async () => {
     const one = mount({});
     comeIntoView();
