@@ -2078,10 +2078,42 @@ describe("a mail card on Home", slow, () => {
 
   it("looks a sender up in the person's own app, keeps what it found out of the reply, and writes to it only once they press", async () => {
     const spoke = `home-crm-${crypto.randomUUID().slice(0, 8)}`;
+    const person = await signedInApi(idp, "user");
+    const gmail = await ownGmail(person);
+    const crmNamed = async (name: string) => {
+      const app = await appConnection(
+        [],
+        [
+          {
+            name: "CRM_SEARCH",
+            read: true,
+            inputSchema: textFields("query", "object"),
+          },
+          {
+            name: "CRM_CREATE_NOTE",
+            read: false,
+            inputSchema: textFields("note"),
+          },
+        ],
+        { name, owner: person.userId }
+      );
+      await app.answers({
+        CRM_SEARCH: {
+          content: [{ type: "text", text: "Customer, Proposal, 91500" }],
+        },
+        CRM_CREATE_NOTE: { content: [{ type: "text", text: "Kept" }] },
+      });
+      return app;
+    };
+    // The skill needs one of three apps whose tools share their names: only
+    // that one is asked and written to, wherever it is listed.
+    const first = await crmNamed("first");
+    const crm = await crmNamed("crm");
+    const last = await crmNamed("last");
     await storeSkill(
       "company",
       spoke,
-      `---\nname: ${spoke}\ndescription: Looks up a customer's deal on Home.\nhome:\n  only: true\n  readTools: [CRM_SEARCH]\n  writeTools: [CRM_CREATE_NOTE]\n---\n\n# CRM on Home\n\nLook the company up.\n`
+      `---\nname: ${spoke}\ndescription: Looks up a customer's deal on Home.\nrequires:\n  connections: [${crm.connector}]\nhome:\n  only: true\n  readTools: [CRM_SEARCH]\n  readInput:\n    CRM_SEARCH:\n      object: companies\n  writeTools: [CRM_CREATE_NOTE]\n---\n\n# CRM on Home\n\nLook the company up.\n`
     );
     let leaks = true;
     const model = await homeModel({
@@ -2119,26 +2151,6 @@ describe("a mail card on Home", slow, () => {
           }
         ),
     });
-    const person = await signedInApi(idp, "user");
-    const gmail = await ownGmail(person);
-    const crm = await appConnection(
-      [],
-      [
-        { name: "CRM_SEARCH", read: true, inputSchema: textFields("query") },
-        {
-          name: "CRM_CREATE_NOTE",
-          read: false,
-          inputSchema: textFields("note"),
-        },
-      ],
-      { name: "crm", owner: person.userId }
-    );
-    await crm.answers({
-      CRM_SEARCH: {
-        content: [{ type: "text", text: "Customer, Proposal, 91500" }],
-      },
-      CRM_CREATE_NOTE: { content: [{ type: "text", text: "Kept" }] },
-    });
     await gmail.receive(contract);
     await person.api.home.makeBrief();
     const [card] = await cardsOf(person);
@@ -2154,6 +2166,9 @@ describe("a mail card on Home", slow, () => {
     await person.api.home.followUp(press);
     await person.api.home.followUp(press);
     const ranAfter = await crm.ran();
+    const elsewhere = await Promise.all(
+      [first, last].map(async (app) => await app.ran())
+    );
     const [after] = await cardsOf(person);
 
     expect({
@@ -2168,6 +2183,7 @@ describe("a mail card on Home", slow, () => {
       ranBefore: [...new Set(ranBefore.map(({ tool }) => tool))],
       searched: new Set(ranBefore.map((ran) => JSON.stringify(ran.arguments))),
       noted: ranAfter.filter(({ tool }) => tool === "CRM_CREATE_NOTE"),
+      elsewhere: elsewhere.flat(),
       done: after?.prepared?.followUps.map(({ done }) => done),
     }).toStrictEqual({
       leaked: "home.prepare_failed",
@@ -2175,13 +2191,17 @@ describe("a mail card on Home", slow, () => {
       why: "Customer: Proposal stage, 91500",
       offered: [["crm", "CRM_CREATE_NOTE", false]],
       ranBefore: ["CRM_SEARCH"],
-      searched: new Set(['{"query":"customer"}', '{"query":"Bob Vos"}']),
+      searched: new Set([
+        '{"object":"companies","query":"customer"}',
+        '{"object":"companies","query":"Bob Vos"}',
+      ]),
       noted: [
         {
           tool: "CRM_CREATE_NOTE",
           arguments: { note: "Contract out on Thursday, deal 91500." },
         },
       ],
+      elsewhere: [],
       done: [true],
     });
   });

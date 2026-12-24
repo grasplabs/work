@@ -1048,13 +1048,14 @@ export const inputCheckOf = (schema: string): z.ZodType => {
 
 /**
  * The input a lookup of `words` gives a tool whose input is `schema` (JSON
- * Schema, as text), or null when the tool takes no search words, or needs
- * anything the schema doesn't itself say: nothing is guessed, and no model
- * fills it in.
+ * Schema, as text), beside the `fixed` input its skill gives it, or null
+ * when the tool takes no search words, or needs anything neither the skill
+ * nor the schema says: nothing is guessed, and no model fills it in.
  */
 export const lookupInputOf = (
   schema: string,
-  words: string
+  words: string,
+  fixed: Readonly<Record<string, unknown>> = {}
 ): Record<string, unknown> | null => {
   let parsed: z.output<typeof inputSchema>;
   let accepts: z.ZodType;
@@ -1073,9 +1074,9 @@ export const lookupInputOf = (
   if (field === undefined) {
     return null;
   }
-  const input: Record<string, unknown> = { [field]: words };
+  const input: Record<string, unknown> = { ...fixed, [field]: words };
   for (const name of required) {
-    if (name !== field) {
+    if (!Object.hasOwn(input, name)) {
       const {
         default: usual,
         const: only,
