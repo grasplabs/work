@@ -696,42 +696,54 @@ describe("a line a correction teaches", () => {
     await expect(askedLine(api, key)).resolves.toStrictEqual(after);
   });
 
-  it("still asks what somebody's wish led to where another reply is changed as it looks, and after", async () => {
+  it("still asks what somebody's wish led to where other replies are changed and written again as it looks, and after", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
     const line = { rule: "Leave out closing phrases.", replaces: null };
     const look = pausedReply(says(JSON.stringify({ ...line, from: [1] })), 3);
-    const { looks } = await teaching(look.reply);
+    const { looks } = await teaching(null, look.reply);
     const key = await soulOf(owner);
+    const shorter = "We are checking your order.";
     const other = await asks(api, key, { to: "other@example.net" });
-    await copyOut(api, other, "We are checking your order.");
+    await copyOut(api, other, shorter);
+    const third = await asks(api, key, { to: "third@example.org" });
+    await copyOut(api, third, shorter);
+    await askedLine(api, key);
     const draft = await asks(api, key);
     await rewrite(api, draft, "No closing phrase.");
     await copyOut(api, draft);
     try {
       await look.reached;
+      await rewrite(api, third, "Say when it ships.");
       await copyOut(api, other, "Checking your order.");
     } finally {
       look.release();
     }
     const lesson = await askedLine(api, key);
-    // It rests on none of that one's words.
+    // It rests on none of their words.
     await rewrite(api, other, "Say when it ships.");
 
     expect(lesson).toStrictEqual({ ...line, draftId: draft.draftId });
     await expect(askedLine(api, key)).resolves.toStrictEqual(lesson);
-    expect(looks()).toHaveLength(1);
+    expect(looks()).toHaveLength(2);
   });
 
-  it("doesn't ask again what its owner refused while a later reply was looked at", async () => {
+  it("doesn't ask again what its owner refused while a later reply was looked at, also where they had once before", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
     const line = { rule: "Leave out closing phrases.", replaces: null };
     const look = () =>
       pausedReply(says(JSON.stringify({ ...line, from: [1] })), 7);
     const [earlier, later] = [look(), look()];
-    await teaching(earlier.reply, later.reply);
+    await teaching(line, earlier.reply, later.reply);
     const key = await soulOf(owner);
+    // The model is told no more of that one: it is being written again.
+    const before = await asks(api, key, { to: "before@example.org" });
+    await rewrite(api, before, "No last sentence.");
+    await copyOut(api, before);
+    await askedLine(api, key);
+    await api.learn({ ...before, ...line, keep: false });
+    await rewrite(api, before, "Say when it ships.");
     // Each is heard for its own wish alone.
     const first = await asks(api, key, { to: "first@example.net" });
     await rewrite(api, first, "No closing phrase.");

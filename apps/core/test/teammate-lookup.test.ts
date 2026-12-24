@@ -18,7 +18,12 @@ import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { instructions } from "../src/teammate-lessons.ts";
 import { lookUp } from "../src/teammate-lookup.ts";
 import { newTeam } from "./admin-teams.ts";
-import { says, setObjectEnv } from "./agent-chat.ts";
+import {
+  connectBefore,
+  pausedReply,
+  says,
+  setObjectEnv,
+} from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { ownGmail, reachingOthers } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
@@ -290,6 +295,20 @@ const outcomeOf = async (...asked: Parameters<typeof shared>) => {
   return came;
 };
 
+/** Ends that `userId` is in the team, and gives it back. */
+const membership = (teamId: string, userId: string) => {
+  const { DB: database } = env;
+  const change = async (query: string) =>
+    await database.prepare(query).bind(teamId, userId).run();
+  return {
+    lose: async () =>
+      await change("delete from team_members where team_id=? and user_id=?"),
+    regain: async () =>
+      await change(
+        "insert into team_members(id,team_id,user_id) values(lower(hex(randomblob(16))),?,?)"
+      ),
+  };
+};
 type Moment = (() => Promise<void>) | undefined;
 /** A draft with what was looked up in it, and the right of its `backup` to read that, which `lose` ends and `regain` gives back. */
 const readByBackup = async (parcels: string) => {
@@ -316,15 +335,7 @@ const readByBackup = async (parcels: string) => {
       return kept.settled;
     })
     .toBe(1);
-  const { DB: database } = env;
-  const change = async (query: string) =>
-    await database.prepare(query).bind(teamId, backup.userId).run();
-  const lose = async () =>
-    await change("delete from team_members where team_id=? and user_id=?");
-  const regain = async () =>
-    await change(
-      "insert into team_members(id,team_id,user_id) values(lower(hex(randomblob(16))),?,?)"
-    );
+  const { lose, regain } = membership(teamId, backup.userId);
   const ahead: { trip?: Moment; ask?: Moment } = {};
   const restore = await setObjectEnv(desk, {
     DB: interruptedDb(async () => {
@@ -1056,11 +1067,14 @@ describe("a skill that looks things up", () => {
     await watched(key);
     const line = { rule: "Leave out closing phrases.", replaces: null };
     const next = { rule: "Greet people by saying hi.", replaces: null };
-    const lines = [line, next];
+    const taught = (rule: typeof line) =>
+      says(JSON.stringify({ ...rule, from: [1] }));
+    const look = pausedReply(taught(next), 3);
+    const looks = [taught(line), look.reply, taught(next)];
     await answeringProvider((requests) => {
       const request = JSON.stringify(requests.at(-1)?.body);
       return request.includes(instructions.slice(0, 60))
-        ? says(JSON.stringify({ ...lines.shift(), from: [1] }))
+        ? looks.shift()
         : answerFor("It is on its way.", "en", {
             cited: request.includes("sugilites") ? [1] : [],
           });
@@ -1090,6 +1104,7 @@ describe("a skill that looks things up", () => {
     const found = await wished(draftId, "No closing phrase.");
     const early = await plain("a@example.net");
     const late = await plain("b@example.net");
+    const last = await plain("c@example.net");
     const lesson = await teaches(found);
     // It reached the clipboard: that is noted also while connect is down.
     const card = await api.draft(early);
@@ -1098,14 +1113,9 @@ describe("a skill that looks things up", () => {
       body: card.body ?? "",
     });
     const restore = await setObjectEnv(teammateObject(env, key.teammateId), {
-      CONNECT: new Proxy(env.CONNECT, {
-        get: (target, name): unknown =>
-          name === "connectionOwners"
-            ? async () => {
-                await Promise.resolve();
-                throw new Error("connect is unreachable");
-              }
-            : Reflect.get(target, name),
+      CONNECT: connectBefore("connectionOwners", async () => {
+        await Promise.resolve();
+        throw new Error("connect is unreachable");
       }),
     });
     let unsure: typeof lesson;
@@ -1116,21 +1126,28 @@ describe("a skill that looks things up", () => {
       await restore();
     }
     const still = await askedLine(api, key);
-    await env.DB.prepare(
-      "delete from team_members where team_id=? and user_id=?"
-    )
-      .bind(teamId, builder.userId)
-      .run();
+    const { lose, regain } = membership(teamId, builder.userId);
+    await lose();
     const hidden = await askedLine(api, key);
     const yes = await outcome(api.learn({ ...found, ...line, keep: true }));
-    const after = await teaches(late);
+    await copyOut(api, late);
+    try {
+      await look.reached;
+      await regain();
+    } finally {
+      look.release();
+    }
+    const back = await askedLine(api, key);
+    await lose();
+    const after = await teaches(last);
 
-    expect({ lesson, unsure, still, hidden, yes, after }).toMatchObject({
+    expect({ lesson, unsure, still, hidden, yes, back, after }).toMatchObject({
       lesson: line,
       unsure: undefined,
       still: line,
       hidden: undefined,
       yes: "teammate.not_found",
+      back: line,
       after: next,
     });
   });

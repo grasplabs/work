@@ -741,13 +741,16 @@ export class Teammate extends CoreObject {
     }
   }
   /** The latest lines its owner said no to. */
-  #refused(): Taught[] {
+  #refused(): (Taught & { draftId: string })[] {
     return this.#sql
-      .exec<{ lesson: string }>(
-        "select lesson from drafts where lesson is not null and json_extract(lesson,'$.state')='refused' order by updated_at desc limit 20"
+      .exec<{ draftId: string; lesson: string }>(
+        "select id draftId,lesson from drafts where lesson is not null and json_extract(lesson,'$.state')='refused' order by updated_at desc limit 20"
       )
       .toArray()
-      .map(({ lesson }) => stored<Taught>(lesson, "object"));
+      .map(({ draftId, lesson }) => ({
+        ...stored<Taught>(lesson, "object"),
+        draftId,
+      }));
   }
   /** Looks what the reply `id`, which just went out, teaches (`#lessonOf`). A look that a restart cuts off isn't made up for. */
   #learn(id: string, by: string | null) {
@@ -783,8 +786,15 @@ export class Teammate extends CoreObject {
     if (owner === null) {
       return;
     }
-    const open = this.#asks();
-    if (open && (await this.#shows(key, open.from, owner)) !== false) {
+    /** Whether it asks them something already: a line they may be shown, or may be for all it can tell now. */
+    const asks = async () => {
+      const open = this.#asks();
+      return (
+        open !== undefined &&
+        (await this.#shows(key, open.from, owner)) !== false
+      );
+    };
+    if (await asks()) {
       return;
     }
     const others = await this.#changedToo(key, draft, owner);
@@ -797,9 +807,11 @@ export class Teammate extends CoreObject {
       no.map(async ({ from }) => await this.#shows(key, from, owner, true))
     );
     const refused = no.filter((_, at) => shown[at] === true);
-    const check = async () =>
-      await this.#restsOn(key, [draft, ...others], owner, true);
-    const row = await check();
+    const check = async (from: string[]) => {
+      const replies = from.map((each) => this.#draft(each));
+      return await this.#restsOn(key, replies, owner, true);
+    };
+    const row = await check([id]);
     const book = this.#book();
     const { lessonFrom } = await import("./teammate-lessons.ts");
     const lesson = await lessonFrom(this.env, {
@@ -810,22 +822,20 @@ export class Teammate extends CoreObject {
       refused: refused.map(({ rule }) => rule),
       trigger: actor(row),
       provenance: [key.teammateId, id],
-      check: async () => {
+      check: async (from) => {
         // Somebody may be erased since they were read.
-        await Promise.all(
-          refused.map(async ({ from }) => {
-            const replies = from.map((each) => this.#draft(each));
-            await this.#restsOn(key, replies, owner, true);
-          })
-        );
-        await check();
+        await Promise.all(refused.map(async (each) => await check(each.from)));
+        await check(from);
       },
     });
     if (lesson === null) {
       return;
     }
     await this.#serial(async () => {
-      await check();
+      if (await asks()) {
+        return;
+      }
+      await check(lesson.from);
       const rests = corrected.filter((each) => lesson.from.includes(each.id));
       const drafts = rests.map((each) => this.#draft(each.id));
       const now = drafts.map((each) => this.#corrected(each));
@@ -834,10 +844,9 @@ export class Teammate extends CoreObject {
         drafts.some((each) => each.lesson !== null) ||
         JSON.stringify(now) !== JSON.stringify(rests) ||
         this.#book().version !== book.version ||
-        this.#asks()?.draftId !== open?.draftId ||
         // They said no to something since, which the model wasn't told.
-        this.#refused().some(({ rule }) =>
-          no.every((each) => each.rule !== rule)
+        this.#refused().some(({ draftId }) =>
+          no.every((each) => each.draftId !== draftId)
         )
       ) {
         return;

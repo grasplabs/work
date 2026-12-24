@@ -429,7 +429,8 @@ export const lessonFrom = async (
     refused: readonly string[];
     trigger: AuditActor;
     provenance: string[];
-    check: () => Promise<void>;
+    /** Asked right before the model is, of the replies it is given. */
+    check: (from: string[]) => Promise<void>;
   }
 ): Promise<(Lesson & Pick<Taught, "from">) | null> => {
   const first = await heard(env, owner, latest);
@@ -449,6 +450,7 @@ export const lessonFrom = async (
       return null;
     }
   }
+  const from = all.map(({ id }) => id);
   const corrections = all.map(({ correction }) => correction);
   const { models } = await import("./models.ts");
   const { output } = await models(env).small({
@@ -466,7 +468,9 @@ export const lessonFrom = async (
     purpose: "teammate.learn",
     effort: "low",
     timeoutMs: 20_000,
-    reauthorize: check,
+    reauthorize: async () => {
+      await check(from);
+    },
   });
   const lesson = lineOf(output, {
     playbook,
@@ -475,5 +479,5 @@ export const lessonFrom = async (
     names: new Set(all.flatMap(({ names }) => [...names])),
     foreign: (sentence) => all.some(({ theirs }) => heldBy(theirs)(sentence)),
   });
-  return lesson && { ...lesson, from: all.map(({ id }) => id) };
+  return lesson && { ...lesson, from };
 };
