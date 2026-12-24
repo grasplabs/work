@@ -2128,35 +2128,6 @@ describe("teammates", () => {
     expect(pageText()).toContain("ZoeFinds the answer in your own wordsGet");
   });
 
-  it("never shows Get on a person's own shared Soul under More like", async () => {
-    const core = fakeCore();
-    const juno = another(3, "Juno");
-    const ownShared: Public = {
-      ...another(2, "Noor"),
-      ownerId: anna.userId,
-      ownerName: anna.name,
-      shared: {
-        id: editionId(2),
-        description: "Drafts replies in your tone",
-      },
-    };
-    core.teammates.get = async () =>
-      await Promise.resolve({
-        ...profile,
-        ...juno,
-        rights: ["assign"],
-        management: null,
-      });
-    core.teammates.list = async () =>
-      await Promise.resolve(listOf([juno, ownShared, finn]));
-    await open(core, `?item=${juno.teammateId}`);
-    await until(() => {
-      expect(pageText()).toContain("More like Juno");
-    });
-    expect(namesOf("[data-soul-row] a")).toStrictEqual(["Noor", "Finn"]);
-    expect(namesOf('button[aria-label^="Get "]')).toStrictEqual(["Get Finn"]);
-  });
-
   it("says on a Soul's own page what it knows, does by itself and has ready", async () => {
     const core = fakeCore();
     core.routines.push({

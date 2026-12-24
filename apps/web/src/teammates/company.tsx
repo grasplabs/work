@@ -2,7 +2,6 @@ import type { Public as Teammate } from "@grasp-os/shared/teammates";
 import { Text } from "@grasp-os/ui/components/text";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useRouteContext } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { folded } from "../folded.ts";
@@ -79,12 +78,11 @@ export const CompanySoul = ({
   mood: Mood;
   canGet: boolean;
 }) => {
-  const { teammateId, name, ownerId, shared } = teammate;
-  const { identity } = useRouteContext({ strict: false });
+  const { teammateId, name, shared } = teammate;
   return (
     <QuietRow
       action={
-        canGet && shared !== null && ownerId !== identity?.userId ? (
+        canGet && shared !== null ? (
           <GetSoul blueprint={shared.id} name={name} place="row" />
         ) : undefined
       }
