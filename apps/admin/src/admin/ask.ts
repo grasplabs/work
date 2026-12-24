@@ -1,14 +1,15 @@
 /**
  * Ask Grasp (GRA-657): the admin's chat over every organization. The page
  * writes the admin's document from the organizations it shows
- * (`documentOf`, src/admin/ask-document.ts: the digest, every organization
- * that answered in numbers, the apps companies asked for and how many
- * organizations did not answer, never what anyone said), so a question
- * reads no client's core again. The admin asks Grasp's own AI itself, as core's platform
- * features do: a fixed OpenAI model, through pi's adapter, with Grasp's
- * own key (OPENAI_API_KEY in Secrets Store, wrangler.jsonc), always at
- * OpenAI's EU data residency host (`platformRouteOf`). The browser never
- * holds the key: the question goes through this server function.
+ * (`documentOf`, src/admin/ask-document.ts: the digest, in numbers every
+ * organization whose data could be read, the apps companies asked for,
+ * and how many organizations did not answer, never what anyone said), so
+ * a question reads no client's core again. The admin asks Grasp's own AI
+ * itself, as core's platform features do: a fixed OpenAI model, through
+ * pi's adapter, with Grasp's own key (OPENAI_API_KEY in Secrets Store,
+ * wrangler.jsonc), always at OpenAI's EU data residency host
+ * (`platformRouteOf`). The browser never holds the key: the question goes
+ * through this server function.
  *
  * What it can't let happen, and what stops it here:
  * - Anyone but Grasp's staff asking: only a request Access let in
@@ -62,7 +63,7 @@ const maxTurnChars = answerTokens * 128;
 const askModelId = "gpt-5.4";
 
 /** The instructions, as the prototype's admin gives them (`worker/admin.ts`). */
-const instructions = `You are Grasp's own assistant for Grasp's staff: the people who onboard companies onto Grasp and keep them going. You answer questions about those companies from the admin's document, which holds every organization that answered in numbers, worked out by the admin, the apps companies asked for, and how many organizations did not answer.
+const instructions = `You are Grasp's own assistant for Grasp's staff: the people who onboard companies onto Grasp and keep them going. You answer questions about those companies from the admin's document, which holds, in numbers worked out by the admin, every organization whose data could be read; the apps companies asked for; and how many organizations did not answer.
 
 - Answer from the document only. Every number you give is one the document gives; never work out a new total, average or share yourself, and say so when the document does not have what was asked.
 - Compare companies when asked, and say which way the difference goes and how large it is, in the document's own numbers.
