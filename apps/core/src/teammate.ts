@@ -55,6 +55,7 @@ import type { Parties, People, Row } from "./teammate-access.ts";
 import { deliveryOf, isLocked, mailOf } from "./teammate-delivery.ts";
 import type { Mail, MailRow, Outcome } from "./teammate-delivery.ts";
 import { isOutside, targetOf, pageOf } from "./teammate-input.ts";
+import type { Guidance } from "./teammate-skill.ts";
 import type { previews, Proof, Reference } from "./teammate-writing.ts";
 
 // These columns are written only after validating the corresponding model result
@@ -1085,7 +1086,11 @@ export class Teammate extends CoreObject {
     const row = await live(this.env, user, key, "review");
     const draft = this.#draft(key.draftId);
     await this.#allowed(key, draft, user);
-    const { state, evidence } = await this.#evidenceOf(user, draft, sources);
+    const { state, evidence, skill } = await this.#evidenceOf(
+      user,
+      draft,
+      sources
+    );
     if (state === "unavailable") {
       return refuse("unavailable");
     }
@@ -1116,28 +1121,44 @@ export class Teammate extends CoreObject {
         shown,
         { ...around, fresh },
         sources ? this.#files(draft) : [],
-        evidence
+        evidence,
+        hidden ? null : skill
       ),
     };
   }
-  /** How the evidence `draft` rests on stands for `user`, with its text only for `sources`. */
+  /**
+   * How the evidence `draft` rests on stands for `user`, with its text and
+   * its skill's only for `sources`. A skill that is gone or changed since
+   * takes nothing from what was written by it.
+   */
   async #evidenceOf(
     user: string,
     draft: Draft,
     sources: boolean
-  ): Promise<{ state: Check | null; evidence: Evidence[] }> {
+  ): Promise<{
+    state: Check | null;
+    evidence: Evidence[];
+    skill: Guidance | null;
+  }> {
     const proof = proofOf(draft);
     if (proof === null) {
-      return { state: null, evidence: [] };
+      return { state: null, evidence: [], skill: null };
     }
     const { checkCompanyEvidence, verifyCompanyEvidence } =
       await import("./company-evidence.ts");
-    return sources
-      ? await checkCompanyEvidence(this.env, user, proof.pins)
-      : {
-          state: await verifyCompanyEvidence(this.env, user, proof.pins),
-          evidence: [],
-        };
+    if (!sources) {
+      return {
+        state: await verifyCompanyEvidence(this.env, user, proof.pins),
+        evidence: [],
+        skill: null,
+      };
+    }
+    const { skillShown } = await import("./teammate-skill.ts");
+    const [checked, skill] = await Promise.all([
+      checkCompanyEvidence(this.env, user, proof.pins),
+      skillShown(this.env, user, proof.skill),
+    ]);
+    return { ...checked, skill };
   }
   async #around(
     key: Key,
@@ -1267,7 +1288,8 @@ export class Teammate extends CoreObject {
     draft: Draft,
     { previews, people, user, workflow, outside, ...around }: Around,
     files: Reference[],
-    evidence: Evidence[] = []
+    evidence: Evidence[] = [],
+    skill: Guidance | null = null
   ): Card {
     const proof = draft.proof === null ? null : around.proof;
     const copied = copyOf(draft, people);
@@ -1310,6 +1332,7 @@ export class Teammate extends CoreObject {
       sources: previews(
         evidence,
         files,
+        skill,
         proof?.cited ?? [],
         proof?.pins.length
       ),

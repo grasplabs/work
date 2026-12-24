@@ -11,6 +11,7 @@ import type {
   SkillShareRequest,
   SkillTeam,
 } from "@grasp-os/shared/skills";
+import { unquoted } from "@grasp-os/shared/skills";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -1165,6 +1166,15 @@ const Reader = ({
             connections: providers.map((each) => each.name),
           }}
         />
+        {doc !== undefined && unquoted(doc.body) !== doc.body ? (
+          <Text size="sm">
+            <Trans>
+              Once the whole company has this skill, a Soul may tell a customer
+              the lines that start with &gt; word for word. The rest it says in
+              its own words.
+            </Trans>
+          </Text>
+        ) : null}
         {entry.kind === "request" ? (
           <div {...stylex.props(styles.stack)}>
             <Text size="sm">

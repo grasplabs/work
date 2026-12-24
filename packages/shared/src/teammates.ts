@@ -290,7 +290,7 @@ export interface Slot {
 export interface Preview {
   name: string | null;
   index: number;
-  kind: "passage" | "memory" | "reference";
+  kind: "passage" | "memory" | "reference" | "skill";
   excerpt: string;
   cited: boolean;
 }

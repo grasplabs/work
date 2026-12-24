@@ -27,6 +27,11 @@ export const brainModules = {
   // Only the company evidence and pin states probed by companyEvidenceAs
   // and companyEvidenceStatesAs.
   "apps/core/src/company-evidence.ts": "core",
+  // The company's skill a teammate's draft follows, at the company's reach
+  // alone, as core's listSkillsAs and readSkillAs answer it, whose probes
+  // hold what they return: for the owner's model call, and for whoever
+  // checks the draft, each read as themselves.
+  "apps/core/src/teammate-skill.ts": "core",
   // An admin's opportunities: the routines seen in activity, as core's
   // observedRoutinesOf answers them (its probe holds what it returns),
   // with their systems by catalog name, and nothing more of the Brain.
