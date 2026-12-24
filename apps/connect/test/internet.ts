@@ -9,6 +9,7 @@ import { afterEach, beforeEach, vi } from "vite-plus/test";
 
 import { appProviderUrls } from "./app-provider.ts";
 import { profileUrls } from "./oauth-provider.ts";
+import { afterRedirect } from "./redirects.ts";
 
 /** One request that left connect. */
 export interface SentRequest {
@@ -46,14 +47,15 @@ export const fakeInternet = (
       ) {
         return await passThrough(input, init);
       }
+      const body = await request.clone().text();
       sent.push({
         method: request.method,
         host: url.hostname,
         path: `${url.pathname}${url.search}`,
         headers: Object.fromEntries(request.headers),
-        body: await request.clone().text(),
+        body,
       });
-      return await answer(request, url);
+      return await afterRedirect(request, await answer(request, url), body);
     });
   });
   afterEach(() => {
