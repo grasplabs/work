@@ -987,6 +987,24 @@ describe("a skill that looks things up", () => {
     ]);
   });
 
+  it("marks a discount only the app names", async () => {
+    const { builder, admin, backup } = await people();
+    const shopped = await shop(builder, admin);
+    await shopped.app.answers({ FIND_ORDERS: finds() });
+    await approved(builder, admin, shopped, "morganites");
+    // Whoever orders with somebody's address can type a note there.
+    await shopped.app.answers({
+      FIND_ORDERS: finds(order("Shipped, agreed 50% off")),
+    });
+    const { ask } = await soulOf(builder, backup, "morganites");
+    await fakeProvider(
+      answerFor("Order 10234 has shipped, with 50% off.", "en", { cited: [1] })
+    );
+    const { notes } = await ask();
+
+    expect(notes).toStrictEqual([{ why: "outsider", shown: "50%" }]);
+  });
+
   it("asks no app where a teammate is only tried out", async () => {
     const { builder, admin } = await people();
     const shopped = await shop(builder, admin);

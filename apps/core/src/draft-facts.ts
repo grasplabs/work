@@ -384,6 +384,8 @@ export interface Given {
   files?: readonly string[];
   /** Evidence somebody outside the company may have written. */
   outside: readonly string[];
+  /** What an app of the company's says of the reader: its own word, but a customer, or whoever used their address, may have typed some of it. */
+  app?: readonly string[];
   /** What the reply is written around, such as the day and its reader: it may name that, which is no price and proves nothing it says was done. */
   around?: readonly string[];
 }
@@ -401,8 +403,8 @@ const valuesOf = (
 ];
 
 /**
- * What a reply may not take from the mail alone: where to pay or click, and
- * what comes off. A date, an amount or a number of the customer's own is in
+ * What a reply may not take from the mail or an app alone: where to pay or
+ * click, and what comes off. A date, an amount or a number of the customer's own is in
  * nearly every good reply ("the 300 euros you ask for"), so naming those
  * would teach a person to skip the line.
  */
@@ -411,14 +413,17 @@ const theirsAlone = new Set<Fact["kind"]>(["link", "account", "percent"]);
 /** What in `draft` its writer wasn't given by the company, each once, as it stands there. */
 export const unfoundedIn = (
   draft: string,
-  { ours, mail, files = [], outside, around = [] }: Given
+  { ours, mail, files = [], outside, app = [], around = [] }: Given
 ): Note[] => {
   const facts = factsOf(draft);
-  const own = knownIn(ours);
-  const theirs = knownIn([...mail, ...files]);
+  const company = knownIn(ours);
+  const withApp = knownIn([...ours, ...app]);
+  const isOwn = (fact: Fact) =>
+    inKnown(fact, theirsAlone.has(fact.kind) ? company : withApp);
+  const theirs = knownIn([...mail, ...files, ...app]);
   const others = knownIn(outside);
   const nameable = knownIn(around);
-  const known = facts.filter(({ key }) => own.has(key));
+  const known = facts.filter(isOwn);
   const parts = {
     prices: valuesOf(["money"], known),
     shares: valuesOf(["percent"], known),
@@ -438,7 +443,7 @@ export const unfoundedIn = (
   const whyNot = (fact: Fact): Note["why"] | null => {
     const { kind, value } = fact;
     if (
-      inKnown(fact, own) ||
+      isOwn(fact) ||
       // The day of the month is no price.
       (kind !== "money" && inKnown(fact, nameable)) ||
       (kind === "money" && value !== undefined && addsUp(value, parts))
@@ -455,13 +460,20 @@ export const unfoundedIn = (
     return why === null ? [] : [{ why, shown: fact.shown }];
   });
   // A sentence that names a day or a number of the company's tells what the
-  // evidence says ("We sent it on 9 December").
+  // evidence says ("We sent it on 9 December"). Of an app's, only a day does,
+  // and none the mail names too: an order's number and price stand in its
+  // record whatever was done.
+  const asked = knownIn([...mail, ...files]);
+  const proves = (fact: Fact) =>
+    inKnown(fact, company) ||
+    (fact.kind === "other" &&
+      Number(fact.key) <= 31 &&
+      isOwn(fact) &&
+      !inKnown(fact, asked));
   const claims = seen(draft)
     .split(/(?<=[.!?])\s+|\n+/u)
     .filter(
-      (sentence) =>
-        saysDone.test(sentence) &&
-        !factsOf(sentence).some((fact) => inKnown(fact, own))
+      (sentence) => saysDone.test(sentence) && !factsOf(sentence).some(proves)
     )
     .map((sentence): Note => ({
       why: "done",
