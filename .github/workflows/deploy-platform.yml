@@ -367,9 +367,8 @@ jobs:
       # container, the same bytes as its code answered in the build (the
       # artifact's packages/builder/smoke-answer.json), or red: the
       # builder's code ran in the build, not here; and the version it
-      # answers. Last. On staging it never holds the release back while no
-      # core builds through it yet (core's cutover makes it part of the
-      # deploy): a failure shows as a failed step and an error on the run's
+      # answers. Last. On staging it never holds the release back: a
+      # failure shows as a failed step and an error on the run's
       # summary, not as a failed job, so CI's publish-release doesn't wait
       # on it beyond its few seconds. On production, deployed by hand, a
       # builder that doesn't work fails the run. It needs the deploy's

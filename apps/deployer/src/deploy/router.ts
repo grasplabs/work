@@ -30,7 +30,7 @@ export interface RouterHosts {
  * How long the smoke check goes on trying, how long it waits between
  * tries, and how long each may take. Core itself is reached only as its
  * `CoreAddress` says: through the dispatch namespace
- * (src/core-address.ts).
+ * (`@grasp-os/shared/deployer/core-address`).
  */
 export interface SmokeOptions {
   /** How long it goes on trying; tests pass less. */

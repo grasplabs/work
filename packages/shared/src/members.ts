@@ -245,9 +245,8 @@ export interface RemovedPeoplePage {
 }
 
 /**
- * The organization's members, over `/rpc`, for admins only (Grasp's
- * staff among them, but for erasing a person), save inviting a guest,
- * which builders may too: offboarding. Removing someone is for good: every session they
+ * The organization's members, over `/rpc`, for admins only, save
+ * inviting a guest, which builders may too: offboarding. Removing someone is for good: every session they
  * have ends, their open connections close on their next call, their
  * personal connections are disconnected, and signing in again doesn't
  * bring them back.
