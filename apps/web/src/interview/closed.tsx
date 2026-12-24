@@ -20,6 +20,7 @@ import {
 } from "@grasp-os/ui/components/tooltip";
 import { Icon, TrashIcon } from "@grasp-os/ui/lib/icons";
 import { colors, duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { announce } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
@@ -192,7 +193,9 @@ const AddToInterview = ({ onAdd }: { onAdd: () => void }) => {
       <Text>{t`To add something by voice, first agree to US processing.`}</Text>
       <Text color="muted">{t`ElevenLabs will process your voice in the United States and may keep transcript data there for up to 30 days. Grasp’s recordings stay in the EU. Your earlier choices still apply.`}</Text>
       {typeof state === "object" ? (
-        <Text aria-live="polite">{state.error}</Text>
+        <div role="alert">
+          <Text>{state.error}</Text>
+        </div>
       ) : null}
       <Button
         variant="outline"
@@ -243,9 +246,10 @@ export const Closed = ({
   const title = t`Thank you, ${name}.`;
   const message = useClosingNote(readOnly);
   const line = message === "" ? title : `${title} ${message}`;
-  // He says his thanks once, as the screen comes.
+  // He says his thanks once, as the screen comes; a screen reader too.
   const [saying, setSaying] = useState(true);
   useEffect(() => {
+    announce(line);
     const id = window.setTimeout(() => {
       setSaying(false);
     }, sayingMs(line));
@@ -291,7 +295,7 @@ export const Closed = ({
           <SpokenText said={said} text={title} />
         </Heading>
         {message === "" ? null : (
-          <Text aria-live="polite" color="muted">
+          <Text color="muted">
             {/* The line stands still: only the title is drawn as he says it. */}
             {message}
           </Text>

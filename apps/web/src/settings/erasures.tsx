@@ -43,6 +43,7 @@ import { Spinner } from "@grasp-os/ui/components/spinner";
 import { Text } from "@grasp-os/ui/components/text";
 import { Icon, EllipsisIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { announce } from "@grasp-os/ui/lib/utils";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -474,7 +475,7 @@ const ReleaseAddressDialog = ({
   const router = useRouter();
   const { busy, failure, run } = useCoreAction();
   const [email, setEmail] = useState("");
-  const [answer, setAnswer] = useState<"released" | "not-theirs">();
+  const [answer, setAnswer] = useState<{ released: boolean; said: string }>();
   const formId = useId();
   const name = shownAs(person, t`Guest`);
   const release = async (): Promise<void> => {
@@ -482,7 +483,11 @@ const ReleaseAddressDialog = ({
       async (session) => await session.members.releaseAddress(email)
     );
     if (result !== undefined) {
-      setAnswer(result.released ? "released" : "not-theirs");
+      const said = result.released
+        ? t`The address can sign in again.`
+        : t`That address wasn’t kept out.`;
+      setAnswer({ released: result.released, said });
+      announce(said);
       await router.invalidate({ sync: true });
     }
   };
@@ -529,22 +534,16 @@ const ReleaseAddressDialog = ({
               </Field>
             </Form>
             {answer === undefined ? null : (
-              <output aria-live="polite">
-                <Text as="span" color="muted">
-                  {answer === "released"
-                    ? t`The address can sign in again.`
-                    : t`That address wasn’t kept out.`}
-                </Text>
-              </output>
+              <Text color="muted">{answer.said}</Text>
             )}
           </div>
         </DialogBody>
         <DialogFooter>
           <DialogClose>
-            {answer === "released" ? t`Close` : t`Cancel`}
+            {answer?.released === true ? t`Close` : t`Cancel`}
           </DialogClose>
           <Button
-            disabled={busy || answer === "released"}
+            disabled={busy || answer?.released === true}
             form={formId}
             type="submit"
           >
