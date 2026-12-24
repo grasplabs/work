@@ -701,10 +701,13 @@ describe("listing a person's sources", () => {
     const team = await teamOf(person, colleague);
     // More than a page, the person's own and the team's taking turns.
     const added: { source: SourceRef; theirs: boolean }[] = [];
+    const began = Date.now() - 60 * 60_000;
     for (let index = 0; index <= listPageMax; index += 1) {
       const theirs = index % 2 === 0;
       const source = newSource();
       added.push({ source, theirs });
+      // A time of its own each, in order.
+      vi.useFakeTimers({ toFake: ["Date"], now: began + index * 1000 });
       // oxlint-disable-next-line no-await-in-loop -- in order of adding
       await add(
         source,
@@ -712,9 +715,9 @@ describe("listing a person's sources", () => {
         theirs
           ? { kind: "owner", personId: person }
           : { kind: "team", teamId: team }
-      );
-      // oxlint-disable-next-line no-await-in-loop -- a time of its own each
-      await scheduler.wait(2);
+      ).finally(() => {
+        vi.useRealTimers();
+      });
     }
     const ownSource = added[0]?.source ?? newSource();
 

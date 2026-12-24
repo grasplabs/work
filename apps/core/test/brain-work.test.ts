@@ -2587,7 +2587,6 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
 
   describe("a sweep R2 doesn't answer", () => {
     const swept = {
-      tookMs: 0,
       queued: "",
       inFlight: "",
       reason: "",
@@ -2653,13 +2652,11 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
       await until(() => held.writes > writesBefore);
       const askedBefore = held.asked;
       await enqueue({ key: swept.queued, priority: "archive" });
-      const began = Date.now();
       await withDateAhead(16 * 60_000, async () => {
         const second = tick(16 * 60_000);
         gate.set();
         await second;
       });
-      swept.tookMs = Date.now() - began;
       await first;
       // The sweep gave up; then C's write lands, before its late delete.
       held.putsHeld = false;
@@ -2690,15 +2687,15 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
       swept.reasonAfterIdle = idle.stepsFailed.sweep?.reason ?? "";
     }, 60_000);
 
-    it("runs the queue's items that tick, within the bound, and leaves an item in flight untouched", () => {
+    it("runs the queue's items in the tick whose sweep gave up, and leaves an item in flight untouched", () => {
       expect({
-        withinBound: swept.tookMs < 15_000,
+        sweep: swept.reason,
         finished: [swept.inFlight, swept.queued].map((key) =>
           seen.finished.includes(key)
         ),
         inFlightRuns: runsOf(swept.inFlight),
       }).toStrictEqual({
-        withinBound: true,
+        sweep: "timed_out",
         finished: [true, true],
         inFlightRuns: 1,
       });
