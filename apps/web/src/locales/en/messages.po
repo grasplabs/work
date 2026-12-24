@@ -883,6 +883,10 @@ msgstr "{day} at {time}"
 msgid "{day} of {days}"
 msgstr "{day} of {days}"
 
+#: src/home/home-mail-words.ts
+msgid "{days, plural, one {# day} other {# days}}"
+msgstr "{days, plural, one {# day} other {# days}}"
+
 #: src/settings/audit-archive.tsx
 msgctxt "how long something is kept"
 msgid "{days, plural, one {# day} other {# days}}"
@@ -891,6 +895,10 @@ msgstr "{days, plural, one {# day} other {# days}}"
 #: src/workflows/trigger-arrivals.tsx
 msgid "{days, plural, one {Nothing recorded in the last day. Emails returned to their sender aren't shown.} other {Nothing recorded in the last # days. Emails returned to their sender aren't shown.}}"
 msgstr "{days, plural, one {Nothing recorded in the last day. Emails returned to their sender aren't shown.} other {Nothing recorded in the last # days. Emails returned to their sender aren't shown.}}"
+
+#: src/home/home-mail-words.ts
+msgid "{days, plural, one {Waiting for # day} other {Waiting for # days}}"
+msgstr "{days, plural, one {Waiting for # day} other {Waiting for # days}}"
 
 #: src/brain/opportunities-page.tsx
 msgid "{decisions, plural, one {This work was marked as solved on {date}. It stays off Home until that decision is undone.} other {This work was marked as solved # times, most recently on {date}. It stays off Home until all those decisions are undone.}}"
@@ -13395,12 +13403,12 @@ msgid "Help Grasp improve Stephen"
 msgstr "Help Grasp improve Stephen"
 
 #: src/home/home-mail-body.tsx
-msgid "Help me adjust my reply to {who} about “{about}”."
-msgstr "Help me adjust my reply to {who} about “{about}”."
+msgid "Help me adjust my reply."
+msgstr "Help me adjust my reply."
 
 #: src/home/home-mail-body.tsx
-msgid "Help me answer {who} about “{about}”."
-msgstr "Help me answer {who} about “{about}”."
+msgid "Help me answer this mail."
+msgstr "Help me answer this mail."
 
 #: src/chat/home-starters.ts
 msgid "Help me draft an email. Ask me who it is for and what it should say."
@@ -25228,6 +25236,7 @@ msgstr "Sort my unread Gmail by what needs me, and draft short replies to the th
 #: src/activity/audit-entry.ts
 #: src/activity/audit-event.tsx
 #: src/apps/app-data.tsx
+#: src/chat/routine-request.tsx
 msgid "Soul"
 msgstr "Soul"
 
@@ -31991,8 +32000,8 @@ msgid "What is shared with this team stops being shared with its members through
 msgstr "What is shared with this team stops being shared with its members through it, and the workflows it owns no longer have a team. Its members stay in the organization."
 
 #: src/home/home-card-tools.tsx
-msgid "What is this about, and what should I do next? “{title}”"
-msgstr "What is this about, and what should I do next? “{title}”"
+msgid "What is this about, and what should I do next?"
+msgstr "What is this about, and what should I do next?"
 
 #: src/workflows/step-inspector.tsx
 msgid "What it answers"

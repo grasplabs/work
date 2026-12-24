@@ -3833,7 +3833,7 @@ export class AgentConversation {
             ...context,
             worked: this.workedNow().length > 0,
             ...reviewsIn(teammate, personal),
-            ...routinesIn(teammate, personal, scope),
+            ...routinesIn(teammate, personal, scope, member),
           },
         },
         () => {

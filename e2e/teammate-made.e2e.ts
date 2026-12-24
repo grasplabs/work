@@ -1,30 +1,79 @@
+import { randomUUID } from "node:crypto";
+
 import { expect } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import { test } from "./csp.ts";
 import { maySend, ownMailbox } from "./home-mail.ts";
-import { peopleIn } from "./people.ts";
+import { apiOf, peopleIn } from "./people.ts";
+import type { Person } from "./people.ts";
 
 // A teammate from the first visit to a finished reply: made, given a
 // pasted message, its draft checked, copied as it is on screen, finished
 // and opened again, on Home and on a phone as well. Copied is what the
-// browser put on the clipboard, and a link to a customer's reply never
-// shows another's. With a mailbox to send from, a reply goes out from
-// there, and comes back as it was with an undo.
+// browser put on the clipboard. Then its customers: with a mailbox to send
+// from, a reply goes out from there, and comes back as it was with an undo,
+// and a link to a customer's reply never shows another's.
 
 test.use({ trace: "retain-on-failure" });
-test("an owner makes a teammate, gives it a message and checks, copies, finishes and sends its reply", async ({
+
+/** What the stand-in model answers every customer. */
+const reply = "Which subscription do you want to move?";
+const own = "Which plan do you want to move?";
+
+/** Finds things on `page` as a person does, by their names. */
+const on = (page: Page) => {
+  const main = page.getByRole("main");
+  return {
+    main,
+    press: async (name: string) => {
+      await main.getByRole("button", { name, exact: true }).click();
+    },
+    field: (name: string) => page.getByRole("textbox", { name, exact: true }),
+  };
+};
+
+/** A teammate of `owner`'s own, asked to answer each of `customers`: its page. */
+const teammateFor = async (
+  owner: Person,
+  customers: readonly { to: string; subject: string }[]
+): Promise<string> => {
+  const { core, api } = apiOf(owner);
+  try {
+    const { teammateId, generation } = await api.teammates.create({
+      name: "Bea",
+      role: "Answer Writer",
+      starter: "answers",
+      hue: "leaf",
+      shape: "cloud",
+      outsideMail: "review",
+      playbook: "Ask for what is missing.",
+      key: randomUUID(),
+    });
+    for (const customer of customers) {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other, as a person gives them
+      await api.teammates.assign({
+        teammateId,
+        generation,
+        ...customer,
+        task: "Which plans are there?",
+        files: [],
+        suggestTimes: false,
+        key: randomUUID(),
+      });
+    }
+    return `/teammates?item=${teammateId}`;
+  } finally {
+    core[Symbol.dispose]();
+  }
+};
+
+test("an owner makes a teammate, gives it a message and checks, copies, finishes and dismisses its reply", async ({
   pageOf,
 }) => {
   const { member } = peopleIn("teammateMade");
   const page = await pageOf(member);
-  const main = page.getByRole("main");
-  const press = async (name: string) => {
-    await main.getByRole("button", { name, exact: true }).click();
-  };
-  const field = (name: string) =>
-    page.getByRole("textbox", { name, exact: true });
-  const reply = "Which subscription do you want to move?";
-  const own = "Which plan do you want to move?";
+  const { main, press, field } = on(page);
 
   // Nobody yet but Stephen, and one still to be made beside him.
   await page.goto("/teammates");
@@ -40,6 +89,10 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
     main.getByRole("heading", { name: "What’s the first one?" })
   ).toBeVisible();
   const ada = page.url();
+  // Everyone sees everyone's, and another may be called Ada: a try before this one's.
+  const hers = page.locator(
+    `a[href*="${new URL(ada).searchParams.get("item") ?? ""}"]`
+  );
   const box = page.getByRole("textbox", { name: /^Paste their message/u });
   await expect(box).toBeFocused();
 
@@ -53,31 +106,27 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await main.getByRole("link", { name: "Back to Souls" }).click();
   await main.getByRole("tab", { name: "Company" }).click();
   await expect(main.getByRole("heading", { name: "All Souls" })).toBeVisible();
-  await main.getByRole("link", { name: "Ada" }).click();
+  await main.getByRole("link", { name: "Ada" }).and(hers).click();
   await expect(field("To")).toHaveValue("buyer@example.com");
   await box.press("Enter");
   await expect(field("The reply")).toHaveValue(reply, { timeout: 30_000 });
+  // It names itself in the address, for a bookmark to find it again.
+  await expect(page).toHaveURL(/draft=tmdraft_/u);
 
   // Home has the same draft, by its customer and subject. What is written
   // in it there is what is copied.
   await expect(
     main.getByRole("status").getByText("Ready to check: Subscription transfer")
   ).toBeAttached();
-  // The link to it, for when its customer is gone.
   await page.goto("/teammates");
   await expect(
     line.getByRole("link", { name: "Ada, 1 ready for you" })
   ).toBeVisible();
-  const row = main.getByRole("link", {
-    name: "Subscription transfer",
-    exact: true,
-  });
-  await expect(row).toBeVisible();
-  const theirs = await row.evaluate((link: HTMLAnchorElement) => link.href);
+  await expect(
+    main.getByRole("link", { name: "Subscription transfer", exact: true })
+  ).toBeVisible();
   await page.goto("/inbox");
   await main.getByRole("link", { name: "Subscription transfer" }).click();
-  await expect(page).toHaveURL(/inbox\?item=/u);
-  const onHome = page.url();
   await expect(field("The reply")).toHaveValue(reply);
   await field("The reply").fill(own);
   // A browser that keeps it from the clipboard: nothing was copied, and nothing says so.
@@ -135,21 +184,45 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   ).toBeVisible();
   // Where the window is too low for the whole page, it scrolls.
   await page.setViewportSize({ width: 390, height: 400 });
-  const hers = main.getByRole("heading", { name: "Ada", exact: true });
-  await hers.scrollIntoViewIfNeeded();
-  await expect(hers).toBeInViewport({ ratio: 1 });
+  const name = main
+    .getByRole("heading", { name: "Ada", exact: true })
+    .filter({ has: hers });
+  await name.scrollIntoViewIfNeeded();
+  await expect(name).toBeInViewport({ ratio: 1 });
+});
 
-  // The customer's data goes: a link to their reply says so, and shows no one else's.
-  await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto(ada);
-  await box.fill(
-    "From: other@example.com\nSubject: Another customer\n\nWhich plans are there?"
-  );
-  await box.press("Enter");
-  await expect(field("The reply")).toHaveValue(reply, { timeout: 30_000 });
-  // It names itself in the address, for a bookmark to find it again.
-  await expect(page).toHaveURL(/draft=tmdraft_/u);
-  // The link Home had to the first says it is gone, and lights no one else's.
+test("an owner sends a reply from their own mailbox and takes it back, and a link to a customer who is gone shows no one else's", async ({
+  pageOf,
+}) => {
+  const { sender } = peopleIn("teammateMade");
+  const bea = await teammateFor(sender, [
+    { to: "buyer@example.com", subject: "Subscription transfer" },
+    { to: "other@example.com", subject: "Another customer" },
+  ]);
+  const page = await pageOf(sender);
+  const { main, press, field } = on(page);
+
+  // Both replies are ready to check. The links to the first: its teammate's, and Home's.
+  await page.goto("/teammates");
+  const first = main.getByRole("link", {
+    name: "Subscription transfer",
+    exact: true,
+  });
+  await expect(first).toBeVisible({ timeout: 30_000 });
+  await expect(
+    main.getByRole("link", { name: "Another customer", exact: true })
+  ).toBeVisible({ timeout: 30_000 });
+  const theirs = await first.evaluate((link: HTMLAnchorElement) => link.href);
+  await page.goto("/inbox");
+  await main.getByRole("link", { name: "Subscription transfer" }).click();
+  await expect(page).toHaveURL(/inbox\?item=/u);
+  const onHome = page.url();
+  await page.goto(theirs);
+  await expect(field("The reply")).toHaveValue(reply);
+  await press("Dismiss");
+  await expect(main.getByText("Dismissed", { exact: true })).toBeVisible();
+
+  // The link Home had to it says it is gone, and lights no one else's.
   await page.goto(onHome);
   await expect(
     main.getByText("This isn’t waiting for you any more.")
@@ -164,9 +237,9 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await expect(other).toHaveAttribute("aria-current", "page");
   await expect(field("The reply")).toHaveValue(reply);
   // Who has a mailbox sends it from here, and has the words back while it waits to go.
-  await ownMailbox(member, `${member.userId}@acme.test`);
-  await maySend(member);
-  await page.goto(ada);
+  await ownMailbox(sender, `${sender.userId}@acme.test`);
+  await maySend(sender);
+  await page.goto(bea);
   await expect(field("Subject")).toHaveValue("Another customer");
   await field("The reply").fill(own);
   await press("Send");
@@ -176,6 +249,8 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await expect(field("The reply")).toBeHidden();
   await press("Undo");
   await expect(field("The reply")).toHaveValue(own);
+
+  // The customer's data goes: a link to their reply says so, and shows no one else's.
   await press("Details");
   await field("The customer’s email address").fill("buyer@example.com");
   await page.getByRole("button", { name: "Remove this customer" }).click();

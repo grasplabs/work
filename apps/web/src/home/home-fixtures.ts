@@ -321,7 +321,13 @@ export const briefReply = (
   } & Partial<
     Pick<
       ReplyBriefEntry,
-      "dismissLabel" | "card" | "priority" | "related" | "latestAt" | "snippet"
+      | "dismissLabel"
+      | "card"
+      | "priority"
+      | "related"
+      | "latestAt"
+      | "snippet"
+      | "followUpOn"
     >
   > = {}
 ): BriefItem => ({

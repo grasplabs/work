@@ -3,6 +3,7 @@ import type { Key, Setup } from "@grasp-os/shared/teammates";
 
 import type { AgentScope } from "./agent-scope.ts";
 import type { TurnContext } from "./agent.ts";
+import type { Member } from "./auth/identity.ts";
 import { teammateObject } from "./durable-objects.ts";
 import {
   live,
@@ -52,17 +53,21 @@ export const reviewsIn = (
   personal && teammate?.reviews === true ? { reviews: teammate.id } : {};
 
 /**
- * And where a turn of `scope` may propose its person a routine with it
- * (`TurnContext.routines`): in their own chat, never in Plan mode nor in a
- * turn a routine asked, which finds nobody there.
+ * And where a turn of `scope` may propose its person a routine
+ * (`TurnContext.routines`), with it or, in any other chat, with a Soul of
+ * theirs: only where the answer reaches them alone (`personal`), in Grasp,
+ * whose page has the card, never in Plan mode nor in a turn a routine
+ * asked, which finds nobody there. Grasp's staff have no Souls; a guest has
+ * no chat.
  */
 export const routinesIn = (
   teammate: ChatTeammate | undefined,
   personal: boolean,
-  { plan, unattended }: Pick<AgentScope, "plan" | "unattended">
+  { via, plan, unattended }: Pick<AgentScope, "plan" | "unattended" | "via">,
+  { staff }: Pick<Member, "staff">
 ): Pick<TurnContext, "routines"> =>
-  personal && teammate !== undefined && plan !== true && unattended !== true
-    ? { routines: teammate.id }
+  personal && via === "web" && plan !== true && unattended !== true && !staff
+    ? { routines: teammate?.id ?? "theirs" }
     : {};
 
 /**

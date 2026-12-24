@@ -17,15 +17,17 @@ import {
 import { useLingui } from "@lingui/react/macro";
 
 import { useAskInChat } from "../chat/global-chat.tsx";
+import { withQuote } from "../chat/quote.ts";
 import { useNarrow } from "../use-narrow.ts";
 import type { HomeItem } from "./home-items.ts";
 import { MoreMenu, SnoozeItems } from "./home-mail-actions.tsx";
 
 // A card's own tools, as quiet icons at its foot's end, as a mail's are, and
 // on a phone in one menu: Ask in chat, which
-// starts a question about the card in Grasp's chat for the person to
-// read and send (a title can hold words from outside Grasp, so nothing is
-// sent unread); over a draft of the person's it is offered above the box,
+// puts a question about the card in Grasp's chat for the person to
+// send (a title can hold words from outside Grasp, so it goes as a
+// quote, which counts as nobody's own words, and nothing is sent by itself);
+// over a draft of the person's it is offered above the box,
 // to add after their words (`useAskInChat`); Remind me later, which puts
 // it off until a time the person picks, for them alone, and it comes back on its own then; and
 // Mark done, only on what settles nothing (a notice), never on what
@@ -55,9 +57,8 @@ export const CardTools = ({
     ask === undefined
       ? undefined
       : () => {
-          // The title quoted whole: it may end in its own question mark.
           ask(
-            t`What is this about, and what should I do next? “${title}”`,
+            withQuote(t`What is this about, and what should I do next?`, title),
             title
           );
         };

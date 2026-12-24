@@ -21,11 +21,11 @@ import type { Run } from "./teammate-blueprints.ts";
 const ownOf = (env: Env, { userId }: Pick<Identity, "userId">) =>
   workspace(env, personalWorkspaceId(userId));
 
-/** The person's own routines with Soul `teammateId`. */
+/** The person's own routines, with Soul `teammateId` or, with none given, all. */
 export const routinesOf = async (
   env: Env,
   userId: string,
-  teammateId: RoutineInput["teammateId"]
+  teammateId?: RoutineInput["teammateId"]
 ) => await ownOf(env, { userId }).routines(userId, teammateId);
 
 export const saveRoutine = async (

@@ -432,9 +432,6 @@ export const takenBack = (
     (since.words === "" && !inWords(own))
       ? ""
       : "\n\n";
-  const quotes = [back.quote, since.quote].filter(
-    (quote) => quote !== undefined
-  );
   const shift = back.words.length + gap.length;
   const files = [
     ...question.files,
@@ -446,7 +443,11 @@ export const takenBack = (
   ];
   return {
     draft: {
-      text: withQuote(`${back.words}${gap}${since.words}`, quotes.join("\n\n")),
+      text: withQuote(
+        `${back.words}${gap}${since.words}`,
+        back.quote,
+        since.quote
+      ),
       mentions: [
         ...question.mentions,
         ...now.mentions.filter(
