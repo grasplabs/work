@@ -17,6 +17,7 @@
 
 import { paragraph, root, text as words, toPlainText, walkAst } from "chat";
 import type { Root } from "chat";
+import { z } from "zod";
 
 /** The quote of a quoted reply, as Teams marks it, any scheme or case. */
 const replyQuote = 'blockquote[itemtype$="schema.skype.com/Reply" i]';
@@ -26,15 +27,38 @@ const quoteEnd =
   /^(?<quoted>(?:<[^>\n]*>|[ \t])*(?:&gt;|>).*)\n(?=[^\n])(?!(?:<[^>\n]*>|[ \t])*(?:&gt;|>))/gmu;
 
 /**
- * `text`, as a platform sent it, with an empty line after each quote: in a
+ * `text`, as Teams sent it, with an empty line after each quote: in a
  * chat app a quote ends with its line, while the Chat SDK reads Markdown,
  * which takes the lines right under a quote, what they said of it, into it.
  */
-export const endedQuotes = (text: string): string =>
-  text.replaceAll(quoteEnd, "$<quoted>\n\n");
+const endedQuotes = (text: string): string =>
+  text.replaceAll("\r\n", "\n").replaceAll(quoteEnd, "$<quoted>\n\n");
 
-/** What starts a new line within a quote. */
-const quotedLine = "blockquote p, blockquote div, blockquote li, blockquote br";
+/** What starts a new line: the Chat SDK takes the tags out, and no more. */
+const lineStart = "p, div, li, br";
+
+/** Teams' HTML of a message, sent beside its `text`. */
+const htmlSchema = z.object({
+  contentType: z.literal("text/html"),
+  content: z.string().regex(/<blockquote\b/iu),
+});
+
+/**
+ * What a Teams message says: its `text`, or, where it holds a quote, its
+ * HTML, as `text` often comes plain, which shows no quote.
+ */
+export const teamsWords = (
+  text: string,
+  attachments: readonly unknown[]
+): string => {
+  for (const attachment of attachments) {
+    const html = htmlSchema.safeParse(attachment);
+    if (html.success) {
+      return html.data.content;
+    }
+  }
+  return text;
+};
 
 /**
  * `text`, a Teams message's, with each quote in it as lines after `> `,
@@ -61,6 +85,12 @@ export const markedQuotes = async (
         chunk.replace(chunk.text.replaceAll(/\s+/gu, " "), { html: true });
       },
     })
+    // An emoji's character is only in its `alt`.
+    .on('emoji, img[itemtype$="schema.skype.com/Emoji" i]', {
+      element: (element) => {
+        element.replace(element.getAttribute("alt") ?? "");
+      },
+    })
     // The Chat SDK writes a `pre` on lines of its own, which have no mark.
     .on("blockquote pre", {
       element: (element) => {
@@ -68,9 +98,9 @@ export const markedQuotes = async (
         element.removeAndKeepContent();
       },
     })
-    .on(quotedLine, {
+    .on(lineStart, {
       element: (element) => {
-        element.before("\n> ");
+        element.before(depth === 0 ? "\n" : "\n> ");
       },
     });
   const replaced = direct
@@ -82,7 +112,9 @@ export const markedQuotes = async (
         })
         .transform(new Response(text))
     : new Response(text);
-  return endedQuotes(await rewriter.transform(replaced).text());
+  const marked = await rewriter.transform(replaced).text();
+  // The one entity Teams writes that the Chat SDK doesn't read.
+  return endedQuotes(marked.replaceAll("&nbsp;", " "));
 };
 
 /** What someone wrote, as plain text, each line of a quote in it after `> `. */

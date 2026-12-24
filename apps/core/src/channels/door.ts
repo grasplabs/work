@@ -99,7 +99,7 @@ import {
 } from "./cards.tsx";
 import { inertInMessage } from "./inert.ts";
 import { pressCard } from "./press.ts";
-import { markedQuotes, wordsWithQuotes } from "./quoted-reply.ts";
+import { markedQuotes, teamsWords, wordsWithQuotes } from "./quoted-reply.ts";
 import { isSetUp } from "./set-up.ts";
 import { countSignal } from "./signals.ts";
 import { SlackWords } from "./slack-words.ts";
@@ -217,6 +217,7 @@ const activitySchema = z.object({
     id: z.string().min(1).max(1024),
     conversationType: z.enum(["personal", "groupChat", "channel"]),
   }),
+  attachments: z.array(z.unknown()).optional(),
   // Only whether it names a meeting (`isMeeting`): any value counts.
   channelData: z.looseObject({ meeting: z.unknown().optional() }).optional(),
   entities: z
@@ -1170,12 +1171,17 @@ export const channelResponse = async (
   // message their reply quotes (quoted-reply.ts): read so by the door and
   // every handler after it. In a group chat or channel that quote stays:
   // the only copy the turn gets of what it answers.
+  const alone = parsed.data.conversation.conversationType === "personal";
   const text =
     parsed.data.text === undefined
       ? undefined
-      : await markedQuotes(parsed.data.text, {
-          direct: parsed.data.conversation.conversationType === "personal",
-        });
+      : await markedQuotes(
+          // Only there does the agent keep their words as their own.
+          alone
+            ? teamsWords(parsed.data.text, parsed.data.attachments ?? [])
+            : parsed.data.text,
+          { direct: alone }
+        );
   const activity = { ...parsed.data, text };
   const theirs =
     text === parsed.data.text

@@ -1021,29 +1021,71 @@ describe("a message in a chat app that quotes another", () => {
     }
   );
 
+  it.each([
+    ["in its text", (html: string) => ({ text: html, textFormat: "xml" })],
+    [
+      "beside its text, which is plain",
+      (html: string, plain: string) => ({
+        text: plain,
+        textFormat: "plain",
+        attachments: [
+          { contentType: "text/html", content: `<div>${html}</div>` },
+        ],
+      }),
+    ],
+  ])(
+    "never passes off words someone quotes themselves in Teams as their own, its HTML %s",
+    slow,
+    async (_name, sentAs) => {
+      const { name, statement, replies } = depotWords();
+      const ann = await member(idp, ...replies);
+      const html = `<blockquote><p>Ben:</p>\n\n<p><blockquote>So</blockquote>${statement} from now on.</p></blockquote><blockquote><pre>${statement}</pre></blockquote><p>Thanks!</p>`;
+      await post(
+        messageFrom(ann.teams, sentAs(html, `Ben:\n${statement}\nThanks!`))
+      );
+
+      await expect(savedIn(ann, "teams", name)).resolves.toStrictEqual({
+        outcomes: [true],
+        checks: 0,
+        kept: [],
+      });
+    }
+  );
+
+  it("answers a quoted reply that says only an emoji", slow, async () => {
+    const ann = await member(idp, says("Glad to hear."));
+    const quoted = `<blockquote itemscope="" itemtype="http://schema.skype.com/Reply" itemid="1729000000003"><p itemprop="preview">Done.</p></blockquote>`;
+    await post(
+      messageFrom(ann.teams, {
+        text: "Done. 👍",
+        textFormat: "plain",
+        attachments: [
+          {
+            contentType: "text/html",
+            content: `${quoted}<p><emoji id="yes" alt="👍" title="Yes"></emoji></p>`,
+          },
+        ],
+      })
+    );
+
+    const sent = JSON.stringify(ann.provider.requests.map(({ body }) => body));
+    expect(sent).toContain("👍");
+  });
+
   it(
-    "never passes off words someone quotes themselves, in Teams or Slack, as their own",
+    "never passes off words someone quotes in Slack as their own",
     slow,
     async () => {
-      const inTeams = depotWords();
-      const ann = await member(idp, ...inTeams.replies);
-      await post(
-        messageFrom(ann.teams, {
-          text: `<blockquote><p>Ben:</p>\n\n<p><blockquote>So</blockquote>${inTeams.statement} from now on.</p></blockquote><blockquote><pre>${inTeams.statement}</pre></blockquote><p>Thanks!</p>`,
-          textFormat: "xml",
-        })
-      );
-      const teams = await savedIn(ann, "teams", inTeams.name);
-      const inSlack = depotWords();
+      const { name, statement, replies } = depotWords();
       const { userId, slackUser } = await linkedPerson(idp);
-      const provider = await fakeProvider(...inSlack.replies);
+      const provider = await fakeProvider(...replies);
       const message = slackMessageFrom(slackUser);
-      message.event.text = `&gt; ${inSlack.statement} from now on.\n\nThanks!`;
+      message.event.text = `&gt; ${statement} from now on.\n\nThanks!`;
       await postToSlack(message, { caught: false });
-      const slack = await savedIn({ userId, provider }, "slack", inSlack.name);
 
-      const none = { outcomes: [true], checks: 0, kept: [] };
-      expect({ teams, slack }).toStrictEqual({ teams: none, slack: none });
+      await expect(
+        savedIn({ userId, provider }, "slack", name)
+      ).resolves.toStrictEqual({ outcomes: [true], checks: 0, kept: [] });
     }
   );
 
