@@ -685,12 +685,7 @@ describe("a chat with a teammate", slow, () => {
       decision(await finn.draft("", { noReplyReason }))
     );
     const key = { teammateId, generation };
-    await fakeProvider(
-      ...Array.from({ length: 8 }, () => ({
-        status: 401,
-        errorType: "authentication_error",
-      }))
-    );
+    await fakeProvider(says("invalid"), says("invalid"));
     const never = await teammates.assign({
       ...work,
       ...key,
