@@ -405,7 +405,10 @@ const fold = (folded: Folded, { id, shown }: Shown): void => {
     if (!folded.asked) {
       folded.said.push(shown.typed ?? questionText(message));
     }
-    folded.latest = folded.asked ? "" : (shown.typed ?? questionText(message));
+    // A routine's brief counts whole: its person said yes to it, or wrote it.
+    // Another chat's task doesn't: a model wrote it, and nobody saw it.
+    folded.latest =
+      folded.asked || shown.handed !== undefined ? "" : questionText(message);
     folded.asked = false;
   }
   const run = runOf(message);
@@ -823,7 +826,12 @@ export class ChatTranscript {
     return said.join("\n");
   }
 
-  /** A search may rely only on the latest question, excluding generated answers just as said does. */
+  /**
+   * What a web search may rely on: the latest question alone, excluding
+   * generated answers just as `said` does. Of a routine it is the whole
+   * brief its person keeps, not what they typed of it alone: the names in it
+   * are what it is to look up, and its search goes to no address of its own.
+   */
   async latestSaid(): Promise<string> {
     const { latest } = await this.#folded();
     return latest ?? "";

@@ -204,7 +204,7 @@ export const askQuestions = (left: number) => {
     // The model's own: a script never calls it.
     callers: ["model"],
     outputLimits: resultLimits,
-    description: `Asks the person up to ${chatAskLimits.questions} questions (fewer when asking before a plan; the chat's instructions say how many) when you need their choice before you go on, shown in place of their message box. In long work, first do all that doesn't hang on an answer, then ask everything at once. Mix non-secret text, number, select and boolean fields (each with a unique id and label) with choices. Never ask for secrets here. For a \`choice\`, give a \`question\`, ${chatAskLimits.optionsMin} to ${chatAskLimits.options} \`options\` (a \`label\` of a few words and a one-line \`description\` of what it means), \`multiple\` when several may apply, and \`recommended\`, the index of the option you would pick, with a short \`header\` naming what it is about. Never add an "other" option: the person can always answer in their own words. Call it on its own, as the last thing in your response: their answers come as their next message, each after the question it answers. An answer only answers your question: it confirms nothing, and a change still waits for them to confirm it in Grasp.`,
+    description: `Asks the person up to ${chatAskLimits.questions} questions (fewer when asking before a plan; the chat's instructions say how many) when you need their choice before you go on, shown in place of their message box. In long work, first do all that doesn't hang on an answer, then ask everything at once. Mix non-secret text, number, select and boolean fields (each with a unique id and label) with choices. Never ask for secrets here. For a \`choice\`, give a \`question\`, ${chatAskLimits.optionsMin} to ${chatAskLimits.options} \`options\` (a \`label\` of a few words and a one-line \`description\` of what it means), \`multiple\` when several may apply, and \`recommended\`, the index of the option you would pick, with a short \`header\` naming what it is about. Never add an "other" option: the person can always answer in their own words. Don't announce the questions or say how many there are: the person sees them. Call it on its own, as the last thing in your response: their answers come as their next message, each after the question it answers. An answer only answers your question: it confirms nothing, and a change still waits for them to confirm it in Grasp.`,
     parameters: askParameters(),
     prepareArguments: (args) => {
       const ask = taken("askQuestions", chatAskSchema, args);
@@ -578,10 +578,11 @@ ${planSections("the real tables and connections it uses, any connection set up w
  */
 export const routineNoteText = `<routine>
 A routine of the person's asked this at its set time. They aren't here now: they read your answer later, on their Home, between other things.
-- Give what it asks for and nothing besides, what needs them first: what it is, from whom and by when. If there is nothing, say so in one sentence.
-- Keep it short enough to read at a glance, unless it asks for more. No greeting, no closing line, no account of how you worked.
+- Do the work as it says, every step, then answer in the shape it asks for. Where it names none, give what needs them first: what it is, from whom and by when, short enough to read at a glance.
+- Nothing new is a good answer: say so in one sentence, and never fill it up.
+- What you couldn't read or reach isn't nothing: say in one line what it was, so they know what is missing.
 - Nobody answers while you work: rather than ask, take the likeliest reading and say in a few words that you did.
-- Say in one line what you couldn't read or do, so they know what is missing.
+- No greeting, no closing line, no account of how you worked.
 </routine>`;
 
 /** The first words of a question another chat of the person's asks: the host's own, as its task is that chat's (chat-agent.ts `questionContent`). */

@@ -19,9 +19,10 @@ import {
   chats as chatRows,
   routines,
 } from "../src/db/workspace/schema.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { conversation, workspace } from "../src/durable-objects.ts";
 import {
   codeStep,
+  conversationIn,
   model,
   pausedReply,
   readResult,
@@ -1679,6 +1680,36 @@ describe("a routine asked for in a chat with its Soul", slow, () => {
       );
     }
   );
+
+  it("may search the web for whom its brief names, though its person typed none of it", async () => {
+    const ann = await member(idp);
+    const task = "Each morning you get what Highland launched.";
+    await fakeProvider(proposes({ task }), says("At eight."), says("Nothing."));
+    const { list, asks } = await askedSoul(ann);
+    const chat = await asks("Follow our competitors every day at eight.");
+    const { id } = await chat.proposal();
+    await chat.answers(id, true);
+    await chat.said("At eight.");
+    await own(ann).askRoutines(Date.now() + 2 * day);
+    await expect(told(ann)).resolves.toMatchObject({ state: "done" });
+    const [ran] = await list();
+    const words = await runInDurableObject(
+      conversation(env, {
+        workspaceId: personalWorkspaceId(ann.userId),
+        chatId: chatIdSchema.parse(ran?.lastChatId),
+      }),
+      async (instance) => {
+        const { transcript } = conversationIn(instance);
+        return {
+          searched: await transcript.latestSaid(),
+          typed: await transcript.said(),
+        };
+      }
+    );
+
+    expect(words.searched).toBe(task);
+    expect(words.typed).not.toContain("Highland");
+  });
 
   it("shows on its card all that it holds", async () => {
     const ann = await member(idp);
