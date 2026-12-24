@@ -50,6 +50,9 @@ export const askMaxDocumentChars = 600_000;
 /** The most tokens an answer may take. */
 const answerTokens = 4000;
 
+/** The most characters one side may have said: an answer of the most tokens, each at most 128 characters. */
+const maxSaidChars = answerTokens * 128;
+
 /**
  * The model Ask Grasp uses, fixed in code as Grasp's other AI features
  * are (core's src/platform-ai.ts): OpenAI's GPT-5.4, whose window takes
@@ -78,7 +81,7 @@ export const askInputSchema = z.object({
     .array(
       z.object({
         role: z.enum(["user", "assistant"]),
-        text: z.string().max(20_000),
+        text: z.string().max(maxSaidChars),
       })
     )
     .min(1)
