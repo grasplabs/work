@@ -32,7 +32,8 @@ import { setup } from "./teammate-review.ts";
 // feed. The ways it can fail: nobody is told that it ended, stopped short
 // or waits on them; it is told twice, beside the change it waits on or the
 // routine that asked; it is told of a chat they looked at, or to someone
-// whose chat it isn't; or it comes back once set aside.
+// whose chat it isn't; a question goes before they answered it, or stays
+// after; or it comes back once set aside.
 
 const idp = mockIdp();
 guardNetwork();
@@ -287,9 +288,10 @@ describe("a chat with a Soul its person left", slow, () => {
     });
   });
 
-  it("says that it asks something, until its person looked", async () => {
+  it("says that it asks something, though its person looked, until they answered", async () => {
     const ann = await member(idp);
-    await fakeProvider(asksBack, says("The first, then."));
+    const paused = pausedReply(says("The first, then."), 4);
+    await fakeProvider(asksBack, paused.reply);
     const chatId = await asksAndLeaves(ann, await soulOf(ann));
     const asked = await told(ann);
     await looksAt(ann, chatId);
@@ -297,10 +299,17 @@ describe("a chat with a Soul its person left", slow, () => {
     const { chats, drop } = await connectionOf(ann);
     await ask(chats, chatId, "The first.");
     drop();
+    await paused.reached;
+    const answered = await homeOf(ann);
+    paused.release();
+    const done = await told(ann);
+    await looksAt(ann, chatId);
 
     expect(asked).toMatchObject([{ chatId, state: "asks" }]);
-    expect(looked).toStrictEqual([]);
-    await expect(told(ann)).resolves.toMatchObject([{ state: "done" }]);
+    expect(looked).toStrictEqual(asked);
+    expect(answered).toStrictEqual([]);
+    expect(done).toMatchObject([{ chatId, state: "done" }]);
+    await expect(homeOf(ann)).resolves.toStrictEqual([]);
   });
 
   it("goes on asking for a yes it can't go on without, though its person looked, until they gave or refused it", async () => {

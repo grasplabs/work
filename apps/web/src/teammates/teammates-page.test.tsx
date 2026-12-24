@@ -402,7 +402,13 @@ const fakeCore = () => {
       return listOf(
         [...cards.values()]
           .filter((card) => (card.state === "done") === (state === "closed"))
-          .map(({ to, ...card }) => ({ ...card, contact: to }))
+          .map(({ to, ...card }) => ({
+            ...card,
+            contact: to,
+            ...(card.state === "writing" && card.failureCode !== null
+              ? { waiting: true as const }
+              : {}),
+          }))
       );
     },
     playbook: async () => {
@@ -444,6 +450,14 @@ const fakeCore = () => {
         revision: revision + 1,
         copied: null,
         edit: undefined,
+      });
+    },
+    dismissDraft: async ({ draftId }) => {
+      await called("dismissDraft");
+      return change(draftId, {
+        state: "dismissed",
+        settled: { by: anna, at },
+        actions: ["undoDraft"],
       });
     },
     undoDraft: async ({ draftId }) => {
@@ -1560,6 +1574,56 @@ describe("teammates", () => {
     await until(() => {
       expect(pageText()).toContain(said("jess"));
     });
+  });
+
+  it("says what a reply that isn't written yet waits for, and lets it be dismissed", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      state: "writing",
+      body: null,
+      actions: ["dismissDraft"],
+      failureCode: "model.provider_unavailable",
+    });
+    const { readAgain } = await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain("The AI model isn’t answering right now.");
+    });
+    core.change(idOf(1), { failureCode: "teammate.paused" });
+    await readAgain();
+    await until(() => {
+      expect(pageText()).toContain("This Soul is paused.");
+    });
+    expect(pageText()).not.toContain("Ada is writing…");
+    await press("Dismiss");
+    await until(() => {
+      expect(namesOf("output")).toContain("Dismissed");
+    });
+  });
+
+  it("says why a reply failed for good, using the words for its code", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      state: "review",
+      body: null,
+      failure: "writing",
+      failureCode: "model.provider_out_of_credit",
+      actions: ["dismissDraft", "redraft"],
+    });
+    const { readAgain } = await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain("Ada couldn’t write this one.");
+    });
+    expect(pageText()).toContain(
+      "Your company's AI account has reached its limit."
+    );
+    core.change(idOf(1), { failureCode: null });
+    await readAgain();
+    await until(() => {
+      expect(pageText()).not.toContain(
+        "Your company's AI account has reached its limit."
+      );
+    });
+    expect(pageText()).toContain("Ada couldn’t write this one.");
   });
 
   it("lets no one finish a quote on a copy of what it said before", async () => {

@@ -18,7 +18,13 @@ import {
 } from "vite-plus/test";
 
 import { tabOn } from "../test-core.ts";
-import { usePageInStep, useReadAgain, writingMs } from "./sync.ts";
+import {
+  usePageInStep,
+  useReadAgain,
+  waitingMs,
+  writingMs,
+  writingPace,
+} from "./sync.ts";
 
 // What is shown of teammates' work, read again. What could go wrong: how
 // often it is read changes with what a read answers, and that alone reads
@@ -59,17 +65,27 @@ const pass = async (ms: number) => {
 };
 
 const Page = () => {
-  const [writing, setWriting] = useState(true);
-  usePageInStep(writing);
+  const [pace, setPace] = useState<number | undefined>(writingMs);
+  usePageInStep(pace);
   return (
-    <button
-      onClick={() => {
-        setWriting(false);
-      }}
-      type="button"
-    >
-      Written
-    </button>
+    <>
+      <button
+        onClick={() => {
+          setPace(waitingMs);
+        }}
+        type="button"
+      >
+        Waiting
+      </button>
+      <button
+        onClick={() => {
+          setPace(undefined);
+        }}
+        type="button"
+      >
+        Written
+      </button>
+    </>
   );
 };
 
@@ -154,7 +170,13 @@ describe("reading teammates' work again", () => {
     await expect(loadsOver(2 * writingMs)).resolves.toBe(2);
 
     act(() => {
-      host.querySelector("button")?.click();
+      host.querySelectorAll("button")[0]?.click();
+    });
+    await expect(loadsOver(waitingMs - 1)).resolves.toBe(0);
+    await expect(loadsOver(1)).resolves.toBe(1);
+
+    act(() => {
+      host.querySelectorAll("button")[1]?.click();
     });
     await expect(loadsOver(10 * 60_000)).resolves.toBe(0);
     const returns = [
@@ -163,5 +185,13 @@ describe("reading teammates' work again", () => {
       await loadsOver(1, true),
     ];
     expect(returns).toStrictEqual([1, 0, 1]);
+  });
+
+  it("paces waiting lists by minute and active writing quickly", () => {
+    expect(writingPace([{ state: "review" }])).toBeUndefined();
+    expect(writingPace([{ state: "writing", waiting: true }])).toBe(waitingMs);
+    expect(
+      writingPace([{ state: "writing", waiting: true }, { state: "writing" }])
+    ).toBe(writingMs);
   });
 });
