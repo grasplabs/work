@@ -33,6 +33,7 @@ import {
   modelUsage,
   orgSettings,
   teammates,
+  users,
   workflowResourceRuns,
   workflowResources,
 } from "./db/core/schema.ts";
@@ -356,18 +357,22 @@ const soulSpend = async (
     .select({
       teammateId: teammates.id,
       name: teammates.name,
+      role: teammates.role,
+      ownerName: users.name,
       amount: spent,
       replies: sql<number>`sum(case when ${eq(modelUsage.triggerType, "teammate")} then ${modelUsage.cost} else 0 end)`,
     })
     .from(modelUsage)
     .innerJoin(teammates, eq(teammates.id, modelUsage.agentId))
+    .leftJoin(users, eq(users.id, teammates.ownerId))
     .where(and(organizationIn(month), isNotNull(teammates.name)))
     .groupBy(teammates.id)
     .orderBy(desc(spent), teammates.id)
     .limit(modelSpendListed + 1);
-  return rows.flatMap(({ name, amount, replies, ...soul }) =>
-    // Never expected: the query keeps only Souls with a name.
-    name === null ? [] : [{ ...soul, name, amount, replies }]
+  return rows.flatMap(({ name, role, ...soul }) =>
+    // Never expected: a Soul with a name has a role, and the query keeps
+    // only those.
+    name === null || role === null ? [] : [{ ...soul, name, role }]
   );
 };
 

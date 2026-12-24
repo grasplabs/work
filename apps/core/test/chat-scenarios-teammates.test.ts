@@ -1555,6 +1555,8 @@ describe("a chat with a teammate", slow, () => {
         soul: micros(soul?.amount),
         replies: micros(soul?.replies),
         name: soul?.name,
+        role: soul?.role,
+        ownerName: soul?.ownerName,
       };
     };
     const before = await spent();
@@ -1582,6 +1584,8 @@ describe("a chat with a teammate", slow, () => {
       soul: chatted.soul,
       replies: 0,
       name: "Finn",
+      role: setup.role,
+      ownerName: nameOf(ann),
     });
     expect(drafted).toStrictEqual({
       ...chatted,
@@ -1595,6 +1599,8 @@ describe("a chat with a teammate", slow, () => {
       soul: 0,
       replies: 0,
       name: undefined,
+      role: undefined,
+      ownerName: undefined,
     });
   });
 
