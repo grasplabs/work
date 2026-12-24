@@ -1,7 +1,9 @@
+import { agentErrors } from "@grasp-os/shared/agent";
 import { chatListPage } from "@grasp-os/shared/chat";
 import type {
   ChatListOptions,
   ChatListUpdate,
+  ChatsApi,
   ChatSummary,
 } from "@grasp-os/shared/chat";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -24,7 +26,14 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 
 import { forgetActiveChats, setActiveChat } from "./active-chat.ts";
 import { closeChat, openChat } from "./chat-layout.ts";
@@ -332,6 +341,7 @@ const shownWith = async ({
     await Promise.resolve();
   },
   older = [],
+  summary = async () => await Promise.withResolvers<never>().promise,
 }: {
   chats: ChatSummary[];
   rename?: (
@@ -341,6 +351,8 @@ const shownWith = async ({
   ) => Promise<void>;
   /** The page after the first (`chats`), as core reads it. */
   older?: ChatSummary[];
+  /** One chat, as core reads it on its own. */
+  summary?: ChatsApi["summary"];
 }) => {
   const list = listOf(chats);
   const renamed = vi.fn<(chatId: string, title: string) => Promise<void>>(
@@ -353,6 +365,7 @@ const shownWith = async ({
     chats: {
       watchList: list.watchList,
       rename: renamed,
+      summary,
       list: async (options: ChatListOptions = {}) => {
         asked.push(options.before?.id ?? "start");
         return await Promise.resolve(older);
@@ -898,6 +911,50 @@ describe("renaming a recent chat from its row", () => {
       localStorage.removeItem(pinKey);
       localStorage.removeItem(other);
     }
+  });
+
+  it("keeps a pinned chat past the first page on top, as core has it, and forgets the pin of one core has no more", async () => {
+    const pinKey = "grasp.chat.pins:user-1";
+    localStorage.setItem(pinKey, JSON.stringify(["old", "deleted"]));
+    onTestFinished(() => {
+      localStorage.removeItem(pinKey);
+    });
+    const first = Array.from({ length: chatListPage }, (_, at) => ({
+      ...chatNamed(`chat-${String(at).padStart(2, "0")}`, `Chat ${at}`),
+      lastAt: new Date(Date.UTC(2026, 10, 17, 9) - at * 60_000).toISOString(),
+    }));
+    const old = {
+      ...chatNamed("old", "Yearly plan"),
+      lastAt: "2026-10-01T09:00:00.000Z",
+    };
+    const { push, drop } = await shownWith({
+      chats: first,
+      summary: async (chatId) => {
+        await Promise.resolve();
+        if (chatId !== "old") {
+          throw agentErrors.create("agent.chat_not_found");
+        }
+        return old;
+      },
+    });
+    await vi.waitFor(() => {
+      expect(order()).toStrictEqual([
+        "/chats/old",
+        ...first.slice(0, 4).map(({ id }) => `/chats/${id}`),
+      ]);
+    });
+    const pins = localStorage.getItem(pinKey);
+
+    // Renamed on another device.
+    await push({ ...old, title: "Plan for 2027" });
+    const renamed = linkIn(itemOf("old")).textContent;
+    await drop("old");
+
+    expect({ pins, renamed, first: order()[0] }).toStrictEqual({
+      pins: JSON.stringify(["old"]),
+      renamed: "Plan for 2027",
+      first: "/chats/chat-00",
+    });
   });
 
   it("lists five still once most of the first page was archived or deleted: the next page read, once", async () => {

@@ -125,7 +125,7 @@ export const ChatPage = ({
   const navigate = useNavigate();
   const page = useRef<HTMLDivElement>(null);
   const chat = useGlobalChat();
-  const { words, sourceNames, retitle, view } = chat;
+  const { words, sourceNames, view } = chat;
   // Whether the frame's chat is this page's: anything else shows nothing.
   const ours = chat.chatId === chatId;
   // Whom it is with is known from the way here before the frame's chat is it.
@@ -180,7 +180,7 @@ export const ChatPage = ({
     onRename: handleRename,
     errorText,
     maxLength,
-  } = useRenameChat(chatId, retitle);
+  } = useRenameChat(chatId);
   // The rename where the name stands, opened by its own keys or the menu's Rename.
   const [renaming, setRenaming] = useState(false);
   // What wasn't sent in it can still be taken back, into a new chat.

@@ -27,8 +27,9 @@ import { createPortal } from "react-dom";
 import { useOpenedAt } from "../current-page.ts";
 import { StephenMark } from "../souls/stephen-mark.tsx";
 import { useCoreAction } from "../use-core-action.ts";
+import { retitle } from "./chat-details.ts";
 import { chatLink, useGoToChat } from "./chat-link.ts";
-import { useChatList, useMoreChats } from "./chat-list.ts";
+import { useChatList, useMoreChats, usePastChats } from "./chat-list.ts";
 import { useChatsWindow } from "./chat-switcher.tsx";
 import { DeleteChatDialog } from "./delete-chat-dialog.tsx";
 import { useChatOpenBeside } from "./global-chat.tsx";
@@ -106,6 +107,7 @@ const useRowChanges = () => {
         parsed.success &&
         (await run(async (session) => {
           await session.chats.rename(chat.id, parsed.data);
+          retitle(chat.id, parsed.data);
           return true;
         }));
       if (renamed === true) {
@@ -169,7 +171,10 @@ export const useRecentChats = (
   const pinnedSet = new Set(pinnedIds);
   const [deleting, setDeleting] = useState<ChatSummary>();
   // Pinned chats always stay at the top, followed by recent unpinned chats.
-  const pinnedChats = chats.filter((chat) => pinnedSet.has(chat.id));
+  const pinnedChats = [
+    ...chats.filter((chat) => pinnedSet.has(chat.id)),
+    ...usePastChats(pinnedIds),
+  ];
   const unpinnedChats = chats.filter((chat) => !pinnedSet.has(chat.id));
   const ordered = [...pinnedChats, ...unpinnedChats];
   const visibleCount = Math.max(recentCount, pinnedChats.length);

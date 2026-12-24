@@ -40,6 +40,7 @@ const empty: ChatList = {
   loaded: false,
   more: false,
   loadingMore: false,
+  past: new Map(),
   gone: new Set(),
   searchComplete: true,
 };
