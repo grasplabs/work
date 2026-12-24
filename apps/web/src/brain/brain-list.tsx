@@ -305,31 +305,28 @@ export const BrainList = <Row extends ListRow>({
   /** What the filter chooses, as a screen reader says it. */
   filterLabel: string;
   search: ListSearch;
-  onSearch: (next: ListSearch) => void;
+  /** Takes the address to a search; done once it is there, or to a later one. */
+  onSearch: (next: ListSearch) => Promise<void>;
 }) => {
   const { t } = useLingui();
   const textOf = useCellText();
   const all = groups.flatMap((group) => group.rows);
   // A choice the address names that this list doesn't have shows every row.
   const chosen = options.find((option) => option.value === search.show);
-  // The box holds what is typed, which the address follows a moment later
-  // (`sent`: what it was sent and hasn't come to yet). An address changed by
-  // anything else, a link or Back, the box follows.
+  // The box holds what is typed, which the address follows a moment later;
+  // an address changed by anything else, a link or Back, the box follows.
   const asked = search.q ?? "";
   const [typed, setTyped] = useState(asked);
-  const [seen, setSeen] = useState(asked);
-  const [sent, setSent] = useState<readonly string[]>([]);
-  if (asked !== seen) {
-    const came = sent.indexOf(asked);
-    setSeen(asked);
-    setSent(came === -1 ? [] : sent.slice(came + 1));
-    if (came === -1) {
-      setTyped(asked);
-    }
+  /** How many searches the address is still on its way to. */
+  const [onTheWay, setOnTheWay] = useState(0);
+  if (onTheWay === 0 && typed !== asked) {
+    setTyped(asked);
   }
-  const type = (value: string) => {
-    setTyped(value);
-    setSent([...sent, value]);
+  const goTo = async (next: ListSearch): Promise<void> => {
+    setTyped(next.q ?? "");
+    setOnTheWay((before) => before + 1);
+    await onSearch(next);
+    setOnTheWay((before) => before - 1);
   };
   const query = folded(typed).trim();
   const headings = groups.some((group) => group.name !== undefined);
@@ -381,8 +378,7 @@ export const BrainList = <Row extends ListRow>({
                     <InputGroupInput
                       aria-label={t`Search this list`}
                       onValueChange={(value) => {
-                        type(value);
-                        onSearch({
+                        void goTo({
                           ...(chosen === undefined
                             ? {}
                             : { show: chosen.value }),
@@ -405,7 +401,7 @@ export const BrainList = <Row extends ListRow>({
                       if (next === undefined) {
                         return;
                       }
-                      onSearch({
+                      void goTo({
                         ...(next === "all" ? {} : { show: next }),
                         ...(typed === "" ? {} : { q: typed }),
                       });
@@ -445,8 +441,7 @@ export const BrainList = <Row extends ListRow>({
                 <EmptyContent>
                   <Button
                     onClick={() => {
-                      type("");
-                      onSearch({});
+                      void goTo({});
                     }}
                     size="sm"
                     variant="outline"

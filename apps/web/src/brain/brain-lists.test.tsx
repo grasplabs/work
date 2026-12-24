@@ -616,10 +616,12 @@ describe("the Brain's lists", () => {
     const waiting: (() => Promise<void>)[] = [];
     const go = router.navigate;
     vi.spyOn(router, "navigate").mockImplementation(async (options) => {
+      const there = Promise.withResolvers<null>();
       waiting.push(async () => {
         await go(options);
+        there.resolve(null);
       });
-      await Promise.resolve();
+      await there.promise;
     });
     await type("seen");
     const ahead = { typed: searched(), count: countShown() };
@@ -647,8 +649,7 @@ describe("the Brain's lists", () => {
     });
 
     expect({
-      typed:
-        document.querySelector<HTMLInputElement>("input[type=search]")?.value,
+      typed: searched(),
       rows: rowsShown(),
     }).toStrictEqual({ typed: "", rows: 39 });
   });
