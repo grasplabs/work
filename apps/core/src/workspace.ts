@@ -27,7 +27,6 @@ import {
   homePreferencesLimits,
   homePreferencesSchema,
   homePreferencesVersionSchema,
-  homePreparedSchema,
   keptHomePreferencesVersionSchema,
   noHomePreferences,
 } from "@grasp-os/shared/home-preferences";
@@ -35,7 +34,6 @@ import type {
   HomeBrief,
   HomeBriefEntry,
   HomePreferences,
-  HomePrepared,
   HomePreferencesView,
 } from "@grasp-os/shared/home-preferences";
 import {
@@ -119,6 +117,7 @@ import {
   homeBriefThreadDecisionSchema,
   homeCardClaimMs,
   homeCardStateOf,
+  keptPreparedSchema,
 } from "./home-brief-cache.ts";
 import type {
   AutoBriefClaim,
@@ -126,6 +125,7 @@ import type {
   HomeCard,
   HomeFollowUpDone,
   HomeSourceRead,
+  KeptPrepared,
 } from "./home-brief-cache.ts";
 import {
   homeSourceUses,
@@ -2643,8 +2643,8 @@ export class Workspace extends CoreObject {
     entries: {
       id: string;
       entry: HomeBriefEntry;
-      prepared: HomePrepared | null;
-      /** When a run last failed to prepare it by itself. */
+      prepared: KeptPrepared | null;
+      /** When a run last failed to prepare it. */
       failedAt: Date | null;
       /** Which state of a mail card this is (`homeCardStateOf`); null for a meeting. */
       state: string | null;
@@ -2767,10 +2767,10 @@ export class Workspace extends CoreObject {
     if (row === undefined) {
       return { prepared: null, claimed: false, failedAt: null, attempt: 0 };
     }
-    let prepared: HomePrepared | null = null;
+    let prepared: KeptPrepared | null = null;
     try {
       prepared =
-        homePreparedSchema.safeParse(JSON.parse(row.prepared ?? "null")).data ??
+        keptPreparedSchema.safeParse(JSON.parse(row.prepared ?? "null")).data ??
         null;
     } catch {
       // One that can't be read is none: the card is prepared again.
@@ -2873,8 +2873,8 @@ export class Workspace extends CoreObject {
 
   /**
    * Keeps what the run that holds `claim` prepared, by card key, and lets
-   * go of the rest of its claim: those it failed to prepare, at `failedAt`,
-   * when it ran by itself. Only rows still claimed by it change, so a run
+   * go of the rest of its claim: those it failed to prepare, at `failedAt`.
+   * Only rows still claimed by it change, so a run
    * whose claim lapsed, or whose person was erased, keeps nothing.
    */
   async keepHomeCards(
@@ -2885,7 +2885,7 @@ export class Workspace extends CoreObject {
   ): Promise<void> {
     await this.#reconcileHome(personId);
     const kept = Object.entries(prepared).map(
-      ([key, each]) => [key, homePreparedSchema.parse(each)] as const
+      ([key, each]) => [key, keptPreparedSchema.parse(each)] as const
     );
     this.ctx.storage.transactionSync(() => {
       for (const [key, each] of kept) {

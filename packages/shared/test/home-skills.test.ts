@@ -4,7 +4,6 @@ import {
   hasUnresolvedPlaceholders,
   homeDraftOutputSchema,
   homeSkillLimits,
-  homeSkillOverlaySchema,
   homeTriageOutputSchema,
   homeTriageSourceSchema,
   unresolvedPlaceholdersOf,
@@ -70,15 +69,15 @@ const labelOf = (dismissLabel: unknown) =>
   }).cards[0]?.dismissLabel;
 
 describe("a triage", () => {
-  it("takes cards from a thread or an event and refuses any other source", () => {
+  it("takes cards from a thread and refuses any other source", () => {
     expect({
       thread: issuesOf(homeTriageSourceSchema, { kind: "thread", id: "t-1" }),
       event: issuesOf(homeTriageSourceSchema, { kind: "event", id: "e-1" }),
       other: issuesOf(homeTriageSourceSchema, { kind: "chat", id: "c-1" }),
-    }).toStrictEqual({ thread: "ok", event: "ok", other: ["kind"] });
+    }).toStrictEqual({ thread: "ok", event: ["kind"], other: ["kind"] });
   });
 
-  it("holds its fields to the skill's bounds, a commitment to its next look, and its lines free of addresses", () => {
+  it("holds its fields to the skill's bounds, and its lines free of addresses", () => {
     const card = {
       type: "needs_reply",
       source: { kind: "thread", id: "t-1" },
@@ -107,18 +106,6 @@ describe("a triage", () => {
       fourSkills: issuesOf(homeTriageOutputSchema, {
         cards: [{ ...card, consultSkills: ["a", "b", "c", "d"] }],
       }),
-      commitment: issuesOf(homeTriageOutputSchema, {
-        cards: [{ ...card, commitment: true }],
-      }),
-      commitmentDated: issuesOf(homeTriageOutputSchema, {
-        cards: [
-          {
-            ...card,
-            commitment: true,
-            nextEvaluationAt: "2026-12-16T09:00:00+01:00",
-          },
-        ],
-      }),
       ownRelated: issuesOf(homeTriageOutputSchema, {
         cards: [{ ...card, relatedThreads: ["t-1"] }],
       }),
@@ -133,8 +120,6 @@ describe("a triage", () => {
       email: ["cards.0.summary"],
       link: ["cards.0.title"],
       fourSkills: ["cards.0.consultSkills"],
-      commitment: ["cards.0.nextEvaluationAt"],
-      commitmentDated: "ok",
       ownRelated: ["cards.0.relatedThreads"],
       priority: ["cards.0.priority"],
     });
@@ -169,34 +154,32 @@ describe("a triage", () => {
     expect(unsafe.map(labelOf)).toStrictEqual(unsafe.map(() => null));
   });
 
-  it("fills what a card leaves out", () => {
+  it("fills what a card leaves out, and drops what it doesn't know", () => {
     expect(
       homeTriageOutputSchema.parse({
         cards: [
           {
-            type: "needs_prep",
-            source: { kind: "event", id: "e-1" },
+            type: "needs_action",
+            source: { kind: "thread", id: "t-1" },
             priority: 5,
-            title: "Prep the board call",
-            summary: "Board call at three.",
+            title: "Sign the lease",
+            summary: "The lease waits for a signature.",
+            commitment: true,
           },
         ],
       })
     ).toStrictEqual({
       cards: [
         {
-          type: "needs_prep",
-          source: { kind: "event", id: "e-1" },
+          type: "needs_action",
+          source: { kind: "thread", id: "t-1" },
           relatedThreads: [],
           mergeIntoCardId: null,
           priority: 5,
-          title: "Prep the board call",
-          summary: "Board call at three.",
+          title: "Sign the lease",
+          summary: "The lease waits for a signature.",
           dismissLabel: null,
           consultSkills: [],
-          nudge: false,
-          commitment: false,
-          nextEvaluationAt: null,
           expiresAt: null,
           needsCalendar: false,
           needsBrain: false,
@@ -268,7 +251,7 @@ describe("a draft", () => {
     });
   });
 
-  it("answers a reply once, lays a decision out in two or three distinct options, and preps a meeting with bullets and an answer", () => {
+  it("answers a reply once, and lays a decision out in two or three distinct options", () => {
     const decision = {
       ...reply,
       cardType: "needs_decision",
@@ -278,14 +261,6 @@ describe("a draft", () => {
         { label: "Approve", body: "Approved." },
         { label: "Decline", body: "Not this quarter." },
       ],
-    };
-    const prep = {
-      cardType: "needs_prep",
-      confidence: "high",
-      title: "Board call at three",
-      summary: "Quarterly board call.",
-      prepBullets: ["Meeting the board about the quarter."],
-      rsvpRecommendation: "accept",
     };
     expect({
       replyWithOptions: issuesOf(homeDraftOutputSchema, {
@@ -326,30 +301,16 @@ describe("a draft", () => {
         ...decision,
         declineDraft: "No.",
       }),
-      prep: issuesOf(homeDraftOutputSchema, prep),
-      prepWithoutAnswer: issuesOf(homeDraftOutputSchema, {
-        ...prep,
-        rsvpRecommendation: null,
-      }),
-      prepLongBullet: issuesOf(homeDraftOutputSchema, {
-        ...prep,
-        prepBullets: ["x".repeat(homeSkillLimits.prepBullet + 1)],
-      }),
-      prepDrafted: issuesOf(homeDraftOutputSchema, {
-        ...prep,
-        primaryDraft: reply.primaryDraft,
-      }),
-      replyWithBullets: issuesOf(homeDraftOutputSchema, {
-        ...reply,
-        prepBullets: prep.prepBullets,
-      }),
       actionWithNothing: issuesOf(homeDraftOutputSchema, {
         ...reply,
         cardType: "needs_action",
         primaryDraft: null,
       }),
       slotsWithoutDraft: issuesOf(homeDraftOutputSchema, {
-        ...prep,
+        ...reply,
+        confidence: "low",
+        primaryDraft: null,
+        clarifyPrompt: "Which day suits you?",
         proposedSlots: [
           { start: "2026-12-16T09:00:00Z", end: "2026-12-16T09:30:00Z" },
         ],
@@ -363,11 +324,6 @@ describe("a draft", () => {
       decisionSameLabels: ["options"],
       decisionLongLabel: ["options.1.label"],
       decisionDeclines: ["declineDraft"],
-      prep: "ok",
-      prepWithoutAnswer: ["prepBullets"],
-      prepLongBullet: ["prepBullets.0"],
-      prepDrafted: ["primaryDraft"],
-      replyWithBullets: ["prepBullets"],
       actionWithNothing: ["followUpActions"],
       slotsWithoutDraft: ["proposedSlots"],
     });
@@ -425,32 +381,6 @@ describe("a draft", () => {
   });
 });
 
-describe("a person's overlay", () => {
-  it("takes their tone, length, sign-off, signature, hours and note, and nothing else", () => {
-    const overlay = {
-      tone: "warm",
-      length: "brief",
-      signOff: "Best, Sam",
-      appendClientSignature: false,
-      workingHours: { start: "09:00", end: "17:30", days: [1, 2, 3, 4, 5] },
-      customNote: "Keep it short with customers.",
-    };
-    expect({
-      ok: issuesOf(homeSkillOverlaySchema, overlay),
-      empty: issuesOf(homeSkillOverlaySchema, {}),
-      backwards: issuesOf(homeSkillOverlaySchema, {
-        workingHours: { start: "18:00", end: "09:00", days: [1] },
-      }),
-      other: issuesOf(homeSkillOverlaySchema, { ...overlay, model: "x" }),
-    }).toStrictEqual({
-      ok: "ok",
-      empty: "ok",
-      backwards: ["workingHours"],
-      other: [""],
-    });
-  });
-});
-
 describe("a fairly sure draft", () => {
   it("allows shared and distinct gaps across options and requires a gap when drafting a message", () => {
     const decision = {
@@ -486,15 +416,6 @@ describe("a fairly sure draft", () => {
         primaryDraft: { mode: "reply", body: "Yes, from [the date]." },
         declineDraft: "Not from [the date], sorry. Let's talk later.",
       }),
-      prep: issuesOf(homeDraftOutputSchema, {
-        cardType: "needs_prep",
-        confidence: "medium",
-        title: "Board call at three",
-        summary: "Quarterly board call.",
-        missingDetail: "Who else joins",
-        prepBullets: ["Meeting the board about the quarter."],
-        rsvpRecommendation: "accept",
-      }),
       actionOnly: issuesOf(homeDraftOutputSchema, {
         cardType: "needs_action",
         confidence: "medium",
@@ -512,19 +433,14 @@ describe("a fairly sure draft", () => {
         ],
       }),
       unnamed: issuesOf(homeDraftOutputSchema, {
-        cardType: "needs_prep",
-        confidence: "medium",
-        title: "Board call at three",
-        summary: "Quarterly board call.",
-        prepBullets: ["Meeting the board about the quarter."],
-        rsvpRecommendation: "accept",
+        ...decision,
+        missingDetail: null,
       }),
     }).toStrictEqual({
       sharedGap: "ok",
       noGap: ["missingDetail"],
       twoGaps: "ok",
       replyAndDecline: "ok",
-      prep: "ok",
       actionOnly: "ok",
       unnamed: ["missingDetail"],
     });

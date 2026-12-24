@@ -7,6 +7,7 @@ import {
   needsNobody,
   ownWordsOf,
   redactMail,
+  styleOf,
 } from "../src/home-mail-text.ts";
 
 // What a mail says before any model reads it (home-mail-text.ts). The ways
@@ -380,5 +381,33 @@ describe("a mail that needs nobody", () => {
       optsOutLinked: false,
       askingWithFooter: false,
     });
+  });
+});
+
+describe("how someone writes", () => {
+  it.each([
+    [
+      "names the recipient by their address, and keeps the form of address",
+      "Sehr geehrter Herr Vos,\n\nkönnten Sie uns die Pläne für Haus Meer schicken?\n\nMit freundlichen Grüßen\nSam",
+      ["bob.vos@customer.test"],
+      "Sam",
+      "Sehr geehrter [...] [...],\n\nkönnten Sie uns die [...] für [...] [...] schicken?\n\nMit freundlichen [...]\nSam",
+    ],
+    [
+      "leaves out figures, addresses, links and a signature",
+      "Hi there,\n\nit is 45,000 a year (see www.shop.test/a or ask kim@acme.test), I'd say.\n\nCheers\n-- \nSam Jones, 06 1234",
+      [],
+      "",
+      "Hi there,\n\nit is [...] a year (see [...] or ask [...]), I'd say.\n\nCheers",
+    ],
+    [
+      "keeps a name the card holds, and leaves out one that opens a sentence",
+      "Hoi Bob,\n\nMeerzicht tekent morgen, dus dan kunnen we door. bob weet ervan.\n\nGroet, Sam",
+      ["bob@customer.test"],
+      "Bob Vos Sam",
+      "Hoi Bob,\n\n[...] tekent morgen, dus dan kunnen we door. bob weet ervan.\n\nGroet, Sam",
+    ],
+  ])("%s", (_, words, people, known, shown) => {
+    expect(styleOf(words, people, known)).toBe(shown);
   });
 });

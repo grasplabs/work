@@ -4,6 +4,7 @@ import { attachmentLimits } from "./connector-attachment-rules.ts";
 import { defineErrorFamily } from "./errors.ts";
 import { recipientEmailSchema } from "./held-edits.ts";
 import {
+  homeCardTypeSchema,
   homeDismissLabelSchema,
   homeDraftConfidenceSchema,
   homeFollowUpActionSchema,
@@ -216,6 +217,10 @@ export const homeBriefLimits = {
   maxRelated: 8,
   /** Most people of a thread kept with its card. */
   maxPeople: 6,
+  /** Most earlier messages of a card's thread its reply is written from. */
+  maxEarlier: 6,
+  /** Most of the person's own mails a reply learns its style from. */
+  maxWritten: 3,
   /** Longest reply, in characters. */
   maxReplyLength,
   maxRewriteInstruction: 500,
@@ -227,7 +232,7 @@ export const homeBriefLimits = {
  * The shape of a brief kept now. One of another shape is none, and the
  * person makes it again.
  */
-export const homeBriefFormat = 12;
+export const homeBriefFormat = 13;
 
 /** An invitation answer on a meeting card (null on an attendee when unreported). */
 export const briefResponseSchema = z.enum(syncResponses);
@@ -249,6 +254,10 @@ const citedSchema = z.strictObject({
   /** The connection its sync came from. */
   connectionId: connectionIdSchema,
 });
+
+/** A mail a card names without showing it, as it was when the brief was made. */
+const namedMailSchema = citedSchema.extend({ version: z.int().min(1) });
+export type NamedMail = z.output<typeof namedMailSchema>;
 
 /** What a brief read from one connection the person chose. */
 const briefSourceSchema = z.strictObject({
@@ -331,7 +340,7 @@ export const replyBriefEntrySchema = z.strictObject({
   /** Null uses Home's localized Dismiss button. */
   dismissLabel: homeDismissLabelSchema.nullable(),
   /** What it needs of them. */
-  card: z.enum(["needs_reply", "needs_decision", "needs_action"]),
+  card: homeCardTypeSchema,
   /** 1, an imminent blocker, to 5, an optional opportunity. */
   priority: z.int().min(1).max(5),
   /** The skills that help prepare it, by name. */
@@ -340,6 +349,8 @@ export const replyBriefEntrySchema = z.strictObject({
   skills: z.string().max(128),
   /** Whether preparing it needs their free time. */
   needsCalendar: z.boolean(),
+  /** Whether preparing it needs what the company knows. */
+  needsBrain: z.boolean(),
   /** Whether a polite no is a real option. */
   declineSuitable: z.boolean(),
   /** The thread's ID at the provider, which a reply goes in. */
@@ -352,6 +363,10 @@ export const replyBriefEntrySchema = z.strictObject({
   bodyLength: z.int().nonnegative(),
   /** The addresses on the latest message that aren't the person's own. */
   people: z.array(z.string().min(3).max(254)).max(homeBriefLimits.maxPeople),
+  /** The messages of its thread before that one, the latest first. */
+  earlier: z.array(namedMailSchema).max(homeBriefLimits.maxEarlier),
+  /** Mails the person sent to whoever wrote it, or to others like them. */
+  written: z.array(namedMailSchema).max(homeBriefLimits.maxWritten),
   related: z.array(relatedThreadSchema).max(homeBriefLimits.maxRelated),
   /** Short one-line title naming what to do or reply to. */
   text: z.string().min(1).max(homeBriefLimits.maxReplyTitleLength),

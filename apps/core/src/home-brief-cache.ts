@@ -2,13 +2,13 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   homeBriefFormat,
   homeBriefLimits,
+  homePreparedSchema,
   replyBriefEntrySchema,
 } from "@grasp-os/shared/home-preferences";
-import type {
-  HomePrepared,
-  ReplyBriefEntry,
-} from "@grasp-os/shared/home-preferences";
+import type { ReplyBriefEntry } from "@grasp-os/shared/home-preferences";
 import { z } from "zod";
+
+import type { Pin } from "./company-evidence.ts";
 
 /** Internal only. Counts include mail with no visible card. */
 export interface HomeSourceRead {
@@ -65,7 +65,7 @@ export const homeCardClaimMs = 3 * 60 * 1000;
 export const homeCardRetryMs = 2 * 60 * 60 * 1000;
 
 /** Version of the prompt and shape of what is prepared: bump to prepare every card again. */
-const preparedVersion = 3;
+const preparedVersion = 4;
 
 /**
  * Which state of a card something was prepared for: the messages it
@@ -87,6 +87,7 @@ export const homeCardStateOf = async ({
   consultSkills,
   skills,
   needsCalendar,
+  needsBrain,
   declineSuitable,
   related,
 }: ReplyBriefEntry): Promise<string> =>
@@ -108,6 +109,7 @@ export const homeCardStateOf = async ({
       consultSkills,
       skills,
       needsCalendar,
+      needsBrain,
       declineSuitable,
       related.map((mail) => [
         mail.key,
@@ -122,15 +124,25 @@ export const homeCardStateOf = async ({
     ])
   );
 
+/**
+ * What is prepared for a card as core keeps it: with what of the company's
+ * knowledge it rests on, which only core reads (company-evidence.ts) and
+ * goes when the draft does.
+ */
+export const keptPreparedSchema = homePreparedSchema.extend({
+  pins: z.array(z.custom<Pin>()),
+});
+export type KeptPrepared = z.output<typeof keptPreparedSchema>;
+
 /** A mail card of a person's brief, with what is prepared for its state now. */
 export interface HomeCard {
   itemId: string;
   entry: ReplyBriefEntry;
   state: string;
-  prepared: HomePrepared | null;
+  prepared: KeptPrepared | null;
   /** Whether a run prepares it now. */
   claimed: boolean;
-  /** When a run last failed to prepare it by itself. */
+  /** When a run last failed to prepare it. */
   failedAt: Date | null;
   attempt: number;
 }

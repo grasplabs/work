@@ -22,6 +22,7 @@ import {
 } from "./home-brief.ts";
 import { homeChoicesOf, usableConnectionsFor } from "./home-choices.ts";
 import { prepareCards } from "./home-drafts.ts";
+import { withStandingDrafts } from "./home-knowledge.ts";
 import { activeSmallModel, HomeSpentError } from "./home-spend.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 
@@ -82,10 +83,11 @@ const prepareFirst = async (
   now: Date
 ): Promise<void> => {
   try {
-    const { entries } = await workspace(
+    const kept = await workspace(
       env,
       personalWorkspaceId(person.userId)
     ).homeBriefForFeed(person.userId);
+    const entries = await withStandingDrafts(env, person.userId, kept.entries);
     const cards = entries.flatMap(({ id, entry, prepared, failedAt }) =>
       entry.kind === "reply" && prepared === null
         ? [

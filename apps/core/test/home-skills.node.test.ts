@@ -327,7 +327,6 @@ describe("Home's prompts", () => {
       mandatoryPolicies: [],
       routedSkills: [attio].filter((skill) => routed.includes(skill)),
       clock,
-      preferences: { tone: "warm", appendClientSignature: true },
       you: { name: "Lena" },
       followUpTools: [{ tool: "ATTIO_CREATE_NOTE", input: {} }],
       items: [
@@ -338,6 +337,8 @@ describe("Home's prompts", () => {
           card: { title: hostile },
           calendarFreeSlots: [],
           lookups: [],
+          companyKnowledge: [{ text: hostile }],
+          ownMails: [hostile],
           data: {},
         },
       ],

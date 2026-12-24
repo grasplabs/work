@@ -16,7 +16,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
 
 import { workspace } from "./durable-objects.ts";
-import type { HomeCard } from "./home-brief-cache.ts";
+import type { HomeCard, KeptPrepared } from "./home-brief-cache.ts";
 import { daysAround } from "./home-brief.ts";
 import {
   homeCall,
@@ -28,6 +28,7 @@ import {
 } from "./home-calls.ts";
 import type { HomeReach, HomeSuite, LatestMessage } from "./home-calls.ts";
 import { preparedFor, takenTimesOf } from "./home-drafts.ts";
+import { withStandingDrafts } from "./home-knowledge.ts";
 import { timingOf } from "./home-mail-facts.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 
@@ -39,16 +40,20 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 // draft answers, with everyone the reply goes to on it. home-calls.ts says
 // what keeps the call itself safe.
 
-/** The card `itemId` of `person`'s brief as they saw it, or `home.thread_moved`. */
+/** The card `itemId` of `person`'s brief as they saw it, while all its draft rests on stands, or `home.thread_moved`. */
 const seenCard = async (
   env: Env,
   person: Identity,
   { itemId, revision }: { itemId: string; revision: string }
-): Promise<HomeCard & { prepared: HomePrepared }> => {
-  const [card] = await workspace(
+): Promise<HomeCard & { prepared: KeptPrepared }> => {
+  const { userId } = person;
+  const [card] = await withStandingDrafts(
     env,
-    personalWorkspaceId(person.userId)
-  ).homeCards(person.userId, [itemId]);
+    userId,
+    await workspace(env, personalWorkspaceId(userId)).homeCards(userId, [
+      itemId,
+    ])
+  );
   if (card?.prepared?.revision !== revision) {
     throw homePreferencesErrors.create("home.thread_moved");
   }

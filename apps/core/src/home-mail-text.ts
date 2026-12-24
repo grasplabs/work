@@ -12,6 +12,9 @@ export const draftTextMax = 2000;
 /** Most characters of each other mail one card answers that its draft reads. */
 export const relatedTextMax = 600;
 
+/** Most characters of each earlier message its draft reads: under 8,000 for all of them. */
+export const earlierTextMax = 1300;
+
 /** A line as mail programs wrote it, without the marks a conversion to Markdown put around it. */
 const bare = (line: string): string => line.replaceAll(/[*_\\]+/gu, "").trim();
 
@@ -100,6 +103,72 @@ export const ownWordsOf = (text: string): string => {
       : "") ||
     body.trim()
   );
+};
+
+/** Whether `line` is as short as a greeting or a sign-off. */
+const isFormula = (line: string): boolean =>
+  (line.match(/[\p{L}\p{N}]+/gu) ?? []).length <= 4;
+
+/** `text` without the lines that may only greet or sign off: what it says. */
+export const withoutFormulas = (text: string): string =>
+  text
+    .split("\n")
+    .filter((line) => !isFormula(line))
+    .join("\n");
+
+/** The words of `text` a name is made of, in lower case. */
+const nameWords = (text: string): string[] =>
+  text.toLowerCase().match(/\p{L}+/gu) ?? [];
+
+/** What is written with a capital anywhere and names nobody: how formal a mail is shows in it. */
+const formOfAddress =
+  /^(?:I(?:['’]\p{L}+)?|U|Uw|Sie|Ihnen|Ihr(?:e[mnrs]?)?|Ustedes|Usted|Uds?)$/u;
+
+/** The most of a mail someone wrote that shows how they write: how it opens and how it ends. */
+const styleTextMax = { opening: 800, ending: 400 };
+
+/**
+ * How someone writes, as `words` of a mail of theirs show it, with what it
+ * is about left out as `[...]`: every figure, address and link, every word
+ * of `people`, the addresses it went to, and every name, which is any word
+ * with a capital but the first of a greeting or a sign-off. What `known`
+ * holds stays: the names on the card it helps to answer. The mark is a gap
+ * to fill (`placeholderRegex`), so a draft that copies it is never sent.
+ */
+export const styleOf = (
+  words: string,
+  people: readonly string[],
+  known: string
+): string => {
+  const [body = ""] = words.split(/\n-- ?\n/u);
+  const { opening, ending } = styleTextMax;
+  const shown =
+    body.length <= opening + ending
+      ? body
+      : `${body.slice(0, opening)}\n${body.slice(-ending)}`.toWellFormed();
+  // An initial in an address is a word of its own in many a language.
+  const names = new Set(
+    people.flatMap(nameWords).filter((word) => word.length > 1)
+  );
+  const kept = new Set(nameWords(known));
+  return shown
+    .split("\n")
+    .map((line) =>
+      line.replaceAll(/\S+/gu, (chunk, at: number) => {
+        const word = chunk.replaceAll(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+        const parts = nameWords(word);
+        const opens =
+          isFormula(line) && !/[\p{L}\p{N}]/u.test(line.slice(0, at));
+        const plain =
+          !/[\p{N}@./\\]/u.test(word) &&
+          (formOfAddress.test(word) ||
+            (parts.length > 0 && parts.every((part) => kept.has(part))) ||
+            (!parts.some((part) => names.has(part)) &&
+              (opens || !/\p{Lu}/u.test(word))));
+        return word === "" || plain ? chunk : chunk.replace(word, "[...]");
+      })
+    )
+    .join("\n");
 };
 
 // A choice or an offer to send a document can be addressed to the
@@ -268,10 +337,6 @@ merci;merci beaucoup;parfait;d'accord;ça marche;bien reçu;super merci;de rien`
     .split(";")
     .map((phrase) => phrase.trim())
 );
-
-/** The words of `text` a name is made of, in lower case. */
-const nameWords = (text: string): string[] =>
-  text.toLowerCase().match(/\p{L}+/gu) ?? [];
 
 /**
  * Whether `words`, a mail's own, only acknowledge: a known phrase or emoji,

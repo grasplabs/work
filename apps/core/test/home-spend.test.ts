@@ -204,10 +204,10 @@ describe("what Home spends in a day", slow, () => {
     let failing = true;
     const model = await homeModel({
       ...answersAll,
-      draft: (asked) =>
+      draft: async (asked) =>
         failing && /Order [0-2]\b/u.test(asked)
           ? { c1: { cardType: "no such type" } }
-          : answersAll.draft(asked),
+          : await answersAll.draft(asked),
     });
     const began = new Date("2027-03-10T07:00:00Z");
     const person = await signedInApi(idp, "user");

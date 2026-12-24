@@ -111,6 +111,8 @@ interface HomeCall<Output> {
   schema: z.ZodType<Output>;
   /** The sources the prompt holds, for the audit log. */
   provenance: string[];
+  /** Throws, before each request, once the prompt may no longer be sent. */
+  reauthorize?: () => Promise<void>;
   /** Most tokens it may answer, what it thinks first among them. */
   maxTokens: number;
   timeoutMs: number;
@@ -149,6 +151,9 @@ const sendReserved = async <Output>(
         askAgain: asked,
         timeoutMs: call.timeoutMs,
         provenance: call.provenance,
+        ...(call.reauthorize === undefined
+          ? {}
+          : { reauthorize: call.reauthorize }),
         system: call.prompt.system,
         input: call.prompt.prompt,
         schema: call.schema,

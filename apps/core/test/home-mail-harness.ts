@@ -505,16 +505,21 @@ export const homeModel = async ({
     cards: unknown[];
     resolvesCardIds?: string[];
   };
-  draft: (asked: string) => Record<string, Record<string, unknown>>;
+  /** At once, or once whatever it waits for has come. */
+  draft: (
+    asked: string
+  ) =>
+    | Record<string, Record<string, unknown>>
+    | Promise<Record<string, Record<string, unknown>>>;
 }) => {
-  const answerTo = (request: SentRequest): unknown => {
+  const answerTo = async (request: SentRequest): Promise<unknown> => {
     const asked = askedText(request);
     if (asked.includes("Rewrite the supplied email")) {
       return rewrite?.(asked) ?? null;
     }
     if (isDraft(request)) {
       return {
-        drafts: Object.entries(draft(asked)).map(([cardId, each]) => ({
+        drafts: Object.entries(await draft(asked)).map(([cardId, each]) => ({
           cardId,
           draft: each,
         })),
@@ -522,9 +527,9 @@ export const homeModel = async ({
     }
     return asked.includes("# Home triage") ? triage(asked) : null;
   };
-  const provider = await answeringProvider((requests) => {
+  const provider = await answeringProvider(async (requests) => {
     const last = requests.at(-1);
-    const answer = last === undefined ? null : answerTo(last);
+    const answer = last === undefined ? null : await answerTo(last);
     return last === undefined || answer === null
       ? undefined
       : asReply(answer, isDraft(last) ? usual.draft : usual.triage);

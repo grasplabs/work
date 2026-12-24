@@ -13,6 +13,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 
 import { offeredConnections, personOf } from "./connections.ts";
 import { workspace } from "./durable-objects.ts";
+import type { KeptPrepared } from "./home-brief-cache.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { ownedBy } from "./ungranted-reads.ts";
 
@@ -123,12 +124,13 @@ export const shownEntry = (
 });
 
 /**
- * `prepared` as a card may show it while only `enabled` are on: without its
- * follow-ups once one goes through another connection. All of them, as a
- * press names one by its place.
+ * What is kept as prepared, as a card may show it while only `enabled` are
+ * on: without what it rests on, and without its follow-ups once one goes
+ * through another connection. All of them, as a press names one by its
+ * place.
  */
 export const shownPrepared = (
-  prepared: HomePrepared,
+  { pins: _pins, ...prepared }: KeptPrepared,
   enabled: ReadonlySet<string>
 ): HomePrepared =>
   prepared.followUps.every(({ connectionId }) => enabled.has(connectionId))

@@ -10,6 +10,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import type { z } from "zod";
 
 import { companyDayOf, daysAround, setAsideAmong } from "./home-brief.ts";
+import { withStandingDrafts } from "./home-knowledge.ts";
 import { protectedParts } from "./home-mail-facts.ts";
 import { ownCard } from "./home-mail-read.ts";
 import { homeModelCall } from "./home-spend.ts";
@@ -31,12 +32,15 @@ export const rewriteDraft = async (
     instruction,
   }: z.output<typeof rewriteDraftSchema>
 ) => {
-  const { prepared, entry } = await ownCard(env, person, itemId);
+  const [card] = await withStandingDrafts(env, person.userId, [
+    await ownCard(env, person, itemId),
+  ]);
   // Whom it goes to, or whether Grasp may send it, is no part of its words:
   // a reply the person copies is rewritten as well.
-  if (prepared?.revision !== revision || !hasDraft(prepared)) {
+  if (card?.prepared?.revision !== revision || !hasDraft(card.prepared)) {
     throw homePreferencesErrors.create("home.thread_moved");
   }
+  const { entry } = card;
   const now = new Date();
   const aside = await setAsideAmong(
     env,

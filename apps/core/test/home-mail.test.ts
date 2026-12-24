@@ -9,7 +9,13 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { removeSource } from "../src/brain/index.ts";
+import {
+  addSource,
+  changeSourceReaders,
+  eraseSource,
+  removeSource,
+} from "../src/brain/index.ts";
+import type { SourceReaders } from "../src/brain/index.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { autoRefreshHomeBrief } from "../src/home-auto-refresh.ts";
 import { companyDayOf, daysAround } from "../src/home-brief.ts";
@@ -25,6 +31,7 @@ import {
 } from "../src/home-spend.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { allEvents } from "./audit-events.ts";
+import { newSource, newTeam } from "./brain-leaks-harness.ts";
 import {
   cardsOf,
   drafted,
@@ -65,6 +72,13 @@ import { connectDb } from "./test-env.ts";
 // - Someone else prepares, reads or sends a card of theirs.
 // - What one person wrote, or what the company's CRM says of a deal,
 //   turns up in a reply to someone else, or is written to another app.
+// - A reply asks what was answered days ago, or repeats to someone outside
+//   the company what a colleague wrote before they were on the
+//   conversation.
+// - A reply says what the company no longer knows: a fact withdrawn or
+//   erased while the draft was written, or after it.
+// - The mails that show how someone writes put another customer's name,
+//   price or plan in a reply.
 // - A connected app is written to because a mail or the model said so, or
 //   with something other than the card showed.
 // - A tool that costs the company money on each call runs for a lookup, or
@@ -142,6 +156,26 @@ const opened = async (person: Person, id = ""): Promise<HomePrepared> => {
 const allWait = (...threads: string[]) => ({
   triage: () => ({ cards: threads.map((id) => triaged(id)) }),
 });
+
+/** What the request `asked` holds between the first `tag` and its end. */
+const partOf = (asked: string, tag: string): unknown =>
+  JSON.parse(
+    new RegExp(`<${tag}>\\s*(?<part>.*?)\\s*</${tag}>`, "su")
+      .exec(asked)
+      ?.groups?.part?.replaceAll("\\\n", String.raw`\n`) ?? "null"
+  );
+
+/** What everyone in the company may read says `text`. */
+const companyKnows = async (text: string) => {
+  const source = newSource();
+  await addSource(env, {
+    source,
+    readers: { kind: "everyone" },
+    text,
+    change: crypto.randomUUID(),
+  });
+  return source;
+};
 
 /** A tool's input of these text fields, each needed. */
 const textFields = (...names: string[]) => ({
@@ -1420,6 +1454,210 @@ describe("a mail card on Home", slow, () => {
       toLena: "Hi Lena,\n\n48,250 euro works.\n\nSam",
       alone: "Hi Bob,\n\nBy Thursday.\n\nSam",
       calls: 2,
+    });
+  });
+
+  it("writes a reply from what was said before, what the company knows and how the person writes, with nothing the recipient never saw and nothing those mails were about", async () => {
+    const model = await homeModel({
+      triage: () => ({ cards: [triaged("t1", { needsBrain: true })] }),
+      draft: () => ({ c1: drafted("Hoi Bob,\n\nDe tweede is gratis.\n\nSam") }),
+    });
+    await companyKnows("Hackmanite service plan: the second visit is free.");
+    const person = await signedInApi(idp, "user");
+    const gmail = await ownGmail(person);
+    const plan = {
+      thread: "t-plan",
+      from: "Bob Vos <bob@customer.test>",
+      subject: "Hackmanite service plan",
+    };
+    const mails: Mail[] = [
+      {
+        thread: "t-other",
+        from: gmail.mailbox,
+        to: "bob@customer.test",
+        subject: "Drawings",
+        body: "Hoi Bob,\n\nde tekeningen voor Meerzicht kosten 1.250 euro, zie https://files.test/a.\n\nGroetjes,\nSam",
+        ago: 9000,
+      },
+      { ...plan, body: "Which plan do you have for us?", ago: 400 },
+      {
+        ...plan,
+        from: gmail.mailbox,
+        to: "bob@customer.test",
+        body: "The plan has two visits a year.",
+        ago: 300,
+      },
+      {
+        ...plan,
+        from: "Kim <kim@acme.test>",
+        body: "Between us: he always haggles.",
+        ago: 200,
+      },
+      { ...plan, body: "And what does the second visit cost?", ago: 5 },
+    ];
+    for (const mail of mails) {
+      // oxlint-disable-next-line no-await-in-loop -- they arrive in order
+      await gmail.receive(mail);
+    }
+    await person.api.home.makeBrief();
+    const [card] = await cardsOf(person);
+    const prepared = await opened(person, card?.id);
+    const [asked = ""] = model.drafts();
+    const { text, earlier } = z
+      .object({
+        text: z.string(),
+        earlier: z.array(z.object({ yours: z.boolean(), text: z.string() })),
+      })
+      .parse(partOf(asked, "data"));
+
+    expect({
+      text,
+      earlier,
+      ownMails: partOf(asked, "ownMails"),
+      known: JSON.stringify(partOf(asked, "companyKnowledge")).includes(
+        "the second visit is free"
+      ),
+      // Neither that a colleague wrote, nor what the person's mail was about.
+      kept: ["haggles", "Meerzicht", "1.250", "files.test"].filter((word) =>
+        asked.includes(word)
+      ),
+      reply: prepared.reply,
+      // What it rests on is core's to know.
+      pins: "pins" in prepared,
+    }).toStrictEqual({
+      text: "And what does the second visit cost?",
+      earlier: [
+        { yours: false, text: "Which plan do you have for us?" },
+        { yours: true, text: "The plan has two visits a year." },
+      ],
+      ownMails: [
+        "Hoi Bob,\n\nde tekeningen voor [...] kosten [...] euro, zie [...].\n\nGroetjes,\nSam",
+      ],
+      known: true,
+      kept: [],
+      reply: "Hoi Bob,\n\nDe tweede is gratis.\n\nSam",
+      pins: false,
+    });
+  });
+
+  it("drops a draft that repeats one of the person's own mails, and writes the next without them", async () => {
+    const copied = "we moved the opening party to the old harbour";
+    const model = await homeModel({
+      ...allWait("t1"),
+      draft: (asked) => ({
+        c1: drafted(
+          asked.includes(copied)
+            ? `Hi Bob,\n\nBy the way, ${copied}.\n\nSam`
+            : "Hi Bob,\n\nYou get it on Thursday.\n\nSam"
+        ),
+      }),
+    });
+    const person = await signedInApi(idp, "user");
+    const gmail = await ownGmail(person);
+    await gmail.receive({
+      thread: "t-party",
+      from: gmail.mailbox,
+      to: "lena@partner.test",
+      subject: "Party",
+      body: `Hi Lena,\n\njust so you know, ${copied}.\n\nSam`,
+      ago: 60,
+    });
+    await gmail.receive(contract);
+    await person.api.home.makeBrief();
+    const [card] = await cardsOf(person);
+    const first = await outcome(opened(person, card?.id));
+    const next = await opened(person, card?.id);
+
+    expect({
+      first,
+      next: next.reply,
+      shown: model.drafts().map((asked) => asked.includes(copied)),
+    }).toStrictEqual({
+      first: "home.prepare_failed",
+      next: "Hi Bob,\n\nYou get it on Thursday.\n\nSam",
+      shown: [true, false],
+    });
+  });
+
+  it("keeps, sends and shows no draft that rests on what the company no longer knows", async () => {
+    const mail = {
+      ...contract,
+      subject: "Tugtupite guarantee",
+      body: "How long is the Tugtupite guarantee?",
+    };
+    const fact = await companyKnows("The Tugtupite guarantee is five years.");
+    const readableBy = async (readers: SourceReaders) =>
+      await changeSourceReaders(env, {
+        source: fact,
+        change: crypto.randomUUID(),
+        readers,
+      });
+    const everyone = { kind: "everyone" } as const;
+    let during: (() => Promise<void>) | null = null;
+    const model = await homeModel({
+      triage: () => ({ cards: [triaged("t1", { needsBrain: true })] }),
+      draft: async (asked) => {
+        await during?.();
+        return {
+          c1: drafted(
+            asked.includes("five years") ? "Five years." : "I'll ask."
+          ),
+        };
+      },
+    });
+    const { person, gmail, cards } = await someoneWith([mail]);
+    const id = cards[0]?.id ?? "";
+    const team = {
+      kind: "team",
+      teamId: await newTeam(person.userId),
+    } as const;
+    // Taken from everyone while the model writes, then once it wrote.
+    during = async () => {
+      await readableBy(team);
+    };
+    const meanwhile = await outcome(opened(person, id));
+    during = null;
+    await readableBy(everyone);
+    const { reply, revision } = await opened(person, id);
+    await readableBy(team);
+    const sent = await outcome(
+      person.api.home.sendReply({
+        itemId: id,
+        revision,
+        body: "Five years.",
+        declines: false,
+        anyway: false,
+      })
+    );
+    // Theirs to read again, and then erased.
+    await readableBy(everyone);
+    const back = await opened(person, id);
+    await eraseSource(env, {
+      source: fact,
+      readers: everyone,
+      reason: "deleted",
+    });
+    const [shown] = await cardsOf(person);
+    const again = await opened(person, id);
+
+    expect({
+      meanwhile,
+      reply,
+      sent,
+      out: await gmail.sent(),
+      back: back.reply,
+      shown: shown?.prepared,
+      again: again.reply,
+      known: model.drafts().map((asked) => asked.includes("five years")),
+    }).toStrictEqual({
+      meanwhile: "home.prepare_failed",
+      reply: "Five years.",
+      sent: "home.thread_moved",
+      out: [],
+      back: "Five years.",
+      shown: null,
+      again: "I'll ask.",
+      known: [true, true, true, false],
     });
   });
 

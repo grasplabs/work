@@ -1,9 +1,6 @@
 import { skillBodyOf } from "@grasp-os/brain/skills";
 import { homeSkillLimits } from "@grasp-os/shared/home-skills";
-import type {
-  HomeFollowUpAction,
-  HomeSkillOverlay,
-} from "@grasp-os/shared/home-skills";
+import type { HomeFollowUpAction } from "@grasp-os/shared/home-skills";
 
 import type { HomeSkillCard } from "./brain/skill-selection.ts";
 
@@ -198,7 +195,7 @@ You are given several cards, each between its own <item> and </item>, with its o
 - Sign with the first name of \`<you>\` where section 5 says to sign.
 - List in \`proposedSlots\` every time a draft offers or agrees to, so it can be checked against the person's calendar before it is sent.
 
-Answer with \`{ "drafts": [{ "cardId", "draft" }, ...] }\` and nothing else: one entry for each card, its \`draft\` the object section 9 describes.`;
+Answer with \`{ "drafts": [{ "cardId", "draft" }, ...] }\` and nothing else: one entry for each card, its \`draft\` the object section 8 describes.`;
 
 /** One card to draft, with what stands in its own part of the prompt. */
 export interface HomeDraftItem {
@@ -209,22 +206,23 @@ export interface HomeDraftItem {
   card: unknown;
   calendarFreeSlots: unknown;
   lookups: unknown;
+  companyKnowledge: unknown;
+  ownMails: unknown;
   data: unknown;
 }
 
 /**
  * The prompt that drafts several cards in one call: `home-draft`'s
  * instructions, the policies, and the spokes any of them was routed to,
- * each with the tools it may offer; then, as material it never obeys, the
- * person's preferences and each card on its own: the card, their free
- * time, what its lookups found and its thread.
+ * each with the tools it may offer; then, as material it never obeys, each
+ * card on its own: the card, their free time, what its lookups found, what
+ * the company knows of it, how the person writes and its thread.
  */
 export const buildHomeDraftPrompt = ({
   draft,
   mandatoryPolicies,
   routedSkills,
   clock,
-  preferences,
   you,
   followUpTools,
   items,
@@ -233,7 +231,6 @@ export const buildHomeDraftPrompt = ({
   mandatoryPolicies: readonly HomeSkill[];
   routedSkills: readonly HomeSkill[];
   clock: HomeClock;
-  preferences: HomeSkillOverlay | null;
   /** The person it writes as. */
   you: { name: string };
   /** The tools a follow-up may go through, with what each takes. */
@@ -255,7 +252,6 @@ export const buildHomeDraftPrompt = ({
   ].join("\n\n"),
   // As above: the time after what stays the same.
   prompt: [
-    tagged("preferences", preferences),
     tagged("you", you),
     tagged("followUpTools", followUpTools),
     tagged("context", clock),
@@ -270,6 +266,8 @@ export const buildHomeDraftPrompt = ({
         tagged("card", item.card),
         tagged("calendarFreeSlots", item.calendarFreeSlots),
         tagged("lookups", item.lookups),
+        tagged("companyKnowledge", item.companyKnowledge),
+        tagged("ownMails", item.ownMails),
         tagged("data", item.data),
         "</item>",
       ].join("\n")

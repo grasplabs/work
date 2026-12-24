@@ -82,9 +82,11 @@ export const brainModules = {
   // returns, and hands it on only to the model call made for them and the
   // brief kept in their own Workspace object.
   "apps/core/src/home-brief.ts": "core",
-  // Prepares the mail cards of that brief: reads each card's own message
-  // again with core's ownSyncedReaderAs, as the brief does, for the same
-  // person's model call and Workspace object alone.
+  // Prepares the mail cards of that brief: reads each card's own message,
+  // those before it and mails the person sent with core's
+  // ownSyncedReaderAs, as the brief does, and what the company knows of it
+  // through company-evidence.ts, for the same person's model call and
+  // Workspace object alone.
   "apps/core/src/home-drafts.ts": "core",
   // Opens the mail one of those cards answers: the version the card cites,
   // read with core's ownSyncedReaderAs and answered to the same person

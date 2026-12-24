@@ -357,6 +357,8 @@ export interface LatestMessage {
   /** Its Message-ID and those before it (Google). */
   messageId: string | null;
   references: string[];
+  /** Everyone on each message of the thread, by when it came. */
+  conversation: { at: number; people: string[] }[];
 }
 
 const gmailThreadSchema = z.object({
@@ -419,20 +421,21 @@ const latestOnGmail = async (
   output: unknown
 ): Promise<Omit<LatestMessage, "own"> & { sent: boolean }> => {
   const { messages } = gmailThreadSchema.parse(output);
-  const latest = messages.findLast(
+  const kept = messages.filter(
     ({ labelIds }) => !(labelIds ?? []).some((label) => notSent.has(label))
   );
+  const latest = kept.at(-1);
   if (latest === undefined) {
     throw connectErrors.create("connect.action_failed");
   }
   // Imported here, as it pulls in a mail parser core doesn't start with.
   const { addressesOf } =
     await import("@grasp-os/runtime/connector/mail-addresses");
-  const header = (wanted: string): string =>
-    latest.payload?.headers?.find(({ name }) => name.toLowerCase() === wanted)
+  const header = (wanted: string, message = latest): string =>
+    message.payload?.headers?.find(({ name }) => name.toLowerCase() === wanted)
       ?.value ?? "";
-  const people = (wanted: string): string[] =>
-    addressesOf(header(wanted)).flatMap(
+  const people = (wanted: string, message = latest): string[] =>
+    addressesOf(header(wanted, message)).flatMap(
       ({ address }) => addressIn(address) ?? []
     );
   const messageId = header("message-id").trim();
@@ -451,13 +454,18 @@ const latestOnGmail = async (
     references: (header("references").match(/<[^<>\s]+>/gu) ?? []).filter(
       (id) => id.length >= 5 && id.length <= 512 && messageIdShape.test(id)
     ),
+    conversation: kept.map((message) => ({
+      at: Number(message.internalDate ?? Number.NaN),
+      people: ["from", "to", "cc"].flatMap((name) => people(name, message)),
+    })),
   };
 };
 
 const latestOnGraph = (output: unknown): Omit<LatestMessage, "own"> => {
-  const latest = graphMessagesSchema
+  const kept = graphMessagesSchema
     .parse(output)
-    .items.find(({ isDraft }) => isDraft !== true);
+    .items.filter(({ isDraft }) => isDraft !== true);
+  const [latest] = kept;
   const identity = latest?.internetMessageId?.trim() ?? "";
   if (latest === undefined || identity === "") {
     // Without it, whether a later read gives the same message can't be told.
@@ -476,6 +484,14 @@ const latestOnGraph = (output: unknown): Omit<LatestMessage, "own"> => {
     subject: latest.subject ?? "",
     messageId: null,
     references: [],
+    conversation: kept.map((message) => ({
+      at: Date.parse(message.receivedDateTime ?? ""),
+      people: graphAddresses([
+        message.from,
+        ...(message.toRecipients ?? []),
+        ...(message.ccRecipients ?? []),
+      ]),
+    })),
   };
 };
 
