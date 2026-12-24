@@ -369,6 +369,13 @@ const waitingKeyPrefix = "waiting:";
 const cutOffKeyPrefix = "cutOff:";
 
 /**
+ * A chat whose last turn was cut off by what passes by itself, as
+ * `passes:<chat>`: what its own object last told, as `cutOffKeyPrefix`,
+ * for a routine to go on with it (`Routines.cutOff`).
+ */
+const passesKeyPrefix = "passes:";
+
+/**
  * A chat whose last answer asks its person something, or whose turn waits
  * on a word of theirs that nothing else lists (`TurnTold.asks`), as
  * `asks:<chat>`: what its own object last told, as `cutOffKeyPrefix`.
@@ -394,15 +401,23 @@ const askedByKeyPrefix = "askedBy:";
 /** What a chat asked others for in its latest turn that asked any, as `asksOf:<chat>` (`asksOfSchema`). */
 const asksOfKeyPrefix = "asksOf:";
 
+/**
+ * A chat with a teammate its person asked something in themselves, as
+ * `taken:<chat>`: it is theirs from then on, so no routine goes on with it.
+ */
+const takenKeyPrefix = "taken:";
+
 /** What is kept of each chat beside its row, gone with it. */
 const chatKeyPrefixes = [
   runningKeyPrefix,
   waitingKeyPrefix,
   cutOffKeyPrefix,
+  passesKeyPrefix,
   asksKeyPrefix,
   awaitedKeyPrefix,
   askedByKeyPrefix,
   asksOfKeyPrefix,
+  takenKeyPrefix,
 ] as const;
 
 /**
@@ -498,11 +513,15 @@ export class Workspace extends CoreObject {
       this.#deliverAudit();
     },
     chat: (id) => this.#routineChat(id),
+    cutOff: (id) => this.#cutOffAlone(id),
     startChat: (...started) => {
       this.startChat(...started);
     },
     send: async (...asked) => {
       await this.send(...asked);
+    },
+    goOn: async (chatId, personId, key) => {
+      await this.#goOn(this.#writableChat(chatId, personId), personId, {}, key);
     },
   });
 
@@ -1224,14 +1243,25 @@ export class Workspace extends CoreObject {
     model: Pick<Question, "model" | "effort" | "credential">
   ): Promise<void> {
     const chat = this.#writableChat(chatId, personId);
+    await this.#goOn(chat, personId, model);
+    this.#awaitedByPerson(chat);
+  }
+
+  /** Hands `chat`'s own object a continue, with a routine's `key` for one nobody is there for. */
+  async #goOn(
+    chat: Chat,
+    personId: string,
+    model: Pick<Question, "model" | "effort" | "credential">,
+    key?: string
+  ): Promise<void> {
     await this.#whileTaken(chat.id, async () => {
       await this.#session(chat.id).continueTurn(
         personId,
         listedOf(chat),
-        model
+        model,
+        key
       );
     });
-    this.#awaitedByPerson(chat);
   }
 
   /**
@@ -1423,10 +1453,14 @@ export class Workspace extends CoreObject {
     );
   }
 
-  /** Has its person's Home tell how `chat` ends, where it is with a teammate (`awaitedKeyPrefix`). */
+  /**
+   * Has its person's Home tell how `chat` ends, where it is with a teammate
+   * (`awaitedKeyPrefix`), and keeps that they asked in it (`takenKeyPrefix`).
+   */
   #awaitedByPerson({ id, subjectKind }: Chat): void {
     if (subjectKind === "teammate") {
       this.ctx.storage.kv.put(`${awaitedKeyPrefix}${id}`, true);
+      this.ctx.storage.kv.put(`${takenKeyPrefix}${id}`, true);
     }
   }
 
@@ -1872,6 +1906,9 @@ export class Workspace extends CoreObject {
     ) {
       this.#tellAsker(asked);
     }
+    if (told?.passes === true) {
+      this.ctx.waitUntil(this.#routines.cutOff(chat.id));
+    }
     // Room again for what waits to be indexed: read it soon.
     if (behind && !this.#full()) {
       void this.#armCatchUp();
@@ -2064,7 +2101,7 @@ export class Workspace extends CoreObject {
    */
   #keepTurnTold(
     chatId: ChatId,
-    { title, running, waiting, asks, cutOff, about, planMode }: TurnTold
+    { title, running, waiting, asks, cutOff, passes, about, planMode }: TurnTold
   ): boolean {
     const bound =
       about === undefined
@@ -2114,6 +2151,7 @@ export class Workspace extends CoreObject {
     const ran = kept(runningKeyPrefix, running);
     const waited = kept(waitingKeyPrefix, waiting);
     kept(cutOffKeyPrefix, cutOff);
+    kept(passesKeyPrefix, passes);
     kept(asksKeyPrefix, asks);
     return (
       titled.length > 0 || bound.length > 0 || moded.length > 0 || ran || waited
@@ -2737,6 +2775,21 @@ export class Workspace extends CoreObject {
         ? null
         : this.#outcomeOf(chat, last > (chat.readUpTo ?? last)),
     };
+  }
+
+  /**
+   * Whether chat `id` stands cut off by what passes by itself, its person
+   * neither having asked in it (`takenKeyPrefix`) nor archived it.
+   */
+  #cutOffAlone(id: ChatId): boolean {
+    const chat = this.#standing(id);
+    return (
+      chat !== undefined &&
+      this.#marked(passesKeyPrefix, id) &&
+      !this.#marked(takenKeyPrefix, id) &&
+      !this.#isRunning(id) &&
+      !this.#summaryOf(chat).archived
+    );
   }
 
   /**
