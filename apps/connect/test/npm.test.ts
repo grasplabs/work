@@ -20,6 +20,7 @@ import {
 } from "../src/npm.ts";
 import { npmRegistryFake } from "./npm-registry-fake.ts";
 import { osvFake } from "./osv-fake.ts";
+import { afterRedirect } from "./redirects.ts";
 
 // The npm registry through connect (src/npm.ts), from its threat model:
 // being sent elsewhere by a redirect, answers too large, that lie about
@@ -44,14 +45,15 @@ const fakeInternet = () => {
     elsewhere.length = 0;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const request = new Request(input, init);
-      if (new URL(request.url).origin === registry.origin) {
-        return await registry.answer(request);
+      const fake = [registry, osv].find(
+        ({ origin }) => origin === new URL(request.url).origin
+      );
+      if (fake === undefined) {
+        elsewhere.push(request.url);
+        return new Response("Somewhere else");
       }
-      if (new URL(request.url).origin === osv.origin) {
-        return await osv.answer(request);
-      }
-      elsewhere.push(request.url);
-      return new Response("Somewhere else");
+      const body = await request.clone().text();
+      return await afterRedirect(request, await fake.answer(request), body);
     });
   });
   afterEach(async () => {
@@ -1268,12 +1270,13 @@ describe("the registry's advisories, through connect", () => {
         () =>
           new Response(null, {
             status: 302,
-            headers: { location: `${registry.origin}${bulkPath}` },
+            headers: { location: `https://evil.example${bulkPath}` },
           })
       ),
       invalidName: await outcome(
         connect.npmAdvisories({ "../etc": ["1.0.0"] })
       ),
+      elsewhere,
     }).toStrictEqual({
       kept: ["asked"],
       manyVersions: ["asked"],
@@ -1287,6 +1290,7 @@ describe("the registry's advisories, through connect", () => {
       failed: "package.registry_unavailable",
       redirected: "package.registry_unavailable",
       invalidName: "package.invalid",
+      elsewhere: [],
     });
   });
 });
@@ -1410,7 +1414,7 @@ describe("OSV.dev's malware reports, through connect", () => {
         () =>
           new Response(null, {
             status: 302,
-            headers: { location: `${osv.origin}/v1/querybatch` },
+            headers: { location: "https://evil.example/v1/querybatch" },
           })
       ),
       invalidName: await outcome(
