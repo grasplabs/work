@@ -776,23 +776,28 @@ export const SkillsPage = ({
     }
   };
   const reviewed = useRef<CoreConnection | undefined>(undefined);
-  // Whether a dialog is open now, for a read that answers later.
-  const openNow = useRef(open);
+  // Whether a dialog is open now and the proposal the link names now, for a
+  // read that answers later; nothing once the page was left.
+  const shownNow = useRef<{ open: boolean; asked: string | undefined }>(null);
   useEffect(() => {
-    openNow.current = open;
-  }, [open]);
+    shownNow.current = { open, asked: requestedProposal };
+    return () => {
+      shownNow.current = null;
+    };
+  }, [open, requestedProposal]);
   /** Opens the proposal a link asked for, once the page has read it. */
   const openRequested = (live: SkillProposal[]) => {
-    if (requestedProposal === undefined) {
+    const now = shownNow.current;
+    if (now?.asked === undefined) {
       return;
     }
     reviewed.current = core;
     // A late response cannot replace a dialog the person chose meanwhile.
-    if (openNow.current || !live.some(({ key }) => key === requestedProposal)) {
+    if (now.open || !live.some(({ key }) => key === now.asked)) {
       finishReview();
       return;
     }
-    show({ kind: "read", key: `proposal:${requestedProposal}` });
+    show({ kind: "read", key: `proposal:${now.asked}` });
   };
 
   /**
@@ -809,9 +814,10 @@ export const SkillsPage = ({
     setUnread(whyUnread({ overview: page, proposed }));
   };
 
-  const firstRead = useEffectEvent((page: Page) => {
+  const overviewNow = useEffectEvent(() => overview);
+  const firstRead = useEffectEvent((page: Page, before: typeof overview) => {
     // Unless an action read the page meanwhile, which is newer.
-    showPage(overview.state === "ready" ? { ...page, overview } : page);
+    showPage(overview === before ? page : { ...page, overview });
     if (page.proposed.state === "ready") {
       openRequested(page.proposed.data);
     }
@@ -820,9 +826,10 @@ export const SkillsPage = ({
   useEffect(() => {
     let left = false;
     const read = async (): Promise<void> => {
+      const before = overviewNow();
       const page = await readPage(core);
       if (!left) {
-        firstRead(page);
+        firstRead(page, before);
       }
     };
     // Removing the link after review must not reload the library or reset its editor.

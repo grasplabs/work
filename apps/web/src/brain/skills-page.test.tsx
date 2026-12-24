@@ -390,9 +390,7 @@ const shown = async ({
     return skillsRoute.update({ ...place, pendingMs: 0 });
   };
   const router = createRouter({
-    routeTree: rootRoute.addChildren([
-      requested === undefined ? page : linked(),
-    ]),
+    routeTree: rootRoute.addChildren([page, linked()]),
     history: createMemoryHistory({
       initialEntries: [
         requested === undefined ? "/" : `/brain/skills?proposal=${requested}`,
@@ -417,6 +415,14 @@ const shown = async ({
     saved,
     tried,
     link: () => router.state.location.searchStr,
+    /** Leaves the page for another, and says which one is open. */
+    leave: async () => {
+      await act(async () => {
+        router.history.push("/");
+        await router.load();
+      });
+      return () => router.state.location.pathname;
+    },
     catalogReads: () => catalogReads,
   };
 };
@@ -928,6 +934,70 @@ describe("the skills page", () => {
       name: field("Name").value,
       listed: !!card("Monthly report"),
     }).toStrictEqual({ name: "order-reports", listed: true });
+  });
+
+  it("opens nothing, and stays where the person went, when Try again answers after they closed a dialog or left the page", async () => {
+    const key = "a".repeat(64);
+    const ready = Promise.withResolvers<boolean>();
+    let proposalsRead = Promise.resolve(true);
+    const linked = {
+      admin: false,
+      requested: key,
+      beforeProposals: async () => await proposalsRead,
+      proposalRefusals: [1],
+    };
+    await shown({ ...linked, proposed: [proposalOf(key, "monthly-report")] });
+    proposalsRead = ready.promise;
+    await press(buttons("Try again")[0]);
+    await press(buttons("New skill")[0]);
+    await closeDialog();
+    await act(async () => {
+      ready.resolve(true);
+      await ready.promise;
+    });
+    await settle();
+    const closed = { dialog: dialog(), listed: !!card("Monthly report") };
+    act(() => {
+      root?.unmount();
+    });
+
+    // The linked draft is gone, and the answer comes once another page is open.
+    const late = Promise.withResolvers<boolean>();
+    proposalsRead = Promise.resolve(true);
+    const { leave } = await shown(linked);
+    proposalsRead = late.promise;
+    await press(buttons("Try again")[0]);
+    const at = await leave();
+    await act(async () => {
+      late.resolve(true);
+      await late.promise;
+    });
+    await settle();
+
+    expect({ closed, at: at() }).toStrictEqual({
+      closed: { dialog: null, listed: true },
+      at: "/",
+    });
+  });
+
+  it("shows the page as read again once a linked draft is done with, after a read that failed", async () => {
+    await shown({
+      admin: true,
+      requested: "a".repeat(64),
+      proposalRefusals: [1],
+      overviewRefusals: [2],
+    });
+    await press(card("Close the month"));
+    await inDialog("Approve");
+    const stale = cards().includes("Close the month");
+    await closeDialog();
+    await settle();
+
+    expect({
+      stale,
+      after: cards().includes("Close the month"),
+      again: buttons("Try again").length,
+    }).toStrictEqual({ stale: true, after: false, again: 0 });
   });
 
   it("leaves a replacement draft in the library when the linked draft is gone", async () => {
