@@ -54,42 +54,38 @@ import { useNarrow } from "../use-narrow.ts";
 
 interface Search {
   /** With `item`, `work` is that one's work. */
-  view?: "company" | "new" | "work";
+  view?: "company" | "new" | "work" | undefined;
   /** The team whose people's Souls the company's page lists. */
-  team?: string;
-  for?: string;
-  item?: string;
+  team?: string | undefined;
+  for?: string | undefined;
+  item?: string | undefined;
   /** The piece of `item`'s work that is open. */
-  draft?: string;
+  draft?: string | undefined;
 }
 const idOf = (prefix: string) =>
   z.string().regex(new RegExp(`^${prefix}_[a-f0-9-]{36}$`, "u"));
 const views = z.enum(["company", "new", "work"]);
 const named = z.string().min(1);
 /**
- * What the address asks for: a value it doesn't know is left out, as every
- * other page's address does, and so is one of another of these pages.
+ * What the address asks for, where a Soul it names comes first. A value it
+ * doesn't know, or one of another of these pages, is left out: every key is
+ * named, or the router would keep what the address said.
  */
 const validateSearch = (search: Record<string, unknown>): Search => {
-  const view = views.safeParse(search.view).data;
   const item = idOf("tm").safeParse(search.item).data;
-  if (item !== undefined && (view === undefined || view === "work")) {
-    const draft = idOf("tmdraft").safeParse(search.draft).data;
-    return {
-      ...(view === undefined ? {} : { view }),
-      item,
-      ...(draft === undefined ? {} : { draft }),
-    };
-  }
-  if (view === "company") {
-    const team = named.safeParse(search.team).data;
-    return { view, ...(team === undefined ? {} : { team }) };
-  }
-  if (view === "new") {
-    const whose = named.safeParse(search.for).data;
-    return { view, ...(whose === undefined ? {} : { for: whose }) };
-  }
-  return {};
+  const asked = views.safeParse(search.view).data;
+  // "work" is a Soul's own, and the only page beside its own that names one.
+  const view = (asked === "work") === (item !== undefined) ? asked : undefined;
+  return {
+    view,
+    item,
+    draft:
+      item === undefined
+        ? undefined
+        : idOf("tmdraft").safeParse(search.draft).data,
+    team: view === "company" ? named.safeParse(search.team).data : undefined,
+    for: view === "new" ? named.safeParse(search.for).data : undefined,
+  };
 };
 
 /** With more Souls of their own than this a person looks for one, on a phone too. */

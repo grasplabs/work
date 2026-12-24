@@ -2196,9 +2196,15 @@ describe("teammates", () => {
       `?item=${teammateId}&view=company&draft=gone&utm_source=mail`
     );
     await until(() => {
-      expect(pageText()).toContain("Liv");
+      expect(document.querySelector("h1")?.textContent).toBe("Ada");
     });
-    expect(pageText()).not.toContain("Not found");
+  });
+
+  it("shows the overview where a link names a Soul or a page that can't be", async () => {
+    await open(fakeCore(), "?item=gone&view=work&draft=gone&team=Sales");
+    await until(() => {
+      expect(document.querySelector("h1")?.textContent).toBe("Souls");
+    });
   });
 
   it("leads from a teammate with a reply to check straight to that reply", async () => {
