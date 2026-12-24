@@ -337,18 +337,20 @@ describe("A teammate whose rights end midway", () => {
         );
         const all = await drafts();
         // One that moves is begun again, as the new owner's: what was written
-        // since is by their right, and by nobody's who lost it.
+        // since is by their right, and by nobody's who lost it. Nor was the
+        // model asked for a reply that nobody got.
         const lost = name === "moved" ? [] : tries;
+        const moved = (name === "moved" ? tries : []).map(
+          ({ atLoss, after }) => ({
+            asked: after.asked - atLoss.asked,
+            readers: after.readers.slice(atLoss.readers.length),
+          })
+        );
         expect({
           name,
           after: lost.map(({ after }) => after),
-          since: [
-            ...new Set(
-              (name === "moved" ? tries : []).flatMap(({ atLoss, after }) =>
-                after.readers.slice(atLoss.readers.length)
-              )
-            ),
-          ],
+          since: [...new Set(moved.flatMap(({ readers }) => readers))],
+          inVain: moved.filter(({ asked, readers }) => asked > readers.length),
           whole: whole !== null,
           written: all.at(-1)?.body !== null,
           drafts: all.length - before,
@@ -356,6 +358,7 @@ describe("A teammate whose rights end midway", () => {
           name,
           after: lost.map(({ atLoss }) => atLoss),
           since: name === "moved" ? [other.userId] : [],
+          inVain: [],
           whole: true,
           written: true,
           drafts: tries.length + 1,
@@ -494,17 +497,27 @@ describe("A teammate whose rights end midway", () => {
         ]);
       });
       await eachOf(gone, async (name) => {
-        const { body, copied } = await api.draft(draft);
+        const { body, copied } = await as(owner).draft(draft);
         const receipt = {
           ...draft,
           revision: await revision(),
           seenCopy: copied?.at ?? null,
           text: body ?? "",
         };
+        // With new words of the owner's, whoever else saw the draft counts as
+        // never shown it: what it rests on is asked again for them.
+        const edited = await as(owner).confirmCopy({
+          ...receipt,
+          text: `Edited for ${name}.`,
+        });
         const { tries, whole } = await landing(
           own,
           losses[name],
-          async () => await api.confirmCopy(receipt)
+          async () =>
+            await api.confirmCopy({
+              ...receipt,
+              seenCopy: edited.copied?.at ?? null,
+            })
         );
         expect([
           name,
