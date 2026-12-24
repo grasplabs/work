@@ -1160,17 +1160,67 @@ describe("Approving a teammate's reply to be sent", () => {
     vi.useRealTimers();
     await admin.api.members.remove(backup.userId);
     await admin.api.members.erase(backup.userId, String(backup.person.name));
+    const left = async () => {
+      const { generation } = await api.get({ teammateId: key.teammateId });
+      const after = await api.draft({ ...draft, generation });
+      return [after.edit, after.approvedBy, after.delivery, after.actions];
+    };
+    const atOnce = await left();
     await cleanupTeammates(env, new Date());
     await cleanupTeammates(env, new Date());
     await cleanupTeammates(env, new Date());
+    const gone = [undefined, null, { state: "sent", edited: true }, []];
+    expect([atOnce, await left()]).toStrictEqual([gone, gone]);
+  });
+
+  it("tells nobody what an erased colleague copied, before the clean-up either", async () => {
+    const { owner, api, backup, key, draft, card, stub } = await fixture();
+    const admin = await signedInApi(idp, "admin");
+    const said = "What Julia copied.";
+    const seen = { ...decision(card), seenCopy: null };
+    const { text } = await backup.api.teammates.copyDraft({
+      ...seen,
+      body: said,
+    });
+    const copied = await backup.api.teammates.confirmCopy({ ...seen, text });
+    const finished = await backup.api.teammates.finishDraft({
+      ...decision(copied),
+      seenCopy: copied.copied?.at ?? "",
+    });
+    const before = await api.draft(draft);
+    await admin.api.members.remove(backup.userId);
+    await admin.api.members.erase(backup.userId, String(backup.person.name));
     const { generation } = await api.get({ teammateId: key.teammateId });
-    const after = await api.draft({ ...draft, generation });
-    expect([
-      after.edit,
-      after.approvedBy,
-      after.delivery,
-      after.actions,
-    ]).toStrictEqual([undefined, null, { state: "sent", edited: true }, []]);
+    const now = { ...draft, generation };
+    const closed = await stub().threadsForChat(owner.userId, {
+      teammateId: key.teammateId,
+      generation,
+      state: "closed",
+    });
+    // It had been shown to them, so the answer repeats its text.
+    const back = await api.undoDraft({ ...decision(finished), generation });
+    const dismissed = await api.dismissDraft({
+      ...decision(back),
+      generation,
+    });
+    const read = await api.draft(now);
+    const chat = await stub().draftForChat(owner.userId, now);
+
+    expect({
+      before: before.edit?.text,
+      closedBecame: closed.items[0]?.became,
+      after: [back, dismissed, read, chat.card].map(
+        ({ body: written, edit, copiedEdited }) => [written, edit, copiedEdited]
+      ),
+      out: chat.out,
+      about: chat.about.people.includes(backup.userId),
+    }).toStrictEqual({
+      before: said,
+      closedBecame: "unknown",
+      after: Array.from({ length: 4 }, () => [body, undefined, true]),
+      out: undefined,
+      about: false,
+    });
   });
 
   it("says that words went out only where they did and are known still, never what was approved and undone or what an erased copier was given", async () => {
