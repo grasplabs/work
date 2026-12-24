@@ -95,6 +95,7 @@ test("staff promote a release from Edge to Beta to Stable, and its company takes
   const { clientId, releaseId } = await seed(request);
   await page.goto("/platform");
   // Stable takes only what Beta had: the new release isn't offered yet.
+  await expect(channel(page, "Stable")).toBeVisible();
   await expect(
     channel(page, "Stable").getByRole("combobox", {
       name: "Release for Stable",

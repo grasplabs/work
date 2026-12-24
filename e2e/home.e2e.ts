@@ -6,7 +6,7 @@ import type { Locator, Page } from "@playwright/test";
 import { execute, quoted } from "./connections-seed.ts";
 import { test } from "./csp.ts";
 import { mailFor, maySend, ownMailbox, repliesOf } from "./home-mail.ts";
-import { saidOf } from "./inbox.ts";
+import { calm, saidOf } from "./inbox.ts";
 import { peopleIn } from "./people.ts";
 import type { Person } from "./people.ts";
 import { openSideChat } from "./side-chat.ts";
@@ -425,9 +425,6 @@ test("a person in a hurry sends only the mail they pressed Send on, can always t
   // The page's clock stands still but for what `calm` adds: the presses in
   // between are all within the moment, however slow the machine.
   await page.clock.install();
-  const calm = async () => {
-    await page.clock.runFor(1000);
-  };
   const replies = repliesOf(page);
   await page.goto("/inbox");
   const mail = page.getByRole("article", { name: "3 emails for you" });
@@ -473,7 +470,7 @@ test("a person in a hurry sends only the mail they pressed Send on, can always t
   // On to the next mail's head as it stood before the press: its Send, of
   // a reply as long, is there by then.
   await reply("Dock").fill("Hi Lena,\n\nTuesday works.");
-  await calm();
+  await calm(page);
   await button("Dock", "Send").hover();
   const [sendX] = await middleOf(button("Dock", "Send"));
   const head = await of("Audit").getByRole("heading").boundingBox();
@@ -488,11 +485,11 @@ test("a person in a hurry sends only the mail they pressed Send on, can always t
 
   // A lower one sent, and then, at a calm pace, the one over it.
   await page.setViewportSize({ width: 1280, height: 1200 });
-  await calm();
+  await calm(page);
   const over = await middleOf(button("Dock", "Send"));
   await button("Audit", "Send").click();
   await expect(how).toHaveText("1 sending · 2 remaining");
-  await calm();
+  await calm(page);
   expect(await middleOf(button("Dock", "Send"))).toStrictEqual(over);
   await page.mouse.click(...over);
   await expect(how).toHaveText("2 sending · 1 remaining");
@@ -503,7 +500,7 @@ test("a person in a hurry sends only the mail they pressed Send on, can always t
 
   // A reply of some screens, the last that waits: its line, with Undo, is
   // in view. An open mail above it stays open as the last one leaves.
-  await calm();
+  await calm(page);
   await reply("Lease").fill(
     Array.from({ length: 120 }, (_, at) => `Line ${at}`).join("\n")
   );
@@ -512,13 +509,13 @@ test("a person in a hurry sends only the mail they pressed Send on, can always t
   await expect(button("Dock", "Send")).toBeVisible();
   await button("Lease", "Undo").click();
   await expect(how).toHaveText("3 emails");
-  await calm();
+  await calm(page);
   await button("Dock", "Dismiss").click();
   await expect(how).toHaveText("1 dismissed · 2 remaining");
-  await calm();
+  await calm(page);
   await button("Audit", "Dismiss").click();
   await expect(how).toHaveText("2 dismissed · 1 remaining");
-  await calm();
+  await calm(page);
   await button("Lease", "Send").click();
   await expect(button("Lease", "Undo")).toBeInViewport({ ratio: 1 });
   await button("Lease", "Undo").click();

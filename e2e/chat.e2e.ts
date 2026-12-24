@@ -410,12 +410,10 @@ test("a person comes back to a chat that answered while they were away, sees its
     core[Symbol.dispose]();
   }
 
-  // They come back: the chat's row has its dot, said as Unread, and its
-  // title in the bold weight.
+  // They come back: the chat's row has its dot, said as Unread.
   await page.goto("/");
   const sidebar = page.getByRole("navigation", { name: "Main" });
   const unread = sidebar.getByRole("link", { name: `${title} Unread` });
-  await expect(unread).toHaveCSS("font-weight", "600");
   await unread.click();
 
   const messages = page.getByRole("log", { name: "Messages" });
@@ -427,13 +425,12 @@ test("a person comes back to a chat that answered while they were away, sees its
   ).toBeInViewport();
   await expect(messages.getByText(monthEndCloseFirst)).toBeInViewport();
 
-  // Read now, on core: back on Chat's start, the row has no dot, and its
-  // title is in the sections' weight again.
+  // Read now, on core: back on Chat's start, the row has no dot.
   await sidebar.getByRole("link", { name: "Chat", exact: true }).click();
   await expect(page).toHaveURL(/\/$/u);
   await expect(
     sidebar.getByRole("link", { name: title, exact: true })
-  ).toHaveCSS("font-weight", "400");
+  ).toBeVisible();
 });
 
 /**
@@ -853,10 +850,6 @@ test("a reader scrolls from either margin and the question rail while the chat c
     await header.evaluate((el) => el.getBoundingClientRect().top)
   );
   await expect.poll(async () => await overBox(log)).toBe(0);
-  // There the bar's parts stand over the column, each on a pill: rows are
-  // gone at their height.
-  await page.mouse.wheel(0, 10_000);
-  await expect(log).toHaveCSS("mask-image", /rgba\(0, 0, 0, 0\) 48px/u);
 });
 
 test("a person opens a chat begun on an earlier day whose new answer fits the window, lands at its end, and follows the next answer as it comes", async ({

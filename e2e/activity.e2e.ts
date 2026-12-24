@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { expect } from "@playwright/test";
 
 import { test } from "./csp.ts";
-import { saidOf, toItem } from "./inbox.ts";
+import { calm, saidOf, toItem } from "./inbox.ts";
 import { apiOf, peopleIn } from "./people.ts";
 
 // The Activity page: an admin grants one App's permission request on
@@ -73,7 +73,7 @@ test("an admin approves a permission request, finds it in the audit log, and exp
     new RegExp(`^Grant ${brainApp}: brain on Company Brain, read only\\.`, "u")
   );
   // Just after a card left, Home takes no press on another: no person is that quick.
-  await page.clock.fastForward(1000);
+  await calm(page);
   await recalling.getByRole("button", { name: "Decline" }).click();
   await expect(
     saidOf(page).filter({ hasText: `Declined: Grant ${brainApp}` })
