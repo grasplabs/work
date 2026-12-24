@@ -189,10 +189,10 @@ catalog:
   zod: 4.6.7
   # The types of Standard Schema, which the SDK's value schemas implement.
   "@standard-schema/spec": 1.1.0
-  # JSON Schema 2020-12 in workerd (MIT): the admin's MCP server checks tool
-  # calls with it (apps/admin/src/admin/mcp.ts), and the Open Workflow
-  # profile's tests check accepted definitions against the vendored upstream
-  # schema.
+  # JSON Schema in workerd (MIT): the admin's MCP server checks tool calls
+  # with it (apps/admin/src/admin/mcp.ts), and tests check the published
+  # definition schemas (scripts/definition-schemas.test.ts) and a client's
+  # Teams manifest.
   "@cfworker/json-schema": 4.1.1
 
   # Identity, agents, connections
