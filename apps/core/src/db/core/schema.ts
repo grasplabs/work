@@ -1379,6 +1379,7 @@ export const teammates = sqliteTable(
     role: text("role"),
     hue: text("hue"),
     shape: text("shape"),
+    variant: integer("variant"),
     starter: text("starter"),
     outsideMail: text("outside_mail"),
     erasureFloor: integer("erasure_floor").notNull().default(0),
@@ -1401,11 +1402,11 @@ export const teammates = sqliteTable(
     ),
     check(
       "teammates_valid_3",
-      sql`(state='erased' and owner_id is null and backup_id is null and name is null and role is null and starter is null and shape is null and hue is null and outside_mail is null) or (state!='erased' and name is not null and role is not null and starter is not null and shape is not null and hue is not null and outside_mail is not null)`
+      sql`(state='erased' and owner_id is null and backup_id is null and name is null and role is null and starter is null and shape is null and variant is null and hue is null and outside_mail is null) or (state!='erased' and name is not null and role is not null and starter is not null and shape is not null and hue is not null and outside_mail is not null)`
     ),
     check(
       "teammates_valid_4",
-      sql`starter in ('answers','quotes','demos') and shape in ('orb','oval','squircle','pill','triangle','hex','cloud','drop') and hue in ('espresso','coral','tangerine','amber','leaf','mint','cobalt','violet','rose','slate') and outside_mail in ('review','off')`
+      sql`starter in ('answers','quotes','demos') and shape in ('orb','oval','squircle','pill','triangle','hex','cloud','drop','mountain','egg','square') and hue in ('espresso','coral','tangerine','amber','leaf','mint','cobalt','violet','rose','slate') and outside_mail in ('review','off') and (variant is null or variant between 0 and 4294967295)`
     ),
   ]
 );
@@ -5409,10 +5410,10 @@ export const modelUsage = sqliteTable(
     /** What asked: its trigger's type (`person`, `agent`, `workflow`, `system`). */
     triggerType: text("trigger_type").notNull(),
     /**
-     * The agent or teammate that asked, distinguished by trigger type.
-     * Null for every other trigger, and for
-     * rows written before agents were told apart, which were all the
-     * organization's one agent's.
+     * The agent or teammate that asked, distinguished by trigger type; for
+     * a chat with a Soul, the Soul, asked through the assistant. Null for
+     * every other trigger, and for rows written before agents were told
+     * apart, which were all the organization's one agent's.
      */
     agentId: text("agent_id"),
     /** The workflow it was made for: an App's, in its App, or an independent one (no App). */

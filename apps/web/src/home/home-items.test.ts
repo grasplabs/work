@@ -8,7 +8,14 @@ import type {
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Directory } from "../directory.ts";
-import { appMessage, at, heldAction, heldWrite } from "./home-fixtures.ts";
+import {
+  appMessage,
+  at,
+  briefReply,
+  chatOfAda,
+  heldAction,
+  heldWrite,
+} from "./home-fixtures.ts";
 import { countOpenHomeItems, homeItemsOf } from "./home-items.ts";
 
 // Home's items from core's feed of what waits: each on the body its kind
@@ -60,11 +67,25 @@ const handover = (ownerId: string | null): WaitingItem => ({
     name: "Ada",
     hue: "leaf",
     shape: "oval",
+    variant: null,
     starter: "answers",
     ownerId,
     waiting: ownerId === null ? null : 3,
   },
 });
+
+/** A mail that came at noon on `day` of November 2026 on this device's clock: the 9th is a Monday. */
+const mail = (
+  hexChar: string,
+  title: string,
+  day: number,
+  more: Parameters<typeof briefReply>[2] = {}
+): WaitingItem =>
+  briefReply(hexChar, title, {
+    priority: 4,
+    sentAt: new Date(2026, 10, day, 12, 0).toISOString(),
+    ...more,
+  });
 
 describe("Home's items", () => {
   it("shows writing work but counts only drafts ready for review", () => {
@@ -83,6 +104,7 @@ describe("Home's items", () => {
         name: "Ada",
         hue: "leaf",
         shape: "oval",
+        variant: null,
         starter: "answers",
         ownerId: "owner",
         ownerName: "Owner",
@@ -151,6 +173,7 @@ describe("Home's items", () => {
         name: "Ada",
         hue: "leaf",
         shape: "oval",
+        variant: null,
         starter: "answers",
       },
     });
@@ -159,6 +182,7 @@ describe("Home's items", () => {
       feed: feedOf([
         routine({ state: "done", chatId }),
         routine({ state: "stopped", chatId }),
+        routine({ state: "asks", chatId }),
         routine({ state: "refused", code, off: false }),
         routine({ state: "refused", code, off: true }),
       ]),
@@ -185,11 +209,51 @@ describe("Home's items", () => {
         target: { kind: "chat", chat: chatId },
       },
       {
+        title: "Inbox waits for your answer",
+        context: "Ada",
+        target: { kind: "chat", chat: chatId },
+      },
+      {
         title: "Inbox was switched off",
         context: "Ada",
         target: { kind: "teammate", teammate: teammateId },
       },
     ]);
+  });
+
+  it("says how a chat with a Soul stands by the Soul's name, under it what was asked, and opens the chat", () => {
+    const { openItems } = homeItemsOf({
+      feed: feedOf([
+        chatOfAda("chat-1"),
+        chatOfAda("chat-2", "stopped"),
+        chatOfAda("chat-3", "asks"),
+        { ...chatOfAda("chat-4"), teammate: null },
+      ]),
+      directory,
+    });
+    expect(
+      openItems
+        .map(({ title, context, target, dismissible }) => ({
+          title,
+          context,
+          target,
+          dismissible,
+        }))
+        .toSorted((a, b) => a.context.localeCompare(b.context, "en"))
+    ).toStrictEqual(
+      [
+        { title: "Ada is done", chat: "chat-1" },
+        { title: "Ada stopped before it was done", chat: "chat-2" },
+        { title: "Ada waits for your answer", chat: "chat-3" },
+        // Its Soul is gone since: Grasp answers for it.
+        { title: "Grasp is done", chat: "chat-4" },
+      ].map(({ title, chat }) => ({
+        title,
+        context: chat,
+        target: { kind: "chat", chat },
+        dismissible: true,
+      }))
+    );
   });
 
   it("draws each kind on its body, from the source core names, whatever the vendor", () => {
@@ -261,5 +325,39 @@ describe("Home's items", () => {
       dismissed: ["appMessage:gone"],
       count: 3,
     });
+  });
+
+  it("brings a mail that waits three working days for its answer up over newer ones, the longest first, and says since how many days", () => {
+    const { openItems } = homeItemsOf({
+      feed: {
+        ...feedOf([
+          mail("1", "today, needs a decision", 17, { priority: 3 }),
+          mail("2", "today, escalated", 17, { priority: 2 }),
+          mail("3", "since Friday", 13),
+          mail("4", "since Thursday", 12),
+          mail("5", "since the Monday before", 9),
+          mail("6", "may be left", 9, { priority: 5 }),
+          mail("7", "blocks today", 17, { priority: 1 }),
+          mail("8", "the other side's turn", 9, {
+            followUpOn: new Date(2026, 10, 12, 0, 0).toISOString(),
+          }),
+        ]),
+        readAt: new Date(2026, 10, 17, 12, 30).toISOString(),
+      },
+      directory,
+    });
+
+    expect(
+      openItems.map(({ title, waited }) => ({ title, waited }))
+    ).toStrictEqual([
+      { title: "blocks today", waited: undefined },
+      { title: "since the Monday before", waited: 8 },
+      { title: "since Thursday", waited: 5 },
+      { title: "today, escalated", waited: undefined },
+      { title: "today, needs a decision", waited: undefined },
+      { title: "since Friday", waited: undefined },
+      { title: "the other side's turn", waited: undefined },
+      { title: "may be left", waited: undefined },
+    ]);
   });
 });

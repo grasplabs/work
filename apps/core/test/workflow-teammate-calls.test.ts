@@ -134,10 +134,10 @@ const reprofiled = async (
   { owner, key }: SetUp,
   change: { name?: string; outsideMail?: "off" }
 ) => {
-  const { name, role, hue, shape, outsideMail } = setup;
+  const { name, role, hue, shape, variant, outsideMail } = setup;
   return await owner.api.teammates.update({
     ...key,
-    profile: { name, role, hue, shape, outsideMail, ...change },
+    profile: { name, role, hue, shape, variant, outsideMail, ...change },
   });
 };
 

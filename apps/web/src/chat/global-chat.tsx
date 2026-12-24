@@ -718,6 +718,8 @@ const useGlobalChatValue = () => {
     builds,
     /** The questions the chat's agent asked last, answered in the person's next message. */
     asking: pendingAsk(view.messages, view.running),
+    /** The ID of the Soul the chat is with, which the chat says before the Soul is read. */
+    soulId,
     /** The Soul the chat is with, once it is known; none for Grasp's own. */
     soul,
     /** The open chat's summary: its title, once core has said it. */

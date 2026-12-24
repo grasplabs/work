@@ -2,44 +2,12 @@ import { modelWaitMaxSeconds } from "@grasp-os/brain/contract";
 import type { AskModel, Embedders, ModelReply } from "@grasp-os/brain/contract";
 import { shippedModel } from "@grasp-os/embed/model-files";
 import { deadline } from "@grasp-os/shared/deadline";
-import { isExpectedError } from "@grasp-os/shared/errors";
-import { modelErrors } from "@grasp-os/shared/models";
-import type { ModelErrorCode } from "@grasp-os/shared/models";
 
 import { embedInBulk, embedderModel } from "../embedder.ts";
 import { parseModelRef } from "../model-catalog.ts";
+import { whyFailed } from "../model-failures.ts";
+import type { WhyFailed } from "../model-failures.ts";
 import { defaultModelOf, modelSettings, models } from "../models.ts";
-
-/**
- * The gateway's refusals of a call as it is: the item's own failure. Every
- * other failure is of the way to a model, which the whole queue waits out.
- * `model.request_refused` is a provider refusing the request itself (a
- * 4xx other than its key, credit or rate: a bad request, a prompt too
- * long, a content policy), on any key. `model.failed` is not the item's:
- * on Grasp's key it is any failure of the provider, and it is connect
- * out of reach.
- */
-const itemRefusals: ReadonlySet<string> = new Set<ModelErrorCode>([
-  "model.invalid_call",
-  "model.answer_too_long",
-  "model.invalid_output",
-  "model.request_refused",
-]);
-
-/**
- * The gateway's failures that need someone at the AI account: no model
- * set up or allowed, a key refused or revoked. Out of credit comes as a
- * rate limit with no wait to keep (`waitOf`).
- */
-const accountTroubles: ReadonlySet<string> = new Set<ModelErrorCode>([
-  "model.no_provider",
-  "model.unconfigured",
-  "model.not_allowed",
-  "model.provider_key_failed",
-  // Grasp's AI used up for the month: until the next month, or the
-  // organization's own key.
-  "model.grasp_limit_reached",
-]);
 
 /**
  * Room past the call's own time for the gateway's deadline: the call's
@@ -48,26 +16,35 @@ const accountTroubles: ReadonlySet<string> = new Set<ModelErrorCode>([
  */
 const gatewayGraceMs = 5000;
 
-/** What `error` of the gateway asks the queue to wait for, and why. */
-const waitOf = (error: unknown): ModelReply => {
-  const code = modelErrors.codeOf(error);
-  if (code !== undefined && accountTroubles.has(code)) {
-    return { kind: "busy", reason: "account" };
-  }
-  if (code !== "model.rate_limited") {
-    return { kind: "busy", reason: "unavailable" };
-  }
-  const wait = isExpectedError(error)
-    ? error.details?.retryAfterSeconds
-    : undefined;
-  // A rate limit names its wait; an account out of credit names none.
-  return typeof wait === "number" && wait > 0
+/**
+ * What a failed call tells the queue. A refusal of the call as it is, and
+ * an answer that can't be used or came too slowly, are the item's own
+ * failure; every other is of the way to a model, which the whole queue
+ * waits out.
+ */
+const replies: Readonly<
+  Record<Exclude<WhyFailed["kind"], "rate_limited">, ModelReply>
+> = {
+  refused: { kind: "refused" },
+  broken: { kind: "refused" },
+  slow: { kind: "timed_out" },
+  account: { kind: "busy", reason: "account" },
+  unavailable: { kind: "busy", reason: "unavailable" },
+};
+
+/**
+ * What `error` of a call tells the queue; one that isn't the gateway's
+ * says nothing of the item, so it is waited out too.
+ */
+const failedReply = (error: unknown): ModelReply => {
+  const why = whyFailed(error) ?? ({ kind: "unavailable" } as const);
+  return why.kind === "rate_limited"
     ? {
         kind: "busy",
         reason: "rate_limited",
-        retryAfterSeconds: Math.min(wait, modelWaitMaxSeconds),
+        retryAfterSeconds: Math.min(why.retryAfterSeconds, modelWaitMaxSeconds),
       }
-    : { kind: "busy", reason: "account" };
+    : replies[why.kind];
 };
 
 /**
@@ -112,11 +89,7 @@ export const askModel =
         // No answer within the call's time, which is the item's: its own.
         return { kind: "timed_out" };
       }
-      const code = modelErrors.codeOf(error);
-      if (code !== undefined && itemRefusals.has(code)) {
-        return { kind: "refused" };
-      }
-      return waitOf(error);
+      return failedReply(error);
     } finally {
       limit.clear();
     }

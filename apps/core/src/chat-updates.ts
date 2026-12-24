@@ -87,6 +87,7 @@ export const partialUpdate = (
     }),
     tools: now.tools,
     ...(now.thinkingMs === undefined ? {} : { thinkingMs: now.thinkingMs }),
+    ...(now.taskCall === true ? { taskCall: true } : {}),
   };
 };
 

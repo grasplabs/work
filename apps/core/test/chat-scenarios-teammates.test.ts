@@ -1,7 +1,7 @@
 import type { ChatListUpdate } from "@grasp-os/shared/chat";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatAbout } from "@grasp-os/shared/subject";
-import type { Input } from "@grasp-os/shared/teammates";
+import type { Card, Input, Tally } from "@grasp-os/shared/teammates";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { sql } from "drizzle-orm";
@@ -14,7 +14,15 @@ import { addSource, eraseSource } from "../src/brain/index.ts";
 import type { SourceRef } from "../src/brain/index.ts";
 import { withheldSummary } from "../src/chat-agent.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { chatSession, workspace } from "../src/durable-objects.ts";
+import {
+  chatSession,
+  teammateObject,
+  workspace,
+} from "../src/durable-objects.ts";
+import { monthSpend, spendMonth } from "../src/model-spend.ts";
+import { cleanupTeammates } from "../src/teammate-cleanup.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { newTeam } from "./admin-teams.ts";
 import {
   activeTurnIn,
   model,
@@ -43,15 +51,24 @@ import {
 } from "./chat-scenarios.ts";
 import type { Person } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
+import { appConnection } from "./mail-connection.ts";
 import {
   answeringProvider,
   chooseOwnAi,
   fakeProvider,
 } from "./model-provider.ts";
 import type { SentRequest } from "./model-provider.ts";
+import { answersRecorded } from "./model-usage.ts";
 import { guardNetwork } from "./network-guard.ts";
 import { outcome, refusal, signedInApi, unique } from "./sign-in.ts";
-import { answerFor, reviewed, setup, work } from "./teammate-review.ts";
+import { storedGrant } from "./stored-grants.ts";
+import {
+  answerFor,
+  reviewed,
+  setup,
+  tallyFor,
+  work,
+} from "./teammate-review.ts";
 import { testBinding } from "./test-env.ts";
 
 // A chat with a teammate (`ChatBinding.about`), from the page's call to
@@ -67,7 +84,10 @@ import { testBinding } from "./test-env.ts";
 // or told twice; what the person has open is told before it, so a cache
 // loses it with the next question; a teammate builds; a chat with one shows among the person's ordinary chats,
 // or to someone else; a colleague is offered its drafts; someone who
-// checked them reads one after they no longer may; a file's text comes with one.
+// checked them reads one after they no longer may; a file's text comes with one;
+// asked how its work went, it counts what a list left out as nothing, a
+// changed draft as one used as it was written, or one that was erased, or
+// says it did nothing once an owner's leaving took what it wrote.
 
 const idp = mockIdp();
 guardNetwork();
@@ -79,6 +99,7 @@ const profile: Extract<Input<"update">, { profile: unknown }>["profile"] = {
   role: "Answer Writer",
   hue: "leaf",
   shape: "oval",
+  variant: null,
   outsideMail: "review",
 };
 
@@ -94,6 +115,8 @@ type Asked = Partial<Pick<typeof work, "subject" | "task" | "to">> & {
   by?: Person;
   /** What the Brain found that its answer cites, by number. */
   cited?: number[];
+  /** Why it says that nobody waits for an answer. */
+  noReplyReason?: string;
 };
 
 /** `owner`'s teammate Finn, its playbook `playbook`, and how they change it. */
@@ -150,9 +173,11 @@ const finnOf = async (
      */
     draft: async (
       body: string,
-      { by = owner, cited = [], ...asked }: Asked = {}
+      { by = owner, cited = [], noReplyReason, ...asked }: Asked = {}
     ) => {
-      await fakeProvider(answerFor(body, "en", { cited }));
+      await fakeProvider(
+        answerFor(body, "en", { cited, noReplyReason: noReplyReason ?? null })
+      );
       await by.api.teammates.assign({
         ...work,
         ...asked,
@@ -167,6 +192,14 @@ const finnOf = async (
     },
   };
 };
+
+/** What an act on `card` names. */
+const decision = ({ teammateId, generation, draftId, revision }: Card) => ({
+  teammateId,
+  generation,
+  draftId,
+  revision,
+});
 
 /** What `request` sent the model: its instructions and its messages. */
 const bodyOf = (request: SentRequest | undefined) =>
@@ -356,6 +389,9 @@ const ofSummary = (request: SentRequest): boolean =>
 /** A question long enough that a few outgrow a small window. */
 const longQuestion = (turn: number): string =>
   `Turn ${turn}: ${"long words ".repeat(2600).trim()}`;
+
+/** `dollars` in whole micros, nothing for none. */
+const micros = (dollars = 0): number => Math.round(dollars * 1_000_000);
 
 describe("a chat with a teammate", slow, () => {
   it("answers its owner as that teammate: its name, role and playbook beside the first question, once, always as they stand, under the instructions every chat has", async () => {
@@ -597,7 +633,11 @@ describe("a chat with a teammate", slow, () => {
         {
           tool: "teammateDesk",
           isError: false,
-          returned: { threads: [shared], more: false, unread: false },
+          returned: {
+            threads: [{ ...shared, became: null }],
+            more: false,
+            unread: false,
+          },
         },
         {
           tool: "teammateDraft",
@@ -622,6 +662,273 @@ describe("a chat with a teammate", slow, () => {
     expect({ owner: await read(ann), backup: await read(ben) }).toStrictEqual({
       owner: found,
       backup: found,
+    });
+  });
+
+  it("tells who checks it what became of its drafts, however few of them it lists: none of a customer who was erased, and that nobody can tell any more of what else was", async () => {
+    const [ann, ben] = [await member(idp), await member(idp)];
+    const finn = await finnOf(ann, { backup: ben });
+    const { teammates } = ann.api;
+    /** One `by` copied and is done with, changed first where `edited`. */
+    const used = async (
+      edited: boolean,
+      { by = ann, to = work.to }: { by?: Person; to?: string } = {}
+    ) => {
+      const draft = decision(await finn.draft("Within 30 days.", { to }));
+      const { copied } = await by.api.teammates.confirmCopy({
+        ...draft,
+        seenCopy: null,
+        text: edited ? "Within 14 days." : "Within 30 days.",
+      });
+      const seenCopy = copied?.at ?? null;
+      await by.api.teammates.finishDraft({ ...draft, seenCopy });
+      return draft;
+    };
+    const { teammateId, generation, draftId: old } = await used(false);
+    await runInDurableObject(
+      teammateObject(env, teammateId),
+      (_, { storage }) => {
+        storage.sql.exec(
+          "update drafts set settled_at=settled_at-?1,updated_at=updated_at-?1 where id=?2",
+          8 * 24 * 60 * 60 * 1000,
+          old
+        );
+      }
+    );
+    const left = "left@example.com";
+    await used(false);
+    await used(false, { to: left });
+    await used(true);
+    await used(true, { by: ben });
+    await teammates.dismissDraft(decision(await finn.draft("Perhaps.")));
+    const noReplyReason = "It is a newsletter.";
+    await teammates.dismissDraft(
+      decision(await finn.draft("", { noReplyReason }))
+    );
+    const key = { teammateId, generation };
+    await fakeProvider(says("invalid"), says("invalid"));
+    const never = await teammates.assign({
+      ...work,
+      ...key,
+      key: crypto.randomUUID(),
+    });
+    await teammates.dismissDraft(
+      decision(
+        await reviewed(teammates, { ...key, draftId: never.draftId ?? "" })
+      )
+    );
+    await finn.draft("Still to be checked.");
+    /** What Finn reads of its closed ones, the latest two of them. */
+    const asked = async (person: Person, days?: number) => {
+      await answeringProvider(({ length }) =>
+        length === 1
+          ? toolStep("teammateDesk", { state: "closed", limit: 2, days })
+          : says("So.")
+      );
+      const { chats } = person.api;
+      const chatId = await startChat(chats, "How was your week?", {
+        about: finn.about,
+      });
+      await settled(await openTab(chats, chatId));
+      const [result] = await resultsIn(person, chatId);
+      const { threads, tally } = z
+        .object({
+          returned: z.object({
+            threads: z.array(z.object({ became: z.string() })),
+            tally: z.unknown().optional(),
+          }),
+        })
+        .parse(JSON.parse(result?.text ?? "")).returned;
+      return { latest: threads.map(({ became }) => became), tally };
+    };
+    const counted = async (person: Person) => {
+      const { generation: now } = await person.api.teammates.get({
+        teammateId,
+      });
+      return await tallyFor(person.userId, { teammateId, generation: now });
+    };
+    /** Waits until `person` is told `expected`, once all that hung on who left is gone. */
+    const soon = async (person: Person, expected: Tally) => {
+      await vi.waitFor(
+        async () => {
+          await cleanupTeammates(env, new Date());
+          await expect(counted(person)).resolves.toStrictEqual(expected);
+        },
+        { timeout: 20_000, interval: 200 }
+      );
+    };
+    const week = {
+      days: 7,
+      asWritten: 2,
+      changed: 2,
+      unused: 1,
+      noAnswer: 1,
+      unwritten: 1,
+      unknown: 0,
+    };
+    const told = {
+      owner: await asked(ann),
+      backup: await asked(ben),
+      month: await asked(ann, 30),
+    };
+    await finn.eraseContact(left);
+    const duringContactErasure = await asked(ann);
+    await cleanupTeammates(env, new Date());
+    const withoutCustomer = await counted(ann);
+    await removeMember(ben);
+    const duringRemoval = await counted(ann);
+    await cleanupTeammates(env, new Date());
+    const afterRemoval = await counted(ann);
+    // Between recording a person's erasure and its `teammates` step handing
+    // the Soul's rows over to `cleanupTeammates`, the rows are still 'touched'.
+    const [cara, admin] = [await member(idp), await signedInApi(idp, "admin")];
+    await env.DB.prepare(
+      "INSERT INTO person_erasures (user_id, name, email_hash, email_key_version, requested_by, requested_at) VALUES (?, ?, NULL, 1, ?, ?)"
+    )
+      .bind(ben.userId, nameOf(ben), admin.userId, Date.now())
+      .run();
+    const beforeHandoff = await counted(ann);
+    await env.DB.prepare("DELETE FROM person_erasures WHERE user_id = ?")
+      .bind(ben.userId)
+      .run();
+    await eraseMember(ben);
+    const duringPersonErasure = await counted(ann);
+    // Whoever changed that one is gone, and with them that it was changed.
+    await soon(ann, { ...week, asWritten: 1, changed: 1, unknown: 1 });
+    // An admin gives it to another, and its first owner goes, with all it
+    // wrote on their access: how many there were still counts.
+    const { generation: last } = await teammates.get({ teammateId });
+    await admin.api.teammates.update({
+      teammateId,
+      generation: last,
+      ownerId: cara.userId,
+    });
+    await removeMember(ann);
+    const duringOwnerLeaving = await counted(cara);
+    await soon(cara, {
+      ...week,
+      asWritten: 0,
+      changed: 0,
+      unused: 0,
+      noAnswer: 0,
+      unknown: 5,
+    });
+
+    const latest = ["unwritten", "noAnswer"];
+    expect({
+      told,
+      during: {
+        contact: duringContactErasure,
+        removal: duringRemoval,
+        beforeHandoff,
+        person: duringPersonErasure,
+        ownerLeaving: duringOwnerLeaving,
+      },
+      withoutCustomer,
+      afterRemoval,
+    }).toStrictEqual({
+      told: {
+        owner: { latest, tally: week },
+        backup: { latest, tally: week },
+        month: { latest, tally: { ...week, days: 30, asWritten: 3 } },
+      },
+      during: {
+        contact: { latest, tally: undefined },
+        removal: undefined,
+        beforeHandoff: undefined,
+        person: undefined,
+        ownerLeaving: undefined,
+      },
+      withoutCustomer: { ...week, asWritten: 1 },
+      afterRemoval: { ...week, asWritten: 1 },
+    });
+  });
+
+  it("counts work a workflow asked for only for who may read that workflow's data", async () => {
+    const [ann, ben] = [await member(idp), await member(idp)];
+    const [builder, admin] = [
+      await signedInApi(idp, "builder"),
+      await signedInApi(idp, "admin"),
+    ];
+    const finn = await finnOf(ann, { backup: ben });
+    const own = decision(await finn.draft("Within 30 days."));
+    const { teammateId, generation } = own;
+    const key = { teammateId, generation };
+    const { id: workflow } = await createWorkflowResource(
+      env,
+      { userId: builder.userId, role: "builder", teams: [], staff: false },
+      `orders-${unique()}`
+    );
+    const { id: connection } = await appConnection([], [], {
+      audience: "everyone",
+    });
+    await storedGrant(
+      { type: "workflow", id: workflow },
+      { type: "connection", id: connection },
+      ["mail.send"],
+      "MAIL"
+    );
+
+    const { copied } = await ann.api.teammates.confirmCopy({
+      ...own,
+      seenCopy: null,
+      text: "Within 30 days.",
+    });
+    await ann.api.teammates.finishDraft({
+      ...own,
+      seenCopy: copied?.at ?? null,
+    });
+
+    await fakeProvider(answerFor("It leaves today."));
+    const { draftId } = await teammateObject(env, teammateId).assign(
+      {
+        userId: builder.userId,
+        email: z.string().parse(builder.person.email),
+        staff: false,
+      },
+      {
+        teammateId,
+        to: work.to,
+        subject: "Your order",
+        task: "Where is my order?",
+        files: [],
+        suggestTimes: false,
+        key: crypto.randomUUID(),
+      },
+      { workflow, run: unique() }
+    );
+    await ann.api.teammates.dismissDraft(
+      decision(
+        await reviewed(ann.api.teammates, {
+          ...key,
+          draftId: z.string().parse(draftId),
+        })
+      )
+    );
+
+    const teamId = await newTeam(admin, [ann]);
+    await admin.api.connections.setAudience(
+      connection,
+      { kind: "team", teamId },
+      { kind: "everyone" },
+      { kind: "team", teamId }
+    );
+
+    const empty = {
+      days: 7,
+      asWritten: 1,
+      changed: 0,
+      unused: 0,
+      noAnswer: 0,
+      unwritten: 0,
+      unknown: 0,
+    };
+    expect({
+      mayRead: await tallyFor(ann.userId, key),
+      mayNot: await tallyFor(ben.userId, key),
+    }).toStrictEqual({
+      mayRead: { ...empty, unused: 1 },
+      mayNot: empty,
     });
   });
 
@@ -1282,6 +1589,61 @@ describe("a chat with a teammate", slow, () => {
         [noteOf(nameOf(ann), setup.playbook)],
       ],
       moved: "agent.chat_about_other",
+    });
+  });
+
+  it("costs what the month's spend says of that teammate, apart from its replies and never among people's chats, and is nobody's by name once it is erased", async () => {
+    const ann = await member(idp);
+    const finn = await finnOf(ann, {});
+    const spent = async () => {
+      const month = await monthSpend(env, spendMonth(env));
+      const soul = month.souls.find((of) => of.teammateId === finn.about.id);
+      return {
+        total: micros(month.total),
+        chat: micros(month.chat),
+        soul: micros(soul?.amount),
+        replies: micros(soul?.replies),
+        name: soul?.name,
+      };
+    };
+    const before = await spent();
+    const provider = await answeringProvider(() => says("Noted."));
+    const { chats } = ann.api;
+    const chatId = await startChat(chats, "Who are you?", {
+      about: finn.about,
+    });
+    await settled(await openTab(chats, chatId));
+    await answersRecorded(provider);
+    const chatted = await spent();
+    await finn.draft("Within 30 days.");
+    const drafted = await vi.waitFor(async () => {
+      const now = await spent();
+      expect(now.replies).toBeGreaterThan(0);
+      return now;
+    });
+    await finn.erase();
+    const erased = await spent();
+
+    expect(chatted.soul).toBeGreaterThan(0);
+    expect(chatted).toStrictEqual({
+      total: before.total + chatted.soul,
+      chat: before.chat,
+      soul: chatted.soul,
+      replies: 0,
+      name: "Finn",
+    });
+    expect(drafted).toStrictEqual({
+      ...chatted,
+      total: chatted.total + drafted.replies,
+      soul: chatted.soul + drafted.replies,
+      replies: drafted.replies,
+    });
+    expect(erased).toStrictEqual({
+      total: drafted.total,
+      chat: before.chat,
+      soul: 0,
+      replies: 0,
+      name: undefined,
     });
   });
 

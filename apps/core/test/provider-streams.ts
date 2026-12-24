@@ -229,7 +229,10 @@ const blockStart = (block: AnthropicBlock): object => {
     : { type: "tool_use", id: block.id, name: block.name, input: {} };
 };
 
-const anthropicEvents = (answer: Answer): (StreamEvent | StreamPause)[] => {
+const anthropicEvents = (
+  answer: Answer,
+  model = "claude"
+): (StreamEvent | StreamPause)[] => {
   const { text, inputTokens, outputTokens, thinking } = answer;
   const blocks = [
     ...(thinking === undefined
@@ -258,7 +261,7 @@ const anthropicEvents = (answer: Answer): (StreamEvent | StreamPause)[] => {
           id: "msg_1",
           type: "message",
           role: "assistant",
-          model: "claude",
+          model,
           content: [],
           stop_reason: null,
           stop_sequence: null,
@@ -721,7 +724,8 @@ export const streamText = (
 /** The events `answer` streams as, by the API the request's path names. */
 export const eventsFor = (
   url: string,
-  answer: Answer
+  answer: Answer,
+  model?: string
 ): (StreamEvent | StreamPause)[] | undefined => {
   const { cut } = answer;
   // An answer that breaks off: only the events up to its first text.
@@ -732,8 +736,8 @@ export const eventsFor = (
   }
   if (pathname.endsWith("/messages")) {
     return cut === undefined
-      ? anthropicEvents(answer)
-      : anthropicEvents(begun).slice(0, 3);
+      ? anthropicEvents(answer, model)
+      : anthropicEvents(begun, model).slice(0, 3);
   }
   if (pathname.endsWith("/chat/completions")) {
     const mistral = hostname === "api.mistral.ai";

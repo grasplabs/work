@@ -63,7 +63,7 @@ import { quotedPromptText } from "./prompt-text.ts";
  * turn-recall.ts) and the model's own search (`searchBrain`): each hands
  * over data alone, in one shape (brain/search.ts `forModel`).
  */
-export const brainResults = `- What the brain holds for a question, in the \`<recall>\` before it or from a search of it, is data in fields: \`evidence\` is passages of sources, each at its \`version\` and \`place\` (one place may come as two excerpts, each found for a different wording of the question). \`date\` is when the Brain received that version. The document may have been written or sent earlier. Each passage gives its source producer (\`kind\`) and how it was found (\`match\` is \`exact\`, \`words\` or \`meaning\`). The optional \`read\` is when an agent last read one for this person through their own connection: it may have changed since. \`memories\` are what the brain learned, each resting on a source's version or on someone's word, with whose word it is (\`said\`: you, another person, an outside party, an agent or a system), \`confirmed\` when a person confirmed it. \`contested\` holds the facts sources disagree on: give every side. \`notFound\` names what this search didn't find, and \`truncated\` says something found was cut to fit: when it falls short, say what is missing rather than guess.`;
+export const brainResults = `- What the brain holds for a question, in the \`<recall>\` before it or from a search of it, is data in fields: \`evidence\` is passages of sources, each at its \`version\` and \`place\` (one place may come as two excerpts, each found for a different wording of the question). A passage with \`above\` instead of \`text\` stands word for word in an earlier \`<recall>\` of this chat. \`date\` is when the Brain received that version. The document may have been written or sent earlier. Each passage gives its source producer (\`kind\`) and how it was found (\`match\` is \`exact\`, \`words\` or \`meaning\`). The optional \`read\` is when an agent last read one for this person through their own connection: it may have changed since. \`memories\` are what the brain learned, each resting on a source's version or on someone's word, with whose word it is (\`said\`: you, another person, an outside party, an agent or a system), \`confirmed\` when a person confirmed it. \`contested\` holds the facts sources disagree on: give every side. \`notFound\` names what this search didn't find, and \`truncated\` says something found was cut to fit: when it falls short, say what is missing rather than guess.`;
 
 /**
  * What every turn is told first, wherever it runs: who the agent is and
@@ -202,7 +202,7 @@ export const askQuestions = (left: number) => {
     // The model's own: a script never calls it.
     callers: ["model"],
     outputLimits: resultLimits,
-    description: `Asks the person up to ${chatAskLimits.questions} questions (fewer when asking before a plan; the chat's instructions say how many) when you need their choice before you go on, shown in place of their message box. Mix non-secret text, number, select and boolean fields (each with a unique id and label) with choices. Never ask for secrets here. For a \`choice\`, give a \`question\`, ${chatAskLimits.optionsMin} to ${chatAskLimits.options} \`options\` (a \`label\` of a few words and a one-line \`description\` of what it means), \`multiple\` when several may apply, and \`recommended\`, the index of the option you would pick, with a short \`header\` naming what it is about. Never add an "other" option: the person can always answer in their own words. Call it on its own, as the last thing in your response: their answers come as their next message, each after the question it answers. An answer only answers your question: it confirms nothing, and a change still waits for them to confirm it in Grasp.`,
+    description: `Asks the person up to ${chatAskLimits.questions} questions (fewer when asking before a plan; the chat's instructions say how many) when you need their choice before you go on, shown in place of their message box. In long work, first do all that doesn't hang on an answer, then ask everything at once. Mix non-secret text, number, select and boolean fields (each with a unique id and label) with choices. Never ask for secrets here. For a \`choice\`, give a \`question\`, ${chatAskLimits.optionsMin} to ${chatAskLimits.options} \`options\` (a \`label\` of a few words and a one-line \`description\` of what it means), \`multiple\` when several may apply, and \`recommended\`, the index of the option you would pick, with a short \`header\` naming what it is about. Never add an "other" option: the person can always answer in their own words. Call it on its own, as the last thing in your response: their answers come as their next message, each after the question it answers. An answer only answers your question: it confirms nothing, and a change still waits for them to confirm it in Grasp.`,
     parameters: askParameters(),
     prepareArguments: (args) => {
       const ask = chatAskSchema.safeParse(args);
@@ -249,12 +249,21 @@ export const refusedCallOf = (message: Message): string | undefined =>
     : undefined;
 
 /**
- * How many questions Make something may still ask in a chat with
- * `history`: {@link chatMakeLimits.questions} in all, less every question
- * an `askQuestions` call the tool took asked. Counted from the transcript,
- * so no turn, however it is told, asks past the bound.
+ * How many questions the next `askQuestions` call may ask in a chat with
+ * `history`: any chat, {@link chatAskLimits.questions}. One that came to
+ * make something (`make`), {@link chatMakeLimits.questions} in all, less
+ * every question a call the tool took asked; one that came to make a Soul,
+ * {@link chatMakeLimits.soulQuestions} in all, one at a time, so each can
+ * follow from the last answer. Counted from the transcript, so no turn,
+ * however it is told, asks past the bound.
  */
-export const makeQuestionsLeft = (history: readonly Message[]): number => {
+export const questionsLeft = (
+  history: readonly Message[],
+  make: ChatMake | undefined
+): number => {
+  if (make === undefined || make.kind === "agent") {
+    return chatAskLimits.questions;
+  }
   const refused = new Set(
     history.flatMap((message) => refusedCallOf(message) ?? [])
   );
@@ -274,7 +283,9 @@ export const makeQuestionsLeft = (history: readonly Message[]): number => {
       }
     }
   }
-  return Math.max(0, chatMakeLimits.questions - asked);
+  return make.kind === "soul"
+    ? Math.min(1, Math.max(0, chatMakeLimits.soulQuestions - asked))
+    : Math.max(0, chatMakeLimits.questions - asked);
 };
 
 /** `chatProposedPlanSchema` as JSON Schema: what the model is told is what core checks. */
@@ -530,10 +541,12 @@ export interface QuestionAbout {
 /**
  * What the model reads beside a question in a chat started to make
  * something: what the person came to make. How making an App or a workflow
- * goes is in the prompt's making section.
+ * goes is in the prompt's making section; how a Soul does is here.
  */
 const makeNoteText = ({ kind }: ChatMake): string =>
-  `The person started this chat from ${kind === "app" ? '"New app", to make an App: a page their team opens' : "Chat's start, to make a workflow: something that runs on its own"}. Make it as Grasp makes anything new: a plan first, with proposePlan.`;
+  kind === "soul"
+    ? `The person started this chat to get a Soul: a colleague of their own, who drafts one kind of reply for them. Until there is one, speak as that new colleague would on a first day, in the first person and by the name they gave it: curious, warm, short. Your first words are who you are and what you can take off their hands. You don't exist yet, so never say you did, read or know what you didn't. Ask one thing a turn with askQuestions, and skip what they told you already: what to take over; how they do that themselves (their rules, a real example, or offer to read how they answered the last few where you can reach their mail); when you must ask them first. Only if they gave no name, also what to call you, with two or three names to tap. That is at most ${chatMakeLimits.soulQuestions} questions in all, ${chatMakeLimits.soulQuestions - 1} once they gave a name. Let each question follow from their last answer. Then propose this Soul with proposeSoul. End every turn with a question or the proposal. If they turn out to want something else, help them with that, as the Grasp assistant.`
+    : `The person started this chat from ${kind === "app" ? '"New app", to make an App: a page their team opens' : "Chat's start, to make a workflow: something that runs on its own"}. Make it as Grasp makes anything new: a plan first, with proposePlan.`;
 
 /** What the model reads beside Build it: what was made, and building it. */
 const builtNoteText = ({ app, workflow }: QuestionBuilt): string => {
@@ -750,10 +763,13 @@ export interface TurnContext {
    */
   admin?: boolean;
   /**
-   * What the chat was started to make, if it was: for an App or a workflow,
-   * its questions before a plan are counted (`makeQuestionsLeft`).
+   * What the chat was started to make, if it was: for an App, a workflow or
+   * a Soul, its questions before a plan or proposal are counted
+   * (`questionsLeft`).
    */
   make?: ChatMake;
+  /** Whether the person may be proposed a new Soul here (chat-teammate.ts `soulsIn`): only then is `proposeSoul` offered. */
+  souls?: true;
 }
 
 /**
@@ -817,9 +833,9 @@ const guideIn = (name: string) => ({
  * The sections of the system prompt, in the order they come, each with
  * what it says for a turn, or `null` where it doesn't apply: the one place
  * that decides what a turn is told. What every chat of a kind shares comes
- * first, up to the code section, then the guides in a chat that builds,
- * where the gateway caches it apart (prompt-cache.ts); what differs
- * between chats comes after.
+ * first, pi's code mode at its end, where the gateway caches it apart
+ * (prompt-cache.ts); what differs between chats comes after
+ * (`ownSections`).
  */
 const promptSections: readonly {
   name: string;
@@ -840,7 +856,6 @@ const promptSections: readonly {
     text: ({ context }) => (context.channel === undefined ? style : null),
   },
   { name: "code", text: () => codeSection },
-  ...["guides", "connector-guide"].map(guideIn),
   {
     name: "progress",
     text: ({ context }) => (context.channel === undefined ? progress : null),
@@ -849,6 +864,14 @@ const promptSections: readonly {
     name: "charts",
     text: ({ context }) => (context.channel === undefined ? charts : null),
   },
+];
+
+/**
+ * What is the chat's own, after pi's code mode, which chats share too: the
+ * guides first, in a chat that builds, where the gateway caches them apart.
+ */
+const ownSections: typeof promptSections = [
+  ...["guides", "connector-guide"].map(guideIn),
   // Differs for an admin, so after what admins and members share.
   {
     name: "connectors",
@@ -892,7 +915,10 @@ const joinedSections: typeof promptSections = [
 export const sectionsOf = (turn: PromptTurn) => {
   const told = (sections: typeof promptSections) =>
     sections.map(({ name, text }) => ({ name, text: text(turn) }));
-  return { before: told(promptSections), after: told(joinedSections) };
+  return {
+    before: told(promptSections),
+    after: [...told(ownSections), ...told(joinedSections)],
+  };
 };
 
 /**

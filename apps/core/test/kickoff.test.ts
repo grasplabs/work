@@ -173,6 +173,21 @@ describe("the kickoff", { timeout: 60_000 }, () => {
       madeUp: false,
       asData: true,
     });
+    // Read once: its instructions stay cached, never the transcript.
+    expect(request?.body).toMatchObject({
+      system: [{ cache_control: { type: "ephemeral" } }],
+    });
+    expect(request?.body).toHaveProperty("messages", [
+      {
+        role: "user",
+        content: [
+          {
+            type: "text",
+            text: `<transcript>\n${dutch}\n</transcript>\n\nThis is the transcript of Grasp's first conversation with the company. Write down what it brought.`,
+          },
+        ],
+      },
+    ]);
   });
 
   it("is read by the organization's default model", async () => {

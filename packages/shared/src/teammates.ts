@@ -110,7 +110,16 @@ const shape = z.enum([
   "hex",
   "cloud",
   "drop",
+  "mountain",
+  "egg",
+  "square",
 ]);
+/**
+ * Which figure of its shape a Soul is drawn as: null for the one drawn by
+ * hand, a number for the one made from it. What a number makes never
+ * changes, or a Soul would wake up with another face.
+ */
+const variant = z.uint32().nullable().default(null);
 const starter = z.enum(["answers", "quotes", "demos"]);
 const outsideMail = z.enum(["review", "off"]);
 /**
@@ -134,18 +143,37 @@ export const soulDefinitionSchema = z.strictObject({
   role,
   hue,
   shape,
+  variant,
   starter,
   description: teammateText(120),
   playbook,
 });
 export type SoulDefinition = z.infer<typeof soulDefinitionSchema>;
 const profile = soulDefinitionSchema
-  .pick({ name: true, role: true, hue: true, shape: true })
+  .pick({ name: true, role: true, hue: true, shape: true, variant: true })
   .extend({ outsideMail });
 // Keep the field order used by the create request digest.
 const setup = profile.extend(
   soulDefinitionSchema.pick({ starter: true, playbook: true }).shape
 );
+/**
+ * A Soul the agent of a chat proposes (core's agent-propose-soul.ts): all
+ * of a new one but its look, which the page gives it and the yes brings
+ * (`soulYesSchema`), and what it may send outside the company, which is
+ * never the agent's to say: a person checks it all, as of any new one.
+ */
+export const soulProposalSchema = setup.omit({
+  hue: true,
+  shape: true,
+  variant: true,
+  outsideMail: true,
+});
+export type SoulProposal = z.infer<typeof soulProposalSchema>;
+/** That yes (`ChatsApi.makeSoul`): the message whose card shows it, and its look. */
+export const soulYesSchema = setup
+  .pick({ hue: true, shape: true })
+  .extend({ messageId: z.int().positive() });
+export type SoulYes = z.infer<typeof soulYesSchema>;
 const sample = z.strictObject({ to: email, subject, message: task });
 const generation = z.int().positive();
 const key = z.strictObject({ teammateId: teammateIdSchema, generation });
@@ -275,6 +303,8 @@ export type Public = Omit<Setup, "playbook" | "outsideMail"> &
      */
     shared: { id: BlueprintId; description: string } | null;
   };
+/** The Soul a yes made of a proposal, as it looks now it is made. */
+export type SoulMade = Pick<Public, "teammateId" | "hue" | "shape">;
 export type Profile = Public &
   Key & {
     rights: (keyof typeof teammateInputs)[];
@@ -331,7 +361,7 @@ interface Person {
 }
 export type Request = Pick<
   Public,
-  "teammateId" | "name" | "hue" | "shape" | "starter"
+  "teammateId" | "name" | "hue" | "shape" | "variant" | "starter"
 > & {
   id: string;
   to: string;
@@ -438,6 +468,22 @@ export interface List<T> {
   items: T[];
   next: string | null;
 }
+/** What became of a draft somebody settled (core's teammate-tally.ts). */
+export type Became =
+  /** Sent or copied as it was written. */
+  | "asWritten"
+  /** Sent or copied once a person had changed it. */
+  | "changed"
+  /** Dismissed. */
+  | "unused"
+  /** Dismissed, and it had said that nobody waits for an answer. */
+  | "noAnswer"
+  /** Dismissed with nothing written, as it couldn't be. */
+  | "unwritten"
+  /** Nobody can say any more: what tells it was erased since. */
+  | "unknown";
+/** What became of the drafts settled in the last `days`, each counted once. */
+export type Tally = Record<Became, number> & { days: number };
 export interface Receipt {
   id: string;
 }

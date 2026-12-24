@@ -17,6 +17,7 @@ import type {
   BriefItem,
   HeldWriteItem,
   RoutineItem,
+  TeammateChatItem,
   TeammateDraftItem,
   WaitingItem,
 } from "@grasp-os/shared/waiting";
@@ -105,6 +106,36 @@ export const appMessage = (id: string, title: string): WaitingItem => ({
 
 const ada = teammateIdSchema.parse("tm_78aa2446-832b-43c7-8fa4-bfab4ca198be");
 
+const adasFace = {
+  teammateId: ada,
+  name: "Ada",
+  hue: "leaf",
+  shape: "oval",
+  variant: null,
+  starter: "answers",
+} as const;
+
+/** Chat `title` of the person's with Ada, by how it stands since they left it. */
+export const chatOfAda = (
+  title: string,
+  state: TeammateChatItem["chat"]["state"] = "done"
+): TeammateChatItem => ({
+  kind: "teammateChat",
+  id: `teammateChat:${title}`,
+  at,
+  urgent: false,
+  waitsOn: { type: "person", userId: person.userId },
+  verdicts: [],
+  chat: {
+    chatId: chatIdSchema.parse(title),
+    teammateId: ada,
+    title,
+    at,
+    state,
+  },
+  teammate: adasFace,
+});
+
 /** The person's routine `name`, which Ada answered in chat `name`, or stopped in. */
 export const routineAnswered = (
   name: string,
@@ -123,13 +154,7 @@ export const routineAnswered = (
     at,
     outcome: { state, chatId: chatIdSchema.parse(name) },
   },
-  teammate: {
-    teammateId: ada,
-    name: "Ada",
-    hue: "leaf",
-    shape: "oval",
-    starter: "answers",
-  },
+  teammate: adasFace,
 });
 
 /** A reply of Ada's to a customer, as far on its way as `delivery` says. */
@@ -150,6 +175,7 @@ export const replyOfAda = (
     name: "Ada",
     hue: "leaf",
     shape: "oval",
+    variant: null,
     starter: "answers",
     ownerId: person.userId,
     ownerName: null,
@@ -297,7 +323,13 @@ export const briefReply = (
   } & Partial<
     Pick<
       ReplyBriefEntry,
-      "dismissLabel" | "card" | "priority" | "related" | "latestAt" | "snippet"
+      | "dismissLabel"
+      | "card"
+      | "priority"
+      | "related"
+      | "latestAt"
+      | "snippet"
+      | "followUpOn"
     >
   > = {}
 ): BriefItem => ({

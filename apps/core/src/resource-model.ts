@@ -204,9 +204,6 @@ const generate = async (
     });
     return output === undefined ? answer.text : answer.output;
   } catch (error) {
-    // Stopped before it was sent, as a run's attempt was let go of: said
-    // so, whatever the gateway made of the stop.
-    caller.requireHolds?.();
     throw refusalOf(error);
   }
 };

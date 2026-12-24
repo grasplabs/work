@@ -883,6 +883,10 @@ msgstr "{day} à {time}"
 msgid "{day} of {days}"
 msgstr "{day} sur {days}"
 
+#: src/home/home-mail-words.ts
+msgid "{days, plural, one {# day} other {# days}}"
+msgstr "{days, plural, one {# jour} other {# jours}}"
+
 #: src/settings/audit-archive.tsx
 msgctxt "how long something is kept"
 msgid "{days, plural, one {# day} other {# days}}"
@@ -891,6 +895,10 @@ msgstr "{days, plural, one {# jour} other {# jours}}"
 #: src/workflows/trigger-arrivals.tsx
 msgid "{days, plural, one {Nothing recorded in the last day. Emails returned to their sender aren't shown.} other {Nothing recorded in the last # days. Emails returned to their sender aren't shown.}}"
 msgstr "{days, plural, one {Rien d’enregistré au cours du dernier jour. Les e-mails renvoyés à leur expéditeur ne sont pas affichés.} other {Rien d’enregistré au cours des # derniers jours. Les e-mails renvoyés à leur expéditeur ne sont pas affichés.}}"
+
+#: src/home/home-mail-words.ts
+msgid "{days, plural, one {Waiting for # day} other {Waiting for # days}}"
+msgstr "{days, plural, one {En attente depuis # jour} other {En attente depuis # jours}}"
 
 #: src/brain/opportunities-page.tsx
 msgid "{decisions, plural, one {This work was marked as solved on {date}. It stays off Home until that decision is undone.} other {This work was marked as solved # times, most recently on {date}. It stays off Home until all those decisions are undone.}}"
@@ -1406,6 +1414,10 @@ msgstr "{name} a déjà cette demande. Envoyez-la de nouveau pour en faire une a
 msgid "{name} approved it. Ask them to look in their sent mail."
 msgstr "{name} l’a approuvé. Demandez-lui de regarder dans ses e-mails envoyés."
 
+#: src/chat/soul-asks.tsx
+msgid "{name} asks"
+msgstr "{name} demande"
+
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} came in time"
 msgstr "{name} est arrivé à temps"
@@ -1542,6 +1554,10 @@ msgstr "{name} est de nouveau connecté. Grasp le lira lors de sa prochaine lect
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} is declined"
 msgstr "{name} est refusé"
+
+#: src/home/home-item-text.ts
+msgid "{name} is done"
+msgstr "{name} a terminé"
 
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} is empty"
@@ -1699,7 +1715,7 @@ msgstr "Il manque encore à {name} : {missing}"
 
 #: src/home/home-item-text.ts
 msgid "{name} stopped before it was done"
-msgstr "{name} s’est arrêtée avant la fin"
+msgstr "{name} n’a pas terminé"
 
 #: src/frame/ui-words.tsx
 msgid "{name} uploaded."
@@ -2742,6 +2758,10 @@ msgstr "Un nouveau fichier est créé dans un espace de stockage partagé"
 #: src/apps/field-editor.tsx
 msgid "A new record starts as"
 msgstr "Un nouvel enregistrement commence par"
+
+#: src/chat/soul-card.tsx
+msgid "A new Soul: {name}"
+msgstr "Un nouveau Soul : {name}"
 
 #: src/onboarding/people-add.tsx
 msgid "A new team"
@@ -9642,6 +9662,15 @@ msgctxt "a source of the Brain"
 msgid "Document"
 msgstr "Document"
 
+#: src/chat/document-card.tsx
+msgctxt "what Grasp wrote for the person to keep"
+msgid "Document"
+msgstr "Document"
+
+#: src/chat/document-card.tsx
+msgid "Document: {title}"
+msgstr "Document : {title}"
+
 #: src/brain/brain.ts
 msgid "Documents"
 msgstr "Documents"
@@ -9707,6 +9736,7 @@ msgid "done"
 msgstr "terminée"
 
 #: src/apps/blueprints.tsx
+#: src/chat/task-steps.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list.tsx
 #: src/home/home-mail-body.tsx
@@ -9825,11 +9855,13 @@ msgstr "Télécharger {path}"
 
 #: src/brain/note-actions.tsx
 #: src/chat/chat-more.tsx
+#: src/chat/document-card.tsx
 msgid "Download as Markdown"
 msgstr "Télécharger en Markdown"
 
 #: src/brain/note-actions.tsx
 #: src/chat/chat-more.tsx
+#: src/chat/document-card.tsx
 msgid "Download as PDF"
 msgstr "Télécharger en PDF"
 
@@ -12538,6 +12570,7 @@ msgid "Grasp already has a connector for this website."
 msgstr "Grasp a déjà un connecteur pour ce site web."
 
 #: src/chat/asked-questions-card.tsx
+#: src/chat/soul-asks.tsx
 msgid "Grasp asks"
 msgstr "Grasp demande"
 
@@ -13605,6 +13638,7 @@ msgstr "Heures pas encore connues"
 msgid "How {about} is compared"
 msgstr "Comment {about} est comparé"
 
+#: src/chat/soul-card.tsx
 #: src/teammates/details.tsx
 msgid "How {name} works"
 msgstr "Comment {name} travaille"
@@ -16047,6 +16081,10 @@ msgstr "Principal"
 msgid "Main model"
 msgstr "Modèle principal"
 
+#: src/chat/soul-card.tsx
+msgid "Make {name}"
+msgstr "Créer {name}"
+
 #: src/routes/_shell.settings.members.tsx
 msgid "Make {name} an admin?"
 msgstr "Faire de {name} un admin ?"
@@ -16624,6 +16662,10 @@ msgstr "Plus d’options"
 #: src/brain/work-knowledge.tsx
 msgid "More people are asked about it in the next interviews."
 msgstr "Davantage de personnes seront interrogées à ce sujet lors des prochains entretiens."
+
+#: src/settings/ai-spend.tsx
+msgid "More Souls spent less."
+msgstr "D’autres Souls ont moins dépensé."
 
 #: src/inbox/conflict-detail.tsx
 msgid "More sources say something else. Memories shows them all."
@@ -19234,6 +19276,7 @@ msgstr "Ouvrir {app}"
 
 #: src/chat/connector-proposal-card.tsx
 #: src/chat/picture-view.tsx
+#: src/chat/soul-card.tsx
 #: src/connections/connector-form.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-draft-body.tsx
@@ -19387,6 +19430,10 @@ msgstr "Ouvrir l’approbation"
 #: src/home/home-notice-body.tsx
 msgid "Open the connection"
 msgstr "Ouvrir la connexion"
+
+#: src/chat/document-card.tsx
+msgid "Open the document: {title}"
+msgstr "Ouvrir le document : {title}"
 
 #: src/teammates/composer.tsx
 msgid "Open the existing request"
@@ -19558,6 +19605,10 @@ msgstr "ou"
 msgctxt "between two rules"
 msgid "or"
 msgstr "ou"
+
+#: src/chat/soul-card.tsx
+msgid "Or say in the chat what should be different."
+msgstr "Ou dites dans le chat ce qui doit changer."
 
 #: src/onboarding/company-step.tsx
 msgid "Or use a staff list"
@@ -22062,6 +22113,10 @@ msgstr "A remplacé une demande de paquets"
 #: src/activity/audit-words.ts
 msgid "Replaced an AI provider's key"
 msgstr "A remplacé la clé d’un fournisseur d’IA"
+
+#: src/settings/ai-spend.tsx
+msgid "Replies {replies}, chats and routines {chats}"
+msgstr "Réponses {replies}, discussions et routines {chats}"
 
 #: src/chat/talk-bubble.tsx
 #: src/home/home-mail-compose.tsx
@@ -25016,6 +25071,10 @@ msgstr "Quelqu’un l’a modifié entre-temps. Regardez à nouveau son historiq
 msgid "Someone changed this data at the same time. Try again."
 msgstr "Quelqu’un a modifié ces données en même temps. Réessayez."
 
+#: src/chat/soul-card.tsx
+msgid "Someone checks each mail to people outside the company."
+msgstr "Quelqu’un vérifie chaque e-mail destiné à des personnes extérieures à l’entreprise."
+
 #: src/error-words.ts
 msgid "Someone connected an account while this connector was being removed, so it's still here. Try removing it again."
 msgstr "Quelqu’un a connecté un compte pendant la suppression de ce connecteur, il est donc toujours là. Réessayez de le supprimer."
@@ -25666,6 +25725,7 @@ msgstr "Stephen, l’intervieweur IA de Grasp, vous demande comment se déroule 
 msgid "Stephen, Grasp’s AI interviewer, holds a spoken conversation about someone’s work and notes the facts he learns. You see those facts as you go and can correct them."
 msgstr "Stephen, l’intervieweur IA de Grasp, mène un entretien oral sur le travail de quelqu’un et note les faits qu’il apprend. Vous voyez ces faits au fil de l’échange et pouvez les corriger."
 
+#: src/chat/task-steps.tsx
 #: src/onboarding/calm-frame.tsx
 #: src/workflows/run-steps.tsx
 msgid "Steps"
@@ -28674,6 +28734,7 @@ msgid "This costs your company money."
 msgstr "Cela coûte de l’argent à votre entreprise."
 
 #: src/brain/note-actions.tsx
+#: src/chat/document-card.tsx
 msgid "This couldn't be exported. Try again."
 msgstr "Cela n’a pas pu être exporté. Réessayez."
 
@@ -29237,6 +29298,10 @@ msgstr "Cette question est déjà fermée."
 #: src/error-words.ts
 msgid "This question is no longer open. Reload the page."
 msgstr "Cette question n’est plus ouverte. Rechargez la page."
+
+#: src/error-words.ts
+msgid "This ran by itself and cost $5 so far, so it was stopped."
+msgstr "Ceci s’exécutait tout seul et a déjà coûté 5 $, alors l’exécution a été arrêtée."
 
 #: src/chat/draft-people.tsx
 msgid "This recipient is already on the list."
@@ -31519,6 +31584,7 @@ msgstr "En attente de plus de voix"
 #: src/chat/answer-steps.tsx
 #: src/chat/chat-window.tsx
 #: src/chat/sidebar-chats.tsx
+#: src/chat/task-steps.tsx
 #: src/pages/frame-status.tsx
 #: src/workflows/runs-panel.tsx
 msgid "Waiting for you"

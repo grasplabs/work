@@ -6,6 +6,24 @@ import type {
 
 import { formatList } from "../format.ts";
 
+/** What `item` asks, in the agent's words. */
+export const wordsOfItem = (item: ChatAskItem): string =>
+  item.kind === "choice" ? item.question : item.label;
+
+/**
+ * The one question of `asked` in the person's own words, or nothing: the
+ * chat's box answers it, with no field of its own beside it.
+ */
+export const isOpenQuestion = ({ questions }: ChatAsked): boolean => {
+  const [only] = questions;
+  return (
+    questions.length === 1 &&
+    only !== undefined &&
+    (only.kind === "text" ||
+      (only.kind === "choice" && only.options.length === 0))
+  );
+};
+
 /** Whether a tool refused call `callId`: its result among `messages` failed (core's `refusedCallOf`). */
 export const isRefused = (
   callId: string,
@@ -83,7 +101,7 @@ export const answersText = (
   return asked.questions
     .map(
       (item, index) =>
-        `${index + 1}. ${item.kind === "choice" ? item.question : item.label} — ${answerText(item, given[index] ?? unanswered)}`
+        `${index + 1}. ${wordsOfItem(item)} — ${answerText(item, given[index] ?? unanswered)}`
     )
     .join("\n");
 };
