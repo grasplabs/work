@@ -158,6 +158,7 @@ const draftOf = (n: number, who: string): Card => ({
   failureCode: null,
   sources: [],
   slots: [],
+  notes: [],
   timesUntil: null,
   actions: ["dismissDraft", "finishDraft", "redraft", "copyDraft"],
   updatedAt: at,
@@ -1627,6 +1628,30 @@ describe("teammates", () => {
       );
     });
     expect(pageText()).toContain("Ada couldn’t write this one.");
+  });
+
+  it("names what in a reply the company never gave the Soul, by why it needs a look", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      notes: [
+        { why: "nowhere", shown: "€1,150" },
+        { why: "done", shown: "I refunded you today" },
+        { why: "outsider", shown: "40%" },
+        { why: "nowhere", shown: "5 working" },
+      ],
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain(
+        "Not in anything Ada was given: €1,150 and 5 working. Check it before you use it."
+      );
+    });
+    expect(pageText()).toContain(
+      "Only someone outside your company says this: 40%. Check it before you use it."
+    );
+    expect(pageText()).toContain(
+      "It says “I refunded you today”. Ada only writes, so make sure that really happened."
+    );
   });
 
   it("lets no one finish a quote on a copy of what it said before", async () => {

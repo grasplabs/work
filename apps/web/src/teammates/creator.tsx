@@ -35,7 +35,7 @@ import { SoulHead } from "../souls/soul-head.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { lineIn, NAME, nameIn, upTo, WORDS, wordsIn } from "./answers.ts";
-import { flyUp, flyWords } from "./flying-words.ts";
+import { flyUp } from "./go-up.ts";
 import { useJobs } from "./jobs.ts";
 import type { Job } from "./jobs.ts";
 import { keep, keptAs, useKept } from "./kept.ts";
@@ -47,7 +47,7 @@ import type { Whom } from "./whom.ts";
 
 // Making a Soul: a chat like any other. Only its name is asked, and then a few
 // things are said with Stephen. In the room over what is said it gets dark, and
-// he has a small light on his hand: every answer flies into it and it grows,
+// he has a small light on his hand: it grows with every answer,
 // until the Soul is born out of it and it is day. It says hello, goes up to its
 // place over the chat, and the chat goes on as its own (chat/chat-page.tsx),
 // with everything where it stood. Nobody fills in anything or picks a look.
@@ -57,8 +57,8 @@ const clears = stylex.keyframes({
   to: { opacity: 1, filter: "blur(0)" },
 });
 const arrives = stylex.keyframes({
-  "0%": { transform: "scale(0.7)" },
-  "45%": { transform: "scale(1.22, 1.1)" },
+  "0%": { transform: "none" },
+  "40%": { transform: "scale(1.12, 1.06)" },
   "100%": { transform: "none" },
 });
 const breathes = stylex.keyframes({
@@ -68,6 +68,9 @@ const breathes = stylex.keyframes({
 
 /** So long it takes to get dark, in ms. */
 const DUSK = 900;
+
+/** So long after they begin to go the chat takes their place, in ms. */
+const GOES = 700;
 
 /** A phone with its keyboard open: what is asked keeps its place there. */
 const low = "@container chat-page (height < 36rem)";
@@ -112,15 +115,15 @@ const styles = stylex.create({
   there: { opacity: 1 },
   // On its way up it passes in front of everything.
   over: { zIndex: 2 },
-  // Whoever plays has the upper half; what was said longer ago is gone under them.
+  // Whoever plays stands small over it, and it goes on under them as any chat does under its bar.
   talk: {
     position: "relative",
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
     minHeight: 0,
-    marginBlockStart: { default: "54cqh", [low]: "44cqh" },
-    maskImage: `linear-gradient(transparent, black ${space["6"]})`,
+    marginBlockStart: "35cqh",
+    maskImage: `linear-gradient(transparent, black ${space["12"]})`,
     transitionProperty: "margin-block-start",
     transitionDuration: { default: "700ms", [media.reducedMotion]: "0s" },
     transitionTimingFunction: duration.ease,
@@ -128,7 +131,7 @@ const styles = stylex.create({
   // Once nobody plays there any more, what was said before is there again.
   whole: {
     marginBlockStart: 0,
-    transitionDelay: { default: "1000ms", [media.reducedMotion]: "0s" },
+    transitionDelay: { default: `${GOES}ms`, [media.reducedMotion]: "0s" },
   },
   foot: { position: "relative" },
   box: { maxWidth: "none" },
@@ -155,6 +158,7 @@ const styles = stylex.create({
     transitionDuration: duration.popup,
   },
   head: {
+    position: "relative",
     display: "grid",
     placeItems: "center",
     flexShrink: 0,
@@ -167,6 +171,9 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
+  // It lies ready under the light, so that it is there in the very moment it comes.
+  waits: { position: "absolute", opacity: 0 },
+  comes: { opacity: 1 },
   arrives: {
     animationName: { default: arrives, [media.reducedMotion]: "none" },
     animationDuration: "420ms",
@@ -337,6 +344,9 @@ const useFilm = (you: string) => {
   return { host, film, there, night, reduced, ends, ready };
 };
 
+/** So long Stephen says nothing after an answer, in ms. */
+const GROWS = 900;
+
 /** So long somebody who was just born stays to be looked at, after hello, in ms. */
 const STAYS = 3400;
 
@@ -364,10 +374,7 @@ const useOwnChat = (you: string) => {
 const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
   const { t } = useLingui();
   const core = useCore();
-  /** The whole page, which the words fly over. */
   const page = useRef<HTMLDivElement>(null);
-  /** What the person said last, as it stands there. */
-  const own = useRef<HTMLDivElement>(null);
   const jobs = useJobs();
   const { failure, run } = useCoreAction();
   const { host, film, there, night, reduced, ends, ready } = useFilm(you);
@@ -450,28 +457,6 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
     setPhase("makes");
     await bear(creating);
   };
-  /** The words of `answer` fly from where they stand into the light, which knows them. */
-  const fly = async (answer: string) => {
-    const scene = film.current;
-    const from = own.current?.querySelector<HTMLElement>(
-      "[data-slot=bubble-content]"
-    );
-    if (scene === null || page.current === null || !from || reduced) {
-      return;
-    }
-    try {
-      const flight = flyWords(page.current, from, answer, {
-        light: () => scene.places()?.light,
-        landed: () => {
-          scene.key();
-        },
-      });
-      scene.listen(false);
-      await Promise.all([scene.take(flight.box, answer), flight.done]);
-    } catch {
-      // It was said, whether or not anybody saw it fly.
-    }
-  };
   const tell = async (answer: string, starter: Told["starter"]) => {
     const next = { ...told, starter, answers: [...told.answers, answer] };
     flushSync(() => {
@@ -479,12 +464,18 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
       setTold(next);
       setKept(next);
     });
-    // Whoever leaves while the last words fly has their Soul all the same.
+    // Whoever leaves while it still grows has their Soul all the same.
     const creating = next.answers.length === ALL ? create(next) : undefined;
-    await fly(answer);
+    const scene = film.current;
     const known = next.answers.length - 1;
+    scene?.listen(false);
+    scene?.hears();
     if (known === 1 || known === 2 || known === 3) {
-      void film.current?.grow(known, design);
+      void scene?.grow(known, design);
+    }
+    // It is looked at for a moment, before anything more is said.
+    if (scene !== null && !reduced) {
+      await after(GROWS);
     }
     if (creating === undefined) {
       setPhase("asks");
@@ -535,26 +526,27 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
   };
   /** Up into its place over the chat, where its head is from then on. */
   const goUp = async (head: HTMLElement | null) => {
-    const places = film.current?.places();
+    const scene = film.current;
     setPhase("up");
-    if (places?.soul !== undefined && host.current && head && !reduced) {
+    if (scene !== null && host.current && head && !reduced) {
       try {
-        await flyUp(
-          host.current,
-          places.soul,
-          places.stephen,
-          head.getBoundingClientRect()
-        );
+        // Only its head goes up: that is all of it that stands there.
+        await scene.home();
+        const last = scene.places()?.soul;
+        if (last !== undefined) {
+          await flyUp(host.current, last, head, design.head.bare);
+        }
       } catch {
         // It is up there, whether or not anybody saw it go.
       }
     }
+    flushSync(() => {
+      setPhase("here");
+    });
     ends();
-    setPhase("here");
   };
   return {
     page,
-    own,
     host,
     film,
     there,
@@ -630,25 +622,36 @@ const Pill = ({
   name,
   known,
   soul,
+  phase,
   head,
 }: {
   name: string;
   /** So much was said. */
   known: number;
-  /** Whoever has come up here. */
+  /** Whoever comes up here, once it is born. */
   soul: Look | undefined;
+  phase: string;
   head: RefObject<HTMLSpanElement | null>;
 }) => (
   <div {...stylex.props(chatPill, styles.pill)}>
     <span
       aria-hidden="true"
-      ref={head}
-      {...stylex.props(styles.head, soul !== undefined && styles.arrives)}
+      {...stylex.props(styles.head, phase === "here" && styles.arrives)}
     >
-      {soul === undefined ? (
-        <span {...stylex.props(styles.light(0.45 + 0.18 * known))} />
-      ) : (
-        <SoulHead look={soul} mood="watching" size="xs" />
+      {phase === "here" ? null : (
+        <span
+          {...stylex.props(
+            styles.light(phase === "up" ? 0 : 0.45 + 0.18 * known)
+          )}
+        />
+      )}
+      {soul === undefined ? null : (
+        <span
+          ref={head}
+          {...stylex.props(styles.waits, phase === "here" && styles.comes)}
+        >
+          <SoulHead look={soul} mood="watching" size="xs" />
+        </span>
       )}
     </span>
     <span {...stylex.props(styles.name)}>
@@ -739,45 +742,6 @@ const useListening = (
       scene?.listen(false);
     };
   }, [film, typing]);
-};
-
-/** What was said longer ago goes as a whole once it would run under whoever plays, and never by halves. */
-const useWhole = (count: number) => {
-  const talk = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const room = talk.current;
-    if (
-      count === 0 ||
-      room === null ||
-      typeof IntersectionObserver === "undefined"
-    ) {
-      return nothing;
-    }
-    const seen = new IntersectionObserver(
-      (entries) => {
-        for (const { target, boundingClientRect: at, rootBounds } of entries) {
-          // One that fills half of it stays to be read.
-          const out =
-            rootBounds !== null &&
-            at.top < rootBounds.top &&
-            at.bottom < rootBounds.top + rootBounds.height / 2;
-          if (target instanceof HTMLElement) {
-            target.style.opacity = out ? "0" : "";
-          }
-        }
-      },
-      { root: room, threshold: [0, 0.25, 0.5, 0.75, 1] }
-    );
-    // What was said last is what they answer: it stays.
-    const longer = [...room.querySelectorAll("[data-said]")].slice(0, -1);
-    for (const each of longer) {
-      seen.observe(each);
-    }
-    return () => {
-      seen.disconnect();
-    };
-  }, [count]);
-  return talk;
 };
 
 /** What can be pressed under what was said last. */
@@ -891,6 +855,8 @@ const useLeaving = (
   return head;
 };
 
+const lively: ReadonlySet<string> = new Set(["here", "lives", "up"]);
+
 /** The way back, and whom it is with. */
 const Bar = ({
   making: { told, phase },
@@ -917,13 +883,12 @@ const Bar = ({
         head={head}
         known={answers.length}
         name={answers[0] ?? ""}
-        soul={phase === "here" ? lookFrom(key) : undefined}
+        phase={phase}
+        soul={lively.has(phase) ? lookFrom(key) : undefined}
       />
     </ChatBar>
   );
 };
-
-const lively: ReadonlySet<string> = new Set(["here", "lives", "up"]);
 
 const Talk = ({
   owner,
@@ -936,7 +901,7 @@ const Talk = ({
 }) => {
   const { t } = useLingui();
   const making = useMaking({ you, owner });
-  const { page, own, host, film, there, night, told, phase } = making;
+  const { page, host, film, there, night, told, phase } = making;
   const ask = useQuestions(owner, you);
   /** What they were writing as they left. */
   const [unsaid, setUnsaid] = useKept<string>(`new ${owner.userId} unsaid`);
@@ -950,8 +915,7 @@ const Talk = ({
   const asks = phase === "asks" && !stuck;
   const look = lookFrom(key);
   const said = useSaid(making, ask);
-  const mine = said.findLastIndex(({ by }) => by === "you");
-  const talk = useWhole(said.length);
+  const talk = useRef<HTMLDivElement>(null);
   const head = useLeaving(making, you, { said, text });
   useSpeaking(film, {
     there,
@@ -967,6 +931,8 @@ const Talk = ({
   /** An answer, from the box or in its place: nothing half written is left behind. */
   const tell = (answer: string, job: Told["starter"]) => {
     write("");
+    // Whoever read back through it is where it goes on again.
+    talk.current?.firstElementChild?.scrollTo?.({ top: 0 });
     if (answer !== "") {
       void making.tell(answer, job);
     }
@@ -1010,7 +976,6 @@ const Talk = ({
                   fresh
                   key={nth}
                   name={speakerOf(said, nth, name)}
-                  ref={nth === mine ? own : undefined}
                   soul={look}
                 >
                   {by === "you" ? words : <Says key={words}>{words}</Says>}
