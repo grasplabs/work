@@ -1209,9 +1209,15 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     const [run] = await runsOf(trigger.id);
 
     expect({
-      expressionField: await create({ fields: { subject: expression } }),
-      jqField: await create({ fields: { subject: ".payload.subject" } }),
-      otherKey: await create({ fields: {}, defaults: {}, eval: "1" }),
+      expressionField: await create({
+        ...mapping,
+        fields: { ...mapping.fields, subject: expression },
+      }),
+      jqField: await create({
+        ...mapping,
+        fields: { ...mapping.fields, subject: ".payload.subject" },
+      }),
+      otherKey: await create({ ...mapping, eval: "1" }),
       eventKind: await outcome(
         createTriggerResource(env, admin, {
           kind: "connector",
