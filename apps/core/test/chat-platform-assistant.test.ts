@@ -100,21 +100,20 @@ const namespaces = (section: string): string[] =>
     ({ groups }) => groups?.name ?? ""
   );
 
-/** How the sections a turn's prompt holds by kind of chat, untagged, begin. */
-const untagged = ["Building in Grasp:", "Making something new"];
+/** A section of a system prompt: tagged, or one of those that begin by their name. */
+const section =
+  /^(?:<(?<tag>[a-z]+)(?: [^>]*)?>\n[\s\S]*?\n<\/\k<tag>>$|(?<start>Building in Grasp|Making something new|Connecting apps)\b)/gmu;
 
 /**
  * What a turn's system prompt is made of, not how it is worded: each
- * block's tagged sections, in order (`untagged` for the others). The first block is what every
- * chat of its kind shares, so it is what a provider caches.
+ * block's sections, in order. The first block is what every chat of its
+ * kind shares, so it is what a provider caches.
  */
 const sectionsOf = (system: unknown): string[][] =>
   blocksOf(system).map((text) =>
-    [
-      ...text.matchAll(
-        /^<(?<tag>[a-z]+)(?: [^>]*)?>\n[\s\S]*?\n<\/\k<tag>>$/gmu
-      ),
-    ].map(({ groups }) => groups?.tag ?? "")
+    [...text.matchAll(section)].map(
+      ({ groups }) => groups?.tag ?? groups?.start ?? ""
+    )
   );
 
 /** The first section `tag` of a turn's system prompt, whole. */
@@ -220,10 +219,6 @@ describe("a chat's assistant", setUpTime, () => {
       who: typeof member
     ) => ({
       sections: sectionsOf(told.system),
-      untagged: untagged.filter((start) =>
-        (blocksOf(told.system)[0] ?? "").includes(`
-${start}`)
-      ),
       apis: namespaces(sectionOf(told.system, "codemode")),
       instructions: instructionsOf(told.system),
       named: sectionOf(told.system, "person").includes(String(who.person.name)),
@@ -246,10 +241,18 @@ ${start}`)
     expect({ builderWeb, memberWeb, memberTeams }).toStrictEqual({
       builderWeb: {
         sections: [
-          ["docs", "style", "code", "progress", "charts", "codemode"],
-          ["instructions", "skills", "person"],
+          [
+            "Building in Grasp",
+            "docs",
+            "Making something new",
+            "style",
+            "code",
+            "progress",
+            "charts",
+            "codemode",
+          ],
+          ["Connecting apps", "instructions", "skills", "person"],
         ],
-        untagged,
         apis: [
           "apps",
           "brain",
@@ -319,9 +322,8 @@ ${start}`)
       memberWeb: {
         sections: [
           ["style", "code", "progress", "charts", "codemode"],
-          ["instructions", "skills", "person"],
+          ["Connecting apps", "instructions", "skills", "person"],
         ],
-        untagged: [],
         apis: ["apps", "brain", "chat", "connections", "skills", "workflows"],
         instructions: [
           ["company", "Company rule: be brief."],
@@ -356,7 +358,6 @@ ${start}`)
           ["code", "codemode"],
           ["instructions", "skills", "person", "channel"],
         ],
-        untagged: [],
         apis: ["apps", "brain", "chat", "connections", "skills", "workflows"],
         instructions: [
           ["company", "Company rule: be brief."],
