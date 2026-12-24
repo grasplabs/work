@@ -6,6 +6,7 @@ import {
   homeSkillsFor,
   readHomeSkillFor,
   readSkillFor,
+  selectSkillsFor,
   skillsFor,
 } from "../src/brain/skill-selection.ts";
 import { nativeToolClasses } from "../src/native-tool-classes.gen.ts";
@@ -193,6 +194,31 @@ describe("what a skill needs", setUpTime, () => {
       excludedHomeRead: "skills.not_found",
       homeOnlyRead: "skills.not_found",
     });
+  });
+
+  it.each([
+    "Every morning research competitors and new ideas",
+    "Background on a company before I call them",
+    "Elke ochtend onderzoek naar concurrenten en nieuwe ideeën",
+    "Zoek uit wat onze concurrent doet",
+    "Jeden Morgen Wettbewerber und neue Ideen recherchieren",
+    "Fais une étude de marché sur nos concurrents",
+    "Investigar a nuestros competidores cada mañana",
+  ])("picks the research skill for: %s", async (task) => {
+    const author = await signedInApi(idp, "user");
+    await savedAsOwn(author, [
+      "chat-research",
+      "chat-meeting",
+      "chat-messages",
+    ]);
+    const [best] = await selectSkillsFor(
+      env,
+      agentOf(author.userId),
+      "person",
+      holdsNothing,
+      { task }
+    );
+    expect(best?.name).toBe("chat-research");
   });
 
   it("previews connector instructions by audience, even before connecting, leaving Home to Home", async () => {
