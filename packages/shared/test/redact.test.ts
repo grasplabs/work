@@ -605,7 +605,7 @@ describe("redacting JSON text by its values", () => {
   });
 });
 
-describe("never keeping what redaction removed before GRA-1880", () => {
+describe("never keeping what redaction removed under the earlier rules", () => {
   // Each credential below starts with `Zq`, so it can be found again. The
   // rules before (test/redact-before.ts) are the floor: whatever they
   // removed, the current ones must remove too. Not in the table: a value
