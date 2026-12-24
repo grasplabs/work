@@ -230,7 +230,11 @@ export const revocationsByHand = async (
           .orderBy(asc(givenUpRevocations.owedAt), asc(givenUpRevocations.id))
           .limit(revocationsListed),
       ({ ended }) => ({ at: ended.owedAt, id: ended.id }),
-      async ({ connection }) => !(await grantHeldAgain(env, connection))
+      // Tokens that didn't open can't be told from the ones it holds now,
+      // so while it is connected again its grant may be the one in use.
+      async ({ ended, connection }) =>
+        !(ended.reason === "unreadable" && connection.status === "active") &&
+        !(await grantHeldAgain(env, connection))
     ),
   ]);
 

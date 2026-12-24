@@ -211,9 +211,9 @@ describe("a disconnect's revoke at the provider, owed until it goes", () => {
     });
   });
 
-  it("lists for an admin the grant of a connection that has to sign in again as its tokens don't open", async () => {
+  it("lists for an admin the grant of a connection that has to sign in again as its tokens don't open, until it did", async () => {
     const person = someone();
-    const { connectionId } = await connected(person);
+    const { account, connectionId } = await connected(person);
     await env.DB.prepare(
       "UPDATE connection_tokens SET sealed = substr(sealed, 1, length(sealed) - 4) || 'AAAA' WHERE connection_id = ?"
     )
@@ -226,18 +226,23 @@ describe("a disconnect's revoke at the provider, owed until it goes", () => {
       TOKEN_ENCRYPTION_KEY: btoa("a-new-token-key-of-exactly-32-b!"),
     });
     logged.mockRestore();
-    const listed = await exports.default.revocationsByHand({
-      person: someone("admin"),
-    });
+    const listed = async () => {
+      const all = await exports.default.revocationsByHand({
+        person: someone("admin"),
+      });
+      return all.filter((each) => each.connectionId === connectionId);
+    };
+    const kept = await keptOf(connectionId);
+    const before = await listed();
+    const again = await connectApp(apps, person, account);
 
-    expect({
-      kept: await keptOf(connectionId),
-      listed: listed.filter((each) => each.connectionId === connectionId),
-    }).toMatchObject({
+    expect({ kept, before, again, after: await listed() }).toMatchObject({
       kept: { status: "needs_reauth", tokens: 0, owed: false },
-      listed: [
+      before: [
         { state: "given_up", reason: "unreadable", owedFor: "needs_reauth" },
       ],
+      again: connectionId,
+      after: [],
     });
   });
 
