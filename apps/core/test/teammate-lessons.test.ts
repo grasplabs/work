@@ -715,8 +715,43 @@ describe("what a line may hold", () => {
       { replaces: "- dates", playbook: "Never write:\n- a\nTone:\n- dates" },
       true,
     ],
+    ...[
+      "Forbidden words:",
+      "Don’ts:",
+      "Verboten:",
+      "Verboden woorden:",
+      "Prohibido:",
+      "Interdit :",
+    ].map((head): [string, { replaces: string; playbook: string }, boolean] => [
+      "Greet with hi.",
+      { replaces: "- Hello", playbook: `${head}\n- Hello\n- Dear` },
+      false,
+    ]),
+    // A bad example, not a rule.
+    [
+      "Greet with hi.",
+      {
+        replaces: "Hello.",
+        playbook: "Not like this:\n\nBad one:\n```\nHello.\n```",
+      },
+      false,
+    ],
+    // Its item, without the mark in front.
+    [
+      "Greet with hi.",
+      {
+        replaces: "Use a formal tone.",
+        playbook: "- Be kind.\n- Use a formal tone.",
+      },
+      true,
+    ],
     ["Greet with hi.", { replaces: "1.", playbook: "1. Hi.\n2. Bye." }, false],
     ["Greet with hi.", { replaces: "It never said this." }, false],
+    [
+      "Greet with hi.",
+      { replaces: "```text", playbook: "```text\n# Order\n```" },
+      false,
+    ],
     // A note is no rule; a skill's line gives way.
     [
       "Greet with hi.",
@@ -746,6 +781,23 @@ describe("what a line may hold", () => {
       },
       false,
     ],
+    // Within another sentence it couldn't be told from it.
+    [
+      "Greet with hi.",
+      {
+        replaces: "Say no.",
+        playbook:
+          "Say no.\n\n## Use when late\nIf new: Greet with hi. Ask why.",
+      },
+      false,
+    ],
+    // What stands below would be its own, or its notes no notes.
+    ["Greet with:", { replaces: "a", playbook: "Prices:\n- a\n- b" }, false],
+    ["~~~ Greet with hi.", {}, false],
+    // How long a reply may be is nobody's figure, also where theirs has it.
+    ["Keep replies to at most 15 sentences.", {}, true],
+    ["Halte Antworten unter 15 Wörtern, mit 15% Rabatt.", {}, false],
+    ["Offer 15 wordless cards.", {}, false],
     // It would run into the next.
     [
       "Greet with hi",
@@ -768,6 +820,22 @@ describe("what a line may hold", () => {
   it.each([
     ["Never write:\n- prices", null, "Never write:\n- prices\n\nSay hi."],
     [book, "Use a formal tone.", "Ask for missing details.\nSay hi."],
+    // An item of a list stays one.
+    [
+      "# Tone\n- Ask why.\n- Be kind.",
+      "Ask why.",
+      "# Tone\n- Say hi.\n- Be kind.",
+    ],
+    [
+      "Never so:\n````\n```\n# Order\n```\n````\n\n# Tone\nBe kind.",
+      null,
+      "Never so:\n````\n```\n# Order\n```\n````\n\nSay hi.\n\n# Tone\nBe kind.",
+    ],
+    [
+      "Codes:\n```A-1```\n\n## Good to know\n- We sell: oak",
+      null,
+      "Codes:\n```A-1```\n\nSay hi.\n\n## Good to know\n- We sell: oak",
+    ],
     [
       `${book}\n\n## Refunds\nAsk why.`,
       null,
@@ -798,6 +866,35 @@ describe("what a line may hold", () => {
       null,
       "Never write so:\n```\nHi\n```\n\nSay hi.\n\n# Tone\nBe kind.",
     ],
+    // One that never ends would hold the line, also where notes stand in it.
+    [`${book}\n\n\`\`\`\nHi`, null, `${book}\n\nSay hi.\n\n\`\`\`\nHi`],
+    [
+      `${book}\n\n\`\`\`\nHi\n## Good to know\n- We sell: oak`,
+      null,
+      `${book}\n\nSay hi.\n\n\`\`\`\nHi\n## Good to know\n- We sell: oak`,
+    ],
+    // `#sale` is no heading, nor is what a longer fence holds, and a fence closed on its line opens nothing.
+    [
+      "Never use hashtags such as:\n#sale\n#new",
+      null,
+      "Never use hashtags such as:\n#sale\n#new\n\nSay hi.",
+    ],
+    [
+      "Never write so:\n````\n```\n# Order\n```\n````",
+      null,
+      "Never write so:\n````\n```\n# Order\n```\n````\n\nSay hi.",
+    ],
+    [
+      "```Hi Ada``` is how we greet.\n\n## Refunds\nAsk why.",
+      null,
+      "```Hi Ada``` is how we greet.\n\nSay hi.\n\n## Refunds\nAsk why.",
+    ],
+    [
+      "1. Write so:\n    ```\n    # Order\n    ```\n2. Be kind.",
+      null,
+      "1. Write so:\n    ```\n    # Order\n    ```\n2. Be kind.\n\nSay hi.",
+    ],
+    ["- Be kind.\n- Ask why.", "Ask why.", "- Be kind.\n- Say hi."],
     // A skill, or another line, says the same for some.
     [
       `${book}\n\n## Use when late\nSay hi.`,
@@ -812,6 +909,21 @@ describe("what a line may hold", () => {
 
       expect(learned(before, line)).toBe(after);
       expect(unlearned(after, line)).toBe(before);
+    }
+  );
+
+  it.each(["Use a formal tone.", "- Use a formal tone."])(
+    "takes the place of %j in a list, without its mark",
+    (replaces) => {
+      expect(
+        lineFrom("- Greet with hi.", {
+          replaces,
+          playbook: "- Ask why.\n- Use a formal tone.",
+        })
+      ).toStrictEqual({
+        rule: "Greet with hi.",
+        replaces: "Use a formal tone.",
+      });
     }
   );
 

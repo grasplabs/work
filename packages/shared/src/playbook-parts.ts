@@ -43,6 +43,17 @@ interface Part {
   /** Its lines, without its heading. */
   lines: string[];
 }
+/** `lines`, and which of them stand in a block of code. */
+export const linesIn = (
+  lines: readonly string[]
+): { line: string; code: boolean }[] => {
+  let fence: string | null = null;
+  return lines.map((line) => {
+    const inside = fence !== null;
+    fence = nextFence(fence, line);
+    return { line, code: inside || fence !== null };
+  });
+};
 const partsIn = (playbook: string): Part[] => {
   let part: Part = { kind: "rules", heading: [], lines: [] };
   // How deep the heading of the notes or the skill is; 0 within the rules.
@@ -74,6 +85,9 @@ const partsIn = (playbook: string): Part[] => {
   }
   return parts;
 };
+/** What stands above the first notes or skill of `playbook`. */
+export const playbookOpening = (playbook: string): string =>
+  partsIn(playbook)[0]?.lines.join("\n") ?? "";
 /** Something it always knows. */
 interface PlaybookNote {
   /** What it is about; empty for a line that doesn't say. */
@@ -121,19 +135,15 @@ export const playbookParts = (playbook: string) => {
 const mapNotes = (
   lines: readonly string[],
   as: (line: string, note: PlaybookNote) => string | undefined
-): string[] => {
-  let fence: string | null = null;
-  return lines.flatMap((line) => {
-    const inside = fence !== null;
-    fence = nextFence(fence, line);
-    if (inside || fence !== null) {
+): string[] =>
+  linesIn(lines).flatMap(({ line, code }) => {
+    if (code) {
       const said = line.trim();
       return said === "" ? [line] : (as(line, { about: "", text: said }) ?? []);
     }
     const note = noteOn(line);
     return note === undefined ? [line] : (as(line, note) ?? []);
   });
-};
 
 /** `playbook` with each line of its notes as `as` has it, or without it; all else as it stands. */
 const withNotes = (
