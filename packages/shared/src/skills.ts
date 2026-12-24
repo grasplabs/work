@@ -30,10 +30,11 @@ export const skillTitleOf = (name: string): string => {
  * A skill's text without its quotes, the lines that start with `>`. A quote
  * in the company's skill is written for a customer to read, so a reply may
  * repeat it word for word; the rest says how the company works, and may not
- * leave it that way.
+ * leave it that way. Characters nobody sees before the `>` change nothing:
+ * the page that warns of a quote reads the text with them, core without.
  */
 export const unquoted = (text: string): string =>
-  text.replaceAll(/^[ \t]*>.*$/gmu, "");
+  text.replaceAll(/^[ \t\p{Default_Ignorable_Code_Point}]*>.*$/gmu, "");
 
 /** Show a connector once, through its mark beside the title. */
 export const chatSkillTitle = (name: string, provider?: string): string =>

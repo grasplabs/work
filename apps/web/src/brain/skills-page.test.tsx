@@ -91,7 +91,7 @@ const ownTexts: Record<string, string> = {
 };
 
 const asked =
-  "---\nname: close-the-month\ndescription: Close it\nextra: keep\n---\nSteps.\n<!-- hidden instruction -->\n[policy](https://example.test/target)\n> We close on the 5th.";
+  "---\nname: close-the-month\ndescription: Close it\nextra: keep\n---\nSteps.\n<!-- hidden instruction -->\n[policy](https://example.test/target)\n\u200B> We close on the 5th.";
 
 const request: SkillShareRequest = {
   id: "share-1",
