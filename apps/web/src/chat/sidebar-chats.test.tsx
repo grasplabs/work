@@ -6,6 +6,7 @@ import type {
   ChatsApi,
   ChatSummary,
 } from "@grasp-os/shared/chat";
+import { internalErrors } from "@grasp-os/shared/errors";
 import type { Identity } from "@grasp-os/shared/rpc";
 // @vitest-environment happy-dom
 import { AppShellSidebar } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
@@ -117,6 +118,13 @@ const listOf = (chats: ChatSummary[], archived = 0) => {
         removed: [],
         archived: 0,
         searchComplete: true,
+      });
+    },
+    /** Core sends its first page again, as after a dropped connection. */
+    again: async () => {
+      await act(async () => {
+        page?.({ kind: "first", chats, archived, searchComplete: true });
+        await Promise.resolve();
       });
     },
     /** Core pushes that these chats changed. */
@@ -399,7 +407,14 @@ const shownWith = async ({
     );
     await router.load();
   });
-  return { router, renamed, push: list.push, drop: list.drop, asked };
+  return {
+    router,
+    renamed,
+    push: list.push,
+    drop: list.drop,
+    again: list.again,
+    asked,
+  };
 };
 
 /** The chats' links, in the order the sidebar lists them. */
@@ -927,14 +942,21 @@ describe("renaming a recent chat from its row", () => {
       ...chatNamed("old", "Yearly plan"),
       lastAt: "2026-10-01T09:00:00.000Z",
     };
-    const { push, drop } = await shownWith({
+    let read = old;
+    // The first read finds core out of reach, and so does the first after the drop.
+    let failing = 1;
+    const { push, drop, again } = await shownWith({
       chats: first,
       summary: async (chatId) => {
         await Promise.resolve();
+        if (chatId === "old" && failing > 0) {
+          failing -= 1;
+          throw internalErrors.create("internal.unexpected");
+        }
         if (chatId !== "old") {
           throw agentErrors.create("agent.chat_not_found");
         }
-        return old;
+        return read;
       },
     });
     await vi.waitFor(() => {
@@ -948,11 +970,20 @@ describe("renaming a recent chat from its row", () => {
     // Renamed on another device.
     await push({ ...old, title: "Plan for 2027" });
     const renamed = linkIn(itemOf("old")).textContent;
+    // Renamed once more while the connection was gone: it stays, and is read again.
+    failing = 1;
+    read = { ...old, title: "Plan for 2028" };
+    await again();
+    const kept = linkIn(itemOf("old")).textContent;
+    await vi.waitFor(() => {
+      expect(linkIn(itemOf("old")).textContent).toBe("Plan for 2028");
+    });
     await drop("old");
 
-    expect({ pins, renamed, first: order()[0] }).toStrictEqual({
+    expect({ pins, renamed, kept, first: order()[0] }).toStrictEqual({
       pins: JSON.stringify(["old"]),
       renamed: "Plan for 2027",
+      kept: "Plan for 2027",
       first: "/chats/chat-00",
     });
   });

@@ -27,7 +27,7 @@ import {
   ChatFooter,
   preloadThread,
 } from "./chat-body.tsx";
-import { useChatList } from "./chat-list.ts";
+import { useListedChat } from "./chat-list.ts";
 import { ChatMoreMenu, useRenameChat } from "./chat-more.tsx";
 import { soulTint, useSentTo } from "./chat-soul.ts";
 import { ChatTitleComing, useTitleStage } from "./chat-title.tsx";
@@ -168,7 +168,7 @@ export const ChatPage = ({
   }, [greets]);
   const summary = ours ? chat.summary : undefined;
   // As the person's list has it until the page's own read answers.
-  const listed = useChatList().chats.find(({ id }) => id === chatId);
+  const listed = useListedChat(chatId);
   // Opened by Chat's start as it started the chat: its title comes in
   // (chat-title.tsx), never its first question shown and then swapped.
   // Its names newest first: renamed since or named once a turn ended, as
