@@ -420,6 +420,9 @@ describe("a journal of another schema", () => {
     await exec("DROP TRIGGER history_attempt_ended");
     await exec("ALTER TABLE steps DROP COLUMN config");
     const before = await exec("SELECT * FROM activations");
+    await exec(
+      "INSERT INTO events (type, payload, key, accepted_at, reserved) VALUES ('approved', '1', 'delivery', 5, 0)"
+    );
 
     // In the object: nothing crosses RPC to be logged.
     const refused = await runInDurableObject(
@@ -439,6 +442,14 @@ describe("a journal of another schema", () => {
       }
     );
 
+    // What its inbox took is still answered, waking nothing.
+    await expect(
+      runObject("napper", id).eventOf("delivery")
+    ).resolves.toStrictEqual({
+      type: "approved",
+      payload: "1",
+      acceptedAt: 5,
+    });
     expect(refused).toBeInstanceOf(JournalSchemaError);
     expect(String(refused)).toMatch(
       `schema 1, where this engine reads only schema ${journalSchemaVersion}`

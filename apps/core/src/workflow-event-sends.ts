@@ -290,9 +290,9 @@ const checkedEventPins = async (
   ) {
     throw workflowResourceErrors.create("workflow.event_denied");
   }
-  // An accepted event already has its evidence. Send the same envelope
-  // again to repair an interrupted wake, even if later reads would fail.
-  // A crash before acknowledging can leave the attempt count at zero.
+  // An accepted event already has its evidence: what its agent may no
+  // longer read never refuses it. A crash before acknowledging can leave
+  // the attempt count at zero.
   if (agent === null || (await acceptedEvent(env, delivery))) {
     return undefined;
   }

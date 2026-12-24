@@ -693,16 +693,17 @@ export const expireTombstones = (
   return oldest.at;
 };
 
+/** Whether the object holds a run's journal in the layout this engine reads. */
+export const hasCurrentJournal = (sql: SqlStorage): boolean =>
+  hasJournal(sql) && storedSchema(sql) === journalSchemaVersion;
+
 /**
  * When the run's notifications are next due for its host, or null when it
  * has taken them all, or there is no run, or one of a layout this engine
  * doesn't read (which notifies no one).
  */
 export const notifyDue = (sql: SqlStorage): number | null => {
-  if (!hasJournal(sql)) {
-    return null;
-  }
-  if (storedSchema(sql) !== journalSchemaVersion) {
+  if (!hasCurrentJournal(sql)) {
     return null;
   }
   return sql

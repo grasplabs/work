@@ -140,6 +140,7 @@ import {
   createJournal,
   hasJournal,
   isTombstoned,
+  hasCurrentJournal,
   JournalSchemaError,
   journalSchemaVersion,
   readAttemptLease,
@@ -2731,7 +2732,10 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
     }
     const now = this.#now();
     const { found, wake } = storage.transactionSync(() => {
-      const run = readRun(storage.sql);
+      // A run in another layout can't be woken, but says what it took.
+      const run = hasCurrentJournal(storage.sql)
+        ? readRun(storage.sql)
+        : undefined;
       const [sent] = storage.sql
         .exec<SentEvent & { payload: string }>(
           "SELECT type, payload, attributes, accepted_at, consumed_by FROM events WHERE key = ?",
