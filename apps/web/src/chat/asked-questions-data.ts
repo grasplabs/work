@@ -10,6 +10,12 @@ import { formatList } from "../format.ts";
 export const wordsOfItem = (item: ChatAskItem): string =>
   item.kind === "choice" ? item.question : item.label;
 
+/** What `asked` asks that the words said with it, `text`, don't say already. */
+export const untoldOf = (asked: ChatAsked, text: string): string[] =>
+  asked.questions
+    .map(wordsOfItem)
+    .filter((question) => !text.includes(question));
+
 /**
  * The one question of `asked` in the person's own words, or nothing: the
  * chat's box answers it, with no field of its own beside it.

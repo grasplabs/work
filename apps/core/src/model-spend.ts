@@ -33,6 +33,7 @@ import {
   modelUsage,
   orgSettings,
   teammates,
+  users,
   workflowResourceRuns,
   workflowResources,
 } from "./db/core/schema.ts";
@@ -345,7 +346,8 @@ const monthDayBuckets = async (db: D1Database, month: string, now: Date) => {
  * the replies it wrote, and the chats people had with it, its routines
  * among them. Sums only: who asked is never told, as a Soul one colleague
  * uses would show what that colleague does. An erased Soul has no name
- * left and isn't listed. At most one more than are listed.
+ * left and isn't listed, nor is one whose model has no price. At most one
+ * more than are listed.
  */
 const soulSpend = async (
   db: DrizzleD1Database,
@@ -356,18 +358,23 @@ const soulSpend = async (
     .select({
       teammateId: teammates.id,
       name: teammates.name,
+      role: teammates.role,
+      ownerName: users.name,
       amount: spent,
       replies: sql<number>`sum(case when ${eq(modelUsage.triggerType, "teammate")} then ${modelUsage.cost} else 0 end)`,
     })
     .from(modelUsage)
     .innerJoin(teammates, eq(teammates.id, modelUsage.agentId))
+    .leftJoin(users, eq(users.id, teammates.ownerId))
     .where(and(organizationIn(month), isNotNull(teammates.name)))
     .groupBy(teammates.id)
+    .having(sql`${spent} > 0`)
     .orderBy(desc(spent), teammates.id)
     .limit(modelSpendListed + 1);
-  return rows.flatMap(({ name, amount, replies, ...soul }) =>
-    // Never expected: the query keeps only Souls with a name.
-    name === null ? [] : [{ ...soul, name, amount, replies }]
+  return rows.flatMap(({ name, role, ...soul }) =>
+    // Never expected: a Soul with a name has a role, and the query keeps
+    // only those.
+    name === null || role === null ? [] : [{ ...soul, name, role }]
   );
 };
 
@@ -418,6 +425,7 @@ export const monthSpend = async (
       .from(modelUsage)
       .where(and(organizationIn(month), isNotNull(modelUsage.workflowId)))
       .groupBy(modelUsage.workflowAppId, modelUsage.workflowId)
+      .having(sql`${spent} > 0`)
       .orderBy(desc(spent))
       .limit(modelSpendListed + 1),
     soulSpend(db, month),

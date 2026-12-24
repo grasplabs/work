@@ -23,6 +23,16 @@ const testCase = (diagnostic?: {
     project: { name: "@grasp-os/core" },
   },
   diagnostic: () => diagnostic,
+  result: () => ({
+    errors: [
+      {
+        message: "expected 2 to be 1",
+        diff: "\u001B[32m- 1\u001B[39m\n\u001B[31m+ 2\u001B[39m",
+        stacks: [{ file: "/repo/apps/core/test/runs.test.ts", line: 12 }],
+      },
+      { message: "of a later try" },
+    ],
+  }),
 });
 
 const flake: Flake = {
@@ -31,6 +41,7 @@ const flake: Flake = {
   path: "/repo/apps/core/test/runs.test.ts",
   name: "runs > settle once",
   retries: 1,
+  why: "expected 2 to be 1 (runs.test.ts:12)\n- 1\n+ 2",
 };
 
 describe("naming the tests that passed only when tried again", () => {
@@ -63,7 +74,7 @@ describe("naming the tests that passed only when tried again", () => {
 
   it("annotates the flake's file, from the repository's root", () => {
     expect(annotationOf(flake, "/repo")).toBe(
-      "::warning file=apps/core/test/runs.test.ts,title=Flaky test::[@grasp-os/core] runs > settle once passed only when tried again (once). Fix it: a retry hides it.\n"
+      "::warning file=apps/core/test/runs.test.ts,title=Flaky test::[@grasp-os/core] runs > settle once passed only when tried again (once). Fix it: a retry hides it. The first try: expected 2 to be 1 (runs.test.ts:12)%0A- 1%0A+ 2\n"
     );
   });
 

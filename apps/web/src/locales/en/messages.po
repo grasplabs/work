@@ -4319,6 +4319,11 @@ msgstr "An earlier publish didn't finish. Publish your changes again to finish i
 msgid "An earlier state, read-only"
 msgstr "An earlier state, read-only"
 
+#: src/teammates/checking.tsx
+#: src/teammates/draft-body.tsx
+msgid "An edited version was copied. Its wording isn’t kept."
+msgstr "An edited version was copied. Its wording isn’t kept."
+
 #: src/teammates/draft-body.tsx
 msgid "An edited version was sent. Its wording isn’t kept."
 msgstr "An edited version was sent. Its wording isn’t kept."
@@ -5255,6 +5260,10 @@ msgctxt "what a decision asks"
 msgid "Asked"
 msgstr "Asked"
 
+#: src/chat/thread.tsx
+msgid "Asked {soul}"
+msgstr "Asked {soul}"
+
 #: src/activity/audit-words.ts
 msgid "Asked a server what adding it as a connector needs"
 msgstr "Asked a server what adding it as a connector needs"
@@ -5419,6 +5428,10 @@ msgstr "Asked you about {list}"
 #: src/brain/page-properties.tsx
 msgid "Asking"
 msgstr "Asking"
+
+#: src/chat/thread.tsx
+msgid "Asking {soul}"
+msgstr "Asking {soul}"
 
 #: src/chat/thread.tsx
 msgid "Asking to connect {binding}"
@@ -18978,6 +18991,10 @@ msgstr "Once Grasp’s team has planned the day with you"
 msgid "Once it has a version, it can be copied."
 msgstr "Once it has a version, it can be copied."
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "Once the whole company has this skill, a Soul may tell a customer the lines that start with > word for word. The rest it says in its own words."
+msgstr "Once the whole company has this skill, a Soul may tell a customer the lines that start with > word for word. The rest it says in its own words."
+
 #: src/brain/opportunity-assessments.tsx
 msgid "Once you publish an improved version, you can track its runs here apart from version {linked}."
 msgstr "Once you publish an improved version, you can track its runs here apart from version {linked}."
@@ -24923,6 +24940,10 @@ msgstr "Skill"
 msgctxt "a skill's miniature sheet"
 msgid "Skill · v{version}"
 msgstr "Skill · v{version}"
+
+#: src/teammates/sources.tsx
+msgid "Skill: {name}"
+msgstr "Skill: {name}"
 
 #: src/brain/skills-page.tsx
 #: src/chat/mentions.tsx

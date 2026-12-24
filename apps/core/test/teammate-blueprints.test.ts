@@ -475,12 +475,13 @@ describe("Company Soul blueprints", () => {
     const provider = await fakeProvider(
       says(
         JSON.stringify({
+          asks: [],
           body: "Please share the details.",
           language: "en",
           cited: [],
           usedSlots: [],
           lines: [],
-          missing: null,
+          uncounted: [],
           noReplyReason: null,
         })
       )
