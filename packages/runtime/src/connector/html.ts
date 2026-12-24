@@ -52,7 +52,7 @@ const maxElements = (html: string): number => html.length + 16;
  * linear in the HTML's length. One tag of thousands of attributes still
  * costs parse5's tokenizer their number squared, before any tree sees it:
  * that is left to the connector isolate's CPU limit, which ends the call.
- * Core has no such limit, so what reads HTML there bounds its length first.
+ * Core bounds the HTML's length before it reads it.
  */
 const boundedTree = (
   html: string
