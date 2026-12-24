@@ -26,6 +26,9 @@ export const threadTop = stylex.defineVars({ room: "0px" });
 /** The line of a message in a chat with a Soul: its actions answer a pointer on it (talk-bubble.tsx). */
 export const talkMarker = stylex.defineMarker();
 
+/** From the start of whoever speaks' head to the start of what they say (speaker.tsx): a head and a space-2. */
+export const speaking = stylex.defineConsts({ room: "2.25rem" });
+
 export const readingStyles = stylex.create({
   // The same inset as the foot around the composer. The viewport
   // itself stays full width so both margins scroll the conversation. On a

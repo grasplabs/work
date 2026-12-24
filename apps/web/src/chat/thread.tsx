@@ -122,7 +122,7 @@ import { quoteOf } from "./quote.ts";
 import { QuotedOver } from "./quoted.tsx";
 import { OwnReaction, ReactionPicker, useReaction } from "./reactions.tsx";
 import { KeepReadingPlace, openingPosition } from "./reading-place.ts";
-import { readingStyles } from "./reading.stylex.ts";
+import { readingStyles, speaking } from "./reading.stylex.ts";
 import { recoveredSteps } from "./recovered.ts";
 import { RoutineLine } from "./routine-request.tsx";
 import { SavedMemoryLine } from "./saved-memory.tsx";
@@ -136,6 +136,7 @@ import { pendingSoul, SoulCard, soulOf } from "./soul-card.tsx";
 import { SoulLine, SoulLineRoom } from "./soul-line.tsx";
 import type { ThreadSoul } from "./soul-line.tsx";
 import type { SourceName } from "./sources.tsx";
+import { Speaker } from "./speaker.tsx";
 import { StarterTip } from "./starter-tip.tsx";
 import { TalkBubble, TalkContext, TalkTime, useTalk } from "./talk-bubble.tsx";
 import type { TalkActions } from "./talk-bubble.tsx";
@@ -279,6 +280,11 @@ const styles = stylex.create({
   // In a chat with a Soul, a reaction stands half over its bubble, and a row
   // clips what sticks out of it: some of its room below goes above, and with
   // larger letters more, as the reaction grows with them.
+  // Beside the head of whoever says it.
+  said: {
+    marginInlineStart: speaking.room,
+    width: `calc(100% - ${speaking.room})`,
+  },
   talk: {
     marginBlockStart: `calc(1.5rem - ${space["4"]})`,
     marginBlockEnd: `calc(-1 * ${space["2"]})`,
@@ -1740,7 +1746,21 @@ const AnswerBody = ({
       {/* One response carries the stopped announcement, even before any words. */}
       {text === "" && status === "stopped" ? words : null}
       {says === null || actions === undefined ? null : (
-        <TalkBubble actions={actions}>{says}</TalkBubble>
+        <TalkBubble
+          actions={actions}
+          speaker={
+            context.soul === undefined ? null : (
+              <Speaker
+                look={context.soul}
+                name={context.soul.name}
+                outside
+                speaking={turn.live}
+              />
+            )
+          }
+        >
+          {says}
+        </TalkBubble>
       )}
       {actions === undefined ? says : null}
       {/* What comes with it, each once the last word is out. */}
@@ -2278,7 +2298,7 @@ const AnswerRow = ({
       status={status}
       style={talks && styles.talk}
     >
-      <MessageContent>
+      <MessageContent style={talks && styles.said}>
         <TaskSteps live={turn.live} results={turn.results} />
         <AnswerSteps
           elsewhere={elsewhere}

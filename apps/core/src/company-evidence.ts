@@ -40,16 +40,19 @@ export const toldOf = ({ pin, text, title, about }: Evidence) => ({
 export const meaningFor = async (env: Env, question: string) =>
   await meaningOf(env, asQuestion(question));
 
-/** The subject and task or newest request, supplied together as question. */
+/**
+ * The subject and task or newest request, supplied together as question.
+ * With `asOf`, only what was known then and still stands now.
+ */
 export const readCompanyEvidence = async (
   env: Env,
   readerId: string,
   question: string,
-  meaning?: Recall["meaning"]
+  how: Pick<Recall, "asOf" | "meaning"> = {}
 ): Promise<Evidence[]> => {
   const results = await companyEvidenceAs(env, readerId, {
+    ...how,
     question: asQuestion(question),
-    meaning,
   });
   if (results.includes("unavailable")) {
     throw new Error("Company evidence could not be checked");
@@ -60,7 +63,8 @@ export const readCompanyEvidence = async (
 // The most restrictive first: "changed" still shows what was written, so it
 // never stands for a pin whose access couldn't be told.
 const failures = ["erased", "withdrawn", "unavailable", "changed"] as const;
-const stateOf = (results: readonly (Check | Evidence)[]): Check =>
+/** How what rests on all of `results` stands: as its most restrictive. */
+export const stateOf = (results: readonly (Check | Evidence)[]): Check =>
   failures.find((state) => results.includes(state)) ?? "current";
 
 const stateOfFailure = (error: unknown): Check => {

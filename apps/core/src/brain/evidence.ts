@@ -329,17 +329,19 @@ const pinAccessOf = async (
   return { denied, about, names };
 };
 
+/** What is looked for, and as of when. */
+type Sought = Pick<Recall, "question" | "meaning" | "asOf">;
+
 const candidatesOf = async (
   env: Env,
   readerId: string,
-  { question, meaning }: Pick<Recall, "question" | "meaning">
+  request: Sought
 ): Promise<Candidate[]> => {
   const { pack, fromOwn } = await recallOwnedAs(
     env,
     readerId,
     {
-      question,
-      meaning,
+      ...request,
       budget: { tokens: 4000 },
       company: true,
       personal: false,
@@ -435,7 +437,7 @@ const settledAccessOf = async (
 export const companyEvidenceAs = async (
   env: Env,
   readerId: string,
-  request: Pick<Recall, "question" | "meaning"> | { pins: readonly Pin[] }
+  request: Sought | { pins: readonly Pin[] }
 ): Promise<Result[]> => {
   const [pins, reader] = await Promise.all([
     "pins" in request ? request.pins : candidatesOf(env, readerId, request),

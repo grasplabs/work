@@ -470,6 +470,8 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "skills.name_erased": msg`You deleted a skill with this name before, so the name can't be used again. Choose another name.`,
   "skills.not_in_team": msg`You can share a skill only with a team you're in.`,
   "skills.name_taken": msg`You already have a skill with this name. Choose another name.`,
+  "skills.lookup_unfit": msg`This skill can't look things up with this workflow. It has to be live in the version the skill names, only read from your apps, take an address and answer with records.`,
+  "skills.lookup_loose": msg`This skill's workflow found something for an address that nobody has. It may only answer with what belongs to exactly the address it is given.`,
   "waiting.invalid_item": msg`That isn't an item of what waits.`,
   "waiting.invalid_snooze": msg`Snooze time must be between one minute and thirty days from now.`,
   "waiting.not_dismissible": msg`This item requires a decision and cannot be dismissed.`,
