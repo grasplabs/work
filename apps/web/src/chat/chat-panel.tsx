@@ -159,13 +159,13 @@ const OpenChatHead = ({
   expanded: boolean;
   fresh: readonly DropdownMenuMoreItem[];
 }) => {
-  const { sourceNames, soul } = useGlobalChat();
+  const { sourceNames, retitle, soul } = useGlobalChat();
   const { actions, dialog } = useChatMenu({ chat, soul, sourceNames });
   const {
     onRename: handleRename,
     maxLength,
     errorText,
-  } = useRenameChat(chat.id);
+  } = useRenameChat(chat.id, retitle);
   return (
     <>
       <Head

@@ -47,7 +47,6 @@ import type { ReactNode } from "react";
 import { useCoreAction } from "../use-core-action.ts";
 import { useMinute } from "../use-minute.ts";
 import { useActiveChat } from "./active-chat.ts";
-import { retitle } from "./chat-details.ts";
 import { groupChats, whenShort } from "./chat-history.ts";
 import type { ChatPeriod } from "./chat-history.ts";
 import { useGoToChat } from "./chat-link.ts";
@@ -221,7 +220,6 @@ const RenameChatDialog = ({
   const rename = async (): Promise<void> => {
     const renamed = await run(async (session) => {
       await session.chats.rename(chat.id, trimmed);
-      retitle(chat.id, trimmed);
       return true;
     });
     if (renamed === true) {

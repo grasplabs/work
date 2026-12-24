@@ -628,7 +628,7 @@ const useGlobalChatValue = () => {
     view.running,
     view.worked
   );
-  const summary = useChatSummary(chatId, view.running);
+  const { summary, retitle } = useChatSummary(chatId, view.running);
   // As `useHomeChat` does for a subject's own: deleted, or not the person's.
   useEffect(() => {
     if (chatId !== undefined && left) {
@@ -724,6 +724,8 @@ const useGlobalChatValue = () => {
     soul,
     /** The open chat's summary: its title, once core has said it. */
     summary,
+    /** Shows a new name the person gave the open chat at once. */
+    retitle,
     /** Where the chat may show on this page. */
     presence,
     /** Whether the chat is on this page at all. */

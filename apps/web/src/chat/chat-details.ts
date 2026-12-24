@@ -78,45 +78,35 @@ export const readChatNames = async (
     sourceNames: await readSourceNames(session),
   }));
 
-/** What shows an open chat's name, told of each rename (`retitle`). */
-const named = new Set<(chatId: string, title: string) => void>();
-
-/** Shows the new name the person gave chat `chatId`, wherever in the tab they gave it, at its head. */
-export const retitle = (chatId: string, title: string): void => {
-  for (const rename of named) {
-    rename(chatId, title);
-  }
-};
-
 /**
  * The open chat's summary, read as it opens and again once a turn ends
- * (its agent may have named it); none before, or where core can't say. Its
- * name is the last given since: here (`retitle`), or anywhere, as core
- * pushes it to the person's list.
+ * (its agent may have named it); none before, or where core can't say.
+ * `retitle` shows a new name the person gave chat `chatId` at once, only
+ * while that chat is the one read: a rename answered after the person
+ * moved to another chat never names that one. A name given elsewhere, in
+ * the sidebar or on another device, comes as core pushes it to the
+ * person's list.
  */
 export const useChatSummary = (
   chatId: string | undefined,
   running: boolean
-): ChatSummary | undefined => {
+): {
+  summary: ChatSummary | undefined;
+  retitle: (chatId: string, title: string) => void;
+} => {
   const core = useCore();
   const listed = useListedChat(chatId)?.title;
   const [read, setRead] = useState<ChatSummary>();
-  useEffect(() => {
-    // Only while that chat is the one read: a rename answered after the
-    // person moved to another chat never names that one.
-    const rename = (renamed: string, title: string): void => {
-      setRead((now) => (now?.id === renamed ? { ...now, title } : now));
-    };
-    named.add(rename);
-    return () => {
-      named.delete(rename);
-    };
-  }, []);
-  useEffect(() => {
+  const retitle = (renamed: string, title: string): void => {
+    setRead((now) => (now?.id === renamed ? { ...now, title } : now));
+  };
+  const [lastListed, setLastListed] = useState(listed);
+  if (listed !== lastListed) {
+    setLastListed(listed);
     if (chatId !== undefined && listed !== undefined) {
       retitle(chatId, listed);
     }
-  }, [chatId, listed]);
+  }
   useEffect(() => {
     if (chatId === undefined || running) {
       return () => {
@@ -140,5 +130,6 @@ export const useChatSummary = (
     };
   }, [core, chatId, running]);
   // Another chat's summary never shows.
-  return read?.id === chatId ? read : undefined;
+  const summary = read?.id === chatId ? read : undefined;
+  return { summary, retitle };
 };

@@ -50,7 +50,6 @@ import { loadFromCore } from "../load-from-core.tsx";
 import { droppedUnder, withSessionOn } from "../test-core.ts";
 import { wordsOf } from "../test-words.ts";
 import { activeChat, forgetActiveChats, setActiveChat } from "./active-chat.ts";
-import { retitle } from "./chat-details.ts";
 import { closeChat, expandChat, openChat } from "./chat-layout.ts";
 import { LoadedChatPage } from "./chat-page.tsx";
 import { ChatPanel } from "./chat-panel.tsx";
@@ -2485,23 +2484,18 @@ describe("a chat's own page", () => {
     }).toStrictEqual({ notFound: true, box: null });
   });
 
-  it("shows the open chat's new name at its head, given elsewhere in the tab or pushed from another device", async () => {
+  it("shows the open chat's new name at its head, given in the sidebar or on another device, as core pushes it", async () => {
     const { listChanged } = await opened("chat-a");
     await settled();
-    act(() => {
-      retitle("chat-a", "Named in the sidebar");
-    });
-    const here = seen.chat?.summary?.title;
     listChanged({ ...summaryOf("chat-a"), title: "Named on a phone" });
 
-    expect({ here, pushed: seen.chat?.summary?.title }).toStrictEqual({
-      here: "Named in the sidebar",
-      pushed: "Named on a phone",
-    });
+    expect(seen.chat?.summary?.title).toBe("Named on a phone");
   });
 
   it("never gives the chat open now a name core took for another one", async () => {
     const { router } = await opened("chat-a");
+    // A rename of chat A, answered once B's page is open.
+    const renameA = seen.chat?.retitle;
     await act(async () => {
       await router.navigate({
         to: "/chats/$chatId",
@@ -2510,8 +2504,7 @@ describe("a chat's own page", () => {
     });
     await settled();
     act(() => {
-      // A rename of chat A, answered once B's page is open.
-      retitle("chat-a", "Renamed A");
+      renameA?.("chat-a", "Renamed A");
     });
     await settled();
 

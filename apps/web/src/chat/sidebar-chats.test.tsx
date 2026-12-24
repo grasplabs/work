@@ -991,6 +991,45 @@ describe("renaming a recent chat from its row", () => {
     });
   });
 
+  it("keeps a name core pushed while a pinned chat was still being read, and forgets the pin of an archived one", async () => {
+    const pinKey = "grasp.chat.pins:user-1";
+    localStorage.setItem(pinKey, JSON.stringify(["old", "archived"]));
+    onTestFinished(() => {
+      localStorage.removeItem(pinKey);
+    });
+    const first = Array.from({ length: chatListPage }, (_, at) => ({
+      ...chatNamed(`chat-${String(at).padStart(2, "0")}`, `Chat ${at}`),
+      lastAt: new Date(Date.UTC(2026, 10, 17, 9) - at * 60_000).toISOString(),
+    }));
+    const old = {
+      ...chatNamed("old", "Yearly plan"),
+      lastAt: "2026-10-01T09:00:00.000Z",
+    };
+    const reading = Promise.withResolvers<ChatSummary>();
+    const { push } = await shownWith({
+      chats: first,
+      summary: async (chatId) =>
+        chatId === "old"
+          ? await reading.promise
+          : await Promise.resolve({ ...old, id: chatId, archived: true }),
+    });
+    await push({ ...old, title: "Plan for 2027" });
+    await act(async () => {
+      reading.resolve(old);
+      await reading.promise;
+    });
+
+    expect({
+      name: linkIn(itemOf("old")).textContent,
+      second: order()[1],
+      pins: localStorage.getItem(pinKey),
+    }).toStrictEqual({
+      name: "Plan for 2027",
+      second: "/chats/chat-00",
+      pins: JSON.stringify(["old"]),
+    });
+  });
+
   it("lists five still once most of the first page was archived or deleted: the next page read, once", async () => {
     const first = Array.from({ length: chatListPage }, (_, at) => ({
       ...chatNamed(`chat-${String(at).padStart(2, "0")}`, `Chat ${at}`),

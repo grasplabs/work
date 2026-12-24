@@ -23,7 +23,6 @@ import { copyText, copyTextLater } from "../copy.ts";
 import { exportAs, fileNameOf } from "../export/export-file.tsx";
 import type { ExportFormat } from "../export/export-file.tsx";
 import { useCoreAction } from "../use-core-action.ts";
-import { retitle } from "./chat-details.ts";
 import { chatMarkdown } from "./chat-markdown.ts";
 import { readWhole, useFollowedChat } from "./chat-watch.ts";
 import { DeleteChatDialog } from "./delete-chat-dialog.tsx";
@@ -46,12 +45,15 @@ interface ChatRename {
 }
 
 /**
- * Renames chat `chatId` to a new name, trimmed, shows it at the chat's head
- * at once, and reads the page again.
+ * Renames chat `chatId` to a new name, trimmed, and reads the page again;
+ * `onRenamed` shows the new name at once, for the chat it was given to.
  * Where core can't, the rename fails with `errorText`, said in a toast
  * while the field keeps the words typed (title-edit.tsx).
  */
-export const useRenameChat = (chatId: string): ChatRename => {
+export const useRenameChat = (
+  chatId: string,
+  onRenamed?: (renamed: string, title: string) => void
+): ChatRename => {
   const { t } = useLingui();
   const router = useRouter();
   const { run } = useCoreAction();
@@ -67,7 +69,7 @@ export const useRenameChat = (chatId: string): ChatRename => {
     if (renamed !== true || !parsed.success) {
       throw new Error(errorText);
     }
-    retitle(chatId, parsed.data);
+    onRenamed?.(chatId, parsed.data);
     await router.invalidate();
   };
   return { onRename, maxLength: chatTitleMaxLength, errorText };
