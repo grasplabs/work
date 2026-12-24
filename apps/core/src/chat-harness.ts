@@ -2937,28 +2937,6 @@ export class ChatHarness {
     if (question === undefined) {
       return undefined;
     }
-    const entries: EntryRecord[] = [];
-    let cursor: Cursor | undefined;
-    do {
-      // oxlint-disable-next-line no-await-in-loop -- page after page
-      const page = await this.#conversation.entries(
-        {
-          order: "ascending",
-          minEntryId: question,
-          ...(upTo === undefined ? {} : { maxEntryId: upTo }),
-        },
-        100,
-        cursor,
-        context
-      );
-      // A continue's own begin after the entry it was claimed after.
-      entries.push(
-        ...page.items.filter(
-          ({ id }) => continues === undefined || id !== question
-        )
-      );
-      cursor = page.next;
-    } while (cursor !== undefined);
     const tools = new Map<string, { calls: number; ms: number }>();
     const facts: TurnFacts = {
       tools: {},
@@ -2967,7 +2945,17 @@ export class ChatHarness {
       compacted: false,
       queued: 0,
     };
-    for (const [index, entry] of entries.entries()) {
+    // The turn's newest entry so far, until the next says whether it was
+    // cut off: a long turn's entries, its tools' output among them, are
+    // never all held at once.
+    let last: EntryRecord | undefined;
+    const count = (entry: EntryRecord) => {
+      if (turnKinds.has(entry.kind)) {
+        if (last !== undefined && cutAttempt(last, [entry], false) === true) {
+          facts.retries += 1;
+        }
+        last = entry;
+      }
       const [message] = entry.model ?? [];
       if (ToolResultEntry.is(entry) && message?.role === "toolResult") {
         const tool = tools.get(message.toolName) ?? { calls: 0, ms: 0 };
@@ -2981,16 +2969,35 @@ export class ChatHarness {
         // response stopped (`cancelledMessage`).
         facts.stopReason = "aborted";
       } else if (AssistantEntry.is(entry) && message?.role === "assistant") {
-        if (cutAttempt(entry, entries.slice(index + 1), false) === true) {
-          facts.retries += 1;
-        }
         facts.stopReason = message.stopReason;
+      } else if (
+        entry.kind === questionKind &&
+        questionDataOf(entry.data).queued === true
+      ) {
+        facts.queued += 1;
       }
-    }
-    facts.queued = entries.filter(
-      ({ kind, data }) =>
-        kind === questionKind && questionDataOf(data).queued === true
-    ).length;
+    };
+    let cursor: Cursor | undefined;
+    do {
+      // oxlint-disable-next-line no-await-in-loop -- page after page
+      const page = await this.#conversation.entries(
+        {
+          order: "ascending",
+          minEntryId: question,
+          ...(upTo === undefined ? {} : { maxEntryId: upTo }),
+        },
+        100,
+        cursor,
+        context
+      );
+      for (const entry of page.items) {
+        // A continue's own begin after the entry it was claimed after.
+        if (continues === undefined || entry.id !== question) {
+          count(entry);
+        }
+      }
+      cursor = page.next;
+    } while (cursor !== undefined);
     return { ...facts, tools: Object.fromEntries(tools) };
   }
 
