@@ -36,6 +36,7 @@ import {
   writtenFiles,
 } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
+import { aroundTrigger } from "./around-trigger.ts";
 import type { Idp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { signedInApi } from "./sign-in.ts";
@@ -277,19 +278,10 @@ export const standInLive = async (app: string): Promise<void> => {
   // Past the trigger that wants a release its publish tested
   // (`apps_current_published`), which a stand-in has none of, made again
   // as it was.
-  const trigger = await env.DB.prepare(
-    "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'apps_current_published'"
-  ).first<{ sql: string }>();
-  if (trigger === null) {
-    throw new Error("No trigger apps_current_published");
-  }
-  await env.DB.batch([
-    env.DB.prepare("DROP TRIGGER apps_current_published"),
-    env.DB.prepare("UPDATE apps SET current_version = 1 WHERE id = ?").bind(
-      app
-    ),
-    env.DB.prepare(trigger.sql),
-  ]);
+  await aroundTrigger(
+    "apps_current_published",
+    env.DB.prepare("UPDATE apps SET current_version = 1 WHERE id = ?").bind(app)
+  );
 };
 
 /**

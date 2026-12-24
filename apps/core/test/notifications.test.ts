@@ -55,9 +55,9 @@ describe("notifications", slow, () => {
           plan.some((step) => fullScan.test(step))
       )
     ).toStrictEqual([]);
-    // The set of distinct senders may use a temporary index, ordering never.
+    // Only the set of distinct senders may use a temporary index.
     expect(
-      plans.flat().filter((step) => step.includes("TEMP B-TREE FOR ORDER"))
+      plans.flat().filter((step) => /TEMP B-TREE (?!FOR DISTINCT$)/u.test(step))
     ).toStrictEqual([]);
   });
 });
