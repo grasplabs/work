@@ -813,7 +813,7 @@ export default class Connect
     scope: unknown,
     request: unknown,
     by: unknown,
-    replaces?: unknown
+    replaces: unknown
   ): Promise<AiProviderKey> {
     return await saveAiProviderKey(this.env, scope, request, by, replaces);
   }

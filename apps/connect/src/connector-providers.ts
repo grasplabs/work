@@ -607,9 +607,9 @@ export const holdsServer = (
  * Grasp's for it, or `row` holds the company's, which only an admin
  * replaces.
  */
-const needsEnteredClient = (
+export const needsEnteredClient = (
   mcp: McpManifest,
-  row: ConnectorRow | undefined,
+  row: Pick<ConnectorRow, "registration"> | undefined,
   grasp: GraspClient | undefined
 ): boolean =>
   takesCompanyClient(mcp.registration) &&
@@ -910,7 +910,9 @@ export const offAddress = async (
   const rows = await drizzle(db)
     .select({ id: connectors.id, url: connectors.url })
     .from(connectors)
-    .where(inArray(connectors.id, ofRelease));
+    .where(
+      sql`${connectors.id} IN (SELECT value FROM json_each(${JSON.stringify(ofRelease)}))`
+    );
   return new Set(rows.filter((row) => !atItsAddress(row)).map(({ id }) => id));
 };
 
