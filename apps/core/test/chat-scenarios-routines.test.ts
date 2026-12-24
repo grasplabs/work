@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
+import { askedLeadText } from "../src/agent.ts";
 import { addSource } from "../src/brain/index.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import {
@@ -55,7 +56,12 @@ import {
 import type { Person } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
-import { chooseOwnAi, fakeProvider, setAiSource } from "./model-provider.ts";
+import {
+  answeringProvider,
+  chooseOwnAi,
+  fakeProvider,
+  setAiSource,
+} from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
 import { liveNotes, noteTitles, writesNote } from "./notes-app.ts";
@@ -547,6 +553,60 @@ describe("a routine", slow, () => {
         chats: [{ title: said.name }],
         asked: [1, 1, 1, 1],
         remembers: [false, false, false, false],
+      });
+    });
+
+    it("holds what it writes for others once it goes on, and what a Soul it asks then writes", async () => {
+      const ann = await signedInApi(idp, "builder");
+      const { app, release } = await liveNotes(ann);
+      await requestGranted(idp, ann, {
+        subject: { type: "agent", agentId: chatAgentId },
+        object: { type: "app", appId: app },
+        actions: ["read", "write"],
+        binding: `NOTES_${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+      });
+      const { teammateId } = await ann.api.teammates.create({
+        ...setup,
+        name: "Mia",
+        key: crypto.randomUUID(),
+      });
+      const lead: ProviderReply[] = [
+        step,
+        down,
+        toolStep("askSoul", { soul: "Mia", task: "Add a note" }),
+        writesNote(app, release, "The routine's"),
+        says("Both wait."),
+      ];
+      const asked: ProviderReply[] = [
+        writesNote(app, release, "The Soul's"),
+        says("It waits."),
+      ];
+      await answeringProvider((requests) =>
+        JSON.stringify(requests.at(-1)?.body).includes(askedLeadText)
+          ? asked.shift()
+          : lead.shift()
+      );
+      const { chats } = await routineOf(ann);
+      await own(ann).askRoutines(Date.now() + 2 * day);
+      await cutOff(ann, 1);
+      await own(ann).askRoutines(Date.now() + minute + 1000);
+      await told(ann);
+      const [mine] = await chats();
+      const [there] = await ann.api.chats.listForSubject({
+        kind: "teammate",
+        id: teammateId,
+      });
+
+      expect({
+        notes: await noteTitles(ann.userId, app, release),
+        left: [lead.length, asked.length],
+        routine: await heldCallsOf(ann.api.chats, mine?.id ?? ""),
+        soul: await heldCallsOf(ann.api.chats, there?.id ?? ""),
+      }).toMatchObject({
+        notes: [],
+        left: [0, 0],
+        routine: [{ appId: app, function: "notes.create" }],
+        soul: [{ appId: app, function: "notes.create" }],
       });
     });
 
