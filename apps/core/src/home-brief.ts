@@ -1679,6 +1679,26 @@ const sameMessage = (
   cites[0]?.key === latestKey;
 
 /**
+ * What was said before on a card that has `kept`, with `listed` now: as it
+ * was unless one came to light, as one that only slid out of what is
+ * listed is no reason to prepare the card again with less.
+ */
+const earlierOf = (
+  kept: readonly NamedMail[],
+  listed: readonly NamedMail[]
+): NamedMail[] => {
+  const versions = new Map(kept.map(({ key, version }) => [key, version]));
+  if (listed.every(({ key, version }) => versions.get(key) === version)) {
+    return [...kept];
+  }
+  const now = new Set(listed.map(({ key }) => key));
+  return [...listed, ...kept.filter(({ key }) => !now.has(key))].slice(
+    0,
+    homeBriefLimits.maxEarlier
+  );
+};
+
+/**
  * The cards of `cachedThreads` that still wait, and the keys of those that
  * surely don't: the person answered, or the thread is gone. A card this run
  * didn't come to stays as it was, however much mail came since: only an
@@ -1741,7 +1761,7 @@ const keptCardsOf = (
           ? {
               messages: thread.thread.messages,
               cites: citesOf(thread.thread),
-              earlier: thread.thread.earlier,
+              earlier: earlierOf(entry.earlier, thread.thread.earlier),
             }
           : {}),
       },
@@ -2000,6 +2020,9 @@ export interface WrittenMail {
   /** Whether the person sent it, as their mailbox says. */
   yours: boolean;
   from: string | null;
+  /** Who wrote it, by address. */
+  address: string | null;
+  subject: string | null;
   /** The addresses its mailbox gives of who wrote it and whom it went to. */
   people: string[];
   at: number;
@@ -2008,7 +2031,7 @@ export interface WrittenMail {
   text: string;
 }
 
-/** The mail `named` as `reader` has it now; null once it is gone, is another version, or was sent by a machine. */
+/** The mail `named` as `reader` has it now; null once it is gone or is another version. */
 export const writtenMailOf = async (
   reader: OwnSyncedReader,
   { key, version }: NamedMail
@@ -2017,13 +2040,15 @@ export const writtenMailOf = async (
     source: { producer: "sync", id: key.slice("sync:".length) },
     version,
   });
-  if (read === null || !isMail(read.about) || read.about.automated) {
+  if (read === null || !isMail(read.about)) {
     return null;
   }
   const { about, body } = read;
   return {
     yours: about.sent === true,
     from: mailSenderOf(about),
+    address: addressOf(about.from),
+    subject: mailSubjectOf(about.title, body),
     people: [about.from, ...about.to].flatMap((who) => addressOf(who) ?? []),
     at: Date.parse(about.at),
     thread: about.thread,
@@ -2036,14 +2061,10 @@ const snippetOf = (words: string) =>
 
 /** Facts may refresh while the same text version is current. Do not draft
  * with a different message, sender or body from the one on the card. */
-export const messageAsWeighed = async (
-  entry: ReplyBriefEntry | RelatedThread,
-  {
-    about,
-    body,
-    source,
-  }: Pick<AboutSource, "about" | "source"> & { body: string }
-): Promise<{ text: string; address: string | null } | null> => {
+export const messageAsWeighed = (
+  entry: ReplyBriefEntry,
+  { about, body }: Pick<AboutSource, "about"> & { body: string }
+): { text: string; address: string | null } | null => {
   if (
     !isMail(about) ||
     about.sent === true ||
@@ -2058,20 +2079,22 @@ export const messageAsWeighed = async (
     text: redactMail(ownWordsOf(body), about.title),
     address: addressOf(about.from),
   };
-  if ("cite" in entry) {
-    return at === entry.sentAt &&
-      message.address === entry.address &&
-      (await mailThreadKey(entry.cite.connectionId, about.thread, source)) ===
-        entry.key
-      ? message
-      : null;
-  }
   return at === entry.latestAt &&
     about.thread === entry.thread &&
     snippetOf(message.text) === entry.snippet
     ? message
     : null;
 };
+
+/** Whether `some` and `others` are, all of them, colleagues or, all of them, outside the company. */
+export const areAlike = (
+  some: readonly string[],
+  others: readonly string[],
+  colleagues: ReadonlySet<string>
+): boolean =>
+  some.length > 0 &&
+  others.length > 0 &&
+  new Set([...some, ...others].map((each) => colleagues.has(each))).size === 1;
 
 /**
  * Mails the person sent that show how they write to `people`, those on
@@ -2088,20 +2111,18 @@ const writtenTo = (
   }: Pick<TriageContext, "contacts" | "own">
 ): NamedMail[] => {
   const address = addressOf(latest.about.from) ?? "";
-  const kinds = new Set(people.map((each) => colleagues.has(each)));
   // One of this very conversation is in it already.
   const others = written
     .filter(({ mail }) => !earlier.some(({ key }) => key === mail.key))
     .toSorted((a, b) => b.at - a.at);
   const same = others.filter(({ to }) => to.includes(address));
-  const alike = others.filter(({ to }) => {
-    const readers = to.filter((each) => !own.has(each));
-    return (
-      kinds.size === 1 &&
-      readers.length > 0 &&
-      readers.every((each) => kinds.has(colleagues.has(each)))
-    );
-  });
+  const alike = others.filter(({ to }) =>
+    areAlike(
+      to.filter((each) => !own.has(each)),
+      people,
+      colleagues
+    )
+  );
   return (same.length > 0 ? same : alike)
     .slice(0, homeBriefLimits.maxWritten)
     .map(({ mail }) => mail);
@@ -2160,6 +2181,7 @@ const entryOf = (
     needsBrain: card.needsBrain,
     declineSuitable: card.declineSuitable,
     ...messageOf(item, context),
+    ...(unchanged && { earlier: earlierOf(prior.earlier, thread.earlier) }),
     related: [],
     dismissLabel: unchanged ? prior.dismissLabel : card.dismissLabel,
     text: unchanged ? prior.text : card.title,

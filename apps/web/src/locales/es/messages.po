@@ -26642,7 +26642,6 @@ msgid "the Brain"
 msgstr "Brain"
 
 #: src/apps/draft-changes.tsx
-#: src/home/home-mail-body.tsx
 #: src/teammates/sources.tsx
 msgid "The Brain"
 msgstr "El cerebro"

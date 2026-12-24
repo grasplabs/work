@@ -1084,7 +1084,7 @@ describe("Home's mail", () => {
 
   it("names what the company knows that a reply was written with, and nothing under one written without", async () => {
     const shown: boolean[] = [];
-    for (const sources of [["Service plan", null], []]) {
+    for (const sources of [["Service plan", "Visits are free."], []]) {
       // oxlint-disable-next-line no-await-in-loop -- one Home at a time
       await openHome({
         items: [
@@ -1096,7 +1096,7 @@ describe("Home's mail", () => {
       });
       shown.push(
         staged().textContent.includes(
-          "What it rests onService plan and The Brain"
+          "What it rests onService plan and Visits are free."
         ),
         staged().textContent.includes("What it rests on")
       );
@@ -2517,7 +2517,7 @@ describe("Home's mail", () => {
     });
   });
 
-  it("tries a mail once on its own when it got nothing beside others, then leaves it to the person", async () => {
+  it("leaves a mail that got nothing to the person, rather than ask the same again", async () => {
     const first = briefReply("1", "First", { priority: 1 });
     const second = briefReply("2", "Second");
     const { asked } = await openHome({
@@ -2526,20 +2526,16 @@ describe("Home's mail", () => {
       unmade: { [first.id]: ["retryable"] },
       drafts: { [first.id]: preparedReply() },
     });
-    const ready = isOff(buttonIn(staged(), "Send"));
-    await pickRow(second.id);
+    await press(buttonIn(staged(), "Prepare reply"));
 
     expect({
-      ready,
-      offered: buttonIn(staged(), "Prepare reply") !== undefined,
+      sendable: buttonIn(staged(), "Send") !== undefined,
       prepares: asked.prepares,
     }).toStrictEqual({
-      ready: false,
-      offered: true,
+      sendable: true,
       prepares: [
         { itemIds: [first.id, second.id], ahead: true },
-        { itemIds: [first.id], ahead: true },
-        { itemIds: [second.id], ahead: true },
+        { itemIds: [first.id], ahead: false },
       ],
     });
   });

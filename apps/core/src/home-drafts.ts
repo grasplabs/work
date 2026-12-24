@@ -11,7 +11,6 @@ import type {
   NamedMail,
   PreparedCard,
   PreparedCards,
-  RelatedThread,
   ReplyBriefEntry,
 } from "@grasp-os/shared/home-preferences";
 import {
@@ -27,15 +26,13 @@ import { z } from "zod";
 
 import { ownSyncedReaderAs } from "./brain/index.ts";
 import type { OwnSyncedReader } from "./brain/index.ts";
-import {
-  readCompanyEvidence,
-  verifyCompanyEvidenceOfEach,
-} from "./company-evidence.ts";
+import { readCompanyEvidence } from "./company-evidence.ts";
 import type { Evidence } from "./company-evidence.ts";
 import { workspace } from "./durable-objects.ts";
 import { companyEvidenceRead } from "./history-access.ts";
 import type { HomeCard, KeptPrepared } from "./home-brief-cache.ts";
 import {
+  areAlike,
   colleaguesAmong,
   companyDayOf,
   cutText,
@@ -59,11 +56,7 @@ import {
   recipientsOf,
 } from "./home-calls.ts";
 import type { HomeReach, LatestMessage, TimeSpan } from "./home-calls.ts";
-import {
-  homeConnectionsOf,
-  shownEntry,
-  shownPrepared,
-} from "./home-choices.ts";
+import { homeConnectionsOf, shownPrepared } from "./home-choices.ts";
 import type { HomeConnections } from "./home-choices.ts";
 import { requirePins, withStandingDrafts } from "./home-knowledge.ts";
 import {
@@ -111,19 +104,23 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 //   model has no tools, and its answer is held to a schema. A follow-up is
 //   only one of a routed skill's own write tools, its input checked
 //   against the tool's own schema, shown whole, and waits for a press.
-// - Someone outside the company is on the card. An earlier message goes in
-//   only when each of them, by their own address, was on it (`sawAll`), and
-//   none does while who gets the reply can't be told. A draft with a
-//   figure, address or phrase that only a lookup, or another mail by
-//   someone not on the card, holds is thrown away (`carries`). That proves
-//   no draft clean: the person reads it before it goes.
+// - A reply tells someone, a colleague too, what they weren't told. An
+//   earlier message, and another mail the card answers, goes in only when
+//   everyone who gets the reply was on it, by their own address
+//   (`sawAll`), and none does while who gets it can't be told. One
+//   exception: what someone outside wrote may go to colleagues alone.
+// - What another app said of someone goes outside: a draft with a figure,
+//   address or phrase that only a lookup holds is thrown away
+//   (`carries`). That proves no draft clean: the person reads it first.
 // - Whoever writes decides what is looked up in the company's knowledge. It
-//   is read as everyone in the company may, without what is disputed; the
-//   card names what the draft was given (`sources`), and the skill keeps
-//   what wasn't asked out of what goes outside.
+//   is read as everyone in the company may, without the memories its
+//   sources dispute; a passage of a document is never known to be
+//   disputed. `carries` holds none of it back: the skill keeps what wasn't
+//   asked out of what goes outside, and the card names what the draft was
+//   given (`sources`), for the person to judge.
 // - A fact is withdrawn, erased or changed: checked before each request,
-//   once the model answered, and whenever the draft is shown, rewritten or
-//   sent (home-knowledge.ts).
+//   and whenever the draft is kept, shown, rewritten or sent
+//   (home-knowledge.ts).
 // - What the person wrote to others turns up in a draft: of those mails the
 //   model gets how they greet, how they close and how long they write, and
 //   no other word (`writingHabitsOf`).
@@ -359,15 +356,7 @@ interface Material {
   latest: LatestMessage | null;
   text: string;
   /** The other mails its one answer settles. */
-  related: {
-    key: string;
-    from: string | null;
-    subject: string | null;
-    sentAt: string;
-    text: string;
-    /** Whether who wrote it is on the card too. */
-    onCard: boolean;
-  }[];
+  related: (NamedMail & WrittenMail)[];
   /** What was said in its thread before, the oldest first. */
   earlier: (NamedMail & WrittenMail)[];
   /** How the person writes to someone like those it goes to. */
@@ -402,10 +391,9 @@ interface Run {
 /** The message as it was weighed, limited to the draft's share. */
 const messageOf = async (
   { reader }: Run,
-  entry: ReplyBriefEntry | RelatedThread
+  entry: ReplyBriefEntry
 ): Promise<{ text: string; address: string | null } | null> => {
-  const related = "cite" in entry;
-  const key = related ? entry.cite.key : entry.cites[0]?.key;
+  const key = entry.cites[0]?.key;
   if (key === undefined) {
     return null;
   }
@@ -414,80 +402,54 @@ const messageOf = async (
     source: { producer: "sync", id: key.slice("sync:".length) },
     version: entry.version,
   });
-  const most = related ? relatedTextMax : draftTextMax;
-  const message = read === null ? null : await messageAsWeighed(entry, read);
+  const message = read === null ? null : messageAsWeighed(entry, read);
   return message === null
     ? null
     : {
         address: message.address,
-        text: message.text.slice(0, most).toWellFormed(),
+        text: message.text.slice(0, draftTextMax).toWellFormed(),
       };
 };
 
-/**
- * The latest of the other mails `entry` answers, the latest first, as its
- * draft reads them: none of a mailbox that is off for Home.
- */
-const relatedOf = async (
-  run: Run,
-  entry: ReplyBriefEntry
-): Promise<Material["related"]> => {
-  const { related, people } = shownEntry(entry, run.reach.connections);
-  const messages = await Promise.all(
-    related
-      .toSorted((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt))
-      .slice(0, relatedMax)
-      .map(async (item) => {
-        const message = await messageOf(run, item);
-        if (message === null) {
-          return null;
-        }
-        return {
-          key: item.cite.key,
-          from: item.from,
-          subject: item.subject,
-          sentAt: item.sentAt,
-          text: message.text,
-          onCard: item.address !== null && people.includes(item.address),
-        };
-      })
-  );
-  // Only the primary message is required. Leave changed or erased
-  // context out of both the model input and its source list.
-  return messages.filter((message) => message !== null);
-};
-
-/** Those of `named` that Home may still read. */
+/** Those of `named` that Home may still read, each in at most `most` characters. */
 const mailsOf = async (
   { reach, reader }: Run,
-  named: readonly NamedMail[]
+  named: readonly NamedMail[],
+  most = Number.POSITIVE_INFINITY
 ): Promise<(NamedMail & WrittenMail)[]> => {
   const read = await Promise.all(
     named
       .filter(({ connectionId }) => reach.connections.has(connectionId))
       .map(async (each) => {
         const mail = await writtenMailOf(reader, each);
-        return mail === null ? [] : [{ ...each, ...mail }];
+        return mail === null
+          ? []
+          : [
+              {
+                ...each,
+                ...mail,
+                text: mail.text.slice(0, most).toWellFormed(),
+              },
+            ];
       })
   );
   return read.flat();
 };
 
 /**
- * Whether all of `outsiders` could read `mail`: each was on it by their own
- * address, as the mailbox has it now or, for one it doesn't tell of, as it
- * was synced. Never with nobody known to be outside.
+ * Whether all of `people` could read `mail`: each was on it by their own
+ * address, as `conversation` has it now or, for one it doesn't tell of, as
+ * it was synced.
  */
 const sawAll = (
-  { at, people }: WrittenMail,
-  outsiders: readonly string[],
-  latest: LatestMessage
+  { at, people: on }: WrittenMail,
+  people: readonly string[],
+  conversation: LatestMessage["conversation"]
 ): boolean => {
-  const listed = latest.conversation.filter((message) => message.at === at);
-  const seen = listed.length === 0 ? [people] : listed.map((one) => one.people);
-  return (
-    outsiders.length > 0 &&
-    seen.every((each) => outsiders.every((address) => each.includes(address)))
+  const listed = conversation.filter((message) => message.at === at);
+  const seen = listed.length === 0 ? [on] : listed.map((one) => one.people);
+  return seen.every((each) =>
+    people.every((address) => each.includes(address))
   );
 };
 
@@ -509,22 +471,18 @@ const habitsOf = (
     people: readonly string[];
     colleagues: ReadonlySet<string>;
   }
-): WritingHabits[] => {
-  const kinds = new Set(people.map((each) => colleagues.has(each)));
-  return sent
+): WritingHabits[] =>
+  sent
     .filter(({ yours, people: all, text }) => {
       const readers = all.filter((each) => !reach.own.has(each));
       return (
         yours &&
         !hasMailHistory(text) &&
         ((sender !== null && readers.includes(sender)) ||
-          (kinds.size === 1 &&
-            readers.length > 0 &&
-            readers.every((each) => kinds.has(colleagues.has(each)))))
+          areAlike(readers, people, colleagues))
       );
     })
     .map(({ text }) => writingHabitsOf(text, person.name));
-};
 
 /** What the company knows of what `text` asks, without what is disputed in it, or null when it can't be read now. */
 const knowledgeOf = async (
@@ -589,15 +547,7 @@ const latestFor = async (
   }
 };
 
-/** What the mails `related` say, as text. */
-const saidIn = (related: Material["related"]): string =>
-  related
-    .map(({ from, subject, text }) =>
-      [from ?? "", subject ?? "", text].join("\n\n")
-    )
-    .join("\n\n");
-
-/** A card's own mail, as the checks on its draft compare it: what the people on it wrote and were told. */
+/** A card's own mail, as the checks on its draft compare it. */
 const heldBy = ({
   card: { entry },
   text,
@@ -609,8 +559,11 @@ const heldBy = ({
     entry.subject ?? "",
     entry.from ?? "",
     entry.people.join(" "),
-    saidIn(related.filter(({ onCard }) => onCard)),
-    ...earlier.flatMap(({ from, text: said }) => [from ?? "", said]),
+    ...[...related, ...earlier].flatMap((mail) => [
+      mail.from ?? "",
+      mail.subject ?? "",
+      mail.text,
+    ]),
   ].join("\n\n");
 
 /** All a draft of a card may say to whoever it goes to. */
@@ -632,8 +585,15 @@ const materialOf = async (
   const [message, latest, related, before, sent] = await Promise.all([
     messageOf(run, entry),
     latestFor(run, entry),
-    relatedOf(run, entry),
-    mailsOf(run, entry.earlier),
+    mailsOf(
+      run,
+      entry.related
+        .toSorted((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt))
+        .slice(0, relatedMax)
+        .map(({ cite, version }) => ({ ...cite, version })),
+      relatedTextMax
+    ),
+    mailsOf(run, entry.earlier, earlierTextMax),
     mailsOf(run, entry.written),
   ]);
   if (message === null || latest === "moved") {
@@ -654,7 +614,11 @@ const materialOf = async (
   const words = searchedFor(message.address, entry.from);
   const [lookups, colleagues, knowledge] = await Promise.all([
     lookupsOf(env, person, words, spokes, inputs),
-    colleaguesAmong(env, [...people, ...sent.flatMap((mail) => mail.people)]),
+    colleaguesAmong(env, [
+      ...people,
+      ...sent.flatMap((mail) => mail.people),
+      ...related.flatMap(({ address }) => address ?? []),
+    ]),
     knowledgeOf(run, entry, message.text),
   ]);
   if (knowledge === null) {
@@ -662,23 +626,26 @@ const materialOf = async (
   }
   const outsiders = people.filter((address) => !colleagues.has(address));
   // Nobody can say who has the mail: it counts as going outside.
-  const unknown = latest === null || latest.unreadable;
-  const external = unknown || people.length === 0 || outsiders.length > 0;
+  const known = latest !== null && !latest.unreadable && people.length > 0;
+  const external = !known || outsiders.length > 0;
+  const isOutside = (address: string | null): boolean =>
+    address !== null && !reach.own.has(address) && !colleagues.has(address);
   return {
     card,
     latest,
     text: message.text,
-    related,
+    related: related.filter(
+      (mail) =>
+        known &&
+        (sawAll(mail, people, []) || (!external && isOutside(mail.address)))
+    ),
     earlier: before
       .filter(
         (mail) =>
+          known &&
           mail.thread === entry.thread &&
-          (!external || (!unknown && sawAll(mail, outsiders, latest)))
+          sawAll(mail, people, latest.conversation)
       )
-      .map((mail) => ({
-        ...mail,
-        text: mail.text.slice(0, earlierTextMax).toWellFormed(),
-      }))
       .toSorted((a, b) => a.at - b.at),
     habits: habitsOf(run, sent, {
       sender: message.address,
@@ -694,10 +661,6 @@ const materialOf = async (
 
 /** What the model answers, checked by `draftOf`. */
 const answerSchema = z.record(z.string(), z.unknown());
-
-/** What a card's material holds that people outside the company may not have: what others wrote, and `lookups`. */
-const innerOf = ({ related }: Material, lookups: readonly Lookup[]): string =>
-  `${saidIn(related.filter(({ onCard }) => !onCard))}\n\n${JSON.stringify(lookups)}`;
 
 /** Every name and value `input` holds, as text. */
 const wordsIn = (input: unknown): string =>
@@ -730,7 +693,7 @@ const followUpLeaks = (
   );
   return (
     external &&
-    carries(wordsIn(input), sayableOf(material), innerOf(material, kept))
+    carries(wordsIn(input), sayableOf(material), JSON.stringify(kept))
   );
 };
 
@@ -836,7 +799,7 @@ const draftOf = (
   const its = heldBy(material);
   if (
     material.external &&
-    carries(sendable, sayableOf(material), innerOf(material, material.lookups))
+    carries(sendable, sayableOf(material), JSON.stringify(material.lookups))
   ) {
     log.warn("home.draft_crossed", {});
     return null;
@@ -912,9 +875,8 @@ const preparedOf = async (
     sender: latest?.from ?? null,
     sources: [
       ...new Set(
-        knowledge.map(
-          ({ title = "" }) =>
-            cutText(title, homeBriefLimits.maxSourceTitle).trim() || null
+        knowledge.map(({ title = "", text }) =>
+          cutText(title.trim() || text, homeBriefLimits.maxSourceTitle).trim()
         )
       ),
     ],
@@ -1054,10 +1016,10 @@ const answerFor = async (
             sentAt: new Date(at).toISOString(),
             text,
           })),
-          relatedThreads: related.map(({ from, subject, sentAt, text }) => ({
+          relatedThreads: related.map(({ from, subject, at, text }) => ({
             from,
             subject,
-            sentAt,
+            sentAt: new Date(at).toISOString(),
             text,
           })),
         },
@@ -1129,23 +1091,14 @@ const draftCards = async (
         await answerFor(run, { ...suite, draftSkill }, material, free, ahead)
     )
   );
-  // One look at the Brain for them all, once the last has answered.
-  const states = await verifyCompanyEvidenceOfEach(
-    env,
-    person.userId,
-    materials.map(pinsOf)
-  );
   const made: Drafted["made"] = {};
   let failure: unknown;
   for (const [at, material] of materials.entries()) {
     const answer = answers[at];
     const { key } = material.card.entry;
     if (answer?.status === "fulfilled") {
-      const prepared =
-        states[at] === "current"
-          ? // oxlint-disable-next-line no-await-in-loop -- hashes alone, three at most
-            await preparedOf(material, answer.value, free, run)
-          : null;
+      // oxlint-disable-next-line no-await-in-loop -- hashes alone, three at most
+      const prepared = await preparedOf(material, answer.value, free, run);
       if (prepared !== null) {
         made[key] = prepared;
       }
@@ -1265,21 +1218,25 @@ export const prepareCards = async (
     if (failure !== undefined) {
       log.error("home.prepare_failed", errorFields(failure));
     }
-    if (nothing && !ahead) {
-      throw homePreferencesErrors.create(
-        moved > 0 ? "home.thread_moved" : "home.prepare_failed"
-      );
+    if (nothing && !ahead && moved > 0) {
+      throw homePreferencesErrors.create("home.thread_moved");
     }
   }
-  return standingOf(
-    await withStandingDrafts(
-      env,
+  const done = await withStandingDrafts(
+    env,
+    userId,
+    await own.homeCards(
       userId,
-      await own.homeCards(
-        userId,
-        cards.map(({ itemId }) => itemId)
-      )
-    ),
+      cards.map(({ itemId }) => itemId)
+    )
+  );
+  // Also when none could be claimed: the Brain can't tell now whether what
+  // was prepared before still stands.
+  if (!ahead && done.every((card) => card.prepared === null && !card.claimed)) {
+    throw homePreferencesErrors.create("home.prepare_failed");
+  }
+  return standingOf(
+    done,
     enabled,
     Object.values(drafted.made).includes(null) ? "paused" : "retryable",
     drafted.unreachable

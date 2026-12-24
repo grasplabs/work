@@ -280,6 +280,56 @@ describe("what Home spends in a day", slow, () => {
     ).toStrictEqual(before.slice(3).map(({ id }) => id));
   });
 
+  it("keeps the replies there was room for when its share runs out among them", async () => {
+    let most = 0;
+    let answer = drafted("Hi", { confidence: "no such word" });
+    const person = await signedInApi(idp, "user");
+    const own = workspace(env, personalWorkspaceId(person.userId));
+    const model = await homeModel({
+      ...answersAll,
+      draft: async () => {
+        // What one call holds while it is under way, on a day of its own.
+        most ||= await own.homeSpendOn(person.userId, "2027-03-10");
+        return answer;
+      },
+    });
+    const me = await person.api.whoami();
+    const gmail = await ownGmail(person);
+    for (let each = 0; each < 3; each += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one mail at a time
+      await gmail.receive({ ...mailAt(each), ago: 5 + each });
+    }
+    await person.api.home.makeBrief();
+    const cards = await cardsOf(person);
+    const itemIds = cards.map(({ id }) => id);
+    await prepareCards(
+      env,
+      me,
+      { itemIds: itemIds.slice(0, 1), ahead: true },
+      new Date("2027-03-10T09:00:00Z")
+    );
+    answer = drafted("Hi,\n\nConfirmed.\n\nSam");
+    await own.reserveHomeSpend(
+      person.userId,
+      "2027-03-11",
+      homeSpendLimits.ahead - Math.ceil(2.5 * most),
+      null
+    );
+    const { cards: answered } = await prepareCards(
+      env,
+      me,
+      { itemIds, ahead: true },
+      new Date("2027-03-11T09:00:00Z")
+    );
+
+    expect({
+      standings: Object.values(answered)
+        .map(({ status }) => status)
+        .toSorted(),
+      calls: model.drafts().length,
+    }).toStrictEqual({ standings: ["paused", "ready", "ready"], calls: 3 });
+  });
+
   it("makes nothing by itself on a model too dear for its share of the day, and still makes what the person asks for", async () => {
     const model = await homeModel({
       triage: () => ({ cards: [triaged("t1")] }),

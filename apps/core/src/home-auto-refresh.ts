@@ -15,6 +15,7 @@ import {
 import {
   daysAround,
   erasedSql,
+  expired,
   makeHomeBrief,
   pruneBriefStates,
   setAsideAmong,
@@ -86,20 +87,27 @@ const prepareFirst = async (
       env,
       personalWorkspaceId(person.userId)
     ).homeBriefForFeed(person.userId);
-    const entries = await withStandingDrafts(env, person.userId, kept.entries);
-    const cards = entries.flatMap(({ id, entry, prepared, failedAt }) =>
-      entry.kind === "reply" && prepared === null
-        ? [
-            {
-              itemId: id,
-              at: Date.parse(entry.at ?? entry.latestAt),
-              failedAt: failedAt?.getTime() ?? null,
-            },
-          ]
-        : []
+    const cards = kept.entries.flatMap(
+      ({ id: itemId, entry, prepared, failedAt }) =>
+        entry.kind === "reply" && !expired(entry, now.getTime())
+          ? [
+              {
+                itemId,
+                at: Date.parse(entry.at ?? entry.latestAt),
+                entry,
+                prepared,
+                failedAt: failedAt?.getTime() ?? null,
+              },
+            ]
+          : []
     );
     const aside = await setAsideAmong(env, person.userId, cards, now);
-    const waiting = cards.filter(({ itemId }) => !aside.has(itemId));
+    const standingNow = await withStandingDrafts(
+      env,
+      person.userId,
+      cards.filter(({ itemId }) => !aside.has(itemId))
+    );
+    const waiting = standingNow.filter(({ prepared }) => prepared === null);
     const fresh = waiting.filter(({ failedAt }) => failedAt === null);
     const again = waiting
       .flatMap(({ itemId, failedAt }) =>

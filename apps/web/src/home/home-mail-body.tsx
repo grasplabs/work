@@ -8,7 +8,7 @@ import { Text } from "@grasp-os/ui/components/text";
 import { toast } from "@grasp-os/ui/components/toast";
 import { Icon } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { BookOpen02Icon } from "@hugeicons/core-free-icons";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -56,17 +56,19 @@ const styles = stylex.create({
   // What the reply was written with, right under it.
   sources: {
     display: "flex",
-    alignItems: "center",
     gap: space["2"],
-    minWidth: 0,
+    overflowWrap: "anywhere",
     paddingBlockStart: space["2"],
   },
   sourceIcon: {
     [iconVars.size]: size.iconSm,
     display: "inline-flex",
+    alignItems: "center",
     flexShrink: 0,
+    height: font.textSmLine,
     color: colors.mutedForeground,
   },
+  sourceNames: { minWidth: 0 },
   followUp: {
     display: "flex",
     flexWrap: "wrap",
@@ -339,8 +341,8 @@ const Sources = ({ sources }: Pick<HomePrepared, "sources">) => {
       <span {...stylex.props(styles.sourceIcon)}>
         <Icon icon={BookOpen02Icon} />
       </span>
-      <Text color="muted" size="sm" truncate>
-        {formatList(sources.map((title) => title ?? t`The Brain`))}
+      <Text color="muted" size="sm" style={styles.sourceNames}>
+        {formatList(sources)}
       </Text>
     </div>
   );
@@ -523,7 +525,7 @@ export const HomeMailBody = ({
           />
         </div>
       )}
-      {draft === undefined ? null : <Sources sources={draft.sources} />}
+      {prepared === null ? null : <Sources sources={prepared.sources} />}
       {prepared === null || prepared.followUps.length === 0 ? null : (
         <div {...stylex.props(styles.parts, layout.edge)}>
           <FollowUps act={act} item={item} prepared={prepared} />

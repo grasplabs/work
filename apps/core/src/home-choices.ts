@@ -114,12 +114,18 @@ export const homeConnectionsOf = async (
   };
 };
 
-/** `entry` while only `enabled` are on: without the other mails it answers that came to a mailbox that is off. */
+/**
+ * `entry` as the page has it while only `enabled` are on: without the other
+ * mails it answers that came to a mailbox that is off, and without the
+ * mails only its draft reads.
+ */
 export const shownEntry = (
   entry: ReplyBriefEntry,
   enabled: ReadonlySet<string>
 ): ReplyBriefEntry => ({
   ...entry,
+  earlier: [],
+  written: [],
   related: entry.related.filter(({ cite }) => enabled.has(cite.connectionId)),
 });
 

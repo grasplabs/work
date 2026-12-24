@@ -548,13 +548,8 @@ export const homePreparedSchema = z.strictObject({
    * A reply may go to another (Reply-To, or an introduction).
    */
   sender: z.string().min(3).max(254).nullable(),
-  /**
-   * What the company knows that it was written with, by title: null for a
-   * fact of the Brain, which has none.
-   */
-  sources: z.array(
-    z.string().min(1).max(homeBriefLimits.maxSourceTitle).nullable()
-  ),
+  /** What the company knows that it was written with, by title, or a fact's own words. */
+  sources: z.array(z.string().min(1).max(homeBriefLimits.maxSourceTitle)),
 });
 export type HomePrepared = z.output<typeof homePreparedSchema>;
 
@@ -585,7 +580,7 @@ export type PreparedCard =
   | { status: "ready"; prepared: HomePrepared }
   /** Another run prepares it now: asking again tells when it is ready. */
   | { status: "preparing" }
-  /** This run made nothing for it: asked for on its own, it may. */
+  /** This run made nothing for it: the person can still ask for it. */
   | { status: "retryable" }
   /** Its mailbox can't be read now, so no other mail of it can either. */
   | { status: "unavailable" }

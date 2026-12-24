@@ -11,7 +11,11 @@ import type { z } from "zod";
 
 import { companyEvidenceRead } from "./history-access.ts";
 import { companyDayOf, daysAround, setAsideAmong } from "./home-brief.ts";
-import { requirePins, withStandingDrafts } from "./home-knowledge.ts";
+import {
+  requirePins,
+  requireStanding,
+  withStandingDrafts,
+} from "./home-knowledge.ts";
 import { protectedParts } from "./home-mail-facts.ts";
 import { ownCard } from "./home-mail-read.ts";
 import { homeModelCall } from "./home-spend.ts";
@@ -61,7 +65,7 @@ export const rewriteDraft = async (
   if (!hasRewriteText(passage)) {
     throw homePreferencesErrors.create("home.invalid_rewrite");
   }
-  const { replacement } = await homeModelCall(
+  const rewriting = homeModelCall(
     env,
     person,
     { day: companyDayOf(now, timeZone), caller: "asked" },
@@ -78,6 +82,10 @@ export const rewriteDraft = async (
       timeoutMs: 30_000,
     }
   );
+  // Answered or failed, whether what it rests on still stands comes first.
+  await Promise.allSettled([rewriting]);
+  await requireStanding(env, person.userId, card);
+  const { replacement } = await rewriting;
   const reply = body.slice(0, start) + replacement + body.slice(end);
   if (
     reply.length > homeBriefLimits.maxReplyLength ||

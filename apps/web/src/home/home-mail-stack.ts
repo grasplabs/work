@@ -173,7 +173,7 @@ export type Preparing =
   | { state: "left" }
   | { state: "failed"; reason: string };
 
-/** As `Preparing`; or made nothing together with others, to be tried once on its own when it is shown. */
+/** As `Preparing`; or not done ahead before, to be tried again now the person is at it. */
 type Asked = Preparing | { state: "again" };
 
 /** How long until a card another run prepares is asked for again. */
@@ -183,13 +183,14 @@ const recheckMs = 3000;
 const keyOf = ({ id, subject: { state } }: MailItem): string =>
   `${id}:${state ?? ""}`;
 
-/** Where a card asked for (`alone`, or with others) stands now. */
-const askedOf = (card: PreparedCard | undefined, alone: boolean): Asked => {
+/** Where a card asked for stands now. */
+const askedOf = (card: PreparedCard | undefined): Preparing => {
   if (card === undefined) {
     return { state: "left" };
   }
   switch (card.status) {
     case "ready":
+    case "retryable":
     case "unavailable": {
       return { state: "left" };
     }
@@ -198,9 +199,6 @@ const askedOf = (card: PreparedCard | undefined, alone: boolean): Asked => {
     }
     case "paused": {
       return { state: "paused" };
-    }
-    case "retryable": {
-      return { state: alone ? "left" : "again" };
     }
     default: {
       return card satisfies never;
@@ -518,10 +516,7 @@ export const useMailStack = ({
         })
       ),
     }));
-    say(
-      ({ id }) => askedOf(answered[id], items.length === 1),
-      ahead && anyReady
-    );
+    say(({ id }) => askedOf(answered[id]), ahead && anyReady);
     // Another run prepares these: they are looked at again until it is done.
     const elsewhere = items.filter(
       ({ id }) => answered[id]?.status === "preparing"
@@ -571,12 +566,8 @@ export const useMailStack = ({
     const first = [shown, coming].filter((item) => item !== undefined);
     const turns = [...new Set([...first, ...open])];
     const fresh = turns.filter((item) => isAt(item, "fresh"));
-    const next =
-      fresh.length > 0
-        ? fresh.slice(0, homeBriefLimits.maxPrepared)
-        : turns.filter((item) => isAt(item, "again")).slice(0, 1);
-    if (next.length > 0) {
-      void ask(next, true);
+    if (fresh.length > 0) {
+      void ask(fresh.slice(0, homeBriefLimits.maxPrepared), true);
     }
   });
 

@@ -28,7 +28,7 @@ import {
 } from "./home-calls.ts";
 import type { HomeReach, HomeSuite, LatestMessage } from "./home-calls.ts";
 import { preparedFor, takenTimesOf } from "./home-drafts.ts";
-import { withStandingDrafts } from "./home-knowledge.ts";
+import { requireStanding } from "./home-knowledge.ts";
 import { timingOf } from "./home-mail-facts.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 
@@ -55,18 +55,6 @@ const seenCard = async (
     throw homePreferencesErrors.create("home.thread_moved");
   }
   return { ...card, prepared: card.prepared };
-};
-
-/** Refuses with `home.thread_moved` once anything the draft of `card` rests on no longer stands. */
-const requireStanding = async (
-  env: Env,
-  personId: string,
-  card: HomeCard
-): Promise<void> => {
-  const [standing] = await withStandingDrafts(env, personId, [card]);
-  if (standing?.prepared !== card.prepared) {
-    throw homePreferencesErrors.create("home.thread_moved");
-  }
 };
 
 /** Whether `body` names the times one of the drafts of `prepared` does, which its slots stand for. */

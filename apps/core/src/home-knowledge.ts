@@ -1,7 +1,9 @@
+import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
+
 import { verifyCompanyEvidenceOfEach } from "./company-evidence.ts";
 import type { Pin } from "./company-evidence.ts";
 import { workspace } from "./durable-objects.ts";
-import type { KeptPrepared } from "./home-brief-cache.ts";
+import type { HomeCard, KeptPrepared } from "./home-brief-cache.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 
 // What a draft of a person's Home rests on of the company's knowledge
@@ -52,4 +54,16 @@ export const withStandingDrafts = async <
       return { ...card, prepared: null };
     })
   );
+};
+
+/** Refuses with `home.thread_moved` once anything the draft of `card` rests on no longer stands. */
+export const requireStanding = async (
+  env: Env,
+  personId: string,
+  card: HomeCard
+): Promise<void> => {
+  const [standing] = await withStandingDrafts(env, personId, [card]);
+  if (standing?.prepared !== card.prepared) {
+    throw homePreferencesErrors.create("home.thread_moved");
+  }
 };
