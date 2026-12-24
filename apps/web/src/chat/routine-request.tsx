@@ -9,7 +9,7 @@ import type { AnswersPause } from "../answer-pause.tsx";
 import { whenText } from "../teammates/routine-when.ts";
 import { useChange } from "../teammates/use-change.ts";
 import { ownTimeZone } from "../workflows/schedule.ts";
-import { Facts } from "./approval-parts.tsx";
+import { Facts, FoldedText } from "./approval-parts.tsx";
 import { CardDisc, CardFoot } from "./chat-card.tsx";
 import { DecisionButton } from "./decision-button.tsx";
 import { FailureLine } from "./failure-line.tsx";
@@ -23,7 +23,10 @@ const styles = stylex.create({
 /**
  * A routine proposed in a chat of the person's (core's chat-routines.ts):
  * all of it, as a yes keeps it, as the form would, or, of a change, what
- * becomes different; and with which Soul, in any chat but its own.
+ * becomes different; and with which Soul, in any chat but its own. Of a new
+ * one's brief its first paragraph shows, which says what they get, and the
+ * rest is one press away. A change to a brief shows whole, so that none of
+ * it hides.
  */
 export const RoutineRequest = ({
   chatId,
@@ -48,6 +51,7 @@ export const RoutineRequest = ({
   };
   const { name } = was ?? routine;
   const when = whenText(routine, i18n);
+  const [goal = ""] = routine.task.split("\n\n");
   const { title, yes } = {
     make: { title: t`New routine`, yes: t`Create` },
     change: { title: t`Change “${name}”`, yes: t`Save` },
@@ -85,7 +89,12 @@ export const RoutineRequest = ({
                   id: "task",
                   label: t`Task`,
                   value: (
-                    <span {...stylex.props(styles.task)}>{routine.task}</span>
+                    <span {...stylex.props(styles.task)}>
+                      <FoldedText
+                        start={act === "make" ? goal : routine.task}
+                        text={routine.task}
+                      />
+                    </span>
                   ),
                 },
               ]),
