@@ -597,20 +597,14 @@ const inKind = (
   integration: Integration
 ): boolean => group === undefined || integration.group === group;
 
-/**
- * What the page shows for a kind or a search: the apps nobody connected
- * that it keeps, and how many apps show in all, the connected ones too.
- */
-const shownOf = (
-  first: IntegrationSections
-): { others: Integration[]; shown: number } => {
-  const connected =
-    first.lapsed.length + first.connected.length + first.unused.length;
-  return {
-    others: first.others,
-    shown: connected + first.others.length,
-  };
-};
+/** How many apps the page shows for a kind or a search, the connected ones too. */
+const countOf = ({
+  lapsed,
+  connected,
+  unused,
+  others,
+}: IntegrationSections): number =>
+  lapsed.length + connected.length + unused.length + others.length;
 
 /** The crumbs to the page: Connectors, then the kind of app it shows, if one. */
 const crumbsOf = (integrations: string, kind: string | undefined) =>
@@ -620,7 +614,8 @@ const crumbsOf = (integrations: string, kind: string | undefined) =>
 
 /** What the overview, a kind or a search shows: what is connected, recommended, and the rest. */
 const Lists = ({
-  integrations,
+  narrowed,
+  first,
   identity,
   group,
   q,
@@ -629,7 +624,10 @@ const Lists = ({
   uses,
   nothing,
 }: {
-  integrations: readonly Integration[];
+  /** The apps of the kind and the pill chosen, before any search. */
+  narrowed: readonly Integration[];
+  /** Their sections, until it is known which workflows use what. */
+  first: IntegrationSections;
   identity: Identity;
   group: CatalogGroup | undefined;
   q: string | undefined;
@@ -638,11 +636,7 @@ const Lists = ({
   uses: Promise<Loaded<ConnectionWorkflows[]>>;
   nothing: ReactNode;
 }) => {
-  const narrowed = integrations.filter(
-    (integration) => showing(show, integration) && inKind(group, integration)
-  );
-  const first = sectionsOf(narrowed, { show: "all" }, q);
-  const { others } = shownOf(first);
+  const { others } = first;
   const recommendedKeys = new Set(
     recommended.map(({ integration }) => integration.key)
   );
@@ -756,15 +750,12 @@ const Integrations = () => {
   const narrowedTo = group === undefined ? show : undefined;
   // Before it is known which workflows use what: the sections as they
   // stand then; the count of what shows doesn't change after.
-  const first = sectionsOf(
-    integrations.filter(
-      (integration) =>
-        showing(narrowedTo, integration) && inKind(group, integration)
-    ),
-    { show: "all" },
-    q
+  const narrowed = integrations.filter(
+    (integration) =>
+      showing(narrowedTo, integration) && inKind(group, integration)
   );
-  const { shown } = shownOf(first);
+  const first = sectionsOf(narrowed, { show: "all" }, q);
+  const shown = countOf(first);
   const [requesting, setRequesting] = useState(false);
   const navigate = useNavigate({ from: "/connectors/" });
   // The overview itself: no kind chosen and nothing searched.
@@ -781,9 +772,10 @@ const Integrations = () => {
   const loaded = catalog.state === "ready" && connections.state === "ready";
   const lists = (
     <Lists
+      first={first}
       group={group}
       identity={identity}
-      integrations={integrations}
+      narrowed={narrowed}
       nothing={
         loaded && shown === 0 ? (
           <NothingShown
