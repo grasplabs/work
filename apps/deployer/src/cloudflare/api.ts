@@ -32,13 +32,18 @@ const defaultRetryDelayMs = 500;
  */
 export const rateLimitBlockMs = 5 * 60_000;
 
+/** The longest a 429's `Retry-After` is taken to mean, whatever it says. */
+const longestRateLimitMs = 60 * 60_000;
+
 /** How long a 429's `Retry-After` says to wait, in ms; undefined without one that can be read. */
 const retryAfterMs = (response: Response | null): number | undefined => {
   const seconds =
     response?.status === 429
       ? retryAfterSecondsOf(response.headers.get("retry-after"))
       : undefined;
-  return seconds === undefined ? undefined : seconds * 1000;
+  return seconds === undefined
+    ? undefined
+    : Math.min(seconds * 1000, longestRateLimitMs);
 };
 
 /**
