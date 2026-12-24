@@ -3012,7 +3012,7 @@ export class Workspace extends CoreObject {
     personId: string,
     rule: unknown,
     shown: unknown
-  ): { preferences: HomePreferences; version: number; added: boolean } {
+  ): { version: number; added: boolean } {
     this.#ownPersonal(personId);
     const parsedRule =
       homePreferencesSchema.shape.muteRules.element.safeParse(rule);
@@ -3028,11 +3028,7 @@ export class Workspace extends CoreObject {
       if (
         kept.preferences.muteRules.some((each) => each.toLowerCase() === lower)
       ) {
-        return {
-          preferences: kept.preferences,
-          version: kept.version,
-          added: false,
-        };
+        return { version: kept.version, added: false };
       }
       if (
         kept.preferences.muteRules.length >=
@@ -3077,7 +3073,32 @@ export class Workspace extends CoreObject {
       if (written === undefined) {
         throw homePreferencesErrors.create("home.preferences_changed");
       }
-      return { preferences: next, version: written.version, added: true };
+      return { version: written.version, added: true };
+    });
+  }
+
+  /**
+   * Takes `rule` off `personId`'s "Don't show me" list, in one transaction
+   * on the list as it is now, so a rule added or a choice saved since stays.
+   * A rule that isn't on it changes nothing.
+   */
+  removeHomeMuteRule(personId: string, rule: string): void {
+    this.#ownPersonal(personId);
+    this.ctx.storage.transactionSync(() => {
+      const { preferences, version } = this.#keptHomePreferences();
+      const muteRules = preferences.muteRules.filter((each) => each !== rule);
+      if (muteRules.length === preferences.muteRules.length) {
+        return;
+      }
+      this.#db
+        .update(homePreferences)
+        .set({
+          muteRules: JSON.stringify(muteRules),
+          version: version + 1,
+          updatedAt: new Date(),
+        })
+        .where(eq(homePreferences.id, 1))
+        .run();
     });
   }
 

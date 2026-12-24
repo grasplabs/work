@@ -1,5 +1,4 @@
 import { needsAnswer } from "@grasp-os/shared/home-preferences";
-import type { HomePreferences } from "@grasp-os/shared/home-preferences";
 import type { Card as TeammateCard } from "@grasp-os/shared/teammates";
 import { dismissItemSchema } from "@grasp-os/shared/waiting";
 import type { HomeItemStateEntry } from "@grasp-os/shared/waiting";
@@ -69,8 +68,6 @@ export type CardOutcome =
       kind: "muted";
       rule: string;
       added: boolean;
-      preferences: HomePreferences;
-      version: number;
       state: HomeItemStateEntry;
     };
 
@@ -467,14 +464,12 @@ export const HomeCard = ({
   const mute = () => {
     void attempt(
       async (session) => await session.home.muteSimilar({ itemId }),
-      async ({ rule, preferences, version, added, updatedAt }) => {
+      async ({ rule, added, updatedAt }) => {
         await finish(
           {
             kind: "muted",
             rule,
             added,
-            preferences,
-            version,
             state: { status: "dismissed", updatedAt },
           },
           t`Added to Don't show me: ${rule}`
@@ -495,15 +490,7 @@ export const HomeCard = ({
           return;
         }
         if (outcome?.kind === "muted" && outcome.added) {
-          await session.home.setPreferences(
-            {
-              ...outcome.preferences,
-              muteRules: outcome.preferences.muteRules.filter(
-                (each) => each !== outcome.rule
-              ),
-            },
-            outcome.version
-          );
+          await session.home.removeMuteRule({ rule: outcome.rule });
         }
         await session.waiting.reopen({ itemId });
       },

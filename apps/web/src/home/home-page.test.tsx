@@ -2477,11 +2477,12 @@ describe("Home", () => {
       ) ?? false;
     await press(dialog === null ? undefined : buttonIn(dialog, "Cancel"));
 
-    // Undo puts the card back and removes the rule via setPreferences.
+    // Undo puts the card back and takes the rule off the list.
     await press(buttonIn(card(mail.id), "Undo"));
     await vi.waitFor(() => {
       expect(counts()).toStrictEqual({ home: 1, sidebar: 1 });
     });
+    const undoneRules = asked.muteRules;
     closeHome();
 
     // At 20 rules, Don't show similar is disabled and explains why.
@@ -2507,7 +2508,7 @@ describe("Home", () => {
       resultMatches: mutedResult.startsWith("Left out similar"),
       mutedAnnouncement,
       inDialog,
-      undoneRules: asked.saves[0]?.preferences.muteRules,
+      undoneRules,
       fullDisabled,
     }).toStrictEqual({
       muted: [{ itemId: mail.id }],
@@ -2518,6 +2519,36 @@ describe("Home", () => {
       undoneRules: [],
       fullDisabled: true,
     });
+  });
+
+  it("undoes Don't show similar on one mail after another was left out too", async () => {
+    const digest = briefReply("a", "Weekly digest check-in");
+    const lunch = briefReply("b", "Lunch on Friday");
+    const { asked } = await openHome({
+      items: [digest, lunch],
+      brief: { canMake: true },
+    });
+    await press(
+      await rareAction(await pickRow(digest.id), "Don't show similar")
+    );
+    await vi.waitFor(() => {
+      expect(counts()).toStrictEqual({ home: 1, sidebar: 1 });
+    });
+    await press(
+      await rareAction(await pickRow(lunch.id), "Don't show similar")
+    );
+    await vi.waitFor(() => {
+      expect(counts()).toStrictEqual({ home: 0, sidebar: 0 });
+    });
+
+    await press(buttonIn(mailOf(digest.id), "Undo: Renewal contract"));
+    await vi.waitFor(() => {
+      expect(counts()).toStrictEqual({ home: 1, sidebar: 1 });
+    });
+
+    expect(asked.muteRules).toStrictEqual([
+      "Things like “Lunch on Friday” from Gmail",
+    ]);
   });
 
   it("shows stale or failing sync in one line in the greeting and refreshes via Look again", async () => {

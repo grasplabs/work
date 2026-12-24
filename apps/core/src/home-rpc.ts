@@ -12,6 +12,7 @@ import {
   homePreferencesVersionSchema,
   followUpSchema,
   muteSimilarSchema,
+  removeMuteRuleSchema,
   homeSignatureSchema,
   noHomePreferences,
   originalEmailSchema,
@@ -315,11 +316,22 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       });
       return {
         rule,
-        preferences: muted.preferences,
-        version: muted.version,
         added: muted.added,
         updatedAt: now.toISOString(),
       };
+    });
+  }
+
+  async removeMuteRule(
+    input: z.input<typeof removeMuteRuleSchema>
+  ): Promise<void> {
+    await withPerson(this.#check, async (person) => {
+      const { data } = removeMuteRuleSchema.safeParse(input);
+      if (data === undefined) {
+        throw homePreferencesErrors.create("home.invalid_preferences");
+      }
+      await this.#requireStanding(person);
+      await this.#own(person).removeHomeMuteRule(person.userId, data.rule);
     });
   }
 
