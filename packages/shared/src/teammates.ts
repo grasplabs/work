@@ -245,6 +245,7 @@ export const teammateInputs = {
     ownerId: person.optional(),
     backupId: person.optional(),
   }),
+  suggest: z.strictObject({ name, what: playbook, way: playbook.optional() }),
   rehearse: z.union([
     z.strictObject({ setup, sample }),
     z.strictObject({ setup, mail: trialMail }),
@@ -577,6 +578,13 @@ export interface TeammatesApi {
   >;
   get: (input: Input<"get">) => Promise<Profile>;
   create: (input: Input<"create">) => Promise<Profile>;
+  /**
+   * At most three short answers that fit the next question about a Soul that
+   * is being made, from its name and what the person said it does (`what`):
+   * how they do that or, once they said so (`way`), when it asks them first.
+   * None where nothing fits, or none came in time.
+   */
+  suggest: (input: Input<"suggest">) => Promise<string[]>;
   /**
    * What `setup` would write, with nothing made, sent or kept: to a message
    * typed for it (`sample`), or to one of the person's own mails (`mail`,
