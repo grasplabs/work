@@ -44,7 +44,7 @@ export const useHeldAfterMoves = (
     if (left) {
       homeMoved();
     }
-  });
+  }, [standing]);
   useEffect(() => {
     const cards = box.current;
     if (cards === null) {

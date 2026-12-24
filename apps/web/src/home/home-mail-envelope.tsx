@@ -35,6 +35,7 @@ import type {
 import { flushSync } from "react-dom";
 
 import { followPointer } from "../frame/panels/floating.ts";
+import { useAsksBeforeGoing } from "../unsaved.ts";
 import { CollapsibleSection } from "./collapsible-section.tsx";
 import {
   copies,
@@ -45,7 +46,6 @@ import {
   withAddresses,
 } from "./home-recipients.ts";
 import type { Copy, Line } from "./home-recipients.ts";
-import { useAsksBeforeGoing } from "./home-unsent.ts";
 import { useTakesFocus } from "./use-takes-focus.ts";
 import { watchLeaving } from "./watch-leaving.ts";
 

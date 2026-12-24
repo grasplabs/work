@@ -29,6 +29,7 @@ await Promise.all([
   import("./chat/drafts.ts"),
   import("./onboarding/kept.ts"),
   import("./pages/app-addresses.ts"),
+  import("./teammates/kept.ts"),
   import("./test-core.ts"),
 ]);
 
@@ -39,8 +40,9 @@ const page = async () => {
   const drafts = await import("./chat/drafts.ts");
   const kept = await import("./onboarding/kept.ts");
   const addresses = await import("./pages/app-addresses.ts");
+  const teammates = await import("./teammates/kept.ts");
   const { coreStandIn } = await import("./test-core.ts");
-  return { connection, drafts, kept, addresses, coreStandIn };
+  return { connection, drafts, kept, addresses, teammates, coreStandIn };
 };
 
 type Page = Awaited<ReturnType<typeof page>>;
@@ -112,6 +114,10 @@ const typedOf = ({ kept }: Page, userId: string) => ({
   lines: localStorage.getItem(kept.keptLinesKey(userId)) !== null,
 });
 
+/** Whether the browser would ask before this page goes. */
+const asksToLeave = (): boolean =>
+  !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+
 const none = { draft: false, setup: false, lines: false };
 
 describe("a page whose session ended", () => {
@@ -161,18 +167,22 @@ describe("a page whose session ended", () => {
     });
   });
 
-  it("has forgotten as its end returns, before the Apps' addresses forget: the tab may close meanwhile", async () => {
+  it("has forgotten as its end returns, before the Apps' addresses forget: the tab may close meanwhile, and asks nothing first", async () => {
     const at = await page();
     at.addresses.rememberAppAddress("https://quiet.apps.example");
-    const { close, ended } = await signedIn(at);
+    const { core, close, ended } = await signedIn(at);
     typedBy(at, "one");
+    at.teammates.keep(core, "soul-1 draft", "In my own words");
+    const asked = asksToLeave();
 
     close("signed-out");
 
-    expect({ typed: typedOf(at, "one"), ended }).toStrictEqual({
-      typed: none,
-      ended: [],
-    });
+    expect({
+      typed: typedOf(at, "one"),
+      ended,
+      asked,
+      asks: asksToLeave(),
+    }).toStrictEqual({ typed: none, ended: [], asked: true, asks: false });
   });
 
   it("forgets everyone's typed text for Sign out pressed twice, the second refused", async () => {

@@ -119,15 +119,25 @@ export const usePages = <T,>(
       }),
   ];
   const last = more.pages.at(-1) ?? first;
+  const showMore = async (cursor: string) => {
+    const page = await run(
+      async (session) => await load(session.teammates, cursor)
+    );
+    if (page !== undefined) {
+      setMore({ after: first, pages: [...more.pages, page] });
+    }
+  };
   const unread = [first, ...more.pages].some((page) => page.unread === true);
+  const { next } = last;
   const further =
-    last.next === null ? null : (
+    next === null ? null : (
       <>
         <Button
           disabled={busy}
           focusableWhenDisabled
           onClick={() => {
-            void follow(first, length + 1);
+            // Pages that couldn't be read again are, with the next one.
+            void (stale ? follow(first, length + 1) : showMore(next));
           }}
           size="sm"
           variant="outline"

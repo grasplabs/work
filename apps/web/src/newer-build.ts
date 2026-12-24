@@ -54,7 +54,7 @@ import { notYetInTab, rememberInTab } from "./first-in-tab.ts";
 // waiting with Undo goes and the browser asks before leaving
 // (use-grace.ts), and an App's unsaved edits and what was written in a
 // reply on Home have the browser ask before leaving (page-frame.tsx,
-// home/home-unsent.ts).
+// unsaved.ts).
 
 /** This page's build, when it is a built one: its entry file's name (`entryBuild`). */
 let ownBuild: string | undefined;

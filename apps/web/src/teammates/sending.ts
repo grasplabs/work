@@ -1,10 +1,8 @@
 import type { Input, TeammatesApi } from "@grasp-os/shared/teammates";
-import { useSyncExternalStore } from "react";
 
+import { connectionStore } from "../connection-store.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { codeOf, failureText } from "../error-words.ts";
-import { tellEach } from "../listeners.ts";
-import { useCore } from "../use-core.ts";
 import { readFiles } from "./files.ts";
 import { keep, ofTeammate } from "./kept.ts";
 import { tellDesks } from "./sync.ts";
@@ -29,31 +27,7 @@ export interface Sending {
   failure?: { why: string; code: string | undefined };
 }
 
-interface Kept {
-  all: readonly Sending[];
-  listeners: Set<() => void>;
-}
-
-const byCore = new WeakMap<CoreConnection, Kept>();
-const none: readonly Sending[] = [];
-
-const keptOn = (core: CoreConnection): Kept => {
-  let one = byCore.get(core);
-  if (one === undefined) {
-    one = { all: none, listeners: new Set() };
-    byCore.set(core, one);
-  }
-  return one;
-};
-
-const change = (
-  core: CoreConnection,
-  to: (all: readonly Sending[]) => readonly Sending[]
-) => {
-  const one = keptOn(core);
-  one.all = to(one.all);
-  tellEach(one.listeners);
-};
+const requests = connectionStore<readonly Sending[]>([]);
 
 /** The name a request is kept under until core has it, so leaving the page asks first. */
 const unsent = ({ teammateId, key }: Asked): string =>
@@ -61,7 +35,7 @@ const unsent = ({ teammateId, key }: Asked): string =>
 
 /** Puts `next` in its own place in the list, or at its end; nothing once it was let go of. */
 const set = (core: CoreConnection, next: Sending): void => {
-  change(core, (all) =>
+  requests.change(core, (all) =>
     all.map((each) => (each.request.key === next.request.key ? next : each))
   );
 };
@@ -77,7 +51,7 @@ export const send = async (
     status: "under way",
   };
   keep(core, unsent(request), true);
-  change(core, (all) => [
+  requests.change(core, (all) => [
     ...all.filter((each) => each.request.key !== request.key),
     sending,
   ]);
@@ -103,7 +77,9 @@ export const send = async (
 /** Takes `request` out of the list: core has it, or the person took it back. */
 export const letGo = (core: CoreConnection, request: Asked): void => {
   keep(core, unsent(request));
-  change(core, (all) => all.filter((each) => each.request.key !== request.key));
+  requests.change(core, (all) =>
+    all.filter((each) => each.request.key !== request.key)
+  );
 };
 
 /** Lets go of every request to a teammate that is deleted; given `to`, of those for that address. */
@@ -112,7 +88,7 @@ export const letGoOf = (
   teammateId: string,
   to?: string
 ): void => {
-  for (const { request } of keptOn(core).all) {
+  for (const { request } of requests.of(core)) {
     if (
       request.teammateId === teammateId &&
       (to === undefined || request.to === to)
@@ -124,15 +100,6 @@ export const letGoOf = (
 
 /** The requests on their way to `teammateId`, the oldest first. */
 export const useSending = (teammateId: string): readonly Sending[] => {
-  const one = keptOn(useCore());
-  const all = useSyncExternalStore(
-    (listener) => {
-      one.listeners.add(listener);
-      return () => {
-        one.listeners.delete(listener);
-      };
-    },
-    () => one.all
-  );
+  const all = requests.usePart((now) => now);
   return all.filter(({ request }) => request.teammateId === teammateId);
 };

@@ -26,7 +26,6 @@ import {
 } from "./core.ts";
 import type { Session } from "./core.ts";
 import { forgetOriginals } from "./home/home-originals.ts";
-import { forgetUnsent } from "./home/home-unsent.ts";
 import { liveBuild, onItsWay } from "./newer-build.ts";
 import { forgetKeptSetups } from "./onboarding/kept.ts";
 import { forgetAppAddresses } from "./pages/app-addresses.ts";
@@ -34,6 +33,7 @@ import { forgetChatLink } from "./settings/chat-link.ts";
 import { forgetStills } from "./souls/kept-stills.ts";
 import { stopTypedWrites } from "./stored.ts";
 import type { Whose } from "./stored.ts";
+import { forgetUnsaved } from "./unsaved.ts";
 
 /**
  * Why the person's session ended under the page: `signed-out` before its
@@ -90,7 +90,7 @@ const forgetSignedOut = (): void => {
   forgetMadeTips();
   forgetClosedNotices();
   forgetOriginals();
-  forgetUnsent();
+  forgetUnsaved();
   forgetStills();
 };
 

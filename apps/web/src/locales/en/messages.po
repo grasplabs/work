@@ -6918,10 +6918,6 @@ msgstr "Checked connected apps"
 msgid "Checked drafts"
 msgstr "Checked drafts"
 
-#: src/chat/thread.tsx
-msgid "Checked teams and apps"
-msgstr "Checked teams and apps"
-
 #: src/activity/audit-words.ts
 msgid "Checked the audit trail's chain"
 msgstr "Checked the audit trail's chain"
@@ -6958,10 +6954,6 @@ msgstr "Checking it…"
 #: src/brain/own-export.tsx
 msgid "Checking on your export…"
 msgstr "Checking on your export…"
-
-#: src/chat/thread.tsx
-msgid "Checking teams and apps"
-msgstr "Checking teams and apps"
 
 #. Grasp checks the App it changed (its types, lint and preview) before its turn ends.
 #: src/chat/thread.tsx
@@ -8583,20 +8575,12 @@ msgid "Created by you. It opens for you, the admins, and whoever it is shared wi
 msgstr "Created by you. It opens for you, the admins, and whoever it is shared with."
 
 #: src/chat/thread.tsx
-msgid "Created the agent"
-msgstr "Created the agent"
-
-#: src/chat/thread.tsx
 msgid "Created the app {name}"
 msgstr "Created the app {name}"
 
 #: src/activity/audit-words.ts
 msgid "Created the company's own connector"
 msgstr "Created the company's own connector"
-
-#: src/chat/thread.tsx
-msgid "Creating the agent"
-msgstr "Creating the agent"
 
 #: src/chat/thread.tsx
 msgid "Creating the app {name}"
@@ -30770,14 +30754,6 @@ msgstr "Updated {date}"
 #: src/activity/audit-words.ts
 msgid "Updated Grasp"
 msgstr "Updated Grasp"
-
-#: src/chat/thread.tsx
-msgid "Updated the agent"
-msgstr "Updated the agent"
-
-#: src/chat/thread.tsx
-msgid "Updating the agent"
-msgstr "Updating the agent"
 
 #: src/error-words.ts
 msgid "Updating the App's existing data failed, so nothing was published. Ask Grasp in the chat to fix it, then publish again."

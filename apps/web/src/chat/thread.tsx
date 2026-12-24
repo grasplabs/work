@@ -394,15 +394,6 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       case "remember": {
         return done ? t`Saved to memory` : t`Saving to memory`;
       }
-      case "listAgentSetupOptions": {
-        return done ? t`Checked teams and apps` : t`Checking teams and apps`;
-      }
-      case "createAgent": {
-        return done ? t`Created the agent` : t`Creating the agent`;
-      }
-      case "updateAgentSetup": {
-        return done ? t`Updated the agent` : t`Updating the agent`;
-      }
       case "connectionsList": {
         return done ? t`Checked connected apps` : t`Checking connected apps`;
       }
@@ -526,9 +517,6 @@ interface StepContext {
 /** What kind of step each of Grasp's tools is, for its mark; any other is a tool. */
 const toolKinds: Readonly<Record<string, StepKind>> = {
   readFile: "read",
-  listAgentSetupOptions: "read",
-  createAgent: "write",
-  updateAgentSetup: "write",
   readDocs: "read",
   writeFile: "write",
   editFile: "write",

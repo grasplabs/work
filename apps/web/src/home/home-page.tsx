@@ -208,12 +208,13 @@ const useMailHold = (
 ) => {
   const [rests, setRests] = useState(false);
   const keeps = card?.finished === false || rests;
-  const mails = card?.grouped === true ? card.mails : [];
   useEffect(() => {
-    for (const { id } of mails) {
-      onHold(id, keeps);
+    if (card?.grouped === true) {
+      for (const { id } of card.mails) {
+        onHold(id, keeps);
+      }
     }
-  });
+  }, [card, keeps, onHold]);
   return setRests;
 };
 
@@ -355,7 +356,7 @@ export const HomePage = ({
   const placeNow = useRef(place);
   useLayoutEffect(() => {
     placeNow.current = place;
-  });
+  }, [place]);
   /**
    * `was`: where the person was as they acted. Only while they are still
    * there, or on the item itself, does Home lead on from it.

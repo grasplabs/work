@@ -398,7 +398,7 @@ export const DecisionCard = ({
         onCancel={() => {
           setPending(undefined);
         }}
-        source="page"
+        source="person"
         onConfirm={(confirmed) => {
           void confirm(confirmed);
         }}
