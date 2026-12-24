@@ -35,10 +35,11 @@ interface Builds extends Lists {
 
 /**
  * The person's Apps and workflows, read after what the chat worked on
- * came: an App or workflow it names was made before it named it, so the lists hold every one that is still there and the person's,
- * one Build it made a moment ago too, and `workOf` leaves out only what
- * is gone or no longer theirs. Outside the component, as the React
- * Compiler can't compile `try`.
+ * came: an App or workflow it names was made before it named it, so the
+ * lists hold every one that is still there and the person's, one Build it
+ * made a moment ago too, and `workOf` leaves out only what is gone or no
+ * longer theirs. Outside the component, as the React Compiler can't
+ * compile `try`.
  */
 const readLists = async (core: CoreConnection): Promise<Loaded<Lists>> => {
   try {

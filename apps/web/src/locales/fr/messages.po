@@ -9289,7 +9289,6 @@ msgid "Detail of the event"
 msgstr "Détail de l’événement"
 
 #: src/activity/audit-event.tsx
-#: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-yes-no.tsx
@@ -9322,7 +9321,6 @@ msgctxt "what else an answer to a decision says"
 msgid "Details"
 msgstr "Détails"
 
-#: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
 #: src/home/home-held-write-body.tsx
 msgid "Details · {more} more"
@@ -9342,13 +9340,11 @@ msgstr "Détails de {name}"
 msgid "Details they see"
 msgstr "Détails qui leur sont montrés"
 
-#: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
 #: src/home/home-held-write-body.tsx
 msgid "Details: {name}"
 msgstr "Détails : {name}"
 
-#: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
 #: src/home/home-held-write-body.tsx
 msgid "Details: {name}, {more} more"

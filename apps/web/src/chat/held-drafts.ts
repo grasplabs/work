@@ -16,8 +16,9 @@ import { toolWords } from "../connections/tool-choices.ts";
 // an event for a calendar, a task. Each value is read where the tool says
 // its input holds it, whatever the vendor names it; a call whose tool says
 // nothing is read by the names messages commonly give their parts
-// (`chatDraftOf`), and one that fits none has no draft. From the exact input approving runs, value for value, never
-// reworded, every character nobody sees as an escape (`shownVisibly`).
+// (`chatDraftOf`), and one that fits none has no draft. All of it comes
+// from the exact input approving runs, value for value, never reworded,
+// every character nobody sees as an escape (`shownVisibly`).
 // What each value means (which is the subject, who is copied) is the
 // tool's to say; what the draft guarantees is that it shows every text of
 // a property it lists as `shown`, so the card lists the others beside it.
