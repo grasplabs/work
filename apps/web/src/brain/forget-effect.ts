@@ -72,9 +72,7 @@ export const forgetEffect = (
   return {
     statements: preview.statements.length,
     notes: brain.notes
-      .filter(
-        ({ id, kind }) => !left.has(id) && id !== own && kind !== "statement"
-      )
+      .filter(({ id }) => !left.has(id) && id !== own)
       .map(({ title }) => title),
   };
 };

@@ -2066,9 +2066,6 @@ const ShelfCard = ({
           label: t({ message: "Open", context: "a source" }),
           onSelect: onOpen,
         },
-        ...(versions > 1
-          ? [{ label: t`View versions`, onSelect: onOpen }]
-          : []),
       ]}
       format={sourceFormat({
         title,

@@ -285,9 +285,7 @@ export const useBrainSection = (
   const atlas = atlasOf(workspace, brain);
   const noteId = noteIdFromPath(pathname);
 
-  const toolCount = brain.notes.filter(
-    (note) => note.kind === "tool" || note.kind === "app"
-  ).length;
+  const toolCount = brain.notes.filter((note) => note.kind === "tool").length;
   const sourceCount = brain.notes.filter(
     (note) => note.kind === "source"
   ).length;

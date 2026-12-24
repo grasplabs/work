@@ -4728,14 +4728,6 @@ msgstr "La versión {version} de la App aún necesita estos datos. Comprueba si 
 msgid "Appearance"
 msgstr "Apariencia"
 
-#: src/brain/brain.ts
-msgid "Application"
-msgstr "Aplicación"
-
-#: src/brain/brain.ts
-msgid "Applications"
-msgstr "Aplicaciones"
-
 #: src/brain/overview-shelf.ts
 msgid "Applications and systems across teams"
 msgstr "Aplicaciones y sistemas de todos los equipos"
@@ -25646,10 +25638,6 @@ msgctxt "a Brain list's column: Known or Still waiting"
 msgid "State"
 msgstr "Estado"
 
-#: src/brain/brain.ts
-msgid "Statement"
-msgstr "Afirmación"
-
 #: src/brain/brain-lists.tsx
 #: src/brain/brain.ts
 msgid "Statements"
@@ -31382,10 +31370,6 @@ msgstr "Ver la aplicación publicada"
 #: src/workflows/workflow-menu.tsx
 msgid "View triggers"
 msgstr "Ver disparadores"
-
-#: src/brain/sources-page.tsx
-msgid "View versions"
-msgstr "Ver versiones"
 
 #: ../research/client/results.tsx
 msgid "View your report"

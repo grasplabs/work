@@ -60,8 +60,6 @@ export type NoteKind =
   | "channel"
   | "team"
   | "tool"
-  | "app"
-  | "statement"
   | "candidate"
   | "gap"
   | "source";
@@ -186,8 +184,6 @@ export const kindLabel: Record<NoteKind, MessageDescriptor> = {
   }),
   team: msg`Team`,
   tool: msg`Tool`,
-  app: msg`Application`,
-  statement: msg`Statement`,
   candidate: msg({
     message: "Piece of work",
     context: "a kind of note in the brain: work worth turning into a workflow",
@@ -206,8 +202,6 @@ export const groupOf: Record<NoteKind, Group> = {
   channel: "sources",
   team: "teams",
   tool: "tools",
-  app: "tools",
-  statement: "statements",
   candidate: "candidates",
   gap: "gaps",
   source: "sources",
@@ -590,7 +584,6 @@ const linkedTitle: [NoteKind, MessageDescriptor][] = [
     }),
   ],
   ["tool", msg`Tools`],
-  ["app", msg`Applications`],
   [
     "gap",
     msg({
@@ -1946,9 +1939,7 @@ const isAbout = (
     case "company":
     case "vision":
     case "goal":
-    case "channel":
-    case "app":
-    case "statement": {
+    case "channel": {
       return false;
     }
     default: {

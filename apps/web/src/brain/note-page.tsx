@@ -11,12 +11,7 @@ import type { ReactNode } from "react";
 
 import { LeavingLink } from "../chat/answer-words.tsx";
 import { escapeMarkdown } from "./brain-markdown.ts";
-import {
-  isTeamClaim,
-  mentionParts,
-  statementWords,
-  teamClaimBasis,
-} from "./brain.ts";
+import { mentionParts } from "./brain.ts";
 import type { Note } from "./brain.ts";
 import { PageProperties } from "./page-properties.tsx";
 import type { PageFact, PageOpenQuestion } from "./page-properties.tsx";
@@ -103,13 +98,11 @@ export const nameableFrom = (
     .map((id) => byId.get(id))
     .filter(
       (candidate): candidate is Note =>
-        candidate !== undefined &&
-        candidate.kind !== "statement" &&
-        candidate.kind !== "source"
+        candidate !== undefined && candidate.kind !== "source"
     );
 
 /**
- * What Grasp wrote of the note, as the page's text: its summary, what a team's claim rests on, and
+ * What Grasp wrote of the note, as the page's text: its summary, and
  * an interview's write-up with the notes it names as links, each the first time a paragraph names
  * it. Records are escaped, so a name never reads as Markdown.
  */
@@ -123,13 +116,7 @@ const noteText = (note: Note, byId: ReadonlyMap<string, Note>): string => {
           : `[${escapeMarkdown(part.label)}](/brain/${encodeURIComponent(part.id)})`
       )
       .join("");
-  return [
-    escapeMarkdown(note.summary),
-    note.kind === "statement" && isTeamClaim(note.id)
-      ? `*${escapeMarkdown(teamClaimBasis(note.id))}*`
-      : "",
-    ...(note.article ?? []).map(linked),
-  ]
+  return [escapeMarkdown(note.summary), ...(note.article ?? []).map(linked)]
     .filter((paragraph) => paragraph !== "")
     .join("\n\n");
 };
@@ -197,9 +184,7 @@ export const NoteBrainPage = ({
       {...stylex.props(styles.page)}
     >
       <Heading id={titleId} level={1}>
-        {note.kind === "statement"
-          ? statementWords(note.id, note.title)
-          : note.title}
+        {note.title}
       </Heading>
       <PageProperties facts={facts} questions={questions} />
       <div {...stylex.props(styles.body)}>
