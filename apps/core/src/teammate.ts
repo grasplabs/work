@@ -904,7 +904,7 @@ export class Teammate extends CoreObject {
         // A workflow that asks for a draft hands over what it found itself.
         lookUp:
           draft.workflow === null
-            ? async (lookup) => await this.#lookUp(row, address, lookup)
+            ? async (lookup) => await this.#lookUp(row, address, lookup, signal)
             : null,
         sample: false,
         reviewers: reviewersOf(row),
@@ -1031,13 +1031,19 @@ export class Teammate extends CoreObject {
     );
   }
   /** What `lookup` finds now of `address`, whom a draft goes to. */
-  async #lookUp(row: Row, address: string, lookup: SkillLookup) {
+  async #lookUp(
+    row: Row,
+    address: string,
+    lookup: SkillLookup,
+    signal?: AbortSignal
+  ) {
     const { lookUp } = await import("./teammate-lookup.ts");
     return await lookUp(this.env, {
       actor: actor(row),
       reviewers: reviewersOf(row),
       address,
       lookup,
+      signal,
     });
   }
   /** Refuses `draft` once what was looked up for it says something else. */

@@ -1,4 +1,5 @@
 import type { SkillLookup } from "@grasp-os/brain/skill-needs";
+import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { stripIgnorables } from "@grasp-os/shared/chat";
 import { isExpectedError } from "@grasp-os/shared/errors";
@@ -14,7 +15,11 @@ import { normalizedEmail } from "./erased-people.ts";
 import { mayAllRead } from "./teammate-access.ts";
 import { onlyLooksUp, requireWorkflowRole } from "./workflow-resources.ts";
 import { startWorkflow } from "./workflow-starts.ts";
-import { resourceRunFor, runOf } from "./workflows/resource-runs.ts";
+import {
+  resourceRunFor,
+  runOf,
+  stopResourceRun,
+} from "./workflows/resource-runs.ts";
 
 // What is true right now, for a teammate's reply: the workflow a company
 // skill names is run once and answers what an app says of the person the
@@ -71,13 +76,15 @@ const answerSchema = z.strictObject({
   records: z.array(z.object({ address: z.string() }).catchall(z.json())),
 });
 
-/** What `workflow` answers for `address`, as `person` runs it; null when it fails or takes too long. */
+/** What `workflow` answers for `address`, as `person` runs it; null when it fails or takes too long. Throws once `signal` aborts. */
 const answered = async (
   env: Env,
   person: Acting,
   { workflow, version }: SkillLookup,
-  address: string
+  address: string,
+  signal?: AbortSignal
 ) => {
+  signal?.throwIfAborted();
   // A key of its own: what an earlier run found is no answer to what holds now.
   const { runId } = await startWorkflow(
     env,
@@ -87,14 +94,21 @@ const answered = async (
   );
   const until = Date.now() + waitMostMs;
   let row = await runOf(env, runId);
-  while (!row?.endedAt) {
-    if (Date.now() >= until) {
-      return null;
+  try {
+    while (!row?.endedAt) {
+      if (Date.now() >= until) {
+        return null;
+      }
+      // oxlint-disable-next-line no-await-in-loop -- looks again until it ended
+      await scheduler.wait(askEveryMs, { signal });
+      // oxlint-disable-next-line no-await-in-loop
+      row = await runOf(env, runId);
     }
-    // oxlint-disable-next-line no-await-in-loop -- looks again until it ended
-    await scheduler.wait(askEveryMs);
-    // oxlint-disable-next-line no-await-in-loop
-    row = await runOf(env, runId);
+  } finally {
+    // Nobody waits for it any more, and a run left going counts toward its person's most.
+    if (row && !row.endedAt) {
+      await stopResourceRun(env, actorOf(person), row);
+    }
   }
   const { status, result } = await resourceRunFor(env, person, workflow, runId);
   if (status !== "completed") {
@@ -116,11 +130,14 @@ export const lookUp = async (
     reviewers,
     address,
     lookup,
+    signal,
   }: {
     actor: Extract<AuditActor, { type: "teammate" }>;
     reviewers: readonly string[];
     address: string;
     lookup: SkillLookup;
+    /** Stops looking, and the run, once nobody wants the answer. */
+    signal?: AbortSignal | undefined;
   }
 ): Promise<LookedUp> => {
   try {
@@ -134,7 +151,13 @@ export const lookUp = async (
     if (may === "unavailable") {
       return "silent";
     }
-    const records = await answered(env, { ...owner, actor }, lookup, address);
+    const records = await answered(
+      env,
+      { ...owner, actor },
+      lookup,
+      address,
+      signal
+    );
     const theirs = records?.flatMap(({ address: whose, ...says }) =>
       normalizedEmail(whose) === normalizedEmail(address) ? [says] : []
     );
