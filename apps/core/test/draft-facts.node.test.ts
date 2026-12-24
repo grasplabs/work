@@ -306,6 +306,35 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ]);
   });
 
+  it("keeps bare decimal prices and pre-2000 four-digit years as numbers and years", () => {
+    const catalog: Given = {
+      ours: [
+        "Mug | 12.50\nWeight: 14,20 kg\nOpen 9:00 to 16:30.\nFounded on 15 June 1998.",
+      ],
+      mail: [],
+      outside: [],
+    };
+    expect(
+      unfoundedIn(
+        "The mug costs €12.50, weighs 14.20 kg, we are open 9.00 to 16.30, and we started on 15/06/1998.",
+        catalog
+      )
+    ).toStrictEqual([]);
+    expect(unfoundedIn("That costs €16.30.", catalog)).toStrictEqual([
+      { why: "nowhere", shown: "€16.30" },
+    ]);
+
+    const dated: Given = {
+      ours: ["Member since 15/06/1998."],
+      mail: [],
+      outside: [],
+    };
+    expect(unfoundedIn("Member since 15 June 1998.", dated)).toStrictEqual([]);
+    expect(unfoundedIn("Valid until 2098.", dated)).toStrictEqual([
+      { why: "nowhere", shown: "2098" },
+    ]);
+  });
+
   it("reads a text made to be slow as fast as any other", () => {
     // A pattern that goes back over what it read takes longer than a test may.
     const hostile = [
