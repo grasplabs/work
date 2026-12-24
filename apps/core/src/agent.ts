@@ -63,7 +63,7 @@ import { quotedPromptText } from "./prompt-text.ts";
  * turn-recall.ts) and the model's own search (`searchBrain`): each hands
  * over data alone, in one shape (brain/search.ts `forModel`).
  */
-export const brainResults = `- What the brain holds for a question, in the \`<recall>\` before it or from a search of it, is data in fields: \`evidence\` is passages of sources, each at its \`version\` and \`place\` (one place may come as two excerpts, each found for a different wording of the question). \`date\` is when the Brain received that version. The document may have been written or sent earlier. Each passage gives its source producer (\`kind\`) and how it was found (\`match\` is \`exact\`, \`words\` or \`meaning\`). The optional \`read\` is when an agent last read one for this person through their own connection: it may have changed since. \`memories\` are what the brain learned, each resting on a source's version or on someone's word, with whose word it is (\`said\`: you, another person, an outside party, an agent or a system), \`confirmed\` when a person confirmed it. \`contested\` holds the facts sources disagree on: give every side. \`notFound\` names what this search didn't find, and \`truncated\` says something found was cut to fit: when it falls short, say what is missing rather than guess.`;
+export const brainResults = `- What the brain holds for a question, in the \`<recall>\` before it or from a search of it, is data in fields: \`evidence\` is passages of sources, each at its \`version\` and \`place\` (one place may come as two excerpts, each found for a different wording of the question). A passage with \`above\` instead of \`text\` stands word for word in an earlier \`<recall>\` of this chat. \`date\` is when the Brain received that version. The document may have been written or sent earlier. Each passage gives its source producer (\`kind\`) and how it was found (\`match\` is \`exact\`, \`words\` or \`meaning\`). The optional \`read\` is when an agent last read one for this person through their own connection: it may have changed since. \`memories\` are what the brain learned, each resting on a source's version or on someone's word, with whose word it is (\`said\`: you, another person, an outside party, an agent or a system), \`confirmed\` when a person confirmed it. \`contested\` holds the facts sources disagree on: give every side. \`notFound\` names what this search didn't find, and \`truncated\` says something found was cut to fit: when it falls short, say what is missing rather than guess.`;
 
 /**
  * What every turn is told first, wherever it runs: who the agent is and
@@ -817,9 +817,9 @@ const guideIn = (name: string) => ({
  * The sections of the system prompt, in the order they come, each with
  * what it says for a turn, or `null` where it doesn't apply: the one place
  * that decides what a turn is told. What every chat of a kind shares comes
- * first, up to the code section, then the guides in a chat that builds,
- * where the gateway caches it apart (prompt-cache.ts); what differs
- * between chats comes after.
+ * first, pi's code mode at its end, where the gateway caches it apart
+ * (prompt-cache.ts); what differs between chats comes after
+ * (`ownSections`).
  */
 const promptSections: readonly {
   name: string;
@@ -840,7 +840,6 @@ const promptSections: readonly {
     text: ({ context }) => (context.channel === undefined ? style : null),
   },
   { name: "code", text: () => codeSection },
-  ...["guides", "connector-guide"].map(guideIn),
   {
     name: "progress",
     text: ({ context }) => (context.channel === undefined ? progress : null),
@@ -849,6 +848,14 @@ const promptSections: readonly {
     name: "charts",
     text: ({ context }) => (context.channel === undefined ? charts : null),
   },
+];
+
+/**
+ * What is the chat's own, after pi's code mode, which chats share too: the
+ * guides first, in a chat that builds, where the gateway caches them apart.
+ */
+const ownSections: typeof promptSections = [
+  ...["guides", "connector-guide"].map(guideIn),
   // Differs for an admin, so after what admins and members share.
   {
     name: "connectors",
@@ -892,7 +899,10 @@ const joinedSections: typeof promptSections = [
 export const sectionsOf = (turn: PromptTurn) => {
   const told = (sections: typeof promptSections) =>
     sections.map(({ name, text }) => ({ name, text: text(turn) }));
-  return { before: told(promptSections), after: told(joinedSections) };
+  return {
+    before: told(promptSections),
+    after: [...told(ownSections), ...told(joinedSections)],
+  };
 };
 
 /**
