@@ -97,8 +97,8 @@ const timerNames = '["setTimeout", "setInterval", "setImmediate"]';
  * Source that makes a context quiet (`quietContext`): what the code hands
  * its `waitUntil` never rejects unseen, and what its
  * `blockConcurrencyWhile` callback throws becomes a constant. For a module
- * that kept `apply`, `get`, `bind`, `resolve`, `then` and `recordOf` as the
- * isolate loaded.
+ * that kept `apply`, `get`, `bind`, `resolve`, `then`, `Proxy` and
+ * `recordOf` as the isolate loaded.
  */
 export const quietContextSource = `const swallowed = () => undefined;
 // What a \`blockConcurrencyWhile\` callback's throw becomes: the object
@@ -175,6 +175,7 @@ const create = Object.create;
 const bind = Function.prototype.bind;
 const resolve = Promise.resolve.bind(Promise);
 const then = Promise.prototype.then;
+const { Proxy } = globalThis;
 const quietPrevent = Event.prototype.preventDefault;
 const quietListen = globalThis.addEventListener;
 const recordOf = (entries) => {
