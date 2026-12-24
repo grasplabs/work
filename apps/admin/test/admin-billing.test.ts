@@ -11,7 +11,10 @@ import {
   useStoreSecrets,
 } from "../../deployer/test/secrets-store.ts";
 import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
-import { fetchClientGrid } from "../src/admin/deployer-reads.ts";
+import {
+  fetchClientSetup,
+  fetchClientGrid,
+} from "../src/admin/deployer-reads.ts";
 import type { Billing } from "../src/billing/billing.ts";
 import { setStripeCustomerFn } from "../src/billing/functions.ts";
 import type { ClientAdmin } from "../src/clients/admin.ts";
@@ -432,6 +435,12 @@ describe("an organization's billing, with Stripe's key", () => {
       .from(orgLinks)
       .where(eq(orgLinks.clientId, clientId));
 
+    const setup = await callServerFn(
+      fetchClientSetup,
+      { clientId },
+      { email: staff.email }
+    );
+
     expect({
       byName,
       linked,
@@ -440,6 +449,12 @@ describe("an organization's billing, with Stripe's key", () => {
       unknown,
       events,
       kept: row?.customerId,
+      // The page's history has them, the newest first, before what the
+      // deployer recorded of it.
+      history: setup?.history
+        .slice(0, 2)
+        .map(({ action, actor, target }) => ({ action, actor, target })),
+      deployers: (setup?.history.length ?? 0) > 2,
     }).toStrictEqual({
       byName: { changed: null, refused: "customer_id_invalid" },
       linked: { changed: true, refused: null },
@@ -451,6 +466,12 @@ describe("an organization's billing, with Stripe's key", () => {
         { actor: staff.email, target: null },
       ],
       kept: null,
+      history: [null, customerId].map((target) => ({
+        action: "client.stripe_customer",
+        actor: staff.email,
+        target,
+      })),
+      deployers: true,
     });
   });
 });

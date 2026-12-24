@@ -91,7 +91,7 @@ import { RunCharts, RunPeriod } from "./run-charts.tsx";
 import { needWhere, sectionTo, sectionWords } from "./sections.ts";
 import type { OrgSection } from "./sections.ts";
 import { Ago, useSettled } from "./settled.tsx";
-import { actorWords, entryWords, shownEntries } from "./setup-history.ts";
+import { actorWords, entryWords } from "./setup-history.ts";
 import {
   dayCount,
   daysBetween,
@@ -958,7 +958,7 @@ const RecentEntries = ({ setup }: { setup: Promise<ClientSetup | null> }) => {
       </Empty>
     );
   }
-  const entries = shownEntries(read.history)
+  const entries = read.history
     .filter(({ actor, action }) => actor !== "system" || deployed.has(action))
     .slice(0, recentCount);
   if (entries.length === 0) {

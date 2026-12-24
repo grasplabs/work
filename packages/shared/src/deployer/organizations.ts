@@ -110,6 +110,9 @@ export interface SetupWorker {
   deployedAt: Date | null;
 }
 
+/** How many of a client's latest admin actions its page shows. */
+export const historyLimit = 50;
+
 /** One admin action on a client, as its history shows it. */
 export interface HistoryEntry {
   id: string;
