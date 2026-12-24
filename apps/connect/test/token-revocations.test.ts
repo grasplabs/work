@@ -3,6 +3,7 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { owedForMs } from "../src/revocations.ts";
+import { resealTokens } from "../src/tokens.ts";
 import { connectApp, fakeApps } from "./app-provider.ts";
 import {
   addConnection,
@@ -147,6 +148,131 @@ describe("a disconnect's revoke at the provider, owed until it goes", () => {
       call: "connect.connection_inactive",
       live: true,
       said: [{ detail: { revoked: false, revokePending: true } }],
+    });
+  });
+
+  it("owes the revoke of tokens a renewal stored while the old ones were revoked", async () => {
+    const person = someone();
+    const { connectionId } = await connected(person);
+    const through =
+      vi.mocked(globalThis.fetch).getMockImplementation() ?? globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (new Request(input, init).url.startsWith(revokeAt)) {
+        await env.DB.prepare(
+          "UPDATE connection_tokens SET generation = generation + 1 WHERE connection_id = ?"
+        )
+          .bind(connectionId)
+          .run();
+      }
+      return await through(input, init);
+    });
+
+    const disconnected = await exports.default.disconnect({
+      person,
+      connectionId,
+    });
+
+    expect({
+      disconnected,
+      kept: await keptOf(connectionId),
+      said: await recorded("connection.disconnect"),
+    }).toMatchObject({
+      disconnected: { revoked: false },
+      kept: { status: "disconnected", tokens: 0, owed: true },
+      said: [{ detail: { revoked: false, revokePending: true } }],
+    });
+  });
+
+  it("gives up at once, for an admin to make by hand, the revoke of a connection whose tokens don't open", async () => {
+    const person = someone();
+    const { connectionId } = await connected(person);
+    await env.DB.prepare(
+      "UPDATE connection_tokens SET sealed = 'changed at rest' WHERE connection_id = ?"
+    )
+      .bind(connectionId)
+      .run();
+    const logged = vi.spyOn(console, "error").mockReturnValue();
+    await exports.default.disconnect({ person, connectionId });
+    logged.mockRestore();
+    const listed = await exports.default.revocationsByHand({
+      person: someone("admin"),
+    });
+
+    expect({
+      kept: await keptOf(connectionId),
+      said: await recorded("connection.disconnect"),
+      listed: listed.filter((each) => each.connectionId === connectionId),
+    }).toMatchObject({
+      kept: { status: "disconnected", tokens: 0, owed: false },
+      said: [{ detail: { revoked: false, revokeGivenUp: "unreadable" } }],
+      listed: [
+        { state: "given_up", reason: "unreadable", owedFor: "disconnected" },
+      ],
+    });
+  });
+
+  it("lists for an admin the grant of a connection that has to sign in again as its tokens don't open", async () => {
+    const person = someone();
+    const { connectionId } = await connected(person);
+    await env.DB.prepare(
+      "UPDATE connection_tokens SET sealed = substr(sealed, 1, length(sealed) - 4) || 'AAAA' WHERE connection_id = ?"
+    )
+      .bind(connectionId)
+      .run();
+    const logged = vi.spyOn(console, "error").mockReturnValue();
+    await resealTokens({
+      ...env,
+      TOKEN_ENCRYPTION_KEY_PREVIOUS: env.TOKEN_ENCRYPTION_KEY,
+      TOKEN_ENCRYPTION_KEY: btoa("a-new-token-key-of-exactly-32-b!"),
+    });
+    logged.mockRestore();
+    const listed = await exports.default.revocationsByHand({
+      person: someone("admin"),
+    });
+
+    expect({
+      kept: await keptOf(connectionId),
+      listed: listed.filter((each) => each.connectionId === connectionId),
+    }).toMatchObject({
+      kept: { status: "needs_reauth", tokens: 0, owed: false },
+      listed: [
+        { state: "given_up", reason: "unreadable", owedFor: "needs_reauth" },
+      ],
+    });
+  });
+
+  it("stops a removed person's other connections though one fails, and fails the call so it is tried again", async () => {
+    const [one, other] = [someone(), someone()];
+    const failing = await connected(one);
+    const { connectionId } = await connected(other);
+    await env.DB.prepare(
+      `CREATE TRIGGER no_disconnect BEFORE UPDATE ON connections
+        WHEN OLD.id = '${failing.connectionId}'
+        BEGIN SELECT RAISE(ABORT, 'no'); END`
+    ).run();
+    const logged = vi.spyOn(console, "error").mockReturnValue();
+    const remove = async () =>
+      await exports.default.disconnectPersonal({
+        person: null,
+        ownerUserIds: [one.userId, other.userId],
+      });
+    try {
+      await expect(remove()).rejects.toThrow("no");
+    } finally {
+      await env.DB.prepare("DROP TRIGGER no_disconnect").run();
+      logged.mockRestore();
+    }
+    const first = await Promise.all(
+      [failing.connectionId, connectionId].map(keptOf)
+    );
+    await remove();
+
+    expect({
+      first: first.map(({ status }) => status),
+      again: await keptOf(failing.connectionId),
+    }).toMatchObject({
+      first: ["active", "disconnected"],
+      again: { status: "disconnected" },
     });
   });
 

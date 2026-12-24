@@ -78,7 +78,10 @@ import {
 // - One owed that no try can ever make, its connector's row off the sign-in
 //   its manifest pins (`offPin`): it would keep a sealed token for good and
 //   hold up its owner's erasure. It is given up at once, kept for an admin
-//   to make by hand (`revokeGivenUp` on the disconnect's event).
+//   to make by hand (`revokeGivenUp` on the disconnect's event). So is one
+//   whose tokens don't open.
+// - A renewal storing new tokens while the disconnect revokes the old
+//   ones: the new ones are owed a revoke of their own.
 // - Providers without a revocation endpoint (Microsoft): nothing is owed,
 //   and their tokens go, as ever.
 
