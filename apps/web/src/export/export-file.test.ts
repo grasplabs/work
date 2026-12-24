@@ -54,7 +54,7 @@ describe(withoutFrontmatter, () => {
 });
 
 describe(withoutTitleLine, () => {
-  it.each(["R&amp;D *plans*", "Is https://x.example/a[1] up?"])(
+  it.each(["R&amp;D *plans*", "Budget  2026", "Is https://x.example/a[1] up?"])(
     "leaves out the heading that repeats the title, however it is written: %s",
     (title) => {
       expect(
