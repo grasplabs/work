@@ -776,13 +776,67 @@ type WaitKind = "busy" | "key" | "throttled" | "retry";
 /**
  * The prefix of the steps of round `round` of the wait of the step keyed
  * `key` (`waitKeyOf`) for `kind`: the one builder of a wait's step names,
- * which `uncountedWaitStep` reads back.
+ * which `waitStepOf` reads back.
  */
 export const waitStep = (key: string, kind: WaitKind, round: number): string =>
   `${waitStepPrefix}${key}:${kind}:${round}`;
 
+/** A step of a wait, its name read back (`waitStepOf`). */
+interface WaitStepName {
+  /** The key of the step it is of (`waitKeyOf`). */
+  readonly key: string;
+  /**
+   * What it is: a round of a wait (`WaitKind`); a decision's or an event's
+   * wait first reached, or entered; a decision's wait again (`again`), its
+   * look after a wake (`woken`), or its recorded outcome.
+   */
+  readonly kind:
+    | WaitKind
+    | "again"
+    | "woken"
+    | "reached"
+    | "entered"
+    | "outcome";
+  /** Which round, for a step that has them; 0 for any other. */
+  readonly round: number;
+  /**
+   * Which step of its round: none for its sleep; its record of waiting,
+   * its step's run again, or its end when it timed out; for a retry, its
+   * decision, its backoff (`wait`) and its step's run again.
+   */
+  readonly part:
+    | "waiting"
+    | "run"
+    | "timed_out"
+    | "decide"
+    | "wait"
+    | undefined;
+}
+
+const waitStepName =
+  /^\$grasp:wait:(?<key>[0-9a-f]{16}):(?<kind>busy|key|throttled|retry|again|woken|reached|entered|outcome)(?::(?<round>\d+)(?::(?<part>waiting|run|timed_out|decide|wait))?)?$/u;
+
 /**
- * The steps of a wait (`waitStep`) that are not the run's own:
+ * The step of a wait `name` is, read back: the one reader of the names
+ * the run host gives them. Undefined for any other step.
+ */
+export const waitStepOf = (name: string): WaitStepName | undefined => {
+  const groups = waitStepName.exec(name)?.groups;
+  if (groups === undefined) {
+    return undefined;
+  }
+  // SAFETY: the pattern takes these kinds and parts alone, the first two
+  // always.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const { key, kind, part } = groups as Pick<
+    WaitStepName,
+    "key" | "kind" | "part"
+  >;
+  return { key, kind, part, round: Number(groups.round ?? 0) };
+};
+
+/**
+ * The kinds of a wait's steps (`waitStepOf`) that are not the run's own:
  *
  * - a wait for load (`busy`): its sleep, its record of waiting and the
  *   step's run again. Others' load causes it, so it counts against no
@@ -803,8 +857,13 @@ export const waitStep = (key: string, kind: WaitKind, round: number): string =>
  *   run (`RunKind.decisionsKept`), its own looks every so often too,
  *   bounded by its decision's deadline and its test's lifetime.
  */
-const uncountedWaitStep =
-  /^\$grasp:wait:[0-9a-f]{16}:(?:busy:\d+(?::|$)|key:\d+(?::|$)|throttled:\d+(?::|$)|again:[1-9]\d*$|woken:\d+$)/u;
+const uncountedWaits: ReadonlySet<string | undefined> = new Set([
+  "again",
+  "busy",
+  "key",
+  "throttled",
+  "woken",
+]);
 
 /**
  * A short, stable key for the step `name` a wait holds, as the wait's own
@@ -1004,7 +1063,7 @@ export const modelCallLimitOf = (env: Env): number =>
  * causes without bound: {@link waitStepPrefix}) and the SDK's first
  * `$params` step are outside the allowance: a run of one step fits an
  * allowance of one. So are the steps of a wait that aren't the run's own
- * (`uncountedWaitStep`),
+ * (`uncountedWaits`),
  * and a step run again after one has no place of its own: it is the step
  * that already took its place, which its attempts are told
  * (`roundsOf`), so the policy's steps hold every round of it. A
@@ -1020,7 +1079,7 @@ export const countedStep = (step: RunStep, stepLimit: number) => {
   const take = (name: string): number | undefined => {
     const core =
       (name.startsWith(coreStepPrefix) && !name.startsWith(waitStepPrefix)) ||
-      uncountedWaitStep.test(name);
+      uncountedWaits.has(waitStepOf(name)?.kind);
     const sdk = name === paramsStep && !params;
     params ||= sdk;
     if (core || sdk) {
