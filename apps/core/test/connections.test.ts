@@ -131,7 +131,7 @@ describe("connecting an account", () => {
     });
   });
 
-  it("never hands core a token, nor logs the code", async () => {
+  it("gives the browser no token or code, and logs neither", async () => {
     const lines: string[] = [];
     for (const level of ["info", "warn", "error"] as const) {
       vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {

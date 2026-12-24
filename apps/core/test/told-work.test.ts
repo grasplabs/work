@@ -226,7 +226,7 @@ describe("a statement the Brain keeps, in the company's languages", () => {
     ]);
   });
 
-  it("takes out each capitalised part of a name alone, and the whole name", () => {
+  it("takes out the whole name, and each capitalised part of it alone but a small word in its middle", () => {
     const names: Record<string, readonly string[]> = {
       "Jan van Dijk": ["Jan", "Dijk"],
       "Anne ter Horst": ["Anne", "Horst"],
