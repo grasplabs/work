@@ -14,6 +14,7 @@ import { newSource } from "./brain-leaks-harness.ts";
 import { ownGmail, syncedMail } from "./home-mail-harness.ts";
 import type { Mail } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
+import { connectorConnection } from "./mail-connection.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 import { answerFor, setup } from "./teammate-review.ts";
@@ -155,6 +156,8 @@ describe("a new teammate's trial", slow, () => {
       throw new Error("Expected the mail");
     }
     const before = await api.rehearse({ setup, mail: mail.mail });
+    const zone = await organizationTimeZone(env.DB);
+    const today = dayInWords(new Date(), zone);
     const now = await api.rehearse({
       setup,
       sample: {
@@ -167,14 +170,15 @@ describe("a new teammate's trial", slow, () => {
       before: { outcome: "written", sources: [] },
       now: { outcome: "written" },
     });
-    const [, atThen, atNow] = provider.requests.map(({ body }) =>
+    const [, atThen, atNow = ""] = provider.requests.map(({ body }) =>
       JSON.stringify(body)
     );
-    const zone = await organizationTimeZone(env.DB);
     expect(atThen).toContain(dayInWords(new Date(mail.at), zone));
     expect(atThen).not.toContain("week 40");
     expect(atNow).toContain("week 40");
-    expect(atNow).toContain(dayInWords(new Date(), zone));
+    // Midnight may pass while it writes.
+    const days = [today, dayInWords(new Date(), zone)];
+    expect(days.some((day) => atNow.includes(day))).toBeTruthy();
   });
 
   it("leaves out what a person never answered, a colleague's, a machine's, an old one and what doesn't fit", async () => {
@@ -276,11 +280,12 @@ describe("a new teammate's trial", slow, () => {
     ]);
   });
 
-  it("reads no more than a brief on Home does of a mailbox without end", async () => {
-    const { person } = await someoneWith(answered(asked));
+  it("reads no more than a brief on Home does of a mailbox without end, and nothing where no mail is", async () => {
+    const { person, gmail } = await someoneWith(answered(asked));
     const by = await person.api.whoami();
+    await connectorConnection([], by.userId);
     await fakeProvider(picks(0));
-    let pages = 0;
+    const pages: string[] = [];
     let first: unknown;
     const endless = {
       ...env,
@@ -290,8 +295,8 @@ describe("a new teammate's trial", slow, () => {
         listAbout:
           (own) =>
           async (...args) => {
-            pages += 1;
-            if (pages > 100) {
+            pages.push(JSON.stringify(args));
+            if (pages.length > 100) {
               throw new Error("It goes on reading");
             }
             first ??= await own(...args);
@@ -300,7 +305,8 @@ describe("a new teammate's trial", slow, () => {
       }) as Env["BRAIN_STORE"],
     };
     await expect(trialMailsOf(endless, by, setup)).resolves.toHaveLength(1);
-    expect(pages).toBe(40);
+    const ofGmail = pages.filter((page) => page.includes(gmail.connectionId));
+    expect([pages.length, ofGmail.length]).toStrictEqual([40, 40]);
   });
 
   it("shows no more than a few, the latest first, and asks no model where there is none", async () => {
@@ -369,16 +375,37 @@ describe("a new teammate's trial", slow, () => {
     expect(provider.requests).toHaveLength(0);
   });
 
+  it("shows no mail once its mailbox is switched off while they are picked", async () => {
+    const { api, person } = await someoneWith(answered(asked));
+    await answeringProvider(async () => {
+      await switchedOff(person);
+      return picks(0);
+    });
+    await expect(outcome(api.trial({ setup }))).resolves.toBe(
+      "teammate.changed"
+    );
+  });
+
   it("finds mail in a mailbox that can't say of what came in that they didn't send it", async () => {
     // As Outlook has it: it knows what is in Sent Items, and no more.
-    const { api, gmail } = await someoneWith(
+    const { api, person, gmail } = await someoneWith(
       answered({ ...asked, sent: null })
     );
+    // Another of theirs, which is off for Home.
     const other = "me@private.test";
+    const { id: off } = await connectorConnection([], person.userId);
     await connectDb()
       .prepare("UPDATE connections SET account_addresses = ? WHERE id = ?")
-      .bind(JSON.stringify([other]), gmail.connectionId)
+      .bind(JSON.stringify([other]), off)
       .run();
+    await person.api.home.setPreferences(
+      {
+        enabledConnectionIds: [gmail.connectionId],
+        focusRules: [],
+        muteRules: [],
+      },
+      0
+    );
     // Copies of their own, kept elsewhere: nobody asked them these.
     for (const from of [gmail.mailbox, other]) {
       const own = { ...asked, thread: `t-${from}`, from };
