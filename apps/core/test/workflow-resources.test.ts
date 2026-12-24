@@ -32,6 +32,7 @@ import { standInBinding } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { configuredLimits } from "./quota-limits.ts";
+import { racingDb } from "./racing-db.ts";
 import { outcome, refusal, unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
@@ -795,6 +796,94 @@ describe("the name people give a workflow", () => {
           detail: { title: null, previousTitle: "Inbox triage" },
         },
       ],
+    });
+  });
+});
+
+/** Core, with `first` run once, between what a change reads and what it writes. */
+const once = (first: () => Promise<unknown>) => {
+  let ran = false;
+  return {
+    ...env,
+    DB: racingDb(async () => {
+      if (!ran) {
+        ran = true;
+        await first();
+      }
+    }),
+  };
+};
+/** What the log says of each title and process set on workflow `id`. */
+const changesOf = async (id: string) => {
+  const events = await allEvents();
+  return events
+    .filter(
+      ({ action, target }) =>
+        (action === "workflow.title_set" ||
+          action === "workflow.process_set") &&
+        target?.id === id
+    )
+    .map(({ detail }) => detail);
+};
+
+describe("a workflow's title and business process", () => {
+  it("are audited with what they replace, though someone else changed it meanwhile", async () => {
+    const ada = await person("builder");
+    const { id } = await workflowOf(ada);
+    await setWorkflowTitle(
+      once(async () => await setWorkflowTitle(env, ada, id, "First")),
+      ada,
+      id,
+      "Second"
+    );
+    await setWorkflowProcess(
+      once(async () => await setWorkflowProcess(env, ada, id, "p2p")),
+      ada,
+      id,
+      "r2r"
+    );
+
+    await expect(changesOf(id)).resolves.toStrictEqual([
+      { title: "First", previousTitle: null },
+      { title: "Second", previousTitle: "First" },
+      { process: "p2p", previousProcess: null },
+      { process: "r2r", previousProcess: "p2p" },
+    ]);
+  });
+
+  it("change and record nothing on a workflow deleted meanwhile", async () => {
+    const ada = await person("builder");
+    const [titled, served, cleared] = await Promise.all([
+      workflowOf(ada),
+      workflowOf(ada),
+      workflowOf(ada),
+    ]);
+    await setWorkflowProcess(env, ada, cleared.id, "p2p");
+    const deleting = (id: string) =>
+      once(async () => {
+        await deleteWorkflowResource(env, ada, id);
+      });
+
+    expect({
+      titled: await outcome(
+        setWorkflowTitle(deleting(titled.id), ada, titled.id, "Late")
+      ),
+      served: await outcome(
+        setWorkflowProcess(deleting(served.id), ada, served.id, "p2p")
+      ),
+      cleared: await outcome(
+        setWorkflowProcess(deleting(cleared.id), ada, cleared.id, null)
+      ),
+      audited: [
+        await changesOf(titled.id),
+        await changesOf(served.id),
+        await changesOf(cleared.id),
+      ],
+    }).toStrictEqual({
+      titled: "workflow.resource_unavailable",
+      served: "workflow.resource_unavailable",
+      cleared: "workflow.resource_unavailable",
+      audited: [[], [], [{ process: "p2p", previousProcess: null }]],
     });
   });
 });
