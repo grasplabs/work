@@ -6,7 +6,14 @@ import {
   runInDurableObject,
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 
 import { addSource, eraseSource } from "../src/brain/index.ts";
 import { teammateObject } from "../src/durable-objects.ts";
@@ -23,8 +30,8 @@ import {
 } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
-import { fakeProvider } from "./model-provider.ts";
-import { steppedDb } from "./racing-db.ts";
+import { answeringProvider, fakeProvider } from "./model-provider.ts";
+import { interruptedDb, steppedDb } from "./racing-db.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import {
   answerFor,
@@ -1402,6 +1409,128 @@ describe("Approving a teammate's reply to be sent", () => {
       { detail: { draftId: draft.draftId, outcome: "teammate.forbidden" } },
     ]);
     await expect(gmail.sent()).resolves.toStrictEqual([]);
+  });
+
+  it.each([
+    ["approves", "the owner it was written for, who left it, is erased"],
+    ["sends", "the owner it was written for, who left it, is erased"],
+    ["sends", "the teammate is paused"],
+  ])("%s nothing once %s, however late", async (act, loss) => {
+    const { api, owner, backup, key, alarm, stub } = await fixture();
+    const next = await signedInApi(idp, "user");
+    const second = backup.api.teammates;
+    await ownGmail(backup);
+    const [box] = await second.mailboxes(key);
+    if (!box) {
+      throw new Error("Missing mailbox");
+    }
+    await answeringProvider(() => answerFor(body));
+    const { DB: database } = env;
+    const run = async (query: string, id: string, ...values: string[]) =>
+      await database
+        .prepare(query)
+        .bind(id, ...values)
+        .run();
+    const ownedBy = async (userId: string) =>
+      await run(
+        "update teammates set owner_id=?2 where id=?1",
+        key.teammateId,
+        userId
+      );
+    const isPaused = loss === "the teammate is paused";
+    const take = async () =>
+      await (isPaused
+        ? run("update teammates set state='paused' where id=?1", key.teammateId)
+        : run(
+            "insert into person_erasures(user_id,name,email_key_version,requested_by,requested_at) values(?1,'Before',1,'test',0)",
+            owner.userId
+          ));
+    const giveBack = async () =>
+      await (isPaused
+        ? run("update teammates set state='active' where id=?1", key.teammateId)
+        : run("delete from person_erasures where user_id=?1", owner.userId));
+    let ahead: (() => Promise<void>) | undefined;
+    const restore = await setObjectEnv(stub(), {
+      DB: interruptedDb(async () => {
+        await ahead?.();
+      }),
+    });
+    onTestFinished(restore);
+    /** Has it happen ahead of trip `trip`: the state of the reply's mail by then, and after. */
+    const lostAhead = async (trip: number) => {
+      // Written for the owner, whose teammate is somebody else's since.
+      const subject = `Request ${trip}`;
+      await ownedBy(owner.userId);
+      await next.api.teammates.assign({
+        ...key,
+        ...work,
+        subject,
+        key: crypto.randomUUID(),
+      });
+      const { items } = await api.threads(key);
+      const asked = items.find((item) => item.subject === subject);
+      const draft = { ...key, draftId: asked?.draftId ?? "" };
+      const card = await reviewed(api, draft);
+      const kept = async () =>
+        await runInDurableObject(stub(), (_obj, state) =>
+          state.storage.sql
+            .exec<{ state: string | null; settled: number }>(
+              "select json_extract(mail,'$.state') state,sync_due is null settled from drafts where id=?",
+              draft.draftId
+            )
+            .one()
+        );
+      // Its copy in D1 follows by itself: no trip of what is done here.
+      await expect.poll(kept).toMatchObject({ settled: 1 });
+      await ownedBy(next.userId);
+      const mail = async () => {
+        const { state } = await kept();
+        return state;
+      };
+      const approve = async () => {
+        await outcome(second.approveSend({ ...press(card, box), subject }));
+      };
+      if (act === "sends") {
+        await approve();
+        await dueNow(stub);
+      }
+      let passed = 0;
+      let was: string | null | undefined;
+      ahead = async () => {
+        passed += 1;
+        if (passed === trip) {
+          was = await mail();
+          await take();
+        }
+      };
+      await (act === "sends" ? alarm() : approve());
+      ahead = undefined;
+      const is = await mail();
+      await giveBack();
+      if (is === "queued") {
+        await second.undoSend(decision(await second.draft(draft)));
+      }
+      return { was, is };
+    };
+    const [from, to, done] =
+      act === "sends" ? ["queued", "refused", "sent"] : [null, null, "queued"];
+    const became = new Set<string | null>();
+    let whole: string | null | undefined;
+    for (let trip = 1; whole === undefined; trip += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one try at a time
+      const { was, is } = await lostAhead(trip);
+      if (was === undefined) {
+        // Over before that trip came: nothing was lost.
+        whole = is;
+      } else if (was === from) {
+        // Approved or sent by then, it was while all still held.
+        became.add(is);
+      }
+    }
+    expect({ became: [...became], whole }).toStrictEqual({
+      became: [to],
+      whole: done,
+    });
   });
 
   it("uses the backup's primary address and never the owner's connection", async () => {
