@@ -42,6 +42,7 @@ import { Choice } from "./choice.tsx";
 import { DataRows } from "./data-rows.tsx";
 import type { DataColumn, RowLook } from "./data-rows.tsx";
 import { useOrganization } from "./organization.tsx";
+import { matches } from "./search-words.ts";
 import { formatDate, plural } from "./words.ts";
 
 const styles = stylex.create({
@@ -145,13 +146,6 @@ const standsOrder: readonly MemberView["state"][] = [
 
 type StandsFilter = MemberView["state"] | "all";
 
-/** Whether `member` is found by `wanted`: their name, email, title or role. */
-const matches = (member: MemberView, wanted: string): boolean =>
-  wanted === "" ||
-  [member.name, member.email, member.title, roleWords[member.role]].some(
-    (words) => words.toLowerCase().includes(wanted)
-  );
-
 /** Staff finding someone: by what they type, and where they stand. */
 const FindMembers = ({
   members,
@@ -224,10 +218,15 @@ export const OrgMembers = () => {
       </Empty>
     );
   }
-  const wanted = query.trim().toLowerCase();
   const shown = members.filter(
     (member) =>
-      (stands === "all" || member.state === stands) && matches(member, wanted)
+      (stands === "all" || member.state === stands) &&
+      matches(query, [
+        member.name,
+        member.email,
+        member.title,
+        roleWords[member.role],
+      ])
   );
   const narrowed = shown.length !== members.length;
   const ready = countOf(members, "ready");

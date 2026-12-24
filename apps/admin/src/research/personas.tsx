@@ -60,6 +60,7 @@ import { useState } from "react";
 
 import { formatTime } from "../admin/format.ts";
 import { PagePart } from "../admin/page-part.tsx";
+import { matches } from "../admin/search-words.ts";
 import { plural, whole } from "../admin/words.ts";
 import { Choice } from "./choice.tsx";
 import { ConfirmDialog } from "./confirm-dialog.tsx";
@@ -498,17 +499,6 @@ const lastActive = ({ current }: Persona, rows: readonly LabRow[]) =>
     )
   );
 
-/** Whether the persona's name or profile holds every word of the search. */
-const matches = ({ current }: Persona, query: string): boolean => {
-  const text = [current.name, current.title, current.company, current.team]
-    .join(" ")
-    .toLocaleLowerCase();
-  return query
-    .toLocaleLowerCase()
-    .split(/\s+/u)
-    .every((word) => text.includes(word));
-};
-
 const Directory = ({
   data,
   refresh,
@@ -540,7 +530,12 @@ const Directory = ({
     const found = list.filter(
       (persona) =>
         (focus === "all" || persona.current.kind === focus) &&
-        (words === "" || matches(persona, words))
+        matches(words, [
+          persona.current.name,
+          persona.current.title,
+          persona.current.company,
+          persona.current.team,
+        ])
     );
     // A stable sort: personas as recent as each other keep their order by name.
     return order === "name"

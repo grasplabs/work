@@ -62,6 +62,7 @@ import type { DataColumn, RowLook } from "../admin/data-rows.tsx";
 import { PageLoading } from "../admin/failure.tsx";
 import { EmptyPart } from "../admin/page-part.tsx";
 import { AdminPage } from "../admin/page.tsx";
+import { matches } from "../admin/search-words.ts";
 import { formatDate, plural } from "../admin/words.ts";
 import { Choice } from "./choice.tsx";
 import { InterviewDetail } from "./detail.tsx";
@@ -594,7 +595,6 @@ const inStage = (row: LabRow, stage: string) => {
 
 // Everything but the stage: the stages count what the other filters leave.
 const matchesOthers = (row: LabRow, filters: Filters) => {
-  const query = filters.query.trim().toLowerCase();
   const persona =
     filters.persona === anyValue ||
     (filters.persona === ownWork
@@ -603,16 +603,16 @@ const matchesOthers = (row: LabRow, filters: Filters) => {
   return (
     persona &&
     (filters.version === anyValue || row.version === filters.version) &&
-    [
+    matches(filters.query, [
       row.name,
       row.company,
       row.title,
       row.team,
-      row.email ?? "",
-      row.personaName ?? "",
+      row.email,
+      row.personaName,
       statusWords(row.status),
       row.version,
-    ].some((value) => value.toLowerCase().includes(query))
+    ])
   );
 };
 

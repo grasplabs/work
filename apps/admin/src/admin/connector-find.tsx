@@ -44,22 +44,6 @@ const styles = stylex.create({
   },
 });
 
-/** Words as a search compares them: lower case, without accents. */
-const foldWords = (words: string): string =>
-  words.normalize("NFD").replaceAll(/\p{M}/gu, "").toLocaleLowerCase("en");
-
-/**
- * Whether a row saying `words` is one `query` finds: each of the query's
- * words somewhere in them, in any order. An empty query finds every row.
- */
-export const matches = (query: string, words: readonly string[]): boolean => {
-  const said = foldWords(words.join(" "));
-  return foldWords(query)
-    .split(/\s+/u)
-    .filter((word) => word !== "")
-    .every((word) => said.includes(word));
-};
-
 /**
  * The search over a list and what else narrows it (`children`, a Choice),
  * with how many of its rows show: `shown` of `total` `noun`s.

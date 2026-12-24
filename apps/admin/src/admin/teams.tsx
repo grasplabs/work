@@ -76,6 +76,7 @@ import { CommandButton } from "./commands.tsx";
 import { DataRows } from "./data-rows.tsx";
 import type { DataColumn, RowLook } from "./data-rows.tsx";
 import { Dot, Initials, markOf, PeopleDots } from "./interview-parts.tsx";
+import { matches } from "./search-words.ts";
 import { sectionTo } from "./sections.ts";
 import { formatDate, linkWords, talkedWords, workflowWords } from "./words.ts";
 
@@ -532,15 +533,15 @@ export const TeamList = ({
       ? left > 0 || look > 0
       : counts[each] > 0
   );
-  const wanted = query.trim().toLowerCase();
-  const named = (name: string) => name.toLowerCase().includes(wanted);
-  const found =
-    wanted === "" ? [] : view.people.filter((each) => named(each.person.name));
+  const searched = query.trim() !== "";
+  const named = (name: string) => matches(query, [name]);
+  const found = searched
+    ? view.people.filter((each) => named(each.person.name))
+    : [];
   const shown = chart.teams.filter(
     (each) =>
       kept(each, filter) &&
-      (wanted === "" ||
-        named(each.view.team.name) ||
+      (named(each.view.team.name) ||
         each.view.people.some((one) => named(one.person.name)))
   );
   return (
