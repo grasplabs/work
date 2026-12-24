@@ -300,13 +300,7 @@ const erasedDrafts = async (
       env,
       personId,
       pins.flatMap(({ source, teammateId, people, address }) => {
-        // Erased, not kept from them: whether a workflow asked is no part of it.
-        const draft = {
-          id: source,
-          teammateId,
-          participant: null,
-          workflow: null,
-        };
+        const draft = { id: source, teammateId, participant: null };
         return [
           { ...draft, author: null, contact_hash: address },
           ...people.map((author) => ({

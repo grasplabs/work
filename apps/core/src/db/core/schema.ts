@@ -5994,6 +5994,8 @@ export const teammateDrafts = sqliteTable(
     syncVersion: integer("sync_version").notNull(),
     state: text("state").notNull(),
     requesterKey: text("requester_key"),
+    /** The workflow that asked for it, by ID; none where a person did. */
+    workflow: text("workflow"),
     requestedAt: integer("requested_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },

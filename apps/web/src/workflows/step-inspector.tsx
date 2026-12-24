@@ -967,16 +967,22 @@ const useKindParts = (): ((
       { name: "task", label: t`What to write`, rows: 2 },
     ];
     const args = recordOf(step.args);
-    /** `field`, which refuses an address written out that is none. */
+    /** What is wrong with `to`: an address written out that is none. */
+    const wrongIn = (to: unknown): string | undefined =>
+      typeof to === "string" && !isAddress(to)
+        ? t`This email address isn’t complete yet.`
+        : undefined;
+    /** `field`, which refuses such an address, and says so of a saved one. */
     const addressed = (field: FieldOf): FieldOf => ({
       ...field,
+      wrong: wrongIn(args?.to),
       write: (text, each) => {
         const written = field.write(text.trim(), each);
-        const to =
-          "invalid" in written ? undefined : recordOf(written.fields.args)?.to;
-        return typeof to === "string" && !isAddress(to)
-          ? { invalid: t`This email address isn’t complete yet.` }
-          : written;
+        const invalid =
+          "invalid" in written
+            ? undefined
+            : wrongIn(recordOf(written.fields.args)?.to);
+        return invalid === undefined ? written : { invalid };
       },
     });
     return {
@@ -998,9 +1004,7 @@ const useKindParts = (): ((
               const value = args?.[name];
               return (
                 value === undefined ||
-                (name === "to" &&
-                  typeof value === "string" &&
-                  !isAddress(value))
+                (name === "to" && wrongIn(value) !== undefined)
               );
             })
             .map(({ label }) => label),
@@ -2350,7 +2354,10 @@ const PartsForm = ({
               <FieldEditor
                 {...shared}
                 field={field}
-                invalid={invalid[field.key]}
+                invalid={
+                  invalid[field.key] ??
+                  (edits[field.key] === undefined ? field.wrong : undefined)
+                }
                 key={field.key}
                 onCommit={(text) => {
                   onEdit(field.key, text);

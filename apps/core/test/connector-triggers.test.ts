@@ -32,7 +32,7 @@ import {
 } from "../src/permissions.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { createProfile } from "../src/teammate-access.ts";
-import { waitingDrafts } from "../src/teammate-lists.ts";
+import { draftsShown, waitingDrafts } from "../src/teammate-lists.ts";
 import {
   createTriggerResource,
   deleteTriggerResource,
@@ -922,7 +922,11 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     const found = async (who: Identity) => {
       const { draftId, ...key } = await now();
       const { items } = await desk.threads(who.userId, key);
-      const { drafts } = await waitingDrafts(env, who.userId);
+      const { drafts } = await waitingDrafts(
+        env,
+        who.userId,
+        await draftsShown(env, who.userId)
+      );
       const chat = {
         personId: who.userId,
         agentId: chatAgentId,
@@ -952,6 +956,14 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       dismissed: await outcome(
         desk.decide(mallory, { ...(await now()), revision }, "dismiss")
       ),
+      // Nor is it said that this is no revision of it.
+      dismissedAsItNeverWas: await outcome(
+        desk.decide(
+          mallory,
+          { ...(await now()), revision: revision + 1 },
+          "dismiss"
+        )
+      ),
     };
     await givenTo(ann);
     await deleteTriggerResource(env, ann, trigger.id);
@@ -968,6 +980,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
         opened: "teammate.not_found",
         recalled: 0,
         dismissed: "teammate.not_found",
+        dismissedAsItNeverWas: "teammate.not_found",
       },
       onceTheWorkflowIsGone: { listed: [1, 1], opened: "ok", recalled: 1 },
     });

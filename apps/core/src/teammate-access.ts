@@ -358,6 +358,25 @@ export const workflowSeenBy = async (
   );
   return found === undefined ? null : { id, name: workflowLabel(found) };
 };
+/**
+ * Whether `user` may be shown the drafts `workflows` asked for (null: a person
+ * did): of those, the ones whose data they may read, as whoever checks a draft
+ * now need not be who the run was let ask. `unchecked`: connect couldn't say
+ * of some, which are left out.
+ */
+export const workflowsShown = async (
+  env: Env,
+  user: string,
+  workflows: readonly (string | null)[]
+): Promise<{ shown: string[]; unchecked: boolean }> => {
+  const asked = workflows.filter((id) => id !== null);
+  if (asked.length === 0) {
+    return { shown: [], unchecked: false };
+  }
+  const unchecked = new Set<string>();
+  const readable = await readableWorkflows(env, asked, user, unchecked);
+  return { shown: [...readable.keys()], unchecked: unchecked.size > 0 };
+};
 /** Who copied it last, as a card shows it. */
 export const copyOf = (
   draft: {
@@ -379,18 +398,12 @@ export const copyOf = (
 /**
  * What a list of drafts may show, of any number of teammates, in one
  * query: the drafts an erasure hides, the working teammates `user` checks
- * replies of, and the names of those of `people` who may still act. A draft
- * a workflow asked for is hidden from who may not read what that workflow
- * may have read: whoever checks it now need not be who the run was let ask.
+ * replies of, and the names of those of `people` who may still act.
  */
 export const standing = async (
   env: Env,
   user: string,
-  drafts: (Parties & {
-    id: string;
-    teammateId: string;
-    workflow: string | null;
-  })[],
+  drafts: (Parties & { id: string; teammateId: string })[],
   people: (string | null)[]
 ): Promise<{
   hidden: ReadonlySet<string>;
@@ -415,10 +428,7 @@ export const standing = async (
     ...new Set(drafts.map(({ teammateId }) => teammateId)),
   ]);
   const asked = JSON.stringify([...new Set(people)]);
-  const workflows = [
-    ...new Set(drafts.flatMap(({ workflow }) => workflow ?? [])),
-  ];
-  const standings = drizzle(env.DB).all<{
+  const rows = await drizzle(env.DB).all<{
     what: "draft" | "person" | "teammate";
     id: string;
     name: string;
@@ -427,13 +437,6 @@ export const standing = async (
     union all select 'teammate',id,'' from teammates where id in (select value from json_each(${desks})) and state='active' and (owner_id=${user} or backup_id=${user}) and ${eligible(user)} and ${eligible(sql`teammates.owner_id`)}
     union all select 'person',id,name from users where id in (select value from json_each(${asked})) and ${eligible(sql`users.id`)}`
   );
-  // One nobody can check now stays hidden; the others are shown.
-  const [rows, readable] = await Promise.all([
-    standings,
-    workflows.length === 0
-      ? new Map<string, unknown>()
-      : readableWorkflows(env, workflows, user, new Set()),
-  ]);
   const named: People = new Map(
     rows.flatMap(({ what, id, name }) =>
       what === "person" ? [[id, name]] : []
@@ -442,12 +445,7 @@ export const standing = async (
   const of = (kind: (typeof rows)[number]["what"]) =>
     rows.filter(({ what }) => what === kind);
   return {
-    hidden: new Set([
-      ...of("draft").map(({ id }) => id),
-      ...drafts.flatMap(({ id, workflow }) =>
-        workflow === null || readable.has(workflow) ? [] : [id]
-      ),
-    ]),
+    hidden: new Set(of("draft").map(({ id }) => id)),
     reviews: new Set(of("teammate").map(({ id }) => id)),
     people: named,
   };

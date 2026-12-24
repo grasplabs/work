@@ -2777,6 +2777,9 @@ describe("a panel of the canvas", () => {
     // Core found it takes no work now, though the list still has it.
     await draw(page("refused"));
     const refused = panelErrors();
+    // Saved wrong already, by the chat say, it says so before it is touched.
+    await draw(page("wrong", { to: "ben at acme" }));
+    const savedWrong = panelErrors();
     // Given all it takes by one formula: who is asked still shows, and a
     // Soul nobody can name is never called by what its workflow calls it.
     await draw(page("formula", { $expr: "args" }));
@@ -2793,6 +2796,7 @@ describe("a panel of the canvas", () => {
       asked,
       saved,
       noAddress,
+      savedWrong,
       refused,
     }).toStrictEqual({
       formula: { chosen: "Ada", unnamed: true },
@@ -2804,6 +2808,7 @@ describe("a panel of the canvas", () => {
         said: ["Not saved yet", "This email address isn’t complete yet."],
         saved: 0,
       },
+      savedWrong: ["This email address isn’t complete yet."],
       refused: ["This Soul doesn't take work now. Choose another."],
       saved: [
         { args: { task: { $expr: "args.customer" }, to: "ben@acme.test" } },

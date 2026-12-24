@@ -114,6 +114,7 @@ import { inboxOf } from "./run-inboxes.ts";
 import { sealedMainModules } from "./sealed-isolate.ts";
 import type { Settled, StepError } from "./sealed-isolate.ts";
 import { engineStepOf } from "./sealed-steps.ts";
+import { tookNothing } from "./teammate-calls.ts";
 
 // What a run of a sealed build of a generated JSON workflow may do on the
 // run host (host.ts, `RunHost`), with its workflow's resource authority:
@@ -3109,8 +3110,10 @@ class SealedRun implements SealedRunKind {
             }
           );
         } catch (error) {
-          // A Soul that took nothing counts for nothing.
-          this.#memory.modelSends.release(effect.key, attempt.leaseId);
+          // A Soul that surely took nothing counts for nothing.
+          if (tookNothing(error)) {
+            this.#memory.modelSends.release(effect.key, attempt.leaseId);
+          }
           throw error;
         }
       }

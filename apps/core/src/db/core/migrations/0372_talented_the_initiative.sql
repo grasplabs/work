@@ -1,0 +1,1 @@
+ALTER TABLE `teammate_drafts` ADD `workflow` text;

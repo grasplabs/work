@@ -49,6 +49,7 @@ import {
   standing,
   touch,
   workflowSeenBy,
+  workflowsShown,
 } from "./teammate-access.ts";
 import type { Parties, People, Row } from "./teammate-access.ts";
 import { deliveryOf, isLocked, mailOf } from "./teammate-delivery.ts";
@@ -416,7 +417,17 @@ export class Teammate extends CoreObject {
       return { version };
     });
   }
-  async #allowed(key: Pick<Key, "teammateId">, draft: Parties, active = false) {
+  /**
+   * Refuses `draft` once somebody it is about is erased, and to `user`, who
+   * looks at it, while they may not read what the workflow that asked for it
+   * may have read. Nobody looks while it is written, nor as a run asks again.
+   */
+  async #allowed(
+    key: Pick<Key, "teammateId">,
+    draft: Parties & Pick<Draft, "workflow">,
+    user: string | null,
+    active = false
+  ) {
     const edges = edgesOf(draft);
     if (
       edges.length &&
@@ -425,6 +436,14 @@ export class Teammate extends CoreObject {
       )) === undefined
     ) {
       refuse("not_found");
+    }
+    if (user !== null && draft.workflow !== null) {
+      const { shown, unchecked } = await workflowsShown(this.env, user, [
+        draft.workflow,
+      ]);
+      if (shown.length === 0) {
+        refuse(unchecked ? "unavailable" : "not_found");
+      }
     }
   }
   /**
@@ -458,7 +477,7 @@ export class Teammate extends CoreObject {
     if (!existing && prior.input_hash !== hash) {
       return refuse("conflict");
     }
-    await this.#allowed({ teammateId }, this.#draft(draftId));
+    await this.#allowed({ teammateId }, this.#draft(draftId), null);
     return { id, draftId, existing };
   }
   /**
@@ -638,11 +657,14 @@ export class Teammate extends CoreObject {
       this.ctx.waitUntil(this.#writeWaiting());
       await this.#project(job.draftId);
     }
-    await live(this.env, by.userId, seen);
+    if (run === undefined) {
+      await live(this.env, by.userId, seen);
+    }
     return {
       id: job.id,
       existing: job.existing,
-      // A run is told which it asked for; the ID opens nothing by itself.
+      // A run is told which it asked for, whatever became of the teammate
+      // since; the ID opens nothing by itself.
       draftId:
         run !== undefined || reviewsTeammate(row, by.userId)
           ? job.draftId
@@ -707,7 +729,7 @@ export class Teammate extends CoreObject {
     const key = { teammateId, generation };
     const book = this.#book();
     const authority = async () => {
-      await this.#allowed(key, draft, true);
+      await this.#allowed(key, draft, null, true);
       // It holds that the owner, whom this is written for, may act too.
       const row = await live(
         this.env,
@@ -867,10 +889,24 @@ export class Teammate extends CoreObject {
   async #threads(user: string, key: Input<"threads">) {
     await live(this.env, user, key, "review");
     const page = pageOf(key);
+    const settled = Number(key.state === "closed");
+    // First which of them `user` may see, so that a page is full of those.
+    const { shown } = await workflowsShown(
+      this.env,
+      user,
+      this.#sql
+        .exec<Pick<Draft, "workflow">>(
+          "select distinct m.workflow from drafts d join messages m on m.id=d.message_id where (d.settled_at is not null)=?",
+          settled
+        )
+        .toArray()
+        .map(({ workflow }) => workflow)
+    );
     const rows = this.#sql
       .exec<Summary & Record<string, SqlStorageValue>>(
-        `${summary} where (d.settled_at is not null)=? and (d.updated_at,d.id)<(?,?) order by d.updated_at desc,d.id desc limit ?`,
-        Number(key.state === "closed"),
+        `${summary} where (d.settled_at is not null)=? and (m.workflow is null or m.workflow in (select value from json_each(?))) and (d.updated_at,d.id)<(?,?) order by d.updated_at desc,d.id desc limit ?`,
+        settled,
+        JSON.stringify(shown),
         page.at ?? Number.MAX_SAFE_INTEGER,
         page.id,
         page.limit + 1
@@ -1043,7 +1079,7 @@ export class Teammate extends CoreObject {
   ): Promise<{ card: Card; fresh: boolean; shown: Draft }> {
     const row = await live(this.env, user, key, "review");
     const draft = this.#draft(key.draftId);
-    await this.#allowed(key, draft);
+    await this.#allowed(key, draft, user);
     const { state, evidence } = await this.#evidenceOf(user, draft, sources);
     if (state === "unavailable") {
       return refuse("unavailable");
@@ -1053,7 +1089,7 @@ export class Teammate extends CoreObject {
       return await this.#read(user, key, sources);
     }
     const around = await this.#around(key, row, draft, user);
-    await this.#allowed(key, draft);
+    await this.#allowed(key, draft, user);
     await live(this.env, user, key, "review");
     if (this.#draft(draft.id).revision !== draft.revision) {
       return refuse("conflict");
@@ -1104,13 +1140,6 @@ export class Teammate extends CoreObject {
     user: string,
     closed = isClosed(draft)
   ): Promise<Around> {
-    // Whoever checks it now need not be who the run was let ask.
-    if (
-      draft.workflow !== null &&
-      !(await mayReadWorkflowData(this.env, draft.workflow, user))
-    ) {
-      refuse("not_found");
-    }
     const writing = await import("./teammate-writing.ts");
     const proof = proofOf(draft);
     const covered = closed ? proof : await this.#covered(proof, key, row);
@@ -1313,7 +1342,7 @@ export class Teammate extends CoreObject {
     }
     return await this.#serial(async () => {
       const draft = this.#draft(key.draftId);
-      await this.#allowed(key, draft);
+      await this.#allowed(key, draft, by.userId);
       const people = await this.#people([draft.copied_by]);
       await check();
       const seenCopy = this.#commit(
@@ -1346,7 +1375,7 @@ export class Teammate extends CoreObject {
   async confirmCopy(by: Identity, key: Input<"confirmCopy">): Promise<Card> {
     return await this.#serial(async () => {
       const draft = this.#draft(key.draftId);
-      await this.#allowed(key, draft);
+      await this.#allowed(key, draft, by.userId);
       const row = await live(this.env, by.userId, key, "review");
       const around = await this.#around(key, row, draft, by.userId);
       this.#commit(
@@ -1398,7 +1427,7 @@ export class Teammate extends CoreObject {
     );
     const card = await this.#serial(async () => {
       const draft = this.#draft(key.draftId);
-      await this.#allowed(key, draft, redraft);
+      await this.#allowed(key, draft, by.userId, redraft);
       const profile = await live(this.env, by.userId, key, "review", redraft);
       if (
         draft.revision !== key.revision ||
@@ -1622,7 +1651,7 @@ export class Teammate extends CoreObject {
     );
     const queued = await this.#serial(async () => {
       const draft = this.#draft(key.draftId);
-      await this.#allowed(key, draft, true);
+      await this.#allowed(key, draft, userId, true);
       const row = await live(this.env, userId, key, "review", true);
       const around = await this.#around(key, row, draft, userId);
       this.#inReview(key);
@@ -1664,7 +1693,7 @@ export class Teammate extends CoreObject {
     const undo = outcome === "undone";
     const card = await this.#serial(async () => {
       const draft = this.#draft(key.draftId);
-      await this.#allowed(key, draft);
+      await this.#allowed(key, draft, by.userId);
       const row = await live(
         this.env,
         by.userId,
@@ -1758,7 +1787,7 @@ export class Teammate extends CoreObject {
         press: receipt.press,
         beforeSend: async () => {
           await this.#serial(async () => {
-            await this.#allowed(key, draft, true);
+            await this.#allowed(key, draft, user, true);
             await live(this.env, user, key, "review", true);
             const current = this.#draft(draft.id);
             if (
@@ -1873,13 +1902,14 @@ export class Teammate extends CoreObject {
         teammate_id: string;
         /** Who asked for it; nobody where a workflow did for them. */
         requester: string | null;
+        workflow: string | null;
         created_at: number;
         sync_version: number;
         state: string;
         updated_at: number;
         sync_attempts: number;
       }>(
-        "select teammate_id,sync_version,state,updated_at,sync_attempts,d.created_at,iif(m.workflow is null,m.person_id,null) requester from drafts d join messages m on m.id=d.message_id cross join meta where d.id=? and sync_due is not null",
+        "select teammate_id,sync_version,state,updated_at,sync_attempts,d.created_at,iif(m.workflow is null,m.person_id,null) requester,m.workflow from drafts d join messages m on m.id=d.message_id cross join meta where d.id=? and sync_due is not null",
         id
       )
       .toArray();
@@ -1888,7 +1918,7 @@ export class Teammate extends CoreObject {
     }
     try {
       const projected = await this.env.DB.prepare(
-        `insert into teammate_drafts(teammate_id,draft_id,sync_version,state,updated_at,requester_key,requested_at) select ?,?,?,?,?,?,? where exists(select 1 from teammates where id=? and state!='erased' and erasure_floor<?) on conflict(teammate_id,draft_id) do update set sync_version=excluded.sync_version,state=excluded.state,requester_key=excluded.requester_key,updated_at=excluded.updated_at where excluded.sync_version>teammate_drafts.sync_version`
+        `insert into teammate_drafts(teammate_id,draft_id,sync_version,state,updated_at,requester_key,workflow,requested_at) select ?,?,?,?,?,?,?,? where exists(select 1 from teammates where id=? and state!='erased' and erasure_floor<?) on conflict(teammate_id,draft_id) do update set sync_version=excluded.sync_version,state=excluded.state,requester_key=excluded.requester_key,updated_at=excluded.updated_at where excluded.sync_version>teammate_drafts.sync_version`
       )
         .bind(
           d.teammate_id,
@@ -1899,6 +1929,7 @@ export class Teammate extends CoreObject {
           d.requester === null
             ? null
             : await digest(this.env, ["requests", d.requester]),
+          d.workflow,
           d.created_at,
           d.teammate_id,
           d.sync_version

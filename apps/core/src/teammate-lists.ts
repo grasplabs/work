@@ -12,6 +12,7 @@ import {
   ownerName,
   personIn,
   standing,
+  workflowsShown,
 } from "./teammate-access.ts";
 import type { Row } from "./teammate-access.ts";
 import { deliveryOf } from "./teammate-delivery.ts";
@@ -73,14 +74,43 @@ const summariesOf = async (env: Env, rows: Desk[]) => {
   return { found, failure };
 };
 
+/**
+ * Which drafts that wait on `user`'s teammates they may be shown, as a
+ * condition on `teammate_drafts d`, so that a page or a count is of those
+ * alone. `any`: something waits at all.
+ */
+export const draftsShown = async (env: Env, user: string) => {
+  const waiting = await drizzle(env.DB).all<{ workflow: string | null }>(
+    sql`select distinct d.workflow from teammates join teammate_drafts d on teammates.id=d.teammate_id where (owner_id=${user} or backup_id=${user}) and d.state in ('review','writing')`
+  );
+  const { shown, unchecked } = await workflowsShown(
+    env,
+    user,
+    waiting.map(({ workflow }) => workflow)
+  );
+  return {
+    any: waiting.length > 0,
+    where: sql`d.state in ('review','writing') and (d.workflow is null or d.workflow in (select value from json_each(${JSON.stringify(shown)})))`,
+    unchecked,
+  };
+};
+type Shown = Awaited<ReturnType<typeof draftsShown>>;
+
 /** The most drafts Home shows of a person's teammates. */
 const shownMost = 25;
 
 /** What `user` has to check or will have, the oldest ready first. */
-export const waitingDrafts = async (env: Env, user: string) => {
-  const rows = await drizzle(env.DB).all<Desk>(
-    sql`select ${desk},d.updated_at at from teammates join teammate_drafts d on teammates.id=d.teammate_id where (owner_id=${user} or backup_id=${user}) and teammates.state='active' and d.state in ('review','writing') order by d.state,d.updated_at,d.draft_id limit ${shownMost + 1}`
-  );
+export const waitingDrafts = async (
+  env: Env,
+  user: string,
+  { any, where, unchecked }: Shown
+) => {
+  // Nothing to show asks nothing more: how Home finds most people's list.
+  const rows = any
+    ? await drizzle(env.DB).all<Desk>(
+        sql`select ${desk},d.updated_at at from teammates join teammate_drafts d on teammates.id=d.teammate_id where (owner_id=${user} or backup_id=${user}) and teammates.state='active' and ${where} order by d.state,d.updated_at,d.draft_id limit ${shownMost + 1}`
+      )
+    : [];
   const { found, failure } = await summariesOf(env, rows.slice(0, shownMost));
   const { hidden, reviews, people } = await standing(
     env,
@@ -130,7 +160,7 @@ export const waitingDrafts = async (env: Env, user: string) => {
       ];
     }
   );
-  let code: string | undefined;
+  let code: string | undefined = unchecked ? "teammate.unavailable" : undefined;
   if (failure !== undefined) {
     code = isExpectedError(failure) ? failure.code : "internal.unexpected";
   }
