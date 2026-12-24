@@ -883,6 +883,10 @@ msgstr "{day} à {time}"
 msgid "{day} of {days}"
 msgstr "{day} sur {days}"
 
+#: src/home/home-mail-words.ts
+msgid "{days, plural, one {# day} other {# days}}"
+msgstr "{days, plural, one {# jour} other {# jours}}"
+
 #: src/settings/audit-archive.tsx
 msgctxt "how long something is kept"
 msgid "{days, plural, one {# day} other {# days}}"
@@ -891,6 +895,10 @@ msgstr "{days, plural, one {# jour} other {# jours}}"
 #: src/workflows/trigger-arrivals.tsx
 msgid "{days, plural, one {Nothing recorded in the last day. Emails returned to their sender aren't shown.} other {Nothing recorded in the last # days. Emails returned to their sender aren't shown.}}"
 msgstr "{days, plural, one {Rien d’enregistré au cours du dernier jour. Les e-mails renvoyés à leur expéditeur ne sont pas affichés.} other {Rien d’enregistré au cours des # derniers jours. Les e-mails renvoyés à leur expéditeur ne sont pas affichés.}}"
+
+#: src/home/home-mail-words.ts
+msgid "{days, plural, one {Waiting for # day} other {Waiting for # days}}"
+msgstr "{days, plural, one {En attente depuis # jour} other {En attente depuis # jours}}"
 
 #: src/brain/opportunities-page.tsx
 msgid "{decisions, plural, one {This work was marked as solved on {date}. It stays off Home until that decision is undone.} other {This work was marked as solved # times, most recently on {date}. It stays off Home until all those decisions are undone.}}"
@@ -1543,6 +1551,10 @@ msgstr "{name} est de nouveau connecté. Grasp le lira lors de sa prochaine lect
 msgid "{name} is declined"
 msgstr "{name} est refusé"
 
+#: src/home/home-item-text.ts
+msgid "{name} is done"
+msgstr "{name} a terminé"
+
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} is empty"
 msgstr "Le champ {name} est vide"
@@ -1699,7 +1711,7 @@ msgstr "Il manque encore à {name} : {missing}"
 
 #: src/home/home-item-text.ts
 msgid "{name} stopped before it was done"
-msgstr "{name} s’est arrêtée avant la fin"
+msgstr "{name} n’a pas terminé"
 
 #: src/frame/ui-words.tsx
 msgid "{name} uploaded."
@@ -2742,6 +2754,10 @@ msgstr "Un nouveau fichier est créé dans un espace de stockage partagé"
 #: src/apps/field-editor.tsx
 msgid "A new record starts as"
 msgstr "Un nouvel enregistrement commence par"
+
+#: src/chat/soul-card.tsx
+msgid "A new Soul: {name}"
+msgstr "Un nouveau Soul : {name}"
 
 #: src/onboarding/people-add.tsx
 msgid "A new team"
@@ -13391,12 +13407,12 @@ msgid "Help Grasp improve Stephen"
 msgstr "Aidez Grasp à améliorer Stephen"
 
 #: src/home/home-mail-body.tsx
-msgid "Help me adjust my reply to {who} about “{about}”."
-msgstr "Aidez-moi à ajuster ma réponse à {who} au sujet de « {about} »."
+msgid "Help me adjust my reply."
+msgstr "Aidez-moi à ajuster ma réponse."
 
 #: src/home/home-mail-body.tsx
-msgid "Help me answer {who} about “{about}”."
-msgstr "Aidez-moi à répondre à {who} au sujet de « {about} »."
+msgid "Help me answer this mail."
+msgstr "Aidez-moi à répondre à ce mail."
 
 #: src/chat/home-starters.ts
 msgid "Help me draft an email. Ask me who it is for and what it should say."
@@ -13600,6 +13616,7 @@ msgstr "Heures pas encore connues"
 msgid "How {about} is compared"
 msgstr "Comment {about} est comparé"
 
+#: src/chat/soul-card.tsx
 #: src/teammates/details.tsx
 msgid "How {name} works"
 msgstr "Comment {name} travaille"
@@ -16042,6 +16059,10 @@ msgstr "Principal"
 msgid "Main model"
 msgstr "Modèle principal"
 
+#: src/chat/soul-card.tsx
+msgid "Make {name}"
+msgstr "Créer {name}"
+
 #: src/routes/_shell.settings.members.tsx
 msgid "Make {name} an admin?"
 msgstr "Faire de {name} un admin ?"
@@ -16619,6 +16640,10 @@ msgstr "Plus d’options"
 #: src/brain/work-knowledge.tsx
 msgid "More people are asked about it in the next interviews."
 msgstr "Davantage de personnes seront interrogées à ce sujet lors des prochains entretiens."
+
+#: src/settings/ai-spend.tsx
+msgid "More Souls spent less."
+msgstr "D’autres Souls ont moins dépensé."
 
 #: src/inbox/conflict-detail.tsx
 msgid "More sources say something else. Memories shows them all."
@@ -19229,6 +19254,7 @@ msgstr "Ouvrir {app}"
 
 #: src/chat/connector-proposal-card.tsx
 #: src/chat/picture-view.tsx
+#: src/chat/soul-card.tsx
 #: src/connections/connector-form.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-draft-body.tsx
@@ -19553,6 +19579,10 @@ msgstr "ou"
 msgctxt "between two rules"
 msgid "or"
 msgstr "ou"
+
+#: src/chat/soul-card.tsx
+msgid "Or say in the chat what should be different."
+msgstr "Ou dites dans le chat ce qui doit changer."
 
 #: src/onboarding/company-step.tsx
 msgid "Or use a staff list"
@@ -22057,6 +22087,10 @@ msgstr "A remplacé une demande de paquets"
 #: src/activity/audit-words.ts
 msgid "Replaced an AI provider's key"
 msgstr "A remplacé la clé d’un fournisseur d’IA"
+
+#: src/settings/ai-spend.tsx
+msgid "Replies {replies}, chats and routines {chats}"
+msgstr "Réponses {replies}, discussions et routines {chats}"
 
 #: src/chat/talk-bubble.tsx
 #: src/home/home-mail-compose.tsx
@@ -25011,6 +25045,10 @@ msgstr "Quelqu’un l’a modifié entre-temps. Regardez à nouveau son historiq
 msgid "Someone changed this data at the same time. Try again."
 msgstr "Quelqu’un a modifié ces données en même temps. Réessayez."
 
+#: src/chat/soul-card.tsx
+msgid "Someone checks each mail to people outside the company."
+msgstr "Quelqu’un vérifie chaque e-mail destiné à des personnes extérieures à l’entreprise."
+
 #: src/error-words.ts
 msgid "Someone connected an account while this connector was being removed, so it's still here. Try removing it again."
 msgstr "Quelqu’un a connecté un compte pendant la suppression de ce connecteur, il est donc toujours là. Réessayez de le supprimer."
@@ -25224,6 +25262,7 @@ msgstr "Trie mes e-mails Gmail non lus selon ce qui me concerne, et rédige de c
 #: src/activity/audit-entry.ts
 #: src/activity/audit-event.tsx
 #: src/apps/app-data.tsx
+#: src/chat/routine-request.tsx
 msgid "Soul"
 msgstr "Soul"
 
@@ -31987,8 +32026,8 @@ msgid "What is shared with this team stops being shared with its members through
 msgstr "Ce qui est partagé avec cette équipe cesse de l’être avec ses membres par son biais, et les workflows qu’elle possède n’ont plus d’équipe. Ses membres restent dans l’organisation."
 
 #: src/home/home-card-tools.tsx
-msgid "What is this about, and what should I do next? “{title}”"
-msgstr "De quoi s'agit-il, et que dois-je faire ensuite ? « {title} »"
+msgid "What is this about, and what should I do next?"
+msgstr "De quoi s'agit-il, et que dois-je faire ensuite ?"
 
 #: src/workflows/step-inspector.tsx
 msgid "What it answers"

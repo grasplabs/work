@@ -22,6 +22,7 @@ import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import {
   checkCompanyEvidence,
   readCompanyEvidence,
+  toldOf,
   verifyCompanyEvidence,
 } from "../src/company-evidence.ts";
 import type { Evidence } from "../src/company-evidence.ts";
@@ -35,6 +36,7 @@ import {
 import { killStore } from "./brain-store-copy.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
+import { appConnection } from "./mail-connection.ts";
 import { signedInWithRole } from "./sign-in.ts";
 
 const idp = mockIdp();
@@ -296,45 +298,185 @@ describe("company evidence", () => {
     });
   });
 
-  it("says whom a fact is about, by a name the company may know, and what a reader can see of it alone", async () => {
+  it("strips invisible characters before choosing a title, and leaves an empty name out", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const unseen = "\u{E0070}\u{E0061}\u{E0079}\u200B";
-    await add(`Kunzite price${unseen} list\nKunzite costs${unseen} €30.`);
+    await add(
+      `${unseen}\nKunzite price${unseen} list\nKunzite costs${unseen} €30.`
+    );
     await saveStatus(`Kunzite${unseen}`, "Renewing", {
       kind: "writer",
       writer: "crm",
     });
-    const known = [
-      {
-        title: "Kunzite price list",
-        text: "Kunzite price list Kunzite costs €30.",
-      },
-      { about: "Kunzite", text: "Kunzite is Renewing" },
-    ];
+    await sharedStore().addMemories({
+      reader,
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group: "company" },
+      entities: [{ key: "customer", kind: "customer", names: [unseen] }],
+      memories: [
+        {
+          about: "customer",
+          type: "fact",
+          statement: "Kunzite invisible name fact",
+          speaker: { kind: "system" },
+          basis: { kind: "writer", writer: "crm" },
+        },
+      ],
+    });
     const evidence = await read(userId, "Kunzite");
-    const nameless = await readCompanyEvidence(
-      {
-        ...env,
-        BRAIN_STORE: namespaceFailing(
-          env.BRAIN_STORE,
-          "readEntity",
-          () => true
-        ),
-      },
-      userId,
-      "Kunzite"
-    );
 
-    expect(evidence).toMatchObject(known);
+    expect(
+      evidence.map(({ title, about, text }) => ({ title, about, text }))
+    ).toStrictEqual(
+      expect.arrayContaining([
+        {
+          title: "Kunzite price list",
+          about: undefined,
+          text: " Kunzite price list Kunzite costs €30.",
+        },
+        {
+          title: undefined,
+          about: "Kunzite",
+          text: "Kunzite is Renewing",
+        },
+        {
+          title: undefined,
+          about: undefined,
+          text: "Kunzite invisible name fact",
+        },
+      ])
+    );
+    const hiddenName = evidence.find(
+      ({ text }) => text === "Kunzite invisible name fact"
+    );
+    expect(hiddenName && toldOf(hiddenName).about).toBeNull();
     // Read again by its pin: the digest is of the text as it was added.
     await expect(check(userId, evidence)).resolves.toStrictEqual({
       state: "current",
       evidence,
     });
-    // A name that can't be read now takes no fact along.
-    expect(nameless.map(({ about, text }) => ({ about, text }))).toStrictEqual(
-      known.map(({ text }) => ({ about: undefined, text }))
+  });
+
+  it("never carries an outsider's name onto a company fact about the same subject", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const { id: connectionId } = await appConnection([], [], {
+      audience: "everyone",
+    });
+    const mail = await add(
+      "Sphene gets a special discount.",
+      { kind: "connection", connectionId },
+      { producer: "connected", id: `${connectionId}/${crypto.randomUUID()}` }
     );
+    const email = {
+      type: "email" as const,
+      value: `sphene-${crypto.randomUUID()}@example.test`,
+    };
+    const outside = await sharedStore().addMemories({
+      reader,
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group: "company" },
+      entities: [
+        {
+          key: "customer",
+          kind: "customer",
+          names: ["Outsider Alias"],
+          identifiers: [email],
+        },
+      ],
+      memories: [
+        {
+          about: "customer",
+          type: "fact",
+          statement: "Sphene asked for a special discount",
+          speaker: { kind: "outside" },
+          basis: {
+            kind: "source",
+            source: sourceKeyOf(mail.source),
+            version: mail.version,
+            quote: "special discount",
+          },
+        },
+      ],
+    });
+    await sharedStore().addMemories({
+      reader: {
+        person: null,
+        groups: ["company", `connection:${connectionId}`],
+      },
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group: "company" },
+      entities: [
+        {
+          key: "customer",
+          id: outside.entities.customer,
+          kind: "customer",
+          names: [],
+        },
+      ],
+      memories: [
+        {
+          about: "customer",
+          type: "fact",
+          statement: "Sphene standard terms apply",
+          speaker: { kind: "system" },
+          basis: { kind: "writer", writer: "crm" },
+        },
+      ],
+    });
+    await sharedStore().addMemories({
+      reader,
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group: "company" },
+      entities: [
+        {
+          key: "customer",
+          kind: "customer",
+          names: ["Sphene BV"],
+          identifiers: [email],
+        },
+      ],
+      memories: [
+        {
+          about: "customer",
+          type: "fact",
+          statement: "Sphene pays within 30 days",
+          speaker: { kind: "system" },
+          basis: { kind: "writer", writer: "crm" },
+        },
+      ],
+    });
+
+    const evidence = await read(userId, "Sphene");
+    const memories = evidence
+      .filter(({ pin }) => pin.kind === "memory")
+      .map(toldOf);
+
+    expect(memories).toStrictEqual(
+      expect.arrayContaining([
+        {
+          about: "Outsider Alias",
+          outside: true,
+          contested: false,
+          text: "Sphene asked for a special discount",
+        },
+        {
+          about: null,
+          outside: false,
+          contested: false,
+          text: "Sphene standard terms apply",
+        },
+        {
+          about: "Sphene BV",
+          outside: false,
+          contested: false,
+          text: "Sphene pays within 30 days",
+        },
+      ])
+    );
+    await expect(check(userId, evidence)).resolves.toStrictEqual({
+      state: "current",
+      evidence,
+    });
   });
 
   it("keeps a memory through an edit that still says its quote, and not one that drops it", async () => {

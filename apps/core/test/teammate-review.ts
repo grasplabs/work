@@ -1,7 +1,8 @@
-import type { TeammatesApi, Input } from "@grasp-os/shared/teammates";
+import type { TeammatesApi, Input, Key } from "@grasp-os/shared/teammates";
 import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 
+import { teammateObject } from "../src/durable-objects.ts";
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
 import { says } from "./agent-chat.ts";
 import type { mockIdp } from "./idp.ts";
@@ -71,6 +72,14 @@ export const reviewed = async (api: TeammatesApi, key: Input<"draft">) =>
     },
     { timeout: 30_000 }
   );
+/** What a chat of `userId`'s with a teammate is told became of its work this week. */
+export const tallyFor = async (userId: string, key: Key) => {
+  const { tally } = await teammateObject(env, key.teammateId).threadsForChat(
+    userId,
+    { ...key, state: "closed" }
+  );
+  return tally;
+};
 export const reviewAssignment = async (idp: ReturnType<typeof mockIdp>) => {
   const owner = await signedInApi(idp, "user");
   const api = owner.api.teammates;

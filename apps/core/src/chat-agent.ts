@@ -41,14 +41,11 @@ import type {
   ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
-import {
-  chatAskLimits,
-  chatPictureTypes,
-  isChatPictureType,
-} from "@grasp-os/shared/chat";
+import { chatPictureTypes, isChatPictureType } from "@grasp-os/shared/chat";
 import type { ChatPictureType } from "@grasp-os/shared/chat";
 import { toBase64 } from "@grasp-os/shared/encoding";
 import { unseenShown } from "@grasp-os/shared/unseen-shown";
+import { z } from "zod";
 
 import { callableBy } from "./agent-capabilities.ts";
 import { requestSecret, connectChatSecret } from "./agent-chat-secret.ts";
@@ -57,6 +54,7 @@ import {
   proposeAddMcpTool,
   proposeConnectAppTool,
 } from "./agent-propose-connector.ts";
+import { proposeSoulTool } from "./agent-propose-soul.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import { capabilityTools, filesKnownIn } from "./agent-tools.ts";
 import {
@@ -64,10 +62,10 @@ import {
   aboutNotes,
   codeParts,
   filesNoteText,
-  makeQuestionsLeft,
   offersPlans,
   pictureLine,
   proposePlan,
+  questionsLeft,
   resultRunId,
   sectionsOf,
   viewingNoteText,
@@ -87,6 +85,7 @@ import { teammateApi } from "./chat-teammate-tools.ts";
 import { codeRunHooks } from "./code-runs.ts";
 import { ChatSandbox } from "./codemode/chat-sandbox.ts";
 import { codemodeRemote, scriptCall } from "./codemode/sandbox-host.ts";
+import { jsonOf } from "./request-body.ts";
 
 // The chat agent as a pi-durable extension (GRA-1529): its tools, the
 // sections of its system prompt and the hooks that keep what a chat can no
@@ -484,6 +483,66 @@ export const recallTextOf = (message: UserMessage): string | undefined => {
   return message.content
     .map((part, index) => runPartOf(part, index))
     .find((found) => found?.tag === "recall")?.text;
+};
+
+/** What a recall found, as far as `passagesOnce` reads it (brain/search.ts `forModel`). */
+const recalledSchema = z.looseObject({
+  returned: z.looseObject({
+    evidence: z.array(z.looseObject({ text: z.string() })),
+  }),
+});
+
+/**
+ * `messages` with each passage of a recall that an earlier one of them
+ * holds, the same version word for word, named without its text (`above`):
+ * it was sent, and paid for, once. Only as each request sends them, so one
+ * whose earlier place is gone, summarized or withheld, is told whole
+ * again, and what stays reads the same from one request to the next, as a
+ * provider's cache needs. The chat keeps, shows and pins each recall whole.
+ */
+const passagesOnce = (messages: readonly Message[]): readonly Message[] => {
+  const told = new Set<string>();
+  const namedIn = (text: string): string => {
+    const { data: recalled } = recalledSchema.safeParse(jsonOf(text));
+    if (recalled === undefined) {
+      return text;
+    }
+    let named = false;
+    const evidence = recalled.returned.evidence.map((passage) => {
+      const { text: words, ...place } = passage;
+      const key = JSON.stringify([
+        place.source,
+        place.version,
+        place.place,
+        words,
+      ]);
+      if (told.has(key)) {
+        named = true;
+        return { ...place, above: true };
+      }
+      told.add(key);
+      return passage;
+    });
+    return named
+      ? JSON.stringify({
+          ...recalled,
+          returned: { ...recalled.returned, evidence },
+        })
+      : text;
+  };
+  return messages.map((message) =>
+    message.role !== "user" || typeof message.content === "string"
+      ? message
+      : {
+          ...message,
+          content: message.content.map((part, index) => {
+            const found = runPartOf(part, index);
+            return found?.tag === "recall"
+              ? runPart("recall", found.run, namedIn(found.text))
+              : part;
+          }),
+        }
+  );
 };
 
 /** A user message with each part of a run in `withheld` (`runPart`), or all run parts when `all` is true, read as a note. */
@@ -1376,12 +1435,13 @@ const soulApis = ({ reviews, routines }: TurnContext): AgentApi[] => [
  * (codemode/sandbox-host.ts) and their runs (code-runs.ts), the chat's
  * capabilities as tools for scripts and the model as each says, the docs'
  * tools in a chat that builds, those that read a teammate's drafts for who
- * checks them in their chat with it, those for its person's routines with
- * it, the thinking tool where it may,
+ * checks them in their chat with it, those for its person's routines
+ * (`TurnContext.routines`), the thinking tool where it may,
  * `askQuestions` in Grasp's own chat only (bounded in a chat "Make
- * something" started), `proposePlan` there for who builds, and the guards before every
- * request and compaction. A turn in Plan mode (`AgentScope.plan`) gets
- * only what reads, `askQuestions` and `writeAppPlan`: its APIs hold only
+ * something" started), `proposePlan` there for who builds, `proposeSoul`
+ * where a new Soul may be proposed (`TurnContext.souls`), and the guards
+ * before every request and compaction. A turn in Plan mode
+ * (`AgentScope.plan`) gets only what reads, `askQuestions` and `writeAppPlan`: its APIs hold only
  * their capabilities that read (agent-apis.ts `apisFor`), and nothing
  * that proposes, keeps or changes anything is offered. Its system prompt
  * is the same as any turn's, so the cached prefix holds: what it is told
@@ -1391,12 +1451,6 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
   const { env, apis, scope, runs, assets } = agent;
   const picture =
     agent.picture === undefined ? undefined : shown(agent.picture);
-  // A chat "Make something" started counts its questions before a plan.
-  const { make } = agent.context;
-  const asksLeft =
-    make === undefined || make.kind === "agent"
-      ? chatAskLimits.questions
-      : makeQuestionsLeft(agent.history);
   const plans = offersPlans(agent.context);
   const { web } = agent;
   const told = sectionsOf({
@@ -1439,9 +1493,12 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     // place, which only Grasp's own chat has. A chat "Make something"
     // started asks a few in all, then proposes what to make: its questions
     // are counted from the transcript, and one past them refused as asked.
-    ...(agent.context.channel === undefined ? [askQuestions(asksLeft)] : []),
+    ...(agent.context.channel === undefined
+      ? [askQuestions(questionsLeft(agent.history, agent.context.make))]
+      : []),
     ...(planning ? [writeAppPlan(agent.planWritten)] : []),
     ...(plans && !planning ? [proposePlan] : []),
+    ...(agent.context.souls === true ? [proposeSoulTool(env, scope)] : []),
     ...(agent.context.channel === undefined && !planning
       ? [
           proposeConnectAppTool(env, scope),
@@ -1486,7 +1543,10 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
                 // The teammate first: what is open goes with one question
                 // alone, and would change what a cache has before it.
                 viewingShown(
-                  teammateShown(withoutCutParts(messages), teammate),
+                  teammateShown(
+                    passagesOnce(withoutCutParts(messages)),
+                    teammate
+                  ),
                   agent.viewing
                 )
               )

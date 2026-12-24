@@ -181,6 +181,7 @@ export const rpcParamNames: ParamNames = {
     "history": ["chatId","before"],
     "list": ["options"],
     "listForSubject": ["subject","options"],
+    "makeSoul": ["chatId","yes"],
     "markRead": ["chatId","upTo"],
     "offered": ["scope"],
     "people": [],
