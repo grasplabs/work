@@ -20,7 +20,6 @@ import type {
 import type { SealedChatSecret } from "@grasp-os/shared/connect";
 import type { ChatId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { modelErrors } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ChatAbout } from "@grasp-os/shared/subject";
@@ -80,6 +79,7 @@ import { ConversationObject } from "./conversation-object.ts";
 import { callObject, workspace } from "./durable-objects.ts";
 import { shownAppCalls } from "./held-app-calls.ts";
 import { heldStartsOf, heldStartsWaiting } from "./held-starts.ts";
+import { whyFailed } from "./model-failures.ts";
 import type { AdmittedSession } from "./models.ts";
 import { chatPackageRequests } from "./packages/requests.ts";
 import { heldInGrasp } from "./pending-actions.ts";
@@ -243,24 +243,6 @@ const permanentAgentBuildRefusals: ReadonlySet<
   "agent.plan_paused",
 ]);
 
-const permanentModelBuildRefusals: ReadonlySet<
-  Parameters<typeof modelErrors.create>[0]
-> = new Set([
-  "model.context_too_long",
-  "model.declined",
-  "model.grasp_limit_reached",
-  "model.invalid_call",
-  "model.no_provider",
-  "model.not_allowed",
-  "model.personal_unavailable",
-  "model.personal_key_failed",
-  "model.personal_out_of_credit",
-  "model.provider_key_failed",
-  "model.provider_out_of_credit",
-  "model.request_refused",
-  "model.unconfigured",
-]);
-
 /**
  * Whether `error`, as an approved build's turn couldn't start, refuses that
  * build for good: an explicit permanent refusal (the chat, its person's
@@ -277,11 +259,8 @@ const refusesBuild = (error: unknown): boolean => {
   if (agentCode !== undefined) {
     return permanentAgentBuildRefusals.has(agentCode);
   }
-  const modelCode = modelErrors.codeOf(error);
-  if (modelCode !== undefined) {
-    return permanentModelBuildRefusals.has(modelCode);
-  }
-  return false;
+  const why = whyFailed(error)?.kind;
+  return why === "account" || why === "refused";
 };
 
 /**

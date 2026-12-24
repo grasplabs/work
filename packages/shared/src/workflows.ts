@@ -446,6 +446,8 @@ const workflowRetryableCodes: ReadonlySet<unknown> = new Set([
   "model.request_refused",
   // A provider that didn't answer: what `model.failed` said of it before.
   "model.provider_unavailable",
+  // An answer slower than its call could wait: the next may be quicker.
+  "model.timeout",
   // Nothing was sent; a provider's rate comes back as its window passes.
   "model.rate_limited",
   // Nothing was read; room comes back as other files are read.
