@@ -2,7 +2,6 @@ import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { toBase64 } from "@grasp-os/shared/encoding";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
-import type { CodedError } from "@grasp-os/shared/errors";
 import { shownWordsOf, spokenOf } from "@grasp-os/shared/interview-speech";
 import { log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
@@ -35,6 +34,7 @@ import {
   interviewHeaders,
   interviewRefusal,
   noCallerRefusal,
+  refused,
 } from "./interview-responses.ts";
 import { onboardingStore } from "./store-stub.ts";
 import { adminWho } from "./store.ts";
@@ -94,18 +94,6 @@ const answered = (body: string): Response =>
   new Response(body, {
     headers: { ...interviewHeaders, "content-type": "application/json" },
   });
-
-const refused = (
-  status: number,
-  error: CodedError,
-  requestId: string
-): Response => {
-  const response = errorResponse(status, error, requestId);
-  for (const [name, value] of Object.entries(interviewHeaders)) {
-    response.headers.set(name, value);
-  }
-  return response;
-};
 
 /** The gateway's refusals, as the page is told them. */
 const gatewayRefusals: Partial<

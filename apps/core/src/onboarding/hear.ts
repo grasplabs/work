@@ -1,5 +1,4 @@
 import { requestErrors } from "@grasp-os/shared/errors";
-import type { CodedError } from "@grasp-os/shared/errors";
 import {
   hearErrors,
   hearFieldsSchema,
@@ -21,6 +20,7 @@ import {
   interviewHeaders,
   interviewRefusal,
   noCallerRefusal,
+  refused,
 } from "./interview-responses.ts";
 import { onboardingStore } from "./store-stub.ts";
 import { heardBudgets } from "./transcription.ts";
@@ -104,18 +104,6 @@ const writtenSchema = z.object({ text: z.string() });
 /** An answer of this endpoint: never a referrer, never kept by a browser. */
 const answered = (answer: HearAnswer): Response =>
   Response.json(answer, { headers: interviewHeaders });
-
-const refused = (
-  status: number,
-  error: CodedError,
-  requestId: string
-): Response => {
-  const response = errorResponse(status, error, requestId);
-  for (const [name, value] of Object.entries(interviewHeaders)) {
-    response.headers.set(name, value);
-  }
-  return response;
-};
 
 /** The page's form, read no further than it may be: its fields, and the recording. */
 interface Asked extends z.output<typeof hearFieldsSchema> {

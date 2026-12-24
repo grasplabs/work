@@ -23,6 +23,17 @@ import {
 // the same rules (`connectOnboardingWithKey`).
 
 /**
+ * The order the onboarding takes its connections in: a working one before
+ * one that needs connecting again, the newest first.
+ */
+export const workingFirst = (
+  one: { status: string; connectedAt: string },
+  other: { status: string; connectedAt: string }
+): number =>
+  Number(one.status !== "active") - Number(other.status !== "active") ||
+  other.connectedAt.localeCompare(one.connectedAt);
+
+/**
  * Starts connecting `provider` for the onboarding: where to send the
  * browser. A suite's connection, or one of a suite's read-only admin
  * connections, is pinned to the organization's own tenant there, `suite`;

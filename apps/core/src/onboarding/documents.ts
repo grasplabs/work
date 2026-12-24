@@ -26,6 +26,7 @@ import { localExtractor } from "../files/extract.ts";
 import { signatures } from "../files/upload-checks.ts";
 import { modelSettings, defaultModelOf, models } from "../models.ts";
 import { onboardingStore } from "./store-stub.ts";
+import { tidy } from "./tidy.ts";
 
 // A document the company's admin shares in the onboarding (GRA-298), from
 // the prototype's `worker/onboarding-document.ts`: read at once through
@@ -60,10 +61,6 @@ const answerSchema = z.object({
   unclear: z.array(z.string()),
 });
 type Answer = z.infer<typeof answerSchema>;
-
-/** Whitespace as one space, trimmed, cut at `most` characters. */
-const tidy = (value: string, most: number): string =>
-  value.replaceAll(/\s+/gu, " ").trim().slice(0, most);
 
 /** Each one once, tidied, the first `count`. */
 const tidied = (values: string[], count: number, most: number): string[] =>

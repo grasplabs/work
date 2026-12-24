@@ -24,7 +24,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { appendAuditEvent } from "../audit-outbox.ts";
 import { signInConfig } from "../auth/config.ts";
 import { tenantOf } from "../connections.ts";
-import { startOnboardingConnection } from "./connections.ts";
+import { startOnboardingConnection, workingFirst } from "./connections.ts";
 import { shareDocument } from "./documents.ts";
 
 // Where the company's documents live (GRA-370): in the onboarding's
@@ -55,11 +55,7 @@ const connectionOf = async (
         tenant.toLowerCase() ===
         tenantOf(config, placesSuiteOf(provider))?.toLowerCase()
     )
-    .toSorted(
-      (one, other) =>
-        Number(one.status !== "active") - Number(other.status !== "active") ||
-        other.connectedAt.localeCompare(one.connectedAt)
-    )[0];
+    .toSorted(workingFirst)[0];
 };
 
 /**

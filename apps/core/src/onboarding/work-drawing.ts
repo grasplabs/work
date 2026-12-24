@@ -222,9 +222,9 @@ const givenOf = (value: number | undefined, most = 100_000): number | null =>
     ? value
     : null;
 
-/** The median of some numbers; none of none. */
-const medianOf = (values: readonly number[]): number | undefined =>
-  values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)];
+/** The median of some numbers, the lower of the middle two; none of none. */
+export const lowerMedianOf = (values: readonly number[]): number | undefined =>
+  values.toSorted((a, b) => a - b)[Math.floor((values.length - 1) / 2)];
 
 type Note = NonNullable<RawDrawing["notes"]>[number];
 type Step = NonNullable<RawDrawing["steps"]>[number];
@@ -239,7 +239,7 @@ export const inUnitOf =
 /** Hours of work for a normal one, from two on: whole and half hours. */
 const unitOf = (numbers: readonly Numbers[]): DrawnWork["unit"] => {
   const normals = numbers.flatMap((each) => timesOf(each.minutes)?.[1] ?? []);
-  return (medianOf(normals) ?? 0) >= 120 ? "hours" : "minutes";
+  return (lowerMedianOf(normals) ?? 0) >= 120 ? "hours" : "minutes";
 };
 
 const whyOf = (why: string | undefined): "condition" | "place" | "conflict" => {

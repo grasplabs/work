@@ -33,6 +33,7 @@ import { ExtractorUnavailableError, localExtractor } from "../files/extract.ts";
 import type { LocalExtractorEnv } from "../files/extract.ts";
 import { modelSettings, defaultModelOf, models } from "../models.ts";
 import { nativeTenants } from "../native-tool-classes.gen.ts";
+import { tidy } from "./tidy.ts";
 
 // The kickoff, read for the ten things Stephen needs before his first
 // interview (GRA-318), from the prototype's `worker/first-conversation.ts`
@@ -159,10 +160,6 @@ const answerSchema = z.object({
     .optional(),
 });
 type Answer = z.infer<typeof answerSchema>;
-
-/** Whitespace as one space, trimmed, cut at `most` characters. */
-const tidy = (value: string, most: number): string =>
-  value.replaceAll(/\s+/gu, " ").trim().slice(0, most);
 
 /** Letters and digits only, lower case: so a quote is found whatever its spaces, capitals or quotation marks. */
 const plain = (value: string): string =>

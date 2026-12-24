@@ -1,4 +1,5 @@
 import { requestErrors } from "@grasp-os/shared/errors";
+import type { CodedError } from "@grasp-os/shared/errors";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
 import type { InterviewErrorCode } from "@grasp-os/shared/interview-links";
 
@@ -48,14 +49,19 @@ const withInterviewHeaders = (response: Response): Response => {
   return response;
 };
 
+/** `error`, as an endpoint of an interview's answers it. */
+export const refused = (
+  status: number,
+  error: CodedError,
+  requestId: string
+): Response => withInterviewHeaders(errorResponse(status, error, requestId));
+
 /** Why someone's interview refused a request, as its answer. */
 export const interviewRefusal = (
   code: InterviewErrorCode,
   requestId: string
 ): Response =>
-  withInterviewHeaders(
-    errorResponse(statusFor[code], interviewErrors.create(code), requestId)
-  );
+  refused(statusFor[code], interviewErrors.create(code), requestId);
 
 /**
  * The answer to a request that names nobody who may open an interview
@@ -65,6 +71,4 @@ export const interviewRefusal = (
 export const noCallerRefusal = (why: NoCaller, requestId: string): Response =>
   why === "sign_in"
     ? interviewRefusal("interview.sign_in", requestId)
-    : withInterviewHeaders(
-        errorResponse(403, requestErrors.create("request.forbidden"), requestId)
-      );
+    : refused(403, requestErrors.create("request.forbidden"), requestId);
