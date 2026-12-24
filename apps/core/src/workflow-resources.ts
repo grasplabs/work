@@ -352,6 +352,30 @@ const rolesIn = async (
   return roles;
 };
 
+/**
+ * `by`'s role in each live workflow of `ids`, by ID (`rolesIn`): what
+ * `requireWorkflowRole` reads for one, for a whole listing at once.
+ */
+export const workflowRoles = async (
+  env: Env,
+  by: Acting,
+  ids: readonly string[]
+): Promise<Map<string, MemberRole>> => {
+  if (ids.length === 0) {
+    return new Map();
+  }
+  const live = await drizzle(env.DB)
+    .select({ id: workflowResources.id, owner: workflowResources.ownerId })
+    .from(workflowResources)
+    .where(
+      and(
+        sql`${workflowResources.id} IN ${jsonList([...new Set(ids)])}`,
+        isNull(workflowResources.deletedAt)
+      )
+    );
+  return await rolesIn(env, by, live);
+};
+
 /** `by`'s role in `workflow` (`rolesIn`), undefined when they have none. */
 const roleIn = async (
   env: Env,
