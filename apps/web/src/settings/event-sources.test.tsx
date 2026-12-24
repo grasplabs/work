@@ -149,12 +149,19 @@ const shown = async (
         }
       ),
   };
+  // Never searched: the log takes a search of its own as an audited event, and
+  // what a source started stands with its deliveries.
+  const audit = {
+    search: async () =>
+      await answer("audit.search", { records: [], next: null }),
+  };
   const core = {
     withSession: async <T,>(
       action: (session: {
         workflowResources: { sources: typeof sources };
+        audit: typeof audit;
       }) => Promise<T>
-    ): Promise<T> => await action({ workflowResources: { sources } }),
+    ): Promise<T> => await action({ workflowResources: { sources }, audit }),
   };
   let reads = 0;
   const read = async (): Promise<Loaded<readonly EventSource[]>> => {
