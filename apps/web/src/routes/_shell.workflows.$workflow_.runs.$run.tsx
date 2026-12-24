@@ -45,8 +45,9 @@ const WorkflowRun = () => {
   }
   return (
     <RunPage
-      // Another run starts from what its own read says.
-      key={run.data.id}
+      // Another run starts from what its own read says, and one whose reader
+      // came to build its workflow, or no longer does, from its steps again.
+      key={`${run.data.id} ${workflow.data.role}`}
       admin={isAdmin(identity.role)}
       builder={workflow.data.role === "builder"}
       name={workflowLabel(workflow.data)}

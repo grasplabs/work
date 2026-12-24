@@ -90,7 +90,7 @@ const RunFiles = ({
     <>
       <RunReadFailed
         failure={loaded === undefined ? undefined : notLoadedText(loaded, i18n)}
-        retry={loaded?.state === "offline" ? again : undefined}
+        retry={again}
       />
       {files.length === 0 ? null : (
         <RunSection level={level} title={label}>

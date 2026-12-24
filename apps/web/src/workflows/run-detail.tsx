@@ -441,7 +441,7 @@ const endedDecision = async (
 /**
  * Run `opened`, read again each time it changed until it ended, with the
  * answer it waits for, where the reader may give it, which stays, saying
- * how it ended, until the run asks for another; and the stop. For its
+ * how it ended, until the run asks for another or ends; and the stop. For its
  * workflow's builders (`builder`), who alone may stop it or see its steps,
  * what it did step by step (`trace`) is read with it and after
  * each read of the run, as a read of its own, one at a time: a steps read
@@ -533,12 +533,10 @@ export const useFollowedRun = (
         if (ended(read)) {
           return { run: read, decision: null };
         }
-        const waiting = await session.decisions.waiting(workflow);
+        const [asked] = await session.decisions.waiting(workflow, read.id);
         return {
           run: read,
-          decision:
-            waiting.find((each) => each.run === read.id) ??
-            (await endedDecision(session, shown)),
+          decision: asked ?? (await endedDecision(session, shown)),
         };
       },
       (read) => ended(read.run),
@@ -571,7 +569,7 @@ export const useFollowedRun = (
 
   return {
     run,
-    /** The answer it waits for, or waited for last; null for none, undefined until that is read. */
+    /** The answer it waits for, or, while it goes on, waited for last; null for none, undefined until that is read. */
     decision,
     /** Whether it waits for that answer. */
     waits: !ended(run) && decision?.status === "open",

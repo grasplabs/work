@@ -234,7 +234,8 @@ export const WorkflowRunsTable = ({
     );
   }
   const columns = runColumns({
-    decisions: new Map(decisions.map(({ run, id }) => [run, id])),
+    // Each run's latest, as they come latest first.
+    decisions: new Map(decisions.toReversed().map(({ run, id }) => [run, id])),
     person,
     sourceOf: ({ source }) => i18n._(runSourceLabels[source]),
     started: t`Started`,

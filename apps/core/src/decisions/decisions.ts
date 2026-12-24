@@ -1317,12 +1317,14 @@ const waitingScanMax = 2000;
  * the deciders that could name them (themselves, their role, their teams),
  * a page at a time, then held to who may answer each now (`answerableBy`),
  * as answering is. Given `workflow`, the ID of a live workflow `by` was
- * checked to have a role in, only its runs' decisions, for its page.
+ * checked to have a role in, only its runs' decisions, for its page, or
+ * those of its `run`.
  */
 export const waitingDecisions = async (
   env: Env,
   by: Identity,
-  workflow?: string
+  workflow?: string,
+  run?: string
 ): Promise<DecisionView[]> => {
   const db = drizzle(env.DB);
   const naming = [
@@ -1369,6 +1371,9 @@ export const waitingDecisions = async (
                   .from(workflowResourceRuns)
                   .where(eq(workflowResourceRuns.workflowResourceId, workflow))
               ),
+          run === undefined
+            ? undefined
+            : eq(workflowDecisions.resourceRunId, run),
           after === undefined
             ? undefined
             : sql`(${workflowDecisions.openedAt}, ${workflowDecisions.id}) < (${after.openedAt.getTime()}, ${after.id})`

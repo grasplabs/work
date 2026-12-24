@@ -178,10 +178,10 @@ export interface DecisionsApi {
   /**
    * The open decisions the person may answer now, latest first: what waits
    * for their answer (their inbox), an App's workflow's or an independent
-   * one's. Given `workflow`, only its, for someone with a role in it:
-   * anyone else is refused as for the workflow itself.
+   * one's. Given `workflow`, only its, or its `run`'s, for someone with a
+   * role in it: anyone else is refused as for the workflow itself.
    */
-  waiting: (workflow?: string) => Promise<DecisionView[]>;
+  waiting: (workflow?: string, run?: string) => Promise<DecisionView[]>;
   /** A decision the person may answer. */
   get: (decision: string) => Promise<DecisionView>;
   /** What the person confirms before `answer` takes it. */

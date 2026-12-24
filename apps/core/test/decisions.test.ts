@@ -173,8 +173,8 @@ describe("decisions", { timeout: 60_000 }, () => {
     const recipient = `person:${decider.userId}`;
     const first = await asking(people, decider, recipient);
     const second = await asking(people, decider, recipient);
-    const idsOf = async (workflow?: string) => {
-      const waiting = await decider.api.decisions.waiting(workflow);
+    const idsOf = async (workflow?: string, run?: string) => {
+      const waiting = await decider.api.decisions.waiting(workflow, run);
       return waiting.map(({ id }) => id).toSorted();
     };
     // Asked by both, though neither opens for them: their inbox has both,
@@ -193,6 +193,8 @@ describe("decisions", { timeout: 60_000 }, () => {
       inbox,
       unshared,
       shared: await idsOf(first.workflow.id),
+      itsRun: await idsOf(first.workflow.id, first.runId),
+      anotherRun: await idsOf(first.workflow.id, second.runId),
       stillUnshared: await outcome(
         decider.api.decisions.waiting(second.workflow.id)
       ),
@@ -202,6 +204,8 @@ describe("decisions", { timeout: 60_000 }, () => {
       inbox: [first.decision, second.decision].toSorted(),
       unshared: "workflow.resource_unavailable",
       shared: [first.decision],
+      itsRun: [first.decision],
+      anotherRun: [],
       stillUnshared: "workflow.resource_unavailable",
       builder: [],
     });

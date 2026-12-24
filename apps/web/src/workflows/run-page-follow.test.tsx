@@ -27,7 +27,6 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { CoreConnection } from "../core-connection.ts";
-import { CoreTimeoutError } from "../core.ts";
 import { coreStandIn } from "../test-core.ts";
 import { untilShown } from "../test-dom.ts";
 import { RunPage } from "./run-page.tsx";
@@ -244,13 +243,16 @@ const session = {
     },
     runFiles: async () => {
       if (failingFiles) {
-        throw new CoreTimeoutError(0);
+        throw Object.assign(new Error("The files couldn't be read."), {
+          code: "internal.unexpected",
+        });
       }
       return await Promise.resolve([file]);
     },
   },
   decisions: {
-    waiting: async () => await Promise.resolve(waiting),
+    waiting: async (_workflow?: string, run?: string) =>
+      await Promise.resolve(waiting.filter((each) => each.run === run)),
     get: async (id: string) => await Promise.resolve(answeredAs(id)),
   },
 };

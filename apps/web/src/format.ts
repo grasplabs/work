@@ -39,13 +39,10 @@ const dayMs = 24 * hourMs;
 
 /**
  * How long something took, `ms`, in its largest whole unit (seconds,
- * minutes, hours or days), as the page's language says it: `long`
- * ("12 seconds"), or `narrow` for a quiet line ("12s").
+ * minutes, hours or days), as the page's language says it in a quiet line
+ * ("12s").
  */
-export const formatDuration = (
-  ms: number,
-  unitDisplay: "long" | "narrow" = "long"
-): string => {
+export const formatDuration = (ms: number): string => {
   const units = [
     { unit: "day", size: dayMs },
     { unit: "hour", size: hourMs },
@@ -58,7 +55,7 @@ export const formatDuration = (
   return new Intl.NumberFormat(i18n.locale, {
     style: "unit",
     unit,
-    unitDisplay,
+    unitDisplay: "narrow",
   }).format(Math.max(0, Math.floor(ms / size)));
 };
 
@@ -444,7 +441,7 @@ export const formatMeetingTime = (
   const start = new Date(startIso);
   const end = endIso === null ? null : new Date(endIso);
   const durationMs = end === null ? 0 : end.getTime() - start.getTime();
-  const length = durationMs > 0 ? formatDuration(durationMs, "narrow") : null;
+  const length = durationMs > 0 ? formatDuration(durationMs) : null;
   const { when, isToday } = formatEventRange({
     start,
     end,
