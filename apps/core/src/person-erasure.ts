@@ -6,7 +6,7 @@ import {
   storeIdSchema,
 } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { memberErrors } from "@grasp-os/shared/members";
+import { isNameTyped, memberErrors } from "@grasp-os/shared/members";
 import type {
   Erasure,
   ErasureArea,
@@ -1191,8 +1191,8 @@ const addressKeptOut = async (env: Env, userId: string): Promise<boolean> => {
 };
 
 /**
- * Whether `typed` confirms erasing `person` (`userId`): their name exactly
- * as it stands. A guest has no name (guest-members.ts), so their address
+ * Whether `typed` confirms erasing `person` (`userId`): their name as it
+ * stands (`isNameTyped`). A guest has no name (guest-members.ts), so their address
  * confirms them, never kept: as `users` has it until their erasure is
  * recorded, then by the keyed hash the erasure keeps of it
  * (`emailHashOf`), since the erasure rewrites `users.email`, so asking
@@ -1210,7 +1210,7 @@ const confirms = async (
     return false;
   }
   if (person.name !== "") {
-    return typed === person.name;
+    return isNameTyped(typed, person.name);
   }
   const [recorded] = await drizzle(env.DB)
     .select({ hash: personErasures.emailHash })

@@ -89,97 +89,78 @@ const styles = stylex.create({
   ends: { display: "flex", alignItems: "center", gap: space["3"] },
 });
 
-/** A team's name, asked for in a dialog: for a new team, or a new name. */
-const TeamNameDialog = ({
-  open,
-  onOpenChange,
-  title,
-  submit,
-  initial,
+/** A new team's name, asked for in its dialog: `onMade` once it is made. */
+const NewTeamForm = ({
   teams,
-  except,
-  onSave,
+  onChanged,
+  onMade,
 }: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  title: string;
-  submit: string;
-  initial: string;
   teams: readonly OrganizationTeam[];
-  /** The team being renamed, which may keep its own name. */
-  except?: string;
-  /** Saves the name; whether it went through, else why not. */
-  onSave: (name: string) => Promise<string | undefined>;
+  onChanged: () => Promise<void>;
+  onMade: () => void;
 }) => {
   const { t } = useLingui();
   const formId = useId();
-  const [name, setName] = useState(initial);
-  const [busy, setBusy] = useState(false);
+  const [name, setName] = useState("");
   const [failure, setFailure] = useState<string>();
-  const taken = isTaken(name, teams, except);
+  const { busy, run } = useTeamChange(onChanged);
+  // Once made it is read with the others, while its dialog still closes.
+  const taken = !busy && isTaken(name, teams);
   const problem = taken ? t`There is a team with this name already.` : failure;
   const save = async (): Promise<void> => {
     if (taken) {
       return;
     }
-    setBusy(true);
-    const refused = await onSave(name.trim());
-    setBusy(false);
+    const refused = await run(
+      async () => {
+        await createTeam(name.trim());
+      },
+      t`The team couldn't be created. Try again.`
+    );
     setFailure(refused);
     if (refused === undefined) {
-      onOpenChange(false);
+      onMade();
     }
   };
   return (
-    <Dialog
-      onOpenChange={(next) => {
-        if (next) {
-          setName(initial);
-          setFailure(undefined);
-        }
-        onOpenChange(next);
-      }}
-      open={open}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-        </DialogHeader>
-        <DialogBody>
-          <Form
-            aria-label={title}
-            id={formId}
-            onSubmit={(event) => {
-              event.preventDefault();
-              void save();
-            }}
-          >
-            <Field data-invalid={problem !== undefined}>
-              <FieldLabel>{t`Name`}</FieldLabel>
-              <Input
-                autoComplete="off"
-                onValueChange={(value) => {
-                  setName(value);
-                  setFailure(undefined);
-                }}
-                required
-                value={name}
-              />
-              <FieldError match="valueMissing">{t`Enter a name for the team.`}</FieldError>
-              {problem === undefined ? null : (
-                <FieldError match>{problem}</FieldError>
-              )}
-            </Field>
-          </Form>
-        </DialogBody>
-        <DialogFooter>
-          <DialogClose>{t`Cancel`}</DialogClose>
-          <Button disabled={busy} form={formId} type="submit">
-            {submit}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <>
+      <DialogHeader>
+        <DialogTitle>{t`New team`}</DialogTitle>
+      </DialogHeader>
+      <DialogBody>
+        <Form
+          aria-label={t`New team`}
+          id={formId}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
+        >
+          <Field data-invalid={problem !== undefined}>
+            <FieldLabel>{t`Name`}</FieldLabel>
+            <Input
+              autoComplete="off"
+              onValueChange={(value) => {
+                setName(value);
+                setFailure(undefined);
+              }}
+              required
+              value={name}
+            />
+            <FieldError match="valueMissing">{t`Enter a name for the team.`}</FieldError>
+            {problem === undefined ? null : (
+              <FieldError match>{problem}</FieldError>
+            )}
+          </Field>
+        </Form>
+      </DialogBody>
+      <DialogFooter>
+        <DialogClose>{t`Cancel`}</DialogClose>
+        <Button disabled={busy} form={formId} type="submit">
+          {t`Create team`}
+        </Button>
+      </DialogFooter>
+    </>
   );
 };
 
@@ -196,7 +177,6 @@ const NewTeamButton = ({
 }) => {
   const { t } = useLingui();
   const [open, setOpen] = useState(false);
-  const { run } = useTeamChange(onChanged);
   return (
     <>
       <Button
@@ -211,22 +191,18 @@ const NewTeamButton = ({
         <Icon icon={PlusIcon} />
         {t`New team`}
       </Button>
-      <TeamNameDialog
-        initial=""
-        onOpenChange={setOpen}
-        onSave={async (name) =>
-          await run(
-            async () => {
-              await createTeam(name);
-            },
-            t`The team couldn't be created. Try again.`
-          )
-        }
-        open={open}
-        submit={t`Create team`}
-        teams={teams}
-        title={t`New team`}
-      />
+      <Dialog onOpenChange={setOpen} open={open}>
+        <DialogContent>
+          {/* Its own, so each opening starts with an empty name. */}
+          <NewTeamForm
+            onChanged={onChanged}
+            onMade={() => {
+              setOpen(false);
+            }}
+            teams={teams}
+          />
+        </DialogContent>
+      </Dialog>
     </>
   );
 };

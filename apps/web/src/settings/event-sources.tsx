@@ -735,7 +735,7 @@ const AddSource = ({
   onChanged: () => Promise<void>;
 }) => {
   const { t } = useLingui();
-  const { busy, failure, run } = useCoreAction();
+  const { busy, failure, run, clear } = useCoreAction();
   const [name, setName] = useState("");
   const [made, setMade] = useState<{ url: string; secret: string }>();
   // Which opening of the form a reply belongs to: one that comes after its
@@ -747,6 +747,7 @@ const AddSource = ({
     onOpenChange(false);
     setName("");
     setMade(undefined);
+    clear();
   };
   const add = async (): Promise<void> => {
     const asked = opening.current;

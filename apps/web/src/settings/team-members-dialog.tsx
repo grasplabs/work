@@ -45,8 +45,8 @@ import { useTeamChange } from "./use-team-change.ts";
 
 // A team's own dialog, as the library's Members pattern has it: its name,
 // renamed in a field, and one field to find the organization's members and
-// tick them; ticked means in the team. Who is in it stands first, ticked,
-// in the order set as the dialog opens, so ticking never moves a row. Save
+// tick them; ticked means in the team. Who was in it as the dialog opened
+// stands first, ticked, so ticking never moves a row. Save
 // changes renames it and puts on and takes off whoever changed, through
 // Better Auth's organization routes (team-changes.ts), then reads the
 // teams again; a refused change keeps the dialog open with what was asked.
@@ -166,27 +166,23 @@ const teamFirst = (
   );
 };
 
-/** Renames `team` to `name` if it changed, and puts on and takes off whoever changed. */
+/** Whom the person ticked into a team (true) or out of it (false), by user ID. */
+type Ticks = ReadonlyMap<string, boolean>;
+
+/** Renames `team` to `name` if it changed, and puts on and takes off whom `ticks` says, who aren't already. */
 const saveTeam = async (
   team: OrganizationTeam,
   name: string,
-  chosen: readonly string[]
+  ticks: Ticks
 ): Promise<void> => {
   if (name !== team.name) {
     await renameTeam(team.id, name);
   }
-  const before = new Set(team.memberIds);
-  const after = new Set(chosen);
-  for (const userId of chosen) {
-    if (!before.has(userId)) {
+  const inTeam = new Set(team.memberIds);
+  for (const [userId, on] of ticks) {
+    if (on !== inTeam.has(userId)) {
       // oxlint-disable-next-line no-await-in-loop -- one change at a time, so a refusal says where it stopped
-      await addTeamMember(team.id, userId);
-    }
-  }
-  for (const userId of team.memberIds) {
-    if (!after.has(userId)) {
-      // oxlint-disable-next-line no-await-in-loop -- one change at a time, as above
-      await removeTeamMember(team.id, userId);
+      await (on ? addTeamMember : removeTeamMember)(team.id, userId);
     }
   }
 };
@@ -207,20 +203,21 @@ export const TeamDialog = ({
 }) => {
   const { t } = useLingui();
   const [name, setName] = useState(team?.name ?? "");
-  const [chosen, setChosen] = useState<string[]>(team?.memberIds ?? []);
+  // Only what the person changed, over the team as it is now: someone a
+  // colleague put on meanwhile stays on.
+  const [ticks, setTicks] = useState<Ticks>(new Map());
   const [query, setQuery] = useState("");
   const [problem, setProblem] = useState<string>();
   const { failure, run } = useTeamChange(onChanged);
-  // The order is set as the dialog opens: the team's people first.
   // oxlint-disable-next-line react/hook-use-state -- fixed as the dialog opens, never set
-  const [order] = useState(() => teamFirst(members, team?.memberIds ?? []));
-  const found = order.filter((member) => matches(member, query));
-  const count = chosen.length;
-  const tick = (userId: string, on: boolean): void => {
-    setChosen((all) =>
-      on ? [...all, userId] : all.filter((each) => each !== userId)
-    );
-  };
+  const [first] = useState(team?.memberIds ?? []);
+  const inTeam = new Set(team?.memberIds);
+  const isChosen = ({ userId }: Member): boolean =>
+    ticks.get(userId) ?? inTeam.has(userId);
+  const found = teamFirst(members, first).filter((member) =>
+    matches(member, query)
+  );
+  const count = members.filter(isChosen).length;
   const save = async (): Promise<void> => {
     const trimmed = name.trim();
     if (team === undefined) {
@@ -238,7 +235,7 @@ export const TeamDialog = ({
     // Core's refusal, in words: the staff list's, or that only admins change teams.
     const refused = await run(
       async () => {
-        await saveTeam(team, trimmed, chosen);
+        await saveTeam(team, trimmed, ticks);
       },
       t`${current} couldn't be saved. Try again.`
     );
@@ -304,12 +301,14 @@ export const TeamDialog = ({
                   <ul {...stylex.props(styles.rows)}>
                     {found.map((member, index) => (
                       <PersonRow
-                        chosen={chosen.includes(member.userId)}
+                        chosen={isChosen(member)}
                         first={index === 0}
                         key={member.userId}
                         member={member}
                         onTick={(on) => {
-                          tick(member.userId, on);
+                          setTicks((all) =>
+                            new Map(all).set(member.userId, on)
+                          );
                         }}
                       />
                     ))}

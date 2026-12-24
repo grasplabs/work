@@ -355,6 +355,22 @@ describe("the Webhooks page", () => {
     });
   });
 
+  it("asks for a source afresh after one was refused and its form closed", async () => {
+    await shown([], true);
+    await openAdd();
+    await typeName("Stripe");
+    await submit();
+    const refused = document.querySelector("form")?.textContent;
+    await press("Cancel");
+    await openAdd();
+
+    expect({
+      refused: refused?.includes("Core couldn't make the change."),
+      again: document.querySelector("form")?.textContent,
+      name: document.querySelector<HTMLInputElement>("form input")?.value,
+    }).toStrictEqual({ refused: true, again: "Name", name: "" });
+  });
+
   it("shows a new source's secret only in the form that asked for it: never in one opened after that form was closed", async () => {
     const answered = Promise.withResolvers<boolean>();
     await shown([], false, false, answered.promise);

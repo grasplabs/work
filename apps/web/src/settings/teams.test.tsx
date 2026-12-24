@@ -86,9 +86,11 @@ const refusing = (code: string): string[] => {
  */
 const shown = ({
   teams = [{ id: "team-sales", name: "Sales", memberIds: ["ada"] }],
+  members = [ada],
   answered = Promise.resolve(true),
 }: {
   teams?: OrganizationTeam[];
+  members?: Member[];
   answered?: Promise<boolean>;
 } = {}) => {
   const session = {
@@ -97,7 +99,7 @@ const shown = ({
         await answered;
         return [...teams];
       },
-      list: async () => await Promise.resolve([ada]),
+      list: async () => await Promise.resolve(members),
       directoryPlacement: async () => await Promise.resolve(nobodyToPlace),
     },
   };
@@ -393,6 +395,68 @@ describe("Settings › Members › Teams", () => {
       asked: ["/api/auth/organization/create-team"],
       dialog: false,
       listed: ["Sales", "Support"],
+    });
+  });
+
+  it("asks for the next team's name afresh after one was made, and after a refusal was cancelled", async () => {
+    const teams: OrganizationTeam[] = [];
+    await shownRead({ teams });
+    vi.stubGlobal("fetch", async () => {
+      teams.push({ id: "team-support", name: "Support", memberIds: [] });
+      return await Promise.resolve(Response.json({ id: "team-support" }));
+    });
+    const opened = async () => {
+      await click(found("button", "New team"));
+      return {
+        name: document.querySelector<HTMLInputElement>('[role="dialog"] input')
+          ?.value,
+        taken: dialogText("dialog").includes("There is a team with this name"),
+        refused: dialogText("dialog").includes("couldn't be created"),
+      };
+    };
+    await opened();
+    await typedName("Support");
+    await click(found("button", "Create team"));
+    const afterMade = await opened();
+    refusing("SOMETHING_ELSE");
+    await typedName("Legal");
+    await click(found("button", "Create team"));
+    await click(found("button", "Cancel"));
+
+    expect({ afterMade, afterRefused: await opened() }).toStrictEqual({
+      afterMade: { name: "", taken: false, refused: false },
+      afterRefused: { name: "", taken: false, refused: false },
+    });
+  });
+
+  it("changes only whom the person ticked, so someone a colleague added while the dialog was open stays", async () => {
+    const eva: Member = {
+      ...ada,
+      userId: "eva",
+      name: "Eva Jansen",
+      email: "eva@acme.test",
+    };
+    const teams: OrganizationTeam[] = [
+      { id: "team-sales", name: "Sales", memberIds: ["ada"] },
+    ];
+    const { router } = await shownRead({ teams, members: [ada, eva] });
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      asked.push(url);
+      return await Promise.resolve(Response.json({ ok: true }));
+    });
+    await click(found("button", "Sales"));
+    await typedName("Field sales");
+    teams[0] = { id: "team-sales", name: "Sales", memberIds: ["ada", "eva"] };
+    await act(async () => {
+      await router.invalidate({ sync: true });
+    });
+    const counted = dialogText("dialog").includes("2 people in the team");
+    await click(found("button", "Save changes"));
+
+    expect({ counted, asked }).toStrictEqual({
+      counted: true,
+      asked: ["/api/auth/organization/update-team"],
     });
   });
 
