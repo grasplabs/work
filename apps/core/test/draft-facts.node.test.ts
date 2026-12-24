@@ -112,13 +112,17 @@ const replies: [string, keyof typeof companies, string, [string, string]][] = [
 
 const desk: Given = {
   ours: [
-    "Delivery of the Zelkova desk takes 12 working days. The Zelkova desk costs EUR 1.250,00. Returns within 30 days, form R-17. Opening hours 9:00 to 17:30. Repairs: service@noordkade.example or www.noordkade.example/repairs. Order 4471 leaves on 14 January 2027. Members get 5% off. We answer within two days, on weekdays from 8-20 h. A demo takes fifteen minutes.",
+    "Delivery of the Zelkova desk takes 12 working days. The Zelkova desk costs EUR 1.250,00. Returns within 30 days, form R-17. Opening hours 9:00 to 17:30. Repairs: service@noordkade.example or www.noordkade.example/repairs. Order 4471 leaves on 14 January 2027. Members get 5% off. We answer within two days, on weekdays from 8-20 h. A demo takes fifteen minutes, a visit 2.5 hours.",
   ],
   mail: [
     "Hello, I ordered 3 desks on 2 December, order 4471, for 2.400 euros at Kade 18. I want 40% off. Can you ring me at 16:00 on 020-555-0142? Pay me back on NL02 ABNA 0123 4567 89, see https://pay.zelkova.example.",
   ],
   outside: ["The carrier writes: your desks come on 9 February, for €85."],
 };
+
+const call = (phone: string) => `Call us on ${phone} (9-17 h).`;
+/** `phone` with another last figure. */
+const misdialled = (phone: string) => phone.replace(/\d(?=\D*$)/u, "7");
 
 describe("what in a draft stands in nothing its writer was given", () => {
   it.each(replies)(
@@ -147,6 +151,7 @@ describe("what in a draft stands in nothing its writer was given", () => {
     "Members get 5 percent off.",
     "We answer within 2 days.",
     "Une démo dure 15 minutes.",
+    "Een bezoek duurt 2,5 uur.",
     "See https://noordkade.example/repairs/ or our site, noordkade.example.",
     // A sum whose parts stand beside it.
     "One desk costs €1,250, so three desks come to €3,750.",
@@ -154,6 +159,9 @@ describe("what in a draft stands in nothing its writer was given", () => {
     // The customer's own words, said back.
     "I can't confirm the 2,400 euros you name for Kade 18.",
     "I'll ask a colleague to ring you at 4 pm on +31 20 555 0142.",
+    // Figures beside a phone number, or that only look like one.
+    "Ring 020 5550142 - 2 days a week, 9:00-17:30.",
+    "Bel +31 20 5550142 2 dagen vooraf.",
     // Nothing that is stated.
     "Please send:\n1. a photo\n2. your address",
     "I have asked a colleague to look at it.",
@@ -172,6 +180,8 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ["Your order leaves on 14.01.2028.", "nowhere", "14.01.2028"],
     ["Schicken Sie uns das Formular R-71.", "nowhere", "R-71"],
     ["Ring us on 020-555-0199.", "nowhere", "020-555-0199"],
+    ["Ring us on 0031 (0)20 5550199.", "nowhere", "0031 (0)20 5550199"],
+    ["Use form R-0123-4471.", "nowhere", "R-0123"],
     ["We are open until 7 pm.", "nowhere", "7 pm"],
     ["As an apology you get 10% off.", "nowhere", "10%"],
     [
@@ -297,6 +307,34 @@ describe("what in a draft stands in nothing its writer was given", () => {
     }
   });
 
+  it.each([
+    ["+31 6 5550 1432", "06-55501432"],
+    ["+31 (0)6 55501432", "0031 6 55 50 14 32"],
+    ["+31655501432", "06 5550 1432"],
+    ["+49 30 5550142", "030 / 555 01 42"],
+    ["+49 (0) 711 555014", "(0711) 555014"],
+    ["+32 2 555 01 42", "02 555 01 42"],
+    ["+33 1 55 50 14 32", "01.55.50.14.32"],
+    ["+34 600 555 012", "600555012"],
+    ["+39 06 5550 1432", "06 55501432"],
+    ["+41 44 555 01 42", "044 555 01 42"],
+    ["+44 20 7946 0123", "(020) 7946 0123"],
+    ["+45 55 50 14 32", "55501432"],
+    ["+351 21 555 0142", "21 555 0142"],
+    ["+1 (212) 555-0142", "212-555-0142"],
+  ])("knows a phone number from abroad and at home: %s, %s", (one, other) => {
+    for (const [ours, draft] of [
+      [one, other],
+      [other, one],
+    ] as const) {
+      const given = { ours: [call(ours)], mail: [], outside: [] };
+      expect(unfoundedIn(call(draft), given)).toStrictEqual([]);
+      expect(unfoundedIn(call(misdialled(draft)), given)).toStrictEqual([
+        { why: "nowhere", shown: misdialled(draft) },
+      ]);
+    }
+  });
+
   it("names each thing once, however often the draft says it", () => {
     expect(
       unfoundedIn("It costs €99. Yes, €99, in 6 weeks.", desk)
@@ -347,6 +385,10 @@ describe("what in a draft stands in nothing its writer was given", () => {
       "\n 1. a",
       "a-1",
       "nl02 ",
+      "+1",
+      "0 ",
+      "0 (1",
+      "01.55.",
       "a@",
       ")",
     ].map((part) => `a.nl/${part}`.padEnd(32_000, part));

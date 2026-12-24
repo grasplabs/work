@@ -137,6 +137,24 @@ const ibansIn = (text: string) =>
       : [];
   });
 
+/** The code of a country, or of a zone such as North America, after what calls abroad (ITU-T E.164). */
+const abroad =
+  /^(?:\+|00)(?:[17]|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58]|\d{3})/u;
+/**
+ * A phone number as it is dialled at home, without the 0 before it, so that
+ * "+31 6 …" is "06-…". Nine figures tell one, also where the "+" is left out.
+ */
+const dialled: Read = (shown) => [
+  {
+    kind: "other",
+    key: shown
+      .replaceAll(/[^+\d]/gu, "")
+      .replace(abroad, "")
+      .replace(/^0/u, "")
+      .slice(-9),
+  },
+];
+
 /**
  * What a text can state, in the order it is looked for: each is taken out
  * before the next looks, so the figures of a date aren't also a price.
@@ -153,6 +171,8 @@ const patterns: [RegExp, Read][] = [
   ],
   // "1." and "2)" before the items of a list state nothing.
   [/(?<=^|[.:;!?]\s|\n\s*)\d{1,2}[.)](?=\s+\p{L})/gmu, () => []],
+  // French, in pairs: "01.55.50.14.32" begins as a date does.
+  [/(?<![\d.-])0\d(?:[.-]\d{2}){4}(?![.-]?\d)/gu, dialled],
   // A day and a year, as a date with its month in words has them too.
   [
     /(?<!\d)(?:(?<year>\d{4})[-/.]\d{1,2}[-/.](?<day>\d{1,2})|(?<first>\d{1,2})[-/.]\d{1,2}[-/.](?<last>\d{4}|\d{2}))(?!\d)/gu,
@@ -184,18 +204,16 @@ const patterns: [RegExp, Read][] = [
       },
     ],
   ],
-  // Its last nine figures tell a phone number, with its country or without.
+  // Unbroken; from a "+" or 0, in groups of any size; or in groups of two to four.
   [
-    /(?<![\p{L}\d])(?:(?:\+|00)?\(?\d{1,4}\)?(?: ?\(0\) ?\d{1,4})?(?:[ -]\(?\d{2,4}\)?){2,5}|[+0]\d{8,14})(?!\d)/gu,
-    (shown) => [
-      { kind: "other", key: `tel:${shown.replaceAll(/\D/gu, "").slice(-9)}` },
-    ],
+    /(?<![\p{L}\d]|\p{L}-)(?:[+0]\d{8,14}|\(?[+0]\d{1,4}\)?(?: ?\(?\d{1,5}(?!\d)\)?)?[ /\p{Pd}]{0,3}(?:\d{7,12}|\d(?:[ -]?\d){5,12})|\(?\d{1,4}\)?(?:[ -]\(?\d{2,4}\)?){2,5})(?!\d)/gu,
+    dialled,
   ],
   [
     new RegExp(
       [
         String.raw`(?<!\d)(?<half>${clock})(?:[:.](?<past>[0-5]\d))?\s?(?<noon>[ap])(?:m(?!\p{L})|\.m\.)`,
-        String.raw`(?<!\d)(?<hour>${clock})(?:[:.](?<minute>[0-5]\d))?\s?(?:uur|uhr|h)(?!\p{L})(?:\s?(?<french>[0-5]\d)(?!\d))?`,
+        String.raw`(?<!\d[.,]?)(?<hour>${clock})(?:[:.](?<minute>[0-5]\d))?\s?(?:uur|uhr|h)(?!\p{L})(?:\s?(?<french>[0-5]\d)(?!\d))?`,
         String.raw`(?<!\d)(?<at>${clock}):(?<sharp>[0-5]\d)(?![.,]?\d)`,
       ].join("|"),
       "giu"
