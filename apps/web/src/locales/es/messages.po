@@ -4019,7 +4019,7 @@ msgid "All chats"
 msgstr "Todos los chats"
 
 #: src/connections/overview-head.tsx
-#: src/home/home-connect-more.tsx
+#: src/home/home-connect-suite.tsx
 #: src/home/home-preferences-parts.tsx
 msgid "All connectors"
 msgstr "Todos los conectores"
@@ -7672,7 +7672,7 @@ msgstr "Confirmado. Continúa."
 #: src/connections/app/words.ts
 #: src/connections/integration-item.tsx
 #: src/connections/request-app-dialog.tsx
-#: src/home/home-connect-more.tsx
+#: src/home/home-connect-suite.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-provider-list.tsx
 msgid "Connect"
@@ -7700,7 +7700,7 @@ msgstr "Conectar {account}"
 #: src/connections/connect-dialog.tsx
 #: src/connections/connector-row.tsx
 #: src/connections/integration-item.tsx
-#: src/home/home-connect-more.tsx
+#: src/home/home-connect-suite.tsx
 msgid "Connect {app}"
 msgstr "Conectar {app}"
 
@@ -7806,10 +7806,6 @@ msgstr "Conéctala con una clave de {app}. Grasp guarda el acceso en tu implemen
 msgid "Connect it with a key from {app}. It is connected once, for everyone: your organization uses it through the permissions you grant."
 msgstr "Conéctala con una clave de {app}. Se conecta una sola vez, para todos: tu organización la usa mediante los permisos que concedes."
 
-#: src/home/home-connect-more.tsx
-msgid "Connect more apps"
-msgstr "Conecta más apps"
-
 #: src/apps/resource-bindings.tsx
 #: src/apps/unbound-resources-banner.tsx
 msgid "Connect the Brain"
@@ -7822,6 +7818,10 @@ msgstr "Conecta esto antes de que esta app pueda usarlo."
 #: src/teammates/details.tsx
 msgid "Connect your calendar"
 msgstr "Conectar tu calendario"
+
+#: src/home/home-connect-suite.tsx
+msgid "Connect your email and calendar"
+msgstr "Conecta tu correo y tu calendario"
 
 #: src/chat/home-starters.ts
 msgid "Connect your mail"
@@ -9541,7 +9541,7 @@ msgid "Disconnecting… Your microphone may still be on. Wait before speaking."
 msgstr "Desconectando… El micrófono podría seguir encendido. Espera antes de hablar."
 
 #: src/brain/repeated-request.tsx
-#: src/home/home-connect-more.tsx
+#: src/home/home-connect-suite.tsx
 #: src/settings/chat-accounts.tsx
 #: src/workflows/autosave.tsx
 msgid "Dismiss"

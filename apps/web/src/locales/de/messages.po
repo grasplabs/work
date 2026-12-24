@@ -4019,7 +4019,7 @@ msgid "All chats"
 msgstr "Alle Chats"
 
 #: src/connections/overview-head.tsx
-#: src/home/home-connect-more.tsx
+#: src/home/home-connect-suite.tsx
 #: src/home/home-preferences-parts.tsx
 msgid "All connectors"
 msgstr "Alle Konnektoren"
@@ -7672,7 +7672,7 @@ msgstr "Bestätigt. Mach weiter."
 #: src/connections/app/words.ts
 #: src/connections/integration-item.tsx
 #: src/connections/request-app-dialog.tsx
-#: src/home/home-connect-more.tsx
+#: src/home/home-connect-suite.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-provider-list.tsx
 msgid "Connect"
@@ -7700,7 +7700,7 @@ msgstr "{account} verbinden"
 #: src/connections/connect-dialog.tsx
 #: src/connections/connector-row.tsx
 #: src/connections/integration-item.tsx
-#: src/home/home-connect-more.tsx
+#: src/home/home-connect-suite.tsx
 msgid "Connect {app}"
 msgstr "{app} verbinden"
 
@@ -7806,10 +7806,6 @@ msgstr "Verbinden Sie es mit einem Schlüssel von {app}. Grasp bewahrt den Zugri
 msgid "Connect it with a key from {app}. It is connected once, for everyone: your organization uses it through the permissions you grant."
 msgstr "Verbinden Sie es mit einem Schlüssel von {app}. Es wird einmal verbunden, für alle: Ihre Organisation nutzt es über die Berechtigungen, die Sie erteilen."
 
-#: src/home/home-connect-more.tsx
-msgid "Connect more apps"
-msgstr "Weitere Apps verbinden"
-
 #: src/apps/resource-bindings.tsx
 #: src/apps/unbound-resources-banner.tsx
 msgid "Connect the Brain"
@@ -7822,6 +7818,10 @@ msgstr "Verbinde dies, bevor diese App es nutzen kann."
 #: src/teammates/details.tsx
 msgid "Connect your calendar"
 msgstr "Deinen Kalender verbinden"
+
+#: src/home/home-connect-suite.tsx
+msgid "Connect your email and calendar"
+msgstr "E-Mail und Kalender verbinden"
 
 #: src/chat/home-starters.ts
 msgid "Connect your mail"
@@ -9541,7 +9541,7 @@ msgid "Disconnecting… Your microphone may still be on. Wait before speaking."
 msgstr "Verbindung wird getrennt… Dein Mikrofon ist möglicherweise noch an. Warte bitte mit dem Sprechen."
 
 #: src/brain/repeated-request.tsx
-#: src/home/home-connect-more.tsx
+#: src/home/home-connect-suite.tsx
 #: src/settings/chat-accounts.tsx
 #: src/workflows/autosave.tsx
 msgid "Dismiss"

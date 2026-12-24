@@ -382,15 +382,17 @@ const rowsIn = (within: ParentNode | null) =>
     (content) => [...content.children].map((part) => part.textContent.trim())
   );
 
-/** The card that offers more apps, if Home shows it. */
-const moreApps = () =>
+/** The card that offers the work suites, if Home shows it. */
+const suitesCard = () =>
   [...document.querySelectorAll("section")].find(
-    (each) => each.querySelector("h2")?.textContent === "Connect more apps"
+    (each) =>
+      each.querySelector("h2")?.textContent ===
+      "Connect your email and calendar"
   ) ?? null;
 
-/** Once Home shows the card that offers more apps. */
-const untilMoreApps = async () => {
-  await untilShown('section [aria-label="Connect more apps"]');
+/** Once Home shows the card that offers the work suites. */
+const untilSuitesCard = async () => {
+  await untilShown('section [aria-label="Connect your email and calendar"]');
 };
 
 /** A person's own work account, connected. */
@@ -403,17 +405,6 @@ const connectors = ["Linear", "Notion"].map((name) => ({
   source: "connector" as const,
   auth: "managed" as const,
 }));
-
-/** Connectors only an admin connects, for everyone. */
-const adminConnectors = ["Asana", "Basecamp", "ClickUp", "Dropbox"].map(
-  (name) => ({
-    id: name.toLowerCase(),
-    name,
-    source: "connector" as const,
-    auth: "managed" as const,
-    sharedOnly: true,
-  })
-);
 
 /** What a routine asked a Soul. */
 const askedByRoutine = {
@@ -485,127 +476,35 @@ describe("Home", () => {
     vi.unstubAllGlobals();
   });
 
-  it("opens Home directly before a personal work account is connected, offering the work suites first in Connect more apps", async () => {
+  it("opens Home directly before a personal work account is connected, offering the work suites alone, and the rest on Connectors", async () => {
     const { asked } = await openHome({
       items: [],
       who: admin,
       accounts: [{ scope: "shared", status: "active" }],
       apps: connectors,
     });
-    await untilMoreApps();
-    const offered = rowsIn(moreApps()).map(([name]) => name);
+    await untilSuitesCard();
+    const offered = rowsIn(suitesCard()).map(([name]) => name);
     await press(buttonIn(document, "Connect Microsoft 365"));
     await press(buttonIn(document, "Sign in to Microsoft 365"));
     expect({
+      more: suitesCard()
+        ?.querySelector('a[href="/connectors"]')
+        ?.textContent.trim(),
       home: counts().home,
       setupGate: buttonIn(document, "Set up Home"),
       offered,
       starts: asked.starts,
     }).toStrictEqual({
+      more: "All connectors",
       home: 0,
       setupGate: undefined,
-      offered: ["Google Workspace", "Microsoft 365", "Linear", "Notion"],
+      offered: ["Google Workspace", "Microsoft 365"],
       starts: [
         {
           provider: "microsoft",
           scope: "personal",
           returnTo: "/connectors/native:microsoft",
-        },
-      ],
-    });
-  });
-
-  it("still offers the person's work suite to reconnect when access ran out", async () => {
-    const { asked } = await openHome({
-      items: [],
-      providers: ["google"],
-      accounts: [{ scope: "personal", status: "needs_reauth" }],
-      apps: connectors,
-    });
-    await untilMoreApps();
-    const offered = rowsIn(moreApps()).map(([name]) => name);
-    await press(buttonIn(document, "Connect Google Workspace"));
-    await press(buttonIn(document, "Sign in to Google Workspace"));
-    expect({ offered, starts: asked.starts }).toStrictEqual({
-      offered: ["Google Workspace", "Linear", "Notion"],
-      starts: [
-        {
-          provider: "google",
-          scope: "personal",
-          returnTo: "/connectors/native:google",
-        },
-      ],
-    });
-  });
-
-  it("offers more apps once the work account is connected, those people asked for first and four at most, the rest on Connectors", async () => {
-    await openHome({
-      items: [],
-      who: admin,
-      accounts: [ownAccount],
-      apps: [
-        ...adminConnectors,
-        ...connectors,
-        {
-          id: "outlook",
-          name: "Outlook",
-          source: "connector",
-          auth: "managed",
-        },
-        {
-          id: "figma",
-          name: "Figma",
-          source: "connector",
-          auth: "managed",
-          offered: false,
-        },
-      ],
-      requests: ["Notion"],
-    });
-    await untilMoreApps();
-    expect({
-      rows: rowsIn(moreApps()),
-      more: moreApps()
-        ?.querySelector('a[href="/connectors"]')
-        ?.textContent.trim(),
-    }).toStrictEqual({
-      rows: [
-        ["Notion", "Search and update pages, wikis, and databases"],
-        ["Linear", "Track issues, cycles, and team projects"],
-        ["ClickUp", "Manage tasks, docs, and time tracking"],
-        ["Basecamp", "Catch up on projects and add to-dos"],
-      ],
-      more: "All connectors",
-    });
-  });
-
-  it("offers an app listed twice under one name once, as the first the catalog lists", async () => {
-    const provider = `mcp_${"a".repeat(32)}`;
-    const { asked } = await openHome({
-      items: [],
-      who: admin,
-      accounts: [ownAccount],
-      apps: [
-        {
-          id: provider,
-          name: "Click Up",
-          source: "connector",
-          auth: "managed",
-        },
-        ...adminConnectors,
-      ],
-    });
-    await untilMoreApps();
-    const offered = rowsIn(moreApps()).map(([name]) => name);
-    await press(buttonIn(document, "Connect Click Up"));
-    await press(buttonIn(document, "Sign in to Click Up"));
-    expect({ offered, starts: asked.starts }).toStrictEqual({
-      offered: ["Basecamp", "Click Up", "Asana", "Dropbox"],
-      starts: [
-        {
-          provider,
-          scope: "personal",
-          returnTo: `/connectors/connector:${provider}`,
         },
       ],
     });
@@ -762,107 +661,62 @@ describe("Home", () => {
     }
   );
 
-  it("offers a member only apps they can connect, never one connected already, and connects the chosen one in its own dialog", async () => {
-    const { asked } = await openHome({
-      items: [],
-      accounts: [
-        ownAccount,
-        {
-          scope: "shared",
-          status: "active",
-          provider: "notion",
-          source: "connector",
-        },
-      ],
-      apps: [...adminConnectors, ...connectors],
-    });
-    await untilMoreApps();
-    const offered = rowsIn(moreApps());
-    await press(buttonIn(document, "Connect Linear"));
-    const title = document.querySelector('[role="dialog"] h2')?.textContent;
-    await press(buttonIn(document, "Sign in to Linear"));
-    expect({ offered, title, starts: asked.starts }).toStrictEqual({
-      offered: [["Linear", "Track issues, cycles, and team projects"]],
-      title: "Connect Linear",
-      starts: [
-        {
-          provider: "linear",
-          scope: "personal",
-          returnTo: "/connectors/connector:linear",
-        },
-      ],
-    });
-  });
-
-  it("gives focus back to Connect when its dialog is cancelled, and to Home once the app is connected and its row gone", async () => {
+  it("gives focus back to Connect when its dialog is cancelled, and to Home once the suite is connected and the card gone", async () => {
     const home = await openHome({
       items: [question],
-      accounts: [ownAccount],
       apps: connectors,
     });
-    await untilMoreApps();
+    await untilSuitesCard();
     // It stands where it is read: under the list, before the cards.
     const read = [
       ...document.querySelectorAll(
-        '[aria-label="Connect more apps"], [data-home-item]'
+        '[aria-label="Connect your email and calendar"], [data-home-item]'
       ),
     ].map((each) => each.getAttribute("aria-label") ?? "cards");
-    await press(buttonIn(document, "Connect Linear"));
+    await press(buttonIn(document, "Connect Google Workspace"));
     await escape();
     const cancelled = document.activeElement?.getAttribute("aria-label");
-    await press(buttonIn(document, "Connect Linear"));
-    home.connectElsewhere([
-      ownAccount,
-      {
-        scope: "personal",
-        status: "active",
-        provider: "linear",
-        source: "connector",
-      },
-    ]);
+    await press(buttonIn(document, "Connect Google Workspace"));
+    home.connectElsewhere([ownAccount]);
     await escape();
-    await untilGone('button[aria-label="Connect Linear"]');
+    await untilGone('button[aria-label="Connect Google Workspace"]');
     expect({
       read,
       cancelled,
-      rows: rowsIn(moreApps()).map(([name]) => name),
+      card: suitesCard(),
       focusKept:
         document.activeElement !== document.body &&
         document.activeElement?.contains(document.querySelector("h1")),
     }).toStrictEqual({
-      read: ["Connect more apps", "cards"],
-      cancelled: "Connect Linear",
-      rows: ["Notion"],
+      read: ["Connect your email and calendar", "cards"],
+      cancelled: "Connect Google Workspace",
+      card: null,
       focusKept: true,
     });
   });
 
   it("keeps the dismissed card away on the next visit, and from that person alone", async () => {
-    const asPerson = {
-      items: [],
-      accounts: [ownAccount],
-      apps: connectors,
-    };
-    await openHome(asPerson);
-    await untilMoreApps();
+    await openHome({ items: [] });
+    await untilSuitesCard();
     await press(buttonIn(document, "Dismiss"));
     const dismissed = {
-      card: moreApps(),
+      card: suitesCard(),
       focusKept: document.activeElement?.contains(document.querySelector("h1")),
     };
     closeHome();
-    const home = await openHome(asPerson);
+    const home = await openHome({ items: [] });
     await home.readAgain();
-    const next = moreApps();
-    await home.become(
-      { ...person, userId: "user-2", email: "user-2@acme.test" },
-      [ownAccount]
-    );
-    await untilMoreApps();
+    const next = suitesCard();
+    await home.become({
+      ...person,
+      userId: "user-2",
+      email: "user-2@acme.test",
+    });
+    await untilSuitesCard();
     expect({
       dismissed,
       next,
-      theirs: rowsIn(moreApps()).length,
+      theirs: rowsIn(suitesCard()).length,
     }).toStrictEqual({
       dismissed: { card: null, focusKept: true },
       next: null,
@@ -870,18 +724,22 @@ describe("Home", () => {
     });
   });
 
-  it("offers no more apps when nothing is left to connect", async () => {
-    const home = await openHome({
-      items: [question],
-      accounts: [ownAccount],
-      apps: adminConnectors,
-    });
-    await home.readAgain();
-    expect({ card: moreApps(), home: counts().home }).toStrictEqual({
-      card: null,
-      home: 1,
-    });
-  });
+  // One whose access ran out has its own card, to sign in again.
+  it.each(["active", "needs_reauth"] as const)(
+    "offers nothing to connect once the person has a work account (%s), whatever else there is",
+    async (status) => {
+      const home = await openHome({
+        items: [question],
+        accounts: [{ ...ownAccount, status }],
+        apps: connectors,
+      });
+      await home.readAgain();
+      expect({ card: suitesCard(), home: counts().home }).toStrictEqual({
+        card: null,
+        home: 1,
+      });
+    }
+  );
 
   it("shows a clear day when the person has connected their own account", async () => {
     await openHome({

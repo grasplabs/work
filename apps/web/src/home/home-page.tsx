@@ -24,7 +24,7 @@ import { useNarrow } from "../use-narrow.ts";
 import { useTabShown } from "../use-tab-shown.ts";
 import type { CardOutcome, MailAction } from "./home-card.tsx";
 import { cardIn, HomeCards } from "./home-cards.tsx";
-import { HomeConnectMore } from "./home-connect-more.tsx";
+import { HomeConnectSuite } from "./home-connect-suite.tsx";
 import { HomeCorner } from "./home-corner.tsx";
 import { useDeparted } from "./home-departed.ts";
 import { HomeDoneShutter } from "./home-done-shutter.tsx";
@@ -59,8 +59,8 @@ import { useStaysBeside } from "./use-stays-beside.ts";
 // while, saying what became of it, while Home reads again
 // (home-departed.ts). Look again and Tune Home stand at the page's corner,
 // beside the chat's button (home-corner.tsx).
-// A card under the list offers apps the person can connect — work suites
-// first when none is connected yet — until they dismiss it (home-connect-more.tsx).
+// A card under the list offers the work suites the person can connect, until
+// one is connected or they dismiss it (home-connect-suite.tsx).
 // The count here and the sidebar's are the same read (`countOpenHomeItems`),
 // with nothing taken off ahead of it: a reply still on its way waits, as it
 // can be taken back or refused, and both go down together once it was sent.
@@ -176,7 +176,7 @@ const isFailureSeen = async (
 };
 
 /**
- * Whether the card of more apps comes after the cards: once they stand
+ * Whether the card of work suites comes after the cards: once they stand
  * under the list, so it doesn't push them out of sight. A phone's page
  * keeps it between the two.
  */
@@ -596,7 +596,7 @@ export const HomePage = ({
                 }}
               />
               {offerLast ? null : (
-                <HomeConnectMore
+                <HomeConnectSuite
                   key={identity.userId}
                   identity={identity}
                   column={leftCol}
@@ -651,7 +651,7 @@ export const HomePage = ({
                 tabIndex={-1}
                 {...stylex.props(homeStyles.after)}
               >
-                <HomeConnectMore
+                <HomeConnectSuite
                   key={identity.userId}
                   identity={identity}
                   column={after}

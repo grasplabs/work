@@ -76,7 +76,7 @@ export const homeStyles = stylex.create({
     columnGap: { default: space["6"], [roomy]: space["12"] },
     rowGap: space["8"],
   },
-  // The greeting and the list, and the card of more apps under them: they
+  // The greeting and the list, and the card of work suites under them: they
   // stay in view beside the cards. Focus comes here, unmarked, once a button
   // in that card is gone: it is a place to go on from, not a control.
   left: {
@@ -91,7 +91,7 @@ export const homeStyles = stylex.create({
   },
   /** Where it stays, as tall as it is now (use-stays-beside.ts). */
   stays: (top: number) => ({ top: `${top}px` }),
-  // The card of more apps while the cards stand under the list: after them.
+  // The card of work suites while the cards stand under the list: after them.
   // It takes focus as `left` does.
   after: {
     containerType: "inline-size",

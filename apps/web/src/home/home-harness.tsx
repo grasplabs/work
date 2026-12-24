@@ -80,12 +80,7 @@ const settles = (item: WaitingItem, verdict: WaitingVerdict): boolean => {
 let root: Root | undefined;
 
 /** A read core can be made to fail: of connections, or of what waits. */
-type Unavailable =
-  | "list"
-  | "catalog"
-  | "appRequests"
-  | "waiting"
-  | "prepareCards";
+type Unavailable = "list" | "catalog" | "waiting" | "prepareCards";
 
 /** Takes Home down after a test. */
 export const closeHome = () => {
@@ -122,7 +117,6 @@ export const openHome = async ({
   items,
   accounts = [],
   apps = [],
-  requests = [],
   providers = ["google", "microsoft"],
   who = person,
   discovery,
@@ -209,18 +203,13 @@ export const openHome = async ({
     source?: "native" | "connector";
     accountName?: string;
   }[];
-  /** Apps besides the two suites in core's catalog, offered unless said. */
+  /** Apps besides the two suites in core's catalog. */
   apps?: {
     id: string;
     name: string;
     source: "native" | "connector";
     auth: "managed" | "key";
-    offered?: boolean;
-    /** Only an admin connects it, for everyone. */
-    sharedOnly?: boolean;
   }[];
-  /** The apps people asked for, by name, each by one person. */
-  requests?: string[];
   providers?: string[];
   unread?: WaitingFeed["unread"];
   /** What the person set aside already, by item ID. */
@@ -401,28 +390,15 @@ export const openHome = async ({
               categories: [],
               group: "Other",
             })),
-            ...apps.map(({ offered = true, ...app }) => ({
+            ...apps.map((app) => ({
               ...app,
-              offered,
+              offered: true,
               logo: null,
               categories: [],
               group: "Other",
             })),
           ],
         };
-      },
-      appRequests: async () => {
-        await Promise.resolve();
-        refuseIf("appRequests");
-        return requests.map((name, index) => ({
-          id: `request-${index}`,
-          name,
-          why: null,
-          url: null,
-          requestedBy: { userId: `asker-${index}`, name: null },
-          requestedAt: at,
-          askers: [{ userId: `asker-${index}`, askedAt: at }],
-        }));
       },
       start: async (request: unknown) => {
         starts.push(request);
