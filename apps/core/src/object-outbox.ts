@@ -20,7 +20,9 @@ import { drainObjectOutbox } from "./audit-outbox.ts";
 // erases what it holds keeps its outbox until it is delivered: the record
 // of what it did outlives it.
 //
-// The one way a SQLite-backed object audits; nothing here knows what the
+// The one way a SQLite-backed object audits, but for a chat's own, which
+// delivers its events beside its turn records, by the same rule
+// (agent-conversation.ts `deliverAudit`). Nothing here knows what the
 // object holds. Its alarm is one duty of its object's (alarms.ts): the
 // outbox says when it next needs waking (`nextWake`), and the object sets
 // its one alarm for the soonest of its duties.

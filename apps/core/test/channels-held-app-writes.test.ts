@@ -870,6 +870,15 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
       await heldAt(first, now - heldStartMs - 1);
       await heldAt(second, secondAt);
       await runDurableObjectAlarm(held.ownChat);
+      // The lapse's own audit event is due sooner, until it is delivered.
+      await vi.waitFor(async () => {
+        await runDurableObjectAlarm(held.ownChat);
+        const alarm = await runInDurableObject(
+          held.ownChat,
+          async (_instance, state) => await state.storage.getAlarm()
+        );
+        expect(alarm).toBeGreaterThan(now + hourMs);
+      });
       const afterFirst = await runInDurableObject(
         held.ownChat,
         async (_instance, state) => ({

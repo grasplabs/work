@@ -31,6 +31,7 @@ import { chatTurnPurpose } from "../src/model-spend.ts";
 import { confirmPendingAction } from "../src/pending-actions.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
 import {
+  chatObjectOf,
   codeStep,
   decidedHeld,
   decidedNotes,
@@ -38,6 +39,7 @@ import {
   pausedReply,
   stepDescription,
   restartedAsTurnBegan,
+  restartObject,
   says,
   returnedText,
   setObjectEnv,
@@ -2452,6 +2454,69 @@ describe("chats", () => {
         .map(({ action }) => action)
     ).toStrictEqual(["chat.created", "chat.renamed", "chat.deleted"]);
   });
+
+  it.each([
+    {
+      where: "their person's object",
+      objectFor: (ann: Person) => objectOf(ann),
+      act: async (ann: Person, chatId: string) => {
+        await ann.chats.rename(chatId, "Renamed");
+      },
+      action: "chat.renamed",
+    },
+    {
+      where: "the chat's own object",
+      objectFor: (ann: Person, chatId: string) =>
+        chatObjectOf(objectOf(ann), chatId),
+      act: async (ann: Person, chatId: string) => {
+        await ann.chats.attachFile(chatId, {
+          name: "notes.md",
+          bytes: new TextEncoder().encode("Notes"),
+        });
+      },
+      action: "chat.file_attached",
+    },
+  ])(
+    "record a change by themselves when $where restarts before it delivered its event",
+    async ({ objectFor, act, action }) => {
+      const ann = await person();
+      const chat = await startedChat(ann, "Cut off");
+      const kept = objectFor(ann, chat.id);
+      // The log answers nothing: every delivery is under way as it restarts.
+      const silent = {
+        getByName: () => ({
+          append: async () => await Promise.withResolvers<never>().promise,
+        }),
+        jurisdiction: () => silent,
+      };
+      const putBack = await setObjectEnv(kept, { AUDIT_LOG: silent });
+      let wakesIn = Number.POSITIVE_INFINITY;
+      try {
+        await act(ann, chat.id);
+        wakesIn = await runInDurableObject(kept, async (_instance, state) => {
+          const at = await state.storage.getAlarm();
+          return at === null ? wakesIn : at - Date.now();
+        });
+      } finally {
+        await putBack();
+      }
+      await restartObject(kept);
+
+      // Nobody asks for the chat again: its object's own alarm delivers it.
+      expect(wakesIn).toBeLessThanOrEqual(5000);
+      await vi.waitFor(
+        async () => {
+          const events = await allEvents();
+          expect(
+            events.filter(
+              (event) => event.action === action && event.target?.id === chat.id
+            )
+          ).toHaveLength(1);
+        },
+        { timeout: 20_000, interval: 250 }
+      );
+    }
+  );
 
   it("free a watch's slot when the page's callback fails", async () => {
     const ann = await person();

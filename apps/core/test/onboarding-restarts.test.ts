@@ -5,13 +5,15 @@ import type {
   InterviewSaved,
 } from "@grasp-os/shared/interview-links";
 import type { Roster } from "@grasp-os/shared/onboarding";
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { Onboarding } from "../src/onboarding/store.ts";
 import { platformAi } from "../src/platform-ai.ts";
+import { setObjectEnv } from "./agent-chat.ts";
+import { allEvents } from "./audit-events.ts";
 import { platformElevenLabsKey } from "./connect-providers.ts";
 import {
   accountOf,
@@ -126,6 +128,36 @@ const callsFor = async (purpose: string): Promise<number> => {
 };
 
 describe("the onboarding after a restart", { timeout: 60_000 }, () => {
+  it("delivers a change's audit event from its alarm when it restarts before it did", async () => {
+    // The log answers nothing: every delivery is under way as it restarts.
+    const silent = {
+      getByName: () => ({
+        append: async () => await Promise.withResolvers<never>().promise,
+      }),
+      jurisdiction: () => silent,
+    };
+    const store = onboardingStore(env);
+    const putBack = await setObjectEnv(store, { AUDIT_LOG: silent });
+    let wakesIn = Number.POSITIVE_INFINITY;
+    const userId = `staff-${unique()}`;
+    try {
+      await store.setFlow(null, { type: "person", userId });
+      wakesIn = ((await alarmAt()) ?? wakesIn) - Date.now();
+    } finally {
+      await putBack();
+    }
+    await restart();
+    await runDurableObjectAlarm(onboardingStore(env));
+
+    const events = await allEvents();
+    expect({
+      wakesSoon: wakesIn <= 5000,
+      recorded: events.filter(
+        ({ actor }) => actor.type === "person" && actor.userId === userId
+      ).length,
+    }).toStrictEqual({ wakesSoon: true, recorded: 1 });
+  });
+
   it("loses nothing of an interview whose conversation's close a restart cut across, gives back what it didn't run once, and keeps nothing twice once the page saves again", async () => {
     const { link, person } = await openedFor();
     const who = `link:${person}:heard`;
