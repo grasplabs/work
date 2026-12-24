@@ -914,7 +914,7 @@ describe("web search in a personal chat", () => {
     }
   });
 
-  it("numbers on past searches side by side that were stored the other way round, a page of entries apart", async () => {
+  it("numbers on from a search more than a page of entries back", async () => {
     const { userId } = await signedInApi(idp, "user");
     const chat = await chatOf(
       userId,
@@ -922,10 +922,9 @@ describe("web search in a personal chat", () => {
       says("Sunny.")
     );
     await storedInChat(chat.stub, chat.chat.id, userId, [
-      searched("webSearch", ["w3", "w4"]),
-      ...Array.from({ length: 46 }, () => searched("readFile", [])),
       searched("webSearch", ["w1", "w2"]),
-      searched("webSearch", []),
+      searched("webSearch", ["w3", "w4"]),
+      ...Array.from({ length: 60 }, () => searched("readFile", [])),
     ]);
     const restore = await enableWebSearch(
       chatObjectOf(chat.stub, chat.chat.id)

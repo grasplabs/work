@@ -156,9 +156,9 @@ const readMatches = async (
  * Highest citation index (`wN`) already emitted by prior `webSearch` tool
  * results of the conversation, so a short ID is never given twice, across
  * searches, turns and Durable Object restarts, and an earlier turn's never
- * names a later turn's source. The numbers go up as they are given, and
- * searches side by side may be stored the other way round: so it reads back
- * to the newest page with a number, and one page further.
+ * names a later turn's source. A round runs its searches one by one
+ * (chat-agent.ts `roundTools`), so the numbers go up as they are stored and
+ * the newest entries with one have the highest.
  */
 const persistedWebSourceMax = async (
   conversation: Conversation
@@ -166,7 +166,6 @@ const persistedWebSourceMax = async (
   let highest = 0;
   let cursor: Cursor | undefined;
   do {
-    const last = highest > 0;
     // oxlint-disable-next-line no-await-in-loop -- newest first across the chat
     const page = await conversation.entries(
       { order: "descending" },
@@ -188,11 +187,8 @@ const persistedWebSourceMax = async (
         }
       }
     }
-    if (last) {
-      break;
-    }
     cursor = page.next;
-  } while (cursor !== undefined);
+  } while (highest === 0 && cursor !== undefined);
   return highest;
 };
 
