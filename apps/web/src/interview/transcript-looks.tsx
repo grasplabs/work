@@ -1,3 +1,4 @@
+import { interviewLimits } from "@grasp-os/shared/interview-links";
 import type { InterviewLine } from "@grasp-os/shared/interview-links";
 import { Button } from "@grasp-os/ui/components/button";
 import { Icon, PencilIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
@@ -328,6 +329,7 @@ const LineEditor = ({
         <textarea
           aria-label={t`Your message`}
           autoFocus
+          maxLength={interviewLimits.line}
           onBlur={save}
           onChange={(event) => {
             setWords(event.target.value);
