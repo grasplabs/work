@@ -604,6 +604,20 @@ describe("the Discord alert card", () => {
     ]);
   });
 
+  it("tells a pause that ended before its alert got through as over", () => {
+    const facts = factsOf(
+      { kind: "rollout_blocked", until: failedAt.getTime() + 5 * 60_000 },
+      { toldAt: new Date(failedAt.getTime() + 23 * 60 * 60_000) }
+    );
+
+    expect(
+      read(embed(facts)).description.split("\n\n").slice(0, 2)
+    ).toStrictEqual([
+      "Cloudflare refused the deployer token at <t:1795851192:f> for making too many requests, so no organization started deploying until <t:1795851492:f>.",
+      "Nobody needs to do anything.",
+    ]);
+  });
+
   it("says that setting an organization up needs a person, by why, and once it's set up", () => {
     const since = failedAt.getTime() - 45 * 60_000;
     const kinds: AlertFacts[] = [

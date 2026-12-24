@@ -489,8 +489,6 @@ interface Delivery {
   left: AlertChannel[];
   /** Changed since this run read it: left whole to the next run. */
   changed: boolean;
-  /** Not due again yet (`dueAt`): left whole to its time. */
-  waiting: boolean;
 }
 
 /** Row `row` as this run, at `now`, tells it. */
@@ -519,7 +517,6 @@ const deliveryOf = async (
     told: new Set(stored?.told),
     left: [],
     changed: false,
-    waiting: false,
   };
 };
 
@@ -692,10 +689,11 @@ export const deliverAlerts = async (
   const db = adminDatabase(env.DB);
   try {
     await withLease(db, "alerts", invocationLeaseMs, async () => {
-      const rows = await db
+      const kept = await db
         .select()
         .from(alerts)
         .where(ne(alerts.pending, "[]"));
+      const rows = kept.filter((row) => !isWaiting(row, now));
       if (rows.length === 0) {
         return;
       }
@@ -713,9 +711,6 @@ export const deliverAlerts = async (
             error: error instanceof Error ? error.name : "unknown",
           });
         }
-      }
-      for (const delivery of deliveries) {
-        delivery.waiting = isWaiting(delivery.row, now);
       }
       const passes: {
         channel: AlertChannel;
@@ -737,7 +732,6 @@ export const deliverAlerts = async (
         const due = deliveries.filter(
           (delivery) =>
             !delivery.changed &&
-            !delivery.waiting &&
             delivery.facts !== null &&
             noticeKinds.has(delivery.facts.event.kind) === notices &&
             delivery.pending.includes(channel)
@@ -769,7 +763,7 @@ export const deliverAlerts = async (
         }
       }
       for (const delivery of deliveries) {
-        if (delivery.changed || delivery.waiting) {
+        if (delivery.changed) {
           continue;
         }
         try {

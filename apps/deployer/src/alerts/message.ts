@@ -656,11 +656,14 @@ const partsOf = ({
     return channelOffParts(event, when, stage);
   }
   if (event.kind === "rollout_blocked") {
+    const over = event.until <= toldAt.getTime();
     return {
       what: ["Rollouts paused", "Rollouts paused"],
       about: "Cloudflare's rate limit",
-      line: say`Cloudflare refused the deployer token at ${when} for making too many requests, so no organization starts deploying until ${dated(new Date(event.until))}.`,
-      next: say`Deploys under way wait it out and go on by themselves. ${nothingToDo}`,
+      line: say`Cloudflare refused the deployer token at ${when} for making too many requests, so no organization ${over ? "started" : "starts"} deploying until ${dated(new Date(event.until))}.`,
+      next: over
+        ? [nothingToDo]
+        : say`Deploys under way wait it out and go on by themselves. ${nothingToDo}`,
       fields: stageOnly,
     };
   }
