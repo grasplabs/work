@@ -711,18 +711,19 @@ describe(mentionParts, () => {
 
   it("links a name that starts or ends with an accent or a sign, and not one inside a longer word", () => {
     expect(
-      mentionParts("Ökologie asks Qualité for C++, not C++20 or Qualités.", [
+      mentionParts("Not C++20 or Qualités: Ökologie asks Qualité for C++.", [
         { id: "eco", title: "Ökologie" },
         { id: "quality", title: "Qualité" },
         { id: "cpp", title: "C++" },
       ])
     ).toStrictEqual([
+      "Not C++20 or Qualités: ",
       { id: "eco", label: "Ökologie" },
       " asks ",
       { id: "quality", label: "Qualité" },
       " for ",
       { id: "cpp", label: "C++" },
-      ", not C++20 or Qualités.",
+      ".",
     ]);
   });
 
