@@ -55,6 +55,10 @@ const kinds: Readonly<Record<ModelErrorCode, WhyFailed["kind"]>> = {
   "model.invalid_output": "broken",
 };
 
+/** Whether a failure with `code` passes by itself, so the same may be asked again later. */
+export const passes = (code: ModelErrorCode): boolean =>
+  ["rate_limited", "unavailable", "slow"].includes(kinds[code]);
+
 /** Why the gateway failed a call with `error`; none for an error that isn't the gateway's. */
 export const whyFailed = (error: unknown): WhyFailed | undefined => {
   const code = modelErrors.codeOf(error);

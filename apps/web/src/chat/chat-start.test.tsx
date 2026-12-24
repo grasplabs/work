@@ -54,9 +54,15 @@ import { typeInPrompt } from "./test-typing.ts";
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 // The thread's code, which the chat's page a question opens draws, as the app
-// loads it ahead: fetched while this file loads, before any hook or test runs,
-// so none of the time one is given goes to it, however busy the machine is.
-await Promise.all([preloadThread(), startRoute.options.component?.preload?.()]);
+// loads it ahead, and the dialogs the `/` panel loads on their own (`lazy`):
+// fetched while this file loads, before any hook or test runs, so none of the
+// time one is given goes to them, however busy the machine is.
+await Promise.all([
+  preloadThread(),
+  startRoute.options.component?.preload?.(),
+  import("./skill-preview-dialog.tsx"),
+  import("../brain/new-skill-dialog.tsx"),
+]);
 
 let root: Root | undefined;
 

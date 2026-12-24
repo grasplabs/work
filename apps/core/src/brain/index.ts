@@ -108,6 +108,7 @@ export {
   recallOwnedAs,
   recallPassagesAs,
   recalledTokens,
+  meaningOf,
 } from "./recall.ts";
 export {
   coversBrainReads,

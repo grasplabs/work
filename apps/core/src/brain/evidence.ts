@@ -21,9 +21,10 @@ import {
   recalledMemoryPin,
   versionKeyOf,
 } from "./access.ts";
-import type { MemoryBasis, PinnedMemory } from "./access.ts";
+import type { HistoryRead, MemoryBasis, PinnedMemory } from "./access.ts";
 import { readerOf } from "./readers.ts";
 import { pinnedPlacementKey } from "./recall-contract.ts";
+import type { Recall } from "./recall-contract.ts";
 import { recallOwnedAs } from "./recall.ts";
 import { recordAccess } from "./record-access.ts";
 import { sourceKeyOf } from "./source-keys.ts";
@@ -226,6 +227,14 @@ const pinAccessOf = async (
   pins: readonly Candidate[]
 ) => {
   const store = brain(env);
+  // Every check below is of this one reader. It keeps no verdict.
+  const history: HistoryRead = {
+    readers: new Map([["company", Promise.resolve(reader)]]),
+    epochs: new Map(),
+    revocable: [],
+    previous: undefined,
+    next: { versions: new Map(), memories: new Map() },
+  };
   const refs = pins.flatMap(({ source }) => (source === null ? [] : [source]));
   const keys = [...new Set(refs.map(({ source }) => sourceKeyOf(source)))];
   const memoryPins = pins.filter((pin) => pin.kind === "memory");
@@ -242,19 +251,22 @@ const pinAccessOf = async (
   // Keep independent checks separate: a failed one settles only its own pins.
   const [withheld, readable, current, memories, inPlace] = await Promise.all([
     recordAccess(env).withheld(keys, "retry").catch(unavailable),
-    readableVersionsAs(env, readerId, refs, { reach: "company" }).catch(
-      unavailable
-    ),
+    readableVersionsAs(env, readerId, refs, {
+      reach: "company",
+      history,
+    }).catch(unavailable),
     checkedInParts(
       keys,
       async (sources) => await store.currentVersionRefs({ reader, sources })
     ).catch(unavailable),
-    readableMemoriesAs(env, readerId, places, { reach: "company" }).catch(
-      unavailable
-    ),
-    readableMemoriesAs(env, readerId, placed, { reach: "company" }).catch(
-      unavailable
-    ),
+    readableMemoriesAs(env, readerId, places, {
+      reach: "company",
+      history,
+    }).catch(unavailable),
+    readableMemoriesAs(env, readerId, placed, {
+      reach: "company",
+      history,
+    }).catch(unavailable),
   ]);
 
   const allowed = readable && new Set(readable.map(versionOf));
@@ -320,13 +332,14 @@ const pinAccessOf = async (
 const candidatesOf = async (
   env: Env,
   readerId: string,
-  question: string
+  { question, meaning }: Pick<Recall, "question" | "meaning">
 ): Promise<Candidate[]> => {
   const { pack, fromOwn } = await recallOwnedAs(
     env,
     readerId,
     {
       question,
+      meaning,
       budget: { tokens: 4000 },
       company: true,
       personal: false,
@@ -376,17 +389,17 @@ export const ledgerPinOf = ({
 });
 
 /**
- * How each of `pins` stands once everything is read. What access denies is
- * asked of the erasure ledger, which tells an erasure from a store that
- * lacks a source for now. It answers nothing while a restore runs: what
- * isn't readable then is "unavailable".
+ * How each of `pins` stands once everything is read, for `readerId` as they
+ * are then. What access denies is asked of the erasure ledger, which tells an
+ * erasure from a store that lacks a source for now. It answers nothing while
+ * a restore runs: what isn't readable then is "unavailable".
  */
 const settledAccessOf = async (
   env: Env,
   readerId: string,
-  reader: Reader,
   pins: readonly Candidate[]
 ): Promise<(pin: Candidate) => Failure | undefined> => {
+  const reader = await readerOf(env, readerId, "company");
   const { denied } = await pinAccessOf(env, readerId, reader, pins);
   const refused = pins.filter((pin) => denied(pin) !== undefined);
   const ledger = await erasedForGoodAs(
@@ -422,63 +435,74 @@ const settledAccessOf = async (
 export const companyEvidenceAs = async (
   env: Env,
   readerId: string,
-  request: { question: string } | { pins: readonly Pin[] }
+  request: Pick<Recall, "question" | "meaning"> | { pins: readonly Pin[] }
 ): Promise<Result[]> => {
-  const pins =
-    "pins" in request
-      ? request.pins
-      : await candidatesOf(env, readerId, request.question);
+  const [pins, reader] = await Promise.all([
+    "pins" in request ? request.pins : candidatesOf(env, readerId, request),
+    readerOf(env, readerId, "company"),
+  ]);
   const store = brain(env);
-  const reader = await readerOf(env, readerId, "company");
-  const { denied, about, names } = await pinAccessOf(
-    env,
-    readerId,
-    reader,
-    pins
-  );
-  const results = new Map<Candidate, Result>();
-  const eligible = pins.filter((pin) => denied(pin) === undefined);
-  const passages = Map.groupBy(
-    eligible.filter((pin) => pin.kind === "passage"),
-    (pin) => sourceKeyOf(pin.source.source)
-  );
-
-  // Bound full texts in memory to one batch. Never use a replacement
-  // that landed between the version check and the file read.
-  for (const sources of chunks([...passages.keys()], currentReadMax)) {
-    // oxlint-disable-next-line no-await-in-loop -- release each batch before reading more
-    const files = await store
-      .readCurrent({ reader, sources })
-      .catch(unavailable);
-    if (!files) {
-      continue;
+  const remembered = async () => {
+    const memoryPins = pins.filter((pin) => pin.kind === "memory");
+    if (memoryPins.length === 0) {
+      return {
+        memories: new Map<Candidate, Result>(),
+        names: undefined,
+      };
     }
-    for (const file of files) {
-      const text = normalized(file.text);
-      const title = firstLineOf(legible(file.text));
-      const group = passages.get(file.source) ?? [];
-      // oxlint-disable-next-line no-await-in-loop -- digest slices before releasing the file
-      await Promise.all(
-        group.map(async (pin) => {
-          results.set(
-            pin,
-            file.version === pin.source.version
-              ? await passageOf(pin, text, title)
-              : "changed"
-          );
-        })
-      );
+    const { denied, about, names } = await pinAccessOf(
+      env,
+      readerId,
+      reader,
+      memoryPins
+    );
+    const eligible = memoryPins.filter((pin) => denied(pin) === undefined);
+    const memories = await memoryResultsOf(store, reader, eligible, about);
+    return { memories, names };
+  };
+  // The store itself gives the reader no text they may not read.
+  const passagesOf = async () => {
+    const results = new Map<Candidate, Result>();
+    const passages = Map.groupBy(
+      pins.filter((pin) => pin.kind === "passage"),
+      (pin) => sourceKeyOf(pin.source.source)
+    );
+    // Bound full texts in memory to one batch. Never use a replacement
+    // that landed between the version check and the file read.
+    for (const sources of chunks([...passages.keys()], currentReadMax)) {
+      // oxlint-disable-next-line no-await-in-loop -- release each batch before reading more
+      const files = await store
+        .readCurrent({ reader, sources })
+        .catch(unavailable);
+      if (!files) {
+        continue;
+      }
+      for (const file of files) {
+        const text = normalized(file.text);
+        const title = firstLineOf(legible(file.text));
+        const group = passages.get(file.source) ?? [];
+        // oxlint-disable-next-line no-await-in-loop -- digest slices before releasing the file
+        await Promise.all(
+          group.map(async (pin) => {
+            results.set(
+              pin,
+              file.version === pin.source.version
+                ? await passageOf(pin, text, title)
+                : "changed"
+            );
+          })
+        );
+      }
     }
-  }
-  const memories = await memoryResultsOf(
-    store,
-    reader,
-    eligible.filter((pin) => pin.kind === "memory"),
-    about
-  );
+    return results;
+  };
+  const [results, { memories, names }] = await Promise.all([
+    passagesOf(),
+    remembered(),
+  ]);
   // Every pin's outcome is settled here, after all reads: a denial takes the
   // place of the text, and what is neither read nor denied is unavailable.
-  const deniedNow = await settledAccessOf(env, readerId, reader, pins);
+  const deniedNow = await settledAccessOf(env, readerId, pins);
   return pins.map((pin) => {
     const result =
       deniedNow(pin) ?? results.get(pin) ?? memories.get(pin) ?? "unavailable";
@@ -512,10 +536,10 @@ export const companyEvidenceStatesAs = async (
   readerId: string,
   pins: readonly Pin[]
 ): Promise<Check[]> => {
-  const reader = await readerOf(env, readerId, "company");
   const memoryPins = pins.filter((pin) => pin.kind === "memory");
   let memories: ReadonlyMap<Candidate, Result> = new Map();
   if (memoryPins.length > 0) {
+    const reader = await readerOf(env, readerId, "company");
     const { denied, about } = await pinAccessOf(
       env,
       readerId,
@@ -530,7 +554,7 @@ export const companyEvidenceStatesAs = async (
     );
   }
   // After every read, as above: a denial takes the place of what was read.
-  const deniedNow = await settledAccessOf(env, readerId, reader, pins);
+  const deniedNow = await settledAccessOf(env, readerId, pins);
   return pins.map((pin) => {
     const failure = deniedNow(pin);
     if (failure !== undefined || pin.kind === "passage") {

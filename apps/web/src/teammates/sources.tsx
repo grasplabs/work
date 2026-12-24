@@ -7,7 +7,12 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@grasp-os/ui/components/popover";
-import { BrainIcon, Icon, PaperclipIcon } from "@grasp-os/ui/lib/icons";
+import {
+  BrainIcon,
+  Icon,
+  PaperclipIcon,
+  ZapIcon,
+} from "@grasp-os/ui/lib/icons";
 import { focusRing } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -67,6 +72,7 @@ const icons = {
   passage: BookOpen02Icon,
   memory: BrainIcon,
   reference: PaperclipIcon,
+  skill: ZapIcon,
 } as const satisfies Record<Preview["kind"], unknown>;
 
 export const Sources = ({ sources }: Pick<DraftCard, "sources">) => {
@@ -88,7 +94,8 @@ export const Sources = ({ sources }: Pick<DraftCard, "sources">) => {
       {...stylex.props(look.list, styles.list)}
     >
       {shown.map(({ index, kind, name, excerpt, cited }) => {
-        const source = name ?? kinds[kind];
+        const source =
+          kind === "skill" ? t`Skill: ${name}` : (name ?? kinds[kind]);
         const says = cited ? source : t`${source}, not used`;
         return (
           <li key={index} {...stylex.props(styles.one)}>

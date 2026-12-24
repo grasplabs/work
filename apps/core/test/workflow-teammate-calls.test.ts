@@ -14,8 +14,9 @@ import {
   candidateRunFor,
   startCandidateRun,
 } from "../src/workflows/candidate-runs.ts";
+import { soulsAsConsole, soulsSince } from "./admin-snapshot-read.ts";
 import { newTeam } from "./admin-teams.ts";
-import { connectBefore, setObjectEnv } from "./agent-chat.ts";
+import { connectBefore, pausedReply, setObjectEnv } from "./agent-chat.ts";
 import { newSource } from "./brain-leaks-harness.ts";
 import { ownGmail, reachingOthers } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
@@ -35,7 +36,7 @@ import {
   unique,
 } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
-import { answerFor, reviewed, setup } from "./teammate-review.ts";
+import { answerFor, reviewed, setup, tallyFor } from "./teammate-review.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // A workflow/1 workflow asking a Soul for a draft
@@ -228,9 +229,9 @@ const holdingShared = async ({ workflow }: SetUp) => {
   };
 };
 
-/** A draft `set`'s workflow asks its Soul for, as a run's step does: written, by its ID. */
-const askedFor = async (
-  { owner, builder, key, workflow }: SetUp,
+/** A draft `set`'s workflow asks its Soul for, as a run's step does: its ID. */
+const asksFor = async (
+  { builder, key, workflow }: SetUp,
   task: string
 ): Promise<string> => {
   const { draftId } = await teammateObject(env, key.teammateId).assign(
@@ -250,9 +251,14 @@ const askedFor = async (
     },
     { workflow, run: unique() }
   );
-  const id = z.string().parse(draftId);
-  await reviewed(owner.api.teammates, { ...key, draftId: id });
-  return id;
+  return z.string().parse(draftId);
+};
+
+/** The same once it is written. */
+const askedFor = async (set: SetUp, task: string): Promise<string> => {
+  const draftId = await asksFor(set, task);
+  await reviewed(set.owner.api.teammates, { ...set.key, draftId });
+  return draftId;
 };
 
 /** Every subject on the desk `read` answers, and whether it says some are left out. */
@@ -744,7 +750,7 @@ describe("a workflow asking a Soul for a draft", () => {
 
   it("says nothing of a draft to who may not read what its workflow read, nor clears for them what was erased of it", async () => {
     const set = await setUp();
-    const { owner, key } = set;
+    const { owner, builder, key } = set;
     const { teammates } = owner.api;
     const sources = await holdingShared(set);
     const readers = { kind: "everyone" } as const;
@@ -764,33 +770,57 @@ describe("a workflow asking a Soul for a draft", () => {
     const { revision } = await teammates.draft(draft);
     await sources.readBy("team");
     await eraseSource(env, { source, readers, reason: "deleted" });
+    const receipt = { ...draft, revision, seenCopy: null, text: body };
     let hidden: string[] = [];
     const events = await auditedDuring(async () => {
       hidden = [
         await outcome(teammates.draft(draft)),
         await outcome(teammates.dismissDraft({ ...draft, revision: 99 })),
-        await outcome(
-          teammates.confirmCopy({
-            ...draft,
-            revision,
-            seenCopy: null,
-            edited: false,
-          })
-        ),
+        await outcome(teammates.confirmCopy(receipt)),
         await outcome(teammates.undoSend({ ...draft, revision })),
       ];
     });
+    // Whoever doesn't check its replies hears just that, of any draft or none.
+    const colleague = builder.api.teammates;
+    const none = { ...draft, draftId: `tmdraft_${crypto.randomUUID()}` };
+    const others = [
+      await outcome(colleague.draft(draft)),
+      await outcome(colleague.draft(none)),
+      await outcome(colleague.dismissDraft({ ...draft, revision })),
+      await outcome(colleague.dismissDraft({ ...none, revision })),
+      await outcome(colleague.confirmCopy(receipt)),
+      await outcome(colleague.confirmCopy({ ...receipt, ...none })),
+    ];
     await sources.readBy("everyone");
     const cleared = await teammates.draft(draft);
 
     expect({
       hidden,
+      others,
       cleaned: events.filter(({ action }) => action.endsWith("draft.erased")),
       cleared: [cleared.body, cleared.reasons],
     }).toStrictEqual({
       hidden: Array.from({ length: 4 }, () => "teammate.not_found"),
+      others: Array.from({ length: 6 }, () => "teammate.forbidden"),
       cleaned: [],
       cleared: [null, ["erased", "outside"]],
+    });
+  });
+
+  it("counts what became of a draft its checker may no longer see for Grasp's staff alone", async () => {
+    const set = await setUp();
+    const { teammates } = set.owner.api;
+    const sources = await holdingShared(set);
+    const draft = { ...set.key, draftId: await askedFor(set, "0") };
+    const { revision } = await teammates.draft(draft);
+    const before = await soulsAsConsole();
+    await teammates.dismissDraft({ ...draft, revision });
+    await sources.readBy("team");
+    const tally = await tallyFor(set.owner.userId, set.key);
+    const { lately } = soulsSince(before, await soulsAsConsole());
+    expect({ checker: tally?.unused, staff: lately }).toStrictEqual({
+      checker: 0,
+      staff: { asWritten: 0, changed: 0, unused: 1, noAnswer: 0, unknown: 0 },
     });
   });
 
@@ -980,6 +1010,64 @@ describe("a workflow asking a Soul for a draft", () => {
       ended: "workflow.teammate_no_person",
       drafts: 0,
     });
+  });
+
+  it("has its draft written after what a person asked of a busy Soul, though it asked first", async () => {
+    const set = await setUp();
+    const { owner, key } = set;
+    // As many as a Soul writes at once, each held while the model answers.
+    const held = Array.from({ length: 8 }, () =>
+      pausedReply(answerFor("It leaves today."), 3)
+    );
+    const provider = await answeringProvider(
+      ({ length }) =>
+        held[length - 1]?.reply ?? answerFor("It leaves tomorrow.")
+    );
+    const asks = async (task: string) => {
+      const { draftId } = await owner.api.teammates.assign({
+        ...key,
+        to: inside,
+        subject: "Your order",
+        task,
+        files: [],
+        suggestTimes: false,
+        key: crypto.randomUUID(),
+      });
+      return z.string().parse(draftId);
+    };
+    try {
+      await Promise.all(held.map(async (_, at) => await asks(`Busy ${at}`)));
+      await Promise.all(held.map(async ({ reached }) => await reached));
+      const drafts = [
+        await asksFor(set, "Asked by the workflow"),
+        await asks("Asked by a person"),
+      ];
+      held[0]?.release();
+      const written = await Promise.all(
+        drafts.map(
+          async (draftId) =>
+            await reviewed(owner.api.teammates, { ...key, draftId })
+        )
+      );
+
+      expect({
+        bodies: written.map(({ body }) => body),
+        asked: provider.requests
+          .slice(held.length)
+          .map(({ body }) =>
+            /Asked by (?:the workflow|a person)/u
+              .exec(JSON.stringify(body))
+              ?.at(0)
+          ),
+      }).toStrictEqual({
+        bodies: ["It leaves tomorrow.", "It leaves tomorrow."],
+        asked: ["Asked by a person", "Asked by the workflow"],
+      });
+    } finally {
+      for (const { release } of held) {
+        release();
+      }
+    }
   });
 
   it("answers a test run with its sample and writes nothing on the desk", async () => {
