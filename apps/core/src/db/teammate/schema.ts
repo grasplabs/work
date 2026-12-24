@@ -57,6 +57,10 @@ export const messages = sqliteTable(
     requestKey: text("request_key").notNull().unique(),
     inputHash: text("input_hash").notNull(),
     personId: text("person_id"),
+    // The workflow whose step asked for it, for that person, and the run it
+    // did in; null where they asked themselves.
+    workflow: text("workflow"),
+    run: text("run"),
     body: text("body").notNull(),
     files: text("files").notNull(),
     suggestTimes: integer("suggest_times"),

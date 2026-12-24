@@ -21,16 +21,19 @@ import { brands, isBrand } from "../../connections/brands.ts";
 import { logoGround } from "../../connections/logo-ground.ts";
 import { logoOf } from "../../connections/saved-logos.ts";
 import type { Loaded } from "../../load-from-core.tsx";
+import { SoulHead } from "../../souls/soul-head.tsx";
+import type { Look } from "../../teammates/look.ts";
 
 // The app a step acts in, as its card and its panel show it: core says
 // which (`DiagramTask.app`, a connection's catalog entry or an App's
 // title, as far as the reader may know it); its name and logo are the
-// catalog's, as Integrations shows them. Without a logo the step's kind
+// catalog's, as Integrations shows them. A Soul shows by its own name and
+// face. Without a logo the step's kind
 // shows, as it does while the image loads or
 // when it doesn't. Nothing is ever fetched from outside.
 
-/** An app's logo: an image the deployment serves, or a mark the product draws. */
-type Logo = { src: string } | { mark: IconData };
+/** An app's logo: an image the deployment serves, or a mark the product draws; a Soul's is its head. */
+type Logo = { src: string } | { mark: IconData } | { soul: Look };
 
 /** The app a step acts in: its name, and its logo if it has one. */
 export interface StepApp {
@@ -77,6 +80,10 @@ export const stepAppOf = (
   if (app?.kind === "app") {
     return { name: app.title, logo: undefined };
   }
+  if (app?.kind === "teammate") {
+    const { name, hue, shape } = app;
+    return { name, logo: { soul: { hue, shape } } };
+  }
   const entry =
     app === null ? undefined : catalog.get(keyOf(app.source, app.id));
   return entry === undefined
@@ -121,7 +128,7 @@ const styles = stylex.create({
 });
 
 /**
- * What a step's mark shows: the app's own mark; an image core serves, shown
+ * What a step's mark shows: the app's own mark, a Soul's head; an image core serves, shown
  * once it has loaded, the kind's `icon` until then and for good if it
  * doesn't; or the icon.
  */
@@ -135,6 +142,9 @@ export const StepMark = ({
   const logo = app?.logo;
   if (logo === undefined) {
     return <Icon icon={icon} />;
+  }
+  if ("soul" in logo) {
+    return <SoulHead look={logo.soul} size="sm" />;
   }
   if ("mark" in logo) {
     return (

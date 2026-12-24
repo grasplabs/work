@@ -10,6 +10,7 @@ import { jsonPointerPattern } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { sealedBuildLimits } from "@grasp-os/shared/sealed-builds";
 import { stableIdPattern } from "@grasp-os/shared/store-limits";
+import { teammateIdSchema } from "@grasp-os/shared/teammates";
 import {
   workflowEventTypeSchema,
   workflowStateKeySchema,
@@ -22,6 +23,7 @@ import {
   filesActions,
   formatLimits,
   stepIdPattern,
+  teammateActions,
 } from "./format.ts";
 
 // The sealed table: what the generator (generate.ts) writes beside the
@@ -141,6 +143,15 @@ const sealedCallSchema = z.discriminatedUnion("name", [
     binding: aliasSchema,
     app: z.string().min(1).max(identifierMaxLength),
     function: z.string().regex(stableIdPattern),
+    arguments: templateSchema,
+  }),
+  z.strictObject({
+    // One draft asked of a Soul (core's workflows/teammate-calls.ts): the
+    // Soul by its ID, the document's, never the isolate's.
+    name: z.literal("grasp.teammate"),
+    binding: aliasSchema,
+    teammate: teammateIdSchema,
+    operation: z.enum(teammateActions),
     arguments: templateSchema,
   }),
   z.strictObject({

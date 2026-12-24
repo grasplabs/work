@@ -595,9 +595,9 @@ const Used = ({
         parts={used}
         people={people}
         sentTo={({ step, kind }) =>
-          kind === "app" &&
           step !== undefined &&
-          called.get(step.id)?.readOnly === false
+          (kind === "teammate" ||
+            (kind === "app" && called.get(step.id)?.readOnly === false))
             ? filledIn(
                 stepRecordAt(source, step.pointer)?.args,
                 scope,

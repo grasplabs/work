@@ -1,11 +1,11 @@
 ---
 title: Workflows
-description: Build durable workflows from JSON definitions, start and follow runs from Apps, and handle events, files, Brain reads and failures.
+description: Build durable workflows from JSON definitions, start and follow runs from Apps, and handle events, files, Brain reads, Souls and failures.
 sidebar:
   order: 5
 ---
 
-Anything that runs on its own is a workflow. Steps call models, connected apps, App functions, run files and the Brain, wait for time, events or human decisions, and resume where they left off after a failure.
+Anything that runs on its own is a workflow. Steps call models, connected apps, App functions, run files and the Brain, ask a Soul for a draft, wait for time, events or human decisions, and resume where they left off after a failure.
 
 Builders and agents author workflows as `workflow/1` JSON definitions in chat or on the canvas. Grasp validates the definition, generates TypeScript against `@grasp-os/sdk/workflow` and seals the run plan for the workflow engine. An App never contains workflows. It declares bindings to workflows, starts runs and follows them. See the [Workflow API reference](/reference/workflow), [App API reference](/reference/app) and [React API reference](/reference/react) for full type definitions.
 
@@ -273,8 +273,8 @@ Workflows are definition-driven. You author and edit a workflow as a `workflow/1
 A `workflow/1` document declares `$schema` as `https://joingrasp.app/schemas/workflow.v1.json` so editors validate its shape, while Grasp's own validator stays the authority. No field anywhere in a workflow definition may be named `__proto__`.
 
 - **Inputs and outputs.** Use [compact JSON value descriptors](/guides/project#the-definition) for `args`, `returns`, each parameter's `type` in `params` and each key in `state`. Parameters hold tunable values. State persists across runs.
-- **Bindings.** Declare resources by kind under `bindings` (`model`, `apps`, `connectors`, `decisions`, `events`, `files`, `brain`). Approval depends on the resource. An admin grants `call` for each App function. For [personal connection events](#waiting-for-a-connections-event), the owner must be an admin and approve the binding themselves. The default `brain` alias needs no binding or approval.
-- **Steps.** Supported step types are `call` (connection action, App function, run file operation or Brain read), `generate` (model call), `decide` (human decision), `waitForEvent`, `wait`, `forEach`, `if`, `try`, `raise`, `end` and `value`.
+- **Bindings.** Declare resources by kind under `bindings` (`model`, `apps`, `teammates`, `connectors`, `decisions`, `events`, `files`, `brain`). Approval depends on the resource. An admin grants `call` for each App function. For [personal connection events](#waiting-for-a-connections-event), the owner must be an admin and approve the binding themselves. The default `brain` alias needs no binding or approval. A `teammates` binding needs no approval either.
+- **Steps.** Supported step types are `call` (connection action, App function, run file operation, Brain read or a Soul's draft), `generate` (model call), `decide` (human decision), `waitForEvent`, `wait`, `forEach`, `if`, `try`, `raise`, `end` and `value`.
 - **Finishing early.** An `end` step completes the run where it stands, inside any branch, loop, `try` or `catch`, and no later step runs. Use it for an expected outcome such as a declined or duplicate request, and `raise` for an error. Give it a `result` of the shape `returns` declares, for example `{ "id": "declined", "type": "end", "result": { "status": "declined" } }`, or leave `result` out when the workflow declares no `returns`. The run's trace shows which `end` it reached.
 - **Choosing a path.** An `if` step with a `case` names the path its `then` takes. To choose between more than two paths, put one `if` with its own `case` alone in the `else`, without an `if` field: the builder shows them as one choice, with a named path for each `case` and the last `else` as "Otherwise". The first condition that holds decides. Give the first step a `title` that names the choice. A `case` is a label and doesn't change the run.
 - **Preparing a value.** A `value` step works out a value that later steps read by its ID, such as a total, joined text or a fallback. `{ "id": "total", "type": "value", "value": { "$expr": "args.net + args.tax" } }` is read as `total`. It calls nothing, doesn't count toward the step limit and never appears in a run's trace. A `value` skipped by its `if` is `null`.
@@ -343,6 +343,47 @@ Brain reads in workflows enforce strict visibility and provenance rules.
 - **Guest restriction.** A workflow that reads the Brain closes every App it reaches to guests, matching the restriction on Apps that read the Brain directly.
 - **Evidence pinning and `brain.revoked`.** Grasp pins every source version and memory a run receives across `recall`, `skills.select`, `skills.read`, `entities.get` and `entities.find`. For an entity card, pinning covers its memories, entity existence, entity and related names, contestation and confirmation counts, and the lookahead memory behind `next`. For an entity page, it covers each entity's name, existence, match evidence and lookahead entity. Grasp re-checks pinned evidence before data leaves the run and before showing results. If any pinned source is erased or stops being company-readable, if the Brain grant is revoked (the default `brain` alias has no grant to revoke), or if the runner leaves the company, results are withheld from everyone including admins as `brain.revoked` while run status and timestamps stay visible.
 - **Personal Brain exclusion.** Runs that read the Brain or take in outside data record only how the run ended in the runner's personal Brain. Outside data includes any connection call, non-schedule triggers, external events (unless sent by an App holding no outside data), calls or starts from Apps that may hold outside data (such as Apps fed by an email trigger or ever shared with a guest), and any run reading workflow `state` written by such a run (transitively across later runs until builders or an admin reset the workflow's state).
+
+### Asking a Soul for a draft
+
+A `call` step can ask a Soul to write an email in its own way. Bind the Soul by its ID, which stays the same when it is renamed.
+
+```json
+{
+  "bindings": {
+    "teammates": {
+      "ada": { "teammate": "tm_00000000-0000-4000-8000-000000000000" }
+    }
+  }
+}
+```
+
+The step takes the action `draft`.
+
+```json
+{
+  "id": "reply",
+  "type": "call",
+  "teammate": "ada",
+  "action": "draft",
+  "args": {
+    "to": { "$expr": "args.from" },
+    "subject": "Your order",
+    "task": { "$expr": "'Answer this mail: ' + args.text" }
+  }
+}
+```
+
+`to` is one email address, `subject` one line of up to 255 characters and `task` what to write or answer, up to 16,000 characters. A longer value fails the step. The step answers `{ id, url }`, the draft's ID and the address of its page.
+
+- **Nothing is sent.** The run goes on as soon as the Soul has the work, before the draft is written. The draft waits on the Soul's desk until its owner or their backup approves it. The run never reads its text.
+- **The run's person asks.** The Soul gets the work from the person the run acts for, and the draft says that a workflow asked on their behalf. It is under the rule for giving it work on its page. Any colleague may, so there is nothing to grant. A run for someone who isn't a colleague fails with `workflow.teammate_no_person`.
+- **Who checks it must be allowed to read it.** The Soul's owner and their backup read what the step hands over. Each must be able to read the workflow's sources, such as a personal mailbox that starts it, or the step fails with `workflow.teammate_may_not_read`. Whoever takes the Soul over later sees the draft only if they can read them too. What someone types to start the workflow goes to the desk as it is.
+- **The Soul must be at work.** A workflow that names a paused or deleted Soul can't be tested or published. If the Soul is paused later the step fails with `teammate.paused`, and if it is deleted with `workflow.teammate_unavailable`. An address outside the company needs a Soul whose owner lets it write outside.
+- **One draft per step.** A retry, a resume or a replay answers the draft made the first time. Each draft counts as one of the run's AI requests. In a `forEach`, each item gets its own.
+- **Test runs ask nobody.** They answer the step with your sample and leave the desk alone.
+
+A workflow that answers incoming mail asks for a draft for every mail that starts it. Each trigger starts at most 60 runs an hour, and the Soul's owner can pause it at any time.
 
 ### Run files and draft test fixtures
 

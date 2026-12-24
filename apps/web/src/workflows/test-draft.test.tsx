@@ -1410,6 +1410,8 @@ describe("testing a draft from its canvas", () => {
         wentOn: true,
         actions: {
           seen: () => null,
+          soulsSeen: () => null,
+          souls: async () => await Promise.resolve([]),
           list: never,
           functions: never,
           prepare: never,

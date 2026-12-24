@@ -15,6 +15,7 @@ import {
   sealedBuildLimits,
 } from "@grasp-os/shared/sealed-builds";
 import { stableIdPattern } from "@grasp-os/shared/store-limits";
+import { teammateIdSchema } from "@grasp-os/shared/teammates";
 import { durationPattern } from "@grasp-os/shared/workflow-durations";
 import { workflowStateKeyPattern } from "@grasp-os/shared/workflow-resources";
 import { z } from "zod";
@@ -37,10 +38,16 @@ import {
   stateStepTypes,
   stepIdPattern,
   stepListPaths,
+  teammateActions,
   waitForEventDescription,
   workflowSchemaUrl,
 } from "./format.ts";
-import type { BrainAction, FilesAction, Value } from "./format.ts";
+import type {
+  BrainAction,
+  FilesAction,
+  TeammateAction,
+  Value,
+} from "./format.ts";
 
 // workflow/1's shape, as Zod schemas: what a document is checked
 // against (check.ts) before anything else, and what its types are
@@ -356,6 +363,7 @@ const callTargets = [
   "files",
   "brain",
   "app",
+  "teammate",
   "action",
   "function",
   "into",
@@ -367,8 +375,8 @@ type CallTarget = (typeof callTargets)[number];
  * What a call may call, each by the keys it has and those it may add, and
  * the actions it takes where they are a fixed list: a connection's action
  * (which alone keeps a file `into` or attaches files `from` a files
- * binding), an action on the run's files, an action on the Brain, or
- * an App's function.
+ * binding), an action on the run's files, an action on the Brain, an
+ * App's function, or what a Soul is asked.
  */
 const callMembers: readonly {
   readonly has: readonly CallTarget[];
@@ -379,6 +387,7 @@ const callMembers: readonly {
   { has: ["files", "action"], may: [], actions: filesActions },
   { has: ["brain", "action"], may: [], actions: brainActions },
   { has: ["app", "function"], may: [] },
+  { has: ["teammate", "action"], may: [], actions: teammateActions },
 ];
 
 const callFields = stepBase.extend({
@@ -400,6 +409,7 @@ const callFields = stepBase.extend({
   into: alias.optional(),
   from: alias.optional(),
   app: alias.optional(),
+  teammate: alias.optional(),
   function: functionId.optional(),
   args: value.optional(),
   timeout: duration.optional(),
@@ -430,8 +440,9 @@ export type ConnectionCallStep = CallOf<
 /**
  * A call of a workflow's typed member: a connection's action
  * (`ctx.connections`), the run's own files (`ctx.files`), the Brain
- * (`ctx.brain`), or a query or mutation of an App (`ctx.apps.<app>.<path>`,
- * `function` its stable ID, which the App's binding lists). One step
+ * (`ctx.brain`), a query or mutation of an App (`ctx.apps.<app>.<path>`,
+ * `function` its stable ID, which the App's binding lists), or a draft of
+ * a Soul (`ctx.teammates.<teammate>.draft`). One step
  * type for every member call: the key that names its binding says
  * which kind it is, as `ctx.<kind>.<alias>` does.
  */
@@ -439,7 +450,8 @@ export type CallStep =
   | ConnectionCallStep
   | (CallOf<"files"> & { readonly action: FilesAction })
   | (CallOf<"brain"> & { readonly action: BrainAction })
-  | CallOf<"app" | "function">;
+  | CallOf<"app" | "function">
+  | (CallOf<"teammate"> & { readonly action: TeammateAction });
 
 const callStep = callFields
   .superRefine((call, context) => {
@@ -455,8 +467,8 @@ const callStep = callFields
         ...refusing({
           code: "workflow.call_kind",
           message:
-            "A call calls one member: a connection's action, an action on the run's files, an action on the Brain, or an App's function.",
-          remedy: `Give it \`connection\` and \`action\` (with \`into\` or \`from\` if it keeps or attaches files), \`files\` and one of ${filesActions.join(", ")}, \`brain\` and one of ${brainActions.join(", ")}, or \`app\` and \`function\`.`,
+            "A call calls one member: a connection's action, an action on the run's files, an action on the Brain, an App's function, or a Soul's draft.",
+          remedy: `Give it \`connection\` and \`action\` (with \`into\` or \`from\` if it keeps or attaches files), \`files\` and one of ${filesActions.join(", ")}, \`brain\` and one of ${brainActions.join(", ")}, \`app\` and \`function\`, or \`teammate\` and ${teammateActions.join(", ")}.`,
         }),
       });
       return;
@@ -814,6 +826,18 @@ const appBinding = z.strictObject({
   title: title.optional(),
 });
 
+/** A Soul the workflow asks for a draft, by its ID. */
+const teammateBinding = z.strictObject({
+  teammate: z.string().refine(
+    (id) => teammateIdSchema.safeParse(id).success,
+    refusing({
+      code: "workflow.invalid_name",
+      message: "Not a Soul's ID.",
+      remedy: "Name the Soul by its ID, `tm_` and what follows.",
+    })
+  ),
+});
+
 /** Bindings of one kind, by alias. */
 const byAlias = <Item extends z.ZodType>(held: Item) =>
   z
@@ -893,6 +917,7 @@ export const workflowSchema = z
       .strictObject({
         model: binding.optional(),
         apps: byAlias(appBinding),
+        teammates: byAlias(teammateBinding),
         connectors: byAlias(binding),
         decisions: byAlias(binding),
         events: byAlias(binding),
@@ -1070,6 +1095,14 @@ export type Binding = z.infer<typeof binding>;
  * binding.
  */
 export type AppBinding = z.infer<typeof appBinding>;
+
+/**
+ * A Soul the workflow asks for a draft: by its ID alone, so a rename breaks
+ * nothing. No contract and no grant: any colleague may give a Soul work,
+ * and a run gives it as the person it acts for, decided as each call is
+ * made (core's workflows/teammate-calls.ts).
+ */
+export type TeammateBinding = z.infer<typeof teammateBinding>;
 
 /** What a workflow may reach, each kind by alias (`BindingKind`). */
 export type Bindings = NonNullable<WorkflowDocument["bindings"]>;

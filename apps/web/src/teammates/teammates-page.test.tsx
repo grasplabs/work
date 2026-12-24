@@ -800,6 +800,33 @@ describe("teammates", () => {
     expect(field()?.value).toBe("Dear Jess");
   });
 
+  it.each([
+    [
+      "the person it ran for, a way to it",
+      { requester: anna, workflow: { id: "wf-1", name: "Checks orders" } },
+      "A workflow asked on your behalf · Checks orders",
+      ["/workflows/wf-1"],
+    ],
+    [
+      "someone who can't open it, whose it is",
+      { requester: olga, workflow: null },
+      "A workflow asked on behalf of Olga Park",
+      [],
+    ],
+  ])("says a workflow asked, and to %s", async (_, by, asked, ways) => {
+    const core = fakeCore();
+    core.change(idOf(1), by);
+    await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain(asked);
+    });
+    expect(
+      [...document.querySelectorAll('a[href^="/workflows/"]')].map((link) =>
+        link.getAttribute("href")
+      )
+    ).toStrictEqual(ways);
+  });
+
   it("has the same request written again with another price list in place of the unclear one", async () => {
     const core = fakeCore();
     const source = { index: 1, excerpt: "", cited: false };

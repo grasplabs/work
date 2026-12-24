@@ -39,6 +39,7 @@ export type TestPartKind =
   | "app"
   | "file"
   | "brain"
+  | "teammate"
   | "approval"
   | "reply"
   | "event";
@@ -81,6 +82,12 @@ export const asks = ({ shape }: TestPart): boolean => shape.kind !== "fixed";
 
 export const sampleFile = "sample.txt";
 export const sampleSender = "alex@example.com";
+
+/** The draft a test's Soul answers: none is made. */
+const sampleDraft = {
+  id: "tmdraft_00000000-0000-4000-8000-000000000000",
+  url: "https://example.com/teammates",
+};
 
 /** What a person says a file holds, as bytes in base64. */
 const base64Of = (text: string): string =>
@@ -196,6 +203,15 @@ const callPart = (
       step: task,
       shape: brainShape(action),
       answer: (value) => brainAnswerOf(action, value),
+    };
+  }
+  if (typeof step.teammate === "string") {
+    return {
+      key: `${step.teammate}/${task.id}`,
+      kind: "teammate",
+      step: task,
+      shape: nothing,
+      answer: () => sampleDraft,
     };
   }
   const target =

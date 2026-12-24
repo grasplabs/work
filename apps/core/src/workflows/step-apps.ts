@@ -21,6 +21,7 @@ import {
   workflowCatalogContracts,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
+import { teammatesNow } from "../teammate-access.ts";
 import { workflowDiagram } from "../workflow-diagram.ts";
 import type { StepApps } from "../workflow-diagram.ts";
 
@@ -35,7 +36,8 @@ import type { StepApps } from "../workflow-diagram.ts";
 //   admin hid, to admins alone), of a shared connection or their own. A
 //   step on someone else's personal connection names nothing. An App step
 //   says its App's title only to someone who may open that App, as
-//   opening it decides (`appFor`).
+//   opening it decides (`appFor`). A Soul's name and look are every
+//   colleague's to see, and no guest's nor Grasp staff's, as on its page.
 // - Naming an app that doesn't serve the step: a connection is the one an
 //   admin's active approval of the step's declaration names, exactly as
 //   a start reads it (`servesBinding`: alias, contract key and its
@@ -47,7 +49,11 @@ import type { StepApps } from "../workflow-diagram.ts";
 // - A slow or failed read: connect out of reach draws the steps without
 //   their connections' apps or the Apps' titles, never no diagram.
 
-const none: StepApps = { connections: new Map(), apps: new Map() };
+const none: StepApps = {
+  connections: new Map(),
+  apps: new Map(),
+  teammates: new Map(),
+};
 
 /** Who reads a drawing: a member, or a guest (guest-access.ts). */
 type Reader = Acting & Pick<Identity, "guest">;
@@ -224,6 +230,31 @@ const appTitles = async (
   return titles;
 };
 
+/** The name and look of each Soul `document` asks, by alias, for a colleague. */
+const teammatesOf = async (
+  env: Env,
+  by: Reader,
+  document: WorkflowDocument
+): Promise<Map<string, DiagramApp>> => {
+  const asked = Object.entries(document.bindings?.teammates ?? {});
+  if (asked.length === 0 || by.guest === true || by.staff) {
+    return new Map();
+  }
+  const found = await teammatesNow(
+    env,
+    asked.map(([, { teammate }]) => teammate)
+  );
+  return new Map(
+    asked.flatMap(([alias, { teammate }]) =>
+      found.flatMap(({ teammateId, name, hue, shape }) =>
+        teammateId === teammate
+          ? [[alias, { kind: "teammate", teammateId, name, hue, shape }]]
+          : []
+      )
+    )
+  );
+};
+
 /**
  * The diagram of `document`, a checked document of workflow `id` (none for
  * text that doesn't pass the format), as `by` reads it: each `call` step
@@ -244,9 +275,10 @@ export const drawnFor = async (
       ([alias, { contract }]) => [alias, contract]
     )
   );
-  const [connections, apps] = await Promise.all([
+  const [connections, apps, teammates] = await Promise.all([
     connectionApps(env, by, id, declared, version),
     appTitles(env, by, document),
+    teammatesOf(env, by, document),
   ]);
-  return workflowDiagram(document, { connections, apps });
+  return workflowDiagram(document, { connections, apps, teammates });
 };

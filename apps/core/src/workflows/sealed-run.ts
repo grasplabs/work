@@ -114,6 +114,7 @@ import { inboxOf } from "./run-inboxes.ts";
 import { sealedMainModules } from "./sealed-isolate.ts";
 import type { Settled, StepError } from "./sealed-isolate.ts";
 import { engineStepOf } from "./sealed-steps.ts";
+import { tookNothing } from "./teammate-calls.ts";
 
 // What a run of a sealed build of a generated JSON workflow may do on the
 // run host (host.ts, `RunHost`), with its workflow's resource authority:
@@ -225,8 +226,8 @@ import { engineStepOf } from "./sealed-steps.ts";
 //   later attempt fails as the one that sent it did, and one that
 //   provably billed nothing may be sent again); a connector's is keyed in
 //   connect under its step's key.
-// - A run past what it may spend. Its model calls, its actions' included,
-//   are held to its ceiling (`maxModelCalls`) as they go out, counted in
+// - A run past what it may spend. Its model calls, its actions' and each
+//   draft it asks a Soul for included, are held to its ceiling (`maxModelCalls`) as they go out, counted in
 //   the run's object across activations (run-object.ts, `modelSendsIn`),
 //   so a replay spends nothing its earlier activations spent; each call is
 //   one of its lineage's host calls; its attempts are admitted as its
@@ -423,6 +424,10 @@ import { engineStepOf } from "./sealed-steps.ts";
 //   file's ID, type, size and SHA-256, never its name or content. A write
 //   writes under the step's key, so an attempt, a round or a replay that
 //   writes again answers the file the first wrote, never a second one.
+// - A Soul the build didn't seal (`grasp.teammate`). The isolate names it
+//   by its alias, held to the task's sealed call; the Soul's ID is that
+//   call's alone. Whether the run's person may ask it is decided as the
+//   call is made (workflows/teammate-calls.ts).
 // - The Brain reached past what the build seals (`grasp.brain`,
 //   `ctx.brain.<alias>.recall`, `.skills.select`, `.skills.read`). The
 //   permission and the action are sealed; a call reads, under the
@@ -707,6 +712,7 @@ type BoundCall = Extract<
     name:
       | "grasp.connector"
       | "grasp.app"
+      | "grasp.teammate"
       | "grasp.model"
       | "grasp.files"
       | "grasp.brain";
@@ -729,7 +735,8 @@ const callTemplateOf = (call: SealedCall): CallTemplate | undefined => {
   switch (call.name) {
     case "grasp.connector":
     case "grasp.files":
-    case "grasp.brain": {
+    case "grasp.brain":
+    case "grasp.teammate": {
       return { call, operation: call.operation, arguments: call.arguments };
     }
     // An App's function: the isolate names it by its stable ID alone; its
@@ -2807,11 +2814,10 @@ class SealedRun implements SealedRunKind {
     );
   }
 
-  /** Check before auditing and again synchronously with the send mark. */
-  #requireModelSend(attempt: StepAttempt, key: string): void {
-    let sent;
+  /** What the run keeps of the call under `key`, if it counted one. */
+  #sendOf(attempt: StepAttempt, key: string) {
     try {
-      sent = this.#memory.modelSends.sent(key);
+      return this.#memory.modelSends.sent(key);
     } catch (error) {
       if (
         isExpectedError(error) &&
@@ -2821,17 +2827,27 @@ class SealedRun implements SealedRunKind {
       }
       throw error;
     }
-    if (sent) {
-      const error = triedBefore(sent.failure ?? leftOpen);
-      attempt.final = error;
-      throw error;
-    }
+  }
+
+  /** Throws once the run made every model call it may. */
+  #requireModelCallLeft(): void {
     const { maxModelCalls } = this.run;
     if (this.#memory.modelSends.count() >= maxModelCalls) {
       throw workflowResourceErrors.create("workflow.model_call_limit", {
         limit: maxModelCalls,
       });
     }
+  }
+
+  /** Check before auditing and again synchronously with the send mark. */
+  #requireModelSend(attempt: StepAttempt, key: string): void {
+    const sent = this.#sendOf(attempt, key);
+    if (sent) {
+      const error = triedBefore(sent.failure ?? leftOpen);
+      attempt.final = error;
+      throw error;
+    }
+    this.#requireModelCallLeft();
   }
 
   /** Throws unless `attempt` still holds its lease, nothing awaited. */
@@ -3066,6 +3082,40 @@ class SealedRun implements SealedRunKind {
           },
           effect
         );
+      }
+      case "grasp.teammate": {
+        // The Soul by the ID the build seals. The effect's key is its
+        // step's, the same in every attempt, so a retry answers the draft
+        // the first one asked for (workflows/teammate-calls.ts). A model
+        // writes it, so it counts as one of the run's model calls, once.
+        try {
+          return await makeCall(
+            this.#env,
+            calling,
+            task.id,
+            {
+              name: call.name,
+              teammate: call.teammate,
+              operation: call.operation,
+              arguments: value,
+            },
+            {
+              ...effect,
+              sending: () => {
+                if (this.#sendOf(attempt, effect.key) === undefined) {
+                  this.#requireModelCallLeft();
+                  this.#memory.modelSends.keep(effect.key, attempt.leaseId);
+                }
+              },
+            }
+          );
+        } catch (error) {
+          // A Soul that surely took nothing counts for nothing.
+          if (tookNothing(error)) {
+            this.#memory.modelSends.release(effect.key, attempt.leaseId);
+          }
+          throw error;
+        }
       }
       case "grasp.files": {
         return await makeCall(

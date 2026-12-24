@@ -84,6 +84,16 @@ describe("what a call answers, detail by detail", () => {
     ]);
   });
 
+  it("offers the address of the draft a Soul began", () => {
+    const asks = { connection: undefined, teammate: "ada", action: "draft" };
+
+    expect(readsAt(draft(asks), "last")).toStrictEqual([
+      ["id", "find.id", "string", false],
+      ["url", "find.url", "string", false],
+      [undefined, "find", "object", false],
+    ]);
+  });
+
   it("offers its whole result alone while what it answers isn't known, or says nothing", () => {
     const whole = [[undefined, "find", undefined, false]];
 

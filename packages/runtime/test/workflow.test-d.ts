@@ -21,6 +21,7 @@ const bindings = {
   decisions: ["finance"],
   events: { stripe: ["invoice.paid", "invoice.failed"] },
   brain: { handbook: ["recall", "skills.select", "entities.get"] },
+  teammates: { ada: ["draft"] },
 } as const satisfies WorkflowBindings;
 
 const params = {
@@ -50,7 +51,17 @@ expectTypeOf(
 // @ts-expect-error -- no step finds entities
 expectTypeOf(ctx.brain.handbook.entities.find).toBeFunction();
 
+// What a Soul's draft answers.
+expectTypeOf(
+  ctx.teammates.ada.draft(
+    { to: "ben@acme.test", subject: "Refund", task: "Say yes" },
+    { step: "reply" }
+  )
+).resolves.toEqualTypeOf<{ readonly id: string; readonly url: string }>();
+
 // A name nobody declared is no member.
+// @ts-expect-error -- no such Soul
+expectTypeOf(ctx.teammates.max).toBeObject();
 // @ts-expect-error -- no such connection
 expectTypeOf(ctx.connections.slack).toBeObject();
 // @ts-expect-error -- no such action

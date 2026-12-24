@@ -22,6 +22,7 @@ import {
 } from "@grasp-os/shared/run-files";
 import { valueDepth } from "@grasp-os/shared/value-depth";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
+import type { TeammateAction } from "@grasp-os/workflow-schema/format";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -61,6 +62,7 @@ import {
   keepFile,
 } from "./run-files.ts";
 import type { FilesAnswer, FilesCallOperation } from "./run-files.ts";
+import { callTeammate, candidateTeammateAnswer } from "./teammate-calls.ts";
 
 // The effects of a run of an independent workflow's sealed build
 // (platform specification 13.6): its `grasp.connector` and `grasp.model`
@@ -131,7 +133,8 @@ export interface Effect {
   /**
    * Hears that the call goes out now: every check of its own passed, its
    * started receipt kept, nothing awaited after (a model's: as its request
-   * is sent). Where a call tried once marks that it went (sealed-run.ts).
+   * is sent). Where a call tried once marks that it went, and a Soul's draft
+   * is counted (sealed-run.ts).
    */
   readonly sending?: () => void;
 }
@@ -146,6 +149,17 @@ export interface AppCall {
   readonly name: "grasp.app";
   readonly app: string;
   readonly function: string;
+  readonly arguments: Json;
+}
+
+/**
+ * A run's request of a Soul (teammate-calls.ts), as its host builds it: the
+ * Soul by its ID, the sealed call's, and what it is asked.
+ */
+export interface TeammateCall {
+  readonly name: "grasp.teammate";
+  readonly teammate: string;
+  readonly operation: TeammateAction;
   readonly arguments: Json;
 }
 
@@ -197,10 +211,12 @@ export type BuiltCall =
    * App's definition gives it, through the workflow's own grant on it,
    * never a catalog binding (app-calls.ts, GRA-1663).
    */
-  | AppCall;
+  | AppCall
+  /** A draft asked of a Soul, as any colleague may: no grant, no binding. */
+  | TeammateCall;
 
 /** A call made through a catalog binding its start froze. */
-type BoundBuiltCall = Exclude<BuiltCall, AppCall>;
+type BoundBuiltCall = Exclude<BuiltCall, AppCall | TeammateCall>;
 
 /** The binding kind each call goes through. */
 const kindOf = {
@@ -907,6 +923,9 @@ const candidateAnswer = async (
     const { candidateAppAnswer } = await import("./app-calls.ts");
     return await candidateAppAnswer(env, run, answer, call);
   }
+  if (call.name === "grasp.teammate") {
+    return candidateTeammateAnswer(call, answer);
+  }
   const binding = bindings.get(call.binding);
   if (binding?.kind !== kindOf[call.name]) {
     throw workflowResourceErrors.create("workflow.call_denied");
@@ -1044,47 +1063,26 @@ const receiptId = (value: unknown): string =>
   typeof value === "string" ? value.slice(0, 64) : "";
 
 /**
- * Makes `call` of one of an App's functions (app-calls.ts), as task
- * `task` of `run`, for `effect`, with its receipts in the audit log as
- * every call of a run leaves them: started, kept before anything is
- * sent, then its outcome by code. They name the App and the function by
- * their IDs, never an argument or answer.
+ * Makes call `call` of task `task` of `run`, for `effect`, by `make`, with
+ * its receipts in the audit log as every call of a run leaves them: started,
+ * kept before anything is sent, then its outcome by code. `through` is what it
+ * goes through as far as is known by then, by ID, never an argument or answer.
  */
-const madeAppCall = async (
+const madeWithReceipts = async (
   env: Env,
   run: CallingRun,
-  task: string,
-  call: AppCall,
-  effect: Effect
+  { task, call, effect }: { task: string; call: string; effect: Effect },
+  through: () => Readonly<Record<string, string>>,
+  make: () => Promise<Json>
 ): Promise<Json> => {
-  // The App's request ID, once it is known: what the App's own evidence
-  // of the call names too.
-  let request: Readonly<Record<string, string>> = {};
-  // Read as the host sent them, whatever they are: `callApp` refuses
-  // what isn't an App's ID and a function's.
   const receipt = (outcome: string): AuditEntry =>
-    callReceipt(
-      run,
-      { task, call: "grasp.app", key: effect.key },
-      {
-        app: receiptId(call.app),
-        function: receiptId(call.function),
-        ...request,
-      },
-      outcome
-    );
+    callReceipt(run, { task, call, key: effect.key }, through(), outcome);
   try {
     // What the run recalled leaves with the arguments, as with any call
     // that hands out.
     await requireResourceRunEvidenceReadable(env, run);
     await audited(env, receipt("started"));
-    // Imported here, not at the top: an App's functions start workflows,
-    // whose runs reach back into this module.
-    const { callApp } = await import("./app-calls.ts");
-    const value = await callApp(env, run, call, effect, (requestId) => {
-      request = { request: requestId };
-    });
-    const output = boundedAnswer(value, "output");
+    const output = await make();
     await receiptKept(env, run, task, receipt("done"));
     return output;
   } catch (error) {
@@ -1096,6 +1094,40 @@ const madeAppCall = async (
     );
     throw error;
   }
+};
+
+/** Makes `call` of one of an App's functions (app-calls.ts), as task `task` of `run`, for `effect`. */
+const madeAppCall = async (
+  env: Env,
+  run: CallingRun,
+  task: string,
+  call: AppCall,
+  effect: Effect
+): Promise<Json> => {
+  // The App's request ID, once it is known: what the App's own evidence
+  // of the call names too.
+  let request: Readonly<Record<string, string>> = {};
+  return await madeWithReceipts(
+    env,
+    run,
+    { task, call: call.name, effect },
+    // Read as the host sent them, whatever they are: `callApp` refuses
+    // what isn't an App's ID and a function's.
+    () => ({
+      app: receiptId(call.app),
+      function: receiptId(call.function),
+      ...request,
+    }),
+    async () => {
+      // Imported here, not at the top: an App's functions start workflows,
+      // whose runs reach back into this module.
+      const { callApp } = await import("./app-calls.ts");
+      const value = await callApp(env, run, call, effect, (requestId) => {
+        request = { request: requestId };
+      });
+      return boundedAnswer(value, "output");
+    }
+  );
 };
 
 /**
@@ -1134,6 +1166,15 @@ export const makeCall = async (
   }
   if (call.name === "grasp.app") {
     return await madeAppCall(env, run, task, call, effect);
+  }
+  if (call.name === "grasp.teammate") {
+    return await madeWithReceipts(
+      env,
+      run,
+      { task, call: call.name, effect },
+      () => ({ teammate: receiptId(call.teammate) }),
+      async () => await callTeammate(env, run, call, effect)
+    );
   }
   const binding = run.bindings.get(call.binding);
   if (binding?.kind !== kindOf[call.name]) {

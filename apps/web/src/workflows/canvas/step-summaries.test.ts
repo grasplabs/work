@@ -370,6 +370,8 @@ describe("what a step's card says of it", () => {
     const steps = [
       { id: "ai", type: "generate", instructions: " " },
       { id: "find", type: "call", brain: "brain", args: { question: "" } },
+      { id: "write", type: "call", teammate: "ada", args: {} },
+      { id: "reply", type: "call", teammate: "ada", args: { task: "Reply" } },
       { id: "ask", type: "decide", prompt: "" },
       { id: "yes", type: "if", condition: expr("true") },
       { id: "no", type: "if", condition: expr("false") },
@@ -387,6 +389,8 @@ describe("what a step's card says of it", () => {
     ).toStrictEqual({
       ai: "Add instructions",
       find: "Add a search question",
+      write: "Add what to write",
+      reply: "Reply",
       ask: "Add a question",
       yes: "Always takes Yes",
       no: "Always takes No",

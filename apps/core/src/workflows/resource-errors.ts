@@ -106,13 +106,15 @@ const onceCalls: ReadonlySet<string> = new Set(["grasp.model"]);
 
 /**
  * The calls whose timeout leaves their effect unknown: those that run it
- * once, and a connector call, whose send may have gone out on an attempt
- * cut off; a step that ends timed out had no attempt with connect's
- * definite answer, which would have ended it otherwise.
+ * once, a connector call, whose send may have gone out on an attempt cut
+ * off; a step that ends timed out had no attempt with connect's definite
+ * answer, which would have ended it otherwise; and a Soul asked for a draft,
+ * which may stand: a catch would ask a second one for another.
  */
 const timesOutUnknown: ReadonlySet<string> = new Set([
   ...onceCalls,
   "grasp.connector",
+  "grasp.teammate",
 ]);
 
 /**
@@ -222,7 +224,8 @@ const transientTypes: ReadonlySet<StandardType> = new Set([
 
 /**
  * Failures trying again never fixes, however a retry policy reads (spec
- * 13.7): a conflict, a decline, and every budget or limit spent.
+ * 13.7): a conflict, a decline, every budget or limit spent, and a Soul that
+ * can't be asked. One that is paused can: its owner may wake it.
  */
 const permanentCodes: ReadonlySet<string> = new Set([
   "data.conflict",
@@ -241,6 +244,11 @@ const permanentCodes: ReadonlySet<string> = new Set([
   "workflow.queue_timeout",
   "workflow.candidate_time_limit",
   "workflow.candidate_wait_limit",
+  "workflow.teammate_unavailable",
+  "workflow.teammate_no_person",
+  "workflow.teammate_may_not_read",
+  "teammate.outside_off",
+  "teammate.excluded",
 ]);
 
 /**

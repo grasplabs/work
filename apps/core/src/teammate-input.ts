@@ -12,7 +12,7 @@ import { refuse, rightsOf } from "./teammate-access.ts";
 
 export const targetOf = async (
   env: Env,
-  by: Identity,
+  by: Pick<Identity, "email">,
   to: string,
   policy: "off" | "review"
 ) => {

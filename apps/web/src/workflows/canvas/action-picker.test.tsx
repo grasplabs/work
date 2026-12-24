@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import type { CatalogEntry } from "@grasp-os/shared/connect";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import { teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { WorkflowAction } from "@grasp-os/shared/workflow-actions";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { i18n } from "@lingui/core";
@@ -10,6 +11,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import type { Soul } from "../souls.ts";
 import { ActionsProvider } from "../workflow-actions.ts";
 import type { ActionList, ActionSource } from "../workflow-actions.ts";
 import type { ActionChoice } from "../workflow-edit.ts";
@@ -81,11 +83,21 @@ const linear: CatalogEntry = {
   toolCount: null,
 };
 
+const ada: Soul = {
+  teammateId: teammateIdSchema.parse("tm_00000000-0000-4000-8000-000000000001"),
+  name: "Ada",
+  role: "Answer Writer",
+  hue: "leaf",
+  shape: "oval",
+};
+
 const opened = async (more: Partial<ActionSource> = {}) => {
   const picked: ActionChoice[] = [];
   const prepared: string[] = [];
   const actions: ActionSource = {
     seen: () => null,
+    soulsSeen: () => null,
+    souls: async () => await Promise.resolve([]),
     list: async () => await Promise.resolve(catalog),
     functions: async () =>
       await Promise.resolve([
@@ -288,6 +300,86 @@ describe("the action picker", () => {
         },
       ],
       closed: true,
+    });
+  });
+
+  it("lists the Souls that take work, found by name and by role, and asks the one chosen", async () => {
+    const { picked } = await opened({
+      souls: async () => await Promise.resolve([ada]),
+    });
+    await search("answer writer");
+    const byRole = words();
+    await search("");
+    await choose("Ask a Soul");
+    const inside = words();
+    await choose("Ada");
+
+    expect({ byRole, inside, picked }).toStrictEqual({
+      byRole: ["AdaAnswer Writer"],
+      inside: ["All steps", "AdaAnswer Writer"],
+      picked: [{ kind: "teammate", teammate: ada, called: "Ask a Soul" }],
+    });
+  });
+
+  it.each([
+    ["none", [], "No Soul takes work now.", []],
+    [
+      "failed",
+      "failed",
+      "Try againYour Souls couldn't be loaded.",
+      ["Try againYour Souls couldn't be loaded."],
+    ],
+  ] as const)(
+    "says so in place of the Souls, and under a search: %s",
+    async (_, souls, said, searched) => {
+      await opened({
+        souls: async () =>
+          souls === "failed"
+            ? await Promise.reject(new Error("Gone"))
+            : await Promise.resolve(souls),
+      });
+      await choose("Ask a Soul");
+      const inside = words();
+      await choose("All steps");
+      await search("zebra");
+
+      expect({ inside, searched: words() }).toStrictEqual({
+        inside: ["All steps", said],
+        searched,
+      });
+    }
+  );
+
+  it("reads the Souls once they are asked for, says so to a search meanwhile, and shows those read last until then", async () => {
+    let seen: Soul[] | null = null;
+    let read = Promise.withResolvers<Soul[]>();
+    let reads = 0;
+    await opened({
+      soulsSeen: () => seen,
+      souls: async () => {
+        reads += 1;
+        return await read.promise;
+      },
+    });
+    const before = reads;
+    await search("ada");
+    const loading = words();
+    await act$(() => {
+      seen = [ada];
+      read.resolve([ada]);
+    });
+    const found = words();
+    await search("");
+    read = Promise.withResolvers();
+    await choose("Ask a Soul");
+    const again = words();
+    read.resolve([]);
+
+    expect({ before, loading, found, again }).toStrictEqual({
+      before: 0,
+      loading: ["Loading your Souls…"],
+      found: ["AdaAnswer Writer"],
+      again: ["All steps", "AdaAnswer Writer"],
     });
   });
 

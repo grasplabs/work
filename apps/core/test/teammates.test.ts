@@ -23,7 +23,7 @@ import { teammateObject } from "../src/durable-objects.ts";
 import { busySpans } from "../src/home-calls.ts";
 import { availableTimes } from "../src/teammate-calendar.ts";
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
-import { waitingDrafts } from "../src/teammate-lists.ts";
+import { draftsShown, waitingDrafts } from "../src/teammate-lists.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   says,
@@ -2626,7 +2626,12 @@ describe("Desk handovers", () => {
   it("asks once for whoever has nothing waiting, and wakes no teammate", async () => {
     const { userId } = await signedInApi(idp, "user");
     const { db, queries } = countingQueries();
-    const waiting = await waitingDrafts({ ...env, DB: db }, userId);
+    const counted = { ...env, DB: db };
+    const waiting = await waitingDrafts(
+      counted,
+      userId,
+      await draftsShown(counted, userId)
+    );
     expect({ waiting, queries: queries() }).toStrictEqual({
       waiting: { drafts: [], code: undefined, more: false },
       queries: 1,

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
 import type { WorkflowDraft } from "@grasp-os/shared/workflow-resources";
 import { i18n } from "@lingui/core";
@@ -52,6 +53,12 @@ const draft: WorkflowDraft = {
       remedy: "Give it a value, or one from an earlier step.",
     },
     {
+      code: "call.invalid_address",
+      message: "`note` writes to something that is no email address.",
+      pointer: "/steps/1/then/1/args/to",
+      remedy: "",
+    },
+    {
       code: "end.missing_result",
       message: "`finish` needs `totalPaid`.",
       pointer: "/steps/1/then/2/result/totalPaid",
@@ -62,6 +69,12 @@ const draft: WorkflowDraft = {
       message: "`finish` needs `result`.",
       pointer: "/steps/1/then/2/result",
       remedy: "Give it a value, or one from an earlier step.",
+    },
+    {
+      code: "workflow.teammate_unavailable",
+      message: "`reply` asks a Soul that is paused or no longer there.",
+      pointer: "/steps/1/then/3/teammate",
+      remedy: "",
     },
     {
       code: "definition.other",
@@ -90,6 +103,7 @@ const draft: WorkflowDraft = {
                 app: { kind: "app", title: "Orders" },
               }),
               task({ id: "finish", kind: "end", pointer: "/steps/1/then/2" }),
+              task({ id: "reply", pointer: "/steps/1/then/3" }),
             ],
           },
         ],
@@ -221,6 +235,21 @@ describe("what Publish says of a workflow", () => {
           task({ id: "hear", kind: "waitForEvent" }),
           task({ id: "write", builtin: "files" }),
           task({ id: "recall", builtin: "brain" }),
+          // Any colleague may give a Soul work: no admin approves it.
+          task({
+            id: "write",
+            builtin: "teammate",
+            app: {
+              kind: "teammate",
+              teammateId: teammateIdSchema.parse(
+                "tm_00000000-0000-4000-8000-000000000001"
+              ),
+              name: "Ada",
+              hue: "leaf",
+              shape: "oval",
+            },
+          }),
+          task({ id: "unnamed", builtin: "teammate" }),
         ],
       },
     });
@@ -228,7 +257,7 @@ describe("what Publish says of a workflow", () => {
       "people’s decisions, events it waits for, files, and the Brain";
 
     expect(document.body.textContent).toContain(
-      "What it usesPeople’s decisions, events it waits for, files, and the Brain"
+      "What it usesPeople’s decisions, events it waits for, files, the Brain, Ada, and a Soul"
     );
     expect(notes()).toBe(
       `Using ${uses} requires admin approval after you publish.`
@@ -367,7 +396,7 @@ describe("what Publish says of a workflow", () => {
     ]);
   });
 
-  it("names each field still to fill in by its step and its own name, and nothing else the check found", () => {
+  it("names each field still to fill in by its step and its own name, a step whose Soul takes no work, and nothing else the check found", () => {
     shown(null);
 
     expect(
@@ -377,8 +406,10 @@ describe("what Publish says of a workflow", () => {
         "/steps/1/then/0/args/reply~1to/address",
         "Fill in “Reply/to › Address” in “Send reply”",
       ],
+      ["/steps/1/then/1/args/to", "Give “To” in “Note” a whole email address"],
       ["/steps/1/then/2/result/totalPaid", "Fill in “Total paid” in “Finish”"],
       ["/steps/1/then/2/result", "Choose what “Finish” gives back"],
+      ["/steps/1/then/3/teammate", "Choose another Soul in “Reply”"],
     ]);
   });
 });

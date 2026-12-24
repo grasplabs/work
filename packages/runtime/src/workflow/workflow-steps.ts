@@ -140,6 +140,23 @@ export type BrainMembers<Listed extends keyof BrainActions> = BrainMembersOf<
   Listed
 >;
 
+/** What a workflow asks of a Soul, by action. */
+export interface TeammateActions {
+  /**
+   * Has the Soul write to `to`, as the person the run acts for asked it to.
+   * Nothing is sent: the draft waits on its desk for its person. Answers
+   * the draft's ID and the address of its page.
+   */
+  readonly draft: (
+    args: {
+      readonly to: string;
+      readonly subject: string;
+      readonly task: string;
+    },
+    options: CallOptions
+  ) => Promise<{ readonly id: string; readonly url: string }>;
+}
+
 /**
  * How a decision ended: answered, by whom (their user ID) and with what
  * `payload` they sent (untrusted input, e.g. `{ comment }`), or timed out.

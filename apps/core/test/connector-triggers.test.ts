@@ -1,6 +1,7 @@
 import { createAuditEvent } from "@grasp-os/shared/audit";
 /* oxlint-disable no-template-curly-in-string -- text that looks like an expression is written as ${ … } strings */
 import {
+  chatIdSchema,
   connectionIdSchema,
   triggerIdSchema,
   workflowResourceIdSchema,
@@ -14,8 +15,11 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { noticeSources } from "../src/connector-source-notices.ts";
+import { teammateObject } from "../src/durable-objects.ts";
+import { encodeBrainPin, readableSources } from "../src/history-access.ts";
 import {
   listNotifications,
   markNotificationsRead,
@@ -26,14 +30,22 @@ import {
   requestPermission,
   revokePermission,
 } from "../src/permissions.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { createProfile } from "../src/teammate-access.ts";
+import { draftsShown, waitingDrafts } from "../src/teammate-lists.ts";
 import {
   createTriggerResource,
+  deleteTriggerResource,
   listConnectionEvents,
   listWorkflowTriggers,
   setTriggerEnabled,
 } from "../src/trigger-resources.ts";
+import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { pauseWorkflow, resumeWorkflow } from "../src/workflow-pause.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import {
+  createWorkflowResource,
+  deleteWorkflowResource,
+} from "../src/workflow-resources.ts";
 import { listenersOf } from "../src/workflows/connector-events.ts";
 import {
   holdsKeptMs,
@@ -57,8 +69,10 @@ import {
   ownOutbox,
 } from "./connector-outbox.ts";
 import { interleaving } from "./d1-interleaving.ts";
+import { answeringProvider } from "./model-provider.ts";
 import { configuredLimits } from "./quota-limits.ts";
 import { outcome, unique } from "./sign-in.ts";
+import { answerFor, setup } from "./teammate-review.ts";
 import { connectDb } from "./test-env.ts";
 import { mailContract } from "./workflow-calls.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
@@ -792,6 +806,183 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       notTheirDeals: "workflow.resource_invalid",
       disconnected: "workflow.resource_invalid",
       unknown: "workflow.resource_invalid",
+    });
+  });
+
+  it("hand a personal mailbox's mail to a Soul only where all who check its drafts may read that mailbox, whoever wrote the workflow", async () => {
+    await answeringProvider(() => answerFor("It leaves today."));
+    const ann = await person("admin");
+    const mallory = await person("builder");
+    const mailbox = await connection({ owner: ann.userId });
+    const workflow = await createWorkflowResource(
+      env,
+      mallory,
+      `reply-${unique()}`
+    );
+    await shareWorkflowResource(env, mallory, workflow.id, {
+      type: "person",
+      id: ann.userId,
+      role: "user",
+    });
+    /** A Soul of `owner`'s, checked by `backupId` too, that the workflow asks from now on. */
+    const asksSoulOf = async (owner: Identity, backupId?: string) => {
+      const { teammateId } = await createProfile(env, owner, {
+        ...setup,
+        key: crypto.randomUUID(),
+        ...(backupId === undefined ? {} : { backupId }),
+      });
+      await publishDefinition(
+        env,
+        mallory,
+        workflow.id,
+        JSON.stringify({
+          ...filingDefinition,
+          bindings: { teammates: { ada: { teammate: teammateId } } },
+          steps: [
+            {
+              id: "reply",
+              type: "call",
+              teammate: "ada",
+              action: "draft",
+              args: {
+                to: "ben@acme.test",
+                subject: "Your order",
+                task: { $expr: "args.subject" },
+              },
+            },
+          ],
+        })
+      );
+      return teammateId;
+    };
+    const editors = await asksSoulOf(mallory);
+    const trigger = await connectorTrigger(ann, workflow.id, mailbox);
+    /** What a mail to Ann's mailbox comes to, and how many drafts Soul `soul` has then. */
+    const mailed = async (soul: string) => {
+      await delivered(mailEvent(mailbox, { owner: ann.userId }));
+      const runs = await runsOf(trigger.id);
+      const run = await vi.waitFor(
+        async () => {
+          const found = await resourceRunFor(
+            env,
+            ann,
+            workflow.id,
+            runs.at(-1)?.id
+          );
+          expect(found.endedAt).not.toBeNull();
+          return found;
+        },
+        { timeout: 30_000, interval: 100 }
+      );
+      const drafts = await env.DB.prepare(
+        "SELECT count(*) AS count FROM teammate_drafts WHERE teammate_id = ?"
+      )
+        .bind(soul)
+        .first("count");
+      return [run.error?.code ?? run.status, drafts];
+    };
+
+    const editorsRun = await mailed(editors);
+    const soul = await asksSoulOf(ann);
+    const ownersRun = await mailed(soul);
+
+    expect({
+      editors: editorsRun,
+      owners: ownersRun,
+      withTheEditorAsBackup: await mailed(
+        await asksSoulOf(ann, mallory.userId)
+      ),
+    }).toStrictEqual({
+      editors: ["workflow.teammate_may_not_read", 0],
+      owners: ["completed", 1],
+      withTheEditorAsBackup: ["workflow.teammate_may_not_read", 0],
+    });
+
+    // Whoever checks it later is asked the same: that mailbox stays Ann's.
+    const desk = teammateObject(env, soul);
+    const now = async () => {
+      const row = await env.DB.prepare(
+        "SELECT generation, draft_id FROM teammates JOIN teammate_drafts ON teammate_id = id WHERE id = ?"
+      )
+        .bind(soul)
+        .first<{ generation: number; draft_id: string }>();
+      if (row === null) {
+        throw new Error("The Soul has no draft");
+      }
+      const { generation, draft_id: draftId } = row;
+      return { teammateId: soul, generation, draftId };
+    };
+    const { revision } = await vi.waitFor(async () => {
+      const card = await desk.draft(ann.userId, await now());
+      expect(card.state).toBe("review");
+      return card;
+    });
+    const { about } = await desk.draftForChat(ann.userId, await now());
+    /** What `who` finds of the draft: on the Soul's page, on Home, as they open it, and in a chat that read it before. */
+    const found = async (who: Identity) => {
+      const { draftId, ...key } = await now();
+      const { items } = await desk.threads(who.userId, key);
+      const { drafts } = await waitingDrafts(
+        env,
+        who.userId,
+        await draftsShown(env, who.userId)
+      );
+      const chat = {
+        personId: who.userId,
+        agentId: chatAgentId,
+        workspaceId: personalWorkspaceId(who.userId),
+        chatId: chatIdSchema.parse(crypto.randomUUID()),
+      };
+      const { readable } = await readableSources(env, chat, [
+        encodeBrainPin({ kind: "draft", teammateId: soul, draftId, ...about }),
+      ]);
+      return {
+        listed: [items.length, drafts.length],
+        opened: await outcome(desk.draft(who.userId, { ...key, draftId })),
+        recalled: readable.size,
+      };
+    };
+    /** Gives the Soul to `to`, who puts it back to work. */
+    const givenTo = async (to: Identity) => {
+      const { draftId: _asked, ...key } = await now();
+      const given = await desk.update(ann, { ...key, ownerId: to.userId });
+      const { generation } = given;
+      await desk.update(to, { ...key, generation, state: "active" });
+    };
+    const mine = await found(ann);
+    await givenTo(mallory);
+    const takenOver = {
+      ...(await found(mallory)),
+      dismissed: await outcome(
+        desk.decide(mallory, { ...(await now()), revision }, "dismiss")
+      ),
+      // Nor is it said that this is no revision of it.
+      dismissedAsItNeverWas: await outcome(
+        desk.decide(
+          mallory,
+          { ...(await now()), revision: revision + 1 },
+          "dismiss"
+        )
+      ),
+    };
+    await givenTo(ann);
+    await deleteTriggerResource(env, ann, trigger.id);
+    await deleteWorkflowResource(env, mallory, workflow.id);
+
+    expect({
+      mine,
+      takenOver,
+      onceTheWorkflowIsGone: await found(ann),
+    }).toStrictEqual({
+      mine: { listed: [1, 1], opened: "ok", recalled: 1 },
+      takenOver: {
+        listed: [0, 0],
+        opened: "teammate.not_found",
+        recalled: 0,
+        dismissed: "teammate.not_found",
+        dismissedAsItNeverWas: "teammate.not_found",
+      },
+      onceTheWorkflowIsGone: { listed: [1, 1], opened: "ok", recalled: 1 },
     });
   });
 

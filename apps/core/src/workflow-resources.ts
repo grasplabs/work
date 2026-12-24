@@ -102,6 +102,7 @@ import type { DraftState } from "./draft-store.ts";
 import type { DraftKind } from "./drafts.ts";
 import { newSeal, sealReferencedSql } from "./sealed-artifacts.ts";
 import { ceilingOf, roleFromMembers, rowsOf } from "./sharing.ts";
+import { teammatesNow } from "./teammate-access.ts";
 import { triggersDeleted } from "./triggers-deleted.ts";
 import {
   isOutdated,
@@ -142,6 +143,10 @@ import {
   requireFilesFixture,
 } from "./workflows/run-files.ts";
 import { drawnFor } from "./workflows/step-apps.ts";
+import {
+  teammateDraftInput,
+  writesToNoAddress,
+} from "./workflows/teammate-calls.ts";
 
 // Independent workflows (platform specification 3, 13.2, 15, 16 and 24):
 // each a resource of its own, with its own owner, members and immutable
@@ -1122,6 +1127,42 @@ const appFunctionProblems = (
       )
   );
 
+/**
+ * Each step of `checked` that asks a Soul nobody can give work now: deleted,
+ * or paused. It keeps a definition from being published or tested, never from
+ * being drawn, to choose another; a run's call decides it again
+ * (workflows/teammate-calls.ts).
+ */
+const teammateProblems = async (
+  env: Env,
+  checked: CheckedWorkflow
+): Promise<WorkflowDefinitionProblem[]> => {
+  const souls = checked.document.bindings?.teammates ?? {};
+  const found = await teammatesNow(
+    env,
+    Object.values(souls).map(({ teammate }) => teammate)
+  );
+  const working = new Set<string>(
+    found.flatMap(({ teammateId, state }) =>
+      state === "active" ? [teammateId] : []
+    )
+  );
+  return [...eachStep(checked.document.steps)].flatMap(({ step, pointer }) =>
+    step.type === "call" &&
+    "teammate" in step &&
+    !working.has(souls[step.teammate]?.teammate ?? "")
+      ? [
+          {
+            code: "workflow.teammate_unavailable",
+            message: `\`${step.id}\` asks a Soul that is paused or no longer there.`,
+            pointer: `${pointer}/teammate`,
+            remedy: "Choose another Soul, or have its owner wake it up.",
+          },
+        ]
+      : []
+  );
+};
+
 /** A string literal in a type checker's message: possibly the author's data. */
 const quotedLiteral = /"(?:[^"\\]|\\.)*"/gu;
 
@@ -1227,10 +1268,11 @@ const noStepsProblem: WorkflowDefinitionProblem = {
 };
 
 /**
- * The fields each call of `checked` must be given and isn't: of its
- * connector operation's contract, its files action or its App's function
- * (`missingInputs`). A step only just added has them all to fill in, so
- * they keep a definition from running, never from being drawn.
+ * What each call of `checked` still needs: the fields it must be given and
+ * isn't, of its connector operation's contract, its files action, its App's
+ * function or its Soul (`missingInputs`), and an address where one is
+ * written out. A step only just added has them all to fill in, so they
+ * keep a definition from running, never from being drawn.
  */
 const incompleteCalls = (
   checked: CheckedWorkflow,
@@ -1254,6 +1296,9 @@ const incompleteCalls = (
     if ("files" in step) {
       return filesActionSchemas(step.action).input;
     }
+    if ("teammate" in step) {
+      return teammateDraftInput;
+    }
     const args =
       "app" in step
         ? permitted.get(step.app)?.get(step.function)?.args
@@ -1261,8 +1306,8 @@ const incompleteCalls = (
     // Its own check fills a default in, so none is asked for.
     return args === undefined ? undefined : jsonSchemaOf(args);
   };
-  return [...eachStep(checked.document.steps)].flatMap(({ step, pointer }) =>
-    missingInputs(
+  return [...eachStep(checked.document.steps)].flatMap(({ step, pointer }) => [
+    ...missingInputs(
       inputOf(step),
       step.type === "call" ? (step.args ?? {}) : {},
       `${pointer}/args`
@@ -1271,8 +1316,21 @@ const incompleteCalls = (
       message: `\`${step.id}\` needs \`${name}\`.`,
       pointer: at,
       remedy: "Give it a value, or one from an earlier step.",
-    }))
-  );
+    })),
+    ...(step.type === "call" &&
+    "teammate" in step &&
+    writesToNoAddress(step.args)
+      ? [
+          {
+            code: "call.invalid_address",
+            message: `\`${step.id}\` writes to something that is no email address.`,
+            pointer: `${pointer}/args/to`,
+            remedy:
+              "Give `to` one whole email address, or one from an earlier step.",
+          },
+        ]
+      : []),
+  ]);
 };
 
 /** How `inspectDefinition` checks a definition, past what it always checks. */
@@ -1291,8 +1349,8 @@ interface Inspection {
  * (`checkWorkflow`), and its bindings resolve against the host's catalog
  * (`bindingProblems`); with `requireSteps`, last, it has a step. Returns
  * it with what each binding resolved to and what its early ends and calls
- * still need (`CheckedWorkflow.incomplete`, `incompleteCalls`), or its
- * problems.
+ * still need (`CheckedWorkflow.incomplete`, `incompleteCalls`,
+ * `teammateProblems`), or its problems.
  */
 const inspectDefinition = async (
   env: Env,
@@ -1409,6 +1467,7 @@ const inspectDefinition = async (
     incomplete: [
       ...problemsOf(checked.incomplete),
       ...incompleteCalls(checked, catalog, permitted),
+      ...(await teammateProblems(env, checked)),
     ],
   };
 };

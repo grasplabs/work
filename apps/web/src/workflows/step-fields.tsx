@@ -153,6 +153,8 @@ export interface FieldOf {
   rows?: number;
   /** What comes of leaving its words blank, where the draft takes that but its step then does nothing useful. */
   blank?: string;
+  /** Why what it holds as saved is no use, before it is typed in. */
+  wrong?: string;
   /** What it may read, where that isn't what the step may (a loop's own rule). */
   data?: readonly ShownData[];
   /** What an `action` is given for: its fields come from it. */

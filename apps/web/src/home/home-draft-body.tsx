@@ -20,13 +20,14 @@ import { useWhoAsked } from "../teammates/draft-words.ts";
 import { Folded } from "../teammates/folded.tsx";
 import { withoutGaps } from "../teammates/request-words.ts";
 import { useDraft } from "../teammates/use-draft.ts";
+import { AskingWorkflow } from "../teammates/work.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import { layout } from "./home-mail-styles.ts";
 import { paneOf } from "./use-settled-scroll.ts";
 
 const styles = stylex.create({
   asked: { gap: space["1"], paddingBlockEnd: space["3"] },
-  words: { paddingBlockStart: space["2"] },
+  words: { gap: space["2"], paddingBlockStart: space["2"] },
 });
 
 /** How far outside Home's pane a card counts as seen, so it is there as the person scrolls to it. */
@@ -76,9 +77,11 @@ export const HomeDraftBody = ({
   const top = useRef<HTMLDivElement>(null);
   const read = useDraft(draft, onSettled, useSeen(top));
   const whoAsked = useWhoAsked();
-  const { teammateId, draftId, name, reviewerRole, ownerName, requester } =
-    draft;
+  const { teammateId, draftId, name, reviewerRole, ownerName } = draft;
   const { card, gone } = read;
+  const yours = card?.requester?.userId === you;
+  const byWorkflow = card?.workflow !== undefined;
+  const whose = yours ? t`What you asked` : t`What they asked`;
   const desk = {
     to: "/teammates",
     search: { item: teammateId, draft: draftId },
@@ -100,15 +103,14 @@ export const HomeDraftBody = ({
         {card === undefined || gone ? null : (
           <Collapsible fitContent variant="plain">
             <CollapsibleTrigger weight="normal">
-              {requester?.userId === you
-                ? t`What you asked`
-                : t`What they asked`}
+              {byWorkflow ? t`What a workflow asked` : whose}
             </CollapsibleTrigger>
             <CollapsibleContent>
               <div {...stylex.props(layout.stack, styles.words)}>
-                {requester?.userId === you ? null : (
+                {yours && !byWorkflow ? null : (
                   <Text as="p" color="muted" size="sm">
-                    {whoAsked(requester, you)}
+                    {whoAsked(card, you)}
+                    <AskingWorkflow workflow={card.workflow} />
                   </Text>
                 )}
                 <Folded text={withoutGaps(card.task)} />

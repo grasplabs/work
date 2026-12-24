@@ -21,6 +21,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import * as stylex from "@stylexjs/stylex";
 
+import { SoulIcon } from "../../souls/soul-icon.ts";
 import { StepMark } from "./step-app.tsx";
 import type { StepApp } from "./step-app.tsx";
 import { stepTones } from "./step-tones.styles.ts";
@@ -59,6 +60,7 @@ const kinds = {
   recall: { icon: BrainIcon, group: "work" },
   value: { icon: CalculatorIcon, group: "work" },
   files: { icon: FileIcon, group: "work" },
+  teammate: { icon: SoulIcon, group: "work" },
   if: { icon: SplitIcon, group: "next" },
   forEach: { icon: RepeatIcon, group: "next" },
   try: { icon: ShieldAlertIcon, group: "next" },
@@ -74,10 +76,20 @@ const isKind = (kind: string): kind is keyof typeof kinds =>
 /** A step as its diagram has it, or a kind the list adds. */
 type Marked = string | Pick<DiagramTask, "kind" | "builtin">;
 
-/** What `step` is added as: a call to the Brain or to the run's files is a kind of its own. */
+/** What a call to Grasp's own is added as. */
+const builtins = {
+  brain: "recall",
+  files: "files",
+  teammate: "teammate",
+} as const satisfies Record<
+  NonNullable<DiagramTask["builtin"]>,
+  keyof typeof kinds
+>;
+
+/** What `step` is added as: a call to the Brain, the run's files or a Soul is a kind of its own. */
 const addedAs = (step: Marked) => {
   if (typeof step !== "string" && step.builtin !== undefined) {
-    return kinds[step.builtin === "brain" ? "recall" : "files"];
+    return kinds[builtins[step.builtin]];
   }
   const kind = typeof step === "string" ? step : step.kind;
   return kinds[isKind(kind) ? kind : "call"];

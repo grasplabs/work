@@ -491,6 +491,7 @@ export const useFieldName = () => {
       }
       case "ai":
       case "app":
+      case "teammate":
       case "approval":
       case "event":
       case "reply":
@@ -538,6 +539,14 @@ export const ShortValue = ({ value }: { value: unknown }) =>
   ) : (
     <ResultValue value={value} />
   );
+
+/** What a live run would reach, and a test doesn't. */
+const liveKinds: ReadonlySet<TestPart["kind"]> = new Set([
+  "app",
+  "file",
+  "brain",
+  "teammate",
+]);
 
 interface PartListProps {
   parts: readonly TestPart[];
@@ -743,7 +752,7 @@ export const Simulated = ({
     const answer = asks(part)
       ? glance(part, given.drafts[part.key] ?? "")
       : undefined;
-    if (part.kind === "app" || part.kind === "file" || part.kind === "brain") {
+    if (liveKinds.has(part.kind)) {
       return answer === undefined
         ? t`Would run live. Not called in this test.`
         : t`Would run live. Not called in this test. Sample answer: ${answer}`;

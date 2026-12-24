@@ -114,6 +114,7 @@ import {
   StepEditError,
   addPath,
   anchorOf,
+  askSoul,
   branchOnAnswer,
   callableMembers,
   deleteFirstPath,
@@ -579,10 +580,12 @@ const FailureBanner = ({
   );
 };
 
-/** The codes core gives what a step can't do without and isn't given yet, a call's input or what an early finish gives back: it is drawn all the same, to be given it. */
+/** The codes core gives what a step can't do without and isn't given yet, a call's input, a Soul at work or what an early finish gives back: it is drawn all the same, to be given it. */
 const missingCodes: ReadonlySet<string> = new Set([
   "call.missing_input",
+  "call.invalid_address",
   "end.missing_result",
+  "workflow.teammate_unavailable",
 ]);
 
 /** The steps of `tasks` that still need something filled in. */
@@ -593,7 +596,11 @@ const unfinishedIn = (
   const missing = problems.filter(({ code }) => missingCodes.has(code));
   return tasks.filter(
     ({ pointer }) =>
-      problemsAt(missing, [`${pointer}/args`, `${pointer}/result`]).length > 0
+      problemsAt(missing, [
+        `${pointer}/args`,
+        `${pointer}/result`,
+        `${pointer}/teammate`,
+      ]).length > 0
   );
 };
 
@@ -1532,6 +1539,9 @@ export const WorkflowFlow = ({
               return { source: made.source, made: made.id };
             });
           },
+          askSoul: (soul) => {
+            later((source) => ({ source: askSoul(source, task.id, soul) }));
+          },
           underYes: (moving, title) => {
             later((source) => {
               const made = underYes(source, task.id, moving, title);
@@ -1555,6 +1565,9 @@ export const WorkflowFlow = ({
           ({ code }) => !missingCodes.has(code)
         )}
         revision={draft.revision}
+        soulRefused={
+          problemsAt(draft.problems, [`${task.pointer}/teammate`]).length > 0
+        }
         source={draft.source}
         step={record}
         task={task}

@@ -1,5 +1,6 @@
 /* oxlint-disable unicorn/no-thenable -- an if step's list is its then */
 import { isRecord } from "@grasp-os/shared/json";
+import { teammateIdSchema } from "@grasp-os/shared/teammates";
 import { checkWorkflow } from "@grasp-os/workflow-schema/check";
 import { i18n, setupI18n } from "@lingui/core";
 import { describe, expect, it } from "vite-plus/test";
@@ -10,6 +11,7 @@ import {
   StepEditError,
   addPath,
   anchorOf,
+  askSoul,
   callableMembers,
   loadExpressionParser,
   deleteFirstPath,
@@ -938,6 +940,10 @@ describe("the picker's steps", () => {
   });
 });
 
+/** The ID of a Soul, told from others by `n`. */
+const tm = (n: string) =>
+  teammateIdSchema.parse(`tm_00000000-0000-4000-8000-00000000000${n}`);
+
 describe("building a workflow from scratch", () => {
   it("can prepare the first action without a chat or a published version", () => {
     const blank = JSON.stringify({ $schema: workflow.$schema, steps: [] });
@@ -954,6 +960,55 @@ describe("building a workflow from scratch", () => {
         return checked.ok ? [] : [[kind, checked.problems]];
       })
     ).toStrictEqual([]);
+  });
+
+  it("asks a Soul by its ID, once declared for two steps, another for one of them, and none once no step does", () => {
+    const blank = JSON.stringify({ $schema: workflow.$schema, steps: [] });
+    const ada = { teammateId: tm("1"), name: "Ada" };
+    const place = { ...topSteps, index: 0 };
+    const choice = {
+      kind: "teammate",
+      teammate: ada,
+      called: "Ask a Soul",
+    } as const;
+    const one = insertAction(blank, place, choice, i18n);
+    const two = insertAction(one.source, place, choice, i18n);
+    const apart = askSoul(two.source, two.id, {
+      teammateId: tm("2"),
+      name: "Max",
+    });
+    const bothMoved = askSoul(apart, one.id, {
+      teammateId: tm("2"),
+      name: "Max",
+    });
+
+    expect({
+      problems: problems(one.source),
+      step: at(one.source, "steps", 0),
+      two: at(two.source, "bindings"),
+      apart: at(apart, "bindings"),
+      bothMoved: at(bothMoved, "bindings"),
+      gone: at(deleteStep(one.source, one.pointer), "bindings"),
+    }).toStrictEqual({
+      problems: [],
+      step: {
+        id: "draft",
+        type: "call",
+        title: "Ask a Soul",
+        teammate: "ada",
+        action: "draft",
+        args: {},
+      },
+      two: { teammates: { ada: { teammate: tm("1") } } },
+      apart: {
+        teammates: {
+          ada: { teammate: tm("1") },
+          max: { teammate: tm("2") },
+        },
+      },
+      bothMoved: { teammates: { max: { teammate: tm("2") } } },
+      gone: undefined,
+    });
   });
 
   it("adds an app's action, a file and an App's function to a blank workflow with what each binds, once for two of the same, and takes both out together", () => {

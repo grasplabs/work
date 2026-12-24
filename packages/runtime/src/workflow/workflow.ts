@@ -30,6 +30,7 @@ import type {
   GenerateRequest,
   Read,
   StepOptions,
+  TeammateActions,
 } from "./workflow-steps.ts";
 
 /**
@@ -68,7 +69,7 @@ import type {
  *   expressions (`@grasp-os/runtime/check`) is the first layer, the
  *   isolate's frozen intrinsics the third.
  * - Members exposing undeclared names. `ctx.connections`, `ctx.apps`,
- *   `ctx.decisions`, `ctx.events` and `ctx.ai` are built only from
+ *   `ctx.teammates`, `ctx.decisions`, `ctx.events` and `ctx.ai` are built only from
  *   `bindings`, as frozen objects with no prototype (`membersOf`),
  *   never a `Proxy`: an alias, action or function nobody declared,
  *   `constructor` and `__proto__` included, is `undefined`, and calling
@@ -131,6 +132,7 @@ export type {
   GenerateRequest,
   RunFile,
   StepOptions,
+  TeammateActions,
   WorkflowEvent,
 } from "./workflow-steps.ts";
 
@@ -164,6 +166,10 @@ export interface WorkflowBindings {
   readonly files?: Readonly<Record<string, readonly (keyof FilesActions)[]>>;
   /** Each brain binding, by alias: the actions its steps take. */
   readonly brain?: Readonly<Record<string, readonly (keyof BrainActions)[]>>;
+  /** Each Soul, by alias: what its steps ask of it. */
+  readonly teammates?: Readonly<
+    Record<string, readonly (keyof TeammateActions)[]>
+  >;
 }
 
 /** A call of a connection's action. */
@@ -279,6 +285,12 @@ export interface WorkflowCtx<
         ListedOf<NonNullable<Declared["brain"]>[Alias]>,
         keyof BrainActions
       >
+    >;
+  };
+  readonly teammates: {
+    readonly [Alias in keyof NonNullable<Declared["teammates"]>]: Pick<
+      TeammateActions,
+      ListedOf<NonNullable<Declared["teammates"]>[Alias]>
     >;
   };
   readonly ai: Declared["model"] extends true ? AiMembers : undefined;

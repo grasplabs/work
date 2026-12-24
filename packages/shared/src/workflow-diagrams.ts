@@ -1,4 +1,5 @@
 import type { CatalogSource } from "./connect.ts";
+import type { Public } from "./teammates.ts";
 import type { WorkflowRunStatus } from "./workflow-resources.ts";
 import type { RunAiProviderWait } from "./workflows.ts";
 // A workflow's diagram (platform specification 13.10 and 22.7): drawn
@@ -12,11 +13,16 @@ import type { RunAiProviderWait } from "./workflows.ts";
  * may know it: a connection's catalog entry (its source and ID, never the
  * connection, its account or who approved it), once an admin approved
  * the connection that serves the step, while that connection is there;
- * or an App's title, for someone who may open that App.
+ * an App's title, for someone who may open that App; or a Soul's name and
+ * look, for a colleague of it.
  */
 export type DiagramApp =
   | { kind: "connection"; source: CatalogSource; id: string }
-  | { kind: "app"; title: string };
+  | { kind: "app"; title: string }
+  | ({ kind: "teammate" } & Pick<
+      Public,
+      "teammateId" | "name" | "hue" | "shape"
+    >);
 
 /** One task, as declared, with the scopes it holds. */
 export interface DiagramTask {
@@ -38,8 +44,8 @@ export interface DiagramTask {
   guarded: boolean;
   /** The app a `call` step acts in, where it is known ({@link DiagramApp}); null otherwise. */
   app: DiagramApp | null;
-  /** What of Grasp's own a `call` step reaches instead of an app: the Brain, or the run's files. Absent on any other step. */
-  builtin?: "brain" | "files";
+  /** What of Grasp's own a `call` step reaches instead of an app: the Brain, the run's files, or a Soul. Absent on any other step. */
+  builtin?: "brain" | "files" | "teammate";
   scopes: DiagramScope[];
 }
 

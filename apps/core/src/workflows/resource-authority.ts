@@ -273,6 +273,16 @@ const invokerSql = (run: CallingRun): SQL => {
   }
 };
 
+/**
+ * What every call of `run` needs now, whatever it calls, as SQL: its person's
+ * role in the workflow, the workflow live, and its start by code standing.
+ */
+const runStandsSql = (env: Env, run: CallingRun): SQL =>
+  sql`(${workflowRoleSql(env, run.principal, run.workflowId)}
+      AND EXISTS (SELECT 1 FROM workflow_resources AS live
+        WHERE live.id = ${run.workflowId} AND live.deleted_at IS NULL)
+      AND ${invokerSql(run)})`;
+
 /** The same authority check for writes that must commit under it. */
 export const callAuthoritySql = (
   env: Env,
@@ -298,12 +308,22 @@ export const callAuthoritySql = (
           AND approval.alias = ${binding.alias}
           AND (approval.kind <> 'connector' OR approval.reviewed_version = ${run.version})
           AND approval.status = 'active')`;
-  return sql`(${workflowRoleSql(env, run.principal, id)}
-      AND EXISTS (SELECT 1 FROM workflow_resources AS live
-        WHERE live.id = ${id} AND live.deleted_at IS NULL)
+  return sql`(${runStandsSql(env, run)}
       AND ${approvalHolds}
-      AND ${permissionHolds}
-      AND ${invokerSql(run)})`;
+      AND ${permissionHolds})`;
+};
+
+/** Refuses, `workflow.call_denied`, a call that needs no more than `runStandsSql`. */
+export const requireRunStands = async (
+  env: Env,
+  run: CallingRun
+): Promise<void> => {
+  const { holds } = await drizzle(env.DB).get<{ holds: number }>(
+    sql`SELECT ${runStandsSql(env, run)} AS holds`
+  );
+  if (holds === 0) {
+    throw workflowResourceErrors.create("workflow.call_denied");
+  }
 };
 
 /**
@@ -343,16 +363,13 @@ export const requireAppCallAuthority = async (
 ): Promise<void> => {
   const { workflowId: id } = run;
   const { holds } = await drizzle(env.DB).get<{ holds: number }>(
-    sql`SELECT (${workflowRoleSql(env, run.principal, id)}
-      AND EXISTS (SELECT 1 FROM workflow_resources AS live
-        WHERE live.id = ${id} AND live.deleted_at IS NULL)
+    sql`SELECT (${runStandsSql(env, run)}
       AND EXISTS (SELECT 1 FROM permissions AS held
         WHERE held.subject_type = 'workflow' AND held.subject_id = ${id}
           AND held.object_type = 'app' AND held.object_id = ${app}
           AND held.resource = ${fn} AND held.status = 'active'
           AND held.chat_id IS NULL
-          AND EXISTS (SELECT 1 FROM json_each(held.actions) WHERE value = 'call'))
-      AND ${invokerSql(run)}) AS holds`
+          AND EXISTS (SELECT 1 FROM json_each(held.actions) WHERE value = 'call'))) AS holds`
   );
   if (holds === 0) {
     throw workflowResourceErrors.create("workflow.call_denied");

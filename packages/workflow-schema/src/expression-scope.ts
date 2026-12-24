@@ -15,6 +15,7 @@ import type {
   ExpressionRoot,
   FilesAction,
   Step,
+  TeammateAction,
   Value,
 } from "./format.ts";
 
@@ -344,6 +345,11 @@ export const brainTypes: Readonly<Record<BrainAction, string>> = z
     )
   );
 
+/** What each thing asked of a Soul answers (the SDK's `TeammateActions`). */
+export const teammateTypes: Readonly<Record<TeammateAction, string>> = {
+  draft: "{ readonly id: string; readonly url: string }",
+};
+
 /**
  * What `checked`'s expressions read, typed, and their sources: each step
  * with a result by its ID. A `call` step's result is `output(step)`'s, its
@@ -373,6 +379,8 @@ export const expressionTypeRequest = (
         type = filesTypes[step.action];
       } else if (step.type === "call" && "brain" in step) {
         type = brainTypes[step.action];
+      } else if (step.type === "call" && "teammate" in step) {
+        type = teammateTypes[step.action];
       } else if (
         step.type === "call" &&
         "connection" in step &&

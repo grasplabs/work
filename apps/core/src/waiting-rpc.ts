@@ -47,6 +47,7 @@ import type {
 } from "@grasp-os/shared/waiting";
 import { waitUntil } from "cloudflare:workers";
 import { and, eq, exists, isNull, lte, or, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -550,11 +551,11 @@ const sendingOf = (
 
 // Transfers stay visible until the owner resumes the Desk. Orphaned
 // profiles have no reviewer, so admins receive no information about work.
-const handovers = async ({
-  env,
-  person,
-  forMe,
-}: Reader): Promise<TeammateHandoverItem[]> => {
+const handovers = async (
+  { env, person, forMe }: Reader,
+  /** Which of their drafts its new owner may be shown (teammate-lists.ts `draftsShown`). */
+  shown: SQL
+): Promise<TeammateHandoverItem[]> => {
   const { eligible } = await import("./teammate-access.ts");
   const user = person.userId;
   const rows = await drizzle(env.DB).all<
@@ -565,7 +566,7 @@ const handovers = async ({
       case when t.owner_id=${user} and not exists (
         select 1 from teammate_erasures e where e.teammate_id=t.id and e.phase='pending'
       ) then
-        (select count(*) from teammate_drafts d where d.teammate_id=t.id and d.state in ('review','writing'))
+        (select count(*) from teammate_drafts d where d.teammate_id=t.id and ${shown})
       end waiting from teammates t where t.state='paused' and
       ((t.owner_id=${user} and t.handover_at is not null and ${eligible(user)})
         or (t.owner_id is null and ${eligible(user, true)}))`
@@ -619,8 +620,13 @@ const parts: Parts = {
     if (person.staff || person.guest) {
       return { items: [] };
     }
-    const { waitingDrafts } = await import("./teammate-lists.ts");
-    const { drafts, code, more } = await waitingDrafts(env, person.userId);
+    const { draftsShown, waitingDrafts } = await import("./teammate-lists.ts");
+    const shown = await draftsShown(env, person.userId);
+    const { drafts, code, more } = await waitingDrafts(
+      env,
+      person.userId,
+      shown
+    );
     const hydrated: PartRead = {
       items: drafts.map(({ at, draft }) => ({
         kind: "teammateDraft",
@@ -646,7 +652,7 @@ const parts: Parts = {
       ...(code === undefined ? {} : { partial: { part: "teammates", code } }),
     };
     hydrated.items.push(
-      ...(await handovers(reader)),
+      ...(await handovers(reader, shown.where)),
       ...(await routineItems(reader))
     );
     return hydrated;

@@ -93,12 +93,21 @@ export const useCopied = () => {
 /** Who asked for it, as whoever reads it would say it. */
 export const useWhoAsked = () => {
   const { t } = useLingui();
-  return (requester: DraftCard["requester"], you: string): string => {
+  return (
+    { requester, workflow }: Pick<DraftCard, "requester" | "workflow">,
+    you: string
+  ): string => {
+    const byWorkflow = workflow !== undefined;
     if (requester === null) {
-      return t`Asked by someone who left`;
+      return byWorkflow ? t`A workflow asked` : t`Asked by someone who left`;
     }
     const { userId, name } = requester;
-    return userId === you ? t`You asked` : t`Asked by ${name}`;
+    if (userId === you) {
+      return byWorkflow ? t`A workflow asked on your behalf` : t`You asked`;
+    }
+    return byWorkflow
+      ? t`A workflow asked on behalf of ${name}`
+      : t`Asked by ${name}`;
   };
 };
 

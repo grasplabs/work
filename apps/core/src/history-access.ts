@@ -11,7 +11,10 @@ import { z } from "zod";
 import { connectionGrants } from "./agent-connections.ts";
 import { chatAuthority, chatContext, connectionReadOf } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
-import { appBrainReadsAreCompanyWide } from "./app-provenance.ts";
+import {
+  appBrainReadsAreCompanyWide,
+  readableWorkflows,
+} from "./app-provenance.ts";
 import { appFor } from "./apps.ts";
 import { memberOf } from "./auth/identity.ts";
 import { activeMember } from "./auth/membership-sql.ts";
@@ -93,13 +96,15 @@ const pinSchema = z
     z.strictObject({ kind: z.literal("person"), userId: z.string().min(1) }),
     // What a teammate's reviewer read of one of its drafts
     // (chat-teammate-tools.ts), with whom it is about: people by ID, an
-    // outside address by its keyed hash alone.
+    // outside address by its keyed hash alone. And the workflow that asked
+    // for it, if one did, whose data its reader may read.
     z.strictObject({
       kind: z.literal("draft"),
       teammateId: teammateIdSchema,
       draftId: z.string().min(1).max(64),
       people: z.array(z.string().min(1)).max(4),
       address: z.string().nullable(),
+      workflow: z.string().min(1).optional(),
     }),
   ])
   .refine(
@@ -216,6 +221,9 @@ interface BrainPins {
 
 type DraftPin = Extract<Pin, { kind: "draft" }> & { source: string };
 
+/** What decides who may still be told of a draft a chat read: whom it is about, and the workflow that asked for it. */
+export type DraftAbout = Pick<DraftPin, "address" | "people" | "workflow">;
+
 const brainPinsOf = (sources: readonly string[]): BrainPins => {
   const pins: BrainPins = {
     versions: [],
@@ -316,13 +324,18 @@ const erasedDrafts = async (
   );
 };
 
-/** Of `pins`, the drafts whose teammate `personId` checks now, and that nobody erased. */
+/**
+ * Of `pins`, the drafts whose teammate `personId` checks now, and that
+ * nobody erased: of those a workflow asked for, the ones whose workflow's
+ * data they may read.
+ */
 const readableDrafts = async (
   env: Env,
   personId: string,
   pins: readonly DraftPin[]
 ): Promise<string[]> => {
-  const [checked, erased] = await Promise.all([
+  const workflows = pins.flatMap(({ workflow }) => workflow ?? []);
+  const [checked, erased, asked] = await Promise.all([
     Promise.all(
       [...new Set(pins.map(({ teammateId }) => teammateId))].map(
         async (teammateId) =>
@@ -333,11 +346,18 @@ const readableDrafts = async (
       )
     ),
     erasedDrafts(env, personId, pins),
+    workflows.length === 0
+      ? new Map<string, unknown>()
+      : readableWorkflows(env, workflows, personId),
   ]);
   const desks = new Set(checked.flat());
   const gone = new Set(erased);
-  return pins.flatMap(({ source, teammateId }) =>
-    desks.has(teammateId) && !gone.has(source) ? [source] : []
+  return pins.flatMap(({ source, teammateId, workflow }) =>
+    desks.has(teammateId) &&
+    !gone.has(source) &&
+    (workflow === undefined || asked.has(workflow))
+      ? [source]
+      : []
   );
 };
 
@@ -698,8 +718,9 @@ const emptyVerdicts = (): HistoryVerdicts => ({
  * the company, for what code's recall handed over); a memory of the
  * Brain, while the person (or, as the company read it, the company) may
  * read it and its writer has not retired it, replaced or expired or not;
- * a teammate's draft, while the person checks that teammate's drafts and
- * nobody it is about is erased;
+ * a teammate's draft, while the person checks that teammate's drafts,
+ * nobody it is about is erased, and they may read what the workflow that
+ * asked for it, if one did, may have read;
  * a person a run was told of, while they are an active member, and
  * a public web read, always.
  * Anything else, an unknown source or a bare connection included, is

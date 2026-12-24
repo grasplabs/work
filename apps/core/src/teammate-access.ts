@@ -18,11 +18,13 @@ import type {
   Public,
   Setup,
 } from "@grasp-os/shared/teammates";
+import { workflowLabel } from "@grasp-os/shared/workflow-resources";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import { readableWorkflows } from "./app-provenance.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
@@ -40,6 +42,7 @@ import { derivedHmacKey } from "./derived-keys.ts";
 import { teammateObject } from "./durable-objects.ts";
 import { emailHashOf, emailKeyVersion } from "./erased-people.ts";
 import { outdated } from "./versions.ts";
+import { workflowRoleSql } from "./workflow-roles.ts";
 
 export const refuse = (
   code:
@@ -161,6 +164,19 @@ const published = sql`${eligible(sql`b.marked_by`)}
   and exists(select 1 from teammates t where t.id=b.teammate_id and t.owner_id=b.marked_by and t.state='active')`;
 export const ownerName = sql`(select name from users where id=teammates.owner_id) owner_name`;
 export const names = sql`${ownerName},(select json_object('id',b.id,'description',json_extract(b.definition,'$.description')) from blueprints b where b.teammate_id=teammates.id and ${published}) shared,(select name from users where id=teammates.backup_id) backup_name,exists(select 1 from permissions p where p.subject_type='teammate' and p.subject_id=teammates.id and p.requested_by=teammates.owner_id and p.status='active') calendar`;
+/** The teammates colleagues find now, of `ids` alone where given: one whose owner is suspended is found by nobody (`live`). */
+export const teammatesNow = async (
+  env: Env,
+  ids?: readonly string[]
+): Promise<Public[]> => {
+  if (ids?.length === 0) {
+    return [];
+  }
+  const rows = await drizzle(env.DB).all<Row>(
+    sql`select *,${names} from teammates where state!='erased' and (owner_id is null or ${eligible(sql`teammates.owner_id`)}) and ${ids === undefined ? sql`1` : sql`id in (select value from json_each(${JSON.stringify(ids)}))`} order by lower(name),id`
+  );
+  return rows.map(publicOf);
+};
 /**
  * The teammate `key` names, for `user` with the right `need` to it.
  * `active`: only one that works now, refused while it is paused; with
@@ -327,6 +343,39 @@ export const personIn = (
 ): Card["requester"] => {
   const name = userId === null ? undefined : people.get(userId);
   return userId === null || name === undefined ? null : { userId, name };
+};
+/** The workflow `id` as `user` may open it, by its role in it now; null where they can't, or it is gone. */
+export const workflowSeenBy = async (
+  env: Env,
+  user: string,
+  id: string
+): Promise<NonNullable<Card["workflow"]> | null> => {
+  const [found] = await drizzle(env.DB).all<{
+    name: string;
+    title: string | null;
+  }>(
+    sql`select name,title from workflow_resources where id=${id} and deleted_at is null and ${workflowRoleSql(env, user, id)}`
+  );
+  return found === undefined ? null : { id, name: workflowLabel(found) };
+};
+/**
+ * Whether `user` may be shown the drafts `workflows` asked for (null: a person
+ * did): of those, the ones whose data they may read, as whoever checks a draft
+ * now need not be who the run was let ask. `unchecked`: connect couldn't say
+ * of some, which are left out.
+ */
+export const workflowsShown = async (
+  env: Env,
+  user: string,
+  workflows: readonly (string | null)[]
+): Promise<{ shown: string[]; unchecked: boolean }> => {
+  const asked = workflows.filter((id) => id !== null);
+  if (asked.length === 0) {
+    return { shown: [], unchecked: false };
+  }
+  const unchecked = new Set<string>();
+  const readable = await readableWorkflows(env, asked, user, unchecked);
+  return { shown: [...readable.keys()], unchecked: unchecked.size > 0 };
 };
 /** Who copied it last, as a card shows it. */
 export const copyOf = (

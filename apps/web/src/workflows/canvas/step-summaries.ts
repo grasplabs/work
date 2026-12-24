@@ -349,6 +349,21 @@ export const stepSummaries = (
     const date = until === undefined ? undefined : readOf(id, value);
     return date === undefined ? undefined : i18n._(msg`Until ${date}`);
   };
+  /** What a call asks the Brain, or a Soul. */
+  const askedWords = (
+    id: string,
+    { args, brain, teammate }: Readonly<Record<string, unknown>>
+  ): string | undefined => {
+    if (!isRecord(args) || expressionOf(args) !== undefined) {
+      return undefined;
+    }
+    if (teammate !== undefined) {
+      return readOf(id, args.task ?? "", msg`Add what to write`);
+    }
+    return brain === undefined
+      ? undefined
+      : readOf(id, args.question, msg`Add a search question`);
+  };
   /** The rules of the paths before each later path of a choice that are one rule alone, by its ID. */
   const passed = new Map<string, readonly Rule[]>();
   /** What the branch `task`, `step` in the draft, goes by, past the paths before it. */
@@ -411,11 +426,7 @@ export const stepSummaries = (
           : readOf(id, step.items);
       }
       case "call": {
-        // What it asks the Brain.
-        if (!("brain" in step) || !isRecord(step.args)) {
-          return undefined;
-        }
-        return readOf(id, step.args.question, msg`Add a search question`);
+        return askedWords(id, step);
       }
       default: {
         return undefined;

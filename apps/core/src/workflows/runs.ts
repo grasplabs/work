@@ -70,8 +70,5 @@ export interface EngineStatus {
   sequence?: number;
 }
 
-/**
- * The most runs mail, or connector events, start of one workflow in an
- * hour, each counted on its own.
- */
+/** The most runs one trigger, of mail or of a connector's events, starts in an hour. */
 export const triggeredRunsPerHour = 60;

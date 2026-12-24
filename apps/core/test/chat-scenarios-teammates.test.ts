@@ -570,6 +570,7 @@ describe("a chat with a teammate", slow, () => {
       state: "review",
       subject: work.subject,
       requester: nameOf(ann),
+      byWorkflow: false,
       to: work.to,
       updatedAt,
       delivery: null,

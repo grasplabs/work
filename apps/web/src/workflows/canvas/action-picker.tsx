@@ -55,6 +55,7 @@ import { integrationKey } from "../../connections/integrations.ts";
 import { ErrorText } from "../../error-text.tsx";
 import { failureText } from "../../error-words.ts";
 import { belowPhone } from "../../use-narrow.ts";
+import type { Soul } from "../souls.ts";
 import {
   actionName,
   fileActions,
@@ -172,7 +173,9 @@ const styles = stylex.create({
 /** The built-in kinds, by the value the list gives them. */
 type Kind = Exclude<
   ActionChoice,
-  { kind: "connection" | "app" | "files" | "action" | "function" }
+  {
+    kind: "connection" | "app" | "files" | "action" | "function" | "teammate";
+  }
 >["kind"];
 
 /** What the workflow lacks for a step of a kind to pass, if anything (`lackFor`). */
@@ -184,6 +187,7 @@ export type LackOf = (
 type Shown =
   | { kind: "connector"; key: string }
   | { kind: "files" }
+  | { kind: "souls" }
   /** The apps that aren't connected yet. */
   | { kind: "connect" }
   | { kind: "app"; app: CallableApp };
@@ -514,6 +518,63 @@ const useFileRows = (onPick: OnPick): Row[] => {
   }));
 };
 
+/** The Souls a step may ask for a draft, or why there are none to show. */
+const useSoulRows = (
+  { souls }: Reading,
+  onPick: OnPick,
+  onRead: () => void
+): { rows: Row[]; states: Row[] } => {
+  const { t } = useLingui();
+  const group = t({ message: "Ask a Soul", context: "a workflow step" });
+  const say = (label: string, more: Partial<Row> = {}): Row => ({
+    value: "state:souls",
+    label,
+    icon: kindIconOf("teammate"),
+    tone: toneOf("teammate"),
+    disabled: true,
+    words: [],
+    group,
+    ...more,
+  });
+  if (souls === undefined) {
+    return {
+      rows: [],
+      states: [say(t`Loading your Souls…`, { icon: LoaderIcon })],
+    };
+  }
+  if (souls === "failed") {
+    return {
+      rows: [],
+      states: [
+        say(t`Try again`, {
+          description: t`Your Souls couldn't be loaded.`,
+          disabled: false,
+          go: onRead,
+        }),
+      ],
+    };
+  }
+  return {
+    rows: souls.map((soul): Row => {
+      const app = stepAppOf({ kind: "teammate", ...soul }, new Map());
+      return {
+        value: `soul:${soul.teammateId}`,
+        label: soul.name,
+        description: soul.role,
+        icon: kindIconOf("teammate"),
+        app,
+        tone: toneOf("teammate", app),
+        words: [soul.role, group, "soul", "teammate"],
+        group,
+        add: () => {
+          onPick({ kind: "teammate", teammate: soul, called: group });
+        },
+      };
+    }),
+    states: souls.length === 0 ? [say(t`No Soul takes work now.`)] : [],
+  };
+};
+
 /** The actions of one app, and the way to connect it while it isn't. */
 const useActionRows = (onPick: OnPick): ((app: ListedApp) => Row[]) => {
   const { t } = useLingui();
@@ -596,6 +657,8 @@ const nothing: ActionList = { actions: [], apps: [] };
 interface Reading {
   list: ActionList | undefined;
   failed: boolean;
+  /** The Souls that take work now. */
+  souls: readonly Soul[] | "failed" | undefined;
   /** Each App's functions, by its ID, once it was opened or searched. */
   functions: Readonly<
     Record<string, readonly WorkflowAppFunction[] | "failed">
@@ -612,6 +675,7 @@ const useRows = ({
   onAsk,
   onShow,
   onRead,
+  onReadSouls,
   onSearchApps,
 }: {
   members: readonly CallableMember[];
@@ -622,6 +686,7 @@ const useRows = ({
   onAsk: (() => void) | undefined;
   onShow: (shown: Shown) => void;
   onRead: () => void;
+  onReadSouls: () => void;
   /** Reads what every App not read yet offers. */
   onSearchApps: () => void;
 }) => {
@@ -629,6 +694,7 @@ const useRows = ({
   const kinds = useKindRows(lackOf, onPick);
   const files = useFileRows(onPick);
   const rowsOf = useActionRows(onPick);
+  const souls = useSoulRows(reading, onPick, onReadSouls);
   const known = useActions() !== undefined;
   const list = reading.list ?? nothing;
   // Until the catalog came, an app it lists can't be told from one with no actions.
@@ -702,6 +768,19 @@ const useRows = ({
     group: groups[groupOf("files")],
     go: () => {
       onShow({ kind: "files" });
+    },
+  };
+  const soulsDoor: Row = {
+    value: "open:souls",
+    label: t({ message: "Ask a Soul", context: "a workflow step" }),
+    icon: kindIconOf("teammate"),
+    tone: toneOf("teammate"),
+    description: t`Writes an email someone checks first.`,
+    opens: "here",
+    words: [],
+    group: groups[groupOf("teammate")],
+    go: () => {
+      onShow({ kind: "souls" });
     },
   };
   const own = membersLeft(members, list).map(
@@ -781,8 +860,9 @@ const useRows = ({
           };
         });
   };
-  /** How far a search of every App is, said under what it found: none once each was read. */
-  const searching: Row[] = [];
+  /** How far a search of the Souls and of every App is, said under what it found: none once each was read. */
+  const searching: Row[] =
+    known && !Array.isArray(reading.souls) ? [...souls.states] : [];
   if (list.apps.some(({ id }) => reading.functions[id] === undefined)) {
     searching.push({
       value: "searching",
@@ -834,7 +914,7 @@ const useRows = ({
       : callsOf(app);
   };
   const inApp = [...states, ...ready, ...connecting];
-  const steps = [...kinds, filesDoor];
+  const steps = [...kinds, soulsDoor, filesDoor];
   return {
     /** As the list opens: what is ready first, so apps lead once one is there to act in. */
     opening: [
@@ -860,6 +940,7 @@ const useRows = ({
           description: row.disabled === true ? row.description : app.name,
         }))
       ),
+      ...souls.rows,
       ...files,
       ...kinds,
       ...ready.filter(({ value }) => value.startsWith("open:app:")),
@@ -877,6 +958,9 @@ const useRows = ({
     of: (shown: Shown): Row[] => {
       if (shown.kind === "files") {
         return files;
+      }
+      if (shown.kind === "souls") {
+        return [...souls.states, ...souls.rows];
       }
       if (shown.kind === "app") {
         return functionsOf(shown.app);
@@ -1052,6 +1136,7 @@ export const ActionPicker = ({
   const [reading, setReading] = useState<Reading>({
     list: undefined,
     failed: false,
+    souls: undefined,
     functions: {},
   });
   const open = wanted && !locked;
@@ -1071,6 +1156,18 @@ export const ActionPicker = ({
         ? { ...now, failed: now.list === undefined }
         : { ...now, list: answer.value }
     );
+  };
+  const readSouls = async (): Promise<void> => {
+    if (actions === undefined) {
+      return;
+    }
+    const seen = actions.soulsSeen() ?? undefined;
+    setReading((now) => ({ ...now, souls: seen }));
+    const answer = await settled(actions.souls);
+    setReading((now) => ({
+      ...now,
+      souls: "error" in answer ? (seen ?? "failed") : answer.value,
+    }));
   };
   const readFunctions = async (app: CallableApp): Promise<void> => {
     if (actions === undefined) {
@@ -1127,6 +1224,8 @@ export const ActionPicker = ({
     setFailure(undefined);
     if (next?.kind === "app") {
       void readFunctions(next.app);
+    } else if (next?.kind === "souls") {
+      void readSouls();
     }
   };
   const all = useRows({
@@ -1148,6 +1247,9 @@ export const ActionPicker = ({
     onShow: show,
     onRead: () => {
       void read();
+    },
+    onReadSouls: () => {
+      void readSouls();
     },
     onSearchApps: searchApps,
   });
@@ -1203,6 +1305,10 @@ export const ActionPicker = ({
         items={items}
         onAction={pick}
         onInputValueChange={(text) => {
+          // A search of everything begins: within an app, it is of that app.
+          if (browsing && text.trim() !== "") {
+            void readSouls();
+          }
           setQuery(text);
           setFailure(undefined);
         }}

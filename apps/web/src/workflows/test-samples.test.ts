@@ -1,4 +1,5 @@
 import { brainCatalog, isWorkflowBrainAction } from "@grasp-os/runtime/brain";
+import { teammateDraftAnswerSchema } from "@grasp-os/shared/teammates";
 import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
@@ -45,6 +46,7 @@ const steps = [
   { type: "call", id: "pick", brain: "brain", action: "skills.select" },
   { type: "call", id: "skill", brain: "brain", action: "skills.read" },
   { type: "call", id: "card", brain: "brain", action: "entities.get" },
+  { type: "call", id: "write", teammate: "ada", action: "draft" },
   { type: "wait", id: "pause", for: "1 minute" },
 ];
 
@@ -139,17 +141,23 @@ describe("what a draft's test is given", () => {
       "brain/pick",
       "brain/skill",
       "brain/card",
+      "ada/write",
     ]);
     expect({
       classify: input.fixtures["ai/classify"]?.result,
       reply: input.fixtures["ai/reply"]?.result,
       legal: input.fixtures["review/legal"]?.result,
       save: input.fixtures["out/save"]?.result,
+      // What a Soul's step answers in core.
+      drafted: teammateDraftAnswerSchema.safeParse(
+        input.fixtures["ada/write"]?.result
+      ).success,
     }).toStrictEqual({
       classify: true,
       reply: { text: "Example text" },
       legal: { answered: true, approved: true, by: "test", value: null },
       save: { write: null },
+      drafted: true,
     });
     const legal = async (answer: string, comment = {}) => {
       const read = await testInputOf(parts, {
@@ -167,7 +175,13 @@ describe("what a draft's test is given", () => {
     ]);
     expect(
       parts.filter((part) => !asks(part)).map(({ key }) => key)
-    ).toStrictEqual(["out/save", "brain/find", "brain/pick", "brain/card"]);
+    ).toStrictEqual([
+      "out/save",
+      "brain/find",
+      "brain/pick",
+      "brain/card",
+      "ada/write",
+    ]);
   });
 
   it("takes a comment with an approval only where the draft reads it or its contract may ask for one, and sends none left empty", async () => {
