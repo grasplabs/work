@@ -77,11 +77,19 @@ export const careful =
     const lacking = needs.filter((need) => !given.includes(need));
     if (lacking.length > 0) {
       return answerFor("I would have to guess.", lang, {
-        missing: `Never reached the writer: ${lacking.join("; ")}`,
+        asks: [
+          {
+            ask: `Never reached the writer: ${lacking.join("; ")}`,
+            sources: [],
+            open: true,
+          },
+        ],
       });
     }
     return answerFor(reply, lang, {
-      missing: missing ?? null,
+      ...(missing === undefined
+        ? {}
+        : { asks: [{ ask: missing, sources: [], open: true }] }),
       cited: evidence
         .filter(({ text }) => standing(text, needs).length > 0)
         .map(({ index }) => index),
