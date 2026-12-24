@@ -221,7 +221,7 @@ export interface SaidAnswer {
 }
 
 /** How many of the person's last answers a fact's words may come from. */
-export const quoteAnswers = 3;
+const quoteAnswers = 3;
 
 /**
  * Why a fact the model wrote was left out, one reason each: a
@@ -243,7 +243,7 @@ export interface LeftOutFact {
 }
 
 /** What a turn is checked against. */
-export interface TurnSaid {
+interface TurnSaid {
   /**
    * The person's answers, oldest first; the last is what they just said.
    * A fact's words may come from any of the last three (`quoteAnswers`):
