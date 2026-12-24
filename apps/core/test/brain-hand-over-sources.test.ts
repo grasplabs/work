@@ -34,6 +34,7 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import type {
+  Handed,
   HandOverOutcome,
   Producers,
   SourceRef,
@@ -388,15 +389,18 @@ const forwarded = (target: object, property: string | symbol): unknown => {
 };
 
 /**
- * The Brain's store binding `real`, whose first `eraseSource` fails, as
+ * The Brain's store binding `real`, whose first call of `method` fails as
  * the store out of reach for a moment.
  */
-const eraseFailsOnce = (real: Env["BRAIN_STORE"]): Env["BRAIN_STORE"] => {
+const failsOnce = (
+  real: Env["BRAIN_STORE"],
+  method: "addMemories" | "addSource" | "eraseSource"
+): Env["BRAIN_STORE"] => {
   let failed = false;
   const stubOf = (stub: object): object =>
     new Proxy(stub, {
       get: (target, property) => {
-        if (property === "eraseSource" && !failed) {
+        if (property === method && !failed) {
           return async () => {
             failed = true;
             await Promise.resolve();
@@ -766,7 +770,76 @@ const failuresLogged = async (run: () => Promise<unknown>) => {
   }
 };
 
+/** Core's producers, each of whose sources is as `handed` says. */
+const handing = (handed: () => Promise<Handed>): Producers => ({
+  attempt: async (sources) => ({
+    handed: await Promise.allSettled(sources.map(handed)),
+    started: async (at) => await Promise.resolve(at.map(() => true)),
+    ended: async () => {
+      await Promise.resolve();
+    },
+  }),
+});
+
+/** What core logs of a run's hand-over failing at `step`. */
+const failedAt = (step: string) => ({
+  event: "brain.hand_over.failed",
+  step,
+  producer: "run",
+  errorName: "Error",
+});
+
+/** What core logs of handing over `into`, a try after the last one's wait. */
+const loggedOver = async (into: Env, producers: Producers) =>
+  await failuresLogged(async () => {
+    await workBrain(into, later(60 * 60_000), producers);
+  });
+
+/** Core's env whose Brain store fails its first `method`. */
+const failingOnce = (method: Parameters<typeof failsOnce>[1]): Env => ({
+  ...env,
+  BRAIN_STORE: failsOnce(env.BRAIN_STORE, method),
+});
+
 describe("how a hand-over fails closed", () => {
+  it("logs the step that failed and its producer, never the source or the error's words", async () => {
+    const key = `run:${word()}`;
+    // Read by no one, so no other test finds it.
+    const source: Handed = {
+      kind: "source",
+      change: word(),
+      text: `The plan ${word()}`,
+      whenTooLarge: "The plan",
+      readers: { kind: "none" },
+      filed: { entities: [], memories: [] },
+    };
+    const breaks = async (): Promise<never> => {
+      await Promise.resolve();
+      throw new Error(`Failed on ${source.text}`);
+    };
+    const given = async () => await Promise.resolve(source);
+    await store().handOver({
+      items: [{ source: key, priority: "conversation" }],
+    });
+
+    // One item, failing a step further at each try.
+    const page = await loggedOver(env, { attempt: breaks });
+    const read = await loggedOver(env, handing(breaks));
+    const add = await loggedOver(failingOnce("addSource"), handing(given));
+    const file = await loggedOver(failingOnce("addMemories"), handing(given));
+    const done = await loggedOver(env, handing(given));
+
+    expect({ page, read, add, file, done }).toStrictEqual({
+      page: [
+        { event: "brain.hand_over.failed", step: "page", errorName: "Error" },
+      ],
+      read: [failedAt("read")],
+      add: [failedAt("add")],
+      file: [failedAt("file")],
+      done: [],
+    });
+  });
+
   it("keeps unrelated run results when connection ownership cannot be checked", async () => {
     const runner = await builder();
     const workflow = await published(
@@ -912,7 +985,7 @@ describe("how a hand-over fails closed", () => {
           DB: racing(env.DB, auditWrite, async () => {
             await erasureRecorded(runner.userId);
           }),
-          BRAIN_STORE: eraseFailsOnce(env.BRAIN_STORE),
+          BRAIN_STORE: failsOnce(env.BRAIN_STORE, "eraseSource"),
         },
         later()
       );
