@@ -4703,7 +4703,16 @@ export class Onboarding extends CoreObject {
     if (work === undefined) {
       return false;
     }
-    this.ctx.storage.transactionSync(() => {
+    const held = this.ctx.storage.transactionSync(() => {
+      // Read again: a staff list saved since may have let it go.
+      const [row] = this.#db
+        .select({ id: works.id })
+        .from(works)
+        .where(eq(works.id, work))
+        .all();
+      if (row === undefined) {
+        return false;
+      }
       const asked = this.#db
         .insert(moreVoices)
         .values({ work, at: new Date().toISOString() })
@@ -4716,9 +4725,10 @@ export class Onboarding extends CoreObject {
           id: brainWork,
         });
       }
+      return true;
     });
     this.#deliverAudit();
-    return true;
+    return held;
   }
 
   /**

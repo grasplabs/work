@@ -675,7 +675,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     kept: "keeps someone erased off the staff list, as keyed hashes of their addresses, by ID, and whether their erasure found an entry by one",
   },
   "onboarding.more_voices": {
-    none: "work to hear more about; who asked is the audit log's",
+    none: "work to hear more about; who asked is in the logs",
   },
   // Each App's store.
   "dataStore.sdk_store": { none: "who deleted the store, a process" },
