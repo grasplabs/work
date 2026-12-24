@@ -393,9 +393,32 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       ? t`Searched the brain for ${query}`
       : t`Searching the brain for ${query}`;
   };
-  /** What a call of a teammate's own tools did, or one of a tool with no line. */
-  const deskLineOf = (tool: string, done: boolean): string => {
+  /** What a call of a tool for Souls or for many files did, or one of a tool with no line. */
+  const deskLineOf = ({ tool, input }: ChatToolCall, done: boolean): string => {
     switch (tool) {
+      case "readAlone": {
+        const { files } = input;
+        const count = Array.isArray(files) ? files.length : 0;
+        // Which files hasn't come yet, as the call is still written.
+        if (count === 0) {
+          return done
+            ? t`Read files, each by itself`
+            : t`Reading files, each by itself`;
+        }
+        return done
+          ? plural(count, {
+              one: "Read # file by itself",
+              other: "Read # files, each by itself",
+            })
+          : plural(count, {
+              one: "Reading # file by itself",
+              other: "Reading # files, each by itself",
+            });
+      }
+      case "askSoul": {
+        const soul = fieldOf(input, "soul");
+        return done ? t`Asked ${soul}` : t`Asking ${soul}`;
+      }
       case "teammateDesk": {
         return done ? t`Checked drafts` : t`Checking drafts`;
       }
@@ -415,8 +438,8 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
     }
   };
   /** What a call of a tool that names nothing of its own did. */
-  const plainLineOf = (tool: string, done: boolean): string => {
-    switch (tool) {
+  const plainLineOf = (call: ChatToolCall, done: boolean): string => {
+    switch (call.tool) {
       case "editWorkflow": {
         return done ? t`Edited a workflow` : t`Editing a workflow`;
       }
@@ -436,11 +459,12 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
         return done ? t`Read a skill` : t`Reading a skill`;
       }
       default: {
-        return deskLineOf(tool, done);
+        return deskLineOf(call, done);
       }
     }
   };
-  const lineOf = ({ tool, input }: ChatToolCall, done: boolean): string => {
+  const lineOf = (call: ChatToolCall, done: boolean): string => {
+    const { tool, input } = call;
     const name = fieldOf(input, "name");
     const path = fieldOf(input, "path");
     const text = fieldOf(input, "text");
@@ -489,7 +513,7 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
           : t`Checking ${app} in the catalog`;
       }
       default: {
-        return plainLineOf(tool, done);
+        return plainLineOf(call, done);
       }
     }
   };
@@ -1353,6 +1377,7 @@ const NotSent = ({ why, busy, onRetry, onEdit }: Unsent) => (
  * answer; anything else as they wrote it. One asked after the step whose
  * change waits (`waits`) says it is answered once they decide. One sent
  * while Grasp worked that a stop withdrew before it was asked (`unanswered`) says it wasn't answered.
+ * One another chat of theirs asked (`fromChat`) says so over it.
  */
 const Question = ({
   chatId,
@@ -1367,6 +1392,7 @@ const Question = ({
     text: string;
     mentions?: readonly ShownMention[];
     files?: readonly CardFile[];
+    fromChat?: true;
     at: string;
   };
   asked: Answer["asked"];
@@ -1402,6 +1428,13 @@ const Question = ({
       <MessageContent>
         <QuestionFiles chatId={chatId} files={message.files} />
         {quote === undefined ? null : <QuotedOver quote={quote} />}
+        {message.fromChat === true ? (
+          <div {...stylex.props(styles.standing)}>
+            <Text color="muted" size="xs">
+              <Trans>Asked from another chat</Trans>
+            </Text>
+          </div>
+        ) : null}
         {visible === "" ? <SentAt at={message.at} /> : null}
         {visible !== "" && talks ? (
           <TalkBubble actions={{ copyText: visible }} own>

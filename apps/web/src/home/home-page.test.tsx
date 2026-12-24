@@ -18,7 +18,6 @@ import {
   DEPART_HOLD_MS,
   DEPART_LEAVE_MS,
 } from "./home-departed.ts";
-import { TICKLE_COOLDOWN_MS, TICKLE_WINDOW_MS } from "./home-done-shutter.tsx";
 import {
   admin,
   appMessage,
@@ -211,90 +210,9 @@ const rows = () =>
       null,
   }));
 
-/** No-op placeholder for unused 2D canvas drawing operations in shutter tests. */
-const canvasNoop = (): void => {
-  // Only the software Orb pixel buffer is inspected.
-};
-
-interface PaintedStamp {
-  data: Uint8ClampedArray;
-  width: number;
-  height: number;
-}
-
-/** Height-to-width aspect ratio of the opaque Orb pixels in `stamp`. */
-const orbAspectOf = (stamp: PaintedStamp | null): number => {
-  if (stamp === null) {
-    return 0;
-  }
-  const { data, width, height } = stamp;
-  let minX = width;
-  let maxX = 0;
-  let minY = height;
-  let maxY = 0;
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      if ((data[(y * width + x) * 4 + 3] ?? 0) > 200) {
-        minX = Math.min(minX, x);
-        maxX = Math.max(maxX, x);
-        minY = Math.min(minY, y);
-        maxY = Math.max(maxY, y);
-      }
-    }
-  }
-  return maxX > minX ? (maxY - minY) / (maxX - minX) : 0;
-};
-
-/** Bright white eye pixel count and centroid in `stamp`. */
-const eyeStatsOf = (stamp: PaintedStamp | null) => {
-  if (stamp === null) {
-    return { count: 0, meanX: 0, meanY: 0 };
-  }
-  const { data, width, height } = stamp;
-  let count = 0;
-  let sumX = 0;
-  let sumY = 0;
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const i = (y * width + x) * 4;
-      if (
-        (data[i] ?? 0) > 235 &&
-        (data[i + 1] ?? 0) > 235 &&
-        (data[i + 2] ?? 0) > 235 &&
-        (data[i + 3] ?? 0) > 200
-      ) {
-        count += 1;
-        sumX += x;
-        sumY += y;
-      }
-    }
-  }
-  return {
-    count,
-    meanX: count > 0 ? sumX / count : 0,
-    meanY: count > 0 ? sumY / count : 0,
-  };
-};
-
-/** Largest absolute step between adjacent values. */
-const maxStepOf = (values: readonly number[]): number => {
-  let best = 0;
-  for (let index = 1; index < values.length; index += 1) {
-    best = Math.max(
-      best,
-      Math.abs((values[index] ?? 0) - (values[index - 1] ?? 0))
-    );
-  }
-  return best;
-};
-
-/** The shutter empty-state container, if mounted. */
-const shutter = (): HTMLElement | null =>
-  document.querySelector<HTMLElement>('[data-slot="home-done-shutter"]');
-
-/** The Orb's speech bubble inside the shutter, if mounted. */
-const shutterBubble = (): HTMLElement | null =>
-  shutter()?.querySelector<HTMLElement>('[data-slot="shutter-bubble"]') ?? null;
+/** Where the Souls lie while nothing waits, if they do. */
+const heap = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>('[data-slot="home-done"]');
 
 /** Whether the page says that what its address names is gone. */
 const isSaidGone = (): boolean =>
@@ -2086,20 +2004,12 @@ describe("Home", () => {
     expect(text).toContain(
       "Part of Home couldn't be loaded, so some items may be missing. Reload the page to try again."
     );
-    expect(shutter()).toBeNull();
+    expect(heap()).toBeNull();
     expect(text).toContain("Some items may be missing.");
   });
 
-  it("plays the shutter closing on empty arrival, and brings back what waits for later", async () => {
-    vi.useFakeTimers({
-      toFake: [
-        "Date",
-        "setTimeout",
-        "clearTimeout",
-        "requestAnimationFrame",
-        "cancelAnimationFrame",
-      ],
-    });
+  it("has its Souls there while nothing waits, and brings back what waits for later", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(at);
     const { asked } = await openHome({
       items: [appMessage("note-2", "Invoices overdue")],
@@ -2112,14 +2022,10 @@ describe("Home", () => {
       },
     });
     expect(asked.markRead).toHaveLength(0);
-    const onArrival = shutter()?.dataset.shutterState;
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(4000);
+    await vi.waitFor(() => {
+      expect(heap()?.textContent).toBe("I'll wait here for the next task.");
     });
     const clear = {
-      onArrival,
-      shutterState: shutter()?.dataset.shutterState,
-      bubbleOpen: shutterBubble()?.dataset.open,
       saysEmpty: document.body.textContent.includes("You're all caught up."),
       counts: counts(),
     };
@@ -2129,16 +2035,30 @@ describe("Home", () => {
       expect(cardWith("Three invoices are overdue.")).toBeDefined();
     });
 
-    expect({ clear, reopened: asked.reopen, after: counts() }).toStrictEqual({
-      clear: {
-        onArrival: "closing",
-        shutterState: "closed",
-        bubbleOpen: "true",
-        saysEmpty: true,
-        counts: { home: 0, sidebar: 0 },
-      },
+    expect({
+      clear,
+      reopened: asked.reopen,
+      after: { ...counts(), heap: heap() },
+    }).toStrictEqual({
+      clear: { saysEmpty: true, counts: { home: 0, sidebar: 0 } },
       reopened: [{ itemId: "appMessage:note-2" }],
-      after: { home: 1, sidebar: 1 },
+      after: { home: 1, sidebar: 1, heap: null },
+    });
+  });
+
+  it("speaks for the group when an active Soul joins Stephen in the heap", async () => {
+    await openHome({
+      items: [],
+      teammates: {
+        list: async () =>
+          await Promise.resolve({
+            items: [adaAt(1), { ...adaAt(1), state: "paused" }],
+            next: null,
+          }),
+      },
+    });
+    await vi.waitFor(() => {
+      expect(heap()?.textContent).toBe("We'll wait here for the next task.");
     });
   });
 
@@ -2761,7 +2681,7 @@ describe("Home", () => {
     });
   });
 
-  it("closes the shutter when the last done card fades out and opens it again when a new item arrives", async () => {
+  it("has its Souls come as the last done card fades out, and go when a new item arrives", async () => {
     vi.useFakeTimers({
       toFake: [
         "Date",
@@ -2793,67 +2713,26 @@ describe("Home", () => {
 
     const whenCleared = {
       card: stagedId(),
-      shutterState: shutter()?.dataset.shutterState,
+      souls: heap() !== null,
       counts: counts(),
     };
 
-    // Advance shutter animation frames past closing + walk + settle.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(4000);
-    });
-    const bubbleAfterSettle = {
-      open: shutterBubble()?.dataset.open,
-      text: shutterBubble()?.textContent.trim(),
-    };
-
-    // Speech bubble stays visible over time (never auto-dismisses).
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(10_000);
-    });
-    const bubbleStillOpen = shutterBubble()?.dataset.open;
-
-    // A new item arrives via Look again: the shutter opens and clears away.
+    // A new item arrives via Look again.
     await press(buttonIn(document.body, "Look again"));
-    const whileOpening = {
-      card: stagedId(),
-      shutterState: shutter()?.dataset.shutterState,
-      bubbleOpen: shutterBubble()?.dataset.open,
-    };
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(400);
+    await vi.waitFor(() => {
+      expect(heap()).toBeNull();
     });
 
     expect({
       whenCleared,
-      bubbleAfterSettle,
-      bubbleStillOpen,
-      whileOpening,
-      afterOpened: {
-        shutter: shutter(),
-        card: stagedId(),
-        counts: counts(),
-      },
+      afterwards: { card: stagedId(), counts: counts() },
     }).toStrictEqual({
       whenCleared: {
         card: undefined,
-        shutterState: "closing",
+        souls: true,
         counts: { home: 0, sidebar: 0 },
       },
-      bubbleAfterSettle: {
-        open: "true",
-        text: "I'll wait here for the next task.",
-      },
-      bubbleStillOpen: "true",
-      whileOpening: {
-        card: fresh.id,
-        shutterState: "opening",
-        bubbleOpen: "false",
-      },
-      afterOpened: {
-        shutter: null,
-        card: fresh.id,
-        counts: { home: 1, sidebar: 1 },
-      },
+      afterwards: { card: fresh.id, counts: { home: 1, sidebar: 1 } },
     });
   });
 
@@ -2887,7 +2766,7 @@ describe("Home", () => {
     });
     const stillHovered = stagedId() === only.id;
 
-    // Leaving the bar resumes the full 15 s hold; under reduced motion it goes straight to closed shutter.
+    // Leaving the bar resumes the full 15 s hold.
     act(() => {
       bar?.dispatchEvent(
         new PointerEvent("pointerout", { bubbles: true, relatedTarget: null })
@@ -2902,17 +2781,12 @@ describe("Home", () => {
       stillHovered,
       afterHold: {
         card: stagedId(),
-        shutterState: shutter()?.dataset.shutterState,
-        bubbleOpen: shutterBubble()?.dataset.open,
+        souls: heap() !== null,
       },
     }).toStrictEqual({
       immediateStage: "done",
       stillHovered: true,
-      afterHold: {
-        card: undefined,
-        shutterState: "closed",
-        bubbleOpen: "true",
-      },
+      afterHold: { card: undefined, souls: true },
     });
   });
 
@@ -3019,539 +2893,6 @@ describe("Home", () => {
       afterFirstHold: ["leaving", "done", "open"],
       afterFirstLeave: ["Second notice", "Third notice"],
     });
-  });
-
-  it("settles the shutter cleanly with the speech bubble visible when empty on arrival under hidden tab or reduced motion, and does not replay on Look again", async () => {
-    vi.useFakeTimers({
-      toFake: [
-        "Date",
-        "setTimeout",
-        "clearTimeout",
-        "requestAnimationFrame",
-        "cancelAnimationFrame",
-      ],
-    });
-    vi.setSystemTime(at);
-
-    // First arrival on an empty Home starts closing, settles to closed with the bubble always visible,
-    // and does not replay when Look again finds nothing new.
-    await openHome({
-      items: [],
-      accounts: [{ scope: "personal", status: "active" }],
-      brief: { canMake: true },
-    });
-    const initial = {
-      shutterState: shutter()?.dataset.shutterState,
-      bubbleOpen: shutterBubble()?.dataset.open,
-    };
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(4000);
-    });
-    const settled = {
-      shutterState: shutter()?.dataset.shutterState,
-      bubbleOpen: shutterBubble()?.dataset.open,
-      bubbleAriaHidden: shutterBubble()?.getAttribute("aria-hidden"),
-      bubbleText: shutterBubble()?.textContent.trim(),
-    };
-    await press(buttonIn(document.body, "Look again"));
-    const afterEmptyRefresh = {
-      shutterState: shutter()?.dataset.shutterState,
-      bubbleOpen: shutterBubble()?.dataset.open,
-    };
-    closeHome();
-
-    // Hidden tab on arrival settles immediately to closed with the bubble visible.
-    const hiddenSpy = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
-    await openHome({
-      items: [],
-      accounts: [{ scope: "personal", status: "active" }],
-    });
-    const whenHidden = {
-      shutterState: shutter()?.dataset.shutterState,
-      bubbleOpen: shutterBubble()?.dataset.open,
-      bubbleAriaHidden: shutterBubble()?.getAttribute("aria-hidden"),
-    };
-    hiddenSpy.mockRestore();
-    closeHome();
-
-    // Reduced motion on arrival settles immediately to closed with the bubble visible.
-    const media = window.matchMedia.bind(window);
-    vi.spyOn(window, "matchMedia").mockImplementation((query) => {
-      const result = media(query);
-      if (query.includes("prefers-reduced-motion")) {
-        Object.defineProperty(result, "matches", { value: true });
-      }
-      return result;
-    });
-    await openHome({
-      items: [],
-      accounts: [{ scope: "personal", status: "active" }],
-    });
-    const whenReduced = {
-      shutterState: shutter()?.dataset.shutterState,
-      bubbleOpen: shutterBubble()?.dataset.open,
-    };
-
-    expect({
-      initial,
-      settled,
-      afterEmptyRefresh,
-      whenHidden,
-      whenReduced,
-    }).toStrictEqual({
-      initial: {
-        shutterState: "closing",
-        bubbleOpen: "false",
-      },
-      settled: {
-        shutterState: "closed",
-        bubbleOpen: "true",
-        bubbleAriaHidden: null,
-        bubbleText: "I'll wait here for the next task.",
-      },
-      afterEmptyRefresh: {
-        shutterState: "closed",
-        bubbleOpen: "true",
-      },
-      whenHidden: {
-        shutterState: "closed",
-        bubbleOpen: "true",
-        bubbleAriaHidden: null,
-      },
-      whenReduced: {
-        shutterState: "closed",
-        bubbleOpen: "true",
-      },
-    });
-  });
-
-  it("switches the speech bubble to Stop tickling me! after four Orb presses within the rolling window and returns after the cooldown", async () => {
-    vi.useFakeTimers({
-      toFake: [
-        "Date",
-        "setTimeout",
-        "clearTimeout",
-        "requestAnimationFrame",
-        "cancelAnimationFrame",
-      ],
-    });
-    vi.setSystemTime(at);
-    await openHome({
-      items: [],
-      accounts: [{ scope: "personal", status: "active" }],
-    });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(4000);
-    });
-
-    const hit = shutter()?.querySelector<HTMLButtonElement>(
-      'button[aria-label="Grasp"]'
-    );
-    if (hit === null || hit === undefined) {
-      throw new Error("Expected shutter Orb button");
-    }
-
-    // Four presses spaced 1.2 s apart span 3.6 s (> 3 s rolling window) and do not trigger tickle.
-    await press(hit);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1200);
-    });
-    await press(hit);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1200);
-    });
-    await press(hit);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1200);
-    });
-    await press(hit);
-    const afterSpacedFour = shutterBubble()?.textContent.trim();
-
-    // Waiting past the rolling window clears prior presses.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(TICKLE_WINDOW_MS + 50);
-    });
-
-    // Four presses within the rolling window trigger the tickled line.
-    await press(hit);
-    await press(hit);
-    await press(hit);
-    const beforeFourth = shutterBubble()?.textContent.trim();
-    await press(hit);
-    const whenTickled = {
-      text: shutterBubble()?.textContent.trim(),
-      tag: shutterBubble()?.tagName.toLowerCase(),
-      open: shutterBubble()?.dataset.open,
-    };
-
-    // After the calm cooldown, the bubble returns and can be triggered again.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(TICKLE_COOLDOWN_MS);
-    });
-    const afterCooldown = shutterBubble()?.textContent.trim();
-
-    await press(hit);
-    await press(hit);
-    await press(hit);
-    await press(hit);
-    const tickledAgain = shutterBubble()?.textContent.trim();
-
-    expect({
-      afterSpacedFour,
-      beforeFourth,
-      whenTickled,
-      afterCooldown,
-      tickledAgain,
-    }).toStrictEqual({
-      afterSpacedFour: "I'll wait here for the next task.",
-      beforeFourth: "I'll wait here for the next task.",
-      whenTickled: {
-        text: "Stop tickling me!",
-        tag: "output",
-        open: "true",
-      },
-      afterCooldown: "I'll wait here for the next task.",
-      tickledAgain: "Stop tickling me!",
-    });
-  });
-
-  it("tracks the pointer, blinks organically, retargets presses smoothly without Math.random, pauses while hidden, and respects reduced motion toggles once settled", async () => {
-    const gradient = { addColorStop: canvasNoop };
-    let lastStamp: PaintedStamp | null = null;
-    let paintCount = 0;
-    let lastOrbY = 0;
-
-    const fakeContext = (canvas: HTMLCanvasElement) => {
-      let translateY = 0;
-      return {
-        canvas,
-        globalAlpha: 1,
-        globalCompositeOperation: "source-over",
-        fillStyle: "",
-        strokeStyle: "",
-        lineWidth: 1,
-        lineJoin: "round",
-        lineCap: "round",
-        shadowBlur: 0,
-        shadowOffsetY: 0,
-        shadowColor: "",
-        imageSmoothingQuality: "high",
-        save: canvasNoop,
-        restore: canvasNoop,
-        translate: (_x: number, y: number) => {
-          translateY = y;
-        },
-        scale: canvasNoop,
-        rotate: canvasNoop,
-        beginPath: canvasNoop,
-        rect: canvasNoop,
-        clip: canvasNoop,
-        roundRect: canvasNoop,
-        moveTo: canvasNoop,
-        lineTo: canvasNoop,
-        arc: canvasNoop,
-        fill: canvasNoop,
-        stroke: canvasNoop,
-        fillRect: canvasNoop,
-        clearRect: canvasNoop,
-        setTransform: canvasNoop,
-        drawImage: () => {
-          lastOrbY = translateY;
-        },
-        createRadialGradient: () => gradient,
-        createLinearGradient: () => gradient,
-        createImageData: (width: number, height: number) => ({
-          data: new Uint8ClampedArray(width * height * 4),
-          width,
-          height,
-        }),
-        putImageData: (image: PaintedStamp) => {
-          paintCount += 1;
-          lastStamp = image;
-        },
-      };
-    };
-
-    const orbAspect = () => orbAspectOf(lastStamp);
-    const eyeStats = () => eyeStatsOf(lastStamp);
-
-    const origGetContext = Object.getOwnPropertyDescriptor(
-      HTMLCanvasElement.prototype,
-      "getContext"
-    );
-    Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
-      configurable: true,
-      value(this: HTMLCanvasElement, kind: string) {
-        return kind === "2d" ? fakeContext(this) : null;
-      },
-    });
-
-    const randomSpy = vi.spyOn(Math, "random");
-    let nowMs = Date.parse(at);
-    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => nowMs);
-
-    let rafClock = 1000;
-    let nextRafId = 1;
-    const rafQueue = new Map<number, FrameRequestCallback>();
-    vi.stubGlobal("requestAnimationFrame", (next: FrameRequestCallback) => {
-      const id = nextRafId;
-      nextRafId += 1;
-      rafQueue.set(id, next);
-      return id;
-    });
-    vi.stubGlobal("cancelAnimationFrame", (id: number) => {
-      rafQueue.delete(id);
-    });
-    const stepFrames = (count: number, msPerFrame = 40) => {
-      for (let i = 0; i < count; i += 1) {
-        const due = [...rafQueue.values()];
-        rafQueue.clear();
-        rafClock += msPerFrame;
-        for (const run of due) {
-          run(rafClock);
-        }
-      }
-    };
-
-    // Start hidden so arrival settles immediately, then become visible to enter the alive idle loop.
-    let hidden = true;
-    const hiddenSpy = vi
-      .spyOn(document, "hidden", "get")
-      .mockImplementation(() => hidden);
-
-    let reduced = false;
-    const reducedListeners = new Set<(event: { matches: boolean }) => void>();
-    const origMatchMedia = window.matchMedia.bind(window);
-    vi.stubGlobal("matchMedia", (query: string) => {
-      const result = origMatchMedia(query);
-      if (query.includes("prefers-reduced-motion")) {
-        Object.defineProperty(result, "matches", {
-          configurable: true,
-          get: () => reduced,
-        });
-        Object.defineProperty(result, "addEventListener", {
-          value: (
-            _kind: string,
-            hear: (event: { matches: boolean }) => void
-          ) => {
-            reducedListeners.add(hear);
-          },
-        });
-        Object.defineProperty(result, "removeEventListener", {
-          value: (
-            _kind: string,
-            hear: (event: { matches: boolean }) => void
-          ) => {
-            reducedListeners.delete(hear);
-          },
-        });
-      }
-      return result;
-    });
-
-    const setReducedMotion = (next: boolean) => {
-      reduced = next;
-      act(() => {
-        for (const hear of reducedListeners) {
-          hear({ matches: next });
-        }
-      });
-    };
-
-    try {
-      await openHome({
-        items: [],
-        accounts: [{ scope: "personal", status: "active" }],
-      });
-
-      const canvas = shutter()?.querySelector<HTMLCanvasElement>("canvas");
-      const hit = shutter()?.querySelector<HTMLButtonElement>(
-        'button[aria-label="Grasp"]'
-      );
-      if (
-        canvas === null ||
-        canvas === undefined ||
-        hit === null ||
-        hit === undefined
-      ) {
-        throw new Error("Expected shutter canvas and Orb button");
-      }
-      let rectReads = 0;
-      Object.defineProperty(canvas, "getBoundingClientRect", {
-        configurable: true,
-        value: () => {
-          rectReads += 1;
-          return new DOMRect(0, 0, 616, 320);
-        },
-      });
-
-      const pendingWhileInitiallyHidden = rafQueue.size;
-      // Clear any one-time mount calls from the app shell so only shutter/Orb frames are counted.
-      randomSpy.mockClear();
-
-      // Tab becomes visible: alive idle rAF loop starts smoothly.
-      hidden = false;
-      act(() => {
-        document.dispatchEvent(new Event("visibilitychange"));
-      });
-      const pendingAfterVisible = rafQueue.size;
-
-      // Rapid pointermove events defer layout reads until the next animation frame.
-      const rectReadsBeforeBurst = rectReads;
-      for (const clientX of [100, 80, 60, 40, 20]) {
-        window.dispatchEvent(
-          new PointerEvent("pointermove", { clientX, clientY: 269 })
-        );
-      }
-      const rectReadsDuringBurst = rectReads - rectReadsBeforeBurst;
-      stepFrames(1);
-      const rectReadsAfterFrame = rectReads - rectReadsBeforeBurst;
-
-      // Pointer left vs right vs above shifts the actual painted white eye pixels.
-      stepFrames(11);
-      const lookingLeft = eyeStats();
-
-      window.dispatchEvent(
-        new PointerEvent("pointermove", { clientX: 610, clientY: 269 })
-      );
-      stepFrames(12);
-      const lookingRight = eyeStats();
-
-      window.dispatchEvent(
-        new PointerEvent("pointermove", { clientX: 558, clientY: 10 })
-      );
-      stepFrames(12);
-      const lookingUp = eyeStats();
-
-      // Step into the first deterministic blink (~3.75 s) and press right at mid-blink:
-      // eyelids must stay squashed with zero 1-frame pop-open, then reopen cleanly.
-      let blinkPeakCount = Number.POSITIVE_INFINITY;
-      let hitMidBlink = false;
-      for (let i = 0; i < 85; i += 1) {
-        stepFrames(1, 40);
-        const { count } = eyeStats();
-        if (count > 0 && count < blinkPeakCount) {
-          blinkPeakCount = count;
-        }
-        if (count > 0 && count < lookingRight.count * 0.4) {
-          hitMidBlink = true;
-          break;
-        }
-      }
-      await press(hit);
-      const countRightAfterMidBlinkPress = eyeStats().count;
-      // Advance 200 ms into that poke (mid-air lift), then trigger a rapid 2nd press:
-      // Orb must carry over its lifted height with zero snap back down.
-      nowMs += 200;
-      stepFrames(5, 40);
-      const orbYBeforeRapidPress = lastOrbY;
-      await press(hit);
-      const orbYAfterRapidPress = lastOrbY;
-      // Trigger presses 3 and 4 within the rolling window (entering the tickle reaction)
-      // and assert smooth squish aspect continuity across consecutive 16 ms frames.
-      nowMs += 32;
-      stepFrames(2, 16);
-      await press(hit);
-      nowMs += 32;
-      stepFrames(2, 16);
-      await press(hit);
-      const tickledBubbleOnFourth = shutterBubble()?.textContent.trim();
-      const tickleAspects = [orbAspect()];
-      for (let i = 0; i < 4; i += 1) {
-        stepFrames(1, 16);
-        tickleAspects.push(orbAspect());
-      }
-      const maxTickleAspectStep = maxStepOf(tickleAspects);
-      // Finish the tickle so eyes are open and settled again.
-      stepFrames(26, 40);
-      const afterPoke = eyeStats();
-
-      // Hiding the tab pauses rAF; returning after 30 s resumes with exact pre-hide pose.
-      const beforeHide = eyeStats();
-      hidden = true;
-      act(() => {
-        document.dispatchEvent(new Event("visibilitychange"));
-      });
-      const pendingWhenHidden = rafQueue.size;
-      const paintsBeforeHiddenStep = paintCount;
-      rafClock += 30_000;
-      stepFrames(5, 40);
-      const paintsWhileHidden = paintCount - paintsBeforeHiddenStep;
-
-      hidden = false;
-      act(() => {
-        document.dispatchEvent(new Event("visibilitychange"));
-      });
-      const pendingAfterResume = rafQueue.size;
-      stepFrames(1, 40);
-      const firstResumedFrame = eyeStats();
-      const resumedPainted = paintCount > paintsBeforeHiddenStep;
-
-      // Toggling reduced motion on halts continuous rAF; toggling off resumes it cleanly.
-      setReducedMotion(true);
-      const pendingWhenReduced = rafQueue.size;
-      setReducedMotion(false);
-      const pendingAfterUnreduced = rafQueue.size;
-
-      expect({
-        pendingWhileInitiallyHidden,
-        pendingAfterVisible,
-        rectReadsDuringBurst,
-        rectReadsAfterFrame,
-        shiftedRightOnPointer: lookingRight.meanX > lookingLeft.meanX + 3,
-        shiftedUpOnPointer: lookingUp.meanY < lookingRight.meanY - 2,
-        midBlinkPreservedOnPress:
-          hitMidBlink && countRightAfterMidBlinkPress <= blinkPeakCount * 1.15,
-        reopenedAfterPoke: afterPoke.count > blinkPeakCount * 1.8,
-        rapidPressNoVerticalSnap:
-          orbYBeforeRapidPress < -56 &&
-          Math.abs(orbYAfterRapidPress - orbYBeforeRapidPress) < 0.5,
-        tickledBubbleOnFourth,
-        tickleSquishSmoothAcross16ms: maxTickleAspectStep < 0.06,
-        pendingWhenHidden,
-        paintsWhileHidden,
-        pendingAfterResume,
-        resumedPainted,
-        resumePoseContinuous:
-          Math.abs(firstResumedFrame.count - beforeHide.count) <= 2 &&
-          Math.abs(firstResumedFrame.meanX - beforeHide.meanX) < 0.1 &&
-          Math.abs(firstResumedFrame.meanY - beforeHide.meanY) < 0.1,
-        pendingWhenReduced,
-        pendingAfterUnreduced,
-        mathRandomCalls: randomSpy.mock.calls.length,
-      }).toStrictEqual({
-        pendingWhileInitiallyHidden: 0,
-        pendingAfterVisible: 1,
-        rectReadsDuringBurst: 0,
-        rectReadsAfterFrame: 1,
-        shiftedRightOnPointer: true,
-        shiftedUpOnPointer: true,
-        midBlinkPreservedOnPress: true,
-        reopenedAfterPoke: true,
-        rapidPressNoVerticalSnap: true,
-        tickledBubbleOnFourth: "Stop tickling me!",
-        tickleSquishSmoothAcross16ms: true,
-        pendingWhenHidden: 0,
-        paintsWhileHidden: 0,
-        pendingAfterResume: 1,
-        resumedPainted: true,
-        resumePoseContinuous: true,
-        pendingWhenReduced: 0,
-        pendingAfterUnreduced: 1,
-        mathRandomCalls: 0,
-      });
-    } finally {
-      if (origGetContext !== undefined) {
-        Object.defineProperty(
-          HTMLCanvasElement.prototype,
-          "getContext",
-          origGetContext
-        );
-      }
-      nowSpy.mockRestore();
-      randomSpy.mockRestore();
-      hiddenSpy.mockRestore();
-    }
   });
 
   it("shows held-write substance inline (email with Bcc, event, task with Due, redundant account handling, Details more, and Show more unlocking Confirm)", async () => {

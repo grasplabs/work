@@ -282,7 +282,7 @@ export const HomeList = ({
   all: boolean;
   /** `byKeys`: pressed from the keyboard. */
   onPick: (item: HomeItem, byKeys: boolean) => void;
-  /** Ref to the list element, measured on single-column shutter openings. */
+  /** The list itself: how far the cards go down as it comes in above them. */
   listRef?: RefObject<HTMLUListElement | null>;
 }) => {
   const { t } = useLingui();
