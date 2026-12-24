@@ -290,7 +290,7 @@ export const tellsOf = (text: string): Set<string> => {
   return new Set([
     ...plain
       .split(/[\s<>()[\]",;:]+/u)
-      .filter((word) => /^[^@]+@[^@]+\.[^@]+$/u.test(word)),
+      .filter((word) => /^[^@]+@[^@.]+\.[^@]+$/u.test(word)),
     ...(plain.match(/\d[\d.,]*/gu) ?? [])
       .map((figure) => figure.replaceAll(/\D/gu, ""))
       .filter((figure) => figure.length >= 4),

@@ -499,8 +499,8 @@ export class Teammate extends CoreObject {
   }
   /**
    * Whether what was written from `version` of the playbook still stands:
-   * only one its owner typed since takes that away, or old words they put
-   * back, never a learned line, nor a change they took back again.
+   * only one its owner typed since takes that away, or a line they took
+   * back, never a learned one, nor changes that left the words as they were.
    */
   #stands(version: number | undefined): boolean {
     const [written] = this.#sql
@@ -735,7 +735,7 @@ export class Teammate extends CoreObject {
   }
   /**
    * Its owner's answer to the line it asked about, or the taking back of one
-   * they kept: only of that very line. What waits stays as it is.
+   * they kept: only of that very line. With a yes, what waits stays as it is.
    */
   async learn(
     by: Identity,
@@ -785,8 +785,6 @@ export class Teammate extends CoreObject {
         const body =
           (keep ? learned : unlearned)(book.body, line) ?? refuse("conflict");
         const version = book.version + 1;
-        // With words of theirs back in it, it is as if they typed them.
-        const typed = !keep && line.replaces !== null;
         this.#commit(
           eventFor(actorOf(by), key, "playbook.saved", {
             version,
@@ -799,12 +797,13 @@ export class Teammate extends CoreObject {
               body,
               by.userId,
               Date.now(),
-              Number(!typed)
+              // Taking one back is as if they typed the playbook without it.
+              Number(keep)
             );
             answered();
           }
         );
-        if (typed) {
+        if (!keep) {
           this.#interrupt();
         }
       }
