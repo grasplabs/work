@@ -225,7 +225,8 @@ export const frameChanged = (): void => {
  * What the frame reads for itself beside every page (the sidebar's counts,
  * the chat dock's models): read as it is shown unless read less than
  * {@link frameReadMs} ago; again after a change on a page (the router
- * reads that page again, its address unchanged), or when a page's own
+ * reads that page again, its address unchanged), unless that page read or
+ * kept it meanwhile ({@link keepRead}), or when a page's own
  * read changed it ({@link frameChanged}); and on the way to another page
  * once what was read is older than that, or didn't load. Not on every
  * click: a page of its own reads what it shows. `readAgain` forgets what
@@ -246,22 +247,30 @@ export const useFrameRead = <T>(
       readAfterChange(core, frameRead);
     };
     readers.add(told);
+    // Where its reads stood as the page began to load.
+    let { begun } = one;
+    const unsubscribeLoad = router.subscribe("onBeforeLoad", () => {
+      ({ begun } = one);
+    });
     // Not when only the search changes, as a filter typed into does.
     const unsubscribe = router.subscribe(
       "onResolved",
       ({ pathChanged, hrefChanged }) => {
         if (!hrefChanged) {
-          told();
+          if (one.begun === begun || one.failed) {
+            told();
+          }
         } else if (pathChanged) {
           void readUnlessFresh(core, frameRead);
         }
       }
     );
     return () => {
+      unsubscribeLoad();
       unsubscribe();
       readers.delete(told);
     };
-  }, [router, core, frameRead]);
+  }, [router, core, frameRead, one]);
   return {
     value,
     failed,

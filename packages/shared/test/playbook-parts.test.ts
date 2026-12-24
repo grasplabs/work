@@ -168,9 +168,9 @@ describe("A playbook in parts", () => {
   it("shares what a note is about only from a line that starts one", () => {
     expect(
       playbookToShare(
-        "## Good to know\n- Who buys from us: shops,\n  and Painite calls first: before ten\n- Painite pays late. Mind: be kind.\nPainite pays late. Mind: be kind.\n1. Painite gets 30% off: always"
+        '## Good to know\n- Who buys from us: shops,\n  and Painite calls first: before ten\n- Painite pays late. Mind: be kind.\n- **Painite pays late.** Mind: be kind.\n- "Painite pays late…" Mind: be kind.\n- Who sells (shops etc.): Painite\nPainite pays late. Mind: be kind.\n1. Painite gets 30% off: always'
       )
-    ).toBe("## Good to know\n- Who buys from us:");
+    ).toBe("## Good to know\n- Who buys from us:\n- Who sells (shops etc.):");
   });
 
   it("goes on after notes below a fence nobody closed, and lets no fence within them end them", () => {

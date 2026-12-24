@@ -1,5 +1,7 @@
 import { env } from "cloudflare:workers";
 
+import { isDrainQuery } from "../src/audit-outbox.ts";
+
 // Core's database with something happening at a chosen moment between the
 // code's own statements: another request's change landing, D1 refusing, its
 // answer lost. For the races a test can't time: no sleeps, what happens
@@ -220,6 +222,23 @@ export const racingDb = (first: (db: D1Database) => unknown): D1Database =>
   aroundD1(env.DB, async (sent, send, { batched }) => {
     if (batched && writes(sent)) {
       await Promise.resolve(first(env.DB));
+    }
+    return await send();
+  });
+
+/** What the audit log does in the background: core's drain, and its own look at who was erased (audit-log.ts). */
+const isAudits = (query: string): boolean =>
+  isDrainQuery(query) || query.startsWith("SELECT user_id AS userId FROM");
+
+/**
+ * Core's database, `before` awaited ahead of each trip to it: a statement run
+ * alone, or a batch. What the audit log does in the background, once a call
+ * wrote its event, is no trip of the code under test.
+ */
+export const interruptedDb = (before: () => Promise<unknown>): D1Database =>
+  aroundD1(env.DB, async (sent, send) => {
+    if (!sent.every((each) => isAudits(queryOf(each)))) {
+      await before();
     }
     return await send();
   });

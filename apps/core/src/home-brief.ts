@@ -431,7 +431,7 @@ const itemOf = (source: AboutSource["source"]): string => {
 };
 
 /** The Brain's key of a source, as an entry cites it. */
-const citeKeyOf = ({ source }: AboutSource): string =>
+export const citeKeyOf = ({ source }: Pick<AboutSource, "source">): string =>
   `${source.producer}:${source.id}`;
 
 /** `listed` as a card names it. */
@@ -1099,7 +1099,7 @@ const isMeaninglessSenderName = (name: string): boolean => {
 };
 
 /** Show a meaningful display name, otherwise the provider's sender address. */
-const mailSenderOf = ({
+export const mailSenderOf = ({
   fromName,
   from,
 }: ListedMessage["about"]): string | null => {
@@ -1264,13 +1264,17 @@ const focused = (about: ListedMessage["about"], rules: readonly string[]) => {
   });
 };
 
-// Give every active mailbox a page each round, its newest mail first. A
-// short or empty mailbox immediately yields its remaining share.
-const listMail = async (
+/**
+ * The mails of `connections` in `window`, each mailbox's newest first, in
+ * at most `budget.mailPages` pages over all of them. Every active mailbox
+ * gets a page each round; a short or empty one immediately yields its
+ * remaining share.
+ */
+export const listMail = async (
   reader: OwnSyncedReader,
-  connections: BriefConnection[],
+  connections: readonly Pick<BriefConnection, "id">[],
   window: { from: Date; until: Date },
-  budget: Budget
+  budget: Pick<Budget, "mailPages">
 ) => {
   const boxes = connections.map<{
     id: ConnectionId;

@@ -36,6 +36,7 @@ import migrations from "./db/teammate/migrations/migrations.js";
 import { CoreObject } from "./durable-objects.ts";
 import { normalizedEmail } from "./erased-people.ts";
 import type { DraftAbout } from "./history-access.ts";
+import { allInOrder } from "./in-order.ts";
 import { ObjectOutbox } from "./object-outbox.ts";
 import {
   checkAddresses,
@@ -192,8 +193,6 @@ interface Around {
   /** What the teammate waits for before it writes on (`Hold`). */
   waitsFor: string | null;
   people: People;
-  /** Who edited it, and whose access it was written with, once they are erased. */
-  gone: Set<string | null>;
   workflow?: Card["workflow"];
   /** Whom it goes to is outside the company. */
   outside: boolean;
@@ -230,8 +229,13 @@ const withheld = (draft: Draft, ...why: Reason[]): Draft => ({
     ...stored<Reason[]>(draft.reasons, "array"),
   ]),
 });
+/** Those whose work a draft holds who were erased, also before the clean-up ran (`live`). */
+type Gone = ReadonlySet<string | null>;
+/** Whether whoever's access `draft` was written with is `gone`: what was written is, with them. */
+const ownerGone = (draft: Draft, gone: Gone) =>
+  gone.has(proofOf(draft)?.reader ?? null);
 /** `draft` without its edit where whoever made it is `gone`, as the clean-up leaves it. */
-const unedited = (draft: Draft, gone: Around["gone"]): Draft => {
+const unedited = (draft: Draft, gone: Gone): Draft => {
   const mail = mailOf(draft);
   if (mail === null || !gone.has(editorOf(draft))) {
     return draft;
@@ -514,6 +518,42 @@ export class Teammate extends CoreObject {
       return { version };
     });
   }
+  /** Refuses `user` a draft while they may not read what the workflow that asked for it may have read. */
+  async #workflowShown({ workflow }: Pick<Draft, "workflow">, user: string) {
+    if (workflow !== null) {
+      const { shown, unchecked } = await workflowsShown(this.env, user, [
+        workflow,
+      ]);
+      if (shown.length === 0) {
+        refuse(unchecked ? "unavailable" : "not_found");
+      }
+    }
+  }
+  /**
+   * All that lets `user` look at `draft`: they may read what the workflow
+   * behind it did, they check the teammate's replies (`active`: of one that
+   * works now), and nobody the draft is about was erased. `acting`: whoever
+   * takes part in it may still act too. The workflow takes several questions,
+   * so it goes first: who may is the last thing asked, and in one. This is
+   * asked right before what it allows. Whoever doesn't check its replies was
+   * refused before (`live`), and heard nothing of the draft. Answers whose
+   * work in it is gone, which is asked along: what they wrote isn't shown.
+   */
+  async #look(
+    user: string,
+    key: Key,
+    draft: Draft,
+    active = false,
+    acting = active
+  ): Promise<Gone> {
+    await this.#workflowShown(draft, user);
+    const { gone } = await live(this.env, user, key, "review", active, {
+      parties: draft,
+      acting,
+      wrote: [proofOf(draft)?.reader, editorOf(draft)],
+    });
+    return gone;
+  }
   /**
    * Refuses `draft` once somebody it is about is erased, and to `user`, who
    * looks at it, while they may not read what the workflow that asked for it
@@ -534,13 +574,8 @@ export class Teammate extends CoreObject {
     ) {
       refuse("not_found");
     }
-    if (user !== null && draft.workflow !== null) {
-      const { shown, unchecked } = await workflowsShown(this.env, user, [
-        draft.workflow,
-      ]);
-      if (shown.length === 0) {
-        refuse(unchecked ? "unavailable" : "not_found");
-      }
+    if (user !== null) {
+      await this.#workflowShown(draft, user);
     }
   }
   /**
@@ -846,15 +881,17 @@ export class Teammate extends CoreObject {
     const teammateId = this.#id();
     const key = { teammateId, generation };
     const book = this.#book();
+    const kept =
+      redraft?.keeps === true && draft.body !== null ? proofOf(draft) : null;
     const authority = async () => {
-      await this.#allowed(key, draft, null, true);
       // It holds that the owner, whom this is written for, may act too.
       const row = await live(
         this.env,
         by ?? refuse("changed"),
         { teammateId },
         redraft ? "review" : "public",
-        true
+        true,
+        { parties: draft, acting: true, wrote: [kept?.reader] }
       );
       if (draft.audience === "outside" && row.outside_mail !== "review") {
         refuse("outside_off");
@@ -878,15 +915,11 @@ export class Teammate extends CoreObject {
       }
       // What was written with the access of someone erased is no text to go on
       // with. Erased while this is written: the next try starts without it.
-      const kept =
-        redraft?.keeps === true && draft.body !== null ? proofOf(draft) : null;
-      const goneNow = await this.#gone(kept?.reader);
-      const previous = goneNow.size === 0 ? kept : null;
+      const previous = row.gone.size === 0 ? kept : null;
       const check = async () => {
-        const gone = await this.#gone(previous?.reader);
         const current = await authority();
         if (
-          gone.size > 0 ||
+          (previous !== null && current.gone.size > 0) ||
           current.owner_id !== reader ||
           current.role !== row.role ||
           !this.#underWay(draft, signal) ||
@@ -1121,19 +1154,6 @@ export class Teammate extends CoreObject {
       row.updated_at,
       row.id,
     ]);
-    const { hidden, people } = await standing(
-      this.env,
-      user,
-      items.map((row) => ({ ...row, teammateId: key.teammateId })),
-      items.flatMap((row) => [row.author, row.copied_by, row.decided_by])
-    );
-    const visible = items.filter((row) => !hidden.has(row.id));
-    const gone =
-      key.state === "closed"
-        ? await this.#gone(
-            ...visible.flatMap((row) => [row.reader, row.copied_by])
-          )
-        : new Set<string | null>();
     // Only count once no erasure still has to clean this store: anything
     // erased before this check has either cleaned it already or is seen here,
     // and anything erased after was still there when asked.
@@ -1145,7 +1165,19 @@ export class Teammate extends CoreObject {
       )) === undefined
         ? tallyOf(this.#sql, shown, days)
         : undefined;
-    await live(this.env, user, key, "review");
+    const [{ hidden, people }, gone] = await allInOrder([
+      standing(
+        this.env,
+        user,
+        items.map((row) => ({ ...row, teammateId: key.teammateId })),
+        items.flatMap((row) => [row.author, row.copied_by, row.decided_by])
+      ),
+      key.state === "closed"
+        ? this.#gone(...items.flatMap((row) => [row.reader, row.copied_by]))
+        : new Set<string | null>(),
+      live(this.env, user, key, "review"),
+    ]);
+    const visible = items.filter((row) => !hidden.has(row.id));
     return {
       next,
       ...(unchecked && { unread: true as const }),
@@ -1351,28 +1383,34 @@ export class Teammate extends CoreObject {
     key: Input<"draft">,
     sources = false
   ): Promise<{ card: Card; fresh: boolean; shown: Draft }> {
-    const row = await live(this.env, user, key, "review");
-    const draft = this.#draft(key.draftId);
-    await this.#allowed(key, draft, user);
-    const { state, evidence, skill } = await this.#evidenceOf(
-      user,
-      draft,
-      sources
-    );
+    const [draft] = this.#sql
+      .exec<Draft>(`${fields} where d.id=?`, key.draftId)
+      .toArray();
+    if (draft === undefined) {
+      await live(this.env, user, key, "review");
+      return refuse("not_found");
+    }
+    const row = await live(this.env, user, key, "review", false, {
+      parties: draft,
+      acting: false,
+    });
+    await this.#workflowShown(draft, user);
+    const [{ state: stands, evidence, skill }, around] = await allInOrder([
+      this.#evidenceOf(user, draft, sources),
+      this.#around(key, row, draft, user),
+    ]);
+    const gone = await this.#look(user, key, draft);
+    const left = ownerGone(draft, gone);
+    const state = left ? "erased" : stands;
     if (state === "unavailable") {
       return refuse("unavailable");
     }
     // Written again after its owner was erased, it is only hidden meanwhile:
     // taking the old text, which it goes on without, would stop that.
-    const old = draft.state === "writing" ? proofOf(draft)?.reader : undefined;
-    const left = await this.#gone(old);
-    if (state === "erased" && left.size === 0) {
+    if (state === "erased" && !(left && draft.state === "writing")) {
       await this.#erased(user, key, draft);
       return await this.#read(user, key, sources);
     }
-    const around = await this.#around(key, row, draft, user);
-    await this.#allowed(key, draft, user);
-    await live(this.env, user, key, "review");
     if (this.#draft(draft.id).revision !== draft.revision) {
       // It changed meanwhile: what it is now is read, as whoever acts on it compares its revision.
       return await this.#read(user, key, sources);
@@ -1384,9 +1422,7 @@ export class Teammate extends CoreObject {
     } else {
       this.#shown.set(`${user} ${draft.id}`, draft.revision);
     }
-    const shown = hidden
-      ? withheld(draft, state)
-      : unedited(draft, around.gone);
+    const shown = hidden ? withheld(draft, state) : unedited(draft, gone);
     return {
       fresh,
       shown,
@@ -1395,7 +1431,7 @@ export class Teammate extends CoreObject {
         shown,
         { ...around, fresh },
         sources ? this.#files(draft) : [],
-        evidence,
+        hidden ? [] : evidence,
         hidden ? null : skill
       ),
     };
@@ -1417,11 +1453,6 @@ export class Teammate extends CoreObject {
     const proof = proofOf(draft);
     if (proof === null) {
       return { state: null, evidence: [], skill: null };
-    }
-    // Written with their access: gone with them, also before the clean-up ran.
-    const gone = await this.#gone(proof.reader);
-    if (gone.size > 0) {
-      return { state: "erased", evidence: [], skill: null };
     }
     const { checkCompanyEvidence, verifyCompanyEvidence } =
       await import("./company-evidence.ts");
@@ -1462,7 +1493,6 @@ export class Teammate extends CoreObject {
         draft.decided_by,
         user,
       ]),
-      gone: await this.#gone(editorOf(draft), proof?.reader),
       ...(draft.workflow === null
         ? {}
         : { workflow: await workflowSeenBy(this.env, user, draft.workflow) }),
@@ -1472,24 +1502,26 @@ export class Teammate extends CoreObject {
   }
   /**
    * The answer to what `user` did with a draft that was at `revision`: with
-   * its text only where they had been shown it.
+   * its text only where they had been shown it, and nothing of whoever is
+   * `gone`.
    */
   #answered(
     user: string,
     row: Row,
     { id, revision }: Pick<Draft, "id" | "revision">,
-    around: Around
+    around: Around,
+    gone: Gone
   ): Card {
     const draft = this.#draft(id);
     const key = `${user} ${id}`;
-    const erased = around.gone.has(proofOf(draft)?.reader ?? null);
+    const erased = ownerGone(draft, gone);
     const seen = !erased && this.#shown.get(key) === revision;
     if (erased) {
       this.#shown.delete(key);
     } else if (seen) {
       this.#shown.set(key, draft.revision);
     }
-    const shown = seen ? unedited(draft, around.gone) : withheld(draft);
+    const shown = seen ? unedited(draft, gone) : withheld(draft);
     return Teammate.#card(
       row,
       erased ? withheld(draft, "erased") : shown,
@@ -1665,13 +1697,11 @@ export class Teammate extends CoreObject {
     }
     return await this.#serial(async () => {
       const draft = this.#draft(key.draftId);
-      await this.#allowed(key, draft, by.userId);
-      const gone = await this.#gone(proofOf(draft)?.reader);
-      if (gone.size > 0) {
+      const people = await this.#people([draft.copied_by]);
+      const gone = await this.#look(by.userId, key, draft, true, false);
+      if (ownerGone(draft, gone)) {
         return refuse("changed");
       }
-      const people = await this.#people([draft.copied_by]);
-      await check();
       const seenCopy = this.#commit(
         eventFor(actorOf(by), key, "draft.copied", {
           draftId: key.draftId,
@@ -1705,22 +1735,27 @@ export class Teammate extends CoreObject {
    */
   async confirmCopy(by: Identity, key: Input<"confirmCopy">): Promise<Card> {
     return await this.#serial(async () => {
-      const draft = this.#draft(key.draftId);
-      await this.#allowed(key, draft, by.userId);
       const row = await live(this.env, by.userId, key, "review");
-      const current = this.#inReview(key);
+      const draft = this.#draft(key.draftId);
       // Somebody never shown this revision has their evidence checked as
       // `copyDraft` does; one that can't be checked now is still noted, as
       // it reached the clipboard.
       const shownKey = `${by.userId} ${draft.id}`;
-      let verified = false;
-      if (this.#shown.get(shownKey) !== key.revision) {
-        const { state } = await this.#evidenceOf(by.userId, current, false);
-        if (state === "withdrawn" || state === "erased") {
-          return refuse("conflict");
-        }
-        verified = state !== "unavailable";
+      const isShown = this.#shown.get(shownKey) === key.revision;
+      const { state } = isShown
+        ? { state: null }
+        : await this.#evidenceOf(by.userId, draft, false);
+      const around = await this.#around(key, row, draft, by.userId);
+      const gone = await this.#look(by.userId, key, draft);
+      const current = this.#inReview(key);
+      if (
+        state === "withdrawn" ||
+        state === "erased" ||
+        (!isShown && ownerGone(current, gone))
+      ) {
+        return refuse("conflict");
       }
+      const verified = !isShown && state !== "unavailable";
       const { text } = key;
       const block = proofOf(current)?.block ?? "";
       const under = block === "" ? "" : `\n\n${block}`;
@@ -1730,7 +1765,6 @@ export class Teammate extends CoreObject {
       ) {
         return refuse("invalid");
       }
-      const around = await this.#around(key, row, current, by.userId);
       const edited = text !== messageOf({ ...current, block }).text;
       this.#commit(
         eventFor(actorOf(by), key, "draft.copy_confirmed", {
@@ -1773,7 +1807,7 @@ export class Teammate extends CoreObject {
       if (verified) {
         this.#shown.set(shownKey, key.revision);
       }
-      return this.#answered(by.userId, row, current, around);
+      return this.#answered(by.userId, row, current, around, gone);
     });
   }
   /** Keeps what `by` asked to have changed beside what was written, also where writing it again fails. */
@@ -1809,9 +1843,18 @@ export class Teammate extends CoreObject {
       check
     );
     const { card, stopped } = await this.#serial(async () => {
-      const draft = this.#draft(key.draftId);
-      await this.#allowed(key, draft, by.userId, redraft);
       const profile = await live(this.env, by.userId, key, "review", redraft);
+      const draft = this.#draft(key.draftId);
+      // Read before it is done: after that, nothing may fail and say it wasn't.
+      // One brought back is in review again, its times checked as there.
+      const around = await this.#around(
+        key,
+        profile,
+        draft,
+        by.userId,
+        isClosed(draft) && action !== "undo"
+      );
+      const gone = await this.#look(by.userId, key, draft, redraft);
       if (
         draft.revision !== key.revision ||
         (draft.state === "writing" && action !== "dismiss") ||
@@ -1823,15 +1866,6 @@ export class Teammate extends CoreObject {
       if (redraft && previous?.card.actions.includes("redraft") !== true) {
         return refuse("changed");
       }
-      // Read before it is done: after that, nothing may fail and say it wasn't.
-      // One brought back is in review again, its times checked as there.
-      const around = await this.#around(
-        key,
-        profile,
-        draft,
-        by.userId,
-        isClosed(draft) && action !== "undo"
-      );
       const now = Date.now();
       const state = {
         redraft: "writing",
@@ -1938,7 +1972,7 @@ export class Teammate extends CoreObject {
       );
       return {
         stopped: this.#stop(draft.id),
-        card: this.#answered(by.userId, profile, draft, around),
+        card: this.#answered(by.userId, profile, draft, around, gone),
       };
     });
     if (redraft || stopped) {
@@ -2053,12 +2087,12 @@ export class Teammate extends CoreObject {
       text
     );
     const queued = await this.#serial(async () => {
-      const draft = this.#draft(key.draftId);
-      await this.#allowed(key, draft, userId, true);
       const row = await live(this.env, userId, key, "review", true);
+      const draft = this.#draft(key.draftId);
       const around = await this.#around(key, row, draft, userId);
+      const gone = await this.#look(userId, key, draft, true);
       this.#inReview(key);
-      if (!around.fresh || around.gone.has(proofOf(draft)?.reader ?? null)) {
+      if (!around.fresh || ownerGone(draft, gone)) {
         return refuse("changed");
       }
       // Your own copy counts too: it may have been sent from another tab.
@@ -2082,7 +2116,7 @@ export class Teammate extends CoreObject {
         }),
         userId
       );
-      return this.#answered(userId, row, draft, around);
+      return this.#answered(userId, row, draft, around, gone);
     });
     await this.#project(key.draftId);
     return queued;
@@ -2098,10 +2132,9 @@ export class Teammate extends CoreObject {
   ): Promise<Card> {
     const outcome = "outcome" in key ? key.outcome : "undone";
     const undo = outcome === "undone";
-    const check = async () =>
-      await live(this.env, by.userId, key, undo ? "review" : "owner");
+    const need = undo ? "review" : "owner";
     const card = await this.#serial(async () => {
-      const row = await check();
+      const row = await live(this.env, by.userId, key, need);
       const draft = this.#draft(key.draftId);
       let readable = true;
       try {
@@ -2141,7 +2174,11 @@ export class Teammate extends CoreObject {
         by.userId,
         !readable || undo || outcome === "sent"
       );
-      await check();
+      const { gone } = await live(this.env, by.userId, key, need, false, {
+        parties: draft,
+        acting: false,
+        wrote: [proofOf(draft)?.reader, editorOf(draft)],
+      });
       const next = {
         undone: { state: "draft" },
         sent: { state: "sent" },
@@ -2168,7 +2205,7 @@ export class Teammate extends CoreObject {
           []
         );
       }
-      return this.#answered(by.userId, row, draft, around);
+      return this.#answered(by.userId, row, draft, around, gone);
     });
     await this.#project(key.draftId);
     return card;
@@ -2224,15 +2261,13 @@ export class Teammate extends CoreObject {
         press: receipt.press,
         beforeSend: async () => {
           await this.#serial(async () => {
-            await this.#allowed(key, draft, user, true);
-            await live(this.env, user, key, "review", true);
+            const gone = await this.#look(user, key, draft, true);
             const current = this.#draft(draft.id);
-            const gone = await this.#gone(proofOf(current)?.reader);
             if (
               current.revision !== revision ||
               current.decided_by !== user ||
               proofOf(current)?.bookVersion !== this.#book().version ||
-              gone.size > 0
+              ownerGone(current, gone)
             ) {
               refuse("changed");
             }
