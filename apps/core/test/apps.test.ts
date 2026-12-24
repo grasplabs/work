@@ -786,8 +786,7 @@ export const Route = createFileRoute("/archive")({ component: Page });
         "AGENTS.md": "# Secret plans\n",
       });
     });
-    // The App's own events but its draft's; indexing it into the Apps
-    // collection records its entry's.
+    // The App's own events but its draft's.
     const events = recorded.filter(
       ({ action, target: on }) =>
         on?.type === "app" && !action.startsWith("draft.")

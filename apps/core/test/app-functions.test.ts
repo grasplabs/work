@@ -620,8 +620,7 @@ describe("another App's store", { timeout: 120_000 }, () => {
 // doesn't take; a page still open after a publish, calling a function the
 // new version changed or dropped; a build's mark kept from an older
 // version, which never makes core run that version's code
-// (page-delivery.test.ts replays one over a frame's socket). Calls between Apps stay pinned by
-// their reviewed binding.
+// (page-delivery.test.ts replays one over a frame's socket).
 describe("a page's call, by a function's name", { timeout: 120_000 }, () => {
   it.each([
     ["another kind", { kind: "mutation" as const }, "function.kind_mismatch"],
