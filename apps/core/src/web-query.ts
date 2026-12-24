@@ -335,8 +335,10 @@ const matchesLine = (
 
 /** Best-effort defense against copying private reads, not a proof of
  * information flow. Every successful search still permanently marks the
- * chat with web provenance. Only new terms require a read scan. */
-export const queryGuard = (query: string, said: string) => {
+ * chat with web provenance. Only new terms require a read scan.
+ * `typed` holds what the person actually typed (never a model-written
+ * routine brief): opaque tokens and identifiers need `typed`. */
+export const queryGuard = (query: string, said: string, typed = said) => {
   if (query.length > webQueryMaxLength) {
     return "refuse";
   }
@@ -345,24 +347,31 @@ export const queryGuard = (query: string, said: string) => {
   if (!terms.length || credential.test(normalized)) {
     return "refuse";
   }
-  const typed = new Set(words(said).map((word) => word.toLowerCase()));
+  const allowed = new Set(words(said).map((word) => word.toLowerCase()));
+  const typedWords = new Set(words(typed).map((word) => word.toLowerCase()));
   const unseen = new Set<string>();
+  const untyped = new Set<string>();
   for (const term of terms) {
     const lower = term.toLowerCase();
-    if (!typed.has(lower)) {
+    if (!typedWords.has(lower)) {
       if (opaque(term)) {
         return "refuse";
       }
+      untyped.add(foldAccents(lower));
+    }
+    if (!allowed.has(lower)) {
       unseen.add(foldAccents(lower));
+    }
+  }
+  for (const [id] of normalized.matchAll(identifier)) {
+    if (
+      words(id).some((term) => untyped.has(foldAccents(term.toLowerCase())))
+    ) {
+      return "refuse";
     }
   }
   if (unseen.size === 0) {
     return "allow";
-  }
-  for (const [id] of normalized.matchAll(identifier)) {
-    if (words(id).some((term) => unseen.has(foldAccents(term.toLowerCase())))) {
-      return "refuse";
-    }
   }
   const pairs = new Set<string>();
   const lower = terms.map((term) => foldAccents(term.toLowerCase()));
@@ -397,7 +406,8 @@ export type QueryMatcher = (
  */
 export const batchQueryGuard = (
   queries: readonly string[],
-  said: string
+  said: string,
+  typed = said
 ): "refuse" | { queries: string[]; matches: "allow" | QueryMatcher } => {
   if (queries.length === 0 || queries.length > webQueriesMax) {
     return "refuse";
@@ -406,7 +416,7 @@ export const batchQueryGuard = (
   const normalized: string[] = [];
   const seen = new Set<string>();
   for (const raw of queries) {
-    const checked = queryGuard(raw, said);
+    const checked = queryGuard(raw, said, typed);
     if (checked === "refuse") {
       return "refuse";
     }
