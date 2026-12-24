@@ -4,7 +4,7 @@ import type { Card } from "@grasp-os/shared/teammates";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
@@ -212,7 +212,7 @@ const soulOf = async (owner: Person, backup: Person, parcels: string) => {
     key: crypto.randomUUID(),
   });
   const key = { teammateId, generation };
-  const ask = async (more = "") => {
+  const assign = async (more = "") => {
     const { draftId } = await api.assign({
       ...key,
       ...work,
@@ -220,9 +220,10 @@ const soulOf = async (owner: Person, backup: Person, parcels: string) => {
       task: `Where are the ${parcels} I ordered, and when do my ${parcels} arrive?${more}`,
       key: crypto.randomUUID(),
     });
-    return await reviewed(api, { ...key, draftId: draftId ?? "" });
+    return { ...key, draftId: draftId ?? "" };
   };
-  return { key, ask };
+  const ask = async (more = "") => await reviewed(api, await assign(more));
+  return { key, assign, ask };
 };
 /** Those who build it, approve it and check its replies. */
 const people = async () => {
@@ -574,6 +575,63 @@ describe("a skill that looks things up", () => {
       // It passes by itself, so nothing is said to have changed.
       paused: "teammate.unavailable",
       sources: [[["skill"]], [["found", ""], ["skill"]]],
+    });
+  });
+
+  it("stops looking once nobody wants the reply, or the app takes too long", async () => {
+    const { builder, admin, backup } = await people();
+    const shopped = await shop(builder, admin);
+    await shopped.app.answers({ FIND_ORDERS: finds() });
+    await approved(builder, admin, shopped, "poudretteites");
+    const { assign, ask } = await soulOf(builder, backup, "poudretteites");
+    await fakeProvider(answerFor("I can't find an order of yours."));
+    const card = await ask();
+    onTestFinished(async () => {
+      vi.useRealTimers();
+      await shopped.app.release();
+    });
+    await shopped.app.holds(2);
+    const { teammates, workflowResources } = builder.api;
+    /** Once the app was asked `calls` times, those before it held any too. */
+    const asked = async (calls: number) => {
+      await vi.waitFor(
+        async () => {
+          await expect(shopped.app.ran()).resolves.toHaveLength(calls);
+        },
+        { timeout: 30_000 }
+      );
+    };
+    /** How the runs came out, the last first, sooner than one takes too long. */
+    const ended = async () =>
+      await vi.waitFor(
+        async () => {
+          const runs = await workflowResources.runs(shopped.id);
+          const statuses = runs.map(({ status }) => status);
+          expect(statuses).not.toContain("running");
+          return statuses;
+        },
+        { timeout: 5000 }
+      );
+
+    const unwanted = await assign(" Please?");
+    await asked(4);
+    const { revision } = await teammates.draft(unwanted);
+    await teammates.dismissDraft({ ...unwanted, revision });
+    const dismissed = await ended();
+    const copying = outcome(
+      teammates.copyDraft({ ...pressed(card), body: card.body ?? "" })
+    );
+    await asked(5);
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 10_000 });
+
+    expect({
+      dismissed,
+      copied: await copying,
+      late: await ended(),
+    }).toStrictEqual({
+      dismissed: ["cancelled", "completed", "completed", "completed"],
+      copied: "teammate.unavailable",
+      late: ["cancelled", "cancelled", "completed", "completed", "completed"],
     });
   });
 
