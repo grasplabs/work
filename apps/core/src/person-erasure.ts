@@ -33,6 +33,7 @@ import {
 } from "./auth/auth.ts";
 import { directoryProviderId } from "./auth/config.ts";
 import { signInCodeOf } from "./auth/guest-codes.ts";
+import { isStaffUser } from "./auth/identity.ts";
 import { eraseGapAnswerer } from "./brain/gaps.ts";
 import {
   erasePerson as eraseFromBrain,
@@ -354,11 +355,18 @@ const identity: ErasureStep = {
 };
 
 /**
- * Who asked for an erasure, as each of its later audit entries names them:
- * always one of the company's own admins (`erasePerson`).
+ * Who asked for an erasure, as each of its later audit entries names them
+ * (`actorOf`). Grasp's staff could ask for one once: theirs is still named
+ * so, read from their account, as nothing else of theirs is kept with it.
  */
-const requesterOf = ({ requestedBy }: { requestedBy: string }): AuditActor =>
-  actorOf({ userId: requestedBy, staff: false });
+const requesterOf = async (
+  env: Env,
+  { requestedBy }: { requestedBy: string }
+): Promise<AuditActor> =>
+  actorOf({
+    userId: requestedBy,
+    staff: await isStaffUser(env.DB, requestedBy),
+  });
 
 /**
  * What core holds of them for the Brain beside their own store (the
@@ -397,7 +405,7 @@ const brain: ErasureStep = {
         .set({ decidedBy: null })
         .where(eq(skillDecisions.decidedBy, userId)),
     ]);
-    await eraseGapAnswerer(env, requesterOf(erasure), userId);
+    await eraseGapAnswerer(env, await requesterOf(env, erasure), userId);
     await completed(db, userId, "brain");
   },
 };
@@ -467,7 +475,11 @@ const runs: ErasureStep = {
     if (erasure === undefined) {
       return;
     }
-    const stopped = await stopRunsFor(env, requesterOf(erasure), userId);
+    const stopped = await stopRunsFor(
+      env,
+      await requesterOf(env, erasure),
+      userId
+    );
     if (stopped.unasked > 0) {
       throw new Error("Runs of theirs are still to be asked to end");
     }
@@ -1138,7 +1150,7 @@ const runErasure = async (env: Env, userId: string): Promise<void> => {
     return;
   }
   const done: AuditEntry = {
-    actor: requesterOf(erasure),
+    actor: await requesterOf(env, erasure),
     action: "member.erased",
     target: { type: "member", id: userId },
     detail: { userId },
