@@ -727,6 +727,121 @@ describe("many files judged by the same questions", slow, () => {
     expect(provider.requests).toHaveLength(6);
   });
 
+  it("says of each file why it wasn't read, also where none could be", async () => {
+    const ann = await member(idp);
+    let files: string[] = [];
+    const lead = [says("Send them."), says("They may be too long.")];
+    await answeringProvider((requests) => {
+      const sent = requests.at(-1);
+      if (isReader(sent)) {
+        return { status: 400, errorType: "invalid_request_error" };
+      }
+      return files.length > 0 && !requests.some(isReader)
+        ? toolStep("readAlone", { files, questions })
+        : lead.shift();
+    });
+    const { chats } = ann.api;
+    const chatId = await startChat(chats, "I have eight applications.");
+    const tab = await openTab(chats, chatId);
+    await settled(tab);
+    files = await attachedBy(ann, chatId);
+    await chats.send(chatId, { text: "Rank them", model, files });
+    await vi.waitFor(
+      () => {
+        expect(tab.shown().at(-1)?.text).toBe("They may be too long.");
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const [result] = await toolResults(objectOf(ann), chatId);
+
+    expect(readResult(result?.text ?? "").returned).toStrictEqual({
+      files: files.map((file) => ({
+        file,
+        notRead:
+          "The model wouldn't read it. It may be too long to read at once.",
+      })),
+    });
+  });
+
+  it("ends with what it has once the model answers too slowly, and asks about no further file", async () => {
+    const ann = await member(idp);
+    let files: string[] = [];
+    const lead = [says("Send them."), says("Only Ada's is read.")];
+    const provider = await answeringProvider((requests) => {
+      const sent = requests.at(-1);
+      if (sent !== undefined && isReader(sent)) {
+        if (marksIn(sent, marks)[0] === marks[0]) {
+          return answerOf(0);
+        }
+        // Answers, but nothing usable, and then not in time: too slow, not down.
+        return sentText([sent]).includes("That answer doesn't fit")
+          ? { hang: true }
+          : says("Let me think.");
+      }
+      return files.length > 0 && !requests.some(isReader)
+        ? toolStep("readAlone", { files, questions })
+        : lead.shift();
+    });
+    const { chats } = ann.api;
+    const chatId = await startChat(chats, "I have eight applications.");
+    const tab = await openTab(chats, chatId);
+    await settled(tab);
+    files = await attachedBy(ann, chatId);
+    // A call's three minutes (`defaultTimeoutMs` in models.ts), which end
+    // when the test says so rather than by the clock.
+    const timesUp: (() => void)[] = [];
+    const { setTimeout: later } = globalThis;
+    const timers = vi
+      .spyOn(globalThis, "setTimeout")
+      .mockImplementation((...given: Parameters<typeof setTimeout>) => {
+        const [run, ms] = given;
+        if (ms === 3 * 60_000) {
+          timesUp.push(run);
+        }
+        return later(...given);
+      });
+    try {
+      await chats.send(chatId, { text: "Rank them", model, files });
+      // Ada's one request, and two for each of the four after it.
+      await vi.waitFor(
+        () => {
+          expect(provider.requests.filter(isReader)).toHaveLength(9);
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      const object = chatSession(env, {
+        workspaceId: personalWorkspaceId(ann.userId),
+        chatId: chatIdSchema.parse(chatId),
+      });
+      await runInDurableObject(object, () => {
+        for (const end of timesUp) {
+          end();
+        }
+      });
+      await vi.waitFor(
+        () => {
+          expect(tab.shown().at(-1)?.text).toBe("Only Ada's is read.");
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+    } finally {
+      timers.mockRestore();
+    }
+    const [result] = await toolResults(objectOf(ann), chatId);
+
+    expect(provider.requests.filter(isReader)).toHaveLength(9);
+    expect(readResult(result?.text ?? "").returned).toMatchObject({
+      note: [expect.stringContaining("7 of 8 files weren't read")],
+      files: [
+        { name: "Ada.txt" },
+        ...files.slice(1).map((file) => ({
+          file,
+          notRead: "The AI model took too long to answer. Try again.",
+        })),
+      ],
+    });
+  });
+
   it("refuses questions it can't compare by, and files the chat hasn't", async () => {
     const ann = await member(idp);
     const other = crypto.randomUUID();
@@ -743,8 +858,16 @@ describe("many files judged by the same questions", slow, () => {
     await settled(tab);
     const results = await toolResults(objectOf(ann), chatId);
 
-    expect(results.map(({ isError }) => isError)).toStrictEqual([true, true]);
+    expect(results[0]?.isError).toBeTruthy();
     expect(results[0]?.text).toContain("Give `options` with a choice");
+    expect(readResult(results[1]?.text ?? "").returned).toStrictEqual({
+      files: [
+        {
+          file: other,
+          notRead: "The chat has no such file, or it is a picture.",
+        },
+      ],
+    });
     expect(provider.requests.some(isReader)).toBeFalsy();
   });
 });

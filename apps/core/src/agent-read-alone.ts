@@ -17,7 +17,7 @@ import { callAs } from "./agent-tools.ts";
 import type { CodeTurn } from "./agent.ts";
 import { codeLimits, resultLimits, utf8Bytes } from "./code-mode.ts";
 import { chatReadAlonePurpose } from "./model-spend.ts";
-import { models } from "./models.ts";
+import { models, noUsage } from "./models.ts";
 import type { AdmittedSession } from "./models.ts";
 
 // Many files of a chat judged by the same questions (forty applications,
@@ -39,7 +39,8 @@ import type { AdmittedSession } from "./models.ts";
 // - It costs more than anyone meant. One request a file, on the model for
 //   small tasks (on Personal AI, the turn's own), at most as many files as a
 //   question carries, and none read twice in a call. What it costs counts for
-//   the turn (`usage`), and is asked before each file (`affords`): where
+//   the turn (`usage`), a file that couldn't be read too, unless a restart
+//   came after it, and is asked before each request (`affords`): where
 //   nobody is there to stop it, the reading ends at the turn's limit with
 //   what it has, and the turn after it. The calls of a turn run one after
 //   another (chat-agent.ts `roundTools`), so each counts those before it.
@@ -205,31 +206,42 @@ interface Reading {
   provenance: () => readonly string[];
 }
 
+/** What one call of the tool runs with. */
+interface Within {
+  scope: AgentScope;
+  /** Asked again before each request: throws once it may ask nothing more. */
+  reauthorize: () => Promise<void>;
+  /** Told what each request cost, in US dollars and tokens. */
+  spend: (used: Read["used"]) => void;
+  signal: AbortSignal | undefined;
+}
+
 /** The answers of file `id`, read in a model call of its own. */
 const readOne = async (
   { turn: { env }, session, provenance }: Reading,
-  within: AgentScope,
+  { scope, reauthorize, spend, signal }: Within,
   id: string,
-  questions: readonly Asked[],
-  reauthorize: () => Promise<void>,
-  signal: AbortSignal | undefined
+  questions: readonly Asked[]
 ): Promise<Read> => {
-  const { name, text } = await chatFileText(env, within, id);
+  const { name, text } = await chatFileText(env, scope, id);
   if (text === "") {
     // A picture: the model sees those with the question.
     throw agentErrors.create("agent.file_not_found");
   }
-  const work = chatWork(within);
+  const work = chatWork(scope);
   const { output, usage, cost } = await models(env).smallInTurn(session, {
     effort: "low",
     system: system(questions),
     input: JSON.stringify({ document: text }),
     schema: answersOf(questions),
     purpose: chatReadAlonePurpose,
-    trigger: delegateActorOf(work.authority, within.via),
+    trigger: delegateActorOf(work.authority, scope.via),
     provenance: [...provenance()],
     work,
     reauthorize,
+    onUsed: ({ inputTokens, outputTokens, cost: usd }) => {
+      spend({ input: inputTokens, output: outputTokens, cost: usd });
+    },
     ...(signal === undefined ? {} : { signal }),
   });
   const words = flowing(text);
@@ -336,8 +348,12 @@ export const readAlone = (reading: Reading) =>
       const { files, questions } = input;
       const { abortSignal } = context;
       const reads = new Map<string, Read>();
-      const used = (of: keyof Read["used"]) =>
-        [...reads.values()].reduce((sum, read) => sum + read.used[of], 0);
+      const spent = { input: 0, output: 0, cost: 0 };
+      const spend = ({ input: read, output, cost }: Read["used"]) => {
+        spent.input += read;
+        spent.output += output;
+        spent.cost += cost;
+      };
       const result = await callAs(
         reading.turn,
         api.callId,
@@ -350,7 +366,9 @@ export const readAlone = (reading: Reading) =>
             // oxlint-disable-next-line no-await-in-loop -- what is kept, before anything is asked
             const kept = await api.memo(`read:${id}`, context);
             if (kept !== undefined) {
-              reads.set(id, readSchema.parse(kept));
+              const read = readSchema.parse(kept);
+              reads.set(id, read);
+              spend(read.used);
             }
           }
           const left = files.filter((id) => !reads.has(id));
@@ -358,8 +376,9 @@ export const readAlone = (reading: Reading) =>
           const reauthorize = async () => {
             guard();
             await reading.admitted();
-            await reading.affords(used("cost"));
+            await reading.affords(spent.cost);
           };
+          const within = { scope, reauthorize, spend, signal: abortSignal };
           const reader = async (): Promise<void> => {
             for (
               let id = left.shift();
@@ -370,14 +389,7 @@ export const readAlone = (reading: Reading) =>
                 // oxlint-disable-next-line no-await-in-loop -- one file at a time, `atOnce` readers side by side
                 await reauthorize();
                 // oxlint-disable-next-line no-await-in-loop -- as above
-                const read = await readOne(
-                  reading,
-                  scope,
-                  id,
-                  questions,
-                  reauthorize,
-                  abortSignal
-                );
+                const read = await readOne(reading, within, id, questions);
                 reads.set(id, read);
                 // oxlint-disable-next-line no-await-in-loop -- as above
                 await api.memo(`read:${id}`, read, context);
@@ -391,8 +403,8 @@ export const readAlone = (reading: Reading) =>
           };
           await Promise.all(Array.from({ length: atOnce }, reader));
           guard();
-          if (reads.size === 0) {
-            throw stopped?.why ?? failed.values().next().value;
+          if (stopped !== undefined && reads.size === 0) {
+            throw stopped.why;
           }
           return resultOf(
             files.map((id): Answered => {
@@ -409,23 +421,15 @@ export const readAlone = (reading: Reading) =>
           );
         }
       );
-      const [read, written] = [used("input"), used("output")];
       return {
         ...result,
         // Counted with what the turn's own requests cost (chat-harness.ts `#spent`).
         usage: {
-          input: read,
-          output: written,
-          cacheRead: 0,
-          cacheWrite: 0,
-          totalTokens: read + written,
-          cost: {
-            input: 0,
-            output: 0,
-            cacheRead: 0,
-            cacheWrite: 0,
-            total: used("cost"),
-          },
+          ...noUsage,
+          input: spent.input,
+          output: spent.output,
+          totalTokens: spent.input + spent.output,
+          cost: { ...noUsage.cost, total: spent.cost },
         },
       };
     },
