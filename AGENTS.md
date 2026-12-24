@@ -126,7 +126,7 @@ Two design systems, one on each side of an App page's frame.
 - Alerts never name "the admin" as the actor.
 - The frontend speaks English, German, Dutch, Spanish and French through Lingui. Every new message needs all four translations in the same pull request; `apps/web/src/locales/locales.test.ts` fails on a missing message or a dropped placeholder.
 - Dutch and Spanish use the informal form ("je", "tú") in a businesslike tone. A few older strings still use "u" or "usted": fix them when you touch them.
-- German says "Sie" and French "vous". In the interviews German says "du".
+- German says "Sie" and French "vous". In the interviews, and in words the app offers a person to say to Grasp, German says "du".
 - JSX text in `<Trans>`; attributes and strings with `t` from `useLingui()`; outside components `msg`, read with `i18n._()` when rendering, never at module load.
 - Whole sentences only, never glued fragments. Counts go through `plural`; lists through `formatList` (`apps/web/src/format.ts`). Name placeholders after what they hold (`{date}`, not `{0}`).
 - Not translated: product and company names, people's names, what someone typed, core's own error messages, and text whose exact words are recorded.

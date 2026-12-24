@@ -1465,7 +1465,7 @@ msgstr "{name} hat eine geänderte Fassung kopiert, {when}"
 
 #: src/teammates/checking.tsx
 msgid "{name} copied this already. If you both send it, the customer gets two answers."
-msgstr "{name} hat das schon kopiert. Wenn ihr es beide sendet, bekommt der Kunde zwei Antworten."
+msgstr "{name} hat das schon kopiert. Wenn Sie es beide senden, bekommt der Kunde zwei Antworten."
 
 #: src/teammates/checking.tsx
 msgid "{name} copied this just before you. Who sends it? If you both do, the customer gets two answers."
@@ -1625,7 +1625,7 @@ msgstr "{name} ist pausiert. Es läuft nichts."
 
 #: src/teammates/checking.tsx
 msgid "{name} is paused. Wake {name} up first."
-msgstr "{name} ist pausiert. Wecke {name} zuerst auf."
+msgstr "{name} ist pausiert. Wecken Sie {name} zuerst auf."
 
 #: src/drafts/share-with-team.tsx
 msgid "{name} is published"
@@ -1750,7 +1750,7 @@ msgstr "{name}, {when}"
 
 #: src/teammates/creator.tsx
 msgid "{name}, are you ready?"
-msgstr "{name}, sind Sie bereit?"
+msgstr "{name}, bereit?"
 
 #: src/apps/app-workspace.tsx
 msgid "{name}, as your team sees it"
@@ -11570,7 +11570,7 @@ msgstr "Füllen Sie alle Angaben in [Klammern] aus, bevor Sie Ihre Antwort sende
 
 #: src/teammates/share.tsx
 msgid "Fill in both first."
-msgstr "Fülle zuerst beides aus."
+msgstr "Füllen Sie zuerst beides aus."
 
 #: src/workflows/workflow-flow.tsx
 msgid "Fill in its details"
@@ -29255,7 +29255,7 @@ msgstr "Das ist ein Beispieltext."
 
 #: src/teammates/composer.tsx
 msgid "This is too long. Keep it under 16,000 characters, or add it as a file."
-msgstr "Das ist zu lang. Bleib unter 16.000 Zeichen oder füge es als Datei hinzu."
+msgstr "Das ist zu lang. Bleiben Sie unter 16.000 Zeichen oder fügen Sie es als Datei hinzu."
 
 #: src/teammates/draft-body.tsx
 msgid "This is what {name} wrote:"
@@ -29795,7 +29795,7 @@ msgstr "Dieser Soul ist pausiert. Die verantwortliche Person kann ihn aufwecken.
 
 #: src/error-words.ts
 msgid "This Soul is paused. Wake it up first."
-msgstr "Dieser Soul ist pausiert. Wecke ihn zuerst auf."
+msgstr "Dieser Soul ist pausiert. Wecken Sie ihn zuerst auf."
 
 #: src/home/home-item-details.ts
 msgid "This Soul isn’t here any more."
@@ -31511,7 +31511,7 @@ msgstr "Version"
 
 #: src/brain/opportunity-assessments.tsx
 msgid "Version {later} is published. Track it to count its runs apart from version {linked}. You can do this once, and the figures so far stay as they are."
-msgstr "Version {later} ist veröffentlicht. Verfolge sie, um ihre Ausführungen getrennt von Version {linked} zu zählen. Das geht einmal, und die bisherigen Zahlen bleiben, wie sie sind."
+msgstr "Version {later} ist veröffentlicht. Verfolgen Sie sie, um ihre Ausführungen getrennt von Version {linked} zu zählen. Das geht einmal, und die bisherigen Zahlen bleiben, wie sie sind."
 
 #: src/workflows/files-and-apps.tsx
 msgid "Version {otherVersion}"
@@ -32781,11 +32781,11 @@ msgstr "Was steht als Erstes an?"
 
 #: src/activity/audit-log.tsx
 msgid "Whatever the filters, a JSON file also lists everyone's calls whose outcome is unknown as it ends, up to 1,000: whose each is, the connection, what it did and when. For only the events the filters match, choose CSV."
-msgstr "Unabhängig von den Filtern listet eine JSON-Datei auch die Aufrufe mit unbekanntem Ergebnis aller zum Ende des Exports auf, bis zu 1.000: wessen Aufruf es ist, die Verbindung, was er getan hat und wann. Für nur die Ereignisse, die zu den Filtern passen, wähle CSV."
+msgstr "Unabhängig von den Filtern listet eine JSON-Datei auch die Aufrufe mit unbekanntem Ergebnis aller zum Ende des Exports auf, bis zu 1.000: wessen Aufruf es ist, die Verbindung, was er getan hat und wann. Für nur die Ereignisse, die zu den Filtern passen, wählen Sie CSV."
 
 #: src/activity/audit-log.tsx
 msgid "Whatever the filters, a JSON file also lists everyone's calls whose outcome is unknown as it ends, up to 1,000: whose each is, the connection, what it did and when. It also lists the user IDs of the Grasp staff accounts here, which the filter found their events by. For only the events the filters match, choose CSV."
-msgstr "Unabhängig von den Filtern listet eine JSON-Datei auch die Aufrufe mit unbekanntem Ergebnis aller zum Ende des Exports auf, bis zu 1.000: wessen Aufruf es ist, die Verbindung, was er getan hat und wann. Sie listet auch die Benutzer-IDs der Konten von Grasp-Mitarbeitern hier auf, über die der Filter deren Ereignisse gefunden hat. Für nur die Ereignisse, die zu den Filtern passen, wähle CSV."
+msgstr "Unabhängig von den Filtern listet eine JSON-Datei auch die Aufrufe mit unbekanntem Ergebnis aller zum Ende des Exports auf, bis zu 1.000: wessen Aufruf es ist, die Verbindung, was er getan hat und wann. Sie listet auch die Benutzer-IDs der Konten von Grasp-Mitarbeitern hier auf, über die der Filter deren Ereignisse gefunden hat. Für nur die Ereignisse, die zu den Filtern passen, wählen Sie CSV."
 
 #: src/workflows/step-inspector.tsx
 msgid "Whatever went wrong"

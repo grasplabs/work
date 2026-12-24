@@ -194,7 +194,7 @@ describe("translations", () => {
     }
   );
 
-  it("says Sie to a person in German, outside the interviews", () => {
+  it("calls nobody du in German, outside the interviews", () => {
     const du = /(?<!\p{L})(?:du|dich|dir|dein(?:e[mnrs]?)?)(?!\p{L})/iu;
     const spoken = (files["./de/messages.po"] ?? "")
       .split(blankLine)
