@@ -124,8 +124,8 @@ import type {
 import { FindStep } from "./find-step.tsx";
 import type { FoundStep } from "./find-step.tsx";
 import {
-  useKindWords,
   useStepHint,
+  useStepKindWords,
   useStepLine,
   useWayWords,
 } from "./kind-words.ts";
@@ -1277,7 +1277,7 @@ const TestedEnd = ({
   isOutcome: boolean;
 }) => {
   const { t } = useLingui();
-  const kindOf = useKindWords();
+  const kindOf = useStepKindWords();
   return (
     <span {...stylex.props(styles.testedEnd)}>
       <Badge size="sm" variant={skipped ? "secondary" : traceTone.reached}>

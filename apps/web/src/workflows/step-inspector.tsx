@@ -76,10 +76,9 @@ import {
 } from "./canvas/step-words.ts";
 import { useStartWords } from "./canvas/workflow-canvas.tsx";
 import { conditionIn } from "./conditions.ts";
-import { Missing } from "./connected-action.tsx";
 import { awaitedOf } from "./event-field.tsx";
-import { AddButton } from "./field-parts.tsx";
-import { DataPicker, useKindWords, useStepData } from "./insert-data.tsx";
+import { AddButton, Missing } from "./field-parts.tsx";
+import { DataPicker, useValueKindWords, useStepData } from "./insert-data.tsx";
 import type { ShownData } from "./insert-data.tsx";
 import {
   OutputFields,
@@ -99,7 +98,6 @@ import { dataOf, givenType, replyAliases } from "./step-data.ts";
 import {
   FieldEditor,
   durationParts,
-  expressionOf,
   hasText,
   isDuration,
   jsonOf,
@@ -121,8 +119,10 @@ import { isDetails } from "./value-editor.tsx";
 import { callOf } from "./workflow-actions.ts";
 import {
   answerWays,
-  expressionParserLoaded,
+  documentOrEmpty,
   endsBefore,
+  expressionOf,
+  expressionParserLoaded,
   followingSteps,
   hasNextPath,
   isLaterRule,
@@ -333,10 +333,6 @@ const styles = stylex.create({
     paddingBlockEnd: space["3"],
   },
 });
-
-/** The workflow's document, as a record: empty while its text doesn't read. */
-const documentOf = (source: string): Record<string, unknown> =>
-  recordOf(jsonOf(source)?.value) ?? {};
 
 /** An unchecked draft can name a property inherited from Object. */
 const ownKind = <T,>(kinds: Record<string, T>, kind: string): T | undefined =>
@@ -831,7 +827,7 @@ const useKindParts = (): ((
   context: KindContext
 ) => KindParts) => {
   const { t } = useLingui();
-  const kindOf = useKindWords();
+  const kindOf = useValueKindWords();
   const rowWords = useRowWords();
   const badJson = t`This isn't valid JSON.`;
   const badTime = t`Write a whole number above 0, such as 3.`;
@@ -2012,7 +2008,7 @@ const useAfter = (): ((
       source,
       String(step.id)
     );
-    const records = stepRecordsOf(documentOf(source));
+    const records = stepRecordsOf(documentOrEmpty(source));
     const titles = new Map(records.map((each) => [each.id, each.title]));
     const loose = steps.filter(({ ruled }) => !ruled);
     return {
@@ -2570,7 +2566,7 @@ export const StepInspector = ({
   const callWords = useCallWords();
   const wordsFor = usePanelWords();
   const kindLabel = callWords(step, kind.app) || kind.label;
-  const document = documentOf(source);
+  const document = documentOrEmpty(source);
   const of = panelOfStep(step, document, open);
   const isPath = isOfPath(of);
   // A named path is called as its row is: the title is the whole choice's.
@@ -2938,14 +2934,14 @@ export const TriggerInspector = ({
   onClose: () => void;
 }) => {
   const { t } = useLingui();
-  const kindOf = useKindWords();
+  const kindOf = useValueKindWords();
   const rowWords = useRowWords();
   const startOf = useStartWords();
   const words = startOf(trigger);
   // One of its starts being set up has the panel: its fields wait, with what
   // is typed in them kept.
   const [settingUp, setSettingUp] = useState(false);
-  const descriptor = documentOf(source).args;
+  const descriptor = documentOrEmpty(source).args;
   const args = shapeOf(descriptor, kindOf);
   const rows = descriptor === undefined ? [] : outputRowsOf(descriptor);
   const held = rows === undefined ? "" : outputText(rows);
@@ -3061,7 +3057,7 @@ export const TriggerInspector = ({
 export const useEndingWords = (): ((source: string) => string) => {
   const { t } = useLingui();
   return (source) => {
-    const document = documentOf(source);
+    const document = documentOrEmpty(source);
     const returns = recordOf(document.returns);
     if (typeof returns?.kind !== "string") {
       return endsBefore(document) ? t`Nothing yet.` : t`Workflow finishes`;
@@ -3172,7 +3168,7 @@ export const EndInspector = ({
   const { t, i18n } = useLingui();
   const endingOf = useEndingWords();
   const dataAt = useStepData();
-  const document = documentOf(source);
+  const document = documentOrEmpty(source);
   const data = dataAt(source, null, false, calls).filter(
     ({ only }) => only !== "rule"
   );

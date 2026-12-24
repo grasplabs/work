@@ -6,6 +6,7 @@ import type { StepData } from "./step-data.ts";
 import type { Called } from "./test-calls.ts";
 import {
   documentOf,
+  expressionOf,
   sourceOf,
   stepRecordsOf,
   templateReads,
@@ -20,9 +21,6 @@ import {
 // is a value someone chose. Pure.
 
 type JsonRecord = Record<string, unknown>;
-
-const expressionOf = (value: unknown): string | undefined =>
-  isRecord(value) && typeof value.$expr === "string" ? value.$expr : undefined;
 
 /** The details `returns` names, each as it says it; none where it is one value. */
 export const givenFields = (returns: unknown): JsonRecord | undefined =>

@@ -19,6 +19,7 @@ import type { Called } from "../test-calls.ts";
 import { numberText } from "../typed-number.ts";
 import {
   documentOf,
+  expressionOf,
   neverRuns,
   stepRecordAt,
   stepRecordsOf,
@@ -42,10 +43,9 @@ const wordsOf = (value: unknown): string | undefined => {
   return words === "" ? undefined : words;
 };
 
-const expressionOf = (value: unknown): string | undefined =>
-  isRecord(value) && typeof value.$expr === "string"
-    ? value.$expr.trim()
-    : undefined;
+/** The words of the expression `value` is, with no space round them; none where it isn't one. */
+const readIn = (value: unknown): string | undefined =>
+  expressionOf(value)?.trim();
 
 /** Whether `value` is text with no words in it, as a step added by hand starts. */
 const isBlank = (value: unknown): boolean =>
@@ -54,7 +54,7 @@ const isBlank = (value: unknown): boolean =>
 /** Whether `value` is a list that never holds anything. */
 const isNoList = (value: unknown): boolean =>
   (Array.isArray(value) && value.length === 0) ||
-  /^\[\s*\]$/u.test(expressionOf(value) ?? "");
+  /^\[\s*\]$/u.test(readIn(value) ?? "");
 
 /** Data by its name, after the step it comes from: "Review the request · Urgent". */
 const nameOf = ({ source, name, known }: StepData): string | undefined => {
@@ -189,7 +189,7 @@ const branchWords = (
   /** All its rules may ask about. */
   data: readonly StepData[]
 ): string | undefined => {
-  const expression = expressionOf(condition) ?? "";
+  const expression = readIn(condition) ?? "";
   const rules = asked?.rules;
   const [rule, ...more] = rules ?? [];
   const words =
@@ -323,7 +323,7 @@ export const stepSummaries = (
     if (blank !== undefined && isBlank(value)) {
       return i18n._(blank);
     }
-    const expression = expressionOf(value);
+    const expression = readIn(value);
     if (expression === undefined) {
       return wordsOf(value);
     }
@@ -342,7 +342,7 @@ export const stepSummaries = (
   };
   /** How long it waits, where that is until a moment: a set time is on the card already. */
   const waitWords = (id: string, value: unknown): string | undefined => {
-    const until = expressionOf(value);
+    const until = readIn(value);
     if (until === "") {
       return i18n._(msg`Choose a date`);
     }
@@ -354,7 +354,7 @@ export const stepSummaries = (
     id: string,
     { args, brain, teammate }: Readonly<Record<string, unknown>>
   ): string | undefined => {
-    if (!isRecord(args) || expressionOf(args) !== undefined) {
+    if (!isRecord(args) || readIn(args) !== undefined) {
       return undefined;
     }
     if (teammate !== undefined) {
@@ -372,7 +372,7 @@ export const stepSummaries = (
     step: Readonly<Record<string, unknown>>
   ): string | undefined => {
     const data = stepDataAt(source, task.id, false, called);
-    const asked = conditionIn(expressionOf(step.condition) ?? "", data);
+    const asked = conditionIn(readIn(step.condition) ?? "", data);
     const before = passed.get(task.id) ?? [];
     const alone = asked?.rules.length === 1 ? asked.rules : [];
     const [, next] = choiceOf(task);
