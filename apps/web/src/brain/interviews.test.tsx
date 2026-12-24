@@ -22,6 +22,8 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { onceMoreIfDropped } from "../core-connection.ts";
+import type { Repeat } from "../core-connection.ts";
 import { CoreDroppedError } from "../core-dropped-error.ts";
 import { formatDay } from "../format.ts";
 import { Route } from "../routes/_shell.brain.interviews.tsx";
@@ -173,6 +175,8 @@ interface Fake {
   correct?: () => void;
   /** How core answers links marked as sent: nothing, or the refusal it throws. */
   taken?: () => void;
+  /** How often the interviews were read. */
+  reads: number;
   /** Whether core can't be reached: every read fails as a dropped connection does. */
   down?: boolean;
   asked: string[];
@@ -183,6 +187,7 @@ const fakeOf = (over: Partial<Fake> = {}): Fake => ({
   view,
   links: [],
   nudge: () => 4,
+  reads: 0,
   asked: [],
   ...over,
 });
@@ -223,7 +228,11 @@ const opened = (
   const session = {
     onboarding: {
       view: async () => await read(() => fake.view),
-      campaign: async () => await read(() => fake.campaign),
+      campaign: async () =>
+        await read(() => {
+          fake.reads += 1;
+          return fake.campaign;
+        }),
       links: async () => await read(() => fake.links),
       nudge: async (id: string) => {
         fake.asked.push(`nudge ${id}`);
@@ -260,8 +269,11 @@ const opened = (
   };
   const core = {
     withSession: async <T,>(
-      run: (reached: typeof session) => Promise<T>
-    ): Promise<T> => await run(session),
+      run: (reached: typeof session) => Promise<T>,
+      _onReady?: unknown,
+      repeat: Repeat = {}
+    ): Promise<T> =>
+      await onceMoreIfDropped(async () => await run(session), repeat),
     // Out of reach until asked again by hand: no connection comes back.
     connected: false,
     onConnected: () => () => {
@@ -1009,9 +1021,11 @@ describe("Brain › Interviews", () => {
     });
   });
 
-  it("says a change may have gone through when the connection drops under it: a reminder, a team's links, a corrected address", async () => {
+  it("says a change may have gone through when the connection drops under it: a reminder, a team's links, a corrected address, and reads the page again", async () => {
     const words = "It may have gone through: check before you try again.";
-    await shown(fakeOf({ nudge: dropped, open: dropped, correct: dropped }));
+    const fake = fakeOf({ nudge: dropped, open: dropped, correct: dropped });
+    await shown(fake);
+    const { reads } = fake;
 
     await click(found('[role="checkbox"]', "Select Sales"));
     await click(found("button", "Send reminder to 1 team"));
@@ -1033,7 +1047,32 @@ describe("Brain › Interviews", () => {
       address: wordsOf(
         found("form", "Correct the address of Ben Bos")
       ).includes(words),
-    }).toStrictEqual({ reminder: true, links: true, address: true });
+      again: fake.reads - reads,
+    }).toStrictEqual({ reminder: true, links: true, address: true, again: 3 });
+  });
+
+  it("marks links as sent once more when the connection drops under it, as that is safe twice", async () => {
+    let drops = 1;
+    const fake: Fake = {
+      ...byHand([
+        link("ada", "Ada Lund", { fresh: true }),
+        link("cas", "Cas Visser", { fresh: true }),
+      ]),
+      taken: () => {
+        if (drops > 0) {
+          drops -= 1;
+          dropped();
+        }
+      },
+    };
+    await shown(fake);
+
+    await chosen("Ada Lund", "Mark as sent");
+
+    expect({ asked: fake.asked, after: namesOf("Links", 1) }).toStrictEqual({
+      asked: ["taken ada", "taken ada"],
+      after: ["Cas Visser"],
+    });
   });
 
   it("offers no reminder where Grasp sends no email: no ticks to choose teams, and says the reminders are the admin's", async () => {

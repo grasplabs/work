@@ -1502,10 +1502,9 @@ msgstr "{name} edited it"
 msgid "{name} found nothing in your company about this. Check the facts."
 msgstr "{name} found nothing in your company about this. Check the facts."
 
-#. placeholder {0}: failureText(error)
 #: src/brain/interview-teams.tsx
-msgid "{name} got no reminder. {0}"
-msgstr "{name} got no reminder. {0}"
+msgid "{name} got no reminder. {why}"
+msgstr "{name} got no reminder. {why}"
 
 #: src/home/home-item-text.ts
 msgid "{name} has no owner"
@@ -1775,11 +1774,6 @@ msgstr "{name}, to {to}"
 msgid "{name}, your version"
 msgstr "{name}, your version"
 
-#. placeholder {0}: droppedChangeText()
-#: src/brain/interview-teams.tsx
-msgid "{name}: {0}"
-msgstr "{name}: {0}"
-
 #: src/brain/thinking/use-thinking.ts
 msgid "{name}: {hours, plural, one {# hour a week} other {# hours a week}}"
 msgstr "{name}: {hours, plural, one {# hour a week} other {# hours a week}}"
@@ -1791,6 +1785,10 @@ msgstr "{name}: {value}"
 #: src/frame/ui-words.tsx
 msgid "{name}: {value}, {share}"
 msgstr "{name}: {value}, {share}"
+
+#: src/brain/interview-teams.tsx
+msgid "{name}: {why}"
+msgstr "{name}: {why}"
 
 #: src/chat/approval-parts.tsx
 #: src/workflows/canvas/workflow-canvas.tsx

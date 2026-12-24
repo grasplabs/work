@@ -42,14 +42,10 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
-import {
-  changeFailureText,
-  CoreDroppedError,
-  droppedChangeText,
-} from "../core-dropped-error.ts";
-import { failureText } from "../error-words.ts";
+import { changeFailureText, CoreDroppedError } from "../core-dropped-error.ts";
 import { formatDay, formatList } from "../format.ts";
 import { RowAlert, SettingsGroup } from "../settings/section.tsx";
+import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import {
   everyoneTalked,
@@ -238,20 +234,6 @@ const TeamTick = ({
   );
 };
 
-/** Sends a team's links now: how many went, or why none could, as the admin is told it. */
-const openTeamQuietly = async (
-  core: ReturnType<typeof useCore>,
-  team: string
-): Promise<number | string> => {
-  try {
-    return await core.withSession(
-      async (session) => await session.onboarding.openTeamLinks(team)
-    );
-  } catch (error) {
-    return changeFailureText(error);
-  }
-};
-
 /**
  * Sends a team's links now, without waiting for its lead (`onboarding.openTeamLinks`): its people
  * otherwise wait until the lead has talked and the team's work is mapped, or a few working days
@@ -271,10 +253,34 @@ const OpenTeam = ({
   onChanged: () => Promise<void>;
 }) => {
   const { t } = useLingui();
-  const core = useCore();
-  const [busy, setBusy] = useState(false);
+  const { busy, run } = useCoreAction();
   // Sent from this page: the row says so, as the campaign's numbers don't until tomorrow.
   const [sent, setSent] = useState(false);
+  const send = async (): Promise<void> => {
+    let unsure = false;
+    const went = await run(
+      async (session) => await session.onboarding.openTeamLinks(team),
+      (reason, error) => {
+        toast.error(reason);
+        unsure = error instanceof CoreDroppedError;
+      }
+    );
+    if (went !== undefined) {
+      setSent(true);
+      toast.success(
+        went === 0
+          ? t`Nobody in this team was still waiting.`
+          : plural(went, {
+              one: "# link sent.",
+              other: "# links sent.",
+            })
+      );
+    }
+    // Unsure whether they went: read again, so the row says how it is.
+    if (went !== undefined || unsure) {
+      await onChanged();
+    }
+  };
   if (sent) {
     return <Text as="span" color="muted" size="xs">{t`Links sent`}</Text>;
   }
@@ -303,25 +309,7 @@ const OpenTeam = ({
           <AlertDialogCancel>{t`Cancel`}</AlertDialogCancel>
           <AlertDialogAction
             onClick={() => {
-              setBusy(true);
-              void (async () => {
-                const went = await openTeamQuietly(core, team);
-                if (typeof went === "string") {
-                  toast.error(went);
-                } else {
-                  setSent(true);
-                  toast.success(
-                    went === 0
-                      ? t`Nobody in this team was still waiting.`
-                      : plural(went, {
-                          one: "# link sent.",
-                          other: "# links sent.",
-                        })
-                  );
-                  await onChanged();
-                }
-                setBusy(false);
-              })();
+              void send();
             }}
           >
             {t`Send links`}
@@ -440,7 +428,7 @@ interface Outcome {
   refusals: { id: string; said: string }[];
 }
 
-/** What a press did, said once: who was mailed, then each team that got none. */
+/** What a press did, said once: who was mailed, then each team that got none, or may have got none. */
 const OutcomeLines = ({ outcome }: { outcome: Outcome }) => {
   const { t } = useLingui();
   const { mailed, teams } = outcome;
@@ -535,13 +523,14 @@ export const InterviewTeams = ({
         done.teams += 1;
         went.push(team.id);
       } catch (error) {
+        const why = changeFailureText(error);
         done.refusals.push({
           id: team.id,
           // The connection dropped under it: the reminder may have gone all the same.
           said:
             error instanceof CoreDroppedError
-              ? t`${name}: ${droppedChangeText()}`
-              : t`${name} got no reminder. ${failureText(error)}`,
+              ? t`${name}: ${why}`
+              : t`${name} got no reminder. ${why}`,
         });
       }
     }
