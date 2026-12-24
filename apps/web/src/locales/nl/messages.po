@@ -1734,6 +1734,10 @@ msgid "{name} was switched off"
 msgstr "{name} is uitgezet"
 
 #: src/teammates/draft-body.tsx
+msgid "{name} writes this as soon as that is resolved."
+msgstr "{name} schrijft dit zodra dat is opgelost."
+
+#: src/teammates/draft-body.tsx
 msgid "{name}, {when}"
 msgstr "{name}, {when}"
 
@@ -9585,6 +9589,7 @@ msgid "Dismiss"
 msgstr "Sluiten"
 
 #: src/teammates/checking.tsx
+#: src/teammates/draft-body.tsx
 msgctxt "a draft nobody will use"
 msgid "Dismiss"
 msgstr "Niet gebruiken"
@@ -26845,6 +26850,10 @@ msgstr "Het AI-model heeft het druk."
 #: src/error-words.ts
 msgid "The AI model is busy. Try again in a few minutes."
 msgstr "Het AI-model heeft het druk. Probeer het over een paar minuten opnieuw."
+
+#: src/teammates/draft-body.tsx
+msgid "The AI model isn’t answering right now."
+msgstr "Het AI-model reageert nu niet."
 
 #: src/error-words.ts
 msgid "The AI model isn't responding, probably because of an outage. Try again later."

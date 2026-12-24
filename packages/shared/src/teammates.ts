@@ -368,6 +368,8 @@ export type Request = Pick<
   subject: string;
   at: string;
   state: "writing" | "checking" | "done" | "dismissed" | "failed";
+  /** Held back until a problem passes or its Soul wakes. */
+  waiting?: true;
   checker: Person | null;
 };
 export interface Mailbox {
@@ -446,7 +448,10 @@ export type Card = Decision & {
   noReplyReason: string | null;
   reasons: Reason[];
   failure: "writing" | "prices" | null;
-  /** Why it couldn't be written, where the AI model said so: a code of `modelErrors`. */
+  /**
+   * Why it couldn't be written, or, while it is being written, what it waits
+   * for: a code of `modelErrors` or `teammateErrors`.
+   */
   failureCode: string | null;
   sources: Preview[];
   slots: Slot[];
@@ -533,6 +538,8 @@ export interface TeammatesApi {
       delivery?: Delivery;
       approvedBy?: Person | null;
       state: Card["state"];
+      /** Held back until a problem passes or its Soul wakes. */
+      waiting?: true;
       failure: Card["failure"];
       requester: Card["requester"];
       copied: Card["copied"];
