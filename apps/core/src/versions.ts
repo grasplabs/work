@@ -1,5 +1,8 @@
+import { ValueDefinitionError } from "@grasp-os/runtime/app";
+import type { ValueDescriptor } from "@grasp-os/runtime/app";
 import { definitionText, readDefinition } from "@grasp-os/runtime/definition";
 import type { AppDefinition } from "@grasp-os/runtime/definition";
+import { descriptorFromText } from "@grasp-os/runtime/host";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import type { ReleaseManifest } from "@grasp-os/shared/app-releases";
 import { appErrors, appVersionSchema } from "@grasp-os/shared/apps";
@@ -392,12 +395,26 @@ const storedContractSchema = z.strictObject({
 });
 export type StoredContract = z.infer<typeof storedContractSchema>;
 
+/**
+ * The input descriptor a workflow's version stores as `text`:
+ * `version.outdated` for one this release can't read, which an earlier one
+ * stored.
+ */
+export const storedInput = (text: string): ValueDescriptor => {
+  try {
+    return descriptorFromText(text);
+  } catch (error) {
+    throw error instanceof ValueDefinitionError ? outdated() : error;
+  }
+};
+
 /** The workflow contracts versions store, as read (`keptByHash`). */
 const workflowContracts = keptByHash<StoredContract>();
 
 /**
  * The contract `row`, a workflow's version, stores, checked against its
- * hash (`workflow.version_corrupt` otherwise) and parsed once per isolate
+ * hash (`workflow.version_corrupt` otherwise), its input one this release
+ * reads (`storedInput`), and parsed once per isolate
  * (`workflowContracts`): what a start, a form and an App binding the
  * workflow read of it (workflow-resources.ts `versionContract`).
  */
@@ -410,9 +427,11 @@ export const readContract = async (
   if ((await sha256Hex(row.contract)) !== row.contractHash) {
     throw corrupt(row, "contract");
   }
-  return workflowContracts(row.contractHash, () =>
-    storedContractSchema.parse(JSON.parse(row.contract))
-  );
+  return workflowContracts(row.contractHash, () => {
+    const contract = storedContractSchema.parse(JSON.parse(row.contract));
+    storedInput(JSON.stringify(contract.args));
+    return contract;
+  });
 };
 
 /**

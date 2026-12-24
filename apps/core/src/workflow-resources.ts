@@ -1704,9 +1704,43 @@ const versionTasksOf = async (
   );
 };
 
+/** A version's contract: its args, returns and parameters. */
+export type VersionContract = StoredContract;
+
 /**
- * Whether version `version` of workflow `id` is outdated
- * (versions.ts, `readWorkflowVersion`): its draft is then published
+ * The contract of `read`, a version read (versions.ts), checked against
+ * its hash (`workflow.version_corrupt` otherwise): versions.ts
+ * `readContract`.
+ */
+export const checkedContract = async ({
+  row,
+}: WorkflowVersionRead): Promise<VersionContract> => await readContract(row);
+
+/**
+ * The contract of version `version` of workflow `id`, read
+ * (`readWorkflowVersion`) and checked (`checkedContract`); undefined for
+ * a version it never published.
+ */
+export const versionContract = async (
+  env: Env,
+  id: string,
+  version: number
+): Promise<VersionContract | undefined> => {
+  let read: WorkflowVersionRead;
+  try {
+    read = await readWorkflowVersion(env, id, version);
+  } catch (error) {
+    if (workflowResourceErrors.codeOf(error) === "workflow.version_not_found") {
+      return undefined;
+    }
+    throw error;
+  }
+  return await checkedContract(read);
+};
+
+/**
+ * Whether version `version` of workflow `id` is outdated, its contract's
+ * input included (`versionContract`): its draft is then published
  * unchanged, the same definition sealed as a new version on this release
  * (`PublishSteps.outdated`).
  */
@@ -1716,7 +1750,7 @@ export const versionOutdated = async (
   version: number
 ): Promise<boolean> => {
   try {
-    await readWorkflowVersion(env, id, version);
+    await versionContract(env, id, version);
     return false;
   } catch (error) {
     if (isOutdated(error)) {
@@ -1744,8 +1778,8 @@ const refusalOf = (error: unknown): WorkflowResourceVersion["refused"] => {
  * A version's row, as the registry answers it: one an earlier Grasp stored,
  * or a damaged one, is listed as refused, with nothing of its build, where
  * its run, start, review and export are refused. So one version never hides
- * the others. Read `whole` (versions.ts, `readWorkflowVersion`), that covers
- * its definition; else its build alone (`readWorkflowBuild`).
+ * the others. Read `whole` (`versionContract`), that covers its definition and
+ * contract; else its build alone (versions.ts, `readWorkflowBuild`).
  */
 const versionOf = async (
   env: Env,
@@ -1768,9 +1802,10 @@ const versionOf = async (
     createdAt: row.createdAt.toISOString(),
   };
   try {
-    const { build } = whole
-      ? await readWorkflowVersion(env, row.workflowResourceId, row.version)
-      : { build: await readWorkflowBuild(row) };
+    if (whole) {
+      await versionContract(env, row.workflowResourceId, row.version);
+    }
+    const build = await readWorkflowBuild(row);
     const sealedBindings = sealedBindingsOf(row);
     const modelSteeredWrites = await steeringReview(
       lookup,
@@ -1819,40 +1854,6 @@ export const versionBindingsOf = async (
     byVersion.set(row.resourceVersion, list);
   }
   return byVersion;
-};
-
-/** A version's contract: its args, returns and parameters. */
-export type VersionContract = StoredContract;
-
-/**
- * The contract of `read`, a version read (versions.ts), checked against
- * its hash (`workflow.version_corrupt` otherwise): versions.ts
- * `readContract`.
- */
-export const checkedContract = async ({
-  row,
-}: WorkflowVersionRead): Promise<VersionContract> => await readContract(row);
-
-/**
- * The contract of version `version` of workflow `id`, read
- * (`readWorkflowVersion`) and checked (`checkedContract`); undefined for
- * a version it never published.
- */
-export const versionContract = async (
-  env: Env,
-  id: string,
-  version: number
-): Promise<VersionContract | undefined> => {
-  let read: WorkflowVersionRead;
-  try {
-    read = await readWorkflowVersion(env, id, version);
-  } catch (error) {
-    if (workflowResourceErrors.codeOf(error) === "workflow.version_not_found") {
-      return undefined;
-    }
-    throw error;
-  }
-  return await checkedContract(read);
 };
 
 /** The number of workflow `id`'s latest version; 0 while it has none. */

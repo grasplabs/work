@@ -1,4 +1,3 @@
-import { ValueDefinitionError } from "@grasp-os/runtime/app";
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
 import { descriptorFromText, jsonSchemaOf } from "@grasp-os/runtime/host";
 import type { JsonSchema } from "@grasp-os/runtime/host";
@@ -25,7 +24,7 @@ import type { Acting } from "./auth/identity.ts";
 import { workflowResourceVersions } from "./db/core/schema.ts";
 import { stateOfObject } from "./object-drafts.ts";
 import { organizationPeopleAndTeams } from "./sharing.ts";
-import { isOutdated, outdated } from "./versions.ts";
+import { isOutdated, storedInput } from "./versions.ts";
 import { draftedAt, liveOf } from "./workflow-editor.ts";
 import {
   requireWorkflowRole,
@@ -134,18 +133,6 @@ export const startSchemaOf = (descriptor: ValueDescriptor): JsonSchema => {
     : schema;
 };
 
-/**
- * The input descriptor a version stores as `text`: `version.outdated` for
- * one this release can't read, which an earlier one stored.
- */
-const storedInput = (text: string): ValueDescriptor => {
-  try {
-    return descriptorFromText(text);
-  } catch (error) {
-    throw error instanceof ValueDefinitionError ? outdated() : error;
-  }
-};
-
 const draftArgsSchema = z.object({ args: z.json().optional() });
 
 /**
@@ -224,7 +211,7 @@ const inputOf = async (
     descriptor:
       contract === undefined
         ? null
-        : storedInput(JSON.stringify(contract.args)),
+        : descriptorFromText(JSON.stringify(contract.args)),
   };
 };
 

@@ -356,12 +356,33 @@ describe("reading a version", { timeout: 60_000 }, () => {
       { id: read, currentVersion: 1 },
     ]);
 
+    const form = await endOf(
+      async () => await workflowStartForm(env, owner, unread)
+    );
+    const [listed] = await workflowVersions(env, owner, unread);
+    // The draft unchanged: only an outdated version is published again.
+    const again = await publishDefinition(
+      env,
+      owner,
+      unread,
+      greetingOf(undefined, "v1")
+    );
+
     expect({
       inputs: [...inputs.keys()],
-      form: await endOf(
+      form,
+      listed: listed?.refused?.code,
+      again: again.version,
+      formAgain: await endOf(
         async () => await workflowStartForm(env, owner, unread)
       ),
-    }).toStrictEqual({ inputs: [read], form: "version.outdated" });
+    }).toStrictEqual({
+      inputs: [read],
+      form: "version.outdated",
+      listed: "version.outdated",
+      again: 2,
+      formAgain: "read",
+    });
   });
 
   it("keeps a cached workflow definition's collections frozen across reads", async () => {
