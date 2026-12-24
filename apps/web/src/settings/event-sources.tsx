@@ -831,7 +831,11 @@ const AddSource = ({
             key={opening}
             onChanged={onChanged}
             onMade={(source) => {
-              setAnswered({ ...source, opening });
+              setAnswered((now) =>
+                now !== undefined && now.opening > opening
+                  ? now
+                  : { ...source, opening }
+              );
             }}
           />
         ) : (

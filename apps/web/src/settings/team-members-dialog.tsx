@@ -215,6 +215,16 @@ export const TeamDialog = ({
   const inTeam = new Set(team?.memberIds);
   const isChosen = ({ userId }: Member): boolean =>
     ticks.get(userId) ?? inTeam.has(userId);
+  const tick = (userId: string, on: boolean): void => {
+    const next = new Map(ticks);
+    // Put back, it is no change.
+    if (on === inTeam.has(userId)) {
+      next.delete(userId);
+    } else {
+      next.set(userId, on);
+    }
+    setTicks(next);
+  };
   const found = teamFirst(members, first).filter((member) =>
     matches(member, query)
   );
@@ -264,7 +274,8 @@ export const TeamDialog = ({
               <FieldLabel>{t`Name`}</FieldLabel>
               <Input
                 onValueChange={(value) => {
-                  setTyped(value);
+                  // Put back, it is no change.
+                  setTyped(value === team?.name ? undefined : value);
                   setProblem(undefined);
                 }}
                 value={name}
@@ -307,9 +318,7 @@ export const TeamDialog = ({
                         key={member.userId}
                         member={member}
                         onTick={(on) => {
-                          setTicks((all) =>
-                            new Map(all).set(member.userId, on)
-                          );
+                          tick(member.userId, on);
                         }}
                       />
                     ))}

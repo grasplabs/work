@@ -509,6 +509,9 @@ describe("Settings › Members › Teams", () => {
       return await Promise.resolve(Response.json({ ok: true }));
     });
     await click(found("button", "Sales"));
+    // Typed and put back: not a change.
+    await typedName("Sale");
+    await typedName("Sales");
     teams[0] = { id: "team-sales", name: "Field sales", memberIds: ["ada"] };
     await act(async () => {
       await router.invalidate({ sync: true });
