@@ -495,7 +495,7 @@ export const useListedChat = (
 /**
  * The chats among `ids` the list has no page of yet, in its order, each
  * once core has said what it is: read as they are first asked for, and
- * again after a drop.
+ * again after a drop. One no longer asked for isn't tried any more.
  */
 export const usePastChats = (ids: readonly string[]): ChatSummary[] => {
   const core = useCore();
@@ -507,6 +507,11 @@ export const usePastChats = (ids: readonly string[]): ChatSummary[] => {
   useEffect(() => {
     if (watch?.core !== core) {
       return;
+    }
+    for (const [id, state] of watch.asked) {
+      if (state === "reading" && !beyond.includes(id)) {
+        watch.asked.delete(id);
+      }
     }
     for (const id of beyond) {
       if (!watch.asked.has(id)) {

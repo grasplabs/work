@@ -2492,6 +2492,24 @@ describe("a chat's own page", () => {
     expect(seen.chat?.summary?.title).toBe("Named on a phone");
   });
 
+  it("keeps a new name core pushed while the open chat was being read, whatever that read answers", async () => {
+    const before = Promise.withResolvers<ChatSummary>();
+    const renamed = { ...summaryOf("chat-a"), title: "Named on a phone" };
+    const { listChanged } = await opened(
+      "chat-a",
+      async () => await before.promise
+    );
+    listChanged(renamed);
+    await settled();
+    await act(async () => {
+      before.resolve(summaryOf("chat-a"));
+      await before.promise;
+    });
+    await settled();
+
+    expect(seen.chat?.summary?.title).toBe("Named on a phone");
+  });
+
   it("never gives the chat open now a name core took for another one", async () => {
     const { router } = await opened("chat-a");
     // A rename of chat A, answered once B's page is open.

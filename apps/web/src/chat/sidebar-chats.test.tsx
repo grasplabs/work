@@ -1030,6 +1030,55 @@ describe("renaming a recent chat from its row", () => {
     });
   });
 
+  it("stops trying to read a pinned chat again once it is unpinned", async () => {
+    const pinKey = "grasp.chat.pins:user-1";
+    localStorage.setItem(pinKey, JSON.stringify(["old"]));
+    onTestFinished(() => {
+      vi.useRealTimers();
+      localStorage.removeItem(pinKey);
+    });
+    const first = Array.from({ length: chatListPage }, (_, at) => ({
+      ...chatNamed(`chat-${String(at).padStart(2, "0")}`, `Chat ${at}`),
+      lastAt: new Date(Date.UTC(2026, 10, 17, 9) - at * 60_000).toISOString(),
+    }));
+    const old = {
+      ...chatNamed("old", "Yearly plan"),
+      lastAt: "2026-10-01T09:00:00.000Z",
+    };
+    let reads = 0;
+    const { again } = await shownWith({
+      chats: first,
+      summary: async () => {
+        await Promise.resolve();
+        reads += 1;
+        if (reads > 1) {
+          throw internalErrors.create("internal.unexpected");
+        }
+        return old;
+      },
+    });
+    await vi.waitFor(() => {
+      expect(order()[0]).toBe("/chats/old");
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    // After a drop it is read again, and core doesn't answer.
+    await again();
+    const whilePinned = reads;
+    act(() => {
+      itemOf("old")
+        .querySelector<HTMLButtonElement>('[aria-label="Unpin chat"]')
+        ?.click();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+
+    expect({ whilePinned, after: reads }).toStrictEqual({
+      whilePinned: 2,
+      after: 2,
+    });
+  });
+
   it("lists five still once most of the first page was archived or deleted: the next page read, once", async () => {
     const first = Array.from({ length: chatListPage }, (_, at) => ({
       ...chatNamed(`chat-${String(at).padStart(2, "0")}`, `Chat ${at}`),

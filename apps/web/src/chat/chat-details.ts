@@ -1,5 +1,5 @@
 import type { ChatSummary } from "@grasp-os/shared/chat";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import { connectionNames } from "../connections/integrations.ts";
 import type { CoreConnection } from "../core-connection.ts";
@@ -107,6 +107,7 @@ export const useChatSummary = (
       retitle(chatId, listed);
     }
   }
+  const listedNow = useEffectEvent(() => listed);
   useEffect(() => {
     if (chatId === undefined || running) {
       return () => {
@@ -115,13 +116,20 @@ export const useChatSummary = (
     }
     const left = new AbortController();
     const readNow = async (): Promise<void> => {
+      const before = listedNow();
       const answer = await loadFromCore(
         core,
         async (session) => await session.chats.summary(chatId),
         left.signal
       );
       if (answer.state === "ready") {
-        setRead(answer.data);
+        // A name core pushed meanwhile is newer than the one read.
+        const now = listedNow();
+        setRead(
+          now === undefined || now === before
+            ? answer.data
+            : { ...answer.data, title: now }
+        );
       }
     };
     void readNow();
