@@ -567,46 +567,31 @@ export const adminDocument = (
 };
 
 /** The organization a tool was asked about: by id, else by its name or a part of it, when only one fits. */
-export const findOrganization = <One extends { id: string; name: string }>(
-  organizations: readonly One[],
+export const findOrganization = (
+  views: readonly AdminView[],
   asked: unknown
-): One | string => {
+): AdminView | string => {
   if (typeof asked !== "string" || asked.trim() === "") {
     return "Name the organization, by its id or its name.";
   }
   const wanted = asked.trim().toLowerCase();
-  const exact = organizations.find(
-    ({ id, name }) =>
-      id.toLowerCase() === wanted || name.toLowerCase() === wanted
-  );
-  if (exact) {
-    return exact;
+  const byId = views.find((view) => view.org.id.toLowerCase() === wanted);
+  if (byId) {
+    return byId;
   }
-  const like = organizations.filter(({ name }) =>
-    name.toLowerCase().includes(wanted)
-  );
+  const exact = views.filter((view) => view.org.name.toLowerCase() === wanted);
+  const like =
+    exact.length > 0
+      ? exact
+      : views.filter((view) => view.org.name.toLowerCase().includes(wanted));
   const [only] = like;
   if (like.length === 1 && only) {
     return only;
   }
   if (like.length > 1) {
-    return `More than one organization fits: ${like.map(({ id }) => id).join(", ")}. Name one by its id.`;
+    return `More than one organization fits: ${like.map((view) => view.org.id).join(", ")}. Name one by its id.`;
   }
-  return `No organization fits. There are: ${organizations.map(({ id }) => id).join(", ")}.`;
-};
-
-/** The view of the organization a tool was asked about, or why there is none. */
-const viewAsked = (
-  views: readonly AdminView[],
-  asked: unknown
-): AdminView | string => {
-  const found = findOrganization(
-    views.map(({ org }) => org),
-    asked
-  );
-  return typeof found === "string"
-    ? found
-    : (views.find(({ org }) => org === found) ?? "No organization fits.");
+  return `No organization fits. There are: ${views.map((view) => view.org.id).join(", ")}.`;
 };
 
 const measureOf = (view: AdminView, measure: Measure): number => {
@@ -673,13 +658,13 @@ const ANSWERS: Record<AdminToolName, (asked: Asked) => AdminToolAnswer> = {
     };
   },
   get_organization: ({ input, views, names }) => {
-    const found = viewAsked(views, input.organization);
+    const found = findOrganization(views, input.organization);
     return typeof found === "string"
       ? fail(found)
       : { text: summaryOf(found, names) };
   },
   brief: ({ input, views, names }) => {
-    const found = viewAsked(views, input.organization);
+    const found = findOrganization(views, input.organization);
     return typeof found === "string"
       ? fail(found)
       : { text: briefText(found, names) };

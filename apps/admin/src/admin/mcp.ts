@@ -41,7 +41,7 @@
  * - Bad input. Each call's arguments are checked against the tool's own
  *   schema before anything is read; a bad one is a tool error that reads
  *   nothing.
- * - Cost. Listing reads nothing. A call about one organization reads that
+ * - Cost. Listing reads nothing. A call naming one organization reads that
  *   one's core alone (`oneAsked`), any other every client once, a few at a
  *   time within the grid's deadline (`clientAdmins`), and each is limited
  *   per staff member (`ADMIN_MCP_RATE_LIMIT`, 30 a minute, each call one
@@ -70,7 +70,6 @@ import {
   ADMIN_MCP_INSTRUCTIONS,
   ADMIN_TOOLS,
   callAdminTool,
-  findOrganization,
 } from "@grasp-os/shared/admin/admin-tools";
 import type { AdminToolAnswer } from "@grasp-os/shared/admin/admin-tools";
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
@@ -154,20 +153,25 @@ export interface AdminMcpOptions {
 }
 
 /**
- * The one client `asked` names, by the id or name the admin knows it by, so
- * no other's core is asked or records a read. Undefined where it names none
- * or several, or uses the name only its core has: that takes reading them
- * all.
+ * The one client whose id or whole name, as the admin has them, is `asked`,
+ * so no other's core is asked or records a read. Undefined for anything
+ * looser (a part of a name, a name two share, or one only its core has):
+ * telling those apart takes reading them all.
  */
 const oneAsked = (
   rows: readonly GridRow[],
   asked: unknown
 ): GridRow | undefined => {
-  const found = findOrganization(
-    rows.filter(({ status }) => status !== "offboarded"),
-    asked
+  if (typeof asked !== "string") {
+    return undefined;
+  }
+  const wanted = asked.trim().toLowerCase();
+  const fits = rows.filter(
+    ({ id, name, status }) =>
+      status !== "offboarded" &&
+      (id.toLowerCase() === wanted || name.toLowerCase() === wanted)
   );
-  return typeof found === "string" ? undefined : found;
+  return fits.length === 1 ? fits[0] : undefined;
 };
 
 /**

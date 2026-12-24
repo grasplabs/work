@@ -24,8 +24,9 @@ import { longStream } from "./streamed-body.ts";
 // The admin's MCP (GRA-656), from its threat model: only a staff member
 // Access vouches for reaches it, and only from an MCP client, never a page
 // elsewhere riding their cookie; listing reads nothing; a call reads the
-// one client it names, or else every client once, is audited before it reads, and is limited per person; a
-// tool only reads, and its numbers are the pages'.
+// one client it names, or else every client once, is audited before it
+// reads, and is limited per person; a tool only reads, and its numbers are
+// the pages'.
 
 const token = "test-deployer-token-admin-mcp-4e19a7";
 const cloudflare = mockCloudflare(token);
@@ -390,6 +391,8 @@ describe("the admin's MCP", () => {
     // What the company calls itself, which only its own core says.
     const byOwnName = await ask("brief", "Bakkerij Oost");
     const nobody = await ask("brief", "nobody");
+    // A part of a name may be the whole of another's own: both are read.
+    const byPart = await ask("brief", acme.name.slice(0, -1));
     acme.core.unhealthy = 1000;
     const down = await ask("get_organization", acme.clientId);
 
@@ -402,12 +405,14 @@ describe("the admin's MCP", () => {
         byOwnName.read,
       ],
       nobody: [nobody.text.includes("No organization fits"), nobody.failed],
+      byPart: byPart.read,
       down,
     }).toStrictEqual({
       byId: [true, false, [1, 0]],
       byName: [true, false, [1, 0]],
       byOwnName: [true, false, [1, 1]],
       nobody: [true, true],
+      byPart: [1, 1],
       down: {
         text: `Organization ${acme.clientId} did not answer.`,
         failed: true,

@@ -109,39 +109,63 @@ describe("the admin’s tools", () => {
   });
 
   it("finds an organization by its id or a part of its name, and says so when that is not one", () => {
-    const organizations = views.map(({ org }) => org);
-
-    expect(findOrganization(organizations, "bakkerij")).toBe(organizations[0]);
-    expect(findOrganization(organizations, "molen z")).toBe(organizations[1]);
-    expect(findOrganization(organizations, "nobody")).toContain(
-      "No organization fits"
-    );
+    expect(findOrganization(views, "bakkerij")).toBe(views[0]);
+    expect(findOrganization(views, "molen z")).toBe(views[1]);
+    expect(findOrganization(views, "nobody")).toContain("No organization fits");
     expect(call("brief", { organization: "" }).failed).toBeTruthy();
   });
 
+  it("tells two that share a name apart by id, never answering as the first", () => {
+    const twin = adminOrgOf(snapshot, { ...client, id: "twin" });
+    const both = [...views, adminViewOf(twin.org, twin.state, today)];
+    expect(findOrganization(both, twin.org.name)).toContain(
+      "More than one organization fits"
+    );
+    expect(findOrganization(both, "twin")).toBe(both[2]);
+  });
+
   it("says when AI was used whose price isn't known, rather than that it cost nothing", () => {
-    const own = connectedTo([], {
-      usage: [
-        {
-          day: "2026-10-13",
-          use: {
-            interviews: {
-              "their-own-model": {
-                calls: 1,
-                tokensIn: 9000,
-                kept: 0,
-                tokensOut: 1500,
-                seconds: 0,
+    const { org, state } = adminOrgOf(
+      adminSnapshotSchema.parse({
+        ...snapshot,
+        usage: [
+          {
+            day: "2026-10-13",
+            use: {
+              interviews: {
+                "their-own-model": {
+                  calls: 1,
+                  tokensIn: 9000,
+                  kept: 0,
+                  tokensOut: 1500,
+                  seconds: 0,
+                },
               },
             },
           },
-        },
-      ],
-    }).text;
-    expect(own).toMatch(
-      /^AI this month: €[\d.]+ plus use of models without a known price\. In all: €[\d.]+ plus use of models without a known price\.$/mu
+        ],
+      }),
+      client
     );
-    expect(connectedTo([], { usage: [] }).text).not.toContain("known price");
+    const ask = (name: string, input: object, view = views[0]) =>
+      callAdminTool(name, { ...input }, view ? [view] : [], today);
+    const own = adminViewOf(org, state, today);
+    const compared = ask("compare_organizations", { measure: "ai" }, own);
+    const asked = [
+      ["list_organizations", {}],
+      ["get_organization", { organization: org.id }],
+      ["compare_organizations", { measure: "ai" }],
+    ] as const;
+
+    for (const [name, input] of asked) {
+      expect(ask(name, input, own).text).toMatch(
+        /€[\d.]+ plus use of models without a known price/u
+      );
+      expect(ask(name, input).text).not.toContain("known price");
+    }
+    expect(compared.structured?.ranked).toStrictEqual([
+      expect.objectContaining({ id: org.id, unpriced: true }),
+    ]);
   });
 
   it("ranks by a measure, the most first", () => {
