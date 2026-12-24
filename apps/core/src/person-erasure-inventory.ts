@@ -1,6 +1,7 @@
 // Where a person's data lives in core's databases, and what erasing them
 // does to each place (GRA-903, GRA-1189; the inventory on GRA-903). Every
-// table of every database is listed here, under one of:
+// table of every database is listed here, and every other store
+// (`storesWithoutTables`), under one of:
 //
 // - `erased`: theirs alone, taken out by an erasure area (person-erasure.ts)
 //   or by removing them first (`removal`, members.ts); `via` names the
@@ -864,6 +865,82 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "brainStore.own_entity": {
     none: "a person's own store's entity for its person (own-entity.ts): the shared store holds none, and their own store is erased whole",
   },
+};
+
+/**
+ * What core keeps outside those tables: each Durable Object class with no
+ * schema of ours, as `object.<class>`, and each prefix of its buckets, as
+ * `<binding>/<prefix>`. The test holds the classes and the buckets to
+ * wrangler.jsonc; a new prefix is listed here by whoever adds it.
+ */
+export const storesWithoutTables: Readonly<Record<string, ErasureClass>> = {
+  "object.App": {
+    company:
+      "the App's error log, as its pages reported it, and by ID who runs its actions now and who removed it",
+  },
+  "object.Builtins": noPerson,
+  "object.Clock": noPerson,
+  "object.WorkflowClock": noPerson,
+  "object.Embedder": noPerson,
+  // The engine deletes a run's own record 30 days after it ended
+  // (`runRetentionDays`, workflows/retention.ts).
+  "object.WorkflowRuns": { company: "what a run read and made (D3)" },
+  // Named by a hash, so none is found by its person. Its receipt goes 15
+  // minutes after the action ended (`streamRetentionMs`) and the rest,
+  // their ID and a hash of the input, a day later (`streamTombstoneMs`).
+  "object.ActionInvocation": {
+    expires: "an action's answer and who started it, for about a day",
+  },
+  // The Chat SDK's keys, by the platform's own IDs. Teams' adapter ties
+  // someone's Teams ID to their Entra object ID for 30 days after they
+  // last wrote (`CACHE_TTL_MS`), and Slack's keeps the names it looked up
+  // for 8. Core's own keys: a question that waits for an account and what
+  // the directory says of its asker for an hour (channels/door.ts,
+  // channels/connect-own.ts), and that they were told something for 30
+  // days (channels/reach.ts). Every key core or an adapter sets has a
+  // lifetime; one without would stay for good, so it must not hold a
+  // person. Core follows no thread (`subscribe`), which has none.
+  "object.ChatState": {
+    expires: "what the chat apps' adapters look up, for 30 days at most",
+  },
+  "FILES/apps/": { company: "each App's code and its picture" },
+  "FILES/app-files/": { company: "the App's files they own" },
+  "FILES/artifacts/": { company: "what a release or a draft was built to" },
+  "FILES/blueprints/": noPerson,
+  // Builds, by hashes: swept 30 days after they were last used (builds.ts,
+  // page-frame.ts), or gone with the preview that holds them.
+  "FILES/build-cache/": { company: "what a build made of an App's code" },
+  "FILES/page-frames/": { company: "what a build made of an App's pages" },
+  "FILES/page-modules/": { company: "what a build made of an App's pages" },
+  "FILES/kit-files/": noPerson,
+  "FILES/package-files/": noPerson,
+  "FILES/chat-files/": { erased: "workspace" },
+  // An email's attachments until the run it starts has them: kept by day,
+  // and deleted a day later (workflows/kept-email.ts).
+  "FILES/inbound-email/": {
+    expires: "attachments of mail that starts a run, for two days at most",
+  },
+  "FILES/organization/logo/": noPerson,
+  "FILES/run-files/": { company: "files of runs (D3)" },
+  // Their interview's lines, found by the keys their interview keeps
+  // (`onboarding.spoken_keys`); any other line goes after 30 days
+  // (`spokenKeepMs`).
+  "FILES/spoken-lines/": { erased: "interview" },
+  "AUDIT_ARCHIVE/": {
+    kept: "the audit log past its retention, for seven years (`archiveRetentionDays`)",
+  },
+  "BRAIN_OBJECTS/sources/": { company: "the company's own documents" },
+  "BRAIN_OBJECTS/exports/": {
+    company:
+      "exports an admin asked for; one started before a member's erasure is deleted",
+  },
+  "BRAIN_OBJECTS/erasures/": {
+    kept: "the Brain's record of what was erased, by hash, so a restore brings none back",
+  },
+  // Each person's own store's files, under a hash of their ID; the record
+  // that the store was erased stays there, and holds a reason and a time.
+  "BRAIN_OBJECTS/people/": { erased: "brain_sources" },
+  "MODEL_FILES/": noPerson,
 };
 
 /**

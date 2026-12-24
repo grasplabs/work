@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import * as brainStore from "@grasp-os/brain/schema";
 import { personColumn } from "@grasp-os/shared/person-columns";
 import { is } from "drizzle-orm";
@@ -17,12 +19,14 @@ import {
   erasureInventory,
   noPerson,
   reviewedPersonColumns,
+  storesWithoutTables,
 } from "../src/person-erasure-inventory.ts";
 
 // What erasing a person does to every place core keeps data, about them
 // or not (GRA-903, GRA-1189): each table of core's databases is classified
 // in person-erasure-inventory.ts. A new one, or one gone, fails here, so
-// the inventory keeps up with the schemas.
+// the inventory keeps up with the schemas. So does every other store core
+// keeps, held to wrangler.jsonc.
 
 // Every database core keeps: a new one goes here too, or the guard can't see it.
 // `brainStore` is the new Brain's shared store (its `BrainStore` named
@@ -39,6 +43,28 @@ const schemas = {
   auditLog,
   brainStore,
 };
+
+/** The Durable Object classes whose storage is one of `schemas`. */
+const classesWithTables = [
+  "Workspace",
+  "ChatSession",
+  "ChannelConversation",
+  "Teammate",
+  "Onboarding",
+  "DataStore",
+  // Each keeps a draft (`draftStore`).
+  "AppPreview",
+  "DraftWatch",
+  "ConnectorDraft",
+  "AuditLog",
+  "BrainStore",
+];
+
+/** Core's configuration, as it deploys. */
+const configuration = readFileSync(
+  `${import.meta.dirname}/../wrangler.jsonc`,
+  "utf-8"
+);
 
 /** Every table of core's databases, by `<database>.<table>`. */
 const tables = new Map<string, SQLiteTable>(
@@ -60,6 +86,32 @@ describe("the inventory of what erasing a person does", () => {
         .toSorted(),
       stale: [...listed].filter((table) => !tables.has(table)).toSorted(),
     }).toStrictEqual({ unclassified: [], stale: [] });
+  });
+
+  it("classifies every Durable Object without tables of ours, and every bucket", () => {
+    const listed = Object.keys(storesWithoutTables);
+    const classes = [
+      ...configuration.matchAll(/"class_name": "(?<name>\w+)"/gu),
+    ].map(({ groups }) => groups?.name ?? "");
+    const buckets = [
+      ...configuration.matchAll(/"binding": "(?<name>\w+)",\s+"bucket_name"/gu),
+    ].map(({ groups }) => groups?.name ?? "");
+    expect({
+      objects: [
+        ...classesWithTables,
+        ...listed
+          .filter((store) => store.startsWith("object."))
+          .map((store) => store.slice("object.".length)),
+      ].toSorted(),
+      buckets: new Set(
+        listed
+          .filter((store) => store.includes("/"))
+          .map((store) => store.slice(0, store.indexOf("/")))
+      ),
+    }).toStrictEqual({
+      objects: classes.toSorted(),
+      buckets: new Set(buckets),
+    });
   });
 
   it("says why a table whose columns name a person holds none", () => {
@@ -91,10 +143,13 @@ describe("the inventory of what erasing a person does", () => {
     expect({ changed, stale }).toStrictEqual({ changed: [], stale: [] });
   });
 
-  it("names a known erasure area for every table it erases", () => {
+  it("names a known erasure area for everything it erases", () => {
     const areas = new Set<string>(erasureAreas);
-    const unknown = Object.entries(erasureInventory).flatMap(([table, kind]) =>
-      "erased" in kind && !areas.has(kind.erased) ? [table] : []
+    const unknown = Object.entries({
+      ...erasureInventory,
+      ...storesWithoutTables,
+    }).flatMap(([store, kind]) =>
+      "erased" in kind && !areas.has(kind.erased) ? [store] : []
     );
     expect(unknown).toStrictEqual([]);
   });
