@@ -2499,7 +2499,7 @@ export class AgentConversation {
       // oxlint-disable-next-line no-await-in-loop -- one write after another
       const written = await recordTurn(this.#env, record);
       // Erased while the write waited: its storage is gone, and stays so.
-      if (this.erased()) {
+      if (this.#ctx.storage.kv.get(erasedKey) === true) {
         continue;
       }
       if (written) {
@@ -4318,14 +4318,16 @@ export class AgentConversation {
     // Nothing of a pi that failed writes after the storage is gone; one
     // that never closes resets the object, and the erase is asked again.
     await this.#closedOrReset();
-    // Every event of the chat is in the log before its outbox goes, and
-    // its files' bytes go before their records: refused while either
+    // Every event of the chat is in the log before its outbox goes, its
+    // turns' records in core's database, as what they spent outlives the
+    // chat, and its files' bytes go before their records: refused while one
     // can't, for its deletion to try again.
-    if ((await drainObjectOutbox(this.#env, this.#ctx.storage.sql, 0)) > 0) {
+    const left =
+      (await drainObjectOutbox(this.#env, this.#ctx.storage.sql, 0)) +
+      (await this.#writeTurnRecords());
+    if (left > 0) {
       throw internalErrors.create("internal.unexpected");
     }
-    // Its turns' records once more: what they spent outlives the chat.
-    await this.#writeTurnRecords();
     await this.#surface.erasing();
     await this.#ctx.storage.deleteAlarm();
     await this.#ctx.storage.deleteAll();

@@ -16,7 +16,7 @@ import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { turnRecordsOf } from "./model-usage.ts";
 import { setObjectDb } from "./object-db.ts";
-import { signedInWithRole } from "./sign-in.ts";
+import { outcome, signedInWithRole } from "./sign-in.ts";
 
 // One record per chat turn (src/turn-records.ts), written as the turn
 // settles in its chat's object, through the Workspace's own `ask`: the
@@ -55,6 +55,26 @@ const chargedIn = async (chatId: string) => {
     ),
   };
 };
+
+/** Core's database, refusing the turns' records alone: `refused` hears of each. */
+const refusingRecords = (refused: () => void): D1Database =>
+  new Proxy(env.DB, {
+    get: (target, property): unknown => {
+      const value: unknown = Reflect.get(target, property);
+      if (property === "prepare") {
+        return (query: string) => {
+          if (query.startsWith('insert into "chat_turns"')) {
+            refused();
+            throw new Error("D1 is out of reach");
+          }
+          return target.prepare(query);
+        };
+      }
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  });
 
 describe("a chat turn's record", () => {
   it("records an answered turn once: its times in order, what it used as the gateway charged it, its tools and how it ended", async () => {
@@ -135,23 +155,8 @@ describe("a chat turn's record", () => {
     const { ask, chat, stub } = asking;
     const object = chatObjectOf(stub, chat.id);
     let refused = 0;
-    // Only the turn's record: the rest of the database answers.
-    const refusing = new Proxy(env.DB, {
-      get: (target, property): unknown => {
-        const value: unknown = Reflect.get(target, property);
-        if (property === "prepare") {
-          return (query: string) => {
-            if (query.startsWith('insert into "chat_turns"')) {
-              refused += 1;
-              throw new Error("D1 is out of reach");
-            }
-            return target.prepare(query);
-          };
-        }
-        return typeof value === "function"
-          ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
-          : value;
-      },
+    const refusing = refusingRecords(() => {
+      refused += 1;
     });
     const real = env.DB;
     await setObjectDb(object, refusing);
@@ -168,8 +173,42 @@ describe("a chat turn's record", () => {
     await expect(ask("Two?")).resolves.toMatchObject({ outcome: "answered" });
 
     const turns = await turnRecordsOf(chat.id, 2);
-    expect(turns.map(({ outcome }) => outcome)).toStrictEqual([
+    expect(turns.map(({ outcome: ended }) => ended)).toStrictEqual([
       "answered",
+      "answered",
+    ]);
+  });
+
+  it("erases a chat only once its turns' records are written", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const asking = await chatOf(userId, says("First."));
+    const { chat, stub } = asking;
+    const object = chatObjectOf(stub, chat.id);
+    let refused = 0;
+    const real = env.DB;
+    await setObjectDb(
+      object,
+      refusingRecords(() => {
+        refused += 1;
+      })
+    );
+    try {
+      // Its record is what an ask waits for: the turn's end is read instead.
+      await stub.send(chat.id, userId, { text: "One?", model });
+      await expect(turnEnded(asking)).resolves.toBe("First.");
+      await vi.waitFor(() => {
+        expect(refused).toBeGreaterThan(0);
+      });
+      await expect(outcome(object.erase())).resolves.toBe(
+        "internal.unexpected"
+      );
+    } finally {
+      await setObjectDb(object, real);
+    }
+    await object.erase();
+
+    const turns = await turnRecordsOf(chat.id, 1);
+    expect(turns.map(({ outcome: ended }) => ended)).toStrictEqual([
       "answered",
     ]);
   });
@@ -182,8 +221,8 @@ describe("a chat turn's record", () => {
     const waiting = Promise.withResolvers<boolean>();
     const held = Promise.withResolvers<boolean>();
     let attempts = 0;
-    // The record's first write waits until let go, then fails; any other
-    // fails at once.
+    // The record's first write waits until let go, then fails: the
+    // erasure's own is written meanwhile.
     const holding = new Proxy(env.DB, {
       get: (target, property): unknown => {
         const value: unknown = Reflect.get(target, property);
@@ -194,7 +233,7 @@ describe("a chat turn's record", () => {
             }
             attempts += 1;
             if (attempts > 1) {
-              throw new Error("D1 is out of reach");
+              return target.prepare(query);
             }
             waiting.resolve(true);
             // Whatever runs it, bound or not, waits, then fails.
