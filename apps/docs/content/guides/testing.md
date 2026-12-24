@@ -199,6 +199,8 @@ Grasp enforces hard bounds on test execution during publish.
 | Limit                          | Maximum                                    |
 | ------------------------------ | ------------------------------------------ |
 | Duration per test              | 30 seconds                                 |
+| Duration per suite             | 2 minutes                                  |
+| Duration of all suites         | 10 minutes                                 |
 | Workflow runs started per test | 10                                         |
 | Identities created per test    | 20                                         |
 | Tests per suite                | 100 (minimum 1, names 1 to 200 characters) |

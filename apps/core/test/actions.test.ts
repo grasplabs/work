@@ -34,16 +34,15 @@ import { invocationFor } from "../src/app-functions.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { callMaxNested } from "../src/call-limits.ts";
+import {
+  callMaxDepth,
+  callMaxNested,
+  callMaxResourceRequests,
+} from "../src/call-limits.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
 import { appMembers } from "../src/db/core/schema.ts";
-import {
-  callMaxDepth,
-  callMaxResourceRequests,
-  hostFunctionCall,
-  useEvidenceWaitMs,
-} from "../src/function-host.ts";
+import { hostFunctionCall, useEvidenceWaitMs } from "../src/function-host.ts";
 import type {
   BoundResource,
   ProgressSink,

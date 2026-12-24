@@ -514,3 +514,26 @@ For reads on a URL-connected MCP server whose input specifies a web address (in 
 Server functions can import any npm package approved by the App's builder by name, following the same approval flow described in [Pages](/guides/pages#use-npm-packages).
 
 Server functions execute inside the App's network-free isolate, so any package that calls `fetch` fails at runtime. Reach external APIs through connector bindings instead. The isolate is not Node.js. Packages that require host-access Node modules (`fs`, `net`, `http`) fail when server code compiles, while pure-JavaScript Node built-ins (`buffer`, `events`, `stream`, `crypto` hashes, and the rest supported in Pages) are bundled automatically. Grasp's package builder bundles server packages with Rolldown for Workers, resolving `exports` using the `workerd`, `worker`, and `browser` conditions.
+
+## Limits
+
+A function that works with sample data can reach these bounds with a company's real data. Design for the real size from the start.
+
+| Limit | Maximum | Past it |
+| --- | --- | --- |
+| Arguments of one function, as JSON | 128 KiB | `contract.input_too_large` |
+| Result of one function, as JSON | 256 KiB | `contract.result_too_large` |
+| Time for one call, nested functions included | 60 seconds | `function.deadline_exceeded` |
+| CPU time of one function | 10 seconds | `function.cpu_exceeded` |
+| Reads, nested calls, and permission requests by one function | 100 | `function.call_limit` |
+| Reads by one call, nested functions included | 256 | `function.read_limit` |
+| Functions nested in one call, at any depth | 64 | `function.call_limit` |
+| Levels of functions nested in each other | 3 | `function.depth_exceeded` |
+| Permission requests by one call, nested functions included | 32 | `function.call_limit` |
+
+A permission request is one use of a binding, such as a connector action, a model call, or a Brain read. Staged writes don't count toward the 100.
+
+- **Read a list with one query.** Looping over 200 IDs with `ctx.db.get` fails after 100 reads. Read them through an index with `take(n)` or `paginate()`.
+- **Return pages.** A list that grows passes 256 KiB sooner or later. Return a page at a time and only the fields the Page shows.
+- **Split an import.** Send its rows in batches that stay under 128 KiB, each to its own mutation call.
+- **Move long work to a workflow.** Work that needs more than a minute, or a request for each of many records, belongs in a [workflow](/guides/workflows#limits).
