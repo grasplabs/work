@@ -118,10 +118,18 @@ const StartDialog = ({
   args,
   workflow,
   start,
+  unread,
+  onReadAgain,
+  regained,
   onFiles,
   onOpenRun,
   face = "words",
 }: {
+  /** Why the form couldn't be read again, for the version live now. */
+  unread: string | undefined;
+  onReadAgain: () => void;
+  /** Changes once Try again read it: focus, whose button went, needs a place. */
+  regained: number | undefined;
   /** Opens a run beside the workflow's runs: "Open the run" once one started. */
   onOpenRun?: ((id: string) => void) | undefined;
   /** What people call the workflow. */
@@ -194,6 +202,10 @@ const StartDialog = ({
     setBusy(false);
   };
 
+  const trigger = useRef<HTMLButtonElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  useFocusLanding(regained, () => (open ? form.current : trigger.current));
+
   const formId = `${ids}-form`;
   const runId = started?.runId;
   return (
@@ -211,11 +223,16 @@ const StartDialog = ({
     >
       <DialogTrigger asChild>
         {face === "icon" ? (
-          <Button aria-label={runWord} size="icon-sm" variant="outline">
+          <Button
+            ref={trigger}
+            aria-label={runWord}
+            size="icon-sm"
+            variant="outline"
+          >
             <Icon icon={PlayIcon} />
           </Button>
         ) : (
-          <Button size="sm" variant="outline">
+          <Button ref={trigger} size="sm" variant="outline">
             <Icon icon={PlayIcon} />
             {runWord}
           </Button>
@@ -241,8 +258,11 @@ const StartDialog = ({
               event.preventDefault();
               void submit();
             }}
+            ref={form}
+            tabIndex={-1}
             {...stylex.props(styles.form)}
           >
+            <RunReadFailed failure={unread} retry={onReadAgain} />
             <StartFields
               args={args}
               fault={fault}
@@ -359,6 +379,11 @@ export const StartIndependentRun = ({
   const readAgain = (): void => {
     setAttempt((before) => before + 1);
   };
+  const [retried, setRetried] = useState<number>();
+  const tryAgain = (): void => {
+    setRetried((before) => (before ?? 0) + 1);
+    readAgain();
+  };
 
   // In a toolbar, after a separator that stands only while it does.
   const placed = (button: ReactElement): ReactElement =>
@@ -381,7 +406,7 @@ export const StartIndependentRun = ({
         // Its tooltip says why Run isn't in its place.
         <Button
           aria-label={t`Try again`}
-          onClick={readAgain}
+          onClick={tryAgain}
           size="icon-sm"
           tooltip={why}
           variant="outline"
@@ -390,7 +415,7 @@ export const StartIndependentRun = ({
         </Button>
       )
     ) : (
-      <RunReadFailed failure={why} retry={readAgain} />
+      <RunReadFailed failure={why} retry={tryAgain} />
     );
   }
   const version = form?.version ?? null;
@@ -407,6 +432,9 @@ export const StartIndependentRun = ({
       face={face}
       onFiles={onFiles}
       onOpenRun={onOpenRun}
+      unread={unread}
+      onReadAgain={tryAgain}
+      regained={unread === undefined ? retried : undefined}
       start={async (input, key) => {
         // Keyed (`key`, a new one per start): core starts it once
         // however often it is asked, so it is asked again on the next
@@ -425,7 +453,8 @@ export const StartIndependentRun = ({
             { repeatable: true }
           )
           .catch((error: unknown) => {
-            // Refused as another version is live, whose form wasn't read.
+            // However it failed: another version may be live, whose form
+            // wasn't read.
             readAgain();
             throw error;
           });

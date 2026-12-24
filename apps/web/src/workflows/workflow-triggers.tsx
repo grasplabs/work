@@ -52,6 +52,7 @@ import { flushSync } from "react-dom";
 
 import { ErrorText } from "../error-text.tsx";
 import { failureText } from "../error-words.ts";
+import { useFocusLanding } from "../focus-landing.ts";
 import { LoadingLines } from "../frame/page-states.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
@@ -539,8 +540,8 @@ interface Read {
   connections: ListedConnection[];
   /** The workspace's webhook sources, for a builder to add a trigger on. */
   sources: EventSource[];
-  /** What a start asked for when that was last read (`askedKey`): a change half made is kept while it can't be read again. */
-  asked: string | undefined;
+  /** The start form as last read: a change half made is kept, and one begun starts from it, while it can't be read again. */
+  known: WorkflowStartForm | undefined;
   /** Why the connections couldn't be read: its rows name a connection by its id then. */
   connectionsFailure?: string;
 }
@@ -563,16 +564,19 @@ const accountsOf = async (
 /** A trigger being changed, from what it keeps. */
 const EditTrigger = ({
   trigger,
+  known,
   ...rest
 }: {
   trigger: WorkflowTrigger;
+  /** The start form as last read. */
+  known: WorkflowStartForm | undefined;
 } & Omit<
   ComponentProps<typeof TriggerForm>,
   "kind" | "making" | "editing"
 >) => {
   const { told } = rest;
   const making = useTriggerDraft(told.workflow, () =>
-    heldTrigger(trigger, told.form)
+    heldTrigger(trigger, known)
   );
   return (
     <TriggerForm
@@ -595,7 +599,7 @@ const toldOf = (
     connectionsFailure,
     sources,
     inbox,
-  }: Omit<Read, "triggers" | "asked">
+  }: Omit<Read, "triggers" | "known">
 ): FormOf => ({
   workflow,
   form,
@@ -714,7 +718,7 @@ export const WorkflowTriggers = ({
             sources,
             form,
             draft,
-            asked: form === undefined ? before?.asked : askedKey(form),
+            known: form ?? before?.known,
             ...accounts,
           }));
         }
@@ -734,6 +738,15 @@ export const WorkflowTriggers = ({
   const readAgain = (): void => {
     setGeneration((current) => current + 1);
   };
+  // Try again goes with what it brought.
+  const [retried, setRetried] = useState<number>();
+  const tryAgain = (): void => {
+    setRetried((before) => (before ?? 0) + 1);
+    readAgain();
+  };
+  const unreadStill =
+    failure !== undefined || (builder && read?.form === undefined);
+  useFocusLanding(unreadStill ? undefined : retried, () => stage.current);
   // The page says what starts it too: on its canvas, its bar and Settings.
   const changed = (): void => {
     readAgain();
@@ -755,7 +768,7 @@ export const WorkflowTriggers = ({
     }
   }, [builder, prefill, read]);
 
-  const unread = <RunReadFailed failure={failure} retry={readAgain} />;
+  const unread = <RunReadFailed failure={failure} retry={tryAgain} />;
   if (read === undefined) {
     return failure === undefined ? <LoadingLines lines={4} /> : unread;
   }
@@ -858,7 +871,7 @@ export const WorkflowTriggers = ({
     }
     const shared = {
       told,
-      onReadAgain: readAgain,
+      onReadAgain: tryAgain,
       // The fields stand under the list, for the draft's own to change.
       onEditFields:
         of === "draft" && onSettingUp !== undefined
@@ -884,7 +897,8 @@ export const WorkflowTriggers = ({
         <EditTrigger
           {...shared}
           // What it asks for changed meanwhile: from what it keeps again.
-          key={`${editing.id}/${read.asked ?? ""}`}
+          key={`${editing.id}/${askedKey(read.known)}`}
+          known={read.known}
           onBack={() => {
             show();
           }}

@@ -1219,9 +1219,17 @@ describe("starting a workflow by hand", () => {
 
     expect({
       kept: kept.includes("Runs version 3 for real"),
+      why: kept.includes("Core isn't answering."),
       refused: said().includes("Another version is live."),
       now: said().includes("Runs version 4 for real"),
-    }).toStrictEqual({ kept: true, refused: true, now: true });
+      whyNow: said().includes("Core isn't answering."),
+    }).toStrictEqual({
+      kept: true,
+      why: true,
+      refused: true,
+      now: true,
+      whyNow: false,
+    });
   });
 
   it("says what to do about a start refused for an unapproved binding, and leads to where it is approved", async () => {

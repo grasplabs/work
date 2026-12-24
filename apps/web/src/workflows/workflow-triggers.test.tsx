@@ -1977,6 +1977,41 @@ describe("when a workflow runs, in its Settings", () => {
     });
   });
 
+  it("changes a trigger from what it keeps, though what it asks for couldn't be read again as the change began", async () => {
+    startArgs = {
+      type: "object",
+      properties: { subject: { type: "string" } },
+    };
+    const asked = await shown(true, false, false, [
+      {
+        ...ownMail,
+        config: {
+          input: { fields: {}, defaults: { subject: "Kept words" } },
+          name: "Bills",
+        },
+      },
+    ]);
+    await chooseFor("Bills", "Edit");
+    const args = startArgs;
+    startArgs = undefined;
+    // Saved, so all is read again, but not what it asks for.
+    await submit();
+    await chooseFor("Bills", "Edit");
+    startArgs = args;
+    const [again] = buttons("Try again");
+    act(() => {
+      again?.focus();
+    });
+    await press("Try again");
+    const focused = document.activeElement !== document.body;
+    await submit();
+
+    expect({ focused, saved: asked.at(-1) }).toStrictEqual({
+      focused: true,
+      saved: asked[0],
+    });
+  });
+
   it("changes a schedule's input and a connection's mapping, never the connection or its event, and offers no change of a webhook", async () => {
     startArgs = {
       type: "object",
