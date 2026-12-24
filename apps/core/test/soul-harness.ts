@@ -126,6 +126,15 @@ export interface SoulDesk {
 
 const everyone = { kind: "everyone" } as const;
 
+const createSoul = async (api: SoulDesk["api"]) => {
+  const { teammateId, generation } = await api.teammates.create({
+    ...setup,
+    playbook: soulPlaybook,
+    key: crypto.randomUUID(),
+  });
+  return { teammateId, generation };
+};
+
 /**
  * Sets a Soul up at Noordkade, its owner in HR, with the company's documents
  * and all the mails need in the Brain at once: each has to find its own.
@@ -144,36 +153,37 @@ const setUpSoul = async (idp: Idp) => {
       knows.map(async (text) => await add(text, everyone))
     ),
   ]);
-  const { teammateId, generation } = await owner.api.teammates.create({
-    ...setup,
-    playbook: soulPlaybook,
-    key: crypto.randomUUID(),
-  });
+  const key = await createSoul(owner.api);
   const writing: { by?: SoulWriter } = {};
   const { requests } = await answeringProvider((sent) => {
     const request = sent.at(-1);
     return request && writing.by?.(request);
   });
-  return { owner, key: { teammateId, generation }, writing, requests };
+  return { owner, key, writing, requests };
 };
 
 /**
  * Opens the desk of one Soul, set up by the first test of a file that asks:
- * a test's connection closes with it, so each opens the desk itself.
+ * a test's connection closes with it, so each opens the desk itself. With
+ * `ownSoul`, it makes a fresh Soul for that test, so changes to its playbook
+ * stay out of the shared one and a retry starts at version 1.
  */
-export const soulDeskOf = (idp: Idp): (() => Promise<SoulDesk>) => {
+export const soulDeskOf = (
+  idp: Idp
+): ((options?: { ownSoul?: boolean }) => Promise<SoulDesk>) => {
   let soul: ReturnType<typeof setUpSoul> | undefined;
-  return async () => {
+  return async (options) => {
     soul ??= setUpSoul(idp);
-    const { owner, key, writing, requests } = await soul;
+    const { owner, key: shared, writing, requests } = await soul;
     const { core } = await openRpc(owner.session);
     const api = core.authenticate();
+    const key = options?.ownSoul === true ? await createSoul(api) : shared;
     const written = async (
       { from, subject, mail }: Pick<SoulCase, "from" | "subject" | "mail">,
       writer: SoulWriter
     ) => {
       writing.by = writer;
-      const { draftId } = await api.teammates.assign({
+      const { draftId, existing } = await api.teammates.assign({
         ...key,
         to: from,
         subject,
@@ -182,7 +192,14 @@ export const soulDeskOf = (idp: Idp): (() => Promise<SoulDesk>) => {
         suggestTimes: false,
         key: crypto.randomUUID(),
       });
-      const draft = { ...key, draftId: draftId ?? "" };
+      if (existing || draftId === null) {
+        throw new Error(
+          existing
+            ? `assign returned an existing draft for "${subject}" instead of writing a new one`
+            : `assign returned no draft for "${subject}"`
+        );
+      }
+      const draft = { ...key, draftId };
       return { draft, card: await reviewed(api.teammates, draft) };
     };
     const desk: SoulDesk = {
@@ -225,8 +242,17 @@ export const soulDeskOf = (idp: Idp): (() => Promise<SoulDesk>) => {
       observe: async (item, writer, subject = item.subject) => {
         await item.before?.(desk);
         const from = requests.length;
-        const { card } = await written({ ...item, subject }, writer);
+        const { draft, card } = await written({ ...item, subject }, writer);
+        // Leave the desk clean so a retry writes a fresh draft instead of
+        // getting this one back; the rules read `card` from before dismissing.
+        await api.teammates.dismissDraft({
+          ...draft,
+          revision: card.revision,
+        });
         const sent = requests.slice(from).map(requestOf);
+        if (sent.length === 0) {
+          throw new Error(`no request reached the writer for ${item.id}`);
+        }
         return {
           card,
           steers: sent.map(({ steers }) => steers).join("\n"),
