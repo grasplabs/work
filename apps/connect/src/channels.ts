@@ -8,6 +8,7 @@ import {
 import type { ChannelAnswer } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { retryAfterSecondsOf } from "@grasp-os/shared/retry-after";
 import { z } from "zod";
 
 import { recordEvents } from "./audit.ts";
@@ -437,16 +438,10 @@ const dropToken = async (bot: Bot): Promise<void> => {
  * the backoff for `attempt` without one.
  */
 const retryWaitMs = (header: string | null, attempt: number): number => {
-  const backoff = baseRetryWaitMs * 2 ** (attempt - 1);
-  if (header === null) {
-    return backoff;
-  }
-  const seconds = Number(header);
-  if (header.trim() !== "" && Number.isFinite(seconds) && seconds >= 0) {
-    return seconds * 1000;
-  }
-  const date = Date.parse(header);
-  return Number.isFinite(date) ? Math.max(date - Date.now(), 0) : backoff;
+  const seconds = retryAfterSecondsOf(header);
+  return seconds === undefined
+    ? baseRetryWaitMs * 2 ** (attempt - 1)
+    : seconds * 1000;
 };
 
 /**

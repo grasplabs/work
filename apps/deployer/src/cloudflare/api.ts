@@ -15,6 +15,7 @@
  * (threat model R17, CO3).
  */
 import { whenAborted } from "@grasp-os/shared/deadline";
+import { retryAfterSecondsOf } from "@grasp-os/shared/retry-after";
 import { z } from "zod";
 
 export const cloudflareApiBase = "https://api.cloudflare.com/client/v4";
@@ -31,20 +32,13 @@ const defaultRetryDelayMs = 500;
  */
 export const rateLimitBlockMs = 5 * 60_000;
 
-/**
- * How long a 429 says to wait, in ms: its `Retry-After` in seconds, as
- * Cloudflare sends it; undefined when it names none, or no number.
- */
+/** How long a 429's `Retry-After` says to wait, in ms; undefined without one that can be read. */
 const retryAfterMs = (response: Response | null): number | undefined => {
-  const header =
-    response?.status === 429 ? response.headers.get("retry-after") : null;
-  const seconds = Number(header ?? "");
-  return header === null ||
-    header.trim() === "" ||
-    !Number.isFinite(seconds) ||
-    seconds < 0
-    ? undefined
-    : seconds * 1000;
+  const seconds =
+    response?.status === 429
+      ? retryAfterSecondsOf(response.headers.get("retry-after"))
+      : undefined;
+  return seconds === undefined ? undefined : seconds * 1000;
 };
 
 /**
