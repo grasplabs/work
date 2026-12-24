@@ -133,6 +133,16 @@ export const wentOut = (
   const edit = sent || mail?.copied === true ? mail?.edit : undefined;
   return edit && { ...edit, edited, at };
 };
+/** Whose words the edit of `row` is: whoever copied it, else whoever approved it. Null without one. */
+export const editorOf = (
+  row: Pick<MailRow, "mail" | "decided_by"> & { copied_by: string | null }
+): string | null => {
+  const mail = mailOf(row);
+  if (mail?.edit === undefined) {
+    return null;
+  }
+  return mail.copied === true ? row.copied_by : row.decided_by;
+};
 /** What a card says of an edited approval or copy, and of an edited copy whose wording was erased. */
 export const editOf = (
   row: Pick<MailRow, "mail"> & { body: string | null }
