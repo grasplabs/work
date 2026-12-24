@@ -1471,7 +1471,7 @@ describe(
       });
     });
 
-    it("changes nothing for a builder demoted as its release is read back, just before its schema would apply", async () => {
+    it("changes nothing for a builder demoted while its migration runs", async () => {
       const first = evolvingFiles({ category: "v.string()" });
       const { owner, app } = await appWith(first);
       await makeLive(env, owner, app, 1);
@@ -1484,43 +1484,17 @@ describe(
         app,
         await migratedFiles(first, "row.category.length")
       );
-      // Built and marked published, then its files read back to go live.
-      let built = false;
-      const DB = new Proxy(env.DB, {
-        get: (target, property) => {
-          if (property === "prepare") {
-            return (query: string): D1PreparedStatement => {
-              built ||= /update "app_versions" set "published/iu.test(query);
-              return target.prepare(query);
-            };
-          }
-          const value: unknown = Reflect.get(target, property);
-          return typeof value === "function"
-            ? (...args: unknown[]): unknown =>
-                Reflect.apply(value, target, args)
-            : value;
-        },
-      });
-      const FILES = new Proxy(env.FILES, {
-        get: (target, property) => {
-          if (property === "get") {
-            return async (key: string): Promise<R2ObjectBody | null> => {
-              if (built) {
-                await setRole(owner.userId, "user");
-              }
-              return await target.get(key);
-            };
-          }
-          const value: unknown = Reflect.get(target, property);
-          return typeof value === "function"
-            ? (...args: unknown[]): unknown =>
-                Reflect.apply(value, target, args)
-            : value;
-        },
-      });
 
       const refused = await failure(
-        async () => await makeLive({ ...env, DB, FILES }, owner, app, second)
+        async () =>
+          await makeLive(
+            storesWhere("stageMigration", async () => {
+              await setRole(owner.userId, "user");
+            }),
+            owner,
+            app,
+            second
+          )
       );
       await setRole(owner.userId, "builder");
 
