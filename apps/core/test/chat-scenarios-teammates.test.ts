@@ -1215,13 +1215,7 @@ describe("a chat with a teammate", slow, () => {
     },
     {
       what: "the colleague it is for is erased",
-      draft: async ({ cara }) => {
-        // Only a proven address is that colleague's.
-        await env.DB.prepare("UPDATE users SET email_verified = 1 WHERE id = ?")
-          .bind(cara.userId)
-          .run();
-        return { to: String(cara.person.email) };
-      },
+      draft: ({ cara }) => ({ to: String(cara.person.email) }),
       change: async ({ cara }) => {
         await removeMember(cara);
         await eraseMember(cara);

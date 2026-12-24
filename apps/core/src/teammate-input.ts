@@ -34,7 +34,9 @@ export const targetOf = async (
   }
   const [user] = results;
   if (user) {
-    if (!user.email_verified) {
+    // An account from outside is a colleague's only once its address is
+    // proven. At the company's own domains mail stays in the company.
+    if (!user.email_verified && !companyAddresses(env, [])(address)) {
       return refuse("invalid");
     }
     await rightsOf(env, user.id);

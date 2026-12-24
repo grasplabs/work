@@ -32,7 +32,13 @@ import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import { interruptedDb, steppedDb } from "./racing-db.ts";
-import { outcome, signedInApi } from "./sign-in.ts";
+import {
+  googlePerson,
+  outcome,
+  signedIn,
+  signedInApi,
+  whoami,
+} from "./sign-in.ts";
 import {
   answerFor,
   lineFor,
@@ -304,13 +310,6 @@ describe("Approving a teammate's reply to be sent", () => {
       setup: { ...setup, outsideMail: "off" as const },
       sample: { to, subject: work.subject, message: work.task },
     };
-    // An address nobody verified is no colleague's, their own neither.
-    await expect(outcome(api.rehearse(tried))).resolves.toBe(
-      "teammate.invalid"
-    );
-    await env.DB.prepare("update users set email_verified=1 where id=?")
-      .bind(owner.userId)
-      .run();
     await fakeProvider(answerFor(body), answerFor(body));
     await expect(api.rehearse(tried)).resolves.toMatchObject({
       outcome: "written",
@@ -334,6 +333,35 @@ describe("Approving a teammate's reply to be sent", () => {
     await expect(api.draft(draft)).resolves.toMatchObject({
       delivery: { state: "sent" },
     });
+  });
+
+  it("takes who signed in at the company's own domain for a colleague, and an account elsewhere only once its address is proven", async () => {
+    const { api, backup } = await fixture();
+    const microsoft = await backup.api.whoami();
+    const google = await whoami(await signedIn(idp, "google", googlePerson()));
+    // Writing outside the company is off, so only a colleague is written to.
+    const answered = async (to: string) => {
+      await fakeProvider(answerFor(body));
+      return await outcome(
+        api.rehearse({
+          setup: { ...setup, outsideMail: "off" },
+          sample: { to, subject: work.subject, message: work.task },
+        })
+      );
+    };
+    await expect(answered(microsoft.email)).resolves.toBe("ok");
+    await expect(answered(google.email)).resolves.toBe("ok");
+
+    // Put there by hand: the company's people sign in at its own domain.
+    const elsewhere = `guest-${crypto.randomUUID()}@elsewhere.example`;
+    await env.DB.prepare("update users set email=? where id=?")
+      .bind(elsewhere, backup.userId)
+      .run();
+    await expect(answered(elsewhere)).resolves.toBe("teammate.invalid");
+    await env.DB.prepare("update users set email_verified=1 where id=?")
+      .bind(backup.userId)
+      .run();
+    await expect(answered(elsewhere)).resolves.toBe("ok");
   });
 
   it("says that sending is off where there is a mailbox that may not send", async () => {
