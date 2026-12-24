@@ -29,13 +29,15 @@ import { Composer } from "../chat/composer.tsx";
 import { keepDraft } from "../chat/drafts.ts";
 import { MadeBubble, MadeRows, speakerOf } from "../chat/made-talk.tsx";
 import { resolvedTheme } from "../frame/theme.ts";
-import { loadDrawing } from "../souls/drawing.ts";
+import { loadDrawing, usePlain } from "../souls/drawing.ts";
 import { SoulHead } from "../souls/soul-head.tsx";
 import { useCoreAction } from "../use-core-action.ts";
+import { useCore } from "../use-core.ts";
+import { lineIn, NAME, nameIn, upTo, WORDS, wordsIn } from "./answers.ts";
 import { flyUp, flyWords } from "./flying-words.ts";
 import { useJobs } from "./jobs.ts";
 import type { Job } from "./jobs.ts";
-import { useKept } from "./kept.ts";
+import { keep, keptAs, useKept } from "./kept.ts";
 import { lookFrom } from "./look.ts";
 import { page as pageStyles } from "./page-styles.ts";
 import { Failed } from "./parts.tsx";
@@ -214,64 +216,106 @@ const after = async (ms: number) => {
     setTimeout(resolve, ms);
   });
 };
-/** Done once whoever was born has landed and looked round; `comes`, as it leaps up. */
-const stands = async (scene: Making, comes: () => void) => {
-  while (scene.places()?.soul === undefined) {
+/** Done once whoever was born has landed and looked round, or as `over` says so; `comes`, as it leaps up. */
+const stands = async (
+  scene: Making,
+  over: () => boolean,
+  comes: () => void
+) => {
+  while (!over() && scene.places()?.soul === undefined) {
     // oxlint-disable-next-line no-await-in-loop -- it looks again after a while
     await after(100);
   }
-  comes();
-  await after(1700);
+  if (!over()) {
+    comes();
+    await after(1700);
+  }
 };
+
+/** So long whoever is born waits for a film that isn't there yet, in ms. */
+const WAITS = 3000;
 
 /** The film, and where it plays: nothing where it couldn't be loaded, and the words go on without. */
 const useFilm = (you: string) => {
   const host = useRef<HTMLDivElement>(null);
+  /** Only from its first picture on: before that it can't be asked anything. */
   const film = useRef<Making>(null);
-  const [there, setThere] = useState(false);
+  /** Nobody waits for it any more. */
+  const over = useRef(false);
+  // oxlint-disable-next-line react/hook-use-state -- made once, never set
+  const [settled] = useState(() => Promise.withResolvers<null>());
+  /** How many films were there: another one takes over where the graphics card went. */
+  const [there, setThere] = useState(0);
   /** It is dark enough for the chat to be light on it. */
   const [night, setNight] = useState(false);
   const reduced = useReducedMotion();
-  const load = useEffectEvent(async (left: () => boolean) => {
-    const { mountMaking, live } = await loadFilm();
-    if (left() || host.current === null) {
-      return;
+  const plain = usePlain();
+  const load = useEffectEvent(
+    async (
+      inPlain: boolean,
+      left: () => boolean,
+      playing: (made: Making) => void
+    ) => {
+      const { mountMaking, live } = await loadFilm();
+      if (left() || host.current === null) {
+        return;
+      }
+      const scene = mountMaking(host.current, {
+        dark: resolvedTheme(you) === "dark",
+        calm: reduced || inPlain || !live,
+      });
+      playing(scene);
+      await scene.there;
+      if (left()) {
+        scene.stop();
+        return;
+      }
+      film.current = scene;
+      setThere((so) => so + 1);
+      settled.resolve(null);
+      await after(DUSK / 2);
+      if (!left()) {
+        setNight(true);
+      }
     }
-    const playing = mountMaking(host.current, {
-      dark: resolvedTheme(you) === "dark",
-      calm: reduced || !live,
-    });
-    film.current = playing;
-    await playing.there;
-    if (!left()) {
-      setThere(true);
-    }
-    await after(DUSK / 2);
-    if (!left()) {
-      setNight(true);
-    }
-  });
+  );
   useEffect(() => {
     let gone = false;
+    let scene: Making | undefined;
+    const left = () => gone || over.current;
     const start = async () => {
       try {
-        await load(() => gone);
+        await load(plain, left, (made) => {
+          scene = made;
+        });
       } catch {
         // It is dark, and everything can be said all the same.
+        if (!left()) {
+          settled.resolve(null);
+        }
       }
     };
     void start();
     return () => {
       gone = true;
-      film.current?.stop();
       film.current = null;
+      scene?.stop();
     };
-  }, []);
+  }, [plain, settled]);
   const ends = () => {
+    over.current = true;
     film.current?.stop();
     film.current = null;
   };
-  return { host, film, there, night, reduced, ends };
+  /** The film, once it is there; without one after a while, there will be none. */
+  const ready = async () => {
+    await Promise.race([settled.promise, after(WAITS)]);
+    if (film.current === null) {
+      ends();
+    }
+    return film.current;
+  };
+  return { host, film, there, night, reduced, ends, ready };
 };
 
 /** So long somebody who was just born stays to be looked at, after hello, in ms. */
@@ -300,26 +344,23 @@ const useOwnChat = (you: string) => {
 
 const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
   const { t } = useLingui();
+  const core = useCore();
   /** The whole page, which the words fly over. */
   const page = useRef<HTMLDivElement>(null);
   /** What the person said last, as it stands there. */
   const own = useRef<HTMLDivElement>(null);
   const jobs = useJobs();
   const { failure, run } = useCoreAction();
-  const { host, film, there, night, reduced, ends } = useFilm(you);
-  // oxlint-disable-next-line react/hook-use-state -- made once, never set
-  const [fresh] = useState<Told>(() => ({
-    answers: [],
-    starter: undefined,
-    key: crypto.randomUUID(),
-  }));
-  const [kept, setKept] = useKept<Told>(`new ${owner.userId}`);
-  /** What it was told, once it is there and nothing has to be kept any more. */
-  const [made, setMade] = useState<{ told: Told; soul: Profile }>();
-  const told = made?.told ?? kept ?? fresh;
+  const { host, film, there, night, reduced, ends, ready } = useFilm(you);
+  const place = `new ${owner.userId}`;
+  const [kept, setKept] = useKept<Told>(place);
+  const [told, setTold] = useState<Told>(
+    () => kept ?? { answers: [], starter: undefined, key: crypto.randomUUID() }
+  );
+  const [made, setMade] = useState<Profile>();
   const [phase, setPhase] = useState<
     "asks" | "hears" | "here" | "lives" | "makes" | "up"
-  >("asks");
+  >(told.answers.length === ALL ? "makes" : "asks");
   /** It was born: the night is over. */
   const [day, setDay] = useState(false);
   const design = designOf(lookFrom(told.key));
@@ -328,7 +369,7 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
     const job = jobs.find((each) => each.starter === starter);
     return {
       name,
-      role: job?.role ?? what.replaceAll(/\s+/gu, " ").slice(0, 120).trim(),
+      role: job?.role ?? lineIn(what, 120),
       ...lookFrom(key),
       starter: starter ?? "answers",
       playbook: [
@@ -341,45 +382,64 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
       ...(owner.userId === you ? {} : { ownerId: owner.userId }),
     };
   };
-  const make = async (all: Told) => {
-    setPhase("makes");
+  /** Core has it from here on, also where nobody stays to see it born. */
+  const create = async (all: Told) => {
     const soul = await run(
       async (session) => await session.teammates.create(setup(all)),
       undefined,
       { repeatable: true }
     );
+    if (soul !== undefined) {
+      // Another may have been begun meanwhile, where they left and came back.
+      const now = keptAs(core, place);
+      if (now === all) {
+        keep(core, place);
+      }
+      void tellDesks();
+    }
+    return soul;
+  };
+  /** Born, once core has it; `creating`, what core answers. */
+  const bear = async (creating: ReturnType<typeof create>) => {
+    const soul = await creating;
     if (soul === undefined) {
       setPhase("asks");
       return;
     }
-    setKept(undefined);
-    setMade({ told: all, soul });
-    void tellDesks();
-    const scene = film.current;
+    setMade(soul);
+    const scene = await ready();
     if (scene !== null) {
+      let over = false;
       await scene.name(soul.name);
       await Promise.race([
         scene.born(design, resolvedTheme(you) === "dark"),
-        stands(scene, () => {
-          setDay(true);
-        }),
+        stands(
+          scene,
+          () => over,
+          () => {
+            setDay(true);
+          }
+        ),
       ]);
+      over = true;
     }
     setDay(true);
     setPhase("lives");
   };
-  /** It is said, and its words fly from there into the light, which knows them. */
-  const tell = async (answer: string, starter: Told["starter"]) => {
-    const next = { ...told, starter, answers: [...told.answers, answer] };
-    flushSync(() => {
-      setPhase("hears");
-      setKept(next);
-    });
+  const make = async (all: Told, creating = create(all)) => {
+    setPhase("makes");
+    await bear(creating);
+  };
+  /** The words of `answer` fly from where they stand into the light, which knows them. */
+  const fly = async (answer: string) => {
     const scene = film.current;
     const from = own.current?.querySelector<HTMLElement>(
       "[data-slot=bubble-content]"
     );
-    if (scene !== null && page.current !== null && from && !reduced) {
+    if (scene === null || page.current === null || !from || reduced) {
+      return;
+    }
+    try {
       const flight = flyWords(page.current, from, answer, {
         light: () => scene.places()?.light,
         landed: () => {
@@ -388,30 +448,71 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
       });
       scene.listen(false);
       await Promise.all([scene.take(flight.box, answer), flight.done]);
-    }
-    const known = next.answers.length - 1;
-    if (known === 1 || known === 2 || known === 3) {
-      void scene?.grow(known, design);
-    }
-    if (next.answers.length === ALL) {
-      await make(next);
-    } else {
-      setPhase("asks");
+    } catch {
+      // It was said, whether or not anybody saw it fly.
     }
   };
-  // Somebody comes back to one half made: the light is as large as they left it.
+  const tell = async (answer: string, starter: Told["starter"]) => {
+    const next = { ...told, starter, answers: [...told.answers, answer] };
+    flushSync(() => {
+      setPhase("hears");
+      setTold(next);
+      setKept(next);
+    });
+    // Whoever leaves while the last words fly has their Soul all the same.
+    const creating = next.answers.length === ALL ? create(next) : undefined;
+    await fly(answer);
+    const known = next.answers.length - 1;
+    if (known === 1 || known === 2 || known === 3) {
+      void film.current?.grow(known, design);
+    }
+    if (creating === undefined) {
+      setPhase("asks");
+    } else {
+      await make(next, creating);
+    }
+  };
+  // Somebody comes back to one half made, or another film took over: the light
+  // is as large as it was, and whoever was born is there.
   const resume = useEffectEvent(() => {
     for (const known of [1, 2, 3] as const) {
       if (known < told.answers.length) {
         void film.current?.grow(known, design);
       }
     }
+    if (day) {
+      void film.current?.born(design, resolvedTheme(you) === "dark");
+    }
   });
   useEffect(() => {
-    if (there) {
+    if (there > 0) {
       resume();
     }
   }, [there]);
+  // They left before core had answered. It makes one Soul by a key, so it is
+  // asked again, once there is a film for it to be born in.
+  const goOn = useEffectEvent(async (left: () => boolean) => {
+    await ready();
+    if (!left()) {
+      await bear(create(told));
+    }
+  });
+  const unborn = useEffectEvent(() => phase === "makes");
+  useEffect(() => {
+    let gone = false;
+    const start = async () => {
+      await goOn(() => gone);
+    };
+    if (unborn()) {
+      void start();
+    }
+    return () => {
+      gone = true;
+    };
+  }, []);
+  const forget = () => {
+    setKept(undefined);
+  };
   /** Up into its place over the chat, where its head is from then on. */
   const goUp = async (head: HTMLElement | null) => {
     const places = film.current?.places();
@@ -441,6 +542,7 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
     make,
     tell,
     goUp,
+    forget,
   };
 };
 
@@ -532,10 +634,10 @@ const Pill = ({
 /** Whoever says `line` moves with it. */
 const useSpeaking = (
   film: RefFilm,
-  { there, line, soul }: { there: boolean; line: string; soul: boolean }
+  { there, line, soul }: { there: number; line: string; soul: boolean }
 ) => {
   useEffect(() => {
-    if (!there || line === "") {
+    if (there === 0 || line === "") {
       return nothing;
     }
     const scene = film.current;
@@ -592,13 +694,17 @@ const useSaid = (
 const useListening = (
   page: RefObject<HTMLDivElement | null>,
   film: RefFilm,
-  { asks, text }: { asks: boolean; text: string }
+  { asks, phase, text }: { asks: boolean; phase: string; text: string }
 ) => {
+  // Whatever was pressed is gone with the question it answered: the cursor isn't lost with it.
   useEffect(() => {
-    if (asks) {
+    if (
+      asks ||
+      (phase !== "here" && document.activeElement === document.body)
+    ) {
       boxOf(page.current)?.focus({ preventScroll: true });
     }
-  }, [asks, page]);
+  }, [asks, page, phase]);
   const typing = asks && text !== "";
   useEffect(() => {
     if (!typing) {
@@ -653,16 +759,19 @@ const useWhole = (count: number) => {
 const Offers = ({
   making: { told, made, phase, make, tell },
   question,
+  onAnew,
 }: {
   making: ReturnType<typeof useMaking>;
+  /** Everything that was said is to go. */
+  onAnew: () => void;
   question: ReturnType<ReturnType<typeof useQuestions>>;
 }) => {
   const { answers, starter } = told;
   const [name = ""] = answers;
-  if (phase === "lives" && made?.soul.rights.includes("assign") === false) {
+  if (phase === "lives" && made?.rights.includes("assign") === false) {
     return (
       <Button asChild size="sm" variant="secondary">
-        <Link search={{ item: made.soul.teammateId }} to="/teammates">
+        <Link search={{ item: made.teammateId }} to="/teammates">
           <Trans>See what {name} can do</Trans>
         </Link>
       </Button>
@@ -673,14 +782,19 @@ const Offers = ({
   }
   if (answers.length === ALL) {
     return (
-      <Button
-        onClick={() => {
-          void make(told);
-        }}
-        size="sm"
-      >
-        <Trans>Try again</Trans>
-      </Button>
+      <div {...stylex.props(styles.offers)}>
+        <Button
+          onClick={() => {
+            void make(told);
+          }}
+          size="sm"
+        >
+          <Trans>Try again</Trans>
+        </Button>
+        <Button onClick={onAnew} size="sm" variant="secondary">
+          <Trans>Start over</Trans>
+        </Button>
+      </div>
     );
   }
   const said = question.line.split(" ").length * PACE;
@@ -723,10 +837,10 @@ const useLeaving = (
   const go = useEffectEvent(async (left: () => boolean) => {
     await after(450);
     if (!left() && made !== undefined) {
-      await goOn(made.soul, said, text);
+      await goOn(made, said, text);
     }
   });
-  const chats = made?.soul.rights.includes("assign") === true;
+  const chats = made?.rights.includes("assign") === true;
   const lives = chats && (phase === "lives" || phase === "up");
   const here = phase === "here";
   useEffect(() => {
@@ -778,20 +892,22 @@ const Bar = ({
 
 const lively: ReadonlySet<string> = new Set(["here", "lives", "up"]);
 
-export const Creator = ({
-  owner: whose,
+const Talk = ({
+  owner,
   you,
+  onAnew,
 }: {
-  /** Whom it is made for, where that is somebody else. */
-  owner: Whom | undefined;
+  owner: Whom;
   you: string;
+  onAnew: () => void;
 }) => {
   const { t } = useLingui();
-  const owner = whose ?? { userId: you, name: t`You` };
   const making = useMaking({ you, owner });
   const { page, own, host, film, there, night, told, phase } = making;
   const ask = useQuestions(owner, you);
-  const [text, setText] = useState("");
+  /** What they were writing as they left. */
+  const [unsaid, setUnsaid] = useKept<string>(`new ${owner.userId} unsaid`);
+  const [text, setText] = useState(unsaid ?? "");
   const { answers, starter, key } = told;
   const [name = ""] = answers;
   const question = ask(answers);
@@ -809,8 +925,13 @@ export const Creator = ({
     line: phase === "hears" ? "" : (said.at(-1)?.words ?? ""),
     soul: lives,
   });
-  useListening(page, film, { asks, text });
-  const most = answers.length === 0 ? 60 : 2000;
+  useListening(page, film, { asks, phase, text });
+  const write = (words: string) => {
+    setText(words);
+    // After the last answer it is for the Soul, in the chat it gets.
+    setUnsaid(answers.length < ALL && words !== "" ? words : undefined);
+  };
+  const naming = answers.length === 0;
   const message = t`Message ${name}…`;
   return (
     <div
@@ -825,7 +946,7 @@ export const Creator = ({
         ref={host}
         {...stylex.props(
           styles.room,
-          there && styles.there,
+          there > 0 && styles.there,
           phase === "up" && styles.over
         )}
       />
@@ -855,7 +976,14 @@ export const Creator = ({
                   {by === "you" ? words : <Says key={words}>{words}</Says>}
                 </MadeBubble>
               ))}
-              <Offers making={making} question={question} />
+              <Offers
+                making={making}
+                onAnew={() => {
+                  making.forget();
+                  onAnew();
+                }}
+                question={question}
+              />
               {stuck ? <Failed why={making.failure} /> : null}
             </MadeRows>
           </Standing>
@@ -867,12 +995,15 @@ export const Creator = ({
               label={lives ? message : question.line}
               onSend={(words) => {
                 if (asks) {
-                  setText("");
-                  void making.tell(words.trim(), starter);
+                  const answer = naming ? nameIn(words) : wordsIn(words);
+                  write("");
+                  if (answer !== "") {
+                    void making.tell(answer, starter);
+                  }
                 }
               }}
               onText={(words) => {
-                setText(asks ? words.slice(0, most) : words);
+                write(asks ? upTo(words, naming ? NAME : WORDS) : words);
                 film.current?.key();
               }}
               placeholder={lives ? message : question.placeholder}
@@ -884,5 +1015,29 @@ export const Creator = ({
         </div>
       </section>
     </div>
+  );
+};
+
+export const Creator = ({
+  owner: whose,
+  you,
+}: {
+  /** Whom it is made for, where that is somebody else. */
+  owner: Whom | undefined;
+  you: string;
+}) => {
+  const { t } = useLingui();
+  const owner = whose ?? { userId: you, name: t`You` };
+  /** How often somebody began anew. */
+  const [round, setRound] = useState(0);
+  return (
+    <Talk
+      key={`${owner.userId} ${round}`}
+      onAnew={() => {
+        setRound(round + 1);
+      }}
+      owner={owner}
+      you={you}
+    />
   );
 };

@@ -25650,6 +25650,10 @@ msgstr "Iniciarlo"
 msgid "Start it automatically"
 msgstr "Iniciarlo automáticamente"
 
+#: src/teammates/creator.tsx
+msgid "Start over"
+msgstr "Empezar de nuevo"
+
 #: src/workflows/start-run.tsx
 msgid "Start the run"
 msgstr "Iniciar la ejecución"

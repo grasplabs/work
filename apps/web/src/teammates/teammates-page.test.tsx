@@ -20,7 +20,11 @@ import type {
   Request,
   TeammatesApi,
 } from "@grasp-os/shared/teammates";
-import { teammateErrors, teammateIdSchema } from "@grasp-os/shared/teammates";
+import {
+  teammateErrors,
+  teammateIdSchema,
+  teammateInputs,
+} from "@grasp-os/shared/teammates";
 import type { WaitingFeed } from "@grasp-os/shared/waiting";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
@@ -726,6 +730,44 @@ const deskShown = () => ({
   earlier: buttonsNamed("Show earlier").length,
   work: ["Jess", "Liv"].every((who) => pageText().includes(who)),
 });
+
+/** The box in which `asked` is answered. */
+const boxFor = (asked: string) =>
+  document.querySelector(`[role="textbox"][aria-label="${asked}"]`);
+const typeFor = async (asked: string, words: string) => {
+  await until(() => {
+    expect(boxFor(asked)).not.toBeNull();
+  });
+  await act(async () => {
+    const into = boxFor(asked);
+    if (into !== null) {
+      typeInPrompt(into, words);
+    }
+    await Promise.resolve();
+  });
+};
+const say = async (asked: string, words: string) => {
+  await typeFor(asked, words);
+  await act(async () => {
+    boxFor(asked)?.closest("form")?.requestSubmit();
+    await Promise.resolve();
+  });
+};
+/** The person wants nothing to move: what they say is there at once. */
+const wantStillness = () => {
+  vi.spyOn(window, "matchMedia").mockImplementation((query) =>
+    Object.assign(new EventTarget(), {
+      matches: query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn<() => void>(),
+      removeListener: vi.fn<() => void>(),
+    })
+  );
+};
+const asksName = "What shall we call your new Soul?";
+const asksWay =
+  "How do you do that today? Tell it as you would to a new colleague.";
 
 describe("teammates", () => {
   beforeEach(() => {
@@ -2316,37 +2358,16 @@ describe("teammates", () => {
       return { ...profile, name: input.name };
     };
     await open(core, "?view=new");
-    const answer = async (asked: string, words: string) => {
-      const box = () =>
-        document.querySelector(`[role="textbox"][aria-label="${asked}"]`);
-      await until(() => {
-        expect(box()).not.toBeNull();
-      });
-      await act(async () => {
-        const into = box();
-        if (into !== null) {
-          typeInPrompt(into, words);
-        }
-        await Promise.resolve();
-      });
-      await act(async () => {
-        box()?.closest("form")?.requestSubmit();
-        await Promise.resolve();
-      });
-    };
-    await answer("What shall we call your new Soul?", " Mila ");
+    await say("What shall we call your new Soul?", " Mila ");
     await until(() => {
       expect(buttonsNamed("Answers customer questions")).toHaveLength(1);
     });
     await press("Answers customer questions");
-    await answer(
+    await say(
       "How do you do that today? Tell it as you would to a new colleague.",
       "Short and warm"
     );
-    await answer(
-      "One last thing. When should Mila ask you first?",
-      "About money"
-    );
+    await say("One last thing. When should Mila ask you first?", "About money");
     await until(() => {
       expect(buttonsNamed("Try again")).toHaveLength(1);
     });
@@ -2365,6 +2386,85 @@ describe("teammates", () => {
           "Answer directly. Check the policy and ask for missing details.\nHow we do it: Short and warm\nAsk me first: About money",
       },
     ]);
+  });
+
+  it("has a Soul made though whoever asked for it left, and shows it to them once they are back", async () => {
+    wantStillness();
+    const core = fakeCore();
+    const made: Input<"create">[] = [];
+    const saved = Promise.withResolvers<null>();
+    core.teammates.create = async (input) => {
+      made.push(input);
+      await saved.promise;
+      return { ...profile, name: input.name };
+    };
+    const { go } = await open(core, "?view=new");
+    await say(asksName, "Mila");
+    await until(() => {
+      expect(buttonsNamed("Answers customer questions")).toHaveLength(1);
+    });
+    await press("Answers customer questions");
+    await say(asksWay, "Short and warm");
+    const last = "One last thing. When should Mila ask you first?";
+    await say(last, "About money");
+    await go("");
+    await go("?view=new");
+    await until(() => {
+      expect(pageText()).toContain("Mila, are you ready?");
+    });
+    expect(pageText()).not.toContain("That didn’t work");
+    await act(async () => {
+      saved.resolve(null);
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(pageText()).toContain("Hi, I’m Mila.");
+    });
+    expect(new Set(made.map(({ key }) => key)).size).toBe(1);
+  });
+
+  it("takes any answer as core can keep it, keeps one half written, and begins anew where core won't have it", async () => {
+    wantStillness();
+    const core = fakeCore();
+    const made: Input<"create">[] = [];
+    core.teammates.create = async (input) => {
+      await Promise.resolve();
+      made.push(teammateInputs.create.parse(input));
+      throw teammateErrors.create("teammate.invalid");
+    };
+    const { go } = await open(core, "?view=new");
+    await say(asksName, "Mila\u2028van\nDijk");
+    const asksWhat =
+      "Mila van Dijk, that’s a good name. What should Mila van Dijk do for you?";
+    // The 120th letter of what it does is a pair.
+    await say(asksWhat, `${"a".repeat(119)}😀😀`);
+    await typeFor(asksWay, "Short and");
+    await go("");
+    await go("?view=new");
+    await until(() => {
+      expect(boxFor(asksWay)?.textContent).toBe("Short and");
+    });
+    await say(asksWay, "\u0000 warm");
+    await until(() => {
+      expect(buttonsNamed("When it is about money")).toHaveLength(1);
+    });
+    await press("When it is about money");
+    await until(() => {
+      expect(buttonsNamed("Start over")).toHaveLength(1);
+    });
+    expect(made).toMatchObject([
+      {
+        name: "Mila van Dijk",
+        role: `${"a".repeat(119)}😀`,
+        playbook: `${"a".repeat(119)}😀😀\nHow we do it: Short and warm\nAsk me first: When it is about money`,
+      },
+    ]);
+    expect(document.activeElement?.getAttribute("role")).toBe("textbox");
+    await press("Start over");
+    await until(() => {
+      expect(boxFor(asksName)?.textContent).toBe("");
+    });
+    expect(pageText()).not.toContain("van Dijk");
   });
 
   it("shows existing routines on a paused Soul without New routine, skips mailboxes and lets closed work be reached", async () => {
