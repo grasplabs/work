@@ -302,6 +302,8 @@ export interface Writing {
   bookVersion: number;
   suggestTimes: boolean;
   sample: boolean;
+  /** Writes as at that moment, from only the facts known then; as now when absent. Its playbook and the company's skill are today's. */
+  asOf?: Date;
   check: () => Promise<void>;
   /** Stops the call to the model once nobody wants its answer. */
   signal: AbortSignal;
@@ -484,7 +486,7 @@ const suggestions = async (env: Env, work: Writing, zone: string) => {
       : null;
   const offered =
     work.sample && setup.starter === "demos"
-      ? examples(zone, new Date())
+      ? examples(zone, work.asOf ?? new Date())
       : (availability?.slots ?? []);
   return { availability, actor, offered, stillCovered };
 };
@@ -546,7 +548,7 @@ const draftInput = (
       text: sources.skill.text,
     },
     audience: work.audience,
-    today: dayInWords(new Date(), zone),
+    today: dayInWords(work.asOf ?? new Date(), zone),
     zone,
     timesUntil: availability?.timesUntil ?? null,
     slots: readableSlots(offered, zone).map((slot, i) => ({
@@ -579,7 +581,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
   const meaning = meaningFor(env, question);
   const [found, skill, { availability, offered, actor, stillCovered }] =
     await allInOrder([
-      readCompanyEvidence(env, reader, question, meaning),
+      readCompanyEvidence(env, reader, question, { asOf: work.asOf, meaning }),
       skillFor(env, reader, question, meaning, work.previous?.skill),
       suggestions(env, work, zone),
     ]);
