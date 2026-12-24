@@ -142,7 +142,7 @@ describe("live queries", { timeout: 120_000 }, () => {
     expect(first).toBeUndefined();
   });
 
-  it("never lets a late answer of a read replace a newer push, followed or no longer", async () => {
+  it("never lets a late answer of a read replace a newer push, though nobody follows it any more", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
     const counted = countingTransport(pageTransport(opened.frame));
@@ -170,9 +170,11 @@ describe("live queries", { timeout: 120_000 }, () => {
     note.stop();
     await scheduler.wait(0);
     open();
-    await late;
 
-    expect(note.now().value).toMatchObject({ title: "Second" });
+    expect({
+      late: await late,
+      shown: note.now().value,
+    }).toMatchObject({ late: { title: "First" }, shown: { title: "Second" } });
   });
 
   it("clears what a page shows once the person loses access, before anything more reaches it", async () => {

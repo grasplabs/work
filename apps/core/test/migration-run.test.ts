@@ -1013,13 +1013,14 @@ describe("transforming a table with row rules", { timeout: 120_000 }, () => {
 
   it("runs fixtures of different people a batch each as the release is sealed", async () => {
     const { release } = await sealedSalaries();
-    const evidence = new Map(
-      release.manifest.migrationEvidence.map((found) => [
-        found.migration,
-        found,
-      ])
+    const evidence = release.manifest.migrationEvidence.find(
+      ({ migration }) => migration === "carries-amount"
     );
-    expect(evidence.get("carries-amount")?.failure ?? null).toBeNull();
+    expect(evidence).toMatchObject({
+      passed: true,
+      fixtures: 2,
+      failure: null,
+    });
   });
 });
 

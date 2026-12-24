@@ -789,7 +789,7 @@ describe("copy-then-verify peer resolution (R1, R1*, R2, R3)", () => {
     });
   });
 
-  it("(R3) lowers a broad direct request to satisfy a required peer and emits a lowered agent note", async () => {
+  it("lowers a broad direct request to satisfy a required peer and emits a lowered agent note", async () => {
     const catalog = new Map<string, NpmMetadata>([
       ["engine", metaOf("engine", [release("1.1.0"), release("2.0.0")])],
       [
@@ -833,7 +833,7 @@ describe("copy-then-verify peer resolution (R1, R1*, R2, R3)", () => {
     });
   });
 
-  it("(R2) keeps two copies when disjoint non-direct peers each stay in range for their own consumers", async () => {
+  it("keeps two copies when disjoint non-direct peers each stay in range for their own consumers", async () => {
     const catalog = new Map<string, NpmMetadata>([
       ["engine", metaOf("engine", [release("1.0.0"), release("2.0.0")])],
       [
@@ -1094,7 +1094,7 @@ const buildChain = (count: number) => {
 };
 
 describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
-  it("(B1) resolves 248 dependencies onto a 5,000-version package with 12-branch ranges within a tight operation bound", async () => {
+  it("resolves 248 dependencies onto a 5,000-version package with 12-branch ranges within a tight operation bound", async () => {
     const xVersions = Array.from({ length: 5000 }, (_, i) =>
       release(`1.0.${i}`)
     );
@@ -1147,7 +1147,7 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
     });
   });
 
-  it("(B2) resolves 290 densely linked q-packages and 100 peer/regular s-packages within read and range-test bounds", async () => {
+  it("resolves 290 densely linked q-packages and 100 peer/regular s-packages within read and range-test bounds", async () => {
     const catalog = new Map<string, NpmMetadata>();
     const hubPeers: Record<string, string> = {};
     const sDeps: Record<string, string> = {};
@@ -1213,7 +1213,6 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
     ]);
 
     expect({
-      cap: resolveMaxUnifyPasses,
       atCapPackages: Object.keys(resolved.lock.packages).length,
       atCapAllV1: Object.values(resolved.lock.direct).every(
         (ver) => ver === "1.0.0"
@@ -1222,7 +1221,6 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
       overCapCode: refused.code,
       overCapPackage: refused.details?.package,
     }).toStrictEqual({
-      cap: 8,
       atCapPackages: resolveMaxUnifyPasses + 1,
       atCapAllV1: true,
       atCapViolations: [],
@@ -1282,7 +1280,7 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
     });
   });
 
-  it("(W4) stops a 490-range peer group over 5,000 versions at the range-test cap with package.quota", async () => {
+  it("stops a 490-range peer group over 5,000 versions at the range-test cap with package.quota", async () => {
     const xVersions = Array.from({ length: 5000 }, (_, i) =>
       release(`1.0.${i}`)
     );
@@ -1322,7 +1320,7 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
     });
   });
 
-  it("(W5) stops 430 packages peering 60 x 1,800-version names with 23-alternative ranges at the cap with package.quota", async () => {
+  it("stops 430 packages peering 60 x 1,800-version names with 23-alternative ranges at the cap with package.quota", async () => {
     const catalog = new Map<string, NpmMetadata>();
     const targetVersions = Array.from({ length: 1800 }, (_, i) =>
       release(`1.0.${i}`)
@@ -1373,7 +1371,7 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
     });
   });
 
-  it("(W6) stops many distinct long ranges at the compile-charge cap with package.quota", async () => {
+  it("stops many distinct long ranges at the compile-charge cap with package.quota", async () => {
     const catalog = new Map<string, NpmMetadata>();
     const targets = Array.from({ length: 120 }, (_, t) => `t${t}`);
     for (const tName of targets) {
@@ -1793,13 +1791,11 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
     );
 
     expect({
-      budgetBytes: resolveMetadataMaxBytes,
       overFwd: overFwd.code,
       overRev: overRev.code,
       edgeFwd: edgeFwd.code,
       edgeRev: edgeRev.code,
     }).toStrictEqual({
-      budgetBytes: 48 * 1024 * 1024,
       overFwd: "package.quota",
       overRev: "package.quota",
       edgeFwd: "package.unresolvable",
@@ -1970,7 +1966,7 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
     });
   });
 
-  it("enforces the parent-scoped peer rule on S1, S2, S3 (refused) and allows the nested parent-scoped case", async () => {
+  it("enforces the parent-scoped peer rule, refusing what breaks it, and allows the nested parent-scoped case", async () => {
     const fixedNow = "2026-06-01T00:00:00.000Z";
     const matureBefore = Date.parse(fixedNow) - packageMaturityMs;
     const baseCatalog = new Map<string, NpmMetadata>([

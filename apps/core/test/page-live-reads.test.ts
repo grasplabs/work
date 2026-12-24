@@ -347,9 +347,9 @@ describe("a live query's push after its read", { timeout: 120_000 }, () => {
         sizes.map(() => ["Seen by every query"])
       );
     });
-    // Each query's read is let in by a look and its push by another: two
-    // a query, were nothing shared.
-    expect(counted.seen.batches).toBeLessThan(2 * sizes.length);
+    // Each query's read is let in by a look and its push by another: two a
+    // query, were nothing shared. Shared, the reads take one between them.
+    expect(counted.seen.batches).toBeLessThanOrEqual(sizes.length + 1);
   });
 
   it("never admits a read on a look begun before it was asked for, though that look is still under way", async () => {

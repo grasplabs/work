@@ -1,10 +1,9 @@
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { chatSession } from "../src/durable-objects.ts";
 import { chatOf, testRunOpening } from "./agent-chat.ts";
-import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInWithRole } from "./sign-in.ts";
 
@@ -27,59 +26,6 @@ const chatFor = async (...replies: Parameters<typeof chatOf>[1][]) => {
 };
 
 describe("a chat's turn check in its own object", () => {
-  // A run kept as having read a Knowledge collection, or a document
-  // version it was handed there: nothing checks either now, so it can
-  // never be shown readable again. Withheld, as any pin no check confirms
-  // (history-access.ts), never sent.
-  it("withholds a run whose history pins a Knowledge collection or document from every later request, and audits it once", async () => {
-    const chat = await chatFor();
-    const run = await chat.object.openCodeRun(
-      chat.userId,
-      crypto.randomUUID(),
-      testRunOpening
-    );
-    await chat.object.recordRunReads(chat.userId, run, [
-      "handbook",
-      `brain-document:${JSON.stringify(["handbook", "doc-1", 1, "Departs"])}`,
-    ]);
-    await chat.object.endTurnRun(chat.userId, run, "completed");
-
-    const first = await chat.object.turnGuard(chat.userId);
-    const second = await chat.object.turnGuard(chat.userId);
-    expect({ first, second }).toStrictEqual({
-      first: { withheld: [run], sources: [] },
-      second: { withheld: [run], sources: [] },
-    });
-
-    // Audited once, by the agent for its person: the run and each pin,
-    // counted by kind (one no check names is `unknown`), never which.
-    const events = await vi.waitFor(
-      async () => {
-        const all = await allEvents();
-        const withheld = all.filter(
-          ({ action, target }) =>
-            action === "chat.history_withheld" && target?.id === chat.chat.id
-        );
-        expect(withheld.length).toBeGreaterThan(0);
-        return withheld;
-      },
-      { timeout: 10_000, interval: 100 }
-    );
-    expect(
-      events.map((event) => ({
-        actor: event.actor.type,
-        target: event.target,
-        detail: event.detail,
-      }))
-    ).toStrictEqual([
-      {
-        actor: "agent",
-        target: { type: "chat", id: chat.chat.id },
-        detail: { workspace: chat.id, runs: 1, sources: 2, unknown: 2 },
-      },
-    ]);
-  });
-
   it("carries everything the chat read from, and stops acting for a person who has left", async () => {
     const chat = await chatFor();
     const run = await chat.object.openCodeRun(

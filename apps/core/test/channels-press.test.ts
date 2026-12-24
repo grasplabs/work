@@ -62,8 +62,8 @@ import { connectDb, testBinding } from "./test-env.ts";
 // A press on a Teams card of a held write (src/channels/press.ts), D2: "a
 // verified Teams press confirms exactly the held write on its card,
 // once". A turn holds one change at most, so its card carries one. The
-// ways it can fail come first, each named by what it defends against
-// (GRA-700's ids to follow): another person's press, a second press, Teams
+// ways it can fail come first, each named by what it defends against:
+// another person's press, a second press, Teams
 // sending the press again, a card whose write changed or went since it was
 // shown, and a write whose day ended. Then the press that runs the card's
 // write, once, recorded as the person's own via Teams, after which the
@@ -473,7 +473,7 @@ describe("a press that mustn't run anything", setUpTime, () => {
     }
   );
 
-  it("[GRA-700 P?] another person's press on the card runs nothing", async () => {
+  it("another person's press on the card runs nothing", async () => {
     const turn = await heldTurn(idp);
     const other = await member(idp);
     // Someone else, in their own private chat, presses with the card's
@@ -488,7 +488,7 @@ describe("a press that mustn't run anything", setUpTime, () => {
     });
   });
 
-  it("[GRA-700 P?] another member's press first, where the card stands, runs nothing and leaves the card the person's to press", async () => {
+  it("another member's press first, where the card stands, runs nothing and leaves the card the person's to press", async () => {
     // Signed up first: the person's turn keeps its own model's replies.
     const other = await member(idp);
     const turn = await heldTurn(idp);
@@ -520,7 +520,7 @@ describe("a press that mustn't run anything", setUpTime, () => {
     });
   });
 
-  it("[GRA-700 P?] the person's own press in another of their conversations, with the card's ids and hashes, runs nothing", async () => {
+  it("the person's own press in another of their conversations, with the card's ids and hashes, runs nothing", async () => {
     const turn = await heldTurn(idp);
     // Another conversation of the same person, which Stephen answered in.
     const elsewhere = { ...turn.person.teams, conversation: `a:${unique()}` };
@@ -543,7 +543,7 @@ describe("a press that mustn't run anything", setUpTime, () => {
     });
   });
 
-  it("[GRA-700 P?] a second press, and Teams sending the press again, run nothing more", async () => {
+  it("a second press, and Teams sending the press again, run nothing more", async () => {
     const turn = await heldTurn(idp);
     const press = pressOn(turn.person.teams, turn);
     await post(press);
@@ -631,7 +631,7 @@ describe("a press that mustn't run anything", setUpTime, () => {
     });
   });
 
-  it("[GRA-700 P?] a card whose write changed or went since it was shown runs nothing", async () => {
+  it("a card whose write changed or went since it was shown runs nothing", async () => {
     const changed = await heldTurn(idp);
     const [write] = changed.press;
     if (write === undefined) {
@@ -677,7 +677,7 @@ describe("a press that mustn't run anything", setUpTime, () => {
     });
   });
 
-  it("[GRA-700 P?] a card Confirmed after the day its write was asked on ended runs nothing and ends as expired, and a second press runs nothing either", async () => {
+  it("a card Confirmed after the day its write was asked on ended runs nothing and ends as expired, and a second press runs nothing either", async () => {
     const turn = await heldTurn(idp);
     await dayEnded(turn.press[0]?.id);
     await post(pressOn(turn.person.teams, turn));
@@ -702,7 +702,7 @@ describe("a press that mustn't run anything", setUpTime, () => {
     });
   });
 
-  it("[GRA-700 P?] a card Cancelled after the day its write was asked on ended declines what waits, and runs nothing", async () => {
+  it("a card Cancelled after the day its write was asked on ended declines what waits, and runs nothing", async () => {
     const turn = await heldTurn(idp);
     await dayEnded(turn.press[0]?.id);
     await post(pressOn(turn.person.teams, turn, cancelAction));
@@ -926,7 +926,7 @@ describe("a press that mustn't run anything", setUpTime, () => {
     await carriedOn(turn.person.teams.conversation, turn.cardId, carriedOnWith);
   });
 
-  it("[GRA-700 P?] a write whose day ended as its card was pressed runs nothing, and the card says it expired", async () => {
+  it("a write whose day ended as its card was pressed runs nothing, and the card says it expired", async () => {
     const turn = await heldTurn(idp);
     await dayEnded(turn.press[0]?.id);
     await post(pressOn(turn.person.teams, turn));
@@ -949,7 +949,7 @@ describe("a press that mustn't run anything", setUpTime, () => {
     });
   });
 
-  it("[GRA-700 P?] a press that adds a write the card didn't show runs nothing", async () => {
+  it("a press that adds a write the card didn't show runs nothing", async () => {
     const turn = await heldTurn(idp);
     const another = await heldTurn(idp);
     await post(

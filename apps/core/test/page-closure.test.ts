@@ -206,7 +206,7 @@ describe("what an App's pages load", { timeout: 60_000 }, () => {
     );
   });
 
-  it("keeps a page within the entry budget, the compiler and its checks never in it", async () => {
+  it("keeps a page within the entry budget, what a heavy one imports paid for by that one alone", async () => {
     const { small, heavy } = await opened();
 
     const smallSize = await gzipSize(loaded(small));
