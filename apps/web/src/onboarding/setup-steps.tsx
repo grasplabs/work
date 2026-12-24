@@ -37,9 +37,8 @@ export { directoryProblemOf } from "./company-step.tsx";
 // its own button. What a step keeps goes to core: who works where, who
 // leads which team and which teams take part, the documents and the
 // answers to their questions, what the admin chose about what Grasp may
-// connect, and when the interviews run. What needs the admin: the steps
-// people told two ways and nobody could explain, settled in core, and
-// letting Grasp's mail through, which this browser keeps.
+// connect, and when the interviews run. What needs the admin,
+// letting Grasp's mail through, this browser keeps.
 
 const styles = stylex.create({
   stack: { display: "grid", gap: space[4] },
