@@ -202,9 +202,10 @@ export const TeamDialog = ({
   onChanged: () => Promise<void>;
 }) => {
   const { t } = useLingui();
-  const [name, setName] = useState(team?.name ?? "");
-  // Only what the person changed, over the team as it is now: someone a
-  // colleague put on meanwhile stays on.
+  // Only what the person changed, over the team as it is now: a colleague's
+  // new name for it, or someone they put on meanwhile, stays.
+  const [typed, setTyped] = useState<string>();
+  const name = typed ?? team?.name ?? "";
   const [ticks, setTicks] = useState<Ticks>(new Map());
   const [query, setQuery] = useState("");
   const [problem, setProblem] = useState<string>();
@@ -263,7 +264,7 @@ export const TeamDialog = ({
               <FieldLabel>{t`Name`}</FieldLabel>
               <Input
                 onValueChange={(value) => {
-                  setName(value);
+                  setTyped(value);
                   setProblem(undefined);
                 }}
                 value={name}

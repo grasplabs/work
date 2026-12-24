@@ -130,8 +130,8 @@ import { erasedChatPin } from "./workflows/run-evidence.ts";
 //   their personal connections, so erasing is a second, deliberate step on
 //   someone already out.
 // - Never the wrong person: the admin sees who it is first (`erasurePreview`)
-//   and confirms with their name exactly as it stands now, so a stale ID or
-//   a mix-up of two people is refused before anything changes.
+//   and confirms with their name as it stands now (`isNameTyped`), so a stale
+//   ID or a mix-up of two people is refused before anything changes.
 // - Their name and ID stay, everything else of theirs goes (Nick's D1:
 //   "user can be deleted but it should still show the name of the person,
 //   so its still traceable"): `users` keeps both and nothing else, so every
@@ -1257,7 +1257,7 @@ export const erasurePreview = async (
 
 /**
  * Erases the removed person `userId`, as one of the client's admins asked,
- * confirming them by `name` exactly as it stands now (a guest, who has no
+ * confirming them by `name` as it stands now (`isNameTyped`; a guest, who has no
  * name, by their address): records the erasure
  * and each of its areas pending, once, while the admin still is one and the
  * person is still removed, then runs it (`runErasure`). Asking again only

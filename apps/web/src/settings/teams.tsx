@@ -105,7 +105,8 @@ const NewTeamForm = ({
   const [failure, setFailure] = useState<string>();
   const { busy, run } = useTeamChange(onChanged);
   // Once made it is read with the others, while its dialog still closes.
-  const taken = !busy && isTaken(name, teams);
+  const [made, setMade] = useState(false);
+  const taken = !busy && !made && isTaken(name, teams);
   const problem = taken ? t`There is a team with this name already.` : failure;
   const save = async (): Promise<void> => {
     if (taken) {
@@ -119,6 +120,7 @@ const NewTeamForm = ({
     );
     setFailure(refused);
     if (refused === undefined) {
+      setMade(true);
       onMade();
     }
   };
@@ -176,12 +178,14 @@ const NewTeamButton = ({
   onChanged: () => Promise<void>;
 }) => {
   const { t } = useLingui();
-  const [open, setOpen] = useState(false);
+  // Which opening of the dialog is open: a team made in one closed since
+  // never closes a later one.
+  const [opening, setOpening] = useState<symbol>();
   return (
     <>
       <Button
         onClick={() => {
-          setOpen(true);
+          setOpening(Symbol("opening"));
         }}
         ref={ref}
         size="sm"
@@ -191,13 +195,20 @@ const NewTeamButton = ({
         <Icon icon={PlusIcon} />
         {t`New team`}
       </Button>
-      <Dialog onOpenChange={setOpen} open={open}>
+      <Dialog
+        onOpenChange={(open) => {
+          if (!open) {
+            setOpening(undefined);
+          }
+        }}
+        open={opening !== undefined}
+      >
         <DialogContent>
           {/* Its own, so each opening starts with an empty name. */}
           <NewTeamForm
             onChanged={onChanged}
             onMade={() => {
-              setOpen(false);
+              setOpening((now) => (now === opening ? undefined : now));
             }}
             teams={teams}
           />
