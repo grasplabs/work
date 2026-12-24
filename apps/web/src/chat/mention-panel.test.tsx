@@ -156,6 +156,9 @@ describe("a long list", () => {
       );
     expect(rows()).toHaveLength(50);
     expect(panelOf("App")?.textContent).toContain("And 70 more.");
+    expect(document.body.textContent).toContain(
+      "120 results Type to find the ones not shown."
+    );
 
     typeNow("App", "119");
     await settled();

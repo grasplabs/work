@@ -30894,6 +30894,10 @@ msgstr "Lieber tippen"
 msgid "Type the removed App's name exactly to erase its data."
 msgstr "Geben Sie den Namen der entfernten App exakt ein, um ihre Daten zu löschen."
 
+#: src/chat/mention-panel.tsx
+msgid "Type to find the ones not shown."
+msgstr "Tippen Sie, um die übrigen zu finden."
+
 #: src/interview/conversation.tsx
 msgid "Type your answer…"
 msgstr "Tipp deine Antwort…"

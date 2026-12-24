@@ -30894,6 +30894,10 @@ msgstr "Type instead"
 msgid "Type the removed App's name exactly to erase its data."
 msgstr "Type the removed App's name exactly to erase its data."
 
+#: src/chat/mention-panel.tsx
+msgid "Type to find the ones not shown."
+msgstr "Type to find the ones not shown."
+
 #: src/interview/conversation.tsx
 msgid "Type your answer…"
 msgstr "Type your answer…"

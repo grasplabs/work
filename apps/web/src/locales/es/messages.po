@@ -30894,6 +30894,10 @@ msgstr "Prefiero escribir"
 msgid "Type the removed App's name exactly to erase its data."
 msgstr "Escribe el nombre exacto de la App eliminada para borrar sus datos."
 
+#: src/chat/mention-panel.tsx
+msgid "Type to find the ones not shown."
+msgstr "Escribe para encontrar el resto."
+
 #: src/interview/conversation.tsx
 msgid "Type your answer…"
 msgstr "Escribe tu respuesta…"

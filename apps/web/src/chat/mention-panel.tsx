@@ -615,6 +615,9 @@ export const MentionPanel = ({
   const heard = [
     ...(failed.length > 0 ? [unread] : []),
     ...(count > 0 ? [found] : []),
+    ...(sections.some(({ more }) => more > 0)
+      ? [t`Type to find the ones not shown.`]
+      : []),
   ].join(" ");
   const spoken = t`mention`;
 
@@ -844,7 +847,7 @@ export const MentionPanel = ({
                       }
                     />
                   ))}
-                  {/* The status says how many there are in all. */}
+                  {/* Not a row, so no part of the list to a screen reader: the status says it. */}
                   {more > 0 ? (
                     <div aria-hidden="true" {...stylex.props(styles.said)}>
                       <Text as="span" color="muted" size="sm">

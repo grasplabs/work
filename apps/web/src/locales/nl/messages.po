@@ -30894,6 +30894,10 @@ msgstr "Liever typen"
 msgid "Type the removed App's name exactly to erase its data."
 msgstr "Typ de naam van de verwijderde App precies over om de gegevens te wissen."
 
+#: src/chat/mention-panel.tsx
+msgid "Type to find the ones not shown."
+msgstr "Typ om de rest te vinden."
+
 #: src/interview/conversation.tsx
 msgid "Type your answer…"
 msgstr "Typ je antwoord…"
