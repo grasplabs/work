@@ -1182,30 +1182,41 @@ describe("Approving a teammate's reply to be sent", () => {
       ...seen,
       body: said,
     });
-    await backup.api.teammates.confirmCopy({ ...seen, text });
+    const copied = await backup.api.teammates.confirmCopy({ ...seen, text });
+    const finished = await backup.api.teammates.finishDraft({
+      ...decision(copied),
+      seenCopy: copied.copied?.at ?? "",
+    });
     const before = await api.draft(draft);
     await admin.api.members.remove(backup.userId);
     await admin.api.members.erase(backup.userId, String(backup.person.name));
     const { generation } = await api.get({ teammateId: key.teammateId });
     const now = { ...draft, generation };
+    const closed = await stub().threadsForChat(owner.userId, {
+      teammateId: key.teammateId,
+      generation,
+      state: "closed",
+    });
     // It had been shown to them, so the answer repeats its text.
+    const back = await api.undoDraft({ ...decision(finished), generation });
     const dismissed = await api.dismissDraft({
-      ...decision(before),
+      ...decision(back),
       generation,
     });
-    const back = await api.undoDraft({ ...decision(dismissed), generation });
     const read = await api.draft(now);
     const chat = await stub().draftForChat(owner.userId, now);
 
     expect({
       before: before.edit?.text,
-      after: [dismissed, back, read, chat.card].map(
+      closedBecame: closed.items[0]?.became,
+      after: [back, dismissed, read, chat.card].map(
         ({ body: written, edit, copiedEdited }) => [written, edit, copiedEdited]
       ),
       out: chat.out,
       about: chat.about.people.includes(backup.userId),
     }).toStrictEqual({
       before: said,
+      closedBecame: "unknown",
       after: Array.from({ length: 4 }, () => [body, undefined, true]),
       out: undefined,
       about: false,

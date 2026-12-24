@@ -516,6 +516,74 @@ describe("A teammate whose rights end midway", () => {
     300_000
   );
 
+  it("shows and copies nothing written with the access of an owner erased as it is asked for", async () => {
+    const own = await desk();
+    const { asker, backup, drafts, key, losses, owner, revision } = own;
+    await as(asker).assign({ ...key, ...work, key: crypto.randomUUID() });
+    const [first] = await drafts();
+    const draft = { ...key, draftId: first?.id ?? "" };
+    await reviewed(as(owner), draft);
+    // Somebody else's since, it still rests on what its first owner could read.
+    await losses.moved.take();
+    await run(
+      "update teammates set backup_id=? where id=?",
+      backup.userId,
+      key.teammateId
+    );
+    const desks = teammateObject(env, key.teammateId);
+    const [row] = await runInDurableObject(desks, (_desk, { storage }) =>
+      storage.sql
+        .exec("select body,proof,reasons from drafts where id=?", draft.draftId)
+        .toArray()
+    );
+    const erased = {
+      take: async () =>
+        await run(
+          "insert into person_erasures(user_id,name,email_key_version,requested_by,requested_at) values(?,'Gone',1,?,0)",
+          owner.userId,
+          asker.userId
+        ),
+      // What was taken with them is there again for the next try.
+      giveBack: async () => {
+        await run("delete from person_erasures where user_id=?", owner.userId);
+        await runInDurableObject(desks, (_desk, { storage }) => {
+          storage.sql.exec(
+            "update drafts set body=?,proof=?,reasons=? where id=?",
+            row?.body ?? null,
+            row?.proof ?? null,
+            row?.reasons ?? null,
+            draft.draftId
+          );
+        });
+      },
+    };
+    const api = as(backup);
+    const shown = await landing(own, erased, async () => {
+      const { body } = await api.draft(draft);
+      return body;
+    });
+    const copied = await landing(own, erased, async () => {
+      const copy = await api.copyDraft({
+        ...draft,
+        revision: await revision(),
+        body: "Edited.",
+        seenCopy: null,
+      });
+      return copy.text;
+    });
+    expect({
+      tries: [shown, copied].map(({ tries }) => tries.length > 1),
+      shown: shown.tries.flatMap(({ given }) => given ?? []),
+      copied: copied.tries.flatMap(({ given }) => given ?? []),
+      whole: [shown.whole, copied.whole],
+    }).toStrictEqual({
+      tries: [true, true],
+      shown: [],
+      copied: [],
+      whole: ["Reply I.", "Edited."],
+    });
+  }, 300_000);
+
   it("rehearses for nobody who may no longer", async () => {
     const own = await desk();
     const { key, losses, owner } = own;

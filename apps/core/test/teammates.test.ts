@@ -2975,7 +2975,12 @@ describe("Desk review", () => {
     }
   );
 
-  it.each(["reads it", "had read it", "has it written again"] as const)(
+  it.each([
+    "reads it",
+    "had read it",
+    "has it written again",
+    "has it written again as clean-up runs",
+  ] as const)(
     "leaves nothing of what was written with the access of an owner since erased, before the clean-up either, to a new one who %s",
     async (how) => {
       const admin = await signedInApi(idp, "admin");
@@ -2987,7 +2992,9 @@ describe("Desk review", () => {
         key: crypto.randomUUID(),
       });
       const old = "Written for the first.";
-      const during = how === "has it written again";
+      const cleaned = how === "has it written again as clean-up runs";
+      const during = how === "has it written again" || cleaned;
+      const instruction = "Keep it brief.";
       const held = pausedReply(answerFor("Never kept."), 3);
       const provider = await fakeProvider(
         answerFor(old),
@@ -3026,6 +3033,7 @@ describe("Desk review", () => {
       };
       let had: string | null = old;
       const seen: (string | null)[] = [];
+      let closedBecame: string | null | undefined;
       try {
         if (how === "reads it") {
           await erase();
@@ -3033,14 +3041,23 @@ describe("Desk review", () => {
           const { body, revision } = await api.draft(key);
           had = body;
           if (during) {
-            await api.redraft({ ...key, revision });
+            await api.redraft({ ...key, revision, instruction });
             await held.reached;
             await erase();
+            if (cleaned) {
+              await cleanupTeammates(env, new Date());
+              await cleanupTeammates(env, new Date());
+            }
             const { body: meanwhile } = await api.draft(key);
             seen.push(meanwhile);
           } else {
             await erase();
             const dismissed = await api.dismissDraft({ ...key, revision });
+            const closed = await teammateObject(env, teammateId).threadsForChat(
+              next.userId,
+              { teammateId, generation: woken.generation, state: "closed" }
+            );
+            closedBecame = closed.items[0]?.became;
             const back = await api.undoDraft({
               ...key,
               revision: dismissed.revision,
@@ -3057,17 +3074,22 @@ describe("Desk review", () => {
         await api.redraft({ ...key, revision: card.revision });
       }
       const { body } = await reviewed(api, key);
+      const last = JSON.stringify(provider.requests.at(-1)?.body);
 
       expect({
         had,
         seen: seen.filter((text) => text !== null),
         body,
-        told: JSON.stringify(provider.requests.at(-1)?.body).includes(old),
+        told: last.includes(old),
+        keptInstruction: !cleaned || last.includes(instruction),
+        closedBecame,
       }).toStrictEqual({
         had: old,
         seen: [],
         body: "Written anew.",
         told: false,
+        keptInstruction: true,
+        closedBecame: how === "had read it" ? "unknown" : undefined,
       });
     }
   );
