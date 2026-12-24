@@ -25710,7 +25710,7 @@ msgstr "Résume les commandes de cette semaine : les meilleures ventes et ce qui
 
 #: src/teammates/routines.tsx
 msgid "Sum up what came in overnight and what needs me today."
-msgstr "Résume ce qui est arrivé cette nuit et ce qui a besoin de moi aujourd’hui."
+msgstr "Résume ce qui est arrivé cette nuit et ce dont je dois m’occuper aujourd’hui."
 
 #: src/connections/connector-prompts.ts
 msgid "Sum up what changed in our workspace this week, and what deserves my attention"

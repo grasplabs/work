@@ -25710,7 +25710,7 @@ msgstr "Fasse die Bestellungen dieser Woche zusammen: die Bestseller und was kna
 
 #: src/teammates/routines.tsx
 msgid "Sum up what came in overnight and what needs me today."
-msgstr "Fass zusammen, was über Nacht gekommen ist und was mich heute braucht."
+msgstr "Fass zusammen, was über Nacht hereingekommen ist und worum ich mich heute kümmern muss."
 
 #: src/connections/connector-prompts.ts
 msgid "Sum up what changed in our workspace this week, and what deserves my attention"

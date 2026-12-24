@@ -25710,7 +25710,7 @@ msgstr "Vat de bestellingen van deze week samen: de bestsellers en wat bijna op 
 
 #: src/teammates/routines.tsx
 msgid "Sum up what came in overnight and what needs me today."
-msgstr "Vat samen wat er vannacht binnenkwam en wat mij vandaag nodig heeft."
+msgstr "Vat samen wat er vannacht binnenkwam en wat vandaag mijn aandacht nodig heeft."
 
 #: src/connections/connector-prompts.ts
 msgid "Sum up what changed in our workspace this week, and what deserves my attention"

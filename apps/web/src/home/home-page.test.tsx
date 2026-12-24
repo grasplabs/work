@@ -2501,6 +2501,22 @@ describe("Home", () => {
     });
   });
 
+  it("shows what came in while the person was away as they come back to it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(at);
+    const items: WaitingItem[] = [heldWrite()];
+    await openHome({ items });
+    items.push(appMessage("later", "Invoices overdue"));
+    vi.setSystemTime(Date.parse(at) + 60_000);
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(counts()).toStrictEqual({ home: 2, sidebar: 2 });
+    });
+  });
+
   it("closes the shutter when the last done card fades out and opens it again when a new item arrives", async () => {
     vi.useFakeTimers({
       toFake: [
