@@ -104,7 +104,8 @@ const ends: ReadonlySet<string> = new Set([
 const paused = "teammate.paused";
 
 /** Whether this due time is over once trying it was refused with `code`. */
-const isFinal = (code: string): boolean => ends.has(code) || code === paused;
+const isFinal = (code: string): boolean =>
+  ends.has(code) || code === paused || code === "agent.nothing_to_continue";
 
 /** When claim `claim` is tried next: at once, then after 1, 3, 7 and 15 minutes. */
 const triedAt = ({ at, tries }: RoutineClaim): number =>

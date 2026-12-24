@@ -3117,22 +3117,27 @@ export class ChatHarness {
     await this.#conversation.commit(async (tx) => {
       // The turn's record, before anything else of it: a fresh one.
       const turn = await tx.doc(TurnDoc);
+      const was = requestOf(turn);
+      const prevId = was?.turnId;
       // A continue only of a turn cut off, checked in the commit that
       // claims the turn after it; one a restart cut off before its submit
-      // holds the record already, claimed as that check allowed.
+      // holds the record already, claimed as that check allowed. With nobody
+      // there (a routine's) only of one nobody was there for either: what its
+      // person asked is theirs to go on with, whatever their object kept of it.
       if (
         continues &&
-        requestOf(turn)?.turnId !== request.turnId &&
-        !cutOffIn(
-          turn,
-          await tx.doc(StoppedDoc),
-          await tx.doc(LiveDoc, this.#conversation.id),
-          last
-        )
+        prevId !== request.turnId &&
+        ((request.scope.unattended === true &&
+          was?.scope.unattended !== true) ||
+          !cutOffIn(
+            turn,
+            await tx.doc(StoppedDoc),
+            await tx.doc(LiveDoc, this.#conversation.id),
+            last
+          ))
       ) {
         throw agentErrors.create("agent.nothing_to_continue");
       }
-      const prevId = requestOf(turn)?.turnId;
       if (prevId !== request.turnId) {
         if (prevId === undefined) {
           turn.previous = null;

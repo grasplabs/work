@@ -798,64 +798,77 @@ describe("a routine", slow, () => {
       });
     });
 
-    it("leaves its person's own question in that chat, also once they switched it off and on", async () => {
-      const ann = await member(idp);
-      const provider = await fakeProvider(
-        says("Two new orders."),
-        down,
-        says("None then.")
-      );
-      const { id, chats } = await routineOf(ann);
-      await own(ann).askRoutines(Date.now() + 2 * day);
-      await told(ann);
-      const [chat] = await chats();
-      await ann.api.chats.send(chat?.id ?? "", {
-        key: crypto.randomUUID(),
-        text: "And yesterday?",
-        model,
-      });
-      await ann.api.teammates.routines.switch({ id, on: false });
-      await ann.api.teammates.routines.switch({ id, on: true });
-      await vi.waitFor(
-        async () => {
-          const passes = await runInDurableObject(
-            own(ann),
-            (_instance, state) => state.storage.kv.get(`passes:${chat?.id}`)
-          );
-          expect(passes).toBeTruthy();
-        },
-        { timeout: 20_000, interval: 50 }
-      );
-      // Read, and told of once more by its chat, it is still theirs.
-      await ann.api.chats.markRead(chat?.id ?? "");
-      await runInDurableObject(own(ann), (instance) => {
-        instance.chatChanged(
-          {
-            workspaceId: personalWorkspaceId(ann.userId),
-            chatId: chatIdSchema.parse(chat?.id),
-          },
-          null,
-          [],
-          { running: false, cutOff: true, passes: true }
+    it.each([
+      { how: "once they switched it off and on", lost: false },
+      // It keeps so only after the chat took their question.
+      { how: "where their object lost that they asked there", lost: true },
+    ])(
+      "leaves its person's own question in that chat, also $how",
+      async ({ lost }) => {
+        const ann = await member(idp);
+        const provider = await fakeProvider(
+          says("Two new orders."),
+          down,
+          says("None then.")
         );
-      });
-      await own(ann).askRoutines(Date.now() + 2 * minute);
-      await own(ann).askRoutines(Date.now() + 15 * minute);
+        const { id, chats } = await routineOf(ann);
+        await own(ann).askRoutines(Date.now() + 2 * day);
+        await told(ann);
+        const [chat] = await chats();
+        await ann.api.chats.send(chat?.id ?? "", {
+          key: crypto.randomUUID(),
+          text: "And yesterday?",
+          model,
+        });
+        await ann.api.teammates.routines.switch({ id, on: false });
+        await ann.api.teammates.routines.switch({ id, on: true });
+        await vi.waitFor(
+          async () => {
+            const passes = await runInDurableObject(
+              own(ann),
+              (_instance, state) => state.storage.kv.get(`passes:${chat?.id}`)
+            );
+            expect(passes).toBeTruthy();
+          },
+          { timeout: 20_000, interval: 50 }
+        );
+        // Read, and told of once more by its chat, it is still theirs.
+        await ann.api.chats.markRead(chat?.id ?? "");
+        const forgot = await runInDurableObject(
+          own(ann),
+          (_instance, { storage }) =>
+            lost && storage.kv.delete(`taken:${chat?.id}`)
+        );
+        expect(forgot).toBe(lost);
+        await runInDurableObject(own(ann), (instance) => {
+          instance.chatChanged(
+            {
+              workspaceId: personalWorkspaceId(ann.userId),
+              chatId: chatIdSchema.parse(chat?.id),
+            },
+            null,
+            [],
+            { running: false, cutOff: true, passes: true }
+          );
+        });
+        await own(ann).askRoutines(Date.now() + 2 * minute);
+        await own(ann).askRoutines(Date.now() + 15 * minute);
 
-      // Their next question is the next thing the chat asks.
-      await ann.api.chats.send(chat?.id ?? "", {
-        key: crypto.randomUUID(),
-        text: "And on Monday?",
-        model,
-      });
-      await vi.waitFor(
-        () => {
-          expect(sentText(provider.requests)).toContain("And on Monday?");
-        },
-        { timeout: 20_000, interval: 50 }
-      );
-      expect(provider.requests).toHaveLength(3);
-    });
+        // Their next question is the next thing the chat asks.
+        await ann.api.chats.send(chat?.id ?? "", {
+          key: crypto.randomUUID(),
+          text: "And on Monday?",
+          model,
+        });
+        await vi.waitFor(
+          () => {
+            expect(sentText(provider.requests)).toContain("And on Monday?");
+          },
+          { timeout: 20_000, interval: 50 }
+        );
+        expect(provider.requests).toHaveLength(3);
+      }
+    );
   });
 
   it("says that it asks its person something back", async () => {
