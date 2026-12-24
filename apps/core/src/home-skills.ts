@@ -367,8 +367,9 @@ const waitFor = async (ms: number, signal: AbortSignal): Promise<void> => {
  * The lookups of one card, all of them at once (one call per card): only
  * those through a read tool of one of `spokes`, the first
  * `homeCardReadBudget` of those, each given `homeCardReadTimeoutMs`. One
- * that fails is reported as such, one that takes too long too, its late
- * answer ignored, and the card is prepared without it. `wait` is the clock (a test's own).
+ * that fails or takes too long is reported as such, and the card is
+ * prepared without it: the call itself runs on, its late answer ignored.
+ * `wait` is the clock (a test's own).
  */
 export const runBoundedSpokeReads = async <T>(
   reads: readonly SpokeRead<T>[],

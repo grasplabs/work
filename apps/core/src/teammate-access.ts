@@ -364,7 +364,7 @@ export const permitted = (id: string, edges: Edge[], active = true) =>
       const person =
         active && formerAllowed !== true
           ? eligible(lookup)
-          : sql`not exists(select 1 from person_erasures where user_id=${lookup})`;
+          : sql`NOT ${erasureBegan(lookup)}`;
       return sql`(not exists(select 1 from teammate_erasures where teammate_id=${id} and kind=${kind} and lookup=${lookup} and phase!='touched') and ${kind === "person" ? person : sql`not exists(select 1 from person_erasures where email_hash=${lookup})`})`;
     }),
     sql` and `

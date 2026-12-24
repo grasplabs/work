@@ -567,6 +567,9 @@ describe("a card's lookups", () => {
       }
     );
 
+    late.resolve("late");
+    await late.promise;
+
     expect({
       statuses: results.map(({ status }) => status),
       waited,
