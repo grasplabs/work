@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 // A change someone confirmed that waits a few seconds with Undo before it
-// counts: answering what waits on them in Runs › Today. Undo takes it
+// counts: answering what waits on them in Runs › Today, taking something
+// out of the Brain. Undo takes it
 // back; otherwise it goes when the seconds are over, or at once when the
 // page goes first, as the yes was given. Leaving is not a quiet undo.
 //
@@ -46,8 +47,8 @@ const take = <T>(pending: RefObject<Pending<T> | null>): Pending<T> | null => {
 
 /**
  * Holds a confirmed `value` for `seconds` before `go` sends it; `goOnLeave`
- * sends it when the page goes first, with nothing left to show the
- * outcome on. `left` counts the seconds while one is held.
+ * sends it when the page goes first, so what held it is no longer there
+ * to show the outcome. `left` counts the seconds while one is held.
  */
 export const useGrace = <T>({
   seconds,

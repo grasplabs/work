@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
-import type { BrainForgetTarget } from "@grasp-os/shared/brain";
+import type {
+  BrainForgetPreview,
+  BrainForgetTarget,
+} from "@grasp-os/shared/brain";
 import { brainErrors } from "@grasp-os/shared/brain";
 import { Toaster } from "@grasp-os/ui/components/toast";
 import { i18n } from "@lingui/core";
@@ -60,8 +63,8 @@ const brainOn = async (
   const forgotten: BrainForgetTarget[] = [];
   const session = {
     brain: {
-      forgetPreview: async () =>
-        await Promise.resolve({ statements: ["st-1", "st-2"], pages: [] }),
+      forgetPreview: async (): Promise<BrainForgetPreview> =>
+        await Promise.resolve({ source: "one", statements: ["st-1", "st-2"] }),
       forget: async (target: BrainForgetTarget) => {
         forgotten.push(target);
         await forget();
