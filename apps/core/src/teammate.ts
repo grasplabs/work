@@ -593,18 +593,31 @@ export class Teammate extends CoreObject {
     );
   }
   /**
-   * Whether what was written from `version` of the playbook still stands:
-   * only one its owner typed since takes that away, or a line they took
-   * back, never a learned one, nor changes that left the words as they were.
+   * Takes back the lines that rest on the reply `id`, also where one is kept
+   * with another: the one it asks, and those its owner said no to, which the
+   * model is told with each next look. One they said yes to is theirs.
+   */
+  #forget(id: string) {
+    this.#sql.exec(
+      "update drafts set lesson=null where lesson is not null and json_extract(lesson,'$.state')<>'kept' and exists(select 1 from json_each(lesson,'$.from') where value=?)",
+      id
+    );
+  }
+  /**
+   * Whether what was written from `version` of the playbook still stands. A
+   * learned line never takes that away, only what its owner typed since, or
+   * a line they took back; not where that left it at words it stood by
+   * before: its own, or those with the lines learned right after it.
    */
   #stands(version: number | undefined): boolean {
-    const [written] = this.#sql
-      .exec<{ stands: number }>(
-        "select version>=(select max(version) from playbook_versions where learned=0) or body=(select body from playbook_versions order by version desc limit 1) stands from playbook_versions where version=?",
-        version ?? null
-      )
-      .toArray();
-    return written?.stands === 1;
+    return (
+      this.#sql
+        .exec(
+          "select 1 from playbook_versions p,(select version,body from playbook_versions where learned=0 order by version desc limit 1) typed where p.version>=?1 and (p.version>=typed.version or p.body=typed.body) and not exists(select 1 from playbook_versions where learned=0 and version>?1 and version<=p.version) limit 1",
+          version ?? null
+        )
+        .toArray().length > 0
+    );
   }
   /** What the teammate asks its owner now, one line at a time. */
   #asks(): (Lesson & Pick<Taught, "from"> & { draftId: string }) | undefined {
@@ -632,8 +645,9 @@ export class Teammate extends CoreObject {
     ) {
       return undefined;
     }
-    const { contact, subject, task } = draft;
+    const { id, contact, subject, task } = draft;
     return {
+      id,
       contact,
       subject,
       task,
@@ -645,8 +659,9 @@ export class Teammate extends CoreObject {
       sent: out.text,
     };
   }
-  /** The latest replies to others than `draft` that were changed before they went out, one for each address: of three months, as habits pass. */
+  /** The latest replies to others than `draft` that were changed before they went out, one for each address, and that a line can rest on: of three months, as habits pass. */
   async #changedToo(
+    key: Pick<Key, "teammateId">,
     { id, contact_hash: contact }: Draft,
     owner: string
   ): Promise<Draft[]> {
@@ -662,25 +677,18 @@ export class Teammate extends CoreObject {
     const latest = rows
       .filter((row, at) => contacts.indexOf(row.contact_hash) === at)
       .slice(0, 4);
-    const replies = await Promise.all(
-      latest.map(async (row) => {
-        try {
-          await this.#allowed({ teammateId: this.#id() }, row, owner, true);
-          return this.#corrected(row) === undefined ? [] : row;
-        } catch {
-          // Not one its owner may read, or that is about somebody erased.
-          return [];
-        }
-      })
+    const shown = await Promise.all(
+      latest.map(async (row) => await this.#shows(key, [row.id], owner, true))
     );
-    return replies.flat();
+    return latest.filter((_, at) => shown[at] === true);
   }
   /**
    * The teammate for `owner`, who is asked about a line that rests on
    * `replies`: refused once the text of one is gone with its evidence, or
    * somebody whose words are in one is erased, also while `cleanup` still has
-   * to take them, of each reply and not only of the one it is kept with. Who
-   * may is the last thing asked.
+   * to take them, and where they may not read what one was written from, of
+   * each reply and not only of the one it is kept with. Who may is the last
+   * thing asked.
    */
   async #restsOn(
     key: Pick<Key, "teammateId"> & Partial<Key>,
@@ -690,6 +698,10 @@ export class Teammate extends CoreObject {
   ) {
     await Promise.all(
       replies.map(async (each) => {
+        const found = await this.#mayReadFound(owner, each);
+        if (found !== "current") {
+          refuse(found === "unavailable" ? "unavailable" : "not_found");
+        }
         await this.#allowed(key, each, owner, active);
       })
     );
@@ -709,26 +721,33 @@ export class Teammate extends CoreObject {
       ? refuse("not_found")
       : row;
   }
-  /** The latest lines its owner refused, with the replies they rest on: none that `#restsOn` refuses. */
-  async #refused(key: Pick<Key, "teammateId">, owner: string) {
-    const lines = this.#sql
+  /** Whether `user` may be shown a line that rests on the replies `from` (`#restsOn`); null where that can't be checked now. */
+  async #shows(
+    key: Pick<Key, "teammateId"> & Partial<Key>,
+    from: readonly string[],
+    user: string,
+    active = false
+  ): Promise<boolean | null> {
+    try {
+      const replies = from.map((id) => this.#draft(id));
+      await this.#restsOn(key, replies, user, active);
+      return true;
+    } catch (error) {
+      const code = teammateErrors.codeOf(error);
+      if (code === undefined) {
+        throw error;
+      }
+      return code === "teammate.unavailable" ? null : false;
+    }
+  }
+  /** The latest lines its owner said no to. */
+  #refused(): Taught[] {
+    return this.#sql
       .exec<{ lesson: string }>(
         "select lesson from drafts where lesson is not null and json_extract(lesson,'$.state')='refused' order by updated_at desc limit 20"
       )
-      .toArray();
-    const read = await Promise.all(
-      lines.map(async ({ lesson }) => {
-        const { rule, from } = stored<Taught>(lesson, "object");
-        try {
-          const replies = from.map((each) => this.#draft(each));
-          await this.#restsOn(key, replies, owner, true);
-          return [{ rule, replies }];
-        } catch {
-          return [];
-        }
-      })
-    );
-    return read.flat();
+      .toArray()
+      .map(({ lesson }) => stored<Taught>(lesson, "object"));
   }
   /** Looks what the reply `id`, which just went out, teaches (`#lessonOf`). A look that a restart cuts off isn't made up for. */
   #learn(id: string, by: string | null) {
@@ -750,8 +769,8 @@ export class Teammate extends CoreObject {
   }
   /**
    * Keeps the line that corrections of `id` and others like it teach, for the
-   * owner to be asked about: one at a time, in the place of one they can't be
-   * shown any more, as a reply it rests on was written again.
+   * owner to be asked about: one at a time, in the place of one they may not
+   * be shown any more.
    */
   async #lessonOf(id: string, by: string) {
     const draft = this.#draft(id);
@@ -764,19 +783,22 @@ export class Teammate extends CoreObject {
     if (owner === null) {
       return;
     }
-    const open = this.#asks()?.draftId;
-    const { lesson: asking } = await this.#asked(owner, key);
-    if (asking) {
+    const open = this.#asks();
+    if (open && (await this.#shows(key, open.from, owner)) !== false) {
       return;
     }
-    const others = await this.#changedToo(draft, owner);
+    const others = await this.#changedToo(key, draft, owner);
     const corrected = [
       latest,
       ...others.flatMap((other) => this.#corrected(other) ?? []),
     ] as const;
-    const replies = [draft, ...others];
-    const refused = await this.#refused(key, owner);
-    const check = async () => await this.#restsOn(key, replies, owner, true);
+    const no = this.#refused();
+    const shown = await Promise.all(
+      no.map(async ({ from }) => await this.#shows(key, from, owner, true))
+    );
+    const refused = no.filter((_, at) => shown[at] === true);
+    const check = async () =>
+      await this.#restsOn(key, [draft, ...others], owner, true);
     const row = await check();
     const book = this.#book();
     const { lessonFrom } = await import("./teammate-lessons.ts");
@@ -789,13 +811,14 @@ export class Teammate extends CoreObject {
       trigger: actor(row),
       provenance: [key.teammateId, id],
       check: async () => {
-        await check();
         // Somebody may be erased since they were read.
         await Promise.all(
-          refused.map(async (line) => {
-            await this.#restsOn(key, line.replies, owner, true);
+          refused.map(async ({ from }) => {
+            const replies = from.map((each) => this.#draft(each));
+            await this.#restsOn(key, replies, owner, true);
           })
         );
+        await check();
       },
     });
     if (lesson === null) {
@@ -803,25 +826,26 @@ export class Teammate extends CoreObject {
     }
     await this.#serial(async () => {
       await check();
-      const drafts = replies.map((each) => this.#draft(each.id));
+      const rests = corrected.filter((each) => lesson.from.includes(each.id));
+      const drafts = rests.map((each) => this.#draft(each.id));
       const now = drafts.map((each) => this.#corrected(each));
       if (
         // One that taught a line meanwhile was answered for already.
         drafts.some((each) => each.lesson !== null) ||
-        JSON.stringify(now) !== JSON.stringify(corrected) ||
+        JSON.stringify(now) !== JSON.stringify(rests) ||
         this.#book().version !== book.version ||
-        this.#asks()?.draftId !== open
+        this.#asks()?.draftId !== open?.draftId ||
+        // They said no to something since, which the model wasn't told.
+        this.#refused().some(({ rule }) =>
+          no.every((each) => each.rule !== rule)
+        )
       ) {
         return;
       }
       this.#unask();
       this.#sql.exec(
         "update drafts set lesson=? where id=? and lesson is null",
-        JSON.stringify({
-          ...lesson,
-          state: "open",
-          from: replies.map((each) => each.id),
-        } satisfies Taught),
+        JSON.stringify({ ...lesson, state: "open" } satisfies Taught),
         id
       );
     });
@@ -1610,24 +1634,16 @@ export class Teammate extends CoreObject {
   /** What stands beside the work: the line the teammate asks its owner about. */
   async #asked(user: string, key: Pick<Key, "teammateId">) {
     const asked = this.#asks();
-    if (asked === undefined) {
-      return {};
-    }
-    try {
+    if (
+      asked === undefined ||
       // It can hold a line of the playbook, which is its owner's alone.
-      await this.#restsOn(
-        key,
-        asked.from.map((id) => this.#draft(id)),
-        user
-      );
-    } catch (error) {
-      if (teammateErrors.codeOf(error) === undefined) {
-        throw error;
-      }
+      (await this.#shows(key, asked.from, user)) !== true ||
+      this.#asks()?.draftId !== asked.draftId
+    ) {
       return {};
     }
     const { from: _, ...lesson } = asked;
-    return this.#asks()?.draftId === asked.draftId ? { lesson } : {};
+    return { lesson };
   }
   /**
    * `threads` for a chat of `user`'s, each with whom it is about, what became
@@ -1702,10 +1718,7 @@ export class Teammate extends CoreObject {
     why: Reason,
     keepWriting = false
   ) {
-    // What it asks can rest on this one, and be kept with another.
-    if (this.#asks()?.from.includes(draft.id) === true) {
-      this.#unask();
-    }
+    this.#forget(draft.id);
     const now = Date.now();
     const reasons = JSON.stringify([
       why,
@@ -2358,6 +2371,13 @@ export class Teammate extends CoreObject {
             if (key.seenCopy !== copied.at) {
               refuse("copied_by_other");
             }
+          }
+          // What it asks may rest on what went out of this one.
+          if (
+            (redraft || action === "dismiss") &&
+            this.#asks()?.from.includes(draft.id) === true
+          ) {
+            this.#unask();
           }
           if (redraft) {
             this.#sql.exec(
@@ -3170,11 +3190,7 @@ export class Teammate extends CoreObject {
             .toArray();
           more = affected.length === 50;
           for (const item of affected) {
-            // A no is told to the model with each next look: not one that rests on their words, also where it stands with a reply to another.
-            this.#sql.exec(
-              "update drafts set lesson=null where lesson is not null and json_extract(lesson,'$.state')='refused' and exists(select 1 from json_each(lesson,'$.from') where value=?)",
-              item.id
-            );
+            this.#forget(item.id);
             if (!employee) {
               this.#sql.exec(
                 "insert or ignore into erasure_cleanup(kind,lookup,operation_id,floor) values('projection',?,?,?),('request',?,?,?)",

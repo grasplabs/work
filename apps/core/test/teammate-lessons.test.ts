@@ -1,11 +1,9 @@
-import type { Input, TeammatesApi } from "@grasp-os/shared/teammates";
-import { runInDurableObject } from "cloudflare:test";
+import type { TeammatesApi } from "@grasp-os/shared/teammates";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { addSource, eraseSource } from "../src/brain/index.ts";
-import { teammateObject } from "../src/durable-objects.ts";
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
 import {
   correctionOf,
@@ -23,7 +21,16 @@ import { mockIdp } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
-import { answerFor, reviewed, setup, work } from "./teammate-review.ts";
+import {
+  answerFor,
+  askedLine,
+  copyOut,
+  reviewed,
+  rewrite,
+  setup,
+  watched,
+  work,
+} from "./teammate-review.ts";
 
 // What a correction teaches. The ways it can go wrong:
 //
@@ -114,10 +121,7 @@ const soulOf = async (
     key: crypto.randomUUID(),
     ...(backupId !== undefined && { backupId }),
   });
-  // What it does once it has answered, for `asked` to wait for.
-  await runInDurableObject(teammateObject(env, teammateId), (_soul, state) => {
-    vi.spyOn(state, "waitUntil");
-  });
+  await watched({ teammateId });
   return { teammateId, generation };
 };
 type Key = Awaited<ReturnType<typeof soulOf>>;
@@ -138,34 +142,6 @@ const asks = async (
   await reviewed(api, draft);
   return draft;
 };
-const redraft = async (
-  api: Api,
-  draft: Input<"draft">,
-  instruction: string
-) => {
-  const { revision } = await api.draft(draft);
-  await api.redraft({ ...draft, revision, instruction });
-  await reviewed(api, draft);
-};
-const copy = async (api: Api, draft: Input<"draft">, body = written) => {
-  const { revision, copied } = await api.draft(draft);
-  const now = { ...draft, revision, seenCopy: copied?.at ?? null };
-  const { text } = await api.copyDraft({ ...now, body });
-  return await api.confirmCopy({ ...now, text });
-};
-/** What the owner is asked, once nothing is looked at any more. */
-const asked = async (api: Api, key: Key) => {
-  await runInDurableObject(
-    teammateObject(env, key.teammateId),
-    async (_soul, state) => {
-      // The one that `soulOf` put there.
-      const after = vi.spyOn(state, "waitUntil");
-      await Promise.all(after.mock.calls.flat());
-    }
-  );
-  const { lesson } = await api.threads(key);
-  return lesson;
-};
 
 describe("a line a correction teaches", () => {
   it("asks its owner alone, from what people typed and changed and nothing of the mail, and follows the line once they say yes", async () => {
@@ -180,18 +156,18 @@ describe("a line a correction teaches", () => {
     const key = await soulOf(owner, backup.userId);
     const draft = await asks(api, key);
     const waits = await asks(api, key, { to: "other@example.net" });
-    await redraft(
+    await rewrite(
       backup.api.teammates,
       draft,
       `Less stiff, please. ${planted}`
     );
-    await copy(
+    await copyOut(
       backup.api.teammates,
       draft,
       `You wrote: ${planted} We are checking your order.`
     );
-    const lesson = await asked(api, key);
-    const theirs = await asked(backup.api.teammates, key);
+    const lesson = await askedLine(api, key);
+    const theirs = await askedLine(backup.api.teammates, key);
     const answer = { ...key, draftId: draft.draftId, ...line, keep: true };
     const refusals = [
       await outcome(backup.api.teammates.learn(answer)),
@@ -206,7 +182,7 @@ describe("a line a correction teaches", () => {
       await api.learn(answer);
     });
     const after = await api.playbook(key);
-    const sent = await copy(api, waits);
+    const sent = await copyOut(api, waits);
     await asks(api, key, { to: "third@example.net" });
 
     const [look] = looks();
@@ -275,10 +251,10 @@ describe("a line a correction teaches", () => {
       "Never write these.\n- Dear\n- Hello"
     );
     const draft = await asks(api, key);
-    await redraft(api, draft, "Say hi.");
-    await copy(api, draft);
+    await rewrite(api, draft, "Say hi.");
+    await copyOut(api, draft);
 
-    await expect(asked(api, key)).resolves.toBeUndefined();
+    await expect(askedLine(api, key)).resolves.toBeUndefined();
     expect(looks()).toHaveLength(1);
   });
 
@@ -289,14 +265,14 @@ describe("a line a correction teaches", () => {
     const { looks } = await teaching(line);
     const key = await soulOf(owner);
     const shorter = "We are checking your order.";
-    await copy(api, await asks(api, key, { to: "as-is@example.com" }));
-    const plain = await asked(api, key);
-    await copy(api, await asks(api, key), shorter);
-    await copy(api, await asks(api, key), shorter);
-    const alone = await asked(api, key);
+    await copyOut(api, await asks(api, key, { to: "as-is@example.com" }));
+    const plain = await askedLine(api, key);
+    await copyOut(api, await asks(api, key), shorter);
+    await copyOut(api, await asks(api, key), shorter);
+    const alone = await askedLine(api, key);
     const none = looks().length;
-    await copy(api, await asks(api, key, { to: "b@example.net" }), shorter);
-    const both = await asked(api, key);
+    await copyOut(api, await asks(api, key, { to: "b@example.net" }), shorter);
+    const both = await askedLine(api, key);
 
     expect({ plain, alone, none, both }).toMatchObject({
       plain: undefined,
@@ -322,9 +298,9 @@ describe("a line a correction teaches", () => {
     const key = await soulOf(owner);
     const teach = async (to: string) => {
       const draft = await asks(api, key, { to });
-      await redraft(api, draft, "Shorter, and say hi.");
-      await copy(api, draft);
-      return { draftId: draft.draftId, lesson: await asked(api, key) };
+      await rewrite(api, draft, "Shorter, and say hi.");
+      await copyOut(api, draft);
+      return { draftId: draft.draftId, lesson: await askedLine(api, key) };
     };
     const no = await teach("a@example.com");
     const answer = { ...key, draftId: no.draftId, ...first };
@@ -340,12 +316,12 @@ describe("a line a correction teaches", () => {
     await api.learn({ ...yes, keep: false });
     const undone = await api.playbook(key);
     // Written from the very words they put back, and written without them.
-    const from = await outcome(copy(api, before));
-    const without = await outcome(copy(api, early));
+    const from = await outcome(copyOut(api, before));
+    const without = await outcome(copyOut(api, early));
     const waits = await asks(api, key, { to: "d@example.com" });
     const open = await teach("e@example.com");
     await api.savePlaybook({ ...key, version: 3, body: "Only this." });
-    const typed = await asked(api, key);
+    const typed = await askedLine(api, key);
 
     expect({
       no: no.lesson,
@@ -379,27 +355,46 @@ describe("a line a correction teaches", () => {
       undone: book,
     });
     // One written before what they typed is written again first.
-    await expect(outcome(copy(api, waits))).resolves.toBe("teammate.conflict");
+    await expect(outcome(copyOut(api, waits))).resolves.toBe(
+      "teammate.conflict"
+    );
   });
 
-  it("takes a line it added back, with what was written by it", async () => {
+  it("takes a line it added back, with what was written by it and nothing written before", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
-    const line = { rule: "Greet people by saying hi.", replaces: null };
-    await teaching(line);
+    const hi = { rule: "Greet people by saying hi.", replaces: null };
+    const short = { rule: "Keep replies under forty words.", replaces: null };
+    const late = { rule: "Say when it ships.", replaces: null };
+    await teaching(hi, short, late);
     const key = await soulOf(owner);
     const before = await asks(api, key, { to: "before@example.com" });
-    const taught = await asks(api, key, { to: "a@example.com" });
-    await redraft(api, taught, "Say hi.");
-    await copy(api, taught);
-    await asked(api, key);
-    const answer = { ...key, draftId: taught.draftId, ...line };
-    await api.learn({ ...answer, keep: true });
+    const teach = async (to: string, line: Line) => {
+      const taught = await asks(api, key, { to });
+      await rewrite(api, taught, "Say hi, and be brief.");
+      await copyOut(api, taught);
+      await askedLine(api, key);
+      const answer = { ...key, draftId: taught.draftId, ...line };
+      await api.learn({ ...answer, keep: true });
+      return async () => {
+        await api.learn({ ...answer, keep: false });
+      };
+    };
+    const noHi = await teach("a@example.com", hi);
+    const notShort = await teach("b@example.com", short);
     const by = await asks(api, key, { to: "by@example.com" });
-    await api.learn({ ...answer, keep: false });
+    await notShort();
+    const taken = await outcome(copyOut(api, by));
+    const still = await outcome(copyOut(api, before));
+    // Its words are those it was written by again, with a line added.
+    await noHi();
+    await teach("c@example.com", late);
 
-    await expect(outcome(copy(api, by))).resolves.toBe("teammate.conflict");
-    await expect(outcome(copy(api, before))).resolves.toBe("ok");
+    expect({ taken, still }).toStrictEqual({
+      taken: "teammate.conflict",
+      still: "ok",
+    });
+    await expect(outcome(copyOut(api, before))).resolves.toBe("ok");
   });
 
   it("writes on through a yes, and forgets the question with whoever wrote the mail", async () => {
@@ -411,12 +406,12 @@ describe("a line a correction teaches", () => {
     const key = await soulOf(owner);
     const teach = async (to: string) => {
       const draft = await asks(api, key, { to });
-      await redraft(api, draft, "Shorter, and say hi.");
-      await copy(api, draft);
+      await rewrite(api, draft, "Shorter, and say hi.");
+      await copyOut(api, draft);
       return draft;
     };
     const draft = await teach("a@example.com");
-    await asked(api, key);
+    await askedLine(api, key);
     const paused = pausedReply(answerFor("Written through it."), 3);
     held.push(paused.reply);
     const { draftId } = await api.assign({
@@ -433,13 +428,13 @@ describe("a line a correction teaches", () => {
     }
     const slow = await reviewed(api, { ...key, draftId: draftId ?? "" });
     const last = await teach("gone@example.com");
-    const before = await asked(api, key);
+    const before = await askedLine(api, key);
     await api.eraseContact({ ...key, address: "gone@example.com" });
     await cleanupTeammates(env, new Date());
 
     expect(slow.body).toBe("Written through it.");
     expect(before).toStrictEqual({ ...next, draftId: last.draftId });
-    await expect(asked(api, key)).resolves.toBeUndefined();
+    await expect(askedLine(api, key)).resolves.toBeUndefined();
     await expect(
       outcome(api.learn({ ...key, draftId: last.draftId, ...next, keep: true }))
     ).resolves.toBe("teammate.not_found");
@@ -461,9 +456,9 @@ describe("a line a correction teaches", () => {
       const key = await soulOf(owner, backup.userId);
       const shorter = "We are checking your order.";
       const theirs = await asks(api, key, { to: "other@example.net" });
-      await copy(backup.api.teammates, theirs, shorter);
+      await copyOut(backup.api.teammates, theirs, shorter);
       const own = await asks(api, key);
-      await copy(api, own, shorter);
+      await copyOut(api, own, shorter);
       const erase = async () => {
         await admin.api.members.remove(backup.userId);
         await admin.api.members.erase(
@@ -472,7 +467,7 @@ describe("a line a correction teaches", () => {
         );
         await cleanupTeammates(env, new Date());
       };
-      let before: Awaited<ReturnType<typeof asked>>;
+      let before: Awaited<ReturnType<typeof askedLine>>;
       try {
         await look.reached;
         if (when === "as it looks") {
@@ -482,7 +477,7 @@ describe("a line a correction teaches", () => {
         look.release();
       }
       if (when === "after it asked") {
-        before = await asked(api, key);
+        before = await askedLine(api, key);
         await erase();
       }
       const { generation } = await api.get({ teammateId: key.teammateId });
@@ -492,7 +487,9 @@ describe("a line a correction teaches", () => {
           ? { ...line, draftId: own.draftId }
           : undefined
       );
-      await expect(asked(api, { ...key, generation })).resolves.toBeUndefined();
+      await expect(
+        askedLine(api, { ...key, generation })
+      ).resolves.toBeUndefined();
     }
   );
 
@@ -507,27 +504,34 @@ describe("a line a correction teaches", () => {
       const admin = await signedInApi(idp, "admin");
       const api = owner.api.teammates;
       const theirs = backup.api.teammates;
-      const { looks } = await teaching(
-        { rule: "Leave out closing phrases.", replaces: null },
-        { rule: "Leave out closing phrases.", replaces: null }
-      );
+      const line = { rule: "Greet people by saying hi.", replaces: null };
+      const { looks } = await teaching(line);
       const key = await soulOf(owner, backup.userId);
       const draft = await asks(api, key);
       if (typed) {
-        await redraft(theirs, draft, "No closing phrase.");
+        await rewrite(theirs, draft, "No closing phrase.");
       } else {
         const other = await asks(api, key, { to: "other@example.net" });
-        await copy(theirs, other, "Checking your order.");
-        await asked(api, key);
+        await copyOut(theirs, other, "Checking your order.");
+        await askedLine(api, key);
       }
       await admin.api.members.remove(backup.userId);
       await admin.api.members.erase(backup.userId, String(backup.person.name));
       const { generation } = await api.get({ teammateId: key.teammateId });
+      const now = { ...key, generation };
       const sent = typed ? written : "We are checking your order.";
-      await copy(api, { ...draft, generation }, sent);
+      await copyOut(api, { ...draft, generation }, sent);
+      const none = { lesson: await askedLine(api, now), looks: looks().length };
+      // Nor does it keep the owner's own wish from being heard.
+      const own = await asks(api, now, { to: "own@example.org" });
+      await rewrite(api, own, "Say hi.");
+      await copyOut(api, own);
 
-      await expect(asked(api, { ...key, generation })).resolves.toBeUndefined();
-      expect(looks()).toHaveLength(0);
+      expect(none).toStrictEqual({ lesson: undefined, looks: 0 });
+      await expect(askedLine(api, now)).resolves.toStrictEqual({
+        ...line,
+        draftId: own.draftId,
+      });
     }
   );
 
@@ -554,9 +558,10 @@ describe("a line a correction teaches", () => {
     });
     const filed = { ...key, draftId: draftId ?? "" };
     await reviewed(api, filed);
-    await redraft(theirs, filed, `No closing phrase. ${planted}`);
-    await copy(theirs, filed);
-    const lesson = await asked(api, key);
+    await rewrite(theirs, filed, `No closing phrase. ${planted}`);
+    // Its owner's own words: they stay, and what they rested on goes.
+    await copyOut(api, filed, "We are checking your order.");
+    const lesson = await askedLine(api, key);
     await api.learn({ ...key, ...line, draftId: filed.draftId, keep: false });
     await admin.api.members.remove(backup.userId);
     await admin.api.members.erase(backup.userId, String(backup.person.name));
@@ -564,9 +569,9 @@ describe("a line a correction teaches", () => {
     const now = { ...key, generation };
     const corrects = async (to: string) => {
       const next = await asks(api, now, { to });
-      await redraft(api, next, "Say hi.");
-      await copy(api, next);
-      await asked(api, now);
+      await rewrite(api, next, "Say hi.");
+      await copyOut(api, next);
+      await askedLine(api, now);
     };
     await corrects("next@example.net");
     await cleanupTeammates(env, new Date());
@@ -603,10 +608,10 @@ describe("a line a correction teaches", () => {
       to: "other@example.net",
       task: "How is Tanzanite shipped?",
     });
-    await copy(api, rests, shorter);
+    await copyOut(api, rests, shorter);
     const { draftId } = await asks(api, key);
-    await copy(api, { ...key, draftId }, shorter);
-    const before = await asked(api, key);
+    await copyOut(api, { ...key, draftId }, shorter);
+    const before = await askedLine(api, key);
     await eraseSource(env, { source, readers, reason: "deleted" });
     // Whoever opens it finds its text gone.
     const { body } = await api.draft(rests);
@@ -615,16 +620,52 @@ describe("a line a correction teaches", () => {
       before: { ...line, draftId },
       body: null,
     });
-    await expect(asked(api, key)).resolves.toBeUndefined();
+    await expect(askedLine(api, key)).resolves.toBeUndefined();
     await expect(
       outcome(api.learn({ ...key, draftId, ...line, keep: true }))
     ).resolves.toBe("teammate.conflict");
 
     // Nor does it stand in the way of the next.
     const later = await asks(api, key, { to: "third@example.org" });
-    await redraft(api, later, "Always greet by first name.");
-    await copy(api, later);
-    await expect(asked(api, key)).resolves.toMatchObject(next);
+    await rewrite(api, later, "Always greet by first name.");
+    await copyOut(api, later);
+    await expect(askedLine(api, key)).resolves.toMatchObject(next);
+  });
+
+  it("tells the model no more of a refused line once the text of another reply it rests on is gone, also where that is written again", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const line = { rule: "Leave out closing phrases.", replaces: null };
+    const { looks } = await teaching(line, null);
+    const key = await soulOf(owner);
+    const readers = { kind: "everyone" } as const;
+    const source = newSource();
+    await addSource(env, {
+      source,
+      readers,
+      text: "Kunzite ships in lilac cartons.",
+      change: crypto.randomUUID(),
+    });
+    const shorter = "We are checking your order.";
+    const rests = await asks(api, key, {
+      to: "other@example.net",
+      task: "How is Kunzite shipped?",
+    });
+    await copyOut(api, rests, shorter);
+    const own = await asks(api, key);
+    await copyOut(api, own, shorter);
+    const lesson = await askedLine(api, key);
+    await api.learn({ ...key, ...line, draftId: own.draftId, keep: false });
+    await eraseSource(env, { source, readers, reason: "deleted" });
+    const { body } = await api.draft(rests);
+    await rewrite(api, rests, "Say hi.");
+    await copyOut(api, rests);
+    await askedLine(api, key);
+
+    expect({ lesson, body }).toMatchObject({ lesson: line, body: null });
+    expect(
+      looks().map(({ input }) => sentSchema.parse(JSON.parse(input)).refused)
+    ).toStrictEqual([[], []]);
   });
 
   it("asks about the next line once a reply the last one rests on is written again", async () => {
@@ -635,27 +676,27 @@ describe("a line a correction teaches", () => {
     await teaching(line, next);
     const key = await soulOf(owner);
     const again = await asks(api, key);
-    await redraft(api, again, "No closing phrase.");
-    await copy(api, again);
-    const before = await asked(api, key);
-    await redraft(api, again, "Say when it ships.");
-    const hidden = await asked(api, key);
+    await rewrite(api, again, "No closing phrase.");
+    await copyOut(api, again);
+    const before = await askedLine(api, key);
+    await rewrite(api, again, "Always greet by first name.");
+    const hidden = await askedLine(api, key);
+    await copyOut(api, again);
+    const after = await askedLine(api, key);
+    // It asks one thing at a time, whatever goes out meanwhile.
     const later = await asks(api, key, { to: "third@example.org" });
-    await redraft(api, later, "Always greet by first name.");
-    await copy(api, later);
-    const after = await asked(api, key);
-    // It asks one thing at a time, whatever went out once more meanwhile.
-    await copy(api, again);
+    await rewrite(api, later, "Say when it ships.");
+    await copyOut(api, later);
 
     expect({ before, hidden, after }).toMatchObject({
       before: line,
       hidden: undefined,
       after: next,
     });
-    await expect(asked(api, key)).resolves.toStrictEqual(after);
+    await expect(askedLine(api, key)).resolves.toStrictEqual(after);
   });
 
-  it("still asks what somebody's wish led to where another reply is changed as it looks", async () => {
+  it("still asks what somebody's wish led to where another reply is changed as it looks, and after", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
     const line = { rule: "Leave out closing phrases.", replaces: null };
@@ -663,20 +704,22 @@ describe("a line a correction teaches", () => {
     const { looks } = await teaching(look.reply);
     const key = await soulOf(owner);
     const other = await asks(api, key, { to: "other@example.net" });
+    await copyOut(api, other, "We are checking your order.");
     const draft = await asks(api, key);
-    await redraft(api, draft, "No closing phrase.");
-    await copy(api, draft);
+    await rewrite(api, draft, "No closing phrase.");
+    await copyOut(api, draft);
     try {
       await look.reached;
-      await copy(api, other, "We are checking your order.");
+      await copyOut(api, other, "Checking your order.");
     } finally {
       look.release();
     }
+    const lesson = await askedLine(api, key);
+    // It rests on none of that one's words.
+    await rewrite(api, other, "Say when it ships.");
 
-    await expect(asked(api, key)).resolves.toStrictEqual({
-      ...line,
-      draftId: draft.draftId,
-    });
+    expect(lesson).toStrictEqual({ ...line, draftId: draft.draftId });
+    await expect(askedLine(api, key)).resolves.toStrictEqual(lesson);
     expect(looks()).toHaveLength(1);
   });
 
@@ -685,19 +728,19 @@ describe("a line a correction teaches", () => {
     const api = owner.api.teammates;
     const line = { rule: "Leave out closing phrases.", replaces: null };
     const look = () =>
-      pausedReply(says(JSON.stringify({ ...line, from: [1, 2] })), 7);
+      pausedReply(says(JSON.stringify({ ...line, from: [1] })), 7);
     const [earlier, later] = [look(), look()];
     await teaching(earlier.reply, later.reply);
     const key = await soulOf(owner);
-    const shorter = "We are checking your order.";
+    // Each is heard for its own wish alone.
     const first = await asks(api, key, { to: "first@example.net" });
-    const second = await asks(api, key, { to: "second@example.net" });
-    const third = await asks(api, key);
-    await copy(api, first, shorter);
+    await rewrite(api, first, "No closing phrase.");
+    const second = await asks(api, key);
+    await rewrite(api, second, "Leave out the last sentence.");
     try {
-      await copy(api, second, shorter);
+      await copyOut(api, first);
       await earlier.reached;
-      await copy(api, third, shorter);
+      await copyOut(api, second);
       await later.reached;
       earlier.release();
       const { draftId } = await vi.waitFor(
@@ -714,7 +757,7 @@ describe("a line a correction teaches", () => {
       later.release();
     }
 
-    await expect(asked(api, key)).resolves.toBeUndefined();
+    await expect(askedLine(api, key)).resolves.toBeUndefined();
   });
 
   it("looks at nothing its former owner's access wrote once they are erased, also before the cleanup", async () => {
@@ -730,8 +773,8 @@ describe("a line a correction teaches", () => {
     const theirs = backup.api.teammates;
     const draft = await asks(theirs, key);
     const other = await asks(theirs, key, { to: "other@example.net" });
-    await copy(theirs, other, shorter);
-    await asked(theirs, key);
+    await copyOut(theirs, other, shorter);
+    await askedLine(theirs, key);
     await admin.teammates.update({ ...key, ownerId: next.userId });
     await admin.members.remove(owner.userId);
     await admin.members.erase(owner.userId, String(owner.person.name));
@@ -746,12 +789,12 @@ describe("a line a correction teaches", () => {
           });
     const mine = { teammateId, generation };
     const old = await outcome(
-      copy(next.api.teammates, { ...draft, generation }, shorter)
+      copyOut(next.api.teammates, { ...draft, generation }, shorter)
     );
     // The next owner's own reply is changed as the one that went out was.
     const own = await asks(next.api.teammates, mine, { to: "own@example.org" });
-    await copy(next.api.teammates, own, shorter);
-    await asked(next.api.teammates, mine);
+    await copyOut(next.api.teammates, own, shorter);
+    await askedLine(next.api.teammates, mine);
 
     expect({ old, looks: looks().length }).toStrictEqual({
       old: "teammate.conflict",
@@ -771,14 +814,14 @@ describe("a line a correction teaches", () => {
       const key = await soulOf(owner, backup.userId);
       const shorter = "We are checking your order.";
       const theirs = await asks(api, key, { to: "gone@example.com" });
-      await copy(
+      await copyOut(
         who === "colleague" ? backup.api.teammates : api,
         theirs,
         shorter
       );
       const own = await asks(api, key);
-      await copy(api, own, shorter);
-      const before = await asked(api, key);
+      await copyOut(api, own, shorter);
+      const before = await askedLine(api, key);
       if (who === "colleague") {
         await admin.api.members.remove(backup.userId);
         await admin.api.members.erase(
@@ -967,6 +1010,12 @@ describe("what a line may hold", () => {
         replaces: "Hello.",
         playbook: "Not like this:\n\nBad one:\n```\nHello.\n```",
       },
+      false,
+    ],
+    // An answer couldn't bring its tab back.
+    [
+      "Greet with hi.",
+      { replaces: "Be\tformal.", playbook: "Ask why.\nBe\tformal." },
       false,
     ],
     // Several lines: with a heading what stood under it, or an example that would not end.

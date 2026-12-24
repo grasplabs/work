@@ -1,4 +1,5 @@
 import type { TeammatesApi, Input, Key } from "@grasp-os/shared/teammates";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 
@@ -74,6 +75,49 @@ export const reviewed = async (api: TeammatesApi, key: Input<"draft">) =>
     },
     { timeout: 30_000 }
   );
+/** Has a reply written again, as `instruction` says. */
+export const rewrite = async (
+  api: TeammatesApi,
+  key: Input<"draft">,
+  instruction: string
+) => {
+  const { revision } = await api.draft(key);
+  await api.redraft({ ...key, revision, instruction });
+  await reviewed(api, key);
+};
+/** Copies a reply, as it was written or `changed`. */
+export const copyOut = async (
+  api: TeammatesApi,
+  key: Input<"draft">,
+  changed?: string
+) => {
+  const { body, revision, copied } = await api.draft(key);
+  const now = { ...key, revision, seenCopy: copied?.at ?? null };
+  const { text } = await api.copyDraft({ ...now, body: changed ?? body ?? "" });
+  return await api.confirmCopy({ ...now, text });
+};
+/** Has `askedLine` wait for what the teammate does once it has answered. */
+export const watched = async ({ teammateId }: Pick<Key, "teammateId">) => {
+  await runInDurableObject(teammateObject(env, teammateId), (_soul, state) => {
+    vi.spyOn(state, "waitUntil");
+  });
+};
+/** What the teammate (`watched`) asks its owner, once it looks at nothing any more. */
+export const askedLine = async (
+  api: TeammatesApi,
+  key: Pick<Key, "teammateId" | "generation">
+) => {
+  await runInDurableObject(
+    teammateObject(env, key.teammateId),
+    async (_soul, state) => {
+      // The one that `watched` put there.
+      const after = vi.spyOn(state, "waitUntil");
+      await Promise.all(after.mock.calls.flat());
+    }
+  );
+  const { lesson } = await api.threads(key);
+  return lesson;
+};
 /** What a chat of `userId`'s with a teammate is told became of its work this week. */
 export const tallyFor = async (userId: string, key: Key) => {
   const { tally } = await teammateObject(env, key.teammateId).threadsForChat(

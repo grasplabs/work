@@ -27,7 +27,16 @@ import { appConnection } from "./mail-connection.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import { interruptedDb } from "./racing-db.ts";
 import { callAuth, outcome, signedInApi, unique } from "./sign-in.ts";
-import { answerFor, reviewed, setup, work } from "./teammate-review.ts";
+import {
+  answerFor,
+  askedLine,
+  copyOut,
+  reviewed,
+  rewrite,
+  setup,
+  watched,
+  work,
+} from "./teammate-review.ts";
 
 // A reply says what is true right now, from a workflow the company's skill
 // names. It could go wrong by telling a customer about another's order, by
@@ -1007,7 +1016,8 @@ describe("a skill that looks things up", () => {
     await shopped.app.answers({
       FIND_ORDERS: finds(order("Held back until the invoice is paid")),
     });
-    const { ask } = await soulOf(builder, backup, "alexandrites");
+    const { key, ask } = await soulOf(builder, backup, "alexandrites");
+    await watched(key);
     const looks: string[] = [];
     await answeringProvider((requests) => {
       const asked = JSON.stringify(requests.at(-1)?.body);
@@ -1017,34 +1027,112 @@ describe("a skill that looks things up", () => {
       looks.push(asked);
       return says(JSON.stringify({ rule: null, replaces: null, from: [] }));
     });
-    const first = await ask();
+    const { draftId } = await ask();
     const api = builder.api.teammates;
-    const { teammateId, generation, draftId, revision } = first;
-    const draft = { teammateId, generation, draftId };
-    await api.redraft({
-      ...draft,
-      revision,
-      instruction:
-        "Say hi. Order 10234 is held back until the invoice is paid. Be brief.",
+    const draft = { ...key, draftId };
+    await rewrite(
+      api,
+      draft,
+      "Say hi. Order 10234 is held back until the invoice is paid. Be brief."
+    );
+    await copyOut(api, draft);
+    await askedLine(api, key);
+
+    expect(looks).toStrictEqual([
+      expect.stringContaining(
+        String.raw`\"typed\":[\"Say hi.\",\"Be brief.\"]`
+      ),
+    ]);
+  });
+
+  it("asks its owner about no line from a reply once they may not read what was found for it, and about the next", async () => {
+    const { builder, admin, backup } = await people();
+    const teamId = await newTeam(admin, [builder, backup]);
+    const shopped = await shop(builder, admin, { audience: { teamId } });
+    await shopped.app.answers({ FIND_ORDERS: finds() });
+    await approved(builder, admin, shopped, "sugilites");
+    await shopped.app.answers({ FIND_ORDERS: finds(order("Shipped")) });
+    const { key, ask } = await soulOf(builder, backup, "sugilites");
+    await watched(key);
+    const line = { rule: "Leave out closing phrases.", replaces: null };
+    const next = { rule: "Greet people by saying hi.", replaces: null };
+    const lines = [line, next];
+    await answeringProvider((requests) => {
+      const request = JSON.stringify(requests.at(-1)?.body);
+      return request.includes(instructions.slice(0, 60))
+        ? says(JSON.stringify({ ...lines.shift(), from: [1] }))
+        : answerFor("It is on its way.", "en", {
+            cited: request.includes("sugilites") ? [1] : [],
+          });
     });
-    const card = await reviewed(api, draft);
-    const { seenCopy, text: copied } = await api.copyDraft({
+    const api = builder.api.teammates;
+    const wished = async (draftId: string | null, wish: string) => {
+      const draft = { ...key, draftId: draftId ?? "" };
+      await reviewed(api, draft);
+      await rewrite(api, draft, wish);
+      return draft;
+    };
+    /** One nothing is looked up for. */
+    const plain = async (to: string) => {
+      const { draftId } = await api.assign({
+        ...key,
+        ...work,
+        to,
+        key: crypto.randomUUID(),
+      });
+      return await wished(draftId, "Say hi.");
+    };
+    const teaches = async (draft: Awaited<ReturnType<typeof wished>>) => {
+      await copyOut(api, draft);
+      return await askedLine(api, key);
+    };
+    const { draftId } = await ask();
+    const found = await wished(draftId, "No closing phrase.");
+    const early = await plain("a@example.net");
+    const late = await plain("b@example.net");
+    const lesson = await teaches(found);
+    // It reached the clipboard: that is noted also while connect is down.
+    const card = await api.draft(early);
+    const { text: taken } = await api.copyDraft({
       ...pressed(card),
       body: card.body ?? "",
     });
-    await api.confirmCopy({
-      ...draft,
-      revision: card.revision,
-      seenCopy,
-      text: copied,
+    const restore = await setObjectEnv(teammateObject(env, key.teammateId), {
+      CONNECT: new Proxy(env.CONNECT, {
+        get: (target, name): unknown =>
+          name === "connectionOwners"
+            ? async () => {
+                await Promise.resolve();
+                throw new Error("connect is unreachable");
+              }
+            : Reflect.get(target, name),
+      }),
     });
-    await vi.waitFor(() => {
-      expect(looks).toHaveLength(1);
-    });
+    let unsure: typeof lesson;
+    try {
+      await api.confirmCopy({ ...pressed(card), text: taken });
+      unsure = await askedLine(api, key);
+    } finally {
+      await restore();
+    }
+    const still = await askedLine(api, key);
+    await env.DB.prepare(
+      "delete from team_members where team_id=? and user_id=?"
+    )
+      .bind(teamId, builder.userId)
+      .run();
+    const hidden = await askedLine(api, key);
+    const yes = await outcome(api.learn({ ...found, ...line, keep: true }));
+    const after = await teaches(late);
 
-    expect(looks[0]).toContain(
-      String.raw`\"typed\":[\"Say hi.\",\"Be brief.\"]`
-    );
+    expect({ lesson, unsure, still, hidden, yes, after }).toMatchObject({
+      lesson: line,
+      unsure: undefined,
+      still: line,
+      hidden: undefined,
+      yes: "teammate.not_found",
+      after: next,
+    });
   });
 
   it("refuses an oversized lookup answer and rethrows an aborted signal", async () => {

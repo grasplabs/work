@@ -279,9 +279,9 @@ const over = (playbook: string, old: string) => {
       : undefined,
   ].filter((text) => text !== undefined);
 };
-/** Whether a line may take the place of `old`: one line, as each of these looks at one, nothing that others stand under, or within, which would lose what it says of them, nothing in a block of code, which is an example, and nothing under what forbids it, where the new line would be forbidden. */
+/** Whether a line may take the place of `old`: one line, as each of these looks at one, without a tab, which an answer can't bring back, nothing that others stand under, or within, which would lose what it says of them, nothing in a block of code, which is an example, and nothing under what forbids it, where the new line would be forbidden. */
 const givesWay = (playbook: string, old: string) =>
-  /^[^\n]*\p{L}[^\n]*$/u.test(old) &&
+  /^\P{Cc}*\p{L}\P{Cc}*$/u.test(old) &&
   !heads(old) &&
   !flat(playbook).some(({ line: text, code }) => code && text.includes(old)) &&
   guides(playbook, old) &&
@@ -355,6 +355,7 @@ export const lineOf = (
 
 /** One reply that went out and was corrected first, with all it was written from. */
 export interface Corrected {
+  id: string;
   contact: string;
   subject: string;
   task: string;
@@ -370,6 +371,7 @@ const heard = async (
   env: Env,
   owner: string,
   {
+    id,
     contact,
     subject,
     task,
@@ -397,15 +399,16 @@ const heard = async (
     correction.now.length === 0
     ? null
     : {
+        id,
         correction,
         names: namesOf(contact, [written, sent], theirs),
         theirs,
       };
 };
 /**
- * The line that `corrected` teaches, the latest first, or null where that
- * is none. Where nobody put a wish in words the model is asked only once
- * two replies were corrected.
+ * The line that `corrected` teaches, the latest first, with those the model
+ * was given (`from`), or null where that is none. Where nobody put a wish in
+ * words the model is asked only once two replies were corrected.
  */
 export const lessonFrom = async (
   env: Env,
@@ -428,7 +431,7 @@ export const lessonFrom = async (
     provenance: string[];
     check: () => Promise<void>;
   }
-): Promise<Lesson | null> => {
+): Promise<(Lesson & Pick<Taught, "from">) | null> => {
   const first = await heard(env, owner, latest);
   if (first === null) {
     return null;
@@ -465,11 +468,12 @@ export const lessonFrom = async (
     timeoutMs: 20_000,
     reauthorize: check,
   });
-  return lineOf(output, {
+  const lesson = lineOf(output, {
     playbook,
     refused,
     corrections,
     names: new Set(all.flatMap(({ names }) => [...names])),
     foreign: (sentence) => all.some(({ theirs }) => heldBy(theirs)(sentence)),
   });
+  return lesson && { ...lesson, from: all.map(({ id }) => id) };
 };
