@@ -359,6 +359,26 @@ describe("a line a correction teaches", () => {
     await expect(outcome(copy(api, waits))).resolves.toBe("teammate.conflict");
   });
 
+  it("takes a line it added back, with what was written by it", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const line = { rule: "Greet people by saying hi.", replaces: null };
+    await teaching(line);
+    const key = await soulOf(owner);
+    const before = await asks(api, key, { to: "before@example.com" });
+    const taught = await asks(api, key, { to: "a@example.com" });
+    await redraft(api, taught, "Say hi.");
+    await copy(api, taught);
+    await asked(api, key);
+    const answer = { ...key, draftId: taught.draftId, ...line };
+    await api.learn({ ...answer, keep: true });
+    const by = await asks(api, key, { to: "by@example.com" });
+    await api.learn({ ...answer, keep: false });
+
+    await expect(outcome(copy(api, by))).resolves.toBe("teammate.conflict");
+    await expect(outcome(copy(api, before))).resolves.toBe("ok");
+  });
+
   it("writes on through a yes, and forgets the question with whoever wrote the mail", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
@@ -758,6 +778,20 @@ describe("what a line may hold", () => {
         replaces: "Hello.",
         playbook: "Not like this:\n\nBad one:\n```\nHello.\n```",
       },
+      false,
+    ],
+    // Several lines: with a heading what stood under it, or an example that would not end.
+    [
+      "Greet with hi.",
+      {
+        replaces: "Be kind.\n## Never do",
+        playbook: "Be kind.\n## Never do\nOffer less.",
+      },
+      false,
+    ],
+    [
+      "Greet with hi.",
+      { replaces: "Hello.\n```", playbook: "```\nHello.\n```\nBe kind." },
       false,
     ],
     // Its item, without the mark in front.

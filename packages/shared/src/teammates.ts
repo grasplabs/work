@@ -243,7 +243,7 @@ export const teammateInputs = {
   learn: key.extend({
     draftId,
     rule: teammateText(200),
-    replaces: playbook.nullable(),
+    replaces: teammateText(20_000).nullable(),
     keep: z.boolean(),
   }),
   assign: key.extend({

@@ -256,9 +256,9 @@ const over = (playbook: string, old: string) => {
       : undefined,
   ].filter((text) => text !== undefined);
 };
-/** Whether a line may take the place of `old`: nothing that others stand under, or within, which would lose what it says of them, nothing in a block of code, which is an example, and nothing under what forbids it, where the new line would be forbidden. */
+/** Whether a line may take the place of `old`: one line, as each of these looks at one, nothing that others stand under, or within, which would lose what it says of them, nothing in a block of code, which is an example, and nothing under what forbids it, where the new line would be forbidden. */
 const givesWay = (playbook: string, old: string) =>
-  /\p{L}/u.test(old) &&
+  /^[^\n]*\p{L}[^\n]*$/u.test(old) &&
   !heads(old) &&
   !flat(playbook).some(({ line: text, code }) => code && text.includes(old)) &&
   guides(playbook, old) &&
