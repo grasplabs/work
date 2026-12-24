@@ -903,9 +903,11 @@ const pinnedRows = () =>
     row.querySelector<HTMLElement>("[data-soul]")?.dataset.soul,
   ]);
 
-/** How many pinned Souls' rows stand quiet, until core has said who they are. */
+/** How many pinned Souls' rows stand quiet, until core has said who they are: said to be loading, and not the page. */
 const quietRows = () =>
-  reachable('nav[aria-label="Main"] button:disabled').length;
+  reachable(
+    'nav[aria-label="Main"] button:disabled[aria-busy="true"][aria-label="Loading"]:not([aria-current])'
+  ).length;
 
 /** The names of the sidebar's groups. */
 const groupNames = () => named('[data-slot="sidebar-group-label"]');
@@ -1081,17 +1083,23 @@ describe("the Souls pinned to the sidebar", () => {
     keepPins("you", ada, finn);
     const souls = soulsOf(finn, ada);
     souls.unreachable = finn.teammateId;
-    await sidebarOn("/", { who: { ...identity, userId: "you" }, souls });
+    await sidebarOn(`/teammates?item=${finn.teammateId}`, {
+      who: { ...identity, userId: "you" },
+      souls,
+    });
     await vi.waitFor(() => {
       expect(pinnedRows()).toStrictEqual([["Ada", "oval-rose"]]);
     });
 
     expect({
       quiet: quietRows(),
+      // On the page of the one core can't name, Souls stands for it.
+      marked: marked(),
       me: localStorage.getItem(pinsOf("me")),
       you: localStorage.getItem(pinsOf("you")),
     }).toStrictEqual({
       quiet: 1,
+      marked: alone("Souls"),
       me: null,
       you: JSON.stringify([ada.teammateId, finn.teammateId]),
     });
@@ -1130,6 +1138,30 @@ describe("the Souls pinned to the sidebar", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("go for good when two are deleted at once, and one refused, unpinned and pinned again stands quiet while core can't say", async () => {
+    keepPins("me", ada, finn);
+    const souls = soulsOf();
+    await sidebarOn(`/chats/${withFinn.id}`, { souls });
+    await vi.waitFor(() => {
+      expect(localStorage.getItem(pinsOf("me"))).toBe("[]");
+    });
+    const deleted = { rows: pinnedRows(), quiet: quietRows() };
+    souls.refused = finn.teammateId;
+    await chooseInMenu("Pin to sidebar");
+    await vi.waitFor(() => {
+      expect(souls.asked).toHaveLength(3);
+      expect(groupNames()).not.toContain("Pinned");
+    });
+    await chooseInMenu("Unpin from sidebar");
+    souls.unreachable = finn.teammateId;
+    await chooseInMenu("Pin to sidebar");
+
+    expect({ deleted, quiet: quietRows() }).toStrictEqual({
+      deleted: { rows: [], quiet: 0 },
+      quiet: 1,
+    });
   });
 
   it("close a phone's sheet on the press, before core has said which chat it is", async () => {

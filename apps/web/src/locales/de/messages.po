@@ -15641,6 +15641,7 @@ msgstr "Geladen"
 #: ../research/client/pages.tsx
 #: src/brain/forget.tsx
 #: src/brain/learned-section.tsx
+#: src/chat/pinned-souls.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/place-picker.tsx
 msgid "Loading"
