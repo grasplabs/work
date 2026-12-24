@@ -1043,6 +1043,39 @@ describe("the skills page", () => {
     });
   });
 
+  it("shows the read asked for last, whichever answers last", async () => {
+    const key = "a".repeat(64);
+    const tried = Promise.withResolvers<boolean>();
+    const since = Promise.withResolvers<boolean>();
+    let proposalsRead = Promise.resolve(true);
+    await shown({
+      admin: false,
+      requested: key,
+      beforeProposals: async () => await proposalsRead,
+      proposalRefusals: [1, 2],
+      proposed: [proposalOf(key, "monthly-report")],
+    });
+    proposalsRead = tried.promise;
+    await press(buttons("Try again")[0]);
+    // Closing a dialog drops the link, and the page is read again.
+    proposalsRead = since.promise;
+    await press(buttons("New skill")[0]);
+    await closeDialog();
+    for (const read of [tried, since]) {
+      // oxlint-disable-next-line no-await-in-loop -- one answer after another
+      await act(async () => {
+        read.resolve(true);
+        await read.promise;
+      });
+    }
+    await settle();
+
+    expect({
+      listed: !!card("Monthly report"),
+      again: buttons("Try again").length,
+    }).toStrictEqual({ listed: true, again: 0 });
+  });
+
   it("shows the page as read again once a linked draft is done with, after a read that failed", async () => {
     await shown({
       admin: true,

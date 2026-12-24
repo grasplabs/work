@@ -32,7 +32,7 @@ import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement, ReactNode, RefObject } from "react";
 
 import { useAskInChat } from "../chat/global-chat.tsx";
 import type { CoreConnection } from "../core-connection.ts";
@@ -104,21 +104,31 @@ const readSkills = async <T,>(
 
 /** What the page shows, read together: the library, and the skills proposed to the person. */
 interface Page {
+  /** Which read of the page it is, by when it was asked for. */
+  order: number;
   overview: Read<SkillsOverview>;
   proposed: Read<SkillProposal[]>;
 }
 
-/** Reads the page (`Page`). */
-const readPage = async (core: CoreConnection): Promise<Page> => {
+/** Reads the page (`Page`), counting it in `asked`. */
+const readPage = async (
+  core: CoreConnection,
+  asked: RefObject<number>
+): Promise<Page> => {
+  asked.current += 1;
+  const order = asked.current;
   const [overview, proposed] = await Promise.all([
     readSkills(core, async (skills) => await skills.overview()),
     readSkills(core, async (skills) => await skills.proposals()),
   ]);
-  return { overview, proposed };
+  return { order, overview, proposed };
 };
 
 /** Why part of the page couldn't be read, if it couldn't. */
-const whyUnread = ({ overview, proposed }: Page): string | undefined => {
+const whyUnread = ({
+  overview,
+  proposed,
+}: Omit<Page, "order">): string | undefined => {
   const refused = overview.state === "refused" ? overview : proposed;
   return refused.state === "refused" ? refused.message : undefined;
 };
@@ -800,14 +810,19 @@ export const SkillsPage = ({
     show({ kind: "read", key: `proposal:${now.asked}` });
   };
 
-  /** How often the page was read, so an older read that answers late is told. */
-  const timesRead = useRef(0);
+  /** How often the page was asked for, and which of those reads it shows. */
+  const timesAsked = useRef(0);
+  const shownRead = useRef(0);
   /**
-   * Shows what was read. What couldn't be read stays as the page had it,
-   * with why above it, and Try again.
+   * Shows what was read, unless one asked for later shows already. What
+   * couldn't be read stays as the page had it, with why above it, and Try
+   * again.
    */
-  const showPage = ({ overview: page, proposed }: Page) => {
-    timesRead.current += 1;
+  const showPage = ({ order, overview: page, proposed }: Page): boolean => {
+    if (order < shownRead.current) {
+      return false;
+    }
+    shownRead.current = order;
     setOverview((current) =>
       page.state === "refused" && current.state === "ready" ? current : page
     );
@@ -815,29 +830,25 @@ export const SkillsPage = ({
       setProposals(proposed.data);
     }
     setUnread(whyUnread({ overview: page, proposed }));
+    return true;
   };
 
-  const firstRead = useEffectEvent((page: Page, before: number) => {
-    // An action read the page meanwhile, which is newer: that stays.
-    if (timesRead.current !== before) {
-      if (unread === undefined) {
-        openRequested(proposals);
+  const firstRead = useEffectEvent((page: Page) => {
+    if (showPage(page)) {
+      if (page.proposed.state === "ready") {
+        openRequested(page.proposed.data);
       }
-      return;
-    }
-    showPage(page);
-    if (page.proposed.state === "ready") {
-      openRequested(page.proposed.data);
+    } else if (unread === undefined) {
+      openRequested(proposals);
     }
   });
 
   useEffect(() => {
     let left = false;
     const read = async (): Promise<void> => {
-      const before = timesRead.current;
-      const page = await readPage(core);
+      const page = await readPage(core, timesAsked);
       if (!left) {
-        firstRead(page, before);
+        firstRead(page);
       }
     };
     // Removing the link after review must not reload the library or reset its editor.
@@ -880,7 +891,7 @@ export const SkillsPage = ({
       } else if (answer.state === "ready") {
         after?.(answer.data);
       }
-      showPage(await readPage(core));
+      showPage(await readPage(core, timesAsked));
       setBusy(false);
     })();
   };
@@ -889,9 +900,8 @@ export const SkillsPage = ({
   const readAgain = () => {
     setBusy(true);
     void (async () => {
-      const page = await readPage(core);
-      showPage(page);
-      if (page.proposed.state === "ready") {
+      const page = await readPage(core, timesAsked);
+      if (showPage(page) && page.proposed.state === "ready") {
         openRequested(page.proposed.data);
       }
       setBusy(false);
