@@ -4054,13 +4054,15 @@ describe("AI providers", { timeout: 60_000 }, () => {
         });
       });
 
-      it("tells the organization's admins that a chat can't start, and whether the limit, what is spent or other requests' reservations keep it from it", async () => {
+      it("tells the organization's admins and Grasp's staff that a chat can't start, and whether the limit, what is spent or other requests' reservations keep it from it", async () => {
         const { admin: by } = await admin();
         await by.api.aiProviders.setSource("grasp");
         const blocked = async () => {
           const { grasp } = await by.api.aiProviders.list();
+          const report = await aiStatusReport();
           return {
             why: grasp.chatsBlocked,
+            staffRead: report.graspAi?.chatsBlocked,
             reached: grasp.month.reached,
           };
         };
@@ -4095,10 +4097,10 @@ describe("AI providers", { timeout: 60_000 }, () => {
         const spent = await blocked();
 
         expect({ underOneChat, fits, held, spent }).toStrictEqual({
-          underOneChat: { why: "limit", reached: false },
-          fits: { why: null, reached: false },
-          held: { why: "held", reached: false },
-          spent: { why: "spent", reached: false },
+          underOneChat: { why: "limit", staffRead: "limit", reached: false },
+          fits: { why: null, staffRead: undefined, reached: false },
+          held: { why: "held", staffRead: "held", reached: false },
+          spent: { why: "spent", staffRead: "spent", reached: false },
         });
       });
 

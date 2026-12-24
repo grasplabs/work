@@ -477,6 +477,26 @@ const chatsBlockedOn = async (
 };
 
 /**
+ * The model Grasp's AI runs on (the one Grasp's staff chose, `chosen`,
+ * where it runs here); where Grasp has no key for it, the first it would
+ * run on, not `available`.
+ */
+const graspRunsOn = (routes: AiProviderRoutes, chosen: string | null) => {
+  const here = graspAiOf(routes, chosen);
+  return { available: here !== undefined, grasp: here ?? graspAi.models[0] };
+};
+
+/** Why a new chat on Grasp's AI can't start, or null while one can. */
+export const graspChatsBlocked = async (
+  env: Env,
+  chosen: string | null,
+  month: GraspAiListed["month"]
+): Promise<GraspChatsBlocked | null> => {
+  const { grasp } = graspRunsOn(await env.CONNECT.aiProviderRoutes(), chosen);
+  return await chatsBlockedOn(env, grasp.model, month);
+};
+
+/**
  * Grasp's AI as an organization's admins see it: its one model (the one
  * Grasp's staff chose, `chosen`, where it runs here), the one its small
  * tasks go to, where it runs, and whether it can be chosen here.
@@ -487,13 +507,11 @@ const graspListed = async (
   chosen: string | null,
   month: GraspAiListed["month"]
 ): Promise<GraspAiListed> => {
-  // Where Grasp has no key for it, the first it would run on, shown as not available.
-  const here = graspAiOf(routes, chosen);
-  const grasp = here ?? graspAi.models[0];
+  const { available, grasp } = graspRunsOn(routes, chosen);
   const model = namedOf(grasp);
   const small = graspSmallModelOf(routes, grasp);
   return {
-    available: model !== undefined && here !== undefined,
+    available: model !== undefined && available,
     model: model ?? { model: grasp.model, name: grasp.model },
     small: namedOf(small) ?? { model: small.model, name: small.model },
     whereItRuns:

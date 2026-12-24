@@ -892,7 +892,8 @@ export const graspAiModelSchema = z.string().min(3).max(256);
  * - `spent`: what is spent leaves less than that until the next month;
  * - `held`: other requests' reservations do, until those end.
  */
-export type GraspChatsBlocked = "limit" | "spent" | "held";
+export const graspChatsBlockedWhys = ["limit", "spent", "held"] as const;
+export type GraspChatsBlocked = (typeof graspChatsBlockedWhys)[number];
 
 /** Grasp's AI, as an organization's admins see it. */
 export interface GraspAiListed {

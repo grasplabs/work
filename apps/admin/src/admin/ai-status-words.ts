@@ -4,7 +4,10 @@
  * organization connected, and whether its real calls work.
  */
 import { aiProviderIdSchema, aiProviders } from "@grasp-os/shared/ai-providers";
-import type { ProviderTrouble } from "@grasp-os/shared/ai-providers";
+import type {
+  GraspChatsBlocked,
+  ProviderTrouble,
+} from "@grasp-os/shared/ai-providers";
 import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
 
 /** A provider's name for people, from its id as the core sent it: the id itself for one this admin doesn't know. */
@@ -101,10 +104,17 @@ const dollars = (micros: number): string =>
     currency: "USD",
   }).format(micros / 1_000_000);
 
+/** Why a new chat can't start on Grasp's AI, for the staff who can change it. */
+const blockedWords: Readonly<Record<GraspChatsBlocked, string>> = {
+  limit: "the limit is less than one chat reserves, so no chat can start",
+  spent: "too little is left for a new chat to start",
+  held: "other requests hold the rest, so no new chat can start. Those under review are on its AI use page",
+};
+
 /**
  * The company's use of Grasp's AI this month in a few words, while it
  * runs its AI on Grasp's key: what it came to against its limit, and that
- * its AI is stopped once it reached it. None for a company on its own
+ * its AI is stopped once it reached it, or that chats can't start. None for a company on its own
  * key, one whose core reports none, or one that couldn't be asked.
  */
 export const graspAiLine = (report: AiStatusReport | null): string | null => {
@@ -114,7 +124,10 @@ export const graspAiLine = (report: AiStatusReport | null): string | null => {
   }
   const spent = dollars(use.spentMicros);
   const limit = dollars(use.limitMicros);
-  return use.reached
-    ? `${spent}, at its limit of ${limit}: its AI is stopped until next month, or until its admin connects a key of its own.`
-    : `${spent} of ${limit}`;
+  if (use.reached) {
+    return `${spent}, at its limit of ${limit}: its AI is stopped until next month, or until its admin connects a key of its own.`;
+  }
+  return use.chatsBlocked === undefined
+    ? `${spent} of ${limit}`
+    : `${spent} of ${limit}: ${blockedWords[use.chatsBlocked]}.`;
 };

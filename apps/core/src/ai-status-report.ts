@@ -20,6 +20,7 @@ import { platformAiFeatures } from "@grasp-os/shared/platform-ai";
 import { z } from "zod";
 
 import { readAiSettings } from "./ai-model-choice.ts";
+import { graspChatsBlocked } from "./ai-providers.ts";
 import { adminSigned } from "./console-signed.ts";
 import { errorResponse } from "./errors.ts";
 import { parseModelRef } from "./model-catalog.ts";
@@ -114,13 +115,18 @@ const aiStatus = async (env: Env): Promise<AiStatusReport> => {
   const now = new Date();
   const thisMonth = periodOf(now, 0);
   const lastMonth = periodOf(now, 1);
-  const [keys, health, { choice, source }, spend, grasp] = await Promise.all([
+  const [keys, health, settings, spend, grasp] = await Promise.all([
     env.CONNECT.aiProviderKeys({ scope: "organization" }),
     providerHealthOf(env),
     readAiSettings(env),
     platformSpend(env, [thisMonth, lastMonth]),
     graspAiMonth(env, thisMonth),
   ]);
+  const { choice, source } = settings;
+  const chatsBlocked =
+    source === "grasp"
+      ? await graspChatsBlocked(env, settings.grasp, grasp)
+      : null;
   const chosen =
     choice?.defaultModel === null || choice === null
       ? undefined
@@ -156,6 +162,7 @@ const aiStatus = async (env: Env): Promise<AiStatusReport> => {
             spentMicros: Math.round(grasp.spentUsd * microsPerDollar),
             limitMicros: Math.round(grasp.limitUsd * microsPerDollar),
             reached: grasp.reached,
+            ...(chatsBlocked === null ? {} : { chatsBlocked }),
           },
         }
       : {}),
