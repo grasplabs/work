@@ -310,7 +310,7 @@ export default defineWorkflow({
 
 ### A whole definition
 
-This workflow reads a list of messages, has the model pick out what each asks for, asks a person about large amounts and mails the answer, trying again when the mail service is busy.
+This workflow reads a list of messages, has the model pick out what each asks for, asks a person about large amounts and mails the answer, trying again when the mail service is busy. The contracts and actions a workflow can name are those in your deployment's catalog.
 
 ```json
 {
@@ -340,7 +340,7 @@ This workflow reads a list of messages, has the model pick out what each asks fo
   "bindings": {
     "model": { "contract": "grasp.model@1" },
     "connectors": { "mail": { "contract": "connector.mail@1" } },
-    "decisions": { "review": { "contract": "grasp.approvals@1" } }
+    "decisions": { "review": { "contract": "grasp/approval" } }
   },
   "steps": [
     {
@@ -387,7 +387,7 @@ This workflow reads a list of messages, has the model pick out what each asks fo
                 "to": { "$expr": "item.from" },
                 "subject": "Your refund",
                 "text": {
-                  "$expr": "approval === null || approval.approved ? 'It is on its way.' : 'We will come back to you.'"
+                  "$expr": "approval === null || (!approval.timedOut && approval.approved) ? 'It is on its way.' : 'We will come back to you.'"
                 }
               }
             }
@@ -398,7 +398,17 @@ This workflow reads a list of messages, has the model pick out what each asks fo
               "attempts": 3,
               "delay": "1 minute",
               "backoff": "exponential"
-            }
+            },
+            "do": [
+              {
+                "id": "unsent",
+                "type": "raise",
+                "error": {
+                  "code": "refund.unsent",
+                  "message": "The mail service stayed busy."
+                }
+              }
+            ]
           }
         }
       ]
@@ -408,9 +418,9 @@ This workflow reads a list of messages, has the model pick out what each asks fo
 ```
 
 - **`generate`** asks the workflow's model for a value of the shape `returns`. It needs `bindings.model`.
-- **`decide`** asks 1 to 16 `recipients`, each `person:<user ID>`, `team:<team ID>` or `role:<role>`, and the first answer decides. Its result is `{ timedOut: false, approved, by, payload }`, or `{ timedOut: true }` once `timeout` passes, which is never an approval. The person a run acts for can't answer its decision.
+- **`decide`** asks 1 to 16 `recipients`, each `person:<user ID>`, `team:<team ID>` or `role:admin`, `role:builder` or `role:user`, and the first answer decides. Its result is `{ timedOut: false, approved, by, payload }`, or `{ timedOut: true }` once `timeout` passes, which is never an approval. The person a run acts for can't answer its decision.
 - **`forEach`** runs `do` for each item in order, with `item` in scope. Only later steps for the same item can read a step inside it. An optional `while` stops the loop once it no longer holds.
-- **`try`** runs its steps, and `catch` takes a failure with the error code `code`, or any failure if it names none, while its `when` holds. `retry` tries the steps again with a `constant`, `linear` or `exponential` backoff. `do` lists the steps to run once the attempts are over, with `error` in scope. At most one `try` with a `retry` can stand around a step.
+- **`try`** runs its steps, and `catch` takes a failure with the error code `code`, or any failure if it names none, while its `when` holds. `retry` makes the call that failed again, up to `attempts` times in all (1 to 5), with a `constant`, `linear` or `exponential` backoff. `do` lists the steps to run once the attempts are over, with `error` in scope. Without it the run goes on past the failure. At most one `try` with a `retry` can stand around a step.
 - **`wait`** takes `for`, such as `"3 days"`, or `until`, an expression in epoch milliseconds.
 - **`if`** takes `condition`, `then` and an optional `else`.
 - **`raise`** takes `error`, with a `code` in a namespace of the workflow's own, such as `invoice.rejected`, a `message` and optional `details`.

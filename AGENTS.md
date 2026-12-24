@@ -23,7 +23,7 @@ Clients customise Grasp through configuration and in-product content (Apps, work
 | `packages/sdk` | `@grasp-os/sdk`: the server, page, workflow and connector SDK, the only API App code sees |
 | `packages/runtime` | `@grasp-os/runtime`: what the SDK re-exports, and the hosts, pages and checks only platform code imports |
 | `packages/compiler` | `@grasp-os/compiler`: builds and checks App code and pages, in its own isolate |
-| `packages/builder` | `@grasp-os/builder`: the package builder, which bundles an App's approved npm packages, one process per build, in a container of its own |
+| `packages/builder` | `@grasp-os/builder`: the package builder, which bundles an App's approved npm packages, one process per build, in a container on Cloudflare and as a process on-prem |
 | `packages/workerflow` | `@grasp-os/workerflow`: durable workflow runs, one SQLite Durable Object per run, nothing of Grasp's domain |
 | `packages/workflow-schema` | `@grasp-os/workflow-schema`: a workflow's JSON form, its schema, checks and translation to TypeScript |
 | `packages/brain` | `@grasp-os/brain`: the Brain, the company's memory, a Durable Object store reached only through its contract |
