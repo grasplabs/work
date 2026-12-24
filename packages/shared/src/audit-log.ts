@@ -128,8 +128,7 @@ const typeRules: readonly {
   { action: "agent.wake.paused", type: "config" },
   { action: "agent.wake.deleted", type: "config" },
   // Connect reading what changed at a connection for workflows' event
-  // triggers, dropping an event it couldn't deliver, and starting or
-  // stopping listening there, being refused it, or failing to read it.
+  // triggers.
   { action: "connection.events.read", type: "read" },
   // Connect dropping events no workflow will start on: a poll's events its
   // connector left out, each not what its event declares (`not_declared`,

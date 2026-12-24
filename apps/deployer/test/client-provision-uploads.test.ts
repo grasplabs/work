@@ -850,7 +850,10 @@ describe("provisioning a placed client", () => {
     await vi.waitUntil(() => uploading, { timeout: 10_000 });
     const retry = { ...claim, ...step, attempt: 2 };
     await takeAttempt(db, retry);
-    const waits = holdMarkWaits(() => false);
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- the test's own, kept beside it; it reads the shared harness
+    const uploads = () => cloudflare.calls.filter(isCoreUpload).length;
+    const sentBefore = uploads();
+    const waits = holdMarkWaits(() => uploads() > sentBefore);
     const outcomes = await (async () => {
       try {
         const retryRun = failing(retry, markWaitContext);
