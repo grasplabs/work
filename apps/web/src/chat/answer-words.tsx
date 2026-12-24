@@ -44,7 +44,8 @@ const leavingSchemes: ReadonlySet<string> = new Set([
  * A link out of Grasp: a button until the person says yes, then opened in
  * a tab of its own without this page as its opener. The question names
  * where it leads as the browser will go there, in ASCII (link-address.ts),
- * and that is what opens; what isn't a URL is its words alone.
+ * and that is what opens; what isn't a URL is its words alone. A mail
+ * address opens the mail app, which needs no tab.
  */
 export const LeavingLink = ({
   href,
@@ -58,6 +59,7 @@ export const LeavingLink = ({
   if (address === undefined) {
     return <span>{children}</span>;
   }
+  const mail = address.href.startsWith("mailto:");
   return (
     <>
       <Link asChild>
@@ -75,10 +77,18 @@ export const LeavingLink = ({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              <Trans>Open external link?</Trans>
+              {mail ? (
+                <Trans>Write an email?</Trans>
+              ) : (
+                <Trans>Open external link?</Trans>
+              )}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              <Trans>You’re about to visit an external website.</Trans>
+              {mail ? (
+                <Trans>This opens your mail app.</Trans>
+              ) : (
+                <Trans>You’re about to visit an external website.</Trans>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <Text size="sm" wrap="anywhere">
@@ -91,10 +101,14 @@ export const LeavingLink = ({
             <AlertDialogAction
               onClick={() => {
                 setAsking(false);
-                window.open(address.href, "_blank", "noopener,noreferrer");
+                if (mail) {
+                  window.location.assign(address.href);
+                } else {
+                  window.open(address.href, "_blank", "noopener,noreferrer");
+                }
               }}
             >
-              <Trans>Open link</Trans>
+              {mail ? <Trans>Open mail app</Trans> : <Trans>Open link</Trans>}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

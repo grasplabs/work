@@ -19393,6 +19393,10 @@ msgstr "Link openen"
 msgid "Open Live"
 msgstr "Live openen"
 
+#: src/chat/answer-words.tsx
+msgid "Open mail app"
+msgstr "Mailapp openen"
+
 #: src/drafts/share-with-team.tsx
 msgid "Open Publish to see what’s holding it up."
 msgstr "Open ‘Publiceren’ om te zien wat er nog nodig is."
@@ -29182,6 +29186,10 @@ msgstr "Dit werkt niet meer: de toegang is ingetrokken, of het AI-model is niet 
 msgid "This only needs a connection."
 msgstr "Hier is alleen een koppeling voor nodig."
 
+#: src/chat/answer-words.tsx
+msgid "This opens your mail app."
+msgstr "Dit opent je mailapp."
+
 #: src/sign-in-errors.ts
 msgid "This organization doesn't let Grasp staff sign in right now."
 msgstr "Deze organisatie laat Grasp-medewerkers nu niet inloggen."
@@ -33360,6 +33368,10 @@ msgstr "Schrijf een kort gezondheidsrapport over onze laatste release: nieuwe fo
 #: src/workflows/step-inspector.tsx
 msgid "Write a whole number above 0, such as 3."
 msgstr "Typ een heel getal boven 0, zoals 3."
+
+#: src/chat/answer-words.tsx
+msgid "Write an email?"
+msgstr "E-mail schrijven?"
 
 #: src/connections/descriptions.ts
 msgid "Write and optimize articles for search"

@@ -19393,6 +19393,10 @@ msgstr "Open link"
 msgid "Open Live"
 msgstr "Open Live"
 
+#: src/chat/answer-words.tsx
+msgid "Open mail app"
+msgstr "Open mail app"
+
 #: src/drafts/share-with-team.tsx
 msgid "Open Publish to see what’s holding it up."
 msgstr "Open Publish to see what’s holding it up."
@@ -29182,6 +29186,10 @@ msgstr "This no longer works: its access was withdrawn, or the AI model is no lo
 msgid "This only needs a connection."
 msgstr "This only needs a connection."
 
+#: src/chat/answer-words.tsx
+msgid "This opens your mail app."
+msgstr "This opens your mail app."
+
 #: src/sign-in-errors.ts
 msgid "This organization doesn't let Grasp staff sign in right now."
 msgstr "This organization doesn't let Grasp staff sign in right now."
@@ -33360,6 +33368,10 @@ msgstr "Write a short health report on our latest release: new errors, regressio
 #: src/workflows/step-inspector.tsx
 msgid "Write a whole number above 0, such as 3."
 msgstr "Write a whole number above 0, such as 3."
+
+#: src/chat/answer-words.tsx
+msgid "Write an email?"
+msgstr "Write an email?"
 
 #: src/connections/descriptions.ts
 msgid "Write and optimize articles for search"

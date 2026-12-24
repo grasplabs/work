@@ -15,6 +15,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vite-plus/test";
 
@@ -156,15 +157,30 @@ describe(AnswerLinks, () => {
     );
     await press(button("Ann"));
     const mail = asked();
-    await press(button("Cancel"));
+    // In the mail app: no tab is opened for it.
+    const wrote = vi.spyOn(window.location, "assign").mockImplementation(() => {
+      // The test's page has no mail app.
+    });
+    onTestFinished(() => {
+      wrote.mockRestore();
+    });
+    await press(button("Open mail app"));
     await press(button("the form"));
 
     expect({
-      mail: mail?.includes("mailto:ann@acme.test"),
+      mail:
+        mail?.includes("mailto:ann@acme.test") === true &&
+        !mail.includes("website"),
+      wrote: wrote.mock.calls,
       // Named as the browser will go there.
       form: asked()?.includes("https://forms.example/leave"),
       opened,
-    }).toStrictEqual({ mail: true, form: true, opened: [] });
+    }).toStrictEqual({
+      mail: true,
+      wrote: [["mailto:ann@acme.test"]],
+      form: true,
+      opened: [],
+    });
   });
 
   it("names where a link leads as the browser will go there, a look-alike host as its punycode, and opens that", async () => {
