@@ -13,7 +13,8 @@
 // - `expires`: a person's data with no key that names them (an outside
 //   system's event, say), so erasure can't find their rows: core deletes
 //   every row on its own within a bounded window, and erasure relies on
-//   that, with why;
+//   that, with why; or one that ends so soon that erasure leaves it to
+//   its end (`storesWithoutTables`);
 // - `none`: no person in it, with why when a column's name suggests one.
 //
 // A person hides in columns of every name (a JSON event, a scope's key),
@@ -876,7 +877,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
 export const storesWithoutTables: Readonly<Record<string, ErasureClass>> = {
   "object.App": {
     company:
-      "the App's error log, as its pages reported it, and by ID who runs its actions now and who removed it",
+      "the App's error log, as its pages reported it, and by ID who ran its actions (one whose end was never told stays) and who removed it",
   },
   "object.Builtins": noPerson,
   "object.Clock": noPerson,
@@ -885,23 +886,28 @@ export const storesWithoutTables: Readonly<Record<string, ErasureClass>> = {
   // The engine deletes a run's own record 30 days after it ended
   // (`runRetentionDays`, workflows/retention.ts).
   "object.WorkflowRuns": { company: "what a run read and made (D3)" },
-  // Named by a hash, so none is found by its person. Its receipt goes 15
-  // minutes after the action ended (`streamRetentionMs`) and the rest,
-  // their ID and a hash of the input, a day later (`streamTombstoneMs`).
+  // `core.action_invocations` names each one's person, but erasure leaves
+  // it to its own end. The answer goes 15 minutes after the action ended
+  // (`streamRetentionMs`). What is left goes a day later
+  // (`streamTombstoneMs`): who started it, a hash of the input and, where
+  // the App's webhooks couldn't be told of a form, what the form held.
   "object.ActionInvocation": {
     expires: "an action's answer and who started it, for about a day",
   },
-  // The Chat SDK's keys, by the platform's own IDs. Teams' adapter ties
+  // The Chat SDK's keys, by the platform's own IDs, and core's, some by
+  // the person's: erasure leaves both to their end. Teams' adapter ties
   // someone's Teams ID to their Entra object ID for 30 days after they
-  // last wrote (`CACHE_TTL_MS`), and Slack's keeps the names it looked up
-  // for 8. Core's own keys: a question that waits for an account and what
-  // the directory says of its asker for an hour (channels/door.ts,
-  // channels/connect-own.ts), and that they were told something for 30
-  // days (channels/reach.ts). Every key core or an adapter sets has a
-  // lifetime; one without would stay for good, so it must not hold a
-  // person. Core follows no thread (`subscribe`), which has none.
+  // last wrote (`CACHE_TTL_MS`) and keeps their name and address for an
+  // hour; Slack's keeps names, pictures and who wrote in a thread for 8
+  // days, never an address (channels/slack.ts). Core's keep a question
+  // that waits for an account and what the directory says of its asker for
+  // an hour, and that something was seen, offered, told or pressed for 30
+  // days at most (channels/door.ts, connect-own.ts, reach.ts, press.ts).
+  // Every key core or an adapter sets has a lifetime: one without would
+  // stay for good, so it must not hold a person. Core follows no thread
+  // (`subscribe`), which has none.
   "object.ChatState": {
-    expires: "what the chat apps' adapters look up, for 30 days at most",
+    expires: "what the chat apps' adapters and core remember, 30 days at most",
   },
   "FILES/apps/": { company: "each App's code and its picture" },
   "FILES/app-files/": { company: "the App's files they own" },
@@ -930,6 +936,9 @@ export const storesWithoutTables: Readonly<Record<string, ErasureClass>> = {
     kept: "the audit log past its retention, for seven years (`archiveRetentionDays`)",
   },
   "BRAIN_OBJECTS/sources/": { company: "the company's own documents" },
+  // From before the Brain's migration 0039: written no more, emptied by the
+  // store itself, and gone from here with `oldVectorsPrefix`.
+  "BRAIN_OBJECTS/vectors/": { company: "vectors of the company's documents" },
   "BRAIN_OBJECTS/exports/": {
     company:
       "exports an admin asked for; one started before a member's erasure is deleted",
