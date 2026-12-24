@@ -120,11 +120,15 @@ const tearingSession = async (torn: number) => {
 describe("a test session's live queries", { timeout: 120_000 }, () => {
   it("push a subscription's snapshots one at a time, each newer than the last and holding every note before it", async () => {
     const { release, opened } = await session();
-    // A page that takes its time, and in its own time for each push: one
-    // pushed before the last was taken would be recorded out of order.
+    // A page that takes its time over the first push and none over the
+    // rest: one pushed before the first was taken would be recorded before
+    // it.
     const recorded: { revision: number; titles: string[] }[] = [];
+    let takes = 1000;
     const onSnapshot = async (push: unknown): Promise<void> => {
-      await scheduler.wait(Math.floor(Math.random() * 400));
+      const took = takes;
+      takes = 0;
+      await scheduler.wait(took);
       const { revision, result } = pushOfNotes.parse(push);
       recorded.push({
         revision,
@@ -324,6 +328,13 @@ describe("a test session's live queries", { timeout: 120_000 }, () => {
     if (!("subscription" in answer)) {
       throw new Error(`Refused: ${answer.refusal}`);
     }
+    const other = follower();
+    await opened.subscribe(
+      "note-owner",
+      requestFor(release, "notes.list", { pagination: {} }),
+      other.onSnapshot,
+      other.onLost
+    );
     await vi.waitFor(() => {
       expect(followed.pushes).toHaveLength(1);
     });
@@ -333,7 +344,13 @@ describe("a test session's live queries", { timeout: 120_000 }, () => {
       "note-owner",
       requestFor(release, "notes.create", { title: "Unseen" })
     );
-    await scheduler.wait(500);
+    // Pushed to the other follower of the same query, so not to this one.
+    await vi.waitFor(
+      () => {
+        expect(JSON.stringify(other.pushes)).toContain("Unseen");
+      },
+      { timeout: 10_000 }
+    );
 
     expect({
       pushes: followed.pushes.length,
@@ -354,7 +371,6 @@ describe("a test session's live queries", { timeout: 120_000 }, () => {
       late.onLost
     );
     expect(Object.keys(answer)).toStrictEqual(["refusal"]);
-    await scheduler.wait(200);
     // Nothing of the test's kept, and nothing pushed to it.
     expect({
       pushes: late.pushes.length,

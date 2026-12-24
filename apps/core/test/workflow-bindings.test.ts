@@ -69,6 +69,7 @@ import { objectSchema } from "./json-workflow-apps.ts";
 import { appConnection } from "./mail-connection.ts";
 import { connectModels } from "./model-provider.ts";
 import { tellingOf } from "./page-revocation.ts";
+import { fullScan, planOf, recordedQueries } from "./query-plans.ts";
 import { modelFiles, sealedApp } from "./resource-bindings-harness.ts";
 import { seededApps, seededWorkflows } from "./seeded-workflows.ts";
 import type { SeededWorkflow } from "./seeded-workflows.ts";
@@ -1181,25 +1182,10 @@ const liveOf = async (table: string, gone: string): Promise<number> => {
   return live ?? 0;
 };
 
-/** A subject's bindings and their approvals, by their keys. */
-const keyedPlan = [
-  "SEARCH sdk_resource_bindings USING INDEX sqlite_autoindex_sdk_resource_bindings_1 (resource_id=? AND resource_version=?)",
-  "SEARCH binding_approvals USING INDEX binding_approvals_declaration_idx (subject_type=? AND subject_id=? AND alias=? AND kind=? AND contract_id=? AND declaration_hash=?)",
-];
-
-/**
- * SQLite's plan for a page of `table`'s live subjects, by `index`: each
- * one's bindings, then the approvals of each, by their keys.
- */
-const pagePlan = (table: string, index: string): string[] => [
-  `SCAN ${table} USING INDEX ${index}`,
-  ...keyedPlan,
-];
-
-/** SQLite's plan for one of `table`'s subjects, by its ID. */
-const onePlan = (table: string): string[] => [
-  `SEARCH ${table} USING INDEX sqlite_autoindex_${table}_1 (id=?)`,
-  ...keyedPlan,
+/** A subject's bindings and their approvals, each looked up, never scanned. */
+const keyed = [
+  "SEARCH sdk_resource_bindings resource_version=?",
+  "SEARCH binding_approvals declaration_hash=?",
 ];
 
 describe("bindings waiting on an admin", () => {
@@ -1875,59 +1861,38 @@ describe("bindings waiting on an admin", () => {
     const {
       apps: [app],
     } = await seededApps(ada.userId, [approved]);
-    // What each read sends the database, with what it binds.
-    const sent: { query: string; values: unknown[] }[] = [];
-    const db = new Proxy(env.DB, {
-      get: (target, key): unknown => {
-        if (key === "prepare") {
-          return (query: string) => {
-            const statement = target.prepare(query);
-            return new Proxy(statement, {
-              get: (inner, name): unknown => {
-                const value: unknown = Reflect.get(inner, name);
-                if (name === "bind") {
-                  return (...values: unknown[]) => {
-                    sent.push({ query, values });
-                    return inner.bind(...values);
-                  };
-                }
-                return typeof value === "function" ? value.bind(inner) : value;
-              },
-            });
-          };
-        }
-        const value: unknown = Reflect.get(target, key);
-        return typeof value === "function" ? value.bind(target) : value;
-      },
+    const sent = await recordedQueries(async () => {
+      await pendingBindings(env, admin);
+      await pendingBindingsOf(env, admin, {
+        type: "workflow",
+        id: workflow?.id,
+      });
+      await pendingBindingsOf(env, admin, { type: "app", id: app?.id });
     });
-    await pendingBindings({ ...env, DB: db }, admin);
-    await pendingBindingsOf({ ...env, DB: db }, admin, {
-      type: "workflow",
-      id: workflow?.id,
-    });
-    await pendingBindingsOf({ ...env, DB: db }, admin, {
-      type: "app",
-      id: app?.id,
-    });
-    // SQLite's plan for each, as core sends it: on the tables of the live
-    // subjects, their bindings and approvals, where a plan from the wrong
-    // end reads every binding of every subject.
+    // How SQLite reads each table, as core sends it, where a plan from the
+    // wrong end reads every binding of every subject.
     const plans = await Promise.all(
       sent
         .filter(({ query }) => query.includes("sdk_resource_bindings"))
-        .map(async ({ query, values }) => {
-          const { results } = await env.DB.prepare(
-            `EXPLAIN QUERY PLAN ${query}`
-          )
-            .bind(...values)
-            .all<{ detail: string }>();
-          return results
-            .map(({ detail }) => detail)
-            .filter((detail) =>
-              /workflow_resources|apps|sdk_resource_bindings|binding_approvals/u.test(
-                detail
-              )
-            );
+        .map(async (recorded) => {
+          const plan = await planOf(recorded);
+          const reads = plan.filter((step) =>
+            / (?:workflow_resources|apps|sdk_resource_bindings|binding_approvals)\b/u.test(
+              step
+            )
+          );
+          return {
+            unindexed: reads.filter((step) => fullScan.test(step)),
+            // Each table, and the last column its rows are found by.
+            reads: reads.map((step) =>
+              step
+                .replace(
+                  /^(?<read>\S+ \S+)(?:.*?(?<by>\w+=\?)\))?.*$/u,
+                  "$<read> $<by>"
+                )
+                .trimEnd()
+            ),
+          };
         })
     );
     const { results: statistics } = await env.DB.prepare(
@@ -1937,11 +1902,11 @@ describe("bindings waiting on an admin", () => {
     expect({ statistics, plans }).toStrictEqual({
       statistics: [],
       plans: [
-        pagePlan("workflow_resources", "workflow_resources_live_idx"),
-        pagePlan("apps", "apps_live_idx"),
-        onePlan("workflow_resources"),
-        onePlan("apps"),
-      ],
+        ["SCAN workflow_resources", ...keyed],
+        ["SCAN apps", ...keyed],
+        ["SEARCH workflow_resources id=?", ...keyed],
+        ["SEARCH apps id=?", ...keyed],
+      ].map((reads) => ({ unindexed: [], reads })),
     });
   });
 });

@@ -427,7 +427,8 @@ describe("an App's external links", { timeout: 120_000 }, () => {
       outcomeOf(
         page.channel.open("links", "https://help.example.com/", "activation")
       )
-    ).resolves.not.toBe("opened");
+    ).resolves.toBe("page.revoked");
+    await expect(linksOpened(app)).resolves.toStrictEqual([]);
   });
 
   it("opens links of an App whose data isn't ordinary only once the person confirmed each, the whole URL shown", async () => {

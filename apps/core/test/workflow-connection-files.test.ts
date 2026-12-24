@@ -1,22 +1,25 @@
-import { sha256Hex, sha256HexOfBytes } from "@grasp-os/shared/encoding";
-import { canonicalJson } from "@grasp-os/shared/json";
+import { attachmentLimits } from "@grasp-os/shared/connector-attachments";
+import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
+import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { appFor } from "../src/apps.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
+import { workflowRunFiles } from "../src/db/core/schema.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { attachRunFiles } from "../src/workflows/run-files.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import {
@@ -27,7 +30,7 @@ import {
 import { mockIdp } from "./idp.ts";
 import { pdfWithText } from "./pdf-file.ts";
 import { acmeTenant } from "./sign-in-config.ts";
-import { routed, signedInApi, unique } from "./sign-in.ts";
+import { outcome, routed, signedInApi, unique } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
@@ -272,7 +275,7 @@ const nativeContract = async (
   connectionId: string,
   contract: string,
   tool: string,
-  declared: { readOnly: true; answersFile: true } | { takesFiles: true }
+  declared: { readOnly?: true; answersFile?: true; takesFiles?: true }
 ): Promise<string> => {
   const served = await env.CONNECT.connectorContract({
     contract,
@@ -329,46 +332,6 @@ const mailContracts = async (
     { takesFiles: true }
   ),
 });
-
-/**
- * `key`'s contract as one published before contracts recorded files:
- * stored under a key of its own without `answersFile` and `takesFiles`,
- * as contracts never change once published.
- */
-const withoutFiles = async (key: string): Promise<string> => {
-  const stored = await env.DB.prepare(
-    "SELECT kind, contract, fingerprint, published_by AS publishedBy FROM workflow_catalog_contracts WHERE key = ?"
-  )
-    .bind(key)
-    .first<{ kind: string; contract: string; publishedBy: string }>();
-  const contract = z
-    .object({
-      operations: z.record(z.string(), z.record(z.string(), z.json())),
-    })
-    .loose()
-    .parse(JSON.parse(stored?.contract ?? "{}"));
-  const operations = Object.fromEntries(
-    Object.entries(contract.operations).map(([name, operation]) => {
-      const { answersFile: _a, takesFiles: _t, ...rest } = operation;
-      return [name, rest];
-    })
-  );
-  const text = canonicalJson(z.json().parse({ ...contract, operations }));
-  const older = `${key}-older`;
-  await env.DB.prepare(
-    "INSERT INTO workflow_catalog_contracts (key, kind, contract, fingerprint, published_by, published_at) VALUES (?, ?, ?, ?, ?, ?)"
-  )
-    .bind(
-      older,
-      stored?.kind ?? "connector",
-      text,
-      await sha256Hex(text),
-      stored?.publishedBy ?? "",
-      Date.now()
-    )
-    .run();
-  return older;
-};
 
 /**
  * A workflow of a builder's that keeps a shared Microsoft 365 account's
@@ -628,6 +591,44 @@ describe("a workflow's connection calls keeping and attaching run files", () => 
     });
   });
 
+  it.each([
+    ["more files than a write takes", attachmentLimits.files + 1, 1],
+    ["more bytes than a write takes", 2, attachmentLimits.totalBytes / 2 + 1],
+  ])("are refused, none read, past %s", async (_what, count, size) => {
+    const { workflow } = await filingWorkflow();
+    const runId = `run-${unique()}`;
+    const ids = Array.from({ length: count }, () => crypto.randomUUID());
+    for (const id of ids) {
+      // oxlint-disable-next-line no-await-in-loop -- one insert each: D1 binds 100 values at most
+      await drizzle(env.DB)
+        .insert(workflowRunFiles)
+        .values({
+          id,
+          runId,
+          workflowResourceId: workflow.id,
+          name: "note.txt",
+          type: "text/plain",
+          size,
+          sha256: "0".repeat(64),
+          openedBy: "step",
+          openKey: id,
+          state: "done",
+          createdAt: new Date(),
+          finishedAt: new Date(),
+        });
+    }
+    // None has bytes in the store: a read of one would fail otherwise.
+    expect({
+      all: await outcome(attachRunFiles(env, { runId }, ids)),
+      twice: await outcome(
+        attachRunFiles(env, { runId }, [ids[0] ?? "", ids[0] ?? ""])
+      ),
+    }).toStrictEqual({
+      all: "file.attach_too_large",
+      twice: "file.attach_too_large",
+    });
+  });
+
   it("are refused at publication where the action's contract doesn't answer or take files", async () => {
     const adminPerson = await signedInApi(idp, "admin");
     const builderPerson = await signedInApi(idp, "builder");
@@ -637,11 +638,15 @@ describe("a workflow's connection calls keeping and attaching run files", () => 
       adminPerson,
       `plain-${unique()}`
     );
-    const mail = await mailContracts(admin, connectionId);
-    const plain = {
-      attachments: await withoutFiles(mail.attachments),
-      mail: await withoutFiles(mail.mail),
-    };
+    // An action that neither answers nor takes files, for both.
+    const listed = "users.messages.list";
+    const plain = await nativeContract(
+      admin,
+      connectionId,
+      "microsoft-365.users.messages@1",
+      listed,
+      { readOnly: true }
+    );
     const filesKey = `files-${unique()}`;
     await publishCatalogContract(env, admin, { key: filesKey, kind: "files" });
     const workflow = await createWorkflowResource(
@@ -653,7 +658,13 @@ describe("a workflow's connection calls keeping and attaching run files", () => 
       env,
       builder,
       workflow.id,
-      definitionOf(plain, filesKey)
+      definitionOf(
+        { attachments: plain, mail: plain },
+        filesKey,
+        steps.map((step) =>
+          step.connection === undefined ? step : { ...step, action: listed }
+        )
+      )
     )
       .then(() => [])
       .catch((error: unknown) =>

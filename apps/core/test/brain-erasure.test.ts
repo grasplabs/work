@@ -299,11 +299,11 @@ const putCodes = async (
     // oxlint-disable-next-line no-await-in-loop -- one put at a time
     await brain().putVectors({
       model,
-      vectors: chunks.slice(start, start + 256).map((chunk) => ({
+      vectors: chunks.slice(start, start + 256).map((chunk, at) => ({
         chunk,
-        vector: Array.from(
-          { length: model.centre.length },
-          () => Math.random() * 2 - 1
+        // One of its own for each chunk, the same in every run.
+        vector: Array.from({ length: model.centre.length }, (_, dimension) =>
+          Math.sin((start + at + 1) * (dimension + 1))
         ),
       })),
     });

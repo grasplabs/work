@@ -185,7 +185,8 @@ describe("the organization's AI, for the admin", () => {
     }
     const none = await organizationOf();
 
-    const key = `test-status-key-${crypto.randomUUID()}`;
+    // Ends in letters no time, count or name in the report holds.
+    const key = `test-status-key-${crypto.randomUUID()}-QZXW`;
     await connectModels(key, [
       "mistral/mistral-large-latest",
       "anthropic/claude-sonnet-4-5",

@@ -6,7 +6,6 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { apisFor } from "../src/agent-apis.ts";
-import { callableBy } from "../src/agent-capabilities.ts";
 import { scriptCallOf } from "../src/agent-tools.ts";
 import { optionsRefused } from "../src/agent.ts";
 import { codeLimits, sourceHash } from "../src/code-mode.ts";
@@ -140,18 +139,33 @@ describe("a chat's script", () => {
 
     expect(readResult(result?.text).returned).toStrictEqual(
       // A person's own chat in Grasp, in a turn that builds nothing.
-      apisFor({
-        shared: false,
-        builds: false,
-
-        channel: false,
-      })
-        .flatMap(({ capabilities }) =>
-          capabilities
-            .filter((each) => callableBy(each, "code"))
-            .map(({ name }) => name)
-        )
-        .toSorted()
+      [
+        "appsCall",
+        "appsFiles",
+        "appsList",
+        "appsVersions",
+        "brainFindEntities",
+        "brainGaps",
+        "brainGetEntity",
+        "brainRecall",
+        "brainWhoKnows",
+        "chatFiles",
+        "chatInfo",
+        "chatReadFile",
+        "connectionsAvailable",
+        "connectionsCall",
+        "connectionsDescribe",
+        "connectionsList",
+        "connectionsSearch",
+        "requestConnection",
+        "skillsRead",
+        "skillsSelect",
+        "workflowsAskable",
+        "workflowsIndependent",
+        "workflowsIndependentRuns",
+        "workflowsOffer",
+        "workflowsStart",
+      ]
     );
   });
 
