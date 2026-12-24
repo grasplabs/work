@@ -723,7 +723,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
       granted: await statusOf(id),
       kept: await statusOf(kept),
     }).toStrictEqual({ granted: "revoked", kept: "active" });
-    // Recorded as its grant was, but for what a private request may say.
+    // Names what its grant's event did, and nothing a private request may say.
     const events = await permissionEvents(id, 3);
     const [granted, revoked] = events.slice(-2);
     expect(revoked).toMatchObject({
