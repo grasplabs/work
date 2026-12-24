@@ -52,7 +52,6 @@ const organizationOf = (props: unknown): string | undefined => {
     : undefined;
 };
 
-/** Email Sending's code for its own failure, which core tries again. */
 export class Mail extends WorkerEntrypoint<MailEnv> {
   /** Sends one of the organization's mails, as `send_email`'s `send` does. */
   async send(message: unknown): Promise<EmailSendResult> {
