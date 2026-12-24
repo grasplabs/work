@@ -6,13 +6,13 @@ import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { CoreTimeoutError } from "../core.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { isLocale } from "../i18n.ts";
 import { useCoreAction } from "../use-core-action.ts";
-import { useHoldHeartbeat, useKeepAlive } from "../use-core-reach.ts";
+import { useHoldAlive, useHoldHeartbeat } from "../use-core-reach.ts";
 import { useCore } from "../use-core.ts";
 import { CalmStep } from "./calm-frame.tsx";
 import { readable } from "./document-files.ts";
@@ -97,8 +97,9 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
   const [coming, setComing] = useState<Sending[]>([]);
   // The way on waits for them: a refusal shows on this step alone.
   const sending = coming.some(({ problem }) => problem === null);
-  // A connection that dies meanwhile is noticed, so the file says it wasn't read.
-  useKeepAlive(sending);
+  // The last file's turn: they go one at a time, so a ping waits behind one at most.
+  const turn = useRef<Promise<void>>(Promise.resolve());
+  const holdAlive = useHoldAlive();
   const holdHeartbeat = useHoldHeartbeat();
   const [removeProblem, setRemoveProblem] = useState<string>();
   let left = documentsLeft.some;
@@ -116,8 +117,10 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
     );
   };
   const upload = async (file: File): Promise<void> => {
-    // A ping waits behind a large file going out: that is no dead connection.
-    const letGo = holdHeartbeat();
+    // A connection that dies meanwhile is noticed, so the file says it wasn't
+    // read; a ping that waits behind a large file going out is no dead one.
+    const letHeartbeatGo = holdHeartbeat();
+    const letAliveGo = holdAlive();
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       await core.withSession(
@@ -137,7 +140,15 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
     } catch (error) {
       change(file, { problem: problemOf(error) });
     }
-    letGo();
+    letAliveGo();
+    letHeartbeatGo();
+  };
+  const inTurn = (file: File): void => {
+    const before = turn.current;
+    turn.current = (async () => {
+      await before;
+      await upload(file);
+    })();
   };
   const send = (files: File[]) => {
     setComing((now) => [
@@ -145,12 +156,12 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
       ...files.map((file) => ({ file, done: false, problem: null })),
     ]);
     for (const file of files) {
-      void upload(file);
+      inTurn(file);
     }
   };
   const retry = (file: File) => {
     change(file, { problem: null });
-    void upload(file);
+    inTurn(file);
   };
   const remove = async (id: string): Promise<void> => {
     setRemoveProblem(undefined);

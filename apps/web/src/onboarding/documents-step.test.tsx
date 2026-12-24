@@ -74,14 +74,30 @@ let root: Root | undefined;
 const shown = async (answers: Promise<unknown>[]) => {
   i18n.loadAndActivate({ locale: "en", messages: {} });
   let onwards = 0;
+  let calls = 0;
+  const held = { alive: 0, heartbeat: 0 };
+  /** Counts one hold of `kind` until it is let go. */
+  const hold = (kind: keyof typeof held) => () => {
+    held[kind] += 1;
+    return () => {
+      held[kind] -= 1;
+    };
+  };
   const core = {
+    keepAlive: hold("alive"),
+    holdHeartbeat: hold("heartbeat"),
     withSession: async (
       action: (session: {
         onboarding: { shareDocument: () => Promise<unknown> };
       }) => Promise<unknown>
     ): Promise<unknown> =>
       await action({
-        onboarding: { shareDocument: async () => await answers.shift() },
+        onboarding: {
+          shareDocument: async () => {
+            calls += 1;
+            return await answers.shift();
+          },
+        },
       }),
   };
   const router = createRouter({
@@ -119,7 +135,7 @@ const shown = async (answers: Promise<unknown>[]) => {
     );
     await router.load();
   });
-  return { onwards: () => onwards };
+  return { onwards: () => onwards, now: () => ({ calls, ...held }) };
 };
 
 /** Lets what was set off settle. */
@@ -188,6 +204,25 @@ describe("the documents step's way on", () => {
       sending: 0,
       said: true,
       failed: 1,
+    });
+  });
+
+  it("sends them one at a time, with the connection checked until the last has settled", async () => {
+    const first = Promise.withResolvers<never>();
+    const second = Promise.withResolvers<null>();
+    const page = await shown([first.promise, second.promise]);
+    await choose(["handbook.pdf", "prices.pdf"]);
+    const one = page.now();
+    first.reject(new Error("Gone"));
+    await settle();
+    const two = page.now();
+    second.resolve(null);
+    await settle();
+
+    expect({ one, two, after: page.now() }).toStrictEqual({
+      one: { calls: 1, alive: 1, heartbeat: 1 },
+      two: { calls: 2, alive: 1, heartbeat: 1 },
+      after: { calls: 2, alive: 0, heartbeat: 0 },
     });
   });
 });
