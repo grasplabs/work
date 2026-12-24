@@ -56,4 +56,37 @@ describe("a phone's page under the frame's buttons", () => {
     // Never further up than its own spare height, which would bare the foot.
     expect(position).toMatch(/max\(0px, .+ - 120px\)/u);
   });
+
+  it("keeps a scroller bare while it holds data-night, and fades once the night leaves", async () => {
+    const page = box(document.body, 390);
+    const stage = box(page, 390);
+    stage.dataset.night = "";
+    const stop = goesUnderButtons(page);
+
+    scrollTo(page, 40);
+    const duringNight = fades(page);
+
+    // The night leaves after scrolling stops, with no further scroll event.
+    delete stage.dataset.night;
+    await Promise.resolve();
+    const afterNight = fades(page);
+
+    // Coming back into the night bares the scroller again without waiting for another scroll.
+    stage.dataset.night = "";
+    await Promise.resolve();
+    const backInNight = fades(page);
+
+    scrollTo(page, 0);
+    delete stage.dataset.night;
+    await Promise.resolve();
+    const atTop = fades(page);
+    stop();
+
+    expect({ duringNight, afterNight, backInNight, atTop }).toStrictEqual({
+      duringNight: false,
+      afterNight: true,
+      backInNight: false,
+      atTop: false,
+    });
+  });
 });

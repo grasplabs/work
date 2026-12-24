@@ -254,17 +254,14 @@ const RoutineForm = ({
   );
 };
 
-/** One routine: its name and when it runs, which opens it, and whether it is on. */
-const RoutineRow = ({
+/** Whether a routine is on. */
+export const RoutineSwitch = ({
   routine,
   action: { busy, change },
-  onOpen,
 }: {
   routine: Routine;
   action: ReturnType<typeof useChange>;
-  onOpen: () => void;
 }) => {
-  const { i18n } = useLingui();
   /** Where the switch was put, until core's is read: it answers the press at once. */
   const [asked, setAsked] = useState<boolean>();
   const { id, name, on } = routine;
@@ -276,33 +273,48 @@ const RoutineRow = ({
     setAsked(undefined);
   };
   return (
+    <Switch
+      aria-label={name}
+      checked={asked ?? on}
+      disabled={busy}
+      onCheckedChange={(next) => {
+        void turn(next);
+      }}
+    />
+  );
+};
+
+/** One routine: its name and when it runs, which opens it, and whether it is on. */
+const RoutineRow = ({
+  routine,
+  action,
+  onOpen,
+}: {
+  routine: Routine;
+  action: ReturnType<typeof useChange>;
+  onOpen: () => void;
+}) => {
+  const { i18n } = useLingui();
+  return (
     <Item onClick={onOpen} size="xs">
       <ItemMedia>
         <Icon icon={ClockIcon} />
       </ItemMedia>
       <ItemContent>
         <ItemTitle>
-          {name}
+          {routine.name}
           <ItemDetail>{whenText(routine, i18n)}</ItemDetail>
         </ItemTitle>
       </ItemContent>
       <ItemActions>
-        <Switch
-          aria-label={name}
-          checked={asked ?? on}
-          disabled={busy}
-          onCheckedChange={(next) => {
-            void turn(next);
-          }}
-        />
+        <RoutineSwitch action={action} routine={routine} />
       </ItemActions>
     </Item>
   );
 };
 
-/** The person's routines with `teammate`, and the way to another. */
-export const Routines = ({ teammate }: { teammate: Teammate }) => {
-  const { t } = useLingui();
+/** The person's routines with `teammate`, and the dialog one is made and changed in. */
+export const useRoutines = (teammate: Teammate) => {
   const core = useCore();
   const action = useChange();
   const { teammateId } = teammate;
@@ -351,6 +363,44 @@ export const Routines = ({ teammate }: { teammate: Teammate }) => {
   };
   // Said in the dialog while that is open.
   const failed = dialog.open ? unread : (action.failure ?? unread);
+  return {
+    list,
+    /** Whether they have been read: until then there being none says nothing. */
+    known: read.list !== undefined,
+    failed,
+    action,
+    add,
+    change,
+    dialog: (
+      <Dialog
+        onOpenChange={(open, details) => {
+          if (action.busy) {
+            details.cancel();
+          } else if (!open) {
+            close();
+          }
+        }}
+        open={dialog.open}
+      >
+        <DialogContent>
+          <RoutineForm
+            action={action}
+            id={dialog.id}
+            key={dialog.id}
+            onDone={close}
+            routine={dialog.routine}
+            teammate={teammate}
+          />
+        </DialogContent>
+      </Dialog>
+    ),
+  };
+};
+
+/** The person's routines with `teammate`, and the way to another. */
+export const Routines = ({ teammate }: { teammate: Teammate }) => {
+  const { t } = useLingui();
+  const { list, failed, action, add, change, dialog } = useRoutines(teammate);
   return (
     <SidePanelSection
       action={
@@ -385,27 +435,7 @@ export const Routines = ({ teammate }: { teammate: Teammate }) => {
           <Failed why={failed} />
         </div>
       )}
-      <Dialog
-        onOpenChange={(open, details) => {
-          if (action.busy) {
-            details.cancel();
-          } else if (!open) {
-            close();
-          }
-        }}
-        open={dialog.open}
-      >
-        <DialogContent>
-          <RoutineForm
-            action={action}
-            id={dialog.id}
-            key={dialog.id}
-            onDone={close}
-            routine={dialog.routine}
-            teammate={teammate}
-          />
-        </DialogContent>
-      </Dialog>
+      {dialog}
     </SidePanelSection>
   );
 };
