@@ -1,3 +1,4 @@
+import { toBase64 } from "@grasp-os/shared/encoding";
 import type { z } from "zod";
 
 import type { readAsSchema } from "./manifest.ts";
@@ -22,16 +23,6 @@ export const maxReadBytes = 4 * 1024 * 1024;
 export const maxContentBytes = 8 * 1024 * 1024;
 
 type ReadAs = z.infer<typeof readAsSchema>;
-
-/** Base64 of `bytes`, a chunk at a time to spare the call stack. */
-export const toBase64 = (bytes: Uint8Array): string => {
-  const chunk = 0x80_00;
-  const parts: string[] = [];
-  for (let start = 0; start < bytes.length; start += chunk) {
-    parts.push(String.fromCodePoint(...bytes.subarray(start, start + chunk)));
-  }
-  return btoa(parts.join(""));
-};
 
 /** Bytes from base64, or from base64url as some APIs send it. */
 export const fromBase64 = (base64: string): Uint8Array =>

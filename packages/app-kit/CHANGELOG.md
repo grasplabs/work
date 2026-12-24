@@ -11,6 +11,12 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## Types an App never names are tidied
+
+Surface: eb3c287440a4991f
+
+- Existing calls need no edits.
+
 ## Brain accepts open kinds and attributes
 
 Surface: 406abb7735bf0e6b
