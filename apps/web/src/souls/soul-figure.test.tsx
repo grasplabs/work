@@ -8,9 +8,12 @@ import { SoulFigure } from "./soul-figure.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+/** What puts a picture on a canvas. */
+const drawImage = vi.fn<() => void>();
 /** A graphics card that is always ready, and a brush: both take whatever they are told. */
 const card: object = new Proxy(
   {
+    drawImage,
     getExtension: () => null,
     getImageData: (_x: number, _y: number, width: number, height: number) => ({
       data: new Uint8ClampedArray(4 * width * height),
@@ -24,9 +27,10 @@ const card: object = new Proxy(
   }
 );
 
-/** A screen that shows its next frames only when told: `ms` apart. */
+/** A screen that shows its next frames only when told: `ms` apart, on the one clock there is. */
 const screen = () => {
   let now = 1000;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
   let waiting = new Map<number, FrameRequestCallback>();
   let id = 0;
   vi.stubGlobal("requestAnimationFrame", (call: FrameRequestCallback) => {
@@ -60,9 +64,36 @@ const screen = () => {
   };
 };
 
+/** Those who watch where a box is and how large. */
+const watching = new Set<() => void>();
+/** Says at once that a box is on screen, as a watcher of either kind does, and again when told. */
+class Watcher {
+  readonly #tell: () => void;
+  constructor(tell: (seen: { isIntersecting: boolean }[]) => void) {
+    this.#tell = () => {
+      tell([{ isIntersecting: true }]);
+    };
+  }
+  observe() {
+    watching.add(this.#tell);
+    this.#tell();
+  }
+  disconnect() {
+    watching.delete(this.#tell);
+  }
+}
+
+/** Its box is laid out so wide. */
+const sized = (wide: number) => {
+  for (const name of ["clientWidth", "offsetWidth"] as const) {
+    vi.spyOn(HTMLElement.prototype, name, "get").mockReturnValue(wide);
+  }
+};
+
 describe(SoulFigure, () => {
   afterEach(() => {
     document.body.replaceChildren();
+    drawImage.mockClear();
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -71,27 +102,9 @@ describe(SoulFigure, () => {
   it("stands still where so few frames come that the page would wait for each, and is tried again later", async () => {
     vi.stubGlobal("WebGL2RenderingContext", vi.fn());
     vi.stubGlobal("Path2D", vi.fn());
-    vi.stubGlobal(
-      "IntersectionObserver",
-      class {
-        #tell: IntersectionObserverCallback;
-        constructor(tell: IntersectionObserverCallback) {
-          this.#tell = tell;
-        }
-        observe() {
-          // SAFETY: the page reads nothing else of it.
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-          this.#tell([{ isIntersecting: true }] as never, this as never);
-        }
-        disconnect = () => {
-          this.#tell = () => {
-            // Gone.
-          };
-        };
-      }
-    );
     Reflect.set(HTMLCanvasElement.prototype, "getContext", () => card);
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300);
+    vi.stubGlobal("IntersectionObserver", Watcher);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const show = screen();
     const host = document.createElement("div");
@@ -105,10 +118,23 @@ describe(SoulFigure, () => {
     });
 
     const quick = await show(200, 16);
-    // A tab that was hidden for a minute: one long gap says nothing.
+    // A tab that was hidden for a minute, and a page busy for a moment after it.
     await show(1, 60_000);
+    await show(1, 2000);
+    await show(8, 200);
     const back = await show(200, 16);
-    const slow = await show(200, 400);
+    // Frames in a tab nobody sees say nothing.
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    const unseen = await show(50, 400);
+    hidden.mockReturnValue(false);
+    // One whole span: a frame to start from, and 45 after it.
+    await show(46, 16);
+    // The first long gap may be a pause; then come two spans of six.
+    const slow = await show(12, 400);
+    drawImage.mockClear();
+    // Its last frame while it moves, and the one that finds its still picture drawn.
+    const last = await show(200, 400);
+    const pictures = drawImage.mock.calls.length;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(600_000);
     });
@@ -117,10 +143,21 @@ describe(SoulFigure, () => {
       root.unmount();
     });
 
-    expect({ quick, back, slow: slow < 20, later }).toStrictEqual({
+    expect({
+      quick,
+      back,
+      unseen,
+      slow,
+      last,
+      pictures,
+      later,
+    }).toStrictEqual({
       quick: 200,
       back: 200,
-      slow: true,
+      unseen: 50,
+      slow: 12,
+      last: 2,
+      pictures: 2,
       later: 200,
     });
   });
@@ -164,5 +201,48 @@ describe(SoulFigure, () => {
     // 300 is as wide as a new canvas is, which is only half as high.
     await expect(drawnAt(75, 4)).resolves.toStrictEqual([300, 300]);
     await expect(drawnAt(88, 1)).resolves.toStrictEqual([176, 176]);
+  });
+
+  it("is drawn anew where it holds still and its box changes size, and once each time", async () => {
+    vi.stubGlobal("WebGL2RenderingContext", vi.fn());
+    vi.stubGlobal("Path2D", vi.fn());
+    vi.stubGlobal("devicePixelRatio", 1);
+    vi.stubGlobal("ResizeObserver", Watcher);
+    Reflect.set(HTMLCanvasElement.prototype, "getContext", () => card);
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    vi.spyOn(motion, "matches", "get").mockReturnValue(true);
+    vi.spyOn(window, "matchMedia").mockReturnValue(motion);
+    const show = screen();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const shown = async () => {
+      await act(async () => {
+        await vi.dynamicImportSettled();
+      });
+      await show(20, 16);
+      return [host.querySelector("canvas")?.width, drawImage.mock.calls.length];
+    };
+
+    sized(75);
+    act(() => {
+      root.render(<SoulFigure design={stephen} size="fill" />);
+    });
+    const first = await shown();
+    sized(100);
+    act(() => {
+      for (const tell of watching) {
+        tell();
+      }
+    });
+    const larger = await shown();
+    act(() => {
+      root.unmount();
+    });
+
+    expect({ first, larger }).toStrictEqual({
+      first: [150, 1],
+      larger: [200, 2],
+    });
   });
 });

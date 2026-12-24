@@ -5,7 +5,7 @@ import { useEffect, useEffectEvent, useRef } from "react";
 
 import { loadDrawing, useMotionless, usePlain } from "./drawing.ts";
 import { PlainHead } from "./plain-head.tsx";
-import { useSeed } from "./soul-head.tsx";
+import { useSeed, useSide } from "./soul-head.tsx";
 import { usePointed } from "./use-pointed.ts";
 
 // A Soul's whole figure, alive where it is what the page is about: it
@@ -74,6 +74,9 @@ export const SoulFigure = ({
   const pointed = usePointed(box);
   const plain = usePlain();
   const motionless = useMotionless();
+  const wide = useSide(box);
+  /** How wide it holds still, drawn anew at another size; one that moves fits its box as it goes. */
+  const stillAt = motionless ? wide : undefined;
   // Never 0, from which it would do the same thing for ever.
   const seed = 1 + (useSeed() % 11);
   const stands = still || inLine !== undefined;
@@ -136,9 +139,16 @@ export const SoulFigure = ({
         );
       };
       let told = false;
+      const drawn = () => {
+        if (!told && figure.drawn) {
+          told = true;
+          tell();
+        }
+        return told;
+      };
       let rests: (() => boolean) | undefined;
-      if (motionless) {
-        rests = () => figure.drawn;
+      if (stillAt !== undefined) {
+        rests = drawn;
       } else if (stands || asleep) {
         rests = () =>
           (asleep ||
@@ -156,12 +166,9 @@ export const SoulFigure = ({
             figure.look(side ?? 0, 0, side === undefined ? 0 : 1);
           }
           figure.step(seconds);
-          if (!told && figure.drawn) {
-            told = true;
-            tell();
-          }
+          drawn();
         },
-        { rests, still: motionless }
+        { rests, still: stillAt !== undefined }
       );
       place.current = staged;
       stop = () => {
@@ -179,7 +186,7 @@ export const SoulFigure = ({
       gone = true;
       stop?.();
     };
-  }, [soul, colours, seed, asleep, stands, motionless, plain]);
+  }, [soul, colours, seed, asleep, stands, stillAt, plain]);
 
   return (
     <span

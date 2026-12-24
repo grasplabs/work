@@ -114,12 +114,11 @@ const leave = (actor: Actor) => {
 const pose = (step: Step, rests: Actor["rests"]): (() => void) => {
   let left = 12;
   const settle = () => {
-    if (left > 0) {
+    // What a step asks for is drawn right after it.
+    if (left > 0 && rests?.() !== true) {
       left -= 1;
       step(0.001, away);
-      if (rests?.() !== true) {
-        requestAnimationFrame(settle);
-      }
+      requestAnimationFrame(settle);
     }
   };
   settle();
