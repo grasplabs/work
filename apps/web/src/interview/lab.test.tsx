@@ -29,6 +29,11 @@ import { readResearchMetrics } from "./research-metrics.ts";
 import { fakeInterview, refusedWith } from "./test-interview.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// The English catalog, which the page loads as they pick English (i18n.ts
+// `chooseLocale`): fetched while this file loads, so none of the time a test
+// gives the page goes to it.
+await import("../locales/en/messages.po");
 const labNotice = labNoticeFor(undefined, "optional");
 const expiresAt = Date.parse("2030-10-12T10:15:00Z");
 const session: InterviewSession = {

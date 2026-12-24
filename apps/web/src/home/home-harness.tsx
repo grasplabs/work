@@ -65,6 +65,7 @@ import { countOpenHomeItems } from "./home-items.ts";
 // second Home after teardown. The words of a Soul's answer have a chunk too.
 await homeRoute.options.component?.preload?.();
 await import("./home-answer.tsx");
+await import("@grasp-os/souls/home");
 
 /** Whether `verdict` settles `item`, as core takes it by its kind's own ID. */
 const settles = (item: WaitingItem, verdict: WaitingVerdict): boolean => {
@@ -942,14 +943,6 @@ export const counts = () => {
 /** What Home said was done, for a screen reader. */
 export const said = (): string =>
   document.querySelector("output[aria-live]")?.textContent ?? "";
-
-/** The shutter empty-state container, if mounted. */
-export const shutter = (): HTMLElement | null =>
-  document.querySelector<HTMLElement>('[data-slot="home-done-shutter"]');
-
-/** The Orb's speech bubble inside the shutter, if mounted. */
-export const shutterBubble = (): HTMLElement | null =>
-  shutter()?.querySelector<HTMLElement>('[data-slot="shutter-bubble"]') ?? null;
 
 /** Whether `button` can't be pressed now. */
 export const off = (

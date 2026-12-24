@@ -18,7 +18,6 @@ import {
   DEPART_HOLD_MS,
   DEPART_LEAVE_MS,
 } from "./home-departed.ts";
-import { TICKLE_COOLDOWN_MS, TICKLE_WINDOW_MS } from "./home-done-shutter.tsx";
 import {
   admin,
   appMessage,
@@ -45,8 +44,6 @@ import {
   press,
   rareAction,
   said,
-  shutter,
-  shutterBubble,
   staged,
 } from "./home-harness.tsx";
 
@@ -207,6 +204,10 @@ const rows = () =>
       (row.closest("li")?.querySelector('[aria-label="Done"]') ?? null) !==
       null,
   }));
+
+/** Where the Souls lie while nothing waits, if they do. */
+const heap = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>('[data-slot="home-done"]');
 
 /** Whether the page says that what its address names is gone. */
 const isSaidGone = (): boolean =>
@@ -1984,20 +1985,12 @@ describe("Home", () => {
     expect(text).toContain(
       "Part of Home couldn't be loaded, so some items may be missing. Reload the page to try again."
     );
-    expect(shutter()).toBeNull();
+    expect(heap()).toBeNull();
     expect(text).toContain("Some items may be missing.");
   });
 
-  it("plays the shutter closing on empty arrival, and brings back what waits for later", async () => {
-    vi.useFakeTimers({
-      toFake: [
-        "Date",
-        "setTimeout",
-        "clearTimeout",
-        "requestAnimationFrame",
-        "cancelAnimationFrame",
-      ],
-    });
+  it("has its Souls there while nothing waits, and brings back what waits for later", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(at);
     const { asked } = await openHome({
       items: [appMessage("note-2", "Invoices overdue")],
@@ -2010,14 +2003,10 @@ describe("Home", () => {
       },
     });
     expect(asked.markRead).toHaveLength(0);
-    const onArrival = shutter()?.dataset.shutterState;
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(4000);
+    await vi.waitFor(() => {
+      expect(heap()?.textContent).toBe("I'll wait here for the next task.");
     });
     const clear = {
-      onArrival,
-      shutterState: shutter()?.dataset.shutterState,
-      bubbleOpen: shutterBubble()?.dataset.open,
       saysEmpty: document.body.textContent.includes("You're all caught up."),
       counts: counts(),
     };
@@ -2027,16 +2016,30 @@ describe("Home", () => {
       expect(cardWith("Three invoices are overdue.")).toBeDefined();
     });
 
-    expect({ clear, reopened: asked.reopen, after: counts() }).toStrictEqual({
-      clear: {
-        onArrival: "closing",
-        shutterState: "closed",
-        bubbleOpen: "true",
-        saysEmpty: true,
-        counts: { home: 0, sidebar: 0 },
-      },
+    expect({
+      clear,
+      reopened: asked.reopen,
+      after: { ...counts(), heap: heap() },
+    }).toStrictEqual({
+      clear: { saysEmpty: true, counts: { home: 0, sidebar: 0 } },
       reopened: [{ itemId: "appMessage:note-2" }],
-      after: { home: 1, sidebar: 1 },
+      after: { home: 1, sidebar: 1, heap: null },
+    });
+  });
+
+  it("speaks for the group when an active Soul joins Stephen in the heap", async () => {
+    await openHome({
+      items: [],
+      teammates: {
+        list: async () =>
+          await Promise.resolve({
+            items: [adaAt(1), { ...adaAt(1), state: "paused" }],
+            next: null,
+          }),
+      },
+    });
+    await vi.waitFor(() => {
+      expect(heap()?.textContent).toBe("We'll wait here for the next task.");
     });
   });
 
@@ -2659,7 +2662,7 @@ describe("Home", () => {
     });
   });
 
-  it("closes the shutter when the last done card fades out and opens it again when a new item arrives", async () => {
+  it("has its Souls come as the last done card fades out, and go when a new item arrives", async () => {
     vi.useFakeTimers({
       toFake: [
         "Date",
@@ -2691,67 +2694,26 @@ describe("Home", () => {
 
     const whenCleared = {
       card: stagedId(),
-      shutterState: shutter()?.dataset.shutterState,
+      souls: heap() !== null,
       counts: counts(),
     };
 
-    // Advance shutter animation frames past closing + walk + settle.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(4000);
-    });
-    const bubbleAfterSettle = {
-      open: shutterBubble()?.dataset.open,
-      text: shutterBubble()?.textContent.trim(),
-    };
-
-    // Speech bubble stays visible over time (never auto-dismisses).
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(10_000);
-    });
-    const bubbleStillOpen = shutterBubble()?.dataset.open;
-
-    // A new item arrives via Look again: the shutter opens and clears away.
+    // A new item arrives via Look again.
     await press(buttonIn(document.body, "Look again"));
-    const whileOpening = {
-      card: stagedId(),
-      shutterState: shutter()?.dataset.shutterState,
-      bubbleOpen: shutterBubble()?.dataset.open,
-    };
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(400);
+    await vi.waitFor(() => {
+      expect(heap()).toBeNull();
     });
 
     expect({
       whenCleared,
-      bubbleAfterSettle,
-      bubbleStillOpen,
-      whileOpening,
-      afterOpened: {
-        shutter: shutter(),
-        card: stagedId(),
-        counts: counts(),
-      },
+      afterwards: { card: stagedId(), counts: counts() },
     }).toStrictEqual({
       whenCleared: {
         card: undefined,
-        shutterState: "closing",
+        souls: true,
         counts: { home: 0, sidebar: 0 },
       },
-      bubbleAfterSettle: {
-        open: "true",
-        text: "I'll wait here for the next task.",
-      },
-      bubbleStillOpen: "true",
-      whileOpening: {
-        card: fresh.id,
-        shutterState: "opening",
-        bubbleOpen: "false",
-      },
-      afterOpened: {
-        shutter: null,
-        card: fresh.id,
-        counts: { home: 1, sidebar: 1 },
-      },
+      afterwards: { card: fresh.id, counts: { home: 1, sidebar: 1 } },
     });
   });
 
@@ -2785,7 +2747,7 @@ describe("Home", () => {
     });
     const stillHovered = stagedId() === only.id;
 
-    // Leaving the bar resumes the full 15 s hold; under reduced motion it goes straight to closed shutter.
+    // Leaving the bar resumes the full 15 s hold.
     act(() => {
       bar?.dispatchEvent(
         new PointerEvent("pointerout", { bubbles: true, relatedTarget: null })
@@ -2800,17 +2762,12 @@ describe("Home", () => {
       stillHovered,
       afterHold: {
         card: stagedId(),
-        shutterState: shutter()?.dataset.shutterState,
-        bubbleOpen: shutterBubble()?.dataset.open,
+        souls: heap() !== null,
       },
     }).toStrictEqual({
       immediateStage: "done",
       stillHovered: true,
-      afterHold: {
-        card: undefined,
-        shutterState: "closed",
-        bubbleOpen: "true",
-      },
+      afterHold: { card: undefined, souls: true },
     });
   });
 
@@ -2916,200 +2873,6 @@ describe("Home", () => {
       afterFirstBeat: ["done", "striking", "open"],
       afterFirstHold: ["leaving", "done", "open"],
       afterFirstLeave: ["Second notice", "Third notice"],
-    });
-  });
-
-  it("settles the shutter cleanly with the speech bubble visible when empty on arrival under hidden tab or reduced motion, and does not replay on Look again", async () => {
-    vi.useFakeTimers({
-      toFake: [
-        "Date",
-        "setTimeout",
-        "clearTimeout",
-        "requestAnimationFrame",
-        "cancelAnimationFrame",
-      ],
-    });
-    vi.setSystemTime(at);
-
-    // First arrival on an empty Home starts closing, settles to closed with the bubble always visible,
-    // and does not replay when Look again finds nothing new.
-    await openHome({
-      items: [],
-      accounts: [{ scope: "personal", status: "active" }],
-      brief: { canMake: true },
-    });
-    const initial = {
-      shutterState: shutter()?.dataset.shutterState,
-      bubbleOpen: shutterBubble()?.dataset.open,
-    };
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(4000);
-    });
-    const settled = {
-      shutterState: shutter()?.dataset.shutterState,
-      bubbleOpen: shutterBubble()?.dataset.open,
-      bubbleAriaHidden: shutterBubble()?.getAttribute("aria-hidden"),
-      bubbleText: shutterBubble()?.textContent.trim(),
-    };
-    await press(buttonIn(document.body, "Look again"));
-    const afterEmptyRefresh = {
-      shutterState: shutter()?.dataset.shutterState,
-      bubbleOpen: shutterBubble()?.dataset.open,
-    };
-    closeHome();
-
-    // Hidden tab on arrival settles immediately to closed with the bubble visible.
-    const hiddenSpy = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
-    await openHome({
-      items: [],
-      accounts: [{ scope: "personal", status: "active" }],
-    });
-    const whenHidden = {
-      shutterState: shutter()?.dataset.shutterState,
-      bubbleOpen: shutterBubble()?.dataset.open,
-      bubbleAriaHidden: shutterBubble()?.getAttribute("aria-hidden"),
-    };
-    hiddenSpy.mockRestore();
-    closeHome();
-
-    // Reduced motion on arrival settles immediately to closed with the bubble visible.
-    const media = window.matchMedia.bind(window);
-    vi.spyOn(window, "matchMedia").mockImplementation((query) => {
-      const result = media(query);
-      if (query.includes("prefers-reduced-motion")) {
-        Object.defineProperty(result, "matches", { value: true });
-      }
-      return result;
-    });
-    await openHome({
-      items: [],
-      accounts: [{ scope: "personal", status: "active" }],
-    });
-    const whenReduced = {
-      shutterState: shutter()?.dataset.shutterState,
-      bubbleOpen: shutterBubble()?.dataset.open,
-    };
-
-    expect({
-      initial,
-      settled,
-      afterEmptyRefresh,
-      whenHidden,
-      whenReduced,
-    }).toStrictEqual({
-      initial: {
-        shutterState: "closing",
-        bubbleOpen: "false",
-      },
-      settled: {
-        shutterState: "closed",
-        bubbleOpen: "true",
-        bubbleAriaHidden: null,
-        bubbleText: "I'll wait here for the next task.",
-      },
-      afterEmptyRefresh: {
-        shutterState: "closed",
-        bubbleOpen: "true",
-      },
-      whenHidden: {
-        shutterState: "closed",
-        bubbleOpen: "true",
-        bubbleAriaHidden: null,
-      },
-      whenReduced: {
-        shutterState: "closed",
-        bubbleOpen: "true",
-      },
-    });
-  });
-
-  it("switches the speech bubble to Stop tickling me! after four Orb presses within the rolling window and returns after the cooldown", async () => {
-    vi.useFakeTimers({
-      toFake: [
-        "Date",
-        "setTimeout",
-        "clearTimeout",
-        "requestAnimationFrame",
-        "cancelAnimationFrame",
-      ],
-    });
-    vi.setSystemTime(at);
-    await openHome({
-      items: [],
-      accounts: [{ scope: "personal", status: "active" }],
-    });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(4000);
-    });
-
-    const hit = shutter()?.querySelector<HTMLButtonElement>(
-      'button[aria-label="Grasp"]'
-    );
-    if (hit === null || hit === undefined) {
-      throw new Error("Expected shutter Orb button");
-    }
-
-    // Four presses spaced 1.2 s apart span 3.6 s (> 3 s rolling window) and do not trigger tickle.
-    await press(hit);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1200);
-    });
-    await press(hit);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1200);
-    });
-    await press(hit);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1200);
-    });
-    await press(hit);
-    const afterSpacedFour = shutterBubble()?.textContent.trim();
-
-    // Waiting past the rolling window clears prior presses.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(TICKLE_WINDOW_MS + 50);
-    });
-
-    // Four presses within the rolling window trigger the tickled line.
-    await press(hit);
-    await press(hit);
-    await press(hit);
-    const beforeFourth = shutterBubble()?.textContent.trim();
-    await press(hit);
-    const whenTickled = {
-      text: shutterBubble()?.textContent.trim(),
-      tag: shutterBubble()?.tagName.toLowerCase(),
-      open: shutterBubble()?.dataset.open,
-    };
-
-    // After the calm cooldown, the bubble returns and can be triggered again.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(TICKLE_COOLDOWN_MS);
-    });
-    const afterCooldown = shutterBubble()?.textContent.trim();
-
-    await press(hit);
-    await press(hit);
-    await press(hit);
-    await press(hit);
-    const tickledAgain = shutterBubble()?.textContent.trim();
-
-    expect({
-      afterSpacedFour,
-      beforeFourth,
-      whenTickled,
-      afterCooldown,
-      tickledAgain,
-    }).toStrictEqual({
-      afterSpacedFour: "I'll wait here for the next task.",
-      beforeFourth: "I'll wait here for the next task.",
-      whenTickled: {
-        text: "Stop tickling me!",
-        tag: "output",
-        open: "true",
-      },
-      afterCooldown: "I'll wait here for the next task.",
-      tickledAgain: "Stop tickling me!",
     });
   });
 
