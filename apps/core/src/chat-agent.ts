@@ -507,10 +507,10 @@ const recalledSchema = z.looseObject({
  * of them holds, word for word, only named (`above`): a passage without its
  * text, a memory by its ID. It was sent, and paid for, once. A memory that
  * reads otherwise than when it was last told, as one since contested or
- * replaced does, is told whole. Only as each request sends them, so one whose earlier place is
- * gone, summarized or withheld, is told whole again, and what stays reads
- * the same from one request to the next, as a provider's cache needs. The
- * chat keeps, shows and pins each recall whole.
+ * replaced does, is told whole. Only as each request sends them, so one
+ * whose earlier place is gone, summarized or withheld, is told whole again,
+ * and what stays reads the same from one request to the next, as a
+ * provider's cache needs. The chat keeps, shows and pins each recall whole.
  */
 const recalledOnce = (messages: readonly Message[]): readonly Message[] => {
   /** What was last told, by what names it. */
