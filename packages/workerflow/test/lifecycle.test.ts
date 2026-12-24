@@ -853,7 +853,7 @@ describe("delete", () => {
 });
 
 describe("a run deleted", () => {
-  it("fences its activation still out, which faults on nothing when its step answers", async () => {
+  it("ends its activation at once, its step still out, and faults on nothing when that answers", async () => {
     const id = newId();
     const charge = hold(id, "charge");
     await workflow("orders").create({ id });
@@ -863,11 +863,14 @@ describe("a run deleted", () => {
 
     const warnings = await warningsDuring(async () => {
       await run.delete();
-      charge.release();
-      // Its alarm handler returns once what came of the answer is decided.
+      // Its alarm handler returns, so a run created again under its ID
+      // isn't kept waiting for an alarm by the step still out.
       await until("the deleted run's activation to end", () =>
         handled.includes(object) ? true : undefined
       );
+      charge.release();
+      // The answer comes now, for no one: nothing says when it has landed.
+      await scheduler.wait(200);
     });
 
     expect({
@@ -889,24 +892,17 @@ describe("a run deleted and created again", () => {
     const first = hold(id, "stream", 1);
     await workflow("held-stream").create({ id });
     await first.held;
-    const object = runObject("held-stream", id).id.toString();
     const old = await instance("held-stream", id);
     await old.delete();
 
     // Created again: its own upload of the same step runs and commits, in
-    // an alarm delivered beside the first run's handler, still out (alarms
-    // are at least once: one may come while another runs).
+    // an alarm of its own, the first run's upload still out.
     await workflow("held-stream").create({ id });
     await deliverAlarm("held-stream", id);
     const status = await ended("held-stream", id);
-    const handledBefore = handled.filter((entry) => entry === object).length;
-    // The first run's upload ends now, for no one.
+    // The first run's upload ends now, for no one: nothing says when.
     first.release();
-    await until("the first run's activation to end", () =>
-      handled.filter((entry) => entry === object).length > handledBefore
-        ? true
-        : undefined
-    );
+    await scheduler.wait(200);
 
     const stored = await runInDurableObject(
       runObject("held-stream", id),

@@ -95,14 +95,14 @@ describe("waits raced or awaited together", () => {
   // timer of its own, with "b" read back at once. "b" isn't held for a
   // call not yet made, and "a" is handed over once it is: nothing hangs.
   it.each([
-    ["a timer before the earlier step", 0],
-    ["random host latency before every call (1)", 15],
-    ["random host latency before every call (2)", 15],
+    ["a timer before the earlier step", [0, 0]],
+    ["host latency before both, longer before the earlier", [15, 5]],
+    ["host latency before both, longer before the later", [5, 15]],
   ])(
     "hand over a sibling's saved outcome without holding it for an earlier one reached later: %s",
-    async (_, jitter) => {
+    async (_, lags) => {
       const id = newId();
-      await workflow("late-branch").create({ id, params: { jitter } });
+      await workflow("late-branch").create({ id, params: { lags } });
 
       const status = await ended("late-branch", id);
 

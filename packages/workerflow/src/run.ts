@@ -2649,6 +2649,10 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
     if (removed === "missing") {
       return "missing";
     }
+    // Its activation still out is fenced already: ended now, as `terminate`
+    // ends one, so its alarm handler returns, and a run created again under
+    // this ID gets its alarm without waiting for a step still out.
+    this.#running?.supersede();
     this.#closeObservers();
     await this.#afterRemoval(removed);
     return "deleted";
