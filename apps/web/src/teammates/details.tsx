@@ -1,4 +1,5 @@
 import { connectionIdSchema } from "@grasp-os/shared/ids";
+import { isRudeName, nameTrouble } from "@grasp-os/shared/soul-names";
 import type {
   Input,
   List,
@@ -726,6 +727,12 @@ const Looks = ({ teammate }: { teammate: Profile }) => {
   const held = (): string | undefined => {
     if (now.name.trim() === "") {
       return t`Give it a name first.`;
+    }
+    if (
+      isRudeName(now.name) ||
+      (now.name.trim() !== name && nameTrouble(now.name) !== undefined)
+    ) {
+      return t`Give it a name people can call it by.`;
     }
     if (now.role.trim() === "") {
       return t`Say what it does first.`;

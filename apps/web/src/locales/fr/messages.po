@@ -1688,6 +1688,10 @@ msgstr "{name} est maintenant à vous"
 msgid "{name} isn’t on the sign-in page yet."
 msgstr "{name} n’est pas encore sur la page de connexion."
 
+#: src/teammates/creator.tsx
+msgid "{name} it is. What should {name} do for you?"
+msgstr "Va pour {name}. Que doit faire {name} pour vous ?"
+
 #: src/onboarding/leads-step.tsx
 msgid "{name} leads the team"
 msgstr "{name} dirige l’équipe"
@@ -1779,10 +1783,6 @@ msgstr "{name}, chemin {position} sur {total}"
 #: src/frame/ui-words.tsx
 msgid "{name}, position {position} of {total}."
 msgstr "{name}, position {position} sur {total}."
-
-#: src/teammates/creator.tsx
-msgid "{name}, that’s a good name. What should {name} do for you?"
-msgstr "{name}, c’est un joli nom. Que doit faire {name} pour vous ?"
 
 #: src/home/home-item-text.ts
 msgid "{name}, to {contact}"
@@ -12360,6 +12360,10 @@ msgstr "Donnez-lui d’abord un nom."
 msgid "Give it a name of at most 80 characters."
 msgstr "Donnez-lui un nom de 80 caractères au plus."
 
+#: src/teammates/details.tsx
+msgid "Give it a name people can call it by."
+msgstr "Donnez un nom par lequel on peut l’appeler."
+
 #: src/teammates/routines.tsx
 msgid "Give it a name, a task and a time."
 msgstr "Donnez-lui un nom, une tâche et une heure."
@@ -17396,6 +17400,10 @@ msgstr "Ensuite, importons l’annuaire de votre entreprise. Connectez votre com
 msgid "Next, let’s connect the tools where your team stores files, notes, and internal docs—like shared drives, wikis, or chat channels. Select what you use; I’ll only read what you explicitly share with me."
 msgstr "Connectons maintenant les outils où votre équipe stocke ses fichiers et informations — disques partagés, wikis ou canaux. Sélectionnez ceux que vous utilisez ; je ne lirai que ce que vous choisissez de partager."
 
+#: src/teammates/creator.tsx
+msgid "Nice try. I’ll wait for one you’d say to a customer."
+msgstr "Bien essayé. J’attends un nom que vous diriez devant un client."
+
 #: src/activity/audit-event.tsx
 #: src/apps/field-editor.tsx
 #: src/chat/approval-parts.tsx
@@ -18530,6 +18538,10 @@ msgstr "Non synchronisé"
 #: src/workflows/item-test.tsx
 msgid "Not tested: {why}"
 msgstr "Non testé : {why}"
+
+#: src/teammates/creator.tsx
+msgid "Not that one, it has to introduce itself to people. What else?"
+msgstr "Pas celui-là, votre Soul devra se présenter avec. Autre chose ?"
 
 #: src/brain/thinking/use-thinking.ts
 msgid "Not the same in {team}"
@@ -26993,6 +27005,10 @@ msgstr "Ce support de formation aide aussi"
 msgid "That way of signing in isn't set up here."
 msgstr "Ce mode de connexion n’est pas configuré ici."
 
+#: src/teammates/creator.tsx
+msgid "That’s a whole sentence. Just a name is enough."
+msgstr "C’est toute une phrase. Un nom suffit."
+
 #: src/onboarding/waiting-for-go.tsx
 msgid "That’s everything I need from you for now. I’ll let you know when you can start using Grasp."
 msgstr "C’est tout ce dont j’ai besoin de votre part pour l’instant. Je vous préviendrai quand vous pourrez commencer à utiliser Grasp."
@@ -30732,6 +30748,10 @@ msgstr "Essayez un exemple : {example}"
 #: ../research/client/results.tsx
 msgid "Try another role"
 msgstr "Essayer un autre rôle"
+
+#: src/teammates/creator.tsx
+msgid "Try calling that across the office. What’s a real name for it?"
+msgstr "Essayez d’appeler ça à travers le bureau. Quel sera son vrai nom ?"
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/connections/app/stephen-perch.tsx

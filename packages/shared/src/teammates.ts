@@ -10,6 +10,7 @@ import {
 } from "./ids.ts";
 import type { BlueprintId } from "./ids.ts";
 import type { RoutinesApi } from "./routines.ts";
+import { isRudeName } from "./soul-names.ts";
 
 export const teammateErrors = defineErrorFamily({
   "teammate.credential_found":
@@ -147,7 +148,11 @@ export const soulDefinitionSchema = z.strictObject({
 export type SoulDefinition = z.infer<typeof soulDefinitionSchema>;
 const profile = soulDefinitionSchema
   .pick({ name: true, role: true, hue: true, shape: true, variant: true })
-  .extend({ outsideMail });
+  .extend({
+    // One kept from before may be anything; a new one is fit to be seen.
+    name: name.refine((value) => !isRudeName(value)),
+    outsideMail,
+  });
 // Keep the field order used by the create request digest.
 const setup = profile.extend(
   soulDefinitionSchema.pick({ starter: true, playbook: true }).shape
