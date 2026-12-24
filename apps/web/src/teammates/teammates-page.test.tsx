@@ -891,10 +891,12 @@ describe("teammates", () => {
     await writeIn(areaOf("What should Finn do?"), "Sum up my mail.");
     await press("Create");
     await until(() => {
-      expect(pageText()).toContain("Morning inboxWeekdays at 08:00");
+      expect(pageText()).toContain("Morning inbox Weekdays at 08:00");
     });
     const made = structuredClone(core.routines);
 
+    // Made at home, then on a journey: it says whose time it is, and keeps it.
+    Object.assign(core.routines[0] ?? {}, { timeZone: "Asia/Tokyo" });
     await act(async () => {
       document.querySelector<HTMLElement>('[role="switch"]')?.click();
       await Promise.resolve();
@@ -903,15 +905,15 @@ describe("teammates", () => {
       expect(core.routines).toMatchObject([{ on: false }]);
     });
 
-    await press("Morning inboxWeekdays at 08:00");
+    await press("Morning inbox Weekdays at 08:00 · Japan Standard Time");
     await writeIn(inputOf("Time"), "17:30");
     await press("Save");
     await until(() => {
-      expect(pageText()).toContain("Morning inboxWeekdays at 17:30");
+      expect(pageText()).toContain("Morning inbox Weekdays at 17:30");
     });
     const changed = structuredClone(core.routines);
 
-    await press("Morning inboxWeekdays at 17:30");
+    await press("Morning inbox Weekdays at 17:30 · Japan Standard Time");
     await press("Delete");
     await until(() => {
       expect(pageText()).not.toContain("Morning inbox");
@@ -927,7 +929,14 @@ describe("teammates", () => {
           on: true,
         },
       ],
-      changed: [{ id: made[0]?.id, time: "17:30", on: false }],
+      changed: [
+        {
+          id: made[0]?.id,
+          time: "17:30",
+          timeZone: "Asia/Tokyo",
+          on: false,
+        },
+      ],
       left: [],
     });
   });

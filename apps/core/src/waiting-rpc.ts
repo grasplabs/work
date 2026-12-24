@@ -592,10 +592,13 @@ const routineItems = async ({
   if (news.length === 0) {
     return [];
   }
+  const { eligible } = await import("./teammate-access.ts");
   const ids = [...new Set(news.map(({ teammateId }) => teammateId))];
+  // Only those the person can open: none while its owner is suspended.
   const faces = await drizzle(env.DB).all<NonNullable<RoutineItem["teammate"]>>(
     sql`select id teammateId,name,hue,shape,starter from teammates
-      where ${inList(sql`id`, ids)} and state!='erased'`
+      where ${inList(sql`id`, ids)} and state!='erased'
+        and (owner_id is null or ${eligible(sql`teammates.owner_id`)})`
   );
   return news.map((routine) => ({
     kind: "routine",

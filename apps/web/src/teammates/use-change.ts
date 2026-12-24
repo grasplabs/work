@@ -8,7 +8,7 @@ import { tellDesks } from "./sync.ts";
  * it is read again.
  */
 export const useChange = () => {
-  const { busy, failure, run } = useCoreAction();
+  const { busy, failure, run, clear } = useCoreAction();
   const change = async <T>(
     work: (session: Session) => Promise<T>
   ): Promise<T | undefined> =>
@@ -17,5 +17,5 @@ export const useChange = () => {
       await tellDesks();
       return done;
     });
-  return { busy, failure, change };
+  return { busy, failure, change, clear };
 };

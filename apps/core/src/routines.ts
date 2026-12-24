@@ -182,7 +182,9 @@ export class Routines {
       this.#db
         .update(routines)
         .set({
-          nextAt: on ? nextRoutineTime(was, new Date(now)) : null,
+          nextAt: on
+            ? (nextRoutineTime(was, new Date(now)) ?? refuse("invalid"))
+            : null,
           claim: null,
           refused: null,
         })
@@ -272,7 +274,8 @@ export class Routines {
       this.#db
         .update(routines)
         .set({
-          nextAt: nextRoutineTime(due, new Date(now)),
+          // Never left as it is, which would be due again at once.
+          nextAt: nextRoutineTime(due, new Date(now)) ?? null,
           claim: {
             at: now,
             chatId: chatIdSchema.parse(crypto.randomUUID()),
@@ -348,9 +351,9 @@ export class Routines {
       this.#own.startChat(chatId, person, { key, title: now.name, about, by });
       await this.#own.send(chatId, person, { text: now.task, about }, key);
       this.#storage.transactionSync(() => {
-        if (this.#settle(id, chatId, { claim: null, refused: null, chatId })) {
-          this.#audit(by, "asked", now, { person, chat: chatId });
-        }
+        // It asked, also where it was switched off or removed meanwhile.
+        this.#settle(id, chatId, { claim: null, refused: null, chatId });
+        this.#audit(by, "asked", now, { person, chat: chatId });
       });
       this.#own.deliver();
     } catch (error) {

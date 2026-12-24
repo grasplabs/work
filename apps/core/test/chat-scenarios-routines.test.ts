@@ -1,4 +1,5 @@
 import { teammateIdSchema } from "@grasp-os/shared/teammates";
+import type { Key as TeammateKey } from "@grasp-os/shared/teammates";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -8,7 +9,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatRequestKeys, routines } from "../src/db/workspace/schema.ts";
 import { workspace } from "../src/durable-objects.ts";
-import { codeStep, says } from "./agent-chat.ts";
+import { codeStep, says, setObjectEnv, steeredObjects } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import {
   heldMail,
@@ -18,6 +19,7 @@ import {
   sendMailCode,
   sentText,
   settled,
+  suspend,
 } from "./chat-scenarios.ts";
 import type { Person } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
@@ -193,6 +195,39 @@ describe("a routine", slow, () => {
     await expect(chats()).resolves.toHaveLength(1);
   });
 
+  it("keeps that it asked where its person switches it off as it does", async () => {
+    const ann = await member(idp);
+    await fakeProvider(says("Two new orders."));
+    const { id } = await routineOf(ann);
+    const by = { type: "person", userId: ann.userId } as const;
+    const restore = await setObjectEnv(own(ann), {
+      CHAT_SESSIONS: steeredObjects(env.CHAT_SESSIONS, {
+        send:
+          (send) =>
+          async (...args) => {
+            const taken = await send(...args);
+            await own(ann).switchRoutine(ann.userId, id, false, by);
+            return taken;
+          },
+      }),
+    });
+    try {
+      await own(ann).askRoutines(Date.now() + 2 * day);
+    } finally {
+      await restore();
+    }
+
+    await vi.waitFor(async () => {
+      const events = await allEvents();
+      const its = events.filter(({ target }) => target?.id === id);
+      expect(its.map(({ action }) => action)).toStrictEqual([
+        "routine.made",
+        "routine.switched",
+        "routine.asked",
+      ]);
+    });
+  });
+
   it("holds a change for its person's yes, and the next day asks in another chat", async () => {
     const ann = await member(idp);
     const binding = `MAIL_${crypto.randomUUID().replaceAll("-", "").toUpperCase()}`;
@@ -280,6 +315,8 @@ describe("a routine", slow, () => {
     await own(ann).askRoutines(due + 15 * minute);
 
     expect(trying).toStrictEqual([]);
+    // Nothing was asked in the chat it began: that is none to find.
+    await expect(ann.api.chats.search(said.name)).resolves.toStrictEqual([]);
     await expect(homeOf(ann)).resolves.toMatchObject([
       {
         state: "refused",
@@ -292,25 +329,39 @@ describe("a routine", slow, () => {
     ]);
   });
 
-  it("switches itself off once its Soul is gone, and its person may set that aside", async () => {
-    const [ann, ben] = [await member(idp), await member(idp)];
-    const { chats, key, list } = await routineOf(ann, ben);
-    await ben.api.teammates.erase(key);
-    await own(ann).askRoutines(Date.now() + 2 * day);
-    const [item] = await homeOf(ann);
-    await ann.api.waiting.dismiss({ itemId: item?.id ?? "", kind: "routine" });
-    const { itemStates } = await ann.api.waiting.list();
+  it.each<{ how: string; leaves: (ben: Person, key: TeammateKey) => unknown }>([
+    {
+      how: "its Soul is gone",
+      leaves: async (ben, key) => {
+        await ben.api.teammates.erase(key);
+      },
+    },
+    { how: "its Soul's owner is suspended", leaves: suspend },
+  ])(
+    "switches itself off once $how, and its person may set that aside",
+    async ({ leaves }) => {
+      const [ann, ben] = [await member(idp), await member(idp)];
+      const { chats, key, list } = await routineOf(ann, ben);
+      await leaves(ben, key);
+      await own(ann).askRoutines(Date.now() + 2 * day);
+      const [item] = await homeOf(ann);
+      await ann.api.waiting.dismiss({
+        itemId: item?.id ?? "",
+        kind: "routine",
+      });
+      const { itemStates } = await ann.api.waiting.list();
 
-    expect(item).toMatchObject({
-      soul: null,
-      state: "refused",
-      code: "teammate.not_found",
-      off: true,
-    });
-    expect(itemStates[item?.id ?? ""]).toMatchObject({ status: "dismissed" });
-    await expect(list()).resolves.toMatchObject([{ on: false }]);
-    await expect(chats()).resolves.toStrictEqual([]);
-  });
+      expect(item).toMatchObject({
+        soul: null,
+        state: "refused",
+        code: "teammate.not_found",
+        off: true,
+      });
+      expect(itemStates[item?.id ?? ""]).toMatchObject({ status: "dismissed" });
+      await expect(list()).resolves.toMatchObject([{ on: false }]);
+      await expect(chats()).resolves.toStrictEqual([]);
+    }
+  );
 
   it("asks nothing for someone who left", async () => {
     const [ann, ben] = [await member(idp), await member(idp)];

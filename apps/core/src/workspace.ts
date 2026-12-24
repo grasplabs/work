@@ -554,7 +554,13 @@ export class Workspace extends CoreObject {
     const rows = this.#db
       .select(summaryColumns)
       .from(chats)
-      .where(shownInGrasp(personId))
+      .where(
+        and(
+          shownInGrasp(personId),
+          // As its teammate's list has it (`chats`): nothing asked, no chat.
+          or(ordinary, isNotNull(chats.lastMessageId))
+        )
+      )
       .orderBy(desc(chats.lastAt), desc(chats.id))
       .all();
     const saying = words.map((word) => this.#search.saying(word));

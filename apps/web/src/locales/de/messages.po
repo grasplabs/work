@@ -12118,10 +12118,6 @@ msgstr "Gib beide Minutenwerte an oder lass beide leer."
 msgid "Give each field a name."
 msgstr "Gib jedem Feld einen Namen."
 
-#: src/teammates/routines.tsx
-msgid "Give it a name and say what to do."
-msgstr "Geben Sie ihr einen Namen und sagen Sie, was zu tun ist."
-
 #: src/teammates/creator.tsx
 #: src/teammates/details.tsx
 msgid "Give it a name first."
@@ -12130,6 +12126,10 @@ msgstr "Gib zuerst einen Namen an."
 #: src/connections/connector-form.tsx
 msgid "Give it a name of at most 80 characters."
 msgstr "Geben Sie einen Namen mit höchstens 80 Zeichen an."
+
+#: src/teammates/routines.tsx
+msgid "Give it a name, a task and a time."
+msgstr "Gib ihr einen Namen, eine Aufgabe und eine Uhrzeit."
 
 #: src/connections/connector-prompts.ts
 msgid "Give me three different takes on our product's one-line pitch"

@@ -1028,7 +1028,7 @@ const Parts = ({ teammate, you, admin, open }: Behind) => {
       {admin && ownerId === null ? (
         <Owner people={people} teammate={teammate} />
       ) : null}
-      <Routines teammate={teammate} />
+      <Routines shown={open} teammate={teammate} />
       {management === null ? null : (
         <Checks owns={owns} people={people} teammate={teammate} />
       )}
