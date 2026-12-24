@@ -199,6 +199,7 @@ describe("web search", () => {
   it("sends a Fast request with maxTokensPerSnippet, parses publishedAt primarily and records only registrable domains, query count and costs", async () => {
     const fixedNow = Date.UTC(2026, 11, 17, 12, 0, 0);
     vi.spyOn(Date, "now").mockReturnValue(fixedNow);
+    const timeout = vi.spyOn(AbortSignal, "timeout");
     const http = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       Response.json({
         results: [
@@ -256,7 +257,8 @@ describe("web search", () => {
         }),
       })
     );
-    expect(http.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+    // Given up on in time: sent with the signal of a timeout.
+    expect(timeout).toHaveReturnedWith(http.mock.calls[0]?.[1]?.signal);
     const audit = await events();
     expect(audit[0]).toMatchObject({
       action: "web.search",
