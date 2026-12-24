@@ -131,9 +131,7 @@ const filesOf = async (
   context: z.output<typeof instructionContextSchema>
 ): Promise<InstructionFileVersion[]> => {
   if (context.conversation === "channel") {
-    return await readInstructionFilesAs(env, member.userId, companyFiles, {
-      member,
-    });
+    return await readInstructionFilesAs(env, member.userId, companyFiles);
   }
   // Their own file only where the answer reaches them alone (above).
   const person: InstructionFile = { scope: "person", personId: member.userId };
@@ -144,18 +142,16 @@ const filesOf = async (
   // goes on without it, as with an App that has none: refusing would end
   // the chat over a file, and tell them it exists.
   if (appId === undefined || !(await buildsApp(env, member, appId))) {
-    return await readInstructionFilesAs(
-      env,
-      member.userId,
-      [...companyFiles, ...own],
-      { member }
-    );
+    return await readInstructionFilesAs(env, member.userId, [
+      ...companyFiles,
+      ...own,
+    ]);
   }
   return await readInstructionFilesAs(
     env,
     member.userId,
     [...companyFiles, { scope: "app", appId }, ...own],
-    { builtApp: appId, member }
+    appId
   );
 };
 
@@ -416,10 +412,12 @@ export const instructionFileToEdit = async (
   const file = await authorizedFile(env, member, named);
   // An App's file is read as one of its builders, which `authorizedFile` has
   // just checked.
-  const [found] = await readInstructionFilesAs(env, member.userId, [file], {
-    member,
-    ...(file.scope === "app" ? { builtApp: file.appId } : {}),
-  });
+  const [found] = await readInstructionFilesAs(
+    env,
+    member.userId,
+    [file],
+    file.scope === "app" ? file.appId : undefined
+  );
   return found === undefined
     ? null
     : { version: found.version, text: found.text };

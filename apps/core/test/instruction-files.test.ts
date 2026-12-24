@@ -29,6 +29,7 @@ import type { InstructionContext } from "../src/instruction-files.ts";
 import { outlook, requestGranted } from "./apps.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { actingFor } from "./contexts.ts";
+import { interleaving } from "./d1-interleaving.ts";
 import { mockIdp } from "./idp.ts";
 import { keptAgent, addedSharedFile } from "./instruction-saves.ts";
 import {
@@ -614,6 +615,37 @@ describe("instruction files", setUpTime, () => {
         })
       )
     ).resolves.toBe("permission.person_inactive");
+  });
+
+  it("refuses someone who leaves between the check on them and the read of their files", async () => {
+    const person = await member("user");
+    const file: InstructionFile = { scope: "person", personId: person.userId };
+    await save(person, file, `mine ${unique()}`);
+    let left = false;
+    const leaving = interleaving(
+      { pattern: /FROM "members"/u, bound: person.userId },
+      async () => {
+        await Promise.resolve();
+      },
+      async () => {
+        await env.DB.prepare("DELETE FROM members WHERE user_id = ?")
+          .bind(person.userId)
+          .run();
+        left = true;
+      }
+    );
+
+    const read = await outcome(
+      instructionFilesFor(leaving, agentFor(newAgentId(), person.userId), {
+        conversation: "own",
+        personal: true,
+      })
+    );
+
+    expect({ left, read }).toStrictEqual({
+      left: true,
+      read: "permission.person_inactive",
+    });
   });
 
   it("gives an App's file only to a person who builds the App, leaves it out for anyone else, and holds it to the App in the Brain too", async () => {
