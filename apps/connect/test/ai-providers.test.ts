@@ -2415,6 +2415,7 @@ describe("AI providers in connect", () => {
     it("fails a save the database refuses as ai_key.failed, quoting nothing of what was written, and keeps no event", async () => {
       const spies = [
         vi.spyOn(console, "log"),
+        vi.spyOn(console, "info"),
         vi.spyOn(console, "warn"),
         vi.spyOn(console, "error"),
       ];

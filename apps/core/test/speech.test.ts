@@ -12,6 +12,7 @@ import {
 } from "./ai-providers-fake.ts";
 import { allEvents } from "./audit-events.ts";
 import { platformElevenLabsKey } from "./connect-providers.ts";
+import { consoleLines } from "./console-lines.ts";
 import { fakeProviderFor } from "./model-provider.ts";
 import { spentMicros } from "./model-usage.ts";
 import { carrying, keyPlaces, plan } from "./platform-providers.ts";
@@ -203,12 +204,7 @@ describe("speech through the model gateway", { timeout: 30_000 }, () => {
   });
 
   it("sends Grasp's key only from connect, once, to ElevenLabs alone, and never logs or hands it back", async () => {
-    const lines: string[] = [];
-    for (const level of ["info", "warn", "error"] as const) {
-      vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
-        lines.push(JSON.stringify(args));
-      });
-    }
+    const lines = consoleLines();
     const { rulesEnv } = withRules();
     const person = newPerson();
     const said = newLine();
@@ -238,9 +234,10 @@ describe("speech through the model gateway", { timeout: 30_000 }, () => {
       }
     );
     const seen = JSON.stringify([speech.words, failed, String(failed), events]);
+    const logged = JSON.stringify(lines);
     expect({
-      logged: lines.some((logged) => logged.includes("model.failed")),
-      inLogs: lines.some((logged) => logged.includes(platformElevenLabsKey)),
+      logged: logged.includes("model.failed"),
+      inLogs: logged.includes(platformElevenLabsKey),
       handedBack: seen.includes(platformElevenLabsKey),
     }).toStrictEqual({ logged: true, inLogs: false, handedBack: false });
   });
