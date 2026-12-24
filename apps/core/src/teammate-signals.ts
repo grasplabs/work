@@ -1,0 +1,55 @@
+import type { AdminSoulSignals } from "@grasp-os/shared/admin-snapshot";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
+
+import { teammateObject } from "./durable-objects.ts";
+
+// How the company's teammates fare, for Grasp's admin to show on the
+// client's Setup (its src/clients/soul-signals.ts) through the admin
+// snapshot (admin-snapshot.ts). Each teammate counts its own desk as it is
+// asked and nothing is kept, so what is erased counts no more. Only the
+// sums leave here: never which teammate, whose, or what a draft was about.
+
+const dayMs = 86_400_000;
+/** What is shown, and the weeks before it that it is held to. */
+const days = 7;
+const daysBefore = 28;
+
+/** How the company's teammates fared up to `now`, all together. */
+export const soulSignalsOf = async (
+  env: Env,
+  now: Date
+): Promise<AdminSoulSignals> => {
+  const longer = days + daysBefore;
+  // Only those with work in that time are asked: any other counts nothing.
+  const worked = await drizzle(env.DB).all<{ id: string }>(
+    sql`select id from teammates where state!='erased' and exists (select 1 from teammate_drafts d where d.teammate_id=teammates.id and d.state in ('review','dismissed','done') and d.updated_at>=${now.getTime() - longer * dayMs})`
+  );
+  const desks = await Promise.all(
+    worked.map(
+      async ({ id }) => await teammateObject(env, id).fares(days, longer)
+    )
+  );
+  const none = { asWritten: 0, changed: 0, unused: 0, noAnswer: 0, unknown: 0 };
+  const signals: AdminSoulSignals = {
+    days,
+    daysBefore,
+    lately: { ...none },
+    before: { ...none },
+    unwritten: 0,
+  };
+  for (const { lately, all, stuck } of desks) {
+    for (const what of [
+      "asWritten",
+      "changed",
+      "unused",
+      "noAnswer",
+      "unknown",
+    ] as const) {
+      signals.lately[what] += lately[what];
+      signals.before[what] += all[what] - lately[what];
+    }
+    signals.unwritten += lately.unwritten + stuck;
+  }
+  return signals;
+};

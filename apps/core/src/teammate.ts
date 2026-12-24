@@ -57,7 +57,7 @@ import type { Parties, People, Row } from "./teammate-access.ts";
 import { deliveryOf, isLocked, mailOf } from "./teammate-delivery.ts";
 import type { Mail, MailRow, Outcome } from "./teammate-delivery.ts";
 import { isOutside, targetOf, pageOf } from "./teammate-input.ts";
-import { became, ofWorkflows, tallyOf } from "./teammate-tally.ts";
+import { became, ofWorkflows, stuckOf, tallyOf } from "./teammate-tally.ts";
 import type { previews, Proof, Reference } from "./teammate-writing.ts";
 
 // These columns are written only after validating the corresponding model result
@@ -980,6 +980,18 @@ export class Teammate extends CoreObject {
    */
   async threadsForChat(user: string, key: Input<"threads">, days = 7) {
     return await this.#threads(user, key, days);
+  }
+  /**
+   * What became of its drafts in the last `days`, in all since `longer`
+   * days ago, and how many are stuck: numbers alone, so of every
+   * workflow's too. For core alone.
+   */
+  fares(days: number, longer: number) {
+    return {
+      lately: tallyOf(this.#sql, null, days),
+      all: tallyOf(this.#sql, null, longer),
+      stuck: stuckOf(this.#sql, days),
+    };
   }
   async #covered(proof: Proof | null, key: Key, row: Row) {
     const { stillCovered } = await import("./teammate-calendar.ts");
