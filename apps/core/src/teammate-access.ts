@@ -608,19 +608,19 @@ const setupFromBlueprint = async (env: Env, id: string): Promise<Setup> => {
   } = await readSoul(stored);
   return { ...setup, outsideMail: "off" };
 };
-/** What `setup` works by from its first day: written by core where a person only answered a few questions. */
-const firstPlaybook = async (
+/** The Soul `input` makes, `asked` as it stands: core writes its playbook where a person only answered a few questions. */
+const setupFrom = async (
   env: Env,
   by: Identity,
   input: Input<"create"> | Input<"createFromBlueprint">,
-  setup: Setup,
+  asked: Setup,
   key: string
-): Promise<string> => {
+): Promise<Setup> => {
   if ("blueprint" in input || input.fromAnswers === undefined) {
-    return setup.playbook;
+    return asked;
   }
-  const { playbookFrom } = await import("./soul-playbook.ts");
-  return await playbookFrom(env, by, input, key);
+  const { madeFromAnswers } = await import("./soul-playbook.ts");
+  return await madeFromAnswers(env, by, input, key);
 };
 /**
  * Makes `by` the teammate `input` says, once by its key: asked again, the
@@ -651,16 +651,16 @@ export const createProfile = async (
       return refuse("forbidden");
     }
     // A retry can still find its own desk after the edition was withdrawn.
-    const { setup, backup, available, detail } =
+    const { asked, backup, available, detail } =
       "blueprint" in input
         ? {
-            setup: await setupFromBlueprint(env, input.blueprint),
+            asked: await setupFromBlueprint(env, input.blueprint),
             backup: null,
             available: sql`exists(select 1 ${edition(input.blueprint)})`,
             detail: { blueprint: input.blueprint },
           }
         : {
-            setup: input,
+            asked: input,
             backup: input.backupId ?? null,
             available: sql`1`,
             detail: null,
@@ -668,7 +668,7 @@ export const createProfile = async (
     if (backup !== null && (backup === owner || owner !== by.userId)) {
       return refuse("forbidden");
     }
-    const playbook = await firstPlaybook(env, by, input, setup, request);
+    const setup = await setupFrom(env, by, input, asked, request);
     const id = teammateIdSchema.parse(`tm_${crypto.randomUUID()}`);
     const edges = [
       ...(await personEdges(env, owner)),
@@ -686,7 +686,7 @@ export const createProfile = async (
         ...(backup === null ? {} : { backupId: backup }),
       }
     );
-    await teammateObject(env, id).prepare(id, playbook, until);
+    await teammateObject(env, id).prepare(id, setup.playbook, until);
     const now = Date.now();
     await auditedBatch(env, db, [
       insertWhere(

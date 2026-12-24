@@ -6,7 +6,7 @@ import { z } from "zod";
 import { proposeSoulName } from "./agent-messages.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { resultLimits } from "./code-mode.ts";
-import { playbookGuide } from "./soul-playbook.ts";
+import { kindsOfWork, playbookGuide } from "./soul-playbook.ts";
 import { rightsOf } from "./teammate-access.ts";
 
 // A new Soul, made by asking for one in a chat of one's own in Grasp. The
@@ -46,8 +46,7 @@ const parameters = obj({
     description: "Its job in a few words.",
   }),
   starter: oneOf(["answers", "quotes", "demos"], {
-    description:
-      "`quotes`: prices from a price list. `demos`: replies that offer free times. `answers`: any other reply.",
+    description: kindsOfWork,
   }),
   playbook: str({
     maxLength: 20_000,

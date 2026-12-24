@@ -26,7 +26,7 @@ const asked = () => ({
   name: "Pip",
   role: "Answers about bike repairs",
   playbook: said,
-  fromAnswers: true as const,
+  fromAnswers: "picked" as const,
   key: crypto.randomUUID(),
 });
 
@@ -53,7 +53,10 @@ const whole = (
   ]
     .filter(Boolean)
     .join("\n");
-const writes = (playbook: string) => says(JSON.stringify({ playbook }));
+const writes = (
+  playbook: string,
+  { role = "Bike repairs", starter = "answers" } = {}
+) => says(JSON.stringify({ role, starter, playbook }));
 
 /** What `api`'s person reads as the playbook of their new Soul. */
 const playbookOf = async (
@@ -149,6 +152,41 @@ describe("the first playbook of a Soul made from a few answers", () => {
     );
   });
 
+  it("loses a part whole whose heading names a figure nobody gave, and adds its steps to no other", async () => {
+    const { api } = await signedInApi(idp, "user");
+    const late = [
+      "## Use when a repair takes longer than 14 days",
+      "1. Offer a rental bike.",
+    ].join("\n");
+    await answeringProvider(() =>
+      writes(whole().replace("## Good to know", `${late}\n## Good to know`))
+    );
+
+    const made = await api.teammates.create(asked());
+
+    await expect(playbookOf(api.teammates, made)).resolves.toStrictEqual([
+      { version: 1, body: whole() },
+    ]);
+  });
+
+  it("has its role and kind of work from what they typed, and never against what they pressed", async () => {
+    const { api } = await signedInApi(idp, "user");
+    await answeringProvider(() =>
+      writes(whole(), { role: "Repair quotes", starter: "quotes" })
+    );
+    const typed = { ...asked(), fromAnswers: "typed" as const };
+
+    const made = [
+      await api.teammates.create(typed),
+      await api.teammates.create(asked()),
+    ];
+
+    expect(made.map(({ role, starter }) => ({ role, starter }))).toStrictEqual([
+      { role: "Repair quotes", starter: "quotes" },
+      { role: "Answers about bike repairs", starter: "answers" },
+    ]);
+  });
+
   it("keeps no price of the company's, which can change: a reply that gives the old one says so", async () => {
     const { api } = await signedInApi(idp, "user");
     const source = newSource();
@@ -158,7 +196,7 @@ describe("the first playbook of a Soul made from a few answers", () => {
       source
     );
     await answeringProvider((requests) =>
-      JSON.stringify(requests.at(-1)).includes("You write the playbook")
+      JSON.stringify(requests.at(-1)).includes("You set up a new Soul")
         ? writes(whole({ note: "- A rental bike a day: 17 euros" }))
         : answerFor("A rental bike is 17 euros a day.")
     );
