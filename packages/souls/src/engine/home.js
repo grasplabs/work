@@ -21,6 +21,7 @@ const SEEN = 0.4; // and painted when something has gone this far, in pixels of 
 const BORED = 5; // so long they look at a pointer that lies still
 const PRESSES = [4, 3000]; // so many clicks in so many milliseconds tickle
 const LAUGHS = 4000; // and for so long after that every click does
+const LATE = 500; // so many milliseconds longer than it takes them they may be under way as something waits: then the page goes on without them
 
 /**
  * people: { look or design, temper, big, id }, 1 to 8 of them, as `castFor` hands them out. Who is `big`, or else Cairn, sits in the middle. arrive:
@@ -273,16 +274,11 @@ export function mountHome(host, people, { arrive = false, onPick = null, seed = 
       leaves = { at: scene.time + soon };
       leaves.promise = new Promise((come) => (leaves.come = come));
       left = new Promise((done) => (leaves.done = done));
-      // Whoever does not look sees no frames: when they get no further nobody waits for them.
+      // Where frames come slowly, or not at all as nobody looks, they get no further. Something is to be done: it does not wait for them.
       const mine = leaves;
-      let was = -1;
-      const waits = () => {
-        if (leaves !== mine) return;
-        if (scene.time === was) return gone();
-        was = scene.time;
-        setTimeout(waits, 1000);
-      };
-      setTimeout(waits, 1000 * long);
+      const latest = (seconds, then) => setTimeout(() => leaves === mine && then(), 1000 * seconds + LATE);
+      latest(soon, stands);
+      latest(long, gone);
       return mine.promise;
     },
     /** Comes true when nobody is there any more: about a second after `call` has. */
