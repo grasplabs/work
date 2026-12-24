@@ -373,10 +373,10 @@ export type ChatFileType = keyof typeof chatFileTypes;
 export const chatFileMaxBytes = 10 * 1024 * 1024;
 
 /** Most files one question carries. */
-export const chatFilesPerQuestionMax = 5;
+export const chatFilesPerQuestionMax = 50;
 
 /** Most files one chat keeps, sent or waiting for their question. */
-export const chatFilesMax = 20;
+export const chatFilesMax = 200;
 
 const fileExtension = /\.(?<extension>[A-Za-z]+)$/u;
 

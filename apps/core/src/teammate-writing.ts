@@ -1,10 +1,7 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { brainQuestionMaxLength } from "@grasp-os/shared/brain-sources";
-import {
-  chatFilesPerQuestionMax,
-  stripIgnorables,
-} from "@grasp-os/shared/chat";
+import { stripIgnorables } from "@grasp-os/shared/chat";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { hasUnresolvedPlaceholders } from "@grasp-os/shared/home-skills";
 import { promptTextOf } from "@grasp-os/shared/instruction-files";
@@ -20,6 +17,7 @@ import {
   cleanTeammateText,
   teammateErrors,
   referenceBytes,
+  referencesMax,
   teammateText,
 } from "@grasp-os/shared/teammates";
 import type {
@@ -171,7 +169,7 @@ export const validateReferences = (files: Reference[]) => {
     }
   }
   if (
-    files.length > chatFilesPerQuestionMax ||
+    files.length > referencesMax ||
     files.reduce((sum, file) => sum + file.bytes, 0) > referenceBytes ||
     bytes(JSON.stringify(files)) > 512 * 1024
   ) {
