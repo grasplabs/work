@@ -145,15 +145,20 @@ export const applyListUpdate = (
   update: ChatListUpdate
 ): ChatList => {
   if (update.kind === "first") {
+    const page = edgeAfter(update.chats);
+    // What the tab had further down stays, as it last was.
+    const further = list.chats.filter(
+      (chat) => page.edge !== undefined && listOrder(chat, page.edge) > 0
+    );
     return {
       chats: update.chats.toSorted(listOrder),
       archived: update.archived,
       searchComplete: update.searchComplete,
       loaded: true,
       loadingMore: false,
-      past: pastWith(list, update.chats),
+      past: pastWith(list, update.chats, further),
       gone: new Set(),
-      ...edgeAfter(update.chats),
+      ...page,
     };
   }
   const back = new Set(update.chats.map(({ id }) => id));

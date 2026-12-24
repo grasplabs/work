@@ -109,6 +109,22 @@ describe("the person's list as the tab puts it together", () => {
     });
   });
 
+  it("keeps the chats it had past the new edge when the first page comes again, never one that left the first page", () => {
+    const all = many(chatListPage + 1);
+    const [pushedOut] = all.slice(chatListPage);
+    const had = applyListUpdate(empty, firstOf(all.slice(1)));
+    const again = applyListUpdate(
+      had,
+      firstOf([...all.slice(0, 3), ...all.slice(4)])
+    );
+    const { past } = applyListUpdate(had, firstOf(all));
+
+    expect({
+      kept: [...past.keys()],
+      left: [...again.past.keys()],
+    }).toStrictEqual({ kept: [pushedOut?.id], left: [] });
+  });
+
   it("takes the first page, then each change in the list's order, and drops what left it", () => {
     const first = applyListUpdate(empty, {
       kind: "first",
