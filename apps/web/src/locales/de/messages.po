@@ -1557,6 +1557,10 @@ msgstr "{name} ist wieder verbunden. Grasp liest es bei seinem nächsten täglic
 msgid "{name} is declined"
 msgstr "{name} ist abgelehnt"
 
+#: src/home/home-item-text.ts
+msgid "{name} is done"
+msgstr "{name} ist fertig"
+
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} is empty"
 msgstr "{name} ist leer"
@@ -21531,6 +21535,7 @@ msgid "Ready"
 msgstr "Bereit"
 
 #: src/teammates/overview.tsx
+#: src/teammates/soul-page.tsx
 msgid "Ready for you"
 msgstr "Bereit für dich"
 

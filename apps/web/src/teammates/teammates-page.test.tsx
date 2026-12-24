@@ -50,6 +50,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { draftKeyOf } from "../chat/drafts.ts";
 import { SoulBar } from "../chat/soul-bar.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
 import { PageWithPanel } from "../frame/page-panel.tsx";
@@ -87,6 +88,7 @@ const ada: Public = {
   role: "Customer questions",
   hue: "leaf",
   shape: "oval",
+  variant: null,
   starter: "answers",
   ownerId: anna.userId,
   ownerName: anna.name,
@@ -270,6 +272,7 @@ const fakeCore = () => {
   /** The person's own mailboxes, off where none may send, and what they had core send. */
   let own: readonly Mailbox[] | "off" = boxes;
   const sends: Input<"approveSend">[] = [];
+  const updates: Input<"update">[] = [];
   const called = async (call: Call) => {
     asked.push(call);
     await held.get(call);
@@ -475,8 +478,9 @@ const fakeCore = () => {
         { state: "done", settled: { by: anna, at } }
       );
     },
-    update: async () => {
+    update: async (input) => {
       await called("update");
+      updates.push(input);
       return profile;
     },
   };
@@ -488,6 +492,7 @@ const fakeCore = () => {
     held,
     redrafts,
     sends,
+    updates,
     change,
     settle,
     move,
@@ -678,8 +683,12 @@ const open = async (
     path: "/teammates/chat",
     component: FinnsBar,
   });
+  const chats = createRoute({
+    getParentRoute: () => shell,
+    path: "/chats/$chatId",
+  });
   const router = createRouter({
-    routeTree: top.addChildren([shell.addChildren([page, chat])]),
+    routeTree: top.addChildren([shell.addChildren([page, chat, chats])]),
     history: createMemoryHistory({ initialEntries: [`/teammates${search}`] }),
     context: { core },
   });
@@ -1666,6 +1675,36 @@ describe("teammates", () => {
     });
   });
 
+  it("keeps the figure a Soul was made with as it is renamed, until another shape is chosen", async () => {
+    const core = fakeCore();
+    core.teammates.get = async () =>
+      await Promise.resolve({ ...profile, variant: 7 });
+    await open(core, at1);
+    await openDetails();
+    await until(() => {
+      expect(inputOf("Name")?.value).toBe("Ada");
+    });
+    await writeIn(inputOf("Name"), "Mira");
+    await press("Save");
+    await until(() => {
+      expect(core.updates).toHaveLength(1);
+    });
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('input[type="radio"][aria-label="Cloud"]')
+        ?.click();
+      await Promise.resolve();
+    });
+    await press("Save");
+    await until(() => {
+      expect(core.updates).toHaveLength(2);
+    });
+    expect(core.updates).toMatchObject([
+      { profile: { name: "Mira", shape: "oval", variant: 7 } },
+      { profile: { shape: "cloud", variant: null } },
+    ]);
+  });
+
   it("asks before leaving only while a name or look is changed", async () => {
     await open(fakeCore(), at1);
     await openDetails();
@@ -2423,6 +2462,37 @@ describe("teammates", () => {
     expect(new Set(made.map(({ key }) => key)).size).toBe(1);
   });
 
+  it("goes on in the Soul's own chat, with what was written there until then", async () => {
+    vi.useFakeTimers();
+    wantStillness();
+    const core = fakeCore();
+    core.teammates.create = async ({ name }) =>
+      await Promise.resolve({ ...profile, name });
+    const { address } = await open(core, "?view=new");
+    await say(asksName, "Mila");
+    await say(
+      "Mila, that’s a good name. What should Mila do for you?",
+      "Answer my mail"
+    );
+    await say(asksWay, "Short and warm");
+    await say("One last thing. When should Mila ask you first?", "About money");
+    await until(() => {
+      expect(pageText()).toContain("Hi, I’m Mila.");
+    });
+    // It was looked at, and is over the chat now.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3400);
+    });
+    await typeFor("Message Mila…", "Good morning");
+    await until(() => {
+      expect(address()).toContain("/chats/");
+    });
+    const chatId = address().replace("/chats/", "");
+    expect(
+      localStorage.getItem(draftKeyOf(person.userId, chatId, "chat"))
+    ).toContain("Good morning");
+  });
+
   it("takes any answer as core can keep it, keeps one half written, and begins anew where core won't have it", async () => {
     wantStillness();
     const core = fakeCore();
@@ -2445,6 +2515,11 @@ describe("teammates", () => {
       expect(boxFor(asksWay)?.textContent).toBe("Short and");
     });
     await say(asksWay, "\u0000 warm");
+    // Begun in their own words, and then answered with a suggestion.
+    await typeFor(
+      "One last thing. When should Mila van Dijk ask you first?",
+      "Always, and"
+    );
     await until(() => {
       expect(buttonsNamed("When it is about money")).toHaveLength(1);
     });
@@ -2752,5 +2827,141 @@ describe("teammates", () => {
       await vi.advanceTimersByTimeAsync(writingMs);
     });
     expect(pageText()).toContain("1 reply is ready for you to check");
+  });
+
+  it("keeps polling requests quietly after Show earlier requests", async () => {
+    vi.useFakeTimers();
+    const core = fakeCore();
+    core.teammates.get = async () => {
+      core.asked.push("get");
+      return await Promise.resolve({
+        ...profile,
+        ...finn,
+        rights: ["assign"],
+        management: null,
+      });
+    };
+    core.teammates.requests = async ({ cursor }) => {
+      core.asked.push("requests");
+      return await Promise.resolve(
+        cursor === undefined
+          ? { items: [requestOf(finn, 1)], next: "page-2" }
+          : listOf([{ ...requestOf(finn, 2), state: "done" }])
+      );
+    };
+    await open(core, `?item=${finn.teammateId}`);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(buttonsNamed("Show earlier requests")).toHaveLength(1);
+    await press("Show earlier requests");
+    expect(pageText()).toContain("Finn’s piece 2");
+    core.asked.length = 0;
+
+    // Two ticks compare page 1 with page 1, so nothing reloads while Finn is still writing.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2 * writingMs);
+    });
+    expect({
+      requests: core.asked.filter((call) => call === "requests").length,
+      get: core.asked.filter((call) => call === "get").length,
+      list: core.asked.filter((call) => call === "list").length,
+    }).toStrictEqual({
+      requests: 2,
+      get: 0,
+      list: 0,
+    });
+  });
+
+  it("reloads a Soul's page when polled work becomes forbidden or gone", async () => {
+    vi.useFakeTimers();
+    const core = fakeCore();
+    core.change(idOf(1), { state: "writing" });
+    core.change(idOf(2), { state: "done" });
+    let failWith: "teammate.forbidden" | "teammate.not_found" | undefined;
+    const baseGet = core.teammates.get;
+    const baseThreads = core.teammates.threads;
+    core.teammates.get = async (input) => {
+      if (failWith === "teammate.forbidden") {
+        core.asked.push("get");
+        return await Promise.resolve({
+          ...profile,
+          rights: ["assign"],
+          management: null,
+        });
+      }
+      if (failWith === "teammate.not_found") {
+        core.asked.push("get");
+        throw teammateErrors.create("teammate.not_found");
+      }
+      return (await baseGet?.(input)) ?? profile;
+    };
+    core.teammates.threads = async (input) => {
+      if (failWith !== undefined) {
+        core.asked.push("threads");
+        throw teammateErrors.create(failWith);
+      }
+      return (await baseThreads?.(input)) ?? listOf([]);
+    };
+    const { go } = await open(core, `?item=${teammateId}`);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    core.asked.length = 0;
+    failWith = "teammate.forbidden";
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(writingMs);
+    });
+    expect(core.asked.filter((call) => call === "get")).toHaveLength(1);
+    core.asked.length = 0;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2 * writingMs);
+    });
+    expect(core.asked.filter((call) => call === "threads")).toHaveLength(0);
+
+    // Navigate back to a fresh Soul page and simulate it disappearing mid-poll.
+    failWith = undefined;
+    await go("");
+    await go(`?item=${teammateId}`);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    core.asked.length = 0;
+    failWith = "teammate.not_found";
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(writingMs);
+    });
+    expect(pageText()).toContain("This page is not here");
+    core.asked.length = 0;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2 * writingMs);
+    });
+    expect(core.asked.filter((call) => call === "threads")).toHaveLength(0);
+  });
+
+  it("omits partial ready counts and Show all when more work waits, and reports an unreadable playbook", async () => {
+    const core = fakeCore();
+    core.failing.add("playbook");
+    const six = [1, 2, 3, 4, 5, 6].map((n) => {
+      const { to: contact, ...card } = draftOf(n, `Person${n}`);
+      return { ...card, contact };
+    });
+    core.teammates.threads = async () =>
+      await Promise.resolve({ items: six, next: "page-2" });
+    await open(core, `?item=${teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain("See all work");
+    });
+    expect(pageText()).toContain("Ready for you");
+    expect(pageText()).not.toContain("6 replies are ready for you to check");
+    expect(pageText()).not.toContain("Show all 6");
+    expect(pageText()).toContain("How to work");
+    expect(pageText()).toContain("This couldn’t be read just now.");
+
+    core.failing.delete("playbook");
+    await press("Try again");
+    await until(() => {
+      expect(pageText()).toContain("Be kind.");
+    });
   });
 });

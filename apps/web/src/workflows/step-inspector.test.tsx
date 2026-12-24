@@ -844,6 +844,7 @@ const soul = (n: number, name: string): Soul => ({
   role: "Answer Writer",
   hue: "leaf",
   shape: "oval",
+  variant: null,
 });
 
 /** The draft with a step that asks `ada` for a draft, last. */

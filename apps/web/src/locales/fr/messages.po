@@ -1557,6 +1557,10 @@ msgstr "{name} est de nouveau connecté. Grasp le lira lors de sa prochaine lect
 msgid "{name} is declined"
 msgstr "{name} est refusé"
 
+#: src/home/home-item-text.ts
+msgid "{name} is done"
+msgstr "{name} a terminé"
+
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} is empty"
 msgstr "Le champ {name} est vide"
@@ -1714,7 +1718,7 @@ msgstr "Il manque encore à {name} : {missing}"
 
 #: src/home/home-item-text.ts
 msgid "{name} stopped before it was done"
-msgstr "{name} s’est arrêtée avant la fin"
+msgstr "{name} n’a pas terminé"
 
 #: src/frame/ui-words.tsx
 msgid "{name} uploaded."
@@ -21531,6 +21535,7 @@ msgid "Ready"
 msgstr "Prêt"
 
 #: src/teammates/overview.tsx
+#: src/teammates/soul-page.tsx
 msgid "Ready for you"
 msgstr "Prêt pour vous"
 

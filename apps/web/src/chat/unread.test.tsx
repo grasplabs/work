@@ -171,6 +171,29 @@ describe("where the person has read a chat to", () => {
     ]);
   });
 
+  it("reads again as a turn ends that stopped short of an answer, once for each", async () => {
+    const asked = { ...view, messages: [question(1)] };
+    const chat = await opened(asked);
+    await chat.show({ view: { ...asked, running: true } });
+    await chat.show({ view: asked });
+    await chat.show({ view: { ...asked } });
+    // Continued, and stopped again after what it had said before.
+    await chat.show({ view: { ...view, running: true } });
+    await chat.show({ view });
+    await chat.show({ view: { ...view, running: true } });
+    await chat.show({ view });
+    // A turn that stopped at once, before the page ever saw it run.
+    await chat.show({ view: { ...writing, running: false } });
+    await chat.show({ view: { ...writing, running: false } });
+    expect(chat.markRead.mock.calls).toStrictEqual([
+      ["chat-1", 1],
+      ["chat-1", 1],
+      ["chat-1", 2],
+      ["chat-1", 2],
+      ["chat-1", 3],
+    ]);
+  });
+
   it("waits for the watch to catch up on opening and after a dropped connection", async () => {
     const chat = await opened({ ...view, loaded: false, messages: [] });
     await chat.show({ view: { ...view, stale: true } });

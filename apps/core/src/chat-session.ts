@@ -916,6 +916,8 @@ export class ChatSession extends ConversationObject {
       {
         ...soul.data,
         ...look,
+        // Of the shapes drawn by hand (soul-card.tsx `lookFrom`).
+        variant: null,
         outsideMail: "review",
         key: `chat:${this.ctx.id.toString()}:${messageId}`,
       },
@@ -1444,13 +1446,13 @@ export class ChatSession extends ConversationObject {
       return undefined;
     }
     const running = conversation.runningForList();
+    const holds = conversation.write.get() !== undefined;
+    const asks = conversation.asks() !== undefined;
     const about = conversation.binding.about();
     return {
       running,
-      waiting:
-        !running &&
-        (conversation.write.get() !== undefined ||
-          conversation.asks() !== undefined),
+      waiting: !running && (holds || asks),
+      asks: !running && !holds && asks,
       cutOff: conversation.shown.cutOff,
       ...(about === undefined ? {} : { about }),
       planMode: conversation.binding.mode() === "plan",

@@ -107,7 +107,16 @@ const shape = z.enum([
   "hex",
   "cloud",
   "drop",
+  "mountain",
+  "egg",
+  "square",
 ]);
+/**
+ * Which figure of its shape a Soul is drawn as: null for the one drawn by
+ * hand, a number for the one made from it. What a number makes never
+ * changes, or a Soul would wake up with another face.
+ */
+const variant = z.uint32().nullable().default(null);
 const starter = z.enum(["answers", "quotes", "demos"]);
 const outsideMail = z.enum(["review", "off"]);
 /**
@@ -131,13 +140,14 @@ export const soulDefinitionSchema = z.strictObject({
   role,
   hue,
   shape,
+  variant,
   starter,
   description: teammateText(120),
   playbook,
 });
 export type SoulDefinition = z.infer<typeof soulDefinitionSchema>;
 const profile = soulDefinitionSchema
-  .pick({ name: true, role: true, hue: true, shape: true })
+  .pick({ name: true, role: true, hue: true, shape: true, variant: true })
   .extend({ outsideMail });
 // Keep the field order used by the create request digest.
 const setup = profile.extend(
@@ -152,6 +162,7 @@ const setup = profile.extend(
 export const soulProposalSchema = setup.omit({
   hue: true,
   shape: true,
+  variant: true,
   outsideMail: true,
 });
 export type SoulProposal = z.infer<typeof soulProposalSchema>;
@@ -345,7 +356,7 @@ interface Person {
 }
 export type Request = Pick<
   Public,
-  "teammateId" | "name" | "hue" | "shape" | "starter"
+  "teammateId" | "name" | "hue" | "shape" | "variant" | "starter"
 > & {
   id: string;
   to: string;
@@ -450,6 +461,22 @@ export interface List<T> {
   items: T[];
   next: string | null;
 }
+/** What became of a draft somebody settled (core's teammate-tally.ts). */
+export type Became =
+  /** Sent or copied as it was written. */
+  | "asWritten"
+  /** Sent or copied once a person had changed it. */
+  | "changed"
+  /** Dismissed. */
+  | "unused"
+  /** Dismissed, and it had said that nobody waits for an answer. */
+  | "noAnswer"
+  /** Dismissed with nothing written, as it couldn't be. */
+  | "unwritten"
+  /** Nobody can say any more: what tells it was erased since. */
+  | "unknown";
+/** What became of the drafts settled in the last `days`, each counted once. */
+export type Tally = Record<Became, number> & { days: number };
 export interface Receipt {
   id: string;
 }

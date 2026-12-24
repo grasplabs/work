@@ -1,3 +1,5 @@
+import { cleanTeammateText } from "@grasp-os/shared/teammates";
+
 // What somebody says while a Soul is made, as core takes it
 // (`teammateInputs.create` in packages/shared/src/teammates.ts): what a box
 // lets in and core refuses is mended as it is said, not at the very end.
@@ -18,11 +20,8 @@ export const wordsIn = (said: string): string => {
   const words = said
     .replaceAll(/\r\n?|[\p{Zl}\p{Zp}]/gu, "\n")
     // Half of a surrogate pair, and every control character but a tab and a new line.
-    .replaceAll(/\p{Cs}|(?![\t\n])\p{Cc}/gu, "")
-    .trim();
-  return /(?!\p{Default_Ignorable_Code_Point})\S/u.test(words)
-    ? upTo(words, WORDS).trim()
-    : "";
+    .replaceAll(/\p{Cs}|(?![\t\n])\p{Cc}/gu, "");
+  return upTo(cleanTeammateText(words), WORDS).trim();
 };
 
 /** The same on one line, at most `most` long. */

@@ -162,18 +162,21 @@ const SHOWN = 4;
 export const Part = ({
   title,
   lines,
+  whole = true,
   children,
 }: {
   title: string;
   lines: readonly Line[];
+  /** Whether `lines` is the whole list; when false, another control leads to the rest. */
+  whole?: boolean;
   /** Under its list. */
   children?: ReactNode;
 }) => {
   const id = useId();
   const [all, setAll] = useState(false);
   const { length } = lines;
-  // One more is no reason to hide any.
-  const cut = !all && length > SHOWN + 1;
+  // One more is no reason to hide any, unless more waits on another page.
+  const cut = (!whole && length > SHOWN) || (!all && length > SHOWN + 1);
   return (
     <section aria-labelledby={id} {...stylex.props(styles.ruled, styles.part)}>
       <h2 id={id} {...stylex.props(styles.title)}>
@@ -209,7 +212,7 @@ export const Part = ({
             ))}
           </ul>
         )}
-        {cut ? (
+        {cut && whole ? (
           <button
             onClick={() => {
               setAll(true);

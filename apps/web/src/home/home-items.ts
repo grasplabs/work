@@ -54,6 +54,7 @@ const bodyKinds: Readonly<Record<WaitingItem["kind"], HomeBodyKind>> = {
   droppedEvents: "notice",
   appMessage: "notice",
   routine: "notice",
+  teammateChat: "notice",
   brief: "brief",
 };
 

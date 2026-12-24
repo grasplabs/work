@@ -208,6 +208,7 @@ const readOne = async (api: TeammatesApi, item: string, you: string) => {
     threads,
     requests,
     playbook: books?.items.at(0)?.body,
+    playbookUnread: books?.unread === true,
     others: othersLike(teammate, all.items, you),
   } as const;
 };
@@ -382,8 +383,21 @@ const threadStamp = (items: readonly Thread[]): string =>
 const requestStamp = (items: readonly OwnRequest[]): string =>
   items.map(({ id, state }) => `${id}:${state}`).join("|");
 
+const staleWork = new Set([
+  "teammate.conflict",
+  "teammate.not_found",
+  "teammate.forbidden",
+]);
+
 const OpenOne = ({
-  open: { teammate, threads, requests: first, playbook, others },
+  open: {
+    teammate,
+    threads,
+    requests: first,
+    playbook,
+    playbookUnread,
+    others,
+  },
   canCreate,
   ...reader
 }: Reader & {
@@ -415,13 +429,17 @@ const OpenOne = ({
         const nextAsked = next.items.filter(
           (each) => each.teammateId === teammateId
         );
-        return requestStamp(nextAsked) !== requestStamp(asked);
+        const firstAsked = (first?.items ?? []).filter(
+          (each) => each.teammateId === teammateId
+        );
+        return requestStamp(nextAsked) !== requestStamp(firstAsked);
       });
       if (changed) {
         void tellDesks();
       }
     } catch (error) {
-      if (codeOf(error) === "teammate.conflict") {
+      const code = codeOf(error);
+      if (code !== undefined && staleWork.has(code)) {
         void tellDesks();
       }
     }
@@ -465,6 +483,7 @@ const OpenOne = ({
         )
       }
       playbook={playbook}
+      playbookUnread={playbookUnread}
       requests={asked}
       teammate={teammate}
       threads={threads}

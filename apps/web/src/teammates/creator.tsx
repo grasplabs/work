@@ -13,6 +13,7 @@ import {
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
+import { ringInsetMarker } from "@grasp-os/ui/lib/vars.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -68,6 +69,9 @@ const breathes = stylex.keyframes({
 /** So long it takes to get dark, in ms. */
 const DUSK = 900;
 
+/** A phone with its keyboard open: what is asked keeps its place there. */
+const low = "@container chat-page (height < 36rem)";
+
 const styles = stylex.create({
   // As a chat's own page (chat-page.tsx).
   page: {
@@ -115,14 +119,17 @@ const styles = stylex.create({
     flexDirection: "column",
     flexGrow: 1,
     minHeight: 0,
-    marginBlockStart: "54cqh",
+    marginBlockStart: { default: "54cqh", [low]: "44cqh" },
     maskImage: `linear-gradient(transparent, black ${space["6"]})`,
     transitionProperty: "margin-block-start",
     transitionDuration: { default: "700ms", [media.reducedMotion]: "0s" },
     transitionTimingFunction: duration.ease,
   },
   // Once nobody plays there any more, what was said before is there again.
-  whole: { marginBlockStart: 0, transitionDelay: "1000ms" },
+  whole: {
+    marginBlockStart: 0,
+    transitionDelay: { default: "1000ms", [media.reducedMotion]: "0s" },
+  },
   foot: { position: "relative" },
   box: { maxWidth: "none" },
   word: (delay: string) => ({
@@ -134,10 +141,13 @@ const styles = stylex.create({
   }),
   offers: {
     display: "flex",
-    flexWrap: "wrap",
+    flexWrap: { default: "wrap", [low]: "nowrap" },
     gap: space["2"],
     marginBlockStart: space["1"],
+    overflowX: { default: null, [low]: "auto" },
+    scrollbarWidth: "none",
   },
+  offer: { flexShrink: 0 },
   pill: {
     cursor: "default",
     backgroundColor: colors.card,
@@ -147,8 +157,15 @@ const styles = stylex.create({
   head: {
     display: "grid",
     placeItems: "center",
+    flexShrink: 0,
     width: size.controlXs,
     height: size.controlXs,
+  },
+  name: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
   },
   arrives: {
     animationName: { default: arrives, [media.reducedMotion]: "none" },
@@ -273,7 +290,9 @@ const useFilm = (you: string) => {
       film.current = scene;
       setThere((so) => so + 1);
       settled.resolve(null);
-      await after(DUSK / 2);
+      if (!reduced) {
+        await after(DUSK / 2);
+      }
       if (!left()) {
         setNight(true);
       }
@@ -371,6 +390,7 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
       name,
       role: job?.role ?? lineIn(what, 120),
       ...lookFrom(key),
+      variant: null,
       starter: starter ?? "answers",
       playbook: [
         job?.playbook ?? what,
@@ -502,12 +522,16 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
     const places = film.current?.places();
     setPhase("up");
     if (places?.soul !== undefined && host.current && head && !reduced) {
-      await flyUp(
-        host.current,
-        places.soul,
-        places.stephen,
-        head.getBoundingClientRect()
-      );
+      try {
+        await flyUp(
+          host.current,
+          places.soul,
+          places.stephen,
+          head.getBoundingClientRect()
+        );
+      } catch {
+        // It is up there, whether or not anybody saw it go.
+      }
     }
     ends();
     setPhase("here");
@@ -610,7 +634,9 @@ const Pill = ({
         <SoulHead look={soul} mood="watching" size="xs" />
       )}
     </span>
-    {name === "" ? <Trans>New Soul</Trans> : name}
+    <span {...stylex.props(styles.name)}>
+      {name === "" ? <Trans>New Soul</Trans> : name}
+    </span>
   </div>
 );
 
@@ -681,13 +707,10 @@ const useListening = (
 ) => {
   // Whatever was pressed is gone with the question it answered: the cursor isn't lost with it.
   useEffect(() => {
-    if (
-      asks ||
-      (phase !== "here" && document.activeElement === document.body)
-    ) {
+    if (phase !== "here" && document.activeElement === document.body) {
       boxOf(page.current)?.focus({ preventScroll: true });
     }
-  }, [asks, page, phase]);
+  }, [page, phase]);
   const typing = asks && text !== "";
   useEffect(() => {
     if (!typing) {
@@ -728,7 +751,9 @@ const useWhole = (count: number) => {
       },
       { root: room, threshold: [0, 0.25, 0.5, 0.75, 1] }
     );
-    for (const each of room.querySelectorAll("[data-said]")) {
+    // What was said last is what they answer: it stays.
+    const longer = [...room.querySelectorAll("[data-said]")].slice(0, -1);
+    for (const each of longer) {
       seen.observe(each);
     }
     return () => {
@@ -740,11 +765,13 @@ const useWhole = (count: number) => {
 
 /** What can be pressed under what was said last. */
 const Offers = ({
-  making: { told, made, phase, make, tell },
+  making: { told, made, phase, make },
   question,
+  onTell,
   onAnew,
 }: {
   making: ReturnType<typeof useMaking>;
+  onTell: (answer: string, starter: Told["starter"]) => void;
   /** Everything that was said is to go. */
   onAnew: () => void;
   question: ReturnType<ReturnType<typeof useQuestions>>;
@@ -765,7 +792,7 @@ const Offers = ({
   }
   if (answers.length === ALL) {
     return (
-      <div {...stylex.props(styles.offers)}>
+      <div {...stylex.props(styles.offers, ringInsetMarker)}>
         <Button
           onClick={() => {
             void make(told);
@@ -782,15 +809,15 @@ const Offers = ({
   }
   const said = question.line.split(" ").length * PACE;
   return question.offers.length === 0 ? null : (
-    <div {...stylex.props(styles.offers)}>
+    <div {...stylex.props(styles.offers, ringInsetMarker)}>
       {question.offers.map(({ words, starter: job }, nth) => (
         <span
           key={words}
-          {...stylex.props(styles.word(`${said + 120 * nth}ms`))}
+          {...stylex.props(styles.offer, styles.word(`${said + 120 * nth}ms`))}
         >
           <Button
             onClick={() => {
-              void tell(words, job ?? starter);
+              onTell(words, job ?? starter);
             }}
             size="sm"
             variant="secondary"
@@ -817,9 +844,8 @@ const useLeaving = (
       await goUp(head.current);
     }
   });
-  const go = useEffectEvent(async (left: () => boolean) => {
-    await after(450);
-    if (!left() && made !== undefined) {
+  const go = useEffectEvent(async () => {
+    if (made !== undefined) {
       await goOn(made, said, text);
     }
   });
@@ -829,10 +855,17 @@ const useLeaving = (
   useEffect(() => {
     let gone = false;
     const left = () => gone;
+    const leave = async () => {
+      await after(450);
+      // Asked only now, with what they wrote until now.
+      if (!gone) {
+        await go();
+      }
+    };
     if (lives) {
       void up(left);
     } else if (here) {
-      void go(left);
+      void leave();
     }
     return () => {
       gone = true;
@@ -913,6 +946,13 @@ const Talk = ({
     // After the last answer it is for the Soul, in the chat it gets.
     setUnsaid(answers.length < ALL && words !== "" ? words : undefined);
   };
+  /** An answer, from the box or in its place: nothing half written is left behind. */
+  const tell = (answer: string, job: Told["starter"]) => {
+    write("");
+    if (answer !== "") {
+      void making.tell(answer, job);
+    }
+  };
   const naming = answers.length === 0;
   const message = t`Message ${name}…`;
   return (
@@ -963,6 +1003,7 @@ const Talk = ({
                   making.forget();
                   onAnew();
                 }}
+                onTell={tell}
                 question={question}
               />
               {stuck ? <Failed why={making.failure} /> : null}
@@ -976,11 +1017,7 @@ const Talk = ({
               label={lives ? message : question.line}
               onSend={(words) => {
                 if (asks) {
-                  const answer = naming ? nameIn(words) : wordsIn(words);
-                  write("");
-                  if (answer !== "") {
-                    void making.tell(answer, starter);
-                  }
+                  tell(naming ? nameIn(words) : wordsIn(words), starter);
                 }
               }}
               onText={(words) => {

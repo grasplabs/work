@@ -315,6 +315,7 @@ describe("a Soul on its own page", () => {
                 role: "Answers",
                 hue: "leaf",
                 shape: "oval",
+                variant: null,
                 starter: "answers",
                 ownerId: "user-1",
                 ownerName: "Anna",
@@ -337,7 +338,7 @@ describe("a Soul on its own page", () => {
       }).toStrictEqual({
         count: 1,
         target: true,
-        options: { root: scroller, rootMargin: "-48px 0px 0px 0px" },
+        options: { root: scroller, rootMargin: "-38px 0px 0px 0px" },
         before: true,
       });
       act(() => {

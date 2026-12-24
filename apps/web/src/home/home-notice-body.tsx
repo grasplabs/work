@@ -22,7 +22,7 @@ import { layout } from "./home-mail-styles.ts";
 
 // The body of something to know (a schedule that stopped, a workflow that
 // changed, events that stopped or were dropped, a package's or an App's
-// message, a routine that answered): what happened and what to do, its
+// message, a routine or a Soul's chat that answered): what happened and what to do, its
 // facts, and the way to where it is dealt with. Mark done, which sets it
 // aside for the person alone, is among the card's own tools.
 
@@ -150,6 +150,16 @@ const useOpenLabel = (kind: DetailedItem["kind"]): string => {
   return t`Open`;
 };
 
+/** The chat whose answer a notice shows, once it is there whole. */
+const answeredIn = (subject: DetailedItem): ChatId | undefined => {
+  if (subject.kind === "teammateChat") {
+    return subject.chat.state === "done" ? subject.chat.chatId : undefined;
+  }
+  return subject.kind === "routine" && subject.routine.outcome.state === "done"
+    ? subject.routine.outcome.chatId
+    : undefined;
+};
+
 /** A notice's body: what happened, and the way there; Mark done is the card's own. */
 const NoticeBody = ({
   act,
@@ -161,13 +171,11 @@ const NoticeBody = ({
   subject: Extract<DetailedItem, { kind: DismissibleKind }>;
 }) => {
   const open = useOpenLabel(subject.kind);
+  const answered = answeredIn(subject);
   return (
     <>
       <ItemFacts subject={subject} />
-      {subject.kind === "routine" &&
-      subject.routine.outcome.state === "done" ? (
-        <ChatAnswer chatId={subject.routine.outcome.chatId} />
-      ) : null}
+      {answered === undefined ? null : <ChatAnswer chatId={answered} />}
       <HomeAnswers
         act={act}
         answers={
@@ -196,6 +204,7 @@ export const HomeNoticeBody = ({
     subject.kind === "stoppedEvents" ||
     subject.kind === "droppedEvents" ||
     subject.kind === "routine" ||
+    subject.kind === "teammateChat" ||
     subject.kind === "appMessage";
   return notice ? <NoticeBody act={act} item={item} subject={subject} /> : null;
 };

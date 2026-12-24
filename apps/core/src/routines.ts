@@ -10,6 +10,7 @@ import {
   saysTheSame,
 } from "@grasp-os/shared/routines";
 import type {
+  ChatOutcome,
   Routine,
   RoutineInput,
   RoutineNews,
@@ -106,9 +107,7 @@ interface Own {
   outbox: (entry: AuditEntry) => void;
   deliver: () => void;
   /** How the chat stands for its person's Home; null once it is gone. */
-  chat: (
-    id: ChatId
-  ) => { at: string; unread: boolean; stopped: boolean } | null;
+  chat: (id: ChatId) => { at: string; state: ChatOutcome | null } | null;
   startChat: Workspace["startChat"];
   send: Workspace["send"];
 }
@@ -340,13 +339,14 @@ export class Routines {
             ];
           }
           const chat = chatId === null ? null : this.#own.chat(chatId);
-          return chatId === null || chat?.unread !== true
+          const state = chat?.state ?? null;
+          return chatId === null || chat === null || state === null
             ? []
             : [
                 {
                   ...routine,
                   at: chat.at,
-                  outcome: { state: chat.stopped ? "stopped" : "done", chatId },
+                  outcome: { state, chatId },
                 },
               ];
         }

@@ -25,6 +25,7 @@ import {
   briefMeeting,
   briefReply,
   cardOf,
+  chatOfAda,
   heldAction,
   heldWrite,
   person,
@@ -740,55 +741,61 @@ describe("Home", () => {
     });
   });
 
-  it("shows what a Soul answered a routine as its chat does, and keeps it while core can't be reached", async () => {
-    const strike = {
-      id: "w1",
-      title: "Strike on Friday",
-      url: "https://trains.example.com/strike",
-      host: "trains.example.com",
-    };
-    const chatMessages: Record<string, ChatMessage[] | Error> = {
-      Inbox: [
-        askedByRoutine,
-        replied(2, "Let me look.", { searches: true }),
-        {
-          id: 3,
-          role: "result",
-          callId: "a",
-          text: "{}",
-          failed: false,
-          at,
-          webSources: [strike],
-        },
-        replied(4, "**Two** need you. No trains [1](w1)."),
-      ],
-    };
-    await openHome({ items: [routineAnswered("Inbox")], chatMessages });
-    const answered = await pickRow("routine:Inbox");
-    const shown = () => ({
-      words: answered.querySelector("strong")?.textContent,
-      between: answered.textContent.includes("Let me look."),
-      source: answered
-        .querySelector('[aria-label="Source 1: Strike on Friday"]')
-        ?.getAttribute("href"),
-      done: buttonIn(answered, "Mark done") !== undefined,
-    });
-    const whole = {
-      words: "Two",
-      between: false,
-      source: strike.url,
-      done: true,
-    };
+  it.each([
+    { where: "a routine", item: routineAnswered("Inbox") },
+    { where: "a chat its person left", item: chatOfAda("Inbox") },
+  ])(
+    "shows what a Soul answered in $where as its chat does, and keeps it while core can't be reached",
+    async ({ item }) => {
+      const strike = {
+        id: "w1",
+        title: "Strike on Friday",
+        url: "https://trains.example.com/strike",
+        host: "trains.example.com",
+      };
+      const chatMessages: Record<string, ChatMessage[] | Error> = {
+        Inbox: [
+          askedByRoutine,
+          replied(2, "Let me look.", { searches: true }),
+          {
+            id: 3,
+            role: "result",
+            callId: "a",
+            text: "{}",
+            failed: false,
+            at,
+            webSources: [strike],
+          },
+          replied(4, "**Two** need you. No trains [1](w1)."),
+        ],
+      };
+      await openHome({ items: [item], chatMessages });
+      const answered = await pickRow(item.id);
+      const shown = () => ({
+        words: answered.querySelector("strong")?.textContent,
+        between: answered.textContent.includes("Let me look."),
+        source: answered
+          .querySelector('[aria-label="Source 1: Strike on Friday"]')
+          ?.getAttribute("href"),
+        done: buttonIn(answered, "Mark done") !== undefined,
+      });
+      const whole = {
+        words: "Two",
+        between: false,
+        source: strike.url,
+        done: true,
+      };
 
-    await vi.waitFor(() => {
+      await vi.waitFor(() => {
+        expect(shown()).toStrictEqual(whole);
+      });
+      chatMessages.Inbox = new Error("The connection was lost");
+      await act(async () => {
+        await tellDesks();
+      });
       expect(shown()).toStrictEqual(whole);
-    });
-    chatMessages.Inbox = new Error("The connection was lost");
-    await act(async () => {
-      await tellDesks();
-    });
-    expect(shown()).toStrictEqual(whole);
-  });
+    }
+  );
 
   it("follows a Soul's reply that is on its way out, though nobody looks at its card", async () => {
     vi.useFakeTimers({ toFake: [...faked] });
