@@ -6668,10 +6668,6 @@ msgid "Changed what the Brain kept from a connection"
 msgstr "Changed what the Brain kept from a connection"
 
 #: src/activity/audit-words.ts
-msgid "Changed whether an App's data goes to code outside Grasp"
-msgstr "Changed whether an App's data goes to code outside Grasp"
-
-#: src/activity/audit-words.ts
 msgid "Changed whether Grasp staff may sign in"
 msgstr "Changed whether Grasp staff may sign in"
 
@@ -7626,10 +7622,6 @@ msgstr "Confirm"
 msgctxt "confirm an answer to a decision"
 msgid "Confirm"
 msgstr "Confirm"
-
-#: src/error-words.ts
-msgid "Confirm the link to open it."
-msgstr "Confirm the link to open it."
 
 #: src/error-words.ts
 msgid "Confirm who will be able to read everything in these places before you save."
@@ -12764,6 +12756,7 @@ msgstr "Grasp couldn't check this chat just now."
 msgid "Grasp couldn't check this chat just now. Try again in a moment."
 msgstr "Grasp couldn't check this chat just now. Try again in a moment."
 
+#: src/error-words.ts
 #: src/pages/frame-failure.tsx
 msgid "Grasp couldn't check this page. Try again."
 msgstr "Grasp couldn't check this page. Try again."
@@ -28359,10 +28352,6 @@ msgstr "This app can't use this until access is approved."
 msgid "This App can't write to the Brain: it may hold data that not everyone in the company may see, or that came from people outside the company, and everyone in the company reads the Brain. To write to the Brain, use an App that holds neither."
 msgstr "This App can't write to the Brain: it may hold data that not everyone in the company may see, or that came from people outside the company, and everyone in the company reads the Brain. To write to the Brain, use an App that holds neither."
 
-#: src/error-words.ts
-msgid "This App changed since you opened it. Reload the page."
-msgstr "This App changed since you opened it. Reload the page."
-
 #: src/apps/app-data.tsx
 msgid "This App changed. Reload to see its current version."
 msgstr "This App changed. Reload to see its current version."
@@ -29716,10 +29705,6 @@ msgstr "This version of the App is damaged and can't be opened. Contact Grasp su
 #: src/error-words.ts
 msgid "This version of the App is no longer available. Someone who builds the App can publish it again."
 msgstr "This version of the App is no longer available. Someone who builds the App can publish it again."
-
-#: src/error-words.ts
-msgid "This version of the App isn't approved to use its data yet."
-msgstr "This version of the App isn't approved to use its data yet."
 
 #: src/error-words.ts
 msgid "This version of the App no longer exists."

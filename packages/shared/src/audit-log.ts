@@ -382,8 +382,7 @@ const typeRules: readonly {
   { action: "app.people.read", type: "read" },
   { action: "app.people.refused", type: "permission" },
   // Code refused an App's data (core's src/page-delivery.ts): a page
-  // of a revoked release, or a call with no build mark while the App's data
-  // isn't `ordinary`.
+  // of a revoked release, or a call with no build mark.
   { action: "app.artifact.refused", type: "action" },
   // An App's webhooks (core's src/app-webhooks.ts): an admin letting its
   // data go to one's URL, a delivery given up, and connect sending one
@@ -463,7 +462,6 @@ const typeRules: readonly {
   { action: "app.notification.refused", type: "config" },
   { action: "app.notification.abandoned", type: "config" },
   { action: "app.notify_intent.unreadable", type: "config" },
-  { action: "app.output.classified", type: "config" },
   { action: "app.webhook.added", type: "config" },
   { action: "app.webhook.removed", type: "config" },
   { action: "app.resource_binding.approved", type: "config" },

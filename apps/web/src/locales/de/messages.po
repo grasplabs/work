@@ -6668,10 +6668,6 @@ msgid "Changed what the Brain kept from a connection"
 msgstr "Geändert, was das Brain aus einer Verbindung behalten hat"
 
 #: src/activity/audit-words.ts
-msgid "Changed whether an App's data goes to code outside Grasp"
-msgstr "Geändert, ob die Daten einer App an Code außerhalb von Grasp gehen"
-
-#: src/activity/audit-words.ts
 msgid "Changed whether Grasp staff may sign in"
 msgstr "Geändert, ob sich Grasp-Mitarbeitende anmelden dürfen"
 
@@ -7626,10 +7622,6 @@ msgstr "Bestätigen"
 msgctxt "confirm an answer to a decision"
 msgid "Confirm"
 msgstr "Bestätigen"
-
-#: src/error-words.ts
-msgid "Confirm the link to open it."
-msgstr "Bestätigen Sie den Link, um ihn zu öffnen."
 
 #: src/error-words.ts
 msgid "Confirm who will be able to read everything in these places before you save."
@@ -12764,6 +12756,7 @@ msgstr "Grasp konnte diesen Chat gerade nicht prüfen."
 msgid "Grasp couldn't check this chat just now. Try again in a moment."
 msgstr "Grasp konnte diesen Chat gerade nicht prüfen. Versuchen Sie es gleich noch einmal."
 
+#: src/error-words.ts
 #: src/pages/frame-failure.tsx
 msgid "Grasp couldn't check this page. Try again."
 msgstr "Grasp konnte diese Seite nicht prüfen. Versuchen Sie es erneut."
@@ -28359,10 +28352,6 @@ msgstr "Diese App kann dies erst verwenden, wenn der Zugriff genehmigt wurde."
 msgid "This App can't write to the Brain: it may hold data that not everyone in the company may see, or that came from people outside the company, and everyone in the company reads the Brain. To write to the Brain, use an App that holds neither."
 msgstr "Diese App kann nicht ins Brain schreiben: Sie kann Daten enthalten, die nicht alle im Unternehmen sehen dürfen oder die von Personen außerhalb des Unternehmens stammen, und alle im Unternehmen lesen das Brain. Um ins Brain zu schreiben, verwenden Sie eine App, die beides nicht enthält."
 
-#: src/error-words.ts
-msgid "This App changed since you opened it. Reload the page."
-msgstr "Diese App hat sich geändert, seit Sie sie geöffnet haben. Laden Sie die Seite neu."
-
 #: src/apps/app-data.tsx
 msgid "This App changed. Reload to see its current version."
 msgstr "Diese App hat sich geändert. Laden Sie neu, um ihre aktuelle Version zu sehen."
@@ -29716,10 +29705,6 @@ msgstr "Diese Version der App ist beschädigt und kann nicht geöffnet werden. W
 #: src/error-words.ts
 msgid "This version of the App is no longer available. Someone who builds the App can publish it again."
 msgstr "Diese Version der App ist nicht mehr verfügbar. Jemand, der die App baut, kann sie erneut veröffentlichen."
-
-#: src/error-words.ts
-msgid "This version of the App isn't approved to use its data yet."
-msgstr "Diese Version der App ist noch nicht dafür freigegeben, ihre Daten zu nutzen."
 
 #: src/error-words.ts
 msgid "This version of the App no longer exists."

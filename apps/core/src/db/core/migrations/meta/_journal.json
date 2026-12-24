@@ -2619,6 +2619,13 @@
       "when": 1798113193576,
       "tag": "0373_teammate_variant",
       "breakpoints": true
+    },
+    {
+      "idx": 374,
+      "version": "6",
+      "when": 1798127630267,
+      "tag": "0374_drop_app_data_policy",
+      "breakpoints": true
     }
   ]
 }
