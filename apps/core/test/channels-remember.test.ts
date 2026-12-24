@@ -25,6 +25,7 @@ import { allEvents } from "./audit-events.ts";
 import { breakOwnStore } from "./brain-own-store.ts";
 import { chatIdsOf } from "./code-step-trace.ts";
 import { botConnectorEditsUrl } from "./connect-providers.ts";
+import { chatIn } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import { answeringProvider, connectModels } from "./model-provider.ts";
 import type { FakeProvider } from "./model-provider.ts";
@@ -251,7 +252,7 @@ describe("the agent remembering in a person's Teams direct message", () => {
         ann.provider.requests.slice(before).map(({ body }) => body)
       );
       const stub = workspace(env, personalWorkspaceId(ann.userId));
-      const own = await stub.createChat("Questions", ann.userId);
+      const own = await chatIn(stub, "Questions", ann.userId);
       const beforeWeb = ann.provider.requests.length;
       await withRecallClock(async () => {
         await askIn(stub, own.id, { text: question, model });

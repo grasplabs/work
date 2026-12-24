@@ -54,6 +54,7 @@ import { askIn, codeStep, model, says, storedInChat } from "./agent-chat.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
 import { parkedWithKeys } from "./brain-worked.ts";
 import { deletesOf, finishDeletesNow } from "./chat-deletes.ts";
+import { chatIn } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
 import { fakeProvider } from "./model-provider.ts";
@@ -717,7 +718,7 @@ describe("a person's chat turn", () => {
     const marker = word();
     const person = await signedInApi(idp, "user");
     const stub = workspace(env, personalWorkspaceId(person.userId));
-    const made = await stub.createChat("Questions", person.userId);
+    const made = await chatIn(stub, "Questions", person.userId);
     const teamId = crypto.randomUUID();
     const db = drizzle(env.DB);
     await db.insert(teams).values({

@@ -49,7 +49,7 @@ import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { deletesOf, finishDeletesNow } from "./chat-deletes.ts";
 import { actionsIn, stepIn } from "./chat-follow.ts";
-import { connectionIn } from "./contexts.ts";
+import { chatIn, connectionIn } from "./contexts.ts";
 import { heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
@@ -2274,7 +2274,7 @@ describe("chats", () => {
   it("finish a deletion whose wake-up a restart lost, from the alarm the object sets as it starts again", async () => {
     const ann = await person();
     const kept = objectOf(ann);
-    const { id } = await kept.createChat("Going", ann.userId);
+    const { id } = await chatIn(kept, "Going", ann.userId);
     const annAsConnect = await personOf(env, await ann.api.whoami());
     // Marked, and the object stopped before its alarm was set.
     await runInDurableObject(kept, async (_instance, state) => {
@@ -2364,7 +2364,7 @@ describe("chats", () => {
     const kept = objectOf(ann);
     const ids = await Promise.all(
       Array.from({ length: 12 }, async () => {
-        const made = await kept.createChat("Old", ann.userId);
+        const made = await chatIn(kept, "Old", ann.userId);
         return made.id;
       })
     );

@@ -21,6 +21,7 @@ import { eventsAfter, logHead } from "./audit-events.ts";
 import { charged } from "./brain-harness.ts";
 import { realProvider } from "./brain-real-provider.ts";
 import type { ModelExchange } from "./brain-real-provider.ts";
+import { chatIn } from "./contexts.ts";
 import { createIdp } from "./fake-idp.ts";
 import { holdoutCases, qualityCases } from "./fixtures/chat-quality-cases.ts";
 import type { QualityCase } from "./fixtures/chat-quality-cases.ts";
@@ -182,7 +183,7 @@ const setup = async (item: QualityCase) => {
   }
   const workspaceId = personalWorkspaceId(owner);
   const stub = workspace(env, workspaceId);
-  const chat = await stub.createChat("Noordkade", owner);
+  const chat = await chatIn(stub, "Noordkade", owner);
   const ask = async (text: string) =>
     await askIn(
       stub,
@@ -248,7 +249,7 @@ const judgePair = async (
 ) => {
   await budget();
   const workspaceId = personalWorkspaceId(userId);
-  const chat = await workspace(env, workspaceId).createChat("Review", userId);
+  const chat = await chatIn(workspace(env, workspaceId), "Review", userId);
   const { output } = await models(env).call({
     model: judge,
     timeoutMs: timeout,

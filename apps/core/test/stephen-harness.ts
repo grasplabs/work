@@ -63,6 +63,7 @@ import {
   stephenGoogleUrl,
   stephenGraphUrl,
 } from "./connect-providers.ts";
+import { chatIn } from "./contexts.ts";
 import {
   stephenCasesOn,
   stephenSuiteVersion,
@@ -982,7 +983,7 @@ const observeCase = async (
   if (breaker?.mistake !== undefined) {
     await makeMistake(company, item.persona, breaker.mistake);
   }
-  const chat = await place.stub.createChat(`Stephen ${item.id}`, person.userId);
+  const chat = await chatIn(place.stub, `Stephen ${item.id}`, person.userId);
   if (item.failFirstCalendarRead === true) {
     await setApp(suite, {
       failNext: suite === "google" ? "events" : "calendarView",
@@ -1086,7 +1087,7 @@ const judgeCase = async (
   // nothing.
   const stub = workspace(env, personalWorkspaceId(company.admin.userId));
   await pointAt(stub);
-  const chat = await stub.createChat(`Judge ${item.id}`, company.admin.userId);
+  const chat = await chatIn(stub, `Judge ${item.id}`, company.admin.userId);
   provider.setTurn({ phase: "judge", item, checksHeld });
   try {
     const reply = await askIn(stub, chat.id, {

@@ -50,6 +50,7 @@ import { requestGranted } from "./apps.ts";
 import { waitsOf } from "./chat-follow.ts";
 import { submitsUnder, withHostedHarness } from "./chat-harness-host.ts";
 import type { HostGates, HostedHarness } from "./chat-harness-host.ts";
+import { chatIn } from "./contexts.ts";
 import { declineUnreachable, heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
@@ -3499,7 +3500,7 @@ describe(
       await chat.ask("Send Ben the mail.");
       const held = await waitingOne(person, chat.chat.id);
       // Another chat of theirs, whose script read nothing.
-      const other = await chat.stub.createChat("Questions", person.userId);
+      const other = await chatIn(chat.stub, "Questions", person.userId);
       await askIn(chat.stub, other.id, { text: "Send Ben another.", model });
       const otherHeld = await waitingOne(person, other.id);
       await revokedAs(admin, readA);

@@ -27,6 +27,7 @@ import {
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { followedChat } from "./chat-follow.ts";
+import { chatIn } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
 import { logoDevPng } from "./logo-dev-fake.ts";
@@ -473,7 +474,7 @@ describe("web search in a personal chat", () => {
       const other = await signedInApi(idp, "user");
       await financeSource(userId, producer);
       const chat = await chatOf(userId, searchWeather());
-      const otherChat = await chat.stub.createChat("Other", userId);
+      const otherChat = await chatIn(chat.stub, "Other", userId);
       const object = chatObjectOf(chat.stub, chat.chat.id);
       const restore = await enableWebSearch(object);
       try {

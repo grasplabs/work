@@ -1,4 +1,5 @@
-import { appIdSchema } from "@grasp-os/shared/ids";
+import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
+import type { ChatId } from "@grasp-os/shared/ids";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import type {
   Authority,
@@ -12,6 +13,21 @@ import type { ConnectionBinding } from "../src/connection-binding.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 
+/** A new chat `title` of `personId`'s in their workspace `stub`, by its ID. */
+export const chatIn = async (
+  stub: ReturnType<typeof workspace>,
+  title: string,
+  personId: string
+): Promise<{ id: ChatId }> => {
+  const id = chatIdSchema.parse(crypto.randomUUID());
+  await stub.startChat(id, personId, {
+    key: crypto.randomUUID(),
+    title,
+    by: { type: "person", userId: personId },
+  });
+  return { id };
+};
+
 /**
  * A new chat of `personId`'s, where the platform's assistant
  * (`chatAgentId`) works: no other agent works in a chat.
@@ -21,7 +37,7 @@ export const newChat = async (
   personId = "person-1"
 ): Promise<Extract<WorkContext, { type: "chat" }>> => {
   const workspaceId = personalWorkspaceId(personId);
-  const { id } = await workspace(env, workspaceId).createChat("Chat", personId);
+  const { id } = await chatIn(workspace(env, workspaceId), "Chat", personId);
   return { type: "chat", workspaceId, chatId: id };
 };
 

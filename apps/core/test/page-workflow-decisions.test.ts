@@ -51,6 +51,7 @@ import { boundIn, testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { chatIn } from "./contexts.ts";
 import { savedVerdict } from "./draft-verdicts.ts";
 import {
   contractOf,
@@ -631,10 +632,7 @@ const startedFromChat = async (
 ): Promise<void> => {
   const agentId = `agent-${unique()}`;
   const workspaceId = personalWorkspaceId(personId);
-  const chat = await workspace(env, workspaceId).createChat(
-    "Questions",
-    personId
-  );
+  const chat = await chatIn(workspace(env, workspaceId), "Questions", personId);
   await env.DB.prepare(
     "INSERT INTO run_chat_sources (run_id, source_id, workspace_id, chat_id, agent_id, person_id) VALUES (?, ?, ?, ?, ?, ?)"
   )

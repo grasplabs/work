@@ -494,10 +494,6 @@ describe("a chat's Workspace object", () => {
     const by = actorOf({ userId: ben.userId, staff: false });
 
     expect({
-      made: await anns
-        .createChat("Ben's", ben.userId)
-        .then(() => "made")
-        .catch((error: unknown) => agentErrors.codeOf(error)),
       started: await anns
         .startChat(crypto.randomUUID(), ben.userId, {
           key: crypto.randomUUID(),
@@ -508,7 +504,6 @@ describe("a chat's Workspace object", () => {
         .catch((error: unknown) => agentErrors.codeOf(error)),
       annsChats: await ann.api.chats.list(),
     }).toStrictEqual({
-      made: "agent.chat_not_found",
       started: "agent.chat_not_found",
       annsChats: [],
     });

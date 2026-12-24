@@ -19,6 +19,7 @@ import {
   latestRequest,
   runExtractionEval,
 } from "./brain-extraction-eval.ts";
+import { chatIn } from "./contexts.ts";
 import {
   matchesQuery,
   memoryCases,
@@ -366,7 +367,8 @@ const searchOf = (
 const verifyChat = async (result: Arm, charges: Meter, live: boolean) => {
   const personId = crypto.randomUUID();
   const workspaceId = personalWorkspaceId(personId);
-  const chat = await workspace(env, workspaceId).createChat(
+  const chat = await chatIn(
+    workspace(env, workspaceId),
     "Follow-ups",
     personId
   );

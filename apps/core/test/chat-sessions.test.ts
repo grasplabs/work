@@ -42,6 +42,7 @@ import {
   platformAnthropicKey,
   platformOpenAiKey,
 } from "./connect-providers.ts";
+import { chatIn } from "./contexts.ts";
 import settledOnPi14 from "./fixtures/pi-1.4/settled.json" with { type: "json" };
 import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
@@ -1272,7 +1273,7 @@ describe("a chat's ChatSession", () => {
       });
       const asked = runsOn === "grasp" ? graspAi.models[0].model : model;
       const id = personalWorkspaceId(userId);
-      const chat = await workspace(env, id).createChat("Restarted", userId);
+      const chat = await chatIn(workspace(env, id), "Restarted", userId);
       const session = () =>
         chatSession(env, {
           workspaceId: id,
