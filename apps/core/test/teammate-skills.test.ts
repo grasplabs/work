@@ -2,8 +2,10 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { addSource } from "../src/brain/index.ts";
 import { teammateObject } from "../src/durable-objects.ts";
 import { newTeam } from "./admin-teams.ts";
+import { newSource } from "./brain-leaks-harness.ts";
 import { answering, withEnv } from "./chat-env-faults.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
@@ -281,6 +283,51 @@ describe("a reply by the company's skill", () => {
       body: "We send you a battery.",
       sources: [["skill", steps]],
     });
+  });
+
+  it("shows no skill beside a draft whose evidence was withdrawn", async () => {
+    const [owner, admin] = [
+      await signedInApi(idp, "user"),
+      await signedInApi(idp, "admin"),
+    ];
+    await approved(
+      owner,
+      admin,
+      "amethyst-orders",
+      skill(
+        "amethyst-orders",
+        "How we answer about an amethyst that is ordered.",
+        "Say when it ships."
+      )
+    );
+    const source = newSource();
+    const say = async (
+      readers: { kind: "everyone" } | { kind: "team"; teamId: string }
+    ) =>
+      await addSource(env, {
+        source,
+        readers,
+        text: "An ordered amethyst ships on Friday.",
+        change: crypto.randomUUID(),
+      });
+    await say({ kind: "everyone" });
+    const write = await teammateOf(owner);
+    await fakeProvider(answerFor("On Friday.", "en", { cited: [1, 2] }));
+    const { teammateId, generation, draftId, sources } = await write(
+      "My amethyst",
+      "When does the amethyst I ordered ship?"
+    );
+    await say({ kind: "team", teamId: await newTeam(admin, []) });
+    const later = await owner.api.teammates.draft({
+      teammateId,
+      generation,
+      draftId,
+    });
+
+    expect({
+      before: sources.map(({ kind }) => kind),
+      later: [later.body, later.sources],
+    }).toStrictEqual({ before: ["passage", "skill"], later: [null, []] });
   });
 
   it("may repeat what its skill quotes for the customer, and is asked again for one that repeats the rest", async () => {
