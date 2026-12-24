@@ -779,7 +779,7 @@ msgstr "{count, plural, one {A omis # événement qui ne correspondait pas au co
 msgid "{count, plural, one {Once more} other {Up to # more times}}"
 msgstr "{count, plural, one {Une fois de plus} other {Jusqu’à # fois de plus}}"
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "{count, plural, one {Open a web page on {where}} other {Open web pages on {where}}}"
 msgstr "{count, plural, one {Ouvrir une page web sur {where}} other {Ouvrir des pages web sur {where}}}"
 
@@ -2591,7 +2591,7 @@ msgstr "Un paquet de code utilisé par cette application s’est révélé malve
 
 #: src/apps/app-access-requests.tsx
 #: src/apps/draft-changes.tsx
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "A connection"
 msgstr "Une connexion"
 
@@ -4301,7 +4301,7 @@ msgstr "Un montant, facultatif"
 msgid "An amount that's missing counts as 0."
 msgstr "Un montant manquant compte comme 0."
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgctxt "a held write's App, unnamed"
 msgid "an app"
 msgstr "une application"
@@ -4323,7 +4323,7 @@ msgstr "Une app a disparu. Désactivez-la, enregistrez."
 msgid "An App read the organization's people"
 msgstr "Une application a lu les personnes de l’organisation"
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "an app that was removed"
 msgstr "une application supprimée"
 
@@ -9714,7 +9714,7 @@ msgctxt "a workflow step that acts in an app"
 msgid "Do"
 msgstr "Agir"
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "Do something outside Grasp"
 msgstr "Faire quelque chose en dehors de Grasp"
 
@@ -19429,7 +19429,7 @@ msgstr "Ouvrir un lien hors de Grasp ?"
 msgid "Open a past chat to reuse this request or ask Grasp to turn it into a workflow."
 msgstr "Ouvrez une conversation précédente pour réutiliser cette demande ou demandez à Grasp d’en faire un flux de travail."
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "Open a web page"
 msgstr "Ouvrir une page web"
 
@@ -22982,7 +22982,7 @@ msgctxt "the run of a workflow a decision is for"
 msgid "Run"
 msgstr "Exécution"
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "Run an action in {name}"
 msgstr "Exécuter une action dans {name}"
 
@@ -25691,7 +25691,7 @@ msgctxt "where a workflow's run starts"
 msgid "Start"
 msgstr "Début"
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 #: src/home/home-item-text.ts
 msgid "Start {name}?"
 msgstr "Lancer {name} ?"
@@ -31106,7 +31106,7 @@ msgstr "Jusqu’à {maxSize}"
 msgid "Up to {most}."
 msgstr "Jusqu’à {most}."
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "Update {name}"
 msgstr "Mettre à jour {name}"
 
