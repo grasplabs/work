@@ -4896,8 +4896,9 @@ export class ChatHarness {
         // in Grasp's app, or their direct message on a chat app (GRA-1920),
         // each of which shows a notice of every memory with its Undo
         // (agent-remember.ts; channels/remembered.ts). What they said there
-        // is the only word of theirs it may keep. Never a chat others share.
-        ...(request.personal
+        // is the only word of theirs it may keep. Never a chat others share,
+        // nor a question a routine asked while they are away.
+        ...(request.personal && scope.unattended !== true
           ? {
               remember: rememberTool(
                 env,

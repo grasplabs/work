@@ -42,6 +42,8 @@ export const teammateErrors = defineErrorFamily({
   "teammate.paused": "This Soul is paused. Its owner can wake it up.",
   "teammate.outside_off":
     "This Soul may not write to people outside the company.",
+  "teammate.routine_limit":
+    "You’ve reached the most routines you can have on. Switch one off first.",
   "teammate.changed":
     "Something changed since this was written. Redraft it first.",
   "teammate.unavailable": "This didn’t work just now. Try again.",

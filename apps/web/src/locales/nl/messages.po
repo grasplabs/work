@@ -33603,6 +33603,10 @@ msgstr "Je hebt vandaag zoveel gedicteerd als kan."
 msgid "You've reached the most active triggers you can have. Delete one first."
 msgstr "Je hebt het maximale aantal actieve triggers bereikt. Verwijder er eerst een."
 
+#: src/error-words.ts
+msgid "You’ve reached the most routines you can have on. Switch one off first."
+msgstr "Je hebt het maximale aantal routines aanstaan. Zet er eerst een uit."
+
 #: src/settings/ai-providers.tsx
 msgid "You’ve reached this month’s Grasp AI limit of {limit}. It resets next month."
 msgstr "Je hebt de maandlimiet van {limit} voor Grasp AI bereikt. Volgende maand begint de teller weer op nul."

@@ -1,3 +1,4 @@
+import { routinesOnMax } from "@grasp-os/shared/routines";
 import { teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { Key as TeammateKey } from "@grasp-os/shared/teammates";
 import { runInDurableObject } from "cloudflare:test";
@@ -5,13 +6,24 @@ import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatRequestKeys, routines } from "../src/db/workspace/schema.ts";
 import { workspace } from "../src/durable-objects.ts";
-import { codeStep, says, setObjectEnv, steeredObjects } from "./agent-chat.ts";
-import { allEvents } from "./audit-events.ts";
 import {
+  codeStep,
+  model,
+  says,
+  setObjectEnv,
+  steeredObjects,
+} from "./agent-chat.ts";
+import { requestGranted } from "./apps.ts";
+import { allEvents } from "./audit-events.ts";
+import { heldCallsOf } from "./chat-follow.ts";
+import {
+  answered,
   heldMail,
   member,
   openTab,
@@ -26,6 +38,7 @@ import { mockIdp } from "./idp.ts";
 import { fakeProvider, setAiSource } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
+import { liveNotes, noteTitles, writesNote } from "./notes-app.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { setup } from "./teammate-review.ts";
 
@@ -91,6 +104,13 @@ const routineOf = async (person: Person, owner = person) => {
       }),
   };
 };
+
+/** The tools a request to the model offers it. */
+const offered = (request: { body: unknown } | undefined): string[] =>
+  z
+    .object({ tools: z.array(z.object({ name: z.string() })) })
+    .parse(request?.body)
+    .tools.map(({ name }) => name);
 
 /** Until `person`'s Home says one thing of their routines. */
 const told = async (person: Person) =>
@@ -254,6 +274,47 @@ describe("a routine", slow, () => {
     await expect(mail.did()).resolves.toMatchObject({ sent: [] });
   });
 
+  it("holds a change to an App while its person is away, and makes it at once when they ask for it there", async () => {
+    const ann = await signedInApi(idp, "builder");
+    const { app, release } = await liveNotes(ann);
+    await requestGranted(idp, ann, {
+      subject: { type: "agent", agentId: chatAgentId },
+      object: { type: "app", appId: app },
+      actions: ["read", "write"],
+      binding: `NOTES_${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+    });
+    const provider = await fakeProvider(
+      writesNote(app, release, "Overnight"),
+      says("It waits for your yes."),
+      writesNote(app, release, "Asked"),
+      says("Done.")
+    );
+    const { chats } = await routineOf(ann);
+    await own(ann).askRoutines(Date.now() + 2 * day);
+    await told(ann);
+    const [chat] = await chats();
+    const chatId = chat?.id ?? "";
+    const away = {
+      notes: await noteTitles(ann.userId, app, release),
+      held: await heldCallsOf(ann.api.chats, chatId),
+      remembers: offered(provider.requests[0]).includes("remember"),
+    };
+    const asked = provider.requests.length;
+    const tab = await openTab(ann.api.chats, chatId);
+    await ann.api.chats.send(chatId, { text: "Add one for me.", model });
+    await answered(tab, "Add one for me.");
+
+    expect(away).toMatchObject({
+      notes: [],
+      held: [{ appId: app, function: "notes.create" }],
+      remembers: false,
+    });
+    expect(offered(provider.requests[asked])).toContain("remember");
+    await expect(noteTitles(ann.userId, app, release)).resolves.toStrictEqual([
+      "Asked",
+    ]);
+  });
+
   it("says when its answer stopped short", async () => {
     const ann = await member(idp);
     const refused: ProviderReply = {
@@ -409,6 +470,33 @@ describe("a routine", slow, () => {
     });
     expect(kept).toMatchObject([{ id, name: said.name, on: true }]);
     await expect(list()).resolves.toStrictEqual([]);
+  });
+
+  it("takes no more than a person may have on, until one is switched off", async () => {
+    const ann = await member(idp);
+    const { id, teammateId, list } = await routineOf(ann);
+    const { routines: mine } = ann.api.teammates;
+    const more = () => ({ ...said, id: crypto.randomUUID(), teammateId });
+    for (let on = 1; on < routinesOnMax; on += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another, as a person makes them
+      await mine.save(more());
+    }
+    const last = more();
+    const full = await outcome(mine.save(last));
+    // One there already may still change.
+    await mine.save({ ...said, id, teammateId, name: "Evening inbox" });
+    await mine.switch({ id, on: false });
+    const freed = await outcome(mine.save(last));
+
+    expect({ full, freed }).toStrictEqual({
+      full: "teammate.routine_limit",
+      freed: "ok",
+    });
+    await expect(outcome(mine.switch({ id, on: true }))).resolves.toBe(
+      "teammate.routine_limit"
+    );
+    const kept = await list();
+    expect(kept.filter(({ on }) => on)).toHaveLength(routinesOnMax);
   });
 
   it("stays off when changed while off", async () => {

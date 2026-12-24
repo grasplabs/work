@@ -4,13 +4,23 @@ import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
-import { nextRoutineTime } from "@grasp-os/shared/routines";
+import { nextRoutineTime, routinesOnMax } from "@grasp-os/shared/routines";
 import type {
   Routine,
   RoutineInput,
   RoutineNews,
 } from "@grasp-os/shared/routines";
-import { and, asc, eq, isNull, lte, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  sql,
+} from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 
 import { nameableRole } from "./auth/identity.ts";
@@ -33,11 +43,17 @@ import type { Workspace } from "./workspace.ts";
 // - A Soul's owner makes it act for others. A Soul has no say in when it
 //   is asked, or what. What it may do is what a chat with it may: its
 //   person's own reach, read again for each turn (chat-teammate.ts).
-// - A mail it reads tells it to do something while nobody watches. The
-//   turn is an ordinary one: every change waits for its person's yes, as
-//   connect holds each for an agent in a chat (connect's `mustHold`). A
-//   permission given for one chat never counts here, as each time is a new
-//   chat. Nothing it reads can make or change a routine.
+// - A mail it reads tells it to do something while nobody watches. Every
+//   change waits for its person's yes: connect holds each for an agent in
+//   a chat (connect's `mustHold`), and where a permission given for one chat
+//   lifts that, it never counts here, as each time is a new chat; a
+//   workflow's start is held always (held-starts.ts). An App's data and
+//   what is remembered would not wait in a chat that read nothing private
+//   or from outside, so the turn is marked (`AgentScope.unattended`): it
+//   holds the first and isn't offered the second. A web search is a read,
+//   refused or held as in any chat for what it would tell the web; one
+//   that needs a yes is refused here, as nobody is there to give it.
+//   Nothing it reads can make or change a routine.
 // - It asks twice. A due time is claimed in one write, which moves the
 //   next time on and names the new chat it will ask in. The chat, its
 //   start and its question all go by that name, so asking again after a
@@ -45,9 +61,10 @@ import type { Workspace } from "./workspace.ts";
 // - It asks for someone who left, or a Soul that is gone or paused. Both
 //   are read before each try, and the chat reads them again.
 // - Costs run away. It names days and one time, so it asks at most once a
-//   day; a time it missed is asked once, however many passed; the company's
-//   and the person's AI limits hold as for any question; and after three
-//   refused times in a row it switches itself off.
+//   day; a time it missed is asked once, however many passed; a person has
+//   at most `routinesOnMax` on, counted in the write that adds one; the
+//   company's AI limit holds as for any question; and after three refused
+//   times in a row it switches itself off.
 
 /** Tries of one due time, over the first quarter of an hour. */
 const triesMost = 5;
@@ -136,6 +153,18 @@ export class Routines {
       }));
   }
 
+  /** Refuses one more switched on than one person has. */
+  #requireRoom(id: string): void {
+    const others = this.#db
+      .select({ on: count() })
+      .from(routines)
+      .where(and(ne(routines.id, id), isNotNull(routines.nextAt)))
+      .get();
+    if ((others?.on ?? 0) >= routinesOnMax) {
+      refuse("routine_limit");
+    }
+  }
+
   /** Keeps `said` as `by` says it, never for another Soul than before: whether it is new. */
   async save(
     said: RoutineInput,
@@ -147,6 +176,9 @@ export class Routines {
       const was = this.#get(said.id);
       if (was !== undefined && was.teammateId !== said.teammateId) {
         refuse("not_found");
+      }
+      if (was === undefined) {
+        this.#requireRoom(said.id);
       }
       const kept = { ...said, nextAt: was?.nextAt === null ? null : next };
       this.#db
@@ -178,6 +210,9 @@ export class Routines {
       const was = this.#get(id) ?? refuse("not_found");
       if ((was.nextAt !== null) === on) {
         return;
+      }
+      if (on) {
+        this.#requireRoom(id);
       }
       this.#db
         .update(routines)

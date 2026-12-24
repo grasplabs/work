@@ -547,6 +547,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "teammate.member_contact": msg`This address belongs to a Grasp user. Only outside contacts can be erased here.`,
   "teammate.no_owner": msg`This Soul has no owner. Choose one first.`,
   "teammate.outside_off": msg`This Soul may not write to people outside the company.`,
+  "teammate.routine_limit": msg`You’ve reached the most routines you can have on. Switch one off first.`,
   "teammate.changed": msg`Something changed since this was written. Redraft it first.`,
   "teammate.unavailable": msg`This didn’t work just now. Try again.`,
   "org_settings.member_teammates_invalid": msg`Check the highlighted details and try again.`,

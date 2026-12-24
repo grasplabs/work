@@ -3358,11 +3358,13 @@ export class AgentConversation {
       approval,
       before,
       planMode,
+      key,
     }: {
       turnId: string;
       approval: string | undefined;
       before: TurnScope | undefined;
       planMode: boolean;
+      key: string | undefined;
     }
   ) {
     const about = await this.#aboutFor(member);
@@ -3390,6 +3392,8 @@ export class AgentConversation {
           plan,
           targets: bothTargets(before?.targets, this.binding.targets(made)),
           approved: approval,
+          // One its person continues or asks again has no key: they are there.
+          unattended: key?.startsWith(routineKeyPrefix) === true,
         }),
         ...(over === undefined ? {} : { planOver: over }),
       },
@@ -3725,7 +3729,7 @@ export class AgentConversation {
         chat,
         member,
         parsed.data.built,
-        { turnId, approval, before, planMode }
+        { turnId, approval, before, planMode, key }
       );
       const make = this.#stillMakes(listed.make);
       // The platform's assistant, acting for the chat's person, in this

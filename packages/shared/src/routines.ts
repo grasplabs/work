@@ -39,6 +39,9 @@ const cronDays: Record<RoutineDays, string> = {
 /** Longest name of a routine. */
 export const routineNameMax = 60;
 
+/** Most routines one person has switched on: each costs a question a day. */
+export const routinesOnMax = 50;
+
 const idSchema = z.uuidv4();
 
 /** What a person says of a routine: `id` is its page's, so a repeat saves it once. */

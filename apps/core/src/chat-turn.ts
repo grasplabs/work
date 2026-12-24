@@ -442,7 +442,8 @@ export const memberTakingTurn = async (
 /**
  * The agent's scope in `chat`: where it is, for whom, and what the turn may
  * change (`may`, chat-binding.ts): nothing in Plan mode (`plan`), else what
- * `targets` names, if given, and by an approved plan only as that allows.
+ * `targets` names, if given, and by an approved plan only as that allows;
+ * and whether nobody is there as it runs (`unattended`).
  * Always the platform's assistant (`chatAgentId`), never one of the
  * company's agents.
  */
@@ -452,10 +453,12 @@ export const turnScopeOf = (
     plan,
     targets,
     approved,
+    unattended = false,
   }: {
     plan: boolean;
     targets: readonly ChatSubject[] | undefined;
     approved: string | undefined;
+    unattended?: boolean;
   }
 ): Omit<AgentScope, "runId"> => {
   const { personId, via, ref } = chat;
@@ -475,6 +478,7 @@ export const turnScopeOf = (
     ...(plan ? { plan: true as const } : {}),
     ...(targets === undefined ? {} : { targets }),
     ...(approved === undefined ? {} : { approved }),
+    ...(unattended ? { unattended: true as const } : {}),
   };
 };
 

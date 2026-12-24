@@ -108,6 +108,14 @@ export interface AgentScope extends ChatRef {
    * the App: it writes no plan then.
    */
   planOver?: number;
+  /**
+   * A turn a routine asked (routines.ts), so its person isn't there: what
+   * it would write for others waits for them whatever the chat read
+   * (private-reads.ts `mustConfirmForOthers`), it can't remember for them
+   * (chat-harness.ts), and a web search that needs their yes is refused
+   * rather than kept waiting (agent-web.ts).
+   */
+  unattended?: true;
   /** The code run the stub was made for: it answers only while that runs. */
   runId: string;
 }

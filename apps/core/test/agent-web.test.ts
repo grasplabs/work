@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { addSource, rememberAs } from "../src/brain/index.ts";
+import { routineKeyPrefix } from "../src/chat-entries.ts";
 import { chatMessageOf } from "../src/chat-messages.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { appRead } from "../src/history-access.ts";
@@ -517,6 +518,33 @@ describe("web search in a personal chat", () => {
       await expect(searchCount()).resolves.toBe(0);
     }
   );
+
+  it("refuses a search that needs a yes in a turn a routine asked, so its answer comes without it", async () => {
+    const { userId } = await signedInApi(idp, "user");
+    await financeSource(userId, "upload");
+    const { stub, chat, id } = await chatOf(
+      userId,
+      searchWeather(),
+      says("I couldn't look up the weather.")
+    );
+    const object = chatObjectOf(stub, chat.id);
+    const restore = await enableWebSearch(object);
+    try {
+      await stub.send(
+        chat.id,
+        userId,
+        { text: "Who is the Highland finance contact?", model },
+        `${routineKeyPrefix}${chat.id}`
+      );
+      const answer = await turnEnded({ id, stub, chat });
+      const [search] = await toolResults(stub, chat.id);
+      expect(answer).toBe("I couldn't look up the weather.");
+      expect(readResult(search?.text).error).toContain("they aren't here now");
+      await expect(searchCount()).resolves.toBe(0);
+    } finally {
+      await restore();
+    }
+  });
 
   it("holds a second ungrounded search after the first returns web results in the same Finance turn", async () => {
     const { userId, api } = await signedInApi(idp, "user");
