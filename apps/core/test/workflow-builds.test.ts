@@ -718,11 +718,11 @@ describe("JSON workflow builds", () => {
     );
     const named = await sealedArtifacts(workflow.id, 1);
     expect({
-      failed: failure.code === "ok",
+      failed: failure.code,
       saved,
       ...(await referencesOf(workflow.id, since)),
     }).toStrictEqual({
-      failed: false,
+      failed: "Error: The bucket is unavailable",
       saved: "ok",
       reserved: [...new Set(named.map(({ sha256 }) => sha256))].toSorted(),
       stray: 0,

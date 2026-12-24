@@ -94,9 +94,22 @@ describe("the mail outbox", () => {
     const read = await runInDurableObject(store, (_instance, state) => {
       const { sql } = state.storage;
       const all = mailsByAbout(sql);
+      const asked: string[] = [];
+      const own = mailAbout(
+        new Proxy(sql, {
+          get: (target, key): unknown =>
+            key === "exec"
+              ? (query: string, ...values: unknown[]) => {
+                  asked.push(query);
+                  return target.exec(query, ...values);
+                }
+              : Reflect.get(target, key),
+        }),
+        "oli"
+      );
       const plan = sql
         .exec<{ detail: string }>(
-          "EXPLAIN QUERY PLAN SELECT key FROM mail_outbox WHERE about = ?",
+          `EXPLAIN QUERY PLAN ${asked.join(",")}`,
           "oli"
         )
         .toArray()
@@ -104,9 +117,7 @@ describe("the mail outbox", () => {
       return {
         whom: [...all.keys()].toSorted(),
         oli: all.get("oli")?.map(({ key }) => key),
-        sameAsOwn:
-          JSON.stringify(all.get("oli")) ===
-          JSON.stringify(mailAbout(sql, "oli")),
+        sameAsOwn: JSON.stringify(all.get("oli")) === JSON.stringify(own),
         indexed: plan.some((detail) => detail.includes("mail_outbox_about")),
       };
     });

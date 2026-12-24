@@ -792,6 +792,23 @@ export const Route = createFileRoute("/later")({ component: Page });
     );
   });
 
+  it("stop for a team's people once the App is unshared with their team", async () => {
+    const admin = await personApi("admin");
+    const owner = await personApi("builder");
+    const person = await personApi("user");
+    const team = await newTeam(admin, [person]);
+    const app = await newApp(owner);
+    const member = { type: "team", id: team } as const;
+    await owner.api.apps.members.add(app, { ...member, role: "user" });
+    const shared = await outcome(person.api.apps.get(app));
+    await owner.api.apps.members.remove(app, member);
+
+    expect({
+      shared,
+      unshared: await outcome(person.api.apps.get(app)),
+    }).toStrictEqual({ shared: "ok", unshared: "app.not_found" });
+  });
+
   it("offer a builder of an App the organization's people and teams to share with, by name alone, and nobody else", async () => {
     const admin = await personApi("admin");
     const owner = await personApi("builder");
