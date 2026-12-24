@@ -203,7 +203,8 @@ const useAccessWords = () => {
 
 /**
  * The facts the quiet line under a connector's name gives: where it comes
- * from, its kind, and the one region whose accounts it takes. What it reaches is said once, in what it is for.
+ * from, its kind, and the one region whose accounts it takes. What it
+ * reaches is said once, in what it is for.
  */
 export const useConnectorMeta = () => {
   const { i18n, t } = useLingui();

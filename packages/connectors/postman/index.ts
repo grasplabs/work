@@ -7,7 +7,11 @@ export default defineConnector({
   // pages don't say whether these count.
   id: "postman",
   name: "Postman",
-  catalog: { category: "Developer tools", tags: ["API development"] },
+  catalog: {
+    category: "Developer tools",
+    tags: ["API development"],
+    region: "US",
+  },
   mcp: {
     url: "https://mcp.postman.com/code",
     registration: "dcr",

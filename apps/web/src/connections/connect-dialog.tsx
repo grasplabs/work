@@ -432,8 +432,8 @@ const RegionNote = ({
     return null;
   }
   const words = {
-    EU: t`This connects ${app} accounts in the EU only. For an account elsewhere, an admin can add ${app}'s server there by its address.`,
-    US: t`This connects ${app} accounts in the US only. For an account elsewhere, an admin can add ${app}'s server there by its address.`,
+    EU: t`This connects only ${app} accounts hosted in the EU. If ${app} has a server for your account's region, an admin can add it by its address.`,
+    US: t`This connects only ${app} accounts hosted in the US. If ${app} has a server for your account's region, an admin can add it by its address.`,
   };
   return (
     <Alert>

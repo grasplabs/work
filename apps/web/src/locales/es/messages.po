@@ -28995,12 +28995,12 @@ msgid "This connector isn't available."
 msgstr "Este conector no está disponible."
 
 #: src/connections/connect-dialog.tsx
-msgid "This connects {app} accounts in the EU only. For an account elsewhere, an admin can add {app}'s server there by its address."
-msgstr "Esto conecta solo cuentas de {app} en la UE. Para una cuenta de otra región, un administrador puede añadir el servidor de {app} de esa región con su dirección."
+msgid "This connects only {app} accounts hosted in the EU. If {app} has a server for your account's region, an admin can add it by its address."
+msgstr "Esto conecta solo cuentas de {app} alojadas en la UE. Si {app} tiene un servidor para la región de tu cuenta, un administrador puede añadirlo con su dirección."
 
 #: src/connections/connect-dialog.tsx
-msgid "This connects {app} accounts in the US only. For an account elsewhere, an admin can add {app}'s server there by its address."
-msgstr "Esto conecta solo cuentas de {app} en EE. UU. Para una cuenta de otra región, un administrador puede añadir el servidor de {app} de esa región con su dirección."
+msgid "This connects only {app} accounts hosted in the US. If {app} has a server for your account's region, an admin can add it by its address."
+msgstr "Esto conecta solo cuentas de {app} alojadas en EE. UU.. Si {app} tiene un servidor para la región de tu cuenta, un administrador puede añadirlo con su dirección."
 
 #: src/error-words.ts
 msgid "This conversation changed since the reply was written. Look again before you answer."

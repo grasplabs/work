@@ -322,8 +322,14 @@ describe("a server of one of its vendor's regions", () => {
   });
 
   it.each([
-    { region: "EU" as const, says: "This connects Notes accounts in the EU" },
-    { region: "US" as const, says: "This connects Notes accounts in the US" },
+    {
+      region: "EU" as const,
+      says: "This connects only Notes accounts hosted in the EU",
+    },
+    {
+      region: "US" as const,
+      says: "This connects only Notes accounts hosted in the US",
+    },
     { region: undefined, says: undefined },
   ])(
     "says whose accounts it takes to whoever connects it: $region",
@@ -339,7 +345,7 @@ describe("a server of one of its vendor's regions", () => {
       );
       await opened(made, {});
       expect(
-        /This connects Notes accounts in the ../u.exec(
+        /This connects only Notes accounts hosted in the ../u.exec(
           document.querySelector('[role="dialog"]')?.textContent ?? ""
         )?.[0]
       ).toBe(says);
