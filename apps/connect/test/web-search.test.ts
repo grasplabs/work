@@ -297,7 +297,7 @@ describe("web search", () => {
         .spyOn(globalThis, "fetch")
         .mockImplementation(
           async (input, init) =>
-            await asFetchAnswers(new Request(input, init), response())
+            await asFetchAnswers(new Request(input, init), response)
         );
       await expect(connect.webSearch(await request())).rejects.toThrow(Error);
       await expect(connect.webSearchPolicy()).resolves.toBeNull();

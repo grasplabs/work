@@ -244,7 +244,7 @@ export const fakeProviders = () => {
    */
   const profileOf = async (request: Request): Promise<Response> => {
     if (state.profile !== undefined) {
-      return await asFetchAnswers(request, await state.profile());
+      return await asFetchAnswers(request, state.profile);
     }
     const token = (request.headers.get("authorization") ?? "").replace(
       "Bearer ",

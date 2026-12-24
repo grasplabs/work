@@ -178,8 +178,10 @@ export const fakeBotConnector = () => {
         return Response.json({ issuer: `https://${loginHost}/` });
       }
       if (url.hostname === botConnectorHost) {
-        const asked = request.clone();
-        return await asFetchAnswers(asked, await botConnector(request, url));
+        return await asFetchAnswers(
+          request,
+          async () => await botConnector(request, url)
+        );
       }
       return new Response("Taken");
     });

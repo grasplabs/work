@@ -133,17 +133,19 @@ export const mcpInternet = (): void => {
         headers: Object.fromEntries(request.headers),
         body: await request.clone().text(),
       });
-      const asked = request.clone();
       const fake = [linear, linearItself].find(
         (each) => each.origin === url.origin
       );
       if (fake !== undefined) {
-        return await asFetchAnswers(asked, await fake.handle(request));
+        return await asFetchAnswers(
+          request,
+          async () => await fake.handle(request)
+        );
       }
       const server = servers.get(url.origin);
       return server === undefined
         ? new Response("Not Found", { status: 404 })
-        : await asFetchAnswers(asked, await server(request));
+        : await asFetchAnswers(request, async () => await server(request));
     });
   });
   afterEach(() => {

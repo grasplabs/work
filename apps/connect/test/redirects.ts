@@ -8,35 +8,38 @@ const redirectOf = (answer: Response): string | null =>
 const followedMax = 20;
 
 /**
- * `answered`, a fake server's answer to `request`, with a redirect followed
- * as fetch does, unless the request says not to: so a test that a redirect
+ * A fake server's `answer` to `request`, with a redirect followed as fetch
+ * does, unless the request says not to: so a test that a redirect
  * isn't followed fails once the code stops saying so. It takes everything
  * along (a token, a key, a prompt), even what fetch would drop on the way:
  * the body after a 302, `Authorization` to another host.
  */
 export const asFetchAnswers = async (
   request: Request,
-  answered: Response
+  answer: () => Response | Promise<Response>
 ): Promise<Response> => {
+  // The server may read the body, which a redirect takes along.
+  const kept = request.clone();
+  const answered = await answer();
   let location = redirectOf(answered);
   if (location === null || request.redirect === "manual") {
     return answered;
   }
   const { method, headers } = request;
-  const body = request.body === null ? null : await request.arrayBuffer();
+  const body = kept.body === null ? null : await kept.arrayBuffer();
   let { url } = request;
   for (let followed = 0; followed < followedMax; followed += 1) {
     url = new URL(location, url).href;
     // oxlint-disable-next-line no-await-in-loop -- each redirect says where the next goes
-    const answer = await globalThis.fetch(url, {
+    const next = await globalThis.fetch(url, {
       method,
       headers,
       body,
       redirect: "manual",
     });
-    location = redirectOf(answer);
+    location = redirectOf(next);
     if (location === null) {
-      return answer;
+      return next;
     }
   }
   throw new TypeError("fetch failed: redirect count exceeded");

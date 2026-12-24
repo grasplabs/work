@@ -794,7 +794,8 @@ describe("threat model", () => {
       });
       return await asFetchAnswers(
         request,
-        answers.get(request.headers.get("authorization") ?? "") ??
+        () =>
+          answers.get(request.headers.get("authorization") ?? "") ??
           new Response("Not found", { status: 404 })
       );
     });

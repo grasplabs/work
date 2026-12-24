@@ -176,7 +176,7 @@ export const fakeApps = () => {
     credential: string | null
   ): Promise<Response> => {
     if (options.lookup !== undefined) {
-      return await asFetchAnswers(request, await options.lookup());
+      return await asFetchAnswers(request, options.lookup);
     }
     const account = holders.get(credential ?? "");
     if (account === undefined) {

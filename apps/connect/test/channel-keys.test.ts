@@ -31,7 +31,7 @@ const fakeInternet = () => {
       const request = new Request(input, init);
       sent.push(request);
       if (new URL(request.url).origin === microsoft.origin) {
-        return await asFetchAnswers(request, microsoft.answer(request));
+        return await asFetchAnswers(request, () => microsoft.answer(request));
       }
       elsewhere.push({ url: request.url, headers: request.headers });
       return await Promise.resolve(Response.json({ keys: [] }));

@@ -54,8 +54,10 @@ export const fakeInternet = (
         headers: Object.fromEntries(request.headers),
         body: await request.clone().text(),
       });
-      const asked = request.clone();
-      return await asFetchAnswers(asked, await answer(request, url));
+      return await asFetchAnswers(
+        request,
+        async () => await answer(request, url)
+      );
     });
   });
   afterEach(() => {

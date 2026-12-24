@@ -56,11 +56,14 @@ describe(webhookPost, () => {
         body: await request.clone().text(),
       });
       if (url.pathname === "/moved") {
-        const moved = new Response(null, {
-          status: 302,
-          headers: { location: "https://elsewhere.example/" },
-        });
-        return await asFetchAnswers(request, moved);
+        return await asFetchAnswers(
+          request,
+          () =>
+            new Response(null, {
+              status: 302,
+              headers: { location: "https://elsewhere.example/" },
+            })
+        );
       }
       return new Response("ignored", { status: 202 });
     });
