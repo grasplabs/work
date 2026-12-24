@@ -312,6 +312,41 @@ describe("a server the company added itself", () => {
   );
 });
 
+describe("a server of one of its vendor's regions", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.innerHTML = "";
+  });
+
+  it.each([
+    { region: "EU" as const, says: "This connects Notes accounts in the EU" },
+    { region: "US" as const, says: "This connects Notes accounts in the US" },
+    { region: undefined, says: undefined },
+  ])(
+    "says whose accounts it takes to whoever connects it: $region",
+    async ({ region, says }) => {
+      const [made] = integrationsOf(
+        [
+          {
+            ...entry("connector", "notes", "Notes"),
+            ...(region && { region }),
+          },
+        ],
+        []
+      );
+      await opened(made, {});
+      expect(
+        /This connects Notes accounts in the ../u.exec(
+          document.querySelector('[role="dialog"]')?.textContent ?? ""
+        )?.[0]
+      ).toBe(says);
+    }
+  );
+});
+
 /** Ada's own connection to Canva, whose access ran out as a release moved its server. */
 const adasCanva: ListedConnection = {
   id: "canva-1",

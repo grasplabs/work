@@ -11,7 +11,7 @@ import {
   companyToolClassSchema,
 } from "./company-tool-classes.ts";
 import type { CompanyToolClass } from "./company-tool-classes.ts";
-import type { CatalogGroup } from "./connect-names.ts";
+import type { CatalogGroup, CatalogRegion } from "./connect-names.ts";
 import { attachmentBytesSchema } from "./connector-attachments.ts";
 import type { AttachmentEntry } from "./connector-attachments.ts";
 import { directoryProviderSchema } from "./directory.ts";
@@ -40,8 +40,8 @@ export {
   companyToolClassSchema,
 } from "./company-tool-classes.ts";
 export type { CompanyToolClass } from "./company-tool-classes.ts";
-export { catalogGroups } from "./connect-names.ts";
-export type { CatalogGroup } from "./connect-names.ts";
+export { catalogGroups, catalogRegions } from "./connect-names.ts";
+export type { CatalogGroup, CatalogRegion } from "./connect-names.ts";
 
 /**
  * One call from core to connect, over the service binding: an action on a
@@ -1951,6 +1951,8 @@ export interface CatalogEntry {
   products?: string[];
   /** Which of Grasp's kinds of app it is: `Other` where it says none. */
   group: CatalogGroup;
+  /** The one region of its vendor whose accounts it takes; none where it takes any. */
+  region?: CatalogRegion;
   /** Whose sign-in app connecting it takes ({@link CatalogAuth}). */
   auth: CatalogAuth;
   /**

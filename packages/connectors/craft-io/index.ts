@@ -8,6 +8,7 @@ export default defineConnector({
   catalog: {
     category: "Projects and tasks",
     tags: ["Product management"],
+    region: "US",
   },
   mcp: { url: "https://mcp.craft.io/mcp", registration: "dcr" },
 });

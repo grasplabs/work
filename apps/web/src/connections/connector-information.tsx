@@ -203,14 +203,21 @@ const useAccessWords = () => {
 
 /**
  * The facts the quiet line under a connector's name gives: where it comes
- * from, and its kind. What it reaches is said once, in what it is for.
+ * from, its kind, and the one region whose accounts it takes. What it reaches is said once, in what it is for.
  */
 export const useConnectorMeta = () => {
-  const { i18n } = useLingui();
+  const { i18n, t } = useLingui();
   const sourceOf = useSourceWord();
   return (integration: Integration): string[] => [
     sourceOf(integration),
     i18n._(groupLabel[integration.group]),
+    ...(integration.region === undefined
+      ? []
+      : [
+          { EU: t`EU accounts only`, US: t`US accounts only` }[
+            integration.region
+          ],
+        ]),
   ];
 };
 

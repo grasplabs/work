@@ -3279,6 +3279,12 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
     const builtIn = document.querySelector("header p")?.textContent;
     unmounted();
+    await shown("/connectors/connector:canva", [], person(), async () => {
+      await Promise.resolve();
+      return { entries: [{ ...canva, region: "US" }] };
+    });
+    const ofRegion = document.querySelector("header p")?.textContent;
+    unmounted();
     const none = await linearSeen([]);
     const own = await linearSeen([ownLinear]);
     const someoneElses = await linearSeen([
@@ -3286,8 +3292,16 @@ describe("the Connectors pages, back from a sign-in", () => {
     ]);
     const ownAndShared = await linearSeen([ownLinear, sharedLinear]);
 
-    expect({ builtIn, none, own, someoneElses, ownAndShared }).toStrictEqual({
+    expect({
+      builtIn,
+      ofRegion,
+      none,
+      own,
+      someoneElses,
+      ownAndShared,
+    }).toStrictEqual({
       builtIn: "Built-in·Design and media",
+      ofRegion: "Built-in·Design and media·US accounts only",
       none: {
         head: "Custom MCP server·Other",
         access: "Personal or company-wide",

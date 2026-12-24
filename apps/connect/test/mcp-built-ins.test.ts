@@ -196,6 +196,7 @@ describe("a built-in connector serving its vendor's MCP server", () => {
         group: catalog.group,
         categories: catalog.categories ?? [],
         products: catalog.products ?? [],
+        ...(catalog.region !== undefined && { region: catalog.region }),
         toolCount: null,
         logo: null,
         auth: typeof mcp.registration === "object" ? "key" : "managed",

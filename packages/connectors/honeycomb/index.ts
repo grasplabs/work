@@ -6,6 +6,10 @@ export default defineConnector({
   // calls querying unlimited and names no charge for the server.
   id: "honeycomb",
   name: "Honeycomb",
-  catalog: { category: "Developer tools", tags: ["Observability"] },
+  catalog: {
+    category: "Developer tools",
+    tags: ["Observability"],
+    region: "US",
+  },
   mcp: { url: "https://mcp.honeycomb.io/mcp", registration: "dcr" },
 });

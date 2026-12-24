@@ -27,3 +27,7 @@ export const catalogGroups = [
   "Other",
 ] as const;
 export type CatalogGroup = (typeof catalogGroups)[number];
+
+/** A region a vendor keeps accounts in, reached at a server of its own. */
+export const catalogRegions = ["EU", "US"] as const;
+export type CatalogRegion = (typeof catalogRegions)[number];

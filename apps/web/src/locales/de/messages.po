@@ -10854,6 +10854,10 @@ msgstr "Anhand von Listenpreisen geschätzt. Ihre Rechnung kann davon abweichen.
 msgid "Estimated spend this month"
 msgstr "Geschätzte Kosten in diesem Monat"
 
+#: src/connections/connector-information.tsx
+msgid "EU accounts only"
+msgstr "Nur EU-Konten"
+
 #: src/settings/ai-provider-list.tsx
 #: src/settings/org-card.tsx
 msgid "European Union"
@@ -28990,6 +28994,14 @@ msgstr "Dieser Konnektor ist für Ihr Unternehmen ausgeschaltet, daher wurde nic
 msgid "This connector isn't available."
 msgstr "Dieser Konnektor ist nicht verfügbar."
 
+#: src/connections/connect-dialog.tsx
+msgid "This connects {app} accounts in the EU only. For an account elsewhere, an admin can add {app}'s server there by its address."
+msgstr "Hiermit werden nur {app}-Konten in der EU verbunden. Für ein Konto in einer anderen Region kann ein Admin den dortigen Server von {app} über seine Adresse hinzufügen."
+
+#: src/connections/connect-dialog.tsx
+msgid "This connects {app} accounts in the US only. For an account elsewhere, an admin can add {app}'s server there by its address."
+msgstr "Hiermit werden nur {app}-Konten in den USA verbunden. Für ein Konto in einer anderen Region kann ein Admin den dortigen Server von {app} über seine Adresse hinzufügen."
+
 #: src/error-words.ts
 msgid "This conversation changed since the reply was written. Look again before you answer."
 msgstr "Diese Unterhaltung hat sich geändert, seit die Antwort geschrieben wurde. Sehen Sie noch einmal nach, bevor Sie antworten."
@@ -31236,6 +31248,10 @@ msgstr "Dringend"
 #: src/settings/webhooks-header.tsx
 msgid "URLs external systems call to start workflows."
 msgstr "URLs, die externe Systeme aufrufen, um Workflows zu starten."
+
+#: src/connections/connector-information.tsx
+msgid "US accounts only"
+msgstr "Nur US-Konten"
 
 #: src/teammates/composer.tsx
 msgid "Use {again} again"
