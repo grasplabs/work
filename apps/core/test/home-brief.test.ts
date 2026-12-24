@@ -6135,6 +6135,43 @@ describe("a person's Home brief", slow, () => {
     });
   });
 
+  it("tries one whose refresh fails again, later each time, until it goes through", async () => {
+    const minute = 60_000;
+    const failing = await dueSince(0);
+    await briefing(() => ({
+      status: 400,
+      errorType: "invalid_request_error",
+    }));
+    const drainAt = async (minutes: number) => {
+      await drainDueHomeBriefs(
+        env,
+        () => new Date(failing.at + minutes * minute)
+      );
+      const { refreshed, due } = await failing.home();
+      return {
+        refreshed,
+        due: due === null ? null : (due - failing.at) / minute,
+      };
+    };
+    const failed = [
+      await drainAt(1),
+      await drainAt(6),
+      await drainAt(12),
+      await drainAt(100),
+    ];
+    await briefing(() => plainAnswer);
+
+    expect({ failed, after: await drainAt(160) }).toStrictEqual({
+      failed: [
+        { refreshed: false, due: 6 },
+        { refreshed: false, due: 12 },
+        { refreshed: false, due: 24 },
+        { refreshed: false, due: 160 },
+      ],
+      after: { refreshed: true, due: null },
+    });
+  });
+
   it("starts nobody new once a run's time is up, and whoever looked at their feed went first", async () => {
     const people: Awaited<ReturnType<typeof dueSince>>[] = [];
     for (let minutes = 12; minutes > 0; minutes -= 1) {

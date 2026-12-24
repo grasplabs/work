@@ -3630,9 +3630,9 @@ export const homeItemState = sqliteTable(
  * `brain.sync` and are queued for a debounced background Home brief refresh
  * by the dedicated `home.auto_refresh` clock task (`home-auto-refresh.ts`). Holds
  * only the user's ID, when their next refresh may run (`due_at`, preserving
- * FIFO order unless rescheduled for cooldown/busy), and when their latest
+ * FIFO order unless rescheduled for cooldown/busy/failure), and when their latest
  * sync mark landed (`marked_at`, so mail arriving mid-refresh is never
- * deleted on completion). Deleted once processed or when the person is
+ * deleted on completion). Deleted once refreshed or ineligible, or when the person is
  * removed or erased.
  */
 export const homeBriefDue = sqliteTable(
