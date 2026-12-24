@@ -248,7 +248,7 @@ export const coreProject = (
               "better-auth/adapters/drizzle",
               "@better-auth/sso",
               "jose",
-              "yaml",
+              "@grasp-os/brain > yaml",
               "@earendil-works/pi-schema",
               "@earendil-works/pi-schema/formats",
               "@orama/orama",
