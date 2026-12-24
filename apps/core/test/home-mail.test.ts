@@ -1982,7 +1982,7 @@ describe("a mail card on Home", slow, () => {
       known: model.drafts().map((asked) => asked.includes("five years")),
     }).toStrictEqual({
       meanwhile: "home.prepare_failed",
-      before: "model.failed",
+      before: "home.prepare_failed",
       reply: "Five years.",
       rewrittenMeanwhile: "home.thread_moved",
       rewritten: "home.thread_moved",

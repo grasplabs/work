@@ -53,9 +53,12 @@ export const modelErrors = defineErrorFamily({
   "model.invalid_output":
     "The AI model gave an answer Grasp couldn't use. Try again.",
   /**
-   * A streamed answer the AI provider sent nothing of for too long, or
-   * that ran past the longest a streamed request may take: a failure,
-   * never a stop someone asked for.
+   * An answer slower than its request may take, never a stop someone asked
+   * for: a call's, still on its way when the call's time ran out, which
+   * says nothing of an outage (one whose provider sent nothing back is
+   * `model.provider_unavailable`); or a streamed one the AI provider sent
+   * nothing of for too long, or that ran past the longest a stream may
+   * take.
    */
   "model.timeout": "The AI model took too long to answer. Try again.",
   /**

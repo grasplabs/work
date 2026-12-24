@@ -804,9 +804,6 @@ const callModel = async (
   const instructions = requireModelRequest(call);
   const descriptor = JSON.stringify(call.outputSchema);
   const native = schemaOfDescriptor(descriptor);
-  // What refused the request, said as it was: the gateway reports any
-  // failure of its own hooks as the model's.
-  const refused: { by?: unknown } = {};
   // Its attempt's deadline, as a signal: cleared once the call settles, so
   // no timer outlives it.
   const remaining = Math.max(1, Math.floor(effect.deadline - Date.now()));
@@ -834,21 +831,11 @@ const callModel = async (
       // (it may have gone meanwhile), then its lease, nothing awaited
       // before the request is sent.
       reauthorize: async () => {
-        try {
-          await requireCallAuthority(env, run, binding);
-        } catch (error) {
-          refused.by = error;
-          throw error;
-        }
+        await requireCallAuthority(env, run, binding);
       },
       beforeSend: () => {
-        try {
-          effect.requireHolds();
-          effect.sending?.();
-        } catch (error) {
-          refused.by = error;
-          throw error;
-        }
+        effect.requireHolds();
+        effect.sending?.();
       },
       // One request per call, so the run's limit of model calls
       // (`maxModelCalls`, sealed-run.ts) bounds its requests: an answer
@@ -863,8 +850,6 @@ const callModel = async (
       timeoutMs: remaining,
       signal: deadline.signal,
     });
-  } catch (error) {
-    throw refused.by ?? error;
   } finally {
     clearTimeout(timer);
   }
