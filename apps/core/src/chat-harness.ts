@@ -3094,19 +3094,23 @@ export class ChatHarness {
     // Where a continue's own entries begin: after the chat's newest now.
     const newest = continues ? await this.#newest() : undefined;
     const last = continues ? await this.#lastTurnInput() : undefined;
-    const counted: TurnRequest =
-      request.scope.unattended === true
-        ? { ...request, spentBefore: await this.#spent() }
-        : request;
-    const kept: TurnRequest = continues
-      ? { ...counted, continues: { ...counted.continues, after: newest?.id } }
-      : counted;
     // Keep the prior accepted turn durably on `TurnDoc.previous` while this
     // turn is claimed and not yet submitted to pi, so a failure or restart
     // before submission restores what a continue or ask-again is held to.
     const before = await this.#harness.snapshot(TurnDoc, context);
-    const beforeId =
-      before === undefined ? undefined : requestOf(before)?.turnId;
+    const prior = before === undefined ? undefined : requestOf(before);
+    const beforeId = prior?.turnId;
+    // A continue counts on from where the turn it picks up began.
+    const counted: TurnRequest =
+      request.scope.unattended === true
+        ? {
+            ...request,
+            spentBefore: continues ? prior?.spentBefore : await this.#spent(),
+          }
+        : request;
+    const kept: TurnRequest = continues
+      ? { ...counted, continues: { ...counted.continues, after: newest?.id } }
+      : counted;
     const beforeAccepted =
       beforeId !== undefined &&
       (await this.submissionFor(beforeId)) !== undefined;
