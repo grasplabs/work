@@ -117,13 +117,13 @@ const useSide = (box: RefObject<HTMLElement | null>): number => {
   return side;
 };
 
-/** Each head acts at its own moment. */
+/** Each head acts at its own moment. Never 0, from which it would do the same thing for ever. */
 export const useSeed = (): number => {
   let seed = 7;
   for (const letter of useId()) {
     seed = (seed * 31 + (letter.codePointAt(0) ?? 0)) % 9973;
   }
-  return seed;
+  return seed + 1;
 };
 
 /** The head in motion, over its still: it starts as the still is, and ends as it. */

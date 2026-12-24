@@ -61,25 +61,35 @@ describe("a Soul", () => {
     localStorage.setItem("grasp.chat.draft.one.chat-1", "Who owes us?");
     keepStill("orb-coral-open-40", still, true);
     const stored = localStorage;
-    const roomForTwo = new Proxy(stored, {
-      get: (_, name): unknown =>
-        name === "setItem"
-          ? (key: string, value: string) => {
-              if (stored.length > 1) {
-                throw new DOMException("Full", "QuotaExceededError");
-              }
-              stored.setItem(key, value);
-            }
-          : Reflect.get(stored, name),
-    });
+    const roomForTwo: Storage = {
+      length: stored.length,
+      key: (at) => stored.key(at),
+      getItem: (key) => stored.getItem(key),
+      removeItem: (key) => {
+        stored.removeItem(key);
+      },
+      clear: () => {
+        stored.clear();
+      },
+      setItem: (key, value) => {
+        if (stored.length > 1) {
+          throw new DOMException("Full", "QuotaExceededError");
+        }
+        stored.setItem(key, value);
+      },
+    };
     vi.spyOn(globalThis, "localStorage", "get").mockReturnValue(roomForTwo);
     keepStill("orb-mint-open-40", still, true);
+    expect([stored.key(0), stored.key(1), stored.key(2)]).toStrictEqual([
+      "grasp.chat.draft.one.chat-1",
+      "grasp-soul-head-1:orb-mint-open-40",
+      null,
+    ]);
+    // This page still has both.
     expect([
-      localStorage.getItem("grasp.chat.draft.one.chat-1"),
-      localStorage.length,
       keptStill("orb-coral-open-40"),
       keptStill("orb-mint-open-40"),
-    ]).toStrictEqual(["Who owes us?", 2, still, still]);
+    ]).toStrictEqual([still, still]);
   });
 
   it("shows as a plain head, and a sleeping one with its eyes shut, where it can't be drawn", async () => {
