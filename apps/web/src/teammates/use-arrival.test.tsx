@@ -2,11 +2,15 @@
 import { designOf } from "@grasp-os/souls/design";
 import type { Look } from "@grasp-os/souls/design";
 import type { Entrance } from "@grasp-os/souls/draw";
+import { i18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
 import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { wordsBeside } from "./soul-arrival.tsx";
+import { SoulStage } from "./soul-night.tsx";
 import { useArrival } from "./use-arrival.tsx";
 
 // Which Soul arrives on its page and which one just rises there. Nothing is
@@ -67,6 +71,22 @@ const open = (page: React.ReactElement) => {
 };
 const phase = () => document.querySelector("output")?.textContent;
 const around = () => document.querySelector("[data-round]")?.childElementCount;
+const layoutBox = (
+  el: HTMLElement,
+  {
+    top,
+    left = 0,
+    width = 0,
+    height = 0,
+  }: { top: number; left?: number; width?: number; height?: number }
+) => {
+  Object.defineProperties(el, {
+    offsetTop: { configurable: true, value: top },
+    offsetLeft: { configurable: true, value: left },
+    offsetWidth: { configurable: true, value: width },
+    offsetHeight: { configurable: true, value: height },
+  });
+};
 
 /** How its figure is seen: from the front, all of it in the picture. */
 const seen: Parameters<Entrance["step"]>[1] = {
@@ -202,5 +222,130 @@ describe("a Soul on its own page", () => {
     const late = phase();
     open(<Page id="slow" />);
     expect([late, phase()]).toStrictEqual(["rises", "waits"]);
+  });
+
+  it("measures the right edge of words beside the Soul, and none when the Soul stands under them", () => {
+    const stage = document.createElement("section");
+    const room = document.createElement("div");
+    const words = document.createElement("div");
+    words.dataset.words = "";
+    stage.append(room, words);
+    // Desktop: words stand beside the room.
+    layoutBox(room, { top: 0 });
+    layoutBox(words, { top: 72, left: 48, width: 420, height: 200 });
+    expect(wordsBeside(room)).toBe(468);
+
+    // Tall desktop stage: room starts below 0, but words still overlap it vertically.
+    layoutBox(room, { top: 40 });
+    expect(wordsBeside(room)).toBe(468);
+
+    // Phone: words stand wholly above the room.
+    layoutBox(room, { top: 280 });
+    expect(wordsBeside(room)).toBeUndefined();
+  });
+
+  it("watches the stage itself against the frame corner height for data-night", () => {
+    const observed: {
+      target: Element;
+      options: IntersectionObserverInit | undefined;
+      fire: (isIntersecting: boolean) => void;
+    }[] = [];
+    const Original = globalThis.IntersectionObserver;
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class implements IntersectionObserver {
+        readonly root: Element | Document | null;
+        readonly rootMargin: string;
+        readonly scrollMargin = "0px";
+        readonly thresholds: readonly number[] = [0];
+        readonly #callback: IntersectionObserverCallback;
+        readonly #options: IntersectionObserverInit | undefined;
+        #active = true;
+        constructor(
+          callback: IntersectionObserverCallback,
+          options?: IntersectionObserverInit
+        ) {
+          this.#callback = callback;
+          this.#options = options;
+          this.root = options?.root ?? null;
+          this.rootMargin = options?.rootMargin ?? "0px";
+        }
+        observe(target: Element) {
+          observed.push({
+            target,
+            options: this.#options,
+            fire: (isIntersecting) => {
+              if (!this.#active) {
+                return;
+              }
+              // SAFETY: test stub delivers only the field SoulStage reads (`isIntersecting`).
+              // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+              const entry = { isIntersecting } as IntersectionObserverEntry;
+              this.#callback([entry], this);
+            },
+          });
+        }
+        unobserve() {
+          this.#active = false;
+        }
+        takeRecords(): IntersectionObserverEntry[] {
+          return this.#active ? [] : [];
+        }
+        disconnect() {
+          this.#active = false;
+        }
+      }
+    );
+    try {
+      const scroller = document.createElement("div");
+      scroller.dataset.slot = "app-shell-page";
+      document.body.append(scroller);
+      act(() => {
+        root = createRoot(scroller);
+        root.render(
+          <I18nProvider i18n={i18n}>
+            <SoulStage
+              back={<span>Back</span>}
+              soul={{
+                teammateId:
+                  // SAFETY: test ID
+                  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+                  "tm_0b5d2bd2-7b07-402d-8000-000000000001" as never,
+                name: "Ada",
+                role: "Answers",
+                hue: "leaf",
+                shape: "oval",
+                starter: "answers",
+                ownerId: "user-1",
+                ownerName: "Anna",
+                offersTimes: false,
+                state: "paused",
+                shared: null,
+              }}
+            >
+              <p>Lead</p>
+            </SoulStage>
+          </I18nProvider>
+        );
+      });
+      const section = scroller.querySelector("section");
+      expect({
+        count: observed.length,
+        target: observed[0]?.target === section,
+        options: observed[0]?.options,
+        before: section !== null && "night" in section.dataset,
+      }).toStrictEqual({
+        count: 1,
+        target: true,
+        options: { root: scroller, rootMargin: "-48px 0px 0px 0px" },
+        before: true,
+      });
+      act(() => {
+        observed[0]?.fire(false);
+      });
+      expect(section !== null && "night" in section.dataset).toBeFalsy();
+    } finally {
+      vi.stubGlobal("IntersectionObserver", Original);
+    }
   });
 });

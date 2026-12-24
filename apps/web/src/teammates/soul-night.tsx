@@ -2,7 +2,14 @@ import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { designOf } from "@grasp-os/souls/design";
 import type { SoulDesign } from "@grasp-os/souls/draw";
 import { ghostVars } from "@grasp-os/ui/components/button.stylex";
-import { duration, font, media, size } from "@grasp-os/ui/lib/tokens.stylex";
+import { sidebarWrapperMarker } from "@grasp-os/ui/components/sidebar.stylex";
+import {
+  duration,
+  font,
+  media,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { nothing } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -18,6 +25,10 @@ import { useArrival } from "./use-arrival.tsx";
 // after that it comes up from behind the stage's own edge.
 
 const PHONE = "@container agents (width < 40rem)";
+/** The frame's sidebar is open beside the page, so the back row needs no clearance above it. */
+const EXPANDED = ':has([data-slot="sidebar"][data-state="expanded"])';
+/** How far down from the card's top the frame's corner buttons reach (the app-shell bar, 48px). */
+const CORNER_MARGIN = "-48px 0px 0px 0px";
 /** Where the page's column begins, and how wide it is. */
 const COLUMN = `max(${size.appShellPageInline}, (100cqw - 70rem) / 2)`;
 const WIDE = `(100cqw - 2 * ${COLUMN})`;
@@ -46,7 +57,11 @@ const styles = stylex.create({
     boxSizing: "border-box",
     minHeight: { default: "var(--room)", [PHONE]: 0 },
     overflow: "hidden",
-    paddingBlockStart: { default: "4.5rem", [PHONE]: "5.75rem" },
+    // Keep the title clear of the back row, which adds space["6"] when the sidebar is closed.
+    paddingBlockStart: {
+      default: `calc(4.5rem + ${space["6"]})`,
+      [stylex.when.ancestor(EXPANDED, sidebarWrapperMarker)]: "4.5rem",
+    },
     paddingBlockEnd: { default: "2.5rem", [PHONE]: "calc(var(--room) + 8px)" },
     paddingInline: { default: COLUMN, [PHONE]: size.appShellPageInline },
     color: { default: "#fff", [media.forcedColors]: "CanvasText" },
@@ -139,29 +154,33 @@ const skyOf = ([, light, middle, deep]: SoulDesign["colours"]): string =>
 export const SoulStage = ({
   soul,
   back,
-  covered,
   children,
 }: {
   soul: Soul;
   /** The way back, over its corner. */
   back: ReactNode;
-  /** Something else lies in the corners over it. */
-  covered: boolean;
   /** What stands under its name. */
   children: ReactNode;
 }) => {
   const { t } = useLingui();
-  const top = useRef<HTMLDivElement>(null);
-  /** Its top is out of sight, and with that the night under the frame's own buttons. */
+  const stage = useRef<HTMLElement>(null);
+  /** The stage has scrolled above the frame's corner buttons, leaving light page behind them. */
   const [gone, setGone] = useState(false);
   useEffect(() => {
-    if (top.current === null) {
+    const element = stage.current;
+    if (element === null) {
       return nothing;
     }
-    const seen = new IntersectionObserver((entries) => {
-      setGone(entries.at(-1)?.isIntersecting === false);
-    });
-    seen.observe(top.current);
+    const seen = new IntersectionObserver(
+      (entries) => {
+        setGone(entries.at(-1)?.isIntersecting === false);
+      },
+      {
+        root: element.closest('[data-slot="app-shell-page"]'),
+        rootMargin: CORNER_MARGIN,
+      }
+    );
+    seen.observe(element);
     return () => {
       seen.disconnect();
     };
@@ -177,7 +196,8 @@ export const SoulStage = ({
   return (
     <section
       aria-label={t`About ${name}`}
-      data-night={gone || covered ? undefined : ""}
+      data-night={gone ? undefined : ""}
+      ref={stage}
       {...stylex.props(styles.stage(skyOf(design.colours)))}
     >
       {round}
@@ -198,10 +218,8 @@ export const SoulStage = ({
           size="fill"
         />
       </span>
-      <div ref={top} {...stylex.props(styles.back)}>
-        {back}
-      </div>
-      <div {...stylex.props(styles.words)}>
+      <div {...stylex.props(styles.back)}>{back}</div>
+      <div data-words="" {...stylex.props(styles.words)}>
         <h1 {...stylex.props(styles.title, styles.name(name.length))}>
           {name}
         </h1>

@@ -30,8 +30,63 @@ const styles = stylex.create({
     paddingBlock: space["6"],
     paddingInline: space["4"],
   },
+  emptyScroll: {
+    display: "flex",
+    flexDirection: "column",
+  },
+  room: {
+    alignItems: "center",
+    justifyContent: "center",
+    flexGrow: 1,
+    gap: space["1"],
+    padding: space["4"],
+    textAlign: "center",
+  },
   head: { paddingBlock: space["3"] },
 });
+
+/** What stands where the colleague hasn't asked this Soul anything yet. */
+const First = ({
+  teammate: { name, starter, ownerName },
+}: {
+  teammate: OpenTeammate;
+}) => {
+  let line: ReactNode;
+  if (ownerName === null) {
+    line =
+      starter === "quotes" ? (
+        <Trans>
+          Add your price list and paste what the customer wants. {name} drafts
+          the quote.
+        </Trans>
+      ) : (
+        <Trans>Paste a customer’s message. {name} drafts a reply.</Trans>
+      );
+  } else {
+    line =
+      starter === "quotes" ? (
+        <Trans>
+          Add your price list and paste what the customer wants. {name} drafts
+          the quote and {ownerName} checks it.
+        </Trans>
+      ) : (
+        <Trans>
+          Paste a customer’s message. {name} drafts a reply and {ownerName}{" "}
+          checks it.
+        </Trans>
+      );
+  }
+  return (
+    <div {...stylex.props(look.stack, styles.room)}>
+      <Heading level={2} size="lg">
+        <Trans>What’s the first one?</Trans>
+      </Heading>
+      <Text as="p" color="muted" size="sm">
+        {line}
+      </Text>
+    </div>
+  );
+};
 
 /** A colleague sees none of its work, and so has none to open. */
 const none: readonly Thread[] = [];
@@ -83,11 +138,14 @@ export const Profile = ({
   const sending = useSending(teammateId);
   const under = useUnder(sending, new Set(requests.map(({ id }) => id)), name);
   const writer: Writer = { name, look: teammate };
+  const empty =
+    !linked && under.length === 0 && requests.length === 0 && more === null;
   return (
     <>
       <WorkTop detailed={details !== null} teammate={teammate} />
       <MessageScrollerProvider autoScroll key={teammateId}>
-        <div {...stylex.props(pageStyles.scroll)}>
+        <div {...stylex.props(pageStyles.scroll, empty && styles.emptyScroll)}>
+          {empty ? <First teammate={teammate} /> : null}
           <div {...stylex.props(look.stack, pageStyles.column, styles.about)}>
             {linked ? (
               <Text as="p" size="sm">

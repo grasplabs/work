@@ -4,7 +4,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 
 import { chatNames } from "../chat/chat-details.ts";
-import type { SourceName } from "../chat/sources.tsx";
+import { canBeAsked } from "../chat/chat-soul.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
 import { codeText } from "../error-words.ts";
 import { useFrameRead } from "../frame/frame-read.ts";
@@ -34,13 +34,6 @@ const Connect = ({ label }: { label: string }) => (
   </Button>
 );
 
-/** What the person connected, each app once, as their chats name it. */
-const once = (sources: Iterable<SourceName>): SourceName[] => [
-  ...new Map(
-    [...sources].map((source) => [source.provider, source] as const)
-  ).values(),
-];
-
 export const useApps = (
   teammate: Profile,
   /** Opens where its calendars are chosen. */
@@ -48,20 +41,25 @@ export const useApps = (
 ): readonly AppLine[] => {
   const { t } = useLingui();
   const { name, rights, starter, calendar } = teammate;
+  const askable = canBeAsked(teammate);
   const { value: names } = useFrameRead(chatNames);
   const { mailboxes, without } = useMailboxes(
     teammate,
-    rights.includes("mailboxes")
+    askable && rights.includes("mailboxes")
   );
+  if (!askable) {
+    return [];
+  }
   const lines: AppLine[] = [];
   const [mailbox] = mailboxes;
   const suite = mailbox?.provider;
   if (mailbox !== undefined) {
     const id = mailOf[mailbox.provider];
+    const { from } = mailbox;
     lines.push({
       id: "mail",
       name: id === "gmail" ? "Gmail" : "Outlook",
-      about: t`Sends a reply from ${mailbox.from}, once you press Send.`,
+      about: t`Sends a reply from ${from}, once you press Send.`,
       app: { id, name: t`Mail`, logo: null },
     });
   } else if (without === "none") {
@@ -99,7 +97,9 @@ export const useApps = (
     });
   }
   const sources =
-    names?.state === "ready" ? once(names.data.sourceNames.values()) : [];
+    rights.includes("assign") && names?.state === "ready"
+      ? names.data.chatApps
+      : [];
   for (const { name: called, provider, logo } of sources) {
     // Their mail stands there already.
     if (provider === suite) {

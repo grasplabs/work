@@ -1,6 +1,10 @@
 // @vitest-environment happy-dom
 import { setTimeout } from "node:timers/promises";
 
+import type {
+  ListedConnection,
+  OfferedCatalog,
+} from "@grasp-os/shared/connect";
 import { internalErrors } from "@grasp-os/shared/errors";
 import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
 import { blueprintIdSchema, connectionIdSchema } from "@grasp-os/shared/ids";
@@ -49,7 +53,7 @@ import { person } from "../home/home-fixtures.ts";
 import { Route as teammatesRoute } from "../routes/_shell.teammates.tsx";
 import { tabOn } from "../test-core.ts";
 import { forget } from "./kept.ts";
-import { tellDesks } from "./sync.ts";
+import { tellDesks, writingMs } from "./sync.ts";
 
 // Teammates at its address, over the tab's connection to a fake core at its
 // RPC session, which keeps two drafts as core does: what a draft says of
@@ -212,6 +216,37 @@ const requestOf = (soul: Public, n: number): Request => ({
 });
 
 const listOf = <T,>(items: T[]): List<T> => ({ items, next: null });
+
+const connectionOf = (
+  id: string,
+  provider: string,
+  more: Partial<ListedConnection> = {}
+): ListedConnection => ({
+  id,
+  source: "connector",
+  provider,
+  name: provider,
+  scope: "personal",
+  status: "active",
+  ownerUserId: anna.userId,
+  connectedBy: anna.userId,
+  connectedByName: anna.name,
+  accountName: null,
+  createdAt: at,
+  ...more,
+});
+
+const catalogEntryOf = (id: string, name: string, offered = true) => ({
+  source: "connector" as const,
+  id,
+  name,
+  categories: [],
+  toolCount: 2,
+  logo: null,
+  group: "Other" as const,
+  auth: "managed" as const,
+  offered,
+});
 
 type Call = keyof TeammatesApi;
 
@@ -600,13 +635,24 @@ const FinnsBar = () => (
 const open = async (
   { teammates }: Pick<ReturnType<typeof fakeCore>, "teammates">,
   search: string,
-  waits?: WaitingFeed
+  waits?: WaitingFeed,
+  extra?: {
+    connections?: {
+      list: () => Promise<ListedConnection[]>;
+      catalog: () => Promise<OfferedCatalog>;
+    };
+    skills?: { forChat: () => Promise<[]> };
+  }
 ) => {
   const core = tabOn({
     teammates,
     ...(waits === undefined
       ? {}
       : { waiting: { list: async () => await Promise.resolve(waits) } }),
+    ...(extra?.connections === undefined
+      ? {}
+      : { connections: extra.connections }),
+    ...(extra?.skills === undefined ? {} : { skills: extra.skills }),
   });
   tab = core;
   const top = createRootRoute({ component: Outlet });
@@ -687,6 +733,7 @@ describe("teammates", () => {
     vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
   });
   afterEach(() => {
+    vi.useRealTimers();
     act(() => {
       root?.unmount();
     });
@@ -2278,5 +2325,292 @@ describe("teammates", () => {
           "Answer directly. Check the policy and ask for missing details.\nHow we do it: Short and warm\nAsk me first: About money",
       },
     ]);
+  });
+
+  it("shows existing routines on a paused Soul without New routine, skips mailboxes and lets closed work be reached", async () => {
+    const core = fakeCore();
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        state: "paused",
+        rights: ["threads", "playbook", "mailboxes", "update", "erase"],
+      });
+    core.routines.push({
+      id: "0b5d2bd2-7b07-402d-8000-000000000041",
+      teammateId,
+      name: "Morning inbox",
+      task: "Sum up what came in",
+      days: "daily",
+      time: "08:00",
+      timeZone: "UTC",
+      on: true,
+      lastChatId: null,
+    });
+    const { address } = await open(core, `?item=${teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain("Morning inbox");
+    });
+    expect(buttonsNamed("New routine")).toHaveLength(0);
+    expect(core.asked).not.toContain("mailboxes");
+    expect(pageText()).not.toContain("Apps Ada can use");
+
+    // Switching off and deleting still work while paused.
+    await flip();
+    await until(() => {
+      expect(core.routines).toMatchObject([{ on: false }]);
+    });
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('button[aria-label="Change Morning inbox"]')
+        ?.click();
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(buttonsNamed("Delete")).toHaveLength(1);
+    });
+    await press("Delete");
+    await until(() => {
+      expect(pageText()).not.toContain("Morning inbox");
+    });
+
+    // Closed work is still reachable while paused.
+    const earlier = [...document.querySelectorAll("a")].find(
+      ({ textContent }) => textContent === "See earlier work"
+    );
+    expect(earlier).toBeDefined();
+    await act(async () => {
+      earlier?.click();
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(address()).toContain("draft=tmdraft_");
+    });
+  });
+
+  it("says so when a Soul's routines can't be read", async () => {
+    const core = fakeCore();
+    core.teammates.routines.list = async () => {
+      await Promise.resolve();
+      throw internalErrors.create("internal.unexpected");
+    };
+    await open(core, `?item=${teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain("Jobs that run on their own");
+      expect(pageText()).toContain("Something went wrong.");
+    });
+    expect(pageText()).not.toContain("None yet.");
+  });
+
+  it("shows earlier requests and unreadable work on a Soul's page even when the first page has none", async () => {
+    const core = fakeCore();
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        ...finn,
+        rights: ["assign"],
+        management: null,
+      });
+    core.teammates.requests = async ({ cursor }) =>
+      await Promise.resolve(
+        cursor === undefined
+          ? { items: [requestOf(ada, 1)], next: "page-2" }
+          : listOf([requestOf(finn, 1)])
+      );
+    const { go } = await open(core, `?item=${finn.teammateId}`);
+    await until(() => {
+      expect(buttonsNamed("Show earlier requests")).toHaveLength(1);
+    });
+    await press("Show earlier requests");
+    await until(() => {
+      expect(pageText()).toContain("Finn’s piece 1");
+    });
+
+    // When threads fail to load, Working on says so; when there is a second page, it leads to its work.
+    core.teammates.get = async () => await Promise.resolve(profile);
+    core.failing.add("threads");
+    await go(`?item=${teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain("Working on");
+      expect(pageText()).toContain("This couldn’t be read just now.");
+    });
+    expect(pageText()).not.toContain("Your requests");
+
+    core.failing.delete("threads");
+    const { threads } = core.teammates;
+    core.teammates.threads = async (input) => {
+      const page = await threads?.(input);
+      return { items: page?.items ?? [], next: "more" };
+    };
+    await press("Try again");
+    await until(() => {
+      expect(pageText()).toContain("See all work");
+    });
+  });
+
+  it("loads once when opening a Soul's work", async () => {
+    const core = fakeCore();
+    const { address } = await open(core, workOf(teammateId));
+    await until(() => {
+      expect(address()).toBe(`/teammates${at2}`);
+      expect(field()?.value).toBe("Hello Liv");
+    });
+    expect(core.asked.filter((call) => call === "get")).toHaveLength(1);
+    // Once for open work and once for closed work, not twice each.
+    expect(core.asked.filter((call) => call === "threads")).toHaveLength(2);
+  });
+
+  it("omits null contact, excludes sending replies from ready count, and asks playbook for one version", async () => {
+    const core = fakeCore();
+    const playbookLimits: (number | undefined)[] = [];
+    const readPlaybook = core.teammates.playbook;
+    core.teammates.playbook = async (input) => {
+      playbookLimits.push(input.limit);
+      return (await readPlaybook?.(input)) ?? listOf([]);
+    };
+    core.change(idOf(1), { to: null });
+    core.move(idOf(2), { state: "sending" });
+    await open(core, `?item=${teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain("Jess’s question");
+    });
+    expect(pageText()).not.toContain("null ·");
+    expect(pageText()).toContain("1 reply is ready for you to check");
+    expect(playbookLimits).toStrictEqual([1]);
+  });
+
+  it("lists under Apps only active, offered connections reachable by this person", async () => {
+    const core = fakeCore();
+    await open(core, `?item=${teammateId}`, undefined, {
+      connections: {
+        list: async () =>
+          await Promise.resolve([
+            connectionOf("c-1", "hubspot"),
+            connectionOf("c-2", "linear", { status: "needs_reauth" }),
+            connectionOf("c-3", "slack", {
+              scope: "shared",
+              ownerUserId: null,
+            }),
+            connectionOf("c-4", "salesforce", {
+              scope: "shared",
+              ownerUserId: null,
+              inAudience: true,
+            }),
+            connectionOf("c-5", "microsoft-directory", {
+              source: "native",
+              scope: "shared",
+              ownerUserId: null,
+              inAudience: true,
+            }),
+            connectionOf("c-6", "jira"),
+          ]),
+        catalog: async () =>
+          await Promise.resolve({
+            entries: [
+              catalogEntryOf("hubspot", "HubSpot", true),
+              catalogEntryOf("linear", "Linear", true),
+              catalogEntryOf("slack", "Slack", true),
+              catalogEntryOf("salesforce", "Salesforce", true),
+              catalogEntryOf("jira", "Jira", false),
+            ],
+          }),
+      },
+    });
+    await until(() => {
+      expect(pageText()).toContain("Apps Ada can use");
+      expect(pageText()).toContain("HubSpot");
+    });
+    expect(pageText()).toContain("Salesforce");
+    expect(pageText()).not.toMatch(/Linear|Slack|Microsoft Entra ID|Jira/u);
+  });
+
+  it("shows a first screen when a colleague opens a Soul's work before asking anything", async () => {
+    const core = fakeCore();
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        ...finn,
+        rights: ["assign"],
+        management: null,
+      });
+    await open(core, workOf(finn.teammateId));
+    await until(() => {
+      expect(pageText()).toContain("What’s the first one?");
+      expect(pageText()).toContain(
+        "Paste a customer’s message. Finn drafts a reply and Olga Park checks it."
+      );
+    });
+  });
+
+  it("leaves the person's own Souls out of More like on an ownerless Soul", async () => {
+    const core = fakeCore();
+    const ownerless: Public = {
+      ...another(5, "Juno"),
+      ownerId: null,
+      ownerName: null,
+      state: "paused",
+      shared: null,
+    };
+    const ownShared: Public = {
+      ...ada,
+      shared: { id: editionId(2), description: "My shared one" },
+    };
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        ...ownerless,
+        rights: ["update", "erase"],
+        management: null,
+      });
+    core.teammates.list = async () =>
+      await Promise.resolve(listOf([ownerless, ownShared, finn]));
+    await open(core, `?item=${ownerless.teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain("More like Juno");
+    });
+    expect(namesOf("[data-soul-row] a")).toStrictEqual(["Finn"]);
+  });
+
+  it("polls only work while a Soul writes on its own page, without re-reading playbook, directory or skills", async () => {
+    vi.useFakeTimers();
+    const core = fakeCore();
+    core.change(idOf(1), { state: "writing" });
+    core.change(idOf(2), { state: "done" });
+    let skillsReads = 0;
+    await open(core, `?item=${teammateId}`, undefined, {
+      skills: {
+        forChat: async () => {
+          skillsReads += 1;
+          return await Promise.resolve([]);
+        },
+      },
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(pageText()).toContain("Jess’s question");
+    core.asked.length = 0;
+    const initialSkills = skillsReads;
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2 * writingMs);
+    });
+    expect({
+      threads: core.asked.filter((call) => call === "threads").length,
+      playbook: core.asked.filter((call) => call === "playbook").length,
+      list: core.asked.filter((call) => call === "list").length,
+      skills: skillsReads,
+    }).toStrictEqual({
+      threads: 2,
+      playbook: 0,
+      list: 0,
+      skills: initialSkills,
+    });
+
+    // Once it finishes writing, the next tick refreshes the page.
+    core.change(idOf(1), { state: "review" });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(writingMs);
+    });
+    expect(pageText()).toContain("1 reply is ready for you to check");
   });
 });

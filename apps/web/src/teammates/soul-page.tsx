@@ -13,6 +13,7 @@ import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
+import { useEffect } from "react";
 import type { ReactNode } from "react";
 
 import { canBeAsked, useChatWith } from "../chat/chat-soul.ts";
@@ -21,16 +22,20 @@ import { formatNumber } from "../format.ts";
 import { BackPill } from "../frame/back-pill.tsx";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { BackRow } from "../frame/calm-page.tsx";
-import { useFrameRead } from "../frame/frame-read.ts";
+import { readUnlessFresh, useKept } from "../frame/frame-read.ts";
 import type { FrameRead } from "../frame/frame-read.ts";
 import { usePagePanelShown } from "../frame/page-panel.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
+import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { useRequestStands, useStands } from "./draft-words.ts";
 import type { Thread } from "./draft-words.ts";
 import { GetSoul, WhiteButton } from "./get-soul.tsx";
 import { look } from "./look-styles.ts";
+import { isGoing } from "./message.ts";
+import { Unread } from "./pages.tsx";
+import type { Listed } from "./pages.tsx";
 import { Failed } from "./parts.tsx";
 import { Fact, Facts, OwnWords, Part, wordsButton } from "./plain-parts.tsx";
 import type { Line } from "./plain-parts.tsx";
@@ -95,6 +100,7 @@ const styles = stylex.create({
     textDecorationColor: colors.border,
     textUnderlineOffset: "0.25em",
   },
+  start: { alignSelf: "flex-start" },
   marks: { display: "inline-flex", flexWrap: "wrap", gap: "0.375rem" },
 });
 
@@ -152,7 +158,11 @@ const useKnows = (teammate: OpenTeammate, playbook: string | undefined) => {
 
 const useAbilities = ({ teammateId, name, starter, rights }: OpenTeammate) => {
   const { t } = useLingui();
-  const { value: skills } = useFrameRead(skillsInChat);
+  const core = useCore();
+  const skills = useKept(core, skillsInChat);
+  useEffect(() => {
+    void readUnlessFresh(core, skillsInChat);
+  }, [core]);
   const job = {
     answers: {
       name: t`Answer customer questions`,
@@ -167,19 +177,33 @@ const useAbilities = ({ teammateId, name, starter, rights }: OpenTeammate) => {
       about: t`Paste the request. It offers two free times in the customer’s time zone, and never books by itself.`,
     },
   }[starter];
+  let jobFoot: ReactNode;
+  if (rights.includes("assign")) {
+    jobFoot = (
+      <Link
+        search={{ item: teammateId, view: "work" }}
+        to="/teammates"
+        {...stylex.props(look.small, styles.plainLink, focusRingText)}
+      >
+        <Trans>Give {name} one</Trans>
+      </Link>
+    );
+  } else if (rights.includes("threads")) {
+    jobFoot = (
+      <Link
+        search={{ item: teammateId, view: "work" }}
+        to="/teammates"
+        {...stylex.props(look.small, styles.plainLink, focusRingText)}
+      >
+        <Trans>See earlier work</Trans>
+      </Link>
+    );
+  }
   const lines: Line[] = [
     {
       id: "job",
       ...job,
-      foot: rights.includes("assign") ? (
-        <Link
-          search={{ item: teammateId, view: "work" }}
-          to="/teammates"
-          {...stylex.props(look.small, styles.plainLink, focusRingText)}
-        >
-          <Trans>Give {name} one</Trans>
-        </Link>
-      ) : undefined,
+      foot: jobFoot,
     },
     {
       id: "chat",
@@ -195,23 +219,39 @@ const useAbilities = ({ teammateId, name, starter, rights }: OpenTeammate) => {
   return lines;
 };
 
+const NoneYet = ({ name }: { name: string }) => (
+  <p {...stylex.props(look.muted, styles.none)}>
+    <Trans>
+      None yet. {name} can do something for you at a set time, such as every
+      Monday at nine.
+    </Trans>
+  </p>
+);
+
 /** Its jobs at set times, which are the person's own: when each asks next, and whether it is on. */
 const Jobs = ({
-  teammate: { name },
-  routines: { list, failed, action, add, change, dialog },
+  teammate,
+  canAdd,
+  routines: { list, known, failed, action, add, change, dialog },
 }: {
   teammate: OpenTeammate;
+  /** Whether a new routine can be added for this Soul right now. */
+  canAdd: boolean;
   routines: ReturnType<typeof useRoutines>;
 }) => {
   const { t, i18n } = useLingui();
   const now = useMinute();
+  if (failed === undefined && (canAdd ? !known : list.length === 0)) {
+    return null;
+  }
   return (
     <Part
       lines={list.map((routine) => {
+        const { name } = routine;
         const next = routine.on ? nextRoutineTime(routine, now) : undefined;
         return {
           id: routine.id,
-          name: routine.name,
+          name,
           about: routine.task,
           end: <RoutineSwitch action={action} routine={routine} />,
           foot: (
@@ -221,7 +261,7 @@ const Jobs = ({
                 {next === undefined ? null : ` · ${nextText(next, now, i18n)}`}
               </span>
               <button
-                aria-label={t`Change ${routine.name}`}
+                aria-label={t`Change ${name}`}
                 onClick={() => {
                   change(routine);
                 }}
@@ -236,19 +276,14 @@ const Jobs = ({
       })}
       title={t`Jobs that run on their own`}
     >
-      {list.length === 0 ? (
-        <p {...stylex.props(look.muted, styles.none)}>
-          <Trans>
-            None yet. {name} can do something for you at a set time, such as
-            every Monday at nine.
-          </Trans>
-        </p>
+      {canAdd && known && list.length === 0 ? (
+        <NoneYet name={teammate.name} />
       ) : null}
-      <span>
-        <Button onClick={add} size="sm" variant="outline">
+      {canAdd ? (
+        <Button onClick={add} size="sm" style={styles.start} variant="outline">
           <Trans>New routine</Trans>
         </Button>
-      </span>
+      ) : null}
       <Failed why={failed} />
       {dialog}
     </Part>
@@ -257,47 +292,66 @@ const Jobs = ({
 
 /** What it works on, or what the person asked of it, each leading to where that is dealt with. */
 const Working = ({
-  teammate: { teammateId },
+  teammate: { teammateId, rights },
   threads,
   requests,
-  more,
+  moreRequests,
 }: {
   teammate: OpenTeammate;
-  threads: readonly Thread[];
+  threads: Listed<Thread> | null;
   requests: readonly OwnRequest[];
-  more: ReactNode;
+  moreRequests: ReactNode;
 }) => {
   const { t } = useLingui();
   const stands = useStands();
   const requestStands = useRequestStands();
+  const seesWork = rights.includes("threads");
   const lines: Line[] = [
-    ...threads.map(({ draftId, subject, contact, ...thread }) => ({
-      id: draftId,
-      name: subject,
-      about: `${contact} · ${stands(thread).words}`,
-      end: (
-        <Button asChild size="sm" variant="outline">
-          <Link
-            aria-label={t`Open ${subject}`}
-            search={{ item: teammateId, draft: draftId }}
-            to="/teammates"
-          >
-            <Trans>Open</Trans>
-          </Link>
-        </Button>
-      ),
-    })),
+    ...(threads?.items ?? []).map(
+      ({ draftId, subject, contact, ...thread }) => {
+        const { words } = stands(thread);
+        return {
+          id: draftId,
+          name: subject,
+          about: contact === null ? words : `${contact} · ${words}`,
+          end: (
+            <Button asChild size="sm" variant="outline">
+              <Link
+                aria-label={t`Open ${subject}`}
+                search={{ item: teammateId, draft: draftId }}
+                to="/teammates"
+              >
+                <Trans>Open</Trans>
+              </Link>
+            </Button>
+          ),
+        };
+      }
+    ),
     ...requests.map((request) => ({
       id: request.id,
       name: request.subject,
       about: `${request.to} · ${requestStands(request)}`,
     })),
   ];
+  let more: ReactNode = moreRequests;
+  if (seesWork) {
+    if (threads?.unread === true) {
+      more = <Unread />;
+    } else if (threads !== null && threads.next !== null) {
+      more = (
+        <Button asChild size="sm" style={styles.start} variant="outline">
+          <Link search={{ item: teammateId, view: "work" }} to="/teammates">
+            <Trans>See all work</Trans>
+          </Link>
+        </Button>
+      );
+    } else {
+      more = null;
+    }
+  }
   return lines.length === 0 && more === null ? null : (
-    <Part
-      lines={lines}
-      title={threads.length > 0 ? t`Working on` : t`Your requests`}
-    >
+    <Part lines={lines} title={seesWork ? t`Working on` : t`Your requests`}>
       {more}
     </Part>
   );
@@ -390,7 +444,7 @@ export const SoulPage = ({
   /** How it works, for who may read that. */
   playbook: string | undefined;
   /** What it writes or has ready, for who sees its work. */
-  threads: readonly Thread[];
+  threads: Listed<Thread> | null;
   /** What the person asked of it, where they don't. */
   requests: readonly OwnRequest[];
   moreRequests: ReactNode;
@@ -438,8 +492,6 @@ export const SoulPage = ({
             />
           </BackRow>
         }
-        // What lies over its corner is on the panel while that is open.
-        covered={shown}
         soul={teammate}
       >
         <p {...stylex.props(styles.lead)}>
@@ -476,7 +528,9 @@ export const SoulPage = ({
           </div>
         ) : null}
         <Now
-          ready={threads.filter(({ state }) => state === "review")}
+          ready={(threads?.items ?? []).filter(
+            (thread) => thread.state === "review" && !isGoing(thread)
+          )}
           teammate={teammate}
         />
       </SoulStage>
@@ -507,14 +561,12 @@ export const SoulPage = ({
           </Facts>
           <Part lines={knows} title={t`What ${name} already knows`} />
           <Part lines={abilities} title={t`What ${name} can do`} />
-          {asks && routines.known ? (
-            <Jobs routines={routines} teammate={teammate} />
-          ) : null}
+          <Jobs canAdd={talks} routines={routines} teammate={teammate} />
           {apps.length === 0 ? null : (
             <Part lines={apps} title={t`Apps ${name} can use`} />
           )}
           <Working
-            more={moreRequests}
+            moreRequests={moreRequests}
             requests={requests}
             teammate={teammate}
             threads={threads}

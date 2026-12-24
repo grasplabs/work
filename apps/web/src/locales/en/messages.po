@@ -3676,6 +3676,14 @@ msgstr "Add who answers"
 msgid "Add who should be interviewed, by email or with a staff list. Mark each team’s lead: leads are interviewed first."
 msgstr ""
 
+#: src/teammates/profile.tsx
+msgid "Add your price list and paste what the customer wants. {name} drafts the quote and {ownerName} checks it."
+msgstr "Add your price list and paste what the customer wants. {name} drafts the quote and {ownerName} checks it."
+
+#: src/teammates/profile.tsx
+msgid "Add your price list and paste what the customer wants. {name} drafts the quote."
+msgstr "Add your price list and paste what the customer wants. {name} drafts the quote."
+
 #: src/teammates/desk.tsx
 msgid "Add your price list and paste what the customer wants. You send the quote."
 msgstr "Add your price list and paste what the customer wants. You send the quote."
@@ -6354,11 +6362,6 @@ msgstr "Change"
 msgid "Change “{name}”"
 msgstr "Change “{name}”"
 
-#. placeholder {0}: routine.name
-#: src/teammates/soul-page.tsx
-msgid "Change {0}"
-msgstr "Change {0}"
-
 #: src/frame/ui-words.tsx
 msgid "Change {at} {decision}"
 msgstr "Change {at} {decision}"
@@ -6372,6 +6375,7 @@ msgid "Change {at} of {of}: {size}"
 msgstr "Change {at} of {of}: {size}"
 
 #: src/apps/app-data-model.tsx
+#: src/teammates/soul-page.tsx
 #: src/workflows/people-field.tsx
 #: src/workflows/test-answers.tsx
 msgid "Change {name}"
@@ -20007,6 +20011,14 @@ msgstr "Past week"
 msgid "Paste"
 msgstr "Paste"
 
+#: src/teammates/profile.tsx
+msgid "Paste a customer’s message. {name} drafts a reply and {ownerName} checks it."
+msgstr "Paste a customer’s message. {name} drafts a reply and {ownerName} checks it."
+
+#: src/teammates/profile.tsx
+msgid "Paste a customer’s message. {name} drafts a reply."
+msgstr "Paste a customer’s message. {name} drafts a reply."
+
 #: src/teammates/desk.tsx
 msgid "Paste a customer’s message. {name} drafts a reply. You send it."
 msgstr "Paste a customer’s message. {name} drafts a reply. You send it."
@@ -23873,6 +23885,10 @@ msgstr "See all apps"
 msgid "See all connectors"
 msgstr "See all connectors"
 
+#: src/teammates/soul-page.tsx
+msgid "See all work"
+msgstr "See all work"
+
 #: src/teammates/quiet-rows.tsx
 msgid "See all: {of}"
 msgstr "See all: {of}"
@@ -23881,6 +23897,10 @@ msgstr "See all: {of}"
 #: src/onboarding/people-add.tsx
 msgid "See an example"
 msgstr "See an example"
+
+#: src/teammates/soul-page.tsx
+msgid "See earlier work"
+msgstr "See earlier work"
 
 #: src/inbox/conflict-detail.tsx
 msgid "See everything it holds"
@@ -24157,10 +24177,9 @@ msgstr "Sending. When something is missing or unclear, it asks instead of guessi
 msgid "Sending…"
 msgstr "Sending…"
 
-#. placeholder {0}: mailbox.from
 #: src/teammates/soul-apps.tsx
-msgid "Sends a reply from {0}, once you press Send."
-msgstr "Sends a reply from {0}, once you press Send."
+msgid "Sends a reply from {from}, once you press Send."
+msgstr "Sends a reply from {from}, once you press Send."
 
 #: src/teammates/soul-apps.tsx
 msgid "Sends a reply from your own mailbox, once you press Send."
@@ -32644,6 +32663,7 @@ msgid "What your team said"
 msgstr "What your team said"
 
 #: src/teammates/desk.tsx
+#: src/teammates/profile.tsx
 msgid "What’s the first one?"
 msgstr "What’s the first one?"
 

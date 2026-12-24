@@ -128,18 +128,19 @@ interface Parts {
   air: HTMLCanvasElement;
 }
 /** Up to where the words beside the Soul go, in px; none where they stand over it. */
-const wordsBeside = (room: HTMLElement): number | undefined =>
-  room.offsetTop > 0
-    ? undefined
-    : Math.max(
-        0,
-        ...Array.from(
-          room.parentElement?.querySelectorAll<HTMLElement>(
-            ":scope > :is(h1, p, p + span)"
-          ) ?? [],
-          ({ offsetLeft, offsetWidth }) => offsetLeft + offsetWidth
-        )
-      );
+export const wordsBeside = (room: HTMLElement): number | undefined => {
+  const words = room.parentElement?.querySelector<HTMLElement>(
+    ":scope > [data-words]"
+  );
+  if (
+    words === null ||
+    words === undefined ||
+    words.offsetTop + words.offsetHeight <= room.offsetTop
+  ) {
+    return undefined;
+  }
+  return words.offsetLeft + words.offsetWidth;
+};
 
 /** Shows one frame of it. */
 const paint = ({ back, home, air }: Parts, scene: Scene) => {

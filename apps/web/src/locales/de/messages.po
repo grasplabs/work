@@ -3676,6 +3676,14 @@ msgstr "Wer antwortet hinzufügen"
 msgid "Add who should be interviewed, by email or with a staff list. Mark each team’s lead: leads are interviewed first."
 msgstr "Fügen Sie hinzu, wer interviewt werden soll, per E-Mail oder mit einer Mitarbeiterliste. Markieren Sie die Leitung jedes Teams: Leitungen werden zuerst interviewt."
 
+#: src/teammates/profile.tsx
+msgid "Add your price list and paste what the customer wants. {name} drafts the quote and {ownerName} checks it."
+msgstr "Füge deine Preisliste hinzu und das, was der Kunde möchte. {name} entwirft das Angebot und {ownerName} prüft es."
+
+#: src/teammates/profile.tsx
+msgid "Add your price list and paste what the customer wants. {name} drafts the quote."
+msgstr "Füge deine Preisliste hinzu und das, was der Kunde möchte. {name} entwirft das Angebot."
+
 #: src/teammates/desk.tsx
 msgid "Add your price list and paste what the customer wants. You send the quote."
 msgstr "Füge deine Preisliste hinzu und das, was der Kunde möchte. Du versendest das Angebot."
@@ -6354,11 +6362,6 @@ msgstr "Änderung"
 msgid "Change “{name}”"
 msgstr "„{name}“ ändern"
 
-#. placeholder {0}: routine.name
-#: src/teammates/soul-page.tsx
-msgid "Change {0}"
-msgstr "{0} ändern"
-
 #: src/frame/ui-words.tsx
 msgid "Change {at} {decision}"
 msgstr "Änderung {at} {decision}"
@@ -6372,6 +6375,7 @@ msgid "Change {at} of {of}: {size}"
 msgstr "Änderung {at} von {of}: {size}"
 
 #: src/apps/app-data-model.tsx
+#: src/teammates/soul-page.tsx
 #: src/workflows/people-field.tsx
 #: src/workflows/test-answers.tsx
 msgid "Change {name}"
@@ -12248,7 +12252,7 @@ msgstr "Gib {name} eine Demo-Anfrage. {name} findet freie Termine und schreibt d
 
 #: src/teammates/soul-page.tsx
 msgid "Give {name} one"
-msgstr "{name} eine geben"
+msgstr "{name} eine Aufgabe geben"
 
 #: src/teammates/details.tsx
 msgid "Give {name} to {whom}?"
@@ -16019,7 +16023,7 @@ msgstr "Sucht nach {topic}"
 
 #: src/teammates/soul-page.tsx
 msgid "Looks things up in your company’s Brain, and only in what you may see yourself."
-msgstr "Schlägt im Gehirn deiner Firma nach, und nur in dem, was du selbst sehen darfst."
+msgstr "Schlägt im Brain deiner Firma nach, und nur in dem, was du selbst sehen darfst."
 
 #: src/workflows/canvas/action-picker.tsx
 #: src/workflows/step-inspector.tsx
@@ -20007,6 +20011,14 @@ msgstr "Letzte Woche"
 msgid "Paste"
 msgstr "Einfügen"
 
+#: src/teammates/profile.tsx
+msgid "Paste a customer’s message. {name} drafts a reply and {ownerName} checks it."
+msgstr "Füge die Nachricht eines Kunden ein. {name} entwirft eine Antwort und {ownerName} prüft sie."
+
+#: src/teammates/profile.tsx
+msgid "Paste a customer’s message. {name} drafts a reply."
+msgstr "Füge die Nachricht eines Kunden ein. {name} entwirft eine Antwort."
+
 #: src/teammates/desk.tsx
 msgid "Paste a customer’s message. {name} drafts a reply. You send it."
 msgstr "Füge die Nachricht eines Kunden ein. {name} entwirft eine Antwort. Du versendest sie."
@@ -23873,6 +23885,10 @@ msgstr "Alle Apps ansehen"
 msgid "See all connectors"
 msgstr "Alle Konnektoren ansehen"
 
+#: src/teammates/soul-page.tsx
+msgid "See all work"
+msgstr "Gesamte Arbeit ansehen"
+
 #: src/teammates/quiet-rows.tsx
 msgid "See all: {of}"
 msgstr "Alle ansehen: {of}"
@@ -23881,6 +23897,10 @@ msgstr "Alle ansehen: {of}"
 #: src/onboarding/people-add.tsx
 msgid "See an example"
 msgstr "Beispiel ansehen"
+
+#: src/teammates/soul-page.tsx
+msgid "See earlier work"
+msgstr "Frühere Arbeit ansehen"
 
 #: src/inbox/conflict-detail.tsx
 msgid "See everything it holds"
@@ -24157,10 +24177,9 @@ msgstr "Das Senden. Fehlt etwas oder ist etwas unklar, kommt eine Frage statt ei
 msgid "Sending…"
 msgstr "Wird gesendet…"
 
-#. placeholder {0}: mailbox.from
 #: src/teammates/soul-apps.tsx
-msgid "Sends a reply from {0}, once you press Send."
-msgstr "Sendet eine Antwort von {0}, sobald du auf „Senden“ drückst."
+msgid "Sends a reply from {from}, once you press Send."
+msgstr "Sendet eine Antwort von {from}, sobald du auf „Senden“ drückst."
 
 #: src/teammates/soul-apps.tsx
 msgid "Sends a reply from your own mailbox, once you press Send."
@@ -32644,6 +32663,7 @@ msgid "What your team said"
 msgstr "Was Ihr Team gesagt hat"
 
 #: src/teammates/desk.tsx
+#: src/teammates/profile.tsx
 msgid "What’s the first one?"
 msgstr "Was steht als Erstes an?"
 

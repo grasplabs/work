@@ -7,14 +7,17 @@ import type {
 import { Button } from "@grasp-os/ui/components/button";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
+import { nothing } from "@grasp-os/ui/lib/utils";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 import { z } from "zod";
 
+import { readWithin } from "../core-connection.ts";
 import type { Session } from "../core.ts";
+import { codeOf } from "../error-words.ts";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { CalmPage, CalmSkeleton } from "../frame/calm-page.tsx";
 import { useFrameRead } from "../frame/frame-read.ts";
@@ -29,7 +32,7 @@ import type { Teams } from "../teammates/company.tsx";
 import { Creator } from "../teammates/creator.tsx";
 import { Desk } from "../teammates/desk.tsx";
 import { Details, hasDetails } from "../teammates/details.tsx";
-import type { WaitingDraft } from "../teammates/draft-words.ts";
+import type { Thread, WaitingDraft } from "../teammates/draft-words.ts";
 import type { Mood } from "../teammates/look.ts";
 import { isGoing } from "../teammates/message.ts";
 import { Overview } from "../teammates/overview.tsx";
@@ -39,8 +42,9 @@ import type { Listed } from "../teammates/pages.tsx";
 import { Profile } from "../teammates/profile.tsx";
 import { SearchField } from "../teammates/search-field.tsx";
 import { SoulPage } from "../teammates/soul-page.tsx";
-import { usePageInStep } from "../teammates/sync.ts";
+import { tellDesks, usePageInStep, writingMs } from "../teammates/sync.ts";
 import type { Person } from "../teammates/whom.ts";
+import { useCore } from "../use-core.ts";
 import { useNarrow } from "../use-narrow.ts";
 
 interface Search {
@@ -155,20 +159,21 @@ const readTeammate = async (api: TeammatesApi, item: string) => {
   };
 };
 
-/** Others to look at beside `teammate`: what else a colleague shares, or, beside the person's own, colleagues' Souls, those with the same job first. */
+/** Others to look at beside `teammate`: what else a colleague shares, or, beside the person's own or an ownerless one, colleagues' Souls, those with the same job first. */
 const othersLike = (
   { teammateId, ownerId, starter }: Public,
   all: readonly Public[],
-  own: boolean
+  you: string
 ): Public[] => {
   const like = (each: Public) =>
     Number(each.starter === starter) * 2 + Number(each.shared !== null);
+  const moreLike = ownerId === you || ownerId === null;
   return all
     .filter(
       (each) =>
         each.teammateId !== teammateId &&
-        (own
-          ? each.ownerId !== ownerId &&
+        (moreLike
+          ? each.ownerId !== you &&
             each.ownerId !== null &&
             each.state === "active"
           : each.shared !== null)
@@ -186,7 +191,9 @@ const readOne = async (api: TeammatesApi, item: string, you: string) => {
     works ? listed(api.threads(key)) : null,
     // Whoever sees its work sees what they asked among it.
     works ? null : listed(api.requests({ limit: 20 })),
-    rights.includes("playbook") ? listed(api.playbook(key)) : null,
+    rights.includes("playbook")
+      ? listed(api.playbook({ ...key, limit: 1 }))
+      : null,
     listed(
       api.list({
         view: "directory",
@@ -201,7 +208,7 @@ const readOne = async (api: TeammatesApi, item: string, you: string) => {
     threads,
     requests,
     playbook: books?.items.at(0)?.body,
-    others: othersLike(teammate, all.items, own),
+    others: othersLike(teammate, all.items, you),
   } as const;
 };
 
@@ -364,6 +371,17 @@ const useDetails = (
 
 const none: Listed<OwnRequest> = { items: [], next: null };
 
+const threadStamp = (items: readonly Thread[]): string =>
+  items
+    .map(
+      ({ draftId, state, delivery, failure }) =>
+        `${draftId}:${state}:${delivery?.state ?? ""}:${failure ?? ""}`
+    )
+    .join("|");
+
+const requestStamp = (items: readonly OwnRequest[]): string =>
+  items.map(({ id, state }) => `${id}:${state}`).join("|");
+
 const OpenOne = ({
   open: { teammate, threads, requests: first, playbook, others },
   canCreate,
@@ -373,17 +391,65 @@ const OpenOne = ({
   canCreate: boolean;
 }) => {
   const { t } = useLingui();
+  const core = useCore();
   const { you } = reader;
-  const { ownerId, ownerName, name, shared, teammateId } = teammate;
+  const { ownerId, ownerName, name, shared, teammateId, generation } = teammate;
   const own = ownerId === you;
   const requests = useRequests(first ?? none);
   const details = useDetails(teammate, reader);
   const asked = requests.items.filter((each) => each.teammateId === teammateId);
+  const writing =
+    threads === null
+      ? asked.some((each) => each.state === "writing")
+      : threads.items.some((each) => each.state === "writing" || isGoing(each));
+  // While this Soul writes or sends, watch only its work rather than re-reading
+  // its playbook, the company directory and skills on every tick.
+  const check = useEffectEvent(async () => {
+    try {
+      const changed = await readWithin(core, async ({ teammates }) => {
+        if (threads !== null) {
+          const next = await teammates.threads({ teammateId, generation });
+          return threadStamp(next.items) !== threadStamp(threads.items);
+        }
+        const next = await teammates.requests({ limit: 20 });
+        const nextAsked = next.items.filter(
+          (each) => each.teammateId === teammateId
+        );
+        return requestStamp(nextAsked) !== requestStamp(asked);
+      });
+      if (changed) {
+        void tellDesks();
+      }
+    } catch (error) {
+      if (codeOf(error) === "teammate.conflict") {
+        void tellDesks();
+      }
+    }
+  });
+  useEffect(() => {
+    if (!writing) {
+      return nothing;
+    }
+    let busy = false;
+    const poll = async () => {
+      busy = true;
+      await check();
+      busy = false;
+    };
+    const timer = setInterval(() => {
+      if (!busy && document.visibilityState === "visible") {
+        void poll();
+      }
+    }, writingMs);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [writing]);
   return (
     <SoulPage
       blueprint={canCreate && !own ? shared?.id : undefined}
       details={details}
-      moreRequests={asked.length === 0 ? null : requests.button}
+      moreRequests={requests.button}
       others={
         others.length === 0 ? null : (
           <MoreSouls
@@ -401,7 +467,7 @@ const OpenOne = ({
       playbook={playbook}
       requests={asked}
       teammate={teammate}
-      threads={threads?.items ?? []}
+      threads={threads}
       you={you}
     />
   );
@@ -677,7 +743,7 @@ const workOn = (
   open: Data["open"],
   waiting: readonly WaitingDraft[]
 ): readonly (Pick<Card, "delivery"> & { state: string })[] => {
-  if (open.view === "one" || open.view === "work") {
+  if (open.view === "work") {
     return open.threads?.items ?? open.requests?.items ?? [];
   }
   return open.view === "overview" ? [...open.requests.items, ...waiting] : [];
@@ -705,7 +771,7 @@ export const Route = createFileRoute("/_shell/teammates")({
   pendingComponent: CalmSkeleton,
   component: Teammates,
   loaderDeps: ({ search }) => ({
-    view: search.view,
+    view: search.item === undefined ? search.view : undefined,
     item: search.item,
     work: search.view === "work" || search.draft !== undefined,
     owner: search.for,
