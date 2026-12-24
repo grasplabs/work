@@ -15,7 +15,6 @@ import type {
 import { spanOf } from "@grasp-os/shared/interview-turn";
 import type {
   FactTag,
-  InterviewEvent,
   InterviewPhase,
   InterviewWants,
   StephenTurn,
@@ -110,7 +109,7 @@ export const budgetMinutes = 20;
  */
 export const timeUpSecondsLeft = 150;
 
-/** The most minutes a turn may say, as core reads them (`interviewTurnRequestSchema`). */
+/** The most minutes Stephen is told an interview has taken. */
 const mostMinutes = 240;
 
 /**
@@ -245,14 +244,14 @@ const withoutEmpty = (fact: InterviewFact): InterviewFact => {
 
 /**
  * What the notes brought after an answer: what he marked in what was just
- * said, what he wrote down, what he put right, and where the interview is now.
+ * said, what he wrote down, and what he put right.
  * `answered` is the line his marks go on: the last thing the person said,
  * as it stands in the conversation. In the read-back, what is new is
  * pinned to the part on screen (`pin`).
  */
 export const afterTurn = (
   progress: InterviewProgress,
-  turn: Pick<StephenTurn, "facts" | "changes" | "phase" | "wants">,
+  turn: StephenTurn,
   {
     answered,
     pin,
@@ -319,8 +318,6 @@ export const afterTurn = (
     ...progress,
     lines,
     facts: [...changed, ...added].map(withoutEmpty),
-    phase: turn.phase,
-    wants: turn.wants,
   };
 };
 
@@ -404,7 +401,9 @@ export const feedbackWords = (feedback: string): string | undefined => {
 };
 
 /** The event a conversation starts with, by where it stands: the first line, back to add something, an answer never answered, or coming back. */
-export const openingEvent = (progress: InterviewProgress): InterviewEvent => {
+export const openingEvent = (
+  progress: InterviewProgress
+): "start" | "add" | "answer" | "resume" => {
   if (progress.lines.length === 0) {
     return "start";
   }

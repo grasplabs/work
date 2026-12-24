@@ -809,15 +809,10 @@ const notedLive = (noted: unknown, said: readonly VoiceLine[]): string => {
   const { turn, left: leftOut } = checkedNotes(
     noted,
     said,
-    before.facts.filter(({ out }) => out !== true).map(({ id }) => id),
-    before.phase
+    before.facts.filter(({ out }) => out !== true).map(({ id }) => id)
   );
   update((progress) =>
-    afterTurn(
-      progress,
-      { ...turn, wants: progress.wants },
-      { answered: lastAnswer(), kind: kindNow() }
-    )
+    afterTurn(progress, turn, { answered: lastAnswer(), kind: kindNow() })
   );
   const had = new Set(before.facts.map(({ id }) => id));
   const added = progressNow().facts.filter(({ id }) => !had.has(id));

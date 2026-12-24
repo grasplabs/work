@@ -25,14 +25,8 @@ import {
 // are ported from.
 
 const turn = (more: Partial<StephenTurn> = {}): StephenTurn => ({
-  say: "",
-  tone: null,
-  phase: "steps",
   facts: [],
   changes: [],
-  wants: "answer",
-  more: false,
-  approved: false,
   ...more,
 });
 
@@ -281,7 +275,7 @@ describe("a statement erased", () => {
 });
 
 describe("a turn of Stephen's", () => {
-  it("marks his quotes on the line it answered, writes each fact down once, and moves on", () => {
+  it("marks his quotes on the line it answered, and writes each fact down once", () => {
     const after = afterTurn(
       said,
       turn({
@@ -299,15 +293,12 @@ describe("a turn of Stephen's", () => {
             quote: "",
           },
         ],
-        wants: "readback",
       }),
       { answered: 1, kind: "own" }
     );
     expect({
       marks: after.lines[1]?.marks,
       facts: after.facts,
-      phase: after.phase,
-      wants: after.wants,
     }).toStrictEqual({
       marks: [{ quote: "in Exact", tag: "system" }],
       facts: [
@@ -319,8 +310,6 @@ describe("a turn of Stephen's", () => {
           share: "team",
         },
       ],
-      phase: "steps",
-      wants: "readback",
     });
   });
 
