@@ -43,7 +43,6 @@ import type { AppIdea } from "../apps/app-ideas.ts";
 import { failureText } from "../error-words.ts";
 import { panelFoot } from "../frame/panels/open-margin.stylex.ts";
 import { notLoadedText } from "../load-from-core.tsx";
-import { SoulHead } from "../souls/soul-head.tsx";
 import { isOwnJob, useJobs } from "../teammates/jobs.ts";
 import { useMediaQuery } from "../use-media-query.ts";
 import { setActiveChat, showPageChat } from "./active-chat.ts";
@@ -106,27 +105,18 @@ const styles = stylex.create({
   greeting: {
     boxSizing: "border-box",
     flexShrink: 0,
+    minHeight: "100%",
     paddingInline: space["4"],
     // All of a long talk can be read clear of a bar over it.
     paddingBlock: `${threadTop.room} ${space["12"]}`,
   },
-  // From its end up, and there it stays as more is said.
+  // From the top down, and at its end as soon as there is more than fits.
   standing: {
     display: "flex",
     flexDirection: "column-reverse",
     flexGrow: 1,
     minHeight: 0,
     overflowY: "auto",
-  },
-  meets: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    gap: space["2"],
-    marginBlock: "auto",
-    paddingBlockStart: threadTop.room,
-    paddingInline: space["4"],
-    textAlign: "center",
   },
   // Level with what the Soul says.
   openers: {
@@ -629,20 +619,15 @@ const greeterOver = (
 /** What stands over the box before the chat has a thread. */
 export const Standing = ({
   compact = false,
-  over,
   children,
 }: {
   compact?: boolean;
-  /** In the room left over it. */
-  over?: ReactNode;
   children: ReactNode;
 }) => (
-  // Its end is where it starts, also as it is read.
   <div {...stylex.props(styles.standing)}>
     <div {...stylex.props(styles.greeting, !compact && readingStyles.column)}>
       {children}
     </div>
-    {over}
   </div>
 );
 
@@ -784,25 +769,11 @@ const NothingAsked = ({
   compact: boolean;
 }) => {
   const { soul, chatId } = chat;
-  const said = useSaidBefore(chatId);
   if (soul === undefined) {
     return <Standing compact={compact}>{null}</Standing>;
   }
   return (
-    <Standing
-      compact={compact}
-      // Whoever just made it saw it come: its head went up to its name.
-      over={
-        said === undefined ? (
-          <div {...stylex.props(styles.meets)}>
-            <SoulHead look={soul} size="xl" />
-            <Text color="muted" size="sm">
-              {soul.role}
-            </Text>
-          </div>
-        ) : undefined
-      }
-    >
+    <Standing compact={compact}>
       <Greeting chatId={chatId} soul={soul} />
       {canBeAsked(soul) ? <Openers chat={chat} soul={soul} /> : null}
     </Standing>

@@ -226,7 +226,7 @@
   },
   {
     "path": "src/components/message-scroller.tsx",
-    "reason": "MessageScrollerContent takes `hangs`: a conversation whose few rows stand at its foot, where a sent turn joins them, rather than at the top with room kept under it.",
+    "reason": "MessageScrollerContent takes `flows`: a conversation whose rows only follow each other from the top down, where a sent turn stands under the last one, with no room kept under it.",
     "since": "2026-12-24"
   },
   {
