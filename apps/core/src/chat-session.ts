@@ -18,6 +18,7 @@ import type {
   ChatWaits,
 } from "@grasp-os/shared/chat";
 import type { SealedChatSecret } from "@grasp-os/shared/connect";
+import { withinTime } from "@grasp-os/shared/deadline";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -180,8 +181,17 @@ const watchPositionSchema = z.preprocess(
   z.int().nonnegative().nullable()
 );
 
+/**
+ * How long a kind of what waits is read at most: past it that kind counts as
+ * failed, and is read again, so it never keeps the others from the page.
+ */
+const waitsReadMs = 5000;
+
 /** How often a chat's followers are sent what changed at most, after the first change goes at once. */
 const followFlushMs = 50;
+
+/** The longest pause before what couldn't be sent is tried again, doubling from {@link followFlushMs}. */
+const followRetryMostMs = 5000;
 
 /**
  * Most of a follow's first frame the calls of the chat's code take, in
@@ -383,8 +393,11 @@ export class ChatSession extends ConversationObject {
   /** The flush under way (`#flush`): one at a time. */
   #flushing: Promise<void> | undefined;
 
-  /** Whether something changed while the flush timer ran, or a flush. */
+  /** Whether something changed while the flush timer ran, or a flush, or one failed. */
   #flushAgain = false;
+
+  /** Flushes in a row that failed. */
+  #flushesFailed = 0;
 
   /**
    * The messages that read otherwise since this object started (an
@@ -2108,7 +2121,7 @@ export class ChatSession extends ConversationObject {
     const read = await Promise.all(
       kinds.map(
         async (kind) =>
-          await readers[kind]()
+          await withinTime(readers[kind], waitsReadMs)
             .then((waiting) => ({ waiting, refused: [] }))
             .catch((error: unknown) => {
               // An unplanned failure logged once while reads go on failing.
@@ -2143,21 +2156,32 @@ export class ChatSession extends ConversationObject {
     const flushing = (async () => {
       try {
         await this.#flush();
+        this.#flushesFailed = 0;
       } catch (error) {
-        // Sent with the next change: each follower goes on from where it got.
+        // Tried again, as nothing may change after it (a chat that waits for
+        // its person): each follower goes on from where it got.
+        this.#flushesFailed += 1;
+        this.#flushAgain = true;
         log.warn("chat.follow_unsent", {
           chatSession: this.ctx.id.name,
           ...errorFields(error),
         });
       } finally {
         this.#flushing = undefined;
-        this.#flushTimer = setTimeout(() => {
-          this.#flushTimer = undefined;
-          if (this.#flushAgain) {
-            this.#flushAgain = false;
-            this.#watchChanged();
-          }
-        }, followFlushMs);
+        this.#flushTimer = setTimeout(
+          () => {
+            this.#flushTimer = undefined;
+            if (this.#flushAgain) {
+              this.#flushAgain = false;
+              this.#watchChanged();
+            }
+          },
+          doublingMs(
+            followFlushMs,
+            Math.max(this.#flushesFailed, 1),
+            followRetryMostMs
+          )
+        );
       }
     })();
     this.#flushing = flushing;

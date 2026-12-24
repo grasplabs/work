@@ -28,6 +28,7 @@ import {
 import { followChat as follow, followedChat } from "./chat-follow.ts";
 import type { Frame } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
+import { steppedDb } from "./racing-db.ts";
 import { outcome, signedInWithRole } from "./sign-in.ts";
 
 // A page's follow of a chat on the chat's own object (chat-sockets.ts):
@@ -1128,6 +1129,72 @@ describe("a chat followed on its own object, while it reads", () => {
         }
       }
       expect(flickers).toStrictEqual([]);
+    }
+  );
+
+  it(
+    "sends a page what waits for its person when one part of it is never read",
+    slow,
+    async () => {
+      const { userId, object } = await askedChat();
+      const page = await followedChat(object, userId);
+      await vi.waitFor(() => {
+        expect(
+          waitsAt(page.frames.findLast(({ waits }) => waits !== undefined))
+        ).toBeGreaterThan(-1);
+      }, carried);
+      const before = waitsAt(
+        page.frames.findLast(({ waits }) => waits !== undefined)
+      );
+      const stalled = Promise.withResolvers<never>();
+      const restore = await setObjectEnv(object, {
+        DB: steppedDb([
+          [/"dependency_requests"/u, async () => await stalled.promise],
+        ]),
+      });
+      onTestFinished(restore);
+      await object.heldChanged(userId);
+
+      await vi.waitFor(() => {
+        expect(
+          waitsAt(page.frames.findLast(({ waits }) => waits !== undefined))
+        ).toBeGreaterThan(before);
+      }, carried);
+      expect(
+        page.frames
+          .findLast(({ waits }) => waits !== undefined)
+          ?.waits?.refused.map(({ kind }) => kind)
+      ).toStrictEqual(["packages"]);
+    }
+  );
+
+  it(
+    "sends a page the last change though the first try to send it failed, with nothing changing after",
+    slow,
+    async () => {
+      const { userId, object } = await askedChat();
+      const page = await followedChat(object, userId);
+      await vi.waitFor(() => {
+        expect(
+          waitsAt(page.frames.findLast(({ waits }) => waits !== undefined))
+        ).toBeGreaterThan(-1);
+      }, carried);
+      const before = waitsAt(
+        page.frames.findLast(({ waits }) => waits !== undefined)
+      );
+      const read = vi
+        .spyOn(ChatTranscript.prototype, "frameAfter")
+        .mockRejectedValueOnce(new Error("Network connection lost."));
+      onTestFinished(() => {
+        read.mockRestore();
+      });
+      await object.heldChanged(userId);
+
+      await vi.waitFor(() => {
+        expect(
+          waitsAt(page.frames.findLast(({ waits }) => waits !== undefined))
+        ).toBeGreaterThan(before);
+      }, carried);
     }
   );
 });
