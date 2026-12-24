@@ -11,7 +11,7 @@ import { z } from "zod";
 
 import { fileGraceMs } from "../src/contract.ts";
 import { workItemTimeMs } from "../src/work.ts";
-import { called } from "./entity-helpers.ts";
+import { called, shared } from "./entity-helpers.ts";
 import type { Store } from "./export-reads.ts";
 import { tick } from "./quiet-host.ts";
 import { copyOf, kill, restore } from "./store-copy.ts";
@@ -19,7 +19,6 @@ import { copyOf, kill, restore } from "./store-copy.ts";
 const unique = (): string => crypto.randomUUID();
 const own = (person: string): Store =>
   env.BRAIN_STORE.getByName(`person:${person}`);
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 const alone = (person: string): Access => ({ kind: "owner", person });
 const readerOf = (person: string): PersonReader => ({ person, groups: [] });
 

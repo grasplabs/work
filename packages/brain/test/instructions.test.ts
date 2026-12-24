@@ -6,16 +6,11 @@
 // and with no expected version, an add writes whatever is current.
 import { staleVersion } from "@grasp-os/brain/contract";
 import type { Access, Reader } from "@grasp-os/brain/contract";
-import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { BrainStore } from "../src/store.ts";
+import { shared } from "./entity-helpers.ts";
 
 /** A store, as its namespace gives it. */
-type Store = DurableObjectStub<BrainStore>;
-
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
-
 const everyone = "company";
 const readers: Access = { kind: "audience", group: everyone };
 const reader: Reader = { person: "reader", groups: [everyone] };

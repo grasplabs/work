@@ -34,7 +34,7 @@ import {
 } from "../src/contract.ts";
 import { eraseChunksPerBatch } from "../src/erasure.ts";
 import { BrainStore } from "../src/store.ts";
-import { called, readableIds } from "./entity-helpers.ts";
+import { called, readableIds, shared } from "./entity-helpers.ts";
 import { tick } from "./quiet-host.ts";
 import { countRowsRead } from "./rows-read.ts";
 import { copyOf, kill, restore } from "./store-copy.ts";
@@ -51,9 +51,6 @@ type Store = DurableObjectStub<BrainStore>;
  */
 let person = "";
 const own = (who = person): Store => env.BRAIN_STORE.getByName(`person:${who}`);
-
-/** The shared store, as the host names it. */
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 
 const whole = { tokens: recallBudgetMax };
 const readerOf = (who: string): Reader => ({ person: who, groups: [] });

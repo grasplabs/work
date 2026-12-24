@@ -13,21 +13,18 @@ import type {
   PersonReader,
 } from "@grasp-os/brain/contract";
 import { runInDurableObject } from "cloudflare:test";
-import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { shared } from "./entity-helpers.ts";
 import {
   differences,
   everyRead,
   exportSettled,
   restoredAfterLoss,
 } from "./export-reads.ts";
-import type { Store } from "./export-reads.ts";
 import { tick } from "./quiet-host.ts";
 import { copyOf, kill, restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
-
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 
 /** What a call is refused with while a replay of the ledger goes on. */
 const catchingUp = "The Brain is applying its erasure ledger after a restore";

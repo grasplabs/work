@@ -2,12 +2,9 @@
 // store's own boundary. A whole sequence needs five distinct teammates
 // in the events that still stand at each read.
 import type { NewEvent, ObservedRoutine } from "@grasp-os/brain/contract";
-import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { Store } from "./export-reads.ts";
-
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
+import { shared } from "./entity-helpers.ts";
 
 const hourMs = 60 * 60 * 1000;
 

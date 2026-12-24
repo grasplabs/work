@@ -13,11 +13,11 @@ import { beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { fileGraceMs, storeUnsupported } from "../src/contract.ts";
+import { shared } from "./entity-helpers.ts";
 import type { Store } from "./export-reads.ts";
 import { copyOf, kill, restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
 
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 const own = (person: string): Store =>
   env.BRAIN_STORE.getByName(`person:${person}`);
 

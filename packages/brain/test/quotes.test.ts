@@ -4,7 +4,6 @@
 // what the store keeps and lets go of. The generated cases against twins
 // and a from-scratch oracle are in quotes-twins.test.ts.
 import type {
-  Access,
   MemoriesCursor,
   NewMemory,
   PersonReader,
@@ -17,21 +16,14 @@ import { chunksOf } from "../src/chunks.ts";
 import { evidenceIn } from "../src/evidence.ts";
 import { fileKeyOf } from "../src/files.ts";
 import { pairOf, quoteIndexOf } from "../src/quotes.ts";
-import type { BrainStore } from "../src/store.ts";
 import { reindexWords } from "../src/word-index.ts";
 import { sequenceOf } from "../src/words.ts";
-import { called, readableIds } from "./entity-helpers.ts";
+import { audience, called, readableIds, shared } from "./entity-helpers.ts";
 import { lookupContexts } from "./memory-contexts.ts";
 import { refusingAsk, tick } from "./quiet-host.ts";
 
-type Store = DurableObjectStub<BrainStore>;
-
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
-
 const unique = (name: string): string =>
   `${name}${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
-
-const audience = (group: string): Access => ({ kind: "audience", group });
 
 const readerOf = (...groups: string[]): PersonReader => ({
   person: unique("p"),

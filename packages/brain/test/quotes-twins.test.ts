@@ -23,6 +23,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vite-plus/test";
 
+import { shared } from "./entity-helpers.ts";
 import {
   apply,
   generator,
@@ -30,7 +31,6 @@ import {
   oracle,
   run,
   series,
-  shared,
   sideOf,
   surfaces,
   unique,

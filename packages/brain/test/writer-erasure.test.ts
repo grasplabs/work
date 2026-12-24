@@ -11,22 +11,13 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { eraseMemoriesPerBatch } from "../src/erasure.ts";
-import type { BrainStore } from "../src/store.ts";
+import { shared, word } from "./entity-helpers.ts";
 import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
 import { tick } from "./quiet-host.ts";
 import { copyOf, kill, restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
 
-type Store = DurableObjectStub<BrainStore>;
-
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 const unique = (name: string): string => `${name}${crypto.randomUUID()}`;
-/** A word of letters only, so a find by name takes it as one name. */
-const word = (): string =>
-  `w${crypto.randomUUID().replaceAll("-", "").replaceAll(/\d/gu, "")}`.slice(
-    0,
-    14
-  );
 const app = (): string => `app:${crypto.randomUUID()}`;
 
 /** A memory about `about`, a system fact, resting on `basis`. */
@@ -190,6 +181,15 @@ const restoredBy = async (id: string, ahead = 0): Promise<string> => {
   }
   return state;
 };
+
+const holdsMemory = async (memory: string) =>
+  await runInDurableObject(
+    shared(),
+    (_instance, state) =>
+      state.storage.sql
+        .exec("SELECT 1 FROM memories WHERE id = ?", memory)
+        .toArray().length > 0
+  );
 
 describe("a writer's erasure", () => {
   /** The shared store before any test of this file added to it: empty. */
@@ -1042,20 +1042,12 @@ describe("a writer's erasure", () => {
         );
       });
       await shared().startRestore(id, "test");
-      const has = async (memory: string) =>
-        await runInDurableObject(
-          shared(),
-          (_instance, state) =>
-            state.storage.sql
-              .exec("SELECT 1 FROM memories WHERE id = ?", memory)
-              .toArray().length > 0
-        );
       let firstWritten = false;
       for (let ticks = 0; ticks < 20 && !firstWritten; ticks += 1) {
         // oxlint-disable-next-line no-await-in-loop -- a tick at a time
         await tick(shared());
         // oxlint-disable-next-line no-await-in-loop -- a tick at a time
-        firstWritten = await has(first);
+        firstWritten = await holdsMemory(first);
       }
 
       // The erasure deletes the two written, and its sweep passes them.

@@ -39,15 +39,14 @@ import {
 } from "../src/extraction.ts";
 import type { BrainStore } from "../src/store.ts";
 import { workParksMax } from "../src/work.ts";
-import { called } from "./entity-helpers.ts";
+import { called, shared } from "./entity-helpers.ts";
 import { lookupContexts } from "./memory-contexts.ts";
 import { tick } from "./quiet-host.ts";
-import { copyOf, restore as putBack } from "./store-copy.ts";
+import { copyOf, kill, restore as putBack } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
 
 type Store = DurableObjectStub<BrainStore>;
 
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 const own = (person: string): Store =>
   env.BRAIN_STORE.getByName(`person:${person}`);
 
@@ -358,17 +357,6 @@ const failingDeletes = async (
       await swap(bucket);
     },
   };
-};
-
-/** Stops `store`, as a crash or a deploy would. */
-const stop = async (store: Store): Promise<void> => {
-  try {
-    await runInDurableObject(store, (_instance, state) => {
-      state.abort("Stopped by the test");
-    });
-  } catch {
-    // The kill ends the call it was made in.
-  }
 };
 
 /** Ticks the shared store until the restore of `id` is no longer running: at most 10 ticks. */
@@ -951,13 +939,7 @@ describe("exports and restores", () => {
       });
       const ticking = called(tick(shared())).catch(() => {});
       await until(() => flags.landed, "the part to land");
-      try {
-        await runInDurableObject(shared(), (_instance, state) => {
-          state.abort("Stopped between the part and its record");
-        });
-      } catch {
-        // The kill ends the call it was made in.
-      }
+      await kill(shared());
       await ticking;
       await shared().eraseSource({ source, reason: "deleted" });
       await settled(shared(), id);
@@ -982,13 +964,7 @@ describe("exports and restores", () => {
       const source = `test:${unique()}`;
       await add(shared(), source, "words to keep", team(`team:${unique()}`));
       const { id } = await shared().startExport("test");
-      try {
-        await runInDurableObject(shared(), (_instance, state) => {
-          state.abort("Killed by the test");
-        });
-      } catch {
-        // The kill ends the call it was made in.
-      }
+      await kill(shared());
       await expect(settled(shared(), id)).resolves.toMatchObject({
         state: "done",
       });
@@ -1019,13 +995,7 @@ describe("exports and restores", () => {
         state: "running",
       });
       // Killed before it ran: it goes on as the store starts again.
-      try {
-        await runInDurableObject(shared(), (_instance, state) => {
-          state.abort("Killed by the test");
-        });
-      } catch {
-        // The kill ends the call it was made in.
-      }
+      await kill(shared());
       for (let ticks = 0; ticks < 10; ticks += 1) {
         // oxlint-disable-next-line no-await-in-loop -- a tick at a time
         await tick(shared());
@@ -1763,7 +1733,7 @@ describe("exports and restores", () => {
       await putBack(shared(), emptyShared);
       await shared().eraseSource({ source, reason: "deleted" });
       await shared().startRestore(id, "test");
-      await stop(shared());
+      await kill(shared());
       const served = await Promise.all(
         ["manifest.json", "part-0000.jsonl"].map(
           async (file) => await shared().exportFile({ id, file })
@@ -2266,7 +2236,7 @@ describe("exports and restores", () => {
           "DELETE FROM work_items WHERE kind = 'brain.restore'"
         );
       });
-      await stop(shared());
+      await kill(shared());
       await ticking;
       const halfway = await versionsHeld();
       await tick(shared());
@@ -2345,7 +2315,7 @@ describe("exports and restores", () => {
             "DELETE FROM work_items WHERE kind = 'brain.restore'"
           );
         });
-        await stop(shared());
+        await kill(shared());
         await ticking;
         await tick(shared());
         const failed = await shared().restoreStatus(id);
@@ -2363,7 +2333,7 @@ describe("exports and restores", () => {
           reason: "deleted",
           change,
         });
-        await stop(shared());
+        await kill(shared());
         await shared().eraseWriter({
           writer: `app:${unique()}`,
           reason: "deleted",

@@ -17,13 +17,11 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { tagsPerStatement } from "../src/events.ts";
+import { shared } from "./entity-helpers.ts";
 import { exportSettled } from "./export-reads.ts";
-import type { Store } from "./export-reads.ts";
 import { tick } from "./quiet-host.ts";
 import { copyOf, restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
-
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 
 /** What `call` answered, or its error's message. */
 const outcome = async (call: () => Promise<unknown>): Promise<unknown> => {

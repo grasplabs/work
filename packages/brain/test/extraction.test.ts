@@ -37,18 +37,16 @@ import {
 } from "../src/extraction.ts";
 import type { BrainStore } from "../src/store.ts";
 import { workParkedMs } from "../src/work.ts";
+import { audience, shared } from "./entity-helpers.ts";
 import { workRequest } from "./quiet-host.ts";
 import { copyOf, restore as restoreStore } from "./store-copy.ts";
 
 type Store = DurableObjectStub<BrainStore>;
 
 const open = (): Store => env.OPEN_STORE.getByName("brain");
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 
 const unique = (name: string): string =>
   `${name}${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
-
-const audience = (group: string): Access => ({ kind: "audience", group });
 
 /**
  * What the model answers a call, by the test whose token its message

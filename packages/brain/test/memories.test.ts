@@ -21,23 +21,26 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { memoriesByWords } from "../src/memories.ts";
 import { readerSetKeyOf } from "../src/reader-sets.ts";
 import type { BrainStore } from "../src/store.ts";
-import { called, readableIds } from "./entity-helpers.ts";
+import {
+  audience,
+  called,
+  readableIds,
+  shared,
+  unique,
+} from "./entity-helpers.ts";
 import { tick } from "./quiet-host.ts";
 import { copyOf, kill, restore } from "./store-copy.ts";
 
 /** A store, as its namespace gives it. */
 type Store = DurableObjectStub<BrainStore>;
 
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 const own = (person: string): Store =>
   env.BRAIN_STORE.getByName(`person:${person}`);
 
-const unique = (name: string): string => `${name}-${crypto.randomUUID()}`;
 const readerOf = (person: string, ...groups: string[]): PersonReader => ({
   person,
   groups,
 });
-const audience = (group: string): Access => ({ kind: "audience", group });
 
 /** A source of its own in the shared store, readable as `access` says. */
 const addSource = async (
@@ -441,6 +444,15 @@ const writerStatus = (writer: string, value: string) =>
     { kind: "writer", writer },
     { attribute: "status", value, statement: `Acme is ${value}` }
   );
+
+/** A system fact about `about`, by a writer of its own. */
+const say = (about: string, statement: string): NewMemory => ({
+  about,
+  type: "fact",
+  statement,
+  speaker: { kind: "system" },
+  basis: { kind: "writer", writer: unique("w") },
+});
 
 describe("who may read a memory", () => {
   // Threat 1 and 2: a memory never reads wider than the version it rests on.
@@ -969,22 +981,15 @@ describe("who may read a memory", () => {
       names,
       identifiers: [{ type: "email", value: email }],
     });
-    const about = (statement: string): NewMemory => ({
-      about: "p",
-      type: "fact",
-      statement,
-      speaker: { kind: "system" },
-      basis: { kind: "writer", writer: unique("w") },
-    });
     const first = await remember(
       audience(left),
       [person(["Anna"])],
-      [about("Anna works in sales")]
+      [say("p", "Anna works in sales")]
     );
     const second = await remember(
       audience(right),
       [person([secret])],
-      [about("Anna leads the secret project")]
+      [say("p", "Anna leads the secret project")]
     );
     // Linked only through what every reader of the add may read: the
     // other group's memory makes an entity of its own.
@@ -1117,13 +1122,6 @@ describe("who may read a memory", () => {
       key,
       kind: "supplier",
       identifiers: [{ type: "email", value: email }],
-    });
-    const say = (about: string, statement: string): NewMemory => ({
-      about,
-      type: "fact",
-      statement,
-      speaker: { kind: "system" },
-      basis: { kind: "writer", writer: unique("w") },
     });
     await remember(
       audience(unique("hidden")),

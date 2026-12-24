@@ -23,14 +23,12 @@ import {
 } from "vite-plus/test";
 
 import { identifierSubjectOf } from "../src/people.ts";
-import type { BrainStore } from "../src/store.ts";
+import { shared } from "./entity-helpers.ts";
 import { exportSettled } from "./export-reads.ts";
 import { tick } from "./quiet-host.ts";
 import { copyOf, restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
 
-type Store = DurableObjectStub<BrainStore>;
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 const unique = (name: string): string => `${name}${crypto.randomUUID()}`;
 // Keep the markers alphabetic for search and equal in length for raw
 // substring checks. Dropping digits could leave "wee" inside a second mark.

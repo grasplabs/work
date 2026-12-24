@@ -1,21 +1,14 @@
 // What quotes-twins.test.ts and quotes-twins-pairs.test.ts share: see
 // quotes-twins.test.ts.
-import type { Access, PersonReader } from "@grasp-os/brain/contract";
+import type { PersonReader } from "@grasp-os/brain/contract";
 import { runInDurableObject } from "cloudflare:test";
-import { env } from "cloudflare:workers";
 
-import type { BrainStore } from "../src/store.ts";
 import { sequenceOf } from "../src/words.ts";
+import { audience, shared } from "./entity-helpers.ts";
 import { refusingAsk, tick as quietTick } from "./quiet-host.ts";
-
-type Store = DurableObjectStub<BrainStore>;
-
-export const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 
 export const unique = (name: string): string =>
   `${name}${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
-
-const audience = (group: string): Access => ({ kind: "audience", group });
 
 /** The queue's clock: a minute on per tick. */
 let clock = Date.now();
