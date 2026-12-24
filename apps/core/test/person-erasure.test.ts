@@ -45,6 +45,7 @@ import {
   holdAlarm,
   runHeldAlarm,
 } from "./interview-link.ts";
+import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { makeLive } from "./live-version.ts";
 import { objectIn } from "./loaded-object.ts";
 import { runMinuteTasks } from "./maintenance.ts";
@@ -76,7 +77,7 @@ import { startedChat } from "./started-chats.ts";
 import { connectDb } from "./test-env.ts";
 import {
   runColumn,
-  settledInEngine,
+  running,
   start,
   waitingWorkflow,
 } from "./workflow-resource-runs-harness.ts";
@@ -167,9 +168,10 @@ const actingAs = (userId: string): Acting => ({
 
 /** A run `by` started of a workflow of theirs, which waits an hour: its ID. */
 const waitingRun = async (by: Acting): Promise<string> => {
+  onTestFinished(endLiveResourceRuns);
   const workflow = await waitingWorkflow(by);
   const { runId } = await start(by, workflow.id);
-  await settledInEngine(runId);
+  await running(runId);
   return runId;
 };
 
