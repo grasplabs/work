@@ -1042,20 +1042,23 @@ describe("the brain's gap answers", { timeout: 120_000 }, () => {
       return await outcome(act(core.authenticate().brain));
     };
 
-    const outcomes = [
-      await demotedDuring(
-        open.ids.gap,
-        async (brain) => await brain.askAboutGap(open.ids.gap)
-      ),
-      await demotedDuring(
-        open.ids.gap,
-        async (brain) => await brain.closeGap(open.ids.gap)
-      ),
-      await demotedDuring(
-        answered.ids.gap,
-        async (brain) => await brain.redactGapAnswer(answered.ids.gap)
-      ),
-    ];
+    let outcomes: Awaited<ReturnType<typeof outcome>>[] = [];
+    const events = await auditedDuring(async () => {
+      outcomes = [
+        await demotedDuring(
+          open.ids.gap,
+          async (brain) => await brain.askAboutGap(open.ids.gap)
+        ),
+        await demotedDuring(
+          open.ids.gap,
+          async (brain) => await brain.closeGap(open.ids.gap)
+        ),
+        await demotedDuring(
+          answered.ids.gap,
+          async (brain) => await brain.redactGapAnswer(answered.ids.gap)
+        ),
+      ];
+    });
     const { gaps } = await admin.api.brain.read();
     const kept = (gapId: string) => gaps.find(({ id }) => id === gapId);
 
@@ -1065,12 +1068,14 @@ describe("the brain's gap answers", { timeout: 120_000 }, () => {
       closed: kept(open.ids.gap)?.closedAt,
       answer: kept(answered.ids.gap)?.answer,
       told: await askedOf(owner),
+      recorded: events.filter(({ action }) => action.startsWith("brain.gap.")),
     }).toStrictEqual({
       outcomes: ["role.forbidden", "role.forbidden", "role.forbidden"],
       asked: undefined,
       closed: undefined,
       answer: "About 400.",
       told: [],
+      recorded: [],
     });
   });
 
