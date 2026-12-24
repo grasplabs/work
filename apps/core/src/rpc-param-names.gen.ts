@@ -547,6 +547,7 @@ export const rpcParamNames: ParamNames = {
     "resolveSend": ["input"],
     "savePlaybook": ["input"],
     "threads": ["input"],
+    "trial": ["input"],
     "undoDraft": ["input"],
     "undoSend": ["input"],
     "update": ["input"],

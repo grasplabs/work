@@ -40,16 +40,19 @@ export const toldOf = ({ pin, text, title, about }: Evidence) => ({
 export const meaningFor = async (env: Env, question: string) =>
   await meaningOf(env, asQuestion(question));
 
-/** The subject and task or newest request, supplied together as question. */
+/**
+ * The subject and task or newest request, supplied together as question.
+ * With `asOf`, only what was known then and still stands now.
+ */
 export const readCompanyEvidence = async (
   env: Env,
   readerId: string,
   question: string,
-  meaning?: Recall["meaning"]
+  how: Pick<Recall, "asOf" | "meaning"> = {}
 ): Promise<Evidence[]> => {
   const results = await companyEvidenceAs(env, readerId, {
+    ...how,
     question: asQuestion(question),
-    meaning,
   });
   if (results.includes("unavailable")) {
     throw new Error("Company evidence could not be checked");
