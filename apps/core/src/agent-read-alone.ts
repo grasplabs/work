@@ -167,13 +167,13 @@ type Read = z.infer<typeof readSchema>;
 /**
  * The failures that are about one file: the next may well be read. Any
  * other ends the reading. A rate limit too, as the gateway waited for it
- * and asked again before it says so.
+ * and asked again before it says so, and a model that doesn't answer in
+ * time: each further file would wait as long.
  */
 const ofOneFile: ReadonlySet<string> = new Set([
   "agent.file_not_found",
   "model.invalid_output",
   "model.request_refused",
-  "model.timeout",
 ]);
 
 const isOfOneFile = (error: unknown): boolean =>
