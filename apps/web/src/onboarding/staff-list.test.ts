@@ -470,12 +470,13 @@ describe("the teams and people in a directory", () => {
         inDirectory("daan", {
           name: "Daan Bakker",
           department: "Customer service",
-          title: "Head of customer service",
           manager: "ceo",
         }),
         inDirectory("lisa", {
           name: "Lisa Jansen",
           department: "Customer service",
+          // Leads by her job, but nobody reports to her.
+          title: "Team lead",
           manager: "daan",
         }),
         // Google names a manager by their email address.
