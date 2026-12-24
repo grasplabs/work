@@ -28,7 +28,7 @@ import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useLocation, useMatch } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { lazy, Suspense, useId, useState } from "react";
 
 import type { SidebarSection } from "../frame/sidebar.tsx";
 import { UnmarkedLink } from "../frame/unmarked-link.tsx";
@@ -44,7 +44,12 @@ import {
 import { BrainTree } from "./brain-tree.tsx";
 import type { TreeNode } from "./brain-tree.tsx";
 import type { Note } from "./brain.ts";
-import { OrganizeSpacesDialog } from "./organize-spaces-dialog.tsx";
+
+const OrganizeSpacesDialog = lazy(async () => {
+  const { OrganizeSpacesDialog: dialog } =
+    await import("./organize-spaces-dialog.tsx");
+  return { default: dialog };
+});
 
 const styles = stylex.create({
   spacesWrap: {
@@ -157,7 +162,8 @@ const SpacesTreeBlock = ({
   workspace: Workspace;
 }) => {
   const { t } = useLingui();
-  const [organizeOpen, setOrganizeOpen] = useState(false);
+  // Undefined until it is first opened: only then is it read.
+  const [organizeOpen, setOrganizeOpen] = useState<boolean>();
   const expanded = activeSpaceValues(items, current);
   const label = useId();
 
@@ -187,13 +193,15 @@ const SpacesTreeBlock = ({
         items={items}
         key={expanded[0] ?? "collapsed"}
       />
-      {canOrganize ? (
-        <OrganizeSpacesDialog
-          onOpenChange={setOrganizeOpen}
-          open={organizeOpen}
-          workspace={workspace}
-        />
-      ) : null}
+      <Suspense fallback={null}>
+        {canOrganize && organizeOpen !== undefined ? (
+          <OrganizeSpacesDialog
+            onOpenChange={setOrganizeOpen}
+            open={organizeOpen}
+            workspace={workspace}
+          />
+        ) : null}
+      </Suspense>
     </div>
   );
 };

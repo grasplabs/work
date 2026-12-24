@@ -76,7 +76,7 @@ const Sketch = () => (
     </span>
     <span {...stylex.props(styles.edge)} />
     <span {...stylex.props(styles.stephen)}>
-      <SoulFigure design={stephen} size="fill" />
+      <SoulFigure design={stephen} size="fill" still />
     </span>
     <span {...stylex.props(styles.edge)} />
     <span {...stylex.props(styles.node)}>

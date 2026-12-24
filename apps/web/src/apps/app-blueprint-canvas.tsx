@@ -20,7 +20,7 @@ import {
 
 // The New app canvas: Stephen arrives on an empty sheet and sketches an app
 // by hand, part by part (app-sketch.ts has the timeline), leading the pen,
-// then glides to rest beside the finished sketch, alive as always.
+// then glides to rest beside the finished sketch.
 // The play runs once a tab, when the canvas comes into view, on animation
 // frames that write only the drawn strokes' ink and Stephen's translate,
 // scale and opacity, and stop when it is done; time in a hidden tab doesn't
@@ -239,7 +239,7 @@ const AppSketch = () => {
       </svg>
       {phase === "waiting" ? null : (
         <div ref={figure} {...stylex.props(styles.stephen)}>
-          <SoulFigure design={stephen} size="fill" />
+          <SoulFigure design={stephen} size="fill" still />
         </div>
       )}
     </div>

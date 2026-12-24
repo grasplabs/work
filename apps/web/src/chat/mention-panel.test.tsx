@@ -54,12 +54,11 @@ const Box = ({ label }: { label: string }) => {
 /** A list core has nothing in. */
 const nothing = async () => await Promise.resolve([]);
 
-const shown = async () => {
+const shown = async (apps = [{ id: "app-1", name: "Invoices" }]) => {
   const core = {
     withSession: withSessionOn({
       apps: {
-        list: async () =>
-          await Promise.resolve([{ id: "app-1", name: "Invoices" }]),
+        list: async () => await Promise.resolve(apps),
       },
       workflowResources: { list: nothing },
       chats: { connectors: nothing, people: nothing },
@@ -140,6 +139,30 @@ const shiftTabNow = () => {
     );
   });
 };
+
+describe("a long list", () => {
+  it("draws the first of a section, says how many more there are, and finds them as words are typed", async () => {
+    await shown(
+      Array.from({ length: 120 }, (_, index) => ({
+        id: `app-${index}`,
+        name: `App ${index}`,
+      }))
+    );
+    typeNow("App", "@");
+    await settled();
+    const rows = () =>
+      [...(panelOf("App")?.querySelectorAll('[role="option"]') ?? [])].map(
+        (row) => row.textContent
+      );
+    expect(rows()).toHaveLength(50);
+    expect(panelOf("App")?.textContent).toContain("And 70 more.");
+
+    typeNow("App", "119");
+    await settled();
+    expect(rows()).toStrictEqual(["App 119"]);
+    expect(panelOf("App")?.textContent).not.toContain("more.");
+  });
+});
 
 describe("two boxes on a page", () => {
   it("goes with Shift+Tab into the box's own panel while the other's is still open, which then closes", async () => {

@@ -14,7 +14,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { PanelTitle } from "../frame/panels/head.tsx";
 import { activeChat, forgetActiveChats, setActiveChat } from "./active-chat.ts";
@@ -269,6 +269,10 @@ const openMenu = async (): Promise<void> => {
 const choose = async (name: string): Promise<void> => {
   await openMenu();
   await press(byRole("menuitem", name));
+  // Copying reads its Markdown module first.
+  await act(async () => {
+    await vi.dynamicImportSettled();
+  });
 };
 
 /** The chat's name, F2 away from renaming it. */

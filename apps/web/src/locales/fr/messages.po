@@ -1360,6 +1360,10 @@ msgstr "{more, plural, one {# autre fichier} other {# autres fichiers}}"
 msgid "{more, plural, one {# more} other {# more}}"
 msgstr "{more, plural, one {# autre} other {# autres}}"
 
+#: src/chat/mention-panel.tsx
+msgid "{more, plural, one {And # more. Type to find it.} other {And # more. Type to find them.}}"
+msgstr "{more, plural, one {Et # de plus. Écrivez pour le trouver.} other {Et # de plus. Écrivez pour les trouver.}}"
+
 #: src/chat/approvals.tsx
 #: src/drafts/publish-popover.tsx
 msgid "{more, plural, one {and # more} other {and # more}}"
