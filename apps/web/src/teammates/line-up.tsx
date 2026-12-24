@@ -15,6 +15,7 @@ import {
   media,
   radius,
   size,
+  space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { focusMarker } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
@@ -140,9 +141,10 @@ const styles = stylex.create({
     translate: "-50% 0",
     pointerEvents: "none",
   }),
+  // Never up against its neighbour's.
   words: {
     position: "absolute",
-    insetInline: 0,
+    insetInline: space["2"],
     insetBlockEnd: 0,
     height: wordsHeight,
   },

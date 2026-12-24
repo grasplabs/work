@@ -217,8 +217,8 @@ export const Overview = ({
   const of = (teammate: Teammate) =>
     ready.filter(({ draft }) => draft.teammateId === teammate.teammateId);
   // What its job is, in more words; a role someone wrote says it itself.
-  const aboutOf = ({ role }: Teammate) =>
-    jobs.find((job) => job.role === role)?.about;
+  const aboutOf = ({ starter, role }: Teammate) =>
+    jobs.find((job) => job.starter === starter && job.role === role)?.about;
   // Those with something ready first, then the latest made: core lists them oldest first.
   const own = mine
     .toReversed()
