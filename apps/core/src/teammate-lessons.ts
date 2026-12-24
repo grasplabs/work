@@ -243,19 +243,26 @@ const forbids =
 const guides = (playbook: string, old: string) =>
   playbookParts(playbook).guides.includes(old);
 const heads = (text: string) => /^#|[:：][*_\s]*$/u.test(text);
+const listed = (text: string) => text.search(marks) === 0;
+/** What `old` stands under: the nearest line that heads others, the nearest heading, and for an item of a list, however deep, the line that brings the list up, with a colon or without. */
+const over = (playbook: string, old: string) => {
+  const above = playbook.slice(0, playbook.indexOf(old)).split("\n");
+  const item = listed(`${above.pop()}${old}`);
+  return [
+    above.findLast((text) => heads(text.trim())),
+    above.findLast((text) => headed.test(text.trim())),
+    item
+      ? above.findLast((text) => text.trim() !== "" && !listed(text))
+      : undefined,
+  ].filter((text) => text !== undefined);
+};
 /** Whether a line may take the place of `old`: nothing that others stand under, or within, which would lose what it says of them, nothing in a block of code, which is an example, and nothing under what forbids it, where the new line would be forbidden. */
 const givesWay = (playbook: string, old: string) =>
   /\p{L}/u.test(old) &&
   !heads(old) &&
   !flat(playbook).some(({ line: text, code }) => code && text.includes(old)) &&
   guides(playbook, old) &&
-  !forbids.test(
-    playbook
-      .slice(0, playbook.indexOf(old))
-      .split("\n")
-      .slice(0, -1)
-      .findLast((above) => heads(above.trim())) ?? ""
-  );
+  !over(playbook, old).some((above) => forbids.test(above));
 
 /** `playbook` with that line in it, or null where the line can't stand where it would. */
 const fitted = (

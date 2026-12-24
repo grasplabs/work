@@ -727,6 +727,26 @@ describe("what a line may hold", () => {
       { replaces: "- Hello", playbook: `${head}\n- Hello\n- Dear` },
       false,
     ]),
+    // Under what forbids it, also a list deeper, under a heading above, or without a colon.
+    ...[
+      "Never write:\n- Openers:\n  - Hello\n  - Dear",
+      "Never write these.\n- Dear\n- Hello",
+      "## Never\n\nOpeners:\n- Dear\n- Hello",
+    ].map(
+      (playbook): [string, { replaces: string; playbook: string }, boolean] => [
+        "Greet with hi.",
+        { replaces: "- Hello", playbook },
+        false,
+      ]
+    ),
+    [
+      "Greet with hi.",
+      {
+        replaces: "Be formal.",
+        playbook: "Never promise a date.\nBe formal.",
+      },
+      true,
+    ],
     // A bad example, not a rule.
     [
       "Greet with hi.",
