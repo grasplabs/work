@@ -78,7 +78,7 @@ Every built-in connector requires a `catalog` entry that controls how people fin
 - `category` sets the primary filter, such as `"Projects and tasks"`.
 - `tags` optionally lists search terms, such as `["Issue tracking", "Engineering"]`.
 - `products` optionally lists product names people search for, such as Outlook finding Microsoft 365.
-- `region` is `"EU"` or `"US"` when the vendor hosts accounts in several regions, each with a server of its own, and `mcp.url` serves only that one. People see it before they connect.
+- `region` is `"EU"` or `"US"` when the vendor hosts accounts in several regions and `mcp.url` serves only that one. People see it before they connect.
 
 Store `logo.png` (up to 40 KiB) in the built-in connector's directory. Grasp ships it with the web app. A built-in connector without one shows the first letter of its name. For a vendor MCP server, logo lookup defaults to the public registrable domain of `mcp.url`. Set optional top-level `domain` to a bare brand domain (such as `"linear.app"`) when the brand differs from the MCP host. Grasp uses `domain` only to fetch the logo through Logo.dev. It grants no network access and does not affect sign-in.
 

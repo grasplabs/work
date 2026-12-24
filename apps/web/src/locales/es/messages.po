@@ -29000,7 +29000,7 @@ msgstr "Esto conecta solo cuentas de {app} alojadas en la UE. Si {app} tiene un 
 
 #: src/connections/connect-dialog.tsx
 msgid "This connects only {app} accounts hosted in the US. If {app} has a server for your account's region, an admin can add it by its address."
-msgstr "Esto conecta solo cuentas de {app} alojadas en EE. UU.. Si {app} tiene un servidor para la región de tu cuenta, un administrador puede añadirlo con su dirección."
+msgstr "Esto conecta solo cuentas de {app} alojadas en EE. UU. Si {app} tiene un servidor para la región de tu cuenta, un administrador puede añadirlo con su dirección."
 
 #: src/error-words.ts
 msgid "This conversation changed since the reply was written. Look again before you answer."

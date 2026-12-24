@@ -853,8 +853,8 @@ export interface CatalogDeclaration {
   /** Products in the suite that people can find by name. */
   products?: string[];
   /**
-   * Where the vendor keeps the accounts its server takes, when each of the
-   * vendor's regions has a server of its own; the page says so.
+   * Where the vendor hosts the accounts its server takes, when the server
+   * takes those of one region alone; the page says so.
    */
   region?: CatalogRegion;
 }
