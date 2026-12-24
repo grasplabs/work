@@ -409,6 +409,30 @@ describe("instruction files", setUpTime, () => {
     await expect(scopesNow()).resolves.toContain("person");
   });
 
+  it("gives a person with an account of their own connected their files while connect can't be reached", async () => {
+    const person = await member("user");
+    const text = `mine ${unique()}`;
+    await save(person, { scope: "person", personId: person.userId }, text);
+    await env.DB.prepare(
+      "INSERT INTO personal_accounts (connection_id, user_id) VALUES (?, ?)"
+    )
+      .bind(crypto.randomUUID(), person.userId)
+      .run();
+    const unreachable = new Proxy(env.CONNECT, {
+      get: () => () => {
+        throw new Error("connect unreachable");
+      },
+    });
+
+    const files = await instructionFilesFor(
+      { ...env, CONNECT: unreachable },
+      agentFor(newAgentId(), person.userId),
+      { conversation: "own", personal: true }
+    );
+
+    expect(files.map((file) => file.text)).toContain(text);
+  });
+
   it("keeps every version, loads the newest, and saves a retried change once", async () => {
     const person = await member("user");
     const file: InstructionFile = { scope: "person", personId: person.userId };

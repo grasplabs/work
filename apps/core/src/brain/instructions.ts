@@ -14,7 +14,8 @@ import type { InstructionFileRef } from "@grasp-os/shared/instruction-files";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { z } from "zod";
 
-import { companyGroup, personReaderOf } from "./readers.ts";
+import type { Member } from "../auth/identity.ts";
+import { companyGroup, readerMemberOf } from "./readers.ts";
 import type { ReaderEnv } from "./readers.ts";
 import {
   changeSchema,
@@ -228,7 +229,8 @@ const instructionFilesSchema = z.array(placedFileSchema).max(currentReadMax);
  * file and their own agents', the company's and its agents', and the App
  * `builtApp`'s, never another person's, another person's agent's or
  * another App's. A file never written is left out.
- * Refused once they are no longer a member.
+ * Refused once they are no longer a member: `member` is them as the caller
+ * just read them, else they are read now.
  *
  * For instruction-files.ts, which picks the files a context gets and
  * passes `builtApp` only once they passed its builder check: that is
@@ -242,15 +244,14 @@ export const readInstructionFilesAs = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
   wanted: InstructionFile[],
-  builtApp?: string
+  { builtApp, member }: { builtApp?: string; member?: Member } = {}
 ): Promise<InstructionFileVersion[]> => {
   const files = checked(instructionFilesSchema, wanted);
   const app =
     builtApp === undefined ? undefined : checked(instructionIdSchema, builtApp);
-  // An instruction file is never a team's, so its reader is the person,
-  // the company and the App they build, if any: not the teams core counts
-  // them in.
-  const { person } = await personReaderOf(env, personId);
+  // An instruction file is never a team's or a connection's, so its reader
+  // is the person, the company and the App they build, if any.
+  const { userId: person } = await readerMemberOf(env, personId, member);
   const groups =
     app === undefined ? [companyGroup] : [companyGroup, appGroup(app)];
   const reader = { person, groups };
