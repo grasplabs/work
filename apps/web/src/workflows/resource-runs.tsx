@@ -1,3 +1,4 @@
+import type { DecisionView } from "@grasp-os/shared/decisions";
 import { workflowRunsListed } from "@grasp-os/shared/workflow-resources";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import { Button } from "@grasp-os/ui/components/button";
@@ -18,13 +19,10 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import { formatDateTime } from "../format.ts";
-import { useCore } from "../use-core.ts";
 import type { Names } from "./activity-words.ts";
-import { listRuns } from "./reads.ts";
 import { RunStatusBadge, useRunPerson } from "./run-detail.tsx";
 import { runSourceLabels } from "./run-status.ts";
 import { OlderRunsLink, WaitingForAiProvider } from "./runs.tsx";
@@ -32,9 +30,8 @@ import { OlderRunsLink, WaitingForAiProvider } from "./runs.tsx";
 // An independent workflow's runs (GRA-674), newest first, the latest page,
 // as core lists them for its builders, who see every run
 // (`workflowResources.runs`). A run its engine holds for a
-// decision says so, with the way to answer it, as the Runs log does: core
-// says which decision only there (`workflows.runs`). Each row opens the
-// run's own page (run-page.tsx).
+// decision says so, with the way to answer it, as the Runs log does. Each
+// row opens the run's own page (run-page.tsx).
 
 const styles = stylex.create({
   // Its status over what it waits for.
@@ -98,60 +95,8 @@ export const NoRuns = ({
 /** How many runs a page of a workflow's runs holds. */
 const runsPageSize = 20;
 
-/** Waiting runs' open decisions the reader may answer, by the run's ID. */
+/** The open decisions the reader may answer, by the run that waits for each. */
 type Decisions = ReadonlyMap<string, string>;
-
-const noDecisions: Decisions = new Map();
-
-/**
- * The decisions `runs` of `workflow` wait for that the reader may answer,
- * read while any of them hasn't ended, and again as that changes: the
- * Runs log's waiting runs, which name them. None where that read fails.
- */
-const useDecisions = (
-  workflow: string,
-  runs: readonly WorkflowResourceRun[]
-): Decisions => {
-  const core = useCore();
-  // Read again whenever which runs are going changes: one may have ended.
-  const going = runs
-    .filter(({ endedAt }) => endedAt === null)
-    .map(({ id }) => id)
-    .join(" ");
-  const [decisions, setDecisions] = useState<Decisions>(noDecisions);
-  useEffect(() => {
-    let left = false;
-    const read = async (): Promise<void> => {
-      try {
-        const page = await core.withSession(
-          async (session) => await listRuns(session, { status: "waiting" }),
-          undefined,
-          { repeatable: true }
-        );
-        if (!left) {
-          setDecisions(
-            new Map(
-              page.runs.flatMap(({ id, workflowId, decision }) =>
-                workflowId === workflow && decision !== undefined
-                  ? [[id, decision] as const]
-                  : []
-              )
-            )
-          );
-        }
-      } catch {
-        // The runs say they wait, without the way to the decision.
-      }
-    };
-    if (going !== "") {
-      void read();
-    }
-    return () => {
-      left = true;
-    };
-  }, [core, going, workflow]);
-  return going === "" ? noDecisions : decisions;
-};
 
 /**
  * Its status as a Badge: a held run with a decision the reader may answer
@@ -258,11 +203,14 @@ const runColumns = (words: {
 export const WorkflowRunsTable = ({
   workflow,
   runs,
+  decisions,
   names,
   labels,
 }: {
   workflow: string;
   runs: WorkflowResourceRun[];
+  /** The answers its runs wait for that the reader may give. */
+  decisions: readonly DecisionView[];
   names: Names;
   /**
    * Each version's label, as History names it, by its number; undefined
@@ -273,7 +221,6 @@ export const WorkflowRunsTable = ({
   const { t, i18n } = useLingui();
   const navigate = useNavigate();
   const person = useRunPerson(names);
-  const decisions = useDecisions(workflow, runs);
   if (runs.length === 0) {
     // A version is labelled as it first goes live: none means none ever was.
     return (
@@ -287,7 +234,7 @@ export const WorkflowRunsTable = ({
     );
   }
   const columns = runColumns({
-    decisions,
+    decisions: new Map(decisions.map(({ run, id }) => [run, id])),
     person,
     sourceOf: ({ source }) => i18n._(runSourceLabels[source]),
     started: t`Started`,

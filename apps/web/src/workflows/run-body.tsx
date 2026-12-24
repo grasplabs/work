@@ -1,4 +1,3 @@
-import type { DecisionView } from "@grasp-os/shared/decisions";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import {
   Alert,
@@ -11,12 +10,13 @@ import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useId, useState } from "react";
+import { useId } from "react";
 import type { ReactNode } from "react";
 
+import { useHeldCoreRead } from "../apps/use-core-read.ts";
 import { RunResultBookmark } from "../brain/run-bookmark.tsx";
-import { ErrorText } from "../error-text.tsx";
 import { DecisionCard } from "../inbox/decision-card.tsx";
+import { notLoadedText } from "../load-from-core.tsx";
 import type { Names } from "./activity-words.ts";
 import {
   FixRun,
@@ -25,8 +25,7 @@ import {
   StartedWithout,
 } from "./run-detail.tsx";
 import type { FollowedRun } from "./run-detail.tsx";
-import { FileRow, RunFilesReader } from "./run-files.tsx";
-import type { RunFilesRead } from "./run-files.tsx";
+import { FileRow } from "./run-files.tsx";
 import { failedStepOf, RunSteps } from "./run-steps.tsx";
 import { WaitingForAiProvider } from "./runs.tsx";
 
@@ -77,20 +76,22 @@ const RunFiles = ({
   run: WorkflowResourceRun;
   level: Level;
 }) => {
-  const { t } = useLingui();
-  const [read, setRead] = useState<RunFilesRead>();
-  const files = read?.files ?? [];
+  const { t, i18n } = useLingui();
+  const { loaded, again } = useHeldCoreRead(
+    // Read again once the run ends, with what it finished last.
+    `${run.id} ${run.endedAt === null ? "going" : "ended"}`,
+    async (session) =>
+      await session.workflowResources.runFiles(workflow, run.id),
+    run.id
+  );
+  const files = loaded?.state === "ready" ? (loaded.data ?? []) : [];
   const label = t`Files it wrote`;
   return (
     <>
-      <RunFilesReader
-        // Read again once the run ends, with what it finished last.
-        key={run.endedAt === null ? "going" : "ended"}
-        onRead={setRead}
-        run={run.id}
-        workflow={workflow}
+      <RunReadFailed
+        failure={loaded === undefined ? undefined : notLoadedText(loaded, i18n)}
+        retry={loaded?.state === "offline" ? again : undefined}
       />
-      <ErrorText>{read?.failure}</ErrorText>
       {files.length === 0 ? null : (
         <RunSection level={level} title={label}>
           <ItemGroup separated aria-label={label}>
@@ -189,7 +190,6 @@ const RunGoing = ({ run }: { run: WorkflowResourceRun }) => {
 export const RunBody = ({
   workflow,
   followed,
-  decision,
   names,
   admin,
   level,
@@ -198,19 +198,26 @@ export const RunBody = ({
 }: {
   workflow: string;
   followed: FollowedRun;
-  /** The answer it waits for, where the reader may give it. */
-  decision: DecisionView | undefined;
   names: Names;
   /** Whether the reader is one of the organization's admins. */
   admin: boolean;
   level: Level;
   /** What its page adds under its steps, for its builders. */
   children?: ReactNode;
+  /** Called once the answer it waited for is given here. */
   onAnswered: () => void;
 }) => {
   const { t } = useLingui();
-  const { run, trace, stepsFailure, failure, retry, retrySteps, builder } =
-    followed;
+  const {
+    run,
+    decision,
+    trace,
+    stepsFailure,
+    failure,
+    retry,
+    retrySteps,
+    builder,
+  } = followed;
   const going = run.endedAt === null;
   const failed = run.status === "failed";
   const seesResult = run.principal === names.me || admin;
@@ -226,14 +233,20 @@ export const RunBody = ({
           seesResult={seesResult}
         />
       )}
-      {going && decision !== undefined ? (
+      {going && decision ? (
         <DecisionCard
           decision={decision}
+          key={decision.id}
           level={level}
-          onAnswered={onAnswered}
+          onAnswered={() => {
+            followed.onAnswered();
+            onAnswered();
+          }}
+          // Its workflow is named over it already.
+          showSource={false}
         />
       ) : null}
-      {going && decision === undefined ? <RunGoing run={run} /> : null}
+      {going && decision === null ? <RunGoing run={run} /> : null}
       <RunFiles level={level} run={run} workflow={workflow} />
       {builder ? (
         <RunSection

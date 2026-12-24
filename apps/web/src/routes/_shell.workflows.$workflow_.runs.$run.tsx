@@ -7,7 +7,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { chatPresence } from "../chat/chat-presence.ts";
 import { PageLoading, PageNotLoaded } from "../frame/page-states.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
-import { readWorkflowNames, titledDecision } from "../workflows/reads.ts";
+import { readWorkflowNames } from "../workflows/reads.ts";
 import { RunPage } from "../workflows/run-page.tsx";
 
 // One run of an independent workflow, on its own page (workflows/run-page.tsx):
@@ -17,7 +17,7 @@ import { RunPage } from "../workflows/run-page.tsx";
 const WorkflowRun = () => {
   const { t } = useLingui();
   const { identity } = Route.useRouteContext();
-  const { workflow, run, decision, names } = Route.useLoaderData();
+  const { workflow, run, names } = Route.useLoaderData();
   const { workflow: id } = Route.useParams();
   const crumbs = [
     { label: t`Workflows`, to: "/workflows" } as const,
@@ -48,7 +48,7 @@ const WorkflowRun = () => {
       // Another run starts from what its own read says.
       key={run.data.id}
       admin={isAdmin(identity.role)}
-      decision={decision}
+      builder={workflow.data.role === "builder"}
       name={workflowLabel(workflow.data)}
       names={{
         people: names.state === "ready" ? names.data.people : new Map(),
@@ -68,7 +68,7 @@ export const Route = createFileRoute("/_shell/workflows/$workflow_/runs/$run")({
   staticData: { chat: chatPresence.hidden },
   pendingComponent: PageLoading,
   loader: async ({ context: { core }, params: { workflow, run } }) => {
-    const [resource, read, names, waiting] = await Promise.all([
+    const [resource, read, names] = await Promise.all([
       loadFromCore(
         core,
         async (session) => await session.workflowResources.get(workflow)
@@ -78,24 +78,8 @@ export const Route = createFileRoute("/_shell/workflows/$workflow_/runs/$run")({
         async (session) => await session.workflowResources.run(workflow, run)
       ),
       loadFromCore(core, readWorkflowNames),
-      // The answer it waits for, where the reader may give it.
-      loadFromCore(
-        core,
-        async (session) => await session.decisions.waiting(workflow)
-      ),
     ]);
-    const asked =
-      waiting.state === "ready"
-        ? waiting.data.find((decision) => decision.run === run)
-        : undefined;
-    const titles: ReadonlyMap<string, string> =
-      names.state === "ready" ? names.data.workflows : new Map();
-    return {
-      workflow: resource,
-      run: read,
-      names,
-      decision: asked === undefined ? undefined : titledDecision(asked, titles),
-    };
+    return { workflow: resource, run: read, names };
   },
   component: WorkflowRun,
 });
