@@ -341,31 +341,25 @@ export const withoutLine = (
 
 /**
  * A line of theirs, put right by them in the transcript: their words now,
- * as long as a line may be, keeping only what he marked that is still in
- * them, word for word.
+ * keeping only what he marked that is still in them, word for word.
  */
 export const withLineText = (
   progress: InterviewProgress,
   at: number,
-  words: string
-): InterviewProgress => {
-  const text = words.slice(0, interviewLimits.line);
-  return {
-    ...progress,
-    lines: progress.lines.map((line, each) => {
-      if (each !== at || line.from !== "person" || line.removed === true) {
-        return line;
-      }
-      const { marks, ...rest } = line;
-      const kept = (marks ?? []).filter(
-        ({ quote }) => spanOf(text, quote) !== null
-      );
-      return kept.length > 0
-        ? { ...rest, text, marks: kept }
-        : { ...rest, text };
-    }),
-  };
-};
+  text: string
+): InterviewProgress => ({
+  ...progress,
+  lines: progress.lines.map((line, each) => {
+    if (each !== at || line.from !== "person" || line.removed === true) {
+      return line;
+    }
+    const { marks, ...rest } = line;
+    const kept = (marks ?? []).filter(
+      ({ quote }) => spanOf(text, quote) !== null
+    );
+    return kept.length > 0 ? { ...rest, text, marks: kept } : { ...rest, text };
+  }),
+});
 
 /** They said yes to the last part: what is left in counts from now, and is not read back again. */
 export const approved = (progress: InterviewProgress): InterviewProgress => ({

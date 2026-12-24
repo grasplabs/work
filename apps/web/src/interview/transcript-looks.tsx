@@ -1,3 +1,4 @@
+import { interviewLimits } from "@grasp-os/shared/interview-links";
 import type { InterviewLine } from "@grasp-os/shared/interview-links";
 import { Button } from "@grasp-os/ui/components/button";
 import { Icon, PencilIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
@@ -392,7 +393,9 @@ const TheirChatLine = ({
             const added = line.text.startsWith(editing)
               ? line.text.slice(editing.length)
               : "";
-            onEdit(`${text}${added}`);
+            // A line holds so much: what no longer fits goes from the words put right.
+            const room = Math.max(0, interviewLimits.line - added.length);
+            onEdit(`${text.slice(0, room)}${added}`);
           }
         }}
         text={editing}

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { interviewLimits } from "@grasp-os/shared/interview-links";
 import type { InterviewLine } from "@grasp-os/shared/interview-links";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -145,10 +146,19 @@ describe("the transcript in place of the stage", () => {
     await edit("An email.");
     await shown(false, [asked, goneOn]);
     await keep();
+    // More than a line holds, which core would refuse to keep.
+    await shown(false, [asked, answered]);
+    await edit("a".repeat(interviewLimits.line));
+    await shown(false, [asked, goneOn]);
+    await keep();
 
+    const added = " Or a call.";
     expect({ untouched, edits }).toStrictEqual({
       untouched: [],
-      edits: [[1, "An email. Or a call."]],
+      edits: [
+        [1, `An email.${added}`],
+        [1, `${"a".repeat(interviewLimits.line - added.length)}${added}`],
+      ],
     });
   });
 
