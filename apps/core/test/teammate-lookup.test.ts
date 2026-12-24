@@ -2,6 +2,7 @@ import { chatIdSchema } from "@grasp-os/shared/ids";
 import { skillErrors } from "@grasp-os/shared/skills";
 import type { Card } from "@grasp-os/shared/teammates";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
@@ -11,6 +12,7 @@ import { teammateObject } from "../src/durable-objects.ts";
 import { encodeBrainPin, readableSources } from "../src/history-access.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { newTeam } from "./admin-teams.ts";
+import { setObjectEnv } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { ownGmail, reachingOthers } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
@@ -442,6 +444,69 @@ describe("a skill that looks things up", () => {
       sent: "ok",
       asked: new Set([`{"customer":"${work.to}"}`]),
     });
+  });
+
+  it("looks again before a reply goes out that had to wait to be checked", async () => {
+    const { builder, admin, backup } = await people();
+    await reachingOthers(true);
+    const gmail = await ownGmail(builder);
+    const shopped = await shop(builder, admin);
+    await shopped.app.answers({ FIND_ORDERS: finds() });
+    await approved(builder, admin, shopped, "musgravites");
+    await shopped.app.answers({
+      FIND_ORDERS: [
+        finds(order("Shipped")),
+        finds(order("Shipped")),
+        { content: [{ type: "text", text: "No" }], isError: true },
+        finds(order("Delivered")),
+      ],
+    });
+    const { key, ask } = await soulOf(builder, backup, "musgravites");
+    await fakeProvider(
+      answerFor("Your order 10234 has shipped.", "en", { cited: [1] })
+    );
+    const card = await ask();
+    const api = builder.api.teammates;
+    const [box] = await api.mailboxes(key);
+    if (box === undefined) {
+      throw new Error("Missing Gmail");
+    }
+    await api.approveSend({
+      ...pressed(card),
+      from: box.from,
+      connectionId: box.connectionId,
+      to: work.to,
+      subject: card.subject,
+      text: card.body ?? "",
+    });
+    const desk = teammateObject(env, key.teammateId);
+    /** Tries to send it, as once its time has come; answers how that stands. */
+    const tried = async () => {
+      await runInDurableObject(desk, (_obj, state) => {
+        state.storage.sql.exec(
+          "update drafts set mail_due=0 where mail_due is not null"
+        );
+      });
+      await runDurableObjectAlarm(desk);
+      return await runInDurableObject(desk, (_obj, state) =>
+        state.storage.sql
+          .exec(
+            "select json_extract(mail,'$.state') state,json_extract(mail,'$.code') code from drafts"
+          )
+          .one()
+      );
+    };
+    const restore = await setObjectEnv(desk, { CONNECT: {} });
+    const unchecked = await tried();
+    await restore();
+    const [silent, moved] = [await tried(), await tried()];
+
+    expect({ unchecked, silent, moved }).toStrictEqual({
+      unchecked: { state: "queued", code: null },
+      silent: { state: "queued", code: null },
+      moved: { state: "refused", code: "teammate.changed" },
+    });
+    await expect(gmail.sent()).resolves.toStrictEqual([]);
   });
 
   it("writes without it, and says so, where the app is silent, and goes on from no text that was told of it", async () => {
