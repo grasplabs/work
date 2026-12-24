@@ -35,7 +35,7 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import { readWithin } from "../core-connection.ts";
@@ -732,6 +732,18 @@ const Looks = ({ teammate }: { teammate: Profile }) => {
     ofTeammate(teammateId, "look")
   );
   const now = { ...was, ...begun };
+  /** Core has all of it already: saved, though its answer was lost, or changed alike elsewhere. */
+  const saved =
+    begun !== undefined &&
+    now.name === name &&
+    now.role === role &&
+    now.shape === shape &&
+    now.hue === hue;
+  useEffect(() => {
+    if (saved) {
+      setBegun(undefined);
+    }
+  });
   /** Keeps what is changed; nothing once it is as it was, which leaving the page then doesn't ask about. */
   const begin = (changed: Partial<typeof was>) => {
     const next = { ...now, ...changed };
@@ -765,19 +777,18 @@ const Looks = ({ teammate }: { teammate: Profile }) => {
           if (held() !== undefined || busy) {
             return;
           }
+          // Shown as it is saved.
+          const trimmed = { name: now.name.trim(), role: now.role.trim() };
+          begin(trimmed);
           void (async () => {
-            const saved = await change(
+            const changed = await change(
               async (session) =>
                 await session.teammates.update({
                   ...keyOf(teammate),
-                  profile: profileOf(teammate, {
-                    ...now,
-                    name: now.name.trim(),
-                    role: now.role.trim(),
-                  }),
+                  profile: profileOf(teammate, { ...now, ...trimmed }),
                 })
             );
-            if (saved !== undefined) {
+            if (changed !== undefined) {
               setBegun(undefined);
             }
           })();

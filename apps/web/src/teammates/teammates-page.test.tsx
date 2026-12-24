@@ -1920,6 +1920,10 @@ describe("teammates", () => {
     await writeIn(howItWorks(), "Be quick.");
     await press("Save");
     await until(() => {
+      expect(books).toHaveLength(4);
+    });
+    await press("Save");
+    await until(() => {
       expect(buttonsNamed("Save")[0]?.getAttribute("aria-disabled")).toBe(
         "true"
       );
@@ -1949,6 +1953,31 @@ describe("teammates", () => {
       expect(saved).toMatchObject([
         { name: "Adele", role: "Answers suppliers" },
       ]);
+    });
+  });
+
+  it("forgets an edit of a teammate's look once core has it, though the answer to saving it was lost", async () => {
+    const core = fakeCore();
+    let now = profile;
+    core.teammates.get = async () => await Promise.resolve(now);
+    core.teammates.update = async () => {
+      now = { ...profile, role: "Answers suppliers", generation: 2 };
+      await Promise.resolve();
+      throw new Error("The answer was lost");
+    };
+    const { readAgain } = await open(core, at1);
+    await openDetails();
+    await writeIn(inputOf("What it does"), "Answers suppliers ");
+    await press("Save");
+    await readAgain();
+    await until(() => {
+      expect(buttonsNamed("Save")).toHaveLength(0);
+    });
+
+    now = { ...now, role: "Answers everyone", generation: 3 };
+    await readAgain();
+    await until(() => {
+      expect(inputOf("What it does")?.value).toBe("Answers everyone");
     });
   });
 
