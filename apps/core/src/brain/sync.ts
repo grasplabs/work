@@ -4368,14 +4368,25 @@ export const syncPersonalHomeDelta = async (
  * spend, so one of a large drive, many runs long, never holds up the pages,
  * which also take away what people may no longer read.
  */
-export const runSync = async (env: Env, given?: Budget): Promise<void> => {
-  const budget = given ?? { left: syncCallsPerTick };
+export const runSync = async (env: Env, granted?: Budget): Promise<void> => {
+  const budget = granted ?? { left: syncCallsPerTick };
   const db = drizzle(env.DB);
   const leaseId = crypto.randomUUID();
-  const erasures = { left: Math.floor(budget.left / 2) };
-  budget.left -= erasures.left;
-  await asFarAsItGoes(async () => {
-    await completeSyncErasures(env, erasures, leaseId);
+  let share = Math.floor(budget.left / 2);
+  /** Runs an erasure on what is left of its share, charged to the run. */
+  const erasing = async (
+    work: (own: Budget) => Promise<void>
+  ): Promise<void> => {
+    const given = Math.min(share, budget.left);
+    const own = { left: given };
+    await asFarAsItGoes(async () => {
+      await work(own);
+    });
+    share = own.left;
+    budget.left -= given - own.left;
+  };
+  await erasing(async (own) => {
+    await completeSyncErasures(env, own, leaseId);
   });
   await asFarAsItGoes(async () => {
     const personal = await refreshPersonal(env, db, budget);
@@ -4383,17 +4394,16 @@ export const runSync = async (env: Env, given?: Budget): Promise<void> => {
     const atConnect = await syncAtConnect(env, db, budget, personal);
     if (atConnect !== undefined) {
       if (atConnect.erasable.size > 0) {
-        await asFarAsItGoes(async () => {
+        await erasing(async (own) => {
           await completeDroppedPlaces(
             env,
             db,
-            erasures,
+            own,
             leaseId,
             atConnect.erasable
           );
         });
       }
-      budget.left += erasures.left;
       await applyBrainPages(env, db, budget, leaseId, atConnect);
     }
   });
