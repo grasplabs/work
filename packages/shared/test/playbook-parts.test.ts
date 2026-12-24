@@ -45,6 +45,9 @@ describe("A playbook in parts", () => {
     expect({
       parts: playbookParts(playbook),
       bold: playbookParts(`${blank}## **Use when** late\nSay so.`),
+      colon: ["## Use when: late", "## **Use when:** late", "## Use when:"].map(
+        (heading) => playbookParts(`${heading}\nSay so.`).skills
+      ),
       filled: playbookParts(playbookFilledIn(blank)).notes,
     }).toStrictEqual({
       parts: {
@@ -59,6 +62,7 @@ describe("A playbook in parts", () => {
         notes: true,
         skills: true,
       },
+      colon: [true, true, false],
       filled: false,
     });
   });

@@ -9,7 +9,7 @@ const headingLine = /^\s{0,3}(?<marks>#{1,6})(?<says>.*)$/u;
 /** `## Good to know`: its notes stand under it, a line each, as `- Who buys from us: shops`; with nothing behind the colon it is a blank to fill in. */
 const knows = /^[\s*_]*good\s+to\s+know[\s:#*_]*$/iu;
 /** `## Use when …`: a skill of its own, for that request. */
-const useWhen = /^[\s*_]*use\s+when[*_]*\s+\S/iu;
+const useWhen = /^[\s*_]*use\s+when[\s:*_]+[^\s:*_]/iu;
 
 interface Part {
   kind: "rules" | "notes" | "skill";
