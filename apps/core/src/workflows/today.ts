@@ -245,10 +245,8 @@ export const workflowsToday = async (
   const db = drizzle(env.DB);
   const { workflows: resources, scope } = await visibleToMember(env, by);
   // A workflow's runs, as its Runs tab lists them.
-  const seenToday = and(
-    seenBy(scope),
-    gte(workflowResourceRuns.createdAt, since)
-  );
+  const visible = seenBy(scope);
+  const seenToday = and(visible, gte(workflowResourceRuns.createdAt, since));
   const columns = {
     id: workflowResourceRuns.id,
     workflowId: workflowResourceRuns.workflowResourceId,
@@ -258,7 +256,7 @@ export const workflowsToday = async (
     principalId: workflowResourceRuns.principalId,
   };
   const [newestRuns, waiting, seenCount, totalCount] = await Promise.all([
-    resources.length === 0
+    visible === undefined
       ? []
       : db
           .select(columns)
@@ -266,7 +264,7 @@ export const workflowsToday = async (
           .where(seenToday)
           .orderBy(desc(workflowResourceRuns.createdAt))
           .limit(maxRuns),
-    resources.length === 0
+    visible === undefined
       ? []
       : db
           .select(columns)
@@ -279,7 +277,7 @@ export const workflowsToday = async (
             )
           )
           .limit(maxRuns),
-    resources.length === 0
+    visible === undefined
       ? []
       : db
           .select({ count: count() })
