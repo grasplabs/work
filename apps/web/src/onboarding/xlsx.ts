@@ -1,7 +1,6 @@
 // The first sheet of an Excel workbook as rows of cells, read in the
-// browser: a staff list. A workbook is a zip file of XML; the zip is read by
-// hand and inflated with the browser's own DecompressionStream, so no
-// library is needed. From the prototype's `lib/docx.ts` (`xlsxRows`).
+// browser: a staff list. A workbook is a zip file (read with fflate) of XML.
+// From the prototype's `lib/docx.ts` (`xlsxRows`).
 
 import { onboardingPeopleMax } from "@grasp-os/shared/onboarding";
 
@@ -33,111 +32,38 @@ export const xlsxMost = {
   rows: onboardingPeopleMax + 50,
 } as const;
 
-const endOfDirectory = 0x06_05_4b_50;
-const directoryEntry = 0x02_01_4b_50;
-const localHeader = 0x04_03_4b_50;
+const decoder = new TextDecoder();
 
-/** Where the end-of-directory record starts: in the last 64 KB, as its comment is at most that long. */
-const endOf = (zip: DataView): number => {
-  for (
-    let at = zip.byteLength - 22;
-    at >= Math.max(0, zip.byteLength - 65_558);
-    at -= 1
-  ) {
-    if (zip.getUint32(at, true) === endOfDirectory) {
-      return at;
-    }
-  }
-  return -1;
-};
-
-/** The bytes of one file inside a zip, still compressed, with how they were compressed. */
-const findEntry = (
-  zip: DataView,
-  name: string
-): { method: number; data: Uint8Array } | null => {
-  const end = endOf(zip);
-  if (end < 0) {
-    return null;
-  }
-  const count = zip.getUint16(end + 10, true);
-  let at = zip.getUint32(end + 16, true);
-  const decoder = new TextDecoder();
-  for (let index = 0; index < count && at + 46 <= zip.byteLength; index += 1) {
-    if (zip.getUint32(at, true) !== directoryEntry) {
-      return null;
-    }
-    const method = zip.getUint16(at + 10, true);
-    const size = zip.getUint32(at + 20, true);
-    const nameLength = zip.getUint16(at + 28, true);
-    const extraLength = zip.getUint16(at + 30, true);
-    const commentLength = zip.getUint16(at + 32, true);
-    const local = zip.getUint32(at + 42, true);
-    const entryName = decoder.decode(
-      new Uint8Array(zip.buffer, zip.byteOffset + at + 46, nameLength)
+/**
+ * The parts of `workbook` named, as text, by name: one it doesn't have is
+ * left out. A small file can unpack to a very large one, so a part larger
+ * than `xlsxMost.unpacked` is refused by the size the zip gives for it,
+ * past which nothing is unpacked.
+ */
+const partsOf = async (
+  workbook: Uint8Array,
+  names: readonly string[]
+): Promise<Partial<Record<string, string>>> => {
+  // Fetched once a workbook is read: most lists come from a directory or a CSV file.
+  const { unzipSync } = await import("fflate");
+  try {
+    const parts = unzipSync(workbook, {
+      filter: ({ name, originalSize }) => {
+        if (!names.includes(name)) {
+          return false;
+        }
+        if (originalSize > xlsxMost.unpacked) {
+          throw new XlsxError("large");
+        }
+        return true;
+      },
+    });
+    return Object.fromEntries(
+      Object.entries(parts).map(([name, part]) => [name, decoder.decode(part)])
     );
-    if (entryName === name) {
-      if (zip.getUint32(local, true) !== localHeader) {
-        return null;
-      }
-      const start =
-        local +
-        30 +
-        zip.getUint16(local + 26, true) +
-        zip.getUint16(local + 28, true);
-      return {
-        method,
-        data: new Uint8Array(zip.buffer, zip.byteOffset + start, size),
-      };
-    }
-    at += 46 + nameLength + extraLength + commentLength;
+  } catch (error) {
+    throw error instanceof XlsxError ? error : new XlsxError();
   }
-  return null;
-};
-
-/** Unpacks a part, giving up once it comes to more than `xlsxMost.unpacked`: a small file can unpack to a very large one. */
-const inflate = async (data: Uint8Array): Promise<Uint8Array> => {
-  const reader = new Blob([new Uint8Array(data)])
-    .stream()
-    .pipeThrough(new DecompressionStream("deflate-raw"))
-    .getReader();
-  const chunks: Uint8Array[] = [];
-  let length = 0;
-  for (;;) {
-    // oxlint-disable-next-line no-await-in-loop -- a stream is read a chunk at a time
-    const { done, value } = await reader.read();
-    if (done || length + value.byteLength > xlsxMost.unpacked) {
-      length += value?.byteLength ?? 0;
-      break;
-    }
-    length += value.byteLength;
-    chunks.push(value);
-  }
-  if (length > xlsxMost.unpacked) {
-    await reader.cancel();
-    throw new XlsxError("large");
-  }
-  const all = new Uint8Array(length);
-  let at = 0;
-  for (const chunk of chunks) {
-    all.set(chunk, at);
-    at += chunk.byteLength;
-  }
-  return all;
-};
-
-/** One file in a zip as text; none when it is not there, or compressed in a way that cannot be read. */
-const entryText = async (
-  zip: DataView,
-  name: string
-): Promise<string | null> => {
-  const entry = findEntry(zip, name);
-  if (entry === null || (entry.method !== 0 && entry.method !== 8)) {
-    return null;
-  }
-  return new TextDecoder().decode(
-    entry.method === 8 ? await inflate(entry.data) : entry.data
-  );
 };
 
 const entities: Record<string, string> = {
@@ -167,6 +93,9 @@ const columnOf = (letters: string): number => {
   return number - 1;
 };
 
+const bookPart = "xl/workbook.xml";
+const relationsPart = "xl/_rels/workbook.xml.rels";
+const wordsPart = "xl/sharedStrings.xml";
 const sheetElement = /<sheet\b[^>]*>/u;
 const relationId = /\br:id="(?<id>[^"]+)"/u;
 const relationship = /<Relationship\b[^>]*>/gu;
@@ -180,14 +109,16 @@ const leadingSlash = /^\//u;
  * when the sheets are reordered or one is deleted. `sheet1.xml` when the
  * workbook says nothing of it.
  */
-const firstSheetPath = async (zip: DataView): Promise<string> => {
+const firstSheetPath = async (workbook: Uint8Array): Promise<string> => {
   const fallback = "xl/worksheets/sheet1.xml";
-  const book = await entryText(zip, "xl/workbook.xml");
-  const sheet = book === null ? undefined : sheetElement.exec(book)?.[0];
+  const { [bookPart]: book, [relationsPart]: relations } = await partsOf(
+    workbook,
+    [bookPart, relationsPart]
+  );
+  const sheet = book === undefined ? undefined : sheetElement.exec(book)?.[0];
   const id =
     sheet === undefined ? undefined : relationId.exec(sheet)?.groups?.id;
-  const relations = await entryText(zip, "xl/_rels/workbook.xml.rels");
-  if (id === undefined || relations === null) {
+  if (id === undefined || relations === undefined) {
     return fallback;
   }
   for (const [element] of relations.matchAll(relationship)) {
@@ -244,16 +175,18 @@ export const xlsxRows = async (bytes: ArrayBuffer): Promise<string[][]> => {
   if (bytes.byteLength > xlsxMost.bytes) {
     throw new XlsxError("large");
   }
-  const zip = new DataView(bytes);
-  const sheet = await entryText(zip, await firstSheetPath(zip));
-  if (sheet === null) {
+  const workbook = new Uint8Array(bytes);
+  const sheetPart = await firstSheetPath(workbook);
+  const { [sheetPart]: sheet, [wordsPart]: words = "" } = await partsOf(
+    workbook,
+    [sheetPart, wordsPart]
+  );
+  if (sheet === undefined) {
     throw new XlsxError();
   }
-  const shared = [
-    ...((await entryText(zip, "xl/sharedStrings.xml")) ?? "").matchAll(
-      sharedWord
-    ),
-  ].map((found) => runs(found.groups?.word ?? ""));
+  const shared = [...words.matchAll(sharedWord)].map((found) =>
+    runs(found.groups?.word ?? "")
+  );
   const rows: string[][] = [];
   let filled = 0;
   for (const row of sheet.matchAll(rowElement)) {

@@ -75,6 +75,31 @@ describe("a staff list as rows", () => {
     ]);
   });
 
+  it("keeps a quote amid a cell's words, and everyone after it", () => {
+    expect(
+      csvRows('Name,Team\nJan 12" Jansen,Sales\nLisa,Sales\nTim "TJ" Bos,Ops')
+    ).toStrictEqual([
+      ["Name", "Team"],
+      ['Jan 12" Jansen', "Sales"],
+      ["Lisa", "Sales"],
+      ['Tim "TJ" Bos', "Ops"],
+    ]);
+  });
+
+  it("refuses a file with a cell whose quotes never close, rather than leave out who comes after it", () => {
+    expect(() => csvRows('Name,Team\n"Jan,Sales\nLisa,Sales\n')).toThrow(
+      "Quote Not Closed"
+    );
+  });
+
+  it("reads rows of any length, whichever way their lines end", () => {
+    expect(csvRows("Name,Team\rLisa\r\nTim,Ops,extra\n,,\n")).toStrictEqual([
+      ["Name", "Team"],
+      ["Lisa"],
+      ["Tim", "Ops", "extra"],
+    ]);
+  });
+
   it("tells the separator from the rows, not a title line above the headings", () => {
     expect(
       csvRows(
