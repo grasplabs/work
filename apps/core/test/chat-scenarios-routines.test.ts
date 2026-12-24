@@ -661,6 +661,47 @@ describe("a routine", slow, () => {
       expect({ asked, early }).toStrictEqual({ asked: 3, early: 3 });
     });
 
+    it("stops for good once it cost 5 dollars, also with what it cost before the outage", async () => {
+      const ann = await member(idp);
+      // ~3 dollars each at the model's list price: under 5 alone, past 5 for two.
+      const part = { ...codeStep("return 1;"), outputTokens: 200_000 };
+      const provider = await fakeProvider(
+        part,
+        down,
+        part,
+        says("Never asked.")
+      );
+      const { chats } = await routineOf(ann);
+      await own(ann).askRoutines(Date.now() + 2 * day);
+      await cutOff(ann, 1);
+      await own(ann).askRoutines(Date.now() + minute + 1000);
+      const news = await told(ann);
+      const [chat] = await chats();
+      const tab = await openTab(ann.api.chats, chat?.id ?? "");
+      await vi.waitFor(
+        () => {
+          expect(tab.cutOff()).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      for (const later of [3, 7, 15, 60]) {
+        // oxlint-disable-next-line no-await-in-loop -- one time after another
+        await own(ann).askRoutines(Date.now() + later * minute + 1000);
+      }
+
+      expect({
+        news,
+        why: tab.state().stopped,
+        chats: await chats(),
+        requests: provider.requests.length,
+      }).toMatchObject({
+        news: { state: "stopped" },
+        why: { code: "agent.turn_spent" },
+        chats: [{ running: false }],
+        requests: 3,
+      });
+    });
+
     it("leaves its person's own question in that chat, also once they switched it off and on", async () => {
       const ann = await member(idp);
       const provider = await fakeProvider(
