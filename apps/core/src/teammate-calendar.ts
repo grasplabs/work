@@ -6,6 +6,7 @@ import type { teammateActorSchema } from "@grasp-os/shared/ids";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { teammateErrors } from "@grasp-os/shared/teammates";
 import type {
   Input,
   Key,
@@ -453,6 +454,10 @@ export const requireFree = async (
       const { busy } = await busyTimes(env, actor, first.zone, window, check);
       return busy;
     } catch (error) {
+      const code = teammateErrors.codeOf(error);
+      if (code !== undefined && code !== "teammate.unavailable") {
+        throw error;
+      }
       log.warn("teammate.calendar_unread", errorFields(error));
       return null;
     }

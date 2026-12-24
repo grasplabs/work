@@ -1,5 +1,6 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditActor, AuditEvent } from "@grasp-os/shared/audit";
+import { connectErrors } from "@grasp-os/shared/connect";
 import { unresolvedPlaceholdersOf } from "@grasp-os/shared/home-skills";
 import { teammateActorSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -1738,13 +1739,14 @@ export class Teammate extends CoreObject {
           return refuse("send_unknown");
         }
       }
-      // Nothing is offered on one that isn't shown or was sent, so its times aren't checked.
+      // Taking a reply back never waits on connect, and nothing is offered on
+      // one that isn't shown or was sent, so its times aren't checked.
       const around = await this.#around(
         key,
         row,
         draft,
         by.userId,
-        !readable || outcome === "sent"
+        !readable || undo || outcome === "sent"
       );
       await check();
       const next = {
@@ -1782,6 +1784,7 @@ export class Teammate extends CoreObject {
    * Sends a reply whose time to undo it is over, with all that let it be
    * approved checked again. Throws while it surely wasn't sent; once claimed
    * it is never sent again, and only connect's own refusal says it wasn't.
+   * Undefined where connect was cut off or still runs it, so it is asked after.
    */
   async #dispatch(
     draft: Draft,
@@ -1791,7 +1794,7 @@ export class Teammate extends CoreObject {
       mailbox: chosen,
       edit,
     }: Extract<Mail, { state: "queued" }>
-  ): Promise<Outcome> {
+  ): Promise<Outcome | undefined> {
     const user = draft.decided_by;
     if (user === null || chosen === null) {
       return refuse("forbidden");
@@ -1861,6 +1864,10 @@ export class Teammate extends CoreObject {
         draftId: draft.id,
         ...errorFields(error),
       });
+      const code = connectErrors.codeOf(error);
+      if (code === undefined || code === "connect.call_in_progress") {
+        return undefined;
+      }
       const failure = sendFailure(error);
       return failure === "unknown"
         ? { state: "unknown" }
@@ -1893,7 +1900,11 @@ export class Teammate extends CoreObject {
         draftId: draft.id,
         ...errorFields(error),
       });
-      const code = teammateErrors.codeOf(error) ?? "teammate.unavailable";
+      const code =
+        teammateErrors.codeOf(error) ??
+        (connectErrors.codeOf(error) === undefined
+          ? "teammate.unavailable"
+          : "teammate.mailbox_unavailable");
       return code === "teammate.unavailable"
         ? undefined
         : { state: "refused", code };

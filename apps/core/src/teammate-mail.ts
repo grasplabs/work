@@ -1,4 +1,5 @@
-import { connectErrors, teammateMailPrefix } from "@grasp-os/shared/connect";
+import { teammateMailPrefix } from "@grasp-os/shared/connect";
+import { isExpectedError } from "@grasp-os/shared/errors";
 import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -180,8 +181,6 @@ export const outcomeOf = async (
       : { state: "unknown" };
   } catch (error) {
     log.warn("teammate.send_unread", errorFields(error));
-    return connectErrors.codeOf(error) === undefined
-      ? undefined
-      : { state: "unknown" };
+    return isExpectedError(error) ? { state: "unknown" } : undefined;
   }
 };
