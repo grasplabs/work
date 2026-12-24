@@ -241,8 +241,7 @@ const waitingOnCore = (traffic: Traffic | undefined): boolean => {
 
 /**
  * How long a step's way on may take to come on the page's clock: its
- * line's reading time, or with the voice on and never heard that and
- * 3.5 s more, for the longest line with room to spare.
+ * line's reading time, for the longest line with room to spare.
  */
 const wayOnMs = 30_000;
 
