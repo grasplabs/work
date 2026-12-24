@@ -11,6 +11,7 @@ import { parseModelRef } from "../src/model-catalog.ts";
 import {
   answerCapOf,
   endUnanswered,
+  heldFor,
   quoteModel,
   reserveRequest,
   usageCounter,
@@ -69,7 +70,11 @@ const responded = (usage: unknown, type = "response.completed") => [
   { type, response: { usage } },
 ];
 
-const record = async (reservation: Reservation, estimated: boolean) => {
+const record = async (
+  reservation: Reservation,
+  estimated: boolean,
+  cost = estimated ? 125 : 0.004557
+) => {
   const { id } = reservation;
   const trigger = { type: "person", userId: "meter-user" } as const;
   await recordResponse(env, {
@@ -86,7 +91,7 @@ const record = async (reservation: Reservation, estimated: boolean) => {
       outputTokens: 100,
       cacheReadTokens: 90,
       cacheWriteTokens: 10,
-      cost: estimated ? 125 : 0.004557,
+      cost,
       estimated,
       settlement: {
         reservation,
@@ -107,8 +112,8 @@ describe("Grasp AI admission and settlement", () => {
     if (!first) {
       throw new Error("Missing reservation");
     }
-    await endUnanswered(env, first, true);
-    await endUnanswered(env, first, false);
+    await endUnanswered(env, first, 0);
+    await endUnanswered(env, first, first.reservedNanos);
     await expect(reserve(month, 100)).resolves.toBeDefined();
     await expect(graspAiMeter(env, month)).resolves.toMatchObject({
       heldUsd: 100,
@@ -168,7 +173,7 @@ describe("Grasp AI admission and settlement", () => {
       throw new Error("Missing reservation");
     }
     await Promise.all([record(hold, false), record(hold, false)]);
-    await endUnanswered(env, hold, true);
+    await endUnanswered(env, hold, 0);
     await expect(graspAiSpent(env, month)).resolves.toBe(0.004557);
     await expect(graspAiMeter(env, month)).resolves.toStrictEqual({
       heldUsd: 0,
@@ -195,7 +200,7 @@ describe("Grasp AI admission and settlement", () => {
     await expect(reserve(month, 100)).resolves.toBeUndefined();
   });
 
-  it("keeps ambiguous and interrupted dispatches funded and separates estimates from reported spend", async () => {
+  it("holds twice what a broken-off request is estimated at, up to its reservation, and separates estimates from reported spend", async () => {
     const month = "2071-03";
     const [lost, partial, orphan] = await Promise.all([
       reserve(month, 30),
@@ -205,15 +210,16 @@ describe("Grasp AI admission and settlement", () => {
     if (!lost || !partial || !orphan) {
       throw new Error("Missing reservation");
     }
-    await endUnanswered(env, lost, false, "req_lost");
-    await record(partial, true);
+    await endUnanswered(env, lost, heldFor(lost, 2_000_000_000), "req_lost");
+    await record(partial, true, 5);
     const db = drizzle(env.DB);
     await db
       .update(graspAiRequests)
       .set({ createdAt: new Date(0) })
       .where(eq(graspAiRequests.id, orphan.id));
     await expect(graspAiMeter(env, month)).resolves.toMatchObject({
-      heldUsd: 90,
+      // The orphan's outcome is unknown, so all of its 30 stay.
+      heldUsd: 4 + 10 + 30,
       review: 3,
       reported: 0,
     });
@@ -227,12 +233,19 @@ describe("Grasp AI admission and settlement", () => {
     ).resolves.toMatchObject([
       { state: "review", providerRequestId: "req_lost" },
     ]);
-    const past = await reserve(month, 11);
-    const fits = await reserve(month, 10);
+    const past = await reserve(month, 57);
+    const fits = await reserve(month, 56);
     expect([past, fits]).toStrictEqual([
       undefined,
       expect.objectContaining({ period: month }),
     ]);
+  });
+
+  it("holds all of a reservation without an estimate, and never more than it", () => {
+    const reservation = { reservedNanos: 100 };
+    expect(
+      [0, 0.2, 50, 51].map((estimate) => heldFor(reservation, estimate))
+    ).toStrictEqual([100, 1, 100, 100]);
   });
 
   it("holds the whole window at the long-context price, and of the answer only what the request's cap allows", () => {

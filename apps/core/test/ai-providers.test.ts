@@ -3158,6 +3158,53 @@ describe("AI providers", { timeout: 60_000 }, () => {
       }
     );
 
+    it.each<{ when: string; reply: PlannedReply }>([
+      { when: "before its answer began", reply: { hang: true } },
+      {
+        when: "mid-answer",
+        reply: {
+          hold: streamText("anthropic-messages", {
+            text: "Hello",
+            inputTokens: 1000,
+            outputTokens: 100,
+            cut: 3,
+          }),
+        },
+      },
+    ])(
+      "holds for a reply stopped $when what it is estimated at, not its reservation",
+      async ({ reply }) => {
+        const { admin: by } = await admin();
+        await by.api.aiProviders.setSource("grasp");
+        const before = await onGraspKey();
+        await plan(platformAnthropicKey, [reply]);
+        const cancel = new AbortController();
+        const call = outcome(
+          models(env).call(
+            await callOf(graspAi.models[0].model, { signal: cancel.signal })
+          )
+        );
+        await vi.waitFor(
+          async () => {
+            const sent = await carrying(platformAnthropicKey);
+            expect(sent).toHaveLength(before + 1);
+            expect(sent.at(-1)?.begun === true).toBe("hold" in reply);
+          },
+          { timeout: 10_000, interval: 50 }
+        );
+        cancel.abort();
+        await expect(call).resolves.toBe("model.failed");
+        await vi.waitFor(async () => {
+          const [row] = await drizzle(env.DB).select().from(graspAiRequests);
+          expect(row?.state).toBe("review");
+          expect(row?.heldNanos).toBeGreaterThan(0);
+          // Its whole reservation is dollars; so small a request is under two cents.
+          expect(row?.reservedNanos).toBeGreaterThan(nanosPerDollar);
+          expect(row?.heldNanos).toBeLessThan(nanosPerDollar / 50);
+        });
+      }
+    );
+
     it("waits out a rate limit whose body breaks off, and holds only for the request that answered", async () => {
       const { admin: by } = await admin();
       await by.api.aiProviders.setSource("grasp");

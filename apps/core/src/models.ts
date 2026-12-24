@@ -96,6 +96,7 @@ import {
   canStart,
   countedAs,
   endUnanswered,
+  heldFor,
   isCount,
   quoteModel,
   reserveRequest,
@@ -103,7 +104,7 @@ import {
   usageCounter,
 } from "./model-meter.ts";
 import type { Reservation } from "./model-meter.ts";
-import { usageCost } from "./model-prices.ts";
+import { nanosPerDollar, usageCost } from "./model-prices.ts";
 import { judgeCall } from "./model-rules.ts";
 import type { Refusal } from "./model-rules.ts";
 import { chatTurnPurpose } from "./model-spend.ts";
@@ -840,6 +841,10 @@ const estimatedCharsPerToken = 4;
 export const estimatedTokens = (chars: number): number =>
   Math.ceil(chars / estimatedCharsPerToken);
 
+/** What a prompt of `chars` characters is estimated to cost on `ref`'s model, in US dollars. */
+const promptCostOf = (ref: ModelRef, chars: number): number =>
+  costOf(ref, { ...noUsage, input: estimatedTokens(chars) });
+
 /** The answer as far as it came: its text, reasoning and tool calls. */
 const receivedChars = ({ content }: AssistantMessage): number => {
   let chars = 0;
@@ -1323,7 +1328,7 @@ const open = async (
     asksOnce: boolean;
   }
 ) => {
-  const { endpoint, call } = route;
+  const { endpoint, call, ref } = route;
   const response: GatewayResponse = {
     status: undefined,
     logId: undefined,
@@ -1359,7 +1364,13 @@ const open = async (
     const { id, reservation } = await reserveDispatch(route, response);
     const unanswered = async (refused: boolean, logId?: string) => {
       if (reservation) {
-        await endUnanswered(route.env, reservation, refused, logId);
+        const held = refused
+          ? 0
+          : heldFor(
+              reservation,
+              promptCostOf(ref, response.sentChars) * nanosPerDollar
+            );
+        await endUnanswered(route.env, reservation, held, logId);
       }
     };
     let callerAsked = false;

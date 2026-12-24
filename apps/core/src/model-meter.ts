@@ -230,14 +230,31 @@ const providerId = /^[a-zA-Z0-9._:-]{1,128}$/u;
 const providerIdOf = (id: string | undefined): string | null =>
   id !== undefined && providerId.test(id) ? id : null;
 
-/** Only an unsent request or an explicit refusal releases its entire hold.
- * Unknown outcomes stay funded until checked against provider records.
+/** What a request without the provider's whole count goes on holding: twice
+ * what it is estimated to have cost, never more than it was reserved at.
+ * The reservation is for the longest request the model takes, so keeping
+ * it whole would close the month to everyone after a few stopped answers.
+ * Twice, for what an estimate can't see: the prompt written to the cache,
+ * at up to twice the price of input, thinking the provider only sums up,
+ * and text that takes more tokens than usual. Without an estimate, all of
+ * it. */
+export const heldFor = (
+  { reservedNanos }: Pick<Reservation, "reservedNanos">,
+  estimatedNanos: number
+): number =>
+  estimatedNanos > 0
+    ? Math.min(reservedNanos, Math.ceil(estimatedNanos * 2))
+    : reservedNanos;
+
+/** Ends a request that got no answer, at what it goes on holding: nothing
+ * for one unsent or explicitly refused, and `heldFor` for one whose outcome
+ * is unknown, until it is checked against provider records.
  * Never throws: a hold this can't end stays pending, and so counted and,
  * after an hour, shown for review. */
 export const endUnanswered = async (
   env: Pick<Env, "DB">,
   { id }: Pick<Reservation, "id">,
-  refused: boolean,
+  heldNanos: number,
   providerRequestId?: string
 ): Promise<void> => {
   try {
@@ -246,8 +263,8 @@ export const endUnanswered = async (
         await drizzle(env.DB)
           .update(graspAiRequests)
           .set({
-            state: refused ? "refused" : "review",
-            ...(refused ? { heldNanos: 0 } : {}),
+            state: heldNanos === 0 ? "refused" : "review",
+            heldNanos,
             providerRequestId: providerIdOf(providerRequestId),
             endedAt: new Date(),
           })
@@ -292,7 +309,7 @@ export const reserveRequest = async (
       : undefined;
   } catch (error) {
     if (!isUniqueViolation(error)) {
-      await endUnanswered(env, { id }, true);
+      await endUnanswered(env, { id }, 0);
     }
     throw error;
   }
@@ -305,7 +322,8 @@ export interface Settlement {
 }
 
 /** In the same batch as the idempotent usage insert. A partial count
- * is kept for the overview but never replaces the reservation. */
+ * is an estimate: the overview shows it, and the limit goes on holding for
+ * it (`heldFor`) until staff settle it. */
 export const settleRequest = (
   db: DrizzleD1Database,
   { reservation, providerRequestId, cacheWriteHourTokens }: Settlement,
@@ -319,7 +337,7 @@ export const settleRequest = (
         estimated || costNanos > reservation.reservedNanos
           ? "review"
           : "reported",
-      heldNanos: estimated ? reservation.reservedNanos : 0,
+      heldNanos: estimated ? heldFor(reservation, costNanos) : 0,
       providerRequestId: providerIdOf(providerRequestId),
       cacheWriteHourTokens: cacheWriteHourTokens ?? 0,
       endedAt: at,
