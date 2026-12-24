@@ -61,10 +61,13 @@ describe(escapeMarkdown, () => {
     );
   });
 
-  it("keeps a bare address whole, whatever it holds", () => {
+  it("keeps a bare address leading where it did, whatever it holds", () => {
     const address = "https://x.example/a_b/~ada?of=a_b";
     expect(read(escapeMarkdown(`See ${address}, or _this_.`))).toBe(
       `<p>See <a href="${address}">${address}</a>, or _this_.</p>`
+    );
+    expect(read(escapeMarkdown("https://x.example/?of[a]=1*2"))).toContain(
+      'href="https://x.example/?of%5Ba%5D=1%2A2"'
     );
   });
 

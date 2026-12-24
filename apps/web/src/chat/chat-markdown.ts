@@ -27,7 +27,7 @@ import type { FoundPages } from "./web-citations.ts";
  * the thread shows it, never read as Markdown.
  */
 export const plainText = (text: string): string =>
-  escapeMarkdown(text).replaceAll("\n", "\\\n");
+  escapeMarkdown(text).replaceAll("\n", " \\\n");
 
 /** How an answer ended, as the thread says it, if it says anything. */
 const endNote = (

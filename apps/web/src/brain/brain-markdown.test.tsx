@@ -128,7 +128,7 @@ describe(noteMarkdown, () => {
     };
     const texts = [exported("tool-outlook"), exported("team-service")];
     const shown =
-      "!\\[\\](https://tracker.example/pixel.png) \\[click\\](https://evil.example) \\# Heading";
+      "\\!\\[\\](https://tracker.example/pixel.png) \\[click\\](https://evil.example) \\# Heading";
     expect({
       images: texts.some((text) => text.includes("![](")),
       links: texts.some((text) => text.includes("[click](")),

@@ -447,9 +447,16 @@ describe(chatMarkdown, () => {
 describe(plainText, () => {
   it("keeps what someone typed from being read as Markdown, line breaks and all", () => {
     expect(plainText("# Not a heading\n- not a list\n*not bold* a|b")).toBe(
-      String.raw`\# Not a heading\
-\- not a list\
+      String.raw`\# Not a heading \
+\- not a list \
 \*not bold\* a\|b`
+    );
+  });
+
+  it("keeps an address at a line's end apart from the line break", () => {
+    expect(plainText("https://x.example/a_b\nWhat is it?")).toBe(
+      String.raw`https://x.example/a_b \
+What is it?`
     );
   });
 });
