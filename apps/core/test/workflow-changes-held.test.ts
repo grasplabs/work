@@ -25,6 +25,7 @@ import {
 import { resetWorkflowState } from "../src/workflow-state.ts";
 import { setRole } from "./apps.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
+import { configuredLimits, withQuotas } from "./quota-limits.ts";
 import { racingDb } from "./racing-db.ts";
 import { failure, person } from "./sealed-apps.ts";
 import { auditedDuring, unique } from "./sign-in.ts";
@@ -231,6 +232,31 @@ describe("a change of a workflow by someone whose rights were just taken away", 
       audited: [],
       stored: before,
     });
+  });
+
+  it("says a role taken away before a limit that is reached too", async () => {
+    const on = await workflowWithEverything();
+    await setRole(on.owner.userId, "user");
+    const changes: typeof buildersChanges = {
+      workflow: async (by) =>
+        await createWorkflowResource(env, by, `held-${unique()}`),
+      trigger: async (by, { id }) =>
+        await createTriggerResource(env, by, {
+          kind: "schedule",
+          workflowId: id,
+          config: scheduleConfig("0 7 * * *"),
+        }),
+    };
+    // They have two of each already.
+    const refused = await withQuotas(
+      {
+        ...configuredLimits,
+        workflowResourcesPerPerson: 2,
+        triggerResourcesPerPerson: 2,
+      },
+      async () => await answers(changes, on.owner, on)
+    );
+    expect(refused).toStrictEqual(each(changes, "role.forbidden"));
   });
 
   it("changes no trigger for its owner who builds no more, nor for an admin who is none", async () => {

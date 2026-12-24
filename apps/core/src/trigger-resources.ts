@@ -773,10 +773,13 @@ export const createTriggerResource = async (
   try {
     await batch;
   } catch (error) {
-    if (notNullFailed(error, "trigger_resources.workflow_resource_id")) {
+    const refusal = creationRefusal(error);
+    if (refusal !== error) {
+      // One of the insert's conditions: no longer building the workflow is
+      // said before the cap.
       await requireStillBuilds(env, by, workflow.id);
     }
-    throw creationRefusal(error);
+    throw refusal;
   }
   return {
     id,
