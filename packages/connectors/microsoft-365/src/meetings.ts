@@ -1,7 +1,8 @@
 import { checkReadable, tool, ToolError, v } from "@grasp-os/sdk/connector";
+import type { Api, Infer } from "@grasp-os/sdk/connector";
 
 import { inUtc, viewSelect, ViewEvent, wasIn } from "./calendar.ts";
-import { graphId, graphPage } from "./graph.ts";
+import { graphId, graphPage, nextOf, positionOf } from "./graph.ts";
 
 // What was said in the Teams meetings the person was in. Every route is
 // under `/me`, so a call reaches no one else's meetings. A transcript is
@@ -67,6 +68,30 @@ const ofOccurrence = (
 };
 
 /**
+ * The transcripts of the occurrence `event` is, `maxTranscripts` at most,
+ * from every page of its online meeting's: a long series' go over many.
+ */
+const transcriptsOf = async (
+  api: Api,
+  meeting: string,
+  event: Parameters<typeof ofOccurrence>[0]
+): Promise<Infer<typeof Transcript>[]> => {
+  const found: Infer<typeof Transcript>[] = [];
+  let at: string | null = null;
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- each page names the next
+    const answer = await api.get(transcriptsRoute, {
+      path: { meeting },
+      query: positionOf(at ?? undefined),
+      returns: graphPage(Transcript),
+    });
+    found.push(...answer.value.filter((each) => ofOccurrence(event, each)));
+    at = nextOf(answer["@odata.nextLink"]);
+  } while (at !== null && found.length < maxTranscripts);
+  return found.slice(0, maxTranscripts);
+};
+
+/**
  * The meeting tools, by name: named from the route they read first
  * (`GET /me/onlineMeetings/{meeting}/transcripts/{transcript}/content`
  * takes Graph's operation name, `getContent`).
@@ -123,10 +148,7 @@ export const meetingTools = {
           code: "not_found",
         });
       }
-      const { value: transcripts } = await api.get(transcriptsRoute, {
-        path: { meeting: meeting.id },
-        returns: graphPage(Transcript),
-      });
+      const transcripts = await transcriptsOf(api, meeting.id, event);
       // One at a time, within one read's limit for all of them together: a
       // meeting transcribed in parts never holds more than one part's answer
       // and the limit's worth of words at once.
@@ -136,9 +158,7 @@ export const meetingTools = {
         content: string;
       }[] = [];
       let total = 0;
-      for (const transcript of transcripts
-        .filter((each) => ofOccurrence(event, each))
-        .slice(0, maxTranscripts)) {
+      for (const transcript of transcripts) {
         // oxlint-disable-next-line no-await-in-loop -- one part read at a time
         const content = await api.get(contentRoute, {
           path: { meeting: meeting.id, transcript: transcript.id },

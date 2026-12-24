@@ -1336,7 +1336,7 @@ describe("the Microsoft 365 connector's reply drafts", () => {
     mailbox: invoices,
     message: messageId(invoices, 1),
     subject: "RE: Invoice 2026-0041 from Northwind Supplies",
-    comment: "Thanks, we'll pay it this week.",
+    comment: "Hi Ann & Bo,\n\nWe'll pay:\n  - <2026-0041> this week.",
     toRecipients: recipientsOf(sender),
   };
   const replyPath = `${mailboxPath}/messages/${encodeURIComponent(messageId(invoices, 1))}`;
@@ -1354,14 +1354,15 @@ describe("the Microsoft 365 connector's reply drafts", () => {
     ).resolves.toStrictEqual(drafted);
     // The message replied to is read in the bound mailbox, then the draft
     // made with the recipients and subject the call holds, the person's
-    // text above the quoted message.
+    // text above the quoted message, as HTML, which is how Graph takes it.
     expect(requests()).toMatchObject([
       { method: "GET", path: replyPath },
       {
         method: "POST",
         path: `${replyPath}/createReply`,
         body: {
-          comment: reply.comment,
+          comment:
+            "Hi Ann &amp; Bo,<br><br>We'll pay:<br>&nbsp; - &lt;2026-0041&gt; this week.",
           message: {
             subject: reply.subject,
             toRecipients: [{ emailAddress: { address: sender } }],

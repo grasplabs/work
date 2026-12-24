@@ -8,7 +8,7 @@ import type {
   SyncPage,
 } from "@grasp-os/sdk/connector";
 
-import { graphHost } from "./graph.ts";
+import { graphHost, isSameDrive } from "./graph.ts";
 
 // What every declared sync of a drive's files reads alike: its walk of the
 // drive's delta feed (`drivePage`), the token of a delta link Graph hands
@@ -461,8 +461,7 @@ const keyOf = ({ id, eTag }: Entry): string => `${id} ${eTag ?? ""}`;
 const isGone = (driveId: string, entry: Entry): boolean =>
   (entry.deleted !== undefined && entry.deleted !== null) ||
   (entry.remoteItem !== undefined && entry.remoteItem !== null) ||
-  (entry.parentReference?.driveId ?? driveId).toLowerCase() !==
-    driveId.toLowerCase();
+  !isSameDrive(entry.parentReference?.driveId ?? driveId, driveId);
 
 /** A file as the Brain's item, read by `readers`. */
 const itemOf = (
@@ -749,17 +748,12 @@ type FoundItem = Infer<typeof Item>;
  * A file in this drive, still present and no shortcut. A file in another
  * drive or without a drive ID could give us another drive's bytes.
  */
-const isFileIn = (driveId: string, item: FoundItem): boolean => {
-  const inDrive = item.parentReference?.driveId;
-  return (
-    item.file !== undefined &&
-    item.file !== null &&
-    (item.remoteItem === undefined || item.remoteItem === null) &&
-    (item.deleted === undefined || item.deleted === null) &&
-    typeof inDrive === "string" &&
-    inDrive.toLowerCase() === driveId.toLowerCase()
-  );
-};
+const isFileIn = (driveId: string, item: FoundItem): boolean =>
+  item.file !== undefined &&
+  item.file !== null &&
+  (item.remoteItem === undefined || item.remoteItem === null) &&
+  (item.deleted === undefined || item.deleted === null) &&
+  isSameDrive(item.parentReference?.driveId, driveId);
 
 /**
  * A OneDrive file can become readable again with the same eTag and readers.

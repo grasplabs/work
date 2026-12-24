@@ -24,7 +24,7 @@ import {
 } from "./drive-delta.ts";
 import type { DriveFeed, DriveFiles } from "./drive-delta.ts";
 import { fileTools } from "./files.ts";
-import { drive, nextOf, positionOf } from "./graph.ts";
+import { drive, isSameDrive, nextOf, positionOf } from "./graph.ts";
 
 // A shared connection's picked SharePoint document libraries, as the
 // Brain's items (GRA-1759): each library an admin picked is a place, read
@@ -119,7 +119,7 @@ const requireLibrary = async (api: Api, place: string): Promise<void> => {
     }
     throw error;
   }
-  if (library.id !== place || library.driveType !== libraryType) {
+  if (!isSameDrive(library.id, place) || library.driveType !== libraryType) {
     throw new ToolError("Not a SharePoint document library", {
       code: "failed",
     });
