@@ -71,6 +71,29 @@ describe(escapeMarkdown, () => {
     );
   });
 
+  it.each([
+    ["Report<https://x.example/r> is out", "Report&lt;", "&gt; is out"],
+    ["**https://x.example/r**.", "**", "**."],
+    ["`https://x.example/r`", "`", "`"],
+    ["[see https://x.example/r]", "[see ", "]"],
+    ["|https://x.example/r|", "|", "|"],
+  ])(
+    "keeps what closes around an address out of it: %s",
+    (typed, before, after) => {
+      const link = '<a href="https://x.example/r">https://x.example/r</a>';
+      expect(read(escapeMarkdown(typed))).toBe(
+        `<p>${before}${link}${after}</p>`
+      );
+    }
+  );
+
+  it("keeps the words of an address no reader links", () => {
+    const typed = "Use http://dev_box/__init__.py and https://~~x~~";
+    expect(read(escapeMarkdown(typed)).replaceAll(/<\/?a\b[^>]*>/gu, "")).toBe(
+      `<p>${typed}</p>`
+    );
+  });
+
   it("opens no link within an address", () => {
     expect(
       read(escapeMarkdown("https://x.example/[bank](https://evil.example)"))
