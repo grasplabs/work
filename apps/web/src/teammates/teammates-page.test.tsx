@@ -1892,7 +1892,7 @@ describe("teammates", () => {
     await writeIn(howItWorks(), "Be brief.");
     expect(pageText()).not.toContain(changed);
 
-    // An admin saves theirs, which this page hasn't heard of.
+    // Its owner saved another on their phone, which this page hasn't heard of.
     books.push({ version: 2, body: "Be formal.", createdAt: at });
     await press("Save");
     await until(() => {

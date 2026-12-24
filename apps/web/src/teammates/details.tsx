@@ -409,10 +409,10 @@ const Written = ({ teammate, books }: { teammate: Profile; books: Books }) => {
     ) : null;
   }
   const text = begun?.body ?? current.body;
+  const same = text.trim() === current.body.trim();
   /** Another was saved since; not while the person's own is on its way, which is read before it is done. */
   const moved =
-    !busy && begun !== undefined && begun.version !== current.version;
-  const same = text.trim() === current.body.trim();
+    !busy && !same && begun !== undefined && begun.version !== current.version;
   const save = async (body: string) => {
     const saved = await change(
       async (session) =>
