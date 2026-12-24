@@ -222,8 +222,7 @@ export const accounts = sqliteTable(
   },
   (table) => [
     index("accounts_user_id_idx").on(table.userId),
-    // Who writes in Teams, by the object id its messages carry
-    // (channels/who.ts).
+    // By the object id as a sign-in kept it, in whatever case.
     index("accounts_oid_idx").on(table.oid),
     // The directory's people by the object id a sign-in of a provider
     // kept, compared lower case as the daily read keeps it
