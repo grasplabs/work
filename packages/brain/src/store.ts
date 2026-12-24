@@ -1,4 +1,4 @@
-import { log } from "@grasp-os/shared/log";
+import { errorName, log } from "@grasp-os/shared/log";
 import { DurableObject } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { migrate } from "drizzle-orm/durable-sqlite/migrator";
@@ -357,13 +357,13 @@ export interface AlarmHost {
    */
   proposalSources?: ProposalSources;
   /**
-   * Told the store's overview once each tick ends, done or failed, while
+   * Told the store's overview once each tick ends, done or `failed`, while
    * the store has its schema and wasn't erased: for the host's health row
    * of the store, which the host keeps or drops by what the overview says
    * it holds (`holding`). Whatever it throws is dropped, and the tick's
    * work stands.
    */
-  report: (overview: WorkOverview) => Promise<void>;
+  report: (overview: WorkOverview, failed: boolean) => Promise<void>;
 }
 
 /** What the store needs of its host's Worker: the Brain's bucket. */
@@ -2368,6 +2368,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         // (`handOver` refuses), so none is ever due here.
         // Its report is counted as a write (`#report`).
         await this.#changing(async () => {
+          let failed = true;
           try {
             await this.#workNow(
               host.ask,
@@ -2376,16 +2377,22 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
               host.contextTokens,
               { proposalSources: host.proposalSources }
             );
+            failed = false;
           } finally {
-            await this.#report(host);
+            await this.#report(host, failed);
           }
         });
       }
-    } catch {
-      // Nothing of the error is kept. A tick that couldn't run (its ledger
-      // unreadable or still replaying, the host's model unreachable) wakes
-      // the store again in a minute, until it can: never only after the
-      // runtime's own retries, which give up.
+    } catch (error) {
+      // A tick that couldn't run (its ledger unreadable or still replaying,
+      // the host's model unreachable) wakes the store again in a minute,
+      // until it can: never only after the runtime's own retries, which
+      // give up. Only the error's name is logged, as its message could say
+      // what the store holds; and nothing of a store catching up with its
+      // ledger, or erased meanwhile, where nothing failed.
+      if (this.#ledger !== "replaying" && !this.#erased) {
+        log.error("brain.own_tick_failed", { errorName: errorName(error) });
+      }
       await this.#armAgain();
     }
   }
@@ -2397,7 +2404,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    * host keeps no row for it then. What the host throws is dropped: the
    * row is only stale until the next tick.
    */
-  async #report(host: AlarmHost): Promise<void> {
+  async #report(host: AlarmHost, failed: boolean): Promise<void> {
     if (this.#erased || !this.#schema) {
       return;
     }
@@ -2405,7 +2412,10 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       // A write to core's row of the store, counted as the bucket's are:
       // a whole-store erasure isn't done while it is on its way, so it
       // can't land after core removed the row (`#eraseWhole`).
-      await keptUntilSettled(host.report(this.workOverview()), this.#inFlight);
+      await keptUntilSettled(
+        host.report(this.workOverview(), failed),
+        this.#inFlight
+      );
     } catch {
       // Nothing of the error is kept.
     }

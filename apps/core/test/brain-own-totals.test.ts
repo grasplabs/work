@@ -14,10 +14,11 @@ import { inJurisdiction } from "../src/durable-objects.ts";
 // other tests leave stores with work waiting, a store's alarm reporting
 // between two reads here changes them, whoever holds what.
 
-/** Reports `overview` as `person`'s own store's alarm does when its tick ends. */
+/** Reports `overview` as `person`'s own store's alarm does when its tick ends, done or `failed`. */
 const reportAs = async (
   person: string,
-  overview: WorkOverview
+  overview: WorkOverview,
+  failed = false
 ): Promise<void> => {
   // It picks no run for a skill's draft: none is made here.
   const host = await alarmHostOf(
@@ -25,7 +26,7 @@ const reportAs = async (
     `person:${person}`,
     async () => await Promise.resolve([])
   );
-  await host.report(overview);
+  await host.report(overview, failed);
 };
 
 /** Staff's totals of people's own stores. */
@@ -67,6 +68,8 @@ describe("staff's totals of people's own stores", () => {
     await reportAs(first, holding(0, 0));
     await reportAs(second, holding(5, 2));
     const theOtherHoldsAll = await ownTotals();
+    await reportAs(second, holding(5, 2), true);
+    const oneFailed = await ownTotals();
     for (const person of [first, second]) {
       // oxlint-disable-next-line no-await-in-loop -- one person at a time
       await erasePerson(env, { personId: person, reason: "person_erased" });
@@ -79,9 +82,11 @@ describe("staff's totals of people's own stores", () => {
         parked: oneHoldsAll.parked - before.parked,
       },
       same: theOtherHoldsAll,
+      failing: oneFailed.failing - before.failing,
     }).toStrictEqual({
       added: { stores: 2, waiting: 5, parked: 2 },
       same: oneHoldsAll,
+      failing: 1,
     });
   });
 });
