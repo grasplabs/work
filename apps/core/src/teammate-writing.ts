@@ -166,8 +166,8 @@ export type Proof = {
      * their words: the figures they put in.
      */
     asked?: { by: string | null; text: string; added?: string[] }[];
-    /** The figures, links and accounts marked in the versions before it (`notes`). */
-    marked?: string[];
+    /** The figures, links and accounts of the versions before it, and of what was looked up for them. */
+    stood?: string[];
     /** The reply as the last of `asked` to rewrite it had it, until one is written from that. */
     rewritten?: string;
     /** What was looked up for it: whoever reads its text may read that workflow's data. */
@@ -337,6 +337,8 @@ const examples = (zone: string, now: Date): Slot[] => {
       : []
   );
 };
+/** How many remarks on earlier versions the writer is told, the latest of them: all of them count as given. */
+const earlierMost = 20;
 export interface Writing {
   reader: string;
   initiator?: string;
@@ -694,7 +696,7 @@ const draftInput = (
   offered: Slot[]
 ) => ({
   context: {
-    earlier: work.earlier,
+    earlier: work.earlier?.slice(-earlierMost),
     instruction: work.instruction,
     skill: sources.skill && {
       index: sources.skill.index,

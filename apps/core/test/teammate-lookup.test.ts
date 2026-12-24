@@ -767,6 +767,7 @@ describe("a skill that looks things up", () => {
       FIND_ORDERS: [
         finds(order("Due on 12 March 2027")),
         finds(order("Due on 14 March 2027")),
+        finds(order("Due on 14 March 2027")),
         { content: [{ type: "text", text: "No" }], isError: true },
       ],
     });
@@ -775,6 +776,7 @@ describe("a skill that looks things up", () => {
     const own = "It is due on 12 March 2027, and you get 10% off.";
     const provider = await fakeProvider(
       answerFor("It is on its way.", "en", { cited: [1] }),
+      answerFor("It is due on 14 March 2027.", "en", { cited: [1] }),
       answerFor(own, "en", { cited: [1] }),
       // Asked once more, as a figure in it is nobody's.
       answerFor(own, "en", { cited: [1] }),
@@ -789,7 +791,8 @@ describe("a skill that looks things up", () => {
     };
     const first = await ask();
     const moved = await redraft(first, { body: own });
-    const silent = await redraft(moved, { body: `${own} Bye.` });
+    const putBack = await redraft(moved, { body: own });
+    const silent = await redraft(putBack, { body: `${own} Bye.` });
 
     const now = [
       [{ number: "10234", status: "Due on 14 March 2027" }],
@@ -802,7 +805,7 @@ describe("a skill that looks things up", () => {
         previous,
         rewritten,
       ]),
-      notes: [first, moved, silent].map(({ notes }) => notes),
+      notes: [first, moved, putBack, silent].map(({ notes }) => notes),
     }).toStrictEqual({
       told: [
         [
@@ -812,10 +815,11 @@ describe("a skill that looks things up", () => {
         ],
         now,
         now,
+        now,
         // Nobody can say whether what it was told still holds.
         [undefined, undefined, undefined],
       ],
-      notes: [[], [{ why: "nowhere", shown: "12 March" }], []],
+      notes: [[], [], [{ why: "nowhere", shown: "12 March" }], []],
     });
   });
 

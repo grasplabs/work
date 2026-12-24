@@ -147,8 +147,6 @@ const holdKey = "hold";
  * before the alarm makes it: due at once, the alarm would race it.
  */
 const projectGraceMs = 5000;
-/** How many remarks on earlier versions go along with the next, the latest of them. */
-const earlierMost = 20;
 /** How long an approved reply waits before it is sent, for its reviewer to undo it. */
 const undoMs = 5000;
 /** How long an approved reply that nobody could check, or ask after, is tried again. */
@@ -275,13 +273,13 @@ const writtenBy = (draft: Draft) => {
 /** Whether one of those `draft` was written by is `gone`: what was written is, with them. */
 const ownerGone = (draft: Draft, gone: Gone) =>
   writtenBy(draft).some((person) => gone.has(person));
-/** What stays of `proof` once a file it rests on is taken away: what reviewers said, and what was marked. */
+/** What stays of `proof` once a file it rests on is taken away: what reviewers said, and the figures that stood in it. */
 const withoutText = ({
   bookVersion,
   role,
   reader,
   asked,
-  marked,
+  stood,
 }: Proof): Proof => ({
   ...unwritten,
   body: "",
@@ -292,7 +290,7 @@ const withoutText = ({
   role,
   reader,
   asked,
-  marked,
+  stood,
 });
 /**
  * What `user` made of `draft` themselves, where they did. Not once a file it
@@ -328,8 +326,7 @@ const writtenOn = (
   // The last is what this one is written for.
   const earlier = asked
     .slice(0, -1)
-    .flatMap(({ by, text }) => (text === "" || gone.has(by) ? [] : [text]))
-    .slice(-earlierMost);
+    .flatMap(({ by, text }) => (text === "" || gone.has(by) ? [] : [text]));
   return {
     ...(earlier.length > 0 && { earlier }),
     added: asked.flatMap(({ added = [] }) => added),
@@ -1178,7 +1175,7 @@ export class Teammate extends CoreObject {
           this.#sql.exec(
             "update drafts set body=?,proof=?,reasons=? where id=?",
             proof.body || null,
-            JSON.stringify({ ...proof, asked, marked: before?.marked }),
+            JSON.stringify({ ...proof, asked, stood: before?.stood }),
             JSON.stringify(reasons),
             id
           );
@@ -2001,8 +1998,8 @@ export class Teammate extends CoreObject {
    * Keeps what `by` asked to have changed, and the reply as they had
    * `rewritten` it, beside what was written, also where writing it again
    * fails. Of the figures in it, theirs are those that stood nowhere yet: not
-   * in the reply, the customer's words or what was looked up for it,
-   * and never marked in a version before it.
+   * in the customer's words or a file, and not in this reply, a version
+   * before it or what was looked up for one.
    */
   #keepAsked(
     id: string,
@@ -2013,12 +2010,14 @@ export class Teammate extends CoreObject {
     const draft = this.#draft(id);
     const proof = proofOf(draft);
     if (proof) {
-      const marked = [
+      const texts = [
+        draft.body ?? "",
+        ...(proof.found ? [linesOf(proof.found)] : []),
+      ];
+      const stood = [
         ...new Set([
-          ...(proof.marked ?? []),
-          ...(proof.notes ?? []).flatMap(({ why, shown }) =>
-            why === "done" ? [] : [shown]
-          ),
+          ...(proof.stood ?? []),
+          ...texts.flatMap((each) => addedIn([], each)),
         ]),
       ];
       const added =
@@ -2026,11 +2025,11 @@ export class Teammate extends CoreObject {
           ? undefined
           : addedIn(
               [
-                draft.body ?? "",
+                ...texts,
                 draft.subject,
                 draft.task,
-                ...(proof.found ? [linesOf(proof.found)] : []),
-                ...marked,
+                ...this.#files(draft).map((file) => file.text),
+                ...stood,
               ],
               rewritten
             );
@@ -2040,7 +2039,7 @@ export class Teammate extends CoreObject {
         JSON.stringify({
           ...proof,
           asked,
-          marked,
+          stood,
           rewritten: rewritten ?? proof.rewritten,
         }),
         id
@@ -2144,6 +2143,15 @@ export class Teammate extends CoreObject {
               draft.id
             );
           }
+          // Before a file goes, and what was written with it.
+          if (redraft) {
+            this.#keepAsked(
+              draft.id,
+              { by: by.userId, text: key.instruction ?? "" },
+              rewritten,
+              linesOf
+            );
+          }
           if (added.length || removed.length) {
             const current = this.#files(draft);
             if (removed.some((index) => index >= current.length)) {
@@ -2157,7 +2165,7 @@ export class Teammate extends CoreObject {
             if (removed.length) {
               // Neither a new prompt nor a failed redraft may reuse content
               // derived from a reference the reviewer removed.
-              const proof = proofOf(draft);
+              const proof = proofOf(this.#draft(draft.id));
               this.#sql.exec(
                 "update drafts set body=null,proof=?,reasons=? where id=?",
                 proof && JSON.stringify(withoutText(proof)),
@@ -2171,14 +2179,6 @@ export class Teammate extends CoreObject {
               "update messages set files=? where id=?",
               JSON.stringify(files),
               draft.message_id
-            );
-          }
-          if (redraft) {
-            this.#keepAsked(
-              draft.id,
-              { by: by.userId, text: key.instruction ?? "" },
-              rewritten,
-              linesOf
             );
           }
           // What was copied is what its reader got, until it is written again.

@@ -2016,10 +2016,10 @@ describe("Desk review", () => {
       },
     ]);
 
-    // Only the latest go along, however many there are.
+    // Only the latest go along, however many there are, and all of them count.
     const many = Array.from({ length: 30 }, (_, at) => ({
       by: owner.userId,
-      text: `Remark ${at}`,
+      text: at === 0 ? friend : `Remark ${at}`,
     }));
     await runInDurableObject(
       teammateObject(env, teammateId),
@@ -2032,7 +2032,11 @@ describe("Desk review", () => {
       }
     );
     const last = await redraft({ instruction: "Shorter." });
-    expect(last.earlier).toStrictEqual(many.slice(10).map(({ text }) => text));
+    expect(last).toMatchObject({
+      earlier: many.slice(10).map(({ text }) => text),
+      body: twice,
+      notes: marks,
+    });
   });
 
   it("takes no figure for a reviewer's that the customer or an earlier version had, and goes on with their text after a failure, and with their remarks without a file", async () => {
@@ -2055,6 +2059,7 @@ describe("Desk review", () => {
           : ({
               "Plain.": "Thank you.",
               "Another list.": "Take 20%, or 10%.",
+              "A third list.": "A table is €99, or €70.",
             }[context.instruction ?? ""] ?? "It is €80, less 15%.")
       );
     });
@@ -2106,10 +2111,25 @@ describe("Desk review", () => {
       files: [attachment("Tafel;EUR;99")],
       removeFiles: [0],
     });
+    // A price from a list goes with it, and what was marked stays so.
+    const listed = [
+      await redraft({ body: "A table is €99." }),
+      await redraft({
+        instruction: "A third list.",
+        files: [attachment("Kast;EUR;12")],
+        removeFiles: [0],
+      }),
+      await redraft({
+        instruction: "Plain.",
+        files: [attachment("Lamp;EUR;45")],
+        removeFiles: [0],
+      }),
+      await redraft({ body: "A table is €99, or €70. Bye." }),
+    ].map(({ body, notes }) => ({ body, notes }));
 
     const none = { previous: undefined, rewritten: undefined, failure: null };
     const marks = ["15%", "40%", "evil.example/pay", "€80"];
-    expect({ plain, failed, again, blank, replaced }).toStrictEqual({
+    expect({ plain, failed, again, blank, replaced, listed }).toStrictEqual({
       plain: {
         ...none,
         earlier: undefined,
@@ -2141,6 +2161,12 @@ describe("Desk review", () => {
         body: "Take 20%, or 10%.",
         notes: [],
       },
+      listed: [
+        { body: "A table is €99.", notes: [] },
+        { body: "A table is €99, or €70.", notes: ["€70", "€99"] },
+        { body: "Thank you.", notes: [] },
+        { body: "A table is €99, or €70. Bye.", notes: ["€70", "€99"] },
+      ],
     });
   });
 
