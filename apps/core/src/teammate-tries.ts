@@ -11,12 +11,15 @@ const minuteMs = 60_000;
 export const quarterMs = 15 * minuteMs;
 const dayMs = 24 * 60 * minuteMs;
 
+type HoldKind = "provider" | "account" | "asleep" | "stumbled";
+
 /**
  * A teammate that writes nothing for now, as the last thing that stopped it
  * stops whatever comes next too. After `until` it writes one draft, and
  * once one is written the hold is over.
  */
 export interface Hold {
+  kind: HoldKind;
   since: number;
   until: number;
   /** How often it held in a row, each time longer. */
@@ -69,9 +72,15 @@ export const failureCodeOf = (error: unknown): string => {
   return misleading.has(code) ? "teammate.changed" : code;
 };
 
+const holdKindOf = (
+  kind: Exclude<Trouble["kind"], "refused" | "broken" | "slow" | "changed">
+): HoldKind =>
+  kind === "unavailable" || kind === "rate_limited" ? "provider" : kind;
+
 /** The hold after one more failure for `trouble`: one still running stays, so several failing together count once. */
 const held = (
   trouble: Trouble,
+  holdKind: HoldKind,
   code: string | null,
   hold: Hold | undefined,
   same: boolean,
@@ -85,6 +94,7 @@ const held = (
   const asked =
     trouble.kind === "rate_limited" ? trouble.retryAfterSeconds * 1000 : 0;
   return {
+    kind: kept?.kind ?? holdKind,
     since: kept?.since ?? now,
     until: now + Math.max(asked, doublingMs(minuteMs, times, quarterMs)),
     times,
@@ -128,22 +138,23 @@ export const nextTry = (
     account: 7 * dayMs,
   }[kind];
   const code = kind === "stumbled" ? null : failureCodeOf(error);
-  // A different hold starts its own clock and wait; one stumble of our own
-  // keeps what an account or provider hold says.
+  const holdKind = holdKindOf(kind);
+  // Provider failures share one hold clock and wait; one stumble of our own
+  // keeps what an account or provider hold says. Switching hold kinds starts
+  // afresh and counts as a try so alternating failures still end.
   const same =
-    hold !== undefined && (kind === "stumbled" || hold.code === code);
+    hold !== undefined && (kind === "stumbled" || hold.kind === holdKind);
   // The time a teammate was asleep, or wrote for others, doesn't count.
   if (now - Math.max(askedAt, same ? hold.since : now) >= longest) {
     return undefined;
   }
-  const counts =
-    kind === "stumbled" || (kind !== "asleep" && hold === undefined);
+  const counts = kind === "stumbled" || (kind !== "asleep" && !same);
   if (counts && tries >= triesMost) {
     return undefined;
   }
   return {
     tries: counts ? tries : tries - 1,
-    hold: held(trouble, code, hold, same, now),
+    hold: held(trouble, holdKind, code, hold, same, now),
   };
 };
 

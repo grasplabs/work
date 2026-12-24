@@ -25,22 +25,25 @@ const busy = (retryAfterSeconds: number) =>
 const paused = teammateErrors.create("teammate.paused");
 const broken = new Error("D1_ERROR: Network connection lost.");
 
-/** One draft tried until it ends or `days` are over, each try failing with `error`: how it went. */
+/** One draft tried until it ends or `days` are over, each try failing with `error` (or the next in turn): how it went. */
 const triedUntil = (
-  error: unknown,
+  error: Error | readonly Error[],
   { kept = false, days = 30 }: { kept?: boolean; days?: number } = {}
 ) => {
+  const errors = Array.isArray(error) ? error : [error];
   let now = start;
   let tries = 0;
+  let step = 0;
   let hold: Hold | undefined;
   const waits: number[] = [];
   while (now - start < days * day) {
     const next = nextTry(
-      error,
+      errors[step % errors.length],
       { tries: tries + 1, askedAt: start, kept },
       hold,
       now
     );
+    step += 1;
     if (next === undefined) {
       return { ended: (now - start) / minute, waits };
     }
@@ -110,6 +113,7 @@ describe(nextTry, () => {
     expect(first).toStrictEqual({
       tries: 1,
       hold: {
+        kind: "provider",
         since: start,
         until: start + 30 * minute,
         times: 1,
@@ -144,6 +148,7 @@ describe(nextTry, () => {
   it("starts a new hold clock and wait when what it waits for changes", () => {
     const afterTwoDays = start + 2 * day;
     const accountHold: Hold = {
+      kind: "account",
       since: start,
       until: afterTwoDays,
       times: 200,
@@ -151,8 +156,9 @@ describe(nextTry, () => {
     };
 
     expect(nextTry(down, fresh, accountHold, afterTwoDays)).toStrictEqual({
-      tries: 0,
+      tries: 1,
       hold: {
+        kind: "provider",
         since: afterTwoDays,
         until: afterTwoDays + minute,
         times: 1,
@@ -161,9 +167,28 @@ describe(nextTry, () => {
     });
   });
 
+  it("ends and backs off when failures take turns", () => {
+    const provider = triedUntil([down, busy(60)]);
+    const switching = triedUntil([down, noCredit]);
+
+    expect({
+      providerWaits: provider.waits.slice(0, 4),
+      providerEnded:
+        provider.ended !== undefined &&
+        provider.ended <= 1455 &&
+        provider.ended >= 1440,
+      switching,
+    }).toStrictEqual({
+      providerWaits: [1, 2, 4, 8],
+      providerEnded: true,
+      switching: { ended: 4, waits: [1, 1, 1, 1] },
+    });
+  });
+
   it("keeps what an account hold says when our own side stumbles once", () => {
     const afterTwoDays = start + 2 * day;
     const accountHold: Hold = {
+      kind: "account",
       since: start,
       until: afterTwoDays,
       times: 5,
@@ -173,6 +198,7 @@ describe(nextTry, () => {
     expect(nextTry(broken, fresh, accountHold, afterTwoDays)).toStrictEqual({
       tries: 1,
       hold: {
+        kind: "account",
         since: start,
         until: afterTwoDays + 15 * minute,
         times: 6,

@@ -992,13 +992,14 @@ export class Teammate extends CoreObject {
     );
     return new Map(found.map(({ id, name }) => [id, name]));
   }
+  /** What the teammate currently waits for, while that wait hasn't elapsed. */
+  #waitsFor() {
+    const hold = this.#hold();
+    return hold !== undefined && hold.until > Date.now() ? hold.code : null;
+  }
   /** Whether a queued draft is waiting on a hold that names why. */
   #waiting({ state, queued }: Pick<SummaryRow, "state" | "queued">) {
-    return (
-      state === "writing" &&
-      queued === 1 &&
-      (this.#hold()?.code ?? null) !== null
-    );
+    return state === "writing" && queued === 1 && this.#waitsFor() !== null;
   }
   /** Those of `ids` that are still there. Whoever asks says who may see them (`standing`). */
   summaries(ids: string[]): Summary[] {
@@ -1145,7 +1146,6 @@ export class Teammate extends CoreObject {
    * transaction.
    */
   #removeText(draft: Pick<Draft, "id" | "audience">, why: Reason) {
-    this.#stop(draft.id);
     const now = Date.now();
     this.#sql.exec(
       "update drafts set body=null,proof=null,failure=null,failure_code=null,mail=json_remove(mail,'$.edit'),state=case when state='writing' then 'review' else state end,job=null,lease_until=null,revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",
@@ -1175,6 +1175,7 @@ export class Teammate extends CoreObject {
           this.#removeText(draft, "erased");
         }
       );
+      this.#stop(draft.id);
       this.#writeWaiting();
     });
   }
@@ -1211,6 +1212,9 @@ export class Teammate extends CoreObject {
         }
       }
     );
+    for (const draft of drafts) {
+      this.#stop(draft.id);
+    }
     this.#writeWaiting();
     return drafts.length === 50;
   }
@@ -1300,7 +1304,7 @@ export class Teammate extends CoreObject {
       fresh:
         covered?.bookVersion === this.#book().version &&
         covered.role === row.role,
-      waitsFor: this.#hold()?.code ?? null,
+      waitsFor: this.#waitsFor(),
       people: await this.#people([
         draft.author,
         draft.copied_by,
@@ -2198,7 +2202,6 @@ export class Teammate extends CoreObject {
       .toArray();
     this.ctx.storage.transactionSync(() => {
       for (const draft of over) {
-        this.#stop(draft.id);
         const { generation, tries = 0 } = jobOf(draft);
         if (draft.lease_until !== null && tries < triesMost) {
           this.#sql.exec(
@@ -2231,18 +2234,21 @@ export class Teammate extends CoreObject {
         );
       }
     });
+    for (const draft of over) {
+      this.#stop(draft.id);
+    }
   }
   /**
    * Begins what is being written again, by what holds now. It is no fault of
    * the draft, so it doesn't count as a try.
    */
   #interrupt() {
-    for (const id of this.#writers.keys()) {
-      this.#stop(id);
-    }
     this.#sql.exec(
       "update drafts set lease_until=null,job=json_set(job,'$.tries',coalesce(json_extract(job,'$.tries'),1)-1) where state='writing' and lease_until is not null"
     );
+    for (const id of this.#writers.keys()) {
+      this.#stop(id);
+    }
     this.#writeWaiting();
   }
   /** Keeps a teammate whose creation went through, and empties the object of one whose didn't. */
@@ -2298,15 +2304,15 @@ export class Teammate extends CoreObject {
     }
   }
   #purge() {
-    for (const id of this.#writers.keys()) {
-      this.#stop(id);
-    }
     this.ctx.storage.transactionSync(() => {
       this.#sql.exec("delete from threads");
       this.#sql.exec("delete from playbook_versions");
       this.#sql.exec("delete from erasure_cleanup");
       this.#sql.exec("update meta set terminal=1,prepare_until=null");
     });
+    for (const id of this.#writers.keys()) {
+      this.#stop(id);
+    }
     this.#wake();
   }
 
@@ -2364,6 +2370,7 @@ export class Teammate extends CoreObject {
         .toArray().length;
       let more = false;
       if (!pending) {
+        const stopped: string[] = [];
         this.ctx.storage.transactionSync(() => {
           const affected = this.#sql
             .exec<{
@@ -2391,7 +2398,7 @@ export class Teammate extends CoreObject {
                 operation,
                 floor
               );
-              this.#stop(item.id);
+              stopped.push(item.id);
               this.#sql.exec("delete from threads where id=?", item.thread_id);
               continue;
             }
@@ -2419,12 +2426,13 @@ export class Teammate extends CoreObject {
                 lookup
               );
               if (rowsWritten > 0) {
-                this.#stop(item.id);
+                stopped.push(item.id);
               }
               if (item.author !== lookup && item.target !== lookup) {
                 // Written with their access, it rests on what they could read.
                 if (item.reader === lookup) {
                   this.#removeText(item, "erased");
+                  stopped.push(item.id);
                 }
                 continue;
               }
@@ -2439,7 +2447,7 @@ export class Teammate extends CoreObject {
                 item.thread_id
               );
             }
-            this.#stop(item.id);
+            stopped.push(item.id);
             this.#sql.exec(
               `update threads set audience='former',contact=null,contact_hash=null,person_id=null where id=? and ${person ? "person_id" : "contact_hash"}=?`,
               item.thread_id,
@@ -2468,6 +2476,9 @@ export class Teammate extends CoreObject {
             more ||= n + affected.length === 50;
           }
         });
+        for (const draftId of stopped) {
+          this.#stop(draftId);
+        }
       }
       const ids = this.#sql
         .exec<{ lookup: string }>(

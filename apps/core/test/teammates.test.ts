@@ -3846,6 +3846,7 @@ describe("Desk recovery", () => {
       revision: ready.revision + 1,
     });
     const longHold: Hold = {
+      kind: "provider",
       since: Date.now(),
       until: Date.now() + 30 * 60_000,
       times: 1,
