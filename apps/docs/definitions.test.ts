@@ -49,12 +49,14 @@ describe("the workflows the guides show", () => {
     );
     const { request, checked: typed } = expressionTypeCheck(scope, expressions);
 
+    const found = typed(
+      request === undefined
+        ? []
+        : typeCheck(tsrs, kitTypesOf({}, {}), request).diagnostics
+    );
+
     expect(
-      typed(
-        request === undefined
-          ? []
-          : typeCheck(tsrs, kitTypesOf({}, {}), request).diagnostics
-      )
-    ).toStrictEqual({ scope: [], expressions: {} });
+      [found.scope, ...Object.values(found.expressions)].flat()
+    ).toStrictEqual([]);
   });
 });
