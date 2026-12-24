@@ -168,7 +168,7 @@ const organizationOf = async () => {
   const { providers } = aiStatusReportSchema.parse(
     JSON.parse(await reportText())
   );
-  return providers.filter(({ kind }) => kind === "organization");
+  return providers;
 };
 
 describe("the organization's AI, for the admin", () => {

@@ -17,9 +17,7 @@ import { jsonOf } from "./request-body.ts";
 // alone (`storedKeyOf`): erasing a line (an interview deleted, a purge)
 // takes the whole folder, whatever voice, model, tone or language it was
 // said in, so no change of speech provider or settings can leave a copy
-// behind. A line kept the way it was before this layout (one flat object,
-// keyed with its model and voice) can't be found by its words: the sweep
-// takes every such object out at once, whatever its age.
+// behind.
 
 /** How long a line is kept: a month, as the prototype kept it. */
 export const spokenKeepMs = 30 * 24 * 60 * 60 * 1000;
@@ -60,10 +58,6 @@ const keyOf = async ({
   language,
 }: SpokenKey): Promise<string> =>
   `${await storedKeyOf(text)}${await sha256Hex(JSON.stringify([model, voice, language, spoken]))}.json`;
-
-/** Whether `key` is kept the way lines were before their folders: flat. */
-const isFlat = (key: string): boolean =>
-  !key.slice(prefix.length).includes("/");
 
 /** A line kept within the month, as it was answered; `undefined` when none is. */
 export const keptLine = async (
@@ -143,7 +137,7 @@ export const forgetStored = async (
 };
 
 /**
- * Deletes lines kept longer than a month, and any kept flat, from the
+ * Deletes lines kept longer than a month, from the
  * clock: in code, not a bucket rule, so it runs wherever core does. One page of the prefix a
  * run, from where the last run stopped. A line said again after it was
  * kept a month is said anew and kept again, so nothing is ever older.
@@ -161,13 +155,8 @@ export const sweepSpokenLines = async (
     limit: sweepBatch,
     ...(parsed.success ? { cursor: parsed.data.cursor } : {}),
   });
-  // Kept the flat way before lines had folders, too: no erasure can find
-  // such a line by its words, so none waits out its month.
   const old = listed.objects
-    .filter(
-      ({ key, uploaded }) =>
-        isFlat(key) || now.getTime() - uploaded.getTime() > spokenKeepMs
-    )
+    .filter(({ uploaded }) => now.getTime() - uploaded.getTime() > spokenKeepMs)
     .map(({ key }) => key);
   if (old.length > 0) {
     await env.FILES.delete(old);

@@ -1,7 +1,4 @@
-import {
-  aiProviderIdSchema,
-  providerTroubles,
-} from "@grasp-os/shared/ai-providers";
+import { providerTroubles } from "@grasp-os/shared/ai-providers";
 import type { AiProviderId } from "@grasp-os/shared/ai-providers";
 import {
   aiStatusReportMaxBytes,
@@ -31,9 +28,8 @@ import type { ProviderHealth } from "./model-usage.ts";
 // The organization's AI, for the admin alone: which providers it
 // connected, its default model's first, and how each one's calls last
 // fared, as the gateway noted them from real calls
-// (`providerHealthOf`), with how Grasp's own keys fared for its platform
-// features, and what those features cost on Grasp's keys this month and
-// last (`platformSpend`, from the recorded usage). Staff read it as one line
+// (`providerHealthOf`), and what Grasp's own features cost on its keys this
+// month and last (`platformSpend`, from the recorded usage). Staff read it as one line
 // on the organization's Setup and as its spend on its AI use; it changes
 // nothing. Signed with a key derived for this purpose only
 // (console-signed.ts); nothing an App, a
@@ -42,19 +38,18 @@ import type { ProviderHealth } from "./model-usage.ts";
 // connect and the organization's admins see, and nothing of what a call
 // carried.
 
-/** How `provider`'s calls fared by `kind`'s key, from its recorded health. */
+/** How `provider`'s calls fared by the organization's key, from its recorded health. */
 const statusOf = (
   health: readonly ProviderHealth[],
   provider: AiProviderId,
-  kind: AiProviderStatus["kind"],
-  liveCompatible?: ReadonlySet<string>
+  liveCompatible: ReadonlySet<string>
 ): AiProviderStatus => {
   const matches = health.filter((row) => {
-    if (row.credential !== kind) {
+    if (row.credential !== "organization") {
       return false;
     }
-    if (provider === "openai-compatible" && kind === "organization") {
-      return liveCompatible?.has(row.provider) === true;
+    if (provider === "openai-compatible") {
+      return liveCompatible.has(row.provider);
     }
     return row.provider === provider;
   });
@@ -70,7 +65,7 @@ const statusOf = (
     )[0];
   return {
     provider,
-    kind,
+    kind: "organization",
     lastOkAt: found?.lastOkAt ?? null,
     lastFailedAt: found?.lastFailedAt ?? null,
     lastFailure: found?.lastFailure?.slice(0, 64) ?? null,
@@ -135,17 +130,10 @@ const aiStatus = async (env: Env): Promise<AiStatusReport> => {
       .filter((key) => key.provider === "openai-compatible")
       .map((key) => healthKeyOf("openai-compatible", key.id))
   );
-  const platform = health.flatMap(({ provider, credential }) => {
-    const id = aiProviderIdSchema.safeParse(provider);
-    return credential === "platform" && id.success ? [id.data] : [];
-  });
   return {
-    providers: [
-      ...connected.map((provider) =>
-        statusOf(health, provider, "organization", liveCompatible)
-      ),
-      ...platform.map((provider) => statusOf(health, provider, "platform")),
-    ],
+    providers: connected.map((provider) =>
+      statusOf(health, provider, liveCompatible)
+    ),
     platformSpend: {
       thisMonth: monthSpend(spend, thisMonth),
       lastMonth: monthSpend(spend, lastMonth),
