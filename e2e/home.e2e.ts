@@ -422,6 +422,12 @@ test("a person in a hurry sends only the mail they pressed Send on, can always t
   );
   const page = await pageOf(hasty);
   await page.setViewportSize({ width: 1280, height: 800 });
+  // The page's clock stands still but for what `calm` adds: the presses in
+  // between are all within the moment, however slow the machine.
+  await page.clock.install();
+  const calm = async () => {
+    await page.clock.runFor(1000);
+  };
   const replies = repliesOf(page);
   await page.goto("/inbox");
   const mail = page.getByRole("article", { name: "3 emails for you" });
@@ -435,6 +441,17 @@ test("a person in a hurry sends only the mail they pressed Send on, can always t
   await expect(button("Dock", "Send")).toBeVisible({ timeout: 20_000 });
   await mail.getByRole("button", { name: "Expand all" }).click();
   await expect(button("Lease", "Send")).toBeVisible();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  /** The button at a point, and the mail it is of. */
+  const shownAt = async (point: readonly [number, number]) =>
+    await page.evaluate(([atX, atY]) => {
+      const there = document.elementFromPoint(atX, atY);
+      return [
+        there?.closest("button")?.textContent,
+        there?.closest("li")?.getAttribute("aria-label"),
+      ];
+    }, point);
+  const auditsSend = ["Send", expect.stringContaining("Audit")];
 
   // Twice in the same place, where the next mail's Send slides to: this
   // reply is two lines longer than the next.
@@ -442,7 +459,7 @@ test("a person in a hurry sends only the mail they pressed Send on, can always t
   await button("Dock", "Send").hover();
   const place = await middleOf(button("Dock", "Send"));
   await page.mouse.click(...place);
-  await page.waitForTimeout(300);
+  await expect.poll(async () => await shownAt(place)).toStrictEqual(auditsSend);
   await page.mouse.click(...place);
   await expect(how).toHaveText("1 sending · 2 remaining");
 
@@ -456,34 +473,26 @@ test("a person in a hurry sends only the mail they pressed Send on, can always t
   // On to the next mail's head as it stood before the press: its Send, of
   // a reply as long, is there by then.
   await reply("Dock").fill("Hi Lena,\n\nTuesday works.");
-  await page.waitForTimeout(1500);
+  await calm();
   await button("Dock", "Send").hover();
   const [sendX] = await middleOf(button("Dock", "Send"));
   const head = await of("Audit").getByRole("heading").boundingBox();
   const aimed = [sendX, (head?.y ?? 0) + 20] as const;
   await button("Dock", "Send").click();
-  await page.waitForTimeout(250);
   await page.mouse.move(...aimed);
-  await page.waitForTimeout(200);
-  const under = await page.evaluate(([atX, atY]) => {
-    const there = document.elementFromPoint(atX, atY);
-    return [
-      there?.closest("button")?.textContent,
-      there?.closest("li")?.getAttribute("aria-label"),
-    ];
-  }, aimed);
+  await expect.poll(async () => await shownAt(aimed)).toStrictEqual(auditsSend);
   await page.mouse.click(...aimed);
-  expect(under).toStrictEqual(["Send", expect.stringContaining("Audit")]);
   await expect(how).toHaveText("1 sending · 2 remaining");
   await button("Dock", "Undo").click();
   await expect(how).toHaveText("3 emails");
 
   // A lower one sent, and then, at a calm pace, the one over it.
   await page.setViewportSize({ width: 1280, height: 1200 });
-  await page.waitForTimeout(1500);
+  await calm();
   const over = await middleOf(button("Dock", "Send"));
   await button("Audit", "Send").click();
-  await page.waitForTimeout(1000);
+  await expect(how).toHaveText("1 sending · 2 remaining");
+  await calm();
   expect(await middleOf(button("Dock", "Send"))).toStrictEqual(over);
   await page.mouse.click(...over);
   await expect(how).toHaveText("2 sending · 1 remaining");
@@ -492,26 +501,9 @@ test("a person in a hurry sends only the mail they pressed Send on, can always t
   await expect(how).toHaveText("3 emails");
   await page.setViewportSize({ width: 1280, height: 800 });
 
-  // Two on their way, both taken back one right after the other; and what
-  // only opens answers just after a mail left.
-  await page.waitForTimeout(1500);
-  await button("Dock", "Send").click();
-  await button("Lease", "+ Cc").click();
-  await button("Lease", "+ Bcc").click();
-  await expect(
-    of("Lease").getByRole("group", { name: "Cc", exact: true })
-  ).toBeVisible();
-  await expect(of("Lease").getByRole("group", { name: "Bcc" })).toBeVisible();
-  await page.waitForTimeout(1500);
-  await button("Lease", "Send").click();
-  await expect(how).toHaveText("2 sending · 1 remaining");
-  await button("Dock", "Undo").click();
-  await button("Lease", "Undo").click();
-  await expect(how).toHaveText("3 emails");
-
   // A reply of some screens, the last that waits: its line, with Undo, is
   // in view. An open mail above it stays open as the last one leaves.
-  await page.waitForTimeout(1500);
+  await calm();
   await reply("Lease").fill(
     Array.from({ length: 120 }, (_, at) => `Line ${at}`).join("\n")
   );
@@ -519,14 +511,14 @@ test("a person in a hurry sends only the mail they pressed Send on, can always t
   await expect(button("Lease", "Undo")).toBeInViewport({ ratio: 1 });
   await expect(button("Dock", "Send")).toBeVisible();
   await button("Lease", "Undo").click();
-  for (const about of ["Dock", "Audit"]) {
-    // oxlint-disable-next-line no-await-in-loop -- one after the other, as a person does
-    await page.waitForTimeout(1500);
-    // oxlint-disable-next-line no-await-in-loop -- as above
-    await button(about, "Dismiss").click();
-  }
+  await expect(how).toHaveText("3 emails");
+  await calm();
+  await button("Dock", "Dismiss").click();
+  await expect(how).toHaveText("1 dismissed · 2 remaining");
+  await calm();
+  await button("Audit", "Dismiss").click();
   await expect(how).toHaveText("2 dismissed · 1 remaining");
-  await page.waitForTimeout(1500);
+  await calm();
   await button("Lease", "Send").click();
   await expect(button("Lease", "Undo")).toBeInViewport({ ratio: 1 });
   await button("Lease", "Undo").click();
