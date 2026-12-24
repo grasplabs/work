@@ -50,8 +50,8 @@ import type { Effect, TeammateCall } from "./resource-calls.ts";
 // - A draft asked for twice. The effect's key, the same in every attempt and
 //   replay of a step, keys the request: `assign` answers the draft it made
 //   for it, whatever became of that draft or of what the Soul takes since. A
-//   call that ran out of time may have made one, so no catch goes on past it
-//   (resource-errors.ts).
+//   call that ran out of time, or failed with no code of ours, may have made
+//   one, so no catch goes on past it (resource-errors.ts).
 // - A Soul deleted since the workflow was published: its object isn't asked,
 //   so none is made for it.
 

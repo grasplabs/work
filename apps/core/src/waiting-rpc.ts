@@ -557,20 +557,19 @@ const handovers = async (
   /** Which of their drafts its new owner may be shown (teammate-lists.ts `draftsShown`). */
   shown: SQL
 ): Promise<TeammateHandoverItem[]> => {
-  const { eligible } = await import("./teammate-access.ts");
+  const { eligible, handedTo } = await import("./teammate-access.ts");
   const user = person.userId;
   const rows = await drizzle(env.DB).all<
     TeammateHandoverItem["teammate"] & { at: number }
   >(
-    sql`select t.id teammateId,t.generation,t.name,t.hue,t.shape,t.starter,t.owner_id ownerId,
-      case when t.owner_id is null then t.updated_at else t.handover_at end at,
-      case when t.owner_id=${user} and not exists (
-        select 1 from teammate_erasures e where e.teammate_id=t.id and e.phase='pending'
+    sql`select teammates.id teammateId,teammates.generation,teammates.name,teammates.hue,teammates.shape,teammates.starter,teammates.owner_id ownerId,
+      case when teammates.owner_id is null then teammates.updated_at else teammates.handover_at end at,
+      case when teammates.owner_id=${user} and not exists (
+        select 1 from teammate_erasures e where e.teammate_id=teammates.id and e.phase='pending'
       ) then
-        (select count(*) from teammate_drafts d where d.teammate_id=t.id and ${shown})
-      end waiting from teammates t where t.state='paused' and
-      ((t.owner_id=${user} and t.handover_at is not null and ${eligible(user)})
-        or (t.owner_id is null and ${eligible(user, true)}))`
+        (select count(*) from teammate_drafts d where d.teammate_id=teammates.id and ${shown})
+      end waiting from teammates where (${handedTo(user)} and ${eligible(user)})
+        or (teammates.state='paused' and teammates.owner_id is null and ${eligible(user, true)})`
   );
   return rows.map(({ at, ...teammate }) => ({
     kind: "teammateHandover",

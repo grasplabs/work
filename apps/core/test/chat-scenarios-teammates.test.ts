@@ -587,7 +587,7 @@ describe("a chat with a teammate", slow, () => {
         {
           tool: "teammateDesk",
           isError: false,
-          returned: { threads: [shared], more: false },
+          returned: { threads: [shared], more: false, unread: false },
         },
         {
           tool: "teammateDraft",

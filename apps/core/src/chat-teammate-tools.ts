@@ -129,6 +129,10 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
           })
         ),
         more: bool({ description: "Older ones were left out." }),
+        unread: bool({
+          description:
+            "Some couldn't be read just now and were left out: never say these are all.",
+        }),
       }),
       run: async (call, { state: which, limit = threadsMax }) =>
         await asReviewer(
@@ -136,7 +140,7 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
           teammateId,
           "teammate.desk",
           async (desk, userId, key) => {
-            const { items, next } = await desk.threadsForChat(userId, {
+            const { items, next, unread } = await desk.threadsForChat(userId, {
               ...key,
               state: which,
               limit,
@@ -158,6 +162,7 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
                   failure: item.failure,
                 })),
                 more: next !== null,
+                unread: unread === true,
               },
             };
           },

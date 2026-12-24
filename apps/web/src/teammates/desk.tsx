@@ -25,7 +25,7 @@ import type { Thread } from "./draft-words.ts";
 import { Foot } from "./foot.tsx";
 import { look } from "./look-styles.ts";
 import { OnItsWay, useUnder } from "./on-its-way.tsx";
-import { usePages } from "./pages.tsx";
+import { Unread, usePages } from "./pages.tsx";
 import type { Listed } from "./pages.tsx";
 import { useSending } from "./sending.ts";
 import type { Sending } from "./sending.ts";
@@ -44,7 +44,12 @@ const styles = stylex.create({
     marginInline: "auto",
     marginBlockEnd: `calc(-1 * ${space["4"]})`,
   },
-  more: { alignSelf: "center", paddingBlockStart: space["4"] },
+  more: {
+    alignItems: "center",
+    alignSelf: "center",
+    gap: space["3"],
+    paddingBlockStart: space["4"],
+  },
   room: {
     alignItems: "center",
     justifyContent: "center",
@@ -144,6 +149,20 @@ const ToWork = ({ draft }: { draft: string | undefined }) => {
   return null;
 };
 
+type Pages = Pick<ReturnType<typeof usePages>, "further" | "unread" | "whole">;
+
+/**
+ * What isn't on the desk, once for its open and its closed work: that some
+ * of it couldn't be read, and the way to what came before.
+ */
+const Missing = ({ open, closed }: { open: Pages; closed: Pages }) =>
+  open.whole && closed.whole ? null : (
+    <div {...stylex.props(look.stack, styles.more)}>
+      {open.unread || closed.unread ? <Unread /> : null}
+      {open.further ?? closed.further}
+    </div>
+  );
+
 export const Desk = ({
   teammate,
   threads: first,
@@ -186,7 +205,6 @@ export const Desk = ({
     ...pages.items,
     ...closed.items.filter(({ draftId }) => !listed.has(draftId)),
   ]);
-  const earlier = pages.button ?? closed.button;
   const sending = useSending(teammateId);
   const writer: Writer = {
     name,
@@ -239,7 +257,11 @@ export const Desk = ({
     detailed: details !== null,
   });
   const empty =
-    threads.length === 0 && under.length === 0 && !linked && earlier === null;
+    threads.length === 0 &&
+    under.length === 0 &&
+    !linked &&
+    pages.whole &&
+    closed.whole;
   return (
     <>
       {bar}
@@ -257,9 +279,7 @@ export const Desk = ({
             <MessageScrollerContent>
               {stage}
               {empty ? <First teammate={teammate} /> : null}
-              {earlier === null ? null : (
-                <div {...stylex.props(styles.more)}>{earlier}</div>
-              )}
+              <Missing closed={closed} open={pages} />
               {threads.map((thread) => (
                 <MessageScrollerItem
                   key={thread.draftId}

@@ -102,6 +102,13 @@ export const reviewsTeammate = (
   row: Pick<Row, "backup_id" | "owner_id">,
   user: string
 ): boolean => row.owner_id === user || row.backup_id === user;
+const working = sql`teammates.state='active' and ${eligible(sql`teammates.owner_id`)}`;
+/** The teammates `user` checks replies of: working ones, whose owner may act. Each side names it all, so an `or` with it still seeks. */
+export const reviewedBy = (user: string) =>
+  sql`((teammates.owner_id=${user} and ${working}) or (teammates.backup_id=${user} and ${working}))`;
+/** The teammates handed to `user`, who has yet to wake them. */
+export const handedTo = (user: string) =>
+  sql`(teammates.owner_id=${user} and teammates.state='paused' and teammates.handover_at is not null)`;
 /**
  * Refuses `user` new work by the teammate `row`, which is paused, saying
  * who can wake it: themselves (`canWake`), or its owner, by the name its
@@ -434,7 +441,7 @@ export const standing = async (
     name: string;
   }>(
     sql`select 'draft' what,value->>0 id,'' name from json_each(${edges}) where exists(select 1 from teammate_erasures where teammate_id=value->>1 and kind=value->>2 and lookup=value->>3 and phase!='touched') or (value->>2='person' and exists(select 1 from person_erasures where user_id=value->>3)) or (value->>2='address' and exists(select 1 from person_erasures where email_hash=value->>3))
-    union all select 'teammate',id,'' from teammates where id in (select value from json_each(${desks})) and state='active' and (owner_id=${user} or backup_id=${user}) and ${eligible(user)} and ${eligible(sql`teammates.owner_id`)}
+    union all select 'teammate',id,'' from teammates where id in (select value from json_each(${desks})) and ${reviewedBy(user)} and ${eligible(user)}
     union all select 'person',id,name from users where id in (select value from json_each(${asked})) and ${eligible(sql`users.id`)}`
   );
   const named: People = new Map(

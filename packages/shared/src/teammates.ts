@@ -492,7 +492,10 @@ export interface TeammatesApi {
       contact: string | null;
       draftId: string;
       updatedAt: string;
-    }>
+    }> & {
+      /** Some are left out: whether the person may see them couldn't be checked just now. */
+      unread?: true;
+    }
   >;
   draft: (input: Input<"draft">) => Promise<Card>;
   mailboxes: (input: Key) => Promise<Mailbox[]>;
