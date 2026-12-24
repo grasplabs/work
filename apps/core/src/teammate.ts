@@ -863,6 +863,7 @@ export class Teammate extends CoreObject {
           playbook: book.body,
           outsideMail: row.outside_mail,
         },
+        to: draft.contact,
         subject: draft.subject,
         task: draft.task,
         audience: draft.audience,
