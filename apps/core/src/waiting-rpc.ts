@@ -412,17 +412,14 @@ interface ConnectionSyncState {
  * that fails counts once the last whole one is long ago, or at once while
  * there was none: connect tries again in a minute, and one hiccup of an
  * Outlook folder it reads is no news. When
- * connect didn't answer (`answered`), only core's part is known.
+ * connect doesn't answer, only core's part is known.
  */
 const syncStatesOf = async (
   env: Env,
   personId: string,
   connectionIds: readonly string[],
   now: number
-): Promise<{
-  answered: boolean;
-  states: Map<string, ConnectionSyncState>;
-}> => {
+): Promise<Map<string, ConnectionSyncState>> => {
   const [read, unkept] = await Promise.all([
     statesAtConnect(env, connectionIds),
     drizzle(env.DB)
@@ -455,7 +452,7 @@ const syncStatesOf = async (
   for (const { connectionId } of unkept) {
     stateOf(connectionId).failing = true;
   }
-  return { answered: read !== undefined, states };
+  return states;
 };
 
 /** Whether `connection` is a mailbox and calendar Home reads: Google's or Microsoft's own suite. */
@@ -488,8 +485,7 @@ const isFailing = (
 /**
  * Stale or failing mail/calendar syncs among `personId`'s own enabled active
  * connections (`syncStatesOf`), and those whose newest items the last brief
- * couldn't fetch (`unreadAt`), until they were read since, where connect
- * says when that was.
+ * couldn't fetch (`unreadAt`), until connect says they were read since.
  */
 const syncIssuesOf = async (
   env: Env,
@@ -502,12 +498,7 @@ const syncIssuesOf = async (
   if (enabledIds.length === 0) {
     return [];
   }
-  const { answered, states } = await syncStatesOf(
-    env,
-    personId,
-    enabledIds,
-    now
-  );
+  const states = await syncStatesOf(env, personId, enabledIds, now);
   const nameCounts = new Map<string, number>();
   for (const connectionId of enabledIds) {
     const connection = ownActive.get(connectionId);
@@ -526,10 +517,7 @@ const syncIssuesOf = async (
       continue;
     }
     const stale = state.readAt.some((at) => at !== null && isLongAgo(at, now));
-    const failing = isFailing(
-      state,
-      answered ? unreadAt.get(connectionId) : undefined
-    );
+    const failing = isFailing(state, unreadAt.get(connectionId));
     if (failing || stale) {
       const lastReadAt = Math.max(0, ...state.readAt.map((at) => at ?? 0));
       const label =

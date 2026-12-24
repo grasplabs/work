@@ -1475,6 +1475,28 @@ describe("what waits", slow, () => {
       .bind(now, myId)
       .run();
     const failingFeed = await person.api.waiting.list();
+    // Connect lists the connections, then can't say how their syncs stand:
+    // what the last Look again missed may still be missing.
+    const { core } = await openRpc(person.session, {
+      coreEnv: {
+        ...env,
+        CONNECT: new Proxy(env.CONNECT, {
+          get: (target, name): unknown => {
+            if (name === "brainSyncStates") {
+              return async () => {
+                await Promise.reject(new Error("connect unreachable"));
+              };
+            }
+            const value: unknown = Reflect.get(target, name);
+            return typeof value === "function"
+              ? (...args: unknown[]): unknown =>
+                  Reflect.apply(value, target, args)
+              : value;
+          },
+        }),
+      },
+    });
+    const unansweredFeed = await core.authenticate().waiting.list();
 
     expect({
       briefTitles,
@@ -1483,6 +1505,12 @@ describe("what waits", slow, () => {
       failingThen: failingFeed.brief?.syncIssues
         .slice(0, 2)
         .map(({ connectionId, status }) => ({ connectionId, status })),
+      unanswered: new Map(
+        unansweredFeed.brief?.syncIssues.map(({ connectionId, status }) => [
+          connectionId,
+          status,
+        ])
+      ),
     }).toStrictEqual({
       briefTitles: ["Kept mail thread"],
       issueAccounts: [
@@ -1512,6 +1540,12 @@ describe("what waits", slow, () => {
         { connectionId: secondId, status: "failing" },
         { connectionId: myId, status: "failing" },
       ],
+      unanswered: new Map([
+        [missedId, "failing"],
+        [caughtUpId, "failing"],
+        [freshId, "failing"],
+        [myId, "failing"],
+      ]),
     });
   });
 
