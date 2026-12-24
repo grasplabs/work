@@ -160,7 +160,8 @@ const seedMaxLength = 80;
  * (core's chat-titles.ts), so the page and core must make the same seed,
  * and it must be the title the chat keeps of it:
  * - its first line trimmed, as `chatTitleSchema` keeps it (a space before
- *   the next line, the `\r` of a `\r\n`);
+ *   the next line, the `\r` of a `\r\n`), without a leading quote mark
+ *   (`> `);
  * - well-formed: SQLite keeps a lone half of a two-unit character as
  *   bytes it reads back as three replacement characters;
  * - past {@link seedMaxLength} units, its first 79 with "…", or 78 when
@@ -170,7 +171,10 @@ const seedMaxLength = 80;
  *   part until the title replaces it.
  */
 export const seedTitleOf = (question: string): string => {
-  const line = (question.trim().split("\n")[0] ?? "").trim().toWellFormed();
+  const line = (question.trim().split("\n")[0] ?? "")
+    .trim()
+    .replace(/^>\s+/u, "")
+    .toWellFormed();
   if (line.length <= seedMaxLength) {
     return line;
   }

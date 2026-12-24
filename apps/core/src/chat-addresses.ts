@@ -12,7 +12,9 @@ import { conversation } from "./durable-objects.ts";
 // call, which of the input's addresses (the runtime's `webAddressesIn`)
 // the chat's person typed in the chat: nothing the chat read can be in an
 // address they wrote before it read it. Only what they wrote counts
-// (ChatTranscript `said`), never what the model or a tool wrote. An address
+// (ChatTranscript `said`), never what the model or a tool wrote, nor what
+// they quote of it, or of a mail or a card: lines that start with `>`, as
+// the web app writes a quote (its quote.ts), which end at `\n` alone. An address
 // counts as typed when the whole value is the same but for an `http://`
 // or `https://` before it and one `/` after it, names a host, and stands
 // as a word of its own in what the person said, or with the punctuation
@@ -33,12 +35,14 @@ const addressKey = (address: string): string =>
 
 /**
  * What `said`, the person's own words in a chat, holds as addresses, each
- * by its key (`addressKey`): every word, bare and without the punctuation
- * around it, and from where an address starts in it; never an empty key.
+ * by its key (`addressKey`): every word they didn't quote, bare and without
+ * the punctuation around it, and from where an address starts in it; never
+ * an empty key.
  */
 export const typedKeysOf = (said: string): Set<string> => {
   const keys = new Set<string>();
-  for (const word of said.split(/\s+/u)) {
+  const own = said.split("\n").filter((line) => !line.startsWith(">"));
+  for (const word of own.join("\n").split(/\s+/u)) {
     const start = word.search(webAddressStart);
     for (const typed of [
       word,

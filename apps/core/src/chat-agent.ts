@@ -1376,8 +1376,8 @@ const soulApis = ({ reviews, routines }: TurnContext): AgentApi[] => [
  * (codemode/sandbox-host.ts) and their runs (code-runs.ts), the chat's
  * capabilities as tools for scripts and the model as each says, the docs'
  * tools in a chat that builds, those that read a teammate's drafts for who
- * checks them in their chat with it, those for its person's routines with
- * it, the thinking tool where it may,
+ * checks them in their chat with it, those for its person's routines
+ * (`TurnContext.routines`), the thinking tool where it may,
  * `askQuestions` in Grasp's own chat only (bounded in a chat "Make
  * something" started), `proposePlan` there for who builds, and the guards before every
  * request and compaction. A turn in Plan mode (`AgentScope.plan`) gets
