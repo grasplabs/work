@@ -352,8 +352,8 @@ export const SendPlanForm = ({
   teams: SendTeam[];
   choice: SendChoice;
   onChange: (choice: SendChoice) => void;
-  /** Hears whether a day field holds typed text that is no day that can be planned: the first one's, or the later one's. */
-  onWrong: (field: "first" | "later", wrong: boolean) => void;
+  /** Hears whether a day field holds typed text that is no day that can be planned. */
+  onWrong: (wrong: boolean) => void;
 }) => {
   const { t, i18n } = useLingui();
   const timeField = useId();
@@ -450,9 +450,7 @@ export const SendPlanForm = ({
                     onDay={(day) => {
                       onChange({ ...choice, day });
                     }}
-                    onWrong={(wrong) => {
-                      onWrong("first", wrong);
-                    }}
+                    onWrong={onWrong}
                     today={today}
                     value={choice.day}
                   />

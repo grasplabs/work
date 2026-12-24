@@ -6,15 +6,6 @@ import { toCsv } from "../csv.ts";
 // (`onboarding.links()`): which are out, which are new since they last
 // took some, and the list they take. Pure.
 
-/** The links out, the new ones among them, and the ones a list takes: the new ones, or all out when none are new. */
-export const linksOf = (
-  links: readonly LinkToSend[]
-): { out: LinkToSend[]; fresh: LinkToSend[]; list: LinkToSend[] } => {
-  const out = links.filter((link) => link.path !== null);
-  const fresh = out.filter((link) => link.fresh);
-  return { out, fresh, list: fresh.length > 0 ? fresh : out };
-};
-
 /** Someone's whole link, on this page's address. */
 export const fullLink = (path: string, origin: string): string =>
   `${origin}${path}`;

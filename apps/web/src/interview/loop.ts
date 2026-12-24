@@ -11,8 +11,6 @@ import { useSyncExternalStore } from "react";
 
 import { wait } from "../core.ts";
 import { readingSeconds } from "../onboarding/setup.ts";
-import { answerMeter } from "./answer-meter.ts";
-import type { Measured } from "./answer-meter.ts";
 import { inLab, interviewCall, isRefused } from "./api.ts";
 import type { Refused } from "./api.ts";
 import { secondsLeft } from "./countdown.tsx";
@@ -65,7 +63,7 @@ import {
   clearResearchMetrics,
   researchMetrics,
 } from "./research-metrics.ts";
-import { onFirstSound, setSound, stopSpeaking } from "./speech.ts";
+import { setSound, stopSpeaking } from "./speech.ts";
 import { questionOf } from "./spoken.tsx";
 import { leadsIn, summaryChars } from "./summary-words.ts";
 import type { LoopWords } from "./words.ts";
@@ -93,10 +91,6 @@ import type { LoopWords } from "./words.ts";
 // had. When core opens none, the bar at the top says why, as core said
 // it; when it drops, that it dropped. Each with a way to try again where
 // that can help.
-//
-// Every answer typed is measured from when it was sent
-// (answer-meter.ts), and told on `window` as a `loopEventName` event, so
-// tests can follow the conversation.
 
 /** What stands in the bar at the top when the conversation can't go on, and whether trying again can help (`goOn`). */
 export interface LoopTrouble {
@@ -155,14 +149,6 @@ export interface LoopState {
   /** A conversation is open: only then is it interview time (the clock, page.tsx). */
   joined: boolean;
 }
-
-/** What happens in the conversation, as it is told on `window` (`loopEventName`). */
-export interface LoopEvent {
-  measured: Measured;
-}
-
-/** The name of the event on `window` that tells each `LoopEvent`. */
-export const loopEventName = "grasp:interview-loop";
 
 /** What they said, with what Stephen marked in it, and whether it is still on its way. */
 export interface Said {
@@ -230,18 +216,8 @@ let tone: VoiceTag | null = null;
 let asked = false;
 /** What trying again does, while the bar at the top offers it. */
 let owed: (() => void) | null = null;
-let unmeasure: (() => void) | null = null;
 /** The language the last session was opened in: one opened in another goes on in that one. */
 let sessionIn: string | null = null;
-
-/** Tells whoever follows the conversation what happens in it. */
-const announce = (event: LoopEvent): void => {
-  window.dispatchEvent(new CustomEvent(loopEventName, { detail: event }));
-};
-
-const meter = answerMeter((answer) => {
-  announce({ measured: answer });
-});
 
 /** How long a line stands before he goes on: the time it takes to say it. */
 export const sayingMs = (line: string): number =>
@@ -1851,8 +1827,6 @@ export const sendTyped = (text: string): void => {
     showEarly();
     return;
   }
-  const at = performance.now();
-  meter.sent(at);
   update((progress) =>
     withLine(clocked(progress), {
       from: "person",
@@ -2010,9 +1984,6 @@ export const startLoop = (): void => {
   owed = null;
   state = idle;
   showEarly();
-  unmeasure = onFirstSound((at) => {
-    meter.voice(at);
-  });
   // Spoken only, also where an interview was typed before.
   if (voiceOnly && progressNow().mode !== "talk") {
     update((progress) => ({ ...progress, mode: "talk" }));
@@ -2085,9 +2056,6 @@ export const stopLoop = ({ keep = true }: { keep?: boolean } = {}): void => {
   // The microphone is let go of; a new conversation never starts muted.
   hangUp();
   muteMic(false);
-  meter.stop();
-  unmeasure?.();
-  unmeasure = null;
   rest();
   state = idle;
   for (const listener of listeners) {

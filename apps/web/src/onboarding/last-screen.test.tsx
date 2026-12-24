@@ -98,7 +98,6 @@ const data: SetupData = {
   directory: null,
   suites: [],
   places: null,
-  sendingDomain: "mail.example.test",
   onGo: true,
   review: { differences: [], mapped: 0 },
   choices: noChoices,

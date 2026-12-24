@@ -648,34 +648,6 @@ export const addedTo = (
   return { teams, people };
 };
 
-/**
- * The organization from the HR platform, with what the admin set on the
- * roster before kept as `withSaved` keeps it, except who leads which
- * team: the lead the platform names, by who reports to whom, comes before
- * the one before, which a staff list or a directory may only have
- * guessed. A team the platform names no lead of keeps the one it had.
- */
-export const withLeadsFrom = (
-  roster: StaffList["roster"],
-  saved: Roster | null
-): StaffList["roster"] => {
-  // The platform's leads by the ids the saved list has its teams under.
-  const read = saved === null ? roster : underSavedIds(roster, saved);
-  const kept = withSaved(read, saved);
-  const named = new Map(read.teams.map((team) => [team.id, team.lead]));
-  return {
-    ...kept,
-    teams: kept.teams.map((team) => {
-      const lead = named.get(team.id) ?? team.lead;
-      return {
-        ...team,
-        lead,
-        coLeads: (team.coLeads ?? []).filter((id) => id !== lead),
-      };
-    }),
-  };
-};
-
 /** An example staff list to fill in, as CSV: the headings Grasp reads, and two rows. */
 export const exampleList = [
   "Name,Email,Team,Job title,Team lead",
