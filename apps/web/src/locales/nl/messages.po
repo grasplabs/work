@@ -8110,6 +8110,7 @@ msgstr "Kopenhagen"
 
 #: src/chat/chat-chart-frame.tsx
 #: src/chat/chat-more.tsx
+#: src/chat/talk-bubble.tsx
 #: src/drafts/share-dialog.tsx
 #: src/frame/ui-words.tsx
 #: src/routes/_shell.settings.members.tsx
@@ -8285,6 +8286,7 @@ msgstr "Kopiëren: {name}"
 #: src/brain/interview-links.tsx
 #: src/brain/note-actions.tsx
 #: src/chat/chat-more.tsx
+#: src/chat/talk-bubble.tsx
 #: src/copy.ts
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/guests.tsx

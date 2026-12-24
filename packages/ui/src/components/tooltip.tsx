@@ -447,11 +447,14 @@ const given = (tooltip: ReactNode) =>
  */
 export const ControlTooltip = ({
   tooltip,
+  side,
   iconOnly,
   children,
 }: {
   /** The control's own `tooltip` prop. */
   tooltip: ReactNode;
+  /** The side of the control it opens on: over it, unless given. */
+  side?: TooltipContentProps["side"];
   /** Whether the control shows only an icon, so its name is not on it. */
   iconOnly: boolean;
   /** The one control. */
@@ -517,7 +520,10 @@ export const ControlTooltip = ({
         <TooltipControl control={children} named={named !== ""} />
       </TooltipTrigger>
       {shown && (
-        <TooltipContent data-agent-hidden={named === "" ? undefined : ""}>
+        <TooltipContent
+          data-agent-hidden={named === "" ? undefined : ""}
+          side={side}
+        >
           {named === "" ? tooltip : named}
         </TooltipContent>
       )}

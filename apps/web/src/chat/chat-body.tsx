@@ -556,31 +556,25 @@ const useOwnAsked = (
 };
 
 /** What the Soul the chat is with says before the person's first question. */
-const helloOf = ({ soul }: GlobalChat): ReactNode => {
-  if (soul === undefined) {
-    return undefined;
-  }
-  const { name } = soul;
-  return (
-    <Bubble variant="tinted">
-      <BubbleContent>
-        <Trans>Hi, I’m {name}. What can I help you with?</Trans>
-      </BubbleContent>
-    </Bubble>
-  );
-};
+const Hello = ({ name }: { name: string }) => (
+  <Bubble variant="tinted">
+    <BubbleContent>
+      <Trans>Hi, I’m {name}. What can I help you with?</Trans>
+    </BubbleContent>
+  </Bubble>
+);
 
 /**
- * The same over what was asked, once it is known that the thread starts there:
- * core has sent the chat, or it starts with what was just asked here. Only a
- * chat's first question says what it is about.
+ * Who says the same over what was asked, once it is known that the thread
+ * starts there: core has sent the chat, or it starts with what was just asked
+ * here. Only a chat's first question says what it is about.
  */
-const helloOver = (
-  chat: GlobalChat,
+const greeterOver = (
+  { view, empty, soul }: GlobalChat,
   pending: PendingQuestion | undefined
-): ReactNode =>
-  chat.view.loaded || chat.empty || pending?.told.about !== undefined
-    ? helloOf(chat)
+): string | undefined =>
+  view.loaded || empty || pending?.told.about !== undefined
+    ? soul?.name
     : undefined;
 
 /** A chat nothing is asked in yet. */
@@ -598,7 +592,7 @@ const NothingAsked = ({
       !compact && readingStyles.column
     )}
   >
-    {helloOf(chat)}
+    {chat.soul === undefined ? null : <Hello name={chat.soul.name} />}
   </div>
 );
 
@@ -674,6 +668,7 @@ export const ChatConversation = ({
     return <NothingAsked chat={chat} compact={compact} />;
   }
   const ended = chat.summary?.make?.kind === "agent";
+  const greeter = greeterOver(chat, pending);
   const lastQuestion = ended
     ? undefined
     : view.messages.findLast((message) => message.role === "user");
@@ -743,7 +738,7 @@ export const ChatConversation = ({
         sourceNames={sourceNames}
         held={heldStepsOf(view.waits)}
         changeWaits={changeWaitsIn(view.waits)}
-        greeting={helloOver(chat, pending)}
+        greeting={greeter === undefined ? undefined : <Hello name={greeter} />}
         tools={view.tools}
       >
         {turnFailureOf(chat, stopped, retry)}

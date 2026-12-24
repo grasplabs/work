@@ -100,6 +100,11 @@
     "since": "2026-12-15"
   },
   {
+    "path": "src/components/button.tsx",
+    "reason": "Button takes `tooltipSide`: an icon button's name opens under it where what stands over it must stay in view, still shown as a name and never read twice.",
+    "since": "2026-12-24"
+  },
+  {
     "path": "src/components/calendar.tsx",
     "reason": "A chosen day has a hairline edge in colors.progressBg, so it stands apart from a white calendar when a theme's action fill is bright (the default theme's emerald); pine and paper look as before.",
     "since": "2026-12-15"
@@ -468,6 +473,11 @@
     "path": "src/components/shimmer.tsx",
     "reason": "The sweep was hard to see: while it runs the words are 65% ink (55% in the dark), at least 4.5:1, with one broad band of full ink through them, one strength for every caller, so no variant.",
     "since": "2026-12-22"
+  },
+  {
+    "path": "src/components/tooltip.tsx",
+    "reason": "ControlTooltip takes the `side` its control asks for (Button's `tooltipSide`).",
+    "since": "2026-12-24"
   },
   {
     "path": "src/styles/themes.css",

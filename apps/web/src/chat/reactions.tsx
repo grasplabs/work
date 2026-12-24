@@ -8,17 +8,14 @@ import {
   PopoverTrigger,
 } from "@grasp-os/ui/components/popover";
 import { toast } from "@grasp-os/ui/components/toast";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@grasp-os/ui/components/tooltip";
 import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
+  colors,
   duration,
   media,
   radius,
+  shadow,
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
@@ -28,7 +25,7 @@ import { SmilePlusIcon } from "@hugeicons/core-free-icons";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
-import type { ReactElement, Ref } from "react";
+import type { Ref } from "react";
 
 import { useCore } from "../use-core.ts";
 import { rated } from "./chat-watch.ts";
@@ -116,6 +113,17 @@ const styles = stylex.create({
     justifyContent: "center",
     width: size.controlSm,
     height: size.controlSm,
+  },
+  // On a corner it has its button's ground too: it stands half off the bubble.
+  keptCorner: {
+    borderRadius: radius.full,
+    cornerShape: "round",
+    backgroundColor: colors.control,
+    boxShadow: shadow.bevelMuted,
+    outline: {
+      default: "none",
+      [media.forcedColors]: `${size.hairline} solid`,
+    },
   },
 });
 
@@ -240,22 +248,6 @@ export const useReaction = (
   return { answer: key, value: value ?? undefined, react };
 };
 
-/** An icon button of a message, its name on the `side` that covers nothing of it. */
-export const NamedAt = ({
-  side,
-  name,
-  children,
-}: {
-  side: "bottom" | "top";
-  name: string;
-  children: ReactElement;
-}) => (
-  <Tooltip>
-    <TooltipTrigger asChild>{children}</TooltipTrigger>
-    <TooltipContent side={side}>{name}</TooltipContent>
-  </Tooltip>
-);
-
 /** The button that opens the reactions, among an answer's actions. */
 export const ReactionPicker = ({
   ref,
@@ -296,18 +288,17 @@ export const ReactionPicker = ({
   return (
     <div {...stylex.props(every === undefined ? styles.bar : styles.card)}>
       <Popover open={open} onOpenChange={turn}>
-        <NamedAt name={t`React`} side={side}>
-          <PopoverTrigger asChild>
-            <Button
-              ref={ref}
-              aria-label={t`React`}
-              size="icon-sm"
-              variant="ghost"
-            >
-              <Icon icon={SmilePlusIcon} />
-            </Button>
-          </PopoverTrigger>
-        </NamedAt>
+        <PopoverTrigger asChild>
+          <Button
+            ref={ref}
+            aria-label={t`React`}
+            size="icon-sm"
+            tooltipSide={side}
+            variant="ghost"
+          >
+            <Icon icon={SmilePlusIcon} />
+          </Button>
+        </PopoverTrigger>
         <PopoverContent
           align="start"
           side={side}
@@ -396,7 +387,7 @@ export const OwnReaction = ({
       )}
     >
       {onRemove === undefined ? (
-        <span {...stylex.props(styles.kept)}>
+        <span {...stylex.props(styles.kept, corner && styles.keptCorner)}>
           <Glyph emoji={shown} small />
           <span {...stylex.props(visuallyHidden)}>
             {t`Your reaction, ${name}`}

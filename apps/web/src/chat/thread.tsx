@@ -132,13 +132,7 @@ import { SoulLine, SoulLineRoom } from "./soul-line.tsx";
 import type { ThreadSoul } from "./soul-line.tsx";
 import type { SourceName } from "./sources.tsx";
 import { StarterTip } from "./starter-tip.tsx";
-import {
-  groupsAt,
-  TalkBubble,
-  TalkContext,
-  TalkTime,
-  useTalk,
-} from "./talk-bubble.tsx";
+import { TalkBubble, TalkContext, TalkTime, useTalk } from "./talk-bubble.tsx";
 import type { TalkActions } from "./talk-bubble.tsx";
 import { thinkingCueOf } from "./thinking-cue.ts";
 import { latestThoughtTitle } from "./thoughts.ts";
@@ -277,9 +271,10 @@ const styles = stylex.create({
   // (MessageScrollerItem's room above and below each).
   unanswered: { display: "grid", gap: space["4"] },
   // In a chat with a Soul, a reaction stands half over its bubble, and a row
-  // clips what sticks out of it: some of its room below goes above.
+  // clips what sticks out of it: some of its room below goes above, and with
+  // larger letters more, as the reaction grows with them.
   talk: {
-    marginBlockStart: space["2"],
+    marginBlockStart: `calc(1.5rem - ${space["4"]})`,
     marginBlockEnd: `calc(-1 * ${space["2"]})`,
   },
   // Its press, over the first message, in the middle. Over its row's room
@@ -293,8 +288,6 @@ const styles = stylex.create({
   // An answer's foot, as #2503's: its actions, then when it was given, on one line.
   // Small throughout, as the line over the answer is.
   foot: {
-    "--damsko-control-sm": size.controlXs,
-    "--damsko-icon-sm": "0.875rem",
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
@@ -303,6 +296,13 @@ const styles = stylex.create({
     rowGap: space["2"],
     minHeight: size.controlSm,
   },
+  // How large what can be pressed at an answer's end is.
+  small: {
+    "--damsko-control-sm": size.controlXs,
+    "--damsko-icon-sm": "0.875rem",
+  },
+  // As wide as its words; no room where the answer found no pages.
+  pages: { display: { default: "flex", ":empty": "none" } },
   // When an answer was given, beside its actions.
   beside: { alignSelf: "center", marginInlineStart: space["2"] },
 });
@@ -2000,7 +2000,7 @@ const AnswerFoot = ({
   const { t } = useLingui();
   const picker = useRef<HTMLButtonElement>(null);
   return copyText === "" ? null : (
-    <div {...stylex.props(styles.foot)}>
+    <div {...stylex.props(styles.small, styles.foot)}>
       <MessageActions aria-label={t`Answer actions`}>
         <CopyButton aria-label={t`Copy the answer`} value={copyText} />
         {readOnly ? null : (
@@ -2206,9 +2206,10 @@ const AnswerRow = ({
         {turn.forYou === undefined ? null : (
           <MessageAfter>{turn.forYou}</MessageAfter>
         )}
-        {talks ? (
-          pages
-        ) : (
+        {talks && actions.copyText !== "" ? (
+          <div {...stylex.props(styles.small, styles.pages)}>{pages}</div>
+        ) : null}
+        {talks ? null : (
           <AnswerFoot at={last?.at} {...actions}>
             {pages}
           </AnswerFoot>
@@ -2627,7 +2628,11 @@ const OlderRow = ({
     </MessageScrollerItem>
   );
 
-/** What the page said before the first question, over it: only where the thread starts. */
+/** Whether a greeting stands over the thread: only where that starts. */
+const greetsOver = (greeting: ReactNode, older: ThreadOlder | undefined) =>
+  greeting !== undefined && older === undefined;
+
+/** What the page said before the first question, over it. */
 const GreetingRow = ({
   greeting,
   older,
@@ -2636,15 +2641,15 @@ const GreetingRow = ({
   greeting: ReactNode;
   older: ThreadOlder | undefined;
   /** When what follows it began, over it. */
-  at: string | null | undefined;
+  at: string | undefined;
 }) =>
-  greeting === undefined || older !== undefined ? null : (
+  greetsOver(greeting, older) ? (
     <MessageScrollerItem aside>
       <TalkTime at={at} />
       {/* Only a Soul greets. */}
       <div {...stylex.props(styles.talk)}>{greeting}</div>
     </MessageScrollerItem>
-  );
+  ) : null;
 
 /** When what a row says was said; none for one that says nothing of its own. */
 const saidAt = (row: Row): string | undefined => {
@@ -2667,19 +2672,20 @@ const holdsPlan = (
 };
 
 /**
- * When each group of messages began, over its first row (`rows`), where the
- * thread `talks`: the first over the greeting instead, where that stands.
+ * When each row was said, and what came before it, where the thread `talks`:
+ * the same words for as long as the messages are, so a row that starts a
+ * group (TalkTime) is not drawn again for a word of an answer. A greeting
+ * over them has the time of the `first` instead.
  */
-const talkTimes = (
-  rows: readonly Row[],
-  talks: boolean,
-  greeting: ReactNode,
-  older: ThreadOlder | undefined
-) => {
-  const times = talks ? groupsAt(rows.map(saidAt)) : [];
-  return greeting === undefined || older !== undefined
-    ? { rows: times }
-    : { greeting: times[0], rows: [null, ...times.slice(1)] };
+const talkTimes = (rows: readonly Row[], talks: boolean, greets: boolean) => {
+  const times: { at: string | undefined; before: string | undefined }[] = [];
+  const said = talks ? rows.map(saidAt) : [];
+  let before = greets ? said[0] : undefined;
+  for (const at of said) {
+    times.push({ at, before });
+    before = at ?? before;
+  }
+  return { first: said[0], rows: times };
 };
 
 /**
@@ -2691,6 +2697,7 @@ const ThreadRow = ({
   chatId,
   row,
   at,
+  before,
   context,
   own,
   thinking,
@@ -2699,8 +2706,9 @@ const ThreadRow = ({
 }: {
   chatId: string;
   row: Row;
-  /** When the group of messages it starts began, over it. */
-  at: string | null | undefined;
+  /** When it was said, and what came before it (`talkTimes`). */
+  at: string | undefined;
+  before: string | undefined;
   /** What an answer is drawn from; none for any other row. */
   context: RowContext | undefined;
   /** What stands in place of that where Grasp works on it, and where it can be acted on. */
@@ -2719,7 +2727,7 @@ const ThreadRow = ({
       (row.kind === "answer" && row.again === true)
     }
   >
-    <TalkTime at={at} />
+    <TalkTime at={at} before={before} />
     {/* One element for both, so core's copy takes the place of the question
       on its way and nothing of it is drawn anew. */}
     {row.kind === "question" || row.kind === "pending" ? (
@@ -3051,7 +3059,11 @@ export const ChatThread = ({
   // sent after it is still the newest, which the log goes to wherever the
   // reader is.
   const last = items.findLastIndex(({ kind }) => kind !== "after") + 1;
-  const times = talkTimes(items, talk !== undefined, greeting, older);
+  const times = talkTimes(
+    items,
+    talk !== undefined,
+    greetsOver(greeting, older)
+  );
   // The dock can reopen with an unread turn in an already mounted thread.
   const position = openingPosition(openedUnread);
   const scrollerKey = scrollerKeyFor(position, unreadOpen);
@@ -3094,7 +3106,7 @@ export const ChatThread = ({
                     rows={items}
                   />
                   <GreetingRow
-                    at={times.greeting}
+                    at={times.first}
                     greeting={greeting}
                     key="greeting"
                     older={older}
@@ -3104,7 +3116,8 @@ export const ChatThread = ({
                         .slice(0, last)
                         .map((row, index) => (
                           <ThreadRow
-                            at={times.rows[index]}
+                            at={times.rows[index]?.at}
+                            before={times.rows[index]?.before}
                             chatId={chatId}
                             context={row.kind === "answer" ? rest : undefined}
                             key={row.id}

@@ -163,15 +163,15 @@ const styles = stylex.create({
   cuttable: {
     backgroundColor: "transparent",
     backgroundImage: {
-      default: `radial-gradient(circle at calc(100% - ${bubbleCorner.inside}) calc(-1 * ${bubbleCorner.over}), transparent calc(${bubbleCut.radius} - 0.25px), ${colors.bubbleTinted} calc(${bubbleCut.radius} + 0.5px))`,
-      ":dir(rtl)": `radial-gradient(circle at ${bubbleCorner.inside} calc(-1 * ${bubbleCorner.over}), transparent calc(${bubbleCut.radius} - 0.25px), ${colors.bubbleTinted} calc(${bubbleCut.radius} + 0.5px))`,
+      default: `radial-gradient(circle at calc(100% - ${bubbleCorner.inside}) calc(-1 * ${bubbleCorner.over}), transparent calc(${bubbleCut["--damsko-bubble-cut"]} - 0.25px), ${colors.bubbleTinted} calc(${bubbleCut["--damsko-bubble-cut"]} + 0.5px))`,
+      ":dir(rtl)": `radial-gradient(circle at ${bubbleCorner.inside} calc(-1 * ${bubbleCorner.over}), transparent calc(${bubbleCut["--damsko-bubble-cut"]} - 0.25px), ${colors.bubbleTinted} calc(${bubbleCut["--damsko-bubble-cut"]} + 0.5px))`,
       [media.forcedColors]: "none",
     },
-    transitionProperty: bubbleCut.radius,
+    transitionProperty: "--damsko-bubble-cut",
     transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
     transitionTimingFunction: duration.ease,
   },
-  cut: { [bubbleCut.radius]: bubbleCorner.radius },
+  cut: { [bubbleCut["--damsko-bubble-cut"]]: bubbleCorner.radius },
   // Drawn as a button or a link: pressed by pointer, its fill a step down under it.
   pressable: {
     cursor: "pointer",

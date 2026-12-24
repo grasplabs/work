@@ -3668,11 +3668,15 @@ describe("a chat with a Soul", () => {
   afterEach(leaves);
 
   it("has the actions of each message beside it, Ask again only on the last answer", async () => {
-    await talk("beside", twoTurns);
+    const { asked } = await talk("beside", twoTurns);
     const shown = beside();
     await press(lastNamed("More"));
     const onLast = menu().map(({ words }) => words);
     await chooses("Ask again");
+    const again = {
+      asked: [...asked],
+      focused: document.activeElement === box(),
+    };
     await press(
       [...threadLog().querySelectorAll("button")].filter(
         (each) => each.getAttribute("aria-label") === "More"
@@ -3682,6 +3686,7 @@ describe("a chat with a Soul", () => {
     expect({
       shown,
       onLast,
+      again,
       onFirst: menu().map(({ words }) => words),
     }).toStrictEqual({
       shown: [
@@ -3691,6 +3696,7 @@ describe("a chat with a Soul", () => {
         ["React", "Reply", "More"],
       ],
       onLast: ["Copy", "Ask again"],
+      again: { asked: ["askAgain beside openai/gpt-5"], focused: true },
       onFirst: ["Copy"],
     });
   });
@@ -3733,7 +3739,7 @@ describe("a chat with a Soul", () => {
     });
   });
 
-  it("copies a message, the person's as they typed it", async () => {
+  it("copies a message, the person's as they typed it, says so, and leaves the focus where it was", async () => {
     const writeText = vi
       .spyOn(navigator.clipboard, "writeText")
       .mockResolvedValue();
@@ -3743,9 +3749,13 @@ describe("a chat with a Soul", () => {
     ]);
     await press(lastNamed("More"));
     await chooses("Copy");
+    expect(document.activeElement).toBe(lastNamed("More"));
     await press(buttonLabelled("More"));
+    writeText.mockRejectedValueOnce(new Error("refused"));
     await chooses("Copy");
     expect(writeText.mock.calls).toStrictEqual([["**24**"], ["2 * 3 * 4?"]]);
+    expect(document.body.textContent).toContain("Copied");
+    expect(document.body.textContent).toContain("Copying didn't work");
   });
 
   it("opens the same from a hold on the message where a finger presses", async () => {
@@ -3777,6 +3787,58 @@ describe("a chat with a Soul", () => {
     }).toStrictEqual({
       held: ["React", "Reply", "Copy", "Ask again"],
       reacts: true,
+    });
+  });
+
+  it("shows the web pages of an answer, and none under one that failed", async () => {
+    const { at } = message(1, "user");
+    const pagesUnder = async (id: string, failed: boolean) => {
+      await talk(id, [
+        message(1, "user"),
+        {
+          id: 2,
+          role: "assistant",
+          text: "",
+          code: [],
+          tools: [
+            { callId: "search", tool: "webSearch", input: {}, codeBefore: 0 },
+          ],
+          calls: true,
+          end: "done",
+          at,
+        },
+        {
+          id: 3,
+          role: "result",
+          callId: "search",
+          text: "Found",
+          failed: false,
+          webSources: [
+            { title: "Dry", url: "https://dry.example/", host: "dry.example" },
+          ],
+          at,
+        },
+        {
+          id: 4,
+          role: "assistant",
+          text: "Dry on",
+          code: [],
+          tools: [],
+          ...(failed
+            ? { end: "failed", failure: "model.rate_limited" }
+            : { end: "done" }),
+          at,
+        },
+      ]);
+      const said = wordsOf(threadLog());
+      await leaves();
+      return said.includes("Source (1)");
+    };
+    const under = await pagesUnder("found", false);
+    const underFailed = await pagesUnder("fell", true);
+    expect({ under, underFailed }).toStrictEqual({
+      under: true,
+      underFailed: false,
     });
   });
 

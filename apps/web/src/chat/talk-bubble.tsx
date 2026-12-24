@@ -12,6 +12,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@grasp-os/ui/components/dropdown-menu";
+import { toast } from "@grasp-os/ui/components/toast";
 import {
   CopyIcon,
   EllipsisIcon,
@@ -24,22 +25,23 @@ import {
   duration,
   font,
   media,
+  radius,
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { SmilePlusIcon, Undo03Icon } from "@hugeicons/core-free-icons";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { createContext, use, useLayoutEffect, useRef } from "react";
+import { createContext, use, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
-import { useCopy } from "../copy.ts";
+import { copyText } from "../copy.ts";
 import { formatDateTime, formatTime } from "../format.ts";
 import { useMediaQuery } from "../use-media-query.ts";
 import { useToday } from "../use-minute.ts";
 import { daysAgo } from "./chat-history.ts";
 import { startOf } from "./quote.ts";
-import { NamedAt, OwnReaction, ReactionPicker } from "./reactions.tsx";
+import { OwnReaction, ReactionPicker } from "./reactions.tsx";
 import type { useReaction } from "./reactions.tsx";
 import { talkMarker } from "./reading.stylex.ts";
 import { linesOf } from "./web-citations.ts";
@@ -53,6 +55,7 @@ const styles = stylex.create({
   // The whole column, so a bubble's most is a share of it. What is held on a
   // touch screen is the message, not a word of it.
   line: {
+    position: "relative",
     display: "flex",
     alignItems: "center",
     gap: space["2"],
@@ -77,6 +80,14 @@ const styles = stylex.create({
     maxWidth: { default: size.messageBubbleWidth, [media.maxSm]: "92%" },
   },
   bubble: { width: "100%", maxWidth: "100%" },
+  // On the strong fill the page's quiet ink, and the green a skill is named
+  // in, can vanish: both are the bubble's own there.
+  ink: {
+    "--damsko-muted-foreground":
+      "color-mix(in oklch, currentColor 80%, transparent)",
+    "--damsko-pine": "currentColor",
+    display: "contents",
+  },
   // In the middle of the bubble's height, and in view beside a tall one.
   actions: {
     "--damsko-control-sm": size.controlXs,
@@ -103,12 +114,15 @@ const styles = stylex.create({
   // Before the person's own bubble: the nearest stays next to it.
   before: { order: -1, flexDirection: "row-reverse" },
   // Nothing hovers there: a hold on the bubble opens them, and they stay for
-  // who hears the page. The reactions open from here, under the bubble.
+  // who hears the page, or comes to them with a keyboard: then they show, over
+  // the bubble's foot. The reactions open from here, under the bubble.
   held: {
     position: "absolute",
     insetBlock: "auto 0",
-    opacity: 0,
-    pointerEvents: "none",
+    borderRadius: radius.full,
+    backgroundColor: colors.background,
+    opacity: { default: 0, ":has(:focus-visible)": 1 },
+    pointerEvents: { default: "none", ":has(:focus-visible)": "auto" },
   },
   waits: { visibility: "hidden" },
   time: {
@@ -171,37 +185,54 @@ interface Act {
   name: string;
   icon: IconData;
   run: () => void;
+  /** Whether it takes the focus elsewhere, which the menu it is chosen in then leaves alone. */
+  handsOn: boolean;
 }
 
 /** Reply, where there is a box to reply in, and what More holds. */
 const useActs = (
-  { copyText, retry }: TalkActions,
+  { copyText: words, retry }: TalkActions,
   own: boolean
 ): { reply: Act | undefined; more: Act[] } => {
   const { t } = useLingui();
-  const { copy } = useCopy();
   const onReply = use(TalkContext)?.onReply;
   const reply = {
     name: t`Reply`,
     icon: Undo03Icon,
     run: () => {
       // An answer is Markdown; what the person typed is not.
-      onReply?.(startOf(own ? copyText : linesOf(copyText)));
+      onReply?.(startOf(own ? words : linesOf(words)));
     },
+    handsOn: true,
   };
   const again =
     retry === undefined
       ? []
-      : [{ name: t`Ask again`, icon: RefreshCwIcon, run: retry }];
+      : [
+          {
+            name: t`Ask again`,
+            icon: RefreshCwIcon,
+            run: retry,
+            handsOn: true,
+          },
+        ];
   return {
     reply: onReply === undefined ? undefined : reply,
     more: [
       {
         name: t`Copy`,
         icon: CopyIcon,
+        // The menu closes as it is chosen: a short notice says it is copied.
         run: () => {
-          void copy(copyText);
+          void (async () => {
+            if (await copyText(words)) {
+              toast.success(t`Copied`);
+            } else {
+              toast.error(t`Copying didn't work`);
+            }
+          })();
         },
+        handsOn: false,
       },
       ...again,
     ],
@@ -213,6 +244,9 @@ interface Doing extends ReturnType<typeof useActs> {
   reaction: TalkActions["reaction"];
   /** The button that opens the reactions. */
   picker: RefObject<HTMLButtonElement | null>;
+  /** Does what is chosen in a menu, and where the focus goes as it closes. */
+  onChoose: (act: Act) => void;
+  finalFocus: "none" | "trigger";
 }
 
 /** The actions beside a bubble, the nearest first. */
@@ -224,7 +258,15 @@ const Beside = ({
   picker,
   reply,
   more,
-}: Doing & { own: boolean; live: boolean; touch: boolean }) => {
+  onChoose,
+  onOpenChange,
+  finalFocus,
+}: Doing & {
+  own: boolean;
+  live: boolean;
+  touch: boolean;
+  onOpenChange: (open: boolean) => void;
+}) => {
   const { t } = useLingui();
   return (
     <fieldset
@@ -249,31 +291,39 @@ const Beside = ({
         />
       )}
       {reply === undefined ? null : (
-        <NamedAt name={reply.name} side="bottom">
+        <Button
+          aria-label={reply.name}
+          onClick={() => {
+            reply.run();
+          }}
+          size="icon-sm"
+          tooltipSide="bottom"
+          variant="ghost"
+        >
+          <Icon icon={reply.icon} />
+        </Button>
+      )}
+      <DropdownMenu onOpenChange={onOpenChange}>
+        <DropdownMenuTrigger asChild>
           <Button
-            aria-label={reply.name}
-            onClick={() => {
-              reply.run();
-            }}
+            aria-label={t`More`}
             size="icon-sm"
+            tooltipSide="bottom"
             variant="ghost"
           >
-            <Icon icon={reply.icon} />
+            <Icon icon={EllipsisIcon} />
           </Button>
-        </NamedAt>
-      )}
-      <DropdownMenu>
-        <NamedAt name={t`More`} side="bottom">
-          <DropdownMenuTrigger asChild>
-            <Button aria-label={t`More`} size="icon-sm" variant="ghost">
-              <Icon icon={EllipsisIcon} />
-            </Button>
-          </DropdownMenuTrigger>
-        </NamedAt>
-        <DropdownMenuContent align="start">
-          {more.map(({ name, icon, run }) => (
-            <DropdownMenuItem icon={icon} key={name} onSelect={run}>
-              {name}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" finalFocus={finalFocus}>
+          {more.map((each) => (
+            <DropdownMenuItem
+              icon={each.icon}
+              key={each.name}
+              onSelect={() => {
+                onChoose(each);
+              }}
+            >
+              {each.name}
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>
@@ -283,27 +333,41 @@ const Beside = ({
 };
 
 /** The same, as the menu a finger's hold on the bubble opens. */
-const Held = ({ reaction, picker, reply, more }: Doing) => {
+const Held = ({
+  reaction,
+  picker,
+  reply,
+  more,
+  onChoose,
+  finalFocus,
+}: Doing) => {
   const { t } = useLingui();
+  const react = {
+    name: t`React`,
+    icon: SmilePlusIcon,
+    run: () => {
+      picker.current?.click();
+    },
+    handsOn: true,
+  };
+  const acts = [
+    ...(reaction === undefined ? [] : [react]),
+    ...(reply === undefined ? [] : [reply]),
+    ...more,
+  ];
   return (
-    <ContextMenuContent finalFocus="none">
-      {reaction === undefined ? null : (
+    <ContextMenuContent finalFocus={finalFocus}>
+      {acts.map((each) => (
         <ContextMenuItem
-          icon={SmilePlusIcon}
+          icon={each.icon}
+          key={each.name}
           onSelect={() => {
-            picker.current?.click();
+            onChoose(each);
           }}
         >
-          {t`React`}
+          {each.name}
         </ContextMenuItem>
-      )}
-      {[...(reply === undefined ? [] : [reply]), ...more].map(
-        ({ name, icon, run }) => (
-          <ContextMenuItem icon={icon} key={name} onSelect={run}>
-            {name}
-          </ContextMenuItem>
-        )
-      )}
+      ))}
     </ContextMenuContent>
   );
 };
@@ -322,12 +386,28 @@ export const TalkBubble = ({
   const { t } = useLingui();
   const touch = use(TalkContext)?.touch === true;
   const picker = useRef<HTMLButtonElement>(null);
-  const { reply, more } = useActs(actions, own);
-  const { copyText, live = false, reaction, readOnly = false } = actions;
-  const none = copyText === "";
+  const { live = false, reaction, readOnly = false } = actions;
+  const none = actions.copyText === "";
   const given = readOnly ? undefined : reaction;
   // Not while its answer goes on: core has the reaction of what was there.
   const value = live ? undefined : reaction?.value;
+  // Whether what was chosen last in either menu takes the focus elsewhere.
+  const [handedOn, setHandedOn] = useState(false);
+  const opens = (open: boolean) => {
+    if (open) {
+      setHandedOn(false);
+    }
+  };
+  const doing: Doing = {
+    ...useActs(actions, own),
+    reaction: given,
+    picker,
+    onChoose: (act) => {
+      setHandedOn(act.handsOn);
+      act.run();
+    },
+    finalFocus: handedOn ? "none" : "trigger",
+  };
   return (
     <div
       {...stylex.props(
@@ -337,7 +417,7 @@ export const TalkBubble = ({
         talkMarker
       )}
     >
-      <ContextMenu disabled={!touch || live || none}>
+      <ContextMenu disabled={!touch || live || none} onOpenChange={opens}>
         <ContextMenuTrigger
           aria-label={t`Message actions`}
           style={styles.area}
@@ -352,7 +432,11 @@ export const TalkBubble = ({
               cut={reaction && value !== undefined}
               style={styles.bubble}
             >
-              {children}
+              {own ? (
+                <div {...stylex.props(styles.ink)}>{children}</div>
+              ) : (
+                children
+              )}
             </BubbleContent>
             {reaction === undefined ? null : (
               <OwnReaction
@@ -371,16 +455,14 @@ export const TalkBubble = ({
             )}
           </Bubble>
         </ContextMenuTrigger>
-        <Held more={more} picker={picker} reaction={given} reply={reply} />
+        <Held {...doing} />
       </ContextMenu>
       {none ? null : (
         <Beside
+          {...doing}
           live={live}
-          more={more}
+          onOpenChange={opens}
           own={own}
-          picker={picker}
-          reaction={given}
-          reply={reply}
           touch={touch}
         />
       )}
@@ -391,23 +473,16 @@ export const TalkBubble = ({
 /** A pause this long starts a new group of messages. */
 const pauseMs = 15 * 60_000;
 
-/** Of messages sent `at` these times, those that start a group: after a pause, or on another day. */
-export const groupsAt = (
-  at: readonly (string | undefined)[]
-): (string | null)[] => {
-  let before: Date | undefined;
-  return at.map((iso) => {
-    const now = new Date(iso ?? "");
-    if (iso === undefined || Number.isNaN(now.getTime())) {
-      return null;
-    }
-    const starts =
-      before === undefined ||
-      now.getTime() - before.getTime() >= pauseMs ||
-      daysAgo(before, now) !== 0;
-    before = now;
-    return starts ? iso : null;
-  });
+/** Whether a message sent `at` this time starts a group: the first, after a pause, or on another day. */
+const startsGroup = (at: string, before: string | undefined): boolean => {
+  const now = new Date(at);
+  if (Number.isNaN(now.getTime())) {
+    return false;
+  }
+  const last = new Date(before ?? "");
+  return !(
+    now.getTime() - last.getTime() < pauseMs && daysAgo(last, now) === 0
+  );
 };
 
 const Time = ({ at }: { at: string }) => {
@@ -423,6 +498,12 @@ const Time = ({ at }: { at: string }) => {
   );
 };
 
-/** When a group of messages began (`groupsAt`), in the middle over it. */
-export const TalkTime = ({ at }: { at: string | null | undefined }) =>
-  at === null || at === undefined ? null : <Time at={at} />;
+/** When a group of messages began, in the middle over the one that starts it. */
+export const TalkTime = ({
+  at,
+  before,
+}: {
+  at: string | undefined;
+  /** When the message before it was sent; none before the first. */
+  before?: string | undefined;
+}) => (at === undefined || !startsGroup(at, before) ? null : <Time at={at} />);
