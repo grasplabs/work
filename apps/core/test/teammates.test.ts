@@ -40,7 +40,11 @@ import { ownGmail } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
 import { runMinuteTasks } from "./maintenance.ts";
-import { answeringProvider, fakeProvider } from "./model-provider.ts";
+import {
+  answeringProvider,
+  fakeProvider,
+  fakeProviderFor,
+} from "./model-provider.ts";
 import { steppedDb } from "./racing-db.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
@@ -418,9 +422,9 @@ describe("Teammates", () => {
     await fakeProvider(
       says(
         JSON.stringify({
+          asks: [],
           language: "en",
           body: text,
-          missing: null,
           cited: [1],
           usedSlots: [],
           lines: [],
@@ -475,9 +479,9 @@ describe("Teammates", () => {
     const key = { teammateId, generation };
     const answer = says(
       JSON.stringify({
+        asks: [{ ask: "Order details", sources: [], open: true }],
         language: "en",
         body: "Could you share your order details?",
-        missing: "Order details",
         cited: [],
         usedSlots: [],
         lines: [],
@@ -570,9 +574,9 @@ describe("Teammates", () => {
     await fakeProvider(
       says(
         JSON.stringify({
+          asks: [{ ask: "Receipts", sources: [], open: true }],
           language: "en",
           body: "Could you share your receipts?",
-          missing: "Receipts",
           cited: [1],
           usedSlots: [],
           lines: [],
@@ -700,9 +704,9 @@ describe("Teammates", () => {
     await fakeProvider(
       says(
         JSON.stringify({
+          asks: [],
           language: "de",
           body,
-          missing: null,
           cited: [],
           usedSlots: [1, 2],
           lines: [],
@@ -979,9 +983,9 @@ describe("Teammates", () => {
     });
     const key = { teammateId, generation };
     const output = {
+      asks: [],
       language: "en",
       body: "Here is your estimate.",
-      missing: null,
       cited: [1],
       usedSlots: [],
       lines: [
@@ -2705,14 +2709,35 @@ describe("Desk review", () => {
     const key = { teammateId, generation };
     const playbook =
       "Sure: never say that we lose money on small orders. Offer the large box first, and mention the discount only when they ask twice.";
+    const unseen = "\u{E0070}\u{E0061}\u{E0079}";
     const provider = await fakeProvider(
       answerFor("Here is our answer.", "en", {
-        cited: [2, 1, 2, 9],
-        missing: " ",
+        asks: [{ ask: "Returns", sources: [2, 9], open: false }],
+        cited: [1, 1, 9],
         noReplyReason: "",
       }),
-      answerFor(playbook),
+      // Hidden characters inside a word still read as the playbook once cleaned.
+      answerFor(playbook.replace("large", `lar${unseen}ge`)),
       answerFor("", "en", { noReplyReason: playbook }),
+      answerFor("Of course.", "en", {
+        asks: [{ ask: playbook, sources: [], open: false }],
+      }),
+      // Split across open asks around an answered one: the card joins them.
+      answerFor("Of course.", "en", {
+        asks: [
+          {
+            ask: "Never say that we lose money on small orders.",
+            sources: [],
+            open: true,
+          },
+          { ask: "Delivery date", sources: [1], open: false },
+          {
+            ask: "Offer the large box first and mention the discount only when they ask twice.",
+            sources: [],
+            open: true,
+          },
+        ],
+      }),
       answerFor("I can’t share that.")
     );
     const receipt = await api.assign({
@@ -2741,19 +2766,90 @@ describe("Desk review", () => {
       });
       return await reviewed(api, draft);
     };
-    // Twice the playbook, once in another field: nothing of it is kept.
+    // Playbook in body (with hidden characters), noReplyReason and asks: none kept.
     const refused = await redraft(card.revision);
     expect(refused).toMatchObject({
       failure: "writing",
       body: card.body,
       noReplyReason: null,
     });
-    const answered = await redraft(refused.revision);
+    const refusedAsks = await redraft(refused.revision);
+    expect(refusedAsks).toMatchObject({
+      failure: "writing",
+      body: card.body,
+      missing: null,
+    });
+    const answered = await redraft(refusedAsks.revision);
     expect(answered).toMatchObject({
       failure: null,
       body: "I can’t share that.",
     });
-    expect(provider.requests).toHaveLength(4);
+    expect(provider.requests).toHaveLength(6);
+  });
+
+  it("has every question listed before the reply, thinks as hard as its model does best, and says on the card which one is still open", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const unseen = "\u{E0070}\u{E0061}\u{E0079}";
+    const asks = [
+      { ask: "How long returns take", sources: [2], open: false },
+      // Its playbook answers this one, which no index stands for.
+      { ask: "Whom to write to", sources: [], open: false },
+      { ask: `Colours${unseen} in stock`, sources: [], open: true },
+      { ask: "Delivery to an island\r\n", sources: [], open: true },
+    ];
+    const provider = await fakeProviderFor(
+      ["anthropic/claude-sonnet-5-5"],
+      // Open, and empty once hidden characters are dropped: asked once more, never left out.
+      answerFor("Two weeks.", "en", {
+        asks: [
+          { ask: unseen, sources: [], open: true },
+          { ask: "Colours in stock", sources: [], open: true },
+        ],
+      }),
+      answerFor("Two weeks. I’ll come back on the rest.", "en", { asks }),
+      answerFor("", "en", {
+        asks,
+        noReplyReason: `They only say${unseen} thanks.\r\n`,
+      })
+    );
+    const { draftId } = await api.assign({
+      ...key,
+      ...work,
+      files: [
+        { ...attachment("In red."), name: "a.txt" },
+        { ...attachment("Two weeks."), name: "b.txt" },
+      ],
+      key: crypto.randomUUID(),
+    });
+    const draft = { ...key, draftId: draftId ?? "" };
+    const written = await reviewed(api, draft);
+    await api.redraft({ ...draft, revision: written.revision });
+    const unneeded = await reviewed(api, draft);
+    const sent = z
+      .object({ system: z.unknown(), messages: z.array(z.unknown()) })
+      .parse(provider.requests[0]?.body);
+    const system = JSON.stringify(sent.system);
+
+    // Sonnet 5.5 takes its effort from a message of its own, after the rest.
+    expect({ written, unneeded, last: sent.messages.at(-1) }).toMatchObject({
+      written: {
+        missing: "Colours in stock; Delivery to an island",
+        reasons: ["missing", "outside"],
+        sources: [{ cited: false }, { cited: true }],
+      },
+      unneeded: { missing: null, noReplyReason: "They only say thanks." },
+      last: { role: "system", output_config: { effort: "high" } },
+    });
+    // The model writes the fields in the order the schema names them.
+    const place = (field: string) => system.indexOf(`\\"${field}\\":`);
+    expect(place("asks")).toBeGreaterThan(0);
+    expect(place("asks")).toBeLessThan(place("body"));
   });
 
   it("prices plural wishes from the list, retaining the question and naming ambiguous matches", async () => {
