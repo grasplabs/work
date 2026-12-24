@@ -395,15 +395,14 @@ export class Teammate extends CoreObject {
    * What every step of a draft writes besides, in the step's own
    * transaction: a revision, so whoever acts on the one before finds it
    * changed, and its place in the lists of drafts, told anew (`#project`).
-   * The step tells them itself once it is kept, before the alarm would,
-   * unless `dueNow`: then the alarm does.
+   * The step tells them itself once it is kept, and the alarm if it
+   * couldn't: at `due`, by default a moment later.
    */
-  #moved(id: string, { dueNow = false }: { dueNow?: boolean } = {}) {
-    const now = Date.now();
+  #moved(id: string, now = Date.now(), due = now + projectGraceMs) {
     this.#sql.exec(
       "update drafts set revision=revision+1,sync_version=?,sync_due=?,updated_at=? where id=?",
       this.#version(),
-      dueNow ? now : now + projectGraceMs,
+      due,
       now,
       id
     );
@@ -1277,7 +1276,8 @@ export class Teammate extends CoreObject {
         draft.id
       );
     }
-    this.#moved(draft.id, { dueNow: true });
+    const now = Date.now();
+    this.#moved(draft.id, now, now);
   }
   /** Removes what was written from evidence that is erased for good. */
   async #erased(user: string, key: Key, draft: Draft) {
@@ -1939,7 +1939,7 @@ export class Teammate extends CoreObject {
           if (rowsWritten === 0) {
             refuse("conflict");
           }
-          this.#moved(draft.id);
+          this.#moved(draft.id, now);
         }
       );
       return {
@@ -1994,7 +1994,7 @@ export class Teammate extends CoreObject {
       if (rowsWritten === 0) {
         refuse("conflict");
       }
-      this.#moved(draft.id);
+      this.#moved(draft.id, now);
     });
   }
   /** The mailbox `by` chose, where the reply may still go from it to its contact and the times `text` names are free. */
@@ -2495,7 +2495,7 @@ export class Teammate extends CoreObject {
             "teammate.unavailable",
           draft.id
         );
-        this.#moved(draft.id, { dueNow: true });
+        this.#moved(draft.id, now, now);
         this.#outbox.add(
           eventFor(
             { type: "system" },
@@ -2753,7 +2753,7 @@ export class Teammate extends CoreObject {
               ]),
               item.id
             );
-            this.#moved(item.id, { dueNow: true });
+            this.#moved(item.id, now, now);
           }
           if (person) {
             const n = this.#sql
