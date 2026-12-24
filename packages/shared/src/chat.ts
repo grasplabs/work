@@ -1930,7 +1930,7 @@ export interface ChatUpdate {
    * wasn't the model (the person left): its code, for the page's words
    * for it, with core's English, and the request ID of an unplanned
    * failure to quote. Kept until the next question starts (then `null`),
-   * and not over a restart.
+   * over a restart too.
    */
   stopped: ChatStop | null;
   /**

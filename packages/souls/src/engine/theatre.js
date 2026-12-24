@@ -11,7 +11,7 @@ import { hold, onGone, release, roll, say } from "./who.js";
 const SMOOTH = { antialias: (globalThis.devicePixelRatio || 1) < 1.75 }; // on large pixels his hands and what grows on him would end in steps
 let sheet = null;
 let painter = null;
-let refused = false; // no WebGL2 here
+let refused = false; // no WebGL2 here, or no graphics card for it
 const places = new Set();
 const asked = new Set();
 const ready = new Map(); // whose surfaces are on the graphics card, and when he was last painted
@@ -30,6 +30,8 @@ function open() {
   });
   sheet.addEventListener("webglcontextrestored", () => {
     painter = createPainter(sheet, SMOOTH);
+    // The browser may go on without the card.
+    if (!painter) return refuse();
     cards.clear();
     ready.clear();
     for (const p of places) {
@@ -175,10 +177,16 @@ onGone(forget);
 
 /** There will be no picture of him: whoever put him here shows something else instead. */
 function fail(p) {
-  if (p.broken) return;
+  if (p.broken || !places.has(p)) return;
   p.broken = true;
   asked.delete(p);
   p.failed?.();
+}
+/** Nobody can be painted here, now or later. */
+function refuse() {
+  refused = true;
+  asked.clear();
+  for (const p of [...places]) fail(p);
 }
 
 let soon = false;
@@ -191,7 +199,7 @@ function flush() {
   later = 0;
   if (!asked.size) return;
   if (!open()) {
-    if (refused) asked.clear();
+    if (refused) refuse();
     return;
   }
   // Taken away a moment ago, and nobody has said so yet: a picture now would be an empty one.
@@ -205,9 +213,7 @@ function flush() {
   } catch (e) {
     // This graphics card does not take the shaders. The page goes on without them.
     say(`nobody can be painted here (${e.message.slice(0, 200)}).`);
-    refused = true;
-    asked.clear();
-    for (const p of [...places]) fail(p);
+    refuse();
     return;
   }
   if (!compiled) watch(false);

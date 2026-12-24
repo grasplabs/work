@@ -191,13 +191,12 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await page.goto(ada);
   await expect(main.getByText(/^You copied an edited version/u)).toBeVisible();
   await press("Done");
-  await expect(
-    main.getByText(
-      "You copied an edited version. The final wording isn’t saved."
-    )
-  ).toBeVisible();
+  // What they copied is what the customer got, so that is what stands here.
+  await expect(field("The reply")).toBeHidden();
+  await expect(main.getByText(/^You copied an edited version/u)).toBeVisible();
+  await expect(main.getByText(own)).toBeVisible();
   await press("Undo");
-  await expect(field("The reply")).toHaveValue(reply);
+  await expect(field("The reply")).toHaveValue(own);
 
   // Written again with what should change, then not used after all.
   await press("Redraft");

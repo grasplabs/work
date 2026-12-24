@@ -14,6 +14,7 @@ import {
   candidateRunFor,
   startCandidateRun,
 } from "../src/workflows/candidate-runs.ts";
+import { soulsAsConsole, soulsSince } from "./admin-snapshot-read.ts";
 import { newTeam } from "./admin-teams.ts";
 import { connectBefore, setObjectEnv } from "./agent-chat.ts";
 import { newSource } from "./brain-leaks-harness.ts";
@@ -35,7 +36,7 @@ import {
   unique,
 } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
-import { answerFor, reviewed, setup } from "./teammate-review.ts";
+import { answerFor, reviewed, setup, tallyFor } from "./teammate-review.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // A workflow/1 workflow asking a Soul for a draft
@@ -774,7 +775,7 @@ describe("a workflow asking a Soul for a draft", () => {
             ...draft,
             revision,
             seenCopy: null,
-            edited: false,
+            text: body,
           })
         ),
         await outcome(teammates.undoSend({ ...draft, revision })),
@@ -791,6 +792,23 @@ describe("a workflow asking a Soul for a draft", () => {
       hidden: Array.from({ length: 4 }, () => "teammate.not_found"),
       cleaned: [],
       cleared: [null, ["erased", "outside"]],
+    });
+  });
+
+  it("counts what became of a draft its checker may no longer see for Grasp's staff alone", async () => {
+    const set = await setUp();
+    const { teammates } = set.owner.api;
+    const sources = await holdingShared(set);
+    const draft = { ...set.key, draftId: await askedFor(set, "0") };
+    const { revision } = await teammates.draft(draft);
+    const before = await soulsAsConsole();
+    await teammates.dismissDraft({ ...draft, revision });
+    await sources.readBy("team");
+    const tally = await tallyFor(set.owner.userId, set.key);
+    const { lately } = soulsSince(before, await soulsAsConsole());
+    expect({ checker: tally?.unused, staff: lately }).toStrictEqual({
+      checker: 0,
+      staff: { asWritten: 0, changed: 0, unused: 1, noAnswer: 0, unknown: 0 },
     });
   });
 

@@ -102,18 +102,20 @@ const ratedSchema = z.strictObject({
 
 /**
  * A question as the page sends it: what it is about, and what it
- * mentions, named by ID alone. What Build it made (`build`), and which of
- * its words nobody typed, is core's to say, never the page's.
+ * mentions, named by ID alone. What Build it made (`build`), which of its
+ * words nobody typed and what they rest on is core's to say, never the page's.
  */
 const askedSchema = lazy(() =>
-  questionSchema.omit({ built: true, typed: true }).extend({
-    model: questionSchema.shape.model.unwrap(),
-    about: chatAboutSchema.optional(),
-    planMode: z.literal(true).optional(),
-    mentions: chatMentionsSchema.optional(),
-    key: requestKeySchema.optional(),
-    start: chatStartSchema.optional(),
-  })
+  questionSchema
+    .omit({ built: true, handed: true, rests: true, typed: true })
+    .extend({
+      model: questionSchema.shape.model.unwrap(),
+      about: chatAboutSchema.optional(),
+      planMode: z.literal(true).optional(),
+      mentions: chatMentionsSchema.optional(),
+      key: requestKeySchema.optional(),
+      start: chatStartSchema.optional(),
+    })
 );
 
 /** The model a continue goes on with, or a question is asked again with, as the page sends it (`ChatsApi.continueTurn`, `askAgain`). */

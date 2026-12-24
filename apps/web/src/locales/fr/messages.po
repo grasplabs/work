@@ -1741,6 +1741,10 @@ msgid "{name} was switched off"
 msgstr "{name} a été désactivée"
 
 #: src/teammates/draft-body.tsx
+msgid "{name} writes this as soon as that is resolved."
+msgstr "{name} l’écrira dès que ce sera réglé."
+
+#: src/teammates/draft-body.tsx
 msgid "{name}, {when}"
 msgstr "{name}, {when}"
 
@@ -4347,6 +4351,11 @@ msgstr "Une publication précédente ne s’est pas terminée. Publiez à nouvea
 msgid "An earlier state, read-only"
 msgstr "Un état antérieur, en lecture seule"
 
+#: src/teammates/checking.tsx
+#: src/teammates/draft-body.tsx
+msgid "An edited version was copied. Its wording isn’t kept."
+msgstr "Une version modifiée a été copiée. Son texte n’est pas conservé."
+
 #: src/teammates/draft-body.tsx
 msgid "An edited version was sent. Its wording isn’t kept."
 msgstr "Une version modifiée a été envoyée. Son texte n’est pas conservé."
@@ -5300,6 +5309,10 @@ msgctxt "what a decision asks"
 msgid "Asked"
 msgstr "Demande"
 
+#: src/chat/thread.tsx
+msgid "Asked {soul}"
+msgstr "Question posée à {soul}"
+
 #: src/activity/audit-words.ts
 msgid "Asked a server what adding it as a connector needs"
 msgstr "A demandé à un serveur ce qu’il faut pour l’ajouter comme connecteur"
@@ -5464,6 +5477,10 @@ msgstr "Vous a demandé : {list}"
 #: src/brain/page-properties.tsx
 msgid "Asking"
 msgstr "Demande en cours"
+
+#: src/chat/thread.tsx
+msgid "Asking {soul}"
+msgstr "Question à {soul}"
 
 #: src/chat/thread.tsx
 msgid "Asking to connect {binding}"
@@ -9625,6 +9642,7 @@ msgid "Dismiss"
 msgstr "Fermer"
 
 #: src/teammates/checking.tsx
+#: src/teammates/draft-body.tsx
 msgctxt "a draft nobody will use"
 msgid "Dismiss"
 msgstr "Écarter"
@@ -19092,6 +19110,10 @@ msgstr "Une fois que l’équipe de Grasp a planifié le jour avec vous"
 msgid "Once it has a version, it can be copied."
 msgstr "Dès qu'elle a une version, elle peut être copiée."
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "Once the whole company has this skill, a Soul may tell a customer the lines that start with > word for word. The rest it says in its own words."
+msgstr "Une fois que toute l’entreprise a ce skill, un Soul peut dire à un client les lignes qui commencent par > mot pour mot. Le reste, il le dit avec ses propres mots."
+
 #: src/brain/opportunity-assessments.tsx
 msgid "Once you publish an improved version, you can track its runs here apart from version {linked}."
 msgstr "Une fois une version améliorée publiée, vous pourrez suivre ses exécutions ici séparément de la version {linked}."
@@ -25112,6 +25134,10 @@ msgctxt "a skill's miniature sheet"
 msgid "Skill · v{version}"
 msgstr "Skill · v{version}"
 
+#: src/teammates/sources.tsx
+msgid "Skill: {name}"
+msgstr "Skill : {name}"
+
 #: src/brain/skills-page.tsx
 #: src/chat/mentions.tsx
 #: src/connections/app-page.tsx
@@ -27043,6 +27069,10 @@ msgstr "Le modèle d’IA est occupé."
 #: src/error-words.ts
 msgid "The AI model is busy. Try again in a few minutes."
 msgstr "Le modèle d’IA est occupé. Réessayez dans quelques minutes."
+
+#: src/teammates/draft-body.tsx
+msgid "The AI model isn’t answering right now."
+msgstr "Le modèle d’IA ne répond pas pour le moment."
 
 #: src/error-words.ts
 msgid "The AI model isn't responding, probably because of an outage. Try again later."
@@ -29510,6 +29540,10 @@ msgstr "Cette question est déjà fermée."
 #: src/error-words.ts
 msgid "This question is no longer open. Reload the page."
 msgstr "Cette question n’est plus ouverte. Rechargez la page."
+
+#: src/error-words.ts
+msgid "This ran by itself and cost $5 so far, so it was stopped."
+msgstr "Ceci s’exécutait tout seul et a déjà coûté 5 $, alors l’exécution a été arrêtée."
 
 #: src/chat/draft-people.tsx
 msgid "This recipient is already on the list."

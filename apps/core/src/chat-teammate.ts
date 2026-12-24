@@ -2,7 +2,7 @@ import { teammateErrors, teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { Key, Setup } from "@grasp-os/shared/teammates";
 
 import type { AgentScope } from "./agent-scope.ts";
-import type { TurnContext } from "./agent.ts";
+import type { SoulNamed, TurnContext } from "./agent.ts";
 import type { Member } from "./auth/identity.ts";
 import { teammateObject } from "./durable-objects.ts";
 import {
@@ -88,6 +88,37 @@ export const routinesIn = (
   personal && via === "web" && plan !== true && unattended !== true && !staff
     ? { routines: teammate?.id ?? "theirs" }
     : {};
+
+/**
+ * And which of `souls`, its person's own at work (`soulsOf`), a turn of
+ * `scope` may ask for a part of its work (`TurnContext.helpers`,
+ * chat-ask-soul.ts): any but the one its chat is with, where the answer
+ * reaches the person alone, in Grasp. A routine's turn may, as nobody has to
+ * answer. Never in Plan mode, nor in a turn another chat asked (`asked`):
+ * so a Soul asked never asks on.
+ */
+export const helpersIn = (
+  souls: readonly (SoulNamed & { theirs: boolean })[],
+  teammate: ChatTeammate | undefined,
+  personal: boolean,
+  { via, plan }: Pick<AgentScope, "plan" | "via">,
+  { staff }: Pick<Member, "staff">,
+  asked: boolean
+): Pick<TurnContext, "asked" | "helpers"> => {
+  if (asked) {
+    return { asked: true };
+  }
+  const helpers = souls.flatMap(({ theirs, id, name, role }) =>
+    theirs && id !== teammate?.id ? [{ id, name, role }] : []
+  );
+  return personal &&
+    via === "web" &&
+    plan !== true &&
+    !staff &&
+    helpers.length > 0
+    ? { helpers }
+    : {};
+};
 
 /**
  * Teammate `id` as `personId` may chat with it, each in a chat of their

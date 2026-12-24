@@ -16,7 +16,7 @@ import { markListedRead, readWaitingFeed } from "../inbox/read-waiting.ts";
 import type { WaitingRead } from "../inbox/read-waiting.ts";
 import { waitingFor } from "../inbox/sidebar-inbox.tsx";
 import { notLoadedText } from "../load-from-core.tsx";
-import { usePageInStep } from "../teammates/sync.ts";
+import { usePageInStep, writingPace } from "../teammates/sync.ts";
 import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { useNarrow } from "../use-narrow.ts";
@@ -503,8 +503,10 @@ export const HomePage = ({
   });
   const look = useLookAgain(read.feed.brief?.making === true);
   usePageInStep(
-    read.feed.items.some(
-      (item) => item.kind === "teammateDraft" && item.draft.state === "writing"
+    writingPace(
+      read.feed.items.flatMap((item) =>
+        item.kind === "teammateDraft" ? [item.draft] : []
+      )
     )
   );
   const notLoaded = read.notRead
