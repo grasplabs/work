@@ -840,9 +840,9 @@ export class ChatCodeRuns {
   }
 
   /**
-   * Whether the chat ever read what someone outside, or nobody known, may
-   * have written: anything from outside (`readOutside`), a file attached
-   * to it, or an upload or a channel's post the Brain keeps. Such text can
+   * Whether the chat ever read what someone other than its person may have
+   * written: anything from outside (`readOutside`), a file attached to it,
+   * or an upload the Brain keeps (`untrustedBrainText`). Such text can
    * carry instructions the person never gave, so what its agent then
    * searches the web for or writes for others waits for them
    * (agent-web.ts, private-reads.ts). For good.

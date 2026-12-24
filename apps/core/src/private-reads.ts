@@ -67,7 +67,8 @@ import { conversation } from "./durable-objects.ts";
 // (anything its result names in its `readFrom`, a connection's answer,
 // shared or not, or its words an App's answer or the Brain carried), a
 // file attached to the chat, which is often one someone sent them, or an
-// upload or a channel's post the Brain keeps. A chat that used only the
+// upload the Brain keeps. Not what an App's answer copied from such an
+// upload: it names the App alone, a gap web search has too. A chat that used only the
 // company's own data (its Apps' own tables, its written skills and
 // memories, the person's words) isn't held, but for
 // a turn a routine asked (`AgentScope.unattended`), which is held whatever
@@ -148,8 +149,8 @@ export const isPrivateRead = async (
 /**
  * Whether what the turn of `scope` writes where others read waits for its
  * person to confirm it: always while they aren't there (`unattended`), and
- * once its chat handed over restricted content or data
- * from outside, for good. Read fresh, from the chat's own
+ * once its chat handed over restricted content or what someone else may have
+ * written (`readUntrusted`), for good. Read fresh, from the chat's own
  * object. A chat that can't be found answers as marked, so nothing is let
  * through for want of it.
  */

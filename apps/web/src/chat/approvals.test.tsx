@@ -1706,7 +1706,7 @@ describe("a step's held calls", () => {
 
     expect({
       why: pageText().includes(
-        "This chat read private information or content from others. Check each value."
+        "This chat read private information, a file or content from others. Check each value."
       ),
       sharing: pageText().includes("this could share it with others"),
     }).toStrictEqual({ why: true, sharing: false });

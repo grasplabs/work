@@ -2117,9 +2117,9 @@ export interface ChatSubscriptionApi {
 
 /**
  * A write to an App the chat's agent asked for after the chat used
- * something only its person may read, or read from outside (core's
- * private-reads.ts), held until that person confirms
- * or declines it (`ChatWaitingKinds.appWrite`). `request` is the call exactly as
+ * something only its person may read, or what someone else may have
+ * written (core's private-reads.ts), held until that person confirms or
+ * declines it (`ChatWaitingKinds.appWrite`). `request` is the call exactly as
  * it would run; confirming names its `requestHash`.
  */
 export interface HeldAppCall {

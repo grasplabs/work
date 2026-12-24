@@ -28653,8 +28653,8 @@ msgid "This chat read private data: this may send it out"
 msgstr "Ce chat a lu des données privées : ceci peut les envoyer à l’extérieur"
 
 #: src/chat/approval-parts.tsx
-msgid "This chat read private information or content from others. Check each value."
-msgstr "Cette discussion a lu des informations privées ou du contenu d’autres personnes. Vérifiez chaque valeur."
+msgid "This chat read private information, a file or content from others. Check each value."
+msgstr "Cette discussion a lu des informations privées, un fichier ou du contenu d’autres personnes. Vérifiez chaque valeur."
 
 #: src/error-words.ts
 msgid "This code package doesn't exist. Ask Grasp in the chat to use another."

@@ -233,9 +233,9 @@ export class AppsApi extends RunApi {
               // nothing is held for an App its person can't use.
               await appFor(this.env, person, appId, "user");
               // A chat that used something only its person may read, or
-              // what someone else may have written, writes where the App's members read
-              // only once that person confirms it (private-reads.ts):
-              // held, nothing run.
+              // what someone else may have written, writes where the
+              // App's members read only once that person confirms it
+              // (private-reads.ts): held, nothing run.
               if (await mustConfirmForOthers(this.env, scope)) {
                 // Held where its person is there to decide it: Grasp's
                 // own chat, or their direct message on a chat app, asked

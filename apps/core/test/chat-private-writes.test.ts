@@ -821,11 +821,7 @@ describe("what a chat writes for others once it used something only its person m
     "keeps the self-profile, the chat not marked, even when company passages fill the recall budget",
     slow,
     async () => {
-      const marker = `no-room-${unique()}`;
-      const notes = await notesChat((app, release) => [
-        writesNote(app, release, marker),
-        says("Written."),
-      ]);
+      const notes = await notesChat(() => [says("Noted.")]);
       const { builder, chats, chat, ask } = notes;
       // Company passages that fill the turn's budget on their own.
       const filler = word();
@@ -1823,11 +1819,7 @@ describe("what a chat writes for others once it used something only its person m
     slow,
     async () => {
       const depot = word();
-      const title = `unchanged-${unique()}`;
-      const notes = await notesChat((app, release) => [
-        writesNote(app, release, title),
-        says("Written."),
-      ]);
+      const notes = await notesChat(() => [says("Noted.")]);
       const { person, chats, chat, ask } = notes;
       // As many shared passages holding the question's telling word as a
       // way lists: no passage found by stop words alone is listed after.
