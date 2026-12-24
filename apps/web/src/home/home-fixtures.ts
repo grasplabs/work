@@ -111,6 +111,7 @@ const adasFace = {
   name: "Ada",
   hue: "leaf",
   shape: "oval",
+  variant: null,
   starter: "answers",
 } as const;
 
@@ -174,6 +175,7 @@ export const replyOfAda = (
     name: "Ada",
     hue: "leaf",
     shape: "oval",
+    variant: null,
     starter: "answers",
     ownerId: person.userId,
     ownerName: null,

@@ -34,13 +34,14 @@ type Desk = Pick<
   | "owner_name"
   | "shape"
   | "starter"
+  | "variant"
 > & {
   teammateId: Key["teammateId"];
   draftId: string;
   version: number;
   at: number;
 };
-const desk = sql`teammates.id teammateId,generation,name,hue,shape,starter,owner_id,${ownerName},d.draft_id draftId,d.sync_version version`;
+const desk = sql`teammates.id teammateId,generation,name,hue,shape,variant,starter,owner_id,${ownerName},d.draft_id draftId,d.sync_version version`;
 
 const rejected = (reason: unknown) =>
   reason instanceof Error ? reason : new Error("A teammate didn't answer");
@@ -155,6 +156,7 @@ export const waitingDrafts = async (
             name: row.name,
             hue: row.hue,
             shape: row.shape,
+            variant: row.variant,
             state,
             ...(draft.waiting ? { waiting: true as const } : {}),
             revision: draft.revision,
@@ -213,6 +215,7 @@ export const requestsOf = async (
               name: row.name,
               hue: row.hue,
               shape: row.shape,
+              variant: row.variant,
               starter: row.starter,
               subject: draft.subject,
               to: draft.contact,

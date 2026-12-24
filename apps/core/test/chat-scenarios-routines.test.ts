@@ -16,6 +16,7 @@ import { workspace } from "../src/durable-objects.ts";
 import {
   codeStep,
   model,
+  pausedReply,
   readResult,
   says,
   setObjectEnv,
@@ -44,6 +45,7 @@ import {
   settled,
   startChat,
   suspend,
+  wakeChat,
 } from "./chat-scenarios.ts";
 import type { Person } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
@@ -98,6 +100,7 @@ const homeOf = async (person: Person) => {
             id: item.id,
             name: item.routine.name,
             soul: item.teammate?.name ?? null,
+            variant: item.teammate?.variant,
             ...item.routine.outcome,
           },
         ]
@@ -188,7 +191,13 @@ describe("a routine", slow, () => {
       timesAsked: 1,
       home: [],
       routines: [{ on: true, lastChatId: chat?.id }],
-      news: { name: said.name, soul: "Finn", state: "done", chatId: chat?.id },
+      news: {
+        name: said.name,
+        soul: "Finn",
+        variant: setup.variant,
+        state: "done",
+        chatId: chat?.id,
+      },
       shown: [
         { role: "user", text: said.task },
         { role: "assistant", text: "Two new orders." },
@@ -321,6 +330,8 @@ describe("a routine", slow, () => {
       notes: await noteTitles(ann.userId, app, release),
       held: await heldCallsOf(ann.api.chats, chatId),
       remembers: offered(provider.requests[0]).includes("remember"),
+      steps: offered(provider.requests[0]).includes("showSteps"),
+      document: offered(provider.requests[0]).includes("writeDocument"),
     };
     const asked = provider.requests.length;
     const tab = await openTab(ann.api.chats, chatId);
@@ -331,8 +342,15 @@ describe("a routine", slow, () => {
       notes: [],
       held: [{ appId: app, function: "notes.create" }],
       remembers: false,
+      steps: false,
+      document: true,
     });
-    expect(offered(provider.requests[asked])).toContain("remember");
+    const back = offered(provider.requests[asked]);
+    expect({
+      remembers: back.includes("remember"),
+      steps: back.includes("showSteps"),
+      document: back.includes("writeDocument"),
+    }).toStrictEqual({ remembers: true, steps: true, document: true });
     // That nobody is there is said of the routine's question alone.
     expect(
       sentText(provider.requests.slice(-1)).split("<routine>")
@@ -353,6 +371,104 @@ describe("a routine", slow, () => {
     await own(ann).askRoutines(Date.now() + 2 * day);
 
     await expect(told(ann)).resolves.toMatchObject({ state: "stopped" });
+  });
+
+  it("stops before its next request once it cost 5 dollars, and goes on without that end once its person continues it", async () => {
+    const ann = await member(idp);
+    // A million tokens written: past 5 dollars at the model's list price.
+    const dear = {
+      ...codeStep("return 1;"),
+      outputTokens: 1_000_000,
+    };
+    const provider = await fakeProvider(dear, dear, says("Two new orders."));
+    const { chats } = await routineOf(ann);
+    await own(ann).askRoutines(Date.now() + 2 * day);
+    const stopped = await told(ann);
+    const asked = provider.requests.length;
+    const [chat] = await chats();
+    const chatId = chat?.id ?? "";
+    // Nobody had the chat open: its object was put away before its person came.
+    await restartChat(ann, chatId);
+    const tab = await openTab(ann.api.chats, chatId);
+    await vi.waitFor(
+      () => {
+        expect(tab.cutOff()).toBeTruthy();
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const why = tab.state().stopped;
+    await ann.api.chats.continueTurn(chatId, { model });
+    await vi.waitFor(
+      () => {
+        expect(tab.shown().at(-1)?.text).toBe("Two new orders.");
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    await settled(tab);
+
+    expect({
+      stopped,
+      asked,
+      why,
+      after: tab.state().stopped,
+      cutOff: tab.cutOff(),
+      requests: provider.requests.length,
+    }).toMatchObject({
+      stopped: { state: "stopped", chatId },
+      asked: 1,
+      why: { code: "agent.turn_spent" },
+      after: null,
+      cutOff: false,
+      requests: 3,
+    });
+  });
+
+  it("keeps counting what a routine's turn spent through a restart in the middle, and stops at 5 dollars", async () => {
+    const ann = await member(idp);
+    // ~3 dollars each at the model's list price: under 5 alone, past 5 for two.
+    const part = {
+      ...codeStep("return 1;"),
+      outputTokens: 200_000,
+    };
+    const cut = pausedReply(says("Never finished."), 0);
+    const provider = await fakeProvider(
+      part,
+      cut.reply,
+      part,
+      says("Never asked.")
+    );
+    const { chats } = await routineOf(ann);
+    await own(ann).askRoutines(Date.now() + 2 * day);
+    await cut.reached;
+    const [chat] = await chats();
+    const chatId = chat?.id ?? "";
+    await restartChat(ann, chatId);
+    await vi.waitFor(
+      () => {
+        expect(provider.requests[1]?.signal.aborted).toBeTruthy();
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    cut.release();
+    await wakeChat(ann, chatId);
+    const stopped = await told(ann);
+    const tab = await openTab(ann.api.chats, chatId);
+    await vi.waitFor(
+      () => {
+        expect(tab.cutOff()).toBeTruthy();
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+
+    expect({
+      stopped,
+      requests: provider.requests.length,
+      why: tab.state().stopped,
+    }).toMatchObject({
+      stopped: { state: "stopped", chatId },
+      requests: 3,
+      why: { code: "agent.turn_spent" },
+    });
   });
 
   it("says that it asks its person something back", async () => {

@@ -1414,6 +1414,10 @@ msgstr "{name} ya tiene esta petición. Envíala de nuevo para pedir otra."
 msgid "{name} approved it. Ask them to look in their sent mail."
 msgstr "Lo aprobó {name}. Pídele que mire en sus correos enviados."
 
+#: src/chat/soul-asks.tsx
+msgid "{name} asks"
+msgstr "{name} pregunta"
+
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} came in time"
 msgstr "{name} llegó a tiempo"
@@ -9658,6 +9662,15 @@ msgctxt "a source of the Brain"
 msgid "Document"
 msgstr "Documento"
 
+#: src/chat/document-card.tsx
+msgctxt "what Grasp wrote for the person to keep"
+msgid "Document"
+msgstr "Documento"
+
+#: src/chat/document-card.tsx
+msgid "Document: {title}"
+msgstr "Documento: {title}"
+
 #: src/brain/brain.ts
 msgid "Documents"
 msgstr "Documentos"
@@ -9723,6 +9736,7 @@ msgid "done"
 msgstr "hecho"
 
 #: src/apps/blueprints.tsx
+#: src/chat/task-steps.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list.tsx
 #: src/home/home-mail-body.tsx
@@ -9841,11 +9855,13 @@ msgstr "Descargar {path}"
 
 #: src/brain/note-actions.tsx
 #: src/chat/chat-more.tsx
+#: src/chat/document-card.tsx
 msgid "Download as Markdown"
 msgstr "Descargar como Markdown"
 
 #: src/brain/note-actions.tsx
 #: src/chat/chat-more.tsx
+#: src/chat/document-card.tsx
 msgid "Download as PDF"
 msgstr "Descargar como PDF"
 
@@ -12554,6 +12570,7 @@ msgid "Grasp already has a connector for this website."
 msgstr "Grasp ya tiene un conector para este sitio web."
 
 #: src/chat/asked-questions-card.tsx
+#: src/chat/soul-asks.tsx
 msgid "Grasp asks"
 msgstr "Grasp pregunta"
 
@@ -19414,6 +19431,10 @@ msgstr "Abrir la aprobación"
 msgid "Open the connection"
 msgstr "Abrir la conexión"
 
+#: src/chat/document-card.tsx
+msgid "Open the document: {title}"
+msgstr "Abrir el documento: {title}"
+
 #: src/teammates/composer.tsx
 msgid "Open the existing request"
 msgstr "Abrir la petición existente"
@@ -25704,6 +25725,7 @@ msgstr "Stephen, el entrevistador de IA de Grasp, te pregunta cómo funciona tu 
 msgid "Stephen, Grasp’s AI interviewer, holds a spoken conversation about someone’s work and notes the facts he learns. You see those facts as you go and can correct them."
 msgstr "Stephen, el entrevistador de IA de Grasp, mantiene una conversación hablada sobre el trabajo de alguien y anota los hechos que descubre. Ves esos hechos a medida que avanza y puedes corregirlos."
 
+#: src/chat/task-steps.tsx
 #: src/onboarding/calm-frame.tsx
 #: src/workflows/run-steps.tsx
 msgid "Steps"
@@ -28716,6 +28738,7 @@ msgid "This costs your company money."
 msgstr "Esto le cuesta dinero a tu empresa."
 
 #: src/brain/note-actions.tsx
+#: src/chat/document-card.tsx
 msgid "This couldn't be exported. Try again."
 msgstr "No se ha podido exportar. Vuelve a intentarlo."
 
@@ -29279,6 +29302,10 @@ msgstr "Esta pregunta ya está cerrada."
 #: src/error-words.ts
 msgid "This question is no longer open. Reload the page."
 msgstr "Esta pregunta ya no está abierta. Vuelve a cargar la página."
+
+#: src/error-words.ts
+msgid "This ran by itself and cost $5 so far, so it was stopped."
+msgstr "Esto se ejecutaba solo y ya ha costado 5 $, así que se ha detenido."
 
 #: src/chat/draft-people.tsx
 msgid "This recipient is already on the list."
@@ -31561,6 +31588,7 @@ msgstr "Esperando más voces"
 #: src/chat/answer-steps.tsx
 #: src/chat/chat-window.tsx
 #: src/chat/sidebar-chats.tsx
+#: src/chat/task-steps.tsx
 #: src/pages/frame-status.tsx
 #: src/workflows/runs-panel.tsx
 msgid "Waiting for you"

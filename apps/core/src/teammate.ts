@@ -859,6 +859,7 @@ export class Teammate extends CoreObject {
           role: row.role,
           hue: row.hue,
           shape: row.shape,
+          variant: row.variant,
           starter: row.starter,
           playbook: book.body,
           outsideMail: row.outside_mail,

@@ -1414,6 +1414,10 @@ msgstr "{name} a déjà cette demande. Envoyez-la de nouveau pour en faire une a
 msgid "{name} approved it. Ask them to look in their sent mail."
 msgstr "{name} l’a approuvé. Demandez-lui de regarder dans ses e-mails envoyés."
 
+#: src/chat/soul-asks.tsx
+msgid "{name} asks"
+msgstr "{name} demande"
+
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} came in time"
 msgstr "{name} est arrivé à temps"
@@ -9658,6 +9662,15 @@ msgctxt "a source of the Brain"
 msgid "Document"
 msgstr "Document"
 
+#: src/chat/document-card.tsx
+msgctxt "what Grasp wrote for the person to keep"
+msgid "Document"
+msgstr "Document"
+
+#: src/chat/document-card.tsx
+msgid "Document: {title}"
+msgstr "Document : {title}"
+
 #: src/brain/brain.ts
 msgid "Documents"
 msgstr "Documents"
@@ -9723,6 +9736,7 @@ msgid "done"
 msgstr "terminée"
 
 #: src/apps/blueprints.tsx
+#: src/chat/task-steps.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list.tsx
 #: src/home/home-mail-body.tsx
@@ -9841,11 +9855,13 @@ msgstr "Télécharger {path}"
 
 #: src/brain/note-actions.tsx
 #: src/chat/chat-more.tsx
+#: src/chat/document-card.tsx
 msgid "Download as Markdown"
 msgstr "Télécharger en Markdown"
 
 #: src/brain/note-actions.tsx
 #: src/chat/chat-more.tsx
+#: src/chat/document-card.tsx
 msgid "Download as PDF"
 msgstr "Télécharger en PDF"
 
@@ -12554,6 +12570,7 @@ msgid "Grasp already has a connector for this website."
 msgstr "Grasp a déjà un connecteur pour ce site web."
 
 #: src/chat/asked-questions-card.tsx
+#: src/chat/soul-asks.tsx
 msgid "Grasp asks"
 msgstr "Grasp demande"
 
@@ -19414,6 +19431,10 @@ msgstr "Ouvrir l’approbation"
 msgid "Open the connection"
 msgstr "Ouvrir la connexion"
 
+#: src/chat/document-card.tsx
+msgid "Open the document: {title}"
+msgstr "Ouvrir le document : {title}"
+
 #: src/teammates/composer.tsx
 msgid "Open the existing request"
 msgstr "Ouvrir la demande existante"
@@ -25704,6 +25725,7 @@ msgstr "Stephen, l’intervieweur IA de Grasp, vous demande comment se déroule 
 msgid "Stephen, Grasp’s AI interviewer, holds a spoken conversation about someone’s work and notes the facts he learns. You see those facts as you go and can correct them."
 msgstr "Stephen, l’intervieweur IA de Grasp, mène un entretien oral sur le travail de quelqu’un et note les faits qu’il apprend. Vous voyez ces faits au fil de l’échange et pouvez les corriger."
 
+#: src/chat/task-steps.tsx
 #: src/onboarding/calm-frame.tsx
 #: src/workflows/run-steps.tsx
 msgid "Steps"
@@ -28716,6 +28738,7 @@ msgid "This costs your company money."
 msgstr "Cela coûte de l’argent à votre entreprise."
 
 #: src/brain/note-actions.tsx
+#: src/chat/document-card.tsx
 msgid "This couldn't be exported. Try again."
 msgstr "Cela n’a pas pu être exporté. Réessayez."
 
@@ -29279,6 +29302,10 @@ msgstr "Cette question est déjà fermée."
 #: src/error-words.ts
 msgid "This question is no longer open. Reload the page."
 msgstr "Cette question n’est plus ouverte. Rechargez la page."
+
+#: src/error-words.ts
+msgid "This ran by itself and cost $5 so far, so it was stopped."
+msgstr "Ceci s’exécutait tout seul et a déjà coûté 5 $, alors l’exécution a été arrêtée."
 
 #: src/chat/draft-people.tsx
 msgid "This recipient is already on the list."
@@ -31561,6 +31588,7 @@ msgstr "En attente de plus de voix"
 #: src/chat/answer-steps.tsx
 #: src/chat/chat-window.tsx
 #: src/chat/sidebar-chats.tsx
+#: src/chat/task-steps.tsx
 #: src/pages/frame-status.tsx
 #: src/workflows/runs-panel.tsx
 msgid "Waiting for you"
