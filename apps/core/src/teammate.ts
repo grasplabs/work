@@ -929,7 +929,6 @@ export class Teammate extends CoreObject {
       items.map((row) => ({ ...row, teammateId: key.teammateId })),
       items.flatMap((row) => [row.author, row.copied_by, row.decided_by])
     );
-    await live(this.env, user, key, "review");
     // Only count once no erasure still has to clean this store: anything
     // erased before this check has either cleaned it already or is seen here,
     // and anything erased after was still there when asked.
@@ -941,6 +940,7 @@ export class Teammate extends CoreObject {
       )) === undefined
         ? tallyOf(this.#sql, shown, days)
         : undefined;
+    await live(this.env, user, key, "review");
     return {
       next,
       ...(unchecked && { unread: true as const }),
