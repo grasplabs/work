@@ -2,11 +2,12 @@
 // export and every page that puts such words between Markdown goes through.
 
 /**
- * A bare address as a GFM reader links it (on a host without `_`), or what
- * Markdown reads as markup or an entity anywhere in a line.
+ * A bare address as a GFM reader links it (on a host without `_`), the
+ * start of any other, or what Markdown reads as markup or an entity
+ * anywhere in a line.
  */
 const addressOrMarkup =
-  /(?<![a-z0-9])(?:https?:\/\/|www\.)[\p{L}\p{N}.-]{1,253}(?![\p{L}\p{N}_-])[^\s<]*|[\\`*_[\]<>#!|~]|&(?=#?[a-z0-9]{1,32};)/giu;
+  /(?<![a-z0-9])(?:https?:\/\/|www\.)[\p{L}\p{N}.-]{1,253}(?![\p{L}\p{N}_-])[^\s<]*|https?:(?=\/\/)|www\.|[\\`*_[\]<>#!|~]|&(?=#?[a-z0-9]{1,32};)/giu;
 /** What closes around an address rather than being its end: `**https://…**.` */
 const addressEnd = /[`*\]|>.,:;!?'")]*$/u;
 /** Each mark there as an entity, which a GFM reader leaves out of the link, as it doesn't a backslash. */
@@ -22,6 +23,8 @@ const markupInAddress = /[\\`*[\]|]/gu;
 /** An ASCII character as an address writes it, `*` too, which `encodeURIComponent` leaves. */
 const percentEncoded = (character: string): string =>
   `%${(character.codePointAt(0) ?? 0).toString(16).toUpperCase()}`;
+/** The start of an address no reader links: its last character escaped, so none takes the escapes after it for a part of one. */
+const addressStart = /^(?:https?:|www\.)$/iu;
 /** A bare address that leads where it did, and what closes around it, as text. */
 const escapedAddress = (found: string): string => {
   const end = found.search(addressEnd);
@@ -48,7 +51,9 @@ const orderedStart = /^(?<number>[ \t]*\d+)(?<mark>[.)])/gmu;
 export const escapeMarkdown = (text: string): string =>
   text
     .replaceAll(addressOrMarkup, (found) =>
-      found.length === 1 ? `\\${found}` : escapedAddress(found)
+      found.length === 1 || addressStart.test(found)
+        ? `${found.slice(0, -1)}\\${found.slice(-1)}`
+        : escapedAddress(found)
     )
     .replaceAll(blockStart, "$<indent>\\$<mark>")
     .replaceAll(orderedStart, "$<number>\\$<mark>");

@@ -88,7 +88,7 @@ describe(escapeMarkdown, () => {
   );
 
   it("keeps the words of an address no reader links", () => {
-    const typed = "Use http://dev_box/__init__.py and https://~~x~~";
+    const typed = "Use http://dev_box/__init__.py, https://~~x~~ and www.__b__";
     expect(read(escapeMarkdown(typed)).replaceAll(/<\/?a\b[^>]*>/gu, "")).toBe(
       `<p>${typed}</p>`
     );
