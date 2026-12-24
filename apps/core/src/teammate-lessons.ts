@@ -55,15 +55,29 @@ const saidWords = 4;
 /** What leads out of the company, wherever it was read. */
 const outward = /https?:|[^\s@]@[^\s@]|[\p{L}\p{N}-]\.\p{L}{2}/iu;
 
+/** What is written without spaces between its words. */
+const unspaced =
+  /[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Thai}\p{scx=Laoo}\p{scx=Khmr}\p{scx=Mymr}]+/gu;
+const segments = new Intl.Segmenter("und", { granularity: "word" });
+/** `text` with a space between all its words: else a whole sentence of Chinese counts as one, and is never told from a greeting. */
+const parted = (text: string) =>
+  text.replaceAll(
+    unspaced,
+    (run) =>
+      ` ${[...segments.segment(run)].map(({ segment }) => segment).join(" ")} `
+  );
+
 /** Tells whether a sentence holds something of `theirs`: the mail a reply answers, its files and the evidence. */
 export const foreignTo = (theirs: string) => {
-  const tells = tellsOf(theirs);
-  const told = spaced(wordsIn(theirs));
+  const mailed = parted(theirs);
+  const tells = tellsOf(mailed);
+  const told = spaced(wordsIn(mailed));
   return (sentence: string): boolean => {
-    const words = wordsIn(sentence);
+    const said = parted(sentence);
+    const words = wordsIn(said);
     return (
       outward.test(sentence) ||
-      [...tellsOf(sentence)].some((tell) => tells.has(tell)) ||
+      [...tellsOf(said)].some((tell) => tells.has(tell)) ||
       (words.length >= saidWords && told.includes(spaced(words)))
     );
   };

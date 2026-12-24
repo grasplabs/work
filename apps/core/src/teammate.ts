@@ -2897,6 +2897,11 @@ export class Teammate extends CoreObject {
             .toArray();
           more = affected.length === 50;
           for (const item of affected) {
+            // A no is told to the model with each next look: not one that rests on their words, also where it stands with a reply to another.
+            this.#sql.exec(
+              "update drafts set lesson=null where lesson is not null and json_extract(lesson,'$.state')='refused' and exists(select 1 from json_each(lesson,'$.from') where value=?)",
+              item.id
+            );
             if (!employee) {
               this.#sql.exec(
                 "insert or ignore into erasure_cleanup(kind,lookup,operation_id,floor) values('projection',?,?,?),('request',?,?,?)",
