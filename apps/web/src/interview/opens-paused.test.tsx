@@ -127,8 +127,12 @@ const button = (name: string): HTMLElement | undefined =>
 
 /** Presses `name`, then moves the page's clock on past the moment the conversation waits to start. */
 const press = async (name: string): Promise<void> => {
+  const found = button(name);
+  if (found === undefined) {
+    throw new Error(`No button "${name}"`);
+  }
   await act(async () => {
-    button(name)?.click();
+    found.click();
     await vi.advanceTimersByTimeAsync(1000);
   });
 };

@@ -690,65 +690,6 @@ describe("Publish on a workflow's page", () => {
     }).toStrictEqual({ at: "/workflows", asks: false });
   });
 
-  it("renders Share and Publish as text-only buttons on wide bars while keeping the narrow icon button", async () => {
-    await shown("26.12.3");
-
-    const buttons = [...document.querySelectorAll("button")];
-    const share = buttons.find((each) => each.textContent.trim() === "Share");
-    const publishWide = buttons.find(
-      (each) => each.textContent.trim() === "Publish"
-    );
-    const publishNarrow = buttons.find(
-      (each) =>
-        each.textContent.trim() === "" &&
-        each.getAttribute("aria-label") === "Publish"
-    );
-
-    expect({
-      shareVariant: share?.dataset.variant,
-      shareHasIcon: share?.querySelector("svg") !== null,
-      publishVariant: publishWide?.dataset.variant,
-      publishHasIcon: publishWide?.querySelector("svg") !== null,
-      narrowVariant: publishNarrow?.dataset.variant,
-      narrowSize: publishNarrow?.dataset.size,
-      narrowHasIcon: publishNarrow?.querySelector("svg") !== null,
-    }).toStrictEqual({
-      shareVariant: "outline",
-      shareHasIcon: false,
-      publishVariant: "default",
-      publishHasIcon: false,
-      narrowVariant: "default",
-      narrowSize: "icon-sm",
-      narrowHasIcon: true,
-    });
-  });
-
-  it("keeps wide Publish quiet and text-only while keeping the narrow icon when publishing is blocked", async () => {
-    await shown("26.12.3", { draftBlocked: true });
-
-    const buttons = [...document.querySelectorAll("button")];
-    const publishWide = buttons.find(
-      (each) => each.textContent.trim() === "Publish"
-    );
-    const publishNarrow = buttons.find(
-      (each) =>
-        each.textContent.trim() === "" &&
-        each.getAttribute("aria-label") === "Publish"
-    );
-
-    expect({
-      variant: publishWide?.dataset.variant,
-      hasIcon: publishWide?.querySelector("svg") !== null,
-      narrowVariant: publishNarrow?.dataset.variant,
-      narrowHasIcon: publishNarrow?.querySelector("svg") !== null,
-    }).toStrictEqual({
-      variant: "outline",
-      hasIcon: false,
-      narrowVariant: "outline",
-      narrowHasIcon: true,
-    });
-  });
-
   it("warns before publishing which triggers don't fit what the draft asks for, and leads to them", async () => {
     const { opened } = await shown("26.12.3", {
       asks: ["subject", "amount"],

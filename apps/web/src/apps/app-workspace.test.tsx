@@ -3691,44 +3691,6 @@ describe(AppWorkspace, () => {
     }).toStrictEqual({ before: true, after: false });
   });
 
-  it("draws the App at each width the preview offers, the whole of it, nothing over it", async () => {
-    const shown: Record<string, unknown> = {};
-    for (const width of ["desktop", "tablet", "phone"] as const) {
-      const core = new PreviewingCore(undefined, deskOfVersion1);
-      socketsTo(core);
-      // oxlint-disable-next-line no-await-in-loop -- one width after the other
-      await opened(
-        fakeApps().apps,
-        builder,
-        "chat-widths",
-        async () => await Promise.resolve(watching()),
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        "draft",
-        undefined,
-        width
-      );
-      // oxlint-disable-next-line no-await-in-loop -- see above
-      await act(async () => {
-        await core.reached;
-      });
-      // oxlint-disable-next-line no-await-in-loop -- see above
-      await settled();
-      // oxlint-disable-next-line no-await-in-loop -- see above
-      await startFrame();
-      shown[width] = appRegion("Invoices, your version");
-      takenDown();
-    }
-
-    expect(shown).toStrictEqual({
-      desktop: { said: "", frame: "shown" },
-      tablet: { said: "", frame: "shown" },
-      phone: { said: "", frame: "shown" },
-    });
-  });
-
   it("keeps the very frame, with what the App holds, as the preview's width changes: it never opens the App again", async () => {
     const core = new PreviewingCore(undefined, deskOfVersion1);
     socketsTo(core);
@@ -3752,6 +3714,7 @@ describe(AppWorkspace, () => {
     await startFrame();
     const frame = document.querySelector("iframe");
     const kept: Record<string, boolean> = {};
+    const shown: Record<string, unknown> = {};
     // How the App's region is drawn at each width: a guard that each
     // switch took.
     const drawn = new Set<string>();
@@ -3766,19 +3729,26 @@ describe(AppWorkspace, () => {
       await settled();
       kept[width] =
         frame !== null && document.querySelector("iframe") === frame;
+      shown[width] = appRegion("Invoices, your version");
       drawn.add(
         document.querySelector('section[aria-label="Invoices, your version"]')
           ?.className ?? ""
       );
     }
 
-    expect({ kept, drawn: drawn.size, opens: core.asked.length }).toStrictEqual(
-      {
-        kept: { tablet: true, phone: true, desktop: true },
-        drawn: 3,
-        opens: 1,
-      }
-    );
+    // The whole of the App at each width, nothing over it.
+    const whole = { said: "", frame: "shown" };
+    expect({
+      kept,
+      shown,
+      drawn: drawn.size,
+      opens: core.asked.length,
+    }).toStrictEqual({
+      kept: { tablet: true, phone: true, desktop: true },
+      shown: { tablet: whole, phone: whole, desktop: whole },
+      drawn: 3,
+      opens: 1,
+    });
   });
 
   it("goes between Preview, Code, Data and General from the bar's start, keeping the width asked, General with a tab for each of the App's settings' sections, which keep it too", async () => {

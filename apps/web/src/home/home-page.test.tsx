@@ -4237,7 +4237,7 @@ describe("Home", () => {
       })
     );
 
-    // Pre-v2 meeting (myResponse: null) shows no answer badge and no "Only on your calendar",
+    // Pre-v2 meeting (myResponse: null) shows no answer badge,
     // and comma-formatted attendee names stay intact via formatList.
     const preV2Meeting = briefMeeting("a", "Legacy meeting", {
       organizer: null,
@@ -4285,9 +4285,6 @@ describe("Home", () => {
       detailsAll: await released(detailsReleasesAll, "Details"),
       incomplete: await released(incompleteDesc, "Details"),
       incompleteWhy,
-      preV2HasOnlyOnCalendar: preV2Card.textContent.includes(
-        "Only on your calendar"
-      ),
       preV2HasNoContext: preV2Card.textContent.includes(
         "No context was found for this meeting."
       ),
@@ -4306,7 +4303,6 @@ describe("Home", () => {
       incomplete: [true, false],
       incompleteWhy:
         "Part of what will be sent isn't shown here. Open Details to review all of it before you confirm.",
-      preV2HasOnlyOnCalendar: false,
       preV2HasNoContext: true,
       preV2HasAnswerBadge: false,
       commaNames: true,

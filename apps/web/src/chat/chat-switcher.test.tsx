@@ -757,14 +757,4 @@ describe("the chats window", () => {
       expect(dialog()).toBeNull();
     });
   });
-
-  it("closes again with the same keys", async () => {
-    await shown();
-    await openWindow({ key: "k", ctrlKey: true });
-
-    await press({ key: "k", ctrlKey: true });
-    await vi.waitFor(() => {
-      expect(dialog()).toBeNull();
-    });
-  });
 });

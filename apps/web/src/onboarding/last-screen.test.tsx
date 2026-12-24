@@ -276,8 +276,12 @@ const button = (name: string, inside: ParentNode = document) =>
   );
 
 const press = async (name: string, inside: ParentNode = document) => {
+  const found = button(name, inside);
+  if (found === undefined) {
+    throw new Error(`No button "${name}"`);
+  }
   await act(async () => {
-    button(name, inside)?.click();
+    found.click();
     await Promise.resolve();
   });
   await settled();

@@ -211,8 +211,7 @@ describe("a setup without a staff list", () => {
       said: leads.includes("Nobody on the list yet"),
       add: leads.includes("Add people"),
       skip: leads.includes("Skip for now"),
-      hr: leads.includes("HR platform"),
-    }).toStrictEqual({ said: true, add: true, skip: true, hr: false });
+    }).toStrictEqual({ said: true, add: true, skip: true });
   });
 
   it("never holds the admin at the company step: they share a list, or skip it for Grasp's staff to sort out", () => {

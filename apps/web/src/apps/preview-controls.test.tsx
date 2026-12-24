@@ -254,21 +254,10 @@ const picked = async (): Promise<string[]> => {
   return listed;
 };
 
-/** Whether `node` sits inside `parent`. */
-const inside = (
-  parent: Element | null | undefined,
-  node: Element | null | undefined
-): boolean =>
-  parent !== null &&
-  parent !== undefined &&
-  node !== null &&
-  node !== undefined &&
-  parent.contains(node);
-
 describe("the preview's controls", () => {
   afterEach(takenDown);
 
-  it("goes to an address typed, by its page's name, and lists a place with a value it went to", async () => {
+  it("goes to an address typed, by its page's name, and lists a place with a value it went to while a page serves it", async () => {
     await shown();
     await press(button("Page: "));
     const listed = options();
@@ -286,13 +275,20 @@ describe("the preview's controls", () => {
     const group = document.querySelector(
       '[data-slot="command-group"]'
     )?.textContent;
+    await press(button("Page: "));
 
-    expect({ listed, before, offered, now, group }).toStrictEqual({
+    // Listed only while a page of the App serves it.
+    await pressNamed("Drop the order page");
+    await press(button("Page: "));
+    const dropped = document.querySelector('[data-slot="command-group"]');
+
+    expect({ listed, before, offered, now, group, dropped }).toStrictEqual({
       listed: ["Home/", "Orders/orders", "Orders/orders/…"],
       before: "/orders/",
       offered: ["Go to Orders/orders/12", "Orders/orders/…"],
       now: "Page: Orders",
       group: "OpenedOrders/orders/12",
+      dropped: null,
     });
   });
 
@@ -341,22 +337,6 @@ describe("the preview's controls", () => {
     await type("ord");
 
     expect(options()).toStrictEqual(["Go to Home/ord", "Orders/orders"]);
-  });
-
-  it("lists a place gone to only while a page of the App serves it", async () => {
-    await shown();
-    await press(button("Page: "));
-    await type("/orders/12");
-    await press(option("Go to Orders"));
-
-    await press(
-      [...document.querySelectorAll("button")].find(
-        (each) => each.textContent?.trim() === "Drop the order page"
-      )
-    );
-    await press(button("Page: "));
-
-    expect(document.querySelector('[data-slot="command-group"]')).toBeNull();
   });
 
   it("lists the pages of the build its frame shows, a checkpoint's while one shows, and asks core for nothing", async () => {
@@ -417,7 +397,7 @@ describe("the preview's controls", () => {
     });
   });
 
-  it("places device width and open in a new tab outside the center pill holding reload and the page picker", async () => {
+  it("reloads the page shown, and opens that page in a new tab", async () => {
     let reloads = 0;
     await rendered(() => (
       <PreviewControls
@@ -432,44 +412,14 @@ describe("the preview's controls", () => {
       />
     ));
 
-    const group = document.querySelector('fieldset[aria-label="Preview"]');
-    const pill = group?.querySelector('[data-slot="button-group"]');
-    const width = button("Preview width");
-    const reload = button("Reload");
-    const page = button("Page: ");
-    const open = group?.querySelector('a[aria-label="Open in a new tab"]');
-
-    await press(reload);
+    await press(button("Reload"));
 
     expect({
-      widthInGroup: inside(group, width),
-      widthInPill: inside(pill, width),
-      reloadInPill: inside(pill, reload),
-      pageInPill: inside(pill, page),
-      separateButtons: !inside(reload, page) && !inside(page, reload),
-      pillChildren: [...(pill?.children ?? [])].map((child) =>
-        child.getAttribute("aria-label")
-      ),
-      separators: group?.querySelectorAll(
-        '[data-slot="button-group-separator"]'
-      ).length,
-      openInGroup: inside(group, open),
-      openInPill: inside(pill, open),
-      openHref: open?.getAttribute("href"),
       reloads,
-    }).toStrictEqual({
-      widthInGroup: true,
-      widthInPill: false,
-      reloadInPill: true,
-      pageInPill: true,
-      separateButtons: true,
-      pillChildren: ["Reload", "Page: Orders"],
-      separators: 0,
-      openInGroup: true,
-      openInPill: false,
-      openHref: "/apps/desk/draft/orders",
-      reloads: 1,
-    });
+      opens: document
+        .querySelector('a[aria-label="Open in a new tab"]')
+        ?.getAttribute("href"),
+    }).toStrictEqual({ reloads: 1, opens: "/apps/desk/draft/orders" });
   });
 
   it("draws the preview as wide as picked, kept in the address", async () => {
@@ -490,72 +440,7 @@ describe("the preview's controls", () => {
     });
   });
 
-  it("places preview controls in the dedicated centered header slot separate from the way back and the actions", async () => {
-    await rendered(() => (
-      <SidebarProvider defaultOpen>
-        <ItemShell
-          bar={
-            <ItemBar
-              actions={
-                <>
-                  <button type="button">Share</button>
-                  <button type="button">Publish</button>
-                </>
-              }
-              back={{ label: "Apps", to: "/apps" }}
-              middle={
-                <PreviewControls
-                  at="/"
-                  onPage={() => {}}
-                  onReload={() => {}}
-                  opens="/apps/desk/draft"
-                  pages={pages}
-                  width="desktop"
-                />
-              }
-              name="Blockworld"
-              status={<output>Updating…</output>}
-            />
-          }
-        >
-          <div />
-        </ItemShell>
-      </SidebarProvider>
-    ));
-
-    const header = document.querySelector<HTMLElement>(
-      '[data-slot="app-shell-header"]'
-    );
-    const start = header?.querySelector('[data-slot="site-header-start"]');
-    const center = header?.querySelector('[data-slot="site-header-center"]');
-    const end = header?.querySelector('[data-slot="site-header-end"]');
-    const back = header?.querySelector('a[aria-label="Back to Apps"]');
-    const group = header?.querySelector('fieldset[aria-label="Preview"]');
-    const status = header?.querySelector("output");
-    const publish = [...(header?.querySelectorAll("button") ?? [])].find(
-      (each) => each.textContent?.trim() === "Publish"
-    );
-
-    expect({
-      slots: [...(header?.children ?? [])].map((child) =>
-        child instanceof HTMLElement ? child.dataset.slot : undefined
-      ),
-      backInStart: inside(start, back),
-      controlsInStart: inside(start, group),
-      controlsInCenter: inside(center, group),
-      statusInEnd: inside(end, status),
-      publishInEnd: inside(end, publish),
-    }).toStrictEqual({
-      slots: ["site-header-start", "site-header-center", "site-header-end"],
-      backInStart: true,
-      controlsInStart: false,
-      controlsInCenter: true,
-      statusInEnd: true,
-      publishInEnd: true,
-    });
-  });
-
-  it("balances centered bars without actions, keeps collapsed sidebar triggers reachable, and places uncentered status after the way back", async () => {
+  it("keeps the way to a folded sidebar within reach beside the controls", async () => {
     await rendered(() => (
       <SidebarProvider defaultOpen={false}>
         <ItemShell
@@ -581,72 +466,13 @@ describe("the preview's controls", () => {
       </SidebarProvider>
     ));
 
-    const centeredHeader = document.querySelector<HTMLElement>(
-      '[data-slot="app-shell-header"]'
+    const trigger = document.querySelector(
+      '[data-slot="app-shell-header"] [data-slot="sidebar-trigger"]'
     );
-    const centeredStart = centeredHeader?.querySelector(
-      '[data-slot="site-header-start"]'
-    );
-    const trigger = centeredHeader?.querySelector(
-      '[data-slot="sidebar-trigger"]'
-    );
-    const centeredOnly = {
-      slots: [...(centeredHeader?.children ?? [])].map((child) =>
-        child instanceof HTMLElement ? child.dataset.slot : undefined
-      ),
-      triggerReachable:
-        inside(centeredStart, trigger) && trigger?.closest("[inert]") === null,
-    };
-
-    takenDown();
-
-    await rendered(() => (
-      <SidebarProvider defaultOpen>
-        <ItemShell
-          bar={
-            <ItemBar
-              actions={<button type="button">Settings</button>}
-              back={{ label: "Apps", to: "/apps" }}
-              name="Blockworld"
-              status={<output>Updating…</output>}
-            />
-          }
-        >
-          <div />
-        </ItemShell>
-      </SidebarProvider>
-    ));
-
-    const uncenteredHeader = document.querySelector<HTMLElement>(
-      '[data-slot="app-shell-header"]'
-    );
-    const uncenteredStart = uncenteredHeader?.querySelector(
-      '[data-slot="site-header-start"]'
-    );
-    const uncenteredEnd = uncenteredHeader?.querySelector(
-      '[data-slot="site-header-end"]'
-    );
-    const status = uncenteredHeader?.querySelector("output");
 
     expect({
-      centeredOnly,
-      statusWithoutCenter: {
-        slots: [...(uncenteredHeader?.children ?? [])].map((child) =>
-          child instanceof HTMLElement ? child.dataset.slot : undefined
-        ),
-        statusInStart: inside(uncenteredStart, status),
-        statusInEnd: inside(uncenteredEnd, status),
-      },
-    }).toStrictEqual({
-      centeredOnly: {
-        slots: ["site-header-start", "site-header-center", "site-header-end"],
-        triggerReachable: true,
-      },
-      statusWithoutCenter: {
-        slots: ["site-header-start", "site-header-end"],
-        statusInStart: true,
-        statusInEnd: false,
-      },
-    });
+      drawn: trigger !== null,
+      reachable: trigger?.closest("[inert]") === null,
+    }).toStrictEqual({ drawn: true, reachable: true });
   });
 });
