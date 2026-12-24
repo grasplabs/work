@@ -237,6 +237,26 @@ describe(buildBrain, () => {
     for (const mention of outlook.mentions) {
       expect(outlook.statementIds).not.toContain(mention.statementId);
     }
+    // A name that ends in an accent is found as any other.
+    const [said] = ws.statements;
+    if (said === undefined) {
+      throw new Error("Nothing said");
+    }
+    const quality = noteIn(
+      {
+        ...ws,
+        tools: ws.tools.map((tool) =>
+          tool.id === "tool-crm" ? { ...tool, name: "Qualité" } : tool
+        ),
+        statements: [
+          { ...said, id: "st-quality", text: "Ask Qualité first", toolIds: [] },
+        ],
+      },
+      "tool-crm"
+    );
+    expect(
+      quality.mentions.map(({ statementId }) => statementId)
+    ).toStrictEqual(["st-quality"]);
   });
 
   it("links a source straight to what its statements are about, with backlinks both ways", () => {
