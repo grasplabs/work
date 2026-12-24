@@ -11,12 +11,14 @@ import type {
 } from "@grasp-os/shared/connect";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { count, ne, or, sql } from "drizzle-orm";
+import { and, ne, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { sharedMailboxPointers, teams } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
 import {
   audienceOf,
   classesOn,
@@ -93,13 +95,9 @@ export const pointSharedMailbox = async (
       throw connectionErrors.create("connection.invalid");
     }
   }
-  const [counted] = await db
-    .select({ pointers: count() })
-    .from(sharedMailboxPointers)
-    .where(sql`${sharedMailboxPointers.mailbox} <> ${parsedMailbox.data}`);
-  if ((counted?.pointers ?? 0) >= sharedMailboxesMax) {
-    throw connectionErrors.create("connection.invalid");
-  }
+  // Read by the write itself, so two admins adding at once can't pass it.
+  const room = sql`(SELECT count(*) FROM ${sharedMailboxPointers}
+    WHERE ${sharedMailboxPointers.mailbox} <> ${parsedMailbox.data}) < ${sharedMailboxesMax}`;
   const detail: Record<string, string> = {
     mailbox: parsedMailbox.data,
     who: stored.who,
@@ -108,25 +106,27 @@ export const pointSharedMailbox = async (
     detail[`team${index + 1}`] = team;
   }
   const changedAt = new Date();
-  await auditedBatch(env, db, [
-    db
-      .insert(sharedMailboxPointers)
-      .values({
+  const [written] = await auditedBatch(env, db, [
+    insertWhere(
+      db,
+      sharedMailboxPointers,
+      {
         mailbox: parsedMailbox.data,
         ...stored,
         changedBy: identity.userId,
         changedAt,
-      })
-      .onConflictDoUpdate({
-        target: sharedMailboxPointers.mailbox,
-        set: { ...stored, changedBy: identity.userId, changedAt },
-        // Only a different audience is a change: the same one again leaves
-        // the row, and so the log, as it was.
-        setWhere: or(
-          sql`${sharedMailboxPointers.who} IS NOT ${stored.who}`,
-          sql`${sharedMailboxPointers.teams} IS NOT ${stored.teams}`
-        ),
-      }),
+      },
+      and(room, stillAdminSql(env, identity))
+    ).onConflictDoUpdate({
+      target: sharedMailboxPointers.mailbox,
+      set: { ...stored, changedBy: identity.userId, changedAt },
+      // Only a different audience is a change: the same one again leaves
+      // the row, and so the log, as it was.
+      setWhere: or(
+        sql`${sharedMailboxPointers.who} IS NOT ${stored.who}`,
+        sql`${sharedMailboxPointers.teams} IS NOT ${stored.teams}`
+      ),
+    }),
     outboxedIfChanged(db, {
       actor: actorOf(identity),
       action: "connection.mailbox.pointed",
@@ -134,6 +134,13 @@ export const pointSharedMailbox = async (
       detail,
     }),
   ]);
+  if (written.meta.changes === 0) {
+    await requireStillAdmin(env, identity);
+    const has = await db.get<{ room: number }>(sql`SELECT ${room} AS room`);
+    if (has.room === 0) {
+      throw connectionErrors.create("connection.invalid");
+    }
+  }
   if (stored.who !== "nobody") {
     // Asked even when nothing changed here, so an admin who points again
     // after a failure here gets it done. Sending from it comes with Reach

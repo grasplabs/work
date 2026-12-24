@@ -52,11 +52,8 @@ import {
 } from "./db/core/schema.ts";
 import { holds as holdsIn, isUniqueViolation } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import {
-  dropHeldFor,
-  requireStillAdmin,
-  stillAdminSql,
-} from "./permissions.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
+import { dropHeldFor } from "./permissions.ts";
 import { targetKindOf, unchecked } from "./resource-adapter.ts";
 import { declarationHash, declaredContract } from "./resource-declarations.ts";
 import {

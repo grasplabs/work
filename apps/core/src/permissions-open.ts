@@ -7,6 +7,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { agentNamesOf } from "./agents.ts";
 import { appsFoundBy, appsReadableBy } from "./app-access.ts";
+import { currentFunctionNames } from "./app-function-bindings.ts";
 import type { Member } from "./auth/identity.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import { workflowResources } from "./db/core/schema.ts";
@@ -262,9 +263,6 @@ export const permissionsOpenTo = async (
     env,
     described.flatMap((permission) => connectionsOf(permission))
   );
-  // Imported here, not at the top: the App registry reaches back into
-  // this module.
-  const { currentFunctionNames } = await import("./app-function-bindings.ts");
   const functionApps = [
     ...new Set(
       open.flatMap(({ object }) =>

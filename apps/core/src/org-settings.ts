@@ -25,11 +25,12 @@ import type { z } from "zod";
 
 import { appsOriginOf } from "./apps-origin.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { activeMember, organizationId } from "./auth/auth.ts";
+import { organizationId } from "./auth/auth.ts";
 import { providerIds, signInConfig, signInProviders } from "./auth/config.ts";
 import { adminReaches } from "./console-signed.ts";
 import { orgSettings, sessions } from "./db/core/schema.ts";
 import { identityChanged } from "./identity-changes.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -164,7 +165,7 @@ const saveSetting = async <T extends object>(
       updatedAt: sql<Date>`${now}`.as("updated_at"),
     })
     .from(sql`(SELECT 1)`)
-    .where(activeMember(env, by.userId, ["admin"]));
+    .where(stillAdminSql(env, by));
   const [written] = await auditedBatch(env, db, [
     db
       .insert(orgSettings)
@@ -184,12 +185,7 @@ const saveSetting = async <T extends object>(
   if (written.meta.changes === 0) {
     // Nothing written: it already was so, or they stopped being an admin
     // since their session was checked.
-    const still = await db.get<{ admin: number }>(
-      sql`SELECT ${activeMember(env, by.userId, ["admin"])} AS admin`
-    );
-    if (still.admin !== 1) {
-      throw roleErrors.create("role.forbidden");
-    }
+    await requireStillAdmin(env, by);
   }
   return await readSetting(env, kind);
 };

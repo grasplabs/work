@@ -38,11 +38,13 @@ import {
   toolClassSettings,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import {
   nativeMailTools,
   nativeTenants,
   nativeToolClasses,
 } from "./native-tool-classes.gen.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
 
 // Which classes of tools a company turned on (D11, D13 in GRA-699), and
 // the gate core checks before it signs a call of the chat's agent for
@@ -323,32 +325,34 @@ export const setToolClass = async (
     toolClass: parsedClass.data,
     who: stored.who,
   };
-  await auditedBatch(env, db, [
-    db
-      .insert(toolClassSettings)
-      .values({
+  const [written] = await auditedBatch(env, db, [
+    insertWhere(
+      db,
+      toolClassSettings,
+      {
         toolClass: parsedClass.data,
         ...stored,
         changedBy: identity.userId,
         changedAt: new Date(),
-      })
-      .onConflictDoUpdate({
-        target: toolClassSettings.toolClass,
-        set: {
-          ...stored,
-          changedBy: identity.userId,
-          // Later than the change before, even in the same millisecond, so
-          // that a setting compared as stored shows every change made of it
-          // (`withdrawReadsChangedSince`).
-          changedAt: sql`max(${toolClassSettings.changedAt} + 1, excluded."changed_at")`,
-        },
-        // Only a different audience is a change: the same one again leaves
-        // the row, and so the log, as it was.
-        setWhere: or(
-          sql`${toolClassSettings.who} IS NOT ${stored.who}`,
-          sql`${toolClassSettings.teams} IS NOT ${stored.teams}`
-        ),
-      }),
+      },
+      stillAdminSql(env, identity)
+    ).onConflictDoUpdate({
+      target: toolClassSettings.toolClass,
+      set: {
+        ...stored,
+        changedBy: identity.userId,
+        // Later than the change before, even in the same millisecond, so
+        // that a setting compared as stored shows every change made of it
+        // (`withdrawReadsChangedSince`).
+        changedAt: sql`max(${toolClassSettings.changedAt} + 1, excluded."changed_at")`,
+      },
+      // Only a different audience is a change: the same one again leaves
+      // the row, and so the log, as it was.
+      setWhere: or(
+        sql`${toolClassSettings.who} IS NOT ${stored.who}`,
+        sql`${toolClassSettings.teams} IS NOT ${stored.teams}`
+      ),
+    }),
     outboxedIfChanged(db, {
       actor: actorOf(identity),
       action: "connection.class.changed",
@@ -356,6 +360,9 @@ export const setToolClass = async (
       detail,
     }),
   ]);
+  if (written.meta.changes === 0) {
+    await requireStillAdmin(env, identity);
+  }
   if (stored.who !== "nobody") {
     // A class on for anyone asks the grants that lack its rights to be
     // given again (GRA-717): its own rights, not every class's, so a grant

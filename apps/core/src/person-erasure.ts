@@ -25,12 +25,7 @@ import { dropOwnAgentsOf } from "./agent-builder.ts";
 import { dropAgentWakesFor } from "./agent-wakes.ts";
 import { auditLog } from "./audit-log.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import {
-  activeMember,
-  isRemoved,
-  removedSql,
-  removedUser,
-} from "./auth/auth.ts";
+import { isRemoved, removedSql, removedUser } from "./auth/auth.ts";
 import { directoryProviderId } from "./auth/config.ts";
 import { signInCodeOf } from "./auth/guest-codes.ts";
 import { isStaffUser } from "./auth/identity.ts";
@@ -113,7 +108,7 @@ import { dropHeldStarts } from "./held-starts.ts";
 import { identityChanged } from "./identity-changes.ts";
 import { eraseOnboardingAccount } from "./onboarding/brain-bridge.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
-import { companyAdmin } from "./organization-admin.ts";
+import { companyAdmin, stillAdminSql } from "./organization-admin.ts";
 import { brainErasureAreas } from "./person-erasure-inventory.ts";
 import type { ErasureAreaName } from "./person-erasure-inventory.ts";
 import { channelWorkspaceId } from "./personal-workspace.ts";
@@ -1388,9 +1383,7 @@ const releaseOnTheList = async (
     db
       .select({ userId: users.id })
       .from(users)
-      .where(
-        and(eq(users.id, by.userId), activeMember(env, by.userId, ["admin"]))
-      ),
+      .where(and(eq(users.id, by.userId), stillAdminSql(env, by))),
     db
       .select({ userId: personErasureAreas.userId })
       .from(personErasureAreas)
@@ -1451,7 +1444,7 @@ export const releaseAddress = async (
         and(
           eq(personErasures.userId, erased.userId),
           erasedAddress(hash),
-          activeMember(env, by.userId, ["admin"]),
+          stillAdminSql(env, by),
           stepDone
         )
       )

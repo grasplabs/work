@@ -26,7 +26,7 @@ import {
 import { generationSql, policyOf } from "./data-policy.ts";
 import { apps, pagePolicies } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { requireStillAdmin, stillAdminSql } from "./permissions.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";

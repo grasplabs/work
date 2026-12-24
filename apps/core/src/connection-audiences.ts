@@ -34,6 +34,7 @@ import {
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
 
 // A shared connection's one audience (GRA-1831, GRA-2322; the threat
 // models and the decisions are on the issues). An admin connects a system
@@ -478,6 +479,7 @@ export const setConnectionAudience = async (
   }
   const expected = heldOf(seen.data);
   const db = drizzle(env.DB);
+  const admin = stillAdminSql(env, identity);
   let wanted: Held;
   if (chosen.data.kind === "nobody") {
     wanted = undefined;
@@ -543,7 +545,7 @@ export const setConnectionAudience = async (
     const changedAt = new Date();
     let write;
     if (wanted === undefined) {
-      write = db.delete(connectionAudiences).where(asRead);
+      write = db.delete(connectionAudiences).where(and(asRead, admin));
     } else if (held === undefined) {
       write = insertWhere(
         db,
@@ -554,13 +556,13 @@ export const setConnectionAudience = async (
           changedBy: identity.userId,
           changedAt,
         },
-        openable(id.data)
+        and(openable(id.data), admin)
       ).onConflictDoNothing();
     } else {
       write = db
         .update(connectionAudiences)
         .set({ teamId: wanted, changedBy: identity.userId, changedAt })
-        .where(and(asRead, openable(id.data)));
+        .where(and(asRead, openable(id.data), admin));
     }
     // oxlint-disable-next-line no-await-in-loop -- again only after another change
     const changed = await auditedBatch(env, db, [
@@ -574,5 +576,7 @@ export const setConnectionAudience = async (
       await tellKept(env, changed[2]);
       return;
     }
+    // oxlint-disable-next-line no-await-in-loop -- refuses, ending the loop
+    await requireStillAdmin(env, identity);
   }
 };

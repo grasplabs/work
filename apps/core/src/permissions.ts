@@ -28,11 +28,7 @@ import type {
   PermissionSubjectType,
   WorkContext,
 } from "@grasp-os/shared/permissions";
-import {
-  requireAdmin,
-  requireBuilder,
-  roleErrors,
-} from "@grasp-os/shared/roles";
+import { requireAdmin, requireBuilder } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { MemberRole } from "@grasp-os/shared/subject-members";
 import {
@@ -53,7 +49,7 @@ import {
   outboxedIfChanged,
   storedEvent,
 } from "./audit-outbox.ts";
-import { activeMember, organizationId } from "./auth/auth.ts";
+import { organizationId } from "./auth/auth.ts";
 import { memberRole } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import { storedTeamsOf, unreadableTeam } from "./brain/grant-teams.ts";
@@ -74,6 +70,7 @@ import {
   chatSession,
   workspace,
 } from "./durable-objects.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import {
   deletedPayloadsGone,
@@ -375,32 +372,6 @@ export const changeEntry = (
   extra: Record<string, AuditDetailValue> = {}
 ): AuditEntry =>
   permissionEntry(by.actor ?? actorOf(by), action, permission, extra);
-
-/**
- * That `by` is still an active admin of the organization, as SQL: part of
- * the very update that grants or revokes, so an admin demoted or removed
- * after their session was checked changes nothing.
- */
-export const stillAdminSql = (
-  env: Pick<Env, "SIGN_IN">,
-  by: Pick<Identity, "userId">
-): SQL => activeMember(env, by.userId, ["admin"]);
-
-/**
- * After a grant or revoke changed nothing: refuses with `role.forbidden`
- * if that was because `by` is no longer an active admin.
- */
-export const requireStillAdmin = async (
-  env: Env,
-  by: Pick<Identity, "userId">
-): Promise<void> => {
-  const row = await drizzle(env.DB).get<{ admin: number }>(
-    sql`SELECT ${stillAdminSql(env, by)} AS admin`
-  );
-  if (row.admin === 0) {
-    throw roleErrors.create("role.forbidden");
-  }
-};
 
 /**
  * Drops the held actions connect keeps that `which` names: an App's

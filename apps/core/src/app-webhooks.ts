@@ -36,12 +36,12 @@ import {
 } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
 import {
   backoffMs,
   defaultBudgetMs,
   defaultMaxAttempts,
 } from "./outbox-delivery.ts";
-import { requireStillAdmin, stillAdminSql } from "./permissions.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
