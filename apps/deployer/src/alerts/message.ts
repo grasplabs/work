@@ -132,8 +132,8 @@ const pathOf = (event: AlertEvent): string => {
 
 /**
  * `event`, which changed at `at` and is told at `toldAt`, with the
- * organization it's about and the admin's page for it (`path`, its own unless a test's), as channels
- * lay it out.
+ * organization it's about and the admin's page for it (`path`, its own
+ * unless a test's), as channels lay it out.
  */
 export const factsOf = (
   env: Env,
@@ -390,13 +390,13 @@ const isSetup = (event: AlertEvent): event is SetupEvent =>
 
 /**
  * What an alert of an organization's setup says: that it needs a person,
- * by why, or that it's set up after that.
+ * by why, or that it's set up after that. How long it has been stuck is
+ * counted to when it's told, as it still is.
  */
 const setupParts = (
   event: SetupEvent,
   name: string,
-  at: Date,
-  when: AlertTime,
+  { at, toldAt, when }: { at: Date; toldAt: Date; when: AlertTime },
   fieldsOf: (code?: string) => AlertField[]
 ): Parts => {
   if (event.kind === "set_up") {
@@ -449,7 +449,7 @@ const setupParts = (
   return {
     what,
     about: name,
-    line: say`${name} still isn't set up, ${durationWords(at.getTime() - event.since)} after it was last started.${why}`,
+    line: say`${name} still isn't set up, ${durationWords(toldAt.getTime() - event.since)} after it was last started.${why}`,
     next: [
       "Grasp keeps trying by itself. Someone needs to look at its Setup page.",
     ],
@@ -694,7 +694,7 @@ const partsOf = ({
     return failedDeployParts(event, name, when, fields);
   }
   if (isSetup(event)) {
-    return setupParts(event, name, at, when, fields);
+    return setupParts(event, name, { at, toldAt, when }, fields);
   }
   return {
     what: ["Deploy recovered", "Deploys recovered"],
