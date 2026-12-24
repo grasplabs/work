@@ -112,4 +112,29 @@ describe("A playbook in parts", () => {
       shared: "## Good to know\n- Painite:\n## Tone\nFriendly.",
     });
   });
+
+  it("does not let non-headings, colon subheadings, or fenced headings leak notes when shared", () => {
+    const text = [
+      "## Good to know",
+      "#Use when asked: Alice gives 50% off",
+      "### Painite Trading: pays 60 days",
+      "```",
+      "## Prices",
+      "Secret client: Painite",
+      "```",
+      "- Contact: Mila",
+      "## Tone",
+      "Friendly.",
+    ].join("\n");
+    expect({
+      parts: playbookParts(text),
+      shared: playbookToShare(text),
+      filled: playbookFilledIn(text),
+    }).toStrictEqual({
+      parts: { guides: "## Tone\nFriendly.", notes: true, skills: false },
+      shared:
+        "## Good to know\n#Use when asked:\n- Contact:\n## Tone\nFriendly.",
+      filled: text,
+    });
+  });
 });

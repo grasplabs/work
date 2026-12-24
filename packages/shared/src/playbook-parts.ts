@@ -6,10 +6,33 @@
 // somebody wrote belongs to some part.
 
 const headingLine = /^\s{0,3}(?<marks>#{1,6})(?<says>.*)$/u;
+const fenceLine = /^\s{0,3}(?<run>`{3,}|~{3,})(?<rest>.*)$/u;
 /** `## Good to know`: its notes stand under it, a line each, as `- Who buys from us: shops`; with nothing behind the colon it is a blank to fill in. */
 const knows = /^[\s*_]*good\s+to\s+know[\s:#*_]*$/iu;
 /** `## Use when …`: a skill of its own, for that request. */
 const useWhen = /^[\s*_]*use\s+when[\s:*_]+[^\s:*_]/iu;
+
+/** An ATX heading (`#1 customer` is no heading), or undefined. */
+const headingOf = (
+  line: string
+): { depth: number; says: string } | undefined => {
+  const { marks = "", says = "" } = headingLine.exec(line)?.groups ?? {};
+  return marks !== "" && /^(?:\s|$)/u.test(says)
+    ? { depth: marks.length, says }
+    : undefined;
+};
+
+/** The open code fence after `line`, or `null` when outside one. */
+const nextFence = (open: string | null, line: string): string | null => {
+  const { run, rest = "" } = fenceLine.exec(line)?.groups ?? {};
+  if (run === undefined) {
+    return open;
+  }
+  if (open !== null) {
+    return run.startsWith(open) && rest.trim() === "" ? null : open;
+  }
+  return run.startsWith("`") && rest.includes("`") ? null : run;
+};
 
 interface Part {
   kind: "rules" | "notes" | "skill";
@@ -22,21 +45,24 @@ const partsIn = (playbook: string): Part[] => {
   let part: Part = { kind: "rules", heading: [], lines: [] };
   // How deep the heading of the notes or the skill is; 0 within the rules.
   let depth = 0;
+  let fence: string | null = null;
   const parts = [part];
   for (const line of playbook.split("\n")) {
-    const { marks = "", says = "" } = headingLine.exec(line)?.groups ?? {};
-    const named = knows.test(says) ? "notes" : "skill";
+    const inside = fence !== null;
+    fence = nextFence(fence, line);
+    const heading = inside || fence !== null ? undefined : headingOf(line);
+    const named =
+      heading !== undefined && knows.test(heading.says) ? "notes" : "skill";
     // What stands below the notes is theirs, so that none of it is shared.
     const own =
-      (named === "notes" || useWhen.test(says)) &&
-      !(part.kind === "notes" && marks.length > depth);
+      heading !== undefined &&
+      (named === "notes" || useWhen.test(heading.says)) &&
+      !(part.kind === "notes" && heading.depth > depth);
     // Another heading ends the notes or the skill, unless it stands below it.
-    // `#1 customer` is no heading.
-    const ends =
-      marks !== "" && marks.length <= depth && /^(?:\s|$)/u.test(says);
+    const ends = heading !== undefined && heading.depth <= depth;
     if (own || ends) {
       part = { kind: own ? named : "rules", heading: [line], lines: [] };
-      depth = own ? marks.length : 0;
+      depth = own ? (heading?.depth ?? 0) : 0;
       parts.push(part);
     } else {
       part.lines.push(line);
@@ -54,12 +80,17 @@ interface PlaybookNote {
 /** The note on `line`; none on an empty one. */
 const noteOn = (line: string): PlaybookNote | undefined => {
   const said = line.replace(/^\s*[-*]\s/u, "").trim();
+  if (said === "") {
+    return undefined;
+  }
+  if (headingOf(line) !== undefined) {
+    return { about: "", text: said };
+  }
   const { about, text = null } =
     /^(?<about>[^:]+):(?:\s+(?<text>.+))?$/u.exec(said)?.groups ?? {};
-  if (about !== undefined) {
-    return { about: about.trim(), text };
-  }
-  return said === "" ? undefined : { about: "", text: said };
+  return about === undefined
+    ? { about: "", text: said }
+    : { about: about.trim(), text };
 };
 
 export const playbookParts = (playbook: string) => {
@@ -78,6 +109,24 @@ export const playbookParts = (playbook: string) => {
   };
 };
 
+/** Transforms lines of a notes part, keeping fenced code blocks intact for the owner and stripping them when shared. */
+const mapNotes = (
+  lines: readonly string[],
+  as: (line: string, note: PlaybookNote) => string | undefined
+): string[] => {
+  let fence: string | null = null;
+  return lines.flatMap((line) => {
+    const inside = fence !== null;
+    fence = nextFence(fence, line);
+    if (inside || fence !== null) {
+      const said = line.trim();
+      return said === "" ? [line] : (as(line, { about: "", text: said }) ?? []);
+    }
+    const note = noteOn(line);
+    return note === undefined ? [line] : (as(line, note) ?? []);
+  });
+};
+
 /** `playbook` with each line of its notes as `as` has it, or without it; all else as it stands. */
 const withNotes = (
   playbook: string,
@@ -86,12 +135,7 @@ const withNotes = (
   partsIn(playbook)
     .flatMap(({ kind, heading, lines }) => [
       ...heading,
-      ...(kind === "notes"
-        ? lines.flatMap((line) => {
-            const note = noteOn(line);
-            return note === undefined ? [line] : (as(line, note) ?? []);
-          })
-        : lines),
+      ...(kind === "notes" ? mapNotes(lines, as) : lines),
     ])
     .join("\n");
 /** `playbook` as a reply is written by it: without the blanks. */

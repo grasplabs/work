@@ -379,7 +379,7 @@ const answerTo = (
         refused("body", "Leave dates and times out: they are added below");
       }
       // Not its notes: what it knows may be said.
-      const { guides } = playbookParts(playbook);
+      const { guides } = playbookParts(cleanTeammateText(playbook));
       for (const path of ["body", "missing", "noReplyReason"] as const) {
         const text = output[path] ?? "";
         if (reveals(text, guides) || reveals(text, role)) {
