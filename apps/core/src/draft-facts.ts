@@ -341,7 +341,7 @@ export interface Given {
   mail: readonly string[];
   /** Evidence somebody outside the company may have written. */
   outside: readonly string[];
-  /** What the reply is written around, such as the day and its reader: it may name that, which proves nothing it says was done. */
+  /** What the reply is written around, such as the day and its reader: it may name that, which is no price and proves nothing it says was done. */
   around?: readonly string[];
 }
 
@@ -389,7 +389,8 @@ export const unfoundedIn = (
   const whyNot = ({ kind, key, value }: Fact): Note["why"] | null => {
     if (
       own.has(key) ||
-      nameable.has(key) ||
+      // The day of the month is no price.
+      (kind !== "money" && nameable.has(key)) ||
       (kind === "money" && value !== undefined && addsUp(value, parts))
     ) {
       return null;

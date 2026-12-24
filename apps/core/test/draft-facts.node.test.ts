@@ -267,7 +267,7 @@ describe("what in a draft stands in nothing its writer was given", () => {
     }
   );
 
-  it("lets a reply name its day, its reader and an offered time, none of which proves that something was done", () => {
+  it("lets a reply name its day, its reader and an offered time, none of which is a price or proves that something was done", () => {
     const given = {
       ours: [],
       mail: [],
@@ -285,6 +285,9 @@ describe("what in a draft stands in nothing its writer was given", () => {
         "It is 24 December 2026. This goes to customer@example.com. Does 5 January at 14:00 suit you?"
       )
     ).toStrictEqual([]);
+    expect(said("That will be €24.")).toStrictEqual([
+      { why: "nowhere", shown: "€24" },
+    ]);
     for (const claim of [
       "I refunded you on Thursday, 24 December 2026",
       "I sent the invoice to customer@example.com",
