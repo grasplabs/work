@@ -107,6 +107,24 @@ const working = sql`teammates.state='active' and ${eligible(sql`teammates.owner_
 /** The teammates `user` checks replies of: working ones, whose owner may act. Each side names it all, so an `or` with it still seeks. */
 export const reviewedBy = (user: string) =>
   sql`((teammates.owner_id=${user} and ${working}) or (teammates.backup_id=${user} and ${working}))`;
+/** Of `user`'s own teammates the working ones (`theirs`), as their page lists them, and those of `ids`, by name. */
+export const soulsOf = async (
+  env: Env,
+  user: string,
+  ids: readonly string[]
+) => {
+  const rows = await drizzle(env.DB).all<
+    Pick<Row, "id" | "name" | "role"> & { theirs: number }
+  >(
+    sql`select id,name,role,${reviewedBy(user)} theirs from teammates where state!='erased' and (${reviewedBy(user)} or id in (select value from json_each(${JSON.stringify(ids)}))) order by lower(name),id`
+  );
+  return rows.map(({ id, name, role, theirs }) => ({
+    id,
+    name: cleanTeammateText(name),
+    role: cleanTeammateText(role),
+    theirs: !!theirs,
+  }));
+};
 /** The teammates handed to `user`, who has yet to wake them. */
 export const handedTo = (user: string) =>
   sql`(teammates.owner_id=${user} and teammates.state='paused' and teammates.handover_at is not null)`;

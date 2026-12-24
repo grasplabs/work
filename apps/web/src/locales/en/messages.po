@@ -25224,6 +25224,7 @@ msgstr "Sort my unread Gmail by what needs me, and draft short replies to the th
 #: src/activity/audit-entry.ts
 #: src/activity/audit-event.tsx
 #: src/apps/app-data.tsx
+#: src/chat/routine-request.tsx
 msgid "Soul"
 msgstr "Soul"
 
