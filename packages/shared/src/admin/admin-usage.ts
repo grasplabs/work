@@ -11,9 +11,8 @@ import type {
 } from "./onboarding-admin.ts";
 
 /**
- * What an organization costs Grasp in AI, and what its work is worth in hours. Both follow from
- * what the admin already knows: every interview, the first conversation, who is in the platform,
- * and the work that runs there. Nothing is typed in as a total. What the Worker counted as it
+ * What an organization costs Grasp in AI, and the hours in its work. Both follow from what the
+ * admin already knows: every interview and the first conversation. Nothing is typed in as a total. What the Worker counted as it
  * happened takes the place of the amounts worked out. The amounts one of each kind of use takes,
  * and the prices, are samples: the same for every organization, and in one place. Pure.
  */

@@ -153,7 +153,7 @@ export interface Agreed {
 export const mayInvite = (agreed: Agreed): boolean =>
   agreed.processing && agreed.assessment && agreed.council !== "waiting";
 
-/** How far the client's own admin is with their steps: nothing yet, the sign-in connected, the team leads named, the team told. */
+/** How far the client's own admin is with their steps: nothing yet, the staff list added, the team leads named, the team told. */
 export const CLIENT_STEPS = ["none", "directory", "leads", "told"] as const;
 export type ClientStep = (typeof CLIENT_STEPS)[number];
 
@@ -1129,7 +1129,7 @@ export interface OrgView {
   transcript: string;
   /** What it brought, once Stephen has read it. */
   vision: VisionReading | null;
-  /** Everyone, once the sign-in is connected. */
+  /** Everyone, once the staff list is in. */
   people: PersonView[];
   teams: TeamView[];
   counts: Record<LinkState, number>;

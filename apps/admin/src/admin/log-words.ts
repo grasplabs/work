@@ -2,8 +2,8 @@
  * What each entry of an organization's log says, in English, ported from
  * the prototype (grasplabs/prototype `components/admin/org-log.tsx`, its
  * `happened` and `done`). The entries are the model's (`logItemsOf`); this
- * only says them. Names come along (people's, teams', works', integrations'),
- * never anything someone wrote or said.
+ * only says them. Names come along (people's, teams'), never anything
+ * someone wrote or said.
  */
 import type {
   LogActor,
