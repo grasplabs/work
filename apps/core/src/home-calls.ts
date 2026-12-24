@@ -20,11 +20,12 @@ import { z } from "zod";
 import { chatAgentId, chatAuthority } from "./agent-scope.ts";
 import { signInConfig } from "./auth/config.ts";
 import { signedHomeCall } from "./bindings.ts";
-import { midnight } from "./company-day.ts";
+import { dayStart } from "./company-day.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import type { ReplyFiles } from "./home-attachments.ts";
 import { homeConnectionsOf } from "./home-choices.ts";
 import type { HomeConnections } from "./home-choices.ts";
+import { automaticSubject } from "./home-mail-text.ts";
 import {
   checkedClassOf,
   classesOn,
@@ -252,11 +253,13 @@ export const homeReachOf = async (
   return {
     authority,
     connections: new Set(owners.map(({ id }) => id)),
-    own: new Set(
-      [...ownAddressesOf(person.userId, theirs).values()].flatMap((each) => [
+    own: new Set([
+      ...[...ownAddressesOf(person.userId, theirs).values()].flatMap((each) => [
         ...each,
-      ])
-    ),
+      ]),
+      // Theirs too where no mailbox of it is connected.
+      ...[person.email].flatMap((each) => addressIn(each) ?? []),
+    ]),
     suites: owners.flatMap((owner) => suiteOf(owner) ?? []),
     tools,
     held: heldOn(owners, tools),
@@ -440,6 +443,21 @@ const notSent: ReadonlySet<string> = new Set(["DRAFT", "TRASH", "SPAM"]);
 /** The shape of a Message-ID a reply may name, as the Gmail connector takes it (its `messageIdArg`). */
 const messageIdShape = /^<[!-;=?A-~]+@[!-;=?A-~]+>$/u;
 
+/**
+ * The last of `messages`, or the person's own before it when only absence
+ * notices came since, which answer nothing.
+ */
+const lastOf = <T>(
+  messages: readonly T[],
+  isOwn: (message: T) => boolean,
+  subjectOf: (message: T) => string
+): T | undefined => {
+  const written = messages.findLast(
+    (message) => !automaticSubject(subjectOf(message))
+  );
+  return written !== undefined && isOwn(written) ? written : messages.at(-1);
+};
+
 const latestOnGmail = async (
   output: unknown
 ): Promise<Omit<LatestMessage, "own"> & { sent: boolean }> => {
@@ -447,7 +465,14 @@ const latestOnGmail = async (
   const kept = messages.filter(
     ({ labelIds }) => !(labelIds ?? []).some((label) => notSent.has(label))
   );
-  const latest = kept.at(-1);
+  type Message = (typeof kept)[number];
+  const headerOf = ({ payload }: Message, wanted: string): string =>
+    payload?.headers?.find(({ name }) => name.toLowerCase() === wanted)
+      ?.value ?? "";
+  const isSent = ({ labelIds }: Message) => (labelIds ?? []).includes("SENT");
+  const latest = lastOf(kept, isSent, (message) =>
+    headerOf(message, "subject")
+  );
   if (latest === undefined) {
     throw connectErrors.create("connect.action_failed");
   }
@@ -455,8 +480,7 @@ const latestOnGmail = async (
   const { addressesOf } =
     await import("@grasp-os/runtime/connector/mail-addresses");
   const header = (wanted: string, message = latest): string =>
-    message.payload?.headers?.find(({ name }) => name.toLowerCase() === wanted)
-      ?.value ?? "";
+    headerOf(message, wanted);
   const named = (wanted: string, message = latest) =>
     addressesOf(header(wanted, message)).map(({ address }) =>
       addressIn(address)
@@ -468,7 +492,7 @@ const latestOnGmail = async (
     id: latest.id,
     identity: latest.id,
     at: Number(latest.internalDate ?? Number.NaN),
-    sent: (latest.labelIds ?? []).includes("SENT"),
+    sent: isSent(latest),
     from: people("from")[0] ?? null,
     replyTo: people("reply-to"),
     to: people("to"),
@@ -492,12 +516,26 @@ const latestOnGmail = async (
   };
 };
 
-const latestOnGraph = (output: unknown): Omit<LatestMessage, "own"> => {
+const latestOnGraph = (
+  output: unknown,
+  own: ReadonlySet<string>
+): Omit<LatestMessage, "own"> => {
+  // The latest first.
   const kept = graphMessagesSchema
     .parse(output)
     .items.filter(({ isDraft }) => isDraft !== true);
-  const [latest] = kept;
-  const identity = latest?.internetMessageId?.trim() ?? "";
+  type Message = (typeof kept)[number];
+  const isOwn = ({ from }: Message) =>
+    own.has(addressIn(from?.emailAddress?.address) ?? "");
+  const identityOf = (message: Message | undefined) =>
+    message?.internetMessageId?.trim() ?? "";
+  const last = lastOf(kept.toReversed(), isOwn, ({ subject }) => subject ?? "");
+  const identity = identityOf(last);
+  // Of one of theirs that came to themselves too, the one they sent.
+  const latest =
+    last !== undefined && isOwn(last)
+      ? kept.findLast((message) => identityOf(message) === identity)
+      : last;
   if (latest === undefined || identity === "") {
     // Without it, whether a later read gives the same message can't be told.
     throw connectErrors.create("connect.action_failed");
@@ -603,27 +641,33 @@ export const latestOf = async (
       action: "users.messages.list",
       input: { mailbox, conversationId: thread },
       press: null,
-    })
+    }),
+    own
   );
   return { ...latest, own: latest.from !== null && own.has(latest.from) };
 };
 
 /**
  * Who a reply to `latest` goes to: whom it asks to answer, or else its
- * sender; with `all`, also everyone else on it but the person themself
- * (`own`); and with `introduced`, the introducer in Bcc and the people
- * they introduced in To. One with more people than a mail takes goes to
- * its sender alone. Null when it names nobody to answer.
+ * sender, and after the person's own message whom that went to; with
+ * `all`, also everyone else on it but the person themself (`own`); and
+ * with `introduced`, the introducer in Bcc and the people they introduced
+ * in To. One with more people than a mail takes goes to its sender alone.
+ * Null when it names nobody to answer.
  */
 export const recipientsOf = (
-  latest: Pick<LatestMessage, "from" | "replyTo" | "to" | "cc">,
+  latest: Pick<LatestMessage, "from" | "own" | "replyTo" | "to" | "cc">,
   own: ReadonlySet<string>,
   { all, introduced }: { all: boolean; introduced: boolean }
 ): HomeRecipients | null => {
-  const asked = latest.replyTo.filter((address) => !own.has(address));
+  const asked = (latest.own ? latest.to : latest.replyTo).filter(
+    (address) => !own.has(address)
+  );
   const senders = [
     ...new Set(
-      asked.length > 0 ? asked : [latest.from].filter((one) => one !== null)
+      asked.length > 0 || latest.own
+        ? asked
+        : [latest.from].filter((one) => one !== null)
     ),
   ];
   if (senders.length === 0 || senders.length > replyRecipientsMax) {
@@ -763,26 +807,6 @@ export interface TimeSpan {
   end: number;
 }
 
-const dayMs = 24 * 60 * 60 * 1000;
-
-/** When the day `date` (`YYYY-MM-DD`) begins in `timeZone`. */
-const dayStart = (date: string, timeZone: string): number => {
-  const named = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
-  let at = nextScheduledRun(
-    { ...midnight, timeZone },
-    new Date(Date.parse(date) - dayMs)
-  );
-  while (at !== undefined && named.format(at) < date) {
-    at = nextScheduledRun({ ...midnight, timeZone }, at);
-  }
-  return at?.getTime() ?? Date.parse(date);
-};
-
 /** Most pages of one calendar read for one look at free time. */
 const busyPagesMax = 4;
 
@@ -906,7 +930,10 @@ export const offerStands = async (
 const offered = { cron: "0 9-16 * * 1-5", lengthMs: 30 * 60 * 1000 };
 
 /** How far ahead Home offers a meeting, and how soon at the earliest. */
-export const offerWindow = { ahead: 8 * dayMs, soonest: 2 * 60 * 60 * 1000 };
+export const offerWindow = {
+  ahead: 8 * 24 * 60 * 60 * 1000,
+  soonest: 2 * 60 * 60 * 1000,
+};
 
 /** Most free times a draft chooses from. */
 const offersMax = 8;

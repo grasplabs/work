@@ -16,9 +16,10 @@ import {
   removeSource,
 } from "../src/brain/index.ts";
 import type { SourceReaders } from "../src/brain/index.ts";
+import { companyDayOf } from "../src/company-day.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { autoRefreshHomeBrief } from "../src/home-auto-refresh.ts";
-import { companyDayOf, daysAround } from "../src/home-brief.ts";
+import { daysAround } from "../src/home-brief.ts";
 import { latestOf } from "../src/home-calls.ts";
 import { prepareCards } from "../src/home-drafts.ts";
 import { triageTextMax } from "../src/home-mail-text.ts";
@@ -78,6 +79,9 @@ import { connectDb } from "./test-env.ts";
 //   conversation.
 // - A reply says what the company no longer knows: a fact withdrawn or
 //   erased while the draft was written, or after it.
+// - A reminder goes to the person themself, or once someone answered; Home
+//   nags: before the day, about a "thanks", after they reminded themself, or
+//   again after it was dismissed.
 // - The mails that show how someone writes put another customer's name,
 //   price or plan in a reply.
 // - A connected app is written to because a mail or the model said so, or
@@ -93,6 +97,9 @@ const idp = mockIdp();
 
 /** Signing people in and connecting an account can be slow on CI. */
 const slow = { timeout: 60_000 };
+
+/** A day, in minutes. */
+const aDay = 24 * 60;
 
 type Person = Awaited<ReturnType<typeof signedInApi>>;
 
@@ -1703,6 +1710,27 @@ describe("a mail card on Home", slow, () => {
       above: `See below.\n\n${forwarded}`,
       told: false,
     },
+    // As mail programs head it in French and in Dutch, and in lines that end as they once did.
+    {
+      from: "colleague",
+      beside: quote.from,
+      above:
+        "Voir plus bas.\n\nSujet : Prix\nDate : lundi\nDe\u00A0: Kees <kees@acme.test>\nPour : Bob\n\n",
+      told: false,
+    },
+    {
+      from: "colleague",
+      beside: quote.from,
+      above:
+        "Zie onder.\n\nOp 14 dec. 2026 om 09:00 heeft Kees <kees@acme.test> het volgende geschreven:\n\n",
+      told: false,
+    },
+    {
+      from: "colleague",
+      beside: quote.from,
+      above: "See below.\rOn Mon, 14 Dec 2026, Kees wrote:\r> ",
+      told: false,
+    },
   ])(
     "answers $from with what $beside wrote on a mail of its own: $told",
     async ({ from, beside, above = "", told }) => {
@@ -1739,7 +1767,6 @@ describe("a mail card on Home", slow, () => {
     const person = await signedInApi(idp, "user");
     const gmail = await ownGmail(person, now);
     await person.api.home.makeBrief();
-    const aDay = 24 * 60;
     await gmail.receive({ ...contract, body: "Hello.", ago: 13.5 * aDay });
     await gmail.receive({ ...contract, body: "Hello?", ago: 12.5 * aDay });
     await gmail.receive({ ...contract, ago: aDay });
@@ -2632,6 +2659,393 @@ describe("a mail card on Home", slow, () => {
       settled: true,
       failed: "failed",
       keptForFailed: true,
+    });
+  });
+
+  it("comes back to a mail of theirs nobody answered, reminds whom it went to in its thread, and lets go once anyone writes", async () => {
+    const model = await homeModel({
+      triage: () => ({
+        cards: [triaged("s1", { title: "No reply from Bob about the quote" })],
+      }),
+      draft: () => drafted("Hi Bob,\n\nAny news?\n\nSam"),
+    });
+    const person = await signedInApi(idp, "user");
+    const gmail = await ownGmail(person);
+    const asked = {
+      ...contract,
+      cc: "ann@customer.test",
+      subject: "Quote",
+      ago: 10 * aDay + 60,
+    };
+    // Whom the reminder goes to never saw it.
+    await gmail.receive({
+      ...asked,
+      cc: "kim@acme.test",
+      from: "Kees <kees@acme.test>",
+      body: "Our floor is 700 euro.",
+      ago: 10 * aDay + 90,
+    });
+    await gmail.receive({ ...asked, body: "What would it cost?" });
+    await gmail.receive({
+      ...asked,
+      from: gmail.mailbox,
+      to: `${gmail.mailbox}, bob@customer.test`,
+      body: "It is 900 euro. Do you agree?",
+      ago: 10 * aDay,
+    });
+    await person.api.home.makeBrief();
+    // Which answers nothing.
+    await gmail.receive({
+      ...asked,
+      autoSubmitted: "auto-replied",
+      subject: "Automatic reply: Quote",
+      body: "I am out of office until Monday.",
+      ago: 9 * aDay,
+    });
+    await person.api.home.makeBrief();
+    const cards = await cardsOf(person);
+    const [card] = cards;
+    const { revision, reply, recipients } = await opened(person, card?.id);
+    await person.api.home.sendReply({
+      itemId: card?.id ?? "",
+      revision,
+      body: reply ?? "",
+      declines: false,
+      anyway: false,
+    });
+    await gmail.receive({
+      ...asked,
+      from: "Kim <kim@customer.test>",
+      body: "Bob is away, I will look.",
+      ago: 1,
+    });
+    await person.api.home.makeBrief();
+
+    expect({
+      triages: model.triages().map((each) => {
+        const { sentByYou } = z
+          .object({ sentByYou: z.unknown().optional() })
+          .parse(partOf(each, "data"));
+        return sentByYou;
+      }),
+      cards: cards.map(({ entry }) =>
+        entry.kind === "reply" ? [entry.text, entry.from, entry.people] : null
+      ),
+      drafted: partOf(model.drafts()[0] ?? "", "data"),
+      recipients,
+      sent: await gmail.sent(),
+      after: await cardsOf(person),
+    }).toMatchObject({
+      triages: [
+        [
+          {
+            id: "s1",
+            to: [{ name: "Bob Vos", colleague: false }],
+            alsoTo: 0,
+            subject: "Quote",
+            answered: { from: "Bob Vos", text: "What would it cost?" },
+            text: "It is 900 euro. Do you agree?",
+          },
+        ],
+        undefined,
+      ],
+      cards: [
+        ["No reply from Bob about the quote", "Bob Vos", ["bob@customer.test"]],
+      ],
+      drafted: {
+        yours: true,
+        to: "Bob Vos",
+        text: "It is 900 euro. Do you agree?",
+        earlier: [{ yours: false, text: "What would it cost?" }],
+      },
+      recipients: {
+        to: ["bob@customer.test"],
+        cc: ["ann@customer.test"],
+        bcc: [],
+      },
+      sent: [
+        {
+          thread: "t-contract",
+          to: "bob@customer.test",
+          cc: "ann@customer.test",
+          text: "Hi Bob,\n\nAny news?\n\nSam",
+        },
+      ],
+      after: [],
+    });
+  });
+
+  it("weighs only mail of theirs that waits for someone, and shows the three due longest, each until it is dismissed", async () => {
+    const days: Record<string, string> = {
+      // Before it was sent, and too far off: slips.
+      Alpha: "2020-01-01",
+      Bravo: "2999-01-01",
+      // Not yet.
+      Echo: new Date(Date.now() + 30 * aDay * 60_000)
+        .toISOString()
+        .slice(0, 10),
+    };
+    const model = await homeModel({
+      triage: (asked) => {
+        const { sentByYou = [] } = z
+          .object({
+            sentByYou: z
+              .array(z.object({ id: z.string(), subject: z.string() }))
+              .optional(),
+          })
+          .parse(partOf(asked, "data"));
+        return {
+          cards: sentByYou.map(({ id, subject }) =>
+            triaged(id, { title: subject, followUpOn: days[subject] ?? null })
+          ),
+        };
+      },
+      draft: () => ({}),
+    });
+    const person = await signedInApi(idp, "user");
+    const gmail = await ownGmail(person);
+    const said = (subject: string, ago: number, more: Partial<Mail> = {}) => ({
+      thread: `t-${subject}`,
+      from: gmail.mailbox,
+      to: "bob@customer.test",
+      subject,
+      body: "Could you look at this?",
+      ago,
+      ...more,
+    });
+    const lena = { to: "bob@customer.test, lena@partner.test" };
+    const apart = (subject: string): Mail => ({
+      thread: `t-apart-${subject}`,
+      from: "Lena Smit <lena@partner.test>",
+      subject,
+      body: "They look fine to us.",
+      ago: 7 * aDay,
+    });
+    const mails: Mail[] = [
+      said("Alpha", 12 * aDay),
+      said("Bravo", 11 * aDay),
+      said("Charlie", 10 * aDay),
+      said("Delta", 9 * aDay),
+      said("Echo", 8.5 * aDay),
+      // Sent within the three working days.
+      said("Foxtrot", aDay),
+      said("Thanks", 9 * aDay, { body: "Thanks!" }),
+      said("Themself", 9 * aDay, { to: gmail.mailbox }),
+      said("Machine", 9 * aDay, { to: "no-reply@customer.test" }),
+      // Most are answered within a day.
+      said("Today", aDay / 2),
+      said("Everyone", 9 * aDay, {
+        to: "abcdefg".replaceAll(/./gu, "$&@customer.test, ").slice(0, -2),
+      }),
+      said("Forwarded", 9 * aDay, {
+        body: "---------- Forwarded message ---------\nFrom: Kim\n\nCan you pay?",
+      }),
+      // Anyone can write their address in From.
+      said("Forged", 9 * aDay, { sent: null }),
+      said("Ticket", 9 * aDay),
+      // A helpdesk's answer reads as automated.
+      said("Ticket", 8 * aDay, {
+        from: "Help desk <desk@customer.test>",
+        autoSubmitted: "auto-generated",
+        body: "It is done.",
+      }),
+      said("Drawings", 9 * aDay, lena),
+      apart("Your drawings"),
+      // What they asked hides behind no forgotten file.
+      said("Invoice 1042", 8 * aDay + 5, lena),
+      said("Invoice 1042", 8 * aDay, { ...lena, body: "Here is the file." }),
+      apart("Invoice 1041"),
+    ];
+    for (const mail of mails) {
+      // oxlint-disable-next-line no-await-in-loop -- they arrive in order
+      await gmail.receive(mail);
+    }
+    await person.api.home.makeBrief();
+    const titles = async () => {
+      const [cards, { itemStates }] = await Promise.all([
+        cardsOf(person),
+        person.api.waiting.list(),
+      ]);
+      return cards
+        .filter(({ id }) => itemStates[id] === undefined)
+        .map(({ entry }) => (entry.kind === "reply" ? entry.text : ""))
+        .toSorted();
+    };
+    const first = await titles();
+    const shown = await cardsOf(person);
+    const bravo = shown.find(
+      ({ entry }) => entry.kind === "reply" && entry.text === "Bravo"
+    );
+    await person.api.waiting.dismiss({
+      kind: "brief",
+      itemId: bravo?.id ?? "",
+    });
+    await person.api.home.makeBrief();
+
+    const weighed = model.triages().map(
+      (asked) =>
+        z
+          .object({
+            sentByYou: z.array(
+              z.object({ subject: z.string(), text: z.string() })
+            ),
+          })
+          .parse(partOf(asked, "data")).sentByYou
+    );
+
+    expect({
+      weighed: weighed.map((mail) => mail.map(({ subject }) => subject)),
+      invoice: weighed[0]?.[1]?.text,
+      first,
+      dismissed: await titles(),
+    }).toStrictEqual({
+      // Six in a run, the latest first.
+      weighed: [
+        ["Foxtrot", "Invoice 1042", "Echo", "Delta", "Charlie", "Bravo"],
+        ["Alpha"],
+      ],
+      invoice: "Could you look at this?\n\nHere is the file.",
+      first: ["Bravo", "Charlie", "Delta"],
+      dismissed: ["Alpha", "Charlie", "Delta"],
+    });
+  });
+
+  it("says no more of a thread they reminded in until someone else writes there, though a second mail before the day is the last word", async () => {
+    const asked = z.object({
+      sentByYou: z.array(z.object({ id: z.string(), subject: z.string() })),
+    });
+    const weighedIn = (prompt: string) =>
+      asked.parse(partOf(prompt, "data")).sentByYou;
+    const model = await homeModel({
+      triage: (prompt) => ({
+        cards: weighedIn(prompt).map(({ id, subject }) =>
+          triaged(id, { title: subject })
+        ),
+      }),
+      draft: () => ({}),
+    });
+    const person = await signedInApi(idp, "user");
+    const gmail = await ownGmail(person);
+    const own = (subject: string, ago: number): Mail => ({
+      thread: `t-${subject}`,
+      from: gmail.mailbox,
+      to: "bob@customer.test",
+      subject,
+      body: "Could you look at this?",
+      ago,
+    });
+    const shown: string[][] = [];
+    const rounds: Mail[][] = [
+      [own("Reminded", 13 * aDay), own("Corrected", 13 * aDay)],
+      [
+        own("Reminded", 7.9 * aDay),
+        // Being away is no word there.
+        {
+          ...own("Reminded", 7.8 * aDay),
+          from: "Bob <bob@customer.test>",
+          subject: "Automatic reply: Reminded",
+        },
+        own("Corrected", 12.5 * aDay),
+        // Their own copy of it, as Outlook lists one in the inbox.
+        { ...own("Corrected", 12.4 * aDay), sent: null },
+      ],
+      [own("Reminded", 7.5 * aDay)],
+      [
+        { ...own("Reminded", 7.4 * aDay), from: "Bob <bob@customer.test>" },
+        own("Reminded", 7.2 * aDay),
+      ],
+      [
+        // Of the one after Bob's, whose day has come.
+        own("Reminded", 2 * aDay),
+        {
+          ...own("Corrected", 1.5 * aDay),
+          from: "Help desk <desk@customer.test>",
+          autoSubmitted: "auto-generated",
+        },
+      ],
+    ];
+    for (const mails of rounds) {
+      for (const mail of mails) {
+        // oxlint-disable-next-line no-await-in-loop -- they arrive in order
+        await gmail.receive(mail);
+      }
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await person.api.home.makeBrief();
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      const cards = await cardsOf(person);
+      shown.push(
+        cards
+          .map(({ entry }) => (entry.kind === "reply" ? entry.text : ""))
+          .toSorted()
+      );
+    }
+    expect({
+      shown,
+      weighed: model.triages().map((prompt) =>
+        weighedIn(prompt)
+          .map(({ subject }) => subject)
+          .toSorted()
+      ),
+    }).toStrictEqual({
+      shown: [
+        ["Corrected", "Reminded"],
+        ["Corrected"],
+        ["Corrected"],
+        ["Corrected", "Reminded"],
+        [],
+      ],
+      weighed: [["Corrected", "Reminded"], ["Corrected"], ["Reminded"]],
+    });
+  });
+
+  it("reminds on the Outlook thread too, of a mail that came to themselves as well, though with no files, which would go to them", async () => {
+    await homeModel({
+      ...allWait("s1"),
+      draft: () => drafted("Any news?"),
+    });
+    const person = await signedInApi(idp, "user");
+    const mailbox = `${String(person.person.oid)}@acme.test`;
+    const replies = await ownOutlook(person, {
+      ...contract,
+      from: mailbox,
+      to: "bob@customer.test",
+      cc: mailbox,
+      thread: "conversation3",
+      ago: 10 * aDay,
+    });
+    const { home } = person.api;
+    await home.makeBrief();
+    const [card] = await cardsOf(person);
+    const itemId = card?.id ?? "";
+    const { revision } = await opened(person, itemId);
+    const { attachmentId } = await home.uploadAttachment({
+      itemId,
+      revision,
+      name: "plan.txt",
+      type: "text/plain",
+      bytes: new Uint8Array([80, 97, 105, 100]),
+    });
+    const press = {
+      itemId,
+      revision,
+      body: "Any news?",
+      declines: false,
+      anyway: false,
+    };
+    const withFiles = await outcome(
+      home.sendReply({ ...press, attachmentIds: [attachmentId] })
+    );
+    await home.sendReply(press);
+    expect({ withFiles, sent: await replies() }).toMatchObject({
+      withFiles: "home.files_in_mailbox",
+      sent: [
+        {
+          message: {
+            body: { content: "Any news?" },
+            toRecipients: [{ emailAddress: { address: "bob@customer.test" } }],
+          },
+        },
+      ],
     });
   });
 

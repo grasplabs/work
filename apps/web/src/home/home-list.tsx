@@ -26,7 +26,7 @@ import { listStyles } from "./home-list-styles.ts";
 import { OutcomeMark } from "./home-mail-parts.tsx";
 import { isMail } from "./home-mail-stack.ts";
 import { layout } from "./home-mail-styles.ts";
-import { markOf, receiptWords } from "./home-mail-words.ts";
+import { markOf, receiptWords, whoOf } from "./home-mail-words.ts";
 import type { MailMark } from "./home-mail-words.ts";
 import { ItemBadge } from "./home-source-badge.tsx";
 
@@ -79,7 +79,7 @@ const useUnder = ({ item, outcome, mails }: HomeRow): string | undefined => {
   const { subject, title, context } = item;
   if (isMail(item)) {
     return outcome === undefined
-      ? (item.subject.entry.from ?? item.subject.entry.subject ?? undefined)
+      ? (whoOf(item.subject.entry) ?? item.subject.entry.subject ?? undefined)
       : receiptWords(outcome);
   }
   if (subject.kind === "brief" && subject.entry.kind === "meeting") {

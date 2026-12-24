@@ -9,8 +9,9 @@ import { hasRewriteText } from "@grasp-os/shared/home-skills";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { z } from "zod";
 
+import { companyDayOf } from "./company-day.ts";
 import { companyEvidenceRead } from "./history-access.ts";
-import { companyDayOf, daysAround, setAsideAmong } from "./home-brief.ts";
+import { daysAround } from "./home-brief.ts";
 import {
   requirePins,
   requireStanding,
@@ -18,6 +19,7 @@ import {
 } from "./home-knowledge.ts";
 import { protectedParts } from "./home-mail-facts.ts";
 import { ownCard } from "./home-mail-read.ts";
+import { setAsideAmong } from "./home-set-aside.ts";
 import { homeModelCall } from "./home-spend.ts";
 
 // A forged or obsolete draft must not buy a model call. The draft itself

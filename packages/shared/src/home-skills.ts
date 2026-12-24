@@ -147,6 +147,12 @@ export const homeTriageCardSchema = z
       .refine((names) => new Set(names).size === names.length)
       .default([]),
     expiresAt: isoDateTime.nullable().default(null),
+    // For a mail the person sent: the day it matters again, when the mail
+    // names one. A bad one costs no card.
+    followUpOn: z
+      .unknown()
+      .transform((value) => z.iso.date().safeParse(value).data ?? null)
+      .default(null),
     /** Whether preparing it needs the person's free time. */
     needsCalendar: z.boolean().default(false),
     /** Whether preparing it needs what the company knows. */

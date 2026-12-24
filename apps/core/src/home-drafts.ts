@@ -26,6 +26,7 @@ import { z } from "zod";
 
 import { ownSyncedReaderAs } from "./brain/index.ts";
 import type { OwnSyncedReader } from "./brain/index.ts";
+import { companyDayOf } from "./company-day.ts";
 import { readCompanyEvidence } from "./company-evidence.ts";
 import type { Evidence } from "./company-evidence.ts";
 import { workspace } from "./durable-objects.ts";
@@ -34,7 +35,6 @@ import type { HomeCard, KeptPrepared } from "./home-brief-cache.ts";
 import {
   areAlike,
   colleaguesAmong,
-  companyDayOf,
   cutText,
   daysAround,
   messageAsWeighed,
@@ -520,9 +520,10 @@ type Unprepared = "moved" | "unread" | "unreachable";
 
 /**
  * The latest message of a card's thread as its mailbox has it: `moved` when
- * that isn't the one the card weighed, or is the person's own; `unread`
- * when it couldn't be read now, `unreachable` when its whole mailbox
- * couldn't; null for a thread no reply can go in from here.
+ * that isn't the one the card weighed, or is the person's own where the card
+ * answers someone else's; `unread` when it couldn't be read now,
+ * `unreachable` when its whole mailbox couldn't; null for a thread no
+ * reply can go in from here.
  */
 const latestFor = async (
   { env, person, reach }: Run,
@@ -542,14 +543,17 @@ const latestFor = async (
       entry.thread,
       reach.own
     );
+    const theirs =
+      entry.followUpOn === undefined
+        ? !latest.own &&
+          (latest.from === null ||
+            entry.people.length === 0 ||
+            entry.people.includes(latest.from))
+        : latest.own;
     // The sync and this read take the time from the same field.
-    return latest.own ||
-      latest.at !== Date.parse(entry.latestAt) ||
-      (latest.from !== null &&
-        entry.people.length > 0 &&
-        !entry.people.includes(latest.from))
-      ? "moved"
-      : latest;
+    return theirs && latest.at === Date.parse(entry.latestAt)
+      ? latest
+      : "moved";
   } catch (error) {
     log.warn("home.thread_unread", errorFields(error));
     return isThreadsOwn(error) ? "unread" : "unreachable";
@@ -871,8 +875,10 @@ const preparedOf = async (
     latest === null
       ? null
       : recipientsOf(latest, run.reach.own, {
-          all: draft.primaryDraft?.mode === "reply_all",
-          introduced: draft.primaryDraft?.moveIntroducerToBcc ?? false,
+          // A reminder goes to everyone who got the mail it is of.
+          all: latest.own || draft.primaryDraft?.mode === "reply_all",
+          introduced:
+            !latest.own && (draft.primaryDraft?.moveIntroducerToBcc ?? false),
         });
   const prepared = {
     confidence: draft.confidence,
@@ -884,7 +890,7 @@ const preparedOf = async (
     ask: draft.missingDetail ?? draft.clarifyPrompt,
     slots: draft.proposedSlots,
     recipients,
-    sender: latest?.from ?? null,
+    sender: (latest?.own === true ? recipients?.to[0] : latest?.from) ?? null,
     sources: [
       ...new Set(
         knowledge.map(({ title = "", text }) =>
@@ -1018,7 +1024,9 @@ const answerFor = async (
         companyKnowledge: knowledge.map(({ text }) => text),
         ownMails: material.habits,
         data: {
-          from: entry.from,
+          ...(entry.followUpOn === undefined
+            ? { from: entry.from }
+            : { yours: true, to: entry.from }),
           subject: entry.subject,
           sentAt: entry.latestAt,
           text: material.text,

@@ -1501,8 +1501,8 @@ describe("a person's Home brief", slow, () => {
 
     const first = await make();
     const second = await make();
-    const sent = JSON.stringify(asked()[0]?.body);
     const told = dataOf(asked()[0]);
+    const sent = JSON.stringify(told.threads);
 
     expect({
       entries: first.entries,
@@ -2337,22 +2337,6 @@ describe("a person's Home brief", slow, () => {
       connect: 7,
       accountChecks: 1,
     });
-
-    for (const decision of after.threadDecisions) {
-      cached.set(decision.threadKey, decision);
-    }
-    await makeHomeBrief(
-      counted,
-      actor,
-      reading(ids),
-      usable,
-      now,
-      after.brief,
-      cached
-    );
-    expect(dataOf(asked()[2]).threads.map(({ subject }) => subject)).toContain(
-      "Request 10"
-    );
   });
 
   it("uses the organization's DST midnight and keeps the follow-up after the invitation ends", async () => {

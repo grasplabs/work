@@ -18,12 +18,13 @@ import {
   expired,
   makeHomeBrief,
   pruneBriefStates,
-  setAsideAmong,
   standing,
 } from "./home-brief.ts";
 import { homeChoicesOf, usableConnectionsFor } from "./home-choices.ts";
 import { prepareCards } from "./home-drafts.ts";
+import { withDueFollowUps } from "./home-follow-ups.ts";
 import { withStandingDrafts } from "./home-knowledge.ts";
+import { setAsideAmong } from "./home-set-aside.ts";
 import { activeSmallModel, HomeSpentError } from "./home-spend.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 
@@ -87,19 +88,19 @@ const prepareFirst = async (
       env,
       personalWorkspaceId(person.userId)
     ).homeBriefForFeed(person.userId);
-    const cards = kept.entries.flatMap(
-      ({ id: itemId, entry, prepared, failedAt }) =>
-        entry.kind === "reply" && !expired(entry, now.getTime())
-          ? [
-              {
-                itemId,
-                at: Date.parse(entry.at ?? entry.latestAt),
-                entry,
-                prepared,
-                failedAt: failedAt?.getTime() ?? null,
-              },
-            ]
-          : []
+    const due = await withDueFollowUps(env, person.userId, kept.entries, now);
+    const cards = due.flatMap(({ id: itemId, entry, prepared, failedAt }) =>
+      entry.kind === "reply" && !expired(entry, now.getTime())
+        ? [
+            {
+              itemId,
+              at: Date.parse(entry.at ?? entry.latestAt),
+              entry,
+              prepared,
+              failedAt: failedAt?.getTime() ?? null,
+            },
+          ]
+        : []
     );
     const aside = await setAsideAmong(env, person.userId, cards, now);
     const standingNow = await withStandingDrafts(

@@ -3,10 +3,11 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { companyDayOf } from "../src/company-day.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { autoRefreshHomeBrief } from "../src/home-auto-refresh.ts";
 import { homeCardClaimMs } from "../src/home-brief-cache.ts";
-import { companyDayOf, daysAround } from "../src/home-brief.ts";
+import { daysAround } from "../src/home-brief.ts";
 import { prepareCards } from "../src/home-drafts.ts";
 import {
   activeSmallModel,

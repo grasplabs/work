@@ -235,7 +235,9 @@ const recipientsFor = (
     suite.provider === "microsoft" &&
     (latest.from === null || !recipients.to.includes(latest.from))
   ) {
-    throw homePreferencesErrors.create("home.sender_required");
+    throw homePreferencesErrors.create(
+      latest.own ? "home.files_in_mailbox" : "home.sender_required"
+    );
   }
   return recipients;
 };

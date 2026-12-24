@@ -328,14 +328,7 @@ export const homeSources = sqliteTable(
     source: text().notNull(),
     item: text().notNull(),
     kind: text({
-      enum: [
-        "decision",
-        "entry",
-        "items",
-        "meetingsLeft",
-        "cursor",
-        "connection",
-      ],
+      enum: ["decision", "entry", "items", "meetingsLeft", "connection"],
     }).notNull(),
   },
   (table) => [
