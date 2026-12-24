@@ -142,9 +142,15 @@ describe("A playbook in parts", () => {
     ["without a space after its marks", "##Good to know"],
     ["far in", "      ## Good to know"],
     ["at the end of a Windows line", "## Good to know\r"],
+    ["with a full stop", "## Good to know."],
+    ["with a picture and a bold name", "## 📌 **Good to know**!"],
+    ["in a quote", "> ## Good to know"],
+    ["in a list", "- ## Good to know"],
+    ["in a numbered list", "1. ## Good to know"],
     ["below a fence nobody closed", "```\nDear customer\n## Good to know"],
     ["in a fence", "~~~\n## Good to know\n~~~"],
     ["in a fence within the notes", "## Good to know\n```\n## Good to know"],
+    ["above a fence in a list", "## Good to know\n- ```\n  # Prices"],
   ])("shares no note where their heading stands %s", (_where, heading) => {
     const text = `## Use when it is late\nSay so.\n${heading}\n## Good to know\n- Painite: pays late`;
     const alone = `## Use when it is late\nSay so.\n${heading}\n- Painite: pays late`;

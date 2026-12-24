@@ -6,9 +6,11 @@
 // somebody wrote belongs to some part.
 
 const headingLine = /^\s{0,3}(?<marks>#{1,6})(?<says>.*)$/u;
-const fenceLine = /^\s{0,3}(?<run>`{3,}|~{3,})(?<rest>.*)$/u;
-/** `## Good to know`: its notes stand under it, a line each, as `- Who buys from us: shops`; with nothing behind the colon it is a blank to fill in. In doubt a line starts the notes, so that a doubt keeps text back and never shares it: also without the space after its marks, however far in it stands, and in a code fence, which may be one nobody closed. */
-const notesLine = /^\s*(?<marks>#+)[\s*_]*good\s+to\s+know[\s:#*_]*$/iu;
+/** A code fence, which may open on a list item's own line (`- ` and three backticks). Three characters in, as what stands deeper opens no heading either. */
+const fenceLine =
+  /^(?<before>[\s\-+*\d.)]{0,3})(?<run>`{3,}|~{3,})(?<rest>.*)$/u;
+/** `## Good to know`: its notes stand under it, a line each, as `- Who buys from us: shops`; with nothing behind the colon it is a blank to fill in. In doubt a line starts the notes, so that a doubt keeps text back and never shares it: also without the space after its marks, with anything but letters around it (a full stop, a list's or a quote's mark), and in a code fence, which may be one nobody closed. */
+const notesLine = /^[^\p{L}#]*(?<marks>#+)(?!#)\P{L}*good\s+to\s+know\P{L}*$/iu;
 /** `## Use when …`: a skill of its own, for that request. */
 const useWhen = /^[\s*_]*use\s+when[\s:*_]+[^\s:*_]/iu;
 
@@ -26,12 +28,14 @@ const noHeading = { depth: 0, says: "" };
 
 /** The open code fence after `line`, or `null` when outside one. */
 const nextFence = (open: string | null, line: string): string | null => {
-  const { run, rest = "" } = fenceLine.exec(line)?.groups ?? {};
+  const { before = "", run, rest = "" } = fenceLine.exec(line)?.groups ?? {};
   if (run === undefined) {
     return open;
   }
   if (open !== null) {
-    return run.startsWith(open) && rest.trim() === "" ? null : open;
+    return run.startsWith(open) && `${before}${rest}`.trim() === ""
+      ? null
+      : open;
   }
   return run.startsWith("`") && rest.includes("`") ? null : run;
 };
