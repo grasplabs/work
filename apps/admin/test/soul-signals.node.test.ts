@@ -4,7 +4,8 @@
  * company whose Souls fail, or suddenly need changing much more, not
  * flagged; or one flagged on too few drafts to say anything by, for a low
  * share that was always low, for mail nobody waits for an answer to, or for
- * the few that never got written once an owner left with all that were.
+ * the few that never got written, once an owner left with all that were or
+ * while those wait to be checked.
  */
 import type { AdminSoulSignals } from "@grasp-os/shared/admin-snapshot";
 import { describe, expect, it } from "vite-plus/test";
@@ -26,9 +27,16 @@ const drafts = (
   ...more,
 });
 
-/** The kinds over their bar for `lately`, with `unwritten` ones, after `before`. */
-const over = (lately: Drafts, before: Drafts, unwritten = 0) => [
-  ...soulsOverBars({ days: 7, daysBefore: 28, lately, before, unwritten }),
+/** The kinds over their bar for `lately`, with `unwritten` ones and those `waiting`, after `before`. */
+const over = (lately: Drafts, before: Drafts, unwritten = 0, waiting = 0) => [
+  ...soulsOverBars({
+    days: 7,
+    daysBefore: 28,
+    lately,
+    before,
+    waiting,
+    unwritten,
+  }),
 ];
 
 describe("each of a client's Souls' bars", () => {
@@ -37,6 +45,7 @@ describe("each of a client's Souls' bars", () => {
     expect({
       quiet: over(drafts(16, 4), usual, 2),
       failing: over(drafts(16, 4), usual, 3),
+      backlog: over(drafts(4, 0), usual, 1, 40),
       allFailing: over(drafts(0, 0), usual, 5),
       fewFailing: over(drafts(0, 0), usual, 4),
       changedMore: over(drafts(12, 8), usual),
@@ -51,6 +60,7 @@ describe("each of a client's Souls' bars", () => {
     }).toStrictEqual({
       quiet: [],
       failing: ["souls_failing"],
+      backlog: [],
       allFailing: ["souls_failing"],
       fewFailing: [],
       changedMore: ["souls_worse"],

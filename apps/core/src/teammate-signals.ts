@@ -36,9 +36,10 @@ export const soulSignalsOf = async (
     daysBefore,
     lately: { ...none },
     before: { ...none },
+    waiting: 0,
     unwritten: 0,
   };
-  for (const { lately, all, stuck } of desks) {
+  for (const { lately, all, open } of desks) {
     for (const what of [
       "asWritten",
       "changed",
@@ -49,7 +50,8 @@ export const soulSignalsOf = async (
       signals.lately[what] += lately[what];
       signals.before[what] += all[what] - lately[what];
     }
-    signals.unwritten += lately.unwritten + stuck;
+    signals.waiting += open.waiting;
+    signals.unwritten += lately.unwritten + open.stuck;
   }
   return signals;
 };

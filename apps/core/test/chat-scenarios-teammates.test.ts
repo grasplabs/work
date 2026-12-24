@@ -812,6 +812,7 @@ describe("a chat with a teammate", slow, () => {
       daysBefore: 28,
       lately: { asWritten: 2, changed: 2, unused: 1, noAnswer: 1, unknown: 0 },
       before: { asWritten: 1, changed: 0, unused: 0, noAnswer: 0, unknown: 0 },
+      waiting: 1,
       unwritten: 1,
     };
     expect({
@@ -827,7 +828,7 @@ describe("a chat with a teammate", slow, () => {
       withoutCustomer,
       afterRemoval,
     }).toStrictEqual({
-      whileStuck: staff,
+      whileStuck: { ...staff, waiting: 0 },
       told: {
         staff,
         owner: { latest, tally: week },

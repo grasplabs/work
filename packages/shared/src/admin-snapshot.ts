@@ -382,6 +382,8 @@ export const adminSoulSignalsSchema = z.object({
   daysBefore: z.int().positive(),
   lately: soulDraftsSchema,
   before: soulDraftsSchema,
+  /** Drafts that were written lately and wait for somebody to use them. */
+  waiting: z.int().nonnegative(),
   /** Drafts that were never written, whether somebody gave up on them since or not. */
   unwritten: z.int().nonnegative(),
 });

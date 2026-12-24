@@ -42,8 +42,8 @@ const bars: readonly {
 }[] = [
   {
     kind: "souls_failing",
-    over: ({ lately, unwritten }) => {
-      const drafts = writtenOf(lately) + unwritten;
+    over: ({ lately, waiting, unwritten }) => {
+      const drafts = writtenOf(lately) + waiting + unwritten;
       return drafts >= fewestDrafts && unwritten / drafts > 0.1;
     },
   },

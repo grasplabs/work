@@ -231,17 +231,27 @@ const stephenOf = async (
   }
 };
 
+/** How long the rest of the snapshot waits for the Souls: the admin's page waits 3 seconds for it all. */
+const soulsWaitMs = 1500;
+
 /**
  * How the company's Souls fared up to `now`, or null when one of them can't
- * be read: the rest of the snapshot is still worth reading, and a sum
- * without it would mislead.
+ * be read, or not in time: the rest of the snapshot is still worth reading,
+ * and a sum without it would mislead.
  */
 const soulsOf = async (
   env: Env,
   now: string
 ): Promise<AdminSnapshot["souls"]> => {
   try {
-    return await soulSignalsOf(env, new Date(now));
+    const souls = await Promise.race([
+      soulSignalsOf(env, new Date(now)),
+      scheduler.wait(soulsWaitMs),
+    ]);
+    if (souls === undefined) {
+      log.warn("admin.snapshot.souls_late", { waitedMs: soulsWaitMs });
+    }
+    return souls ?? null;
   } catch (error) {
     log.warn("admin.snapshot.souls_unread", errorFields(error));
     return null;
@@ -282,9 +292,9 @@ const graspAiOf = async (env: Env): Promise<AdminSnapshot["graspAi"]> => {
  * leave core.
  * It is all the admin shows of the onboarding it steers: a command's
  * effect (admin-command.ts) shows in the next one.
- * All but how its Souls fare, which wakes each of them: only the read
- * below asks that, never the summary (admin-summary.ts), which has no use
- * for it and is read far more often.
+ * All but how its Souls fare, which wakes each of them: the read below
+ * asks that, never the summary (admin-summary.ts), which has no use for it
+ * and is read far more often.
  */
 export const snapshotOf = async (
   env: Env,

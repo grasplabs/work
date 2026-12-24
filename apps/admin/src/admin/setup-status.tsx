@@ -976,8 +976,8 @@ const SoulsPart = ({ signals }: { signals: AdminSoulSignals | null }) => {
   if (signals === null) {
     return null;
   }
-  const { lately, before, unwritten, days, daysBefore } = signals;
-  if (writtenOf(lately) + writtenOf(before) + unwritten === 0) {
+  const { lately, before, waiting, unwritten, days, daysBefore } = signals;
+  if (writtenOf(lately) + writtenOf(before) + waiting + unwritten === 0) {
     return null;
   }
   const over = soulsOverBars(signals);
@@ -1004,6 +1004,21 @@ const SoulsPart = ({ signals }: { signals: AdminSoulSignals | null }) => {
             value: String(lately.changed),
           },
           { id: "unused", label: "Not used", value: String(lately.unused) },
+          {
+            id: "waiting",
+            label: "Waiting for a check",
+            value: String(waiting),
+          },
+          // Its owner left, or what tells it was erased.
+          ...(lately.unknown > 0
+            ? [
+                {
+                  id: "unknown",
+                  label: "Can't tell any more",
+                  value: String(lately.unknown),
+                },
+              ]
+            : []),
           {
             id: "unwritten",
             label: "Never written",

@@ -97,6 +97,7 @@ export const soulsSince = (
     ...now,
     lately: beyond("lately"),
     before: beyond("before"),
+    waiting: now.waiting - earlier.waiting,
     unwritten: now.unwritten - earlier.unwritten,
   };
 };
