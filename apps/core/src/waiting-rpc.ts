@@ -568,16 +568,14 @@ const handovers = async (
   /** Which of their drafts its new owner may be shown (teammate-lists.ts `draftsShown`). */
   shown: SQL
 ): Promise<TeammateHandoverItem[]> => {
-  const { eligible, handedTo } = await import("./teammate-access.ts");
+  const { eligible, erasing, handedTo } = await import("./teammate-access.ts");
   const user = person.userId;
   const rows = await drizzle(env.DB).all<
     TeammateHandoverItem["teammate"] & { at: number }
   >(
     sql`select teammates.id teammateId,teammates.generation,teammates.name,teammates.hue,teammates.shape,teammates.starter,teammates.owner_id ownerId,
       case when teammates.owner_id is null then teammates.updated_at else teammates.handover_at end at,
-      case when teammates.owner_id=${user} and not exists (
-        select 1 from teammate_erasures e where e.teammate_id=teammates.id and e.phase='pending'
-      ) then
+      case when teammates.owner_id=${user} and not ${erasing(sql`teammates.id`)} then
         (select count(*) from teammate_drafts d where d.teammate_id=teammates.id and ${shown})
       end waiting from teammates where (${handedTo(user)} and ${eligible(user)})
         or (teammates.state='paused' and teammates.owner_id is null and ${eligible(user, true)})`
