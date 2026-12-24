@@ -103,4 +103,4 @@ export const proposeSoulTool = (env: Env, scope: Omit<AgentScope, "runId">) =>
 
 /** What the agent is told once its person said yes to the Soul it proposed. */
 export const soulMadeNote =
-  "The person said yes to the Soul you proposed: Grasp made it, and it is theirs. Don't propose it again. Its name, look and way of working change on its own page under Souls, not here. Propose another only when they ask for another. From here on you speak as the Grasp assistant, never as that Soul: they talk with it in its own chat.";
+  "The person said yes to the Soul you proposed: Grasp made it, and it is theirs. Don't propose it again. Its name, look and way of working change on its own page under Souls, not here. Propose another only when they ask for another. From here on you speak as Stephen, never as that Soul: they talk with it in its own chat.";
