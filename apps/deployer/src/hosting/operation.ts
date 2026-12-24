@@ -1016,8 +1016,8 @@ const releaseAction = ({
 type Operation = NonNullable<Awaited<ReturnType<typeof provisionOf>>>;
 
 /**
- * Whether `operation` has `target` already, so starting it changes
- * nothing: done on it, unless asked to run it `again` (its settings or
+ * Whether `operation` has `target` already, so starting it is no change of
+ * its own: done on it, unless asked to run it `again` (its settings or
  * secrets as they are now); failed on it, or left running by a runner
  * that ended, which the holder runs again to resume it. A rollback onto
  * what it runs done is refused (`nothing_to_roll_back`).
@@ -1068,6 +1068,36 @@ export const startedAs = (started: {
   change: number;
 }): SQL =>
   sql`EXISTS (SELECT 1 FROM ${clientProvisions} WHERE ${clientProvisions.id} = ${started.operationId} AND ${clientProvisions.change} = ${started.change})`;
+
+/**
+ * `operation`, not done, resumed by runner `held`, the one that holds its
+ * client: running from `now`, so how long it goes without a step recorded
+ * is this run's (src/hosting/reconcile.ts), and what it records is its
+ * own, its last error gone. Never over a newer runner's: only while this
+ * one holds the client. One this runner runs already, or done, is left.
+ */
+const resumedBy = async (
+  db: AdminDatabase,
+  actor: Actor,
+  held: HeldClient,
+  operation: Operation,
+  now: Date
+): Promise<void> => {
+  if (operation.runId === held.runId || operation.status === "done") {
+    return;
+  }
+  await db
+    .update(clientProvisions)
+    .set({
+      status: "running",
+      error: null,
+      errorDetail: null,
+      runId: held.runId,
+      startedBy: actorName(actor),
+      updatedAt: now,
+    })
+    .where(and(eq(clientProvisions.id, operation.id), stillHolds(held)));
+};
 
 /**
  * Takes active client `held.clientId`'s one operation to release
@@ -1184,6 +1214,7 @@ export const startClientRelease = async (
     );
   }
   if (hasAlready(operation, target, { rollback, again })) {
+    await resumedBy(db, actor, held, operation, new Date());
     return {
       operationId: operation.id,
       releaseId: target,
@@ -1264,36 +1295,6 @@ export const startClientRelease = async (
     releaseId: target,
     change: operation.change + 1,
   };
-};
-
-/**
- * `operation`, not done, resumed by runner `held`, the one that holds its
- * client: running from `now`, so how long it goes without a step recorded
- * is this run's (src/hosting/reconcile.ts), and what it records is its
- * own, its last error gone. Never over a newer runner's: only while this
- * one holds the client. One this runner runs already, or done, is left.
- */
-const resumedBy = async (
-  db: AdminDatabase,
-  actor: Actor,
-  held: HeldClient,
-  operation: Operation,
-  now: Date
-): Promise<void> => {
-  if (operation.runId === held.runId || operation.status === "done") {
-    return;
-  }
-  await db
-    .update(clientProvisions)
-    .set({
-      status: "running",
-      error: null,
-      errorDetail: null,
-      runId: held.runId,
-      startedBy: actorName(actor),
-      updatedAt: now,
-    })
-    .where(and(eq(clientProvisions.id, operation.id), stillHolds(held)));
 };
 
 /**
