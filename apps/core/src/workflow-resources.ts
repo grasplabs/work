@@ -1610,6 +1610,30 @@ const asksModelInTasks = (tasks: readonly SealedTask[]): boolean =>
   );
 
 /**
+ * Whether an operation of a binding only reads: the catalog contract its
+ * binding pinned states it, and the catalog still holds that exact contract
+ * (its fingerprint the one the version sealed). A binding, contract or
+ * operation that isn't there, or a contract that changed, may write.
+ */
+const statedReads = async (
+  lookup: CatalogLookup,
+  bindings: readonly PinnedContract[]
+): Promise<(alias: string, operation: string) => boolean> => {
+  const connectors = bindings.filter(({ kind }) => kind === "connector");
+  const catalog = await lookup(connectors.map(({ contractId }) => contractId));
+  return (alias, operation) => {
+    const binding = connectors.find((each) => each.alias === alias);
+    const contract =
+      binding === undefined ? undefined : catalog.get(binding.contractId);
+    return (
+      contract !== undefined &&
+      contract.fingerprint === binding?.fingerprint &&
+      contract.contract.operations?.[operation]?.readOnly === true
+    );
+  };
+};
+
+/**
  * What a version's review shows of the writes a model's answers may steer
  * (GRA-727), read from the version as sealed and the catalog, never
  * inspected again: when its build holds any model task, every write its
@@ -1617,40 +1641,18 @@ const asksModelInTasks = (tasks: readonly SealedTask[]): boolean =>
  * reaching every call, whatever their order or the flow of data between
  * them.
  *
- * A connector's operation counts as a write unless the catalog contract
- * its binding pinned states it is read-only, and only while the catalog
- * still holds that exact contract (its fingerprint the one the version
- * sealed): a binding, contract or operation that isn't there, or a
- * contract that changed, counts as a write. So the flag shows whenever a write can't be ruled out.
+ * A connector's operation counts as a write unless it surely only reads
+ * (`statedReads`). So the flag shows whenever a write can't be ruled out.
  */
 const steeringReview = async (
   lookup: CatalogLookup,
   bindings: readonly PinnedContract[],
   tasks: readonly SealedTask[]
 ): Promise<SteeredWrite[]> => {
-  const connectorOf = (alias: string): PinnedContract | undefined =>
-    bindings.find(
-      (binding) => binding.alias === alias && binding.kind === "connector"
-    );
   if (!asksModelInTasks(tasks)) {
     return [];
   }
-  const keys = bindings.flatMap((binding) =>
-    binding.kind === "connector" ? [binding.contractId] : []
-  );
-  const catalog = await lookup(keys);
-  const readOnly = (alias: string, operation: string): boolean => {
-    const binding = connectorOf(alias);
-    if (binding === undefined) {
-      return false;
-    }
-    const contract = catalog.get(binding.contractId);
-    return (
-      contract !== undefined &&
-      contract.fingerprint === binding.fingerprint &&
-      contract.contract.operations?.[operation]?.readOnly === true
-    );
-  };
+  const readOnly = await statedReads(lookup, bindings);
   const connectorWrites = (
     alias: string,
     operations: readonly string[]
@@ -1695,6 +1697,67 @@ const versionTasksOf = async (
     row.manifestHash,
     row.sealId
   );
+};
+
+/**
+ * Whether a workflow uses what starts it (`args`) nowhere but in what it asks
+ * an app: then it can't write its own question on what an app found. An app
+ * that repeats the question in its answer gets round this, and nothing here
+ * tells that from a record's own word.
+ */
+const argsOnlyAsk = ({ document, reads }: CheckedWorkflow): boolean => {
+  const asks = eachStep(document.steps).flatMap(({ step, pointer }) =>
+    step.type === "call" && "connection" in step ? [`${pointer}/args`] : []
+  );
+  return [...reads].every(
+    ([pointer, roots]) =>
+      !roots.has("args") ||
+      asks.some((ask) => pointer === ask || pointer.startsWith(`${ask}/`))
+  );
+};
+
+/**
+ * Whether version `version` of workflow `id` does nothing but look things up
+ * in apps, as it was sealed: it changes nothing, asks no model, person, App,
+ * Soul or the Brain, waits for nothing, not to try again either, neither reads
+ * nor keeps what one run leaves for the next, keeps no file, and answers in the apps' words alone (`argsOnlyAsk`).
+ */
+export const onlyLooksUp = async (
+  env: Env,
+  id: string,
+  version: number
+): Promise<boolean> => {
+  const { row, checked } = await readWorkflowVersion(env, id, version);
+  if (!argsOnlyAsk(checked) || checked.roots.has("state")) {
+    return false;
+  }
+  const [readOnly, tasks] = await Promise.all([
+    statedReads(catalogOnce(env), sealedBindingsOf(row)),
+    reviewedTasksOf(
+      env,
+      id,
+      version,
+      row.manifest,
+      row.manifestHash,
+      row.sealId
+    ),
+  ]);
+  return tasks.every((task) => {
+    if (task.kind === "try") {
+      return task.catch.retry === undefined;
+    }
+    if (task.kind !== "call") {
+      return task.kind !== "wait" && task.kind !== "listen";
+    }
+    const { call, state } = task;
+    return (
+      call.name === "grasp.connector" &&
+      call.into === undefined &&
+      call.from === undefined &&
+      state === undefined &&
+      readOnly(call.binding, call.operation)
+    );
+  });
 };
 
 /**

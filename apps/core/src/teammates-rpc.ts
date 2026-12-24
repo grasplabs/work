@@ -273,6 +273,9 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
           files: [],
           sample: true,
           ...(asOf === undefined ? {} : { asOf }),
+          reviewers: [],
+          // A trial (on a sample or a person's own mail) looks nothing up in apps.
+          lookUp: null,
           bookVersion: 0,
           suggestTimes: setup.starter === "demos",
           check,
