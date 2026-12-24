@@ -31,7 +31,7 @@ import { plainDataBounds } from "./value-bounds.ts";
 // connectors and packages have no Node.js (`isolateBase`), so no timer
 // imported by name from `node:timers`. What still reaches a workerd served
 // `--verbose` is that kind of timer's throw in the platform's own code that
-// turns Node on (the compiler, extraction), whose imports are its own
+// turns Node on (the compiler), whose imports are its own
 // bundle's. That holds on either profile; on Cloudflare it drops nothing
 // the runtime wouldn't.
 //
