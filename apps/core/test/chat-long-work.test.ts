@@ -10,7 +10,7 @@ import { piTablePrefix } from "../src/chat-entries.ts";
 import { openViewer } from "../src/chat-harness.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession } from "../src/durable-objects.ts";
-import { codeStep, pausedReply, says, toolStep } from "./agent-chat.ts";
+import { codeStep, model, pausedReply, says, toolStep } from "./agent-chat.ts";
 import {
   answered,
   ask,
@@ -29,6 +29,7 @@ import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { SentRequest } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
+import { signedInApi } from "./sign-in.ts";
 
 // Work that takes a while, from the page's question to what it reads back:
 // its steps, the document it ends in, and that it can't end before its
@@ -126,6 +127,68 @@ describe("work that takes a while", slow, () => {
       saidDone: false,
       document: [comparison.markdown],
       sentOn: [0, 0, 0, 0, 0, 1, 1, 1],
+    });
+  });
+
+  it("marks only showSteps and writeDocument replies as taskCall, not show_thinking", async () => {
+    const ann = await member(idp);
+    await fakeProvider(
+      toolStep("show_thinking", { summary: "Looking closely." }),
+      steps(1),
+      toolStep("writeDocument", comparison),
+      steps(3),
+      says("Done.")
+    );
+    const chatId = await startChat(ann.api.chats, "Compare our suppliers.");
+    const tab = await openTab(ann.api.chats, chatId);
+    await settled(tab);
+
+    const replies = tab
+      .messages()
+      .flatMap((message) =>
+        message.role === "assistant" &&
+        !message.tools.some(({ callId }) => callId.startsWith("recall_"))
+          ? [message.taskCall === true]
+          : []
+      );
+    expect(replies).toStrictEqual([false, true, true, true, false]);
+  });
+
+  it("does not hold a Plan mode turn to open steps from before the switch", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { id } = await builder.api.apps.create({ name: "Offers board" });
+    const provider = await fakeProvider(
+      steps(1),
+      { status: 400, errorType: "invalid_request_error" },
+      says("Plan ready.")
+    );
+    const chatId = await startChat(
+      builder.api.chats,
+      "Compare offers on the board.",
+      { about: { kind: "app", id } }
+    );
+    const tab = await openTab(builder.api.chats, chatId);
+    await vi.waitFor(
+      () => {
+        expect(tab.state().running).toBeFalsy();
+        expect(tab.cutOff()).toBeTruthy();
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+
+    await builder.api.chats.setMode(chatId, "plan");
+    await builder.api.chats.continueTurn(chatId, { model });
+    await vi.waitFor(() => {
+      expect(provider.requests).toHaveLength(3);
+      expect(tab.state().running).toBeFalsy();
+    });
+
+    expect({
+      last: tab.shown().at(-1),
+      asked: provider.requests.length,
+    }).toStrictEqual({
+      last: { role: "assistant", text: "Plan ready.", end: "done" },
+      asked: 3,
     });
   });
 

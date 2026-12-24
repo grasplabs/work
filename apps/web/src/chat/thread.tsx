@@ -1648,6 +1648,7 @@ const AnswerBody = ({
   status,
   cited,
   found,
+  documents,
   actions,
 }: {
   /** What can be done with it beside its bubble, in a chat with a Soul; none elsewhere. */
@@ -1655,12 +1656,14 @@ const AnswerBody = ({
   cited: CitedAnswer;
   /** The pages its web searches found, which a document it wrote may cite too. */
   found: FoundPages;
+  /** The documents the answer wrote, already matched to their own calls. */
+  documents: ReturnType<typeof documentsIn>;
   turn: AnswerTurn;
   context: AnswerContext;
   ending: Ending;
   status: MessageStatus;
 }) => {
-  const { replies, results, partial } = turn;
+  const { replies, partial } = turn;
   const stepped: Stepped[] = partial === null ? replies : [...replies, partial];
   // Until Markdown can draw the numbers, the words without them: their source never shows.
   const text = useMarkdownCame(cited.citations.size > 0)
@@ -1717,7 +1720,7 @@ const AnswerBody = ({
       {replies.map((reply) => (
         <AnswerAfter context={context} key={reply.id} reply={reply} />
       ))}
-      {documentsIn(replies, results).map((document) => (
+      {documents.map((document) => (
         <MessageAfter key={document.title}>
           <DocumentCard document={document} found={found} />
         </MessageAfter>
@@ -1781,9 +1784,7 @@ const useWorkSummary = () => {
     workedMs: number | undefined,
     thoughtMs: number | undefined
   ) => {
-    const worked = work.some(
-      (each) => each.kind === "step" || each.kind === "asked"
-    );
+    const worked = work.some((each) => each.kind !== "thought");
     // A thought's time is its own, so its line stays as it is once the words
     // under it are written.
     const durationMs = worked ? (workedMs ?? thoughtMs) : thoughtMs;
@@ -2143,6 +2144,17 @@ const useWorksOn = (
   return soul === undefined ? undefined : working?.words;
 };
 
+const hasAnswerContent = (
+  written: boolean,
+  documents: number,
+  checking: boolean,
+  stepsByReply: readonly (readonly AnswerStep[])[]
+): boolean =>
+  written ||
+  documents > 0 ||
+  checking ||
+  stepsByReply.some((steps) => steps.length > 0);
+
 /** One answer of Grasp's: what it thought, its steps, its words, and what came of them, as one Message. */
 const AnswerRow = ({
   turn,
@@ -2166,14 +2178,13 @@ const AnswerRow = ({
     context.tools,
     context.results
   );
+  const documents = documentsIn(replies, results);
   const found = webPagesOf(replies, results);
   const cited = citedAnswer(body, found, turn.live);
   const written = copyText !== "";
   const { last, ending, status } = answerStateOf(
     turn,
-    written ||
-      context.checking ||
-      stepsByReply.some((steps) => steps.length > 0),
+    hasAnswerContent(written, documents.length, context.checking, stepsByReply),
     admin
   );
   const reaction = useReaction(context.chatId, last);
@@ -2222,6 +2233,7 @@ const AnswerRow = ({
               cited={cited}
               context={context}
               found={found}
+              documents={documents}
               ending={ending}
               status={status}
               turn={turn}

@@ -1436,6 +1436,12 @@ const soulApis = ({ reviews, routines }: TurnContext): AgentApi[] => [
   ...(routines === undefined ? [] : [routinesApi(routines)]),
 ];
 
+/** Whether `agent` offers `showSteps` and holds a turn to open steps. */
+const offersSteps = (agent: ChatAgent, planning: boolean): boolean =>
+  agent.context.channel === undefined &&
+  !planning &&
+  agent.scope.unattended !== true;
+
 /**
  * A chat's agent for one turn, as a pi-durable extension: the instructions
  * and the chat's sections (each tagged by itself, as the model has always
@@ -1470,6 +1476,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     section(name, () => text ?? undefined, { tag: false });
   // Plan mode: only reads, asks and writes the plan (`AgentScope.plan`).
   const planning = scope.plan === true;
+  const steps = offersSteps(agent, planning);
   // The files its runs and tools may write over, as this chat knows them.
   const known = filesKnownIn(agent.history);
   const sandbox = new ChatSandbox({
@@ -1509,7 +1516,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     ...(agent.context.souls === true ? [proposeSoulTool(env, scope)] : []),
     ...(agent.context.channel === undefined && !planning
       ? [
-          ...(scope.unattended === true ? [] : [showSteps]),
+          ...(steps ? [showSteps] : []),
           writeDocument,
           proposeConnectAppTool(env, scope),
           requestSecret(env, scope, agent.canRequestSecret),
@@ -1578,7 +1585,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
           // still open; one cut off in its words is read as far as it came.
           onYield: async (answer, api, context) => {
             const open =
-              answer.stopReason === "stop" && scope.unattended !== true
+              answer.stopReason === "stop" && steps
                 ? await openSteps(api, startsTurn, context)
                 : [];
             return (leftUnfinished(answer) || open.length > 0) &&

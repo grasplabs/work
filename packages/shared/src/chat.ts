@@ -1553,6 +1553,8 @@ export type ChatMessage =
       end: ChatReplyEnd;
       /** It stopped to call something: the turn goes on with what comes of it. */
       calls?: true;
+      /** It called `showSteps` or `writeDocument`: words beside the call are a progress note. */
+      taskCall?: true;
       /**
        * Why it failed, as one of the model gateway's error codes: the page
        * says it in people's words, never the gateway's or a provider's.
@@ -1657,6 +1659,8 @@ export interface ChatPartial {
   reasoning: string;
   /** How long it thought so far (`ChatReasoning.ms`); none for one that hasn't. */
   thinkingMs?: number;
+  /** It called `showSteps` or `writeDocument` so far: words beside it are a progress note. */
+  taskCall?: true;
 }
 
 /**
@@ -1687,6 +1691,8 @@ export interface ChatPartialUpdate {
   reasoning: { from: number; text: string };
   /** How long it thought so far (`ChatPartial.thinkingMs`). */
   thinkingMs?: number;
+  /** It called `showSteps` or `writeDocument` so far (`ChatPartial.taskCall`). */
+  taskCall?: true;
 }
 
 /** A text the watcher has, with what an update adds from `from` on. */
@@ -1724,6 +1730,7 @@ export const applyPartial = (
     ...(update.thinkingMs === undefined
       ? {}
       : { thinkingMs: update.thinkingMs }),
+    ...(update.taskCall === true ? { taskCall: true } : {}),
   };
 };
 

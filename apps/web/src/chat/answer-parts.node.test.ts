@@ -137,14 +137,32 @@ describe("a turn's narration", () => {
     expect(parts.notes).toStrictEqual(new Set([2]));
   });
 
-  it("folds progress lines written beside showSteps or writeDocument, while keeping card text", () => {
+  it("folds progress lines written beside showSteps or writeDocument, while keeping card and other tool text", () => {
     const showingSteps = {
       ...reply("Comparing the three offers."),
+      calls: true as const,
+      taskCall: true as const,
+    };
+    const showingWithRemember = {
+      ...reply("Noting that and comparing.", tool("remember")),
+      calls: true as const,
+      taskCall: true as const,
+    };
+    const streamingSteps: ChatPartial = {
+      text: "Starting the comparison.",
+      reasoning: "",
+      tools: [],
+      code: [],
+      taskCall: true,
+    };
+    const thinkingOnly = {
+      ...reply("Here is what I see so far."),
       calls: true as const,
     };
     const writingDoc = {
       ...reply("Writing up the comparison."),
       calls: true as const,
+      taskCall: true as const,
       documents: [
         { callId: "doc-1", title: "Comparison", markdown: "C is cheapest." },
       ],
@@ -152,6 +170,7 @@ describe("a turn's narration", () => {
     const asking = {
       ...reply("Which matters more?"),
       calls: true as const,
+      taskCall: true as const,
       asked: {
         callId: "ask-1",
         questions: [
@@ -163,17 +182,22 @@ describe("a turn's narration", () => {
         ],
       },
     };
-    expect(answerParts([showingSteps], true, [], results)).toStrictEqual({
+    expect(answerParts([streamingSteps], true, [], results)).toStrictEqual({
       notes: new Set([0]),
       body: "",
       copyText: "",
     });
     expect(
-      answerParts([showingSteps, writingDoc, final], false, [], results)
+      answerParts(
+        [showingSteps, showingWithRemember, thinkingOnly, writingDoc, final],
+        false,
+        [],
+        results
+      )
     ).toStrictEqual({
-      notes: new Set([0, 1]),
-      body: "Found it.",
-      copyText: "Found it.",
+      notes: new Set([0, 1, 3]),
+      body: "Here is what I see so far.\n\nFound it.",
+      copyText: "Here is what I see so far.\n\nFound it.",
     });
     expect(
       answerParts([showingSteps, asking, final], false, [], results)

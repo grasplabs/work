@@ -110,9 +110,8 @@ export const answerParts = (
         );
       });
     const otherCall =
-      "role" in reply &&
-      ((reply.documents?.length ?? 0) > 0 ||
-        (reply.calls === true && steps.length === 0));
+      reply.taskCall === true ||
+      ("role" in reply && (reply.documents?.length ?? 0) > 0);
     const narrates =
       reply.code.length > 0 ||
       reply.tools.some(

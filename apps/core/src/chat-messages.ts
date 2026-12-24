@@ -518,6 +518,14 @@ const usageOf = ({
         contextWindow: contextWindowOf(model) ?? null,
       };
 
+/** Whether a response called `showSteps` or `writeDocument`, whose text is a progress note. */
+const hasTaskCall = (message: AssistantMessage): boolean =>
+  message.content.some(
+    (part) =>
+      part.type === "toolCall" &&
+      (part.name === showStepsName || part.name === writeDocumentName)
+  );
+
 /** A response being written, as the person sees it so far, thought for `thinkingMs` so far. */
 export const partialOf = (
   message: AssistantMessage,
@@ -528,6 +536,7 @@ export const partialOf = (
   tools: toolsOf(message, chatToolPreviewChars),
   reasoning: thoughtOf(message),
   ...(thinkingMs === undefined ? {} : { thinkingMs }),
+  ...(hasTaskCall(message) ? { taskCall: true } : {}),
 });
 
 /**
@@ -601,6 +610,7 @@ export const chatMessageOf = (
       ...(reasoning === undefined ? {} : { reasoning }),
       ...(asking ? cardsOf(id, message, cards) : {}),
       ...endOf(message),
+      ...(hasTaskCall(message) ? { taskCall: true } : {}),
       ...(usage === undefined ? {} : { usage }),
       ...(message.durationMs === undefined
         ? {}

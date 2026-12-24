@@ -35,7 +35,7 @@ const replies = (
   id: number,
   text: string,
   documents?: ChatDocumentWritten[]
-): ChatMessage => ({
+): Extract<ChatMessage, { role: "assistant" }> => ({
   id,
   role: "assistant",
   text,
@@ -260,5 +260,36 @@ describe("work that takes a while, in its chat", () => {
     );
     expect(document.querySelector('[data-slot="working"]')).not.toBeNull();
     expect(document.body.textContent).not.toContain("Worked");
+  });
+
+  it("labels a folded progress note as Worked and shows a written document while the turn runs", async () => {
+    await thread(
+      [
+        asked,
+        {
+          ...replies(2, "Writing it up.", [
+            comparison("call-1", "C is the cheapest."),
+          ]),
+          taskCall: true,
+        },
+        result(3, "call-1"),
+      ],
+      true
+    );
+    expect(openers().map((each) => each.textContent)).toHaveLength(1);
+    expect(openers()[0]?.textContent).toContain("Suppliers compared");
+
+    await thread([
+      asked,
+      {
+        ...replies(2, "Starting the comparison."),
+        calls: true,
+        taskCall: true,
+      },
+      result(3, "call-1", { done: 3 }),
+      replies(4, "Take C."),
+    ]);
+    expect(document.body.textContent).toContain("Worked");
+    expect(document.body.textContent).not.toContain("Thought");
   });
 });
