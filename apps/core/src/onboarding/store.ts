@@ -2306,8 +2306,7 @@ export class Onboarding extends CoreObject {
 
   /**
    * Who is asked about a piece of work goes with it, when they move to
-   * another team, and when they come to lead one: a lead is asked about the
-   * whole team (`#kindOf`).
+   * another team, and when they come to lead one (`#askedOfTeam`).
    */
   #dropAsked(
     roster: Roster,
@@ -2317,7 +2316,7 @@ export class Onboarding extends CoreObject {
     for (const { person, work } of this.#db.select().from(askedAbout).all()) {
       if (
         teamOf.get(person) !== workTeam.get(work) ||
-        this.#kindOf(person, roster) === "lead"
+        this.#askedOfTeam(person, roster)
       ) {
         this.#db.delete(askedAbout).where(eq(askedAbout.person, person)).run();
       }
@@ -12793,8 +12792,7 @@ export class Onboarding extends CoreObject {
           .run();
       }
       for (const { person: who, work } of change.asked) {
-        if (leads(now, who)) {
-          // Asked about the whole team, not one piece of its work.
+        if (this.#askedOfTeam(who, now)) {
           continue;
         }
         this.#db
@@ -14188,6 +14186,15 @@ export class Onboarding extends CoreObject {
       return held.kind;
     }
     return leads(roster, person) ? "lead" : "own";
+  }
+
+  /**
+   * Whether `person` leads a team and is asked about the whole of it, never
+   * about one piece of its work: not where they agreed to an interview
+   * about their own work before they came to lead.
+   */
+  #askedOfTeam(person: string, roster: Roster): boolean {
+    return leads(roster, person) && this.#kindOf(person, roster) === "lead";
   }
 
   #noteState(

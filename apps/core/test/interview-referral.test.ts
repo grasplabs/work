@@ -1,3 +1,4 @@
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
@@ -38,16 +39,18 @@ const referralReply = (does: string, person: string) => ({
   outputTokens: 20,
 });
 
-/** The team's list again, with the people `coLeads` leading it beside Lea. */
+/** The team's list again, with the people `coLeads` leading it beside its `lead`. */
 const ledBy = async (
   ids: Ids,
-  coLeads: ("max" | "mia" | "mo" | "pim")[]
+  coLeads: ("max" | "mia" | "mo" | "pim")[],
+  lead: "lea" | "max" = "lea"
 ): Promise<void> => {
   const { teams, people } = rosterOf(ids, ["lea", "max", "mia", "mo", "pim"]);
   await onboardingStore(env).saveRoster(
     {
       teams: teams.map((each) => ({
         ...each,
+        lead: ids[lead],
         coLeads: coLeads.map((key) => ids[key]),
       })),
       people: people.map((person) => ({
@@ -94,6 +97,26 @@ describe("a team's second lead", () => {
       // Max told it already; Pim does it, and is asked about the whole team.
       named: { asked: [ids.max, ids.mo].toSorted(), pimDoes: true },
     });
+  });
+
+  it("who no longer leads keeps the piece of work they are asked about, whichever interview they agreed to", async () => {
+    const store = onboardingStore(env);
+    const ids = await team(["lea", "max", "mia", "mo", "pim"]);
+    await mapped(ids);
+    await ledBy(ids, [], "max");
+    const [work] = await store.teamWorks(ids.team);
+    // As the map Max's interview draws would ask Lea about it.
+    await runInDurableObject(store, (_instance, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO asked_about (person, work) VALUES (?, ?)",
+        ids.lea,
+        work?.id ?? ""
+      );
+    });
+    await ledBy(ids, [], "max");
+
+    const after = await store.teamWorks(ids.team);
+    expect(after.find(({ id }) => id === work?.id)?.asked).toContain(ids.lea);
   });
 });
 
