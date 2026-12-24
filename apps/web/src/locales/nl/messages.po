@@ -14595,6 +14595,10 @@ msgstr "Hij draait namens jou, zodra hij is gepubliceerd en goedgekeurd."
 msgid "It runs once the rest is decided."
 msgstr "Het wordt uitgevoerd zodra de rest is besloten."
 
+#: src/teammates/checking.tsx
+msgid "It says “{sentence}”. {name} only writes, so make sure that really happened."
+msgstr "Er staat “{sentence}”. {name} schrijft alleen: ga na of dat echt gebeurd is."
+
 #: src/apps/app-workspace.tsx
 msgid "It shows here as soon as there is something to see."
 msgstr "Het verschijnt hier zodra er iets te zien is."
@@ -18201,6 +18205,10 @@ msgstr "Niet zo goed"
 msgid "Not in a team"
 msgstr "In geen team"
 
+#: src/teammates/checking.tsx
+msgid "Not in anything {name} was given: {items}. Check it before you use it."
+msgstr "Staat nergens in wat {name} kreeg: {items}. Controleer het voor je het gebruikt."
+
 #: src/settings/directory-placement.tsx
 msgid "Not in the directory."
 msgstr "Niet in de directory."
@@ -19146,6 +19154,10 @@ msgstr "Alleen ik"
 #: src/workflows/publish-facts.tsx
 msgid "Only people with access to its connections can start it."
 msgstr "Alleen mensen met toegang tot de verbindingen kunnen de workflow starten."
+
+#: src/teammates/checking.tsx
+msgid "Only someone outside your company says this: {items}. Check it before you use it."
+msgstr "Alleen iemand van buiten je bedrijf zegt dit: {items}. Controleer het voor je het gebruikt."
 
 #: src/error-words.ts
 msgid "Only someone who builds this App can decide on this."

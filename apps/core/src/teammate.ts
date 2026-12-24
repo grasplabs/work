@@ -209,6 +209,7 @@ const unwritten = {
   unreadableFiles: [],
   missing: null,
   noReplyReason: null,
+  notes: [],
   slots: [],
   timesUntil: null,
 };
@@ -1501,6 +1502,7 @@ export class Teammate extends CoreObject {
       unreadableFiles,
       missing,
       noReplyReason,
+      notes = [],
       slots,
       timesUntil,
     } = proof ?? unwritten;
@@ -1514,6 +1516,7 @@ export class Teammate extends CoreObject {
       unreadableFiles,
       missing,
       noReplyReason,
+      notes,
       slots,
       timesUntil,
     };
