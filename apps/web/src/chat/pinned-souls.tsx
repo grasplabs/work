@@ -1,18 +1,20 @@
 import type { Public as Soul } from "@grasp-os/shared/teammates";
 import type { AppShellNavRow } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
+import { useSidebar } from "@grasp-os/ui/components/sidebar";
+import { Skeleton } from "@grasp-os/ui/components/skeleton";
 import { size } from "@grasp-os/ui/lib/tokens.stylex";
+import { skeletonVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useLocation } from "@tanstack/react-router";
 import { useState } from "react";
-import type { ComponentPropsWithRef } from "react";
+import type { ComponentPropsWithRef, ReactNode } from "react";
 
 import { useOpenedAt } from "../current-page.ts";
 import { SoulHead } from "../souls/soul-head.tsx";
 import { useReadAgain } from "../teammates/sync.ts";
 import { useCore } from "../use-core.ts";
-import { useChatList } from "./chat-list.ts";
-import { soulNow, useChatWith, useSoulIn } from "./chat-soul.ts";
-import { useFollowedChat } from "./chat-watch.ts";
+import { soulNow, useChatWith, useSentTo, useSoulIn } from "./chat-soul.ts";
+import { useFollowedBinding } from "./chat-watch.ts";
 import { usePins } from "./pins.ts";
 
 // The Souls a person pinned to the sidebar, from the menu of a chat with one
@@ -25,6 +27,8 @@ const styles = stylex.create({
     flexShrink: 0,
     marginInline: `calc((${size.sidebarIcon} - 1.25rem) / 2)`,
   },
+  waiting: { [skeletonVars.size]: "1.25rem" },
+  words: { width: "50%" },
 });
 
 /** How often one that couldn't be read is asked for again. */
@@ -48,73 +52,115 @@ const SoulRow = ({
   </button>
 );
 
+/** A row until core has said who it is: the same box, quiet, and nothing to press. */
+const WaitingRow = (button: ComponentPropsWithRef<"button">) => (
+  <button {...button} aria-hidden="true" disabled type="button">
+    <span {...stylex.props(styles.head, styles.waiting)}>
+      <Skeleton variant="circular" />
+    </span>
+    <Skeleton style={styles.words} />
+  </button>
+);
+
 /** The Soul whose page or chat is open, by its ID; `looks` while it matters. */
 const useOpenSoul = (looks: boolean): string | undefined => {
   const opened = useOpenedAt();
   const { search } = useLocation();
   const at = opened({ to: "/chats/$chatId" });
   const chatId = looks && at !== false ? at.chatId : undefined;
-  // The list says it at once; a chat too old to be in it does as it is read.
-  const { chats } = useChatList();
-  const listed = chats.find(({ id }) => id === chatId)?.about;
-  const followed = useSoulIn(chatId, useFollowedChat(chatId).view);
+  // The way there says it before the chat is read.
+  const sent = useSentTo(chatId)?.teammateId;
+  const inChat = useSoulIn(chatId, { binding: useFollowedBinding(chatId) });
   if (opened({ to: "/teammates" }) !== false) {
     return "item" in search ? search.item : undefined;
   }
-  return listed?.kind === "teammate" ? listed.id : followed;
+  return sent ?? inChat;
 };
 
-/** `userId`'s pinned Souls as rows, each once core has said who it is; a press opens the chat with it. */
-export const usePinnedSouls = (userId: string): AppShellNavRow[] => {
+/** What core last said of a pinned Soul; one refused shows nothing. */
+type Said = Soul | "refused";
+
+/** Reads pinned Soul `id`, on its own: again as Souls change, and every so often while it `waits`. */
+const ReadSoul = ({
+  userId,
+  id,
+  waits,
+  onSaid,
+}: {
+  userId: string;
+  id: string;
+  waits: boolean;
+  onSaid: (id: string, said: Said) => void;
+}) => {
   const core = useCore();
-  /** What core last said of each: null once it is gone. */
-  const [read, setRead] = useState<ReadonlyMap<string, Soul | null>>(new Map());
-  const gone = new Set([...read.keys()].filter((id) => read.get(id) === null));
-  const { pinnedIds } = usePins("soul", userId, gone);
+  const [gone, setGone] = useState<ReadonlySet<string>>();
+  usePins("soul", userId, gone);
   useReadAgain(
     async (signal) => {
-      const answers = await Promise.all(
-        pinnedIds.map(
-          async (id) => [id, await soulNow(core, id, signal)] as const
-        )
-      );
-      if (!signal.aborted) {
-        setRead((was) => {
-          const now = new Map<string, Soul | null>();
-          for (const [id, answer] of answers) {
-            const soul = answer === undefined ? was.get(id) : answer;
-            if (soul !== undefined) {
-              now.set(id, soul);
-            }
-          }
-          return now;
-        });
+      const soul = await soulNow(core, id, signal);
+      if (signal.aborted || soul === undefined) {
+        return;
+      }
+      if (soul === null) {
+        setGone(new Set([id]));
+      } else {
+        onSaid(id, soul);
       }
     },
-    {
-      onReturn: true,
-      everyMs: pinnedIds.every((id) => read.has(id)) ? undefined : againMs,
-    },
-    pinnedIds.join(" ")
+    { onReturn: true, everyMs: waits ? againMs : undefined },
+    id
   );
+  return null;
+};
+
+/**
+ * `userId`'s pinned Souls as rows, there at once and each filled as core
+ * says who it is; a press opens the chat with it. `reads`, drawn beside
+ * them, does the reading: none without a pin.
+ */
+export const usePinnedSouls = (
+  userId: string
+): { rows: AppShellNavRow[]; reads: ReactNode } => {
+  const [said, setSaid] = useState<ReadonlyMap<string, Said>>(new Map());
+  const { pinnedIds } = usePins("soul", userId);
   const openId = useOpenSoul(pinnedIds.length > 0);
+  const { setOpenMobile } = useSidebar();
   const { busy, chatWith } = useChatWith();
-  return pinnedIds.flatMap((id) => {
-    const soul = read.get(id);
-    return soul === undefined || soul === null
-      ? []
-      : [
-          {
-            id,
-            label: soul.name,
-            render: <SoulRow soul={soul} />,
-            current: id === openId,
-            onClick: () => {
-              if (!busy) {
-                void chatWith(soul);
-              }
-            },
-          },
-        ];
+  const reads = pinnedIds.map((id) => (
+    <ReadSoul
+      id={id}
+      key={id}
+      onSaid={(of, now) => {
+        setSaid((was) => new Map(was).set(of, now));
+      }}
+      userId={userId}
+      waits={!said.has(id)}
+    />
+  ));
+  const rows = pinnedIds.flatMap((id): AppShellNavRow[] => {
+    const soul = said.get(id);
+    if (soul === "refused") {
+      return [];
+    }
+    const current = id === openId;
+    if (soul === undefined) {
+      return [{ id, label: "", render: <WaitingRow />, current }];
+    }
+    return [
+      {
+        id,
+        label: soul.name,
+        render: <SoulRow soul={soul} />,
+        current,
+        onClick: () => {
+          // On a phone the sheet goes with the press, before core answers.
+          setOpenMobile(false);
+          if (!busy) {
+            void chatWith(soul);
+          }
+        },
+      },
+    ];
   });
+  return { rows, reads };
 };

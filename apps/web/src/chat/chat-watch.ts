@@ -361,11 +361,11 @@ const followNothing = (): (() => void) => () => {
   // Nothing was followed, so there is nothing to stop.
 };
 
-/**
- * `chatId` as the tab follows it, as it streams, from its kept view while
- * its watch starts again; nothing without one.
- */
-export const useFollowedChat = (chatId: string | undefined): FollowedChat => {
+/** What `pick` takes of `chatId` as the tab follows it, drawn again as that changes. */
+const useOfChat = <T>(
+  chatId: string | undefined,
+  pick: (chat: FollowedChat) => T
+): T => {
   const core = useCore();
   // Whose views are kept: the signed-in person's, under the shell.
   const { identity } = useRouteContext({ strict: false });
@@ -374,13 +374,30 @@ export const useFollowedChat = (chatId: string | undefined): FollowedChat => {
       ? followNothing
       : subscriberFor(core, identity?.userId ?? "", chatId),
     () =>
-      chatId === undefined
-        ? notStarted
-        : (watches.get(chatId)?.state ??
-          kept.get(keptKey(identity?.userId ?? "", chatId)) ??
-          notStarted)
+      pick(
+        chatId === undefined
+          ? notStarted
+          : (watches.get(chatId)?.state ??
+              kept.get(keptKey(identity?.userId ?? "", chatId)) ??
+              notStarted)
+      )
   );
 };
+
+const wholeOf = (chat: FollowedChat): FollowedChat => chat;
+const bindingOf = ({ view }: FollowedChat): ChatView["binding"] => view.binding;
+
+/**
+ * `chatId` as the tab follows it, as it streams, from its kept view while
+ * its watch starts again; nothing without one.
+ */
+export const useFollowedChat = (chatId: string | undefined): FollowedChat =>
+  useOfChat(chatId, wholeOf);
+
+/** What `chatId` is about, alone: an answer streaming in it draws nothing again. */
+export const useFollowedBinding = (
+  chatId: string | undefined
+): ChatView["binding"] => useOfChat(chatId, bindingOf);
 
 /**
  * What chat `chatId`'s thread needs of its earlier messages, while the tab

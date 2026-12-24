@@ -89,7 +89,7 @@ export const useRenameChat = (
  * The item that pins `soul`, whom the chat is with, to the person's sidebar
  * (pinned-souls.tsx), or unpins it.
  */
-const usePinItem = (soul: Soul | undefined): DropdownMenuMoreItem[] => {
+export const usePinItem = (soul: Soul | undefined): DropdownMenuMoreItem[] => {
   const { t } = useLingui();
   const { identity } = useRouteContext({ strict: false });
   const { pinnedIds, togglePin } = usePins("soul", identity?.userId ?? "");
@@ -243,6 +243,18 @@ export const useChatMenu = ({
     />
   ) : null;
   return { actions, dialog };
+};
+
+/** The menu over a chat with `soul` that core has none of yet: what is the Soul's alone. */
+export const SoulMoreMenu = ({ soul }: { soul: Soul }) => {
+  const { t } = useLingui();
+  return (
+    <DropdownMenuMore
+      aria-label={t`More for this chat`}
+      items={usePinItem(soul)}
+      size="icon-xs"
+    />
+  );
 };
 
 /** The chat's menu on its own "…" button, for the chat's page. */

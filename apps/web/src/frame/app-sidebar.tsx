@@ -41,7 +41,7 @@ import { HomeMark } from "./home-mark.tsx";
 import { PersonMenu } from "./person-menu.tsx";
 import { FrameLevels } from "./sidebar.tsx";
 import type { SidebarSection } from "./sidebar.tsx";
-import { RowLink, UnmarkedLink } from "./unmarked-link.tsx";
+import { UnmarkedLink } from "./unmarked-link.tsx";
 import { useWayOut, WayOut } from "./way-out.tsx";
 import type { Outside } from "./way-out.tsx";
 
@@ -79,7 +79,8 @@ const useGroups = ({
   const { t } = useLingui();
   const opened = useOpenedAt();
   const workflowsWaiting = workflowsWaitingIn(waitingItems);
-  // A pinned Soul's row stands for its page and its chats: theirs then don't.
+  // A pinned Soul's row stands for its page: Souls then doesn't, to a
+  // screen reader either (its link is to the first page alone).
   const onPinned = souls.some(({ current }) => current === true);
   const at = (
     to:
@@ -124,7 +125,7 @@ const useGroups = ({
         id: "teammates",
         label: t`Souls`,
         icon: SoulIcon,
-        render: <RowLink to="/teammates" />,
+        render: <Link activeOptions={{ exact: onPinned }} to="/teammates" />,
         current: at("/teammates") && !onPinned,
       },
       {
@@ -176,9 +177,7 @@ const useGroups = ({
           {
             id: "chats",
             label: t`Chats`,
-            rows: onPinned
-              ? chats.rows.map((row) => ({ ...row, current: false }))
-              : chats.rows,
+            rows: chats.rows,
             more: chats.more,
             action: {
               label: t`New chat`,
@@ -256,11 +255,11 @@ export const AppSidebar = ({
   const waiting = feed === undefined ? undefined : countOpenHomeItems(feed);
   const waitingItems = feed === undefined ? undefined : openWaitingItems(feed);
   const chats = useRecentChats(identity.userId);
-  const souls = usePinnedSouls(identity.userId);
+  const pinned = usePinnedSouls(identity.userId);
   const groups = useGroups({
     waiting,
     waitingItems,
-    souls,
+    souls: pinned.rows,
     chats,
   });
   // Kept here, where it stays as the levels come and go.
@@ -294,6 +293,7 @@ export const AppSidebar = ({
         </FrameLevels>
         <PersonMenu core={core} identity={identity} />
       </AppShellSidebar>
+      {pinned.reads}
       {chats.dialog}
     </>
   );

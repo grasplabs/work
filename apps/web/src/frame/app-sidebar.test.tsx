@@ -9,7 +9,10 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import type { ChatAbout } from "@grasp-os/shared/subject";
 import { teammateErrors, teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { Public as Soul } from "@grasp-os/shared/teammates";
-import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
+import {
+  SidebarProvider,
+  SidebarTrigger,
+} from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -34,7 +37,7 @@ import { ChatMoreMenu } from "../chat/chat-more.tsx";
 import { CoreConnection } from "../core-connection.ts";
 import { tellDesks } from "../teammates/sync.ts";
 import { coreStandIn } from "../test-core.ts";
-import { untilShown } from "../test-dom.ts";
+import { untilGone, untilShown } from "../test-dom.ts";
 import { AppSidebar } from "./app-sidebar.tsx";
 
 // The sidebar's rows mark the page being opened, from the click on
@@ -96,7 +99,7 @@ const withFinn: ChatSummary = {
   title: "Late deliveries",
   about: { kind: "teammate", id: finn.teammateId },
 };
-/** One too old for the list core sends first. */
+/** An earlier one. */
 const longAgo: ChatSummary = { ...withFinn, id: "chat-old" };
 
 /** The person's Souls as core has them, and what it was asked of them. */
@@ -106,28 +109,37 @@ const soulsOf = (
   all: Map<string, Soul>;
   /** Core can't be reached for this one. */
   unreachable?: string;
+  /** Core refuses this one. */
+  refused?: string;
+  /** What core's word on one waits for. */
+  held: Map<string, Promise<boolean>>;
+  /** What the way to the last chat with one waits for. */
+  chatsHeld?: Promise<boolean>;
   asked: string[];
 } => ({
+  held: new Map(),
   all: new Map(souls.map((soul) => [soul.teammateId, soul])),
   asked: [],
 });
 
 /**
- * Core signing `who` in, listing their recent chats, saying who each of
+ * Core signing `who` in, listing one recent chat (never one with a Soul), saying who each of
  * `souls` is, and answering none of the sidebar's other reads: each says
  * nothing, as while core can't be read.
  */
 const coreListing = (
   who: Identity,
-  listed: ChatSummary[],
   souls: ReturnType<typeof soulsOf>
 ): CoreConnection => {
   const teammates = {
     get: async ({ teammateId }: { teammateId: string }) => {
-      await Promise.resolve();
       souls.asked.push(teammateId);
+      await souls.held.get(teammateId);
       if (teammateId === souls.unreachable) {
         throw new Error("Grasp can't be reached right now.");
+      }
+      if (teammateId === souls.refused) {
+        throw teammateErrors.create("teammate.forbidden");
       }
       const soul = souls.all.get(teammateId);
       if (soul === undefined) {
@@ -137,8 +149,10 @@ const coreListing = (
     },
   };
   const chats = {
-    listForSubject: async (about: ChatAbout) =>
-      await Promise.resolve(about.id === finn.teammateId ? [withFinn] : []),
+    listForSubject: async (about: ChatAbout) => {
+      await souls.chatsHeld;
+      return about.id === finn.teammateId ? [withFinn] : [];
+    },
     watch: async (
       chatId: string,
       _after: number | null,
@@ -171,7 +185,7 @@ const coreListing = (
     watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
       onUpdate({
         kind: "first",
-        chats: listed,
+        chats: [boardWeek],
         archived: 0,
         searchComplete: true,
       });
@@ -267,6 +281,16 @@ const currentRows = (): string[] =>
 const onMainList = (): boolean =>
   named('nav[aria-label="Main"] a').includes("Apps");
 
+const click = async (found: Element | undefined): Promise<void> => {
+  if (!(found instanceof HTMLElement)) {
+    throw new TypeError("Nothing to press");
+  }
+  await act(async () => {
+    found.click();
+    await Promise.resolve();
+  });
+};
+
 /** A chat's page: over one with Finn, its menu. */
 const AChat = () => {
   const { chatId } = useParams({ strict: false });
@@ -312,7 +336,7 @@ const slow = (
  */
 const sidebarOn = async (
   start: string,
-  { who = identity, listed = [boardWeek], souls = soulsOf() } = {}
+  { who = identity, souls = soulsOf(), phone = false } = {}
 ) => {
   const gates = {
     apps: Promise.withResolvers<boolean>(),
@@ -320,12 +344,13 @@ const sidebarOn = async (
     opportunities: Promise.withResolvers<boolean>(),
     connectors: Promise.withResolvers<boolean>(),
   };
-  const core = coreListing(who, listed, souls);
+  const core = coreListing(who, souls);
   const workspace = testWorkspace();
   const top = createRootRoute({
     component: () => (
       <SidebarProvider>
         <AppSidebar core={core} identity={who} />
+        <SidebarTrigger />
         <Outlet />
       </SidebarProvider>
     ),
@@ -493,6 +518,10 @@ const sidebarOn = async (
       </I18nProvider>
     );
   });
+  // On a phone the sidebar is a sheet, opened by its button.
+  if (phone) {
+    await click(await untilShown('[data-slot="sidebar-trigger"]'));
+  }
   // The recent chats, once core listed them.
   await untilShown(`a[href="/chats/${boardWeek.id}"]`);
   /** Goes to `to` (with `search`): what ends once its page shows. */
@@ -874,18 +903,12 @@ const pinnedRows = () =>
     row.querySelector<HTMLElement>("[data-soul]")?.dataset.soul,
   ]);
 
+/** How many pinned Souls' rows stand quiet, until core has said who they are. */
+const quietRows = () =>
+  reachable('nav[aria-label="Main"] button:disabled').length;
+
 /** The names of the sidebar's groups. */
 const groupNames = () => named('[data-slot="sidebar-group-label"]');
-
-const click = async (found: Element | undefined): Promise<void> => {
-  if (!(found instanceof HTMLElement)) {
-    throw new TypeError("Nothing to press");
-  }
-  await act(async () => {
-    found.click();
-    await Promise.resolve();
-  });
-};
 
 /** Chooses `label` in the open chat's menu. */
 const chooseInMenu = async (label: string): Promise<void> => {
@@ -934,7 +957,6 @@ describe("the Souls pinned to the sidebar", () => {
   it("are pinned and unpinned from a Soul's chat, open that chat, and are the one current row on it and on the Soul's page", async () => {
     const souls = soulsOf(finn, ada);
     const { go, at } = await sidebarOn(`/chats/${withFinn.id}`, {
-      listed: [withFinn, boardWeek],
       souls,
     });
     const before = {
@@ -983,7 +1005,7 @@ describe("the Souls pinned to the sidebar", () => {
       before: {
         asked: [],
         groups: ["Workspace", "Chats"],
-        marked: alone("Late deliveries"),
+        marked: { active: [], current: [] },
       },
       inChat: {
         groups: ["Workspace", "Pinned", "Chats"],
@@ -1000,7 +1022,7 @@ describe("the Souls pinned to the sidebar", () => {
       after: {
         pinned: [],
         groups: ["Workspace", "Chats"],
-        marked: alone("Late deliveries"),
+        marked: { active: [], current: [] },
       },
     });
     await vi.waitFor(() => {
@@ -1011,7 +1033,15 @@ describe("the Souls pinned to the sidebar", () => {
   it("show each as core has it now, the newest pin first: under its new name and colour, as it was while core can't say, and gone for good once it is deleted", async () => {
     keepPins("me", ada, finn);
     const souls = soulsOf(finn, ada);
+    const comes = Promise.withResolvers<boolean>();
+    souls.held.set(finn.teammateId, comes.promise);
     await sidebarOn("/", { souls });
+    await vi.waitFor(() => {
+      expect(pinnedRows()).toStrictEqual([["Ada", "oval-rose"]]);
+    });
+    // Finn's is slow: its row stands already, and Ada's doesn't wait for it.
+    const meanwhile = { quiet: quietRows(), asked: [...souls.asked] };
+    comes.resolve(true);
     await vi.waitFor(() => {
       expect(pinnedRows()).toStrictEqual([
         ["Ada", "oval-rose"],
@@ -1026,11 +1056,13 @@ describe("the Souls pinned to the sidebar", () => {
     const deleted = await told();
 
     expect({
+      meanwhile,
       renamed,
       unreachable,
       deleted,
       kept: localStorage.getItem(pinsOf("me")),
     }).toStrictEqual({
+      meanwhile: { quiet: 1, asked: [ada.teammateId, finn.teammateId] },
       renamed: [
         ["Ada", "oval-rose"],
         ["Bea", "oval-rose"],
@@ -1044,7 +1076,7 @@ describe("the Souls pinned to the sidebar", () => {
     });
   });
 
-  it("are each person's own in one browser, the last one's forgotten as another signs in, and stay away while core can't say who they are", async () => {
+  it("are each person's own in one browser, the last one's forgotten as another signs in, and quiet while core can't say who they are", async () => {
     keepPins("me", finn);
     keepPins("you", ada, finn);
     const souls = soulsOf(finn, ada);
@@ -1055,11 +1087,77 @@ describe("the Souls pinned to the sidebar", () => {
     });
 
     expect({
+      quiet: quietRows(),
       me: localStorage.getItem(pinsOf("me")),
       you: localStorage.getItem(pinsOf("you")),
     }).toStrictEqual({
+      quiet: 1,
       me: null,
       you: JSON.stringify([ada.teammateId, finn.teammateId]),
     });
+  });
+
+  it("ask again only for what core couldn't say: not for one refused, whose row goes, nor for what is no Soul's ID, whose pin goes", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const souls = soulsOf(finn, ada);
+      souls.unreachable = finn.teammateId;
+      souls.refused = ada.teammateId;
+      const pins = [ada.teammateId, "nobody", finn.teammateId];
+      localStorage.setItem(pinsOf("me"), JSON.stringify(pins));
+      await sidebarOn("/", { souls });
+      await vi.waitFor(() => {
+        expect({ asked: souls.asked, quiet: quietRows() }).toStrictEqual({
+          asked: [ada.teammateId, finn.teammateId],
+          quiet: 1,
+        });
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+
+      expect({
+        asked: souls.asked,
+        rows: pinnedRows(),
+        quiet: quietRows(),
+        kept: localStorage.getItem(pinsOf("me")),
+      }).toStrictEqual({
+        asked: [ada.teammateId, finn.teammateId, finn.teammateId],
+        rows: [],
+        quiet: 1,
+        kept: JSON.stringify([ada.teammateId, finn.teammateId]),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("close a phone's sheet on the press, before core has said which chat it is", async () => {
+    const ownMedia = window.matchMedia.bind(window);
+    window.matchMedia = (query) =>
+      Object.defineProperty(ownMedia(query), "matches", {
+        value: query.includes("width <"),
+      });
+    try {
+      keepPins("me", finn);
+      const souls = soulsOf(finn);
+      const found = Promise.withResolvers<boolean>();
+      souls.chatsHeld = found.promise;
+      const { at } = await sidebarOn("/", { souls, phone: true });
+      await click(
+        await untilShown('nav[aria-label="Main"] button:has([data-soul])')
+      );
+      await untilGone('nav[aria-label="Main"]');
+      const before = at();
+      found.resolve(true);
+      await untilShown('button[aria-label="More for this chat"]');
+
+      expect({ before, after: at() }).toStrictEqual({
+        before: "/",
+        after: `/chats/${withFinn.id}`,
+      });
+    } finally {
+      window.matchMedia = ownMedia;
+    }
   });
 });
