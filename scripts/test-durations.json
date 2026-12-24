@@ -1684,8 +1684,6 @@
   "scripts apps/core/test/agent-web.node.test.ts": 0.1,
   "scripts apps/core/test/asks-to-build.node.test.ts": 0,
   "scripts apps/core/test/authentication-results.node.test.ts": 0.4,
-  "scripts apps/core/test/binding-approvals-migration.node.test.ts": 7.1,
-  "scripts apps/core/test/blueprints-migration.node.test.ts": 2.3,
   "scripts apps/core/test/bounded-json.node.test.ts": 0.2,
   "scripts apps/core/test/brain-eval-set.node.test.ts": 0.6,
   "scripts apps/core/test/builder-backoff.node.test.ts": 0,
