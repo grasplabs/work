@@ -526,6 +526,24 @@ describe("documents shared in the onboarding", { timeout: 60_000 }, () => {
       brief: true,
       reads: true,
     });
+    // Read once: its instructions stay cached, never the document's text.
+    const body = z
+      .object({
+        messages: z.array(
+          z.object({
+            content: z.array(z.record(z.string(), z.unknown())),
+          })
+        ),
+      })
+      .parse(request?.body);
+    expect(request?.body).toMatchObject({
+      system: [{ cache_control: { type: "ephemeral" } }],
+    });
+    expect(
+      body.messages.flatMap(({ content }) =>
+        content.map((block) => Object.keys(block).toSorted())
+      )
+    ).toStrictEqual([["text", "type"]]);
   });
 
   it("count what was read from the provider's prompt cache", async () => {

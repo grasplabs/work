@@ -883,6 +883,10 @@ msgstr "{day} om {time}"
 msgid "{day} of {days}"
 msgstr "{day} van {days}"
 
+#: src/home/home-mail-words.ts
+msgid "{days, plural, one {# day} other {# days}}"
+msgstr "{days, plural, one {# dag} other {# dagen}}"
+
 #: src/settings/audit-archive.tsx
 msgctxt "how long something is kept"
 msgid "{days, plural, one {# day} other {# days}}"
@@ -891,6 +895,10 @@ msgstr "{days, plural, one {# dag} other {# dagen}}"
 #: src/workflows/trigger-arrivals.tsx
 msgid "{days, plural, one {Nothing recorded in the last day. Emails returned to their sender aren't shown.} other {Nothing recorded in the last # days. Emails returned to their sender aren't shown.}}"
 msgstr "{days, plural, one {Niets vastgelegd in de afgelopen dag. E-mails die naar de afzender zijn teruggestuurd, worden niet getoond.} other {Niets vastgelegd in de afgelopen # dagen. E-mails die naar de afzender zijn teruggestuurd, worden niet getoond.}}"
+
+#: src/home/home-mail-words.ts
+msgid "{days, plural, one {Waiting for # day} other {Waiting for # days}}"
+msgstr "{days, plural, one {Wacht al # dag} other {Wacht al # dagen}}"
 
 #: src/brain/opportunities-page.tsx
 msgid "{decisions, plural, one {This work was marked as solved on {date}. It stays off Home until that decision is undone.} other {This work was marked as solved # times, most recently on {date}. It stays off Home until all those decisions are undone.}}"
@@ -2742,6 +2750,10 @@ msgstr "Er wordt een nieuw bestand gemaakt op een gedeelde schijf"
 #: src/apps/field-editor.tsx
 msgid "A new record starts as"
 msgstr "Een nieuw record begint als"
+
+#: src/chat/soul-card.tsx
+msgid "A new Soul: {name}"
+msgstr "Een nieuwe Soul: {name}"
 
 #: src/onboarding/people-add.tsx
 msgid "A new team"
@@ -13600,6 +13612,7 @@ msgstr "Uren nog niet bekend"
 msgid "How {about} is compared"
 msgstr "Hoe {about} wordt vergeleken"
 
+#: src/chat/soul-card.tsx
 #: src/teammates/details.tsx
 msgid "How {name} works"
 msgstr "Hoe {name} werkt"
@@ -16042,6 +16055,10 @@ msgstr "Hoofdmenu"
 msgid "Main model"
 msgstr "Hoofdmodel"
 
+#: src/chat/soul-card.tsx
+msgid "Make {name}"
+msgstr "{name} maken"
+
 #: src/routes/_shell.settings.members.tsx
 msgid "Make {name} an admin?"
 msgstr "{name} beheerder maken?"
@@ -16619,6 +16636,10 @@ msgstr "Meer opties"
 #: src/brain/work-knowledge.tsx
 msgid "More people are asked about it in the next interviews."
 msgstr "In de volgende interviews worden meer mensen erover gevraagd."
+
+#: src/settings/ai-spend.tsx
+msgid "More Souls spent less."
+msgstr "Meer Souls gaven minder uit."
 
 #: src/inbox/conflict-detail.tsx
 msgid "More sources say something else. Memories shows them all."
@@ -19229,6 +19250,7 @@ msgstr "{app} openen"
 
 #: src/chat/connector-proposal-card.tsx
 #: src/chat/picture-view.tsx
+#: src/chat/soul-card.tsx
 #: src/connections/connector-form.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-draft-body.tsx
@@ -19553,6 +19575,10 @@ msgstr "of"
 msgctxt "between two rules"
 msgid "or"
 msgstr "of"
+
+#: src/chat/soul-card.tsx
+msgid "Or say in the chat what should be different."
+msgstr "Of zeg in de chat wat er anders moet."
 
 #: src/onboarding/company-step.tsx
 msgid "Or use a staff list"
@@ -22057,6 +22083,10 @@ msgstr "Een pakketaanvraag vervangen"
 #: src/activity/audit-words.ts
 msgid "Replaced an AI provider's key"
 msgstr "De sleutel van een AI-aanbieder vervangen"
+
+#: src/settings/ai-spend.tsx
+msgid "Replies {replies}, chats and routines {chats}"
+msgstr "Antwoorden {replies}, chats en routines {chats}"
 
 #: src/chat/talk-bubble.tsx
 #: src/home/home-mail-compose.tsx
@@ -25010,6 +25040,10 @@ msgstr "Iemand heeft het intussen gewijzigd. Bekijk de geschiedenis nog eens en 
 #: src/error-words.ts
 msgid "Someone changed this data at the same time. Try again."
 msgstr "Iemand heeft deze gegevens tegelijk gewijzigd. Probeer het opnieuw."
+
+#: src/chat/soul-card.tsx
+msgid "Someone checks each mail to people outside the company."
+msgstr "Iemand controleert elke e-mail aan mensen buiten het bedrijf."
 
 #: src/error-words.ts
 msgid "Someone connected an account while this connector was being removed, so it's still here. Try removing it again."

@@ -1,4 +1,5 @@
 import type { Message } from "@earendil-works/pi-ai";
+import { chatPlanKinds } from "@grasp-os/shared/chat";
 
 import { connectorBuildApi } from "./agent-connector-build.ts";
 import { connectorGuideSection, guidesSection } from "./agent-docs.ts";
@@ -67,6 +68,9 @@ const wroteConnector = (history: readonly Message[]): boolean =>
       )
   );
 
+/** What a chat started to make that builds code (an App or a workflow, never a Soul). */
+const planKinds: ReadonlySet<string> = new Set(chatPlanKinds);
+
 /** What a turn builds, going by its question and what its chat did before. */
 const buildsNow = (
   question: QuestionAbout & { text: string },
@@ -85,7 +89,7 @@ const buildsNow = (
       connector ||
       asked.any ||
       subject !== undefined ||
-      make !== undefined ||
+      (make !== undefined && planKinds.has(make.kind)) ||
       built !== undefined ||
       plan === true ||
       context.worked === true,

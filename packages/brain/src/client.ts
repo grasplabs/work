@@ -55,9 +55,12 @@ interface MemoryPin {
   store: MemoryStore;
   basis: ErasedMemory;
 }
-const memoryPin = (store: MemoryStore, basis: ErasedMemory): MemoryPin => ({
+const memoryPin = (
+  store: MemoryStore,
+  { memory, source, writer, learnedAt, speaker, about, object }: ErasedMemory
+): MemoryPin => ({
   store,
-  basis,
+  basis: { memory, source, writer, learnedAt, speaker, about, object },
 });
 const placementKey = (
   store: MemoryStore,
