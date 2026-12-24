@@ -192,6 +192,7 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await expect(main.getByText(/^You copied an edited version/u)).toBeVisible();
   await press("Done");
   // What they copied is what the customer got, so that is what stands here.
+  await expect(field("The reply")).toBeHidden();
   await expect(main.getByText(/^You copied an edited version/u)).toBeVisible();
   await expect(main.getByText(own)).toBeVisible();
   await press("Undo");
