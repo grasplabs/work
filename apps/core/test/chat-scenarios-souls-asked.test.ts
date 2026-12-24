@@ -8,6 +8,7 @@ import { z } from "zod";
 import { askedLeadText } from "../src/agent.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { conversation, workspace } from "../src/durable-objects.ts";
+import { Workspace } from "../src/workspace.ts";
 import {
   codeStep,
   conversationIn,
@@ -446,6 +447,41 @@ describe("a part of the work another Soul does", slow, () => {
       expect(there.shown().at(-1)).toMatchObject({ end: "cancelled" });
     }, soon);
     expect(tab.shown().at(-1)?.text).toBe("Here.");
+  });
+
+  it("stops with the chat that asked before the call hears that the Soul has its task", async () => {
+    const ann = await member(idp);
+    const { teammateId } = await soulOf(ann, "Finn");
+    const slowly = pausedReply(says("Never said."), 3);
+    await working([asks("Finn", "Count the parcels")], {
+      "Count the parcels": [slowly.reply],
+    });
+    // Told by a flag, never a promise: the person's object runs in its own context.
+    const late = { heard: false };
+    // oxlint-disable-next-line typescript/unbound-method -- called with the object it ran on
+    const { askSoul } = Workspace.prototype;
+    using _asking = vi
+      .spyOn(Workspace.prototype, "askSoul")
+      .mockImplementationOnce(async function hold(this: Workspace, ...given) {
+        const asked = await askSoul.apply(this, given);
+        while (!late.heard) {
+          // oxlint-disable-next-line no-await-in-loop -- until the test says
+          await scheduler.wait(20);
+        }
+        return asked;
+      });
+    const { chats } = ann.api;
+    const chatId = await startChat(chats, "How many?");
+    await slowly.reached;
+    const { id } = await chatWith(ann, teammateId);
+    await chats.cancel(chatId);
+    late.heard = true;
+
+    const there = await openTab(chats, id);
+    await vi.waitFor(() => {
+      expect(there.shown().at(-1)).toMatchObject({ end: "cancelled" });
+    }, soon);
+    slowly.release();
   });
 
   it("gives the last word, also where the person says something there as it works", async () => {
