@@ -3,13 +3,13 @@ import { toHex } from "./encoding.ts";
 /**
  * A client's secrets, derived rather than stored: each is
  * `HMAC-SHA256(masterKey, "<purpose>:<clientId>:<generation>")`, so
- * nothing per client is kept anywhere. The admin derives them to set on
- * a client's Workers, and the router derives the router secret on every
+ * nothing per client is kept anywhere. The deployer derives them to set
+ * on a client's Workers, and the router derives the router secret on every
  * forward. Raising the client's generation rotates them.
  *
  * The master keys live in Secrets Store (Grasp's account): `ROUTER_KEY` for
  * the router secret, which the router holds too, and `CLIENT_KEY` for the
- * rest, which only the admin holds.
+ * rest, which only the deployer holds.
  */
 
 /** A client's id as the admin gives it: no `:`, so the derivation stays unambiguous. */

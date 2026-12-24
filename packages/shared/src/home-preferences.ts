@@ -44,13 +44,13 @@ export const homePreferencesErrors = defineErrorFamily({
   "home.connection_not_accessible":
     "An app is no longer yours. Turn it off and save.",
   "home.preferences_changed": "Changed in another window. Open them again.",
+  // A first save undone because whether the person was erased couldn't
+  // be read after it (core's home-rpc.ts): nothing of it was kept.
+  "home.preferences_not_kept": "Your choices weren't kept. Save them again.",
   // Kept choices that can't be read: refused, never read as every
   // connection (as before a first save) nor as any other choice, and
   // carrying the version kept (`details.version`), so the person's next
   // save replaces them.
-  // A first save undone because whether the person was erased couldn't
-  // be read after it (core's home-rpc.ts): nothing of it was kept.
-  "home.preferences_not_kept": "Your choices weren't kept. Save them again.",
   "home.preferences_unreadable":
     "Home couldn't read your saved choices. Choose again and save to replace them.",
   "home.brief_running":

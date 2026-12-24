@@ -2983,7 +2983,7 @@ export interface UnknownOutcome {
   input: string | null;
   /**
    * Present when what was sent isn't shown (no `description` or `input`
-   * with it), as `PendingAction.withheld`: only "it happened", which sends
+   * with it): only "it happened", which sends
    * nothing, is taken.
    */
   withheld?: InputWithheld;

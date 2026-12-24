@@ -1209,7 +1209,6 @@ export interface WorkflowDefinitionProblem {
  */
 export const uncheckedProblemCode = "definition.unchecked";
 
-/** Independent workflows over `/rpc`. */
 /**
  * A file a run of a workflow wrote: what it is and which run wrote it,
  * never its bytes. Seen as a run's results are: by the person the run
@@ -1263,6 +1262,7 @@ export type WorkflowActivity =
  */
 export type WorkflowRunTold = Record<string, never>;
 
+/** Independent workflows over `/rpc`. */
 export interface WorkflowResourcesApi {
   /**
    * Creates a workflow the caller owns, named `name`; for builders.

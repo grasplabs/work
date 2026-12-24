@@ -207,14 +207,6 @@ export interface SkillsOverview {
 }
 
 /**
- * Skills over `/rpc` (`session.skills`): a person's own, which they write
- * and delete; sharing one with the company or one of their teams, which
- * waits for an admin; and, for admins, deciding shares and retiring
- * shared skills. Only a
- * person on their own session reaches it: agents never write, share or
- * approve a skill.
- */
-/**
  * An owner-only draft. A refinement replaces exactly the private version
  * shown, and only on acceptance. Chat evidence never leaves as chat text.
  */
@@ -235,6 +227,13 @@ export interface SkillProposal {
       };
 }
 
+/**
+ * Skills over `/rpc` (`session.skills`): a person's own, which they write
+ * and delete; sharing one with the company or one of their teams, which
+ * waits for an admin; and, for admins, deciding shares and retiring
+ * shared skills. Only a person on their own session reaches it: agents
+ * never write, share or approve a skill.
+ */
 export interface SkillsApi {
   /** Skills this member can preview for a connector, even before connecting it. */
   forConnector: (connectorId: string) => Promise<ConnectorSkill[]>;

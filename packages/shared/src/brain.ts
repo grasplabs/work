@@ -563,8 +563,7 @@ export interface BrainApi {
   askAboutGap: (gapId: string) => Promise<Gap>;
   /**
    * Answers an open gap in the person's own words, and closes it, the
-   * brain showing their name as it is now: for every member, not Grasp's
-   * staff.
+   * brain showing their name as it is now: for every member.
    */
   answerGap: (gapId: string, answer: string) => Promise<Gap>;
   /**

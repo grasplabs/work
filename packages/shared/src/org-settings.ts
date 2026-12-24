@@ -84,11 +84,6 @@ export interface SignInProvider {
 }
 
 /**
- * How the organization's people sign in, read only: Grasp sets it up for
- * the deployment (its `SIGN_IN` config and client secrets), so changing it
- * isn't a setting here. No secret is ever in it.
- */
-/**
  * Where an install's Apps open (core's app-addresses.ts), as the install
  * set it up: the wildcard name every App's address is one label of
  * (`origin`, such as `https://*.apps.example.com`), or null while none is
@@ -105,6 +100,11 @@ export interface AppsAddressSettings {
   sharesSite: boolean;
 }
 
+/**
+ * How the organization's people sign in, read only: Grasp sets it up for
+ * the deployment (its `SIGN_IN` config and client secrets), so changing it
+ * isn't a setting here. No secret is ever in it.
+ */
 export interface SignInSettings {
   /** Whether sign-in is set up at all; none is offered until it is. */
   configured: boolean;
