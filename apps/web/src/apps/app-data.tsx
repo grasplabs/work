@@ -391,6 +391,30 @@ const RecordHistory = ({
 };
 
 /**
+ * Runs `read` after render each time it falls `due`. It begins a moment on,
+ * so that an effect taken back at once, as React does in development, reads
+ * nothing.
+ */
+const useReadWhenDue = (due: boolean, read: () => Promise<void>): void => {
+  const onDue = useEffectEvent(read);
+  useEffect(() => {
+    let current = true;
+    const begin = async (): Promise<void> => {
+      await Promise.resolve();
+      if (current) {
+        await onDue();
+      }
+    };
+    if (due) {
+      void begin();
+    }
+    return () => {
+      current = false;
+    };
+  }, [due]);
+};
+
+/**
  * A record's fields and its change history, in a sheet: the history of
  * the live App's version `version`'s record; none for test data.
  */
@@ -457,17 +481,9 @@ const RecordSheet = ({
     !busy &&
     failure === undefined &&
     !stale;
-  const onFirst = useEffectEvent(async () => {
+  useReadWhenDue(first, async () => {
     await load(null);
   });
-  useEffect(() => {
-    const read = async (): Promise<void> => {
-      await onFirst();
-    };
-    if (first) {
-      void read();
-    }
-  }, [first]);
   const shown = recordName(record);
   return (
     <Sheet
@@ -946,18 +962,10 @@ const useRecordPages = (
   const first = live !== undefined && records === undefined && idle && !stale;
   // Read again in place: the records shown stay until the new ones land.
   const anew = readFor !== reads && idle;
-  const onDue = useEffectEvent(async () => {
+  useReadWhenDue(first || anew, async () => {
     setReadFor(reads);
     await load(null);
   });
-  useEffect(() => {
-    const read = async (): Promise<void> => {
-      await onDue();
-    };
-    if (first || anew) {
-      void read();
-    }
-  }, [first, anew]);
   return {
     records: records ?? [],
     failure,

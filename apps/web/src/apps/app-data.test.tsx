@@ -8,7 +8,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -97,8 +97,12 @@ const tables: Record<string, AppDataTable[]> = {
 /** Whether the next read of a second page fails, once. */
 let failSecondPage = false;
 
+/** The pages asked of core, by cursor: null for the first. */
+let asked: (string | null)[] = [];
+
 /** The data page of App `opened`. */
 const shown = async (opened = "first") => {
+  asked = [];
   const apps = {
     data: {
       // The first App's notes come in two pages; every other table in one.
@@ -108,6 +112,7 @@ const shown = async (opened = "first") => {
         _version: number,
         cursor: string | null
       ) => {
+        asked.push(cursor);
         await Promise.resolve();
         if (failSecondPage && cursor === "page-2") {
           failSecondPage = false;
@@ -163,9 +168,12 @@ const shown = async (opened = "first") => {
   await act(async () => {
     root = createRoot(host);
     root.render(
-      <I18nProvider i18n={i18n}>
-        <RouterProvider router={router} />
-      </I18nProvider>
+      // As the web app itself is, so an effect that runs twice shows.
+      <StrictMode>
+        <I18nProvider i18n={i18n}>
+          <RouterProvider router={router} />
+        </I18nProvider>
+      </StrictMode>
     );
     await router.load();
   });
@@ -286,7 +294,13 @@ describe("an App's data page", () => {
       first: document.body.textContent.includes("first's notes"),
       second: document.body.textContent.includes("first's second notes"),
       rows: document.querySelectorAll("table tr").length,
-    }).toStrictEqual({ first: true, second: true, rows: 3 });
+      asked,
+    }).toStrictEqual({
+      first: true,
+      second: true,
+      rows: 3,
+      asked: [null, "page-2"],
+    });
   });
 
   it("reads a page that failed to load again on Try again, and goes on from it", async () => {
