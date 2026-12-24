@@ -1733,6 +1733,10 @@ msgstr "{name} was op dat moment gepauzeerd."
 msgid "{name} was switched off"
 msgstr "{name} is uitgezet"
 
+#: src/teammates/routines.tsx
+msgid "{name} won’t do this for you any more. You can’t undo this."
+msgstr "{name} doet dit dan niet meer voor je. Je kunt dit niet ongedaan maken."
+
 #: src/teammates/draft-body.tsx
 msgid "{name} writes this as soon as that is resolved."
 msgstr "{name} schrijft dit zodra dat is opgelost."
@@ -6241,6 +6245,7 @@ msgstr "Kan pas draaien als een beheerder goedkeurt wat hij gebruikt"
 #: src/settings/team-members-dialog.tsx
 #: src/settings/teams.tsx
 #: src/teammates/anew.tsx
+#: src/teammates/asks.tsx
 #: src/teammates/checking.tsx
 #: src/teammates/details.tsx
 #: src/teammates/routines.tsx
@@ -9018,6 +9023,7 @@ msgid "Delete {name}?"
 msgstr "{name} verwijderen?"
 
 #: src/brain/skill-doc-dialog.tsx
+#: src/teammates/routines.tsx
 msgid "Delete {title}?"
 msgstr "{title} verwijderen?"
 

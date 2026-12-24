@@ -1,8 +1,8 @@
 import { forgetStoredUnder } from "../stored.ts";
 
 // The stills of Souls' heads (stills.ts) this browser keeps, so that a head is
-// there from the first paint. They are only pictures: they give way to anything
-// else that needs the room, and go when the person signs out.
+// there from the first paint. They are only pictures: they give way to what a
+// person typed and didn't send (chat/drafts.ts), and go when the person signs out.
 
 /** Every still's key begins with it; another number once heads are drawn otherwise. */
 const prefix = "grasp-soul-head-1:";

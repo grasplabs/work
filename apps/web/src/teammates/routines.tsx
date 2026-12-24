@@ -51,9 +51,10 @@ import { changeFailureText } from "../core-dropped-error.ts";
 import { useCore } from "../use-core.ts";
 import { Why } from "../why-tooltip.tsx";
 import { ownTimeZone } from "../workflows/schedule.ts";
+import { Asks } from "./asks.tsx";
 import { Failed } from "./parts.tsx";
 import { dayText, whenText } from "./routine-when.ts";
-import { useReadAgain } from "./sync.ts";
+import { tellDesks, useReadAgain } from "./sync.ts";
 import { useChange } from "./use-change.ts";
 
 // What the person asks this teammate at set times (core's routines.ts):
@@ -98,6 +99,7 @@ const RoutineForm = ({
   };
   const lacks =
     said.name.trim() === "" || said.task.trim() === "" || said.time === "";
+  const title = routine?.name;
   const save = async () => {
     const saved = await change(async ({ teammates }) => {
       await teammates.routines.save({
@@ -113,15 +115,6 @@ const RoutineForm = ({
       return true;
     });
     if (saved === true) {
-      onDone();
-    }
-  };
-  const remove = async () => {
-    const removed = await change(async ({ teammates }) => {
-      await teammates.routines.remove({ id });
-      return true;
-    });
-    if (removed === true) {
       onDone();
     }
   };
@@ -224,15 +217,18 @@ const RoutineForm = ({
             </Button>
           </DialogClose>
         ) : (
-          <Button
+          <Asks
+            about={t`${name} won’t do this for you any more. You can’t undo this.`}
+            ask={<Trans>Delete</Trans>}
             disabled={busy}
-            onClick={() => {
-              void remove();
+            onYes={async (session) => {
+              await session.teammates.routines.remove({ id });
+              await tellDesks();
+              onDone();
             }}
-            variant="outline"
-          >
-            <Trans>Delete</Trans>
-          </Button>
+            title={t`Delete ${title}?`}
+            yes={t`Delete`}
+          />
         )}
         <Why why={lacks ? t`Give it a name, a task and a time.` : undefined}>
           <Button

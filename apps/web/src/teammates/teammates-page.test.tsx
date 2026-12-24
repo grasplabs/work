@@ -1940,11 +1940,23 @@ describe("teammates", () => {
     const changed = structuredClone(core.routines);
 
     await press("Morning inbox Weekdays at 17:30 · Line Islands Time");
+    // It asks first, and Cancel leaves it as it was.
     await press("Delete");
+    await press("Cancel");
+    const afterCancel = core.routines.length;
+    await press("Delete");
+    await act(async () => {
+      [...document.querySelectorAll("[role='alertdialog'] button")]
+        .filter((each) => each instanceof HTMLButtonElement)
+        .find((each) => each.textContent === "Delete")
+        ?.click();
+      await Promise.resolve();
+    });
     await until(() => {
       expect(pageText()).not.toContain("Morning inbox");
     });
-    expect({ made, changed, left: core.routines }).toMatchObject({
+    expect({ made, changed, afterCancel, left: core.routines }).toMatchObject({
+      afterCancel: 1,
       made: [
         {
           teammateId: finn.teammateId,

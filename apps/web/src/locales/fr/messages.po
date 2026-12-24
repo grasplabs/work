@@ -1733,6 +1733,10 @@ msgstr "{name} était en pause à ce moment-là."
 msgid "{name} was switched off"
 msgstr "{name} a été désactivée"
 
+#: src/teammates/routines.tsx
+msgid "{name} won’t do this for you any more. You can’t undo this."
+msgstr "{name} ne fera plus cela pour vous. Cette action est irréversible."
+
 #: src/teammates/draft-body.tsx
 msgid "{name} writes this as soon as that is resolved."
 msgstr "{name} l’écrira dès que ce sera réglé."
@@ -6241,6 +6245,7 @@ msgstr "Ne peut pas s’exécuter tant qu’un administrateur n’a pas approuv�
 #: src/settings/team-members-dialog.tsx
 #: src/settings/teams.tsx
 #: src/teammates/anew.tsx
+#: src/teammates/asks.tsx
 #: src/teammates/checking.tsx
 #: src/teammates/details.tsx
 #: src/teammates/routines.tsx
@@ -9018,6 +9023,7 @@ msgid "Delete {name}?"
 msgstr "Supprimer {name} ?"
 
 #: src/brain/skill-doc-dialog.tsx
+#: src/teammates/routines.tsx
 msgid "Delete {title}?"
 msgstr "Supprimer {title} ?"
 
