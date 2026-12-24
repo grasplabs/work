@@ -409,7 +409,10 @@ export type Card = Decision & {
   noReplyReason: string | null;
   reasons: Reason[];
   failure: "writing" | "prices" | null;
-  /** Why it couldn't be written, where the AI model said so: a code of `modelErrors`. */
+  /**
+   * Why it couldn't be written, or, while it is being written, what it waits
+   * for: a code of `modelErrors` or `teammateErrors`.
+   */
   failureCode: string | null;
   sources: Preview[];
   slots: Slot[];

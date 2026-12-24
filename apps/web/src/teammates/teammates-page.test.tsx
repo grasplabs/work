@@ -394,6 +394,14 @@ const fakeCore = () => {
       const { revision } = cardOf(draftId);
       return change(draftId, { state: "writing", revision: revision + 1 });
     },
+    dismissDraft: async ({ draftId }) => {
+      await called("dismissDraft");
+      return change(draftId, {
+        state: "dismissed",
+        settled: { by: anna, at },
+        actions: ["undoDraft"],
+      });
+    },
     undoDraft: async ({ draftId }) => {
       await called("undoDraft");
       return settle(draftId, null);
@@ -1313,6 +1321,30 @@ describe("teammates", () => {
     await press("Copy");
     await until(() => {
       expect(pageText()).toContain(said("jess"));
+    });
+  });
+
+  it("says what a reply that isn't written yet waits for, and lets it be dismissed", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      state: "writing",
+      body: null,
+      actions: ["dismissDraft"],
+      failureCode: "model.provider_unavailable",
+    });
+    const { readAgain } = await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain("The AI model isn’t answering right now.");
+    });
+    core.change(idOf(1), { failureCode: "teammate.paused" });
+    await readAgain();
+    await until(() => {
+      expect(pageText()).toContain("This Soul is paused.");
+    });
+    expect(pageText()).not.toContain("Ada is writing…");
+    await press("Dismiss");
+    await until(() => {
+      expect(namesOf("output")).toContain("Dismissed");
     });
   });
 

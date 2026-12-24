@@ -695,18 +695,12 @@ const handoverAt = (transfer: boolean, state: Row["state"]) => {
   }
   return state === "active" ? null : undefined;
 };
-const interruptedBy = (row: Row, profile: Profile, outsideMail: string) => {
-  if (
-    row.owner_id !== profile.ownerId ||
-    profile.state === "paused" ||
-    row.role !== profile.role
-  ) {
-    return "all";
-  }
-  return outsideMail !== row.outside_mail && outsideMail === "off"
-    ? "outside"
-    : null;
-};
+/**
+ * Whether what is being written has to begin again. One that may no longer
+ * go outside finds that out by itself (`#write`, teammate.ts).
+ */
+const interruptedBy = (row: Row, { ownerId, role, state }: Profile) =>
+  row.owner_id !== ownerId || row.role !== role || row.state !== state;
 /**
  * The edges of whom a change names, and of the owner it puts to work again:
  * someone suspended since they were named never keeps the others from pausing
@@ -765,7 +759,7 @@ export const changeProfile = async (
       backupId === row.backup_id,
     ].every(Boolean)
   ) {
-    return { profile: profileOf(row, user), interrupt: null };
+    return { profile: profileOf(row, user), interrupt: false };
   }
   const edges = await newEdges(env, row, { ownerId, backupId, state });
   await checkAddresses(env, row.id, edges);
@@ -807,7 +801,7 @@ export const changeProfile = async (
     await live(env, user, { teammateId: row.id }),
     user
   );
-  return { profile, interrupt: interruptedBy(row, profile, outsideMail) };
+  return { profile, interrupt: interruptedBy(row, profile) };
 };
 export const eraseProfile = async (
   env: Env,

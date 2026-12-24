@@ -1718,6 +1718,10 @@ msgid "{name} was switched off"
 msgstr "{name} se ha desactivado"
 
 #: src/teammates/draft-body.tsx
+msgid "{name} writes this as soon as that is resolved."
+msgstr "{name} lo escribirá en cuanto se resuelva."
+
+#: src/teammates/draft-body.tsx
 msgid "{name}, {when}"
 msgstr "{name}, {when}"
 
@@ -9553,6 +9557,7 @@ msgid "Dismiss"
 msgstr "Cerrar"
 
 #: src/teammates/checking.tsx
+#: src/teammates/draft-body.tsx
 msgctxt "a draft nobody will use"
 msgid "Dismiss"
 msgstr "Descartar"
@@ -26774,6 +26779,10 @@ msgstr "El modelo de IA está ocupado."
 #: src/error-words.ts
 msgid "The AI model is busy. Try again in a few minutes."
 msgstr "El modelo de IA está ocupado. Vuelve a intentarlo dentro de unos minutos."
+
+#: src/teammates/draft-body.tsx
+msgid "The AI model isn’t answering right now."
+msgstr "El modelo de IA no responde ahora mismo."
 
 #: src/error-words.ts
 msgid "The AI model isn't responding, probably because of an outage. Try again later."
