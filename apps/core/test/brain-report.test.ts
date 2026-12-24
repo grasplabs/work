@@ -1,7 +1,6 @@
 import { brainOf, vectorModelNameOf } from "@grasp-os/brain/contract";
 import type { Embedders, HandOvers } from "@grasp-os/brain/contract";
 import { defineWork, enqueueWork, workAttemptsMax } from "@grasp-os/brain/work";
-import { adminSnapshotPurpose } from "@grasp-os/shared/admin-snapshot";
 import {
   brainActionPath,
   brainActionPurpose,
@@ -10,8 +9,7 @@ import {
   brainReportSchema,
 } from "@grasp-os/shared/brain-report";
 import type { BrainAction, BrainReport } from "@grasp-os/shared/brain-report";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -34,6 +32,7 @@ import { brainRecords } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { embedderModel } from "../src/embedder.ts";
 import { models } from "../src/models.ts";
+import { signerFor } from "./admin-signing.ts";
 import { chatOf, returnedOf, says, toolResults } from "./agent-chat.ts";
 import { copyOfStore, killStore, restoreStore } from "./brain-store-copy.ts";
 import { parkedWithKeys } from "./brain-worked.ts";
@@ -54,7 +53,6 @@ import {
   signedInWithRole,
   unique,
 } from "./sign-in.ts";
-import { adminCallSecret } from "./test-env.ts";
 
 // Grasp's staff's view of this client's Brain (src/brain/report-routes.ts),
 // asked as the admin asks: through the router, signed for its purpose,
@@ -146,19 +144,8 @@ const isParked = async (id: number): Promise<boolean> => {
   return overview.parked.some((item) => item.id === id);
 };
 
-/** `body`'s signature as the admin makes it, with the key `secret` gives. */
-const signatureOf = async (
-  body: string,
-  secret = adminCallSecret(),
-  purpose = brainReportPurpose
-): Promise<string> => {
-  const key = await hkdfHmacKey(secret, purpose, ["sign"]);
-  return toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
-    )
-  );
-};
+/** A body's signature as the admin makes it. */
+const signatureOf = signerFor(brainReportPurpose);
 
 /** A request's body, as the admin sends it: now, for `staffEmail`, with `fields`. */
 const bodyOf = (
@@ -224,7 +211,7 @@ const act = async (
 ): Promise<{ status: number; answer: unknown }> => {
   const body = bodyOf({ action });
   const response = await post(brainActionPath, body, {
-    signature: await signatureOf(body, adminCallSecret(), brainActionPurpose),
+    signature: await signerFor(brainActionPurpose)(body),
     coreEnv,
   });
   const text = await response.text();
@@ -266,7 +253,7 @@ const brainEvents = (
 const staffActor = { type: "staff", userId: staffEmail, via: "console" };
 
 describe("who reads and acts on the Brain's report", () => {
-  it("refuses anyone but the admin, records nothing and changes nothing", async () => {
+  it("refuses a member, and a request unsigned, stale, too large, malformed or signed for the other call, records nothing and changes nothing", async () => {
     const { id } = await parked(marker());
     const member = await signedInWithRole(idp, "user");
     const read = bodyOf();
@@ -277,36 +264,22 @@ describe("who reads and acts on the Brain's report", () => {
     const statuses: number[] = [];
     const events = await auditedDuring(async () => {
       const [
-        otherCompanySignature,
-        adminSnapshotSignature,
         oldSignature,
         largeSignature,
         noStaffSignature,
         readSignature,
-        requeueAdminSnapshotSignature,
         requeueSignature,
         brainActionSignature,
       ] = await Promise.all([
-        signatureOf(read, "another-client-auth-secret"),
-        signatureOf(read, adminCallSecret(), adminSnapshotPurpose),
         signatureOf(old),
         signatureOf(large),
         signatureOf(noStaff),
         signatureOf(read),
-        signatureOf(requeue, adminCallSecret(), adminSnapshotPurpose),
         signatureOf(requeue),
-        signatureOf(read, adminCallSecret(), brainActionPurpose),
+        signerFor(brainActionPurpose)(read),
       ]);
       const responses = await Promise.all([
         post(brainReportPath, read),
-        post(brainReportPath, read, { signature: "0".repeat(64) }),
-        post(brainReportPath, read, {
-          signature: otherCompanySignature,
-        }),
-        // The admin's key for the snapshot signs nothing here.
-        post(brainReportPath, read, {
-          signature: adminSnapshotSignature,
-        }),
         post(brainReportPath, read, { cookie: member.session }),
         post(brainReportPath, old, { signature: oldSignature }),
         post(brainReportPath, large, { signature: largeSignature }),
@@ -319,9 +292,6 @@ describe("who reads and acts on the Brain's report", () => {
         }),
         post(brainActionPath, requeue),
         post(brainActionPath, requeue, { cookie: member.session }),
-        post(brainActionPath, requeue, {
-          signature: requeueAdminSnapshotSignature,
-        }),
         // A read's key signs no action, and an action's key no read.
         post(brainActionPath, requeue, {
           signature: requeueSignature,
@@ -344,10 +314,7 @@ describe("who reads and acts on the Brain's report", () => {
       events: brainEvents(events),
       stillParked,
     }).toStrictEqual({
-      statuses: [
-        401, 401, 401, 401, 401, 403, 403, 403, 404, 401, 401, 401, 401, 401,
-        403,
-      ],
+      statuses: [401, 401, 403, 403, 403, 404, 401, 401, 401, 401, 403],
       events: [],
       stillParked: true,
     });

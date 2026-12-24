@@ -6,9 +6,6 @@ import {
 } from "@grasp-os/shared/admin-summary";
 import { auditEventSchema } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { toHex } from "@grasp-os/shared/encoding";
-import { onboardingSummaryPurpose } from "@grasp-os/shared/onboarding-summary";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { routerSecretHeader } from "@grasp-os/shared/router";
 import {
@@ -26,6 +23,7 @@ import { auditLog } from "../src/audit-log.ts";
 import { outboxedEvent } from "../src/audit-outbox.ts";
 import worker from "../src/index.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { signerFor } from "./admin-signing.ts";
 import { published } from "./apps.ts";
 import { logHead } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
@@ -36,7 +34,6 @@ import {
   signedInApi,
   signedInWithRole,
 } from "./sign-in.ts";
-import { adminCallSecret } from "./test-env.ts";
 
 // Grasp's admin's summary of a client (src/admin-summary.ts): only the
 // admin reads it, and what it reads is counts and dates. The ways it can
@@ -59,19 +56,8 @@ const sentinel = "Ottoline Brackenbury";
 
 const dayMs = 24 * 60 * 60 * 1000;
 
-/** `body`'s signature as the admin makes it, with the key `secret` gives. */
-const signatureOf = async (
-  body: string,
-  secret = adminCallSecret(),
-  purpose = adminSummaryPurpose
-): Promise<string> => {
-  const key = await hkdfHmacKey(secret, purpose, ["sign"]);
-  return toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
-    )
-  );
-};
+/** A body's signature as the admin makes it. */
+const signatureOf = signerFor(adminSummaryPurpose);
 
 /** Sends `body` to `path` as the router would, with what's given. */
 const send = async ({
@@ -216,7 +202,7 @@ describe("the admin summary", () => {
     await expect(logHead()).resolves.toBe(before);
   });
 
-  it("refuses anyone but the admin: unsigned, signed otherwise, sent long ago or ahead, too large, not a POST, or not through the router", async () => {
+  it("refuses a request unsigned, sent long ago or ahead, too large, not a POST, or not through the router", async () => {
     const fresh = bodyAt();
     const signature = await signatureOf(fresh);
     const old = bodyAt(new Date(Date.now() - 10 * 60 * 1000).toISOString());
@@ -226,32 +212,15 @@ describe("the admin summary", () => {
       sentAt: new Date().toISOString(),
       pad: "x".repeat(adminSummaryMaxBytes),
     });
-    const [
-      otherCompanySignature,
-      onboardingSummarySignature,
-      oldSignature,
-      aheadSignature,
-      largeSignature,
-      emptySignature,
-    ] = await Promise.all([
-      signatureOf(fresh, "another-clients-secret"),
-      signatureOf(fresh, adminCallSecret(), onboardingSummaryPurpose),
-      signatureOf(old),
-      signatureOf(ahead),
-      signatureOf(large),
-      signatureOf("{}"),
-    ]);
+    const [oldSignature, aheadSignature, largeSignature, emptySignature] =
+      await Promise.all([
+        signatureOf(old),
+        signatureOf(ahead),
+        signatureOf(large),
+        signatureOf("{}"),
+      ]);
     const refused = await Promise.all([
       send({ body: fresh }),
-      send({
-        body: fresh,
-        signature: otherCompanySignature,
-      }),
-      // The onboarding summary's key signs nothing here.
-      send({
-        body: fresh,
-        signature: onboardingSummarySignature,
-      }),
       send({ body: old, signature: oldSignature }),
       send({ body: ahead, signature: aheadSignature }),
       send({ body: large, signature: largeSignature }),
@@ -268,7 +237,7 @@ describe("the admin summary", () => {
       refused: refused.map(({ status }) => status),
       unrouted: unrouted.map(({ status }) => status),
     }).toStrictEqual({
-      refused: [403, 403, 403, 403, 403, 403, 403, 404],
+      refused: [403, 403, 403, 403, 403, 404],
       unrouted: [403, 403],
     });
   });

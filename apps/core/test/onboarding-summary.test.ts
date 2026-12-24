@@ -1,5 +1,3 @@
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { toHex } from "@grasp-os/shared/encoding";
 import type { OnboardingView } from "@grasp-os/shared/onboarding";
 import { noContext } from "@grasp-os/shared/onboarding-context";
 import type { GateView } from "@grasp-os/shared/onboarding-gate";
@@ -14,8 +12,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { summaryOf } from "../src/onboarding/summary.ts";
+import { signerFor } from "./admin-signing.ts";
 import { routed } from "./sign-in.ts";
-import { adminCallSecret } from "./test-env.ts";
 
 // The onboarding summary for the admin (src/onboarding/summary.ts): only
 // the admin may read it, and what it reads is numbers only. The ways it
@@ -28,19 +26,8 @@ import { adminCallSecret } from "./test-env.ts";
 /** A name nobody else uses, to look for where it must not be. */
 const sentinel = "Ottoline Brackenbury";
 
-/** `body`'s signature as the admin makes it, with the key `secret` gives. */
-const signatureOf = async (
-  body: string,
-  secret = adminCallSecret(),
-  purpose = onboardingSummaryPurpose
-): Promise<string> => {
-  const key = await hkdfHmacKey(secret, purpose, ["sign"]);
-  return toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
-    )
-  );
-};
+/** A body's signature as the admin makes it. */
+const signatureOf = signerFor(onboardingSummaryPurpose);
 
 /** Asks core for the summary through the router, signed with `signature`. */
 const ask = async (
@@ -104,33 +91,22 @@ describe("the onboarding summary", () => {
     expect(text).not.toContain("Sales");
   });
 
-  it("refuses anyone but the console: unsigned, signed otherwise, sent long ago, or no request at all", async () => {
+  it("refuses a request unsigned, sent long ago, or none at all", async () => {
     const fresh = bodyAt();
     const old = bodyAt(new Date(Date.now() - 10 * 60 * 1000).toISOString());
-    const [
-      otherSecretSignature,
-      otherKeySignature,
-      oldSignature,
-      emptySignature,
-      freshSignature,
-    ] = await Promise.all([
-      signatureOf(fresh, "another-secret"),
-      signatureOf(fresh, adminCallSecret(), "grasp-os platform update key"),
+    const [oldSignature, emptySignature, freshSignature] = await Promise.all([
       signatureOf(old),
       signatureOf("{}"),
       signatureOf(fresh),
     ]);
     const statuses = await Promise.all([
       ask(fresh, null),
-      ask(fresh, otherSecretSignature),
-      // A platform update's key signs nothing here.
-      ask(fresh, otherKeySignature),
       ask(old, oldSignature),
       ask("{}", emptySignature),
       ask(fresh, freshSignature, "GET"),
     ]);
     expect(statuses.map(({ status }) => status)).toStrictEqual([
-      403, 403, 403, 403, 403, 404,
+      403, 403, 403, 404,
     ]);
   });
 });

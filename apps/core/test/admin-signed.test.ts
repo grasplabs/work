@@ -26,8 +26,6 @@ import {
   brainReportPath,
   brainReportPurpose,
 } from "@grasp-os/shared/brain-report";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { toHex } from "@grasp-os/shared/encoding";
 import {
   onboardingSummaryPath,
   onboardingSummaryPurpose,
@@ -46,7 +44,8 @@ import {
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { routed } from "./sign-in.ts";
+import { signerFor } from "./admin-signing.ts";
+import { auditedDuring, routed } from "./sign-in.ts";
 import { adminCallSecret } from "./test-env.ts";
 
 // Which secret each kind of signed request to core is checked against
@@ -55,18 +54,21 @@ import { adminCallSecret } from "./test-env.ts";
 // signature that checks out is answered otherwise than a forged one: read,
 // or refused only for its body's shape.
 
-/** Every path the admin signs for, with its purpose. */
+/**
+ * Every path the admin signs for, with its purpose and what it answers a
+ * request the admin didn't sign for it.
+ */
 const adminCalls = [
-  [adminCommandPath, adminCommandPurpose],
-  [adminKickoffPath, adminKickoffPurpose],
-  [adminSnapshotPath, adminSnapshotPurpose],
-  [adminSummaryPath, adminSummaryPurpose],
-  [aiStatusReportPath, aiStatusReportPurpose],
-  [brainReportPath, brainReportPurpose],
-  [brainActionPath, brainActionPurpose],
-  [brainErasurePath, brainErasurePurpose],
-  [onboardingSummaryPath, onboardingSummaryPurpose],
-  [adminDeckPath, adminDeckPurpose],
+  [adminCommandPath, adminCommandPurpose, 401],
+  [adminKickoffPath, adminKickoffPurpose, 401],
+  [adminSnapshotPath, adminSnapshotPurpose, 401],
+  [adminSummaryPath, adminSummaryPurpose, 403],
+  [aiStatusReportPath, aiStatusReportPurpose, 403],
+  [brainReportPath, brainReportPurpose, 401],
+  [brainActionPath, brainActionPurpose, 401],
+  [brainErasurePath, brainErasurePurpose, 401],
+  [onboardingSummaryPath, onboardingSummaryPurpose, 403],
+  [adminDeckPath, adminDeckPurpose, 401],
 ] as const;
 
 const body = JSON.stringify({ sentAt: new Date().toISOString() });
@@ -74,36 +76,20 @@ const body = JSON.stringify({ sentAt: new Date().toISOString() });
 /** `body`, posted to `path` with `signature`. */
 const post = async (
   path: string,
-  signature: string,
+  signature: string | null,
   coreEnv: Env
 ): Promise<Response> => {
+  const headers = new Headers({ "content-type": "application/json" });
+  if (signature !== null) {
+    headers.set(platformUpdateSignatureHeader, signature);
+  }
   const response = await routed(
     path,
-    {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        [platformUpdateSignatureHeader]: signature,
-      },
-      body,
-    },
+    { method: "POST", headers, body },
     coreEnv
   );
   await response.text();
   return response;
-};
-
-/** `body`'s signature with the key `secret` gives for `purpose`. */
-const signatureOf = async (
-  purpose: string,
-  secret: string
-): Promise<string> => {
-  const key = await hkdfHmacKey(secret, purpose, ["sign"]);
-  return toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
-    )
-  );
 };
 
 /**
@@ -116,13 +102,44 @@ const takes = async (
   secret: string,
   coreEnv: Env = env
 ): Promise<boolean> => {
-  const purposeSignature = await signatureOf(purpose, secret);
+  const purposeSignature = await signerFor(purpose, secret)(body);
   const [signed, forged] = await Promise.all([
     post(path, purposeSignature, coreEnv),
     post(path, "0".repeat(64), coreEnv),
   ]);
   return signed.status !== forged.status;
 };
+
+describe("the admin's calls to core", () => {
+  it.each(adminCalls)(
+    "refuses %s unsigned, forged, signed for another call or for another company, and records nothing",
+    async (path, purpose, refused) => {
+      const signatures = [
+        null,
+        "not hex",
+        "0".repeat(64),
+        await signerFor(purpose, "another-company's-admin-call-secret")(body),
+        ...(await Promise.all(
+          adminCalls
+            .filter(([, other]) => other !== purpose)
+            .map(async ([, other]) => await signerFor(other)(body))
+        )),
+      ];
+      const statuses: number[] = [];
+      const events = await auditedDuring(async () => {
+        const responses = await Promise.all(
+          signatures.map(async (each) => await post(path, each, env))
+        );
+        statuses.push(...responses.map(({ status }) => status));
+      });
+
+      expect({ statuses, events }).toStrictEqual({
+        statuses: signatures.map(() => refused),
+        events: [],
+      });
+    }
+  );
+});
 
 describe("the secrets core checks signed requests against", () => {
   it.each(adminCalls)(
@@ -144,7 +161,7 @@ describe("the secrets core checks signed requests against", () => {
       const answered = async (secret: string) => {
         const response = await post(
           path,
-          await signatureOf(purpose, secret),
+          await signerFor(purpose, secret)(body),
           env
         );
         return response.headers.get("cache-control") === "no-store";

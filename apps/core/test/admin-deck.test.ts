@@ -1,6 +1,3 @@
-import { adminKickoffPurpose } from "@grasp-os/shared/admin-kickoff";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { toHex } from "@grasp-os/shared/encoding";
 import {
   adminDeckPath,
   adminDeckPurpose,
@@ -16,9 +13,9 @@ import { z } from "zod";
 import deckFixture from "../../admin/test/opportunity-deck.fixture.json";
 import { deckSourcesFor } from "../src/onboarding/opportunity-deck.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { signerFor } from "./admin-signing.ts";
 import { mockIdp } from "./idp.ts";
 import { auditedDuring, keepStaffOut, routed, signedInApi } from "./sign-in.ts";
-import { adminCallSecret } from "./test-env.ts";
 
 // The opportunity deck asked for from Grasp's admin (src/admin-deck.ts).
 // The ways it can fail, tried first:
@@ -36,19 +33,8 @@ const idp = mockIdp();
 
 const staffEmail = "grace.hopper@grasp.test";
 
-/** `body`'s signature as the admin makes it, with the key `secret` gives for `purpose`. */
-const signatureOf = async (
-  body: string,
-  secret = adminCallSecret(),
-  purpose = adminDeckPurpose
-): Promise<string> => {
-  const key = await hkdfHmacKey(secret, purpose, ["sign"]);
-  return toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
-    )
-  );
-};
+/** A body's signature as the admin makes it. */
+const signatureOf = signerFor(adminDeckPurpose);
 
 const bodyOf = (
   ask: AdminDeckAsk | Record<string, unknown>,
@@ -107,7 +93,7 @@ const settle = async (left = 5): Promise<void> => {
 };
 
 describe("the opportunity deck from Grasp's admin", { timeout: 60_000 }, () => {
-  it("is refused to anyone but the admin signing for this company and this purpose, a stale or malformed request, and owes nothing", async () => {
+  it("is refused unsigned, stale or malformed, and owes nothing", async () => {
     const make = bodyOf({ kind: "make" });
     const stale = bodyOf(
       { kind: "make" },
@@ -116,30 +102,14 @@ describe("the opportunity deck from Grasp's admin", { timeout: 60_000 }, () => {
     const unknownKind = bodyOf({ kind: "delete" });
     const statuses: number[] = [];
     const events = await auditedDuring(async () => {
-      const [
-        adminKickoffSignature,
-        otherCompanySignature,
-        staleSignature,
-        unknownKindSignature,
-        makeSignature,
-      ] = await Promise.all([
-        signatureOf(make, adminCallSecret(), adminKickoffPurpose),
-        signatureOf(make, "another-client-auth-secret"),
-        signatureOf(stale),
-        signatureOf(unknownKind),
-        signatureOf(make),
-      ]);
+      const [staleSignature, unknownKindSignature, makeSignature] =
+        await Promise.all([
+          signatureOf(stale),
+          signatureOf(unknownKind),
+          signatureOf(make),
+        ]);
       const responses = await Promise.all([
         send(make),
-        send(make, { signature: "0".repeat(64) }),
-        // The admin's key for the kickoff opens nothing here.
-        send(make, {
-          signature: adminKickoffSignature,
-        }),
-        // Signed for another company: its own auth secret.
-        send(make, {
-          signature: otherCompanySignature,
-        }),
         send(stale, { signature: staleSignature }),
         send(unknownKind, { signature: unknownKindSignature }),
         send(make, { signature: makeSignature, method: "GET" }),
@@ -152,7 +122,7 @@ describe("the opportunity deck from Grasp's admin", { timeout: 60_000 }, () => {
       events: events.length,
       owed: await owed(),
     }).toStrictEqual({
-      statuses: [401, 401, 401, 401, 403, 403, 404],
+      statuses: [401, 403, 403, 404],
       events: 0,
       owed: false,
     });

@@ -5,7 +5,6 @@ import {
 import { participationNotice } from "@grasp-os/shared/interview-links";
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import type { Roster } from "@grasp-os/shared/onboarding";
-import { onboardingSummaryPurpose } from "@grasp-os/shared/onboarding-summary";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -45,7 +44,7 @@ import {
   staffPerson,
   unique,
 } from "./sign-in.ts";
-import { adminCallSecret, connectDb } from "./test-env.ts";
+import { connectDb } from "./test-env.ts";
 
 // Grasp's admin's read of a client (src/admin-snapshot.ts): only Grasp's
 // staff, through the admin, read it, and what they read has no word
@@ -167,7 +166,7 @@ const snapshotReads = <T extends { action: string }>(events: T[]): T[] =>
   events.filter(({ action }) => action === "admin.snapshot.read");
 
 describe("who reads the admin snapshot", () => {
-  it("refuses anyone but the console: unsigned, signed otherwise, sent long ago, too large, malformed, or no request at all", async () => {
+  it("refuses a request unsigned, sent long ago, too large, malformed, or none at all", async () => {
     await running();
     const fresh = bodyAt();
     const old = bodyAt(new Date(Date.now() - 10 * 60 * 1000).toISOString());
@@ -181,16 +180,12 @@ describe("who reads the admin snapshot", () => {
     const statuses: number[] = [];
     const events = await auditedDuring(async () => {
       const [
-        otherCompanySignature,
-        onboardingSummarySignature,
         oldSignature,
         largeSignature,
         noStaffSignature,
         notEmailSignature,
         freshSignature,
       ] = await Promise.all([
-        signatureOf(fresh, "another-client-auth-secret"),
-        signatureOf(fresh, adminCallSecret(), onboardingSummaryPurpose),
         signatureOf(old),
         signatureOf(large),
         signatureOf(noStaff),
@@ -199,16 +194,6 @@ describe("who reads the admin snapshot", () => {
       ]);
       const responses = await Promise.all([
         ask(fresh),
-        ask(fresh, { signature: "0".repeat(64) }),
-        ask(fresh, { signature: "not hex" }),
-        // The admin's key for another client: another auth secret.
-        ask(fresh, {
-          signature: otherCompanySignature,
-        }),
-        // The admin's key for the onboarding summary signs nothing here.
-        ask(fresh, {
-          signature: onboardingSummarySignature,
-        }),
         ask(old, { signature: oldSignature }),
         ask(large, { signature: largeSignature }),
         ask(noStaff, { signature: noStaffSignature }),
@@ -219,7 +204,7 @@ describe("who reads the admin snapshot", () => {
       await Promise.all(responses.map(async (each) => await each.text()));
     });
     expect({ statuses, reads: snapshotReads(events) }).toStrictEqual({
-      statuses: [401, 401, 401, 401, 401, 403, 403, 403, 403, 404],
+      statuses: [401, 403, 403, 403, 403, 404],
       reads: [],
     });
   });

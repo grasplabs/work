@@ -3,8 +3,6 @@ import {
   aiStatusReportPurpose,
   aiStatusReportSchema,
 } from "@grasp-os/shared/ai-status-report";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { toHex } from "@grasp-os/shared/encoding";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -13,6 +11,7 @@ import { recordResponse } from "../src/model-usage.ts";
 import { models } from "../src/models.ts";
 import { platformAi } from "../src/platform-ai.ts";
 import { platformSpeech } from "../src/speech.ts";
+import { signerFor } from "./admin-signing.ts";
 import { mockIdp } from "./idp.ts";
 import {
   answeringProvider,
@@ -20,7 +19,6 @@ import {
   keyChanger,
 } from "./model-provider.ts";
 import { routed, signedInApi } from "./sign-in.ts";
-import { adminCallSecret } from "./test-env.ts";
 
 // The organization's AI, for the admin: which providers it connected and
 // how their calls last fared, from real calls through the gateway, and
@@ -34,19 +32,8 @@ import { adminCallSecret } from "./test-env.ts";
 
 const idp = mockIdp();
 
-/** `body`'s signature as the admin makes it, for `purpose`. */
-const signatureOf = async (
-  body: string,
-  secret = adminCallSecret(),
-  purpose = aiStatusReportPurpose
-): Promise<string> => {
-  const key = await hkdfHmacKey(secret, purpose, ["sign"]);
-  return toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
-    )
-  );
-};
+/** A body's signature as the admin makes it. */
+const signatureOf = signerFor(aiStatusReportPurpose);
 
 /** Asks core for its AI's status through the router, signed with `signature`. */
 const ask = async (
@@ -333,34 +320,23 @@ describe("the organization's AI, for the admin", () => {
     });
   });
 
-  it("refuses anyone but the admin: unsigned, signed otherwise or for another purpose, sent long ago, or no request at all", async () => {
+  it("refuses a request unsigned, sent long ago, or none at all", async () => {
     const fresh = bodyAt();
     const old = bodyAt(new Date(Date.now() - 10 * 60 * 1000).toISOString());
-    const [
-      otherSecretSignature,
-      otherKeySignature,
-      oldSignature,
-      emptySignature,
-      freshSignature,
-    ] = await Promise.all([
-      signatureOf(fresh, "another-secret"),
-      signatureOf(fresh, adminCallSecret(), "grasp-os another report key"),
+    const [oldSignature, emptySignature, freshSignature] = await Promise.all([
       signatureOf(old),
       signatureOf("{}"),
       signatureOf(fresh),
     ]);
     const statuses = await Promise.all([
       ask(fresh, null),
-      ask(fresh, otherSecretSignature),
-      // A key derived for another purpose reads nothing here.
-      ask(fresh, otherKeySignature),
       ask(old, oldSignature),
       ask("{}", emptySignature),
       ask(fresh, freshSignature, "GET"),
     ]);
 
     expect(statuses.map(({ status }) => status)).toStrictEqual([
-      403, 403, 403, 403, 403, 404,
+      403, 403, 403, 404,
     ]);
   });
 });

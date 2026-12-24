@@ -5,9 +5,7 @@ import {
   adminKickoffViewSchema,
 } from "@grasp-os/shared/admin-kickoff";
 import type { AdminKickoffAsk } from "@grasp-os/shared/admin-kickoff";
-import { adminSnapshotPurpose } from "@grasp-os/shared/admin-snapshot";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { toBase64, toHex } from "@grasp-os/shared/encoding";
+import { toBase64 } from "@grasp-os/shared/encoding";
 import { transcriptFileMaxBytes } from "@grasp-os/shared/kickoff";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { env } from "cloudflare:workers";
@@ -15,11 +13,11 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { signerFor } from "./admin-signing.ts";
 import { mockIdp } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { auditedDuring, keepStaffOut, routed, signedInApi } from "./sign-in.ts";
-import { adminCallSecret } from "./test-env.ts";
 
 // The kickoff brought in from Grasp's admin (src/admin-kickoff.ts,
 // GRA-1099). The ways it can fail, tried first:
@@ -87,19 +85,8 @@ const answer: ProviderReply = {
   outputTokens: 300,
 };
 
-/** `body`'s signature as the admin makes it, with the key `secret` gives for `purpose`. */
-const signatureOf = async (
-  body: string,
-  secret = adminCallSecret(),
-  purpose = adminKickoffPurpose
-): Promise<string> => {
-  const key = await hkdfHmacKey(secret, purpose, ["sign"]);
-  return toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
-    )
-  );
-};
+/** A body's signature as the admin makes it. */
+const signatureOf = signerFor(adminKickoffPurpose);
 
 const bodyOf = (
   ask: AdminKickoffAsk | Record<string, unknown>,
@@ -190,7 +177,7 @@ describe("the kickoff from Grasp's admin", { timeout: 60_000 }, () => {
     }).toStrictEqual({ status: 503, code: "model.no_provider", kept: true });
   });
 
-  it("is refused to anyone but the admin signing for this company and this purpose, a stale or malformed request, and reads nothing", async () => {
+  it("is refused unsigned, stale or malformed, and reads nothing", async () => {
     const fresh = bodyOf(pasted(dutch));
     const stale = bodyOf(
       pasted(dutch),
@@ -201,30 +188,14 @@ describe("the kickoff from Grasp's admin", { timeout: 60_000 }, () => {
     const { requests, result } = await answering([answer], async () => {
       const statuses: number[] = [];
       const events = await auditedDuring(async () => {
-        const [
-          adminSnapshotSignature,
-          otherCompanySignature,
-          staleSignature,
-          unknownKindSignature,
-          freshSignature,
-        ] = await Promise.all([
-          signatureOf(fresh, adminCallSecret(), adminSnapshotPurpose),
-          signatureOf(fresh, "another-client-auth-secret"),
-          signatureOf(stale),
-          signatureOf(unknownKind),
-          signatureOf(fresh),
-        ]);
+        const [staleSignature, unknownKindSignature, freshSignature] =
+          await Promise.all([
+            signatureOf(stale),
+            signatureOf(unknownKind),
+            signatureOf(fresh),
+          ]);
         const responses = await Promise.all([
           send(fresh),
-          send(fresh, { signature: "0".repeat(64) }),
-          // The admin's key for the snapshot opens nothing here.
-          send(fresh, {
-            signature: adminSnapshotSignature,
-          }),
-          // Signed for another company: its own auth secret.
-          send(fresh, {
-            signature: otherCompanySignature,
-          }),
           send(stale, { signature: staleSignature }),
           send(unknownKind, { signature: unknownKindSignature }),
           send(fresh, { signature: freshSignature, method: "GET" }),
@@ -239,7 +210,7 @@ describe("the kickoff from Grasp's admin", { timeout: 60_000 }, () => {
       read: requests.length,
       kept: (await keptAt()) === before,
     }).toStrictEqual({
-      statuses: [401, 401, 401, 401, 403, 403, 404],
+      statuses: [401, 403, 403, 404],
       events: 0,
       read: 0,
       kept: true,
