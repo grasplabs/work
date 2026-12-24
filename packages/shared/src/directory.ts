@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
+import { connectionIdSchema } from "./ids.ts";
 
 // Who works where, from the organization's directory (GRA-369): in the
 // onboarding, the admin connects their Microsoft or Google sign-in instead
@@ -112,14 +113,14 @@ export interface DirectoryConnection {
 
 /** What core asks connect to read. */
 export const directoryReadRequestSchema = z.strictObject({
-  connectionId: z.string().min(1).max(128),
+  connectionId: connectionIdSchema,
   cursor: z.string().min(1).max(directoryLimits.cursorLength).nullable(),
 });
 export type DirectoryReadRequest = z.input<typeof directoryReadRequestSchema>;
 
 /** What core asks connect to look up: one person, by their ID at the provider. */
 export const directoryLookupRequestSchema = z.strictObject({
-  connectionId: z.string().min(1).max(128),
+  connectionId: connectionIdSchema,
   id: z.string().min(1).max(128),
 });
 export type DirectoryLookupRequest = z.input<
@@ -186,7 +187,7 @@ export interface DirectoryGroup {
 
 /** What core asks connect to search: groups whose name starts with `query`. */
 export const directoryGroupSearchRequestSchema = z.strictObject({
-  connectionId: z.string().min(1).max(128),
+  connectionId: connectionIdSchema,
   query: z.string().trim().min(1).max(directoryLimits.textLength),
 });
 export type DirectoryGroupSearchRequest = z.input<
@@ -203,7 +204,7 @@ export interface DirectoryGroupSearch {
 
 /** What core asks connect to read: one group's members, from `cursor` on. */
 export const directoryGroupReadRequestSchema = z.strictObject({
-  connectionId: z.string().min(1).max(128),
+  connectionId: connectionIdSchema,
   groupId: z.string().min(1).max(128),
   cursor: z.string().min(1).max(directoryLimits.cursorLength).nullable(),
 });

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
+import { connectionIdSchema } from "./ids.ts";
 import type { OnboardingDocument } from "./onboarding-documents.ts";
 import { interviewLocaleSchema } from "./onboarding.ts";
 
@@ -126,18 +127,18 @@ export type PlaceItemsInput = z.input<typeof placeItemsSchema>;
 
 /** What core asks connect to list. */
 export const placesReadRequestSchema = z.strictObject({
-  connectionId: z.string().min(1).max(128),
+  connectionId: connectionIdSchema,
 });
 
 /** What core asks connect to read of a place. */
 export const placeItemsRequestSchema = placeItemsSchema.extend({
-  connectionId: z.string().min(1).max(128),
+  connectionId: connectionIdSchema,
 });
 export type PlaceItemsRequest = z.input<typeof placeItemsRequestSchema>;
 
 /** What core asks connect to fetch. */
 export const placeFileRequestSchema = z.strictObject({
-  connectionId: z.string().min(1).max(128),
+  connectionId: connectionIdSchema,
   place: idSchema,
   item: idSchema,
 });

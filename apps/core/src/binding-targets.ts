@@ -9,7 +9,6 @@ import type { ConnectorContract } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
-import { roleSchema } from "@grasp-os/shared/roles";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -187,9 +186,7 @@ const requireDeciders = async (
   const teamsFound = new Set(found.map(({ id }) => id));
   for (const { type, id } of named) {
     if (type === "role") {
-      if (!roleSchema.safeParse(id).success) {
-        throw invalid("deciders: There's no such role.");
-      }
+      // One of the roles there are, as `decidersSchema` holds it.
       continue;
     }
     if (type === "team") {

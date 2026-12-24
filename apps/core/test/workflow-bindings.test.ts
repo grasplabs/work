@@ -1140,15 +1140,8 @@ describe("a decision binding's deciders", () => {
       noTeamFirst: await decidersChecked([
         `team:${crypto.randomUUID()}`,
         nobody,
-        "role:nobody",
       ]),
       nobodyFirst: await decidersChecked([
-        nobody,
-        `team:${crypto.randomUUID()}`,
-        "role:nobody",
-      ]),
-      noRoleFirst: await decidersChecked([
-        "role:nobody",
         nobody,
         `team:${crypto.randomUUID()}`,
       ]),
@@ -1163,10 +1156,6 @@ describe("a decision binding's deciders", () => {
       },
       nobodyFirst: {
         refused: deciderIssue("There's no such member of the organization."),
-        requests: 2,
-      },
-      noRoleFirst: {
-        refused: deciderIssue("There's no such role."),
         requests: 2,
       },
     });
