@@ -26,6 +26,8 @@ import type {
   EntityPage,
   EntityNamesRequest,
   EntityNamesPage,
+  CustomerAddresses,
+  CustomerAddressesRequest,
   EntityRequest,
   Entity,
   OwnEntityRequest,
@@ -762,6 +764,13 @@ export interface Brain {
    * Dedupe pages by type and value. Nothing the reader may not read is ever returned.
    */
   readEntityNames: (request: EntityNamesRequest) => Promise<EntityNamesPage>;
+  /**
+   * Of the entities asked for, the customers the reader may see, each with
+   * the addresses `readEntityNames` gives them, all read at one moment.
+   */
+  customerAddresses: (
+    request: CustomerAddressesRequest
+  ) => Promise<CustomerAddresses[]>;
   /** An entity, if the reader may see it; null alike when there is none. */
   readEntity: (request: EntityRequest) => Promise<Entity | null>;
   /**
@@ -991,6 +1000,8 @@ export type {
   EntityNamesCursor,
   EntityNamesRequest,
   EntityNamesPage,
+  CustomerAddresses,
+  CustomerAddressesRequest,
   MemoryChangeOutcome,
   ProfileRequest,
   Profile,
@@ -1035,6 +1046,7 @@ export {
   entityRequestSchema,
   entityNamesCursorSchema,
   entityNamesRequestSchema,
+  customerAddressesRequestSchema,
   profileRequestSchema,
   ownEntityRequestSchema,
   cardRequestSchema,

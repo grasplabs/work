@@ -20,7 +20,7 @@ import {
 import type { HomeDraftOutput } from "@grasp-os/shared/home-skills";
 import type { ConnectionId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { nameOfDomain } from "@grasp-os/shared/organization";
+import { companyOfAddress } from "@grasp-os/shared/organization";
 import type { PageLanguage } from "@grasp-os/shared/page-limits";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
@@ -161,32 +161,11 @@ const lookupMax = 1500;
 /** Most characters of a follow-up tool's input schema: a longer one isn't offered. */
 const toolSchemaMax = 3000;
 
-/** Mail hosts anyone can have an address at: their name says nothing of a company. */
-const publicMailHosts: ReadonlySet<string> = new Set([
-  "gmail",
-  "googlemail",
-  "outlook",
-  "hotmail",
-  "live",
-  "msn",
-  "icloud",
-  "me",
-  "yahoo",
-  "proton",
-  "protonmail",
-  "gmx",
-  "web",
-  "aol",
-]);
-
 /** Search for the cited sender's company, then their display name. */
 const searchedFor = (address: string | null, from: string | null): string[] => {
-  const domain = address?.split("@")[1] ?? "";
-  const company = nameOfDomain(domain)?.toLowerCase() ?? "";
+  const company = companyOfAddress(address ?? "") ?? "";
   const name = from === null || from.includes("@") ? "" : from;
-  return [publicMailHosts.has(company) ? "" : company, name].filter(
-    (words) => words.length > 1
-  );
+  return [company, name].filter((words) => words.length > 1);
 };
 
 /** What each tool named takes, and the connection it is called through. */

@@ -392,6 +392,7 @@ export const readingSurfaces = new Set([
   "store readableMemories",
   "store findEntities",
   "store readEntityNames",
+  "store customerAddresses",
   "store readEntity",
   "store ownEntity",
   "store readProfile",
@@ -404,6 +405,7 @@ export const readingSurfaces = new Set([
   "recall whoKnowsFor",
   "core companyEvidenceAs",
   "core companyEvidenceStatesAs",
+  "core customerAddressesAs",
   "core readableVersionsAs",
   "core readableMemoriesAs",
 ]);

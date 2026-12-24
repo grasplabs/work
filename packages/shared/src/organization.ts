@@ -52,6 +52,30 @@ export const nameOfDomain = (domain: string): string | null => {
         .join(" ");
 };
 
+/** Mail hosts anyone can have an address at: their name says nothing of a company. */
+const publicMailHosts: ReadonlySet<string> = new Set([
+  "gmail",
+  "googlemail",
+  "outlook",
+  "hotmail",
+  "live",
+  "msn",
+  "icloud",
+  "me",
+  "yahoo",
+  "proton",
+  "protonmail",
+  "gmx",
+  "web",
+  "aol",
+]);
+
+/** The company whose domain `address` is at, in lower case; null when that names none. */
+export const companyOfAddress = (address: string): string | null => {
+  const name = nameOfDomain(address.split("@")[1] ?? "")?.toLowerCase();
+  return name === undefined || publicMailHosts.has(name) ? null : name;
+};
+
 /**
  * What the company is called, for what people read: the organization's
  * own name; while it has only the one core gave it, the name staff gave

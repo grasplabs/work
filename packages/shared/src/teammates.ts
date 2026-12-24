@@ -389,10 +389,11 @@ export type Delivery = { edited?: true } & (
 export interface Note {
   /**
    * nowhere: it stands in nothing the writer was given. outsider: only
-   * someone outside the company says so. done: it says that something was
-   * done, and whoever wrote it only writes.
+   * someone outside the company says so. other_customer: only another
+   * customer's card does. done: it says that something was done, and whoever
+   * wrote it only writes.
    */
-  why: "nowhere" | "outsider" | "done";
+  why: "nowhere" | "outsider" | "other_customer" | "done";
   /** The words of the draft it is about. */
   shown: string;
 }

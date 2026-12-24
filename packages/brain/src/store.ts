@@ -25,6 +25,7 @@ import {
   embedModelSchema,
   entitiesRequestSchema,
   entityNamesRequestSchema,
+  customerAddressesRequestSchema,
   entityRequestSchema,
   erasureLookupSchema,
   exportFileRequestSchema,
@@ -114,6 +115,8 @@ import type {
   EntitiesRequest,
   Entity,
   EntityNamesPage,
+  CustomerAddresses,
+  CustomerAddressesRequest,
   EntityNamesRequest,
   EntityPage,
   EntityId,
@@ -208,6 +211,7 @@ import {
   readableMemories,
   readEntity,
   readEntityNames,
+  customerAddresses,
 } from "./entities.ts";
 import {
   confirmPending,
@@ -3479,6 +3483,17 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         forgotten: asked.forgotten === true,
       })
     );
+  }
+
+  /** The customers among the entities asked for, with their addresses (entities.ts). */
+  async customerAddresses(
+    request: CustomerAddressesRequest
+  ): Promise<CustomerAddresses[]> {
+    const asked = checked(customerAddressesRequestSchema, request);
+    this.#mayRead(asked.reader);
+    return (await this.#readable())
+      ? this.#linked(() => customerAddresses(this.ctx.storage.sql, asked))
+      : [];
   }
 
   /** An entity, if the reader may see it (entities.ts). */

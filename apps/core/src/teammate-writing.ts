@@ -37,10 +37,11 @@ import {
   checkCompanyEvidence,
   meaningFor,
   readCompanyEvidence,
+  sortedFor,
   toldOf,
   verifyCompanyEvidence,
 } from "./company-evidence.ts";
-import type { Check, Evidence, Pin } from "./company-evidence.ts";
+import type { Check, Evidence, Pin, Sorted } from "./company-evidence.ts";
 import {
   currencyCode,
   currencyWord,
@@ -568,7 +569,7 @@ const toldBy = (evidence: Evidence[], byOutsiders: boolean) =>
 /** By whose word the writer has what it was given. */
 const givenIn = (
   { to, subject, task, instruction, setup, files }: Writing,
-  evidence: Evidence[],
+  { others, papers, rest }: Sorted,
   found: Found | null,
   {
     skill,
@@ -588,12 +589,14 @@ const givenIn = (
     setup.role,
     playbookFilledIn(cleanTeammateText(setup.playbook)),
     skill?.text,
-    ...toldBy(evidence, false),
+    ...toldBy(rest, false),
     ...files.flatMap(({ name, text }) => [name, text]),
   ].filter((text) => typeof text === "string"),
   mail: [subject, task],
-  outside: toldBy(evidence, true),
+  outside: toldBy([...rest, ...papers], true),
   app: found === null ? [] : [linesOf(found)],
+  others: [false, true].flatMap((byOutsiders) => toldBy(others, byOutsiders)),
+  papers: toldBy(papers, false),
   around: [
     to,
     today,
@@ -798,6 +801,11 @@ export const writeDraft = async (env: Env, work: Writing) => {
   if (previous !== undefined || pins.length !== evident.length) {
     evidence = await reread();
   }
+  // A colleague may know of any customer.
+  const sorted =
+    work.audience === "member"
+      ? { others: [], papers: [], rest: evidence }
+      : await sortedFor(env, reader, work.to, evidence);
   const from = { evidence, files, found, skill };
   const sources = sourcesOf(from);
   const input = draftInput(
@@ -827,7 +835,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
   });
   const { output, notes } = await grounded({
     first,
-    given: givenIn(work, evidence, found, input.context),
+    given: givenIn(work, sorted, found, input.context),
     ask: async (wrong) =>
       await models(env).call({
         ...request,

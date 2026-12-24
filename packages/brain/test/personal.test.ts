@@ -1857,6 +1857,7 @@ const leavingNone = [
   "currentVersionRefs",
   "readEntity",
   "readEntityNames",
+  "customerAddresses",
   "readMemories",
   "readVersion",
   "readVersionChange",

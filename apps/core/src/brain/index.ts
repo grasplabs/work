@@ -84,6 +84,7 @@ export type {
 export {
   companyEvidenceAs,
   companyEvidenceStatesAs,
+  customerAddressesAs,
   ledgerPinOf,
 } from "./evidence.ts";
 export type { Check, Evidence, Pin } from "./evidence.ts";

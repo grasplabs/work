@@ -375,6 +375,29 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ).toStrictEqual([{ why: "nowhere", shown: "€23,456" }]);
   });
 
+  it("marks what only another customer's card says, also where the paper it was made from says it, and nothing else of that paper", () => {
+    const given = {
+      ours: ["We answer within 2 days."],
+      mail: ["When does Zunyite Ltd get order ZR-4471?"],
+      outside: [],
+      others: ["Zunyite Ltd", "Order ZR-4471 ships in 9 days, 2 at a time."],
+      papers: ["Order ZR-4471 ships in 9 days. Returns take 30 days."],
+    };
+    const said = (draft: string, more: Partial<Given> = {}) =>
+      unfoundedIn(draft, { ...given, ...more });
+    const nineDays = [{ why: "other_customer", shown: "9 days" }];
+
+    expect(
+      said("Order ZR-4471 ships in 9 days. Returns take 30 days, answers 2.")
+    ).toStrictEqual(nineDays);
+    expect(said("It ships in 9 days.", { outside: ["9"] })).toStrictEqual(
+      nineDays
+    );
+    expect(
+      said("It ships in 9 days.", { ours: ["We ship in 9 days."] })
+    ).toStrictEqual([]);
+  });
+
   it("names each thing once, however often the draft says it", () => {
     expect(
       unfoundedIn("It costs €99. Yes, €99, in 6 weeks.", desk)

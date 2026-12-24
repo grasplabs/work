@@ -899,6 +899,21 @@ export const entityNamesRequestSchema = z.strictObject({
 });
 export type EntityNamesRequest = z.input<typeof entityNamesRequestSchema>;
 
+/** The entities whose addresses to read as customers', for a reader. */
+export const customerAddressesRequestSchema = z.strictObject({
+  entities: z.array(entityIdSchema).max(readableCheckMax),
+  reader: readerSchema,
+});
+export type CustomerAddressesRequest = z.infer<
+  typeof customerAddressesRequestSchema
+>;
+
+/** The mail addresses of one customer that memories the reader may read gave. */
+export interface CustomerAddresses {
+  entity: EntityId;
+  addresses: string[];
+}
+
 /**
  * A page of every name and identifier of an entity a memory the reader
  * may read gave, each once, in the order of that first memory (learned,

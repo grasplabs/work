@@ -12,6 +12,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
+import { eraseSource } from "../src/brain/index.ts";
 import { teammateObject } from "../src/durable-objects.ts";
 import { encodeBrainPin, readableSources } from "../src/history-access.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
@@ -24,7 +25,13 @@ import { objectSchema } from "./json-workflow-apps.ts";
 import { appConnection } from "./mail-connection.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import { callAuth, outcome, signedInApi, unique } from "./sign-in.ts";
-import { answerFor, reviewed, setup, work } from "./teammate-review.ts";
+import {
+  answerFor,
+  knownCustomer,
+  reviewed,
+  setup,
+  work,
+} from "./teammate-review.ts";
 
 // A reply says what is true right now, from a workflow the company's skill
 // names. It could go wrong by telling a customer about another's order, by
@@ -872,7 +879,7 @@ describe("a skill that looks things up", () => {
     ]);
   });
 
-  it("marks a discount only the app names", async () => {
+  it("marks what only another customer's card says, not what the app says too, but a discount only the app names", async () => {
     const { builder, admin, backup } = await people();
     const shopped = await shop(builder, admin);
     await shopped.app.answers({ FIND_ORDERS: finds() });
@@ -881,13 +888,39 @@ describe("a skill that looks things up", () => {
     await shopped.app.answers({
       FIND_ORDERS: finds(order("Shipped, agreed 50% off")),
     });
+    const another = await knownCustomer(
+      "Zunyite Ltd",
+      "buyer@zunyite.example",
+      [["order", "The morganites of order 10234 arrive in 9 days."]]
+    );
     const { ask } = await soulOf(builder, backup, "morganites");
     await fakeProvider(
-      answerFor("Order 10234 has shipped, with 50% off.", "en", { cited: [1] })
+      answerFor(
+        "Order 10234 has shipped and arrives in 9 days, with 50% off.",
+        "en",
+        { cited: [1] }
+      )
     );
-    const { notes } = await ask();
+    const { notes, sources } = await ask();
+    // It would turn up beside other tests' requests.
+    await eraseSource(env, {
+      source: another,
+      readers: { kind: "everyone" },
+      reason: "deleted",
+    });
 
-    expect(notes).toStrictEqual([{ why: "outsider", shown: "50%" }]);
+    expect({
+      notes,
+      told: ["Zunyite Ltd", "found"].filter((source) =>
+        sources.some(({ kind, name }) => (name ?? kind) === source)
+      ),
+    }).toStrictEqual({
+      notes: [
+        { why: "outsider", shown: "50%" },
+        { why: "other_customer", shown: "9 days" },
+      ],
+      told: ["Zunyite Ltd", "found"],
+    });
   });
 
   it("asks no app where a teammate is only tried out", async () => {

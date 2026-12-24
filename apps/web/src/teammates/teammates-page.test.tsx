@@ -1637,6 +1637,7 @@ describe("teammates", () => {
         { why: "nowhere", shown: "€1,150" },
         { why: "done", shown: "I refunded you today" },
         { why: "outsider", shown: "40%" },
+        { why: "other_customer", shown: "9 days" },
         { why: "nowhere", shown: "5 working" },
       ],
     });
@@ -1648,6 +1649,9 @@ describe("teammates", () => {
     });
     expect(pageText()).toContain(
       "Only someone outside your company says this: 40%. Check it before you use it."
+    );
+    expect(pageText()).toContain(
+      "Only another customer’s card says this: 9 days. Check it before you use it."
     );
     expect(pageText()).toContain(
       "It says “I refunded you today”. Ada only writes, so make sure that really happened."

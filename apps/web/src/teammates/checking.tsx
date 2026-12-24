@@ -193,6 +193,7 @@ const useFactNotes = (card: DraftCard, name: string): string[] => {
     card.notes.flatMap((note) => (note.why === why ? [note.shown] : []));
   const nowhere = shownFor("nowhere");
   const outsider = shownFor("outsider");
+  const otherCustomer = shownFor("other_customer");
   const notes: string[] = [];
   if (nowhere.length > 0) {
     const items = formatList(nowhere);
@@ -204,6 +205,12 @@ const useFactNotes = (card: DraftCard, name: string): string[] => {
     const items = formatList(outsider);
     notes.push(
       t`Only someone outside your company says this: ${items}. Check it before you use it.`
+    );
+  }
+  if (otherCustomer.length > 0) {
+    const items = formatList(otherCustomer);
+    notes.push(
+      t`Only another customer’s card says this: ${items}. Check it before you use it.`
     );
   }
   for (const sentence of shownFor("done")) {

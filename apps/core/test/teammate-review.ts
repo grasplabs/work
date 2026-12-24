@@ -2,9 +2,11 @@ import type { TeammatesApi, Input, Key } from "@grasp-os/shared/teammates";
 import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 
+import { addSource, sourceKeyOf } from "../src/brain/index.ts";
 import { teammateObject } from "../src/durable-objects.ts";
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
 import { says } from "./agent-chat.ts";
+import { newSource, sharedStore } from "./brain-leaks-harness.ts";
 import type { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
@@ -185,4 +187,46 @@ export const reviewAssignment = async (idp: ReturnType<typeof mockIdp>) => {
     visible: [],
   });
   return await outcome(api.assign(request));
+};
+
+/** What the company knows of a customer, from a document everyone may read. */
+export const knownCustomer = async (
+  name: string,
+  email: string,
+  facts: readonly (readonly [string, string])[]
+) => {
+  const { source, version } = await addSource(env, {
+    source: newSource(),
+    readers: { kind: "everyone" },
+    text: facts.map(([, statement]) => statement).join(" "),
+    change: crypto.randomUUID(),
+  });
+  await sharedStore().addMemories({
+    reader: { person: null, groups: ["company"] },
+    change: crypto.randomUUID(),
+    access: { kind: "audience", group: "company" },
+    entities: [
+      {
+        key: "customer",
+        kind: "customer",
+        names: [name],
+        identifiers: [{ type: "email", value: email }],
+      },
+    ],
+    memories: facts.map(([attribute, statement]) => ({
+      about: "customer",
+      type: "fact",
+      attribute,
+      value: statement,
+      statement,
+      speaker: { kind: "system" },
+      basis: {
+        kind: "source",
+        source: sourceKeyOf(source),
+        version,
+        quote: statement,
+      },
+    })),
+  });
+  return source;
 };

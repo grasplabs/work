@@ -3685,6 +3685,65 @@ describe("names that grow when folded", () => {
   });
 });
 
+describe("customers' addresses, many cards in one read", () => {
+  it("gives each customer the reader may see the addresses they may read, and nothing of any other card", async () => {
+    const group = unique("g");
+    const theirs = unique("g");
+    const reader = readerOf(unique("r"), group);
+    const by = (statement: string) =>
+      fact({ kind: "writer", writer: unique("w") }, { statement });
+    const [open, second, hidden, others] = [
+      email(`${unique("open")}@zunyite.example`),
+      email(`${unique("second")}@zunyite.example`),
+      email(`${unique("hidden")}@zunyite.example`),
+      email(`${unique("others")}@benitoite.example`),
+    ] as const;
+    const seen = await remember(
+      audience(group),
+      [customer({ names: ["Zunyite"], identifiers: [open, second] })],
+      [by("Seen")]
+    );
+    const card = seen.entities.c ?? "";
+    // The same card, by an address only the other group may read of.
+    await remember(
+      audience(theirs),
+      [customer({ id: card, names: [], identifiers: [hidden] })],
+      [by("Hidden")],
+      shared(),
+      unique("change"),
+      { person: reader.person, groups: [group, theirs] }
+    );
+    const nameless = await remember(
+      audience(group),
+      [customer({ names: ["Danburite"] })],
+      [by("No address")]
+    );
+    const person = await remember(
+      audience(group),
+      [{ ...customer({ names: ["Ada"] }), kind: "person" }],
+      [by("A person")]
+    );
+    const unseen = await remember(
+      audience(theirs),
+      [customer({ names: ["Benitoite"], identifiers: [others] })],
+      [by("Theirs")]
+    );
+    const cards = [nameless, person, unseen].map(
+      ({ entities }) => entities.c ?? ""
+    );
+
+    await expect(
+      shared().customerAddresses({
+        entities: [card, ...cards, crypto.randomUUID()],
+        reader,
+      })
+    ).resolves.toStrictEqual([
+      { entity: card, addresses: [open.value, second.value] },
+      { entity: cards[0], addresses: [] },
+    ]);
+  });
+});
+
 describe("which memories a reader may still read", () => {
   // GRA-1864 threat 5: what a host checks before it sends again a memory
   // it once recalled.

@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { entityKindSchema, speakerSchema } from "./contract.ts";
 import type {
+  CustomerAddresses,
   EntitiesCursor,
   Entity,
   EntityNamesCursor,
@@ -787,6 +788,31 @@ export const readEntity = (
     )
     .toArray();
   return asSeen(sql, found, reader, readMoment(sql)).at(0) ?? null;
+};
+
+/** The customers among `entities`, with their addresses (contract.ts `customerAddresses`). */
+export const customerAddresses = (
+  sql: SqlStorage,
+  { entities, reader }: { entities: readonly EntityId[]; reader: Reader }
+): CustomerAddresses[] => {
+  const at = readMoment(sql);
+  return entities.flatMap((entity) => {
+    if (readEntity(sql, { entity, reader })?.kind !== "customer") {
+      return [];
+    }
+    const { names } = readEntityNames(sql, {
+      entity,
+      reader,
+      at,
+      cursorAt: at,
+      // All of them: nothing of a page leaves the store.
+      limit: Number.MAX_SAFE_INTEGER - 1,
+    });
+    const addresses = names.flatMap(({ type, value }) =>
+      type === "email" ? [value] : []
+    );
+    return [{ entity, addresses }];
+  });
 };
 
 /** The anchors a host may still read, with a stricter subject check for corrections. */

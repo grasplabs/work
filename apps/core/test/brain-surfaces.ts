@@ -3173,6 +3173,41 @@ export const coreProbes = {
       async (pins) =>
         await coreBrain.companyEvidenceStatesAs(env, probing.personId, pins)
     ),
+  customerAddressesAs: async (probing) => {
+    const fixture = await memoryFixture(probing);
+    const read = async (name: string, card: string, about?: Answer["about"]) =>
+      await answer(
+        name,
+        async () => [
+          ...(await coreBrain.customerAddressesAs(env, probing.personId, [
+            {
+              kind: "memory",
+              source: null,
+              memoryId: crypto.randomUUID(),
+              basis: {
+                writer: null,
+                learnedAt: 0,
+                speaker: { kind: "system" },
+                about: card,
+                object: null,
+              },
+              position: null,
+              offset: null,
+              length: null,
+              digest: "0".repeat(64),
+              contested: false,
+            },
+          ])),
+        ],
+        about
+      );
+    return [
+      await read("a card no one added", crypto.randomUUID(), "nothing"),
+      await read("a card only hidden memories name", fixture.hidden, "hidden"),
+      await read("a card drawn from a hidden source", fixture.drawn, "hidden"),
+      await read("a card hidden memories also name", fixture.seen),
+    ];
+  },
   coversBrainReads: async (probing) => {
     const { personId, hiddenVersions } = probing;
     const fixture = await recallFixture(probing);
@@ -7884,6 +7919,38 @@ const memoryProbes = {
       await answer(
         name,
         async () => await store().readEntityNames({ entity, reader }),
+        about
+      );
+    return [
+      await read("an entity no one added", crypto.randomUUID(), "nothing"),
+      await read(
+        "an entity only hidden memories name",
+        fixture.hidden,
+        "hidden"
+      ),
+      await read(
+        "an entity drawn from a hidden source",
+        fixture.drawn,
+        "hidden"
+      ),
+      await read(
+        "the reader's own, which hidden memories also name",
+        fixture.seen
+      ),
+    ];
+  },
+  customerAddresses: async (probing) => {
+    const { reader } = probing;
+    const fixture = await memoryFixture(probing);
+    const read = async (
+      name: string,
+      entity: string,
+      about?: Answer["about"]
+    ) =>
+      await answer(
+        name,
+        async () =>
+          await store().customerAddresses({ entities: [entity], reader }),
         about
       );
     return [

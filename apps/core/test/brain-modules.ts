@@ -24,8 +24,8 @@ export const brainModules = {
   // Keeps the tool calls connect audited as events with core's
   // recordEvents, which answers nothing.
   "apps/core/src/brain/call-events.ts": "core",
-  // Only the company evidence and pin states probed by companyEvidenceAs
-  // and companyEvidenceStatesAs.
+  // Only the company evidence, pin states and customers' addresses probed by
+  // companyEvidenceAs, companyEvidenceStatesAs and customerAddressesAs.
   "apps/core/src/company-evidence.ts": "core",
   // The company's skill a teammate's draft follows, at the company's reach
   // alone, as core's listSkillsAs and readSkillAs answer it, whose probes

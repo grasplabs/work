@@ -384,6 +384,10 @@ export interface Given {
   outside: readonly string[];
   /** What an app of the company's says of the reader: its own word, but a customer, or whoever used their address, may have typed some of it. */
   app?: readonly string[];
+  /** What stands on another customer's card. */
+  others?: readonly string[];
+  /** The papers those cards were made from: the company's own, but for what the cards say too. */
+  papers?: readonly string[];
   /** What the reply is written around, such as the day and its reader: it may name that, which is no price and proves nothing it says was done. */
   around?: readonly string[];
 }
@@ -411,15 +415,27 @@ const theirsAlone = new Set<Fact["kind"]>(["link", "account", "percent"]);
 /** What in `draft` its writer wasn't given by the company, each once, as it stands there. */
 export const unfoundedIn = (
   draft: string,
-  { ours, mail, outside, app = [], around = [] }: Given
+  {
+    ours,
+    mail,
+    outside,
+    app = [],
+    others = [],
+    papers = [],
+    around = [],
+  }: Given
 ): Note[] => {
   const facts = factsOf(draft);
-  const company = knownIn(ours);
-  const withApp = knownIn([...ours, ...app]);
+  const elsewhere = knownIn(others);
+  const company = new Set([
+    ...knownIn(ours),
+    ...[...knownIn(papers)].filter((key) => !elsewhere.has(key)),
+  ]);
+  const withApp = new Set([...company, ...knownIn(app)]);
   const isOwn = (fact: Fact) =>
     inKnown(fact, theirsAlone.has(fact.kind) ? company : withApp);
   const theirs = knownIn([...mail, ...app]);
-  const others = knownIn(outside);
+  const outsiders = knownIn(outside);
   const nameable = knownIn(around);
   const known = facts.filter(isOwn);
   const parts = {
@@ -451,7 +467,10 @@ export const unfoundedIn = (
     if (inKnown(fact, theirs)) {
       return theirsAlone.has(kind) ? "outsider" : null;
     }
-    return inKnown(fact, others) ? "outsider" : "nowhere";
+    if (inKnown(fact, elsewhere)) {
+      return "other_customer";
+    }
+    return inKnown(fact, outsiders) ? "outsider" : "nowhere";
   };
   const found = facts.flatMap((fact): Note[] => {
     const why = whyNot(fact);

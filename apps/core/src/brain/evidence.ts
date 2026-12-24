@@ -1,4 +1,4 @@
-import { currentReadMax } from "@grasp-os/brain/contract";
+import { currentReadMax, entityIdSchema } from "@grasp-os/brain/contract";
 import type {
   Brain,
   MemoriesCursor,
@@ -520,6 +520,31 @@ export const companyEvidenceAs = async (
       ...(subject !== "" && { about: subject }),
     };
   });
+};
+
+/**
+ * The mail addresses on each customer's card that `pins` are about, by the
+ * card, as the company may read it. A card of anything else isn't in it.
+ */
+export const customerAddressesAs = async (
+  env: Env,
+  readerId: string,
+  pins: readonly Pin[]
+): Promise<ReadonlyMap<string, string[]>> => {
+  const cards = new Set(
+    pins.flatMap((pin) =>
+      pin.kind === "memory" ? [entityIdSchema.parse(pin.basis.about)] : []
+    )
+  );
+  if (cards.size === 0) {
+    return new Map();
+  }
+  const reader = await readerOf(env, readerId, "company");
+  const customers = await checkedInParts(
+    [...cards],
+    async (entities) => await brain(env).customerAddresses({ entities, reader })
+  );
+  return new Map(customers.map(({ entity, addresses }) => [entity, addresses]));
 };
 
 /**

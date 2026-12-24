@@ -1,13 +1,17 @@
 import { errorName, log } from "@grasp-os/shared/log";
+import { companyOfAddress } from "@grasp-os/shared/organization";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 
 import {
   asQuestion,
   companyEvidenceAs,
   companyEvidenceStatesAs,
+  customerAddressesAs,
   meaningOf,
+  sourceKeyOf,
 } from "./brain/index.ts";
 import type { Check, Evidence, Pin, Recall } from "./brain/index.ts";
+import { normalizedEmail } from "./erased-people.ts";
 
 export type { Check, Evidence, Pin } from "./brain/index.ts";
 
@@ -55,6 +59,56 @@ export const readCompanyEvidence = async (
     throw new Error("Company evidence could not be checked");
   }
   return results.filter((result) => typeof result !== "string");
+};
+
+/** Evidence by whose it is, for a reply to one reader. */
+export interface Sorted {
+  /** What stands on another customer's card. */
+  others: Evidence[];
+  /** Passages of the papers those cards were made from. */
+  papers: Evidence[];
+  /** Everything else. */
+  rest: Evidence[];
+}
+
+/**
+ * Sorts `evidence` for a reply to `address`. A customer's card is another's
+ * when it has an address, and none is the reader's or of their company. One
+ * without any could be anybody's, so it stays with the rest.
+ */
+export const sortedFor = async (
+  env: Env,
+  readerId: string,
+  address: string,
+  evidence: readonly Evidence[]
+): Promise<Sorted> => {
+  const cards = await customerAddressesAs(
+    env,
+    readerId,
+    evidence.map(({ pin }) => pin)
+  );
+  const company = companyOfAddress(address);
+  const isReaders = (theirs: string) =>
+    normalizedEmail(theirs) === normalizedEmail(address) ||
+    (company !== null && companyOfAddress(theirs) === company);
+  const isOthers = ({ pin }: Evidence) => {
+    const addresses =
+      pin.kind === "memory" ? (cards.get(pin.basis.about) ?? []) : [];
+    return addresses.length > 0 && !addresses.some(isReaders);
+  };
+  const others = evidence.filter(isOthers);
+  const from = new Set(
+    others.flatMap(({ pin }) =>
+      pin.source === null ? [] : [sourceKeyOf(pin.source.source)]
+    )
+  );
+  const isPaper = ({ pin }: Evidence) =>
+    pin.kind === "passage" && from.has(sourceKeyOf(pin.source.source));
+  return {
+    others,
+    papers: evidence.filter(isPaper),
+    rest: evidence.filter((each) => !isOthers(each) && !isPaper(each)),
+  };
 };
 
 // The most restrictive first: "changed" still shows what was written, so it
