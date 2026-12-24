@@ -679,8 +679,16 @@ describe("the chats window", () => {
     expect([...archivedIds]).toStrictEqual([lease.id]);
   });
 
-  it("comes back from Rename with that chat's row highlighted, and opens on none the next time", async () => {
-    await shown();
+  it("comes back from Rename with that chat's row highlighted, but leaves a search's first and the next opening's none", async () => {
+    await shown({
+      found: async () =>
+        await Promise.resolve(
+          [lease, board, travel].map((each) => ({
+            chat: each,
+            said: null,
+          }))
+        ),
+    });
     await openWindow({ key: "k", ctrlKey: true });
     const more = dialog()?.querySelector<HTMLElement>(
       '[data-command-value="travel"] button'
@@ -710,6 +718,14 @@ describe("the chats window", () => {
       expect(highlighted()).toBe("travel");
     });
 
+    await type("lease");
+    await vi.waitFor(() => {
+      expect(rows()).toHaveLength(3);
+    });
+    expect(highlighted()).toBe("lease");
+
+    // The first Escape empties the search, the second closes the window.
+    await press({ key: "Escape" });
     await press({ key: "Escape" });
     await vi.waitFor(() => {
       expect(dialog()).toBeNull();

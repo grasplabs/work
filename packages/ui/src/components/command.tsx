@@ -1499,18 +1499,25 @@ const CommandRoot = ({
   // The words in the field, held by the page or here.
   const [queryHere, setQueryHere] = useState(defaultInputValue ?? "");
   const query = inputValue ?? queryHere;
-  // Set once its row is there, as UI SDK's own first value must be listed as the command mounts.
+  // Set once its row is there, as UI SDK's own first value must be listed as the command mounts;
+  // and only at first: once the person types, the highlight is theirs.
   // oxlint-disable-next-line react/hook-use-state -- made once, never set
   const [controller] = useState(createCommandController);
+  const started = useRef(false);
+  const typing = query !== "";
   const listsDefault =
     !loading &&
     defaultHighlighted !== undefined &&
     byValue.has(defaultHighlighted);
   useEffect(() => {
-    if (listsDefault) {
-      controller.setValue(defaultHighlighted);
+    if (started.current || (!typing && !listsDefault)) {
+      return;
     }
-  }, [controller, defaultHighlighted, listsDefault]);
+    started.current = true;
+    if (!typing) {
+      controller.setValue(defaultHighlighted ?? null);
+    }
+  }, [controller, defaultHighlighted, listsDefault, typing]);
   const run = (value: string, details: CommandActionDetails) =>
     runAction(
       () => onAction?.(value, details),
@@ -1542,9 +1549,9 @@ const CommandRoot = ({
       }}
       filter={filter ? undefined : false}
       status={loading ? "loading" : "idle"}
+      controller={controller}
       // A large palette opens calm, no row pointed at, until an arrow or the pointer picks one;
       // typing highlights the best match there too, so Enter runs it.
-      controller={controller}
       autoHighlight={!large || query.trim() !== ""}
       loop
       onAction={run}
