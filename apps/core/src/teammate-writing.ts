@@ -549,7 +549,7 @@ const givenIn = (
   ours: [
     instruction,
     setup.role,
-    setup.playbook,
+    playbookFilledIn(cleanTeammateText(setup.playbook)),
     skill?.text,
     ...toldBy(evidence, false),
     ...files.flatMap(({ name, text }) => [name, text]),
