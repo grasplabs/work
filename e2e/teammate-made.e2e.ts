@@ -122,7 +122,8 @@ test("an owner makes a teammate, gives it a message and checks, copies and finis
   await press("Redraft");
   await field("What should change?").fill("Shorter");
   await field("What should change?").press("Enter");
-  await expect(main.getByText("Ada is writing…").first()).toBeVisible();
+  // Taken: it may be written again before anybody could read that it is.
+  await expect(field("What should change?")).toBeHidden();
   await expect(field("The reply")).toHaveValue(reply, { timeout: 30_000 });
   await press("Dismiss");
   await expect(main.getByText("Dismissed", { exact: true })).toBeVisible();
