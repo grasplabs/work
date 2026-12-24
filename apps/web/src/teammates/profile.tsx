@@ -1,44 +1,39 @@
+import type { BlueprintId } from "@grasp-os/shared/ids";
 import type {
   Profile as OpenTeammate,
   Request as OwnRequest,
 } from "@grasp-os/shared/teammates";
-import { designOf } from "@grasp-os/souls/design";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { MessageScrollerProvider } from "@grasp-os/ui/components/message-scroller";
 import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { useRef } from "react";
 import type { ReactNode } from "react";
 
-import { layout, surface } from "../home/home-mail-styles.ts";
-import { SoulFigure } from "../souls/soul-figure.tsx";
+import { layout } from "../home/home-mail-styles.ts";
 import { SoulHead } from "../souls/soul-head.tsx";
 import type { Writer } from "./checking.tsx";
 import type { Thread } from "./draft-words.ts";
 import { Foot } from "./foot.tsx";
 import { look } from "./look-styles.ts";
 import { OnItsWay, useUnder } from "./on-its-way.tsx";
-import { DetailsToggle, PageBar } from "./page-bar.tsx";
 import { page as pageStyles } from "./page-styles.ts";
 import { Routines } from "./routines.tsx";
 import { useSending } from "./sending.ts";
+import { UnderStage, useStage } from "./soul-stage.tsx";
 import { RequestRows } from "./work-rows.tsx";
 
 const styles = stylex.create({
   about: {
+    // No gap where nothing is asked and its routines stand among its details.
+    display: { default: "flex", ":empty": "none" },
     gap: space["6"],
     paddingBlock: space["6"],
     paddingInline: space["4"],
   },
-  card: {
-    alignItems: "center",
-    gap: space["4"],
-    padding: space["6"],
-    textAlign: "center",
-  },
   head: { paddingBlock: space["3"] },
-  words: { alignItems: "center", gap: space["1"] },
 });
 
 /** A colleague sees none of its work, and so has none to open. */
@@ -76,6 +71,8 @@ export const Profile = ({
   more,
   linked,
   details,
+  blueprint,
+  others,
 }: {
   teammate: OpenTeammate;
   /** What the person asked of it, as core has it. */
@@ -85,55 +82,30 @@ export const Profile = ({
   /** The address names a piece of its work, which isn't theirs to see. */
   linked: boolean;
   details: ReactNode;
+  /** What the person can get their own of, where it is shared with them. */
+  blueprint: BlueprintId | undefined;
+  /** What else its owner shares, for who never asked this one anything. */
+  others: ReactNode;
 }) => {
   const { t } = useLingui();
-  const { teammateId, name, role, ownerName, state } = teammate;
+  const { teammateId, name, ownerName } = teammate;
+  const box = useRef<HTMLDivElement>(null);
+  const { stage, bar } = useStage({
+    teammate,
+    blueprint,
+    detailed: details !== null,
+    box,
+  });
   const sending = useSending(teammateId);
   const under = useUnder(sending, new Set(requests.map(({ id }) => id)), name);
   const writer: Writer = { name, look: teammate };
   return (
     <>
-      <PageBar
-        actions={details === null ? undefined : <DetailsToggle />}
-        title={name}
-      />
+      {bar}
       <MessageScrollerProvider autoScroll key={teammateId}>
         <div {...stylex.props(pageStyles.scroll)}>
+          {stage}
           <div {...stylex.props(look.stack, pageStyles.column, styles.about)}>
-            <section
-              aria-label={t`About ${name}`}
-              {...stylex.props(surface.tray)}
-            >
-              <div
-                {...stylex.props(
-                  look.stack,
-                  surface.block,
-                  surface.raised,
-                  styles.card
-                )}
-              >
-                <SoulFigure
-                  asleep={state === "paused"}
-                  design={designOf(teammate)}
-                  size="card"
-                />
-                <div {...stylex.props(look.stack, styles.words)}>
-                  <Heading level={2} size="lg">
-                    {name}
-                  </Heading>
-                  <span {...stylex.props(look.small, look.muted)}>{role}</span>
-                </div>
-                <span {...stylex.props(look.small)}>
-                  {ownerName === null ? (
-                    <Trans>Nobody looks after {name} now.</Trans>
-                  ) : (
-                    <Trans>
-                      Works for {ownerName}, who checks every reply.
-                    </Trans>
-                  )}
-                </span>
-              </div>
-            </section>
             {linked ? (
               <Text as="p" size="sm">
                 <Trans>This request is no longer available.</Trans>
@@ -175,8 +147,15 @@ export const Profile = ({
               </section>
             )}
           </div>
+          {others !== null &&
+          requests.length === 0 &&
+          under.length === 0 &&
+          more === null &&
+          !linked ? (
+            <UnderStage>{others}</UnderStage>
+          ) : null}
         </div>
-        <Foot onOpen={openNone} teammate={teammate} threads={none} />
+        <Foot box={box} onOpen={openNone} teammate={teammate} threads={none} />
       </MessageScrollerProvider>
       {details}
     </>

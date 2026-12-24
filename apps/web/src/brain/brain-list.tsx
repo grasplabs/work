@@ -38,6 +38,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
+import { folded } from "../folded.ts";
 import { BackButton } from "./back-button.tsx";
 import { brainStyles } from "./brain-styles.ts";
 import { Mark, OpenCount } from "./region-marks.tsx";
@@ -117,10 +118,6 @@ export const listSearchOf = (search: Record<string, unknown>): ListSearch => ({
     : {}),
   ...(typeof search.q === "string" && search.q !== "" ? { q: search.q } : {}),
 });
-
-/** Words as the search compares them: without case or accents, so "zurich" finds "Zürich". */
-const folded = (text: string): string =>
-  text.normalize("NFD").replaceAll(/\p{M}/gu, "").toLocaleLowerCase();
 
 const styles = stylex.create({
   page: {

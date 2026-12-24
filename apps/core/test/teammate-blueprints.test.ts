@@ -72,7 +72,7 @@ describe("Company Soul blueprints", () => {
     );
     const events = await auditedDuring(async () => {
       const { id } = await maker.blueprints.mark(publication);
-      const { items } = await getter.blueprints.list({});
+      const seen = await getter.get({ teammateId: key.teammateId });
       const definition = {
         $schema: soulSchemaUrl,
         name: setup.name,
@@ -82,12 +82,9 @@ describe("Company Soul blueprints", () => {
         starter: setup.starter,
         ...shared,
       };
-      expect(items.find((entry) => entry.id === id)).toStrictEqual({
+      expect(seen.shared).toStrictEqual({
         id,
-        teammateId: key.teammateId,
-        markedBy: owner.userId,
-        makerName: owner.person.name,
-        definition,
+        description: shared.description,
       });
       const stored = await env.DB.prepare(
         "SELECT definition,definition_hash FROM blueprints WHERE id=?"
@@ -147,32 +144,6 @@ describe("Company Soul blueprints", () => {
         detail: { operation: "unmarked" },
       },
     ]);
-  });
-
-  it("pages editions with the same publication time once each", async () => {
-    const owner = await signedInApi(idp, "user");
-    const reader = await signedInApi(idp, "user");
-    const maker = owner.api.teammates;
-    const api = reader.api.teammates.blueprints;
-    const a = await publish(maker);
-    const b = await publish(maker);
-    await env.DB.prepare(
-      "UPDATE blueprints SET marked_at=(SELECT max(marked_at)+1 FROM blueprints) WHERE id IN (?,?)"
-    )
-      .bind(a.id, b.id)
-      .run();
-    const page = await api.list({ limit: 1 });
-    if (page.next === null) {
-      throw new Error("Expected a second page of editions");
-    }
-    const cursor = page.next;
-    const next = await api.list({ cursor, limit: 1 });
-    expect([...page.items, ...next.items].map(({ id }) => id)).toStrictEqual(
-      [a.id, b.id].toSorted().toReversed()
-    );
-    await expect(
-      reader.api.teammates.get({ teammateId: a.teammateId })
-    ).resolves.toMatchObject({ management: null });
   });
 
   it("refuses publication when the owner pauses the Soul between review and the write", async () => {
@@ -248,10 +219,12 @@ describe("Company Soul blueprints", () => {
     const management = admin.api.teammates.blueprints;
     await admin.api.orgSettings.updateMemberTeammates({ on: false });
     try {
-      const { items } = await api.list({});
-      expect(items.map((item) => item.id)).toContain(blueprint);
+      const theirs = { view: "directory", ownerId: owner.userId } as const;
+      await expect(member.api.teammates.list(theirs)).resolves.toMatchObject({
+        items: [{ shared: { id: blueprint } }],
+      });
       expect({
-        guestList: await outcome(visitor.teammates.blueprints.list({})),
+        guestList: await outcome(visitor.teammates.list(theirs)),
         guestCopy: await outcome(visitor.teammates.blueprints.create(request)),
         disabled: await outcome(api.create(request)),
         adminMark: await outcome(management.mark(publication)),
@@ -439,12 +412,11 @@ describe("Company Soul blueprints", () => {
       .bind(guest.userId)
       .run();
     const seen = async ({ teammateId, id }: typeof suspended) => {
-      const { state, management } = await api.get({ teammateId });
-      const { items } = await api.blueprints.list({});
+      const soul = await api.get({ teammateId });
       return {
-        state,
-        blueprintId: management?.blueprintId,
-        listed: items.some((item) => item.id === id),
+        state: soul.state,
+        blueprintId: soul.management?.blueprintId,
+        listed: soul.shared?.id === id,
         copy: await outcome(
           api.blueprints.create({ blueprint: id, key: crypto.randomUUID() })
         ),
@@ -579,7 +551,11 @@ describe("Company Soul blueprints", () => {
         key: crypto.randomUUID(),
       })
     ).rejects.toThrow("hash");
-    const old = canonicalText({ $schema: soulSchemaUrl, name: "Earlier" });
+    const old = canonicalText({
+      $schema: soulSchemaUrl,
+      name: "Earlier",
+      description: "What it did then",
+    });
     await env.DB.prepare(
       "UPDATE blueprints SET definition=?,definition_hash=? WHERE id=?"
     )
@@ -590,16 +566,15 @@ describe("Company Soul blueprints", () => {
         api.blueprints.create({ blueprint: id, key: crypto.randomUUID() })
       )
     ).resolves.toBe("version.outdated");
-    const { items } = await api.blueprints.list({});
     const ref = { teammateId: key.teammateId };
     const before = await api.get(ref);
     await api.blueprints.unmark({ blueprint: id });
     const after = await api.get(ref);
     expect({
-      listed: items.some((entry) => entry.id === id),
       before: before.management?.blueprintId,
       after: after.management?.blueprintId,
-    }).toStrictEqual({ listed: false, before: id, after: null });
+      listed: after.shared,
+    }).toStrictEqual({ before: id, after: null, listed: null });
   });
 
   it("keeps a Soul outside App listing, creation and built-in removal", async () => {

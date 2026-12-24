@@ -532,6 +532,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "directory.other_tenant": msg`This isn't the directory your company signs in to Grasp with. Connect that one instead.`,
   "directory.too_large": msg`Your company directory has more people than Grasp can read at once. Contact Grasp support.`,
   "directory.not_admin": msg`The account used to connect the directory isn't allowed to read it. Connect it again with a Google Workspace admin account.`,
+  "teammate.credential_found": msg`This looks like it contains a password or key. Remove it before sharing.`,
   "teammate.mailbox_unavailable": msg`You can’t send from this mailbox now. Choose another, or copy the reply.`,
   "teammate.send_refused": msg`This reply wasn’t sent. Check your mailbox and approve it again.`,
   "teammate.send_unknown": msg`It isn’t clear whether this reply was sent. Check your sent mail first.`,

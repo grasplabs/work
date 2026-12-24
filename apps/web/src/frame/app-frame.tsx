@@ -4,13 +4,20 @@ import {
   AppShellContent,
 } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { alertVars } from "@grasp-os/ui/components/alert.stylex";
+import { ghostVars } from "@grasp-os/ui/components/button.stylex";
 import {
   SidebarProvider,
   SidebarTrigger,
   useSidebar,
 } from "@grasp-os/ui/components/sidebar";
 import { Toaster } from "@grasp-os/ui/components/toast";
-import { colors, media, radius, size } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  media,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactNode } from "react";
@@ -33,7 +40,7 @@ import {
   useHasOwnSidebarTrigger,
 } from "./header-presence.tsx";
 import { InFrame } from "./in-frame.ts";
-import { ownCard } from "./own-card.stylex.ts";
+import { cardMarker, ownCard } from "./own-card.stylex.ts";
 import { PageBannerProvider } from "./page-banner.tsx";
 import { PageWithPanel } from "./page-panel.tsx";
 import {
@@ -56,6 +63,8 @@ const cornerInsetEnd = `calc(${size.appShellPageInline} - (${size.sidebarIconBut
 
 /** A page in the card that draws the card itself (own-card.stylex.ts). */
 const OWN_CARD = ":has([data-own-card])";
+/** A page in the card that is dark in both themes where the chat's button lies over it. */
+const NIGHT = ":has([data-night])";
 
 /** The card's margin less its edge, which a page drawing the card itself lies over. */
 const ownCardMargin = `calc(${size.sidebarCardGap} - ${size.hairline})`;
@@ -94,6 +103,34 @@ const styles = stylex.create({
     insetBlockStart: `calc((${size.appShellBar} - ${size.sidebarIconButton}) / 2)`,
     insetInlineEnd: cornerInsetEnd,
     zIndex: 25,
+    [ghostVars.ink]: {
+      default: colors.foreground,
+      [stylex.when.ancestor(NIGHT, cardMarker)]: "#fff",
+    },
+    [ghostVars.hover]: {
+      default: colors.accent,
+      [stylex.when.ancestor(NIGHT, cardMarker)]: "transparent",
+    },
+    [ghostVars.active]: {
+      default: colors.accentActive,
+      [stylex.when.ancestor(NIGHT, cardMarker)]: "transparent",
+    },
+  },
+  // The round it stands on there, as the page's own buttons do.
+  chatDisc: {
+    display: {
+      default: "none",
+      [stylex.when.ancestor(NIGHT, cardMarker)]: "block",
+    },
+    position: "absolute",
+    insetBlockStart: `calc((${size.appShellBar} - ${space["10"]}) / 2)`,
+    insetInlineEnd: `calc(${cornerInsetEnd} - (${space["10"]} - ${size.sidebarIconButton}) / 2)`,
+    zIndex: 24,
+    width: space["10"],
+    height: space["10"],
+    borderRadius: radius.full,
+    backgroundColor: "rgb(255 255 255 / 14%)",
+    pointerEvents: "none",
   },
   // On a phone the menu's button is #2503's Menu button, a ghost Button:
   // in the chat button's ink, not the sidebar's greys (site-header.tsx).
@@ -265,7 +302,12 @@ export const AppFrame = ({
         <>
           {/* On a phone the open chat covers the page and makes the banner stack inert. */}
           {phone ? <FloatingSidebarTrigger force /> : null}
-          {corner ? <ChatToggle style={styles.chatToggle} /> : null}
+          {corner ? (
+            <>
+              <span {...stylex.props(styles.chatDisc)} />
+              <ChatToggle style={styles.chatToggle} />
+            </>
+          ) : null}
         </>
       }
       style={[
@@ -286,7 +328,7 @@ export const AppFrame = ({
   // The card, lent to a page that draws it itself (own-card.stylex.ts):
   // boxes of no layout, so the card stands in its row as ever.
   const lent = (
-    <div {...stylex.props(styles.ownCardIs)}>
+    <div {...stylex.props(styles.ownCardIs, !covered && cardMarker)}>
       <div {...stylex.props(styles.ownCardLent)}>{card}</div>
     </div>
   );

@@ -4,10 +4,9 @@ import {
 } from "@grasp-os/ui/components/native-select";
 
 import { usePeopleApart } from "../people/people-apart.ts";
-import type { Person } from "./company.tsx";
 import { usePages } from "./pages.tsx";
 import type { Listed } from "./pages.tsx";
-import type { Whom } from "./whom.ts";
+import type { Person, Whom } from "./whom.ts";
 
 /** Everyone who can be chosen, read a page at a time. */
 export const usePeople = (people: Listed<Person>) =>

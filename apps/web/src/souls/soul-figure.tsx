@@ -9,9 +9,9 @@ import { useSeed } from "./soul-head.tsx";
 import { usePointed } from "./use-pointed.ts";
 
 // A Soul's whole figure, alive where it is what the page is about: it
-// breathes, looks to the pointer, and waves when it is pointed at. In a line
-// it stands still until someone there is pointed at. Under reduced motion it
-// always does, and paused it sleeps.
+// breathes, looks to the pointer, and waves when it is pointed at. One of
+// several on a page stands still until it is, or in a line until someone
+// there is. Under reduced motion it always does, and paused, its eyes shut.
 
 const styles = stylex.create({
   box: {
@@ -48,12 +48,15 @@ export interface InLine {
 export const SoulFigure = ({
   design,
   asleep = false,
+  still = false,
   size,
   inLine,
 }: {
   design: SoulDesign;
   /** Paused: it stands there in grey, its eyes shut. */
   asleep?: boolean;
+  /** It moves only while it is pointed at. */
+  still?: boolean;
   size: keyof typeof sizes;
   inLine?: InLine;
 }) => {
@@ -66,7 +69,7 @@ export const SoulFigure = ({
   const plain = usePlain();
   // Never 0, from which it would do the same thing for ever.
   const seed = 1 + (useSeed() % 11);
-  const stands = inLine !== undefined;
+  const stands = still || inLine !== undefined;
   const waves = inLine?.chosen ?? pointed;
   const toward = inLine?.toward;
   /** As it is now, for the loop to read. */
@@ -121,10 +124,10 @@ export const SoulFigure = ({
           }
           figure.step(seconds);
         },
-        stands
+        stands || asleep
           ? () =>
-              !now.current.pointed &&
-              now.current.toward === undefined &&
+              (asleep ||
+                (!now.current.pointed && now.current.toward === undefined)) &&
               figure.settled
           : undefined
       );

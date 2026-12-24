@@ -1,12 +1,19 @@
-import { media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { media, radius, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
 // The page's own box, in the frame's card: its bar, then what scrolls.
+
+/** The card's corner, inside its edge. */
+const CORNER = {
+  default: null,
+  [media.lg]: `calc(${radius.md} - ${size.hairline})`,
+};
 
 export const page = stylex.create({
   root: {
     containerName: "agents",
     containerType: "inline-size",
+    position: "relative",
     display: "flex",
     flexDirection: "column",
     minWidth: 0,
@@ -14,7 +21,12 @@ export const page = stylex.create({
     // Clipped, not hidden: the light under the composer reaches past the
     // page's end, and nothing may scroll to it.
     overflow: "clip",
+    // It clips itself, a Soul's stage in the card's corners included.
+    borderStartStartRadius: CORNER,
+    cornerShape: radius.shape,
   },
+  /** Where no panel stands at its end. */
+  rounded: { borderStartEndRadius: CORNER },
   /** What scrolls under the bar, and holds whatever it lays out of sight. */
   scroll: {
     position: "relative",

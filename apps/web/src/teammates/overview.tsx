@@ -13,6 +13,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
+import { folded } from "../folded.ts";
 import { useMinute } from "../use-minute.ts";
 import { ranWhen } from "../workflows/runs-view.ts";
 import { useCopied, useRequestStands, useStands } from "./draft-words.ts";
@@ -142,15 +143,15 @@ const Ready = ({
   );
 };
 
-const GiveWork = ({ teammate }: { teammate: Teammate }) => {
+const OpenSoul = ({ teammate }: { teammate: Teammate }) => {
   const { t } = useLingui();
   const { teammateId, name, ownerId, state } = teammate;
   return state === "active" && ownerId !== null ? (
     <RowButton
-      label={t`Give ${name} work`}
+      label={t`Open ${name}`}
       to={{ to: "/teammates", search: { item: teammateId } }}
     >
-      <Trans>Give work</Trans>
+      {t({ message: "Open", context: "open a Soul's own page" })}
     </RowButton>
   ) : null;
 };
@@ -221,7 +222,7 @@ export const Overview = ({
       {teammates.map((teammate) => (
         <QuietRow
           about={aboutOf(teammate)}
-          action={<GiveWork teammate={teammate} />}
+          action={<OpenSoul teammate={teammate} />}
           key={teammate.teammateId}
           meta={doing(teammate) ?? teammate.role}
           mood={moodOf(teammate)}
@@ -233,12 +234,12 @@ export const Overview = ({
     </QuietRows>
   );
 
-  const words = sought.trim().toLowerCase();
+  const words = folded(sought.trim());
   if (words !== "") {
     const found = own.filter((teammate) =>
-      `${teammate.name} ${teammate.role} ${aboutOf(teammate) ?? ""}`
-        .toLowerCase()
-        .includes(words)
+      folded(
+        `${teammate.name} ${teammate.role} ${aboutOf(teammate) ?? ""}`
+      ).includes(words)
     );
     return (
       <>
@@ -348,7 +349,7 @@ export const Overview = ({
               {theirs.slice(0, SOME).map((teammate) => (
                 <QuietRow
                   about={aboutOf(teammate) ?? teammate.role}
-                  action={<GiveWork teammate={teammate} />}
+                  action={<OpenSoul teammate={teammate} />}
                   key={teammate.teammateId}
                   meta={whose(teammate)}
                   mood={moodOf(teammate)}

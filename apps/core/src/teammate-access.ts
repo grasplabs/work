@@ -1,6 +1,7 @@
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
+import { blueprintIdSchema } from "@grasp-os/shared/ids";
 import type { BlueprintId } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
@@ -20,6 +21,7 @@ import type {
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import { z } from "zod";
 
 import {
   auditedBatch,
@@ -121,6 +123,8 @@ export interface Row {
   owner_name: string | null;
   backup_name: string | null;
   calendar: number;
+  /** What its owner shares now, as JSON (`sharedSchema`). */
+  shared: string | null;
   owner_id: string | null;
   backup_id: string | null;
   outside_mail: "review" | "off";
@@ -132,6 +136,10 @@ interface LiveRow extends Row {
   admin: number;
   blueprintId: BlueprintId | null;
 }
+const sharedSchema = z.object({
+  id: blueprintIdSchema,
+  description: z.string(),
+});
 export const publicOf = (row: Row): Public => ({
   teammateId: row.id,
   name: cleanTeammateText(row.name),
@@ -144,9 +152,15 @@ export const publicOf = (row: Row): Public => ({
     row.starter === "demos" && row.state === "active" && !!row.calendar,
   ownerId: row.owner_id,
   state: row.state,
+  // One in an earlier format is still named here: getting it is refused
+  // (`version.outdated`) until its owner shares it again.
+  shared: sharedSchema.safeParse(JSON.parse(row.shared ?? "null")).data ?? null,
 });
+/** Whether edition `b` is shared now: its Soul works, and still has the owner who shared it, who may still act. */
+const published = sql`${eligible(sql`b.marked_by`)}
+  and exists(select 1 from teammates t where t.id=b.teammate_id and t.owner_id=b.marked_by and t.state='active')`;
 export const ownerName = sql`(select name from users where id=teammates.owner_id) owner_name`;
-export const names = sql`${ownerName},(select name from users where id=teammates.backup_id) backup_name,exists(select 1 from permissions p where p.subject_type='teammate' and p.subject_id=teammates.id and p.requested_by=teammates.owner_id and p.status='active') calendar`;
+export const names = sql`${ownerName},(select json_object('id',b.id,'description',json_extract(b.definition,'$.description')) from blueprints b where b.teammate_id=teammates.id and ${published}) shared,(select name from users where id=teammates.backup_id) backup_name,exists(select 1 from permissions p where p.subject_type='teammate' and p.subject_id=teammates.id and p.requested_by=teammates.owner_id and p.status='active') calendar`;
 /**
  * The teammate `key` names, for `user` with the right `need` to it.
  * `active`: only one that works now, refused while it is paused; with
@@ -424,16 +438,14 @@ export const touch = (env: Env, id: string, edges: Edge[], guard: SQL) =>
   );
 // The edition ID changes on every publication. Check the same edition at
 // the insert, after the new desk has prepared its own first playbook.
-export const publishedTeammate = sql`b.teammate_id is not null and ${eligible(sql`b.marked_by`)}
-  and exists(select 1 from teammates t where t.id=b.teammate_id and t.owner_id=b.marked_by and t.state='active')`;
 const edition = (id: string) =>
-  sql`from blueprints b where b.id=${id} and ${publishedTeammate}`;
+  sql`from blueprints b where b.id=${id} and ${published}`;
 
-export interface StoredSoul {
+interface StoredSoul {
   definition: string;
   definitionHash: string;
 }
-export const readSoul = async ({ definition, definitionHash }: StoredSoul) => {
+const readSoul = async ({ definition, definitionHash }: StoredSoul) => {
   if ((await sha256Hex(definition)) !== definitionHash) {
     throw new Error("A stored Soul definition doesn't match its hash");
   }

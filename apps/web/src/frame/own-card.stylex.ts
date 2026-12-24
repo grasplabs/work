@@ -14,3 +14,6 @@ export const ownCard = stylex.defineVars({
   /** The card's edge, a hairline. */
   edge: colors.sidebarCardBorder,
 });
+
+/** The card, for what the frame lays over a page that begins dark, marked `data-night`. */
+export const cardMarker = stylex.defineMarker();

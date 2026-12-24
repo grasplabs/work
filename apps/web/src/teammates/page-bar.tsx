@@ -2,7 +2,6 @@ import { Button } from "@grasp-os/ui/components/button";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Icon, InfoIcon } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
@@ -18,79 +17,70 @@ import { look } from "./look-styles.ts";
 
 const styles = stylex.create({
   name: { flexShrink: 1, minWidth: 0 },
-  face: { display: "inline-flex", flexShrink: 0 },
-  // Beside the name where there is room, else in a row of its own under the bar.
-  beside: {
-    flexShrink: 0,
-    display: {
-      default: "flex",
-      "@container agents (width < 44rem)": "none",
-    },
-  },
-  under: {
-    display: {
-      default: "none",
-      "@container agents (width < 44rem)": "flex",
-    },
-    flexShrink: 0,
-    flexWrap: "wrap",
-    paddingInline: space["4"],
-    paddingBlock: space["2"],
-  },
 });
 
-/** A page's way back, name and tools. */
+/** Where a page about one leads back to: the person's own, or the company's. */
+export interface Back {
+  view?: "company";
+}
+
+/** The way back, then the page's name. */
 export const PageBar = ({
-  face,
   title,
-  about,
+  back,
   actions,
+  named = false,
 }: {
-  face?: ReactNode;
   title: string;
-  /** What else there is to say of it, after its name. */
-  about?: ReactNode;
+  back?: Back;
   actions?: ReactNode;
+  /** The page has its name in a heading already: here it is for the eye alone. */
+  named?: boolean;
 }) => {
   const { t } = useLingui();
+  const words = (
+    <span title={title} {...stylex.props(look.line)}>
+      {title}
+    </span>
+  );
   return (
-    <>
-      <SiteHeader
-        actions={actions}
-        // Its own way back stands in `lead`.
-        back={{ label: t`Souls`, to: "/teammates" }}
-        lead={
-          <>
-            <BackPill
-              label={
-                <span {...stylex.props(visuallyHidden)}>
-                  <Trans>Souls</Trans>
-                </span>
-              }
-              render={(words) => (
-                <Link aria-label={t`Back to Souls`} to="/teammates">
-                  {words}
-                </Link>
-              )}
-            />
-            {face === undefined ? null : (
-              <span {...stylex.props(styles.face)}>{face}</span>
-            )}
-            <Heading level={1} size="xs" style={styles.name}>
-              <span title={title} {...stylex.props(look.line)}>
-                {title}
+    <SiteHeader
+      actions={actions}
+      // Its own way back stands in `lead`.
+      back={{ label: t`Souls`, to: "/teammates" }}
+      lead={
+        <>
+          <BackPill
+            label={
+              <span {...stylex.props(visuallyHidden)}>
+                <Trans>Souls</Trans>
               </span>
-            </Heading>
-            {about === undefined ? null : (
-              <span {...stylex.props(look.row, styles.beside)}>{about}</span>
+            }
+            render={(label) => (
+              <Link
+                aria-label={t`Back to Souls`}
+                search={back ?? {}}
+                to="/teammates"
+              >
+                {label}
+              </Link>
             )}
-          </>
-        }
-      />
-      {about === undefined ? null : (
-        <div {...stylex.props(look.row, styles.under)}>{about}</div>
-      )}
-    </>
+          />
+          {named ? (
+            <span
+              aria-hidden="true"
+              {...stylex.props(look.small, look.medium, styles.name)}
+            >
+              {words}
+            </span>
+          ) : (
+            <Heading level={1} size="xs" style={styles.name}>
+              {words}
+            </Heading>
+          )}
+        </>
+      }
+    />
   );
 };
 

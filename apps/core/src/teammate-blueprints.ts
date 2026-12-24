@@ -10,7 +10,6 @@ import type {
   Input,
   Key,
   SoulDefinition,
-  TeammateBlueprint,
   TeammateBlueprintsApi,
 } from "@grasp-os/shared/teammates";
 import { sql } from "drizzle-orm";
@@ -27,59 +26,16 @@ import {
   eventFor,
   live,
   publicOf,
-  publishedTeammate,
-  readSoul,
   refuse,
 } from "./teammate-access.ts";
-import type { StoredSoul } from "./teammate-access.ts";
-import { pageOf } from "./teammate-input.ts";
-import { isOutdated } from "./versions.ts";
 
 // Only an active owner can publish. Take the profile from that generation
 // and the reviewed text from the request. Never read a desk, even to fill
-// in an omitted playbook. List and Get read only this public snapshot.
+// in an omitted playbook. What everyone sees of it is its ID and what it
+// says it does (teammate-access.ts `publicOf`); Get alone reads the rest.
 // The withdrawal trigger covers loss of ownership, including removal. A
 // suspended owner keeps the teammate, so their edition only hides meanwhile.
 // A stale take-down or Get names the old edition, never its replacement.
-const listBlueprints = async (
-  env: Env,
-  by: Identity,
-  input: Input<"listBlueprints">
-) => {
-  const page = pageOf(input);
-  const rows = await drizzle(env.DB).all<
-    Omit<TeammateBlueprint, "definition"> & StoredSoul & { at: number }
-  >(sql`
-    select b.id,b.teammate_id teammateId,b.definition,b.definition_hash definitionHash,
-      b.marked_by markedBy,u.name makerName,b.marked_at at
-    from blueprints b join users u on u.id=b.marked_by
-    where ${publishedTeammate} and ${eligible(by.userId)}
-      and (b.marked_at,b.id)<(${page.at ?? Number.MAX_SAFE_INTEGER},${page.id})
-    order by b.marked_at desc,b.id desc limit ${page.limit + 1}`);
-  const result = page.finish(rows, (item) => [item.at, item.id]);
-  const items = await Promise.all(
-    result.items.map(async (row) => {
-      try {
-        const { id, teammateId, markedBy, makerName } = row;
-        return {
-          id,
-          teammateId,
-          markedBy,
-          makerName,
-          definition: await readSoul(row),
-        };
-      } catch (error) {
-        // One old edition must not hide everyone else's current ones.
-        if (!isOutdated(error)) {
-          throw error;
-        }
-        return null;
-      }
-    })
-  );
-  return { items: items.filter((item) => item !== null), next: result.next };
-};
-
 const markBlueprint = async (
   env: Env,
   by: Identity,
@@ -195,13 +151,6 @@ export class TeammateBlueprintsRpc
     super();
     this.#env = env;
     this.#run = run;
-  }
-  async list(input: Input<"listBlueprints">) {
-    return await this.#run(
-      teammateInputs.listBlueprints,
-      input,
-      async (by, key) => await listBlueprints(this.#env, by, key)
-    );
   }
   async mark(input: Input<"markBlueprint">) {
     return await this.#run(

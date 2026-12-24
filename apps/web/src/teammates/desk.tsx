@@ -1,9 +1,5 @@
-import type {
-  Profile as OpenTeammate,
-  Public as Teammate,
-} from "@grasp-os/shared/teammates";
-import { designOf } from "@grasp-os/souls/design";
-import { Badge } from "@grasp-os/ui/components/badge";
+import type { BlueprintId } from "@grasp-os/shared/ids";
+import type { Profile as OpenTeammate } from "@grasp-os/shared/teammates";
 import { Heading } from "@grasp-os/ui/components/heading";
 import {
   MessageScroller,
@@ -20,105 +16,65 @@ import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { SoulFigure } from "../souls/soul-figure.tsx";
-import { SoulHead } from "../souls/soul-head.tsx";
 import type { Writer } from "./checking.tsx";
 import { useStands } from "./draft-words.ts";
 import type { Thread } from "./draft-words.ts";
 import { Foot } from "./foot.tsx";
 import { look } from "./look-styles.ts";
 import { OnItsWay, useUnder } from "./on-its-way.tsx";
-import { DetailsToggle, PageBar } from "./page-bar.tsx";
 import { usePages } from "./pages.tsx";
 import type { Listed } from "./pages.tsx";
 import { useSending } from "./sending.ts";
 import type { Sending } from "./sending.ts";
+import { BAR_ROOM, useStage } from "./soul-stage.tsx";
 import { ClosedWork, LinkedWork, ListedWork } from "./work.tsx";
 
 // One teammate and its work, as a conversation: what was asked of it, the
 // oldest first, what it wrote to each, and the box to give it more. One
 // piece of work is open at a time, in its own place; the others are a line.
-// A colleague who may only give it work has its face there, and what became
-// of what they asked.
 
 const styles = stylex.create({
-  // The column of the box under it, however wide the page.
-  content: {
-    width: "100%",
+  // The column of the box under it, however wide the page, and nearer to
+  // each other than the scroller's rows of whole turns.
+  item: {
     maxWidth: `calc(${size.promptInputWidth} + 2 * ${space["4"]})`,
     marginInline: "auto",
+    marginBlockEnd: `calc(-1 * ${space["4"]})`,
   },
-  // Nearer to each other than the scroller's rows of whole turns.
-  item: { marginBlockEnd: `calc(-1 * ${space["4"]})` },
-  more: { alignSelf: "center" },
+  more: { alignSelf: "center", paddingBlockStart: space["4"] },
   room: {
     alignItems: "center",
     justifyContent: "center",
     flexGrow: 1,
-    gap: space["4"],
+    gap: space["1"],
     padding: space["4"],
-    overflowY: "auto",
     textAlign: "center",
   },
   scroller: { flexGrow: 1, minHeight: 0 },
-  words: { alignItems: "center", gap: space["1"] },
 });
 
 /** What stands where nothing was asked yet. */
-const First = ({ teammate }: { teammate: OpenTeammate }) => {
-  const { name, starter, state } = teammate;
-  return (
-    <div {...stylex.props(look.stack, styles.room)}>
-      <SoulFigure
-        asleep={state === "paused"}
-        design={designOf(teammate)}
-        size="hero"
-      />
-      <div {...stylex.props(look.stack, styles.words)}>
-        <Heading level={2} size="lg">
-          <Trans>What’s the first one?</Trans>
-        </Heading>
-        <Text as="p" color="muted" size="sm">
-          {starter === "quotes" ? (
-            <Trans>
-              Add your price list and paste what the customer wants. You send
-              the quote.
-            </Trans>
-          ) : (
-            <Trans>
-              Paste a customer’s message. {name} drafts a reply. You send it.
-            </Trans>
-          )}
-        </Text>
-      </div>
-    </div>
-  );
-};
-
-const About = ({
-  teammate: { role, ownerId, ownerName, state },
-  you,
-}: {
-  teammate: Teammate;
-  you: string;
-}) => (
-  <>
-    <span {...stylex.props(look.line, look.tiny, look.muted)}>
-      {ownerId === you || ownerName === null ? (
-        role
+const First = ({ teammate: { name, starter } }: { teammate: OpenTeammate }) => (
+  <div {...stylex.props(look.stack, styles.room)}>
+    <Heading level={2} size="lg">
+      <Trans>What’s the first one?</Trans>
+    </Heading>
+    <Text as="p" color="muted" size="sm">
+      {starter === "quotes" ? (
+        <Trans>
+          Add your price list and paste what the customer wants. You send the
+          quote.
+        </Trans>
       ) : (
-        <Trans>{ownerName}’s Soul. You’re the backup.</Trans>
+        <Trans>
+          Paste a customer’s message. {name} drafts a reply. You send it.
+        </Trans>
       )}
-    </span>
-    {state === "paused" ? (
-      <Badge dot variant="default">
-        <Trans>Paused</Trans>
-      </Badge>
-    ) : null}
-  </>
+    </Text>
+  </div>
 );
 
 /**
@@ -195,6 +151,7 @@ export const Desk = ({
   you,
   draft,
   details,
+  blueprint,
 }: {
   teammate: OpenTeammate;
   /** What waits to be checked or is being written, the newest first. */
@@ -205,6 +162,8 @@ export const Desk = ({
   /** The piece of work the address names. */
   draft: string | undefined;
   details: ReactNode;
+  /** What the person can get their own of, where it is shared with them. */
+  blueprint: BlueprintId | undefined;
 }) => {
   const navigate = useNavigate();
   const { teammateId, generation, name, state } = teammate;
@@ -270,107 +229,113 @@ export const Desk = ({
       nameIt(unnamed);
     }
   }, [unnamed]);
+  // oxlint-disable-next-line react/hook-use-state -- as it was opened, never told anew
+  const [opened] = useState(draft);
+  // It keeps to its newest work once some is opened or asked for, never away from the stage by itself.
+  const [follows, setFollows] = useState(draft !== undefined);
+  const box = useRef<HTMLDivElement>(null);
+  const { stage, bar } = useStage({
+    teammate,
+    blueprint,
+    detailed: details !== null,
+    box,
+  });
   const empty =
     threads.length === 0 && under.length === 0 && !linked && earlier === null;
   return (
     <>
-      <PageBar
-        about={<About teammate={teammate} you={you} />}
-        actions={<DetailsToggle />}
-        face={
-          <SoulHead
-            look={teammate}
-            mood={state === "paused" ? "paused" : "watching"}
-            size="sm"
-          />
-        }
-        title={name}
-      />
+      {bar}
       <output {...stylex.props(visuallyHidden)}>{said}</output>
-      <MessageScrollerProvider autoScroll key={teammateId}>
+      <MessageScrollerProvider
+        autoScroll={follows}
+        // On its stage, unless the address names a piece of its work.
+        defaultScrollPosition={opened === undefined ? "start" : "end"}
+        key={teammateId}
+        scrollMargin={BAR_ROOM}
+      >
         <ToWork draft={draft === inView ? undefined : draft} />
-        {empty ? (
-          <First teammate={teammate} />
-        ) : (
-          <MessageScroller style={styles.scroller}>
-            <MessageScrollerViewport aria-label={name}>
-              <MessageScrollerContent style={styles.content}>
-                {earlier === null ? null : (
-                  <div {...stylex.props(styles.more)}>{earlier}</div>
-                )}
-                {threads.map((thread) => (
-                  <MessageScrollerItem
-                    key={thread.draftId}
-                    messageId={thread.draftId}
-                    style={styles.item}
-                  >
-                    {thread === open ? (
-                      <ListedWork
-                        onOpen={go}
-                        onSettled={() => {
-                          // It stays where it is, finished, rather than the next one opening in its place.
-                          setInView(thread.draftId);
-                          go(thread.draftId);
-                        }}
-                        teammate={teammate}
-                        thread={thread}
-                        threads={threads}
-                        writer={writer}
-                        you={you}
-                      />
-                    ) : (
-                      <ClosedWork
-                        onOpen={() => {
-                          go(thread.draftId);
-                        }}
-                        thread={thread}
-                        you={you}
-                      />
-                    )}
-                  </MessageScrollerItem>
-                ))}
-                {linked ? (
-                  <MessageScrollerItem
-                    key={draft}
-                    messageId={draft}
-                    style={styles.item}
-                  >
-                    <LinkedWork
-                      draftId={draft}
+        <MessageScroller style={styles.scroller}>
+          <MessageScrollerViewport aria-label={name}>
+            <MessageScrollerContent>
+              {stage}
+              {empty ? <First teammate={teammate} /> : null}
+              {earlier === null ? null : (
+                <div {...stylex.props(styles.more)}>{earlier}</div>
+              )}
+              {threads.map((thread) => (
+                <MessageScrollerItem
+                  key={thread.draftId}
+                  messageId={thread.draftId}
+                  style={styles.item}
+                >
+                  {thread === open ? (
+                    <ListedWork
                       onOpen={go}
                       onSettled={() => {
-                        go(draft);
+                        // It stays where it is, finished, rather than the next one opening in its place.
+                        setInView(thread.draftId);
+                        go(thread.draftId);
                       }}
                       teammate={teammate}
+                      thread={thread}
                       threads={threads}
                       writer={writer}
                       you={you}
                     />
-                  </MessageScrollerItem>
-                ) : null}
-                {under.map((each) => (
-                  <MessageScrollerItem
-                    key={each.request.key}
-                    messageId={each.request.key}
-                    style={styles.item}
-                  >
-                    <OnItsWay
-                      onOpen={go}
-                      sending={each}
-                      teammate={teammate}
-                      threads={threads}
-                      writer={writer}
+                  ) : (
+                    <ClosedWork
+                      onOpen={() => {
+                        go(thread.draftId);
+                      }}
+                      thread={thread}
+                      you={you}
                     />
-                  </MessageScrollerItem>
-                ))}
-              </MessageScrollerContent>
-            </MessageScrollerViewport>
-            <MessageScrollerButton />
-          </MessageScroller>
-        )}
+                  )}
+                </MessageScrollerItem>
+              ))}
+              {linked ? (
+                <MessageScrollerItem
+                  key={draft}
+                  messageId={draft}
+                  style={styles.item}
+                >
+                  <LinkedWork
+                    draftId={draft}
+                    onOpen={go}
+                    onSettled={() => {
+                      go(draft);
+                    }}
+                    teammate={teammate}
+                    threads={threads}
+                    writer={writer}
+                    you={you}
+                  />
+                </MessageScrollerItem>
+              ) : null}
+              {under.map((each) => (
+                <MessageScrollerItem
+                  key={each.request.key}
+                  messageId={each.request.key}
+                  style={styles.item}
+                >
+                  <OnItsWay
+                    onOpen={go}
+                    sending={each}
+                    teammate={teammate}
+                    threads={threads}
+                    writer={writer}
+                  />
+                </MessageScrollerItem>
+              ))}
+            </MessageScrollerContent>
+          </MessageScrollerViewport>
+          <MessageScrollerButton />
+        </MessageScroller>
         <Foot
+          box={box}
           onOpen={go}
           onSent={() => {
+            setFollows(true);
             go();
           }}
           teammate={teammate}
