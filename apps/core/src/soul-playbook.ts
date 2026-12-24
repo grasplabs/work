@@ -119,15 +119,16 @@ const write = async (
   by: Identity,
   input: Input<"create">
 ): Promise<Made> => {
-  const { name, role, starter, playbook: said, ownerId = by.userId } = input;
+  const { name, role, starter, playbook, ownerId = by.userId } = input;
   const picked = input.fromAnswers === "picked";
-  const question = `${role}\n\n${said}`;
-  const meaning = meaningFor(env, question);
+  // What they typed for its work stands in their answers already.
+  const said = picked ? `${role}\n${playbook}` : playbook;
+  const meaning = meaningFor(env, said);
   const [found, skill] = await allInOrder([
     ownerId === by.userId
-      ? readCompanyEvidence(env, by.userId, question, meaning)
+      ? readCompanyEvidence(env, by.userId, said, meaning)
       : Promise.resolve([]),
-    skillFor(env, by.userId, question, meaning),
+    skillFor(env, by.userId, said, meaning),
   ]);
   // What its sources disagree on is a blank for the person to fill in.
   const company = found.filter(
@@ -149,7 +150,7 @@ const write = async (
     input: {
       name,
       picked: picked ? starter : null,
-      said: `${role}\n${said}`,
+      said,
       company: told,
       skill: skill && { name: skill.name, text: skill.text },
     },
@@ -170,7 +171,7 @@ const write = async (
       picked || nowhereIn(output.role, said).length > 0 ? role : output.role,
     starter: picked ? starter : output.starter,
     playbook: soulDefinitionSchema.shape.playbook.parse(
-      onlySaid(output.playbook, `${role}\n${said}`)
+      onlySaid(output.playbook, said)
     ),
   };
 };
