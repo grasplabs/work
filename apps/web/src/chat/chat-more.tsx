@@ -20,7 +20,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { copyText, copyTextLater } from "../copy.ts";
-import { exportAs } from "../export/export-file.tsx";
+import { exportAs, fileNameOf } from "../export/export-file.tsx";
 import type { ExportFormat } from "../export/export-file.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { chatMarkdown } from "./chat-markdown.ts";
@@ -35,16 +35,6 @@ import type { SourceName } from "./sources.tsx";
 // delete it, as #2503 has it. Its row in the list of chats does the same,
 // but here it is where the chat is read, and nothing lies over the
 // messages.
-
-/** Characters a file name can't hold on some system, and runs of space. */
-const unsafeInFileName = /[\s"*/:<>?\\|]+/gu;
-
-/** The name a chat downloads under: its title, made safe for a file. */
-const fileNameOf = (title: string): string =>
-  title
-    .replaceAll(unsafeInFileName, "-")
-    .replaceAll(/^-+|-+$/gu, "")
-    .slice(0, 80) || "grasp-chat";
 
 /** A chat's rename where its name stands: the change, the most a name holds, and what is said when it fails. */
 interface ChatRename {
@@ -171,7 +161,7 @@ export const useChatMenu = ({
       const text = await markdown();
       await exportAs(
         {
-          name: fileNameOf(chat.title),
+          name: fileNameOf(chat.title, "grasp-chat"),
           title: chat.title,
           markdown: () => text,
         },

@@ -41,11 +41,7 @@ import type {
   ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
-import {
-  chatAskLimits,
-  chatPictureTypes,
-  isChatPictureType,
-} from "@grasp-os/shared/chat";
+import { chatPictureTypes, isChatPictureType } from "@grasp-os/shared/chat";
 import type { ChatPictureType } from "@grasp-os/shared/chat";
 import { toBase64 } from "@grasp-os/shared/encoding";
 import { unseenShown } from "@grasp-os/shared/unseen-shown";
@@ -54,21 +50,29 @@ import { z } from "zod";
 import { callableBy } from "./agent-capabilities.ts";
 import { requestSecret, connectChatSecret } from "./agent-chat-secret.ts";
 import { readDocs, searchDocs } from "./agent-docs.ts";
+import { showStepsName } from "./agent-messages.ts";
 import {
   proposeAddMcpTool,
   proposeConnectAppTool,
 } from "./agent-propose-connector.ts";
+import { proposeSoulTool } from "./agent-propose-soul.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
+import {
+  openSteps,
+  showSteps,
+  stepsOpenText,
+  writeDocument,
+} from "./agent-task.ts";
 import { capabilityTools, filesKnownIn } from "./agent-tools.ts";
 import {
   askQuestions,
   aboutNotes,
   codeParts,
   filesNoteText,
-  makeQuestionsLeft,
   offersPlans,
   pictureLine,
   proposePlan,
+  questionsLeft,
   resultRunId,
   sectionsOf,
   viewingNoteText,
@@ -310,7 +314,8 @@ const mayGoOn = async (api: HookApi, context: Context): Promise<boolean> => {
           return false;
         }
       } else if (ToolResultEntry.is(entry) && message?.role === "toolResult") {
-        stepped ||= !message.isError;
+        // Showing the steps list again isn't work done toward them.
+        stepped ||= !message.isError && message.toolName !== showStepsName;
       }
     }
     cursor = page.next;
@@ -1431,6 +1436,12 @@ const soulApis = ({ reviews, routines }: TurnContext): AgentApi[] => [
   ...(routines === undefined ? [] : [routinesApi(routines)]),
 ];
 
+/** Whether `agent` offers `showSteps` and holds a turn to open steps. */
+const offersSteps = (agent: ChatAgent, planning: boolean): boolean =>
+  agent.context.channel === undefined &&
+  !planning &&
+  agent.scope.unattended !== true;
+
 /**
  * A chat's agent for one turn, as a pi-durable extension: the instructions
  * and the chat's sections (each tagged by itself, as the model has always
@@ -1441,9 +1452,10 @@ const soulApis = ({ reviews, routines }: TurnContext): AgentApi[] => [
  * checks them in their chat with it, those for its person's routines
  * (`TurnContext.routines`), the thinking tool where it may,
  * `askQuestions` in Grasp's own chat only (bounded in a chat "Make
- * something" started), `proposePlan` there for who builds, and the guards before every
- * request and compaction. A turn in Plan mode (`AgentScope.plan`) gets
- * only what reads, `askQuestions` and `writeAppPlan`: its APIs hold only
+ * something" started), `proposePlan` there for who builds, `proposeSoul`
+ * where a new Soul may be proposed (`TurnContext.souls`), and the guards
+ * before every request and compaction. A turn in Plan mode
+ * (`AgentScope.plan`) gets only what reads, `askQuestions` and `writeAppPlan`: its APIs hold only
  * their capabilities that read (agent-apis.ts `apisFor`), and nothing
  * that proposes, keeps or changes anything is offered. Its system prompt
  * is the same as any turn's, so the cached prefix holds: what it is told
@@ -1453,12 +1465,6 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
   const { env, apis, scope, runs, assets } = agent;
   const picture =
     agent.picture === undefined ? undefined : shown(agent.picture);
-  // A chat "Make something" started counts its questions before a plan.
-  const { make } = agent.context;
-  const asksLeft =
-    make === undefined || make.kind === "agent"
-      ? chatAskLimits.questions
-      : makeQuestionsLeft(agent.history);
   const plans = offersPlans(agent.context);
   const { web } = agent;
   const told = sectionsOf({
@@ -1470,6 +1476,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     section(name, () => text ?? undefined, { tag: false });
   // Plan mode: only reads, asks and writes the plan (`AgentScope.plan`).
   const planning = scope.plan === true;
+  const steps = offersSteps(agent, planning);
   // The files its runs and tools may write over, as this chat knows them.
   const known = filesKnownIn(agent.history);
   const sandbox = new ChatSandbox({
@@ -1501,11 +1508,16 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     // place, which only Grasp's own chat has. A chat "Make something"
     // started asks a few in all, then proposes what to make: its questions
     // are counted from the transcript, and one past them refused as asked.
-    ...(agent.context.channel === undefined ? [askQuestions(asksLeft)] : []),
+    ...(agent.context.channel === undefined
+      ? [askQuestions(questionsLeft(agent.history, agent.context.make))]
+      : []),
     ...(planning ? [writeAppPlan(agent.planWritten)] : []),
     ...(plans && !planning ? [proposePlan] : []),
+    ...(agent.context.souls === true ? [proposeSoulTool(env, scope)] : []),
     ...(agent.context.channel === undefined && !planning
       ? [
+          ...(steps ? [showSteps] : []),
+          writeDocument,
           proposeConnectAppTool(env, scope),
           requestSecret(env, scope, agent.canRequestSecret),
           connectChatSecret(env, scope),
@@ -1569,10 +1581,21 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
           // restart neither loses nor repeats it, a question queued
           // meanwhile goes first, a stop ends it, and its next request
           // passes every check any request does.
-          onYield: async (answer, api, context) =>
-            leftUnfinished(answer) && (await mayGoOn(api, context))
-              ? { kind: "continue" as const, continue: goOnText }
-              : undefined,
+          // So does one that ended by itself with steps of its own list
+          // still open; one cut off in its words is read as far as it came.
+          onYield: async (answer, api, context) => {
+            const open =
+              answer.stopReason === "stop" && steps
+                ? await openSteps(api, startsTurn, context)
+                : [];
+            return (leftUnfinished(answer) || open.length > 0) &&
+              (await mayGoOn(api, context))
+              ? {
+                  kind: "continue" as const,
+                  continue: open.length > 0 ? stepsOpenText(open) : goOnText,
+                }
+              : undefined;
+          },
         }),
         // pi's summarizer reads the context as stored: declined while it
         // holds what is withheld, until the host withheld it; and while a

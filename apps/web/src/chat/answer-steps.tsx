@@ -450,7 +450,7 @@ const Line = ({
 };
 
 /** How a step stands, after its words: set off by a middle dot, read out after a comma. */
-const Aside = ({ children }: { children: ReactNode }) => (
+export const Aside = ({ children }: { children: ReactNode }) => (
   <>
     <span {...stylex.props(visuallyHidden)}>, </span>
     <span {...stylex.props(styles.failedNote)}>{children}</span>

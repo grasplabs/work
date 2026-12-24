@@ -1414,6 +1414,10 @@ msgstr "{name} hat diese Anfrage schon. Sende sie noch einmal, um eine weitere z
 msgid "{name} approved it. Ask them to look in their sent mail."
 msgstr "{name} hat das freigegeben. Bitte {name}, bei den gesendeten E-Mails nachzusehen."
 
+#: src/chat/soul-asks.tsx
+msgid "{name} asks"
+msgstr "{name} fragt"
+
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} came in time"
 msgstr "{name} kam rechtzeitig an"
@@ -1550,6 +1554,10 @@ msgstr "{name} ist wieder verbunden. Grasp liest es bei seinem nächsten täglic
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} is declined"
 msgstr "{name} ist abgelehnt"
+
+#: src/home/home-item-text.ts
+msgid "{name} is done"
+msgstr "{name} ist fertig"
 
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} is empty"
@@ -2750,6 +2758,10 @@ msgstr "Eine neue Datei wird in einem geteilten Laufwerk erstellt"
 #: src/apps/field-editor.tsx
 msgid "A new record starts as"
 msgstr "Ein neuer Datensatz beginnt mit"
+
+#: src/chat/soul-card.tsx
+msgid "A new Soul: {name}"
+msgstr "Ein neuer Soul: {name}"
 
 #: src/onboarding/people-add.tsx
 msgid "A new team"
@@ -9645,6 +9657,15 @@ msgctxt "a source of the Brain"
 msgid "Document"
 msgstr "Dokument"
 
+#: src/chat/document-card.tsx
+msgctxt "what Grasp wrote for the person to keep"
+msgid "Document"
+msgstr "Dokument"
+
+#: src/chat/document-card.tsx
+msgid "Document: {title}"
+msgstr "Dokument: {title}"
+
 #: src/brain/brain.ts
 msgid "Documents"
 msgstr "Dokumente"
@@ -9710,6 +9731,7 @@ msgid "done"
 msgstr "erledigt"
 
 #: src/apps/blueprints.tsx
+#: src/chat/task-steps.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list.tsx
 #: src/home/home-mail-body.tsx
@@ -9828,11 +9850,13 @@ msgstr "{path} herunterladen"
 
 #: src/brain/note-actions.tsx
 #: src/chat/chat-more.tsx
+#: src/chat/document-card.tsx
 msgid "Download as Markdown"
 msgstr "Als Markdown herunterladen"
 
 #: src/brain/note-actions.tsx
 #: src/chat/chat-more.tsx
+#: src/chat/document-card.tsx
 msgid "Download as PDF"
 msgstr "Als PDF herunterladen"
 
@@ -12541,6 +12565,7 @@ msgid "Grasp already has a connector for this website."
 msgstr "Grasp hat bereits einen Konnektor für diese Website."
 
 #: src/chat/asked-questions-card.tsx
+#: src/chat/soul-asks.tsx
 msgid "Grasp asks"
 msgstr "Grasp fragt"
 
@@ -13608,6 +13633,7 @@ msgstr "Stunden noch nicht bekannt"
 msgid "How {about} is compared"
 msgstr "Wie {about} verglichen wird"
 
+#: src/chat/soul-card.tsx
 #: src/teammates/details.tsx
 msgid "How {name} works"
 msgstr "So arbeitet {name}"
@@ -16049,6 +16075,10 @@ msgstr "Hauptmenü"
 #: src/settings/ai-providers.tsx
 msgid "Main model"
 msgstr "Hauptmodell"
+
+#: src/chat/soul-card.tsx
+msgid "Make {name}"
+msgstr "{name} erstellen"
 
 #: src/routes/_shell.settings.members.tsx
 msgid "Make {name} an admin?"
@@ -19241,6 +19271,7 @@ msgstr "{app} öffnen"
 
 #: src/chat/connector-proposal-card.tsx
 #: src/chat/picture-view.tsx
+#: src/chat/soul-card.tsx
 #: src/connections/connector-form.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-draft-body.tsx
@@ -19394,6 +19425,10 @@ msgstr "Freigabe öffnen"
 #: src/home/home-notice-body.tsx
 msgid "Open the connection"
 msgstr "Verbindung öffnen"
+
+#: src/chat/document-card.tsx
+msgid "Open the document: {title}"
+msgstr "Das Dokument öffnen: {title}"
 
 #: src/teammates/composer.tsx
 msgid "Open the existing request"
@@ -19565,6 +19600,10 @@ msgstr "oder"
 msgctxt "between two rules"
 msgid "or"
 msgstr "oder"
+
+#: src/chat/soul-card.tsx
+msgid "Or say in the chat what should be different."
+msgstr "Oder sagen Sie im Chat, was anders sein soll."
 
 #: src/onboarding/company-step.tsx
 msgid "Or use a staff list"
@@ -25027,6 +25066,10 @@ msgstr "Jemand hat es inzwischen geändert. Sehen Sie sich den Verlauf noch einm
 msgid "Someone changed this data at the same time. Try again."
 msgstr "Jemand hat diese Daten gleichzeitig geändert. Versuchen Sie es erneut."
 
+#: src/chat/soul-card.tsx
+msgid "Someone checks each mail to people outside the company."
+msgstr "Jede E-Mail an Personen außerhalb des Unternehmens wird von jemandem geprüft."
+
 #: src/error-words.ts
 msgid "Someone connected an account while this connector was being removed, so it's still here. Try removing it again."
 msgstr "Während dieser Konnektor entfernt wurde, hat jemand ein Konto damit verbunden, deshalb ist er noch da. Versuchen Sie noch einmal, ihn zu entfernen."
@@ -25677,6 +25720,7 @@ msgstr "Stephen, der KI-Interviewer von Grasp, fragt, wie deine Arbeit läuft, u
 msgid "Stephen, Grasp’s AI interviewer, holds a spoken conversation about someone’s work and notes the facts he learns. You see those facts as you go and can correct them."
 msgstr "Stephen, der KI-Interviewer von Grasp, führt ein mündliches Gespräch über die Arbeit einer Person und notiert die Fakten, die er erfährt. Du siehst diese Fakten laufend und kannst sie korrigieren."
 
+#: src/chat/task-steps.tsx
 #: src/onboarding/calm-frame.tsx
 #: src/workflows/run-steps.tsx
 msgid "Steps"
@@ -28685,6 +28729,7 @@ msgid "This costs your company money."
 msgstr "Das kostet Ihr Unternehmen Geld."
 
 #: src/brain/note-actions.tsx
+#: src/chat/document-card.tsx
 msgid "This couldn't be exported. Try again."
 msgstr "Das konnte nicht exportiert werden. Versuchen Sie es noch einmal."
 
@@ -31531,6 +31576,7 @@ msgstr "Wartet auf mehr Stimmen"
 #: src/chat/answer-steps.tsx
 #: src/chat/chat-window.tsx
 #: src/chat/sidebar-chats.tsx
+#: src/chat/task-steps.tsx
 #: src/pages/frame-status.tsx
 #: src/workflows/runs-panel.tsx
 msgid "Waiting for you"

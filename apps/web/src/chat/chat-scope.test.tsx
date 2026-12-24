@@ -106,6 +106,7 @@ const ada: Soul = {
   role: "Customer questions",
   hue: "leaf",
   shape: "oval",
+  variant: null,
   starter: "answers",
   ownerId: identity.userId,
   ownerName: identity.name,
