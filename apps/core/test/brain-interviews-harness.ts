@@ -540,12 +540,6 @@ export const askedOf = async (person: string): Promise<string | undefined> => {
   return context?.work;
 };
 
-/** What a turn of `person`'s interview knows already (`TurnContext.known`). */
-export const knownTo = async (person: string): Promise<string> => {
-  const context = await onboardingStore(env).contextOf(person);
-  return context?.known ?? "";
-};
-
 /** The names of a team's pieces of work, as Grasp's staff read them. */
 export const piecesOf = async (teamId: string): Promise<string[]> => {
   const pieces = await onboardingStore(env).teamWorks(teamId);
