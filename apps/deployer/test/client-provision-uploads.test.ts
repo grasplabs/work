@@ -37,10 +37,12 @@ import {
   secrets,
   domain,
   context,
+  markWaitContext,
   namespace,
   unbound,
   clientDispatchNamespace,
   bindsConnect,
+  holdMarkWaits,
   importRelease,
   importRealRelease,
   placedOperation,
@@ -848,23 +850,34 @@ describe("provisioning a placed client", () => {
     await vi.waitUntil(() => uploading, { timeout: 10_000 });
     const retry = { ...claim, ...step, attempt: 2 };
     await takeAttempt(db, retry);
-    const retryRun = failing(retry);
-    // A while for the retry to read what core runs, were it to read
-    // before the held upload landed; then that upload lands.
-    await scheduler.wait(1000);
-    held.resolve(true);
-    const [firstOutcome, retryOutcome] = await Promise.all([
-      firstRun,
-      retryRun,
-    ]);
+    const waits = holdMarkWaits(() => false);
+    const outcomes = await (async () => {
+      try {
+        const retryRun = failing(retry, markWaitContext);
+        // The retry holds on before it reads what core runs; then the held
+        // upload lands.
+        const before = await Promise.race([
+          retryRun.then(() => "finished" as const),
+          waits.waiting,
+        ]);
+        held.resolve(true);
+        const firstOutcome = await firstRun;
+        waits.letGo();
+        return { before, firstOutcome, retryOutcome: await retryRun };
+      } finally {
+        waits.restore();
+      }
+    })();
 
     expect({
+      before: outcomes.before,
       // The one that timed out is refused once its upload answered.
-      first: codeFrom(firstOutcome),
+      first: codeFrom(outcomes.firstOutcome),
       // The retry's upload goes on from the migration that landed, and the
       // client goes live.
-      retry: codeFrom(retryOutcome),
+      retry: codeFrom(outcomes.retryOutcome),
     }).toStrictEqual({
+      before: "waiting",
       first: "runner_replaced",
       retry: null,
     });
@@ -893,37 +906,17 @@ describe("provisioning a placed client", () => {
       // oxlint-disable-next-line unicorn/consistent-function-scoping -- the test's own, kept beside it; it reads the shared harness
       const uploads = () => cloudflare.calls.filter(isCoreUpload).length;
       const sentBefore = uploads();
-      // Time under the test's control: the retry waits this long between
-      // reads of a mark it holds on to (`othersSettled`), and between
-      // reads back of what it wrote (`observed`). Before core's upload went
-      // out, such a wait is the retry holding on to the mark: held until
-      // the test lets it go. After, it passes at once.
-      const markWaitMs = 60_000;
-      const waiting = Promise.withResolvers<"waiting">();
-      const letGo = Promise.withResolvers<null>();
-      const wait = scheduler.wait.bind(scheduler);
-      const waitSpy = vi
-        .spyOn(scheduler, "wait")
-        .mockImplementation(async (ms, options) => {
-          if (ms % markWaitMs !== 0) {
-            await wait(ms, options);
-          } else if (uploads() > sentBefore) {
-            await wait(0, options);
-          } else {
-            waiting.resolve("waiting");
-            await letGo.promise;
-          }
-        });
+      const marks = holdMarkWaits(() => uploads() > sentBefore);
 
       try {
         const run = runClientProvision(
-          { ...context, observe: { retryDelayMs: markWaitMs } },
+          markWaitContext,
           await attempt(clientId)
         );
         // Whichever comes first: the retry finishing, or waiting for the mark.
         const first = await Promise.race([
           run.then(() => "finished" as const),
-          waiting.promise,
+          marks.waiting,
         ]);
         const meanwhile = await operationOf(clientId);
         const whileMarked = {
@@ -938,7 +931,7 @@ describe("provisioning a placed client", () => {
             sending: sql`(SELECT json_group_object(key, json_set(value, '$.at', 0)) FROM json_each(${clientProvisions.sending}))`,
           })
           .where(eq(clientProvisions.clientId, clientId));
-        letGo.resolve(null);
+        marks.letGo();
         await run;
         const after = await operationOf(clientId);
 
@@ -951,7 +944,7 @@ describe("provisioning a placed client", () => {
           status: "done",
         });
       } finally {
-        waitSpy.mockRestore();
+        marks.restore();
       }
     }
   );
@@ -1167,24 +1160,38 @@ describe("provisioning a placed client", () => {
       const uploads = () => cloudflare.calls.filter(isScriptUpload).length;
       const sentBefore = uploads();
 
-      const run = runClientProvision(context, await attempt(clientId));
-      await scheduler.wait(500);
-      const whileMarked = uploads() - sentBefore;
-      // Aged out: no call of it can land any more.
-      await db
-        .update(clientProvisions)
-        .set({
-          sending: JSON.stringify({ "dead-run#1": { change: 0, at: 0 } }),
-          updatedAt: new Date(0),
-        })
-        .where(eq(clientProvisions.clientId, clientId));
-      await run;
-      const after = await operationOf(clientId);
+      const marks = holdMarkWaits(() => uploads() > sentBefore);
+      try {
+        const run = runClientProvision(
+          markWaitContext,
+          await attempt(clientId)
+        );
+        // Whichever comes first: the release finishing, or waiting.
+        const outcome = await Promise.race([
+          run.then(() => "finished" as const),
+          marks.waiting,
+        ]);
+        const whileMarked = uploads() - sentBefore;
+        // Aged out: no call of it can land any more.
+        await db
+          .update(clientProvisions)
+          .set({
+            sending: JSON.stringify({ "dead-run#1": { change: 0, at: 0 } }),
+            updatedAt: new Date(0),
+          })
+          .where(eq(clientProvisions.clientId, clientId));
+        marks.letGo();
+        await run;
+        const after = await operationOf(clientId);
 
-      expect({ whileMarked, status: after?.status }).toStrictEqual({
-        whileMarked: 0,
-        status: "done",
-      });
+        expect({ outcome, whileMarked, status: after?.status }).toStrictEqual({
+          outcome: "waiting",
+          whileMarked: 0,
+          status: "done",
+        });
+      } finally {
+        marks.restore();
+      }
     }
   );
 
