@@ -64,7 +64,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
-import { formatCompact } from "../format.ts";
+import { formatCompact, typedNumber } from "../format.ts";
 import type { ModelChange, ModelOperation } from "./data-model-changes.tsx";
 import { kindIcon, pickedKinds, useFieldKinds } from "./field-kinds.tsx";
 import type { KindOption } from "./field-kinds.tsx";
@@ -282,7 +282,7 @@ const boundOf = (type: FieldType, text: string): number | null | undefined => {
   if (text.trim() === "") {
     return null;
   }
-  const bound = Number(text);
+  const bound = typedNumber(text);
   const fits =
     type.kind === "number"
       ? Number.isFinite(bound)

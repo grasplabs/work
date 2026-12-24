@@ -2025,6 +2025,7 @@ export const definitionAnswer = union([
         obj({
           table: str(),
           field: str(),
+          date: bool(),
           answer: unknown(),
           answered: bool(),
           absent: bool(),

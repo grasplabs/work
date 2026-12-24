@@ -51,7 +51,7 @@ import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useId, useState } from "react";
 
-import { formatUtcDay, valueText } from "../format.ts";
+import { formatUtcDay, typedNumber, valueText } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
 
 // A change of an App's data model from its Data view: what publishing it
@@ -290,7 +290,7 @@ type Answer = NonNullable<
 const answerOf = (field: DataModelField, text: string): Answer | undefined => {
   const { kind } = field.type;
   if (kind === "number") {
-    const number = Number(text);
+    const number = typedNumber(text);
     return text.trim() === "" || !Number.isFinite(number) ? undefined : number;
   }
   if (kind === "boolean") {

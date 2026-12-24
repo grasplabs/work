@@ -42,7 +42,6 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
-import type { ReactElement } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
 import { IntegrationRow } from "../connections/integration-row.tsx";
@@ -55,7 +54,6 @@ import { DraftHistory } from "../drafts/draft-history.tsx";
 import { Sharing } from "../drafts/sharing.tsx";
 import { StatusBadge } from "../drafts/status-badge.tsx";
 import { formatDateTime, formatList } from "../format.ts";
-import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
 import { SavedField } from "../frame/saved-field.tsx";
 import { decidesRequests } from "../inbox/waiting.ts";
 import { InstructionFileEditor } from "../settings/instruction-file.tsx";
@@ -67,6 +65,7 @@ import { ExportDefinition } from "./app-export.tsx";
 import { AppIntegrations } from "./app-integrations.tsx";
 import { AppLinkDialog, linkAddress } from "./app-own-link.tsx";
 import { AppOwner } from "./app-owner.tsx";
+import { Read, RefreshFailed } from "./app-read.tsx";
 import { RemoveApp, removesApp } from "./app-remove.tsx";
 import { appSharingMode, buildsApp } from "./app-role.ts";
 import { ArchiveDialog, useStatusMove, useStatusNote } from "./app-status.tsx";
@@ -74,7 +73,6 @@ import { AppWebhooks, WebhookList } from "./app-webhooks.tsx";
 import { AppWorkflows } from "./app-workflows.tsx";
 import { catalogOrNone, connectionsOrEmpty } from "./binding-connect.ts";
 import { SaveAsBlueprint } from "./blueprints.tsx";
-import { RefreshFailed } from "./refresh-failed.tsx";
 import { ResourceBindings } from "./resource-bindings.tsx";
 import type { ResourcesPage } from "./resource-bindings.tsx";
 import { settingsRail } from "./settings-rail.stylex.ts";
@@ -82,7 +80,6 @@ import { SettingsRail } from "./settings-rail.tsx";
 import { shownSections } from "./settings-sections.ts";
 import type { AppSettingsSection } from "./settings-sections.ts";
 import { useAppRead } from "./use-app-read.ts";
-import type { AppRead } from "./use-app-read.ts";
 
 // Everything about an App besides the App itself, in one place, grouped
 // plainly, a section at a time: what it is called and where it stands
@@ -97,38 +94,6 @@ import type { AppRead } from "./use-app-read.ts";
 // own Settings list theirs (settings-rail.tsx), and General's groups are a
 // Settings page's (settings/section.tsx): what can't be taken back on its
 // own at the foot.
-
-/**
- * What a section shows of a read: a skeleton while it comes, why it
- * didn't, or `children` once it did, over a note while a re-read failed
- * unless the section notes that once for all its reads (`notedAbove`).
- */
-export const Read = <T,>({
-  part,
-  read,
-  notedAbove = false,
-  children,
-}: {
-  /** Which part of the settings it reads, for its note's cause. */
-  part: string;
-  read: AppRead<T> | undefined;
-  notedAbove?: boolean;
-  children: (data: T) => ReactElement;
-}) => {
-  if (read === undefined) {
-    return <LoadingLines />;
-  }
-  if (read.state !== "ready") {
-    // The section reads again as the router does (useAppRead): Try again's own.
-    return <NotLoadedState heading="h3" page={read} />;
-  }
-  return (
-    <>
-      {notedAbove ? null : <RefreshFailed part={part} reads={[read]} />}
-      {children(read.data)}
-    </>
-  );
-};
 
 // How wide the open section grows in its pane: Damsko has no token for a
 // settings page's measure.
