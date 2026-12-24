@@ -89,7 +89,10 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
     main.getByRole("heading", { name: "What’s the first one?" })
   ).toBeVisible();
   const ada = page.url();
-  const adaId = new URL(ada).searchParams.get("item") ?? "";
+  // Everyone sees everyone's, and another may be called Ada: a try before this one's.
+  const hers = page.locator(
+    `a[href*="${new URL(ada).searchParams.get("item") ?? ""}"]`
+  );
   const box = page.getByRole("textbox", { name: /^Paste their message/u });
   await expect(box).toBeFocused();
 
@@ -103,8 +106,7 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await main.getByRole("link", { name: "Back to Souls" }).click();
   await main.getByRole("tab", { name: "Company" }).click();
   await expect(main.getByRole("heading", { name: "All Souls" })).toBeVisible();
-  // Everyone's stand there, and another may be called Ada.
-  await main.locator(`a[href*="${adaId}"]`).click();
+  await main.getByRole("link", { name: "Ada" }).and(hers).click();
   await expect(field("To")).toHaveValue("buyer@example.com");
   await box.press("Enter");
   await expect(field("The reply")).toHaveValue(reply, { timeout: 30_000 });
@@ -182,9 +184,11 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   ).toBeVisible();
   // Where the window is too low for the whole page, it scrolls.
   await page.setViewportSize({ width: 390, height: 400 });
-  const hers = main.getByRole("heading", { name: "Ada", exact: true });
-  await hers.scrollIntoViewIfNeeded();
-  await expect(hers).toBeInViewport({ ratio: 1 });
+  const name = main
+    .getByRole("heading", { name: "Ada", exact: true })
+    .filter({ has: hers });
+  await name.scrollIntoViewIfNeeded();
+  await expect(name).toBeInViewport({ ratio: 1 });
 });
 
 test("an owner sends a reply from their own mailbox and takes it back, and a link to a customer who is gone shows no one else's", async ({
