@@ -277,26 +277,33 @@ describe("the Microsoft 365 connector's meeting tools", () => {
     expect(later).toHaveProperty("transcripts.length", 1);
   });
 
-  it("say it can't find an occurrence's transcript in a series too long to search, rather than that it has none", async () => {
+  it("say when a series was too long to search whole, with the parts it did find", async () => {
     const connection = await connected();
+    // The earlier occurrence's is listed first, the later one's last.
     const others = Array.from({ length: 40 }, (_, at) => ({
       id: `other-${at}`,
       meetingId: meetingIds.review,
       createdDateTime: "2026-01-07T09:01:12.000Z",
     }));
-    reviewTranscripts.unshift(...others);
+    reviewTranscripts.splice(1, 0, ...others);
     try {
-      await expect(
-        toolError(call(connection, transcriptTool, { event: eventIds.review }))
-      ).resolves.toMatchObject({
-        error: {
-          code: "failed",
-          message:
-            "This meeting's series has more transcripts than can be searched for this occurrence's",
+      const [earlier, later] = [
+        await outputOf(
+          call(connection, transcriptTool, { event: eventIds.reviewEarlier })
+        ),
+        await outputOf(
+          call(connection, transcriptTool, { event: eventIds.review })
+        ),
+      ];
+      expect({ earlier, later }).toMatchObject({
+        earlier: {
+          incomplete: true,
+          transcripts: [{ id: transcriptIds.reviewEarlier }],
         },
+        later: { incomplete: true, transcripts: [] },
       });
     } finally {
-      reviewTranscripts.splice(0, others.length);
+      reviewTranscripts.splice(1, others.length);
     }
   });
 
@@ -304,7 +311,11 @@ describe("the Microsoft 365 connector's meeting tools", () => {
     const connection = await connected();
     await expect(
       outputOf(call(connection, transcriptTool, { event: eventIds.standup }))
-    ).resolves.toMatchObject({ id: meetingIds.standup, transcripts: [] });
+    ).resolves.toMatchObject({
+      id: meetingIds.standup,
+      incomplete: false,
+      transcripts: [],
+    });
   });
 
   it("tell a request connect's egress refused from one Graph refused", async () => {
