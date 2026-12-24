@@ -411,9 +411,10 @@ interface ConnectionSyncState {
  * rows alone, never a shared connection's or another person's). When connect
  * doesn't answer, only core's part is known.
  *
- * A read that fails counts once the last whole one is long ago, or at once
- * while there was none: connect tries again in a minute, and one hiccup of
- * an Outlook folder is no news. A folder deleted for good fails until
+ * What fails counts once the last success is long ago, or at once while
+ * there was none: it is tried again in a minute, and one hiccup of an
+ * Outlook folder is no news. A first read the provider's rate limit holds
+ * counts once it was held that long. A folder deleted for good fails until
  * connect next lists the folders, within a day.
  */
 const syncStatesOf = async (
@@ -433,7 +434,8 @@ const syncStatesOf = async (
           eq(brainSyncSources.dropped, false),
           inList(brainSyncSources.connectionId, connectionIds),
           inList(brainSyncSources.feed, homeFeeds),
-          sql`${brainSyncSources.lastErrorAt} > coalesce(${brainSyncSources.lastSuccessAt}, 0)`
+          sql`${brainSyncSources.lastErrorAt} > coalesce(${brainSyncSources.lastSuccessAt}, 0)`,
+          sql`coalesce(${brainSyncSources.lastSuccessAt}, 0) < ${now - homeBriefSyncStaleMs}`
         )
       ),
   ]);
@@ -443,11 +445,15 @@ const syncStatesOf = async (
     states.set(connectionId, state);
     return state;
   };
-  for (const { connectionId, feed, failedAt, readAt } of read ?? []) {
+  for (const { connectionId, feed, failedAt, limitedSince, readAt } of read ??
+    []) {
     if (homeFeeds.includes(feed)) {
       const state = stateOf(connectionId);
       state.failing ||=
-        failedAt !== null && (readAt === null || isLongAgo(readAt, now));
+        readAt === null
+          ? failedAt !== null ||
+            (limitedSince !== null && isLongAgo(limitedSince, now))
+          : failedAt !== null && isLongAgo(readAt, now);
       state.readAt.push(readAt);
     }
   }

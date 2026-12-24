@@ -1497,6 +1497,24 @@ describe("what waits", slow, () => {
       },
     });
     const unansweredFeed = await core.authenticate().waiting.list();
+    // One the provider's rate limit has held since before its first read,
+    // and one read just now, whose newest page core failed to keep once.
+    await connectDb().batch([
+      connectDb()
+        .prepare(
+          "UPDATE event_sources SET failures = 0, read_at = NULL, limited_since = ? WHERE connection_id = ?"
+        )
+        .bind(longAgo, secondId),
+      connectDb()
+        .prepare("UPDATE event_sources SET read_at = ? WHERE connection_id = ?")
+        .bind(now, myId),
+    ]);
+    await env.DB.prepare(
+      "UPDATE brain_sync_sources SET last_success_at = ? WHERE connection_id = ?"
+    )
+      .bind(now - 60_000, myId)
+      .run();
+    const heldFeed = await person.api.waiting.list();
 
     expect({
       briefTitles,
@@ -1511,6 +1529,9 @@ describe("what waits", slow, () => {
           status,
         ])
       ),
+      heldFirst: heldFeed.brief?.syncIssues
+        .filter(({ connectionId: id }) => id === secondId || id === myId)
+        .map(({ connectionId, status }) => ({ connectionId, status })),
     }).toStrictEqual({
       briefTitles: ["Kept mail thread"],
       issueAccounts: [
@@ -1546,6 +1567,7 @@ describe("what waits", slow, () => {
         [freshId, "failing"],
         [myId, "failing"],
       ]),
+      heldFirst: [{ connectionId: secondId, status: "failing" }],
     });
   });
 
