@@ -892,6 +892,10 @@ msgstr "{days, plural, one {# Tag} other {# Tage}}"
 msgid "{days, plural, one {Nothing recorded in the last day. Emails returned to their sender aren't shown.} other {Nothing recorded in the last # days. Emails returned to their sender aren't shown.}}"
 msgstr "{days, plural, one {Am letzten Tag wurde nichts erfasst. An den Absender zurückgesendete E-Mails werden nicht angezeigt.} other {In den letzten # Tagen wurde nichts erfasst. An den Absender zurückgesendete E-Mails werden nicht angezeigt.}}"
 
+#: src/home/home-mail-words.ts
+msgid "{days, plural, one {Waiting for # day} other {Waiting for # days}}"
+msgstr "{days, plural, one {Wartet seit # Tag} other {Wartet seit # Tagen}}"
+
 #: src/brain/opportunities-page.tsx
 msgid "{decisions, plural, one {This work was marked as solved on {date}. It stays off Home until that decision is undone.} other {This work was marked as solved # times, most recently on {date}. It stays off Home until all those decisions are undone.}}"
 msgstr "{decisions, plural, one {Diese Aufgabe wurde am {date} als gelöst markiert. Sie erscheint erst wieder auf Home, wenn diese Entscheidung rückgängig gemacht wird.} other {Diese Aufgabe wurde # Mal als gelöst markiert, zuletzt am {date}. Sie erscheint erst wieder auf Home, wenn alle diese Entscheidungen rückgängig gemacht werden.}}"
@@ -16638,6 +16642,10 @@ msgstr "Weitere Optionen"
 msgid "More people are asked about it in the next interviews."
 msgstr "In den nächsten Interviews werden mehr Menschen danach gefragt."
 
+#: src/settings/ai-spend.tsx
+msgid "More Souls spent less."
+msgstr "Weitere Souls haben weniger ausgegeben."
+
 #: src/inbox/conflict-detail.tsx
 msgid "More sources say something else. Memories shows them all."
 msgstr "Weitere Quellen sagen etwas anderes. Unter Erinnerungen sehen Sie sie alle."
@@ -22084,6 +22092,10 @@ msgstr "Eine Paketanfrage ersetzt"
 #: src/activity/audit-words.ts
 msgid "Replaced an AI provider's key"
 msgstr "Den Schlüssel eines KI-Anbieters ersetzt"
+
+#: src/settings/ai-spend.tsx
+msgid "Replies {replies}, chats and routines {chats}"
+msgstr "Antworten {replies}, Chats und Routinen {chats}"
 
 #: src/chat/talk-bubble.tsx
 #: src/home/home-mail-compose.tsx

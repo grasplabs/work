@@ -418,6 +418,8 @@ const useChecking = ({
             await session.teammates.copyDraft({ ...key, seenCopy, body: text })
         )
     );
+    const whole = (given: { text: string }) =>
+      fixed === block ? given.text : wholeOf({ text, fixed });
     // Nothing said is nothing copied: what was on the clipboard stays, and `failed` says why.
     const wrote = await copyTextLater(
       (async () => {
@@ -425,7 +427,7 @@ const useChecking = ({
         if (!given) {
           throw new TypeError("Not copied.");
         }
-        return fixed === block ? given.text : wholeOf({ text, fixed });
+        return whole(given);
       })()
     );
     const authorized = await asked;
@@ -453,7 +455,7 @@ const useChecking = ({
             await session.teammates.confirmCopy({
               ...key,
               seenCopy: authorized.seenCopy,
-              edited: text !== body,
+              text: whole(authorized),
             })
         )
     );

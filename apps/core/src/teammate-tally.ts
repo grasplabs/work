@@ -68,13 +68,13 @@ export const tallyOf = (
 
 /**
  * Of the open drafts changed in the last `days`, how many were written and
- * wait for somebody to use them, and how many couldn't be. One that is
- * still being written is neither.
+ * wait for somebody to use them, and how many couldn't be. One written for
+ * the first time just now is neither.
  */
 export const openOf = (sql: SqlStorage, days: number) =>
   sql
     .exec<{ waiting: number; stuck: number }>(
-      `select count(*) filter (where body is not null or proof is not null) waiting,
+      `select count(*) filter (where body is not null or (proof is not null and failure is not 'writing')) waiting,
       count(*) filter (where body is null and failure='writing') stuck
       from drafts where (settled_at is not null)=0 and updated_at>=?`,
       Date.now() - days * dayMs

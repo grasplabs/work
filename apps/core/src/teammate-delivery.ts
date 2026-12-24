@@ -12,8 +12,14 @@ export type Receipt = Pick<Mailbox, "provider" | "connectionId"> & {
  * Where an approved reply is, kept apart from what the teammate wrote.
  * `edit` is what its reviewer sends in its place, and outlives an undo;
  * erasing it leaves `edited`, and never frees a reply that may have gone out.
+ * `copied`: `edit` is what someone copied, not what they approved. That
+ * outlives being finished too.
  */
-export type Mail = { edited?: true; edit?: NonNullable<Card["edit"]> } & (
+export type Mail = {
+  edited?: true;
+  edit?: NonNullable<Card["edit"]>;
+  copied?: true;
+} & (
   | { state: "draft" }
   | {
       state: "queued";
@@ -46,6 +52,76 @@ export const mailOf = ({ mail }: Pick<MailRow, "mail">): Mail | null =>
 export const isLocked = (row: Pick<MailRow, "mail">): boolean => {
   const state = mailOf(row)?.state;
   return state !== undefined && state !== "draft" && state !== "refused";
+};
+/** The message a card's reply is, as its reviewer reads it. */
+export const messageOf = ({
+  subject,
+  body,
+  block,
+}: Pick<Card, "subject" | "body" | "block">) => ({
+  subject,
+  text: [body, block].filter(Boolean).join("\n\n"),
+});
+/**
+ * `mail` once a copy of its draft reached the clipboard: with `edit`, the
+ * words it was changed to, or without those of the copy before it. Words
+ * approved and not sent stay beside a copy as it was written.
+ */
+export const copiedMail = (
+  mail: Mail | null,
+  edit: Card["edit"]
+): Mail | null => {
+  if (edit !== undefined) {
+    return { ...(mail ?? { state: "draft" }), edit, copied: true };
+  }
+  if (mail?.copied !== true) {
+    return mail;
+  }
+  const { edit: _, copied: __, ...rest } = mail;
+  return rest.state === "draft" ? null : rest;
+};
+/** What is left of `mail` once its draft is finished, dismissed or brought back: words that were copied, as its reader has them. */
+export const copyIn = (mail: Mail | null): Mail | null =>
+  mail?.copied === true && mail.edit !== undefined
+    ? { state: "draft", edit: mail.edit, copied: true }
+    : null;
+/** What a draft's own row says of what went out of it. */
+export interface OutRow extends Pick<MailRow, "mail"> {
+  state: Card["state"];
+  subject: string;
+  body: string | null;
+  copied_at: number | null;
+  copied_edited: number | null;
+  settled_at: number | null;
+}
+/**
+ * What whoever a draft is for has read of it: as it was sent, else as it was
+ * copied. Undefined where nothing went out, and where nobody can say what
+ * did: it may have been sent, or the words it was changed to are gone.
+ */
+export const wentOut = (
+  { state, subject, body, ...row }: OutRow,
+  block: string
+):
+  | (NonNullable<Card["edit"]> & { at: number; edited: boolean })
+  | undefined => {
+  const mail = mailOf(row);
+  const sent = mail?.state === "sent";
+  const at = sent ? row.settled_at : row.copied_at;
+  if (
+    at === null ||
+    body === null ||
+    (!sent && (state === "dismissed" || isLocked(row)))
+  ) {
+    return undefined;
+  }
+  const edited = sent ? mail.edited === true : row.copied_edited === 1;
+  if (!edited) {
+    return { ...messageOf({ subject, body, block }), edited, at };
+  }
+  // Words approved but never sent aren't what was copied.
+  const edit = sent || mail?.copied === true ? mail?.edit : undefined;
+  return edit && { ...edit, edited, at };
 };
 /** What a card and a list say of an approved reply. */
 export const deliveryOf = (

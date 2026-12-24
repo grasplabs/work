@@ -892,6 +892,10 @@ msgstr "{days, plural, one {# dag} other {# dagen}}"
 msgid "{days, plural, one {Nothing recorded in the last day. Emails returned to their sender aren't shown.} other {Nothing recorded in the last # days. Emails returned to their sender aren't shown.}}"
 msgstr "{days, plural, one {Niets vastgelegd in de afgelopen dag. E-mails die naar de afzender zijn teruggestuurd, worden niet getoond.} other {Niets vastgelegd in de afgelopen # dagen. E-mails die naar de afzender zijn teruggestuurd, worden niet getoond.}}"
 
+#: src/home/home-mail-words.ts
+msgid "{days, plural, one {Waiting for # day} other {Waiting for # days}}"
+msgstr "{days, plural, one {Wacht al # dag} other {Wacht al # dagen}}"
+
 #: src/brain/opportunities-page.tsx
 msgid "{decisions, plural, one {This work was marked as solved on {date}. It stays off Home until that decision is undone.} other {This work was marked as solved # times, most recently on {date}. It stays off Home until all those decisions are undone.}}"
 msgstr "{decisions, plural, one {Dit werk is op {date} als opgelost gemarkeerd. Je ziet het pas weer op Home als die beslissing ongedaan is gemaakt.} other {Dit werk is # keer als opgelost gemarkeerd, voor het laatst op {date}. Je ziet het pas weer op Home als al die beslissingen ongedaan zijn gemaakt.}}"
@@ -16638,6 +16642,10 @@ msgstr "Meer opties"
 msgid "More people are asked about it in the next interviews."
 msgstr "In de volgende interviews worden meer mensen erover gevraagd."
 
+#: src/settings/ai-spend.tsx
+msgid "More Souls spent less."
+msgstr "Meer Souls gaven minder uit."
+
 #: src/inbox/conflict-detail.tsx
 msgid "More sources say something else. Memories shows them all."
 msgstr "Meer bronnen zeggen iets anders. Bij Herinneringen zie je ze allemaal."
@@ -22084,6 +22092,10 @@ msgstr "Een pakketaanvraag vervangen"
 #: src/activity/audit-words.ts
 msgid "Replaced an AI provider's key"
 msgstr "De sleutel van een AI-aanbieder vervangen"
+
+#: src/settings/ai-spend.tsx
+msgid "Replies {replies}, chats and routines {chats}"
+msgstr "Antwoorden {replies}, chats en routines {chats}"
 
 #: src/chat/talk-bubble.tsx
 #: src/home/home-mail-compose.tsx

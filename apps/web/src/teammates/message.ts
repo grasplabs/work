@@ -1,7 +1,8 @@
 import type { Card } from "@grasp-os/shared/teammates";
 
-// What a draft says as it stands in core: as its reviewer last approved it,
-// which an undo and a refusal leave as it was, else as it was written.
+// What a draft says as it stands in core: as its reviewer last approved or
+// copied it, which an undo and a refusal leave as it was, else as it was
+// written.
 
 /** The words the person writes in, and what goes under them and isn't written in (`fixed`: prices, times). */
 export interface Message {
@@ -19,7 +20,7 @@ export const messageIn = ({
   if (edit === undefined) {
     return { subject, text: body ?? "", fixed: block };
   }
-  // Approved, the two are one text: apart again, so that copying it adds nothing twice.
+  // Approved or copied, the two are one text: apart again, so that copying it adds nothing twice.
   const under = `\n\n${block}`;
   return block !== "" && edit.text.endsWith(under)
     ? {

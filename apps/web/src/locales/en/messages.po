@@ -892,6 +892,10 @@ msgstr "{days, plural, one {# day} other {# days}}"
 msgid "{days, plural, one {Nothing recorded in the last day. Emails returned to their sender aren't shown.} other {Nothing recorded in the last # days. Emails returned to their sender aren't shown.}}"
 msgstr "{days, plural, one {Nothing recorded in the last day. Emails returned to their sender aren't shown.} other {Nothing recorded in the last # days. Emails returned to their sender aren't shown.}}"
 
+#: src/home/home-mail-words.ts
+msgid "{days, plural, one {Waiting for # day} other {Waiting for # days}}"
+msgstr "{days, plural, one {Waiting for # day} other {Waiting for # days}}"
+
 #: src/brain/opportunities-page.tsx
 msgid "{decisions, plural, one {This work was marked as solved on {date}. It stays off Home until that decision is undone.} other {This work was marked as solved # times, most recently on {date}. It stays off Home until all those decisions are undone.}}"
 msgstr "{decisions, plural, one {This work was marked as solved on {date}. It stays off Home until that decision is undone.} other {This work was marked as solved # times, most recently on {date}. It stays off Home until all those decisions are undone.}}"
@@ -16638,6 +16642,10 @@ msgstr "More options"
 msgid "More people are asked about it in the next interviews."
 msgstr "More people are asked about it in the next interviews."
 
+#: src/settings/ai-spend.tsx
+msgid "More Souls spent less."
+msgstr "More Souls spent less."
+
 #: src/inbox/conflict-detail.tsx
 msgid "More sources say something else. Memories shows them all."
 msgstr "More sources say something else. Memories shows them all."
@@ -22084,6 +22092,10 @@ msgstr "Replaced a request for packages"
 #: src/activity/audit-words.ts
 msgid "Replaced an AI provider's key"
 msgstr "Replaced an AI provider's key"
+
+#: src/settings/ai-spend.tsx
+msgid "Replies {replies}, chats and routines {chats}"
+msgstr "Replies {replies}, chats and routines {chats}"
 
 #: src/chat/talk-bubble.tsx
 #: src/home/home-mail-compose.tsx

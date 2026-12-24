@@ -18,6 +18,7 @@ import { z } from "zod";
 
 import { banStatements, liftStatement } from "../src/auth/bans.ts";
 import { addSource, eraseSource, sourceKeyOf } from "../src/brain/index.ts";
+import { dayInWords } from "../src/company-day.ts";
 import { readCompanyEvidence } from "../src/company-evidence.ts";
 import { teammateObject } from "../src/durable-objects.ts";
 import { busySpans } from "../src/home-calls.ts";
@@ -157,6 +158,48 @@ const shown = ({ body: text, reasons, actions }: Card) => ({
   reason: reasons[0],
   copies: actions.includes("copyDraft"),
 });
+
+/** What the company knows of a customer, from a document everyone may read. */
+const knownCustomer = async (
+  name: string,
+  email: string,
+  facts: readonly (readonly [string, string])[]
+) => {
+  const { source, version } = await addSource(env, {
+    source: newSource(),
+    readers: { kind: "everyone" },
+    text: facts.map(([, statement]) => statement).join(" "),
+    change: crypto.randomUUID(),
+  });
+  await sharedStore().addMemories({
+    reader: { person: null, groups: ["company"] },
+    change: crypto.randomUUID(),
+    access: { kind: "audience", group: "company" },
+    entities: [
+      {
+        key: "customer",
+        kind: "customer",
+        names: [name],
+        identifiers: [{ type: "email", value: email }],
+      },
+    ],
+    memories: facts.map(([attribute, statement]) => ({
+      about: "customer",
+      type: "fact",
+      attribute,
+      value: statement,
+      statement,
+      speaker: { kind: "system" },
+      basis: {
+        kind: "source",
+        source: sourceKeyOf(source),
+        version,
+        quote: statement,
+      },
+    })),
+  });
+  return source;
+};
 
 describe("Teammates", () => {
   it("deduplicates creation, protects the book and keeps opt-out independent of existing work", async () => {
@@ -764,7 +807,7 @@ describe("Teammates", () => {
       ...key,
       draftId,
       revision: card.revision,
-      edited: true,
+      text: "Can we meet at 17:00?",
     });
     const setStart = async (value: string) => {
       await runInDurableObject(
@@ -1261,7 +1304,7 @@ describe("Desk review", () => {
     const draft = { ...key, draftId: receipt.draftId ?? "" };
     const { revision } = await reviewed(api, draft);
     const copy = { ...draft, revision, seenCopy: null, body };
-    const confirm = { ...draft, revision, seenCopy: null, edited: false };
+    const confirm = { ...draft, revision, seenCopy: null, text: body };
     const [first, second] = await Promise.all([
       api.copyDraft(copy),
       other.copyDraft(copy),
@@ -1292,13 +1335,13 @@ describe("Desk review", () => {
     const accepted = await winner.confirmCopy({
       ...confirm,
       seenCopy: tuesday.seenCopy,
-      edited: true,
+      text: tuesday.text,
     });
     const delayed = await outcome(
       winner.confirmCopy({
         ...confirm,
         seenCopy: monday.seenCopy,
-        edited: true,
+        text: monday.text,
       })
     );
     const after = await winner.draft(draft);
@@ -1357,7 +1400,7 @@ describe("Desk review", () => {
       });
       const { copied } = await reviewer.confirmCopy({
         ...decision,
-        edited: true,
+        text: authorized.text,
         seenCopy: authorized.seenCopy,
       });
       if (!copied) {
@@ -1412,7 +1455,7 @@ describe("Desk review", () => {
     const original = await api.confirmCopy({
       ...initial,
       seenCopy: null,
-      edited: false,
+      text: body,
     });
     await backup.api.teammates.redraft(initial);
     try {
@@ -1439,7 +1482,7 @@ describe("Desk review", () => {
     const confirmed = await api.confirmCopy({
       ...current,
       seenCopy: null,
-      edited: false,
+      text: body,
     });
     const finished = await api.finishDraft({
       ...current,
@@ -1518,7 +1561,7 @@ describe("Desk review", () => {
         ...draft,
         revision,
         seenCopy,
-        edited: false,
+        text: body,
       });
       const read = await outcome(api.draft(draft));
       const done = await api.finishDraft({
@@ -1574,7 +1617,10 @@ describe("Desk review", () => {
     const { revision } = await reviewed(api, draft);
     const copy = { ...draft, revision, seenCopy: null };
     await api.copyDraft({ ...copy, body });
-    const { copied } = await api.confirmCopy({ ...copy, edited: true });
+    const { copied } = await api.confirmCopy({
+      ...copy,
+      text: "In violet ones.",
+    });
     await eraseSource(env, { source, readers, reason: "deleted" });
     const events = await auditedDuring(async () => await api.draft(draft));
     expect(events).toContainEqual(
@@ -1600,6 +1646,181 @@ describe("Desk review", () => {
         seenCopy: copied?.at ?? null,
       })
     ).resolves.toMatchObject({ state: "done", body: null, copied });
+  });
+
+  it("keeps what a reviewer changed as they copied it, through Done and an undo, until it is copied as written or written again", async () => {
+    const owner = await signedInApi(idp, "user");
+    const backup = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const other = backup.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      starter: "quotes",
+      backupId: backup.userId,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const body = "Here it is.";
+    const lines = [lineFor("5 chairs", 5, ["Chair", "9.50"])];
+    await answeringProvider(() => answerFor(body, "en", { lines }));
+    const receipt = await api.assign({
+      ...key,
+      ...work,
+      task: "5 chairs",
+      files: [attachment("Chair,EUR,9.50")],
+      key: crypto.randomUUID(),
+    });
+    const draft = { ...key, draftId: receipt.draftId ?? "" };
+    const written = await reviewed(api, draft);
+    const copy = async (reviewer: typeof api, said: string) => {
+      const card = await reviewer.draft(draft);
+      const now = {
+        ...draft,
+        revision: card.revision,
+        seenCopy: card.copied?.at ?? null,
+      };
+      const { text } = await reviewer.copyDraft({ ...now, body: said });
+      return await reviewer.confirmCopy({ ...now, text });
+    };
+    // As long as a reply may be, with its prices under it.
+    const long = `${"Dear Jess, ".repeat(1818)}!`;
+    const own = { subject: work.subject, text: `${long}\n\n${written.block}` };
+    const events = await auditedDuring(async () => await copy(other, long));
+    const copied = await api.draft(draft);
+    const done = await api.finishDraft({
+      ...draft,
+      revision: copied.revision,
+      seenCopy: copied.copied?.at ?? null,
+    });
+    const undone = await api.undoDraft({ ...draft, revision: done.revision });
+    const asWritten = await copy(other, body);
+    const again = await copy(other, "Dear Jess");
+    await api.redraft({ ...draft, revision: again.revision });
+    const anew = await reviewed(api, draft);
+
+    expect(
+      [copied, done, undone, asWritten, again, anew].map((card) => ({
+        state: card.state,
+        body: card.body,
+        edit: card.edit,
+        edited: card.copied?.edited,
+      }))
+    ).toStrictEqual([
+      { state: "review", body, edit: own, edited: true },
+      { state: "done", body, edit: own, edited: true },
+      { state: "review", body, edit: own, edited: true },
+      { state: "review", body, edit: undefined, edited: false },
+      {
+        state: "review",
+        body,
+        edit: { subject: work.subject, text: `Dear Jess\n\n${written.block}` },
+        edited: true,
+      },
+      { state: "review", body, edit: undefined, edited: undefined },
+    ]);
+    // Words a person wrote are in no log.
+    expect(JSON.stringify(events)).not.toContain("Dear Jess");
+  });
+
+  it("keeps what reviewers asked to have changed, tells no later request of it, and forgets the words of whoever is erased, also while it is written again, or can't be", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const owner = await signedInApi(idp, "user");
+    const backup = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      backupId: backup.userId,
+      key: crypto.randomUUID(),
+    });
+    const paused = pausedReply(answerFor("Third."), 3);
+    const provider = await fakeProvider(
+      answerFor("First."),
+      answerFor("Second."),
+      paused.reply,
+      answerFor("Fourth."),
+      says("invalid")
+    );
+    const receipt = await api.assign({
+      teammateId,
+      generation,
+      ...work,
+      key: crypto.randomUUID(),
+    });
+    const draftId = receipt.draftId ?? "";
+    const asked = async () =>
+      await runInDurableObject(
+        teammateObject(env, teammateId),
+        (_desk, { storage }) =>
+          z
+            .array(z.unknown())
+            .parse(
+              JSON.parse(
+                storage.sql
+                  .exec<{ asked: string }>(
+                    "select json_extract(proof,'$.asked') asked from drafts where id=?",
+                    draftId
+                  )
+                  .one().asked
+              )
+            )
+      );
+    const redraft = async (
+      reviewer: typeof api,
+      now: number,
+      instruction?: string
+    ) => {
+      const key = { teammateId, generation: now, draftId };
+      const { revision } = await reviewed(reviewer, key);
+      await reviewer.redraft({ ...key, revision, instruction });
+    };
+    const theirs = "Shorter, and no jargon.";
+    await redraft(backup.api.teammates, generation, theirs);
+    await reviewed(api, { teammateId, generation, draftId });
+    const before = await asked();
+    // Out of its checks first, so that their leaving changes nothing it is written by.
+    const moved = await api.update({ teammateId, generation, backupId: null });
+    await redraft(api, moved.generation);
+    try {
+      await paused.reached;
+      await admin.api.members.remove(backup.userId);
+      await admin.api.members.erase(backup.userId, String(backup.person.name));
+      await cleanupTeammates(env, new Date());
+      await cleanupTeammates(env, new Date());
+    } finally {
+      paused.release();
+    }
+    const key = { teammateId, generation: moved.generation, draftId };
+    const { body } = await reviewed(api, key);
+    const during = await asked();
+    await redraft(api, moved.generation, "Say hello first.");
+    await redraft(api, moved.generation, "And say her name.");
+    const failed = await reviewed(api, key);
+
+    expect({
+      before,
+      body,
+      during,
+      failed: [failed.body, failed.failure],
+      after: await asked(),
+      told: provider.requests
+        .slice(0, 4)
+        .map((request) => JSON.stringify(request.body).includes(theirs)),
+    }).toStrictEqual({
+      before: [{ by: backup.userId, text: theirs }],
+      body: "Third.",
+      during: [
+        { by: null, text: "" },
+        { by: owner.userId, text: "" },
+      ],
+      failed: ["Fourth.", "writing"],
+      after: [
+        { by: null, text: "" },
+        { by: owner.userId, text: "" },
+        { by: owner.userId, text: "Say hello first." },
+        { by: owner.userId, text: "And say her name." },
+      ],
+      told: [false, true, false, false],
+    });
   });
 
   it("keeps a draft's text through every answer about its evidence but an erasure", async () => {
@@ -2097,6 +2318,97 @@ describe("Desk review", () => {
         { name: "Hiddenite Ltd", excerpt: kept },
         { name: "prices.csv", excerpt: "Hiddenite,EUR,80" },
       ])
+    );
+  });
+
+  it("knows whom it answers and what day it is, and finds what the company knows of them, however long their mail", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const address = "buyer@painite.example";
+    const theirs = [
+      ["payment_term", "Painite Trading pays within sixty days."],
+      ["form_of_address", "Painite Trading is written to formally."],
+      ["account_manager", "Mila looks after Painite Trading."],
+    ] as const;
+    const sources = [
+      await knownCustomer("Painite Trading", address, theirs),
+      await knownCustomer("Benitoite Works", "desk@benitoite.example", [
+        ["payment_term", "Benitoite Works pays within ten days."],
+      ]),
+    ];
+    const provider = await fakeProvider(
+      answerFor("One."),
+      answerFor("Two."),
+      answerFor("Three.")
+    );
+    const asked = {
+      to: address,
+      subject: "Invoice",
+      task: "When do I have to pay this one?",
+    };
+    const days = [dayInWords(new Date(), "UTC")];
+    const { task: message, ...mail } = asked;
+    await api.rehearse({ setup, sample: { ...mail, message } });
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    for (const task of [message, `${message} ${"Thanks. ".repeat(400)}`]) {
+      // oxlint-disable-next-line no-await-in-loop -- the provider answers in order
+      const { draftId } = await api.assign({
+        ...key,
+        ...work,
+        ...asked,
+        task,
+        key: crypto.randomUUID(),
+      });
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await reviewed(api, { ...key, draftId: draftId ?? "" });
+    }
+    days.push(dayInWords(new Date(), "UTC"));
+    // Other tests' requests would find them.
+    for (const source of sources) {
+      // oxlint-disable-next-line no-await-in-loop -- two
+      await eraseSource(env, {
+        source,
+        readers: { kind: "everyone" },
+        reason: "deleted",
+      });
+    }
+    const inputs = provider.requests.map(({ body }) => {
+      const { messages } = z
+        .object({
+          messages: z.tuple([
+            z.object({ content: z.tuple([z.object({ text: z.string() })]) }),
+          ]),
+        })
+        .parse(body);
+      return z
+        .object({
+          context: z.object({ today: z.string() }),
+          data: z.object({
+            to: z.string(),
+            evidence: z.array(z.object({ text: z.string() })),
+          }),
+        })
+        .parse(JSON.parse(messages[0].content[0].text));
+    });
+
+    expect(
+      inputs.map(({ context, data }) => ({
+        to: data.to,
+        today: days.includes(context.today),
+        known: theirs.every(([, fact]) =>
+          data.evidence.some(({ text }) => text === fact)
+        ),
+      }))
+    ).toStrictEqual(
+      Array.from({ length: 3 }, () => ({
+        to: address,
+        today: true,
+        known: true,
+      }))
     );
   });
 
@@ -2859,7 +3171,7 @@ describe("Desk review", () => {
     const attempt = await api.draft({ ...key, draftId });
     const confirmations = await auditedDuring(
       async () =>
-        await other.confirmCopy({ seenCopy: null, ...decision, edited: true })
+        await other.confirmCopy({ seenCopy: null, ...decision, text: body })
     );
     expect(confirmations).toContainEqual(
       expect.objectContaining({
@@ -3188,7 +3500,7 @@ describe("Desk handovers", () => {
     const confirmed = await api.confirmCopy({
       seenCopy: null,
       ...decision,
-      edited: true,
+      text: "Edited.",
     });
     const writing = await api.redraft(decision);
     const revised = await reviewed(api, { ...key, draftId });
@@ -3202,7 +3514,7 @@ describe("Desk handovers", () => {
       revised: { copied: null },
     });
     await expect(
-      outcome(api.confirmCopy({ seenCopy: null, ...decision, edited: true }))
+      outcome(api.confirmCopy({ seenCopy: null, ...decision, text: "Edited." }))
     ).resolves.toBe("teammate.conflict");
   });
 });
@@ -4099,7 +4411,7 @@ describe("Desk recovery", () => {
       ...key,
       draftId,
       revision: revised.revision,
-      edited: true,
+      text: "Edited with 5 days.",
     });
     await admin.api.members.remove(backup.userId);
     await admin.api.members.erase(backup.userId, String(backup.person.name));
