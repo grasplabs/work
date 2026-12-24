@@ -161,7 +161,7 @@ describe("the admin’s tools", () => {
     );
 
     expect(answer.text).toContain(
-      "Connectors: connector microsoft, connector google (stopped)."
+      "Shared connectors: connector microsoft, connector google (stopped)."
     );
     // The company's own plan, not the one every plan starts from.
     expect(answer.text).toMatch(/day \d+ of 21\b/u);
@@ -170,7 +170,7 @@ describe("the admin’s tools", () => {
     );
     expect(
       call("get_organization", { organization: "bakkerij" }).text
-    ).toContain("Connectors: not known now.");
+    ).toContain("Shared connectors: not known now.");
   });
 
   it("says how many days a quiet team has left, not how many people", () => {

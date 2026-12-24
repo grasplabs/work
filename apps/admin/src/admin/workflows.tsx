@@ -523,8 +523,9 @@ const byPriority = (a: WorkflowRow, b: WorkflowRow): number =>
 
 /**
  * The section for `view`: the figures over all of the work, then the
- * list, what holds work up first. A list longer than a glance is searched by name and
- * narrowed by standing and team; what it shows is counted against all.
+ * list, what holds work up first. A list longer than a glance is searched
+ * by name and narrowed by standing and team; what it shows is counted
+ * against all.
  */
 export const OrgWorkflows = ({
   view,

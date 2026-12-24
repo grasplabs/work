@@ -78,7 +78,7 @@ export const ADMIN_TOOLS = [
     name: "get_organization",
     title: "One organization",
     description:
-      "Everything the admin has on one company, in numbers: where it stands, its health, its teams, its connections, AI use, hours, and what needs Grasp there. Never what anyone said.",
+      "Everything the admin has on one company, in numbers: where it stands, its health, its teams, its shared connections, AI use, hours, and what needs Grasp there. Never what anyone said.",
     inputSchema: {
       type: "object",
       properties: { organization: ORGANIZATION },
@@ -370,8 +370,8 @@ const healthText = (signal: HealthSignal, days: number): string => {
     case "connections": {
       const signIn = signal.signIn ? "" : ", sign-in not connected";
       return signal.connected === null
-        ? `connections not known now${signIn}`
-        : `connections ${level} (${signal.connected} connected, ${signal.stopped} stopped${signIn})`;
+        ? `shared connections not known now${signIn}`
+        : `shared connections ${level} (${signal.connected} connected, ${signal.stopped} stopped${signIn})`;
     }
     case "interviews": {
       return interviewsText(signal, level, days);
@@ -422,7 +422,7 @@ export const summaryOf = (
     `## Organization ${orgRef(names, view)}`,
     `Phase: ${PHASE[phaseOf(view)]}. Step: ${STAGE[view.stage]}. Counted up to ${view.asOf}.`,
     `Known: ${view.knowledge.percent}% of what Grasp needs; it opens at ${view.knowledge.threshold}%.`,
-    `Members: ${view.members.length}. Connectors: ${connectorsText(view)}.`,
+    `Members: ${view.members.length}. Shared connectors: ${connectorsText(view)}.`,
     `AI: ${euroCents(view.usage.thisMonth.spend)} this month, ${euroCents(view.usage.total.spend)} in all.`,
     hoursText(view),
     `Health: ${healthOf(view)

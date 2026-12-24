@@ -83,7 +83,7 @@ const euroCents = new Intl.NumberFormat("en", {
 
 const wholeNumber = new Intl.NumberFormat("en", { maximumFractionDigits: 0 });
 
-/** A fee or a value: always in whole euros. */
+/** An amount in whole euros, however small. */
 export const euros = (amount: number): string => wholeEuros.format(amount);
 
 /** An amount in euros: to the cent while it is small, in whole euros from ten on. */

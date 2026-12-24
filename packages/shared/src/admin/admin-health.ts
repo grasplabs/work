@@ -4,8 +4,8 @@ import type { KnowledgeSource, WorkEvidence } from "./onboarding-admin.ts";
 
 /**
  * How one organization is doing, in a few signals Grasp can act on before the company asks: its
- * phase, the health of what it connected, its interviews, its brain and its workflows. Everything follows from the admin's view of the organization on its day; nothing is
- * stored. Pure.
+ * phase, the health of what it connected, its interviews, its brain and its workflows.
+ * Everything follows from the admin's view of the organization on its day; nothing is stored. Pure.
  */
 
 /** The phases Grasp's list of organizations is cut into: from the first conversation until the company works in Grasp. */

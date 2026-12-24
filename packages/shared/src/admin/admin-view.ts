@@ -24,7 +24,8 @@ import { present } from "./present.ts";
 
 /**
  * Everything the admin shows about one organization on one day: its onboarding, and around it the
- * company itself, who is in its platform, what it costs in AI and what its work is worth in hours. And across organizations: what they add up to. Pure.
+ * company itself, who is in its platform, what it costs in AI and what its work is worth in
+ * hours. And across organizations: what they add up to. Pure.
  */
 export interface AdminView extends OrgView {
   /** The day everything is counted up to. */

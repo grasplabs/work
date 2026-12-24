@@ -204,7 +204,7 @@ export interface Contact {
   email: string;
 }
 
-/** A paper that goes with the contract, as it was signed. */
+/** An agreement, as it was signed. */
 export interface Paper {
   signed: string;
   /** Who signed for the company: their job. */

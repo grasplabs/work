@@ -247,8 +247,6 @@ export interface Usage {
   total: Use;
   /** The month the view is in, so far. */
   thisMonth: Use;
-  /** Every live workflow: how often it ran since it went live, and what that took. */
-  works: { id: string; runs: number; use: Use }[];
   /** Counted by the Worker as it happened, where the organization is onboarded for real; worked out from what happened otherwise. */
   counted: boolean;
 }
@@ -275,7 +273,6 @@ export const usageOf = (view: OrgView, day: string): Usage => {
     string,
     { models: Record<Model, number>; purposes: Record<Purpose, number> }
   >();
-  const works: Usage["works"] = [];
   const took = (on: string, purpose: Purpose, model: Model, used: Use) => {
     if (
       on > day ||
@@ -425,7 +422,6 @@ export const usageOf = (view: OrgView, day: string): Usage => {
       })),
     total: sum(purposes),
     thisMonth: now ? sum(purposesOf(now)) : nothing(),
-    works,
     counted: metered.length > 0,
   };
 };
