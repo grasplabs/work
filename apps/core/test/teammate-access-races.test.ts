@@ -16,6 +16,7 @@ import type { SourceReaders } from "../src/brain/index.ts";
 import { teammateObject } from "../src/durable-objects.ts";
 import { emailHashOf } from "../src/erased-people.ts";
 import { TeammatesRpc } from "../src/teammates-rpc.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { newSource, newTeam } from "./brain-leaks-harness.ts";
 import { answeringProvider } from "./model-provider.ts";
@@ -65,6 +66,24 @@ const trips = () => {
 
 const as = (by: Identity): TeammatesApi =>
   new TeammatesRpc(env, async () => await Promise.resolve(by));
+
+/** `request`, made by a run of a workflow for `by`. */
+const assignedByWorkflow = async (
+  by: Identity,
+  request: Parameters<TeammatesApi["assign"]>[0]
+) => {
+  const builder = await person("builder");
+  const { id: workflow } = await createWorkflowResource(
+    { ...env, DB: database },
+    { ...builder, role: "builder", teams: [], staff: false },
+    `orders-${crypto.randomUUID()}`
+  );
+  await teammateObject(env, request.teammateId).assign(
+    by,
+    { ...request, files: [], suggestTimes: false },
+    { workflow, run: crypto.randomUUID() }
+  );
+};
 
 /** A teammate with an owner, a backup and somebody who asks, their trips and its own in one count. */
 const desk = async () => {
@@ -339,62 +358,70 @@ describe("A teammate whose rights end midway", () => {
     });
   }, 300_000);
 
-  it("shows, copies and rewrites a draft only by rights that hold as it does", async () => {
-    const own = await desk();
-    const { asker, backup, drafts, key, losses, owner } = own;
-    await as(asker).assign({ ...key, ...work, key: crypto.randomUUID() });
-    const [first] = await drafts();
-    const draft = { ...key, draftId: first?.id ?? "" };
-    await reviewed(as(owner), draft);
-    const api = as(backup);
-    const revision = async () => {
-      const [now] = await drafts();
-      return now?.revision ?? 0;
-    };
-    const gone = ["backup", "owner", "customer", "moved"] as const;
-    await eachOf(gone, async (name) => {
-      const { tries, whole } = await landing(
-        own,
-        losses[name],
-        async () => await api.draft(draft)
-      );
-      expect([
-        name,
-        tries.filter(({ given }) => given),
-        whole?.body,
-      ]).toStrictEqual([name, [], "Reply I."]);
-    });
-    await eachOf([...gone, "paused"], async (name) => {
-      const copy = {
-        ...draft,
-        revision: await revision(),
-        body: "Edited.",
-        seenCopy: null,
+  it.each(["a person", "a workflow"])(
+    "shows, copies and rewrites a draft %s asked for only by rights that hold as it does",
+    async (author) => {
+      const own = await desk();
+      const { asker, backup, drafts, key, losses, owner } = own;
+      const request = { ...key, ...work, key: crypto.randomUUID() };
+      await (author === "a person"
+        ? as(asker).assign(request)
+        : assignedByWorkflow(asker, request));
+      const [first] = await drafts();
+      const draft = { ...key, draftId: first?.id ?? "" };
+      await reviewed(as(owner), draft);
+      const api = as(backup);
+      const revision = async () => {
+        const [now] = await drafts();
+        return now?.revision ?? 0;
       };
-      const { tries, whole } = await landing(
-        own,
-        losses[name],
-        async () => await api.copyDraft(copy)
-      );
-      expect([
-        name,
-        tries.filter(({ given }) => given),
-        whole?.text,
-      ]).toStrictEqual([name, [], "Edited."]);
-    });
-    await eachOf([...gone, "paused"], async (name) => {
-      const { tries, whole } = await landing(
-        own,
-        losses[name],
-        async () => await api.redraft({ ...draft, revision: await revision() })
-      );
-      expect([
-        name,
-        tries.map(({ after }) => after),
-        whole?.state,
-      ]).toStrictEqual([name, tries.map(({ atLoss }) => atLoss), "writing"]);
-    });
-  }, 300_000);
+      const gone = ["backup", "owner", "customer", "moved"] as const;
+      await eachOf(gone, async (name) => {
+        const { tries, whole } = await landing(
+          own,
+          losses[name],
+          async () => await api.draft(draft)
+        );
+        expect([
+          name,
+          tries.filter(({ given }) => given),
+          whole?.body,
+        ]).toStrictEqual([name, [], "Reply I."]);
+      });
+      await eachOf([...gone, "paused"], async (name) => {
+        const copy = {
+          ...draft,
+          revision: await revision(),
+          body: "Edited.",
+          seenCopy: null,
+        };
+        const { tries, whole } = await landing(
+          own,
+          losses[name],
+          async () => await api.copyDraft(copy)
+        );
+        expect([
+          name,
+          tries.filter(({ given }) => given),
+          whole?.text,
+        ]).toStrictEqual([name, [], "Edited."]);
+      });
+      await eachOf([...gone, "paused"], async (name) => {
+        const { tries, whole } = await landing(
+          own,
+          losses[name],
+          async () =>
+            await api.redraft({ ...draft, revision: await revision() })
+        );
+        expect([
+          name,
+          tries.map(({ after }) => after),
+          whole?.state,
+        ]).toStrictEqual([name, tries.map(({ atLoss }) => atLoss), "writing"]);
+      });
+    },
+    300_000
+  );
 
   it("rehearses for nobody who may no longer", async () => {
     const own = await desk();

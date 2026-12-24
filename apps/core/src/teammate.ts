@@ -440,10 +440,11 @@ export class Teammate extends CoreObject {
     }
   }
   /**
-   * All that lets `user` look at `draft`, asked at once: they check the
-   * teammate's replies (`active`: of one that works now), nobody the draft is
-   * about was erased, and they may read what the workflow behind it did.
-   * `acting`: whoever takes part in it may still act too.
+   * All that lets `user` look at `draft`: they may read what the workflow
+   * behind it did, they check the teammate's replies (`active`: of one that
+   * works now), and nobody the draft is about was erased. `acting`: whoever
+   * takes part in it may still act too. The workflow takes several questions,
+   * so it goes first: who may is the last thing asked, and in one.
    */
   async #look(
     user: string,
@@ -452,11 +453,11 @@ export class Teammate extends CoreObject {
     active = false,
     acting = active
   ) {
-    const [row] = await allInOrder([
-      live(this.env, user, key, "review", active, { parties: draft, acting }),
-      this.#workflowShown(draft, user),
-    ]);
-    return row;
+    await this.#workflowShown(draft, user);
+    return await live(this.env, user, key, "review", active, {
+      parties: draft,
+      acting,
+    });
   }
   /**
    * Refuses `draft` once somebody it is about is erased, and to `user`, who
