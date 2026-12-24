@@ -312,9 +312,17 @@ export const BrainList = <Row extends ListRow>({
   const all = groups.flatMap((group) => group.rows);
   // A choice the address names that this list doesn't have shows every row.
   const chosen = options.find((option) => option.value === search.show);
-  // The box holds what is typed: the address, which follows a moment
-  // later, only says what a reload or a link starts from.
-  const [typed, setTyped] = useState(search.q ?? "");
+  // The box holds what is typed, which the address follows a moment later;
+  // an address changed by anything else, a link or Back, is followed here.
+  const asked = search.q ?? "";
+  const [typed, setTyped] = useState(asked);
+  const [seen, setSeen] = useState(asked);
+  if (asked !== seen) {
+    setSeen(asked);
+    if (typed === seen) {
+      setTyped(asked);
+    }
+  }
   const query = folded(typed).trim();
   const headings = groups.some((group) => group.name !== undefined);
   // A row is found by every word shown with it, its group's heading too where headings show.

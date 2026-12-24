@@ -45,7 +45,9 @@ export const StatementsByKind = ({
   const box = useRef<HTMLDivElement>(null);
   const kindOf = (id: string | undefined) =>
     rows.find((row) => row.statement.id === id)?.statement.kind;
-  const [chosen, setChosen] = useState(kindOf(activeId));
+  const [chosen, setChosen] = useState(
+    kindOf(activeId) ?? kern.counts[0]?.kind
+  );
   // A kind whose last statement went gives way to the first.
   const tab = (
     kern.counts.find(({ kind }) => kind === chosen) ?? kern.counts[0]

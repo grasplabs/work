@@ -619,6 +619,22 @@ describe("the Brain's lists", () => {
     }).toStrictEqual({ typed: "SEEN", count: 1 });
   });
 
+  it("follows a link to the same list without its search", async () => {
+    const router = await listOn("/brain/sections/sources", testWorkspace());
+    await untilShown("table");
+    await type("SEEN");
+    await act(async () => {
+      router.history.push("/brain/sections/sources");
+      await router.load();
+    });
+
+    expect({
+      typed:
+        document.querySelector<HTMLInputElement>("input[type=search]")?.value,
+      rows: rowsShown(),
+    }).toStrictEqual({ typed: "", rows: 39 });
+  });
+
   it("finds rows by the words they show, keeps the search in the address, and says so when nothing matches", async () => {
     const router = await listOn("/brain/sections/sources", testWorkspace());
     await untilShown("table");

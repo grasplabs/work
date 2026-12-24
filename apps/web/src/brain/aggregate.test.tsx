@@ -76,13 +76,15 @@ const shown = async (node: ReactElement): Promise<void> => {
   });
 };
 
-/** The statements `before`, the last of them opened, and `after` once its button is pressed. */
-const Shrinking = ({
+/** The statements `before`, on the kind of `opened`, and `after` once its button is pressed. */
+const Changing = ({
   before,
   after,
+  opened,
 }: {
   before: Statement[];
   after: Statement[];
+  opened?: string;
 }) => {
   const [rows, setRows] = useState(before);
   return (
@@ -93,10 +95,10 @@ const Shrinking = ({
         }}
         type="button"
       >
-        Remove the rest
+        Read again
       </button>
       <StatementsByKind
-        activeId={before.at(-1)?.id}
+        activeId={opened}
         kern={{
           interviewed: [],
           counts: rows.map(({ kind }) => ({ kind, count: 1 })),
@@ -210,7 +212,9 @@ describe("what the Brain page says of the interviews", () => {
       ...statement("st-blocker", "Tickets wait for days."),
       kind: "blocker",
     };
-    await shown(<Shrinking after={[tool]} before={[tool, blocker]} />);
+    await shown(
+      <Changing after={[tool]} before={[tool, blocker]} opened={blocker.id} />
+    );
     const before = lines().map(({ id }) => id);
     act(() => {
       document.querySelector("button")?.click();
@@ -219,6 +223,20 @@ describe("what the Brain page says of the interviews", () => {
       before: [blocker.id],
       after: [tool.id],
     });
+  });
+
+  it("stays on the kind shown when one of an earlier kind comes in", async () => {
+    const tool = statement("st-tool", "Zendesk holds every ticket.");
+    const blocker: Statement = {
+      ...statement("st-blocker", "Tickets wait for days."),
+      kind: "blocker",
+    };
+    await shown(<Changing after={[blocker, tool]} before={[tool]} />);
+    act(() => {
+      document.querySelector("button")?.click();
+    });
+
+    expect(lines().map(({ id }) => id)).toStrictEqual([tool.id]);
   });
 
   it("offers an admin to remove their own statements, whatever they cite, and never a team's claim", async () => {
