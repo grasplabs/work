@@ -55,6 +55,7 @@ import {
   wakeChat,
 } from "./chat-scenarios.ts";
 import type { Person } from "./chat-scenarios.ts";
+import { steppedDb } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import {
@@ -66,7 +67,6 @@ import {
 import type { ProviderReply } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
 import { liveNotes, noteTitles, writesNote } from "./notes-app.ts";
-import { steppedDb } from "./racing-db.ts";
 import {
   openRpc,
   outcome,

@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { landingAt } from "./d1-landing.ts";
+import { landingAt } from "./d1-faults.ts";
 import {
   connectedDirectory,
   connectedGoogleDirectory,

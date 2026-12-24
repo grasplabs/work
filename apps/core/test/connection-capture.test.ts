@@ -63,7 +63,7 @@ import {
   stephenGoogleUrl,
   stephenGraphUrl,
 } from "./connect-providers.ts";
-import { afterFirstRead } from "./d1-after-first-read.ts";
+import { afterFirstRead } from "./d1-faults.ts";
 import {
   gmailConnection,
   gmailHeld,

@@ -4,8 +4,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { adoptDirectoryMember } from "../src/auth/auth.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
+import { membershipWritten, racingDb, steppedDb } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
-import { membershipWritten, racingDb, steppedDb } from "./racing-db.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
   auditedDuring,
