@@ -202,7 +202,7 @@ const renamable = (title: ReactNode) =>
   typeof title.props.onRename === "function";
 
 /** Whether the shell round the head is a phone's (under 40rem), where there is no placement to switch. */
-const useNarrow = (head: HTMLElement | null) => {
+const useInNarrowShell = (head: HTMLElement | null) => {
   const [narrow, setNarrow] = useState(false);
   useEffect(() => {
     const watch = (shell: HTMLElement) => {
@@ -368,7 +368,7 @@ export const PanelHead = ({
   const { t } = useLingui();
   const place = use(PanelPlaceContext);
   const [head, setHead] = useState<HTMLDivElement | null>(null);
-  const narrow = useNarrow(head);
+  const narrow = useInNarrowShell(head);
   const [renameAsked, setRenameAsked] = useState(0);
   const { setPlacement, handleMovePress, handleMoveKey } = place;
   const hint = useId();

@@ -58,7 +58,7 @@ const unsafeInPath = /[\u0000- \u007F\\]/u;
  * address (`//evil.test`) and never this page, which would send a signed-in
  * person round in circles. Anyone can put anything in a link.
  */
-const returnPathOf = (value: unknown): string =>
+const safeReturnTo = (value: unknown): string =>
   typeof value === "string" &&
   value.startsWith("/") &&
   !value.startsWith("//") &&
@@ -262,7 +262,7 @@ export const Route = createFileRoute("/sign-in")({
   validateSearch: (
     search: Record<string, unknown>
   ): { returnTo: string; error?: string; by?: "code" | "staff" } => ({
-    returnTo: returnPathOf(search.returnTo),
+    returnTo: safeReturnTo(search.returnTo),
     ...(search.by === "code" || search.by === "staff" ? { by: search.by } : {}),
     ...signInErrorSearch(search),
   }),

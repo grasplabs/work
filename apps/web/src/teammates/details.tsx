@@ -1,3 +1,4 @@
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import type {
   Input,
@@ -41,7 +42,6 @@ import type { ReactNode } from "react";
 import { readWithin } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
-import { codeOf } from "../error-words.ts";
 import { PagePanel, PagePanelHeader } from "../frame/page-panel.tsx";
 import { LoadingLines } from "../frame/page-states.tsx";
 import { mailTime } from "../home/home-mail-words.ts";
@@ -120,7 +120,7 @@ const useListed = <T,>(
         if (signal.aborted) {
           return;
         }
-        if (codeOf(error) !== "teammate.conflict") {
+        if (errorCodeOf(error) !== "teammate.conflict") {
           setList(
             (before) => before ?? { items: [], next: null, unread: true }
           );

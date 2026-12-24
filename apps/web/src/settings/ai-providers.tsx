@@ -7,6 +7,7 @@ import type {
   AiSource,
   GraspAiListed,
 } from "@grasp-os/shared/ai-providers";
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import { Alert } from "@grasp-os/ui/components/alert";
 import {
   AlertDialog,
@@ -59,7 +60,6 @@ import type { ReactNode } from "react";
 import { changeThenRefresh } from "../change-then-refresh.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
-import { codeOf } from "../error-words.ts";
 import { formatDollars } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
@@ -1089,7 +1089,7 @@ export const AiProvidersSettings = ({
           setNotice(t`The key was saved without a check.`);
         }
       } catch (error) {
-        if (codeOf(error) !== "ai_provider.model_setup_failed") {
+        if (errorCodeOf(error) !== "ai_provider.model_setup_failed") {
           throw error;
         }
         set.caveat = true;

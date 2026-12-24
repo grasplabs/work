@@ -1,4 +1,8 @@
-import { requestIdOf, withReference } from "@grasp-os/shared/errors";
+import {
+  errorCodeOf,
+  requestIdOf,
+  withReference,
+} from "@grasp-os/shared/errors";
 import { roleErrors } from "@grasp-os/shared/roles";
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
@@ -45,10 +49,7 @@ const notFoundCodes = new Set([
 // Read off the error itself: a family's codes are only known to
 // `isExpectedError` once its module has loaded, and the page loads few.
 const isNotFound = (error: unknown): boolean =>
-  error instanceof Error &&
-  "code" in error &&
-  typeof error.code === "string" &&
-  notFoundCodes.has(error.code);
+  notFoundCodes.has(errorCodeOf(error) ?? "");
 
 /**
  * What a page that couldn't get its data from core shows, by why: the
@@ -207,10 +208,8 @@ export const NotLoaded = ({ page }: { page: Loaded<unknown> }) => {
   return <ErrorText>{notLoadedText(page, i18n)}</ErrorText>;
 };
 
-/** What `page` answers, once it has: nothing before, or with no read. */
-export const useAnswered = <T,>(
-  page: Promise<T> | undefined
-): T | undefined => {
+/** What `page` settles to, once it has: nothing before, or with no read. */
+export const useSettled = <T,>(page: Promise<T> | undefined): T | undefined => {
   const [answered, setAnswered] = useState<{ page: Promise<T>; value: T }>();
   useEffect(() => {
     if (page === undefined) {
@@ -232,4 +231,17 @@ export const useAnswered = <T,>(
   return answered !== undefined && answered.page === page
     ? answered.value
     : undefined;
+};
+
+/**
+ * What `read` last found: what it found before stays while a newer read is
+ * on its way, or fails, so a refresh never empties the page.
+ */
+export const useLastReady = <T,>(read: Promise<Loaded<T>>): T | undefined => {
+  const page = useSettled(read);
+  const [last, setLast] = useState<{ data: T }>();
+  if (page?.state === "ready" && page.data !== last?.data) {
+    setLast({ data: page.data });
+  }
+  return last?.data;
 };

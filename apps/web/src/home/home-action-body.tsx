@@ -5,7 +5,7 @@ import type {
 import { useLingui } from "@lingui/react/macro";
 
 import { triggerStartOf } from "../activity/pending.tsx";
-import { formatTime, personName } from "../directory.ts";
+import { personName } from "../directory.ts";
 import type { Directory } from "../directory.ts";
 import { formatDateTime } from "../format.ts";
 import { JsonBlock } from "../inbox/json-block.tsx";
@@ -86,7 +86,7 @@ const RequestBody = ({
         : t({ message: "Allow", context: "let a workflow's trigger start it" }),
   });
   const requester = personName(directory, request.requestedBy);
-  const date = formatTime(request.requestedAt);
+  const date = formatDateTime(request.requestedAt);
   return (
     <>
       <ReasonWithDetails why={t`Asked by ${requester} on ${date}`}>

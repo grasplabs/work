@@ -11,9 +11,10 @@ import { nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { StarterTip } from "../../chat/starter-tip.tsx";
+import { useMediaQuery } from "../../use-media-query.ts";
 import { wordsOf } from "../../voice/timing.ts";
 import { perform } from "./stephen-performance.ts";
 
@@ -87,13 +88,6 @@ const styles = stylex.create({
 
 // Don't acquire the shared renderer when the illustration would be hidden.
 const hidePerch = "(width < 40rem), (height < 32rem), (forced-colors: active)";
-const watchPerch = (changed: () => void) => {
-  const query = window.matchMedia(hidePerch);
-  query.addEventListener("change", changed);
-  return () => {
-    query.removeEventListener("change", changed);
-  };
-};
 
 interface PerchProps {
   command: string;
@@ -190,11 +184,7 @@ const Perch = ({ command, connector, reason, onTry }: PerchProps) => {
 };
 
 export const StephenPerch = (props: PerchProps) => {
-  const hidden = useSyncExternalStore(
-    watchPerch,
-    () => window.matchMedia(hidePerch).matches,
-    () => true
-  );
+  const hidden = useMediaQuery(hidePerch);
   if (!hidden) {
     return <Perch {...props} />;
   }

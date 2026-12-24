@@ -34,7 +34,7 @@ import {
   useNavigate,
   useRouter,
 } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import {
@@ -76,7 +76,12 @@ import {
 import { StudioShell } from "../frame/studio-frame.tsx";
 import { StudioTabs } from "../frame/studio-tabs.tsx";
 import { TitleEdit } from "../frame/title-edit.tsx";
-import { loadFromCore, notLoaded, nullIfRefused } from "../load-from-core.tsx";
+import {
+  loadFromCore,
+  notLoaded,
+  nullIfRefused,
+  useLastReady,
+} from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { LeaveConfirmDialog } from "../pages/leave-confirm-dialog.tsx";
 import { useCore } from "../use-core.ts";
@@ -1051,29 +1056,6 @@ interface People {
 
 const noPeople: People = { people: new Map() };
 
-/**
- * People's names by ID, for the names on runs and activity lines: read
- * beside the page rather than before it, "Someone else" standing in until
- * they come.
- */
-const usePeople = (read: Promise<Loaded<People>>): People => {
-  const [people, setPeople] = useState<People>(noPeople);
-  useEffect(() => {
-    let left = false;
-    const settle = async (): Promise<void> => {
-      const loaded = await read;
-      if (!left && loaded.state === "ready") {
-        setPeople(loaded.data);
-      }
-    };
-    void settle();
-    return () => {
-      left = true;
-    };
-  }, [read]);
-  return people;
-};
-
 const WorkflowResourcePage = () => {
   const {
     resource,
@@ -1081,7 +1063,9 @@ const WorkflowResourcePage = () => {
     catalog: catalogRead,
     ...read
   } = Route.useLoaderData();
-  const people = usePeople(peopleRead);
+  // Read beside the page rather than before it, "Someone else" standing in
+  // until the names come.
+  const people = useLastReady(peopleRead) ?? noPeople;
   const catalog = useStepCatalog(catalogRead);
   const { identity } = Route.useRouteContext();
   const { workflow } = Route.useParams();

@@ -16,7 +16,7 @@ import {
 } from "../frame/page-states.tsx";
 import { TitleEdit } from "../frame/title-edit.tsx";
 import { underButtons } from "../frame/under-buttons.stylex.ts";
-import { useAnswered } from "../load-from-core.tsx";
+import { useSettled } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { setActiveChat } from "./active-chat.ts";
 import { ChatBar } from "./chat-bar.tsx";
@@ -307,7 +307,7 @@ export const LoadedChatPage = ({
   page: Promise<Loaded<ChatSummary>> | undefined;
 }) => {
   const { t } = useLingui();
-  const read = useAnswered(page);
+  const read = useSettled(page);
   // What wasn't sent in it shows whatever became of the chat.
   const unsent = useNotSent(chatId).length > 0;
   const title = read?.state === "ready" ? read.data.title : undefined;

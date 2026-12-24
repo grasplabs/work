@@ -16,7 +16,6 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
-import { useSettled } from "../connections/app-of.tsx";
 import { IntegrationAppPage } from "../connections/app-page.tsx";
 import {
   ConnectedToast,
@@ -49,7 +48,7 @@ import { IntegrationsIcon } from "../frame/integrations-icon.tsx";
 import { PageBanner } from "../frame/page-banner.tsx";
 import { NotFound, PageNotLoaded } from "../frame/page-states.tsx";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
+import { loadFromCore, useSettled } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useTabShown } from "../use-tab-shown.ts";
 

@@ -1,3 +1,4 @@
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import type { Card as DraftCard, Input } from "@grasp-os/shared/teammates";
 import { nothing } from "@grasp-os/ui/lib/utils";
 import { useRouter } from "@tanstack/react-router";
@@ -5,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { readWithin } from "../core-connection.ts";
 import type { Session } from "../core.ts";
-import { codeOf, failureText } from "../error-words.ts";
+import { failureText } from "../error-words.ts";
 import { useCore } from "../use-core.ts";
 import { isGoing } from "./message.ts";
 import { useReadAgain, waitingMs, writingMs } from "./sync.ts";
@@ -50,7 +51,7 @@ const readDraft = async (
   try {
     return await session.teammates.draft({ teammateId, generation, draftId });
   } catch (error) {
-    if (codeOf(error) !== "teammate.conflict") {
+    if (errorCodeOf(error) !== "teammate.conflict") {
       throw error;
     }
   }
@@ -148,7 +149,7 @@ export const useDraft = (
       }
     } catch (error) {
       if (newest()) {
-        if (goneCodes.has(codeOf(error) ?? "")) {
+        if (goneCodes.has(errorCodeOf(error) ?? "")) {
           setGone(true);
         } else {
           setFailed(failureText(error));

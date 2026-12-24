@@ -1,3 +1,4 @@
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import {
   hearAnswerSchema,
   hearSecondsMax,
@@ -34,7 +35,7 @@ import type { RpcStub } from "capnweb";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { withTimeout } from "../core.ts";
-import { codeOf, failureText } from "../error-words.ts";
+import { failureText } from "../error-words.ts";
 
 // The interview's page talks to core over the tab's connection, as every
 // page does: core's `interview()` (core's onboarding/interview-rpc.ts),
@@ -183,7 +184,7 @@ const busyCodes: ReadonlySet<string> = new Set([
  * code; a call without one never reached it, or no answer came.
  */
 const refusalOf = (error: unknown): Refused => {
-  const code = codeOf(error);
+  const code = errorCodeOf(error);
   if (code === undefined) {
     return {
       refused: true,

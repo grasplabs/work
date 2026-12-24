@@ -6,8 +6,8 @@ import { i18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { z } from "zod";
 
+import { downloadFile } from "../download.ts";
 import { inWords } from "../error-words.ts";
-import { downloadFile } from "../export/export-file.tsx";
 
 // The page's side of a running App's saves (core's app-file-route.ts says
 // why): the App's frame can't download anything (its sandbox has no

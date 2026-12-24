@@ -1,3 +1,4 @@
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import type { PersonalAiListing } from "@grasp-os/shared/personal-ai";
 import { Alert } from "@grasp-os/ui/components/alert";
 import { Badge } from "@grasp-os/ui/components/badge";
@@ -20,7 +21,6 @@ import { useState } from "react";
 import { changeThenRefresh } from "../change-then-refresh.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
-import { codeOf } from "../error-words.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { ModelPicker } from "./ai-provider-fields.tsx";
@@ -211,7 +211,7 @@ export const PersonalAiSettings = ({
           setNotice(t`The key was saved without a check.`);
         }
       } catch (error) {
-        if (codeOf(error) !== "ai_provider.model_setup_failed") {
+        if (errorCodeOf(error) !== "ai_provider.model_setup_failed") {
           throw error;
         }
         set.caveat = true;
