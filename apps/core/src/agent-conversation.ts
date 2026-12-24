@@ -90,8 +90,14 @@ import type {
   HeldOutcome,
 } from "./chat-held-calls.ts";
 import type { ShownBody } from "./chat-messages.ts";
+import { soulsMadeIn } from "./chat-souls.ts";
 import { boundSubject, draftRevisionOf } from "./chat-subjects.ts";
-import { chatTeammate, reviewsIn, routinesIn } from "./chat-teammate.ts";
+import {
+  chatTeammate,
+  reviewsIn,
+  routinesIn,
+  soulsIn,
+} from "./chat-teammate.ts";
 import type { ChatTeammate } from "./chat-teammate.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { ChatTranscript, messageIdOf } from "./chat-transcript.ts";
@@ -3432,10 +3438,13 @@ export class AgentConversation {
   /**
    * What the chat still has to make, of what its person's list says it was
    * started for: an App or a workflow no more once the chat is about one,
-   * had one made or worked on one, so its agent isn't told to make one
-   * again.
+   * had one made or worked on one, and a Soul no more once it made one, so
+   * its agent isn't told to make one again.
    */
   #stillMakes(make: ChatMake | null): ChatMake | null {
+    if (make?.kind === "soul") {
+      return soulsMadeIn(this.#ctx.storage.kv).size === 0 ? make : null;
+    }
     return make === null ||
       (this.binding.about()?.kind !== make.kind &&
         !this.workedNow().some(({ kind }) => kind === make.kind))
@@ -3834,6 +3843,7 @@ export class AgentConversation {
           context: {
             ...context,
             worked: this.workedNow().length > 0,
+            ...soulsIn(teammate, personal, scope),
             ...reviewsIn(teammate, personal),
             ...routinesIn(teammate, personal, scope, member),
           },

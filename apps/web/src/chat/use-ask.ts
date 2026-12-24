@@ -451,14 +451,13 @@ const tookNewDraft = (
 };
 
 /**
- * Whether core took the question, and the thread's own copy is a moment
- * away, with the turn it starts: the box is busy until then, or Stop would
- * turn to Send and back as the answer starts.
+ * Whether question `here` is on its way, or core took it and the thread's
+ * own copy is a moment away, with the turn it starts. The box is busy until
+ * then: Stop would turn to Send and back as the answer starts, and what a
+ * page asks for next would go while this one still does, and be let go of.
  */
-const waitingForQuestion = (
-  here: PendingQuestion | undefined,
-  otherOnItsWay: boolean
-): boolean => otherOnItsWay || (here?.state === "sent" && !here.queues);
+const waitingForQuestion = (here: PendingQuestion | undefined): boolean =>
+  here?.state === "sending" || (here?.state === "sent" && !here.queues);
 
 const optionalOfferedFields = ({
   personalModels,
@@ -1151,7 +1150,7 @@ export const useAsk = (
           effort: chosen,
         });
       },
-      busy: busy || waitingForQuestion(here, otherOnItsWay),
+      busy: busy || waitingForQuestion(here),
       failure: fileProblem ?? failure ?? returnedWhy,
       reconnecting,
       files: files

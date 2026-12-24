@@ -584,10 +584,15 @@ export type ReadableMemoriesRequest = z.infer<
 
 /**
  * A memory `readableMemories` answers, with what it rests on as a host
- * pins it to ask an erasure by (`ErasedMemory`), and the entities it is
- * about and relates to for this reader now. Check both before replay.
+ * pins it to ask an erasure by (`ErasedMemory`), the entities it is
+ * about and relates to for this reader now, and the name this memory
+ * itself gave its subject (null where it gave none). Check both
+ * endpoints before replay.
  */
-export type ReadableMemory = ErasedMemory;
+export interface ReadableMemory extends ErasedMemory {
+  /** The first name (by `folded`) this memory itself gave its subject, or null where it gave none. */
+  aboutName: string | null;
+}
 
 /** With withEpoch, the first readable pin carries the batch's local
  * epoch. Only complete, locally authorized batches may be reused. */

@@ -111,6 +111,15 @@ export const reviewedBy = (user: string) =>
 export const handedTo = (user: string) =>
   sql`(teammates.owner_id=${user} and teammates.state='paused' and teammates.handover_at is not null)`;
 /**
+ * Whether an erasure for teammate `id` still has to clean its store: either
+ * queued for `cleanupTeammates`, or a person's erasure not yet handed off to
+ * it (`person-erasure.ts`).
+ */
+export const erasing = (id: string | SQL) =>
+  sql`(exists (select 1 from teammate_erasures e where e.teammate_id=${id} and e.phase='pending')
+    or exists (select 1 from person_erasures p join teammate_erasures e on e.teammate_id=${id} and e.kind='person' and e.lookup=p.user_id and e.phase='touched')
+    or exists (select 1 from person_erasures p join teammate_erasures e on e.teammate_id=${id} and e.kind='address' and e.lookup=p.email_hash and e.phase='touched'))`;
+/**
  * Refuses `user` new work by the teammate `row`, which is paused, saying
  * who can wake it: themselves (`canWake`), or its owner, by the name its
  * public profile gives (`publicOf`).
@@ -131,6 +140,7 @@ export interface Row {
   starter: Public["starter"];
   hue: Public["hue"];
   shape: Public["shape"];
+  variant: Public["variant"];
   owner_name: string | null;
   backup_name: string | null;
   calendar: number;
@@ -158,6 +168,7 @@ export const publicOf = (row: Row): Public => ({
   starter: row.starter,
   hue: row.hue,
   shape: row.shape,
+  variant: row.variant,
   ownerName: row.owner_name,
   offersTimes:
     row.starter === "demos" && row.state === "active" && !!row.calendar,
@@ -557,10 +568,16 @@ const setupFromBlueprint = async (env: Env, id: string): Promise<Setup> => {
   } = await readSoul(stored);
   return { ...setup, outsideMail: "off" };
 };
+/**
+ * Makes `by` the teammate `input` says, once by its key: asked again, the
+ * same one answers. Refused (`teammate.conflict`) for a key that made
+ * another before, unless that one `stands`, whatever this asks.
+ */
 export const createProfile = async (
   env: Env,
   by: Identity,
-  input: Input<"create"> | Input<"createFromBlueprint">
+  input: Input<"create"> | Input<"createFromBlueprint">,
+  stands = false
 ) => {
   const db = drizzle(env.DB);
   const request = await digest(env, ["create", by.userId, input.key]);
@@ -632,6 +649,7 @@ export const createProfile = async (
           role: setup.role,
           hue: setup.hue,
           shape: setup.shape,
+          variant: setup.variant,
           starter: setup.starter,
           outsideMail: setup.outsideMail,
           erasureFloor: 0,
@@ -650,7 +668,7 @@ export const createProfile = async (
       return refuse(present === undefined ? "not_found" : "forbidden");
     }
   }
-  if (row.create_hash !== hash) {
+  if (!stands && row.create_hash !== hash) {
     return refuse("conflict");
   }
   return profileOf(
@@ -748,7 +766,7 @@ export const changeProfile = async (
   if (backupId !== null && backupId === ownerId) {
     return refuse("invalid");
   }
-  const { name, role, hue, shape, outsideMail } =
+  const { name, role, hue, shape, variant, outsideMail } =
     "profile" in input
       ? input.profile
       : { ...row, outsideMail: row.outside_mail };
@@ -759,6 +777,7 @@ export const changeProfile = async (
       role === row.role,
       hue === row.hue,
       shape === row.shape,
+      variant === row.variant,
       outsideMail === row.outside_mail,
       state === row.state,
       ownerId === row.owner_id,
@@ -788,6 +807,7 @@ export const changeProfile = async (
         role,
         hue,
         shape,
+        variant,
         outsideMail,
         generation: input.generation + 1,
         updatedAt: Date.now(),
@@ -872,6 +892,7 @@ export const eraseProfile = async (
           name: null,
           hue: null,
           shape: null,
+          variant: null,
           role: null,
           starter: null,
           outsideMail: null,
