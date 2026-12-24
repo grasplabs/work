@@ -6,7 +6,6 @@ import { bell, span } from "./acts.js";
 import { hex } from "./colour.js";
 import { PEARL, ROUND, createLens, handover, HEAD, offers, overHand, regard } from "./lamp.js";
 import { TAU, clamp, drift, ease, mix, random, smooth } from "./math.js";
-import { helloOf } from "./maker.js";
 import { flatHands, hold } from "./poses.js";
 import { addBuild, builds } from "./shapes.js";
 import { createSoul } from "./soul.js";
@@ -92,6 +91,7 @@ const POPS = 0.4; // it has a skin
 const LANDS = 1.62; // it lies on the floor
 const WAKES = 1.16; // it opens its eyes
 const LEAPS = 1.14; // and up it springs
+const HELLO = 1.8; // so long its first wave is
 
 /**
  * names: { stephen }, the name of his build. eggOf(dye), named(shape, dye): the names of builds for what it will be. aspect: of the picture.
@@ -123,7 +123,7 @@ export function createMaking({ names, seed = 1, aspect: first_ = 1.6, from = nul
     // The picture is wider before he goes, so that he never leaves it.
     const wider = HOME.apart * there(s("three"), 0, 0.9);
     room = HOME.apart * there(s("three"), 0.5, 2.4);
-    const high = mix(Math.exp(alone.high), Math.max(HOME.high, (HOME.across + 2.4 * wider) / aspect), two) * (1 - HOME.closer * near) * (1 + 0.03 * span(b, LEAPS, LEAPS + 0.1, LEAPS + 0.4, 2.6));
+    const high = mix(Math.exp(alone.high), Math.max(HOME.high, (HOME.across + 2.6 * wider) / aspect), two) * (1 - HOME.closer * near) * (1 + 0.03 * span(b, LEAPS, LEAPS + 0.1, LEAPS + 0.4, 2.6));
     shot.x = mix(alone.x, HOME.middle, two) + HOME.aside * near - 0.32 * wider;
     shot.z = 0;
     shot.top = mix(0.53, HOME.floor, two) - HEAD / high;
@@ -442,20 +442,17 @@ export function createMaking({ names, seed = 1, aspect: first_ = 1.6, from = nul
     // He looks at the one who made him.
     regard(p, it, his(stephen.out.head), span(u, 0.95, 1.2, 1.8, 2.05));
     glad(p, span(u, 1.15, 1.4, 1.9, 2.15));
-    // And then he says hello to you, in his own way.
-    const hello = helloOf(who.shape.soul), v = u - 2.0;
-    if (v <= 0) return;
-    for (; cues < hello.cues.length && hello.cues[cues][0] <= v; cues++) hello.cues[cues][1](me);
-    if (v < hello.long) {
-      crown.crown = 0;
-      hello.run(v, p, crown);
-      // The arm on his side keeps to itself: Stephen stands there.
-      hold(p, "L", "rest", 0.85 * smooth(0.8, 1.4, p.Lx));
-      me.put({ crown: 1 + crown.crown });
-    } else free = true;
+    // And then he says hello to you: one hand, on the side where nobody stands, and well away from his body.
+    const v = u - 2.0;
+    if (v >= HELLO) free = true;
+    else if (v > 0) {
+      const up = span(v, 0, 0.5, 1.2, HELLO - 0.05);
+      hold(p, "R", "wave", up);
+      p.Rax += 0.34 * Math.sin((v - 0.4) * 9) * span(v, 0.4, 0.6, 1.1, 1.3);
+      p.roll += 0.07 * up;
+      glad(p, span(v, 0.2, 0.4, 1.4, 1.7));
+    }
   }
-  let cues = 0;
-  const crown = { crown: 0 };
   /** What is added to his own life while there is talk. */
   function lives(_, p) {
     const listens = is.myListen * (1 - is.myThink), thinks = is.myThink, says = is.mySay * (1 - is.myListen) * (1 - is.myThink);
