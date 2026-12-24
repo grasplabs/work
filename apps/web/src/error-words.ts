@@ -314,6 +314,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "agent.turn_unchecked": msg`Grasp couldn't check your access just now, so the answer stopped.`,
   "agent.erasure_unchecked": msg`Grasp couldn't check this chat just now. Try again in a moment.`,
   "agent.turn_overdue": msg`This answer took too long, so it was stopped.`,
+  "agent.turn_spent": msg`This ran by itself and cost $5 so far, so it was stopped.`,
   "agent.turn_lost": msg`Grasp couldn't reach this chat for a while, so the answer stopped.`,
   "agent.held_unheard": msg`Something went wrong, so the answer stopped.`,
   "instructions.too_large": msg`These instructions are too long. Shorten them.`,

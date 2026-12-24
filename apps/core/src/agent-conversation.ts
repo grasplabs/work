@@ -15,6 +15,7 @@ import type {
   ChatHeldStep,
   ChatMake,
   ChatProvenance,
+  ChatStop,
   ChatToolEvent,
   ChatWork,
 } from "@grasp-os/shared/chat";
@@ -56,12 +57,12 @@ import { typedOf } from "./chat-addresses.ts";
 import { audienceOf } from "./chat-audiences.ts";
 import { ChatBindingRecord, sameSubject } from "./chat-binding.ts";
 import { ChatCodeRuns } from "./chat-code-runs.ts";
-import type { CodeRunOpening } from "./chat-code-runs.ts";
+import type { CodeRunOpening, Rests } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import {
-  isRoutineKey,
+  isAskedKey,
   isSecretAnswer,
-  routineKeyPrefix,
+  ownTurnOf,
   piTablePrefix,
   secretAnswerPrefix,
 } from "./chat-entries.ts";
@@ -94,6 +95,7 @@ import { soulsMadeIn } from "./chat-souls.ts";
 import { boundSubject, draftRevisionOf } from "./chat-subjects.ts";
 import {
   chatTeammate,
+  helpersIn,
   reviewsIn,
   routinesIn,
   soulsIn,
@@ -112,6 +114,7 @@ import {
   bothTargets,
   turnScopeOf,
   turnStopError,
+  turnStopReason,
 } from "./chat-turn.ts";
 import type {
   LiveTurn,
@@ -143,7 +146,9 @@ import type { AdmittedSession } from "./models.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 import { PendingWrite } from "./pending-write.ts";
 import type { PendingWriteRow } from "./pending-write.ts";
+import { privateReadEntry } from "./private-reads.ts";
 import { forgettingSettledCalls } from "./settled-calls.ts";
+import { soulsOf } from "./teammate-access.ts";
 import { recordTurn } from "./turn-records.ts";
 import type { ChatTurn } from "./turn-records.ts";
 
@@ -250,6 +255,19 @@ const runningKey = "running";
  */
 const cutOffKey = "cutOff";
 
+/**
+ * Why its last turn stopped short (`ChatHost.show`, `ChatState.stopped`),
+ * kept beside `cutOffKey` through a restart so opening the chat later (a
+ * routine's, say) still says why; gone when the next turn starts (`run`)
+ * and with the chat (`erase`).
+ */
+const stoppedKey = "stopped";
+const stoppedSchema = z.strictObject({
+  code: z.string(),
+  message: z.string(),
+  details: z.strictObject({ requestId: z.string() }).optional(),
+});
+
 /** How often what waits changed (`ChatState.held`), kept so it never goes back. */
 const heldKey = "held";
 
@@ -260,6 +278,10 @@ const heldKey = "held";
  * card says what was decided, and why one failed, for as long as it shows.
  */
 const decidedKey = "decided";
+
+/** What the object keeps of a turn another chat of its person's asked, as `handed:<turn>` (`#handedRun`). */
+const handedKeyPrefix = "handed:";
+const handedSchema = z.object({ runId: z.string(), after: z.number() });
 const decidedSchema = z.strictObject({
   turnId: z.string(),
   step: z.string(),
@@ -517,8 +539,8 @@ export class AgentConversation {
   /**
    * What the chat's followers are shown besides its messages, as its turn
    * and the calls of its code set it, from when the object last woke
-   * (chat-updates.ts `ChatState`); whether a turn runs from before that
-   * too (`runningKey`).
+   * (chat-updates.ts `ChatState`); whether a turn runs, was cut off and why
+   * it stopped from before that too (`runningKey`, `cutOffKey`, `stoppedKey`).
    */
   readonly shown: Omit<
     ChatState,
@@ -608,7 +630,8 @@ export class AgentConversation {
       running: ctx.storage.kv.get(runningKey) === true,
       queued: [],
       waiting: null,
-      stopped: null,
+      stopped:
+        stoppedSchema.safeParse(ctx.storage.kv.get(stoppedKey)).data ?? null,
       cutOff: ctx.storage.kv.get(cutOffKey) === true,
       held: ctx.storage.kv.get<number>(heldKey) ?? 0,
       checking: false,
@@ -648,6 +671,10 @@ export class AgentConversation {
       picture: async (fileId, maxBytes) =>
         await this.#surface.picture?.(fileId, maxBytes),
       show: (now) => {
+        // Before `Object.assign`, so `keepStopped` sees whether it changed.
+        if (now.stopped !== undefined) {
+          this.keepStopped(now.stopped);
+        }
         Object.assign(this.shown, now);
         this.#surface.changed();
         // Whether a turn runs is what its person's list shows too.
@@ -1384,6 +1411,161 @@ export class AgentConversation {
       this.runs.recordRunReads(runId, ids);
     }
     return call;
+  }
+
+  /** What `personId`'s chat's words rest on, as it hands them to another chat of theirs (chat-ask-soul.ts). */
+  async restsOn(personId: string): Promise<Rests> {
+    await this.ownedBy(personId);
+    return this.#restsOn();
+  }
+
+  #restsOn(of?: "everything"): Rests {
+    return {
+      ...this.runs.restsOn(of),
+      private: this.transcript.facts?.privateRead === true,
+    };
+  }
+
+  /**
+   * Keeps with run `runId`, before it hands over another chat's words, what
+   * those rest on: the same refusal once the run isn't open.
+   */
+  async takeOver(
+    personId: string,
+    runId: string,
+    rests: Rests
+  ): Promise<CodeRunAdmission["call"]> {
+    await this.ownedBy(personId);
+    if (rests.private) {
+      await this.markPrivateRead(privateReadEntry(this.#scope(), "soul"));
+    }
+    const { call } = this.runs.admit(runId);
+    if (call === "open") {
+      this.runs.takeOver(runId, rests);
+      this.#shownProvenance = undefined;
+      this.#surface.changed();
+    }
+    return call;
+  }
+
+  /** The Souls of `chat`'s person, whom a turn there may ask for a part of its work (chat-ask-soul.ts). */
+  async #soulsFor(chat: TurnChat) {
+    return chat.via === "web" && answersAlone(chat)
+      ? await soulsOf(this.#env, chat.personId, [])
+      : [];
+  }
+
+  /**
+   * `question` as turn `turnId` asks it: where another chat of `personId`'s
+   * asks it, once what it rests on is taken over (`#handedRun`), before
+   * anything of the turn is prepared.
+   */
+  async #takeHanded(
+    personId: string,
+    turnId: string,
+    { rests, ...question }: z.output<typeof questionSchema>
+  ) {
+    return rests === undefined
+      ? question
+      : {
+          ...question,
+          handed: await this.#handedRun(personId, turnId, question.text, rests),
+        };
+  }
+
+  /**
+   * The run that took over what the task of turn `turnId` rests on, which the
+   * task is told by, and withheld with: the same one however often it is
+   * asked.
+   */
+  async #handedRun(
+    personId: string,
+    turnId: string,
+    task: string,
+    rests: Rests
+  ): Promise<string> {
+    const kept = this.#handedTo(turnId);
+    if (kept !== undefined) {
+      return kept.runId;
+    }
+    const after = await this.transcript.lastId();
+    const runId = this.#openRun(turnId, {
+      toolCallId: `handed_${turnId}`,
+      sourceHash: await sha256Hex(task),
+      sourceChars: task.length,
+    });
+    const call = await this.takeOver(personId, runId, rests);
+    const { status } = await this.#endRun(runId, "completed");
+    if (call !== "open" || status !== "completed") {
+      throw agentErrors.create("agent.history_revoked");
+    }
+    this.#ctx.storage.kv.put(`${handedKeyPrefix}${turnId}`, { runId, after });
+    return runId;
+  }
+
+  /** What is kept of asked turn `turnId`: its task's run, and the message it came after. */
+  #handedTo(turnId: string): z.infer<typeof handedSchema> | undefined {
+    return handedSchema.safeParse(
+      this.#ctx.storage.kv.get(`${handedKeyPrefix}${turnId}`)
+    ).data;
+  }
+
+  /**
+   * How turn `turnId` stands, for the chat of `personId`'s that asked it
+   * (chat-ask-soul.ts): `works` until it ended, whatever it waits on; then
+   * its last words, empty for none, whether it was cut off before it was
+   * done, what they rest on, and what the turn cost, in US dollars.
+   */
+  async answerTo(
+    personId: string,
+    turnId: string
+  ): Promise<
+    "works" | { text: string; cut: boolean; rests: Rests; usd: number }
+  > {
+    await this.ownedBy(personId);
+    const active = await this.activeTurn();
+    if (
+      active === turnId ||
+      this.live?.id === turnId ||
+      // Ended, and not all of it shown yet.
+      (active === undefined && this.live === undefined && this.shown.running)
+    ) {
+      return "works";
+    }
+    const { answers } = await this.said(
+      this.#handedTo(turnId)?.after,
+      undefined,
+      true
+    );
+    // What the person said there as it worked is part of the turn, and what
+    // it said last is its answer.
+    const from = answers.findIndex(
+      ({ key }) => ownTurnOf(key ?? undefined) === turnId
+    );
+    const next = answers.findIndex(
+      ({ queued }, at) => at > from && queued !== true
+    );
+    const end = next === -1 ? answers.length : next;
+    const answer = from === -1 ? undefined : answers[end - 1];
+    // As pi has it: what the chat shows of it comes a moment later.
+    const { cutOff, usd } = await this.work(async (harness) => ({
+      cutOff: await harness.cutOff(),
+      usd: await harness.spentIn(turnId),
+    }));
+    return {
+      text: answer?.text ?? "",
+      cut: cutOff && answer !== undefined && end === answers.length,
+      rests: this.#restsOn("everything"),
+      usd,
+    };
+  }
+
+  /** Has the call that waits for ask `id` look at how it stands, if one still does. */
+  async soulAnswered(personId: string, id: string): Promise<void> {
+    await this.ownedBy(personId);
+    await this.work(async (harness) => {
+      await harness.soulAnswered(id);
+    });
   }
 
   /**
@@ -2854,23 +3036,31 @@ export class AgentConversation {
     if ((await this.factsOrNone()) === undefined) {
       throw agentErrors.create("agent.chat_not_found");
     }
-    // The next question starts: why the last one stopped is shown no more,
-    // nor the step whose decision the last one read.
-    this.shown.stopped = null;
+    // The next question starts: the step whose decision the last one read
+    // is shown no more.
     const decided = this.#decided();
     if (decided !== undefined && decided.turnId !== request.turnId) {
       this.#ctx.storage.kv.delete(decidedKey);
       this.#bump("held");
-    } else {
-      this.#surface.changed();
     }
+    let accepted = false;
+    const onTaken = (fresh: boolean) => {
+      accepted = true;
+      // Once pi has a new question, why the last one stopped is shown no
+      // more; a retry of one pi already holds keeps its own reason.
+      if (fresh && this.shown.stopped !== null) {
+        this.keepStopped(null);
+        this.#surface.changed();
+      }
+      taken?.();
+    };
     for (let failures = 0; ; failures += 1) {
       let used: ChatHarness | undefined;
       try {
         // oxlint-disable-next-line no-await-in-loop -- again only once pi failed
         const end = await this.work(async (harness) => {
           used = harness;
-          return await harness.run(request, taken, admitted);
+          return await harness.run(request, onTaken, admitted);
         });
         return {
           ...end,
@@ -2881,7 +3071,14 @@ export class AgentConversation {
         const dropped =
           used !== undefined && this.#current !== used && !this.erased();
         if (!dropped || failures + 1 >= opensMost) {
-          throw dropped ? agentErrors.create("agent.turn_lost") : lostOf(error);
+          const stopped = dropped
+            ? agentErrors.create("agent.turn_lost")
+            : lostOf(error);
+          if (accepted && this.lastTurn === request.turnId) {
+            this.keepStopped(turnStopReason(request.scope.chatId, stopped));
+            this.#surface.changed();
+          }
+          throw stopped;
         }
         log.warn("chat.turn_reopened", {
           chatSession: this.#ctx.id.name,
@@ -2964,7 +3161,7 @@ export class AgentConversation {
     listed: TurnListed,
     question: Question,
     as: QueuedAs,
-    ended: TurnEnded
+    ended?: TurnEnded
   ): Promise<void> {
     requireActiveQuestion(listed, question);
     const started = Promise.withResolvers<boolean>();
@@ -2982,9 +3179,9 @@ export class AgentConversation {
       );
       return;
     }
-    if (as.key !== undefined && isRoutineKey(as.key)) {
-      // Asked again after a restart lost whether it was (routines.ts).
-      const turnId = as.key.slice(routineKeyPrefix.length);
+    const turnId = ownTurnOf(as.key);
+    if (as.key !== undefined && turnId !== undefined) {
+      // Asked again after a restart lost whether it was (routines.ts, chat-ask-soul.ts).
       await this.askOnce(
         chat,
         listed,
@@ -3042,7 +3239,7 @@ export class AgentConversation {
     listed: TurnListed,
     question: Question,
     as: { turnId: string; key?: string },
-    ended: TurnEnded
+    ended?: TurnEnded
   ): Promise<void> {
     if (await this.asked(as.turnId)) {
       return;
@@ -3071,7 +3268,7 @@ export class AgentConversation {
     chat: TurnChat,
     listed: TurnListed,
     model: Pick<Question, "model" | "effort" | "credential">,
-    ended: TurnEnded
+    ended?: TurnEnded
   ): Promise<void> {
     const last = await this.transcript.lastQuestion();
     if (last === undefined) {
@@ -3100,7 +3297,7 @@ export class AgentConversation {
     chat: TurnChat,
     listed: TurnListed,
     model: Pick<Question, "model" | "effort" | "credential">,
-    ended: TurnEnded
+    ended?: TurnEnded
   ): Promise<void> {
     const last = await this.transcript.lastQuestion();
     if (last === undefined) {
@@ -3138,7 +3335,7 @@ export class AgentConversation {
       planMode?: true;
     },
     started: PromiseWithResolvers<boolean>,
-    ended: TurnEnded
+    ended?: TurnEnded
   ): void {
     let underWay = false;
     this.#ctx.waitUntil(
@@ -3154,10 +3351,10 @@ export class AgentConversation {
           });
           // Never left unsettled, should the turn end before pi had it.
           started.resolve(false);
-          ended(turnId, over);
+          ended?.(turnId, over);
         } catch (error) {
           if (underWay) {
-            ended(turnId, { stopped: error });
+            ended?.(turnId, { stopped: error });
           } else {
             started.reject(error);
           }
@@ -3392,7 +3589,7 @@ export class AgentConversation {
           targets: bothTargets(before?.targets, this.binding.targets(made)),
           approved: approval,
           // One its person continues or asks again has no key: they are there.
-          unattended: isRoutineKey(key),
+          unattended: ownTurnOf(key) !== undefined,
         }),
         ...(over === undefined ? {} : { planOver: over }),
         ...(bound?.kind === "teammate" ? { teammate: bound.id } : {}),
@@ -3718,10 +3915,11 @@ export class AgentConversation {
     try {
       // The checks before anything is prepared, each only a read, at once
       // and refused in this order, as one after another would be.
-      const [before, member, teammate] = await allInOrder([
+      const [before, member, teammate, souls] = await allInOrder([
         this.#goesOnFrom(personId, goesOn),
         memberTakingTurn(this.#env, personId),
         this.#teammateFor(personId),
+        isAskedKey(key) ? [] : this.#soulsFor(chat),
       ]);
       // Before anything is kept: a chat that holds all it may, or a file
       // the question names that the chat hasn't or another question
@@ -3735,6 +3933,7 @@ export class AgentConversation {
         { turnId, approval, before, planMode, key }
       );
       const make = this.#stillMakes(listed.make);
+      const asks = await this.#takeHanded(personId, turnId, parsed.data);
       // The platform's assistant, acting for the chat's person, in this
       // chat: the audit log's actor, and the rules' context.
       const authority = chatAuthority(scope);
@@ -3822,7 +4021,7 @@ export class AgentConversation {
           modelKey: asked.key,
           question: turnQuestion(
             {
-              ...parsed.data,
+              ...asks,
               model: asked.name,
               ...(effort === undefined ? {} : { effort }),
             },
@@ -3846,6 +4045,14 @@ export class AgentConversation {
             ...soulsIn(teammate, personal, scope),
             ...reviewsIn(teammate, personal),
             ...routinesIn(teammate, personal, scope, member),
+            ...helpersIn(
+              souls,
+              teammate,
+              personal,
+              scope,
+              member,
+              isAskedKey(key)
+            ),
           },
         },
         () => {
@@ -3977,6 +4184,19 @@ export class AgentConversation {
         this.#current?.activeTurn() !== undefined) &&
         this.#current?.waitsOnPerson() !== true)
     );
+  }
+
+  /** Sets why the last turn stopped (`shown.stopped`), kept beside `cutOffKey`. */
+  keepStopped(stopped: ChatStop | null): void {
+    if (this.erased() || (stopped === null && this.shown.stopped === null)) {
+      return;
+    }
+    this.shown.stopped = stopped;
+    if (stopped === null) {
+      this.#ctx.storage.kv.delete(stoppedKey);
+    } else {
+      this.#ctx.storage.kv.put(stoppedKey, stopped);
+    }
   }
 
   /** Keeps whether the turn runs and, while it doesn't, what it asks its person now (`asks`). */
@@ -4245,16 +4465,19 @@ export class AgentConversation {
         return;
       }
       const name = this.#ctx.id.name ?? "";
+      const running = this.#ctx.storage.kv.get(runningKey);
       // Kept first: the next open settles the turn as the Workspace shows it.
       this.#ctx.storage.kv.put(lostKey, true);
       this.#ctx.storage.kv.put(runningKey, false);
-      Object.assign(this.shown, {
-        running: false,
-        stopped: {
-          code: "agent.turn_lost",
-          message: agentErrors.create("agent.turn_lost").message,
-        },
-      });
+      this.shown.running = false;
+      if (running === true || typeof running === "string") {
+        this.keepStopped(
+          turnStopReason(
+            this.ref().chatId,
+            agentErrors.create("agent.turn_lost")
+          )
+        );
+      }
       this.#surface.changed();
       log.error("chat.gave_up", {
         chatSession: name,
