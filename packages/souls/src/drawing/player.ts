@@ -12,8 +12,8 @@ import {
 import { buildOf, outlineOf, souls } from "./build.ts";
 import type { Crown, SoulName } from "./build.ts";
 import { createClock } from "./clock.ts";
-import type { Bearing } from "./clock.ts";
-import { LIST, packed } from "./head.ts";
+import type { Bearing, Face } from "./clock.ts";
+import { BALL, LIST, packed } from "./head.ts";
 import type { Numbers } from "./head.ts";
 import { limb, newLimb } from "./limbs.ts";
 import type { Limb } from "./limbs.ts";
@@ -145,6 +145,9 @@ export const createPlayer = (
   /** Where its body stands, and its head. */
   const B: Matrix = [0, 0, 0, 0, 0, 0];
   const H: Matrix = [0, 0, 0, 0, 0, 0];
+  /** How far it is a ball, and how much of its body is still to be seen then. */
+  let ball = 0;
+  let solid = 1;
   /** Half as wide its head is, and half as high; and how many pixels one of the shader's units is. */
   let rr = 0;
   let hh = 0;
@@ -155,21 +158,26 @@ export const createPlayer = (
     const s = px / 512;
     const [hx, hy, pivot] = u.uHead;
     const [, pitch, roll] = u.uTurn;
-    const z = tall ? 0.95 : 1;
-    const size = min((headH * 0.5) / hy, widest / hx);
-    const x = u.uReach[0] * 362 + u.uSway * 380 * 0.58;
+    ball = u.ball ?? 0;
+    solid = clamp(1 - 1.22 * ball, 0, 1);
+    const loose = 1 - ball;
+    const z = tall ? 1 - 0.05 * loose : 1;
+    const own = min((headH * 0.5) / hy, widest / hx) * loose;
+    const size = own + (ball * 95) / BALL;
+    const x = (u.uReach[0] * 362 + u.uSway * 380 * 0.58) * loose;
     const y =
-      faceY -
-      u.uReach[1] * 380 -
-      u.uBreath * 2 -
-      hy * (u.uTall - 1) * size * 0.38 -
-      pivot * size * (1 - cos(pitch) * cos(roll));
+      (faceY -
+        u.uReach[1] * 380 -
+        u.uBreath * 2 -
+        hy * (u.uTall - 1) * size * 0.38 -
+        pivot * size * (1 - cos(pitch) * cos(roll))) *
+      loose;
     H[0] = s * z;
     H[3] = s * z;
     H[4] = s * (256 + z * x);
     H[5] = s * (256 + z * y);
-    rr = hx * size;
-    hh = hy * size;
+    rr = hx * own + 95 * ball;
+    hh = hy * own + 95 * ball;
     unit = size * s * z;
   };
   /** Nothing of the head reaches past this circle (the shader's own bound). */
@@ -197,7 +205,7 @@ export const createPlayer = (
         (448 * sqrt(abs((px / 448) ** 2 / (across * down)))) / unit,
         0.5 + (-B[3] * B[4] - B[2] * (px - B[5])) / (448 * det),
         0.5 + (B[0] * (px - B[5])) / (448 * det) - (tall ? 146 : 96) / 448,
-        1,
+        solid,
       ],
     };
   };
@@ -214,7 +222,7 @@ export const createPlayer = (
       uRange: range,
     });
     shade(
-      "head",
+      ball > 0 ? "ball" : "head",
       list,
       over,
       texture(names.outline, () => picture),
@@ -244,6 +252,8 @@ export const createPlayer = (
   // The whole figure. First where everything is, so that only that part of the sheet is taken.
   const arms: readonly [Limb, Limb] = [newLimb(), newLimb()];
   let rect: Box = [0, 0, 0, 0];
+  /** Its arms are to be seen. */
+  let armed = !tall;
   const grow = (x: number, y: number, X: number, Y: number) => {
     rect = [min(rect[0], x), min(rect[1], y), max(rect[2], X), max(rect[3], Y)];
   };
@@ -275,18 +285,25 @@ export const createPlayer = (
       u.uSag * 345 -
       u.uBreath * 1.5;
     const k = (bodyX - deltaX) * 0.0016;
+    // It goes up into the ball: narrower, and lower still.
+    const X = s * z * (1 - 0.7 * ball);
+    const Y = s * z * (1 - 0.86 * ball);
     const Sx = clamp(u.uWide[1], 0.84, 1.12);
     const Sy = (218 - base) / (tall ? 306 : 194);
-    B[0] = s * z * Sx;
-    B[2] = s * z * k * Sy;
-    B[3] = s * z * Sy;
-    B[4] = s * (256 + z * (bodyX + deltaX * 0.46 - bodyX * 0.7));
-    B[5] = s * (256 + z * base);
+    B[0] = X * Sx;
+    B[2] = X * k * Sy;
+    B[3] = Y * Sy;
+    B[4] = s * 256 + X * (bodyX + deltaX * 0.46 - bodyX * 0.7);
+    B[5] = s * 256 + Y * base;
     rect = [1e4, 1e4, -1e4, -1e4];
     const r = reach();
     grow(H[4] - r, H[5] - r, H[4] + r, H[5] + r);
     const a = ((232 * rr) / 140) * H[0] * 1.1;
     grow(H[4] - a, H[5] - a, H[4] + a, H[5] + a);
+    armed = !tall && ball < 0.6;
+    if (solid === 0) {
+      return;
+    }
     if (tall) {
       growBody(-212, -54, 424, 400);
     } else {
@@ -300,7 +317,7 @@ export const createPlayer = (
     side: -1 | 1,
     hue: readonly [Rgb, Rgb, Rgb]
   ) => {
-    if (body.tall) {
+    if (body.tall || !armed) {
       return;
     }
     const k = 512 / px;
@@ -313,7 +330,7 @@ export const createPlayer = (
         x: (B[0] * x + B[2] * y + B[4]) * k,
         y: (B[3] * y + B[5]) * k,
         side,
-        scale: H[0] * k,
+        scale: H[0] * k * (1 - 0.7 * ball),
       },
       [...hue, pearl]
     );
@@ -345,10 +362,10 @@ export const createPlayer = (
   const drawBody = () => {
     const own = texture(names.body, () => paintBody(body, colours));
     if (!body.tall) {
-      stamp(B, own, -152, -37, 304, 266);
+      stamp(B, own, -152, -37, 304, 266, solid);
       return;
     }
-    stamp(B, own, -212, -54, 424, 400);
+    stamp(B, own, -212, -54, 424, 400, solid);
     // A narrow shoulder highlight moves behind the torso's main rhythm.
     const long = body.form === "longneck";
     const q = long ? 0.68 : 1;
@@ -369,7 +386,8 @@ export const createPlayer = (
         edges[body.form] - 15,
         43,
         40,
-        220
+        220,
+        solid
       );
     }
     light(
@@ -380,7 +398,7 @@ export const createPlayer = (
       113,
       mint,
       84 / 255,
-      1,
+      solid,
       "over"
     );
   };
@@ -437,7 +455,7 @@ export const createPlayer = (
   };
   return {
     /** Shows a feeling in how it stands. */
-    feel: (name: Bearing): void => {
+    feel: (name: Bearing | Face): void => {
       clock.feel(name, 0.38);
     },
     /** Runs its clock, looking to `direction`, and poses it. */
@@ -461,9 +479,11 @@ export const createPlayer = (
       const on = felt > 0.004;
       const much = on ? felt : 0;
       const flood = floodOf();
-      drawBody();
-      if (on) {
-        drawFlood(flood, much);
+      if (solid > 0) {
+        drawBody();
+        if (on) {
+          drawFlood(flood, much);
+        }
       }
       light(
         H,
@@ -477,8 +497,8 @@ export const createPlayer = (
         "atop"
       );
       const { 2: roll } = u.uTurn;
-      const c = cos(-roll) * H[0];
-      const s = sin(-roll) * H[0];
+      const c = cos(-roll * (1 - ball)) * H[0];
+      const s = sin(-roll * (1 - ball)) * H[0];
       const X = rr / 140;
       const Y = hh / 132;
       const E: Matrix = [c * X, s * X, -s * Y, c * Y, H[4], H[5]];
@@ -497,7 +517,7 @@ export const createPlayer = (
         light(E, 21, -24, 196, 184, flood.cap, 192 / 255, k, "over");
       }
       drawHead(px, box, true);
-      if (!tall) {
+      if (armed) {
         for (const arm of arms) {
           drawArm(px, arm);
         }

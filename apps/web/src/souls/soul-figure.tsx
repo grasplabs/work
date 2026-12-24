@@ -1,7 +1,7 @@
-import type { Figure, SoulDesign } from "@grasp-os/souls/draw";
+import type { Entrance, Figure, SoulDesign } from "@grasp-os/souls/draw";
 import type { Place } from "@grasp-os/souls/loop";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 import { loadDrawing, usePlain } from "./drawing.ts";
 import { PlainHead } from "./plain-head.tsx";
@@ -51,6 +51,8 @@ export const SoulFigure = ({
   still = false,
   size,
   inLine,
+  entrance,
+  onDrawn,
 }: {
   design: SoulDesign;
   /** Paused: it stands there in grey, its eyes shut. */
@@ -59,6 +61,10 @@ export const SoulFigure = ({
   still?: boolean;
   size: keyof typeof sizes;
   inLine?: InLine;
+  /** How it comes in; undefined again, it stands there. */
+  entrance?: Entrance;
+  /** It is drawn for the first time. */
+  onDrawn?: () => Promise<void> | void;
 }) => {
   const { soul, colours } = design;
   const box = useRef<HTMLSpanElement>(null);
@@ -87,6 +93,14 @@ export const SoulFigure = ({
   }, [waves]);
 
   useEffect(() => {
+    standing.current?.enter(entrance);
+    place.current?.wake();
+  }, [entrance]);
+  const tell = useEffectEvent(() => {
+    void onDrawn?.();
+  });
+
+  useEffect(() => {
     let gone = false;
     let stop: (() => void) | undefined;
     const start = async () => {
@@ -113,8 +127,10 @@ export const SoulFigure = ({
           far < NEAR ? 1 - (far / NEAR) * 0.5 : 0
         );
       };
+      let told = false;
       const staged = drawing.onStage(
-        at,
+        // Not its canvas: coming in, that is off the stage at times.
+        around,
         (seconds, pointer) => {
           const { pointed: over, toward: side } = now.current;
           if (!stands || over) {
@@ -123,6 +139,10 @@ export const SoulFigure = ({
             figure.look(side ?? 0, 0, side === undefined ? 0 : 1);
           }
           figure.step(seconds);
+          if (!told && figure.drawn) {
+            told = true;
+            tell();
+          }
         },
         stands || asleep
           ? () =>

@@ -12,15 +12,27 @@ const UPPER = 60;
 const FORE = 54;
 /** How fast each of its springs is: those of the nine numbers it stands by, and of three fingers. */
 const RATES = [47, 47, 40, 35, 29, 33, 30, 28, 38, 44, 35, 27];
-/** Hands clasped: how long to go there, to stay, to let go, in ms, and the arm in it. */
-const CLASP = {
-  go: 360,
-  stay: 1500,
-  back: 520,
-  to: [-2, 3, 58, -100, 14, 0.06, 0.42, 0.3, 1],
-};
 
-export type Gesture = "clasp" | "wave";
+/** What a gesture goes by of the arm that makes it. */
+interface Own {
+  /** -1 for the left arm, 1 for the right. */
+  sign: -1 | 1;
+  /** How far it goes, how springy it is, and how slow. */
+  reach: number;
+  bounce: number;
+  pace: number;
+  /** How long the arm has been there, in seconds. */
+  time: number;
+}
+/**
+ * Something an arm does for a while: the nine numbers it goes by after `ms`, from those of an arm at
+ * rest, which it comes back to; none once it has.
+ */
+export type Gesture = (
+  ms: number,
+  base: readonly number[],
+  own: Own
+) => readonly number[];
 
 /** An arm as limbs.ts draws it. */
 export interface ArmPose {
@@ -37,17 +49,83 @@ export interface ArmPose {
   flip: number;
 }
 
-const clasp = (t: number, base: readonly number[]): number[] =>
-  CLASP.to.map((v, i) => {
+/** A shape it goes to in `go` ms, and leaves again at `stay`, in `back`. */
+export const held =
+  (go: number, stay: number, back: number, to: readonly number[]): Gesture =>
+  (ms, base) =>
+    ms > stay + back + 140
+      ? []
+      : to.map((v, i) => {
+          const from = nth(base, i);
+          const late = [0, 0, 0, 45, 95][i] ?? 130;
+          return (
+            from +
+            (v - from) *
+              ease((ms - late) / go) *
+              (1 - ease((ms - late - stay) / back))
+          );
+        });
+/** Hands clasped. */
+export const clasp = held(
+  360,
+  1500,
+  520,
+  [-2, 3, 58, -100, 14, 0.06, 0.42, 0.3, 1]
+);
+
+export const wave: Gesture = (ms, base, { sign, reach, bounce, pace }) => {
+  const t = ms / pace;
+  if (t >= 2010) {
+    return [];
+  }
+  const lift = ease((t - 123) / 420);
+  const fold = ease((t - 216) / 369);
+  const spread = ease((t - 324) / 269);
+  // Each reversal has its own length. The wrist crosses after the forearm.
+  const beats = (u: number) =>
+    ease((u - 556) / 186) -
+    1.89 * ease((u - 744) / 217) +
+    1.7 * ease((u - 960) / 165) -
+    1.02 * ease((u - 1128) / 187) +
+    0.21 * ease((u - 1319) / 110);
+  const swing = beats(t) * (0.44 + 0.56 * reach);
+  const crest = bounce * (ease((t - 327) / 196) - ease((t - 523) / 185));
+  const drop = ease((t - 1490) / 470);
+  const release = ease((t - 1600) / 406);
+  const high = 41 - 49 * reach;
+  // Up there it still breathes.
+  const life = ease((t - 500) / 240) * (1 - ease((t - 1460) / 400));
+  const goal = [
+    -3 + 2 * lift,
+    6 - (12 + 10 * reach) * lift - 4 * crest,
+    66 - (66 - high) * lift - 5 * crest + 5 * swing,
+    -42 + (42 + 10 + high + 68 + 12 * reach) * fold - 12 * spread - 27 * swing,
+    17 -
+      21 * spread +
+      30 * (lift - spread) +
+      (15 + 13 * reach) * beats(t - 39) -
+      48 * (drop - release),
+    0.04 + (0.4 + 0.55 * reach) * spread,
+    0.54 - 0.46 * spread,
+    0.15 + 0.77 * spread,
+    0.977 + 0.023 * lift + 0.053 * (lift - fold) + 0.027 * crest,
+  ];
+  const living = [
+    0,
+    0.55 * (nth(base, 1) - sign),
+    0,
+    0,
+    0.42 * (nth(base, 4) - 3),
+  ];
+  return goal.map((v, i) => {
     const from = nth(base, i);
-    const late = [0, 0, 0, 45, 95][i] ?? 130;
     return (
       from +
-      (v - from) *
-        ease((t - late) / CLASP.go) *
-        (1 - ease((t - late - CLASP.stay) / CLASP.back))
+      (v - from) * ease(t / 164) * (1 - (i < 3 ? drop : release)) +
+      life * nth(living, i)
     );
   });
+};
 
 /** `sign`: -1 for the left arm, 1 for the right. */
 export const createArm = (
@@ -75,48 +153,10 @@ export const createArm = (
       1,
     ];
   };
-  const wave = (t: number, base: readonly number[]): number[] => {
-    const lift = ease((t - 123) / 420);
-    const fold = ease((t - 216) / 369);
-    const spread = ease((t - 324) / 269);
-    // Each reversal has its own length. The wrist crosses after the forearm.
-    const beats = (u: number) =>
-      ease((u - 556) / 186) -
-      1.89 * ease((u - 744) / 217) +
-      1.7 * ease((u - 960) / 165) -
-      1.02 * ease((u - 1128) / 187) +
-      0.21 * ease((u - 1319) / 110);
-    const swing = beats(t) * (0.44 + 0.56 * reach);
-    const crest = bounce * (ease((t - 327) / 196) - ease((t - 523) / 185));
-    const drop = ease((t - 1490) / 470);
-    const release = ease((t - 1600) / 406);
-    const high = 41 - 49 * reach;
-    return [
-      -3 + 2 * lift,
-      6 - (12 + 10 * reach) * lift - 4 * crest,
-      66 - (66 - high) * lift - 5 * crest + 5 * swing,
-      -42 +
-        (42 + 10 + high + 68 + 12 * reach) * fold -
-        12 * spread -
-        27 * swing,
-      17 -
-        21 * spread +
-        30 * (lift - spread) +
-        (15 + 13 * reach) * beats(t - 39) -
-        48 * (drop - release),
-      0.04 + (0.4 + 0.55 * reach) * spread,
-      0.54 - 0.46 * spread,
-      0.15 + 0.77 * spread,
-      0.977 + 0.023 * lift + 0.053 * (lift - fold) + 0.027 * crest,
-    ].map((v, i) => {
-      const from = nth(base, i);
-      return from + (v - from) * ease(t / 164) * (1 - (i < 3 ? drop : release));
-    });
-  };
   let time = 0;
   let owed = 0;
   let elapsed = 0;
-  let action: Gesture | "rest" = "rest";
+  let gesture: Gesture | undefined;
   let command = idle(0);
   let start = command;
   let lastAngle = nth(command, 2);
@@ -140,40 +180,29 @@ export const createArm = (
       }
       return next;
     });
-  const goalOf = (base: readonly number[]): readonly number[] => {
-    const ms = elapsed * 1000;
-    if (action === "wave") {
-      const t = ms / pace;
-      const life = ease((t - 500) / 240) * (1 - ease((t - 1460) / 400));
-      const goal = wave(t, base).map((v, i) => {
-        if (i === 1) {
-          return v + life * (nth(base, 1) - sign) * 0.55;
-        }
-        return i === 4 ? v + life * (nth(base, 4) - 3) * 0.42 : v;
-      });
-      if (t >= 2010) {
-        action = "rest";
-      }
-      return goal;
-    }
-    if (action === "clasp") {
-      if (ms > CLASP.stay + CLASP.back + 140) {
-        action = "rest";
-      }
-      return clasp(ms, base);
-    }
-    return base;
-  };
   const advance = () => {
     spring(TICK, true);
     time += TICK;
     elapsed += TICK;
-    const goal = goalOf(idle(time));
+    const base = idle(time);
+    const goal =
+      gesture?.(elapsed * 1000, base, {
+        sign,
+        reach,
+        bounce,
+        pace,
+        time,
+      }) ?? [];
+    const over = goal.length === 0;
+    if (over) {
+      gesture = undefined;
+    }
     // The short way round, never back through a whole turn.
-    const angle = nth(goal, 2);
+    const next = over ? base : goal;
+    const angle = nth(next, 2);
     lastAngle = angle + 360 * Math.round((lastAngle - angle) / 360);
-    const share = ease(elapsed / (action === "rest" ? 0.34 : 0.175));
-    command = goal.map((v, i) => {
+    const share = ease(elapsed / (over ? 0.34 : 0.175));
+    command = next.map((v, i) => {
       const from = nth(start, i);
       return from + ((i === 2 ? lastAngle : v) - from) * share;
     });
@@ -187,8 +216,8 @@ export const createArm = (
   };
   return {
     /** Starts it; it comes back to rest by itself. */
-    play: (name: Gesture): void => {
-      action = name;
+    play: (next: Gesture): void => {
+      gesture = next;
       start = command;
       lastAngle = nth(command, 2);
       elapsed = 0;

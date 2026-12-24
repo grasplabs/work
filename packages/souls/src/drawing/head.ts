@@ -18,6 +18,8 @@ export interface Numbers {
   uEyeForm: Four;
   uLids: Four;
   uFur: number;
+  /** How soft the hair past its edge is: 0 at rest. */
+  uSoft: number;
   uShow: number;
   uRag: number;
   uSpike: Pair;
@@ -39,7 +41,16 @@ export interface Numbers {
   uReach: Pair;
   uSag: number;
   uBreath: number;
+  /** How far it is a ball, 0 to 1, while it comes in as one, and what the shader knows of that. */
+  ball?: number;
+  /** How far its shape is, how far it has turned, how much it swells, and how high its spikes are. */
+  uBall?: Four;
+  /** Where its swell rolls to, twice, and its eyes: how large there, and how high. */
+  uRoll?: Four;
 }
+
+/** How large a ball is, in the shader's own units. */
+export const BALL = 0.0875;
 
 /** The numbers the shader takes, in one list: a name, how many numbers it is, and of how many it is a row. */
 const numbers: readonly (readonly [
@@ -61,6 +72,7 @@ const numbers: readonly (readonly [
   ["uEyeForm", 4],
   ["uLids", 4],
   ["uFur", 1],
+  ["uSoft", 1],
   ["uGlow", 1],
   ["uGaze", 2],
   ["uWide", 2],
@@ -80,6 +92,8 @@ const numbers: readonly (readonly [
   ["uRamp", 3, 6],
   ["uPatch", 4, 10],
   ["uPatchColor", 3, 10],
+  ["uBall", 4],
+  ["uRoll", 4],
 ];
 let slot = 0;
 let names = "";
@@ -99,13 +113,14 @@ export const LIST = slot * 4;
 
 export const HEAD_VERTEX =
   "attribute vec2 a;uniform vec4 Q;void main(){gl_Position=vec4(Q.xy+a*Q.zw,0.,1.);}";
-export const HEAD = `precision highp float;
+/** With `ball`, what a ball is (arrival/ball.ts), a head that can be one as well. */
+export const headShader = (ball = ""): string => `precision highp float;
 uniform vec4 U[${slot}];
 uniform sampler2D uOutline;
 uniform sampler2D uContour;
 ${names}
 #define AT (gl_FragCoord.xy - uAt)
-const float BALL = 0.0875;    // the round its spikes were drawn for
+const float BALL = ${BALL};    // the round its spikes were drawn for
 const float FILL = 0.92;      // how much of its room a spike takes
 const float SOFT = 0.0025;
 
@@ -251,6 +266,8 @@ float sculpture(vec3 p) {
   float h = headDistance(p);
   return uCrown > 0.5 ? smin(h, crest(p), 0.013) : h;
 }
+#define solid sculpture
+${ball}
 vec3 soulNormal(vec3 p) {
   if (uCrown < 0.5 || crest(p) > 0.016) return headNormal(p);
   vec2 e = vec2(0.001, 0.0);
@@ -334,6 +351,11 @@ void main() {
   vec2 eyeRight = uGaze + vec2(uEye.x * uWide.x, eyeY);
   float eyeClear = 1.1 * max(uEye.z * uEyeForm.x, uEye.w * uEyeForm.y) * uEyeSize + 0.012;
   vec3 pivot = vec3(0.0, uHead.z, 0.0);
+#ifdef ROUND
+  spin = spinMatrix(uBall.y);
+  pivot *= 1.0 - uBall.x;
+  eyeLeft.y = eyeRight.y = uGaze.y + mix(eyeY, uRoll.w, uBall.x);
+#endif
   vec2 headAt = (pivot * turn - pivot).xy;
   vec4 body = bodyCoat(p, px);
   vec3 paint = body.rgb;
@@ -349,12 +371,22 @@ void main() {
   float lifted = 0.0;
   float reach = 1.2 * length(vec2(uHead.x * max(uWide.x, 1.04 * uHead.w), uHead.y * max(uTall, 1.0))) + 0.4 * abs(uHead.z) + uFur + 0.04;
   float away = dot(ro.xy, ro.xy);
+#ifdef ROUND
+  if (uBall.x >= 1.0) {
+    vec3 foot;
+    vec3 found = ballWalk(spin * (turn * ro), spin * (turn * vec3(0.0, 0.0, -1.0)), max(edge, 1.2 * px), eyeLeft, eyeRight, eyeClear, foot);
+    headAlpha = found.x;
+    hit = found.x >= 1.0;
+    lifted = uShow * (0.3 * found.z + 0.7 * found.y);
+    local = foot * spin;
+  } else
+#endif
   if (away < reach * reach) {
     float t = 0.0;
     vec3 closest = vec3(0.0);
     for (int i = 0; i < 160; i++) {
       local = turn * (ro - vec3(0.0, 0.0, t) - pivot) + pivot;
-      float d = sculpture(local) + edge;
+      float d = solid(local) + edge;
       if (d < nearest) { nearest = d; closest = local; }
       if (d < 0.0004) { hit = true; break; }
       t += max(d * 0.6, 0.008);
@@ -362,7 +394,7 @@ void main() {
     }
     if (hit) {
       for (int i = 0; i < 3; i++) {
-        t += sculpture(local) + edge;
+        t += solid(local) + edge;
         local = turn * (ro - vec3(0.0, 0.0, t) - pivot) + pivot;
       }
     } else local = closest;
@@ -384,6 +416,7 @@ void main() {
         float tall = uFur * furLift(where, hash2(vec2(one, 77.0)));
         float gap = spikeGap(abs(along - one) * pitch * length(ro.xy) / headR, above, tall);
         float spike = (1.0 - smoothstep(0.0, 1.2 * px, gap)) * (1.0 - body.a) * smoothstep(2.0 * px, 5.0 * px, tall);
+        spike *= 1.0 - 0.45 * uSoft;
         if (spike > headAlpha) {
           headAlpha = spike;
           lifted = clamp(above / uFur, 0.0, 1.0);
@@ -393,21 +426,32 @@ void main() {
   }
   vec3 headHalf = vec3(uHead.x, uHead.y, 1.16 * uHead.x);
   if (headAlpha > 0.0) {
+    vec3 share = unstretch(local);
     vec3 normal = soulNormal(local);
+    vec3 face = local;
+    float front = normal.z;
+    float size = 1.0;
+#ifdef ROUND
+    face = spin * local;
+    share = mix(share, face, uBall.x);
+    normal = normalize(mix(normal, normalize(local + 1e-5), uBall.x));
+    front = (spin * normal).z;
+    size = mix(1.0, uRoll.z, uBall.x);
+#endif
     vec3 n = normal * turn;
     float facing = clamp(n.z, 0.0, 1.0);
     float rim = hit ? 1.0 - facing : 1.0;
     float key = clamp(dot(n, normalize(vec3(0.65, 0.76, 0.17))), 0.0, 1.0);
     vec3 light = mix(uRamp(0), vec3(1.0), 0.36);
-    vec3 color = headColour(unstretch(local) / headHalf, rim);
+    vec3 color = headColour(share / headHalf, rim);
     color = mix(color, light, key * key * 0.55);
     color *= 0.91 + 0.09 * n.z;
     color = mix(color, light, (0.16 + uMist * 0.42) * 0.55 * smoothstep(0.36, 1.0, rim));
     color = mix(color, vec3(1.0), 0.6 * lifted);
     float cover = headAlpha;
-    if (hit && normal.z > 0.0) {
-      vec2 left = eye(local.xy - eyeLeft, -1.0, uOpen.x, 1.5 * px);
-      vec2 right = eye(local.xy - eyeRight, 1.0, uOpen.y, 1.5 * px);
+    if (hit && front > 0.0) {
+      vec2 left = eye(face.xy / size - eyeLeft, -1.0, uOpen.x, 1.5 * px / size);
+      vec2 right = eye(face.xy / size - eyeRight, 1.0, uOpen.y, 1.5 * px / size);
       float core = max(left.x, right.x);
       color = mix(color, vec3(1.0), clamp(max(left.y, right.y) * uGlow * facing * 0.75, 0.0, 1.0));
       color = mix(color, vec3(1.0), core);
