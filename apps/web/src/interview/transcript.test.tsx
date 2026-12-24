@@ -23,6 +23,9 @@ const asked: InterviewLine = { from: "stephen", text: "What starts one?" };
 const answered: InterviewLine = { from: "person", text: "A ticket." };
 const next: InterviewLine = { from: "stephen", text: "And then?" };
 
+/** What the page was asked to put right: which line, and its words. */
+let edits: [number, string][] = [];
+
 const shown = async (alone: boolean, lines: InterviewLine[]) => {
   await act(async () => {
     root?.render(
@@ -30,8 +33,8 @@ const shown = async (alone: boolean, lines: InterviewLine[]) => {
         <Transcript
           alone={alone}
           lines={lines}
-          onEdit={() => {
-            // Not changed here.
+          onEdit={(at, text) => {
+            edits.push([at, text]);
           }}
           onRemove={() => {
             // Not removed here.
@@ -82,15 +85,71 @@ const opened = async (alone: boolean) => {
   await said();
 };
 
+/** The editor of their line, while it is open. */
+const editor = (): HTMLTextAreaElement | null =>
+  document.querySelector("textarea");
+
+/** Opens their line to put it right, and writes `words` in it, if any. */
+const edit = async (words?: string): Promise<void> => {
+  await act(async () => {
+    document
+      .querySelector<HTMLElement>('[aria-label^="Edit your message"]')
+      ?.click();
+    await Promise.resolve();
+  });
+  if (words === undefined) {
+    return;
+  }
+  await act(async () => {
+    const field = editor();
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value"
+    )?.set?.call(field, words);
+    field?.dispatchEvent(new Event("input", { bubbles: true }));
+    await Promise.resolve();
+  });
+};
+
+/** Keeps the line as the editor has it, with Enter. */
+const keep = async (): Promise<void> => {
+  await act(async () => {
+    editor()?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+    );
+    await Promise.resolve();
+  });
+};
+
 describe("the transcript in place of the stage", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
     });
     root = undefined;
+    edits = [];
     document.body.replaceChildren();
     setSound(true);
     vi.useRealTimers();
+  });
+
+  it("keeps what they went on to say while they put their last line right, and changes nothing when they didn't", async () => {
+    const goneOn = { ...answered, text: "A ticket. Or a call." };
+    await opened(false);
+    await shown(false, [asked, answered]);
+    await edit();
+    await shown(false, [asked, goneOn]);
+    await keep();
+    const untouched = [...edits];
+    await shown(false, [asked, answered]);
+    await edit("An email.");
+    await shown(false, [asked, goneOn]);
+    await keep();
+
+    expect({ untouched, edits }).toStrictEqual({
+      untouched: [],
+      edits: [[1, "An email. Or a call."]],
+    });
   });
 
   it("says each new line of his once, in his words, and not their own", async () => {
