@@ -8,7 +8,7 @@ import { z } from "zod";
 import { companyNameIn } from "../company-name.ts";
 import { organizations } from "../db/core/schema.ts";
 import { modelSettings, defaultModelOf, models } from "../models.ts";
-import type { Took } from "./store.ts";
+import type { Took } from "./usage.ts";
 
 // A team's map, drawn from what its lead agreed to (GRA-365): what the team
 // takes care of, the recurring pieces of work it does, and who does which.

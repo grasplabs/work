@@ -15,7 +15,7 @@ import {
 } from "../models.ts";
 import { newestOf, statementKinds, withoutNames } from "./brain-intake.ts";
 import { allowed, hidden, terminal } from "./plain-text.ts";
-import type { Took } from "./store.ts";
+import type { Took } from "./usage.ts";
 
 // What a team says of how its work runs, put together (GRA-1084,
 // GRA-1987): the brain's statements of a team are claims made from the

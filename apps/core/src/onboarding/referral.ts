@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { defaultModelOf, modelSettings, models } from "../models.ts";
-import type { Took } from "./store.ts";
+import type { Took } from "./usage.ts";
 
 // When someone says the work they were asked about isn't theirs (GRA-1285):
 // Stephen asks who does it, or who is responsible for it, and goes on

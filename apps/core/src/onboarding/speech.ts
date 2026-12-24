@@ -38,7 +38,7 @@ import {
 } from "./interview-responses.ts";
 import { onboardingStore } from "./store-stub.ts";
 import { adminWho } from "./store.ts";
-import type { Took } from "./store.ts";
+import type { Took } from "./usage.ts";
 
 // `POST /api/speech` (`@grasp-os/shared/voice`): a line of the onboarding
 // said out loud, with when each of its words is said, so the page lights
