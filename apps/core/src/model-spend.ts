@@ -299,6 +299,16 @@ export const chatTurnPurpose = "chat.turn";
  */
 export const chatTitlePurpose = "chat.title";
 
+/** What reading one of a chat's many files is called for (agent-read-alone.ts). */
+export const chatReadAlonePurpose = "chat.read_alone";
+
+/** What counts as chat in the month's spend. */
+const isChat = inArray(modelUsage.purpose, [
+  chatTurnPurpose,
+  chatTitlePurpose,
+  chatReadAlonePurpose,
+]);
+
 /**
  * What an App card's sample records are made for (app-picture-samples.ts):
  * counted in the month's total and its day, for the builder who asked,
@@ -409,7 +419,7 @@ export const monthSpend = async (
         day,
         amount: spent,
         // A chat with a Soul counts with that Soul, below.
-        chat: sql<number>`sum(case when ${inArray(modelUsage.purpose, [chatTurnPurpose, chatTitlePurpose])} and ${isNull(teammates.id)} then ${modelUsage.cost} else 0 end)`,
+        chat: sql<number>`sum(case when ${isChat} and ${isNull(teammates.id)} then ${modelUsage.cost} else 0 end)`,
       })
       .from(modelUsage)
       .leftJoin(teammates, eq(teammates.id, modelUsage.agentId))
@@ -496,10 +506,6 @@ export const personalMonthSpend = async (
       eq(modelUsage.feature, "organization")
     )
   );
-  const isChat = inArray(modelUsage.purpose, [
-    chatTurnPurpose,
-    chatTitlePurpose,
-  ]);
   const [byDay, modelRows] = await Promise.all([
     db
       .select({

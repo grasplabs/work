@@ -86,6 +86,7 @@ import {
 } from "./agent-connections.ts";
 import type { TurnGuard } from "./agent-conversation.ts";
 import { isMessage, showThinkingName } from "./agent-messages.ts";
+import { readAlone } from "./agent-read-alone.ts";
 import { rememberTool } from "./agent-remember.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { showThinking } from "./agent-thinking.ts";
@@ -673,7 +674,8 @@ const decisionQueued = async (
 
 /**
  * Most a turn pi runs may go without pi committing anything (a word, a
- * step, a result) before it is stopped as overdue (`#watchdog`): past the
+ * step, a result), or a tool of it asking a model for more, before it is
+ * stopped as overdue (`#watchdog`): past the
  * gateway's 15 minutes for one request, which streams as it goes, and any
  * code run's limit. A turn that keeps going is never stopped for it.
  */
@@ -4360,7 +4362,7 @@ export class ChatHarness {
   }
 
   /**
-   * Stops the turn under way once pi has committed nothing for
+   * Stops the turn under way once it has made no progress for
    * `turnIdleMs`, or it has run `turnMostMs`: it ends as overdue, as a
    * turn its guard stopped ends, rather than keeping its chat busy without
    * end. A run parked on its person's decision (`#parked`) or asleep until
@@ -4835,8 +4837,9 @@ export class ChatHarness {
 
   /**
    * What the chat cost so far, in US dollars, as pi keeps it with each answer
-   * and result, through a restart too: its own model requests, and the chats
-   * it asked for a part of its work (chat-ask-soul.ts).
+   * and result, through a restart too: its own model requests, those of a
+   * tool that asked a model itself (agent-read-alone.ts), and the chats it
+   * asked for a part of its work (chat-ask-soul.ts).
    */
   async #spent(): Promise<number> {
     const { models: own, tools } = await this.#harness.usage(context);
@@ -4977,6 +4980,15 @@ export class ChatHarness {
         return undefined;
       }
     };
+    // What a turn nobody is there for may cost, `usd` under way with it.
+    const affords = async (usd: number) => {
+      if (
+        scope.unattended === true &&
+        (await this.spentIn(request.turnId)) + usd >= unattendedMostUsd
+      ) {
+        throw agentErrors.create("agent.turn_spent");
+      }
+    };
     // The turn's guard: no request while the write it held waits, and what
     // the chat may read now, asked before each request and each summary.
     // One that stops the turn is its answer, as one that can't be read is:
@@ -4993,12 +5005,7 @@ export class ChatHarness {
         if (teammateRefused !== undefined) {
           throw teammateRefused;
         }
-        if (
-          scope.unattended === true &&
-          (await this.spentIn(request.turnId)) >= unattendedMostUsd
-        ) {
-          throw agentErrors.create("agent.turn_spent");
-        }
+        await affords(0);
         this.#withheldSeen = checked.withheld;
         return new Set(checked.withheld);
       },
@@ -5043,6 +5050,18 @@ export class ChatHarness {
       reader: this.#harness,
       conversationId: this.#conversation.id,
     });
+    // The same guard for what a tool of the turn asks a model: one that
+    // stops the turn has it ask nothing.
+    const mayAsk = async () => {
+      const stop = await requestRefusal(guard, reader(), context);
+      if (stop !== undefined) {
+        guard.stop(stop);
+        throw stop;
+      }
+      // pi sees nothing of a tool at work, and one that goes on to its next
+      // request isn't overdue (`#watchdog`).
+      this.#progressAt = Date.now();
+    };
     const asking = guardedStream(guard, reader, context, sending);
     this.#models.setProvider(
       createProvider({
@@ -5155,19 +5174,23 @@ export class ChatHarness {
                 env,
                 scope,
                 async () => await this.#recentQuestions(),
-                // The turn's guard, read as each request's is: one that
-                // stops the turn asks no check.
-                async () => {
-                  const stop = await requestRefusal(guard, reader(), context);
-                  if (stop !== undefined) {
-                    guard.stop(stop);
-                    throw stop;
-                  }
-                },
+                mayAsk,
                 asked
               ),
             }
           : {}),
+        // A chat app's conversation carries no files.
+        ...(isChannelWorkspace(scope.workspaceId)
+          ? {}
+          : {
+              readAlone: readAlone({
+                turn,
+                session: asked,
+                admitted: mayAsk,
+                affords,
+                provenance: () => this.#sources,
+              }),
+            }),
         // Only in a person's own chat.
         ...(request.shared
           ? {}

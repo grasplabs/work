@@ -50,7 +50,12 @@ import {
 import type { Person } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
-import { chooseOwnAi, fakeProvider, setAiSource } from "./model-provider.ts";
+import {
+  answeringProvider,
+  chooseOwnAi,
+  fakeProvider,
+  setAiSource,
+} from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
 import { liveNotes, noteTitles, writesNote } from "./notes-app.ts";
@@ -524,6 +529,84 @@ describe("a routine", slow, () => {
     await own(ann).askRoutines(Date.now() + 2 * day);
 
     await expect(told(ann)).resolves.toMatchObject({ state: "asks" });
+  });
+
+  it("ends a long reading of files at the same 5 dollars, keeps what it read, and its person goes on from there", async () => {
+    const ann = await member(idp);
+    const files: string[] = [];
+    const first = pausedReply(says("One moment."), 3);
+    const lead: ProviderReply[] = [first.reply];
+    const provider = await answeringProvider((requests) => {
+      if (!sentText(requests.slice(-1)).includes("You read one document")) {
+        return lead.shift();
+      }
+      // Dear on the small model too: one such answer is past the limit.
+      return {
+        ...says(JSON.stringify({ years: { answer: 3, quote: "3 years" } })),
+        outputTokens: 10_000_000,
+      };
+    });
+    const { chats } = await routineOf(ann);
+    await own(ann).askRoutines(Date.now() + 2 * day);
+    await first.reached;
+    const [chat] = await chats();
+    const chatId = chat?.id ?? "";
+    for (let at = 0; at < 8; at += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- in order, as a person attaches them
+      const { id } = await ann.api.chats.attachFile(chatId, {
+        name: `${at}.txt`,
+        bytes: new TextEncoder().encode("Worked for 3 years."),
+      });
+      files.push(id);
+    }
+    // Sent while it works: it joins the turn nobody was there for.
+    await ann.api.chats.send(chatId, { text: "Rank these.", model, files });
+    lead.push(
+      toolStep("readAlone", {
+        files,
+        questions: [{ id: "years", question: "How long?", kind: "number" }],
+      }),
+      says("Four are read.")
+    );
+    first.release();
+    const tab = await openTab(ann.api.chats, chatId);
+    const why = await vi.waitFor(
+      () => {
+        const { stopped } = tab.state();
+        expect(stopped).not.toBeNull();
+        return stopped;
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const sent = provider.requests.length;
+    await ann.api.chats.continueTurn(chatId, { model });
+    await vi.waitFor(
+      () => {
+        expect(tab.shown().at(-1)?.text).toBe("Four are read.");
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const results = await toolResults(own(ann), chatId);
+    const { returned } = readResult(
+      results.find(({ tool }) => tool === "readAlone")?.text ?? ""
+    );
+    const read = z
+      .object({
+        note: z.array(z.string()),
+        files: z.array(z.object({ notRead: z.string().optional() })),
+      })
+      .parse(returned);
+    const wasRead = read.files.map(({ notRead }) => notRead === undefined);
+
+    expect(why).toMatchObject({ code: "agent.turn_spent" });
+    // The four read at once, and none after the first of them was paid for.
+    expect(read.note[0]).toContain("4 of 8 files weren't read");
+    expect(wasRead).toStrictEqual([
+      ...Array.from({ length: 4 }, () => true),
+      ...Array.from({ length: 4 }, () => false),
+    ]);
+    // The chat's two requests and the four files; then only the answer.
+    expect([sent, provider.requests.length]).toStrictEqual([6, 7]);
   });
 
   it("skips a time its Soul is paused, says so, and switches itself off after three", async () => {

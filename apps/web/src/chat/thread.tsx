@@ -393,9 +393,22 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       ? t`Searched the brain for ${query}`
       : t`Searching the brain for ${query}`;
   };
-  /** What a call of a tool for Souls did, or one of a tool with no line. */
+  /** What a call of a tool for Souls or for many files did, or one of a tool with no line. */
   const deskLineOf = ({ tool, input }: ChatToolCall, done: boolean): string => {
     switch (tool) {
+      case "readAlone": {
+        const { files } = input;
+        const count = Array.isArray(files) ? files.length : 0;
+        return done
+          ? plural(count, {
+              one: "Read # file by itself",
+              other: "Read # files, each by itself",
+            })
+          : plural(count, {
+              one: "Reading # file by itself",
+              other: "Reading # files, each by itself",
+            });
+      }
       case "askSoul": {
         const soul = fieldOf(input, "soul");
         return done ? t`Asked ${soul}` : t`Asking ${soul}`;

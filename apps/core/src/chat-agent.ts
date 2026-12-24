@@ -164,6 +164,8 @@ export interface ChatAgent {
    * (`withheld`).
    */
   teammate?: () => Promise<string | undefined>;
+  /** The tool that reads several of the chat's files, each by itself (agent-read-alone.ts), where it may carry some. */
+  readAlone?: ToolRegistration;
   /** The tool that shows the turn's thinking in a card in its answer (agent-thinking.ts), if it may. */
   thinking?: ToolRegistration;
   web?: { prompt: string; tool: ToolRegistration } | undefined;
@@ -1529,7 +1531,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
       { env, apis: [...apis, ...soulApis(agent.context)], scope, runs, known },
       (each) => !callableBy(each, "code")
     ),
-    ...[agent.routine, agent.askSoul, agent.thinking].filter(
+    ...[agent.routine, agent.askSoul, agent.readAlone, agent.thinking].filter(
       (tool) => tool !== undefined
     ),
     ...(agent.remember === undefined || planning ? [] : [agent.remember]),

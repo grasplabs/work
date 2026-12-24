@@ -1,10 +1,6 @@
 import { z } from "zod";
 
-import {
-  chatFileMaxBytes,
-  chatFilesPerQuestionMax,
-  stripIgnorables,
-} from "./chat.ts";
+import { chatFileMaxBytes, stripIgnorables } from "./chat.ts";
 import { soulSchemaUrl } from "./definition-formats.ts";
 import { defineErrorFamily } from "./errors.ts";
 import {
@@ -190,9 +186,11 @@ const file = z.strictObject({
   bytes: z.instanceof(Uint8Array),
 });
 export const referenceBytes = chatFileMaxBytes;
+/** Most files one draft is written from: all of them are read together. */
+export const referencesMax = 5;
 const files = z
   .array(file)
-  .max(chatFilesPerQuestionMax)
+  .max(referencesMax)
   .refine(
     (items) =>
       items.reduce((sum, item) => sum + item.bytes.byteLength, 0) <=
@@ -270,7 +268,7 @@ export const teammateInputs = {
     // Zero-based among this revision's references, before appending files.
     removeFiles: z
       .array(z.int().nonnegative())
-      .max(chatFilesPerQuestionMax)
+      .max(referencesMax)
       .refine((indexes) => new Set(indexes).size === indexes.length)
       .optional(),
   }),
