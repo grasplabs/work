@@ -103,7 +103,7 @@ describe("Settings › Organization AI › Spend", () => {
     );
 
     expect({
-      total: text.includes("$0.00"),
+      total: text.includes("<$0.01"),
       chart:
         document.querySelector(
           '[aria-label="Spend so far this month, day by day"]'
@@ -112,7 +112,7 @@ describe("Settings › Organization AI › Spend", () => {
     }).toStrictEqual({ total: true, chart: false, breakdown: false });
   });
 
-  it("ranks where the month's spend went, with each one's cost and share, and what's left as Other", () => {
+  it("ranks where the month's spend went, with each one's cost and share, Souls of one name by their role and owner, and what's left as Other", () => {
     shown(
       {
         state: "ready",
@@ -141,7 +141,30 @@ describe("Settings › Organization AI › Spend", () => {
           ],
           more: false,
           souls: [
-            { teammateId: "finn", name: "Finn", amount: 8, replies: 5.5 },
+            {
+              teammateId: "finn",
+              name: "Finn",
+              role: "Answers customers",
+              ownerName: "Ann",
+              amount: 7,
+              replies: 4.5,
+            },
+            {
+              teammateId: "pim-of-ann",
+              name: "Pim",
+              role: "Writes quotes",
+              ownerName: "Ann",
+              amount: 0.996,
+              replies: 0.996,
+            },
+            {
+              teammateId: "pim-of-nobody",
+              name: "Pim",
+              role: "Books demos",
+              ownerName: null,
+              amount: 0.004,
+              replies: 0,
+            },
           ],
           moreSouls: false,
         },
@@ -178,9 +201,21 @@ describe("Settings › Organization AI › Spend", () => {
       ["1", "Weekly digest", "$90.00", "45.0%"],
       ["2", "Chat", "$60.00", "30.0%"],
       ["3", "Invoices", "$40.00", "20.0%"],
-      ["4", "FinnReplies $5.50, chats and routines $2.50", "$8.00", "4.0%"],
+      ["4", "FinnReplies $4.50, chats and routines $2.50", "$7.00", "3.5%"],
       ["5", "Other", "$1.98", "1.0%"],
-      ["6", "Sync in CRM", "$0.02", "<0.1%"],
+      [
+        "6",
+        "Pim · Writes quotes · AnnReplies $1.00, chats and routines $0.00",
+        "$1.00",
+        "0.5%",
+      ],
+      ["7", "Sync in CRM", "$0.02", "<0.1%"],
+      [
+        "8",
+        "Pim · Books demosReplies $0.00, chats and routines <$0.01",
+        "<$0.01",
+        "<0.1%",
+      ],
     ]);
   });
 
