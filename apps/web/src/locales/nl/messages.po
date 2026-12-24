@@ -3175,7 +3175,7 @@ msgstr "Grasp bewaart voor alle bezoeken samen de schermgroottecategorie van je 
 
 #: src/activity/audit-words.ts
 msgid "Acted on the Brain's report"
-msgstr "Gehandeld op het rapport van het Brein"
+msgstr "Iets gedaan met het rapport van het Brein"
 
 #: src/activity/audit-event.tsx
 #: src/activity/type-labels.ts
@@ -3666,7 +3666,7 @@ msgstr "Aan bericht toevoegen"
 #: src/brain/upload-files-dialog.tsx
 msgctxt "uploading files into the Brain"
 msgid "Add to the Brain"
-msgstr "Toevoegen aan het brein"
+msgstr "Toevoegen aan het Brein"
 
 #: src/apps/app-webhooks.tsx
 msgid "Add webhook"
@@ -5890,7 +5890,7 @@ msgstr "Toegang tot het Brein wacht al op goedkeuring."
 
 #: src/connections/connector-information.tsx
 msgid "Brain sync"
-msgstr "Breinsync"
+msgstr "Synchronisatie met het Brein"
 
 #: src/workflows/canvas/action-picker.tsx
 #: src/workflows/step-inspector.tsx
@@ -6328,11 +6328,11 @@ msgstr "carrousel"
 
 #: src/activity/audit-words.ts
 msgid "Carried out a confirmed write to an App, or failed to"
-msgstr "Een bevestigde wijziging in een app uitgevoerd, of daarin gefaald"
+msgstr "Een bevestigde wijziging in een app uitgevoerd, of dat geprobeerd"
 
 #: src/activity/audit-words.ts
 msgid "Carried out an action asked on the Brain's report, or failed to"
-msgstr "Een gevraagde actie op het rapport van het Brein uitgevoerd, of daarin gefaald"
+msgstr "Een gevraagde actie uit het rapport van het Brein uitgevoerd, of dat geprobeerd"
 
 #: src/brain/opportunity-figures.tsx
 msgid "Cases a week"
@@ -13866,7 +13866,7 @@ msgstr "Werkprocessen:"
 
 #: src/brain/sources-page.tsx
 msgid "How your connections feed the Brain"
-msgstr "Hoe je koppelingen het brein voeden"
+msgstr "Hoe je koppelingen het Brein voeden"
 
 #: src/settings/sign-in-settings.tsx
 msgid "How your people sign in"
@@ -16048,7 +16048,7 @@ msgstr "Zocht de MCP-server van een app via de website"
 
 #: src/chat/thread.tsx
 msgid "Looked in the brain"
-msgstr "In het brein gekeken"
+msgstr "In het Brein gekeken"
 
 #: src/activity/audit-words.ts
 msgid "Looked up whether something was erased from the Brain"
@@ -18673,7 +18673,7 @@ msgstr "Nog niets in het Brein"
 
 #: src/brain/sources-page.tsx
 msgid "Nothing in the Brain you may read yet"
-msgstr "Nog niets in het brein dat je mag lezen"
+msgstr "Nog niets in het Brein dat je mag lezen"
 
 #: src/brain/brain-list.tsx
 msgid "Nothing in this list matches."
@@ -19800,7 +19800,7 @@ msgstr "Ordenen"
 
 #: src/brain/organize-spaces-dialog.tsx
 msgid "Organize Brain spaces"
-msgstr "Breinruimtes ordenen"
+msgstr "Ruimtes in het Brein ordenen"
 
 #: src/connections/descriptions.ts
 msgid "Organize tasks, subtasks, and project documents"
@@ -21969,7 +21969,7 @@ msgstr "{value} verwijderen"
 
 #: src/brain/forget.tsx
 msgid "Remove {what} from the brain?"
-msgstr "{what} uit het brein verwijderen?"
+msgstr "{what} uit het Brein verwijderen?"
 
 #: src/interview/transcript-looks.tsx
 msgid "Remove {who}’s message: {words}"
@@ -22003,7 +22003,7 @@ msgstr "Connector verwijderen"
 #: src/brain/brain-article/kern.tsx
 #: src/brain/note-actions.tsx
 msgid "Remove from the brain"
-msgstr "Uit het brein verwijderen"
+msgstr "Uit het Brein verwijderen"
 
 #: src/connections/revocations-by-hand.tsx
 msgid "Remove Grasp at {link}, signed in as {account}."
@@ -22091,7 +22091,7 @@ msgstr "Dit veld verwijderen"
 
 #: src/brain/brain-article/kern.tsx
 msgid "Remove this from the brain"
-msgstr "Dit uit het brein verwijderen"
+msgstr "Dit uit het Brein verwijderen"
 
 #: src/interview/transcript.tsx
 msgid "Remove this message?"
@@ -22175,7 +22175,7 @@ msgstr "Verwijderd door wie hem uploadde, {removed}"
 #: src/brain/brain.ts
 #: src/brain/forget.tsx
 msgid "Removed from the brain"
-msgstr "Uit het brein verwijderd"
+msgstr "Uit het Brein verwijderd"
 
 #: src/error-words.ts
 msgid "Removed people can't be invited again. If they were erased and their address is now someone else's, an admin can release it in Settings › Members and roles."
@@ -22601,15 +22601,15 @@ msgstr "{title} uit gebruik nemen?"
 
 #: src/activity/audit-words.ts
 msgid "Retired a company skill"
-msgstr "Een bedrijfsskill uitgefaseerd"
+msgstr "Een bedrijfsskill buiten gebruik gesteld"
 
 #: src/activity/audit-words.ts
 msgid "Retired a memory in the Brain"
-msgstr "Een herinnering in het Brein uitgefaseerd"
+msgstr "Een herinnering in het Brein laten vervallen"
 
 #: src/activity/audit-words.ts
 msgid "Retired an approval of packages a later one replaced"
-msgstr "Een goedkeuring van pakketten uitgefaseerd die door een latere is vervangen"
+msgstr "Een goedkeuring van pakketten laten vervallen omdat er een nieuwere is"
 
 #: src/brain/skills-page.tsx
 msgid "Retiring"
@@ -23782,7 +23782,7 @@ msgstr "Archief doorzoeken"
 #: src/brain/sources-page.tsx
 #: src/workflows/canvas/action-picker.tsx
 msgid "Search the Brain"
-msgstr "Het brein doorzoeken"
+msgstr "Het Brein doorzoeken"
 
 #: src/chat/web-search-request.tsx
 msgid "Search the web"
@@ -23874,15 +23874,15 @@ msgstr "In het auditlogboek gezocht"
 
 #: src/chat/thread.tsx
 msgid "Searched the brain"
-msgstr "In het brein gezocht"
+msgstr "In het Brein gezocht"
 
 #: src/chat/thread.tsx
 msgid "Searched the brain for {query}"
-msgstr "In het brein gezocht naar {query}"
+msgstr "In het Brein gezocht naar {query}"
 
 #: src/chat/thread.tsx
 msgid "Searched the brain for your question"
-msgstr "In het brein gezocht naar je vraag"
+msgstr "In het Brein gezocht naar je vraag"
 
 #: src/chat/thread.tsx
 msgid "Searched the docs for {query}"
@@ -23915,19 +23915,19 @@ msgstr "In de bestanden van de app zoeken naar {text}"
 
 #: src/chat/thread.tsx
 msgid "Searching the brain"
-msgstr "Zoekt in het brein"
+msgstr "Zoekt in het Brein"
 
 #: src/chat/thread.tsx
 msgid "Searching the brain for {query}"
-msgstr "Zoekt in het brein naar {query}"
+msgstr "Zoekt in het Brein naar {query}"
 
 #: src/chat/thread.tsx
 msgid "Searching the brain for your question"
-msgstr "Zoekt in het brein naar je vraag"
+msgstr "Zoekt in het Brein naar je vraag"
 
 #: src/brain/sources-page.tsx
 msgid "Searching the Brain…"
-msgstr "Het brein doorzoeken…"
+msgstr "Het Brein doorzoeken…"
 
 #: src/chat/thread.tsx
 msgid "Searching the docs for {query}"
@@ -27258,7 +27258,7 @@ msgstr "Brein"
 #: src/apps/draft-changes.tsx
 #: src/teammates/sources.tsx
 msgid "The Brain"
-msgstr "Het brein"
+msgstr "Het Brein"
 
 #: src/brain/learned-section.tsx
 msgid "The Brain hasn't learned anything from this version."
@@ -27286,7 +27286,7 @@ msgstr "Het Brein bewaart wat agents lezen via deze verbindingen die een admin d
 
 #: src/brain/sources-page.tsx
 msgid "The Brain may keep, for you alone, some of what an agent reads for you through this connection, while it stays connected."
-msgstr "Het brein bewaart mogelijk, alleen voor jou, een deel van wat een agent via deze koppeling voor jou leest, zolang die gekoppeld blijft."
+msgstr "Het Brein bewaart mogelijk, alleen voor jou, een deel van wat een agent via deze koppeling voor jou leest, zolang die gekoppeld blijft."
 
 #: src/activity/audit-words.ts
 msgid "The Brain refused something handed over to it"
@@ -31154,7 +31154,7 @@ msgstr "Upload een bestand alleen voor jezelf, of koppel een eigen account."
 
 #: src/brain/sources-page.tsx
 msgid "Upload a file or connect a system, and what the Brain learns from it shows here."
-msgstr "Upload een bestand of koppel een systeem, en wat het brein ervan leert, verschijnt hier."
+msgstr "Upload een bestand of koppel een systeem, en wat het Brein ervan leert, verschijnt hier."
 
 #: src/onboarding/documents-step.tsx
 msgid "Upload documents about how you work"
@@ -32541,7 +32541,7 @@ msgstr "Wat het Brein vindt"
 
 #: src/settings/erasures.tsx
 msgid "What the Brain keeps that only they may read"
-msgstr "Wat het Brein bewaart en alleen zij mogen lezen"
+msgstr "Wat het Brein bewaart en wat alleen zij mogen lezen"
 
 #: src/connections/connection-audience.tsx
 msgid "What the Brain kept from {label} is being erased. You can choose who may use it again once that is done."
@@ -32557,11 +32557,11 @@ msgstr "Wat het Brein uit deze versie leerde"
 
 #: src/brain/memories-page.tsx
 msgid "What the Brain learns from sources and from what you tell it shows here."
-msgstr "Wat het brein leert uit bronnen en uit wat jij het vertelt, staat hier."
+msgstr "Wat het Brein leert uit bronnen en uit wat jij het vertelt, staat hier."
 
 #: src/brain/shelf-head.tsx
 msgid "What the Brain learns from, and who it may answer with each for."
-msgstr "Waar het brein van leert en voor wie het elke bron mag gebruiken bij het antwoorden."
+msgstr "Waar het Brein van leert en voor wie het elke bron mag gebruiken bij het antwoorden."
 
 #: src/brain/brain-overview.tsx
 #: src/brain/sources-page.tsx
@@ -32570,7 +32570,7 @@ msgstr "Wat het Brein onthoudt"
 
 #: src/brain/shelf-head.tsx
 msgid "What the Brain remembers, and where sources disagree."
-msgstr "Wat het brein onthoudt en waar bronnen elkaar tegenspreken."
+msgstr "Wat het Brein onthoudt en waar bronnen elkaar tegenspreken."
 
 #: src/brain/brain.ts
 msgid "What the client shares, and our own desk research. Adds policies, procedures and process examples."
@@ -32809,7 +32809,7 @@ msgstr "Wanneer {where, select, named {{account}} asker {het eigen account van {
 
 #: src/brain/sources-page.tsx
 msgid "When an agent reads for you through an account you connected yourself, the Brain keeps what it read for you alone, while that account stays connected: one Gmail message or attachment, one OneNote page, or the answer of a read in another app, the company’s records included. Everything else agents search live when you ask, and the Brain keeps nothing of it."
-msgstr "Als een agent voor jou leest via een account dat je zelf hebt gekoppeld, bewaart het brein wat die las alleen voor jou, zolang dat account gekoppeld blijft: één Gmail-bericht of -bijlage, één OneNote-pagina, of het antwoord van een leesactie in een andere app, de gegevens van het bedrijf inbegrepen. Al het andere doorzoeken agents live als je het vraagt, en het brein bewaart er niets van."
+msgstr "Als een agent voor jou leest via een account dat je zelf hebt gekoppeld, bewaart het Brein wat die las alleen voor jou, zolang dat account gekoppeld blijft: één Gmail-bericht of -bijlage, één OneNote-pagina, of het antwoord van een leesactie in een andere app, de gegevens van het bedrijf inbegrepen. Al het andere doorzoeken agents live als je het vraagt, en het Brein bewaart er niets van."
 
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "When an email arrives"
@@ -33188,7 +33188,7 @@ msgstr "Wie welke rijen ziet"
 
 #: src/brain/sources-page.tsx
 msgid "Who the Brain answers for"
-msgstr "Voor wie het brein antwoordt"
+msgstr "Voor wie het Brein antwoordt"
 
 #: src/drafts/sharing.tsx
 msgid "Who to share with couldn't be read. Try again in a moment."
@@ -34011,7 +34011,7 @@ msgstr "Je kunt deze pagina niet openen"
 
 #: src/brain/memory-document.tsx
 msgid "You can't read anything the Brain remembers about this."
-msgstr "Je mag niets lezen van wat het brein hierover onthoudt."
+msgstr "Je mag niets lezen van wat het Brein hierover onthoudt."
 
 #: src/brain/sources-page.tsx
 msgid "You can't read this version."
