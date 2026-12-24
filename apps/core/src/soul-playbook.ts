@@ -7,9 +7,10 @@ import type { SharedRun } from "@grasp-os/shared/shared-runs";
 import {
   soulDefinitionSchema,
   teammateErrors,
+  teammateText,
 } from "@grasp-os/shared/teammates";
 import type { Input } from "@grasp-os/shared/teammates";
-import type { z } from "zod";
+import { z } from "zod";
 
 import {
   fromOutside,
@@ -224,5 +225,59 @@ export const madeFromAnswers = async (
   } catch (error) {
     log.warn("teammate.playbook_unwritten", errorFields(error));
     return input;
+  }
+};
+
+const suggesting = `A person is making a new Soul: a colleague of their own, who drafts one kind of reply for them. They said in their own words what it does (what). Suggest what they might answer to the next question, so that they can pick an answer instead of typing it.
+Where way is null, the question is: "How do you do that today?" Each suggestion is one thing a good colleague always does in exactly this work: "Always name the delivery week", for somebody who answers questions about orders.
+Where way says how they do it, the question is: "When should it ask you first?" Each suggestion is one moment in exactly this work that is theirs to decide: "When somebody asks for an extra discount", for somebody who writes quotes. Never suggest what way settles already.
+Give three, each about something else, of at most eight words, in the person's language and with their own words for things. One that would fit any other job as well, such as "Short and friendly" or "When something is unclear", is no suggestion: give fewer, and none where what doesn't tell you what the work is. Never name a figure, price, term, person, company or product they didn't name.`;
+
+/** So long a suggestion is worth waiting for, in ms: the person can type meanwhile. */
+const suggestMs = 5000;
+
+/**
+ * What the person may want to answer next, about the Soul they are making
+ * (`TeammatesApi.suggest`). It is made from their own words alone: nothing the
+ * company knows is read for it, as they may be making it for a colleague.
+ */
+export const suggestedFor = async (
+  env: Env,
+  by: Identity,
+  { name, what, way }: Input<"suggest">
+): Promise<string[]> => {
+  // Not the call's `timeoutMs`: that says the provider isn't answering, over
+  // every page of the admins.
+  const late = new AbortController();
+  const timer = setTimeout(() => {
+    late.abort();
+  }, suggestMs);
+  try {
+    const { models } = await import("./models.ts");
+    const { output } = await models(env).call({
+      system: suggesting,
+      input: { name, what, way: way ?? null },
+      schema: z.strictObject({ suggestions: z.array(z.string()) }),
+      effort: "low",
+      purpose: "teammate.suggestions",
+      trigger: actorOf(by),
+      work: { platform: "teammate", person: by.userId },
+      signal: late.signal,
+    });
+    const said = [name, what, way].join("\n");
+    const fitting = output.suggestions.flatMap((each) => {
+      const { data } = teammateText(120).safeParse(each);
+      return data !== undefined &&
+        data.split(/\s+/u).length <= 8 &&
+        nowhereIn(data, said).length === 0
+        ? [data]
+        : [];
+    });
+    return [...new Set(fitting)].slice(0, 3);
+  } catch (error) {
+    log.warn("teammate.nothing_suggested", errorFields(error));
+    return [];
+  } finally {
+    clearTimeout(timer);
   }
 };
