@@ -862,18 +862,15 @@ describe("the sandbox supervisor", () => {
   });
 
   it("leaves no workerd behind when it stops while starting a replacement", async () => {
-    const supervisor = await startSandboxSupervisor({
-      workerd: nativeWorkerd,
-      processes: 1,
-      log: quiet,
+    await withSupervisor({}, async (supervisor) => {
+      expect(workerdIn(supervisor.dir)).toHaveLength(1);
+      // Its process dies idle, so a replacement starts at once; stopped
+      // while that one is still starting (workerd takes a few hundred ms).
+      process.kill(supervisor.pids()[0] ?? 0, "SIGKILL");
+      await sleep(50);
+      await supervisor.stop();
+      expect(workerdIn(supervisor.dir)).toStrictEqual([]);
     });
-    expect(workerdIn(supervisor.dir)).toHaveLength(1);
-    // Its process dies idle, so a replacement starts at once; stopped while
-    // that one is still starting (workerd takes a few hundred ms).
-    process.kill(supervisor.pids()[0] ?? 0, "SIGKILL");
-    await sleep(50);
-    await supervisor.stop();
-    expect(workerdIn(supervisor.dir)).toStrictEqual([]);
   });
 
   it("refuses up front a socket path longer than a Unix socket allows", async () => {
