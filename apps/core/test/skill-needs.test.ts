@@ -212,6 +212,11 @@ describe("what a skill needs", setUpTime, () => {
     ["chat-messages", "Kannst du diese E-Mail beantworten?"],
     ["chat-messages", "Peux-tu répondre à ce mail ?"],
     ["chat-messages", "Ayúdame a responder este correo"],
+    ["chat-meeting", "Prep my meeting with a customer tomorrow"],
+    ["chat-meeting", "Bereid mijn gesprek van morgen voor"],
+    ["chat-meeting", "Bereite meinen Termin morgen vor"],
+    ["chat-meeting", "Prépare ma réunion de demain"],
+    ["chat-meeting", "Prepara mi reunión de mañana"],
   ])("picks %s for: %s", async (name, task) => {
     const author = await signedInApi(idp, "user");
     await savedAsOwn(author, [
