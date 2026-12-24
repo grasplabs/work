@@ -39,6 +39,7 @@ import type { HeldNow } from "./brain/skill-selection.ts";
 import { skillsFor, skillsReachOf } from "./brain/skill-selection.ts";
 import { channelText } from "./channels/stephen-rules.ts";
 import { sameSubject } from "./chat-binding.ts";
+import { restsSchema } from "./chat-code-runs.ts";
 import type { TurnRequest, TurnStop } from "./chat-harness.ts";
 import { generatedTitle } from "./chat-titles.ts";
 import { companyDayZone } from "./company-day.ts";
@@ -195,6 +196,13 @@ export const questionSchema = z.strictObject({
       workflow: z.strictObject({ id: z.string(), name: z.string() }).optional(),
     })
     .optional(),
+  /**
+   * What the words of the chat that asks this one for a part of its work
+   * rest on (chat-ask-soul.ts): core's own word, never the page's.
+   */
+  rests: restsSchema.optional(),
+  /** The run that took that over, as such a question is asked again (`ChatTranscript.lastQuestion`): core's own word too. */
+  handed: z.string().optional(),
 });
 export type Question = z.input<typeof questionSchema>;
 
@@ -236,7 +244,8 @@ export const turnQuestion = (
     effort,
     mentions,
     built,
-  }: z.output<typeof questionSchema> & { model: string },
+    handed,
+  }: Omit<z.output<typeof questionSchema>, "rests"> & { model: string },
   files: { id: string; type: string }[],
   {
     subject,
@@ -260,6 +269,7 @@ export const turnQuestion = (
   ...(mentions === undefined ? {} : { mentions }),
   ...(make === null ? {} : { make }),
   ...(built === undefined ? {} : { built }),
+  ...(handed === undefined ? {} : { handed }),
   ...(plan ? { plan: true as const } : {}),
 });
 

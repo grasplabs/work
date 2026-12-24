@@ -402,6 +402,13 @@ const longQuestion = (turn: number): string =>
  */
 const trillionths = (dollars = 0): number => Math.round(dollars * 1e12);
 
+/** The instructions of `request`, but for the Souls it may ask: this one isn't among its own. */
+const systemOf = (request: SentRequest | undefined): string =>
+  JSON.stringify(bodyOf(request).system).replace(
+    /(?:\\n)*<souls>.*?<\/souls>/u,
+    ""
+  );
+
 describe("a chat with a teammate", slow, () => {
   it("answers its owner as that teammate: its name, role and playbook beside the first question, once, always as they stand, under the instructions every chat has", async () => {
     const ann = await member(idp);
@@ -435,7 +442,7 @@ describe("a chat with a teammate", slow, () => {
     expect({
       told: notesIn(first),
       beside: partsIn(first).some((part) => part.includes("Who are you?")),
-      system: bodyOf(first).system,
+      system: systemOf(first),
       ordinary: notesIn(ordinary),
       afterEdit: notesIn(afterEdit),
       id: sentText(provider.requests).includes(finn.about.id),
@@ -443,7 +450,7 @@ describe("a chat with a teammate", slow, () => {
     }).toStrictEqual({
       told: [noteOf(nameOf(ann), setup.playbook)],
       beside: true,
-      system: bodyOf(ordinary).system,
+      system: systemOf(ordinary),
       ordinary: [],
       afterEdit: [noteOf(nameOf(ann), "Never promise a date.")],
       id: false,
