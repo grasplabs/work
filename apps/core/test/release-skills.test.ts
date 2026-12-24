@@ -95,7 +95,7 @@ describe("the skills this release ships", () => {
             ...toolsNamedIn(skillBodyOf(text), served.prefixes),
             ...declared.filter((tool) =>
               served.prefixes.length === 0
-                ? required.includes(provider)
+                ? required.includes(provider) && served.tools.includes(tool)
                 : served.prefixes.some((prefix) => tool.startsWith(prefix))
             ),
           ]),

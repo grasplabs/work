@@ -101,11 +101,11 @@ export const meets = (held: HeldCapabilities, needs: SkillNeeds): boolean => {
 // their tools:
 //
 //   home:
-//     readTools: [search-records]  # it may look things up with these
+//     readTools: [search-records]        # it may look things up with these
 //     readInput:                         # what such a lookup always gives,
-//       search-records:            # beside the words it looks for
+//       search-records:                  # beside the words it looks for
 //         object: companies
-//     writeTools: [create-note]    # it may offer these as follow-ups
+//     writeTools: [create-note]          # it may offer these as follow-ups
 //     alwaysInclude: true                # a policy every Home prompt holds
 //     only: true                         # for Home alone: no chat, App or
 //                                        # workflow lists, selects or reads it
