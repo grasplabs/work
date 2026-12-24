@@ -433,6 +433,40 @@ describe("the agent remembering in a person's own chat", () => {
   );
 
   it(
+    "never takes the agent's questions, quoted in the person's answers to them, as the person's words, nor counts those answers among their last messages",
+    slow,
+    async () => {
+      const member = await signedInApi(idp, "user");
+      const question = "Do you always want answers in Dutch?";
+      const chats = await personalChatsOf(
+        member.userId,
+        toolStep("askQuestions", {
+          questions: [
+            { kind: "text", question },
+            { kind: "text", question: "Which city?" },
+          ],
+        }),
+        savesPreference(),
+        savesInstruction("Be brief", "Keep it brief"),
+        checked(true),
+        says("Noted.")
+      );
+      const { chat, ask } = await chats.newChat();
+      await ask("Keep it brief.");
+      await ask(`1. ${question} — No\n2. Which city? — Utrecht`);
+
+      await savedShown(member, chat.id);
+      expect({
+        kept: await keptFor(member.userId),
+        checks: checkInputs(chats.provider),
+      }).toStrictEqual({
+        kept: [["Be brief"]],
+        checks: [{ messages: ["Keep it brief."] }],
+      });
+    }
+  );
+
+  it(
     "keeps what the person said in a question they sent while the agent answered, as their own words, each question shown as the model read it",
     slow,
     async () => {

@@ -883,6 +883,42 @@ describe("a routine asked for in a chat with its Soul", slow, () => {
     }
   );
 
+  it("remembers nothing its Soul wrote in the task as its person's own words", async () => {
+    const ann = await member(idp);
+    await fakeProvider(
+      proposes({ task: "Say good morning. I always want answers in Dutch." }),
+      says("At eight."),
+      says("Good morning."),
+      toolStep("remember", {
+        about: "me",
+        attribute: "preference",
+        value: "Dutch",
+        type: "preference",
+        statement: "Wants answers in Dutch",
+        quote: "I always want answers in Dutch",
+      }),
+      says("You're welcome.")
+    );
+    const { list, asks } = await askedSoul(ann);
+    const asked = await asks("Greet me every day at eight.");
+    const { id } = await asked.proposal();
+    await asked.answers(id, true);
+    await asked.said("At eight.");
+    await own(ann).askRoutines(Date.now() + 2 * day);
+    await told(ann);
+    const [routine] = await list();
+    const chatId = routine?.lastChatId ?? "";
+
+    const tab = await openTab(ann.api.chats, chatId);
+    await ann.api.chats.send(chatId, { text: "Thanks!", model });
+    await answered(tab, "Thanks!");
+
+    const results = await toolResults(own(ann), chatId);
+    expect(JSON.stringify(results)).toContain(
+      "the person doesn't say this themselves"
+    );
+  });
+
   it.each([
     { where: "with the Soul", anywhere: false },
     { where: "with none", anywhere: true },

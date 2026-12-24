@@ -149,7 +149,12 @@ import {
 } from "./chat-routines.ts";
 import { viewedSubject } from "./chat-subjects.ts";
 import type { ChatTeammate } from "./chat-teammate.ts";
-import { answeredAtIn, messageIdOf } from "./chat-transcript.ts";
+import {
+  answeredAtIn,
+  asksPerson,
+  messageIdOf,
+  theirWords,
+} from "./chat-transcript.ts";
 import type { ChatTranscript, ShownMessage } from "./chat-transcript.ts";
 import { turnStopError, turnStopReason } from "./chat-turn.ts";
 import { codeTimeoutMs, describeRun } from "./code-mode.ts";
@@ -5100,12 +5105,23 @@ export class ChatHarness {
   /**
    * Only placed questions count, including queued ones. A user role alone
    * can be a host note or a summary. Even for a question only the first
-   * part is theirs: files, connection notes and recall follow it.
+   * part is theirs: files, connection notes and recall follow it. Of that,
+   * only what they typed (`theirWords`): nothing of a routine's task a Soul
+   * wrote, nor of an answer to the agent's own questions.
    */
   async #recentQuestions() {
     const limit = 3;
     const messages: string[] = [];
     let latest: EntryId | undefined;
+    // A question, until what came before it says whether it only answers.
+    let asked: { id: EntryId; words: string } | undefined;
+    const take = () => {
+      if (asked !== undefined && asked.words !== "") {
+        latest ??= asked.id;
+        messages.unshift(asked.words);
+      }
+      asked = undefined;
+    };
     let cursor: Cursor | undefined;
     do {
       // oxlint-disable-next-line no-await-in-loop -- newest first, until three questions
@@ -5117,20 +5133,27 @@ export class ChatHarness {
       );
       for (const { id, kind, data, model } of page.items) {
         const [message] = model ?? [];
-        if (
-          kind === questionKind &&
-          message?.role === "user" &&
-          !isSecretAnswer(questionDataOf(data).key)
-        ) {
-          latest ??= id;
-          messages.unshift(questionText(message));
-          if (messages.length === limit) {
-            break;
+        if (message?.role === "assistant") {
+          if (asksPerson(message)) {
+            asked = undefined;
           }
+          take();
+        } else if (kind === questionKind && message?.role === "user") {
+          take();
+          const { key, typed } = questionDataOf(data);
+          if (!isSecretAnswer(key)) {
+            asked = { id, words: theirWords(message, typed) };
+          }
+        }
+        if (messages.length === limit) {
+          break;
         }
       }
       cursor = page.next;
     } while (cursor !== undefined && messages.length < limit);
+    if (messages.length < limit) {
+      take();
+    }
     return {
       messages,
       answering:
