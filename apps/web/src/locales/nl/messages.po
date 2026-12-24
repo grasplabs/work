@@ -13451,12 +13451,12 @@ msgid "Help Grasp improve Stephen"
 msgstr "Help Grasp om Stephen te verbeteren"
 
 #: src/home/home-mail-body.tsx
-msgid "Help me adjust my reply to {who} about “{about}”."
-msgstr "Help me mijn antwoord aan {who} over ‘{about}’ aan te passen."
+msgid "Help me adjust my reply."
+msgstr "Help me mijn antwoord aan te passen."
 
 #: src/home/home-mail-body.tsx
-msgid "Help me answer {who} about “{about}”."
-msgstr "Help me {who} te antwoorden over ‘{about}’."
+msgid "Help me answer this mail."
+msgstr "Help me deze mail te beantwoorden."
 
 #: src/chat/home-starters.ts
 msgid "Help me draft an email. Ask me who it is for and what it should say."
@@ -25385,6 +25385,7 @@ msgstr "Sorteer mijn ongelezen Gmail op wat mij nodig heeft, en schrijf korte an
 #: src/activity/audit-entry.ts
 #: src/activity/audit-event.tsx
 #: src/apps/app-data.tsx
+#: src/chat/routine-request.tsx
 msgid "Soul"
 msgstr "Soul"
 
@@ -32188,8 +32189,8 @@ msgid "What is shared with this team stops being shared with its members through
 msgstr "Wat met dit team gedeeld is, wordt niet meer via het team met de leden gedeeld, en de workflows van dit team hebben geen team meer. De leden blijven in de organisatie."
 
 #: src/home/home-card-tools.tsx
-msgid "What is this about, and what should I do next? “{title}”"
-msgstr "Waar gaat dit over, en wat moet ik nu doen? ‘{title}’"
+msgid "What is this about, and what should I do next?"
+msgstr "Waar gaat dit over, en wat moet ik nu doen?"
 
 #: src/workflows/step-inspector.tsx
 msgid "What it answers"

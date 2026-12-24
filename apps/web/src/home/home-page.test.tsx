@@ -1547,25 +1547,33 @@ describe("Home", () => {
     }).toStrictEqual({ byMouse: false, byKeys: true });
   });
 
-  it("asks about a card in the chat's empty box, its title quoted whole", async () => {
-    await openHome({ items: [appMessage("note-2", "Invoices overdue?")] });
+  it("asks about a card in the chat's empty box, its title whole in the quote over it: others' words, never the person's", async () => {
+    const title =
+      "Reply to Booking.com about https:1572395042 in forecast.xlsx, by 9.30?";
+    await openHome({ items: [appMessage("note-2", title)] });
     await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
 
-    expect(chatBox()).toBe(
-      "What is this about, and what should I do next? “Invoices overdue?”"
-    );
+    const asked = "What is this about, and what should I do next?";
+    expect({
+      box: chatBox(),
+      quoted: document.querySelector('[data-slot="quoted"]')?.textContent,
+      kept: draftHas(newChat, `> ${title}\n\n${asked}`),
+    }).toStrictEqual({
+      box: asked,
+      quoted: `About: ${title}`,
+      kept: true,
+    });
   });
 
-  it("offers a card's question by its title above a draft of the person's, said in full, and Add to draft puts it after their words", async () => {
-    saveDraft(newChat, "My own question");
+  it("offers a card's question by its title above a draft of the person's, said in its own words, and Add to draft puts it after their words, what each quotes before both", async () => {
+    saveDraft(newChat, "> Paid on Monday\n\nMy own question");
     await openHome({ items: [appMessage("note-2", "Invoices overdue")] });
-    const asked =
-      "What is this about, and what should I do next? “Invoices overdue”";
+    const asked = "What is this about, and what should I do next?";
     await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
     const offered = {
       box: chatBox(),
       line: offerShown("Invoices overdue"),
-      said: statusSays(asked),
+      said: statusSays(`Kept out of your draft, to add to it: ${asked}`),
     };
     await press(
       buttonIn(offerLine() ?? document.body, "Add to draft: Invoices overdue")
@@ -1576,7 +1584,10 @@ describe("Home", () => {
 
     expect({
       offered,
-      added: draftHas(newChat, `My own question\n\n${asked}`),
+      added: draftHas(
+        newChat,
+        `> Paid on Monday\n>\n> Invoices overdue\n\nMy own question\n\n${asked}`
+      ),
       line: offerLine(),
     }).toStrictEqual({
       offered: {

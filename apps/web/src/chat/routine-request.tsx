@@ -21,13 +21,13 @@ const styles = stylex.create({
 });
 
 /**
- * A routine a Soul proposes in its chat with the person (core's
- * chat-routines.ts): all of it, as a yes keeps it, as the form would, or,
- * of a change, what becomes different.
+ * A routine proposed in a chat of the person's (core's chat-routines.ts):
+ * all of it, as a yes keeps it, as the form would, or, of a change, what
+ * becomes different; and with which Soul, in any chat but its own.
  */
 export const RoutineRequest = ({
   chatId,
-  ask: { id, act, was, routine },
+  ask: { id, act, was, routine, soul },
   pause,
 }: {
   chatId: string;
@@ -72,6 +72,9 @@ export const RoutineRequest = ({
           ...(act === "make" || routine.name !== name
             ? [{ id: "name", label: t`Name`, value: routine.name }]
             : []),
+          ...(soul === undefined
+            ? []
+            : [{ id: "soul", label: t`Soul`, value: soul }]),
           ...(was === null || when !== whenText(was, i18n)
             ? [{ id: "when", label: t`When`, value: when }]
             : []),
@@ -118,12 +121,12 @@ export const RoutineRequest = ({
 
 /** What became of a routine once the person answered, in one line. */
 export const RoutineLine = ({
-  answer: { act, routine, yes },
+  answer: { act, routine, soul, yes },
 }: {
   answer: RoutineAnswer;
 }) => {
   const { t, i18n } = useLingui();
-  const { name: title } = routine;
+  const title = soul === undefined ? routine.name : `${routine.name} · ${soul}`;
   const when = whenText(routine, i18n);
   const done = {
     make: t`Routine created: ${title} · ${when}`,
