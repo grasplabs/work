@@ -156,6 +156,7 @@ const shown = async ({
   approveRefusal,
   company = ["file-expenses"],
   overviewRefusals = [],
+  proposalRefusals = [],
   beforeRead,
   onItsWay = null,
   teams = [],
@@ -185,6 +186,8 @@ const shown = async ({
   company?: string[];
   /** Which reads of the page core refuses, counting from 1. */
   overviewRefusals?: number[];
+  /** Which reads of the proposals core refuses, counting from 1. */
+  proposalRefusals?: number[];
   beforeRead?: (name: string) => Promise<void>;
   onItsWay?: "retirement" | "version" | null;
   /** The teams the person is in. */
@@ -208,9 +211,14 @@ const shown = async ({
   let requests = [waiting];
   let proposals = [...proposed];
   let overviews = 0;
+  let proposalReads = 0;
   const skills = {
     proposals: async (): Promise<SkillProposal[]> => {
       await beforeProposals;
+      proposalReads += 1;
+      if (proposalRefusals.includes(proposalReads)) {
+        throw new Error("Out of reach.");
+      }
       return [...proposals];
     },
     acceptProposal: async (key: string) => {
@@ -1316,6 +1324,32 @@ describe("the skills page", () => {
       overviews: calls.filter((call) => call === "overview").length,
       own: card("Quote a tender") !== undefined,
     }).toStrictEqual({ refused: true, overviews: 2, own: true });
+  });
+
+  it("says when the proposed skills couldn't be read, beside the library, and opens the one a link asked for once they are", async () => {
+    const key = "a".repeat(64);
+    await shown({
+      admin: false,
+      requested: key,
+      proposalRefusals: [1],
+      proposed: [proposalOf(key, "monthly-report")],
+    });
+    const refused = {
+      said: document.body.textContent.includes("Grasp can't be reached"),
+      own: card("Quote a tender") !== undefined,
+      opened: dialog(),
+    };
+    await press(buttons("Try again")[0]);
+
+    expect({
+      refused,
+      again: buttons("Try again").length,
+      opened: title(),
+    }).toStrictEqual({
+      refused: { said: true, own: true, opened: null },
+      again: 0,
+      opened: "Monthly report Skill",
+    });
   });
 
   it("saves the exact SKILL.md including declared connections", async () => {

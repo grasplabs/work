@@ -102,6 +102,27 @@ const readSkills = async <T,>(
     : { state: "refused", message: notLoadedText(loaded, lingui) ?? "" };
 };
 
+/** What the page shows, read together: the library, and the skills proposed to the person. */
+interface Page {
+  overview: Read<SkillsOverview>;
+  proposed: Read<SkillProposal[]>;
+}
+
+/** Reads the page (`Page`). */
+const readPage = async (core: CoreConnection): Promise<Page> => {
+  const [overview, proposed] = await Promise.all([
+    readSkills(core, async (skills) => await skills.overview()),
+    readSkills(core, async (skills) => await skills.proposals()),
+  ]);
+  return { overview, proposed };
+};
+
+/** Why part of the page couldn't be read, if it couldn't. */
+const whyUnread = ({ overview, proposed }: Page): string | undefined => {
+  const refused = overview.state === "refused" ? overview : proposed;
+  return refused.state === "refused" ? refused.message : undefined;
+};
+
 // Matches PillTabs' own breakpoint so the search spans the column whenever the bar stacks.
 const BAR_NARROW = "@container (width < 40rem)";
 
@@ -755,7 +776,8 @@ export const SkillsPage = ({
     }
   };
   const reviewed = useRef<CoreConnection | undefined>(undefined);
-  const review = useEffectEvent((live: SkillProposal[]) => {
+  /** Opens the proposal a link asked for, once the page has read it. */
+  const openRequested = (live: SkillProposal[]) => {
     if (requestedProposal === undefined) {
       return;
     }
@@ -766,25 +788,36 @@ export const SkillsPage = ({
       return;
     }
     show({ kind: "read", key: `proposal:${requestedProposal}` });
+  };
+
+  /**
+   * Shows what was read. What couldn't be read stays as the page had it,
+   * with why above it, and Try again.
+   */
+  const showPage = ({ overview: page, proposed }: Page) => {
+    setOverview((current) =>
+      page.state === "refused" && current.state === "ready" ? current : page
+    );
+    if (proposed.state === "ready") {
+      setProposals(proposed.data);
+    }
+    setUnread(whyUnread({ overview: page, proposed }));
+  };
+
+  const firstRead = useEffectEvent((page: Page) => {
+    // Unless an action read the page meanwhile, which is newer.
+    showPage(overview.state === "ready" ? { ...page, overview } : page);
+    if (page.proposed.state === "ready") {
+      openRequested(page.proposed.data);
+    }
   });
 
   useEffect(() => {
     let left = false;
     const read = async (): Promise<void> => {
-      const [answer, proposed] = await Promise.all([
-        readSkills(core, async (skills) => await skills.overview()),
-        readSkills(core, async (skills) => await skills.proposals()),
-      ]);
+      const page = await readPage(core);
       if (!left) {
-        // Unless an action read the page meanwhile, which is newer.
-        setOverview((current) =>
-          current.state === "loading" ? answer : current
-        );
-        // The proposals are the person's alone: the rest of the page doesn't depend on them.
-        if (proposed.state === "ready") {
-          setProposals(proposed.data);
-          review(proposed.data);
-        }
+        firstRead(page);
       }
     };
     // Removing the link after review must not reload the library or reset its editor.
@@ -809,17 +842,6 @@ export const SkillsPage = ({
   const { texts, retry } = useInstructions(open ? entry : undefined);
 
   /**
-   * Shows `page`, or, when it couldn't be read, keeps what the page showed
-   * and says why, with Try again.
-   */
-  const showPage = (page: Read<SkillsOverview>) => {
-    setOverview((current) =>
-      page.state === "refused" && current.state === "ready" ? current : page
-    );
-    setUnread(page.state === "refused" ? page.message : undefined);
-  };
-
-  /**
    * Runs `call`, then reads the page again, refused or not: a refusal may
    * follow a change (an approval decided, its add failed), and the page
    * shows where things stand with why. Busy until the page is read again,
@@ -838,14 +860,7 @@ export const SkillsPage = ({
       } else if (answer.state === "ready") {
         after?.(answer.data);
       }
-      const [page, proposed] = await Promise.all([
-        readSkills(core, async (skills) => await skills.overview()),
-        readSkills(core, async (skills) => await skills.proposals()),
-      ]);
-      if (proposed.state === "ready") {
-        setProposals(proposed.data);
-      }
-      showPage(page);
+      showPage(await readPage(core));
       setBusy(false);
     })();
   };
@@ -854,9 +869,11 @@ export const SkillsPage = ({
   const readAgain = () => {
     setBusy(true);
     void (async () => {
-      showPage(
-        await readSkills(core, async (skills) => await skills.overview())
-      );
+      const page = await readPage(core);
+      showPage(page);
+      if (page.proposed.state === "ready") {
+        openRequested(page.proposed.data);
+      }
       setBusy(false);
     })();
   };

@@ -1029,12 +1029,16 @@ const useSearch = () => {
     if (words === "" || result?.state === "loading") {
       return;
     }
+    const pending: Read<BrainSearchPack> = { state: "loading" };
     setAsked(words);
-    setResult({ state: "loading" });
+    setResult(pending);
     void (async () => {
-      setResult(
-        await readFrom(core, async (sources) => await sources.search(words))
+      const answer = await readFrom(
+        core,
+        async (sources) => await sources.search(words)
       );
+      // Cleared meanwhile, or another asked since: its answer is dropped.
+      setResult((now) => (now === pending ? answer : now));
     })();
   };
   const clear = () => {
@@ -2689,7 +2693,7 @@ export const SourcesPage = ({
             ) : null}
             {current.state === "loading" ? <PageSkeletonCards /> : null}
             {empty ? <ShelfEmpty shelf={shelf} /> : null}
-            {current.state !== "loading" && !empty && rows.length > 0 ? (
+            {current.state !== "loading" && !empty ? (
               <ShelfList
                 more={more}
                 next={next}

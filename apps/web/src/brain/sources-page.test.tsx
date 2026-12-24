@@ -203,6 +203,8 @@ interface Faked {
   firstRead?: Promise<boolean>;
   /** Lists no source at all. */
   empty?: boolean;
+  /** The first page holds nothing only the person may read. */
+  othersOnly?: boolean;
   /** Refuses uploads, and reading what may be done to one, with this. */
   uploadRefusal?: string;
   /** Holds each upload until it settles. */
@@ -392,6 +394,7 @@ const shown = async (
     searched,
     firstRead,
     empty = false,
+    othersOnly = false,
     uploadRefusal,
     uploading,
     laterPage,
@@ -464,7 +467,9 @@ const shown = async (
               listed(handbook, "Handbook", 2, true),
               listed(minutes, "Board minutes"),
             ].filter(
-              ({ source }) => !calls.includes(`deleteUpload ${source.id}`)
+              ({ source }) =>
+                !calls.includes(`deleteUpload ${source.id}`) &&
+                !(othersOnly && source === handbook)
             ),
             next: { addedAt: "2026-11-10T09:00:00.000Z", source: minutes },
           }
@@ -1981,6 +1986,20 @@ describe(SourcesPage, () => {
     }).toStrictEqual({ calls: ["list", "search invoices"], shown: true });
   });
 
+  it("drops the answer of a search cleared meanwhile, also once another is asked", async () => {
+    const answered = Promise.withResolvers<boolean>();
+    await shown([], { searched: answered.promise });
+    await search("invoices");
+    await press("Back to sources");
+    await search(unmatched);
+    answered.resolve(true);
+    await settle();
+
+    expect(document.body.textContent).not.toContain(
+      "Invoices are paid monthly."
+    );
+  });
+
   it("says what the Brain keeps of a person's own connections, marks each it keeps reads from and each that can't tell what changed in it, and leaves the section out when there are none", async () => {
     await shown([
       {
@@ -2190,6 +2209,16 @@ describe(SourcesPage, () => {
       linked: [true, true],
       malformed: "",
     });
+  });
+
+  it("offers Show more on Only you while the first page holds only what others may read too", async () => {
+    const { calls } = await shown([], {
+      othersOnly: true,
+      at: "/brain/sources?scope=own",
+    });
+    await press("Show more");
+
+    expect(calls).toStrictEqual(["list", `list after ${minutes.id}`]);
   });
 
   it("keeps the version chosen in the address, so a copy of it opens that version and back shows the one before", async () => {
@@ -2574,6 +2603,30 @@ describe(SourcesPage, () => {
     expect(calls.filter((call) => call.startsWith("upload"))).toStrictEqual([
       "upload policy.vtt (6 bytes) for me with memories",
     ]);
+  });
+
+  it("starts a fresh upload when other readers are chosen after a failed attempt", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { uploadIds, calls } = await shown([], {
+      firstUploadRefused: {
+        code: "internal.unexpected",
+        message: "Lost reply",
+      },
+    });
+    await choose("policy.vtt");
+    await submit();
+    act(() => {
+      vi.advanceTimersByTime(durations.hold);
+    });
+    await act(async () => {
+      readerCards()
+        .find(({ title }) => title === "Everyone")
+        ?.radio.click();
+      await Promise.resolve();
+    });
+    await submit();
+    expect(new Set(uploadIds).size).toBe(2);
+    expect(calls.filter((call) => call.startsWith("upload"))).toHaveLength(1);
   });
 
   it("keeps the file picker out of reach while a file uploads, so the next file chosen isn't lost", async () => {
