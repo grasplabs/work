@@ -377,9 +377,10 @@ const asksKeyPrefix = "asks:";
 
 /**
  * A chat with a teammate its person asked in, whose end they haven't seen,
- * as `awaited:<chat>`: what their Home tells of (`teammateChatNews`). Never
- * for a routine's question, whose routine tells of it, nor for another
- * chat's (chat-ask-soul.ts), which has the answer.
+ * or which asks them something still, as `awaited:<chat>`: what their Home
+ * tells of (`teammateChatNews`). Never for a routine's question, whose
+ * routine tells of it, nor for another chat's (chat-ask-soul.ts), which has
+ * the answer.
  */
 const awaitedKeyPrefix = "awaited:";
 
@@ -2171,8 +2172,9 @@ export class Workspace extends CoreObject {
    * seen before: 0 for none, null for a chat made before chats kept it,
    * which counts as read. Once they have seen how it ended, their Home has
    * no more to tell of it (`awaitedKeyPrefix`): not while its turn runs or
-   * waits, nor by a read of less than its last message. Only their own chat in
-   * Grasp (`#graspChat`): anyone else's is refused as if there were none.
+   * waits, or it asks them something still, nor by a read of less than its
+   * last message. Only their own chat in Grasp (`#graspChat`): anyone else's
+   * is refused as if there were none.
    */
   markChatRead(
     chatId: unknown,
@@ -2194,11 +2196,13 @@ export class Workspace extends CoreObject {
         .run();
       this.#listChanged(chat.id);
     }
-    const { running, waiting, unread } = this.#summaryOf(this.#chat(chat.id));
+    const now = this.#chat(chat.id);
+    const { running, waiting, unread } = this.#summaryOf(now);
     if (
       !running &&
       !waiting &&
       !unread &&
+      this.#outcomeOf(now, false) === null &&
       (upTo === undefined || latest === null || upTo >= latest)
     ) {
       this.ctx.storage.kv.delete(`${awaitedKeyPrefix}${chat.id}`);
@@ -2739,21 +2743,23 @@ export class Workspace extends CoreObject {
    * How `chat` stands for its person's Home: null while it runs, once they
    * archived it or have seen how it ended (not `unseen`), and while it
    * waits on a change of theirs to decide, which Home lists by itself. What
-   * else it waits on stays there until they answered, seen or not.
+   * else it asks them stays there until they answered, seen or not.
    */
   #outcomeOf(chat: Chat, unseen: boolean): ChatOutcome | null {
     const { running, waiting, archived } = this.#summaryOf(chat);
-    const asks = this.#marked(asksKeyPrefix, chat.id);
-    if (running || archived || !(waiting ? asks : unseen)) {
+    if (running || archived) {
       return null;
     }
-    if (
+    const stopped =
       !waiting &&
-      (chat.lastAnswerId === null || this.#marked(cutOffKeyPrefix, chat.id))
-    ) {
-      return "stopped";
+      (chat.lastAnswerId === null || this.#marked(cutOffKeyPrefix, chat.id));
+    if (!stopped && this.#marked(asksKeyPrefix, chat.id)) {
+      return "asks";
     }
-    return asks ? "asks" : "done";
+    if (waiting || !unseen) {
+      return null;
+    }
+    return stopped ? "stopped" : "done";
   }
 
   /** A pending deletion already withdraws a private chat from learning. */

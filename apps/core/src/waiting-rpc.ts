@@ -87,6 +87,7 @@ import { withStandingDrafts } from "./home-knowledge.ts";
 import { withMeetingMail, withMeetingPrep } from "./home-meeting-prep.ts";
 import { keepHomeLanguage } from "./home-refresh.ts";
 import { clearReplyFiles } from "./home-send.ts";
+import { allInOrder } from "./in-order.ts";
 import { modelSettings } from "./models.ts";
 import { waitingNotifications, withinRole } from "./notifications.ts";
 import type { NotificationsRpc } from "./notifications.ts";
@@ -654,11 +655,11 @@ const parts: Parts = {
     }
     const { draftsShown, waitingDrafts } = await import("./teammate-lists.ts");
     const shown = await draftsShown(env, person.userId);
-    const { drafts, code, more } = await waitingDrafts(
-      env,
-      person.userId,
-      shown
-    );
+    const [{ drafts, code, more }, handedOver, ofSouls] = await allInOrder([
+      waitingDrafts(env, person.userId, shown),
+      handovers(reader, shown.where),
+      soulItems(reader),
+    ]);
     const hydrated: PartRead = {
       items: drafts.map(({ at, draft }) => ({
         kind: "teammateDraft",
@@ -683,10 +684,7 @@ const parts: Parts = {
       },
       ...(code === undefined ? {} : { partial: { part: "teammates", code } }),
     };
-    hydrated.items.push(
-      ...(await handovers(reader, shown.where)),
-      ...(await soulItems(reader))
-    );
+    hydrated.items.push(...handedOver, ...ofSouls);
     return hydrated;
   },
   held: async (sources, { env, person, forMe }) => {
