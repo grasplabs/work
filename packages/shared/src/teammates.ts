@@ -489,6 +489,8 @@ export interface List<T> {
 export type Became =
   /** Sent or copied as it was written. */
   | "asWritten"
+  /** Sent or copied as it was written, once a person had asked for another try. */
+  | "askedAgain"
   /** Sent or copied once a person had changed it. */
   | "changed"
   /** Dismissed. */

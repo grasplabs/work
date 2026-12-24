@@ -93,6 +93,7 @@ import { teammateApi } from "./chat-teammate-tools.ts";
 import { codeRunHooks } from "./code-runs.ts";
 import { ChatSandbox } from "./codemode/chat-sandbox.ts";
 import { codemodeRemote, scriptCall } from "./codemode/sandbox-host.ts";
+import { noUsage } from "./models.ts";
 import { jsonOf } from "./request-body.ts";
 
 // The chat agent as a pi-durable extension (GRA-1529): its tools, the
@@ -483,13 +484,19 @@ export const changedConnections = (
   return connected;
 };
 
-/** What another chat of the person's asked in `message` (`questionContent`), if one did. */
-export const handedTextOf = (message: UserMessage): string | undefined =>
+/**
+ * What `questionContent` put in `message` under `tag`, if anything: what its
+ * recall found, or what another chat of the person's asked in it (`handed`).
+ */
+export const runTextOf = (
+  message: UserMessage,
+  tag: "recall" | "handed"
+): string | undefined =>
   typeof message.content === "string"
     ? undefined
     : message.content
         .map((part, index) => runPartOf(part, index))
-        .find((found) => found?.tag === "handed")?.text;
+        .find((found) => found?.tag === tag)?.text;
 
 /** The person's own words of a question, as `questionContent` put them first. */
 export const questionText = (message: UserMessage): string => {
@@ -498,16 +505,6 @@ export const questionText = (message: UserMessage): string => {
   }
   const [first] = message.content;
   return first?.type === "text" ? first.text : "";
-};
-
-/** What the recall `questionContent` put in `message` found, if it recalled. */
-export const recallTextOf = (message: UserMessage): string | undefined => {
-  if (typeof message.content === "string") {
-    return undefined;
-  }
-  return message.content
-    .map((part, index) => runPartOf(part, index))
-    .find((found) => found?.tag === "recall")?.text;
 };
 
 /** What a recall found, as far as `recalledOnce` reads it (brain/search.ts `forModel`). */
@@ -523,22 +520,16 @@ const recalledSchema = z.looseObject({
  * of them holds, word for word, only named (`above`): a passage without its
  * text, a memory by its ID. It was sent, and paid for, once. A memory that
  * reads otherwise than when it was last told, as one since contested or
- * replaced does, is told whole. Only as each request sends them, so one
- * whose earlier place is gone, summarized or withheld, is told whole again,
- * and what stays reads the same from one request to the next, as a
- * provider's cache needs. The chat keeps, shows and pins each recall whole.
+ * replaced does, is told whole; one that only leaves out its quote or
+ * passage doesn't. Only as each request sends them, so one whose earlier
+ * place is gone, summarized or withheld, is told whole again, and what
+ * stays reads the same from one request to the next, as a provider's cache
+ * needs. The chat keeps, shows and pins each recall whole.
  */
 const recalledOnce = (messages: readonly Message[]): readonly Message[] => {
-  /** What was last told, by what names it. */
-  const told = new Map<string, string>();
-  /** `whole`, or its `name` alone where the same was last told as `key`. */
-  const once = (key: string, says: string, whole: object, name: object) => {
-    if (told.get(key) === says) {
-      return { ...name, above: true };
-    }
-    told.set(key, says);
-    return whole;
-  };
+  const passages = new Set<string>();
+  /** Each memory as it was last told, by its ID. */
+  const last = new Map<string, Record<string, unknown>>();
   const namedIn = (text: string): string => {
     const { data: recalled } = recalledSchema.safeParse(jsonOf(text));
     if (recalled === undefined) {
@@ -548,13 +539,29 @@ const recalledOnce = (messages: readonly Message[]): readonly Message[] => {
     const evidence = returned.evidence.map((passage) => {
       const { text: words, ...at } = passage;
       const key = JSON.stringify([at.source, at.version, at.place, words]);
-      return once(key, words, passage, at);
+      if (passages.has(key)) {
+        return { ...at, above: true };
+      }
+      passages.add(key);
+      return passage;
     });
     const memories = returned.memories.map((found) => {
       // How this question found it is no part of what it says.
       const { match, ...says } = found;
-      const { memory } = found;
-      return once(memory, JSON.stringify(says), found, { memory, match });
+      const { memory, quote, passage } = found;
+      const told = last.get(memory);
+      // A pack leaves out a quote or passage for room, or where its own
+      // evidence holds the words: that takes back nothing that was told.
+      const again = {
+        ...says,
+        quote: quote ?? told?.quote,
+        passage: passage ?? told?.passage,
+      };
+      if (JSON.stringify(again) === JSON.stringify(told)) {
+        return { memory, match, above: true };
+      }
+      last.set(memory, says);
+      return found;
     });
     return [...evidence, ...memories].some((item) => "above" in item)
       ? JSON.stringify({
@@ -1161,14 +1168,7 @@ const failedResponse = (
   api: model.api,
   provider: model.provider,
   model: model.id,
-  usage: {
-    input: 0,
-    output: 0,
-    cacheRead: 0,
-    cacheWrite: 0,
-    totalTokens: 0,
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-  },
+  usage: noUsage,
   stopReason,
   errorMessage,
   timestamp: Date.now(),
