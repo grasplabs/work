@@ -20179,8 +20179,8 @@ msgid "People to tick"
 msgstr "Personen zum Ankreuzen"
 
 #: src/people/people-teams-picker.tsx
-msgid "People, first {drawnAtOnce} of {total}"
-msgstr "Personen, die ersten {drawnAtOnce} von {total}"
+msgid "People, first {first} of {total}"
+msgstr "Personen, die ersten {first} von {total}"
 
 #: src/workflows/publish-facts.tsx
 msgctxt "what a workflow uses"

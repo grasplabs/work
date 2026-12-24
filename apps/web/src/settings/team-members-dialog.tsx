@@ -75,7 +75,7 @@ const styles = stylex.create({
   row: {
     position: "relative",
     contentVisibility: "auto",
-    containIntrinsicSize: "auto 3rem",
+    containIntrinsicSize: "auto 3.5rem",
   },
   line: {
     "::before": {
