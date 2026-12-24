@@ -89,8 +89,14 @@ import {
 } from "./ai-model-choice.ts";
 import { keepAuditEvent } from "./audit-outbox.ts";
 import { allInOrder } from "./in-order.ts";
-import { adapterFor, catalogWindowOf, parseModelRef } from "./model-catalog.ts";
+import {
+  adapterFor,
+  carefulEffortOf,
+  catalogWindowOf,
+  parseModelRef,
+} from "./model-catalog.ts";
 import type { ModelRef } from "./model-catalog.ts";
+import { passes } from "./model-failures.ts";
 import {
   answerCapOf,
   canStart,
@@ -407,9 +413,14 @@ export const defaultModelOf = ({ models: chosen }: ModelsNow): string => {
   return model;
 };
 
+/** What a call may ask for: a level, or `careful` work of whichever model answers it. */
+const callEfforts = [...modelEfforts, "careful"] as const;
+type CallEffort = (typeof callEfforts)[number];
+
 /**
  * The thinking level a request asks `model` for: the call's effort, or
- * {@link defaultModelEffort}, as the model takes it. A level it lacks
+ * {@link defaultModelEffort}, as the model takes it. `careful` is the level
+ * that model does its best work at (`carefulEffortOf`). A level it lacks
  * becomes the next one up that it has, or its highest when it has none
  * above: pi's rule, which its OpenAI adapters apply anyway, applied here
  * for every provider (Anthropic's falls back its own way). So a call that
@@ -418,12 +429,15 @@ export const defaultModelOf = ({ models: chosen }: ModelsNow): string => {
  */
 const thinkingOf = (
   model: Model<Api>,
-  effort?: ModelEffort
+  effort: CallEffort = defaultModelEffort
 ): ThinkingLevel | undefined => {
   if (!model.reasoning) {
     return undefined;
   }
-  const level = clampThinkingLevel(model, effort ?? defaultModelEffort);
+  const level = clampThinkingLevel(
+    model,
+    effort === "careful" ? carefulEffortOf(model.id) : effort
+  );
   return level === "off" ? undefined : level;
 };
 
@@ -470,8 +484,9 @@ const sessionShape = {
   /**
    * How hard a model that thinks does so before it answers
    * ({@link thinkingOf}); {@link defaultModelEffort} without one.
+   * `careful` names no level: each model it goes to gets its own.
    */
-  effort: z.enum(modelEfforts).optional(),
+  effort: z.enum(callEfforts).optional(),
   /** Why the call is made, for the audit log. */
   purpose: z.string().max(modelPurposeMaxLength).regex(purposePattern),
   /** Who or what asked: a person, an agent, an App or the platform. */
@@ -670,6 +685,11 @@ type CallFields<Output> = z.input<typeof callSchema> & {
    * run's call whose approval or grant went meanwhile, resource-calls.ts).
    */
   reauthorize?: () => Promise<void>;
+  /**
+   * Told what each request used as it ends, also one whose answer the call
+   * can't use: a call that fails answers nothing to read it from.
+   */
+  onUsed?: (used: Used) => void;
   /** Cancels the call when its caller goes away: a request under way is cut off. */
   signal?: AbortSignal;
   /**
@@ -748,7 +768,7 @@ export const usableAnswerTokens = (model: string): number | undefined => {
   return ref === undefined ? undefined : promisedAnswer(ref.catalog);
 };
 
-const noUsage: Usage = {
+export const noUsage: Usage = {
   input: 0,
   output: 0,
   cacheRead: 0,
@@ -799,17 +819,21 @@ const answerText = (answer: AssistantMessage): string =>
     .flatMap((block) => (block.type === "text" ? [block.text] : []))
     .join("");
 
-const jsonFencePattern = /^```(?:json)?\s*(?<body>[\s\S]*?)\s*```$/u;
+/**
+ * What a model may put around the JSON it was asked for alone: a code fence,
+ * and words before it, where it worked the answer out first. The JSON starts
+ * at the first bracket of all, so a piece of one cut short never counts.
+ */
+const aroundJsonPattern = /^(?!")[^[{]*(?=[[{])|^```(?:json)?|```$/gu;
 
 /** The answer's JSON parsed with the schema, or why it doesn't fit. */
 const parseOutput = <Output>(
   text: string,
   schema: z.ZodType<Output>
 ): { ok: true; output: Output } | { ok: false; problem: string } => {
-  const trimmed = text.trim();
   let value: unknown;
   try {
-    value = JSON.parse(jsonFencePattern.exec(trimmed)?.groups?.body ?? trimmed);
+    value = JSON.parse(text.trim().replaceAll(aroundJsonPattern, ""));
   } catch {
     return { ok: false, problem: "it isn't JSON." };
   }
@@ -927,6 +951,8 @@ interface Request extends Route {
   waitsUntil: number;
   system: string | undefined;
   messages: Message[];
+  /** Told what each request used (`ModelCall.onUsed`). */
+  onUsed: ((used: Used) => void) | undefined;
   /** Whether the call asks one thing once (`input`), so its question isn't cached. */
   asksOnce: boolean;
 }
@@ -1582,6 +1608,17 @@ export const modelFailureOf = (
   modelErrors.codeOf({
     code: namedFailure.exec(errorMessage ?? "")?.groups?.code,
   }) ?? "model.failed";
+
+/** What a request failed with that its provider (a 4xx) or a permission refused. */
+const refusedFailure = /\((?:4\d\d\b|permission\.)/u;
+
+/**
+ * Whether what failed an answer with `errorMessage` passes by itself: its
+ * provider down, limiting or slow, never a request that was refused.
+ */
+export const failurePasses = (errorMessage: string | undefined): boolean =>
+  passes(modelFailureOf(errorMessage)) &&
+  !refusedFailure.test(errorMessage ?? "");
 
 /**
  * The provider's own stop reasons (pi's `rawStopReason`) that say the
@@ -2904,6 +2941,7 @@ const answerCall = async <Output>(
     usage.cacheRead += used.cacheReadTokens;
     usage.cacheWrite += used.cacheWriteTokens;
     cost += used.cost;
+    request.onUsed?.(used);
     const text = answerText(answer);
     const truncated = answer.stopReason === "length";
 
@@ -3019,6 +3057,7 @@ const callModel = async <Output>(
     askAgain,
     beforeSend,
     reauthorize,
+    onUsed,
     signal,
     providerRetries = true,
     ...fields
@@ -3047,6 +3086,7 @@ const callModel = async <Output>(
             ? call.system
             : structuredSystem(call.system, schema),
         messages: toMessages(call, route.endpoint.model),
+        onUsed,
         asksOnce: call.input !== undefined,
       },
       schema,

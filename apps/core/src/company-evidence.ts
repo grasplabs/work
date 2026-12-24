@@ -5,19 +5,51 @@ import {
   asQuestion,
   companyEvidenceAs,
   companyEvidenceStatesAs,
+  meaningOf,
 } from "./brain/index.ts";
-import type { Check, Evidence, Pin } from "./brain/index.ts";
+import type { Check, Evidence, Pin, Recall } from "./brain/index.ts";
 
 export type { Check, Evidence, Pin } from "./brain/index.ts";
+
+/**
+ * Whether someone outside the company may have written what `pin` names: an
+ * agent read it through a shared connection (connection-capture.ts). What
+ * colleagues put in, or picked the folder of, is the company's own word. A
+ * memory's speaker doesn't tell: a colleague's upload has an outside one too.
+ */
+export const fromOutside = ({ source }: Pin): boolean =>
+  source?.source.producer === "connected";
+
+/** Most characters of what a piece of evidence is about: a document can open with a whole paragraph. */
+const aboutMax = 160;
+
+/**
+ * What whoever writes from a piece of evidence is told of it, a teammate and
+ * Home alike: its words, whom or what they are about (of a passage, how its
+ * document opens), whether they are an outsider's (`knowledgeRules`) and
+ * whether the company's sources disagree on them.
+ */
+export const toldOf = ({ pin, text, title, about }: Evidence) => ({
+  about: (about ?? title)?.slice(0, aboutMax).toWellFormed() ?? null,
+  outside: fromOutside(pin),
+  contested: pin.contested,
+  text,
+});
+
+/** `question`'s vector, once for every search a draft makes of it. */
+export const meaningFor = async (env: Env, question: string) =>
+  await meaningOf(env, asQuestion(question));
 
 /** The subject and task or newest request, supplied together as question. */
 export const readCompanyEvidence = async (
   env: Env,
   readerId: string,
-  question: string
+  question: string,
+  meaning?: Recall["meaning"]
 ): Promise<Evidence[]> => {
   const results = await companyEvidenceAs(env, readerId, {
     question: asQuestion(question),
+    meaning,
   });
   if (results.includes("unavailable")) {
     throw new Error("Company evidence could not be checked");

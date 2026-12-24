@@ -414,6 +414,11 @@ export interface RoutineClaim {
   chatId: ChatId;
   /** How often asking was tried. */
   tries: number;
+  /**
+   * It asked, and its answer was cut off at `at` by what passes by itself:
+   * the chat's turn is to be picked up there, which counts as a try too.
+   */
+  goesOn?: true;
 }
 
 /** Why a routine couldn't ask when it was due, the last of `inARow` times. */
@@ -438,7 +443,7 @@ export const routines = sqliteTable("routines", {
   timeZone: text("time_zone").notNull(),
   /** When it asks next; null while it is switched off. */
   nextAt: integer("next_at", { mode: "timestamp_ms" }),
-  /** JSON: the due time it has yet to ask for. */
+  /** JSON: the due time it has yet to ask for, or to go on with. */
   claim: text({ mode: "json" }).$type<RoutineClaim>(),
   /** JSON: set while the last due time was refused. */
   refused: text({ mode: "json" }).$type<RoutineRefusal>(),

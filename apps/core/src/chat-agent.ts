@@ -41,11 +41,7 @@ import type {
   ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
-import {
-  chatAskLimits,
-  chatPictureTypes,
-  isChatPictureType,
-} from "@grasp-os/shared/chat";
+import { chatPictureTypes, isChatPictureType } from "@grasp-os/shared/chat";
 import type { ChatPictureType } from "@grasp-os/shared/chat";
 import { toBase64 } from "@grasp-os/shared/encoding";
 import { unseenShown } from "@grasp-os/shared/unseen-shown";
@@ -54,21 +50,30 @@ import { z } from "zod";
 import { callableBy } from "./agent-capabilities.ts";
 import { requestSecret, connectChatSecret } from "./agent-chat-secret.ts";
 import { readDocs, searchDocs } from "./agent-docs.ts";
+import { showStepsName } from "./agent-messages.ts";
 import {
   proposeAddMcpTool,
   proposeConnectAppTool,
 } from "./agent-propose-connector.ts";
+import { proposeSoulTool } from "./agent-propose-soul.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
+import {
+  openSteps,
+  showSteps,
+  stepsOpenText,
+  writeDocument,
+} from "./agent-task.ts";
 import { capabilityTools, filesKnownIn } from "./agent-tools.ts";
 import {
   askQuestions,
   aboutNotes,
+  askedLeadText,
   codeParts,
   filesNoteText,
-  makeQuestionsLeft,
   offersPlans,
   pictureLine,
   proposePlan,
+  questionsLeft,
   resultRunId,
   sectionsOf,
   viewingNoteText,
@@ -88,6 +93,7 @@ import { teammateApi } from "./chat-teammate-tools.ts";
 import { codeRunHooks } from "./code-runs.ts";
 import { ChatSandbox } from "./codemode/chat-sandbox.ts";
 import { codemodeRemote, scriptCall } from "./codemode/sandbox-host.ts";
+import { noUsage } from "./models.ts";
 import { jsonOf } from "./request-body.ts";
 
 // The chat agent as a pi-durable extension (GRA-1529): its tools, the
@@ -102,7 +108,8 @@ import { jsonOf } from "./request-body.ts";
 // Left out on purpose, as Claude Code and Codex do: no limit on the
 // requests a turn makes, the code it runs, the dedicated tools it calls or
 // the thinking it shows. A person stops a turn by cancelling it, and spend
-// is recorded per request by the model gateway, not capped. Nor a request
+// is recorded per request by the model gateway, capped only where nobody
+// is there to stop it (chat-harness.ts `unattendedMostUsd`). Nor a request
 // for an answer in words after a turn that only showed its thinking: a run
 // on pi-durable never ends on such a call, as only a round whose every call
 // asks to (`askQuestions`) ends a run without another request. Whether
@@ -158,6 +165,8 @@ export interface ChatAgent {
    * (`withheld`).
    */
   teammate?: () => Promise<string | undefined>;
+  /** The tool that reads several of the chat's files, each by itself (agent-read-alone.ts), where it may carry some. */
+  readAlone?: ToolRegistration;
   /** The tool that shows the turn's thinking in a card in its answer (agent-thinking.ts), if it may. */
   thinking?: ToolRegistration;
   web?: { prompt: string; tool: ToolRegistration } | undefined;
@@ -168,6 +177,8 @@ export interface ChatAgent {
   remember?: ToolRegistration;
   /** The tool that proposes a routine with the teammate the chat is with (chat-routines.ts), if it may. */
   routine?: ToolRegistration;
+  /** The tool that asks another Soul of the person's for a part of the work (chat-ask-soul.ts), if it may. */
+  askSoul?: ToolRegistration;
   /**
    * The code runs whose results the chat may no longer send (workspace.ts),
    * asked before every model request and every compaction.
@@ -310,7 +321,8 @@ const mayGoOn = async (api: HookApi, context: Context): Promise<boolean> => {
           return false;
         }
       } else if (ToolResultEntry.is(entry) && message?.role === "toolResult") {
-        stepped ||= !message.isError;
+        // Showing the steps list again isn't work done toward them.
+        stepped ||= !message.isError && message.toolName !== showStepsName;
       }
     }
     cursor = page.next;
@@ -355,7 +367,9 @@ const withoutCutParts = (messages: readonly Message[]): Message[] => {
 // question (`recallForTurn` in turn-recall.ts, `<recall>`), as pi takes
 // nothing between an input and the run's first request; and the answer
 // of a write a code step held, once decided (chat-harness.ts `#react`,
-// `<decided>`), a run of its own that rests on its step's reads too. Each
+// `<decided>`), a run of its own that rests on its step's reads too; and
+// the task another chat of the person's hands over (chat-ask-soul.ts,
+// `<handed>`), in a run that rests on all that chat read. Each
 // run has one entry in the context at most. The run is what a
 // revocation or an erasure withholds it by, as a code step's result
 // (`editsFor`). A tag, as Anthropic and OpenAI advise for context handed
@@ -363,10 +377,10 @@ const withoutCutParts = (messages: readonly Message[]): Message[] => {
 // the answer.
 
 /** The tags of a part that carries what a run read (`runPart`). */
-type RunTag = "recall" | "decided";
+type RunTag = "recall" | "decided" | "handed";
 
 const runPartPattern =
-  /^<(?<tag>recall|decided) run="(?<run>[^"\s]+)">\n(?<text>[\s\S]*)\n<\/\k<tag>>$/u;
+  /^<(?<tag>recall|decided|handed) run="(?<run>[^"\s]+)">\n(?<text>[\s\S]*)\n<\/\k<tag>>$/u;
 
 /** A part of a user message that carries `text`, which run `runId` read. */
 export const runPart = (
@@ -393,7 +407,7 @@ const runPartOf = (
     return undefined;
   }
   const { tag, run, text } = runPartPattern.exec(part.text ?? "")?.groups ?? {};
-  return (tag === "recall" || tag === "decided") &&
+  return (tag === "recall" || tag === "decided" || tag === "handed") &&
     run !== undefined &&
     text !== undefined
     ? { tag, run, text }
@@ -421,9 +435,12 @@ export const questionContent = (
   recall?: { runId: string; text: string },
   about: QuestionAbout = {},
   connected?: string,
-  reactions?: string
+  reactions?: string,
+  /** The run `text` rests on, where another chat of the person's wrote it. */
+  handed?: string
 ): UserMessage["content"] => [
-  { type: "text", text },
+  { type: "text", text: handed === undefined ? text : askedLeadText },
+  ...(handed === undefined ? [] : [runPart("handed", handed, text)]),
   ...aboutNotes(about).map((note) => ({ type: "text" as const, text: note })),
   ...(files.length === 0
     ? []
@@ -469,6 +486,20 @@ export const changedConnections = (
   return connected;
 };
 
+/**
+ * What `questionContent` put in `message` under `tag`, if anything: what its
+ * recall found, or what another chat of the person's asked in it (`handed`).
+ */
+export const runTextOf = (
+  message: UserMessage,
+  tag: "recall" | "handed"
+): string | undefined =>
+  typeof message.content === "string"
+    ? undefined
+    : message.content
+        .map((part, index) => runPartOf(part, index))
+        .find((found) => found?.tag === tag)?.text;
+
 /** The person's own words of a question, as `questionContent` put them first. */
 export const questionText = (message: UserMessage): string => {
   if (typeof message.content === "string") {
@@ -478,58 +509,66 @@ export const questionText = (message: UserMessage): string => {
   return first?.type === "text" ? first.text : "";
 };
 
-/** What the recall `questionContent` put in `message` found, if it recalled. */
-export const recallTextOf = (message: UserMessage): string | undefined => {
-  if (typeof message.content === "string") {
-    return undefined;
-  }
-  return message.content
-    .map((part, index) => runPartOf(part, index))
-    .find((found) => found?.tag === "recall")?.text;
-};
-
-/** What a recall found, as far as `passagesOnce` reads it (brain/search.ts `forModel`). */
+/** What a recall found, as far as `recalledOnce` reads it (brain/search.ts `forModel`). */
 const recalledSchema = z.looseObject({
   returned: z.looseObject({
     evidence: z.array(z.looseObject({ text: z.string() })),
+    memories: z.array(z.looseObject({ memory: z.string() })),
   }),
 });
 
 /**
- * `messages` with each passage of a recall that an earlier one of them
- * holds, the same version word for word, named without its text (`above`):
- * it was sent, and paid for, once. Only as each request sends them, so one
- * whose earlier place is gone, summarized or withheld, is told whole
- * again, and what stays reads the same from one request to the next, as a
- * provider's cache needs. The chat keeps, shows and pins each recall whole.
+ * `messages` with each passage and memory of a recall that an earlier one
+ * of them holds, word for word, only named (`above`): a passage without its
+ * text, a memory by its ID. It was sent, and paid for, once. A memory that
+ * reads otherwise than when it was last told, as one since contested or
+ * replaced does, is told whole; one that only leaves out its quote or
+ * passage doesn't. Only as each request sends them, so one whose earlier
+ * place is gone, summarized or withheld, is told whole again, and what
+ * stays reads the same from one request to the next, as a provider's cache
+ * needs. The chat keeps, shows and pins each recall whole.
  */
-const passagesOnce = (messages: readonly Message[]): readonly Message[] => {
-  const told = new Set<string>();
+const recalledOnce = (messages: readonly Message[]): readonly Message[] => {
+  const passages = new Set<string>();
+  /** Each memory as it was last told, by its ID. */
+  const last = new Map<string, Record<string, unknown>>();
   const namedIn = (text: string): string => {
     const { data: recalled } = recalledSchema.safeParse(jsonOf(text));
     if (recalled === undefined) {
       return text;
     }
-    let named = false;
-    const evidence = recalled.returned.evidence.map((passage) => {
-      const { text: words, ...place } = passage;
-      const key = JSON.stringify([
-        place.source,
-        place.version,
-        place.place,
-        words,
-      ]);
-      if (told.has(key)) {
-        named = true;
-        return { ...place, above: true };
+    const { returned } = recalled;
+    const evidence = returned.evidence.map((passage) => {
+      const { text: words, ...at } = passage;
+      const key = JSON.stringify([at.source, at.version, at.place, words]);
+      if (passages.has(key)) {
+        return { ...at, above: true };
       }
-      told.add(key);
+      passages.add(key);
       return passage;
     });
-    return named
+    const memories = returned.memories.map((found) => {
+      // How this question found it is no part of what it says.
+      const { match, ...says } = found;
+      const { memory, quote, passage } = found;
+      const told = last.get(memory);
+      // A pack leaves out a quote or passage for room, or where its own
+      // evidence holds the words: that takes back nothing that was told.
+      const again = {
+        ...says,
+        quote: quote ?? told?.quote,
+        passage: passage ?? told?.passage,
+      };
+      if (JSON.stringify(again) === JSON.stringify(told)) {
+        return { memory, match, above: true };
+      }
+      last.set(memory, says);
+      return found;
+    });
+    return [...evidence, ...memories].some((item) => "above" in item)
       ? JSON.stringify({
           ...recalled,
-          returned: { ...recalled.returned, evidence },
+          returned: { ...returned, evidence, memories },
         })
       : text;
   };
@@ -578,7 +617,8 @@ const withRunPartsNoted = (
  * reads so as well: its summarizer read them as written. Only as each
  * request sends them: the chat keeps and shows each question as written.
  * Never a part of a run (`runPart`: a recall, a decided write's answer),
- * which its run showed so already; the first part is the person's words
+ * which its run showed so already, but for a task another chat's model wrote
+ * (`<handed>`); the first part is the person's words
  * (`questionContent`), however they look, so words written as such a tag
  * are shown too. The host's own notes and notices are its own words, or
  * text alone, and stay as they are.
@@ -589,11 +629,12 @@ const questionsShown = (messages: readonly Message[]): Message[] =>
       ? message
       : {
           ...message,
-          content: message.content.map((part, index) =>
-            part.type !== "text" || partRunOf(part, index) !== undefined
+          content: message.content.map((part, index) => {
+            const tag = runPartOf(part, index)?.tag;
+            return part.type !== "text" || tag === "recall" || tag === "decided"
               ? part
-              : { ...part, text: unseenShown(part.text) }
-          ),
+              : { ...part, text: unseenShown(part.text) };
+          }),
         }
   );
 
@@ -1129,14 +1170,7 @@ const failedResponse = (
   api: model.api,
   provider: model.provider,
   model: model.id,
-  usage: {
-    input: 0,
-    output: 0,
-    cacheRead: 0,
-    cacheWrite: 0,
-    totalTokens: 0,
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-  },
+  usage: noUsage,
   stopReason,
   errorMessage,
   timestamp: Date.now(),
@@ -1431,6 +1465,12 @@ const soulApis = ({ reviews, routines }: TurnContext): AgentApi[] => [
   ...(routines === undefined ? [] : [routinesApi(routines)]),
 ];
 
+/** Whether `agent` offers `showSteps` and holds a turn to open steps. */
+const offersSteps = (agent: ChatAgent, planning: boolean): boolean =>
+  agent.context.channel === undefined &&
+  !planning &&
+  agent.scope.unattended !== true;
+
 /**
  * A chat's agent for one turn, as a pi-durable extension: the instructions
  * and the chat's sections (each tagged by itself, as the model has always
@@ -1439,11 +1479,12 @@ const soulApis = ({ reviews, routines }: TurnContext): AgentApi[] => [
  * capabilities as tools for scripts and the model as each says, the docs'
  * tools in a chat that builds, those that read a teammate's drafts for who
  * checks them in their chat with it, those for its person's routines
- * (`TurnContext.routines`), the thinking tool where it may,
+ * (`TurnContext.routines`), the one that asks another Soul of theirs, the thinking tool where it may,
  * `askQuestions` in Grasp's own chat only (bounded in a chat "Make
- * something" started), `proposePlan` there for who builds, and the guards before every
- * request and compaction. A turn in Plan mode (`AgentScope.plan`) gets
- * only what reads, `askQuestions` and `writeAppPlan`: its APIs hold only
+ * something" started), `proposePlan` there for who builds, `proposeSoul`
+ * where a new Soul may be proposed (`TurnContext.souls`), and the guards
+ * before every request and compaction. A turn in Plan mode
+ * (`AgentScope.plan`) gets only what reads, `askQuestions` and `writeAppPlan`: its APIs hold only
  * their capabilities that read (agent-apis.ts `apisFor`), and nothing
  * that proposes, keeps or changes anything is offered. Its system prompt
  * is the same as any turn's, so the cached prefix holds: what it is told
@@ -1453,12 +1494,6 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
   const { env, apis, scope, runs, assets } = agent;
   const picture =
     agent.picture === undefined ? undefined : shown(agent.picture);
-  // A chat "Make something" started counts its questions before a plan.
-  const { make } = agent.context;
-  const asksLeft =
-    make === undefined || make.kind === "agent"
-      ? chatAskLimits.questions
-      : makeQuestionsLeft(agent.history);
   const plans = offersPlans(agent.context);
   const { web } = agent;
   const told = sectionsOf({
@@ -1470,6 +1505,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     section(name, () => text ?? undefined, { tag: false });
   // Plan mode: only reads, asks and writes the plan (`AgentScope.plan`).
   const planning = scope.plan === true;
+  const steps = offersSteps(agent, planning);
   // The files its runs and tools may write over, as this chat knows them.
   const known = filesKnownIn(agent.history);
   const sandbox = new ChatSandbox({
@@ -1495,17 +1531,25 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
       { env, apis: [...apis, ...soulApis(agent.context)], scope, runs, known },
       (each) => !callableBy(each, "code")
     ),
-    ...[agent.routine, agent.thinking].filter((tool) => tool !== undefined),
+    ...[agent.routine, agent.askSoul, agent.readAlone, agent.thinking].filter(
+      (tool) => tool !== undefined
+    ),
     ...(agent.remember === undefined || planning ? [] : [agent.remember]),
     // A chat app's chat asks in words: the questions take the composer's
     // place, which only Grasp's own chat has. A chat "Make something"
     // started asks a few in all, then proposes what to make: its questions
     // are counted from the transcript, and one past them refused as asked.
-    ...(agent.context.channel === undefined ? [askQuestions(asksLeft)] : []),
+    // One another chat asked has nobody to ask.
+    ...(agent.context.channel === undefined && agent.context.asked !== true
+      ? [askQuestions(questionsLeft(agent.history, agent.context.make))]
+      : []),
     ...(planning ? [writeAppPlan(agent.planWritten)] : []),
     ...(plans && !planning ? [proposePlan] : []),
+    ...(agent.context.souls === true ? [proposeSoulTool(env, scope)] : []),
     ...(agent.context.channel === undefined && !planning
       ? [
+          ...(steps ? [showSteps] : []),
+          writeDocument,
           proposeConnectAppTool(env, scope),
           requestSecret(env, scope, agent.canRequestSecret),
           connectChatSecret(env, scope),
@@ -1549,7 +1593,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
                 // alone, and would change what a cache has before it.
                 viewingShown(
                   teammateShown(
-                    passagesOnce(withoutCutParts(messages)),
+                    recalledOnce(withoutCutParts(messages)),
                     teammate
                   ),
                   agent.viewing
@@ -1569,10 +1613,21 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
           // restart neither loses nor repeats it, a question queued
           // meanwhile goes first, a stop ends it, and its next request
           // passes every check any request does.
-          onYield: async (answer, api, context) =>
-            leftUnfinished(answer) && (await mayGoOn(api, context))
-              ? { kind: "continue" as const, continue: goOnText }
-              : undefined,
+          // So does one that ended by itself with steps of its own list
+          // still open; one cut off in its words is read as far as it came.
+          onYield: async (answer, api, context) => {
+            const open =
+              answer.stopReason === "stop" && steps
+                ? await openSteps(api, startsTurn, context)
+                : [];
+            return (leftUnfinished(answer) || open.length > 0) &&
+              (await mayGoOn(api, context))
+              ? {
+                  kind: "continue" as const,
+                  continue: open.length > 0 ? stepsOpenText(open) : goOnText,
+                }
+              : undefined;
+          },
         }),
         // pi's summarizer reads the context as stored: declined while it
         // holds what is withheld, until the host withheld it; and while a

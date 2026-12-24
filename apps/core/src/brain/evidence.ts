@@ -7,6 +7,7 @@ import type {
   Reader,
 } from "@grasp-os/brain/contract";
 import { firstLineOf } from "@grasp-os/shared/brain-sources";
+import { stripIgnorables } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorName, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
@@ -23,6 +24,7 @@ import {
 import type { MemoryBasis, PinnedMemory } from "./access.ts";
 import { readerOf } from "./readers.ts";
 import { pinnedPlacementKey } from "./recall-contract.ts";
+import type { Recall } from "./recall-contract.ts";
 import { recallOwnedAs } from "./recall.ts";
 import { recordAccess } from "./record-access.ts";
 import { sourceKeyOf } from "./source-keys.ts";
@@ -63,7 +65,10 @@ interface MemoryPin {
  * outcome is for core alone, as `erasedForGoodAs` is. */
 export type Pin = Passage | MemoryPin;
 export interface Evidence {
+  /** The first visible line of a passage's document, when it has one. */
   title?: string;
+  /** Whom or what a memory is about, by a name that memory itself gave. */
+  about?: string;
   pin: Pin;
   text: string;
 }
@@ -117,12 +122,12 @@ const passageOf = async (
         digest: await sha256Hex(excerpt),
       },
       text: excerpt,
-      title,
+      ...(title !== "" && { title }),
     };
   }
   const text = source.slice(pin.offset, pin.offset + pin.length);
   return text.length === pin.length && (await sha256Hex(text)) === pin.digest
-    ? { pin, text, title }
+    ? { pin, text, ...(title !== "" && { title }) }
     : "changed";
 };
 
@@ -208,6 +213,13 @@ const memoryResultsOf = async (
   return results;
 };
 
+/**
+ * Text as whoever writes from it or checks it reads it. The characters
+ * nobody sees go: they could tell a model what its reviewer can't read. A
+ * pin's digest is of the text with them, as the store has it.
+ */
+const legible = (text: string) => stripIgnorables(text, "emoji");
+
 const pinAccessOf = async (
   env: Env,
   readerId: string,
@@ -252,6 +264,13 @@ const pinAccessOf = async (
   const about =
     memories &&
     new Map(memories.map(({ memory, about: entity }) => [memory, entity]));
+  const names =
+    memories &&
+    new Map(
+      memories.flatMap(({ memory, aboutName }) =>
+        aboutName === null ? [] : [[memory, aboutName] as const]
+      )
+    );
   const stillPlaced = inPlace && new Set(inPlace.map(({ memory }) => memory));
   const memoryFailure = ({ memoryId }: Candidate): Failure | undefined => {
     if (memoryId === null) {
@@ -296,19 +315,20 @@ const pinAccessOf = async (
       ? "changed"
       : memory;
   };
-  return { denied, about };
+  return { denied, about, names };
 };
 
 const candidatesOf = async (
   env: Env,
   readerId: string,
-  question: string
+  { question, meaning }: Pick<Recall, "question" | "meaning">
 ): Promise<Candidate[]> => {
   const { pack, fromOwn } = await recallOwnedAs(
     env,
     readerId,
     {
       question,
+      meaning,
       budget: { tokens: 4000 },
       company: true,
       personal: false,
@@ -404,15 +424,20 @@ const settledAccessOf = async (
 export const companyEvidenceAs = async (
   env: Env,
   readerId: string,
-  request: { question: string } | { pins: readonly Pin[] }
+  request: Pick<Recall, "question" | "meaning"> | { pins: readonly Pin[] }
 ): Promise<Result[]> => {
   const pins =
     "pins" in request
       ? request.pins
-      : await candidatesOf(env, readerId, request.question);
+      : await candidatesOf(env, readerId, request);
   const store = brain(env);
   const reader = await readerOf(env, readerId, "company");
-  const { denied, about } = await pinAccessOf(env, readerId, reader, pins);
+  const { denied, about, names } = await pinAccessOf(
+    env,
+    readerId,
+    reader,
+    pins
+  );
   const results = new Map<Candidate, Result>();
   const eligible = pins.filter((pin) => denied(pin) === undefined);
   const passages = Map.groupBy(
@@ -432,6 +457,7 @@ export const companyEvidenceAs = async (
     }
     for (const file of files) {
       const text = normalized(file.text);
+      const title = firstLineOf(legible(file.text));
       const group = passages.get(file.source) ?? [];
       // oxlint-disable-next-line no-await-in-loop -- digest slices before releasing the file
       await Promise.all(
@@ -439,7 +465,7 @@ export const companyEvidenceAs = async (
           results.set(
             pin,
             file.version === pin.source.version
-              ? await passageOf(pin, text, firstLineOf(file.text))
+              ? await passageOf(pin, text, title)
               : "changed"
           );
         })
@@ -455,10 +481,23 @@ export const companyEvidenceAs = async (
   // Every pin's outcome is settled here, after all reads: a denial takes the
   // place of the text, and what is neither read nor denied is unavailable.
   const deniedNow = await settledAccessOf(env, readerId, reader, pins);
-  return pins.map(
-    (pin) =>
-      deniedNow(pin) ?? results.get(pin) ?? memories.get(pin) ?? "unavailable"
-  );
+  return pins.map((pin) => {
+    const result =
+      deniedNow(pin) ?? results.get(pin) ?? memories.get(pin) ?? "unavailable";
+    if (typeof result === "string") {
+      return result;
+    }
+    const { title, text } = result;
+    const rawName =
+      pin.kind === "memory" ? names?.get(pin.memoryId) : undefined;
+    const subject = rawName === undefined ? "" : legible(rawName).trim();
+    return {
+      pin: result.pin,
+      text: legible(text),
+      ...(title !== undefined && title !== "" && { title }),
+      ...(subject !== "" && { about: subject }),
+    };
+  });
 };
 
 /**

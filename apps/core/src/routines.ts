@@ -10,6 +10,7 @@ import {
   saysTheSame,
 } from "@grasp-os/shared/routines";
 import type {
+  ChatOutcome,
   Routine,
   RoutineInput,
   RoutineNews,
@@ -23,6 +24,7 @@ import {
   isNull,
   lte,
   ne,
+  or,
   sql,
 } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
@@ -70,6 +72,13 @@ import type { Workspace } from "./workspace.ts";
 //   next time on and names the new chat it will ask in. The chat, its
 //   start and its question all go by that name, so asking again after a
 //   crash finds what the first try did (agent-conversation.ts `askOnce`).
+// - Its answer stops short, as the AI is down or busy. Nobody is there to
+//   press Continue, so it is picked up where it stopped, as that does: no
+//   step runs twice, and nothing is asked again. Still with nobody there
+//   (`AgentScope.unattended`), at most four times, 1, 3, 7 and 15 minutes
+//   after it stopped, each by rights read anew, and never once its person
+//   did something there, archived it or switched the routine off, nor for
+//   what asking again won't change (models.ts `failurePasses`).
 // - It asks for someone who left, or a Soul that is gone or paused. Both
 //   are read before each try, and the chat reads them again.
 // - Costs run away. It names days and one time, so it asks at most once a
@@ -94,6 +103,10 @@ const ends: ReadonlySet<string> = new Set([
 ]);
 const paused = "teammate.paused";
 
+/** Whether this due time is over once trying it was refused with `code`. */
+const isFinal = (code: string): boolean =>
+  ends.has(code) || code === paused || code === "agent.nothing_to_continue";
+
 /** When claim `claim` is tried next: at once, then after 1, 3, 7 and 15 minutes. */
 const triedAt = ({ at, tries }: RoutineClaim): number =>
   at + (2 ** tries - 1) * 60_000;
@@ -106,11 +119,13 @@ interface Own {
   outbox: (entry: AuditEntry) => void;
   deliver: () => void;
   /** How the chat stands for its person's Home; null once it is gone. */
-  chat: (
-    id: ChatId
-  ) => { at: string; unread: boolean; stopped: boolean } | null;
+  chat: (id: ChatId) => { at: string; state: ChatOutcome | null } | null;
   startChat: Workspace["startChat"];
   send: Workspace["send"];
+  /** Whether the chat stands cut off by what passes by itself, its person having left it alone. */
+  cutOff: (id: ChatId) => boolean;
+  /** Picks the chat's last turn up where it was cut off, resolving once it has. */
+  goOn: (id: ChatId, person: string, key: string) => Promise<void>;
 }
 
 /** A change a Soul proposed and its person said yes to, in a chat. */
@@ -327,7 +342,15 @@ export class Routines {
       .from(routines)
       .all()
       .flatMap(
-        ({ id, teammateId, name, nextAt, refused, chatId }): RoutineNews[] => {
+        ({
+          id,
+          teammateId,
+          name,
+          nextAt,
+          claim,
+          refused,
+          chatId,
+        }): RoutineNews[] => {
           const routine = { routineId: id, teammateId, name };
           if (refused !== null) {
             const { at, code } = refused;
@@ -339,18 +362,56 @@ export class Routines {
               },
             ];
           }
+          // It may still go on by itself: nothing to tell yet.
+          if (claim?.goesOn === true && this.#waits(claim)) {
+            return [];
+          }
           const chat = chatId === null ? null : this.#own.chat(chatId);
-          return chatId === null || chat?.unread !== true
+          const state = chat?.state ?? null;
+          return chatId === null || chat === null || state === null
             ? []
             : [
                 {
                   ...routine,
                   at: chat.at,
-                  outcome: { state: chat.stopped ? "stopped" : "done", chatId },
+                  outcome: { state, chatId },
                 },
               ];
         }
       );
+  }
+
+  /** Whether `claim` is still to be tried: not one to go on with that goes on, ended or was tried enough. */
+  #waits({ chatId, tries, goesOn }: RoutineClaim): boolean {
+    return goesOn !== true || (tries < triesMost && this.#own.cutOff(chatId));
+  }
+
+  /**
+   * Its chat `chatId` told that its turn was cut off by what passes by
+   * itself: the routine that asked there, if it is still on, goes on with it.
+   */
+  async cutOff(chatId: ChatId): Promise<void> {
+    if (!this.#own.cutOff(chatId)) {
+      return;
+    }
+    const at = Date.now();
+    // The asking was the first try. Cut off again, it waits from then: it may
+    // have worked for hours in between.
+    const first: RoutineClaim = { at, chatId, tries: 1, goesOn: true };
+    this.#db
+      .update(routines)
+      .set({
+        claim: sql`iif(${routines.claim} is null, ${JSON.stringify(first)}, json_set(${routines.claim}, '$.at', ${at}))`,
+      })
+      .where(
+        and(
+          eq(routines.chatId, chatId),
+          isNotNull(routines.nextAt),
+          or(isNull(routines.claim), sql`${routines.claim} ->> 'goesOn'`)
+        )
+      )
+      .run();
+    await this.arm();
   }
 
   /** Has the object wake for whatever is due first. */
@@ -360,10 +421,12 @@ export class Routines {
       .from(routines)
       .all()
       .flatMap(({ nextAt, claim }) => {
-        if (claim !== null) {
-          return [triedAt(claim)];
-        }
-        return nextAt === null ? [] : [nextAt.getTime()];
+        const tried =
+          claim !== null && this.#waits(claim) ? [triedAt(claim)] : [];
+        // A new time takes the place of an answer to go on with.
+        return nextAt === null || (claim !== null && claim.goesOn !== true)
+          ? tried
+          : [...tried, nextAt.getTime()];
       });
     if (times.length > 0 && this.#own.person() !== undefined) {
       await this.#own.alarmBy(Math.min(...times));
@@ -379,7 +442,12 @@ export class Routines {
     for (const due of this.#db
       .select()
       .from(routines)
-      .where(and(lte(routines.nextAt, new Date(now)), isNull(routines.claim)))
+      .where(
+        and(
+          lte(routines.nextAt, new Date(now)),
+          or(isNull(routines.claim), sql`${routines.claim} ->> 'goesOn'`)
+        )
+      )
       .all()) {
       this.#db
         .update(routines)
@@ -400,11 +468,15 @@ export class Routines {
       .from(routines)
       .all()
       .flatMap(({ id, claim }) =>
-        claim !== null && triedAt(claim) <= now ? [{ id, claim }] : []
+        claim !== null && triedAt(claim) <= now && this.#waits(claim)
+          ? [{ id, claim }]
+          : []
       );
     for (const { id, claim } of claimed.slice(0, asksPerAlarm)) {
       // oxlint-disable-next-line no-await-in-loop -- one question at a time, as each starts a chat
-      await this.#try(person, id, claim, now);
+      await (claim.goesOn === true
+        ? this.#goOn(person, id, claim)
+        : this.#try(person, id, claim, now));
     }
     await this.arm();
   }
@@ -430,6 +502,55 @@ export class Routines {
     );
   }
 
+  /**
+   * Routine `id` as it is now, once its person and its Soul may still ask:
+   * undefined where it holds the claim of `chatId` no more (changed, switched
+   * off or removed meanwhile) or its person is being erased. Nothing is
+   * awaited after that, so what the caller does at once is still so.
+   */
+  async #allowed(person: string, id: string, chatId: ChatId) {
+    const role = await nameableRole(this.#env, person);
+    if (role === undefined || role === "staff") {
+      throw permissionErrors.create("permission.person_inactive");
+    }
+    await live(
+      this.#env,
+      person,
+      { teammateId: this.teammateOf(id) },
+      "public",
+      true
+    );
+    const now = this.#get(id);
+    return now?.claim?.chatId !== chatId || this.#own.person() === undefined
+      ? undefined
+      : now;
+  }
+
+  /**
+   * Picks up the answer of `claim`'s chat where it was cut off. How that
+   * went the chat tells: cut off again, it is tried again.
+   */
+  async #goOn(person: string, id: string, claim: RoutineClaim): Promise<void> {
+    const { chatId } = claim;
+    const tries = claim.tries + 1;
+    if (!this.#settle(id, chatId, { claim: { ...claim, tries } })) {
+      return;
+    }
+    try {
+      if (
+        (await this.#allowed(person, id, chatId)) !== undefined &&
+        this.#own.cutOff(chatId)
+      ) {
+        await this.#own.goOn(chatId, person, `${routineKeyPrefix}${chatId}`);
+      }
+    } catch (error) {
+      log.warn("routine.not_continued", { tries, ...errorFields(error) });
+      if (isExpectedError(error) && isFinal(error.code)) {
+        this.#settle(id, chatId, { claim: { ...claim, tries: triesMost } });
+      }
+    }
+  }
+
   async #try(
     person: string,
     id: string,
@@ -443,21 +564,8 @@ export class Routines {
       return;
     }
     try {
-      const role = await nameableRole(this.#env, person);
-      if (role === undefined || role === "staff") {
-        throw permissionErrors.create("permission.person_inactive");
-      }
-      await live(
-        this.#env,
-        person,
-        { teammateId: this.teammateOf(id) },
-        "public",
-        true
-      );
-      // As it is now, with nothing awaited until its chat is made: changed,
-      // switched off or removed meanwhile, or its person being erased.
-      const now = this.#get(id);
-      if (now?.claim?.chatId !== chatId || this.#own.person() === undefined) {
+      const now = await this.#allowed(person, id, chatId);
+      if (now === undefined) {
         return;
       }
       const about = { kind: "teammate", id: now.teammateId } as const;
@@ -480,6 +588,8 @@ export class Routines {
       // As of now, not of when it was due: what its person set aside meanwhile was the answer before.
       this.#refused(person, id, { at: askedAt, chatId, tries }, error);
     }
+    // Its chat may have told so before it was noted as the routine's.
+    await this.cutOff(chatId);
   }
 
   /** Keeps why the try at `at` failed, once this due time is not tried again. */
@@ -491,7 +601,7 @@ export class Routines {
   ): void {
     const code = isExpectedError(error) ? error.code : "internal.unexpected";
     log.warn("routine.not_asked", { tries, ...errorFields(error) });
-    if (!ends.has(code) && code !== paused && tries < triesMost) {
+    if (!isFinal(code) && tries < triesMost) {
       return;
     }
     this.#storage.transactionSync(() => {

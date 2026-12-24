@@ -39,8 +39,7 @@ import {
 import type { AskOffer } from "./ask-offer.tsx";
 import { pendingAsk } from "./asked-questions-data.ts";
 import { useChatBuilds } from "./builds.tsx";
-import { readChatNames, useChatSummary } from "./chat-details.ts";
-import type { ChatNames } from "./chat-details.ts";
+import { chatNames, useChatSummary } from "./chat-details.ts";
 import {
   closeChat,
   crowdedQuery,
@@ -110,12 +109,6 @@ export const offeredModels: FrameRead<Loaded<OfferedModels>> = {
   name: "offered-models",
   read: async (core) =>
     await loadFromCore(core, async (session) => await session.chats.offered()),
-};
-
-/** The chat's names, as core says them. */
-const chatNames: FrameRead<Loaded<ChatNames>> = {
-  name: "chat-names",
-  read: readChatNames,
 };
 
 /** Why nothing can be asked yet: no AI provider, or the models unreadable. */
@@ -718,6 +711,8 @@ const useGlobalChatValue = () => {
     builds,
     /** The questions the chat's agent asked last, answered in the person's next message. */
     asking: pendingAsk(view.messages, view.running),
+    /** The ID of the Soul the chat is with, which the chat says before the Soul is read. */
+    soulId,
     /** The Soul the chat is with, once it is known; none for Grasp's own. */
     soul,
     /** The open chat's summary: its title, once core has said it. */

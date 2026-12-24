@@ -26,6 +26,8 @@ export interface ChatState {
   stopped: ChatStop | null;
   /** Whether its last turn ended cut off, for Continue to pick up. */
   cutOff: boolean;
+  /** Whether what cut it off passes by itself (`TurnShown.passes`), never sent. */
+  passes: boolean;
   /** How often what waits changed, over the chat's life: what `waits` is read again on, never sent. */
   held: number;
   /** What the chat's agent worked on, the most recently first. */
@@ -87,6 +89,7 @@ export const partialUpdate = (
     }),
     tools: now.tools,
     ...(now.thinkingMs === undefined ? {} : { thinkingMs: now.thinkingMs }),
+    ...(now.taskCall === true ? { taskCall: true } : {}),
   };
 };
 
