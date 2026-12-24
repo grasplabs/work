@@ -476,6 +476,7 @@ test("a page opens its declared help site on a click, with no opener or referrer
   const later = await confirmed;
   await later.waitForLoadState();
   expect(later.url()).toBe("https://help.example.com/later");
+  await later.close();
   await expect(appPage.getByRole("status", { name: "Link" })).toHaveText(
     "opened"
   );
@@ -484,6 +485,15 @@ test("a page opens its declared help site on a click, with no opener or referrer
   await appPage.getByRole("button", { name: "Open elsewhere" }).click();
   await expect(appPage.getByRole("status", { name: "Link" })).toHaveText(
     "link.not_allowed"
+  );
+
+  // Asked again and turned down: the page hears so, and nothing opens.
+  await appPage.getByRole("button", { name: "Open help later" }).click();
+  await page.waitForTimeout(laterOpenWaitMs);
+  await expect(dialog).toBeVisible({ timeout: 15_000 });
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(appPage.getByRole("status", { name: "Link" })).toHaveText(
+    "link.declined"
   );
   expect(visits).toStrictEqual([
     { url: "https://help.example.com/guide", referer: undefined },
