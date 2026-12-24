@@ -15,6 +15,14 @@ export interface Job {
   playbook: string;
 }
 
+/** Whether its job is in someone's own words: core keeps such a one as an answer writer, with those words for its role. */
+export const isOwnJob = (
+  { starter, role }: { starter: Starter; role: string },
+  jobs: readonly Job[]
+): boolean =>
+  starter === "answers" &&
+  !jobs.some((job) => job.starter === starter && job.role === role);
+
 export const useJobs = (): readonly Job[] => {
   const { t } = useLingui();
   return [

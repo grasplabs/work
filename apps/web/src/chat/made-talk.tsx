@@ -9,7 +9,7 @@ import {
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import type { ReactNode, Ref } from "react";
+import type { ReactNode } from "react";
 
 import { soulTint, tintOf } from "./chat-soul.ts";
 import type { Said } from "./chat-soul.ts";
@@ -62,7 +62,6 @@ export const MadeBubble = ({
   soul,
   fresh = false,
   children,
-  ref,
 }: {
   by: Said["by"];
   /** Whoever says it, over the first of theirs. */
@@ -72,13 +71,11 @@ export const MadeBubble = ({
   /** It has just been said. */
   fresh?: boolean;
   children: ReactNode;
-  ref?: Ref<HTMLDivElement>;
 }) => {
   const own = by === "you";
   return (
     <div
       data-said=""
-      ref={ref}
       {...stylex.props(
         styles.one,
         (own || name !== undefined) && styles.turn,

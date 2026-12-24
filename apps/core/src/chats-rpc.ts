@@ -65,7 +65,7 @@ import {
   mentionsOf,
 } from "./chat-mentions.ts";
 import { builtSubject } from "./chat-subjects.ts";
-import { chatTeammate } from "./chat-teammate.ts";
+import { mayChatWith } from "./chat-teammate.ts";
 import { questionSchema, stopReason } from "./chat-turn.ts";
 import { personOf } from "./connections.ts";
 import { callObject, chatSession, workspace } from "./durable-objects.ts";
@@ -600,7 +600,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
    */
   async #aboutOf(person: Identity, named: ChatAbout): Promise<ChatAbout> {
     if (named.kind === "teammate") {
-      await chatTeammate(this.#env, person.userId, named.id);
+      await mayChatWith(this.#env, person.userId, named.id);
       return named;
     }
     const { kind, id } = await builtSubject(this.#env, person, named);
