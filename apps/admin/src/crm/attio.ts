@@ -1,7 +1,6 @@
 /**
  * What Grasp's Attio holds on one company: its record, the people on its
- * team, its deals and the calls with it; and the deals Grasp won, to start
- * a new organization from. Read from Attio's REST API
+ * team, its deals and the calls with it. Read from Attio's REST API
  * (`https://api.attio.com/v2`) with one read-only API key
  * (`ATTIO_READ_KEY`, Secrets Store), as Stripe is read with one restricted
  * key: not through Attio's MCP server, whose OAuth grant would be a
@@ -291,23 +290,16 @@ class AttioError extends Error {
   }
 }
 
-/**
- * A GET to Attio's API at `path`, or with `query` the deals' one reading
- * POST: its JSON answer, or null for a 404.
- */
+/** A GET to Attio's API at `path`: its JSON answer, or null for a 404. */
 const get = async (
   { key, signal }: Pick<AttioRead, "key" | "signal">,
-  path: string,
-  query?: { limit: number }
+  path: string
 ): Promise<unknown> => {
   const response = await fetch(`${attioApi}${path}`, {
-    ...(query === undefined
-      ? { method: "GET" }
-      : { method: "POST", body: JSON.stringify(query) }),
+    method: "GET",
     headers: {
       authorization: `Bearer ${key}`,
       accept: "application/json",
-      ...(query === undefined ? {} : { "content-type": "application/json" }),
     },
     // A redirect isn't followed (Workers has no "error"): it isn't ok, so no answer.
     redirect: "manual",

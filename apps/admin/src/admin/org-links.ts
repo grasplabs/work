@@ -64,16 +64,23 @@ export const setOrgLink = async (
 };
 
 /**
- * Takes away every link organization `clientId` has, as it starts: one
- * an earlier organization with its id had, discarded since, is not its
- * link. Until then such a link shows nowhere, as only organizations the
- * directory has are shown with theirs.
+ * Takes away every link organization `clientId` has, as `staff` start it,
+ * audited (`client.links_cleared`) when it had one: one an earlier
+ * organization with its id had, discarded since, is not its link. Until
+ * then such a link shows nowhere, as only organizations the directory has
+ * are shown with theirs.
  */
 export const clearOrgLinks = async (
   db: AdminDatabase,
+  staff: Staff,
   clientId: string
 ): Promise<void> => {
-  await db.delete(orgLinks).where(eq(orgLinks.clientId, clientId));
+  await actIfChanged(
+    db,
+    staff,
+    db.delete(orgLinks).where(eq(orgLinks.clientId, clientId)),
+    { action: "client.links_cleared", clientId }
+  );
 };
 
 /** Every organization's `link`, by id, where it has one. */
