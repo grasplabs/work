@@ -93,3 +93,36 @@ export const withSharedPrefixCached = (payload: unknown): unknown => {
     ],
   };
 };
+
+const askedSchema = z.looseObject({
+  messages: z.array(
+    z.looseObject({
+      content: z.union([
+        z.string(),
+        z.array(z.looseObject({ cache_control: z.unknown().optional() })),
+      ]),
+    })
+  ),
+});
+
+/**
+ * `payload` of a call that asks one thing once: only its system prompt is
+ * written to the cache, which the next such call has too. What it asks no
+ * other call has, and writing that costs a quarter more than sending it.
+ */
+export const withQuestionUncached = (payload: unknown): unknown => {
+  const parsed = askedSchema.safeParse(payload);
+  if (!parsed.success) {
+    return payload;
+  }
+  return {
+    ...parsed.data,
+    messages: parsed.data.messages.map(({ content, ...message }) => ({
+      ...message,
+      content:
+        typeof content === "string"
+          ? content
+          : content.map(({ cache_control: _breakpoint, ...part }) => part),
+    })),
+  };
+};
