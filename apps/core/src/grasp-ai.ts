@@ -353,8 +353,9 @@ export const releaseGraspAiHold = async (
  * in place of its estimate and its hold. Only one under review with an
  * estimated usage of its own model and month, and whose provider ID is the
  * one named and no other request's. Counts that would cost more than was
- * reserved for it can't be its own, so they are refused. The month's spend grows by
- * its cost with the usage itself (`grasp_ai_settled`, migration 0365).
+ * reserved for it can't be its own, so they are refused. The month's spend
+ * grows by its cost with the usage itself (`grasp_ai_settled`, migration
+ * 0365).
  */
 export const settleGraspAiHold = async (
   env: Env,

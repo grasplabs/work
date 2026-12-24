@@ -842,23 +842,24 @@ const estimatedCharsPerToken = 4;
 export const estimatedTokens = (chars: number): number =>
   Math.ceil(chars / estimatedCharsPerToken);
 
-/** The most tokens a provider counts for one picture, rounded up. */
-const pictureTokens = 5000;
+/** Tokens taken for one picture: half the most any provider counts for one, as a hold doubles its estimate (`heldFor`). */
+const pictureTokens = 18_000;
 
 /**
- * The characters `context`'s pictures add to a request's body beyond what
- * their tokens are worth: sent as base64, a photo weighs millions of
- * characters and counts for a few thousand tokens.
+ * What `context`'s pictures weigh in a request's body beyond what their
+ * tokens are worth, if `model` is sent them (pi leaves them out for one
+ * that takes none): their tokens go by their pixels, not by their bytes.
+ * Less than 0 for pictures that weigh little.
  */
-const pictureExcess = ({ messages }: TranscriptContext): number => {
+const pictureExcess = (
+  model: Model<Api>,
+  { messages }: TranscriptContext
+): number => {
   let excess = 0;
-  for (const { content } of messages) {
+  for (const { content } of model.input.includes("image") ? messages : []) {
     for (const block of typeof content === "string" ? [] : content) {
       if (block.type === "image") {
-        excess += Math.max(
-          0,
-          block.data.length - pictureTokens * estimatedCharsPerToken
-        );
+        excess += block.data.length - pictureTokens * estimatedCharsPerToken;
       }
     }
   }
@@ -985,8 +986,12 @@ interface GatewayResponse {
   logId: string | undefined;
   /** When the last provider request was sent. */
   sentAt: number;
-  /** Characters of the request's body as sent, less its pictures' excess (`pictureExcess`); 0 before it was. */
-  sentChars: number;
+  /**
+   * The request's body as sent in bytes, as a script other than Latin takes
+   * more tokens a character, less its pictures' excess (`pictureExcess`);
+   * 0 before it was.
+   */
+  sentSize: number;
   /** What the log keeps of a response that refused the request. */
   refusal: ProviderRefusal | undefined;
   /** Each provider request sent, retries included, in order (`RequestFate`). */
@@ -1358,12 +1363,12 @@ const open = async (
   }
 ) => {
   const { endpoint, call, ref } = route;
-  const excess = pictureExcess(context);
+  const excess = pictureExcess(endpoint.model, context);
   const response: GatewayResponse = {
     status: undefined,
     logId: undefined,
     sentAt: 0,
-    sentChars: 0,
+    sentSize: 0,
     refusal: undefined,
     requests: [],
     answering: undefined,
@@ -1401,7 +1406,7 @@ const open = async (
               reservation,
               unseenOf(ref, response, {
                 ...noUsage,
-                input: estimatedTokens(response.sentChars),
+                input: estimatedTokens(response.sentSize),
               })
             );
         await endUnanswered(route.env, reservation, held, logId);
@@ -1427,9 +1432,9 @@ const open = async (
       throw error;
     }
     response.sentAt = Date.now();
-    response.sentChars =
+    response.sentSize =
       typeof init?.body === "string"
-        ? Math.max(0, init.body.length - excess)
+        ? Math.max(0, new TextEncoder().encode(init.body).length - excess)
         : 0;
     // Unknown until an answer's status says otherwise.
     const request = response.requests.push("maybe_billed") - 1;
@@ -1745,7 +1750,7 @@ const usedBy = ({ ref }: Pick<Route, "ref">, sent: Sent): Used => {
       : uncounted);
   // The estimate is of the prompt's own tokens, never the cache's.
   const input =
-    estimating && !promptCounted ? estimatedTokens(sent.sentChars) : 0;
+    estimating && !promptCounted ? estimatedTokens(sent.sentSize) : 0;
   const output = estimating
     ? Math.max(0, estimatedTokens(receivedChars(answer)) - usage.output)
     : 0;

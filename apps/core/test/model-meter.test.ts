@@ -614,7 +614,8 @@ describe("Grasp's staff settling a hold", () => {
   };
 
   it("counts it once at the provider's counts and its own prices, however often it is delivered, and on record without anyone's name", async () => {
-    const { request, payload } = await brokenOff();
+    // It cost more than its estimate held, and less than was reserved for it.
+    const { request, payload } = await brokenOff({ heldNanos: 1_000_000 });
     const envelope = envelopeOf({ type: "grasp_ai.settle", payload });
     const before = await spentNanos();
     const answers: unknown[] = [];
@@ -697,7 +698,7 @@ describe("Grasp's staff settling a hold", () => {
     { name: "given another record", given: { providerRequestId: "req_no" } },
     { name: "whose provider ID another request has", shared: true },
     {
-      name: "at counts past what it held",
+      name: "at counts past what was reserved for it",
       given: { providerUsage: { ...providerUsage, outputTokens: 400_000 } },
     },
   ];

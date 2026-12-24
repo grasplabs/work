@@ -3205,32 +3205,52 @@ describe("AI providers", { timeout: 60_000 }, () => {
       }
     );
 
-    it("holds for a photo what its tokens cost, not what its bytes weigh", async () => {
+    it("holds for a prompt by its script and its pictures' tokens, not by its characters or a picture's bytes", async () => {
       const { admin: by } = await admin();
       await by.api.aiProviders.setSource("grasp");
-      await plan(platformAnthropicKey, [{ status: 503 }]);
       const { input: _input, ...session } = await callOf(
         graspAi.models[0].model
       );
       const agent = await models(env).agent(session);
-      const photo = {
-        type: "image" as const,
-        data: "A".repeat(1_200_000),
-        mimeType: "image/png",
+      const heldForPrompt = async (
+        sent: { picture: number } | { text: string }
+      ) => {
+        const block =
+          "text" in sent
+            ? { type: "text" as const, text: sent.text }
+            : {
+                type: "image" as const,
+                data: "A".repeat(sent.picture),
+                mimeType: "image/png",
+              };
+        await drizzle(env.DB).delete(graspAiRequests);
+        await plan(platformAnthropicKey, [{ status: 503 }]);
+        await agent
+          .stream(
+            agent.model,
+            normalizeContext({
+              messages: [
+                { role: "user", content: [block], timestamp: Date.now() },
+              ],
+            })
+          )
+          .result();
+        const [row] = await drizzle(env.DB).select().from(graspAiRequests);
+        return (row?.heldNanos ?? 0) / nanosPerDollar;
       };
-      await agent
-        .stream(
-          agent.model,
-          normalizeContext({
-            messages: [
-              { role: "user", content: [photo], timestamp: Date.now() },
-            ],
-          })
-        )
-        .result();
-      const [row] = await drizzle(env.DB).select().from(graspAiRequests);
-      expect(row?.state).toBe("review");
-      expect(row?.heldNanos).toBeLessThan(nanosPerDollar / 10);
+      const small = await heldForPrompt({ picture: 1000 });
+      const photo = await heldForPrompt({ picture: 1_200_000 });
+      const latin = await heldForPrompt({ text: "a".repeat(400_000) });
+      const chinese = await heldForPrompt({
+        text: "字".repeat(400_000),
+      });
+      // A picture's at 36,000 tokens, whatever it weighs; the rest is time.
+      expect(small).toBeGreaterThan(0.05);
+      expect(small).toBeLessThan(0.2);
+      expect(photo).toBeGreaterThan(0.05);
+      expect(photo).toBeLessThan(0.2);
+      // Three bytes a character against one.
+      expect(chinese).toBeGreaterThan(latin * 2);
     });
 
     it("waits out a rate limit whose body breaks off, and holds only for the request that answered", async () => {
