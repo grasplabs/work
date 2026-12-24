@@ -1976,12 +1976,39 @@ describe("a person's run results as their own store serves them", () => {
     const run = await endedRun(owner, await sharedWorkflow(owner, word()));
     const gone = Array.from({ length: 60_000 }, () => crypto.randomUUID());
 
-    const lost = await withheldRunsOf(env, owner.userId, [...gone, run]);
+    // The local database takes more in a value than D1's 2 MB.
+    let largest = 0;
+    const db = new Proxy(env.DB, {
+      get: (target, name): unknown => {
+        if (name === "prepare") {
+          return (query: string) => {
+            const statement = target.prepare(query);
+            return {
+              bind: (...values: unknown[]) => {
+                largest = Math.max(
+                  largest,
+                  ...values.map((value) => String(value).length)
+                );
+                return statement.bind(...values);
+              },
+            };
+          };
+        }
+        const value: unknown = Reflect.get(target, name);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+    const lost = await withheldRunsOf({ ...env, DB: db }, owner.userId, [
+      ...gone,
+      run,
+    ]);
 
     expect({
       withheld: lost.size,
       readable: !lost.has(run),
-    }).toStrictEqual({ withheld: gone.length, readable: true });
+      fits: largest < 2_000_000,
+    }).toStrictEqual({ withheld: gone.length, readable: true, fits: true });
   });
 
   it("keeps readable runs when their connections together exceed one snapshot", async () => {
