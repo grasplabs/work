@@ -182,11 +182,15 @@ describe("where the person has read a chat to", () => {
     await chat.show({ view });
     await chat.show({ view: { ...view, running: true } });
     await chat.show({ view });
+    // A turn that stopped at once, before the page ever saw it run.
+    await chat.show({ view: { ...writing, running: false } });
+    await chat.show({ view: { ...writing, running: false } });
     expect(chat.markRead.mock.calls).toStrictEqual([
       ["chat-1", 1],
       ["chat-1", 1],
       ["chat-1", 2],
       ["chat-1", 2],
+      ["chat-1", 3],
     ]);
   });
 

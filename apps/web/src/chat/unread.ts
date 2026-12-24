@@ -65,9 +65,9 @@ export const useMarkRead = (
       unreadOpen: unread ? opening.unreadOpen + 1 : opening.unreadOpen,
     });
   }
-  const marked = useRef<{ chatId: string; answer: number } | undefined>(
-    undefined
-  );
+  const marked = useRef<
+    { chatId: string; answer: number; upTo: number } | undefined
+  >(undefined);
 
   useEffect(() => {
     if (!looking || !current || chatId === undefined || upTo === undefined) {
@@ -76,7 +76,8 @@ export const useMarkRead = (
     }
     if (
       marked.current?.chatId === chatId &&
-      (answer === undefined || answer <= marked.current.answer)
+      (answer === undefined ||
+        (answer <= marked.current.answer && upTo <= marked.current.upTo))
     ) {
       if (answer === undefined) {
         // Its turn's end is news with no new answer too: it stopped short.
@@ -86,7 +87,7 @@ export const useMarkRead = (
     }
     // A stored reply can still be part of a running turn. Mark it again
     // when the turn ends and core updates the sidebar.
-    marked.current = { chatId, answer: answer ?? noAnswer };
+    marked.current = { chatId, answer: answer ?? noAnswer, upTo };
     void (async () => {
       try {
         const previous = await core.withSession(

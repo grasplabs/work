@@ -377,6 +377,9 @@ const asksKeyPrefix = "asks:";
  */
 const awaitedKeyPrefix = "awaited:";
 
+/** How long after its last activity Home tells of a chat with a Soul. */
+export const teammateChatNewsMs = 30 * 24 * 60 * 60 * 1000;
+
 /** What is kept of each chat beside its row, gone with it. */
 const chatKeyPrefixes = [
   runningKeyPrefix,
@@ -1648,10 +1651,12 @@ export class Workspace extends CoreObject {
         this.#keepTurnTold(chat.id, {
           ...told,
           // Told with its turn, or not at all, as when only a title is new.
+          // While the turn waits on a change (`told.waiting` without
+          // `told.asks`), the change's own card stands for it on Home.
           asks:
             told.asks === undefined
               ? undefined
-              : told.asks || now?.asks === true,
+              : told.asks || (told.waiting !== true && now?.asks === true),
         });
       return { moved, turned };
     });
@@ -1971,7 +1976,7 @@ export class Workspace extends CoreObject {
    * seen before: 0 for none, null for a chat made before chats kept it,
    * which counts as read. Once they have seen how it ended, their Home has
    * no more to tell of it (`awaitedKeyPrefix`): not while its turn runs or
-   * waits, nor by a read of less than its answer. Only their own chat in
+   * waits, nor by a read of less than its last message. Only their own chat in
    * Grasp (`#graspChat`): anyone else's is refused as if there were none.
    */
   markChatRead(
@@ -1995,7 +2000,12 @@ export class Workspace extends CoreObject {
       this.#listChanged(chat.id);
     }
     const { running, waiting, unread } = this.#summaryOf(this.#chat(chat.id));
-    if (!running && !waiting && !unread) {
+    if (
+      !running &&
+      !waiting &&
+      !unread &&
+      (upTo === undefined || latest === null || upTo >= latest)
+    ) {
       this.ctx.storage.kv.delete(`${awaitedKeyPrefix}${chat.id}`);
     }
     return chat.readUpTo;
@@ -2454,33 +2464,42 @@ export class Workspace extends CoreObject {
 
   /**
    * What `personId`'s Home says of their chats with a teammate, each by how
-   * it stands since they last asked in it (`awaitedKeyPrefix`).
+   * it stands since they last asked in it (`awaitedKeyPrefix`), for
+   * {@link teammateChatNewsMs} after it was last active.
    */
-  teammateChatNews(personId: string): TeammateChatNews[] {
+  teammateChatNews(personId: string, now = Date.now()): TeammateChatNews[] {
     this.#ownPersonal(personId);
-    return [...this.ctx.storage.kv.list({ prefix: awaitedKeyPrefix })].flatMap(
-      ([key]) => {
-        const id = chatIdSchema.parse(key.slice(awaitedKeyPrefix.length));
-        const chat = this.#standing(id);
-        if (chat?.subjectKind !== "teammate") {
-          return [];
-        }
-        // One cut off may have shown nothing new since they looked.
-        const unseen = answerUnseen(chat) || this.#marked(cutOffKeyPrefix, id);
-        const state = this.#outcomeOf(chat, unseen);
-        return state === null
-          ? []
-          : [
-              {
-                chatId: id,
-                teammateId: teammateIdSchema.parse(chat.subjectId),
-                title: chat.title,
-                at: chat.lastAt.toISOString(),
-                state,
-              },
-            ];
+    const recent = this.#db
+      .select()
+      .from(chats)
+      .where(
+        and(
+          shownInGrasp(personId),
+          eq(chats.subjectKind, "teammate"),
+          gt(chats.lastAt, new Date(now - teammateChatNewsMs))
+        )
+      )
+      .all();
+    return recent.flatMap((chat) => {
+      if (!this.#marked(awaitedKeyPrefix, chat.id)) {
+        return [];
       }
-    );
+      // One cut off may have shown nothing new since they looked.
+      const unseen =
+        answerUnseen(chat) || this.#marked(cutOffKeyPrefix, chat.id);
+      const state = this.#outcomeOf(chat, unseen);
+      return state === null
+        ? []
+        : [
+            {
+              chatId: chat.id,
+              teammateId: teammateIdSchema.parse(chat.subjectId),
+              title: chat.title,
+              at: chat.lastAt.toISOString(),
+              state,
+            },
+          ];
+    });
   }
 
   /** Asks for the routines due at `now`: as the alarm goes, and as a test passes its clock. */

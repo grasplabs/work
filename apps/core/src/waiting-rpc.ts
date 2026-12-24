@@ -98,6 +98,7 @@ import type { SessionCheck } from "./session-check.ts";
 import type { SkillsRpc } from "./skills-rpc.ts";
 import { classesOn } from "./tool-classes.ts";
 import type { UnknownOutcomesRpc } from "./unknown-outcomes.ts";
+import { teammateChatNewsMs } from "./workspace.ts";
 
 // What waits on a person, in one feed (@grasp-os/shared/waiting). It
 // keeps nothing of its own: each part is read through the namespace the
@@ -148,6 +149,8 @@ interface Reader {
   admin: boolean;
   /** The language of the page that asks, if it said. */
   language: PageLanguage | undefined;
+  /** The clock at which the feed is read (ms since epoch). */
+  now: number;
 }
 
 /** How old a personal mail/calendar sync's last success may be before Home flags it stale. */
@@ -603,11 +606,12 @@ const soulItems = async ({
   env,
   person,
   forMe,
+  now,
 }: Reader): Promise<(RoutineItem | TeammateChatItem)[]> => {
   const own = workspace(env, personalWorkspaceId(person.userId));
   const [ofRoutines, ofChats] = await Promise.all([
     own.routineNews(person.userId),
-    own.teammateChatNews(person.userId),
+    own.teammateChatNews(person.userId, now),
   ]);
   const news = [...ofRoutines, ...ofChats];
   if (news.length === 0) {
@@ -1158,14 +1162,23 @@ const withSources = async (
   }
 };
 
-/** Only a snooze has a deadline. Reading a notice and dismissing it are
- * separate choices. Dismissals are cleaned up with their notices. */
+/**
+ * A snooze whose time ran out, or a dismissed Soul's chat older than Home
+ * tells of chats (`teammateChatNewsMs`). Reading a notice and dismissing it
+ * are separate choices; notices' dismissals go with their notices.
+ */
 const stale = (now: number) =>
-  and(
-    eq(homeItemState.status, "snoozed"),
-    or(
-      isNull(homeItemState.snoozeUntil),
-      lte(homeItemState.snoozeUntil, new Date(now))
+  or(
+    and(
+      eq(homeItemState.status, "snoozed"),
+      or(
+        isNull(homeItemState.snoozeUntil),
+        lte(homeItemState.snoozeUntil, new Date(now))
+      )
+    ),
+    and(
+      sql`${homeItemState.itemId} LIKE 'teammateChat:%'`,
+      lte(homeItemState.updatedAt, new Date(now - teammateChatNewsMs))
     )
   );
 
@@ -1207,11 +1220,18 @@ const itemStatesOf = async (
   let anyStale = false;
   for (const { itemId, status, snoozeUntil, updatedAt } of rows) {
     if (status !== "snoozed") {
-      // A sent reply stays off the feed under the same rules as a dismissal.
-      states[itemId] = {
-        status: "dismissed",
-        updatedAt: updatedAt.toISOString(),
-      };
+      if (
+        itemId.startsWith("teammateChat:") &&
+        updatedAt.getTime() <= now - teammateChatNewsMs
+      ) {
+        anyStale = true;
+      } else {
+        // A sent reply stays off the feed under the same rules as a dismissal.
+        states[itemId] = {
+          status: "dismissed",
+          updatedAt: updatedAt.toISOString(),
+        };
+      }
     } else if (snoozeUntil === null || snoozeUntil.getTime() <= now) {
       anyStale = true;
     } else {
@@ -1550,14 +1570,15 @@ const feedOf = async (
   language: PageLanguage | undefined
 ): Promise<WaitingFeed> => {
   const sources = { ...given, connections: askedOnce(given.connections) };
+  const now = Date.now();
   const reader: Reader = {
     env,
     person,
     forMe: { type: "person", userId: person.userId },
     admin: isAdmin(person.role),
     language,
+    now,
   };
-  const now = Date.now();
   const [read, itemStates] = await Promise.all([
     Promise.all(
       waitingParts.map(

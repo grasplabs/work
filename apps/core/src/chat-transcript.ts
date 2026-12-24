@@ -587,6 +587,10 @@ export class ChatTranscript {
       "descending",
       {},
       ({ id, shown }) => {
+        // Hidden from the page (`render`), so never its last shown message.
+        if (isSecretAnswer(shown.key)) {
+          return true;
+        }
         last ??= { id, at: shownAt(shown.message) };
         if (shown.message.role !== "assistant") {
           return true;

@@ -3,6 +3,7 @@ import type { ChatId } from "@grasp-os/shared/ids";
 import type { WaitingItem } from "@grasp-os/shared/waiting";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { workspace } from "../src/durable-objects.ts";
@@ -126,6 +127,19 @@ const looksAt = async ({ api: { chats } }: Person, chatId: string) => {
   await chats.markRead(chatId);
 };
 
+const receivedFramesSchema = z.array(
+  z.object({ messages: z.array(z.object({ id: z.number() })).optional() })
+);
+
+/** The last message ID the tab actually received, as `useMarkRead` passes to `markRead`. */
+const lastReceived = (tab: Awaited<ReturnType<typeof openTab>>): number =>
+  Math.max(
+    0,
+    ...receivedFramesSchema
+      .parse(JSON.parse(tab.received()))
+      .flatMap((frame) => frame.messages?.map(({ id }) => id) ?? [])
+  );
+
 describe("a chat with a Soul its person left", slow, () => {
   it("is on Home once it is done, not while it works, and until its person opens it", async () => {
     const ann = await member(idp);
@@ -205,6 +219,74 @@ describe("a chat with a Soul its person left", slow, () => {
     expect(lost).toMatchObject([{ chatId, state: "stopped" }]);
   });
 
+  it("keeps a stopped chat on Home through a late read of an earlier answer, and drops it once its last shown message is read", async () => {
+    const ann = await member(idp);
+    const paused = pausedReply(says("Never heard."), 4);
+    await fakeProvider(says("First."), refused, paused.reply);
+    const chatId = await asksAndLeaves(ann, await soulOf(ann));
+    await told(ann);
+    const firstTab = await openTab(ann.api.chats, chatId);
+    await vi.waitFor(() => {
+      expect(firstTab.shown()).toHaveLength(2);
+    });
+    const firstEnd = lastReceived(firstTab);
+    await ann.api.chats.markRead(chatId, firstEnd);
+
+    const { chats, drop } = await connectionOf(ann);
+    await ask(chats, chatId, "And the second?");
+    drop();
+    const stopped = await told(ann);
+    // A late read from before the second question leaves the stopped card on Home.
+    await ann.api.chats.markRead(chatId, firstEnd);
+    const afterLateRead = await homeOf(ann);
+
+    const secondTab = await openTab(ann.api.chats, chatId);
+    await vi.waitFor(() => {
+      expect(secondTab.state().running).toBeFalsy();
+      expect(lastReceived(secondTab)).toBeGreaterThan(firstEnd);
+    });
+    const secondEnd = lastReceived(secondTab);
+    await ann.api.chats.markRead(chatId, secondEnd);
+    const afterReadingQuestion = await homeOf(ann);
+
+    // A secret card's answer is hidden from the page: if that turn is lost
+    // before any reply lands, reading up to the last message the page gets
+    // must still clear the card.
+    await own(ann).send(
+      chatId,
+      ann.userId,
+      { text: JSON.stringify({ status: "declined" }) },
+      `secret-answer:${crypto.randomUUID()}`
+    );
+    await paused.reached;
+    const afterSecretStopped = await vi.waitFor(
+      async () => {
+        await own(ann).turnLost(chatId);
+        const said = await homeOf(ann);
+        expect(said).not.toStrictEqual([]);
+        return said;
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    await ann.api.chats.markRead(chatId, secondEnd);
+    const afterReadingShown = await homeOf(ann);
+    paused.release();
+
+    expect({
+      stopped,
+      afterLateRead,
+      afterReadingQuestion,
+      afterSecretStopped,
+      afterReadingShown,
+    }).toMatchObject({
+      stopped: [{ chatId, state: "stopped" }],
+      afterLateRead: [{ chatId, state: "stopped" }],
+      afterReadingQuestion: [],
+      afterSecretStopped: [{ chatId, state: "stopped" }],
+      afterReadingShown: [],
+    });
+  });
+
   it("says that it asks something, until its person looked", async () => {
     const ann = await member(idp);
     await fakeProvider(asksBack, says("The first, then."));
@@ -254,7 +336,18 @@ describe("a chat with a Soul its person left", slow, () => {
     const ann = await member(idp);
     const binding = `MAIL_${crypto.randomUUID().replaceAll("-", "").toUpperCase()}`;
     await heldMail(idp, binding);
-    await fakeProvider(codeStep(sendMailCode(binding)), says("Not sent."));
+    const mailCall = codeStep(sendMailCode(binding));
+    // Even if the same reply also asks a question, Home shows the held write alone.
+    await fakeProvider(
+      {
+        ...mailCall,
+        toolCalls: [
+          ...(mailCall.toolCalls ?? []),
+          ...(asksBack.toolCalls ?? []),
+        ],
+      },
+      says("Not sent.")
+    );
     await asksAndLeaves(ann, await soulOf(ann));
     const waits = await told(ann);
     const { items } = await ann.api.waiting.list();
@@ -338,6 +431,65 @@ describe("a chat with a Soul its person left", slow, () => {
 
     expect(first).toMatchObject({ id: itemId });
     expect(kept).toMatchObject({ [itemId]: { status: "dismissed" } });
+  });
+
+  it("drops off Home after thirty days of quiet, and lets go of what was set aside of it", async () => {
+    const ann = await member(idp);
+    const finn = await soulOf(ann);
+    await fakeProvider(says("One."), says("Two."));
+    const first = await asksAndLeaves(ann, finn, "First?");
+    await told(ann);
+    const second = await asksAndLeaves(ann, finn, "Second?");
+    await vi.waitFor(
+      async () => {
+        await expect(homeOf(ann)).resolves.toHaveLength(2);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const now = Date.now();
+    const stillShown = await own(ann).teammateChatNews(
+      ann.userId,
+      now + 29 * day
+    );
+    const agedOut = await own(ann).teammateChatNews(ann.userId, now + 31 * day);
+
+    const firstItem = `teammateChat:${first}`;
+    const secondItem = `teammateChat:${second}`;
+    await ann.api.waiting.dismiss({ itemId: firstItem, kind: "teammateChat" });
+    await ann.api.waiting.dismiss({ itemId: secondItem, kind: "teammateChat" });
+    await env.DB.prepare(
+      "UPDATE home_item_state SET updated_at = ? WHERE user_id = ? AND item_id = ?"
+    )
+      .bind(now - 31 * day, ann.userId, firstItem)
+      .run();
+    const keptRows = async () => {
+      const { results } = await env.DB.prepare(
+        "SELECT item_id FROM home_item_state WHERE user_id = ? ORDER BY item_id"
+      )
+        .bind(ann.userId)
+        .all<{ item_id: string }>();
+      return results.map(({ item_id }) => item_id);
+    };
+    const { itemStates: afterRead } = await ann.api.waiting.list();
+    await vi.waitFor(
+      async () => {
+        await expect(keptRows()).resolves.toStrictEqual([secondItem]);
+      },
+      { timeout: 10_000, interval: 50 }
+    );
+
+    // A write prunes stale chat dismissals in the same batch too.
+    await env.DB.prepare(
+      "INSERT INTO home_item_state (user_id, item_id, status, updated_at) VALUES (?, ?, 'dismissed', ?)"
+    )
+      .bind(ann.userId, firstItem, now - 31 * day)
+      .run();
+    await ann.api.waiting.dismiss({ itemId: secondItem, kind: "teammateChat" });
+
+    expect(stillShown).toHaveLength(2);
+    expect(agedOut).toStrictEqual([]);
+    expect(Object.keys(afterRead)).toStrictEqual([secondItem]);
+    await expect(keptRows()).resolves.toStrictEqual([secondItem]);
   });
 
   it("is its person's alone, never the Soul's owner's, and gone once archived or deleted", async () => {
