@@ -24,7 +24,7 @@ const readEveryMs = 250;
 
 /**
  * Whether the embedder whose database is `file` has loaded its model, by
- * its own record (`loaded_model`, @grasp-os/embed's embedder.ts). A file
+ * its own record (`model_copy`, @grasp-os/embed's embedder.ts). A file
  * without the table (Miniflare's `metadata.sqlite`) hasn't.
  */
 const modelLoadedIn = (file: string): boolean => {
@@ -33,12 +33,12 @@ const modelLoadedIn = (file: string): boolean => {
     const hasTable =
       database
         .prepare(
-          "select 1 from sqlite_master where type = 'table' and name = 'loaded_model'"
+          "select 1 from sqlite_master where type = 'table' and name = 'model_copy'"
         )
         .get() !== undefined;
     return (
       hasTable &&
-      database.prepare("select 1 from loaded_model").get() !== undefined
+      database.prepare("select 1 from model_copy").get() !== undefined
     );
   } finally {
     database.close();
