@@ -27,6 +27,8 @@ import { RequestRows } from "./work-rows.tsx";
 
 const styles = stylex.create({
   about: {
+    // No gap where nothing is asked and its routines stand among its details.
+    display: { default: "flex", ":empty": "none" },
     gap: space["6"],
     paddingBlock: space["6"],
     paddingInline: space["4"],

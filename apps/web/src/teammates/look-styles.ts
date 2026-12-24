@@ -1,12 +1,11 @@
 import {
   colors,
-  duration,
   font,
   media,
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import { iconVars, motionVars } from "@grasp-os/ui/lib/vars.stylex";
+import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 
 // What the parts of the teammates' pages share. The grounds and edges of
@@ -27,7 +26,6 @@ export const look = stylex.create({
     gap: space["2"],
     minWidth: 0,
   },
-  wrap: { flexWrap: "wrap" },
   stack: {
     display: "flex",
     flexDirection: "column",
@@ -60,16 +58,6 @@ export const look = stylex.create({
     color: colors.foreground,
     backgroundColor: "transparent",
     cursor: "pointer",
-  },
-  /** A soft light under the pointer, on what can be pressed. */
-  lights: {
-    backgroundColor: {
-      default: "transparent",
-      ":hover": { default: null, [media.hover]: colors.accent },
-    },
-    transitionProperty: "background-color, transform",
-    transitionDuration: motionVars.hover,
-    transitionTimingFunction: duration.ease,
   },
   /** It gives a little under a press. */
   gives: {

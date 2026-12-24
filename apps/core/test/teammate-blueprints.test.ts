@@ -551,7 +551,11 @@ describe("Company Soul blueprints", () => {
         key: crypto.randomUUID(),
       })
     ).rejects.toThrow("hash");
-    const old = canonicalText({ $schema: soulSchemaUrl, name: "Earlier" });
+    const old = canonicalText({
+      $schema: soulSchemaUrl,
+      name: "Earlier",
+      description: "What it did then",
+    });
     await env.DB.prepare(
       "UPDATE blueprints SET definition=?,definition_hash=? WHERE id=?"
     )
@@ -567,10 +571,10 @@ describe("Company Soul blueprints", () => {
     await api.blueprints.unmark({ blueprint: id });
     const after = await api.get(ref);
     expect({
-      listed: before.shared,
       before: before.management?.blueprintId,
       after: after.management?.blueprintId,
-    }).toStrictEqual({ listed: null, before: id, after: null });
+      listed: after.shared,
+    }).toStrictEqual({ before: id, after: null, listed: null });
   });
 
   it("keeps a Soul outside App listing, creation and built-in removal", async () => {

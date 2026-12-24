@@ -152,7 +152,8 @@ export const publicOf = (row: Row): Public => ({
     row.starter === "demos" && row.state === "active" && !!row.calendar,
   ownerId: row.owner_id,
   state: row.state,
-  // One in an earlier format says nothing of what it does: it isn't offered.
+  // One in an earlier format is still named here: getting it is refused
+  // (`version.outdated`) until its owner shares it again.
   shared: sharedSchema.safeParse(JSON.parse(row.shared ?? "null")).data ?? null,
 });
 /** Whether edition `b` is shared now: its Soul works, and still has the owner who shared it, who may still act. */
