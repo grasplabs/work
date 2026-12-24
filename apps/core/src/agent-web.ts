@@ -33,11 +33,7 @@ import { ProfileEntry, questionKind } from "./chat-entries.ts";
 import type { ChatOwn, TurnRequest } from "./chat-harness.ts";
 import { resultLimits } from "./code-mode.ts";
 import { WebSearchDecided, webCheckpoint } from "./held-web-search.ts";
-import {
-  brainReadsAreCompanyWide,
-  untrustedBrainTextForWeb,
-  webRead,
-} from "./history-access.ts";
+import { brainReadsAreCompanyWide, webRead } from "./history-access.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import {
   batchQueryGuard,
@@ -275,9 +271,7 @@ export const webFor = async (
           !refused &&
           !held &&
           !groundedQueries(checked.queries, latest) &&
-          (reads.readOutside() ||
-            reads.readAttachment() ||
-            reads.heldSources().some(untrustedBrainTextForWeb)) &&
+          reads.readUntrusted() &&
           !(await brainReadsAreCompanyWide(
             env,
             scope.personId,

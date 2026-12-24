@@ -31,7 +31,7 @@ import { requireActs } from "./stephen-reach.ts";
 import { requireWorkContext } from "./work-contexts.ts";
 
 // Writes to an App that a chat's agent asked for after its chat used
-// something only its person may read, or read from outside
+// something only its person may read, or what someone else may have written
 // (private-reads.ts, `mustConfirmForOthers`), held for that person
 // (GRA-1843; the threat model is on the issue): an App's data is read by
 // its members, so what the chat read could reach them, and what others

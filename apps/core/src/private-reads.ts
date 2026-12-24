@@ -39,8 +39,8 @@ import { conversation } from "./durable-objects.ts";
 //   a part of its work or answers it (chat-ask-soul.ts).
 // Rows of an App's table only the person may read (an `owner` table, a
 // read row rule) don't mark yet: GRA-1932.
-// Their own instruction file, their own agent's instructions and
-// documents and a file they attached mark nothing:
+// Their own instruction file and their own agent's instructions and
+// documents mark nothing:
 // like their typed message, they are theirs, and nobody else can write
 // into them. So an App's answer that steers the agent can still have it
 // copy one of them into App data unasked (a gap the issue names).
@@ -62,12 +62,14 @@ import { conversation } from "./durable-objects.ts";
 //
 // `mustConfirmForOthers` is the one rule, read fresh on every call that
 // would write for others; the mark holds no read. It holds too, for good,
-// once a run of the chat handed over what it read from outside
-// (chat-code-runs.ts `readOutside`: anything a run's result names in its
-// `readFrom`, a connection's answer, shared or not, or its words an App's
-// answer or the Brain carried), which may carry instructions nobody in
-// the company wrote. A chat that used only the company's own data (its
-// Apps' own tables, its uploads, the person's words) isn't held, but for
+// once the chat read what may carry instructions the person never gave
+// (chat-code-runs.ts `readUntrusted`): what a run handed over from outside
+// (anything its result names in its `readFrom`, a connection's answer,
+// shared or not, or its words an App's answer or the Brain carried), a
+// file attached to the chat, which is often one someone sent them, or an
+// upload or a channel's post the Brain keeps. A chat that used only the
+// company's own data (its Apps' own tables, its written skills and
+// memories, the person's words) isn't held, but for
 // a turn a routine asked (`AgentScope.unattended`), which is held whatever
 // it read, as nobody is there to see it. Which writes those are:
 // - A write to an App (`tools.appsCall`, a mutation or an action): its
