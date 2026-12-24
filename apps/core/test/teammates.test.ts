@@ -124,7 +124,7 @@ const afterMs = async (
       storage.kv.put<Hold>("hold", {
         ...hold,
         since: hold.since - ms,
-        until: hold.until - ms,
+        until: Math.max(hold.until - ms, Date.now() - 1000),
       });
     }
     storage.sql.exec(
@@ -3398,6 +3398,105 @@ describe("Desk recovery", () => {
     } finally {
       first.release();
       second.release();
+    }
+  });
+
+  it("gives the next its turn where a redraft always fails", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const assign = async (subject: string) => {
+      const { draftId } = await api.assign({
+        ...key,
+        ...work,
+        subject,
+        key: crypto.randomUUID(),
+      });
+      return { ...key, draftId: draftId ?? "" };
+    };
+    await fakeProvider(answerFor("Early."));
+    const early = await assign("Early");
+    const { revision } = await reviewed(api, early);
+    await answeringProvider((requests) =>
+      JSON.stringify(requests.at(-1)?.body).includes("Be shorter.")
+        ? { status: 500, errorType: "api_error" }
+        : answerFor("Written.")
+    );
+    await api.redraft({ ...early, revision, instruction: "Be shorter." });
+    const next = await assign("Next");
+    // Each time the hold is over, one of them is tried.
+    await vi.waitFor(async () => {
+      await afterMs(teammateId, 60_000);
+      const { state } = await api.draft(next);
+      expect(state).toBe("review");
+    }, 20_000);
+    const cards = [await api.draft(next), await api.draft(early)];
+    expect(cards.map(({ body, state }) => [body, state])).toStrictEqual([
+      ["Written.", "review"],
+      ["Early.", "writing"],
+    ]);
+  });
+
+  it("writes what was cut off twice with nothing beside it", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const assign = async (subject: string) => {
+      const { draftId } = await api.assign({
+        ...key,
+        ...work,
+        subject,
+        key: crypto.randomUUID(),
+      });
+      return { ...key, draftId: draftId ?? "" };
+    };
+    const held = Array.from({ length: 3 }, () =>
+      pausedReply(answerFor("Lost."), 3)
+    );
+    const again = pausedReply(answerFor("Alone."), 3);
+    const provider = await fakeProvider(
+      ...held.map(({ reply }) => reply),
+      again.reply,
+      answerFor("Alone."),
+      answerFor("Alone.")
+    );
+    try {
+      const drafts = [
+        await assign("One"),
+        await assign("Two"),
+        await assign("Three"),
+      ];
+      await Promise.all(held.map(async ({ reached }) => await reached));
+      const desk = teammateObject(env, teammateId);
+      await runInDurableObject(desk, (_instance, { storage }) => {
+        storage.sql.exec(
+          "update drafts set lease_until=0,job=json_set(job,'$.tries',2) where state='writing'"
+        );
+      });
+      await runDurableObjectAlarm(desk);
+      await again.reached;
+      expect(provider.requests).toHaveLength(4);
+      again.release();
+      const written = await Promise.all(
+        drafts.map(async (draft) => await reviewed(api, draft))
+      );
+      expect(written.map(({ body }) => body)).toStrictEqual([
+        "Alone.",
+        "Alone.",
+        "Alone.",
+      ]);
+    } finally {
+      for (const { release } of [...held, again]) {
+        release();
+      }
     }
   });
 

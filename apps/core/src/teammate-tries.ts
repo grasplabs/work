@@ -8,7 +8,7 @@ import type { WhyFailed } from "./model-failures.ts";
 /** How often a draft is begun before it counts as one that can't be written. */
 export const triesMost = 5;
 const minuteMs = 60_000;
-const quarterMs = 15 * minuteMs;
+export const quarterMs = 15 * minuteMs;
 const dayMs = 24 * 60 * minuteMs;
 
 /**
@@ -96,9 +96,9 @@ const held = (
  * was begun, this time included, `askedAt` when it was asked for, and
  * `kept` whether an earlier text of it is there to go on with.
  *
- * A provider that is down is no fault of the draft, so that only counts as
- * a try where the teammate was writing well until then: a draft that fails
- * again and again while others are written has to end.
+ * What stops every draft alike is no fault of this one, so that only counts
+ * as a try where the teammate was writing well until then: a draft that
+ * fails again and again while others are written has to end.
  */
 export const nextTry = (
   error: unknown,
@@ -125,14 +125,12 @@ export const nextTry = (
     // Somebody has to see to it, and may be away.
     account: 7 * dayMs,
   }[kind];
-  // Whoever asked for other words sits in front of it: soon it is better to
-  // have the old ones back. The time a teammate was asleep doesn't count.
-  const most = kept ? Math.min(longest, quarterMs) : longest;
-  if (now - Math.max(askedAt, hold?.since ?? now) >= most) {
+  // The time a teammate was asleep, or wrote for others, doesn't count.
+  if (now - Math.max(askedAt, hold?.since ?? now) >= longest) {
     return undefined;
   }
   const counts =
-    kind === "stumbled" || (kind === "unavailable" && hold === undefined);
+    kind === "stumbled" || (kind !== "asleep" && hold === undefined);
   if (counts && tries >= triesMost) {
     return undefined;
   }

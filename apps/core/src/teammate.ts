@@ -58,6 +58,7 @@ import {
   failureCodeOf,
   nextTry,
   patiently,
+  quarterMs,
   triesMost,
 } from "./teammate-tries.ts";
 import type { Hold } from "./teammate-tries.ts";
@@ -84,6 +85,8 @@ const jobSchema = z.strictObject({
   generation: z.int(),
   /** How often it was begun; not there until it first is. */
   tries: z.int().optional(),
+  /** Cut off more than once: it may be what ends the object, so it is written with nothing beside it. */
+  alone: z.literal(true).optional(),
   redraft: z
     .strictObject({
       instruction: z.string().nullable(),
@@ -296,15 +299,19 @@ export class Teammate extends CoreObject {
       () =>
         this.#sql
           .exec<{ at: number | null }>(
-            "select min(at) at from (select min(sync_due) at from drafts union all select min(mail_due) from drafts union all select min(iif(lease_until is null,?,min(lease_until,?))) from drafts where state='writing' union all select prepare_until from meta)",
+            "select min(at) at from (select min(sync_due) at from drafts union all select min(mail_due) from drafts union all select min(iif(lease_until is null and body is null,?1,min(coalesce(lease_until,?2),?2))) from drafts where state='writing' union all select prepare_until from meta)",
             Math.max(beat, this.#hold()?.until ?? 0),
             beat
           )
           .one().at,
     ]);
   }
+  /** What the teammate waits for. One nobody asked after for long is over: a new failure starts afresh. */
   #hold() {
-    return this.ctx.storage.kv.get<Hold>(holdKey);
+    const hold = this.ctx.storage.kv.get<Hold>(holdKey);
+    return hold !== undefined && hold.until + quarterMs > Date.now()
+      ? hold
+      : undefined;
   }
   #commit<T>(event: AuditEvent, write: () => T): T {
     this.#outbox.refuseWhenFull();
@@ -375,8 +382,8 @@ export class Teammate extends CoreObject {
     return await this.#serial(async () => {
       const { profile, interrupt } = await changeProfile(this.env, by, input);
       // What it waited for may be over: a pause, an owner it didn't have.
-      this.ctx.storage.kv.delete(holdKey);
       if (interrupt) {
+        this.ctx.storage.kv.delete(holdKey);
         this.#interrupt();
       } else {
         this.#writeWaiting();
@@ -705,7 +712,8 @@ export class Teammate extends CoreObject {
    * Begins what waits: other words for a reply first, which somebody sits in
    * front of, then what people asked for before what a workflow did, the
    * longest waiting first. While the teammate holds nothing begins, and
-   * after that one, until one is written.
+   * after that one, until one is written: then each has its turn, whoever
+   * asked, or one that always fails would keep all others from being tried.
    */
   #writeWaiting() {
     const hold = this.#hold();
@@ -713,9 +721,11 @@ export class Teammate extends CoreObject {
     while (this.#writers.size < most && (hold?.until ?? 0) <= Date.now()) {
       const [next] = this.#sql
         .exec<{ id: string; files: number }>(
-          `select d.id,octet_length(m.files)+(select coalesce(sum(octet_length(files)),0) from messages where id in (select message_id from drafts where state='writing' and lease_until is not null)) files
-           from drafts d join messages m on m.id=d.message_id where d.state='writing' and d.lease_until is null
-           order by json_extract(d.job,'$.redraft') is null,m.workflow is not null,d.sync_version limit 1`
+          `with w as (select d.*,m.workflow,iif(json_extract(d.job,'$.alone'),?1+1,octet_length(m.files)) files from drafts d join messages m on m.id=d.message_id where d.state='writing')
+           select id,files+(select coalesce(sum(files),0) from w where lease_until is not null) files from w where lease_until is null
+           order by ?2 or json_extract(job,'$.redraft') is null,?2 or workflow is not null,sync_version limit 1`,
+          writingFilesMost,
+          hold === undefined ? 0 : 1
         )
         .toArray();
       // One with many files waits for room rather than let the next go
@@ -850,6 +860,7 @@ export class Teammate extends CoreObject {
         bookVersion: book.version,
       });
       // The answer is paid for, so it outlives a moment of our own database's.
+      // What it rests on was asked before that; whoever opens it asks again.
       await patiently(async () => {
         await this.#serial(async () => {
           // Never install an answer after authority or inputs changed.
@@ -2114,30 +2125,37 @@ export class Teammate extends CoreObject {
   }
   /**
    * Has every draft whose time to be written is up wait again, or ends it
-   * where that happened too often. It asks nobody anything, so nothing holds
-   * it up.
+   * where that happened too often. Whoever asked for other words sits in
+   * front of them, so where the teammate holds they soon have the old ones
+   * back. It asks nobody anything, so nothing holds it up.
    */
   #expire(now: number) {
     const teammateId = this.#id();
+    const hold = this.#hold();
     const over = this.#sql
-      .exec<Pick<Draft, "id" | "job" | "revision">>(
-        "select id,revision,job from drafts where state='writing' and lease_until<=?",
-        now
+      .exec<Pick<Draft, "id" | "job" | "revision" | "lease_until">>(
+        "select id,revision,job,lease_until from drafts where state='writing' and (lease_until<=?1 or lease_until is null and body is not null and max(updated_at,?2)<=?1-?3)",
+        now,
+        hold?.since ?? now,
+        quarterMs
       )
       .toArray();
     this.ctx.storage.transactionSync(() => {
       for (const draft of over) {
         this.#stop(draft.id);
         const { generation, tries = 0 } = jobOf(draft);
-        if (tries < triesMost) {
+        if (draft.lease_until !== null && tries < triesMost) {
           this.#sql.exec(
-            "update drafts set lease_until=null where id=?",
+            "update drafts set lease_until=null,job=iif(?,json_set(job,'$.alone',json('true')),job) where id=?",
+            tries > 1 ? 1 : 0,
             draft.id
           );
           continue;
         }
         this.#sql.exec(
-          "update drafts set state='review',revision=revision+1,job=null,lease_until=null,failure='writing',failure_code='teammate.unavailable',sync_due=?,sync_version=?,updated_at=? where id=?",
+          "update drafts set state='review',revision=revision+1,job=null,lease_until=null,failure='writing',failure_code=?,sync_due=?,sync_version=?,updated_at=? where id=?",
+          (draft.lease_until === null ? hold?.code : null) ??
+            "teammate.unavailable",
           now,
           this.#version(),
           now,

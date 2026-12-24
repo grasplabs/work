@@ -82,16 +82,9 @@ describe(nextTry, () => {
     expect(after?.hold?.until).toBe(start + minute);
   });
 
-  it.each([
-    ["a provider that is down", down, 15],
-    ["an account somebody has to see to", noCredit, 15],
-    ["a pause", paused, 0],
-  ])(
-    "gives a redraft its old text back soon after %s",
-    (_what, error, most) => {
-      expect(triedUntil(error, { kept: true }).ended).toBe(most);
-    }
-  );
+  it("gives a redraft its old text back at once where the teammate is paused", () => {
+    expect(triedUntil(paused, { kept: true }).ended).toBe(0);
+  });
 
   it.each([
     ["model.timeout", modelErrors.create("model.timeout")],
@@ -115,7 +108,7 @@ describe(nextTry, () => {
     const second = nextTry(busy(1800), fresh, first?.hold, start + 1000);
 
     expect(first).toStrictEqual({
-      tries: 0,
+      tries: 1,
       hold: {
         since: start,
         until: start + 30 * minute,
@@ -123,23 +116,30 @@ describe(nextTry, () => {
         code: "model.rate_limited",
       },
     });
-    expect(second).toStrictEqual(first);
+    expect(second).toStrictEqual({ tries: 0, hold: first?.hold });
   });
 
-  it("ends a draft that keeps failing while others are written", () => {
-    // Each time another was written, which ended the hold.
-    const tries = Array.from({ length: triesMost }, (_, at) =>
-      nextTry(down, { ...fresh, tries: at + 1 }, undefined, start)
-    );
+  it.each([
+    ["a provider that is down", down],
+    ["a limit it alone is too big for", busy(60)],
+    ["an account somebody has to see to", noCredit],
+  ])(
+    "ends a draft that keeps failing for %s while others are written",
+    (_what, error) => {
+      // Each time another was written, which ended the hold.
+      const tries = Array.from({ length: triesMost }, (_, at) =>
+        nextTry(error, { ...fresh, tries: at + 1 }, undefined, start)
+      );
 
-    expect(tries.map((next) => next?.tries)).toStrictEqual([
-      1,
-      2,
-      3,
-      4,
-      undefined,
-    ]);
-  });
+      expect(tries.map((next) => next?.tries)).toStrictEqual([
+        1,
+        2,
+        3,
+        4,
+        undefined,
+      ]);
+    }
+  );
 });
 
 describe(failureCodeOf, () => {
