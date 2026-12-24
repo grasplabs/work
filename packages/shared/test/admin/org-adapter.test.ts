@@ -482,7 +482,7 @@ describe("a real organization as the admin reads it", () => {
       },
     });
     const seen = adminViewOf(elsewhere, elsewhere.seed, "2026-10-06");
-    const tickets = valueOf(seen, "2026-10-06").works.find(
+    const tickets = valueOf(seen).works.find(
       (each) => each.evidence.work.id === "w-tickets"
     );
     expect({
@@ -506,9 +506,8 @@ describe("a real organization as the admin reads it", () => {
     });
     const seen = adminViewOf(counted, counted.seed, "2026-10-06");
     return (
-      valueOf(seen, "2026-10-06").works.find(
-        (each) => each.evidence.work.id === "w-tickets"
-      )?.hours ?? null
+      valueOf(seen).works.find((each) => each.evidence.work.id === "w-tickets")
+        ?.hours ?? null
     );
   };
 

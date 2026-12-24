@@ -46,9 +46,7 @@ export const attioLimits = {
 } as const;
 
 /**
- * Where a deal stands, as the prototype's CRM has it (grasplabs/prototype
- * `lib/admin-sources.ts`, `SourceRecords.crm.stage`): a lead, a proposal
- * out, or won. Attio's pipeline stages are each workspace's own titles, so
+ * Where a deal stands: a lead, a proposal out, or won. Attio's pipeline stages are each workspace's own titles, so
  * they are read by their words; a stage that says none of these (a lost
  * deal, or one named otherwise) has no kind, only its title.
  */

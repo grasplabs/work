@@ -350,8 +350,7 @@ describe("an organization's integrations, workflows and members", () => {
     expect({
       anna: memberOf(closed.container, "Anna de Vries"),
       ben: memberOf(closed.container, "Ben Okafor").includes("Builder"),
-      // No contract is known, so only the seats taken are counted.
-      seats: memberFigureOf(closed.container, "Seats taken"),
+      members: memberFigureOf(closed.container, "Members"),
       // A row writes to the member.
       writes: closed.container
         .querySelector('main a[aria-label="Write to Anna de Vries"]')
@@ -360,7 +359,7 @@ describe("an organization's integrations, workflows and members", () => {
     }).toStrictEqual({
       anna: ["anna@acme.test", `Ready since ${joined}`, "Admin"],
       ben: true,
-      seats: ["2", "No contract known yet"],
+      members: ["2"],
       writes: "mailto:anna@acme.test",
       toCome: false,
     });

@@ -14,7 +14,6 @@ import {
   mayInvite,
 } from "@grasp-os/shared/admin/onboarding-admin";
 import type {
-  ContractState,
   KnowledgeSource,
   LinkState,
   Need,
@@ -207,41 +206,6 @@ const wholePercent = new Intl.NumberFormat("en", {
 export const formatPercent = (share: number): string =>
   wholePercent.format(share);
 
-/** A positive allowance can be exceeded even when part of an estimate is missing. */
-export const allowanceUse = (
-  spend: number,
-  allowance: number,
-  partial: boolean
-) => {
-  const over = spend > allowance;
-  const amount = euro(allowance);
-  if (partial) {
-    return {
-      over,
-      value: over ? "Over allowance" : "Incomplete",
-      detail: over
-        ? `Priced usage alone exceeds ${amount}`
-        : `Unpriced usage prevents comparison with ${amount}`,
-    };
-  }
-  if (over) {
-    const excess = spend - allowance;
-    return {
-      over,
-      value: "Over allowance",
-      detail:
-        excess < 0.01
-          ? `Less than one cent above ${amount}`
-          : `${euro(excess)} over ${amount}`,
-    };
-  }
-  return {
-    over,
-    value: formatPercent(spend / allowance),
-    detail: `of ${amount} monthly allowance`,
-  };
-};
-
 /** "a, b and c". */
 export const formatList = (items: string[]): string =>
   new Intl.ListFormat("en", { style: "long", type: "conjunction" }).format(
@@ -270,13 +234,6 @@ export const workflowWords: Record<WorkflowState, string> = {
   complete: "Complete",
   variants: "Complete with variants",
   blocked: "Waiting for clarification",
-};
-
-/** Where a contract stands. */
-export const contractWords: Record<ContractState, string> = {
-  draft: "Draft",
-  sent: "Sent, unsigned",
-  signed: "Signed",
 };
 
 /** What each source of what Grasp knows about a company is (`knowledge-words.ts`). */
@@ -406,23 +363,11 @@ const waitsOn: Record<Settler, string> = {
   sponsor: "the sponsor",
 };
 
-const endingLine = (until: string, days: number): string => {
-  const on = formatDate(until);
-  if (days === 0) {
-    return `Contract ends today (${on}) with no renewal agreed.`;
-  }
-  if (days === 1) {
-    return `Contract ends tomorrow (${on}) with no renewal agreed.`;
-  }
-  return `Contract ends in ${days} days (${on}) with no renewal agreed.`;
-};
-
 /**
  * What needs someone at Grasp, said in a sentence. A finding the research
  * turned up is said without its words: they are free text, and the
  * overview shows only what the model counts and names.
  */
-// oxlint-disable-next-line complexity -- one line for each kind of need, as the prototype has them.
 export const needLine = (need: Need, view: OrgView): string => {
   switch (need.kind) {
     case "paused": {
@@ -467,20 +412,6 @@ export const needLine = (need: Need, view: OrgView): string => {
     }
     case "short": {
       return `Interviews closed at ${need.percent}%, below the ${need.threshold}% threshold. Decide whether to open with gaps marked.`;
-    }
-    case "contract": {
-      return need.sent === null
-        ? "Contract is still in draft."
-        : `Contract sent on ${formatDate(need.sent)} is not signed yet.`;
-    }
-    case "ending": {
-      return endingLine(need.until, need.days);
-    }
-    case "signin": {
-      return `${need.integration.name} requires a new sign-in. Ask the organization admin to reconnect it.`;
-    }
-    case "budget": {
-      return `Estimated AI cost in ${formatMonth(need.month)} · ${allowanceUse(need.spend, need.included, false).detail}.`;
     }
     case "overdue": {
       const amount = money(need.amount, need.currency);
@@ -527,10 +458,6 @@ export const needKindLines: Record<Need["kind"], string> = {
   read: "Review interviews",
   go: "Ready to open",
   short: "Interviews closed below threshold",
-  contract: "Contract not signed",
-  ending: "Contract ending without renewal",
-  signin: "Connectors needing sign-in",
-  budget: "AI usage over contract limit",
   overdue: "Overdue invoices",
 };
 

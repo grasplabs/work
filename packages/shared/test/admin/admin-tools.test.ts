@@ -3,7 +3,6 @@ import { z } from "zod";
 
 import { adminSnapshotSchema } from "../../src/admin-snapshot.ts";
 import { adminOrgOf } from "../../src/admin/admin-snapshot-adapter.ts";
-import { ADMIN_SOURCES } from "../../src/admin/admin-sources.ts";
 import {
   ADMIN_TOOLS,
   adminDocument,
@@ -14,15 +13,9 @@ import {
   MILESTONE,
   needText,
 } from "../../src/admin/admin-tools.ts";
-import type { Fleet } from "../../src/admin/admin-tools.ts";
 import { adminViewOf, NEED_ORDER } from "../../src/admin/admin-view.ts";
-import type { Integration } from "../../src/admin/onboarding-admin.ts";
 import { STARTING_ORG_RULES } from "../../src/admin/onboarding-admin.ts";
 import { SAMPLE_ASKED } from "./fixtures/admin-integrations-sample.ts";
-import {
-  SAMPLE_PLATFORMS,
-  SAMPLE_RELEASES,
-} from "./fixtures/admin-platform-sample.ts";
 import { bothTalked, client, orders, snapshot } from "./fixtures/bakkerij.ts";
 
 const today = "2026-10-14";
@@ -43,13 +36,6 @@ const views = [bakkerij, molen].map(({ org, state }) =>
 );
 const call = (name: string, input: Record<string, unknown> = {}) =>
   callAdminTool(name, input, views, today);
-const fleet: Fleet = {
-  platforms: Object.entries(SAMPLE_PLATFORMS).map(([org, platform]) => ({
-    org,
-    platform,
-  })),
-  releases: SAMPLE_RELEASES,
-};
 /** Whether `name` stands in `within` as a word of its own, not inside another ("Sales" in "Salesforce"). */
 const named = (within: string, name: string): boolean =>
   new RegExp(
@@ -141,6 +127,52 @@ describe("the admin’s tools", () => {
     expect(digest[heading + 1]).toMatch(/^- molen: Ready for Grasp’s go/u);
   });
 
+  it("says a company's connections as its own Grasp has them, and nothing no system tells the admin", () => {
+    const connection = {
+      source: "native",
+      provider: "microsoft",
+      state: "works",
+      hidden: false,
+      connectedBy: "Lisa",
+      connectedAt: "2026-10-01T09:00:00.000Z",
+      account: "service@bakkerij.example",
+    };
+    const connected = adminOrgOf(
+      adminSnapshotSchema.parse({
+        ...snapshot,
+        plan: { ...snapshot.plan, days: 21 },
+        integrations: {
+          connected: [
+            connection,
+            { ...connection, provider: "google", state: "again" },
+          ],
+          personal: [],
+          needed: [],
+          requests: [],
+        },
+      }),
+      client
+    );
+    const answer = callAdminTool(
+      "get_organization",
+      { organization: "bakkerij" },
+      [adminViewOf(connected.org, connected.state, today)],
+      today
+    );
+
+    expect(answer.text).toContain(
+      "Connectors: connector microsoft, connector google (stopped)."
+    );
+    // The company's own plan, not the one every plan starts from.
+    expect(answer.text).toMatch(/day \d+ of 21\b/u);
+    expect(answer.text).not.toMatch(
+      /contract|seats|a month before VAT|freed/iu
+    );
+    expect(
+      call("get_organization", { organization: "bakkerij" }).text
+    ).toContain("Connectors: not known now.");
+  });
+
   it("says how many days a quiet team has left, not how many people", () => {
     const [view] = views;
     const [team] = view?.org.teams ?? [];
@@ -175,14 +207,13 @@ describe("what an answer names, as it goes to an outside model", () => {
         { organization: view.org.id, measure: "known" },
         views,
         today,
-        SAMPLE_ASKED,
-        fleet
+        SAMPLE_ASKED
       )
     )
   );
   const text = [
     ...answers.map((answer) => answer.text),
-    adminDocument(views, today, SAMPLE_ASKED, fleet).split(
+    adminDocument(views, today, SAMPLE_ASKED).split(
       "Names, as the companies wrote them"
     )[0] ?? "",
   ].join("\n");
@@ -198,14 +229,6 @@ describe("what an answer names, as it goes to an outside model", () => {
     if (!view || !team || !work) {
       return;
     }
-    const integration: Integration = {
-      id: "int-1",
-      name: "Exact Online",
-      kind: "app",
-      access: "Reads invoices",
-      by: "Head of Sales",
-      since: "2026-10-01",
-    };
     const said = [
       needText({ kind: "lead", team, lead: "Marieke" }, view),
       needText({ kind: "split", work, lead: "Marieke" }, view),
@@ -217,14 +240,12 @@ describe("what an answer names, as it goes to an outside model", () => {
         },
         view
       ),
-      needText({ kind: "signin", integration }, view),
     ].join("\n");
     expect(said).toBe(
       [
         `The lead of team ${team.id} has not talked yet.`,
         `work ${work.id} is told so differently that it is better split in two; its team's lead decides.`,
         "The research disagrees with the company’s own account; the admin shows where.",
-        `connector ${integration.id} stopped working until someone at the company signs in again.`,
       ].join("\n")
     );
     expect(people.length).toBeGreaterThan(0);
@@ -314,40 +335,6 @@ describe("the apps asked for, in a chat", () => {
     );
     expect(adminDocument(views, today)).not.toContain(
       "Apps the companies asked"
-    );
-  });
-});
-
-describe("every company’s platform, in a chat", () => {
-  it("says how each company’s platform stands and what needs a look", () => {
-    const answer = callAdminTool("platforms", {}, views, today, [], fleet);
-    expect(answer.failed).toBeUndefined();
-    // Each channel by the name staff use for it.
-    expect(answer.text).toContain("hartog: attention; on Edge;");
-    expect(answer.text).toContain("needs a look: failed, errors, secrets");
-    expect(answer.text).toContain("vanrijn: not set up yet.");
-  });
-
-  it("goes into what the admin’s chat reads, when it is given them", () => {
-    expect(adminDocument(views, today, [], fleet)).toContain(
-      "Every company’s own platform:"
-    );
-  });
-
-  it("says it knows none while the admin does not read the console", () => {
-    expect(callAdminTool("platforms", {}, views, today).text).toContain(
-      "does not read the console yet"
-    );
-  });
-});
-
-describe("the sources of the admin", () => {
-  it("has the admin’s own MCP still to connect until the console serves it, and every source in an order of its own", () => {
-    expect(ADMIN_SOURCES.find((source) => source.id === "grasp")?.state).toBe(
-      "planned"
-    );
-    expect(new Set(ADMIN_SOURCES.map((source) => source.order)).size).toBe(
-      ADMIN_SOURCES.length
     );
   });
 });

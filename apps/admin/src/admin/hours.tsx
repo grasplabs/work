@@ -112,14 +112,13 @@ const NoneYet = () => {
   );
 };
 
-/** The hours in short: in the work with numbers, the work without, and what workflows free once any run. */
+/** The hours in short: in the work with numbers, and the work without. */
 const Summary = () => {
   const { view } = useOrganization();
   const { value } = view;
   const total = value.works.length;
-  const running = value.live + value.designs > 0;
   return (
-    <StatGroup aria-label="Weekly hours summary" columns={running ? 4 : 2}>
+    <StatGroup aria-label="Weekly hours summary" columns={2}>
       {value.counted === 0 ? (
         <MissingFigure
           label="Hours per week"
@@ -145,20 +144,6 @@ const Summary = () => {
           value.unknown > 0 && value.counted === 0 ? "warning" : "default"
         }
       />
-      {running ? (
-        <Stat
-          change={`${value.live} live ${plural(value.live, "workflow", "workflows")} (measured)`}
-          label="Freed per week"
-          value={value.live === 0 ? "None yet" : hoursOf(value.freed)}
-        />
-      ) : null}
-      {running ? (
-        <Stat
-          change={`${value.designs} in design (estimated)`}
-          label="Expected freed per week"
-          value={value.designs === 0 ? "None" : hoursOf(value.expected)}
-        />
-      ) : null}
     </StatGroup>
   );
 };
@@ -290,14 +275,6 @@ const ByWork = () => {
 /** An organization's hours: what is known of them, or why none are yet. */
 export const Hours = () => {
   const { view } = useOrganization();
-  if (view.unknown.works) {
-    return (
-      <EmptyPart>
-        Time estimates are not available yet because this organization’s release
-        does not map workflows from interviews.
-      </EmptyPart>
-    );
-  }
   if (view.value.works.length === 0) {
     return <NoneYet />;
   }

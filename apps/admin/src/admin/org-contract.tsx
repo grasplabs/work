@@ -2,9 +2,7 @@
  * An organization's Contract, a tab of its Details, set on the page as
  * the product sets one: the agreements that have to be in place before
  * anyone is interviewed, which staff change here until the team is told
- * (agreements.tsx), and billing. The agreements are core's own. Core
- * holds no contract's terms, so the tab shows none; the seats taken stand
- * with the members.
+ * (agreements.tsx), and billing. The agreements are core's own.
  *
  * Billing is Stripe's (src/billing/billing.ts): what is open or overdue,
  * what it paid last and when the next invoice comes as figures, how the

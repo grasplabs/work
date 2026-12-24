@@ -1,5 +1,5 @@
 import { addMonths, monthOf } from "./admin-account.ts";
-import { valuePerMonth, WEEKS_PER_MONTH } from "./hours.ts";
+import { WEEKS_PER_MONTH } from "./hours.ts";
 import { TALK_SHARE } from "./interviews.ts";
 import { dateOn, listenDays, RESEARCH_SOURCES } from "./onboarding-admin.ts";
 import type {
@@ -8,7 +8,6 @@ import type {
   OrgView,
   Telling,
   WorkEvidence,
-  WorkRun,
 } from "./onboarding-admin.ts";
 
 /**
@@ -472,21 +471,13 @@ export const usageIn = (usage: Usage, month: string | null): UsePeriod => {
   };
 };
 
-/** The hours in one piece of work, and what of them a workflow frees. */
+/** The hours in one piece of work. */
 export interface WorkHours {
   evidence: WorkEvidence;
   /** Hours a week that go into it, across everyone who does it; none while nobody gave both how many and how long. */
   hours: number | null;
   /** How many people's numbers that rests on. */
   said: number;
-  /** Where it stands in the platform; none while Grasp is not open, or while it was only heard. */
-  run: WorkRun | null;
-  /** It runs as a workflow by now. */
-  live: boolean;
-  /** Hours a week it frees, measured, once it is live. */
-  freed: number;
-  /** Hours a week its design is expected to free, while it is not live yet. */
-  expected: number;
 }
 
 export interface Value {
@@ -496,16 +487,6 @@ export interface Value {
   /** Pieces of work with numbers, and without. */
   counted: number;
   unknown: number;
-  /** Workflows that are live, and designs on their way. */
-  live: number;
-  designs: number;
-  freed: number;
-  expected: number;
-  /** What an hour of the company's people costs, in euros. */
-  rate: number;
-  /** What the freed hours are worth a month: the value of the time, never money saved. */
-  value: number;
-  expectedValue: number;
 }
 
 /**
@@ -522,11 +503,10 @@ const tellingAbout = (
 /**
  * The hours in each piece of work, from what the people who do it said: how many they handle a
  * week and how long a normal one takes, averaged over the ones who gave both and counted for
- * everyone who does the work. Once Grasp is open, what the workflows free of that.
+ * everyone who does the work.
  */
-export const valueOf = (view: OrgView, day: string): Value => {
+export const valueOf = (view: OrgView): Value => {
   const { org } = view;
-  const open = isOpen(view);
   const works = view.works.map((evidence): WorkHours => {
     const { work } = evidence;
     const own = view.interviews.flatMap((interview) => {
@@ -556,34 +536,12 @@ export const valueOf = (view: OrgView, day: string): Value => {
         ? null
         : (own.reduce((sum, each) => sum + each, 0) / own.length) *
           evidence.doers;
-    const run = open ? (org.running?.[work.id] ?? null) : null;
-    const live =
-      run?.stage === "live" && run.since !== undefined && run.since <= day;
-    const share = run?.frees ?? 0;
-    return {
-      evidence,
-      hours,
-      said: own.length,
-      run,
-      live,
-      freed: live && hours !== null ? hours * share : 0,
-      expected: !live && run && hours !== null ? hours * share : 0,
-    };
+    return { evidence, hours, said: own.length };
   });
-  const freed = works.reduce((sum, work) => sum + work.freed, 0);
-  const expected = works.reduce((sum, work) => sum + work.expected, 0);
   return {
     works,
     hours: works.reduce((sum, work) => sum + (work.hours ?? 0), 0),
     counted: works.filter((work) => work.hours !== null).length,
     unknown: works.filter((work) => work.hours === null).length,
-    live: works.filter((work) => work.live).length,
-    designs: works.filter((work) => !work.live && work.run?.frees !== undefined)
-      .length,
-    freed,
-    expected,
-    rate: org.hourly,
-    value: valuePerMonth(freed, org.hourly),
-    expectedValue: valuePerMonth(expected, org.hourly),
   };
 };

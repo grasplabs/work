@@ -1,3 +1,4 @@
+import type { AdminConnection } from "../admin-snapshot.ts";
 import type { ReviewTotals } from "../interview-review.ts";
 import type { InterviewFact, InterviewLine } from "./interview-turn.ts";
 import {
@@ -175,7 +176,7 @@ export const STARTING_ORG_RULES: OrgRules = {
 
 /** The company as its own papers have it. */
 export interface Company {
-  /** Its name as it stands on the contract. */
+  /** Its name as it stands on its registration. */
   legalName: string;
   /** Its website, without the protocol: "noordkade.nl". */
   url: string;
@@ -201,34 +202,6 @@ export interface Contact {
   /** Their job: "COO". */
   title: string;
   email: string;
-}
-
-/** Where a contract stands: still being written, sent to the company, or signed. */
-export const CONTRACT_STATES = ["draft", "sent", "signed"] as const;
-export type ContractState = (typeof CONTRACT_STATES)[number];
-
-/** The contract between a company and Grasp. Dates are ISO days. */
-export interface Contract {
-  status: ContractState;
-  plan: string;
-  /** What the company pays a month, in euros, before VAT. */
-  fee: number;
-  /** How many people may come into the platform. */
-  seats: number;
-  /** How much AI use a month the fee covers, in euros. */
-  aiIncluded: number;
-  sent?: string;
-  signed?: string;
-  /** Who signed for the company: their job. */
-  signedBy?: string;
-  from: string;
-  until: string;
-  /** It carries on for another year, unless someone gives notice in time. */
-  renews: boolean;
-  /** How many months before the end notice has to be given. */
-  notice: number;
-  /** The signed copy, by its file name. */
-  file?: string;
 }
 
 /** A paper that goes with the contract, as it was signed. */
@@ -257,52 +230,6 @@ export interface Member {
   seen?: string;
   /** Someone at Grasp, who is in the company's workspace to help. */
   grasp?: true;
-}
-
-/** What a company connected: where its people sign in, its HR platform, where its documents live, Pulse on its laptops, and the apps its work runs in. */
-export const INTEGRATION_KINDS = [
-  "signIn",
-  "hr",
-  "documents",
-  "pulse",
-  "app",
-] as const;
-export type IntegrationKind = (typeof INTEGRATION_KINDS)[number];
-
-export interface Integration {
-  id: string;
-  name: string;
-  kind: IntegrationKind;
-  /** A file in /logos, when the app has one. */
-  logo?: string;
-  /** What Grasp may do there, in plain words. */
-  access: string;
-  /** Who at the company connected it: their job, or their name. */
-  by: string;
-  /** The day it was connected. */
-  since: string;
-  /** It stopped working until someone at the company signs in again. */
-  again?: true;
-  /** Pulse only: on how many of the company's laptops it runs. */
-  laptops?: [installed: number, all: number];
-}
-
-/** Where a piece of work stands in the platform once Grasp is open, in the five words the company itself sees. */
-export const RUN_STAGES = [
-  "check",
-  "agreed",
-  "redesign",
-  "testing",
-  "live",
-] as const;
-export type RunStage = (typeof RUN_STAGES)[number];
-
-export interface WorkRun {
-  stage: RunStage;
-  /** The share of the work's hours its redesign frees, 0 to 1: expected for a design, measured once it is live. */
-  frees?: number;
-  /** The day it went live. */
-  since?: string;
 }
 
 /** Where one organization's onboarding stands: what Grasp did, what the client did, and the day. */
@@ -347,9 +274,8 @@ export interface OrgState {
   stephen: StephenSetup | null;
   /** Grasp's own notes on this organization, the newest first. */
   notes: Note[];
-  /** What Grasp corrected in the company's own details, the contract and who it deals with. */
+  /** What Grasp corrected in the company's own details and who it deals with. */
   company: Partial<Company>;
-  contract: Partial<Contract>;
   contacts: Partial<Record<ContactRole, Contact>>;
   /** The day each agreement was put in place here, for the ones that came in by hand. */
   papers: Partial<Record<keyof Agreed, string>>;
@@ -361,8 +287,6 @@ export interface OrgState {
   removed: string[];
   /** Invitations sent again, and the day. */
   resent: Record<string, string>;
-  /** Integrations Grasp asked the company's admin to sign in to again, and the day. */
-  asked: Record<string, string>;
 }
 
 /** How Stephen is set up at one organization. */
@@ -405,14 +329,12 @@ export const NOTHING_BY_HAND: Omit<
   stephen: null,
   notes: [],
   company: {},
-  contract: {},
   contacts: {},
   papers: {},
   invited: [],
   roles: {},
   removed: [],
   resent: {},
-  asked: {},
 };
 
 /** An organization Grasp is onboarding. */
@@ -458,20 +380,15 @@ export interface Org {
   reviews?: ReviewTotals;
   /** A language people there need that Stephen does not speak yet, as it was said. */
   wanted?: string;
-  /** The company as its papers have it, who Grasp deals with there, and the contract. */
+  /** The company as its papers have it, and who Grasp deals with there. */
   company: Company;
   contacts: Contact[];
-  contract: Contract;
   /** The agreements that are signed, as they were signed. */
   papers: { processing?: Paper; assessment?: Paper; council?: Paper };
   /** Everyone invited into its platform. */
   members: Member[];
-  /** What it connected, in its own onboarding and after. */
-  integrations: Integration[];
-  /** What an hour of its people's work costs, in euros, as its own finance team estimates it. */
-  hourly: number;
-  /** Where each piece of work stands in the platform, once Grasp is open; work that is not here was only heard. */
-  running?: Record<string, WorkRun>;
+  /** Its shared connections, as its core lists them; null where they aren't known. */
+  connections: AdminConnection[] | null;
   /** Where it starts. */
   seed: OrgState;
   /** What really happened there. */
@@ -541,14 +458,6 @@ export interface RealHappened {
    * save what they said, as its core holds them. None where nothing pauses them.
    */
   paused?: boolean;
-  /** What isn't known of the organization yet (`StaffSnapshot.unknown`): read as unknown, not as a draft or as nothing. */
-  unknown?: Unknown;
-}
-
-/** Parts of an organization nothing is known of yet. */
-export interface Unknown {
-  contract: boolean;
-  works: boolean;
 }
 
 /**
@@ -1156,14 +1065,6 @@ export type Need =
   | { kind: "go"; percent: number; threshold: number }
   /** The interviews are over and too little is known: Grasp decides whether to open anyway. */
   | { kind: "short"; percent: number; threshold: number }
-  /** The contract is not signed yet: still being written, or sent on that day. */
-  | { kind: "contract"; sent: string | null }
-  /** The contract ends soon and nothing is agreed for after. */
-  | { kind: "ending"; until: string; days: number }
-  /** An integration stopped until someone at the company signs in again. */
-  | { kind: "signin"; integration: Integration }
-  /** More AI was used in a month than the contract covers, in euros. */
-  | { kind: "budget"; month: string; spend: number; included: number }
   /**
    * Invoices past their due date and not paid, as Stripe has them: how
    * many, what they come to together (in `currency`'s units, not cents),

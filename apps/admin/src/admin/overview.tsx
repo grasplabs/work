@@ -4,7 +4,7 @@
  * thing to do about it), then everything else that waits, each a way to
  * where it is settled, where it is on its way to Grasp, the few figures
  * that say how it is doing, how it ran over the last weeks, its account
- * at a glance (contract, billing, members and its company in the CRM,
+ * at a glance (billing, members and its company in the CRM,
  * each naming the system it comes from), what staff and the admin did
  * lately, and a way into each section with how that section stands in a
  * line. Counts and organization-level facts only:
@@ -61,7 +61,6 @@ import {
   BuildingIcon,
   CircleCheckIcon,
   ClockIcon,
-  FileDocIcon,
   FileInvoiceIcon,
   Icon,
   UsersIcon,
@@ -76,12 +75,7 @@ import type { ClientSummary } from "../clients/summary.ts";
 import { LoadingLines } from "./failure.tsx";
 import { LoadingFigure, MissingFigure } from "./figures.tsx";
 import { NextRow, WaitsOn } from "./next-row.tsx";
-import {
-  billingGlance,
-  contractGlance,
-  crmGlance,
-  membersGlance,
-} from "./org-glance.ts";
+import { billingGlance, crmGlance, membersGlance } from "./org-glance.ts";
 import type { Glance } from "./org-glance.ts";
 import { needAction, needSince, partyOf, partyWords } from "./org-status.ts";
 import type { Party } from "./org-status.ts";
@@ -103,7 +97,6 @@ import {
 import type { Standing } from "./standing.ts";
 import { rolloutNeedLine, rolloutNeeds } from "./views.ts";
 import {
-  contractWords,
   dollars,
   formatDay,
   needLine,
@@ -894,13 +887,6 @@ const Account = () => {
       />
       <ItemGrid aria-labelledby="account" columns={2}>
         <AccountTile
-          glance={contractGlance(view)}
-          icon={FileDocIcon}
-          source="Workspace"
-          tab="contract"
-          title="Contract"
-        />
-        <AccountTile
           glance={billingGlance(admin.billing)}
           icon={FileInvoiceIcon}
           source="Stripe"
@@ -1078,16 +1064,9 @@ const WorkflowsLine = ({ view, live }: { view: AdminView; live: boolean }) => {
   return `${signal.known} of ${signal.of} complete`;
 };
 
-/** Hours freed once workflows run, else the hours in the work that is known. */
-const hoursLine = (view: AdminView): string => {
-  const { freed, hours } = view.value;
-  if (freed > 0) {
-    return `${whole(freed)} hours a week saved`;
-  }
-  return hours > 0
-    ? `${whole(hours)} hours a week estimated`
-    : "No estimates yet";
-};
+/** The hours in the work that is known. */
+const hoursLine = ({ value: { hours } }: AdminView): string =>
+  hours > 0 ? `${whole(hours)} hours a week estimated` : "No estimates yet";
 
 /** Where the steps stand: open since its go, or the step it is at. */
 const stepsLine = (view: AdminView, live: boolean): string => {
@@ -1098,14 +1077,6 @@ const stepsLine = (view: AdminView, live: boolean): string => {
   return view.knowledge.opened === null
     ? "Opened without onboarding"
     : stageLines(view).open;
-};
-
-/** The contract and its members, in a line. */
-const detailsLine = (view: AdminView, members: number): string => {
-  const people = `${members} ${plural(members, "member", "members")}`;
-  return view.unknown.contract
-    ? people
-    : `${contractWords[view.contract.status]} · ${people}`;
 };
 
 const AiUseLine = ({ status }: { status: Promise<AiStatusReport | null> }) => {
@@ -1130,7 +1101,8 @@ const SectionLine = ({
   const live = standingOfView(view, admin.snapshot.gate.open) === "live";
   switch (section) {
     case "details": {
-      return detailsLine(view, admin.snapshot.members.length);
+      const { members } = admin.snapshot;
+      return `${members.length} ${plural(members.length, "member", "members")}`;
     }
     case "steps": {
       return stepsLine(view, live);
