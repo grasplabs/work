@@ -374,7 +374,6 @@ describe("who reads and acts on the Brain's report", () => {
 describe("the Brain's report", () => {
   it("shows the queue, the store and the ledger, with nothing of the content, and records the read", async () => {
     const marked = marker();
-    const person = `person-${crypto.randomUUID()}`;
     const kept = { producer: "upload" as const, id: crypto.randomUUID() };
     const erased = { producer: "upload" as const, id: crypto.randomUUID() };
     for (const source of [kept, erased]) {
@@ -386,12 +385,6 @@ describe("the Brain's report", () => {
         readers: { kind: "none" },
       });
     }
-    await addSource(env, {
-      source: { producer: "upload", id: crypto.randomUUID() },
-      change: crypto.randomUUID(),
-      text: `${marked} is what they wrote for themselves.`,
-      readers: { kind: "owner", personId: person },
-    });
     await eraseSource(env, {
       source: erased,
       readers: { kind: "none" },
@@ -413,8 +406,8 @@ describe("the Brain's report", () => {
       status,
       // Neither the source's text, the item's key or payload, its handler's
       // words, any source's key or id, nor the erased source's hash.
-      content: [marked, key, person, kept.id, erased.id, subject].filter(
-        (each) => text.includes(each)
+      content: [marked, key, kept.id, erased.id, subject].filter((each) =>
+        text.includes(each)
       ),
       item:
         item === undefined

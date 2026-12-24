@@ -828,7 +828,7 @@ describe(
       }).toStrictEqual({ voiced: [200, 200, true], max: false, mia: true });
     });
 
-    it("withdrawing from a lead's interview draws none of their map's work again, and nothing in the brain rests on them (T5, GRA-1987)", async () => {
+    it("withdrawing from a lead's interview draws none of their map's work again, and nothing in the brain rests on them", async () => {
       const store = onboardingStore(env);
       const ids = await sevenTeam();
       const said = sentinels();

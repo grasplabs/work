@@ -200,11 +200,12 @@ describe("offline Home replay", () => {
       expect(metrics).toStrictEqual(
         misses.map((n) => ({ misses: n, noise: 0 }))
       );
-      expect({ spent, calls: model.triages().length }).toStrictEqual({
-        spent: 650 * calls,
-        calls,
-      });
-      expect(reads).toBeLessThanOrEqual(maxReads);
+      expect({
+        spent,
+        calls: model.triages().length,
+        // Counted at all, and no more than allowed: how many when it isn't.
+        reads: reads > 0 && reads <= maxReads ? "within" : reads,
+      }).toStrictEqual({ spent: 650 * calls, calls, reads: "within" });
     }
   );
 });

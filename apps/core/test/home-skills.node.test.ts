@@ -20,12 +20,12 @@ import {
 import type { HomeSkill } from "../src/home-skills.ts";
 import { knowledgeRules } from "../src/knowledge-rules.ts";
 
-// Home's skills from their threat model: a skill past what the Brain
-// takes, or whose frontmatter doesn't read, never installs; material in
-// a prompt closes its tag and speaks as instructions; a model's answer
-// offers a tool its spoke doesn't, through a spoke the card wasn't routed
-// to; a card's lookups run past its budget or hang it; a malformed Home
-// declaration is read as one that says nothing.
+// Home's skills from their threat model: material in a prompt closes its
+// tag and speaks as instructions; a model's answer offers a tool its spoke
+// doesn't, through a spoke the card wasn't routed to; a card's lookups run
+// past its budget or hang it; a malformed Home declaration is read as one
+// that says nothing. Whether the Brain takes each released skill is
+// release-skills.test.ts's.
 
 /** The release's skills folder. */
 const skillsFolder = path.join(import.meta.dirname, "../skills");
