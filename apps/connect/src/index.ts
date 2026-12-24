@@ -395,7 +395,7 @@ export { SyncIndex } from "./sync-index.ts";
  * keys, admins' settings) takes core's word for who asks, and for their
  * role where connect checks it; who may change the organization's AI keys
  * is core's check alone. Every tool call goes into the audit log, a refused
- * one too, and so does a change to a connection or a key.
+ * one too.
  */
 export default class Connect
   extends WorkerEntrypoint<Env>

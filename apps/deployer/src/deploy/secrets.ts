@@ -152,9 +152,9 @@ const capabilityKey = (previous?: string): DerivedSecret => ({
 
 /**
  * Connect's vault key (connect's src/vault.ts): 32 bytes, base64. Its
- * previous value stays after the rotation's window: what its header names
- * may still be sealed under it if connect's clock fell behind sealing it
- * again, and dropping it would leave that unreadable for good. It goes once
+ * previous value stays after the rotation's window: what connect's clock
+ * seals again may still be sealed under it if the clock fell behind, and
+ * dropping it would leave that unreadable for good. It goes once
  * connect can confirm nothing is sealed under it.
  */
 const tokenEncryptionKey: DerivedSecret = {
