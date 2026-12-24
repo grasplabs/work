@@ -334,11 +334,12 @@ const SpokenSummaryBody = ({
     asked,
     activeAt,
   });
+  // Once an answer (`round`): the same words again to a second change are news too.
   useEffect(() => {
     if (update !== null) {
-      announce(update);
+      announce(update, "polite", `summary ${round}`);
     }
-  }, [update]);
+  }, [update, round]);
   /** The words of `text` from `start` to `end`, each seen once he has said it. */
   const wordsIn = (start: number, end: number) =>
     words

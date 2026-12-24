@@ -31,7 +31,7 @@ import { z } from "zod";
 import { leaveInterview } from "./api.ts";
 import { holdInterview, progressNow, releaseInterview } from "./kept.ts";
 import { noteFunction, notThemFunction, stopFunction } from "./live.ts";
-import { goOn, sendTyped, stopLoop } from "./loop.ts";
+import { changeSummary, goOn, sendTyped, stopLoop } from "./loop.ts";
 import { InterviewPage } from "./page.tsx";
 import { agentSdkLoaded } from "./test-agent-sdk.ts";
 import { coreFailing, reachFakeInterview } from "./test-interview.ts";
@@ -493,6 +493,38 @@ describe("the interview page in its live conversation", () => {
     expect(first.words).toContain("What do you do first?");
     expect(second.words).toContain("And what comes after that?");
     expect(second.line).toBe(first.line);
+  });
+
+  it("reads out his answer to each change of his summary, also when he says the same twice", async () => {
+    await opened(underWay);
+    await calls(partFunction, { part: "readback" });
+    await says(
+      "Thank you, here is my summary. You check each invoice against the original order in the morning. You then reconcile the accounts and follow up on any differences. Is that right?"
+    );
+    const heard: string[] = [];
+    const seen = new MutationObserver(() => {
+      const words = document.querySelector(
+        '[data-ui-sdk-announcer=""]'
+      )?.textContent;
+      if (words === "I changed that. Is it right now?") {
+        heard.push(words);
+      }
+    });
+    seen.observe(document.body, { subtree: true, childList: true });
+    for (const change of ["It is in the evening.", "And I call the shop."]) {
+      act(() => {
+        changeSummary();
+      });
+      // oxlint-disable-next-line no-await-in-loop -- one change after the other
+      await types(change);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await says("I changed that. Is it right now?");
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await after(5000);
+    }
+    seen.disconnect();
+
+    expect(heard).toHaveLength(2);
   });
 
   it.each(["a pause", "approval"])(
