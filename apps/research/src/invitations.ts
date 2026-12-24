@@ -1,3 +1,4 @@
+import { clientAddress } from "@grasp-os/shared/client-address";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { platformMailSender } from "@grasp-os/shared/names";
 import type { InterviewLocale } from "@grasp-os/shared/onboarding";
@@ -99,9 +100,12 @@ export const nextRateLimitExpiry = (db: DrizzleSqliteDODatabase) =>
 // choosing an available role, charging the budget and issuing its link.
 export const emailLimitKeys = async (email: string, ip: string | null) => ({
   recipient: await sha256Hex(email.trim().toLowerCase()),
-  address: ip === null ? null : await sha256Hex(ip),
+  address: ip === null ? null : await sha256Hex(clientAddress(ip)),
 });
 
+// A public attempt has an address, staff's own invitations none. Sign-ups
+// take at most half of the day's emails, so they never use up the staff's.
+//
 // Every accepted public attempt costs the same IP and daily quota. Otherwise
 // the next 429 would reveal whether staff recently invited this recipient.
 // Staff see failed and unconfirmed deliveries and only spend quota on
@@ -134,7 +138,9 @@ export const reserveEmail = (
         .run();
     if (
       exhausted("daily", dailyLimit) ||
-      (address !== null && exhausted(`ip:${address}`, 5))
+      (address !== null &&
+        (exhausted("daily:public", Math.ceil(dailyLimit / 2)) ||
+          exhausted(`ip:${address}`, 5)))
     ) {
       return "limited";
     }
@@ -144,7 +150,11 @@ export const reserveEmail = (
     } else if (cooldown) {
       return "cooldown";
     }
-    charge("daily", now - (now % day) + day);
+    const midnight = now - (now % day) + day;
+    charge("daily", midnight);
+    if (address !== null) {
+      charge("daily:public", midnight);
+    }
     if (cooldown) {
       return "cooldown";
     }
