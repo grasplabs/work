@@ -50,7 +50,7 @@ import { MakeCard } from "./make-card.tsx";
 // is the model's plain text, shown as text. Build it and Change plan
 // are the thread's (`actions`), only while the plan waits for the person.
 // A new App's plan is reviewed full size on the New app page while it waits
-// (apps/app-plan-view.tsx); any other, and one from before, in a sheet here.
+// (apps/app-plan-view.tsx); any other in a sheet here.
 
 const styles = stylex.create({
   parts: {
