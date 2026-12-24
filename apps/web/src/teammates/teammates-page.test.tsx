@@ -49,6 +49,10 @@ import { forget } from "./kept.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+// The page's code comes as the page is first opened, as long as that takes:
+// before the tests, not on the first one's time.
+await teammatesRoute.options.component?.preload?.();
+
 const teammateId =
   // SAFETY: an ID of the form core gives them, which only core makes.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
@@ -854,11 +858,7 @@ describe("teammates", () => {
     await until(() => {
       expect(pageText()).toContain("Finn");
     });
-    expect(core.asked.toSorted()).toStrictEqual([
-      "capabilities",
-      "list",
-      "list",
-    ]);
+    expect(core.asked.toSorted()).toStrictEqual(["capabilities", "list"]);
 
     core.asked.length = 0;
     await go(at1);

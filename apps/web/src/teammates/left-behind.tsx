@@ -40,15 +40,15 @@ export const LeftBehind = ({ userId }: { userId: string }) => {
   if (unread) {
     return (
       <Trans>
-        Their teammates couldn’t be read. Any they look after pause until you
-        choose a new owner.
+        Their Souls couldn’t be read. Any they look after pause until you choose
+        a new owner.
       </Trans>
     );
   }
   return names.length === 0 ? null : (
     <Trans>
       They look after {all}. Without them that work pauses until you choose a
-      new owner in Teammates.
+      new owner in Souls.
     </Trans>
   );
 };

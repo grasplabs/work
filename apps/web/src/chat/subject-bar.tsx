@@ -19,7 +19,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link as RouterLink } from "@tanstack/react-router";
 import type { ComponentProps, MouseEvent, ReactNode } from "react";
 
-import { TeammateAvatar } from "../teammates/teammate-avatar.tsx";
+import { SoulHead } from "../souls/soul-head.tsx";
 import { showPageChat } from "./active-chat.ts";
 import type { NamedWork } from "./builds.tsx";
 import type { ChatBound, ChatScope } from "./chat-scope.ts";
@@ -128,7 +128,7 @@ export const BoundBadge = ({
       <Badge asChild size="sm" variant="secondary">
         <RouterLink search={{ item: bound.id }} to="/teammates">
           <span {...stylex.props(styles.teammate)}>
-            <TeammateAvatar look={bound.look} size="2xs" />
+            <SoulHead look={bound.look} size="2xs" />
             <span {...stylex.props(styles.name)}>{bound.name}</span>
           </span>
         </RouterLink>

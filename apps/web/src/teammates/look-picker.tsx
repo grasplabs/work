@@ -1,3 +1,4 @@
+import { designOf } from "@grasp-os/souls/design";
 import { focusWithin } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -15,10 +16,9 @@ import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
 import type { ReactNode } from "react";
 
-import { hueFills, hueStyles } from "./character-hues.ts";
+import { SoulHead } from "../souls/soul-head.tsx";
 import { colours, shapes } from "./look.ts";
 import type { Colour, Look, Shape } from "./look.ts";
-import { TeammateAvatar } from "./teammate-avatar.tsx";
 
 // What a teammate looks like, chosen by sight: a row of its colours and a
 // row of its shapes, each shape in the colour it has now. Two groups of
@@ -108,21 +108,25 @@ const styles = stylex.create({
     // A sample of a colour: it is the colour in forced colours too.
     forcedColorAdjust: "none",
   },
+  sample: (light: string, middle: string, deep: string) => ({
+    backgroundImage: `linear-gradient(${light}, ${middle} 55%, ${deep})`,
+  }),
 });
 
+/** Each shape by what tells it from the others. */
 const shapeSays: Readonly<Record<Shape, MessageDescriptor>> = {
-  orb: msg({ message: "Orb", context: "a teammate's shape" }),
-  oval: msg({ message: "Pebble", context: "a teammate's shape" }),
-  squircle: msg({ message: "Squircle", context: "a teammate's shape" }),
+  orb: msg({ message: "Curl", context: "a teammate's shape" }),
+  oval: msg({ message: "Tuft", context: "a teammate's shape" }),
+  squircle: msg({ message: "Block", context: "a teammate's shape" }),
   pill: msg({ message: "Bean", context: "a teammate's shape" }),
-  triangle: msg({ message: "Cone", context: "a teammate's shape" }),
-  hex: msg({ message: "Hexagon", context: "a teammate's shape" }),
+  triangle: msg({ message: "Flame", context: "a teammate's shape" }),
+  hex: msg({ message: "Pebble", context: "a teammate's shape" }),
   cloud: msg({ message: "Cloud", context: "a teammate's shape" }),
-  drop: msg({ message: "Drop", context: "a teammate's shape" }),
+  drop: msg({ message: "Sprout", context: "a teammate's shape" }),
 };
 
 const colourSays: Readonly<Record<Colour, MessageDescriptor>> = {
-  espresso: msg({ message: "Espresso", context: "a teammate's colour" }),
+  espresso: msg({ message: "Indigo", context: "a teammate's colour" }),
   coral: msg({ message: "Coral", context: "a teammate's colour" }),
   tangerine: msg({ message: "Tangerine", context: "a teammate's colour" }),
   amber: msg({ message: "Amber", context: "a teammate's colour" }),
@@ -131,7 +135,7 @@ const colourSays: Readonly<Record<Colour, MessageDescriptor>> = {
   cobalt: msg({ message: "Cobalt", context: "a teammate's colour" }),
   violet: msg({ message: "Violet", context: "a teammate's colour" }),
   rose: msg({ message: "Rose", context: "a teammate's colour" }),
-  slate: msg({ message: "Slate", context: "a teammate's colour" }),
+  slate: msg({ message: "Aqua", context: "a teammate's colour" }),
 };
 
 /** One of a row, and the radio over it. */
@@ -159,6 +163,7 @@ const Pick = ({
       focusWithin
     )}
   >
+    {children}
     <input
       aria-label={name}
       checked={on}
@@ -167,7 +172,6 @@ const Pick = ({
       type="radio"
       {...stylex.props(styles.native)}
     />
-    {children}
   </label>
 );
 
@@ -187,22 +191,31 @@ export const LookPicker = ({
         role="radiogroup"
         {...stylex.props(styles.row, styles.colours)}
       >
-        {colours.map((hue) => (
-          <Pick
-            group={`${id}-colour`}
-            key={hue}
-            name={i18n._(colourSays[hue])}
-            on={hue === chosenHue}
-            onChoose={() => {
-              onLook({ shape: chosenShape, hue });
-            }}
-            shape={false}
-          >
-            <span
-              {...stylex.props(styles.dot, hueStyles[hue], hueFills.fill)}
-            />
-          </Pick>
-        ))}
+        {colours.map((hue) => {
+          const [, light, middle, deep] = designOf({
+            shape: chosenShape,
+            hue,
+          }).colours;
+          return (
+            <Pick
+              group={`${id}-colour`}
+              key={hue}
+              name={i18n._(colourSays[hue])}
+              on={hue === chosenHue}
+              onChoose={() => {
+                onLook({ shape: chosenShape, hue });
+              }}
+              shape={false}
+            >
+              <span
+                {...stylex.props(
+                  styles.dot,
+                  styles.sample(light, middle, deep)
+                )}
+              />
+            </Pick>
+          );
+        })}
       </div>
       <div
         aria-label={t`Shape`}
@@ -220,7 +233,7 @@ export const LookPicker = ({
             }}
             shape
           >
-            <TeammateAvatar look={{ shape, hue: chosenHue }} size="pick" />
+            <SoulHead look={{ shape, hue: chosenHue }} size="pick" tried />
           </Pick>
         ))}
       </div>

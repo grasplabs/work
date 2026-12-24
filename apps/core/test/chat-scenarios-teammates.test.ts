@@ -652,14 +652,14 @@ describe("a chat with a teammate", slow, () => {
       change: async ({ finn }: Changing) => {
         await finn.update({ backupId: null });
       },
-      says: "You can’t do that with this teammate.",
+      says: "You can’t do that with this Soul.",
     },
     {
       who: "a backup whose teammate's owner is suspended",
       change: async ({ ann }: Changing) => {
         await suspend(ann);
       },
-      says: "This isn’t here any more. Go back to Teammates.",
+      says: "This isn’t here any more. Go back to Souls.",
     },
     {
       who: "a backup made a guest",

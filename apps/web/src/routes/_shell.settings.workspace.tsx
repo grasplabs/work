@@ -84,14 +84,11 @@ const MemberCreation = ({ on }: { on: boolean }) => {
   const { t } = useLingui();
   const { change, busy, failure } = useAgentChange();
   return (
-    <SettingsGroup flush title={t`Teammates`}>
+    <SettingsGroup flush title={t`Souls`}>
       <FieldGroup controls="fit">
-        <SettingRow
-          error={failure}
-          label={t`Allow members to create teammates`}
-        >
+        <SettingRow error={failure} label={t`Allow members to create Souls`}>
           <Switch
-            aria-label={t`Allow members to create teammates`}
+            aria-label={t`Allow members to create Souls`}
             checked={on}
             disabled={busy}
             onCheckedChange={(value) => {

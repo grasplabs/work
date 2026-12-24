@@ -11,6 +11,8 @@ import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
 import { layout, surface } from "../home/home-mail-styles.ts";
+import { SoulFigure } from "../souls/soul-figure.tsx";
+import { SoulHead } from "../souls/soul-head.tsx";
 import type { Writer } from "./checking.tsx";
 import type { Thread } from "./draft-words.ts";
 import { Foot } from "./foot.tsx";
@@ -19,7 +21,6 @@ import { OnItsWay, useUnder } from "./on-its-way.tsx";
 import { DetailsToggle, PageBar } from "./page-bar.tsx";
 import { page as pageStyles } from "./page-styles.ts";
 import { useSending } from "./sending.ts";
-import { TeammateAvatar } from "./teammate-avatar.tsx";
 import { RequestRows } from "./work-rows.tsx";
 
 const styles = stylex.create({
@@ -109,10 +110,10 @@ export const Profile = ({
                   styles.card
                 )}
               >
-                <TeammateAvatar
+                <SoulFigure
+                  asleep={state === "paused"}
                   look={teammate}
-                  mood={state === "paused" ? "paused" : "watching"}
-                  size="xl"
+                  size="card"
                 />
                 <div {...stylex.props(look.stack, styles.words)}>
                   <Heading level={2} size="lg">
@@ -146,9 +147,9 @@ export const Profile = ({
                 writer={writer}
               >
                 <div {...stylex.props(look.row, layout.edge, styles.head)}>
-                  <TeammateAvatar
+                  <SoulHead
                     look={teammate}
-                    mood={each.status === "sent" ? "happy" : "working"}
+                    mood={each.status === "sent" ? "watching" : "working"}
                   />
                   <output {...stylex.props(look.small)}>
                     <Underway

@@ -1,4 +1,5 @@
 import type { Public as Teammate } from "@grasp-os/shared/teammates";
+import { designOf } from "@grasp-os/souls/design";
 import { AvatarFallback, Avatar } from "@grasp-os/ui/components/avatar";
 import { Button } from "@grasp-os/ui/components/button";
 import { Heading } from "@grasp-os/ui/components/heading";
@@ -18,12 +19,11 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
-import { hueStyles } from "./character-hues.ts";
-import { hueVars } from "./character.stylex.ts";
+import { SoulFigure } from "../souls/soul-figure.tsx";
+import { SoulHead } from "../souls/soul-head.tsx";
 import { useJobs } from "./jobs.ts";
 import { look } from "./look-styles.ts";
 import type { Mood } from "./look.ts";
-import { TeammateAvatar } from "./teammate-avatar.tsx";
 
 // The small parts the pages about teammates are made of: the three
 // characters to begin with, a teammate as a row of a list, and why
@@ -56,12 +56,11 @@ const styles = stylex.create({
     paddingInline: { default: space["4"], [NARROW]: space["6"] },
     textAlign: { default: "center", [NARROW]: "start" },
     textDecorationLine: "none",
-    backgroundColor: hueVars.ground,
     borderWidth: size.hairline,
     borderStyle: "solid",
     borderColor: {
       default: "transparent",
-      ":hover": { default: null, [media.hover]: hueVars.body },
+      ":hover": { default: null, [media.hover]: colors.borderStrongColor },
       [media.forcedColors]: "CanvasText",
     },
     borderRadius: radius["2xl"],
@@ -70,11 +69,22 @@ const styles = stylex.create({
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },
+  // Its own colours, the same in light and dark, deepest under the words.
+  stage: (light: string, middle: string, deep: string) => ({
+    backgroundColor: deep,
+    // Under its unseen border too, rather than begun again there.
+    backgroundOrigin: "border-box",
+    backgroundImage: {
+      default: `linear-gradient(transparent 56%, color-mix(in oklch, ${deep}, #1d0a33 34%) 104%), radial-gradient(80% 48% at 50% 34%, color-mix(in oklab, ${light} 45%, #fff), transparent), linear-gradient(172deg, ${light}, ${middle} 62%, ${deep})`,
+      [NARROW]: `linear-gradient(100deg, transparent 30%, color-mix(in oklch, ${deep}, #1d0a33 34%) 84%), linear-gradient(172deg, ${light}, ${middle} 62%, ${deep})`,
+      [media.forcedColors]: "none",
+    },
+  }),
   heroWords: {
+    color: { default: "#fff", [media.forcedColors]: "CanvasText" },
     alignItems: { default: "center", [NARROW]: "flex-start" },
     gap: space["1"],
   },
-  heroName: { color: hueVars.ink },
   section: { gap: space["2"] },
   item: {
     display: "flex",
@@ -117,44 +127,40 @@ export const Failed = ({ why }: { why: string | undefined }) =>
   );
 
 /** The three characters, each with its job: a press meets it. */
-export const Heroes = ({
-  owner,
-  fresh = false,
-}: {
-  owner?: string | undefined;
-  /** Others that exist stand on the same page: these are still to be made, and wear a plus. */
-  fresh?: boolean;
-}) => (
+export const Heroes = ({ owner }: { owner?: string | undefined }) => (
   <ul
     // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
     role="list"
     {...stylex.props(look.list, styles.heroes)}
   >
-    {useJobs().map(({ starter, name, about, look: drawn }) => (
-      <li key={starter}>
-        <Link
-          search={{
-            view: "new",
-            from: starter,
-            ...(owner === undefined ? {} : { for: owner }),
-          }}
-          to="/teammates"
-          {...stylex.props(
-            hueStyles[drawn.hue],
-            look.press,
-            look.gives,
-            styles.hero,
-            focusRing
-          )}
-        >
-          <TeammateAvatar fresh={fresh} look={drawn} size="xl" />
-          <span {...stylex.props(look.stack, styles.heroWords)}>
-            <span {...stylex.props(look.medium, styles.heroName)}>{name}</span>
-            <span {...stylex.props(look.small, look.muted)}>{about}</span>
-          </span>
-        </Link>
-      </li>
-    ))}
+    {useJobs().map(({ starter, name, about, look: drawn }) => {
+      const [, light, middle, deep] = designOf(drawn).colours;
+      return (
+        <li key={starter}>
+          <Link
+            search={{
+              view: "new",
+              from: starter,
+              ...(owner === undefined ? {} : { for: owner }),
+            }}
+            to="/teammates"
+            {...stylex.props(
+              look.press,
+              look.gives,
+              styles.hero,
+              styles.stage(light, middle, deep),
+              focusRing
+            )}
+          >
+            <SoulFigure look={drawn} size="card" />
+            <span {...stylex.props(look.stack, styles.heroWords)}>
+              <span {...stylex.props(look.medium)}>{name}</span>
+              <span {...stylex.props(look.small)}>{about}</span>
+            </span>
+          </Link>
+        </li>
+      );
+    })}
   </ul>
 );
 
@@ -206,7 +212,7 @@ export const TeammateRows = ({
       {...stylex.props(look.list, styles.pairs)}
     >
       {teammates.map((teammate) => {
-        const { teammateId, name, role, ownerId, ownerName, state } = teammate;
+        const { teammateId, name, role, ownerId, state } = teammate;
         return (
           <li key={teammateId} {...stylex.props(styles.item)}>
             <Link
@@ -214,15 +220,7 @@ export const TeammateRows = ({
               to="/teammates"
               {...stylex.props(look.press, styles.who, focusRing)}
             >
-              <TeammateAvatar
-                look={teammate}
-                mood={moodOf(teammate)}
-                owner={
-                  ownerId === you || ownerName === null
-                    ? undefined
-                    : { name: ownerName }
-                }
-              />
+              <SoulHead look={teammate} mood={moodOf(teammate)} />
               <span {...stylex.props(look.stack, look.grow, styles.words)}>
                 <span {...stylex.props(look.row)}>
                   <span {...stylex.props(look.line, look.small, look.medium)}>

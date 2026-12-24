@@ -35,6 +35,7 @@ import { keptOriginal, readOriginal } from "./home/home-originals.ts";
 import { keptKey, keptLinesKey } from "./onboarding/kept.ts";
 import { tabLink } from "./pages/tab-link.ts";
 import { keepChatLink, pendingChatLink } from "./settings/chat-link.ts";
+import { keepStill } from "./souls/kept-stills.ts";
 import { coreStandIn, tabOn } from "./test-core.ts";
 
 /** The socket's own words when it closes under what was on its way. */
@@ -319,13 +320,14 @@ const noneTyped = { draft: "", setup: false, lines: false };
 
 /**
  * What a person leaves open in this tab besides what they typed: a chat,
- * an App they just made and a notice they closed in another, and, for a
- * sign-in under way, a chat link.
+ * an App they just made and a notice they closed in another, the picture
+ * of a Soul, and, for a sign-in under way, a chat link.
  */
 const leftOpen = (): void => {
   setActiveChat("their-chat", "chat");
   markMade("invoice-desk");
   closeNotice("invoice-desk", "emptied-1");
+  keepStill("cloud-mint", "data:image/png;base64,", true);
   keepChatLink("their-chat-link-secret");
 };
 
@@ -334,6 +336,7 @@ const stillOpen = () => ({
   chat: activeChat() !== undefined,
   madeTip: showsMadeTip("invoice-desk"),
   noticeClosed: isClosed("invoice-desk", "emptied-1"),
+  stills: Object.keys(localStorage).some((key) => key.includes("cloud-mint")),
   chatLink: pendingChatLink() !== undefined,
 });
 
@@ -341,6 +344,7 @@ const noneOpen = {
   chat: false,
   madeTip: false,
   noticeClosed: false,
+  stills: false,
   chatLink: false,
 };
 

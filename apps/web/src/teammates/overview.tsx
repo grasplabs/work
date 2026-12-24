@@ -14,8 +14,6 @@ import type { ReactNode } from "react";
 import type { WaitingDraft } from "./draft-words.ts";
 import { look } from "./look-styles.ts";
 import type { Mood } from "./look.ts";
-import { PageBar } from "./page-bar.tsx";
-import { page as pageStyles } from "./page-styles.ts";
 import { Unread } from "./pages.tsx";
 import { Heroes, Section, TeammateRows } from "./parts.tsx";
 import { RequestRows, WaitingRows } from "./work-rows.tsx";
@@ -52,14 +50,10 @@ export const NewTeammate = () => {
   const { t } = useLingui();
   return (
     <Button asChild size="sm" variant="outline">
-      <Link
-        aria-label={t`New teammate`}
-        search={{ view: "new" }}
-        to="/teammates"
-      >
+      <Link aria-label={t`New Soul`} search={{ view: "new" }} to="/teammates">
         <Icon icon={PlusIcon} />
         <span {...stylex.props(styles.label)}>
-          <Trans>New teammate</Trans>
+          <Trans>New Soul</Trans>
         </span>
       </Link>
     </Button>
@@ -141,59 +135,50 @@ export const Overview = ({
   const alone = others.length === 0 && moreOthers === null;
   return (
     <>
-      <PageBar
-        actions={canCreate && !none ? <NewTeammate /> : undefined}
-        back={false}
-        title={t`Teammates`}
-      />
-      <div {...stylex.props(pageStyles.scroll)}>
-        <div {...stylex.props(look.stack, pageStyles.wide)}>
-          {none ? (
-            <div {...stylex.props(look.stack, styles.first)}>
-              <p {...stylex.props(styles.lead)}>
-                <Trans>
-                  A teammate writes replies for you. You check and send them.
-                </Trans>
-              </p>
-              {canCreate && alone ? <Heroes /> : null}
-              {canCreate && !alone ? (
-                <div {...stylex.props(styles.make)}>
-                  <Section name={t`Make your own`}>
-                    <Heroes fresh />
-                  </Section>
-                </div>
-              ) : null}
-              {!canCreate && alone ? (
-                <Text as="p" color="muted" size="sm">
-                  <Trans>Nobody here has a teammate yet.</Trans>
-                </Text>
-              ) : null}
+      {none ? (
+        <div {...stylex.props(look.stack, styles.first)}>
+          <p {...stylex.props(styles.lead)}>
+            <Trans>
+              A Soul writes replies for you. You check and send them.
+            </Trans>
+          </p>
+          {canCreate && alone ? <Heroes /> : null}
+          {canCreate && !alone ? (
+            <div {...stylex.props(styles.make)}>
+              <Section name={t`Make your own`}>
+                <Heroes />
+              </Section>
             </div>
-          ) : (
-            <Section name={t`To check`}>
-              <ToCheck waiting={waiting} you={you} />
-            </Section>
-          )}
-          {none ? null : (
-            <Section name={t`Your teammates`}>
-              <TeammateRows moodOf={moodOf} teammates={mine} you={you} />
-              {moreMine}
-            </Section>
-          )}
-          {requests.length === 0 && moreRequests === null ? null : (
-            <Section name={t`Your requests`}>
-              <RequestRows requests={requests} />
-              {moreRequests}
-            </Section>
-          )}
-          {alone ? null : (
-            <Section name={t`Colleagues’ teammates`}>
-              <TeammateRows moodOf={moodOf} teammates={others} you={you} />
-              {moreOthers}
-            </Section>
-          )}
+          ) : null}
+          {!canCreate && alone ? (
+            <Text as="p" color="muted" size="sm">
+              <Trans>Nobody here has a Soul yet.</Trans>
+            </Text>
+          ) : null}
         </div>
-      </div>
+      ) : (
+        <Section name={t`To check`}>
+          <ToCheck waiting={waiting} you={you} />
+        </Section>
+      )}
+      {none ? null : (
+        <Section name={t`My Souls`}>
+          <TeammateRows moodOf={moodOf} teammates={mine} you={you} />
+          {moreMine}
+        </Section>
+      )}
+      {requests.length === 0 && moreRequests === null ? null : (
+        <Section name={t`Your requests`}>
+          <RequestRows requests={requests} />
+          {moreRequests}
+        </Section>
+      )}
+      {alone ? null : (
+        <Section name={t`Colleagues’ Souls`}>
+          <TeammateRows moodOf={moodOf} teammates={others} you={you} />
+          {moreOthers}
+        </Section>
+      )}
     </>
   );
 };

@@ -114,15 +114,15 @@ msgstr "{0, plural, one {# página} other {# páginas}}"
 msgid "{0, plural, one {# person} other {# people}}"
 msgstr "{0, plural, one {# persona} other {# personas}}"
 
+#. placeholder {0}: teammates.length
+#: src/teammates/company.tsx
+msgid "{0, plural, one {# Soul} other {# Souls}}"
+msgstr "{0, plural, one {# Soul} other {# Souls}}"
+
 #. placeholder {0}: teamNotes.length
 #: src/brain/space-page.tsx
 msgid "{0, plural, one {# team} other {# teams}}"
 msgstr "{0, plural, one {# equipo} other {# equipos}}"
-
-#. placeholder {0}: teammates.length
-#: src/teammates/company.tsx
-msgid "{0, plural, one {# teammate} other {# teammates}}"
-msgstr "{0, plural, one {# compañero} other {# compañeros}}"
 
 #. placeholder {0}: effect.statements
 #: src/brain/forget.tsx
@@ -700,7 +700,6 @@ msgstr "{count, plural, one {# prueba} other {# pruebas}}"
 msgid "{count, plural, one {# time waster} other {# time wasters}}"
 msgstr "{count, plural, one {# pérdida de tiempo} other {# pérdidas de tiempo}}"
 
-#: src/frame/app-sidebar.tsx
 #: src/settings/directory-placement.tsx
 msgid "{count, plural, one {# to check} other {# to check}}"
 msgstr "{count, plural, one {# por revisar} other {# por revisar}}"
@@ -1872,8 +1871,8 @@ msgid "{ownerName} will check it."
 msgstr "{ownerName} lo revisará."
 
 #: src/teammates/desk.tsx
-msgid "{ownerName}’s teammate. You’re the backup."
-msgstr "Compañero de {ownerName}. Tú eres el suplente."
+msgid "{ownerName}’s Soul. You’re the backup."
+msgstr "Soul de {ownerName}. Tú eres el suplente."
 
 #: src/frame/ui-words.tsx
 msgid "{passed} passed"
@@ -2852,6 +2851,10 @@ msgctxt "what an opportunity could become"
 msgid "A skill"
 msgstr "Una skill"
 
+#: src/teammates/overview.tsx
+msgid "A Soul writes replies for you. You check and send them."
+msgstr "Un Soul escribe respuestas por ti. Tú las revisas y las envías."
+
 #: ../research/client/interview.tsx
 msgid "A spoken interview about your work"
 msgstr "Una entrevista hablada sobre tu trabajo"
@@ -2888,10 +2891,6 @@ msgstr "Un equipo de la lista de personal tiene este nombre. Aparece aquí en cu
 #: src/workflows/people-names.ts
 msgid "A team whose name isn't shown here"
 msgstr "Un equipo cuyo nombre no se muestra aquí"
-
-#: src/teammates/overview.tsx
-msgid "A teammate writes replies for you. You check and send them."
-msgstr "Un compañero escribe respuestas por ti. Tú las revisas y las envías."
 
 #: src/error-words.ts
 msgid "A test event has a \"type\" and \"data\", of at most 64 KiB together."
@@ -3310,6 +3309,10 @@ msgstr "Añadir una pregunta"
 msgid "Add a search question"
 msgstr "Añadir una pregunta de búsqueda"
 
+#: src/teammates/company.tsx
+msgid "Add a Soul"
+msgstr "Añadir un Soul"
+
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Add a step after “{name}” ({id}) that "
 msgstr "Añade después de «{name}» ({id}) un paso que "
@@ -3538,10 +3541,6 @@ msgstr "Añadir paso antes"
 #: src/chat/approval-parts.tsx
 msgid "Add task"
 msgstr "Añadir tarea"
-
-#: src/teammates/company.tsx
-msgid "Add teammate"
-msgstr "Añadir compañero"
 
 #: src/apps/test-data.tsx
 msgid "Add test data"
@@ -4041,8 +4040,8 @@ msgid "Allow it"
 msgstr "Permitirlo"
 
 #: src/routes/_shell.settings.workspace.tsx
-msgid "Allow members to create teammates"
-msgstr "Permitir que los miembros creen compañeros de equipo"
+msgid "Allow members to create Souls"
+msgstr "Permitir que los miembros creen Souls"
 
 #: src/settings/staff-access.tsx
 msgid "Allow support access"
@@ -4889,6 +4888,11 @@ msgstr "Aquí las aplicaciones comparten dominio con Grasp, así que quedan meno
 msgid "Apps shared with you"
 msgstr "Apps compartidas contigo"
 
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's colour"
+msgid "Aqua"
+msgstr "Aguamarina"
+
 #: src/apps/app-settings.tsx
 #: src/apps/app-status.tsx
 #: src/chat/chat-window.tsx
@@ -5145,6 +5149,10 @@ msgstr "Pregunta"
 msgid "Asked a server what adding it as a connector needs"
 msgstr "Preguntó a un servidor qué hace falta para añadirlo como conector"
 
+#: src/activity/audit-words.ts
+msgid "Asked a Soul for a new draft"
+msgstr "Se solicitó otro borrador a un Soul"
+
 #: src/connections/requested-apps.tsx
 msgid "Asked by {asker}"
 msgstr "Solicitado por {asker}"
@@ -5208,10 +5216,6 @@ msgstr "Solicitado"
 #: src/chat/held-writes.tsx
 msgid "Asked for <0>{asked}</0>"
 msgstr "Pedido el <0>{asked}</0>"
-
-#: src/activity/audit-words.ts
-msgid "Asked for a new teammate draft"
-msgstr "Se solicitó otro borrador al compañero"
 
 #: src/activity/audit-words.ts
 msgid "Asked for a permission"
@@ -5339,8 +5343,8 @@ msgid "Assign teams"
 msgstr "Asignar equipos"
 
 #: src/activity/audit-words.ts
-msgid "Assigned work to a teammate"
-msgstr "Se asignó una tarea a un compañero"
+msgid "Assigned work to a Soul"
+msgstr "Se asignó una tarea a un Soul"
 
 #: src/frame/ui-words.tsx
 msgctxt "who wrote a message"
@@ -5510,14 +5514,14 @@ msgstr "Volver a la referencia {number}"
 msgid "Back to reference {number}-{mark}"
 msgstr "Volver a la referencia {number}-{mark}"
 
+#: src/routes/_shell.teammates.tsx
+#: src/teammates/page-bar.tsx
+msgid "Back to Souls"
+msgstr "Volver a Souls"
+
 #: src/brain/sources-page.tsx
 msgid "Back to sources"
 msgstr "Volver a las fuentes"
-
-#: src/routes/_shell.teammates.tsx
-#: src/teammates/page-bar.tsx
-msgid "Back to Teammates"
-msgstr "Volver a Compañeros de equipo"
 
 #: src/interview/research.tsx
 #: src/interview/role.tsx
@@ -5631,6 +5635,11 @@ msgstr "Correos de facturación"
 #: src/settings/billing-card.tsx
 msgid "Billing information"
 msgstr "Datos de facturación"
+
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Block"
+msgstr "Bloque"
 
 #: src/connections/connection-tools.tsx
 msgid "Block tools"
@@ -5753,8 +5762,8 @@ msgid "Brought back a dismissed opportunity"
 msgstr "Recuperó una oportunidad descartada"
 
 #: src/activity/audit-words.ts
-msgid "Brought back a teammate draft"
-msgstr "Se recuperó el borrador de un compañero"
+msgid "Brought back a Soul’s draft"
+msgstr "Se recuperó el borrador de un Soul"
 
 #: src/activity/audit-words.ts
 msgid "Brought back an archived chat"
@@ -6366,16 +6375,16 @@ msgid "Changed a request for packages"
 msgstr "Cambió una solicitud de paquetes"
 
 #: src/activity/audit-words.ts
+msgid "Changed a Soul"
+msgstr "Se modificó un Soul"
+
+#: src/activity/audit-words.ts
 msgid "Changed a team"
 msgstr "Cambió un equipo"
 
 #: src/activity/audit-words.ts
 msgid "Changed a team's details"
 msgstr "Cambió los datos de un equipo"
-
-#: src/activity/audit-words.ts
-msgid "Changed a teammate"
-msgstr "Se modificó un compañero de equipo"
 
 #: src/activity/audit-words.ts
 msgid "Changed a version"
@@ -6554,8 +6563,8 @@ msgid "Changed which connectors are offered"
 msgstr "Cambió qué conectores se ofrecen"
 
 #: src/activity/audit-words.ts
-msgid "Changed who can create teammates"
-msgstr "Se cambió quién puede crear compañeros de equipo"
+msgid "Changed who can create Souls"
+msgstr "Se cambió quién puede crear Souls"
 
 #: src/activity/audit-words.ts
 msgid "Changed who may ask for a workflow"
@@ -6872,10 +6881,6 @@ msgstr "Puntos de control"
 #: src/drafts/publish-popover.tsx
 msgid "Checks passed"
 msgstr "Comprobaciones superadas"
-
-#: src/frame/app-sidebar.tsx
-msgid "Chief of Staff"
-msgstr "Jefe de gabinete"
 
 #: src/apps/field-kinds.tsx
 msgctxt "a kind of field"
@@ -7324,8 +7329,8 @@ msgid "Colleagues talked"
 msgstr "Compañeros que hablaron"
 
 #: src/teammates/overview.tsx
-msgid "Colleagues’ teammates"
-msgstr "Compañeros de tus colegas"
+msgid "Colleagues’ Souls"
+msgstr "Souls de tus colegas"
 
 #: src/teammates/look-picker.tsx
 msgid "Colour"
@@ -7365,10 +7370,9 @@ msgstr "Comercio"
 
 #: src/brain/brain-atlas.ts
 #: src/brain/brain.ts
-#: src/frame/app-sidebar.tsx
 #: src/interview/role.tsx
+#: src/routes/_shell.teammates.tsx
 #: src/settings/billing-card.tsx
-#: src/teammates/company.tsx
 msgid "Company"
 msgstr "Empresa"
 
@@ -7459,11 +7463,6 @@ msgstr "Completado"
 msgid "Completed · Version {version} · Started {date}"
 msgstr "Completada · Versión {version} · Iniciada {date}"
 
-#: src/teammates/look-picker.tsx
-msgctxt "a teammate's shape"
-msgid "Cone"
-msgstr "Cono"
-
 #: src/activity/type-labels.ts
 msgid "Configuration"
 msgstr "Configuración"
@@ -7532,8 +7531,8 @@ msgid "Confirmed by you"
 msgstr "Confirmado por ti"
 
 #: src/activity/audit-words.ts
-msgid "Confirmed copying a teammate draft"
-msgstr "Se confirmó la copia del borrador de un compañero"
+msgid "Confirmed copying a Soul’s draft"
+msgstr "Se confirmó la copia del borrador de un Soul"
 
 #: src/chat/chat-body.tsx
 msgid "Confirmed. Carry on."
@@ -7994,8 +7993,8 @@ msgid "Copied"
 msgstr "Copiado"
 
 #: src/activity/audit-words.ts
-msgid "Copied a teammate draft"
-msgstr "Se copió el borrador de un compañero"
+msgid "Copied a Soul’s draft"
+msgstr "Se copió el borrador de un Soul"
 
 #: src/teammates/checking.tsx
 msgid "Copied for {to}, without prices."
@@ -8428,12 +8427,12 @@ msgid "Created a data store"
 msgstr "Creó un almacén de datos"
 
 #: src/activity/audit-words.ts
-msgid "Created a team"
-msgstr "Creó un equipo"
+msgid "Created a Soul"
+msgstr "Se creó un Soul"
 
 #: src/activity/audit-words.ts
-msgid "Created a teammate"
-msgstr "Se creó un compañero de equipo"
+msgid "Created a team"
+msgstr "Creó un equipo"
 
 #: src/activity/audit-words.ts
 msgid "Created a webhook source"
@@ -8496,6 +8495,11 @@ msgstr "Archivo CSV"
 #: src/activity/audit-log.tsx
 msgid "CSV, for a spreadsheet"
 msgstr "CSV, para una hoja de cálculo"
+
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Curl"
+msgstr "Rizo"
 
 #: src/workflows/resource-params.tsx
 #: src/workflows/sample-fields.tsx
@@ -8953,12 +8957,12 @@ msgid "Deleted a My AI key"
 msgstr "Clave de Mi IA eliminada"
 
 #: src/activity/audit-words.ts
-msgid "Deleted a team"
-msgstr "Eliminó un equipo"
+msgid "Deleted a Soul"
+msgstr "Se eliminó un Soul"
 
 #: src/activity/audit-words.ts
-msgid "Deleted a teammate"
-msgstr "Se eliminó un compañero de equipo"
+msgid "Deleted a team"
+msgstr "Eliminó un equipo"
 
 #: src/activity/audit-words.ts
 msgid "Deleted a webhook source"
@@ -9325,9 +9329,8 @@ msgstr "No inició un flujo de trabajo desde un correo"
 msgid "Didn't work"
 msgstr "No funcionó"
 
-#: src/frame/app-sidebar.tsx
+#: src/routes/_shell.teammates.tsx
 #: src/settings/directory-reads.tsx
-#: src/teammates/directory.tsx
 msgid "Directory"
 msgstr "Directorio"
 
@@ -9441,8 +9444,8 @@ msgid "Dismissed"
 msgstr "Descartado"
 
 #: src/activity/audit-words.ts
-msgid "Dismissed a teammate draft"
-msgstr "Se descartó el borrador de un compañero"
+msgid "Dismissed a Soul’s draft"
+msgstr "Se descartó el borrador de un Soul"
 
 #: src/activity/audit-words.ts
 msgid "Dismissed an opportunity"
@@ -9885,11 +9888,6 @@ msgstr "Unidad"
 #: src/workflows/trigger-inputs.ts
 msgid "Drive reference"
 msgstr "Referencia de la unidad"
-
-#: src/teammates/look-picker.tsx
-msgctxt "a teammate's shape"
-msgid "Drop"
-msgstr "Gota"
 
 #: src/frame/ui-words.tsx
 msgid "Drop files here, or"
@@ -10597,11 +10595,6 @@ msgstr "Código de error: {code}"
 msgid "Error label"
 msgstr "Etiqueta de error"
 
-#: src/teammates/look-picker.tsx
-msgctxt "a teammate's colour"
-msgid "Espresso"
-msgstr "Café"
-
 #: src/settings/ai-spend.tsx
 msgid "Estimated from list prices, so your invoice may differ. OpenAI Compatible endpoints are not included. Their provider bills you separately."
 msgstr "Estimado a partir de los precios de lista, así que tu factura puede ser distinta. No se incluyen los endpoints de tipo OpenAI Compatible. Su proveedor te los cobra por separado."
@@ -10911,8 +10904,8 @@ msgid "Everyone with the {role} role"
 msgstr "Todos con el rol {role}"
 
 #: src/teammates/directory.tsx
-msgid "Everyone’s teammates"
-msgstr "Compañeros de todos"
+msgid "Everyone’s Souls"
+msgstr "Souls de todos"
 
 #: src/teammates/details.tsx
 msgid "Everything {name} was asked and wrote for this address goes. You can’t undo this, and {name} can’t write to it again."
@@ -11658,6 +11651,11 @@ msgstr "Corregir con Grasp"
 #: src/pages/frame-status.tsx
 msgid "Fixing a problem…"
 msgstr "Solucionando un problema…"
+
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Flame"
+msgstr "Llama"
 
 #: src/frame/panels/head.tsx
 msgid "Float over the page"
@@ -13194,10 +13192,6 @@ msgstr "Tiene acceso"
 msgid "Has attachments"
 msgstr "Tiene archivos adjuntos"
 
-#: src/frame/app-sidebar.tsx
-msgid "Has something to check"
-msgstr "Tiene algo por revisar"
-
 #: src/activity/audit-event.tsx
 msgid "Hash"
 msgstr "Hash"
@@ -13270,11 +13264,6 @@ msgstr "Helsinki"
 #: src/chat/plan-card.tsx
 msgid "Here's what Grasp will make"
 msgstr "Esto es lo que hará Grasp"
-
-#: src/teammates/look-picker.tsx
-msgctxt "a teammate's shape"
-msgid "Hexagon"
-msgstr "Hexágono"
 
 #: src/interview/guide.tsx
 msgid "Hey {name}, great to have you here. I'm Stephen, an AI interviewer working for Grasp. I'm here to look at how work gets done at {at}, together with you."
@@ -13934,6 +13923,11 @@ msgstr "Índices"
 #: src/apps/indexes-view.tsx
 msgid "Indexes keep the queries that sort, filter or search this table fast."
 msgstr "Los índices mantienen rápidas las consultas que ordenan, filtran o buscan en esta tabla."
+
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's colour"
+msgid "Indigo"
+msgstr "Índigo"
 
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
@@ -16064,8 +16058,8 @@ msgid "Mark selected as sent"
 msgstr "Marcar la selección como enviada"
 
 #: src/activity/audit-words.ts
-msgid "Marked a teammate draft as done"
-msgstr "Se marcó como terminado el borrador de un compañero"
+msgid "Marked a Soul’s draft as done"
+msgstr "Se marcó como terminado el borrador de un Soul"
 
 #: src/home/home-page.tsx
 msgid "Marked as done"
@@ -16624,6 +16618,11 @@ msgstr "Mis apps"
 msgid "My own work"
 msgstr "Mi propio trabajo"
 
+#: src/routes/_shell.teammates.tsx
+#: src/teammates/overview.tsx
+msgid "My Souls"
+msgstr "Mis Souls"
+
 #: src/apps/fix-with-grasp.ts
 msgid "My version of the App didn't work. Find out why and fix it:"
 msgstr "Mi versión de la App no funcionó. Averigua por qué y arréglalo:"
@@ -16892,6 +16891,15 @@ msgstr "Nuevo responsable"
 msgid "New skill"
 msgstr "Nueva skill"
 
+#: src/teammates/creator.tsx
+#: src/teammates/overview.tsx
+msgid "New Soul"
+msgstr "Nuevo Soul"
+
+#: src/teammates/company.tsx
+msgid "New Soul for {name}"
+msgstr "Nuevo Soul para {name}"
+
 #: src/brain/organize-spaces-dialog.tsx
 msgid "New space"
 msgstr "Nuevo espacio"
@@ -16903,16 +16911,6 @@ msgstr "Nueva tabla"
 #: src/settings/teams.tsx
 msgid "New team"
 msgstr "Nuevo equipo"
-
-#: src/frame/app-sidebar.tsx
-#: src/teammates/creator.tsx
-#: src/teammates/overview.tsx
-msgid "New teammate"
-msgstr "Nuevo compañero de equipo"
-
-#: src/teammates/company.tsx
-msgid "New teammate for {name}"
-msgstr "Nuevo compañero para {name}"
 
 #: src/brain/sources-page.tsx
 msgid "New version"
@@ -17481,6 +17479,10 @@ msgstr "Ninguna skill coincide con «{query}»"
 msgid "No skills yet"
 msgstr "Aún no hay skills"
 
+#: src/teammates/directory.tsx
+msgid "No Soul fits. Try other words."
+msgstr "Ningún Soul encaja. Prueba con otras palabras."
+
 #: src/brain/organize-spaces-dialog.tsx
 msgid "No spaces yet. Add a space to organize your teams."
 msgstr "Aún no hay espacios. Añade un espacio para organizar tus equipos."
@@ -17530,10 +17532,6 @@ msgstr "Ningún equipo tiene aún skills propias."
 msgctxt "the pieces of work no team is named for"
 msgid "No team yet"
 msgstr "Aún sin equipo"
-
-#: src/teammates/directory.tsx
-msgid "No teammate fits. Try other words."
-msgstr "Ningún compañero encaja. Prueba con otras palabras."
 
 #: src/routes/_shell.settings.profile.tsx
 msgid "No teams"
@@ -17707,8 +17705,8 @@ msgstr "Nadie tiene ese nombre."
 
 #: src/teammates/directory.tsx
 #: src/teammates/overview.tsx
-msgid "Nobody here has a teammate yet."
-msgstr "Aquí nadie tiene todavía un compañero."
+msgid "Nobody here has a Soul yet."
+msgstr "Aquí nadie tiene todavía un Soul."
 
 #: src/brain/interview-teams.tsx
 msgid "Nobody here sees what anyone said."
@@ -19377,11 +19375,6 @@ msgstr "O usa una lista de personal."
 msgid "Or withdraw: nothing you said is used from now on, and you can still read it here."
 msgstr "O retírate: nada de lo que dijiste se usa a partir de ahora, y todavía puedes leerlo aquí."
 
-#: src/teammates/look-picker.tsx
-msgctxt "a teammate's shape"
-msgid "Orb"
-msgstr "Esfera"
-
 #: src/routes/_shell.settings.workspace.tsx
 #: src/settings/org-card.tsx
 msgid "Organization"
@@ -20291,8 +20284,8 @@ msgid "Prepared a decision for review"
 msgstr "Preparó una decisión para su revisión"
 
 #: src/activity/audit-words.ts
-msgid "Prepared a teammate draft"
-msgstr "Se preparó el borrador de un compañero"
+msgid "Prepared a Soul’s draft"
+msgstr "Se preparó el borrador de un Soul"
 
 #: src/chat/thread.tsx
 msgid "Prepared custom MCP {name}"
@@ -21750,12 +21743,12 @@ msgid "Removed the organization's logo"
 msgstr "Quitó el logotipo de la organización"
 
 #: src/activity/audit-words.ts
-msgid "Removed the text of a teammate draft"
-msgstr "Se eliminó el texto del borrador de un compañero"
+msgid "Removed the text of a Soul’s draft"
+msgstr "Se eliminó el texto del borrador de un Soul"
 
 #: src/activity/audit-words.ts
-msgid "Removed the text of teammate drafts"
-msgstr "Se eliminó el texto de borradores de un compañero"
+msgid "Removed the text of a Soul’s drafts"
+msgstr "Se eliminó el texto de borradores de un Soul"
 
 #: src/activity/audit-words.ts
 msgid "Removed the third-party app connections, which Grasp no longer has, with a release"
@@ -22903,8 +22896,8 @@ msgid "Saved a memory in the Brain"
 msgstr "Guardó un recuerdo en el Brain"
 
 #: src/activity/audit-words.ts
-msgid "Saved a teammate playbook"
-msgstr "Se guardó la guía de un compañero"
+msgid "Saved a Soul’s playbook"
+msgstr "Se guardó la guía de un Soul"
 
 #: src/activity/audit-words.ts
 msgid "Saved an App as a blueprint"
@@ -23260,8 +23253,8 @@ msgid "Search people"
 msgstr "Buscar personas"
 
 #: src/teammates/company.tsx
-msgid "Search people and teammates"
-msgstr "Buscar personas y compañeros"
+msgid "Search people and Souls"
+msgstr "Buscar personas y Souls"
 
 #: src/people/people-teams-picker.tsx
 #: src/workflows/person-field.tsx
@@ -23281,6 +23274,10 @@ msgstr "Resultados de la búsqueda"
 msgid "Search skills"
 msgstr "Buscar skills"
 
+#: src/teammates/directory.tsx
+msgid "Search Souls"
+msgstr "Buscar Souls"
+
 #: src/workflows/canvas/action-picker.tsx
 msgid "Search steps"
 msgstr "Buscar pasos"
@@ -23292,10 +23289,6 @@ msgstr "Buscar pasos…"
 #: src/connections/descriptions.ts
 msgid "Search support conversations, customers, and reports"
 msgstr "Busca conversaciones de soporte, clientes e informes"
-
-#: src/teammates/directory.tsx
-msgid "Search teammates"
-msgstr "Buscar compañeros"
 
 #: src/connections/descriptions.ts
 msgid "Search technical books, videos, and courses"
@@ -24647,11 +24640,6 @@ msgstr "Omitido, puede contener datos todavía"
 msgid "Skipped: another path of the workflow finished first."
 msgstr "Omitido: otro camino del flujo de trabajo terminó antes."
 
-#: src/teammates/look-picker.tsx
-msgctxt "a teammate's colour"
-msgid "Slate"
-msgstr "Pizarra"
-
 #: src/frame/ui-words.tsx
 msgctxt "what a carousel's slide is"
 msgid "slide"
@@ -24954,8 +24942,17 @@ msgid "Soul"
 msgstr "Soul"
 
 #: src/activity/audit-log.tsx
+#: src/activity/pending.tsx
+#: src/frame/app-sidebar.tsx
+#: src/routes/_shell.settings.workspace.tsx
+#: src/routes/_shell.teammates.tsx
+#: src/teammates/page-bar.tsx
 msgid "Souls"
 msgstr "Souls"
+
+#: src/settings/erasures.tsx
+msgid "Souls’ messages and drafts"
+msgstr "Mensajes y borradores de Souls"
 
 #: src/brain/brain.ts
 #: src/brain/sources-page.tsx
@@ -25098,8 +25095,8 @@ msgstr "Detecta señales de compra en tus cuentas"
 
 #: src/teammates/look-picker.tsx
 msgctxt "a teammate's shape"
-msgid "Squircle"
-msgstr "Cuadrado redondeado"
+msgid "Sprout"
+msgstr "Brote"
 
 #: src/frame/ui-words.tsx
 msgid "Stack frames"
@@ -25331,7 +25328,6 @@ msgstr "Paso {step} de {total}"
 msgid "Step {step} of {total}: {label}"
 msgstr "Paso {step} de {total}: {label}"
 
-#: src/frame/app-sidebar.tsx
 #: src/settings/sections.ts
 msgid "Stephen"
 msgstr "Stephen"
@@ -25978,19 +25974,6 @@ msgstr "Tamaño del equipo desconocido"
 #: src/brain/brain.ts
 msgid "Team size unknown."
 msgstr "Tamaño del equipo desconocido."
-
-#: src/settings/erasures.tsx
-msgid "Teammate messages and drafts"
-msgstr "Mensajes y borradores de compañeros"
-
-#: src/activity/pending.tsx
-#: src/frame/app-sidebar.tsx
-#: src/routes/_shell.settings.workspace.tsx
-#: src/routes/_shell.teammates.tsx
-#: src/teammates/overview.tsx
-#: src/teammates/page-bar.tsx
-msgid "Teammates"
-msgstr "Compañeros de equipo"
 
 #: src/brain/brain.ts
 #: src/brain/interview-teams.tsx
@@ -27593,8 +27576,8 @@ msgid "Their personal data goes for good. Their name stays on the company’s re
 msgstr "Sus datos personales desaparecen para siempre. Su nombre se queda en los registros de la empresa, para que lo que hizo siga siendo rastreable."
 
 #: src/teammates/left-behind.tsx
-msgid "Their teammates couldn’t be read. Any they look after pause until you choose a new owner."
-msgstr "No se han podido leer sus compañeros. Se pausan hasta que elijas un nuevo responsable."
+msgid "Their Souls couldn’t be read. Any they look after pause until you choose a new owner."
+msgstr "No se han podido leer sus Souls. Se pausan hasta que elijas un nuevo responsable."
 
 #: src/frame/ui-words.tsx
 msgid "Theme"
@@ -27757,8 +27740,8 @@ msgid "They go, for everyone who builds it. Its history in Settings keeps them, 
 msgstr "Desaparecen, para todos los que lo construyen. Su historial en Ajustes los conserva, así que puedes recuperarlos."
 
 #: src/teammates/left-behind.tsx
-msgid "They look after {all}. Without them that work pauses until you choose a new owner in Teammates."
-msgstr "Se encarga de {all}. Ese trabajo se pausa hasta que elijas un nuevo responsable en Compañeros de equipo."
+msgid "They look after {all}. Without them that work pauses until you choose a new owner in Souls."
+msgstr "Se encarga de {all}. Ese trabajo se pausa hasta que elijas un nuevo responsable en Souls."
 
 #: src/apps/app-workspace.tsx
 msgid "They see it once you share it with them."
@@ -28370,8 +28353,8 @@ msgid "This couldn’t be read just now."
 msgstr "Ahora no se ha podido leer esto."
 
 #: src/error-words.ts
-msgid "This customer’s data was removed here. Ask another teammate."
-msgstr "Los datos de este cliente se eliminaron aquí. Pídeselo a otro compañero."
+msgid "This customer’s data was removed here. Ask another Soul."
+msgstr "Los datos de este cliente se eliminaron aquí. Pídeselo a otro Soul."
 
 #: src/error-words.ts
 msgid "This data can't be deleted yet. Try again later."
@@ -28654,8 +28637,8 @@ msgid "This isn't a file Grasp can read."
 msgstr "Este no es un archivo que Grasp pueda leer."
 
 #: src/error-words.ts
-msgid "This isn’t here any more. Go back to Teammates."
-msgstr "Esto ya no está. Vuelve a Compañeros de equipo."
+msgid "This isn’t here any more. Go back to Souls."
+msgstr "Esto ya no está. Vuelve a Souls."
 
 #: src/error-words.ts
 msgid "This isn't one of the places chosen for this connection."
@@ -29138,6 +29121,26 @@ msgid "This skill or version no longer exists."
 msgstr "Esta skill o versión ya no existe."
 
 #: src/error-words.ts
+msgid "This Soul has no owner. Choose one first."
+msgstr "Este Soul no tiene responsable. Elige uno primero."
+
+#: src/error-words.ts
+msgid "This Soul is paused. {ownerName} can wake it up."
+msgstr "Este Soul está en pausa. {ownerName} puede despertarlo."
+
+#: src/error-words.ts
+msgid "This Soul is paused. Its owner can wake it up."
+msgstr "Este Soul está en pausa. Su responsable puede despertarlo."
+
+#: src/error-words.ts
+msgid "This Soul is paused. Wake it up first."
+msgstr "Este Soul está en pausa. Primero despiértalo."
+
+#: src/error-words.ts
+msgid "This Soul may not write to people outside the company."
+msgstr "Este Soul no puede escribir a personas de fuera de la empresa."
+
+#: src/error-words.ts
 msgid "This start is no longer waiting for you: it was confirmed, declined or expired."
 msgstr "Este inicio ya no te espera: se confirmó, se rechazó o caducó."
 
@@ -29197,26 +29200,6 @@ msgstr "Este equipo está en la lista de personal. Quítalo de ahí y confirma p
 #: src/settings/use-team-change.ts
 msgid "This team no longer exists. Reload the page."
 msgstr "Este equipo ya no existe. Vuelve a cargar la página."
-
-#: src/error-words.ts
-msgid "This teammate has no owner. Choose one first."
-msgstr "Este compañero no tiene responsable. Elige uno primero."
-
-#: src/error-words.ts
-msgid "This teammate is paused. {ownerName} can wake it up."
-msgstr "Este compañero está en pausa. {ownerName} puede despertarlo."
-
-#: src/error-words.ts
-msgid "This teammate is paused. Its owner can wake it up."
-msgstr "Este compañero está en pausa. Su responsable puede despertarlo."
-
-#: src/error-words.ts
-msgid "This teammate is paused. Wake it up first."
-msgstr "Este compañero está en pausa. Primero despiértalo."
-
-#: src/error-words.ts
-msgid "This teammate may not write to people outside the company."
-msgstr "Este compañero no puede escribir a personas de fuera de la empresa."
 
 #: src/workflows/trigger-add.tsx
 msgid "This tells the workflow who wrote and the subject, not the message itself. To start with the message and its attachments, use an email address of its own instead."
@@ -29598,7 +29581,6 @@ msgstr "Para {first} +{others}"
 msgid "To add something by voice, first agree to US processing."
 msgstr "Para añadir algo de viva voz, primero acepta que tu voz se procese en Estados Unidos."
 
-#: src/frame/app-sidebar.tsx
 #: src/teammates/draft-words.ts
 #: src/teammates/overview.tsx
 msgid "To check"
@@ -30077,6 +30059,11 @@ msgstr "Reintentando"
 #: src/home/home-preferences-dialog.tsx
 msgid "Trying again…"
 msgstr "Reintentando…"
+
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Tuft"
+msgstr "Mechón"
 
 #: src/home/home-corner.tsx
 msgctxt "opens Home's preferences"
@@ -33245,8 +33232,8 @@ msgid "You can't confirm an answer right now. Reload the page to answer again."
 msgstr "Ahora no puedes confirmar una respuesta. Vuelve a cargar la página para responder de nuevo."
 
 #: src/error-words.ts
-msgid "You can’t do that with this teammate."
-msgstr "No puedes hacer eso con este compañero de equipo."
+msgid "You can’t do that with this Soul."
+msgstr "No puedes hacer eso con este Soul."
 
 #: src/pages/frame-failure.tsx
 msgid "You can't open this App"
@@ -33491,8 +33478,8 @@ msgid "You're still signed in. Try again in a moment."
 msgstr "Sigues con la sesión iniciada. Vuelve a intentarlo en un momento."
 
 #: src/home/home-draft-body.tsx
-msgid "You’re the backup for {name}, {ownerName}’s teammate."
-msgstr "Eres el suplente de {name}, el compañero de {ownerName}."
+msgid "You’re the backup for {name}, {ownerName}’s Soul."
+msgstr "Eres el suplente de {name}, el Soul de {ownerName}."
 
 #: src/home/home-draft-body.tsx
 msgid "You’re the backup for {name}."
@@ -34070,11 +34057,6 @@ msgstr "Tu equipo tiene esta"
 #: src/drafts/status-badge.tsx
 msgid "Your team uses it"
 msgstr "Tu equipo lo usa"
-
-#: src/frame/app-sidebar.tsx
-#: src/teammates/overview.tsx
-msgid "Your teammates"
-msgstr "Tus compañeros"
 
 #: src/brain/skills-page.tsx
 msgid "Your teams have no skills of their own yet."

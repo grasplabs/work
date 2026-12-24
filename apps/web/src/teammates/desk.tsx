@@ -22,6 +22,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 
+import { SoulFigure } from "../souls/soul-figure.tsx";
+import { SoulHead } from "../souls/soul-head.tsx";
 import type { Writer } from "./checking.tsx";
 import { useStands } from "./draft-words.ts";
 import type { Thread } from "./draft-words.ts";
@@ -33,7 +35,6 @@ import { usePages } from "./pages.tsx";
 import type { Listed } from "./pages.tsx";
 import { useSending } from "./sending.ts";
 import type { Sending } from "./sending.ts";
-import { TeammateAvatar } from "./teammate-avatar.tsx";
 import { ClosedWork, LinkedWork, ListedWork } from "./work.tsx";
 
 // One teammate and its work, as a conversation: what was asked of it, the
@@ -67,10 +68,10 @@ const styles = stylex.create({
 
 /** What stands where nothing was asked yet. */
 const First = ({ teammate }: { teammate: OpenTeammate }) => {
-  const { name, starter } = teammate;
+  const { name, starter, state } = teammate;
   return (
     <div {...stylex.props(look.stack, styles.room)}>
-      <TeammateAvatar look={teammate} size="hero" />
+      <SoulFigure asleep={state === "paused"} look={teammate} size="hero" />
       <div {...stylex.props(look.stack, styles.words)}>
         <Heading level={2} size="lg">
           <Trans>What’s the first one?</Trans>
@@ -104,7 +105,7 @@ const About = ({
       {ownerId === you || ownerName === null ? (
         role
       ) : (
-        <Trans>{ownerName}’s teammate. You’re the backup.</Trans>
+        <Trans>{ownerName}’s Soul. You’re the backup.</Trans>
       )}
     </span>
     {state === "paused" ? (
@@ -272,7 +273,7 @@ export const Desk = ({
         about={<About teammate={teammate} you={you} />}
         actions={<DetailsToggle />}
         face={
-          <TeammateAvatar
+          <SoulHead
             look={teammate}
             mood={state === "paused" ? "paused" : "watching"}
             size="sm"

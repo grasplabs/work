@@ -3,7 +3,7 @@ import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 
 import { ProviderMark } from "../connections/provider-mark.tsx";
 import { GraspMark } from "../frame/grasp-mark.ts";
-import { TeammateAvatar } from "../teammates/teammate-avatar.tsx";
+import { SoulHead } from "../souls/soul-head.tsx";
 import type { HomeItem } from "./home-items.ts";
 
 // Where an item on Home comes from: the connection it is about, by its
@@ -30,12 +30,12 @@ export const ItemBadge = ({
   item: HomeItem;
 }) => {
   if (subject.kind === "teammateHandover") {
-    return <TeammateAvatar look={subject.teammate} mood="paused" size="pick" />;
+    return <SoulHead look={subject.teammate} mood="paused" size="pick" />;
   }
   return subject.kind === "teammateDraft" ? (
-    <TeammateAvatar
+    <SoulHead
       look={subject.draft}
-      mood={subject.draft.state === "writing" ? "working" : "needs_yes"}
+      mood={subject.draft.state === "writing" ? "working" : "watching"}
       size="pick"
     />
   ) : (

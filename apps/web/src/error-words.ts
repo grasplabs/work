@@ -538,15 +538,15 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "teammate.copied_by_other": msg`This reply was copied again. Check which copy to send before continuing.`,
   "teammate.not_copied": msg`Copy this version before marking it done.`,
   "teammate.file_limit": msg`These files are too long together. Use fewer or shorter ones.`,
-  "teammate.excluded": msg`This customer’s data was removed here. Ask another teammate.`,
+  "teammate.excluded": msg`This customer’s data was removed here. Ask another Soul.`,
   "teammate.invalid": msg`Something in this isn’t right. Check it and try again.`,
-  "teammate.not_found": msg`This isn’t here any more. Go back to Teammates.`,
-  "teammate.forbidden": msg`You can’t do that with this teammate.`,
+  "teammate.not_found": msg`This isn’t here any more. Go back to Souls.`,
+  "teammate.forbidden": msg`You can’t do that with this Soul.`,
   "teammate.conflict": msg`This changed in the meantime. Load the page again.`,
-  "teammate.paused": msg`This teammate is paused. Its owner can wake it up.`,
+  "teammate.paused": msg`This Soul is paused. Its owner can wake it up.`,
   "teammate.member_contact": msg`This address belongs to a Grasp user. Only outside contacts can be erased here.`,
-  "teammate.no_owner": msg`This teammate has no owner. Choose one first.`,
-  "teammate.outside_off": msg`This teammate may not write to people outside the company.`,
+  "teammate.no_owner": msg`This Soul has no owner. Choose one first.`,
+  "teammate.outside_off": msg`This Soul may not write to people outside the company.`,
   "teammate.changed": msg`Something changed since this was written. Redraft it first.`,
   "teammate.unavailable": msg`This didn’t work just now. Try again.`,
   "org_settings.member_teammates_invalid": msg`Check the highlighted details and try again.`,
@@ -729,11 +729,11 @@ export const errorMessage = (
   if (code === "teammate.paused") {
     const details = fieldOf(error, "details");
     if (fieldOf(details, "canWake") === true) {
-      return i18n._(msg`This teammate is paused. Wake it up first.`);
+      return i18n._(msg`This Soul is paused. Wake it up first.`);
     }
     const ownerName = fieldOf(details, "ownerName");
     if (typeof ownerName === "string" && ownerName !== "") {
-      return i18n._(msg`This teammate is paused. ${ownerName} can wake it up.`);
+      return i18n._(msg`This Soul is paused. ${ownerName} can wake it up.`);
     }
   }
   if (code === "data.store_bound") {

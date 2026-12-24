@@ -1169,6 +1169,9 @@ importers:
       '@grasp-os/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@grasp-os/souls':
+        specifier: workspace:*
+        version: link:../../packages/souls
       '@grasp-os/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -1730,6 +1733,12 @@ importers:
       zod:
         specifier: 'catalog:'
         version: 4.6.7
+
+  packages/souls:
+    dependencies:
+      '@grasp-os/shared':
+        specifier: workspace:*
+        version: link:../shared
 
   packages/ui:
     dependencies:

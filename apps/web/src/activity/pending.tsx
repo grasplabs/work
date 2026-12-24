@@ -97,7 +97,7 @@ export const holderName = (
 ): string => {
   switch (subject.type) {
     case "teammate": {
-      return i18n._(msg`Teammates`);
+      return i18n._(msg`Souls`);
     }
     case "agent": {
       const agent = names.agentNames?.[subject.agentId] ?? subject.agentId;

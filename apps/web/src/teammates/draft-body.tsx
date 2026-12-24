@@ -13,6 +13,7 @@ import { copyText } from "../copy.ts";
 import { CompletionCheckmark } from "../home/completion-checkmark.tsx";
 import { layout, prose, surface } from "../home/home-mail-styles.ts";
 import { mailTime } from "../home/home-mail-words.ts";
+import { SoulHead } from "../souls/soul-head.tsx";
 import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { Checking, useAsk } from "./checking.tsx";
@@ -23,7 +24,6 @@ import { useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 import { Failed } from "./parts.tsx";
 import { Sources } from "./sources.tsx";
-import { TeammateAvatar } from "./teammate-avatar.tsx";
 import {
   settledWords,
   undoDraft,
@@ -58,7 +58,7 @@ export const Writing = ({ writer }: { writer: Writer }) => {
   const words = t`${name} is writing…`;
   return (
     <div {...stylex.props(layout.edge, styles.writing)}>
-      <TeammateAvatar look={writer.look} mood="working" />
+      <SoulHead look={writer.look} mood="working" />
       <output {...stylex.props(look.stack, look.small)}>
         <Shimmer>{words}</Shimmer>
         <span {...stylex.props(look.tiny, look.muted)}>

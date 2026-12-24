@@ -14,16 +14,15 @@ import {
 } from "@grasp-os/ui/components/empty";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { z } from "zod";
 
-import { miniOrbIcon } from "../agents/orb/orb-icon.ts";
-import { stephensPalette } from "../agents/orb/palette.ts";
 import type { Session } from "../core.ts";
 import { CalmSkeleton } from "../frame/calm-page.tsx";
 import { PageNotLoaded } from "../frame/page-states.tsx";
+import { PillTabs } from "../frame/pill-tabs.tsx";
 import { useWaitingFeed } from "../inbox/sidebar-inbox.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import { Company } from "../teammates/company.tsx";
@@ -34,7 +33,7 @@ import { Details, hasDetails } from "../teammates/details.tsx";
 import { Directory } from "../teammates/directory.tsx";
 import type { WaitingDraft } from "../teammates/draft-words.ts";
 import type { Mood } from "../teammates/look.ts";
-import { Overview } from "../teammates/overview.tsx";
+import { NewTeammate, Overview } from "../teammates/overview.tsx";
 import { PageBar } from "../teammates/page-bar.tsx";
 import { page as pageStyles } from "../teammates/page-styles.ts";
 import { listed, usePages } from "../teammates/pages.tsx";
@@ -42,7 +41,6 @@ import type { Listed } from "../teammates/pages.tsx";
 import { usePeople } from "../teammates/person-select.tsx";
 import { Profile } from "../teammates/profile.tsx";
 import { usePageInStep } from "../teammates/sync.ts";
-import { teammateIcon } from "../teammates/teammate-icon.ts";
 
 interface Search {
   view?: "directory" | "company" | "new";
@@ -158,36 +156,35 @@ const readView = async (
     ]);
     return { view, people, owner: person } as const;
   }
-  const [directory, requests] = await Promise.all([
+  const [mine, directory, requests] = await Promise.all([
+    listed(api.list({ view: "mine", limit: 100 })),
     all(),
     listed(api.requests({ limit: 20 })),
   ]);
-  return { view: "overview", directory, requests } as const;
+  return { view: "overview", mine, directory, requests } as const;
 };
 
 const read = async (session: Session, asked: Asked) => {
   const api = session.teammates;
-  // The sidebar shows the person's own, and whether they can make one, beside every page.
-  const [{ canCreate }, mine, open] = await Promise.all([
+  const [{ canCreate }, open] = await Promise.all([
     api.capabilities(),
-    listed(api.list({ view: "mine", limit: 100 })),
     readView(api, asked),
   ]);
-  return { canCreate, mine, open };
+  return { canCreate, open };
 };
 
-/** What a teammate's eyes show: what of its work waits on the person, or is being written. */
+/** What its head shows: that it sleeps, or is writing something for the person. */
 const moodFrom =
   (waiting: readonly WaitingDraft[]) =>
   ({ teammateId, state }: Public): Mood => {
     if (state === "paused") {
       return "paused";
     }
-    const its = waiting.filter((each) => each.teammateId === teammateId);
-    if (its.some((each) => each.state === "review")) {
-      return "needs_yes";
-    }
-    return its.length > 0 ? "working" : "watching";
+    return waiting.some(
+      (each) => each.teammateId === teammateId && each.state === "writing"
+    )
+      ? "working"
+      : "watching";
   };
 
 /** An address that leads nowhere here, and the way back. */
@@ -195,7 +192,7 @@ const Nowhere = () => {
   const { t } = useLingui();
   return (
     <>
-      <PageBar title={t`Teammates`} />
+      <PageBar title={t`Souls`} />
       <Empty>
         <EmptyHeader>
           <EmptyTitle level={2}>
@@ -208,7 +205,7 @@ const Nowhere = () => {
         <EmptyContent>
           <Button asChild size="sm" variant="outline">
             <Link to="/teammates">
-              <Trans>Back to Teammates</Trans>
+              <Trans>Back to Souls</Trans>
             </Link>
           </Button>
         </EmptyContent>
@@ -368,16 +365,11 @@ const ByPerson = ({
 
 const First = ({
   open,
-  mine: ownFirst,
   canCreate,
   you,
-}: Pick<Reader, "you"> & {
-  open: Open<"overview">;
-  mine: Data["mine"];
-  canCreate: boolean;
-}) => {
+}: Pick<Reader, "you"> & { open: Open<"overview">; canCreate: boolean }) => {
   const mine = usePages(
-    ownFirst,
+    open.mine,
     ({ teammateId }) => teammateId,
     async (api, cursor) => await api.list({ view: "mine", cursor, limit: 100 })
   );
@@ -409,7 +401,54 @@ const First = ({
   );
 };
 
-const Pages = ({ data: { canCreate, mine, open } }: { data: Data }) => {
+/** The first pages of Souls, each a pill under the one title. */
+const Views = ({
+  open,
+  canCreate,
+  children,
+}: {
+  open: Open<"company" | "directory" | "overview">;
+  canCreate: boolean;
+  children: ReactNode;
+}) => {
+  const { t } = useLingui();
+  const navigate = useNavigate();
+  const some =
+    open.view === "overview" &&
+    (open.mine.items.length > 0 || open.mine.unread === true);
+  return (
+    <>
+      <PageBar
+        actions={canCreate && some ? <NewTeammate /> : undefined}
+        back={false}
+        title={t`Souls`}
+      />
+      <div {...stylex.props(pageStyles.scroll)}>
+        <div {...stylex.props(pageStyles.wide)}>
+          <PillTabs
+            label={t`Souls`}
+            onChange={(view) => {
+              void navigate({
+                to: "/teammates",
+                search: view === "overview" ? {} : { view },
+              });
+            }}
+            tabs={[
+              { value: "overview", label: t`My Souls` },
+              { value: "company", label: t`Company` },
+              { value: "directory", label: t`Directory` },
+            ]}
+            value={open.view}
+          >
+            <div {...stylex.props(pageStyles.view)}>{children}</div>
+          </PillTabs>
+        </div>
+      </div>
+    </>
+  );
+};
+
+const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
   const search = Route.useSearch();
   const { userId: you, role } = Route.useRouteContext().identity;
   const admin = role === "admin";
@@ -441,15 +480,18 @@ const Pages = ({ data: { canCreate, mine, open } }: { data: Data }) => {
       <Nowhere />
     );
   }
-  if (open.view === "company") {
-    return (
-      <ByPerson admin={admin} canCreate={canCreate} open={open} you={you} />
-    );
-  }
-  return open.view === "directory" ? (
-    <Everyone canCreate={canCreate} open={open} you={you} />
-  ) : (
-    <First canCreate={canCreate} mine={mine} open={open} you={you} />
+  return (
+    <Views canCreate={canCreate} open={open}>
+      {open.view === "overview" ? (
+        <First canCreate={canCreate} open={open} you={you} />
+      ) : null}
+      {open.view === "company" ? (
+        <ByPerson admin={admin} canCreate={canCreate} open={open} you={you} />
+      ) : null}
+      {open.view === "directory" ? (
+        <Everyone canCreate={canCreate} open={open} you={you} />
+      ) : null}
+    </Views>
   );
 };
 
@@ -478,7 +520,7 @@ const Teammates = () => {
     );
   }
   if (page.state !== "ready") {
-    return <PageNotLoaded crumbs={[{ label: t`Teammates` }]} page={page} />;
+    return <PageNotLoaded crumbs={[{ label: t`Souls` }]} page={page} />;
   }
   return (
     <div data-app-shell-self-clip="" {...stylex.props(pageStyles.root)}>
@@ -498,8 +540,8 @@ export const Route = createFileRoute("/_shell/teammates")({
     item: search.item,
     owner: search.for,
   }),
-  loader: async ({ context: { core, identity }, deps, abortController }) => {
-    const page = await loadFromCore(
+  loader: async ({ context: { core, identity }, deps, abortController }) =>
+    await loadFromCore(
       core,
       async (session) =>
         await read(session, {
@@ -507,11 +549,5 @@ export const Route = createFileRoute("/_shell/teammates")({
           admin: identity.role === "admin",
         }),
       abortController.signal
-    );
-    // The sidebar draws each in its row; the drawings come with the page.
-    return {
-      ...page,
-      icons: { of: teammateIcon, stephen: miniOrbIcon(stephensPalette) },
-    };
-  },
+    ),
 });

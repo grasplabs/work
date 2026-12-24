@@ -46,6 +46,7 @@ import { PagePanel, PagePanelHeader } from "../frame/page-panel.tsx";
 import { LoadingLines } from "../frame/page-states.tsx";
 import { mailTime } from "../home/home-mail-words.ts";
 import { isAddress } from "../home/home-recipients.ts";
+import { SoulHead } from "../souls/soul-head.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
@@ -62,7 +63,6 @@ import { PersonSelect } from "./person-select.tsx";
 import { Running } from "./running.tsx";
 import { letGoOf } from "./sending.ts";
 import { tellDesks, useReadAgain } from "./sync.ts";
-import { TeammateAvatar } from "./teammate-avatar.tsx";
 import { useChange } from "./use-change.ts";
 import type { Whom } from "./whom.ts";
 
@@ -757,7 +757,7 @@ const Looks = ({ teammate }: { teammate: Profile }) => {
         {...stylex.props(look.stack, styles.box)}
       >
         <span {...stylex.props(styles.face)}>
-          <TeammateAvatar look={now} size="lg" />
+          <SoulHead look={now} size="lg" tried />
         </span>
         <LookPicker look={now} onLook={begin} />
         <Field>

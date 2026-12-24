@@ -6,11 +6,11 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 
+import { SoulHead } from "../souls/soul-head.tsx";
 import { useMinute } from "../use-minute.ts";
 import { useCopied, useRequestStands, useStands } from "./draft-words.ts";
 import type { WaitingDraft } from "./draft-words.ts";
 import { look } from "./look-styles.ts";
-import { TeammateAvatar } from "./teammate-avatar.tsx";
 
 // Work as rows, wherever it isn't open: the teammate's face, what it is
 // about and for whom, and how it stands.
@@ -62,9 +62,9 @@ export const WaitingRows = ({
               to="/teammates"
               {...stylex.props(look.press, look.lights, styles.row, focusRing)}
             >
-              <TeammateAvatar
+              <SoulHead
                 look={draft}
-                mood={state === "writing" ? "working" : "needs_yes"}
+                mood={state === "writing" ? "working" : "watching"}
               />
               <span {...stylex.props(look.stack, look.grow, styles.words)}>
                 <span {...stylex.props(look.line, look.small, look.medium)}>
@@ -107,7 +107,7 @@ export const RequestRows = ({
         const { id, name, subject, to } = request;
         return (
           <li key={id} {...stylex.props(styles.item, styles.row)}>
-            <TeammateAvatar
+            <SoulHead
               look={request}
               mood={request.state === "writing" ? "working" : "watching"}
             />
