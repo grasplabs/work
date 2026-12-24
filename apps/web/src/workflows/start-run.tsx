@@ -13,7 +13,7 @@ import {
 } from "@grasp-os/ui/components/dialog";
 import { Separator } from "@grasp-os/ui/components/separator";
 import { Text } from "@grasp-os/ui/components/text";
-import { Icon, PlayIcon } from "@grasp-os/ui/lib/icons";
+import { Icon, PlayIcon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -28,6 +28,7 @@ import { useFocusLanding } from "../focus-landing.ts";
 import { useCore } from "../use-core.ts";
 import { useStartPeople } from "./people-names.ts";
 import { PeopleUnread } from "./person-field.tsx";
+import { RunReadFailed } from "./run-detail.tsx";
 import { asksPerson, draftOf, shapeOfSchema } from "./sample-values.ts";
 import type { SampleFault } from "./sample-values.ts";
 import { InputFields } from "./trigger-input-fields.tsx";
@@ -324,6 +325,7 @@ export const StartIndependentRun = ({
   const { t } = useLingui();
   const [form, setForm] = useState<WorkflowStartForm>();
   const [unread, setUnread] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let stopped = false;
@@ -352,7 +354,11 @@ export const StartIndependentRun = ({
     return () => {
       stopped = true;
     };
-  }, [core, workflow, live]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `attempt` says when to read again
+  }, [core, workflow, live, attempt]);
+  const readAgain = (): void => {
+    setAttempt((before) => before + 1);
+  };
 
   // In a toolbar, after a separator that stands only while it does.
   const placed = (button: ReactElement): ReactElement =>
@@ -367,27 +373,24 @@ export const StartIndependentRun = ({
   if (live === null) {
     return null;
   }
-  if (unread !== undefined) {
+  // Read once, a later read that failed leaves it, and a dialog open on it.
+  if (form === undefined && unread !== undefined) {
     const why = t`Run isn't available: ${unread}`;
     return face === "icon" ? (
       placed(
-        // Kept in reach, off, its tooltip saying why.
+        // Its tooltip says why Run isn't in its place.
         <Button
-          aria-label={t({
-            message: "Run",
-            context: "start a workflow's run by hand",
-          })}
-          disabled
-          focusableWhenDisabled
+          aria-label={t`Try again`}
+          onClick={readAgain}
           size="icon-sm"
           tooltip={why}
           variant="outline"
         >
-          <Icon icon={PlayIcon} />
+          <Icon icon={RefreshCwIcon} />
         </Button>
       )
     ) : (
-      <ErrorText>{why}</ErrorText>
+      <RunReadFailed failure={why} retry={readAgain} />
     );
   }
   const version = form?.version ?? null;
@@ -408,21 +411,27 @@ export const StartIndependentRun = ({
         // Keyed (`key`, a new one per start): core starts it once
         // however often it is asked, so it is asked again on the next
         // connection when the one it went on dropped.
-        const started = await core.withSession(
-          async (session) =>
-            await session.workflowResources.start(workflow, {
-              // The version the form was filled in for: core says so if
-              // another went live meanwhile.
-              expected: version,
-              args: input,
-              key,
-            }),
-          undefined,
-          { repeatable: true }
-        );
+        const started = await core
+          .withSession(
+            async (session) =>
+              await session.workflowResources.start(workflow, {
+                // The version the form was filled in for: core says so if
+                // another went live meanwhile.
+                expected: version,
+                args: input,
+                key,
+              }),
+            undefined,
+            { repeatable: true }
+          )
+          .catch((error: unknown) => {
+            // Refused as another version is live, whose form wasn't read.
+            readAgain();
+            throw error;
+          });
         onStarted?.(started.id);
         // Its runs, as core lists them now: the new one among them.
-        await router.invalidate({ sync: true });
+        void router.invalidate();
         return { kind: "listed", runId: started.id };
       }}
     />

@@ -229,6 +229,9 @@ let prefill: StartPrefill | undefined;
 /** Each time the page heard whether one is being set up. */
 let setsUp: boolean[] = [];
 
+/** Whether the list of what starts the workflow can't be read. */
+let listUnread = false;
+
 /** How often whom a person's field may name is read, and whether that fails. */
 let peopleReads = 0;
 let peopleUnread = false;
@@ -270,6 +273,9 @@ const shown = async (
   const triggers = {
     list: async () => {
       listReads += 1;
+      if (listUnread) {
+        throw new Error("Core isn't answering.");
+      }
       return await Promise.resolve(listed);
     },
     connectionEvents: async (_workflow: string, connectionId: string) => {
@@ -306,6 +312,9 @@ const shown = async (
     update: async (id: string, config: unknown) => {
       await Promise.resolve();
       asked.push({ update: id, config });
+      if (changeFails) {
+        throw new Error("The trigger couldn't be read back.");
+      }
       return stoppedSchedule;
     },
     setEnabled: async (id: string, enabled: boolean) => {
@@ -763,6 +772,7 @@ describe("when a workflow runs, in its Settings", () => {
     prefill = undefined;
     setsUp = [];
     unapproved = 0;
+    listUnread = false;
     peopleReads = 0;
     peopleUnread = false;
     i18n.loadAndActivate({ locale: "en", messages: {} });
@@ -1924,6 +1934,46 @@ describe("when a workflow runs, in its Settings", () => {
           },
         },
       ],
+    });
+  });
+
+  it("keeps a trigger being changed as typed while what starts the workflow, or what it asks for, can't be read again", async () => {
+    startArgs = {
+      type: "object",
+      properties: { subject: { type: "string" } },
+    };
+    await shown(true, false, true, [
+      {
+        ...ownMail,
+        config: { input: { fields: {}, defaults: {} }, name: "Bills" },
+      },
+    ]);
+    await chooseFor("Bills", "Edit");
+    await fill("Name (optional)", "Invoices");
+    // Saving fails, and so does the read after it.
+    listUnread = true;
+    await submit();
+    const unread = {
+      typed: field("Name (optional)")?.value,
+      says: document.body.textContent.includes("Core isn't answering."),
+    };
+    listUnread = false;
+    const args = startArgs;
+    startArgs = undefined;
+    await press("Try again");
+    startArgs = args;
+    await press("Try again");
+
+    expect({
+      unread,
+      typed: field("Name (optional)")?.value,
+      says: document.body.textContent.includes("Core isn't answering."),
+      tryAgain: buttons("Try again").length,
+    }).toStrictEqual({
+      unread: { typed: "Invoices", says: true },
+      typed: "Invoices",
+      says: false,
+      tryAgain: 0,
     });
   });
 

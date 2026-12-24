@@ -56,6 +56,7 @@ import { LoadingLines } from "../frame/page-states.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { useHeldDialog } from "./held-dialog.ts";
+import { RunReadFailed } from "./run-detail.tsx";
 import { SectionCard } from "./section-card.tsx";
 import {
   askedKey,
@@ -538,6 +539,8 @@ interface Read {
   connections: ListedConnection[];
   /** The workspace's webhook sources, for a builder to add a trigger on. */
   sources: EventSource[];
+  /** What a start asked for when that was last read (`askedKey`): a change half made is kept while it can't be read again. */
+  asked: string | undefined;
   /** Why the connections couldn't be read: its rows name a connection by its id then. */
   connectionsFailure?: string;
 }
@@ -592,7 +595,7 @@ const toldOf = (
     connectionsFailure,
     sources,
     inbox,
-  }: Omit<Read, "triggers">
+  }: Omit<Read, "triggers" | "asked">
 ): FormOf => ({
   workflow,
   form,
@@ -705,14 +708,15 @@ export const WorkflowTriggers = ({
           );
         if (!stopped) {
           setFailure(undefined);
-          setRead({
+          setRead((before) => ({
             triggers,
             inbox: organization.inbox,
             sources,
             form,
             draft,
+            asked: form === undefined ? before?.asked : askedKey(form),
             ...accounts,
-          });
+          }));
         }
       } catch (error) {
         if (!stopped) {
@@ -751,11 +755,9 @@ export const WorkflowTriggers = ({
     }
   }, [builder, prefill, read]);
 
-  if (failure !== undefined) {
-    return <ErrorText>{failure}</ErrorText>;
-  }
+  const unread = <RunReadFailed failure={failure} retry={readAgain} />;
   if (read === undefined) {
-    return <LoadingLines lines={4} />;
+    return failure === undefined ? <LoadingLines lines={4} /> : unread;
   }
   const { triggers, form, draft, inbox } = read;
   const none = triggers.length === 0;
@@ -882,7 +884,7 @@ export const WorkflowTriggers = ({
         <EditTrigger
           {...shared}
           // What it asks for changed meanwhile: from what it keeps again.
-          key={`${editing.id}/${askedKey(form)}`}
+          key={`${editing.id}/${read.asked ?? ""}`}
           onBack={() => {
             show();
           }}
@@ -904,6 +906,8 @@ export const WorkflowTriggers = ({
   };
   return (
     <div ref={stage} tabIndex={-1} {...stylex.props(styles.stage)}>
+      {/* What was read before stays, and so what is being filled in. */}
+      {unread}
       <ErrorText>{read.connectionsFailure}</ErrorText>
       {shown()}
     </div>

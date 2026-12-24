@@ -303,6 +303,11 @@ const typeDay = async (name: string, value: string): Promise<void> => {
 /** What the dialog says now. */
 const said = (): string => document.body.textContent;
 
+/** The button a screen reader finds by the name `name`: its text, or its label. */
+const named = (name: string): HTMLButtonElement | null =>
+  button(name) ??
+  document.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
+
 describe("starting a workflow by hand", () => {
   afterEach(() => {
     act(() => {
@@ -1129,24 +1134,94 @@ describe("starting a workflow by hand", () => {
     expect(button("Run")).toBeUndefined();
   });
 
-  it("says why it can't offer Run when core can't say how the workflow starts", async () => {
-    await shown(
-      () => (
-        <StartIndependentRun
-          name="Invoice review"
-          live={1}
-          workflow="workflow-1"
-        />
-      ),
-      workflowResourceErrors.create("workflow.resource_unavailable")
-    );
+  it.each(["words", "icon"] as const)(
+    "says why it can't offer Run when core can't say how the workflow starts, and offers it once tried again, as %s",
+    async (face) => {
+      let unread = true;
+      await shown(
+        () => (
+          <StartIndependentRun
+            face={face}
+            name="Invoice review"
+            live={1}
+            workflow="workflow-1"
+          />
+        ),
+        () => {
+          if (unread) {
+            throw workflowResourceErrors.create(
+              "workflow.resource_unavailable"
+            );
+          }
+          return form;
+        }
+      );
+      const before = named("Run");
+      const why = said();
+      unread = false;
+      await click(named("Try again"));
+
+      expect({
+        before,
+        why: why.includes(
+          "Run isn't available: This workflow doesn't exist or was deleted."
+        ),
+        tryAgain: named("Try again"),
+        run: named("Run") !== null,
+      }).toStrictEqual({
+        before: null,
+        // The icon's tooltip says it, once pointed at.
+        why: face === "words",
+        tryAgain: null,
+        run: true,
+      });
+    }
+  );
+
+  it("keeps the dialog and what was typed when another version goes live and how it starts can't be read, and takes its form once a start was refused", async () => {
+    let unread = false;
+    let current = form;
+    const Page = () => {
+      const [live, setLive] = useState(3);
+      return (
+        <>
+          <button
+            onClick={() => {
+              unread = true;
+              current = { ...form, version: 4 };
+              setLive(4);
+            }}
+            type="button"
+          >
+            Publish v4
+          </button>
+          <StartIndependentRun
+            name="Invoice review"
+            live={live}
+            workflow="workflow-1"
+          />
+        </>
+      );
+    };
+    await shown(Page, () => {
+      if (unread) {
+        throw new Error("Core isn't answering.");
+      }
+      return current;
+    }, [new Error("Another version is live.")]);
+    await press("Run");
+    await type("Who", "Ada");
+    await type("Times", "2");
+    await press("Publish v4");
+    const kept = said();
+    unread = false;
+    await press("Start the run");
 
     expect({
-      start: button("Run"),
-      said: said().includes(
-        "Run isn't available: This workflow doesn't exist or was deleted."
-      ),
-    }).toStrictEqual({ start: undefined, said: true });
+      kept: kept.includes("Runs version 3 for real"),
+      refused: said().includes("Another version is live."),
+      now: said().includes("Runs version 4 for real"),
+    }).toStrictEqual({ kept: true, refused: true, now: true });
   });
 
   it("says what to do about a start refused for an unapproved binding, and leads to where it is approved", async () => {
