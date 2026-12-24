@@ -340,13 +340,19 @@ export const askSoul = (
               note: `Its answer can't be given here: ${notReadable}. The person can read it in that chat.`,
             };
           }
+          // As a routine goes on after an outage, so can what it asked for.
+          const again = said.passes
+            ? " Its AI was down for a moment: ask it to go on, with this `chat`."
+            : "";
           if (said.text === "") {
-            return { ...from, note: "It stopped without an answer." };
+            return { ...from, note: `It stopped without an answer.${again}` };
           }
           return {
             ...from,
             ...(said.cut
-              ? { note: "It stopped before it was done. It got this far." }
+              ? {
+                  note: `It stopped before it was done. It got this far.${again}`,
+                }
               : {}),
             answer: said.text,
           };

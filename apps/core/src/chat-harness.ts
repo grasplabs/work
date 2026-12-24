@@ -5474,13 +5474,13 @@ export class ChatHarness {
   async #showCutOff(running: boolean): Promise<void> {
     const cutOff = !running && (await this.cutOff());
     if (cutOff !== this.#told.cutOff) {
-      this.#host.show({ cutOff, passes: cutOff && (await this.#passes()) });
+      this.#host.show({ cutOff, passes: cutOff && (await this.passes()) });
       this.#told.cutOff = cutOff;
     }
   }
 
   /** Whether what cut the last turn off passes by itself (models.ts `failurePasses`). */
-  async #passes(): Promise<boolean> {
+  async passes(): Promise<boolean> {
     const live = await this.#harness.snapshot(
       LiveDoc,
       this.#conversation.id,

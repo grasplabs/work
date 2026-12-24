@@ -1518,13 +1518,21 @@ export class AgentConversation {
    * How turn `turnId` stands, for the chat of `personId`'s that asked it
    * (chat-ask-soul.ts): `works` until it ended, whatever it waits on; then
    * its last words, empty for none, whether it was cut off before it was
-   * done, what they rest on, and what the turn cost, in US dollars.
+   * done, whether by what passes by itself, what they rest on, and what the
+   * turn cost, in US dollars.
    */
   async answerTo(
     personId: string,
     turnId: string
   ): Promise<
-    "works" | { text: string; cut: boolean; rests: Rests; usd: number }
+    | "works"
+    | {
+        text: string;
+        cut: boolean;
+        passes: boolean;
+        rests: Rests;
+        usd: number;
+      }
   > {
     await this.ownedBy(personId);
     const active = await this.activeTurn();
@@ -1552,13 +1560,16 @@ export class AgentConversation {
     const end = next === -1 ? answers.length : next;
     const answer = from === -1 ? undefined : answers[end - 1];
     // As pi has it: what the chat shows of it comes a moment later.
-    const { cutOff, usd } = await this.work(async (harness) => ({
+    const { cutOff, passes, usd } = await this.work(async (harness) => ({
       cutOff: await harness.cutOff(),
+      passes: await harness.passes(),
       usd: await harness.spentIn(turnId),
     }));
+    const cut = cutOff && answer !== undefined && end === answers.length;
     return {
       text: answer?.text ?? "",
-      cut: cutOff && answer !== undefined && end === answers.length,
+      cut,
+      passes: cut && passes,
       rests: this.#restsOn("everything"),
       usd,
     };

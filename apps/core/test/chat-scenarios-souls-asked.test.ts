@@ -428,6 +428,40 @@ describe("a part of the work another Soul does", slow, () => {
     expect(provider.requests.length).toBeLessThanOrEqual(4);
   });
 
+  it("hears that the other's AI was down for a moment, and has it go on where it was", async () => {
+    const ann = await member(idp);
+    const { teammateId } = await soulOf(ann, "Finn");
+    const lead: ProviderReply[] = [
+      asks("Finn", "Count the parcels"),
+      says("Not yet."),
+    ];
+    await working(lead, {
+      "Count the parcels": [
+        { status: 529, errorType: "overloaded_error" },
+        says("Seven parcels."),
+      ],
+    });
+    const { chats } = ann.api;
+    const chatId = await startChat(chats, "How many?");
+    const tab = await openTab(chats, chatId);
+    await answered(tab, "How many?");
+    const { id } = await chatWith(ann, teammateId);
+    const missed = {
+      soul: "Finn",
+      chat: id,
+      note: "It stopped without an answer. Its AI was down for a moment: ask it to go on, with this `chat`.",
+    };
+    await expect(askedIn(ann, chatId)).resolves.toStrictEqual([missed]);
+    lead.push(asks("Finn", "Go on", { chat: id }), says("Seven."));
+    await ask(chats, chatId, "And now?");
+    await answered(tab, "And now?");
+
+    await expect(askedIn(ann, chatId)).resolves.toStrictEqual([
+      missed,
+      { soul: "Finn", chat: id, answer: "Seven parcels." },
+    ]);
+  });
+
   it("stops with the chat that asked, and the chat goes on after", async () => {
     const ann = await member(idp);
     const { teammateId } = await soulOf(ann, "Finn");
