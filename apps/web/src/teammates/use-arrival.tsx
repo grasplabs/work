@@ -55,10 +55,19 @@ export const useArrival = ({
   );
   const [round, setRound] = useState<{ Arrival: typeof SoulArrival }>();
   const [entrance, setEntrance] = useState<Entrance>();
+  /** The shape it comes in: each does so in a way of its own. */
+  const [shape, setShape] = useState(soul);
   const arriving = phase === "waits" || phase === "comes";
   // Then it is over for good: it doesn't start anew once that has passed.
   if (arriving && (asleep || plain || reduced)) {
     setPhase(phase === "waits" ? "rises" : "stands");
+  }
+  if (shape !== soul) {
+    setShape(soul);
+    // Seen half-way in one shape, it just stands there in the other.
+    if (phase === "comes") {
+      setPhase("stands");
+    }
   }
   const waits = phase === "waits";
   useEffect(() => {

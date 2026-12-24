@@ -201,6 +201,27 @@ describe("a Soul on its own page", () => {
     ]);
   });
 
+  it("stands there in a new shape at once, and still arrives in one nobody has seen", async () => {
+    open(<Page id="shaped" />);
+    await draw();
+    const inFirst = now?.entrance;
+    act(() => {
+      root?.render(<Page id="shaped" shape="pill" />);
+    });
+    const unseen = [phase(), around(), now?.entrance !== inFirst];
+    play(0.5);
+    const before = phase();
+    act(() => {
+      root?.render(<Page id="shaped" shape="cloud" />);
+    });
+    expect([unseen, before]).toStrictEqual([["waits", 2, true], "comes"]);
+    expect([phase(), around(), now?.entrance]).toStrictEqual([
+      "stands",
+      0,
+      undefined,
+    ]);
+  });
+
   it("rises when what brings it in takes too long, and arrives another time", () => {
     vi.useFakeTimers();
     open(<Page id="slow" />);

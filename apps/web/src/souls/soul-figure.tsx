@@ -1,5 +1,6 @@
 import type { Entrance, Figure, SoulDesign } from "@grasp-os/souls/draw";
 import type { Place } from "@grasp-os/souls/loop";
+import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useEffectEvent, useRef } from "react";
 
@@ -73,9 +74,10 @@ export const SoulFigure = ({
   const place = useRef<Place>(null);
   const pointed = usePointed(box);
   const plain = usePlain();
+  const reduced = useReducedMotion();
   // Never 0, from which it would do the same thing for ever.
   const seed = 1 + (useSeed() % 11);
-  const stands = still || inLine !== undefined;
+  const stands = still || reduced || inLine !== undefined;
   const waves = inLine?.chosen ?? pointed;
   const toward = inLine?.toward;
   /** As it is now, for the loop to read. */
