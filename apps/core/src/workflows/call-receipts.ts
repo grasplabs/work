@@ -49,9 +49,8 @@ export const callReceipt = (
 });
 
 /**
- * Keeps a call's outcome receipt, which follows its started one, kept
- * before anything was sent: a failure to keep it is logged, never put in
- * place of what the call came to.
+ * Keeps a call's outcome receipt: a failure to keep it is logged, never
+ * put in place of what the call came to.
  */
 export const receiptKept = async (
   env: Env,
