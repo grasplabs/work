@@ -486,6 +486,7 @@ describe("an App's data model, changed in its workspace", () => {
     recordReads = [];
     emptied = null;
     failModel = false;
+    i18n.loadAndActivate({ locale: "en", messages: {} });
     localStorage.clear();
     document.body.replaceChildren();
     vi.useRealTimers();
@@ -1616,6 +1617,42 @@ describe("an App's data model, changed in its workspace", () => {
       made: [
         "v.number().min(-5).max(1.5).optional()",
         "v.string().max(8).optional()",
+      ],
+    });
+  });
+
+  it("shows and takes a bound as the page's language writes it", async () => {
+    i18n.loadAndActivate({ locale: "nl", messages: {} });
+    const model = notesModel();
+    const sent = await shown(
+      withField(model, {
+        ...text("score"),
+        type: { kind: "number", integer: false, min: 1.5, max: null },
+        code: "v.number().min(1.5)",
+      }),
+      (_operation, after) => ({ ok: true, model: after, plan: nothingPlanned })
+    );
+    await showFields();
+    await openField("score");
+    const lowest = typedIn("Lowest");
+    await type("Highest", "10.000");
+    await press(button("Save"));
+    await press(button("Make the change"));
+
+    expect({
+      lowest,
+      made: sent
+        .filter(({ preview }) => !preview)
+        .map(({ operation }) => operation),
+    }).toStrictEqual({
+      lowest: "1,5",
+      made: [
+        {
+          op: "changeField",
+          table: "notes",
+          field: "score",
+          type: "v.number().min(1.5).max(10000).optional()",
+        },
       ],
     });
   });

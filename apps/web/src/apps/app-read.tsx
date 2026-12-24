@@ -47,9 +47,10 @@ export const RefreshFailed = ({
 };
 
 /**
- * What a part of an App's pages shows of a read: a skeleton while it comes, why it
- * didn't, or `children` once it did, over a note while a re-read failed
- * unless its section notes that once for all its reads (`notedAbove`).
+ * What a part of an App's pages shows of a read: a skeleton while it
+ * comes, why it didn't, or `children` once it did, over a note while a
+ * re-read failed unless its section notes that once for all its reads
+ * (`notedAbove`).
  */
 export const Read = <T,>({
   part,

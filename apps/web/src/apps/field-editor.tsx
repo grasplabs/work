@@ -60,11 +60,13 @@ import {
 } from "@grasp-os/ui/lib/icons";
 import { colors, media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { announce } from "@grasp-os/ui/lib/utils";
+import { i18n } from "@lingui/core";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
-import { formatCompact, typedNumber } from "../format.ts";
+import { formatCompact } from "../format.ts";
+import { numberText, typedNumber } from "../workflows/typed-number.ts";
 import type { ModelChange, ModelOperation } from "./data-model-changes.tsx";
 import { kindIcon, pickedKinds, useFieldKinds } from "./field-kinds.tsx";
 import type { KindOption } from "./field-kinds.tsx";
@@ -251,10 +253,14 @@ const blankType = (kind: FieldKind, tables: readonly string[]): FieldType => {
 const optionsOf = (values: readonly string[]): Option[] =>
   values.map((value) => ({ id: crypto.randomUUID(), value }));
 
+/** A bound as a person types it: empty for none. */
+const boundText = (bound: number | null): string =>
+  bound === null ? "" : numberText(bound, i18n.locale);
+
 /** `type`'s bounds as a person types them. */
 const boundsOf = (type: FieldType): TypedBounds =>
   "min" in type
-    ? { min: String(type.min ?? ""), max: String(type.max ?? "") }
+    ? { min: boundText(type.min), max: boundText(type.max) }
     : { min: "", max: "" };
 
 /** A draft of `field` as it is; a new field's of `kind`. */
@@ -282,12 +288,10 @@ const boundOf = (type: FieldType, text: string): number | null | undefined => {
   if (text.trim() === "") {
     return null;
   }
-  const bound = typedNumber(text);
-  const fits =
-    type.kind === "number"
-      ? Number.isFinite(bound)
-      : Number.isSafeInteger(bound) && bound >= 0;
-  return fits ? bound : undefined;
+  const bound = typedNumber(text, i18n.locale);
+  const counts =
+    bound !== undefined && Number.isSafeInteger(bound) && bound >= 0;
+  return type.kind === "number" || counts ? bound : undefined;
 };
 
 /** Whether the fewest is more than the most. */

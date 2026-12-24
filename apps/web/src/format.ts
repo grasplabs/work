@@ -131,17 +131,6 @@ export const formatUtcDay = (time: number): string =>
 export const formatDay = (iso: string): string =>
   iso === "" ? iso : formatUtcDay(Date.parse(`${iso.slice(0, 10)}T00:00:00Z`));
 
-/**
- * The number a person typed, its decimals after a point or, in a language
- * that writes them so, a comma: "1.5", "1,5". NaN when it reads as none.
- */
-export const typedNumber = (text: string): number => {
-  const writesComma = new Intl.NumberFormat(i18n.locale)
-    .format(1.5)
-    .includes(",");
-  return Number(writesComma ? text.replace(",", ".") : text);
-};
-
 /** A plain whole number with the page's language's separators: "1,234", "1.234". */
 export const formatNumber = (value: number): string =>
   new Intl.NumberFormat(i18n.locale, { maximumFractionDigits: 0 }).format(

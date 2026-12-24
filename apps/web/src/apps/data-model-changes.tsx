@@ -51,8 +51,9 @@ import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useId, useState } from "react";
 
-import { formatUtcDay, typedNumber, valueText } from "../format.ts";
+import { formatUtcDay, valueText } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
+import { typedNumber } from "../workflows/typed-number.ts";
 
 // A change of an App's data model from its Data view: what publishing it
 // would do to the records the App holds is asked of core first (a preview,
@@ -286,12 +287,15 @@ type Answer = NonNullable<
   Extract<ModelOperation, { op: "addField" }>["answer"]
 >;
 
-/** The value an answer's text stands for, as `field` holds it; undefined while it reads as none. */
-const answerOf = (field: DataModelField, text: string): Answer | undefined => {
+/** The value an answer's text, typed in `locale`, stands for, as `field` holds it; undefined while it reads as none. */
+const answerOf = (
+  field: DataModelField,
+  text: string,
+  locale: string
+): Answer | undefined => {
   const { kind } = field.type;
   if (kind === "number") {
-    const number = typedNumber(text);
-    return text.trim() === "" || !Number.isFinite(number) ? undefined : number;
+    return typedNumber(text, locale);
   }
   if (kind === "boolean") {
     return text === "true";
@@ -479,7 +483,8 @@ const ReviewDialog = ({
   const [text, setText] = useState("");
   const asks = review?.asks;
   const missing = asks?.name ?? "";
-  const answer = asks === undefined ? undefined : answerOf(asks, text);
+  const answer =
+    asks === undefined ? undefined : answerOf(asks, text, i18n.locale);
   const waiting = asks !== undefined && answer === undefined;
   const lines =
     review === undefined
