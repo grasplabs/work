@@ -233,7 +233,7 @@ export interface CommandProps {
    */
   loading?: boolean;
   /**
-   * The command highlighted at first, if it is listed once `loading` ends, such as the one a person
+   * The command of `items` highlighted at first, if it is listed once `loading` ends, such as the one a person
    * comes back to. Without it, none is in a large CommandDialog, and the first one elsewhere.
    */
   defaultHighlighted?: string | undefined;
