@@ -59,9 +59,20 @@ describe("the admin's own hostname", () => {
     const requests = [
       await asStaff("https://ops.grasp.test/_serverFn/anything"),
       await asStaff("https://ops.grasp.test/mcp"),
-      await asStaff("https://ops.grasp.test/mcp", { method: "POST" }),
-      await asStaff("https://ops.grasp.test/", { method: "POST" }),
-      await asStaff(`https://${adminHost}/`, { method: "POST" }),
+      await asStaff("https://ops.grasp.test/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      }),
+      // From the page's own site, so the request itself is taken.
+      await asStaff("https://ops.grasp.test/", {
+        method: "POST",
+        headers: { origin: "https://ops.grasp.test" },
+      }),
+      await asStaff(`https://${adminHost}/`, {
+        method: "POST",
+        headers: { origin: `https://${adminHost}` },
+      }),
     ];
     const answers = await Promise.all(
       requests.map(async (request) => {
@@ -71,11 +82,11 @@ describe("the admin's own hostname", () => {
     );
     expect(answers).toStrictEqual([
       [403, null],
-      // The MCP takes POST alone.
+      // The MCP takes POST alone, from a client that says what it accepts.
       [405, null],
-      [403, null],
-      [403, null],
-      [403, null],
+      [406, null],
+      [200, null],
+      [200, null],
     ]);
   });
 

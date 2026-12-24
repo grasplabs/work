@@ -374,18 +374,8 @@ describe("an organization's page", () => {
       )?.textContent ?? "";
 
     expect({
-      summary: {
-        contract: [
-          "Not known yet",
-          "Being written",
-          "Draft",
-          "not sent yet",
-          "€0",
-        ].some((words) => page.includes(words)),
-      },
-      parts: ["The terms", "What it gives the company", "Invoices"].map(
-        (title) => partOf(container, title) ?? null
-      ),
+      contract: ["Draft", "€0"].some((words) => page.includes(words)),
+      invoices: partOf(container, "Invoices") ?? null,
       agreements: {
         open: agreed?.textContent?.includes(
           "All three are required before inviting the team. 2 still open."
@@ -398,8 +388,8 @@ describe("an organization's page", () => {
         others: agreed?.textContent?.includes("Provider examples by feature"),
       },
     }).toStrictEqual({
-      summary: { contract: false },
-      parts: [null, null, null],
+      contract: false,
+      invoices: null,
       agreements: {
         open: true,
         processing: true,

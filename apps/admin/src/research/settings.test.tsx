@@ -697,7 +697,7 @@ describe("Research settings", () => {
     });
   });
 
-  it("picks an ElevenLabs agent with Combobox across paginated duplicates without a stepper", async () => {
+  it("picks an ElevenLabs agent with Combobox across paginated duplicates", async () => {
     const inspected: string[] = [];
     const { page } = await openSettings({
       extra: (command) => {

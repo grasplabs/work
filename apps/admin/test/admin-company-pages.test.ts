@@ -83,7 +83,7 @@ const progressHead = (html: string): string =>
   );
 
 describe("the company pages, in the admin", () => {
-  it("shows a company just added its setting up step by step, and its Hosting under its settings with nothing to choose", async () => {
+  it("shows a company just added its setting up step by step, and its Hosting under its settings", async () => {
     await importedRelease("feat(core): newest of all");
     const client = await recordClient();
 

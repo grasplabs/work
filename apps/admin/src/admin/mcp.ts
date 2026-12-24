@@ -116,7 +116,7 @@ const schemaOf = (inputSchema: object): Schema =>
 const unfed: ReadonlySet<string> = new Set(["platforms"]);
 
 /** The tools this MCP serves: the admin's, but those it can't feed yet. */
-export const servedTools = ADMIN_TOOLS.filter((tool) => !unfed.has(tool.name));
+const servedTools = ADMIN_TOOLS.filter((tool) => !unfed.has(tool.name));
 
 /** Each served tool's argument check, compiled once per isolate. */
 const validators = new Map<string, Validator>(

@@ -148,10 +148,7 @@ interface Arranged {
   settled?: () => Promise<unknown>;
 }
 
-/**
- * Changes staff make from the admin's pages, each with what sets the
- * admin up for it. Those with a test of their own page aren't here.
- */
+/** Changes staff make from the admin's pages, each with what sets the admin up for it. */
 const changes: {
   name: string;
   arrange: () => Promise<Arranged>;

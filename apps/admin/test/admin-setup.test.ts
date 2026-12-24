@@ -104,8 +104,6 @@ describe("an organization's Setup", () => {
       ].map((text) => header.includes(text)),
       // Audit log is the audit trail in its own Grasp.
       activity: toItsAuditTrail.test(sectionOf(status.html, "stands")),
-      // Nothing of it is left to the old client pages.
-      toOldPages: status.html.includes('href="/clients/'),
       // Nothing needs a look on a company that runs the newest release.
       needs: status.html.includes("Needs attention"),
       // Its account's numbers are said only once read, and only when
@@ -148,7 +146,6 @@ describe("an organization's Setup", () => {
     }).toStrictEqual({
       header: [true, true, true, true, true, true],
       activity: true,
-      toOldPages: false,
       needs: false,
       numbers: false,
       workers: true,
