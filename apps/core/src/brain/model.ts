@@ -70,7 +70,7 @@ export const askModel =
     try {
       const { text, model } = await models(env).call({
         model: defaultModelOf(await modelSettings(env)),
-        // A check asks the quick model to think little: the cheaper call.
+        // A check asks the model to think little: the cheaper call.
         ...(role === "quick" ? { effort: "low" as const } : {}),
         system,
         input,

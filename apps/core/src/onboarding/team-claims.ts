@@ -24,7 +24,7 @@ import type { Took } from "./store.ts";
 // never their name, never what anyone thinks of the work. Members and
 // admins read only these (brain/rpc.ts).
 //
-// The careful model puts the facts together, because nobody waits for it.
+// The model puts the facts together, because nobody waits for it.
 // It sees each fact under a neutral label (`F3`) grouped by a neutral
 // person (`Person 2`), never an id, a title or a name: the names on the
 // staff list are taken out of every fact first. The facts are JSON data

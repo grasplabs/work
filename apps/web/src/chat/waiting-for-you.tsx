@@ -20,8 +20,7 @@ import { WebSearchRequest } from "./web-search-request.tsx";
 // connection or packages answered take their card away, and every card
 // under it moves up into its place: so after each, each time those lists
 // change as core sends them, and each time a held call's card changes shape, every
-// answer holds for a moment (answer-pause.tsx), as the Inbox's next item
-// does.
+// answer holds for a moment (answer-pause.tsx).
 // The second press of a double click, meant for the card answered, never
 // grants a connection or approves packages the person never read. A hook,
 // called where the chat is (chat-body.tsx): what the person pressed, and

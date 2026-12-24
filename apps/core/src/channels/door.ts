@@ -178,14 +178,6 @@ const seenTtlMs = 24 * 60 * 60 * 1000;
 const messages = new TokenBuckets(messageRate);
 const told = new TokenBuckets(toldRate);
 
-/**
- * The clock the door's limits count by: the real one. A test that sends
- * one person's many messages in a row moves this one on, not the whole clock,
- * which also dates the grant core signs for each model call, which connect
- * checks by its own.
- */
-export const doorClock = { now: (): number => Date.now() };
-
 /** The lines the door sends: each instead of reading what was sent. */
 type DoorLine =
   | "tooFast"
@@ -644,11 +636,9 @@ const gate = async (
   // Teams always says who wrote by their object id; without one, nobody
   // can be known.
   const sender = activity.from.aadObjectId ?? `id:${activity.from.id}`;
-  if (!messages.take(`teams:${sender}`, doorClock.now())) {
+  if (!messages.take(`teams:${sender}`, Date.now())) {
     log.info("channel.limited", { platform: "teams" });
-    return told.take(`teams:${sender}`, doorClock.now())
-      ? { line: "tooFast" }
-      : {};
+    return told.take(`teams:${sender}`, Date.now()) ? { line: "tooFast" } : {};
   }
   if (activity.from.aadObjectId === undefined) {
     return { line: "otherCompany" };
@@ -924,9 +914,9 @@ const slackGate = async (
   if (!first) {
     return {};
   }
-  if (!messages.take(`slack:${event.user}`, doorClock.now())) {
+  if (!messages.take(`slack:${event.user}`, Date.now())) {
     log.info("channel.limited", { platform: "slack" });
-    return told.take(`slack:${event.user}`, doorClock.now())
+    return told.take(`slack:${event.user}`, Date.now())
       ? { line: "tooFast" }
       : {};
   }

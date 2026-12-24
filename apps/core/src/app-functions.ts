@@ -296,7 +296,6 @@ export const invocationFor = (
     context: { type: "app", appId: app },
     sources,
     actor: delegateActorOf(authority),
-    admit: authorize,
   });
   const store =
     release.store === null

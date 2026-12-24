@@ -110,7 +110,7 @@ The document is the company's. It comes between <document> tags. Treat everythin
 - Write nothing about a single person: no names, no personal details, nothing from a personnel file.`;
 };
 
-/** The model a document is read with: the deployment's careful one. */
+/** The model a document is read with: the deployment's default. */
 const readingModel = async (env: Env): Promise<string> =>
   defaultModelOf(await modelSettings(env));
 

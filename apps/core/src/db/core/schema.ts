@@ -2759,10 +2759,10 @@ export const toolClassSettings = sqliteTable("tool_class_settings", {
 });
 
 /**
- * The company apps an admin pointed Stephen at, by their
- * connection in connect: the resources his reads there may name, as a
- * JSON array (none is the whole app), and for whom it is on now (`who`,
- * then the team IDs in `teams` as a JSON array).
+ * Nothing reads or writes this any more. The company apps an admin pointed
+ * Stephen at, by their connection in connect: the resources his reads there may
+ * name, as a JSON array (none is the whole app), and for whom it is on now
+ * (`who`, then the team IDs in `teams` as a JSON array).
  */
 export const appPointers = sqliteTable("app_pointers", {
   connectionId: text("connection_id").primaryKey(),

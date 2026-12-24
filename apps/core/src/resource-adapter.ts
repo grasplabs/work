@@ -169,15 +169,6 @@ export interface BindingCaller {
    * gate (`authorize`) only.
    */
   readonly requireHolds?: () => void;
-  /**
-   * The invocation's own gate (`Invocation.authorize`): throws once the
-   * caller may no longer act (the release revoked, a role lost, an
-   * agent's permission or a step's lease gone). The function host runs
-   * it before each request; an adapter whose request commits later, a
-   * shared store's mutation, runs it again just
-   * before that commit.
-   */
-  readonly admit?: () => Promise<unknown>;
 }
 
 /** The kinds of target an App's declarations bind to. */

@@ -150,7 +150,7 @@ const hostsId = async (): Promise<string> =>
       await listAll("/storage/kv/namespaces"),
       (namespace) => field(namespace, "title") === hostsTitle
     ),
-    `one KV namespace ${hostsTitle} (run scripts/cloudflare-account-setup.ts first)`
+    `one KV namespace ${hostsTitle} (create it in the account first)`
   );
 
 /** The config to deploy: the build's, if the Vite plugin wrote one. */

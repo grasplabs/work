@@ -84,7 +84,7 @@ const promptOf = (brief: ReferralBrief): string =>
 /**
  * Which work someone does instead of the one they were asked about, and
  * whom they named for that one, through the model gateway as the drawing
- * is: the careful model, by the system. Only ids from the brief.
+ * is: the model, by the system. Only ids from the brief.
  */
 export const referralOf = async (
   env: Env,

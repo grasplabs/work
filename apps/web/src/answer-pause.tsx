@@ -4,12 +4,12 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 
 // The pause before the answers of something that came into the place of
-// one just answered can be used: the Inbox's item that opens after an
-// answer, and the cards that wait on the person in the
-// chat (chat/waiting-for-you.tsx), which move up into the place of one
-// answered. Longer than a double click, so the second press, meant for
-// what was answered, never answers what is now under the pointer: an
-// outside write, a grant, packages the person never read.
+// one just answered can be used: the cards that wait on the person in the
+// chat (chat/waiting-for-you.tsx) and in a workflow's runs
+// (workflows/runs-panel.tsx), which move up into the place of one answered.
+// Longer than a double click, so the second press, meant for what was answered,
+// never answers what is now under the pointer: an outside write, a grant,
+// packages the person never read.
 
 /** How long the answers stay out of use: longer than a double click. */
 const arrivalPauseMs = 1000;
