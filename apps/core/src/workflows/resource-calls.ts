@@ -5,7 +5,7 @@ import {
   attachmentsProperty,
 } from "@grasp-os/shared/connector-attachments";
 import type { AttachmentBytes } from "@grasp-os/shared/connector-attachments";
-import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
+import { fromBase64, sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { functionErrors } from "@grasp-os/shared/functions";
 import { connectionIdSchema, permissionIdSchema } from "@grasp-os/shared/ids";
@@ -453,7 +453,7 @@ const candidateKept = async (
   );
   let bytes: Uint8Array;
   try {
-    bytes = Uint8Array.from(atob(content), (char) => char.codePointAt(0) ?? 0);
+    bytes = fromBase64(content);
   } catch {
     throw callInvalid("output: Its content isn't base64.");
   }
@@ -502,7 +502,7 @@ const keptAsFile = async (
   );
   let bytes: Uint8Array;
   try {
-    bytes = Uint8Array.from(atob(content), (char) => char.codePointAt(0) ?? 0);
+    bytes = fromBase64(content);
   } catch {
     throw callInvalid("output: Its content isn't base64.");
   }

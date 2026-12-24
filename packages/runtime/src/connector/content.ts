@@ -1,3 +1,4 @@
+import { fromBase64 as bytesOfBase64 } from "@grasp-os/shared/encoding";
 import type { z } from "zod";
 
 import type { readAsSchema } from "./manifest.ts";
@@ -35,10 +36,7 @@ export const toBase64 = (bytes: Uint8Array): string => {
 
 /** Bytes from base64, or from base64url as some APIs send it. */
 export const fromBase64 = (base64: string): Uint8Array =>
-  Uint8Array.from(
-    atob(base64.replaceAll("-", "+").replaceAll("_", "/")),
-    (character) => character.codePointAt(0) ?? 0
-  );
+  bytesOfBase64(base64.replaceAll("-", "+").replaceAll("_", "/"));
 
 /** Refuses content past the read limit. */
 export const checkReadable = (size: number): void => {

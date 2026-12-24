@@ -27,6 +27,7 @@
  *
  * Not here: multipart upload, which core doesn't use; it is refused.
  */
+import { fromBase64 } from "@grasp-os/shared/encoding";
 import { DurableObject } from "cloudflare:workers";
 
 /** What the workerd config gives this Worker. */
@@ -211,9 +212,6 @@ const rangeFieldsOf = (value: unknown): Range | undefined =>
       }
     : undefined;
 
-const base64Bytes = (text: string): Uint8Array =>
-  Uint8Array.from(atob(text), (char) => char.codePointAt(0) ?? 0);
-
 const toHex = (bytes: ArrayBuffer | Uint8Array): string =>
   [...new Uint8Array(bytes)]
     .map((byte) => byte.toString(16).padStart(2, "0"))
@@ -228,7 +226,7 @@ const checksumsOf = (
     const value = stringOf(json[field]);
     if (value !== undefined) {
       checksums[field] =
-        field === "md5" ? toHex(base64Bytes(value)) : value.toLowerCase();
+        field === "md5" ? toHex(fromBase64(value)) : value.toLowerCase();
     }
   }
   return checksums;
@@ -559,7 +557,7 @@ const base64Encode = (text: string): string =>
 const cursorKey = (cursor: string): string => {
   try {
     return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-      base64Bytes(cursor)
+      fromBase64(cursor)
     );
   } catch {
     throw invalidArgument("The cursor is not valid.");
