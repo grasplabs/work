@@ -36,7 +36,7 @@ const aboutOf = ({ shared, role }: Teammate): string =>
   shared?.description ?? role;
 
 /** One of them: it leads to its page, and can be got where it is shared. */
-const CompanySoul = ({
+export const CompanySoul = ({
   teammate,
   meta,
   mood,

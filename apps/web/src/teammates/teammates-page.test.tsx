@@ -1894,6 +1894,41 @@ describe("teammates", () => {
     });
   });
 
+  it("says once what a Soul does: in the role someone wrote, or in its job's words", async () => {
+    const core = fakeCore();
+    const mira = { ...ada, teammateId: another(4, "Mira").teammateId };
+    core.teammates.list = async ({ view }) =>
+      await Promise.resolve(
+        listOf(
+          view === "mine"
+            ? [ada, { ...mira, name: "Mira", role: "Answer Writer" }]
+            : []
+        )
+      );
+    await open(core, "");
+    await until(() => {
+      expect(pageText()).toContain("AdaCustomer questionsChat");
+      expect(pageText()).toContain(
+        "MiraAnswer WriterAnswers customer questionsChat"
+      );
+    });
+  });
+
+  it("has a colleague's Soul say and offer the same on My Souls as on Company", async () => {
+    const core = fakeCore();
+    core.teammates.list = async ({ view }) =>
+      await Promise.resolve(listOf(view === "mine" ? [] : [finn]));
+    const row = "FinnOlga ParkFinds the answer in your own wordsGet";
+    const { go } = await open(core, "");
+    await until(() => {
+      expect(pageText()).toContain(`From your companySee all${row}`);
+    });
+    await go("?view=company");
+    await until(() => {
+      expect(pageText()).toContain(`All Souls1${row}`);
+    });
+  });
+
   it("gets a person their own copy of a colleague's Soul, as its owner shares it by then", async () => {
     const core = fakeCore();
     const copy = another(3, "Finn").teammateId;

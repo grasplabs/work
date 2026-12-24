@@ -5983,10 +5983,6 @@ msgstr "Geschäftsprozess"
 msgid "By"
 msgstr "Von"
 
-#: src/teammates/parts.tsx
-msgid "by {ownerName}"
-msgstr "von {ownerName}"
-
 #: src/workflows/run-detail.tsx
 msgctxt "who started a workflow run"
 msgid "By {who}"
@@ -17561,7 +17557,6 @@ msgstr "Keine Chancen passen zu „{trimmed}“"
 
 #: src/teammates/company.tsx
 #: src/teammates/details.tsx
-#: src/teammates/parts.tsx
 #: src/teammates/soul-cards.tsx
 msgid "No owner"
 msgstr "Niemand verantwortlich"

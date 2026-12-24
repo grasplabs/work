@@ -17,6 +17,7 @@ import { canBeAsked, useChatWith } from "../chat/chat-soul.ts";
 import { folded } from "../folded.ts";
 import { useMinute } from "../use-minute.ts";
 import { ranWhen } from "../workflows/runs-view.ts";
+import { CompanySoul } from "./company.tsx";
 import { useCopied, useRequestStands, useStands } from "./draft-words.ts";
 import { useJobs } from "./jobs.ts";
 import { LineUp, UNMADE } from "./line-up.tsx";
@@ -25,15 +26,15 @@ import { look } from "./look-styles.ts";
 import type { Mood } from "./look.ts";
 import { isGoing } from "./message.ts";
 import { Unread } from "./pages.tsx";
-import { useWhose } from "./parts.tsx";
 import { QuietRow, QuietRows, QuietSection, SeeAll } from "./quiet-rows.tsx";
 import type { Leads } from "./quiet-rows.tsx";
+import { toMeet } from "./soul-cards.tsx";
 
 // My Souls: the person's own in one line round Stephen, then what of their
 // work is ready to be checked, then each with what it does, what the person
 // asked of others, and, while they have few, some of the company's.
 
-/** So many of what waits, and of the company's, are shown here; the rest is a press away. */
+/** So many of what waits are shown here; the rest is a press away. */
 const SOME = 4;
 
 const styles = stylex.create({
@@ -211,13 +212,13 @@ export const Overview = ({
   const { t } = useLingui();
   const way = useChatWith();
   const jobs = useJobs();
-  const whose = useWhose();
   const stands = useRequestStands();
   const ready = waiting.items.filter(isReady);
   const of = (teammate: Teammate) =>
     ready.filter(({ draft }) => draft.teammateId === teammate.teammateId);
-  const aboutOf = ({ starter }: Teammate) =>
-    jobs.find((job) => job.starter === starter)?.about;
+  // What its job is, in more words; a role someone wrote says it itself.
+  const aboutOf = ({ role }: Teammate) =>
+    jobs.find((job) => job.role === role)?.about;
   // Those with something ready first, then the latest made: core lists them oldest first.
   const own = mine
     .toReversed()
@@ -248,18 +249,24 @@ export const Overview = ({
   };
   const rows = (teammates: readonly Teammate[]) => (
     <QuietRows>
-      {teammates.map((teammate) => (
-        <QuietRow
-          about={aboutOf(teammate)}
-          action={<ChatWith teammate={teammate} way={way} />}
-          key={teammate.teammateId}
-          meta={doing(teammate) ?? teammate.role}
-          mood={moodOf(teammate)}
-          name={teammate.name}
-          soul={teammate}
-          to={{ to: "/teammates", search: { item: teammate.teammateId } }}
-        />
-      ))}
+      {teammates.map((teammate) => {
+        const does = doing(teammate);
+        return (
+          <QuietRow
+            about={
+              aboutOf(teammate) ??
+              (does === undefined ? undefined : teammate.role)
+            }
+            action={<ChatWith teammate={teammate} way={way} />}
+            key={teammate.teammateId}
+            meta={does ?? teammate.role}
+            mood={moodOf(teammate)}
+            name={teammate.name}
+            soul={teammate}
+            to={{ to: "/teammates", search: { item: teammate.teammateId } }}
+          />
+        );
+      })}
     </QuietRows>
   );
 
@@ -319,7 +326,7 @@ export const Overview = ({
       to: { to: "/teammates", search: { view: "new" } },
     });
   }
-  const theirs = others.filter(({ state }) => state === "active");
+  const theirs = toMeet(others, you);
   return (
     <>
       <LineUp
@@ -376,19 +383,13 @@ export const Overview = ({
             name={t`From your company`}
           >
             <QuietRows>
-              {theirs.slice(0, SOME).map((teammate) => (
-                <QuietRow
-                  about={aboutOf(teammate) ?? teammate.role}
-                  action={<ChatWith teammate={teammate} way={way} />}
+              {theirs.map((teammate) => (
+                <CompanySoul
+                  canGet={canCreate}
                   key={teammate.teammateId}
-                  meta={whose(teammate)}
+                  meta={teammate.ownerName ?? undefined}
                   mood={moodOf(teammate)}
-                  name={teammate.name}
-                  soul={teammate}
-                  to={{
-                    to: "/teammates",
-                    search: { item: teammate.teammateId },
-                  }}
+                  teammate={teammate}
                 />
               ))}
             </QuietRows>
