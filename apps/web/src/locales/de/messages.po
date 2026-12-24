@@ -2272,7 +2272,7 @@ msgstr "{teams, plural, one {# Team} other {# Teams}}"
 
 #: src/brain/brain.ts
 msgid "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# statement} other {# statements}}, {candidates, plural, one {# piece of work} other {# pieces of work}}"
-msgstr ""
+msgstr "{teams, plural, one {# Team} other {# Teams}}, {statements, plural, one {# Aussage} other {# Aussagen}}, {candidates, plural, one {# Tätigkeit} other {# Tätigkeiten}}"
 
 #: src/brain/brain.ts
 msgid "{teams, plural, one {Employee interviews from # team} other {Employee interviews from # teams}}"
