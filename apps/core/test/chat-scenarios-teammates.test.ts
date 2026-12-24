@@ -456,6 +456,49 @@ describe("a chat with a teammate", slow, () => {
     });
   });
 
+  it("puts one emoji on what the person wrote, as its whole answer where that is enough; the assistant can't", async () => {
+    const ann = await member(idp);
+    const finn = await finnOf(ann, {});
+    const provider = await answeringProvider(
+      ({ length }) =>
+        [
+          says("Hello."),
+          toolStep("react", { emoji: "great", last: false }),
+          says("Sent."),
+          toolStep("react", { emoji: "👍", last: true }),
+        ][length - 1] ?? says("Too many.")
+    );
+    const { chats } = ann.api;
+    await settled(await openTab(chats, await startChat(chats, "Hi?")));
+    const chatId = await startChat(chats, "Send it?", { about: finn.about });
+    const tab = await openTab(chats, chatId);
+    await answered(tab, "Send it?");
+    const refused = await resultsIn(ann, chatId);
+    await ask(chats, chatId, "Thanks!");
+    // Its answer says nothing: the turn ends on the reaction.
+    await vi.waitFor(
+      () => {
+        expect(tab.received()).toContain('"reacted"');
+        expect(tab.state().running).toBeFalsy();
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+
+    expect({
+      offered: provider.requests.map((each) => toolsIn(each).includes("react")),
+      refused: JSON.stringify(refused).includes("give exactly one emoji"),
+      said: tab
+        .shown()
+        .flatMap(({ role, text }) => (role === "assistant" ? [text] : [])),
+      reacted: tab.received().match(/"reacted":"[^"]*"/gu),
+    }).toStrictEqual({
+      offered: [false, true, true, true],
+      refused: true,
+      said: ["", "Sent.", ""],
+      reacted: ['"reacted":"👍"'],
+    });
+  });
+
   it("tells the model of anyone but its owner whose teammate it is and nothing of a playbook, its backup's too, as they can't read it in its settings", async () => {
     const [ann, ben] = [await member(idp), await member(idp)];
     const secret = `Our floor price is ${unique()}.`;

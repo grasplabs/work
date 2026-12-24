@@ -11,6 +11,7 @@ import {
   chatAppPlanSchema,
   chatAskSchema,
   chatSecretRequestSchema,
+  isOneEmoji,
   shownVisibly,
   chatPlanSchema,
   chatProposedPlanSchema,
@@ -46,6 +47,7 @@ import {
   proposeAddMcpName,
   proposeConnectAppName,
   proposeRoutineName,
+  reactName,
   rememberName,
   showThinkingName,
   writeAppPlanName,
@@ -239,6 +241,29 @@ const askedOf = (message: AssistantMessage): ChatAsked | undefined => {
   }
   return undefined;
 };
+
+/** The emoji a response put on the question it answers (`react`): the last the tool took. */
+const reactedOf = ({ content }: AssistantMessage): string | undefined =>
+  content
+    .flatMap((part) => {
+      const emoji =
+        part.type === "toolCall" && part.name === reactName
+          ? part.arguments.emoji
+          : undefined;
+      return typeof emoji === "string" && isOneEmoji(emoji) ? [emoji] : [];
+    })
+    .at(-1);
+
+/** Whether a response says and does nothing but react. */
+export const onlyReacts = (message: AssistantMessage): boolean =>
+  reactedOf(message) !== undefined &&
+  message.stopReason === "toolUse" &&
+  message.content.every(
+    (part) =>
+      part.type === "thinking" ||
+      (part.type === "text" && part.text.trim() === "") ||
+      (part.type === "toolCall" && part.name === reactName)
+  );
 
 /**
  * What a plan names its chat after, as a first question names it after
@@ -526,6 +551,7 @@ export const chatMessageOf = (
     const usage = usageOf(message);
     const text = textOf(message.content);
     const reasoning = reasoningOf(message, thinkingMs);
+    const reacted = reactedOf(message);
     return {
       id,
       role: "assistant",
@@ -534,6 +560,7 @@ export const chatMessageOf = (
       tools: toolsOf(message),
       ...(reasoning === undefined ? {} : { reasoning }),
       ...(asking ? cardsOf(id, message, secrets) : {}),
+      ...(reacted === undefined ? {} : { reacted }),
       ...endOf(message),
       ...(usage === undefined ? {} : { usage }),
       ...(message.durationMs === undefined

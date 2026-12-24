@@ -57,6 +57,7 @@ import {
   proposeAddMcpTool,
   proposeConnectAppTool,
 } from "./agent-propose-connector.ts";
+import { react } from "./agent-react.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import { capabilityTools, filesKnownIn } from "./agent-tools.ts";
 import {
@@ -1377,7 +1378,7 @@ const soulApis = ({ reviews, routines }: TurnContext): AgentApi[] => [
  * capabilities as tools for scripts and the model as each says, the docs'
  * tools in a chat that builds, those that read a teammate's drafts for who
  * checks them in their chat with it, those for its person's routines with
- * it, the thinking tool where it may,
+ * it and its own reaction to what they wrote, the thinking tool where it may,
  * `askQuestions` in Grasp's own chat only (bounded in a chat "Make
  * something" started), `proposePlan` there for who builds, and the guards before every
  * request and compaction. A turn in Plan mode (`AgentScope.plan`) gets
@@ -1434,6 +1435,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
       (each) => !callableBy(each, "code")
     ),
     ...[agent.routine, agent.thinking].filter((tool) => tool !== undefined),
+    ...(agent.context.routines === undefined ? [] : [react]),
     ...(agent.remember === undefined || planning ? [] : [agent.remember]),
     // A chat app's chat asks in words: the questions take the composer's
     // place, which only Grasp's own chat has. A chat "Make something"

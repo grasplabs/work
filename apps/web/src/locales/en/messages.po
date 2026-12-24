@@ -378,6 +378,10 @@ msgstr "{browser} on {system}"
 msgid "{by} created it <0>{since}</0>"
 msgstr "{by} created it <0>{since}</0>"
 
+#: src/chat/reactions.tsx
+msgid "{by} reacted: {name}"
+msgstr "{by} reacted: {name}"
+
 #: src/drafts/draft-history.tsx
 msgid "{by} shared it <0>{since}</0>"
 msgstr "{by} shared it <0>{since}</0>"

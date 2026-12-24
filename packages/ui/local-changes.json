@@ -71,7 +71,7 @@
   },
   {
     "path": "src/components/bubble.tsx",
-    "reason": "BubbleContent takes `cut`: a tinted Bubble's fill opens round a reaction on its top end corner, in CSS alone, so the reaction stands clear of it on any ground.",
+    "reason": "BubbleContent takes `cut`: a tinted Bubble's fill opens round a reaction on its top end corner, and the strong fill of one at the end of the line round one on its top start corner, in CSS alone, so the reaction stands clear of it on any ground.",
     "since": "2026-12-24"
   },
   {

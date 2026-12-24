@@ -34,6 +34,13 @@ export const listRoutinesName = "listRoutines";
 export const proposeRoutineName = "proposeRoutine";
 
 /**
+ * The tool by which a Soul reacts to what the person wrote
+ * (agent-react.ts): the chat shows its call on their message, never as a
+ * line.
+ */
+export const reactName = "react";
+
+/**
  * The tool by which a turn in Plan mode writes its plan of a change to an
  * App (agent.ts `writeAppPlan`): the chat shows its call as a card with
  * Review and Approve, never as a line.

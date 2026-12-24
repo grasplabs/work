@@ -3716,6 +3716,30 @@ describe("a chat with a Soul", () => {
     expect(threadLog().textContent).toContain("It");
   });
 
+  it("shows what the Soul reacted with on the person's message, and no answer that says nothing more", async () => {
+    const thanks = { ...message(3, "user"), text: "Thanks!" };
+    const reacts = { ...message(4, "assistant"), text: "", reacted: "👍" };
+    await talk("reacts", [
+      ...twoTurns.slice(0, 2),
+      thanks,
+      reacts,
+      // Said again after it, it is another message.
+      { ...thanks, id: 5 },
+      { ...message(6, "assistant"), reacted: "🎉" },
+    ]);
+
+    expect({
+      reactions: threadLog().textContent.match(
+        /Ada reacted: \S+?(?=[A-Z]|$)/gu
+      ),
+      messages: beside().map((each) => each.length),
+    }).toStrictEqual({
+      reactions: ["Ada reacted: Like", "Ada reacted: 🎉"],
+      // The person's have two actions, an answer three.
+      messages: [2, 3, 2, 2, 3],
+    });
+  });
+
   it("answers a message with its first lines over the question, typed on in the box", async () => {
     const text =
       "I **compared** them.\n\n- North is late\n- [Harbor](https://harbor.example) is not\n- Delta is\n\nShall I write?";

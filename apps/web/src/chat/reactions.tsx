@@ -34,7 +34,8 @@ import { rated } from "./chat-watch.ts";
 // rating (`chats.rate`). The button among the answer's actions opens the
 // six at hand; More puts every emoji in their place. The one chosen stands
 // beside the actions, or on the corner of the bubble of a Soul's answer
-// (talk-bubble.tsx), and a press on it takes it back.
+// (talk-bubble.tsx), and a press on it takes it back. A Soul's own, on the
+// person's bubble, is drawn as it and only shows.
 
 /** Every emoji in `locale`, and the grid that shows them. */
 const loadEmoji = async (locale: string) => {
@@ -104,6 +105,11 @@ const styles = stylex.create({
     insetBlockStart: `calc(-1 * (${bubbleCorner.over} + ${cornerHalf}))`,
     insetInlineStart: `calc(100% - ${bubbleCorner.inside} - ${cornerHalf})`,
     marginInlineStart: 0,
+  },
+  // On the person's own bubble, at the end of the line: the other corner.
+  cornerStart: {
+    insetInlineStart: "auto",
+    insetInlineEnd: `calc(100% - ${bubbleCorner.inside} - ${cornerHalf})`,
   },
   // Where it only shows: as large as its button, with nothing to press.
   kept: {
@@ -346,18 +352,22 @@ export const ReactionPicker = ({
 };
 
 /**
- * The person's own reaction, beside an answer's actions: a press takes it
- * back, or it only shows, where nothing can (no `onRemove`).
+ * A reaction where it was given: the person's own, beside an answer's
+ * actions or on its bubble, which a press takes back, or which only shows,
+ * where nothing can (no `onRemove`); or that of a Soul (`by`) on theirs.
  */
-export const OwnReaction = ({
+export const ReactionBadge = ({
+  by,
   corner = false,
   value,
   onRemove,
 }: {
+  /** The Soul's name, for one it gave. */
+  by?: string | undefined;
   /** Whether it stands on its bubble's corner. */
   corner?: boolean;
   value: string | undefined;
-  onRemove: (() => void) | undefined;
+  onRemove?: (() => void) | undefined;
 }) => {
   const { t } = useLingui();
   const names = useReactionNames();
@@ -383,6 +393,7 @@ export const OwnReaction = ({
       {...stylex.props(
         styles.own,
         corner && styles.corner,
+        by !== undefined && styles.cornerStart,
         value === undefined && styles.gone
       )}
     >
@@ -390,7 +401,9 @@ export const OwnReaction = ({
         <span {...stylex.props(styles.kept, corner && styles.keptCorner)}>
           <Glyph emoji={shown} small />
           <span {...stylex.props(visuallyHidden)}>
-            {t`Your reaction, ${name}`}
+            {by === undefined
+              ? t`Your reaction, ${name}`
+              : t`${by} reacted: ${name}`}
           </span>
         </span>
       ) : (

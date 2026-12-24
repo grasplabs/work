@@ -41,7 +41,7 @@ import { useMediaQuery } from "../use-media-query.ts";
 import { useToday } from "../use-minute.ts";
 import { daysAgo } from "./chat-history.ts";
 import { startOf } from "./quote.ts";
-import { OwnReaction, ReactionPicker } from "./reactions.tsx";
+import { ReactionBadge, ReactionPicker } from "./reactions.tsx";
 import type { useReaction } from "./reactions.tsx";
 import { talkMarker } from "./reading.stylex.ts";
 import { linesOf } from "./web-citations.ts";
@@ -136,6 +136,8 @@ const styles = stylex.create({
 });
 
 interface Talk {
+  /** The Soul's name. */
+  name: string;
   /** A finger is what presses here. */
   touch: boolean;
   /** Puts words over the question in the box; none where there is no box. */
@@ -150,7 +152,7 @@ export const TalkContext = createContext<Talk | undefined>(undefined);
  * new for each of its words, and would have every message drawn again.
  */
 export const useTalk = (
-  withSoul: boolean,
+  soul: { name: string } | undefined,
   onQuote: ((words: string) => void) | undefined
 ): Talk | undefined => {
   const touch = useMediaQuery("(pointer: coarse)");
@@ -162,9 +164,9 @@ export const useTalk = (
     quote.current?.(words);
   };
   const replies = onQuote !== undefined;
-  return withSoul
-    ? { touch, onReply: replies ? onReply : undefined }
-    : undefined;
+  return soul === undefined
+    ? undefined
+    : { name: soul.name, touch, onReply: replies ? onReply : undefined };
 };
 
 /** What can be done with a message. */
@@ -372,14 +374,44 @@ const Held = ({
   );
 };
 
+/** On a bubble's corner: the person's reaction to an answer, or the Soul's (`reacted`) on what they said. */
+const OnCorner = ({
+  reaction,
+  reacted,
+  value,
+  onRemove,
+}: {
+  reaction: TalkActions["reaction"];
+  reacted: string | undefined;
+  /** The person's, as it shows now. */
+  value: string | undefined;
+  onRemove: (() => void) | undefined;
+}) => {
+  const name = use(TalkContext)?.name;
+  if (reacted !== undefined) {
+    return <ReactionBadge by={name} corner value={reacted} />;
+  }
+  return reaction === undefined ? null : (
+    <ReactionBadge
+      corner
+      key={reaction.answer}
+      onRemove={onRemove}
+      value={value}
+    />
+  );
+};
+
 /** One message of a chat with a Soul: its words in a bubble, and what can be done with it beside it. */
 export const TalkBubble = ({
   own = false,
+  reacted,
   actions,
   children,
 }: {
   /** The person's own, at the end of the line. */
   own?: boolean;
+  /** The emoji the Soul put on it, where it is the person's. */
+  reacted?: string | undefined;
   actions: TalkActions;
   children: ReactNode;
 }) => {
@@ -429,7 +461,7 @@ export const TalkBubble = ({
             variant={own ? "default" : "tinted"}
           >
             <BubbleContent
-              cut={reaction && value !== undefined}
+              cut={(value ?? reacted) !== undefined}
               style={styles.bubble}
             >
               {own ? (
@@ -438,21 +470,19 @@ export const TalkBubble = ({
                 children
               )}
             </BubbleContent>
-            {reaction === undefined ? null : (
-              <OwnReaction
-                corner
-                key={reaction.answer}
-                onRemove={
-                  given === undefined
-                    ? undefined
-                    : () => {
-                        picker.current?.focus();
-                        void given.react(null);
-                      }
-                }
-                value={value}
-              />
-            )}
+            <OnCorner
+              onRemove={
+                given === undefined
+                  ? undefined
+                  : () => {
+                      picker.current?.focus();
+                      void given.react(null);
+                    }
+              }
+              reacted={reacted}
+              reaction={reaction}
+              value={value}
+            />
           </Bubble>
         </ContextMenuTrigger>
         <Held {...doing} />

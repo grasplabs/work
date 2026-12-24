@@ -79,9 +79,10 @@ export interface BubbleContentProps {
    */
   asChild?: boolean;
   /**
-   * Whether its top end corner makes room for a reaction there now: the fill alone is cut, one even
-   * arc round `bubbleCorner` (bubble.stylex.ts), and nothing is painted in the page's colour. Give it
-   * `false` while there is none, so the cut can open and close. For a `tinted` Bubble.
+   * Whether its top corner makes room for a reaction there now, the end one, or the start one of a
+   * Bubble at the `end`: the fill alone is cut, one even arc round `bubbleCorner`
+   * (bubble.stylex.ts), and nothing is painted in the page's colour. Give it `false` while there is
+   * none, so the cut can open and close. For a `tinted` Bubble at the start, a `default` at the end.
    */
   cut?: boolean | undefined;
   /** Layout only. */
@@ -170,6 +171,13 @@ const styles = stylex.create({
     transitionProperty: "--damsko-bubble-cut",
     transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
     transitionTimingFunction: duration.ease,
+  },
+  cuttableEnd: {
+    backgroundImage: {
+      default: `radial-gradient(circle at ${bubbleCorner.inside} calc(-1 * ${bubbleCorner.over}), transparent calc(${bubbleCut["--damsko-bubble-cut"]} - 0.25px), ${colors.primary} calc(${bubbleCut["--damsko-bubble-cut"]} + 0.5px))`,
+      ":dir(rtl)": `radial-gradient(circle at calc(100% - ${bubbleCorner.inside}) calc(-1 * ${bubbleCorner.over}), transparent calc(${bubbleCut["--damsko-bubble-cut"]} - 0.25px), ${colors.primary} calc(${bubbleCut["--damsko-bubble-cut"]} + 0.5px))`,
+      [media.forcedColors]: "none",
+    },
   },
   cut: { [bubbleCut["--damsko-bubble-cut"]]: bubbleCorner.radius },
   // Drawn as a button or a link: pressed by pointer, its fill a step down under it.
@@ -338,6 +346,7 @@ export const BubbleContent = ({
       styles.content,
       looks[variant],
       cut !== undefined && styles.cuttable,
+      cut !== undefined && align === "end" && styles.cuttableEnd,
       cut === true && styles.cut,
       element !== undefined && styles.pressable,
       element !== undefined && pressed[variant],

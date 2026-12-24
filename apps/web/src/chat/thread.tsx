@@ -118,7 +118,7 @@ import type { RailQuestion } from "./question-rail.tsx";
 import { QuoteSelection } from "./quote-selection.tsx";
 import { quoteOf } from "./quote.ts";
 import { QuotedOver } from "./quoted.tsx";
-import { OwnReaction, ReactionPicker, useReaction } from "./reactions.tsx";
+import { ReactionBadge, ReactionPicker, useReaction } from "./reactions.tsx";
 import { KeepReadingPlace, openingPosition } from "./reading-place.ts";
 import { readingStyles } from "./reading.stylex.ts";
 import { recoveredSteps } from "./recovered.ts";
@@ -856,6 +856,8 @@ type Row =
       id: string;
       message: Asked;
       asked: Answer["asked"];
+      /** The emoji a Soul put on it. */
+      reacted?: string;
       /** Asked after the step whose change waits: answered once it is decided. */
       waits?: boolean;
     }
@@ -962,7 +964,8 @@ const lastAsked = (rows: readonly Row[]): { id: string; answers: number } => {
  * Whether `message` asks again what was asked last, after it was stopped
  * or failed (Try again, Ask again, or the same words sent again): the
  * question it repeats is the last one, nothing after it was answered to
- * the end, and it carries nothing of its own to show (files, a Build it).
+ * the end, no Soul reacted to it, and it carries nothing of its own to
+ * show (files, a Build it).
  * Until core marks a retry itself, the words say it. The one rule for a
  * question core has and one on its way (`withLast`), so a retry never
  * shows a second bubble, not even for a moment.
@@ -975,6 +978,7 @@ const asksAgain = (
   const asked = rows[at];
   return (
     asked?.kind === "question" &&
+    asked.reacted === undefined &&
     asked.message.text === message.text &&
     (message.files ?? []).length === 0 &&
     message.built === undefined &&
@@ -1076,6 +1080,23 @@ const addReply = (rows: Row[], reply: Answer, again: boolean): AnswerTurn => {
   return answer;
 };
 
+/** Puts what the Soul reacted with in `reply` on the question it answers. */
+const addReaction = (rows: Row[], { reacted }: Answer): void => {
+  const at = rows.findLastIndex(({ kind }) => kind === "question");
+  const question = rows[at];
+  if (reacted !== undefined && question?.kind === "question") {
+    rows[at] = { ...question, reacted };
+  }
+};
+
+/** Whether `reply` only reacted: what it shows stands on the question. */
+const onlyReacted = ({ reacted, text, code, tools, end }: Answer): boolean =>
+  reacted !== undefined &&
+  end === "done" &&
+  text.trim() === "" &&
+  code.length === 0 &&
+  tools.length === 0;
+
 /** The person's own words in a question: without what they quote, and its files. */
 const wordsAsked = ({
   text,
@@ -1125,8 +1146,11 @@ const rowsOf = (
           before?.kind === "answer" ? before.replies.at(-1)?.asked : undefined,
       });
     } else if (message.role === "assistant") {
-      answering = addReply(rows, withoutRefused(message, messages), again);
-      again = false;
+      addReaction(rows, message);
+      if (!onlyReacted(message)) {
+        answering = addReply(rows, withoutRefused(message, messages), again);
+        again = false;
+      }
     }
   }
   return { rows, again };
@@ -1341,11 +1365,13 @@ const NotSent = ({ why, busy, onRetry, onEdit }: Unsent) => (
  * answer; anything else as they wrote it. One asked after the step whose
  * change waits (`waits`) says it is answered once they decide. One sent
  * while Grasp worked that a stop withdrew before it was asked (`unanswered`) says it wasn't answered.
+ * What a Soul put on it (`reacted`) stands on its bubble's corner.
  */
 const Question = ({
   chatId,
   message,
   asked,
+  reacted,
   waits = false,
   unanswered = false,
   unsent,
@@ -1358,6 +1384,7 @@ const Question = ({
     at: string;
   };
   asked: Answer["asked"];
+  reacted?: string | undefined;
   waits?: boolean;
   unanswered?: boolean;
   /** Core didn't take it. */
@@ -1392,7 +1419,7 @@ const Question = ({
         {quote === undefined ? null : <QuotedOver quote={quote} />}
         {visible === "" ? <SentAt at={message.at} /> : null}
         {visible !== "" && talks ? (
-          <TalkBubble actions={{ copyText: visible }} own>
+          <TalkBubble actions={{ copyText: visible }} own reacted={reacted}>
             {said}
           </TalkBubble>
         ) : null}
@@ -2021,7 +2048,7 @@ const AnswerFoot = ({
       {children}
       {/* After what can be pressed, which it never moves as it comes. */}
       {live ? null : (
-        <OwnReaction
+        <ReactionBadge
           key={answer}
           onRemove={
             readOnly
@@ -2509,7 +2536,12 @@ const questionOf = (
   row: Extract<Row, { kind: "question" | "pending" }>
 ): Omit<ComponentProps<typeof Question>, "chatId"> =>
   row.kind === "question"
-    ? { asked: row.asked, message: row.message, waits: row.waits }
+    ? {
+        asked: row.asked,
+        message: row.message,
+        reacted: row.reacted,
+        waits: row.waits,
+      }
     : {
         asked: row.asked,
         message: pendingMessage(row.question),
@@ -3033,7 +3065,7 @@ export const ChatThread = ({
     };
   };
   const logId = useId();
-  const talk = useTalk(soul !== undefined, onQuote);
+  const talk = useTalk(soul, onQuote);
   // The question just sent flies from the box to its place in the thread.
   useSendFlight(logId, flyingRowId(pending));
   const waitingRows = queuedRowsOf(queued, {

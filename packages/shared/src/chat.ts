@@ -1458,6 +1458,8 @@ export type ChatMessage =
       reasoning?: ChatReasoning;
       /** How the person reacted to it, if they did (`ChatsApi.rate`). */
       rating?: ChatRating;
+      /** The emoji a Soul put on the question it answers here (one emoji). */
+      reacted?: string;
       /**
        * The questions it asked the person, with choices, if it ended its
        * response asking them (`askQuestions`): shown in place of the

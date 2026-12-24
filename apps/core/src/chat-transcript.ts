@@ -16,6 +16,7 @@ import { questionText } from "./chat-agent.ts";
 import { isSecretAnswer } from "./chat-entries.ts";
 import {
   chatMessageOf,
+  onlyReacts,
   planNameOf,
   proposedOf,
   savedOf,
@@ -566,7 +567,10 @@ export class ChatTranscript {
     return any;
   }
 
-  /** Where the chat stands, as its person's list shows it; none while it shows no message. */
+  /**
+   * Where the chat stands, as its person's list shows it; none while it
+   * shows no message. A reaction alone is no answer: it makes no chat unread.
+   */
   async listed(): Promise<ChatListed | undefined> {
     let last: { id: number; at: number } | undefined;
     let answer: number | null = null;
@@ -577,7 +581,8 @@ export class ChatTranscript {
       {},
       ({ id, shown }) => {
         last ??= { id, at: shownAt(shown.message) };
-        if (shown.message.role !== "assistant") {
+        const { message } = shown;
+        if (message.role !== "assistant" || onlyReacts(message)) {
           return true;
         }
         answer = id;

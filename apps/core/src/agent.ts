@@ -730,7 +730,8 @@ export interface TurnContext {
   /**
    * The teammate the chat is with, where its person, there as the turn
    * runs, may be proposed a routine with it: only then are the tools for
-   * their routines offered (chat-routines.ts).
+   * their routines offered (chat-routines.ts), and may it react to what
+   * they wrote (agent-react.ts).
    */
   routines?: Key["teammateId"];
   /** Whether the chat worked on an App or a workflow before (chat-work.ts). */
