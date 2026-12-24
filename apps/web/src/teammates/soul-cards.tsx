@@ -73,15 +73,6 @@ const styles = stylex.create({
     },
     outlineOffset: size.ringOffset,
   }),
-  shadow: (deep: string) => ({
-    position: "absolute",
-    zIndex: -1,
-    insetInline: "29%",
-    insetBlockStart: "75.5%",
-    height: "4.5%",
-    opacity: 0.5,
-    backgroundImage: `radial-gradient(closest-side, color-mix(in oklab, ${deep}, #000 50%), transparent)`,
-  }),
   figure: {
     position: "absolute",
     zIndex: -1,
@@ -137,9 +128,8 @@ const SoulCard = ({
         )
       )}
     >
-      <span {...stylex.props(styles.shadow(deep))} />
       <span {...stylex.props(styles.figure)}>
-        <SoulFigure design={design} size="fill" still />
+        <SoulFigure design={design} ground="plate" size="fill" still />
       </span>
       <div {...stylex.props(styles.foot)}>
         <div {...stylex.props(look.stack)}>

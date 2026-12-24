@@ -224,7 +224,7 @@ const Meet = ({
   return (
     <>
       <div {...stylex.props(styles.stage)}>
-        <SoulFigure design={designOf(drawn)} size="hero" />
+        <SoulFigure chosen design={designOf(drawn)} size="hero" />
         <LookPicker
           look={drawn}
           onLook={(next) => {

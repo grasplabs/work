@@ -115,7 +115,7 @@ export const Heroes = ({ owner }: { owner?: string | undefined }) => (
               focusRing
             )}
           >
-            <SoulFigure design={design} size="card" />
+            <SoulFigure design={design} ground="plate" size="card" />
             <span {...stylex.props(look.stack, styles.heroWords)}>
               <span {...stylex.props(look.medium)}>{name}</span>
               <span {...stylex.props(look.small)}>{about}</span>

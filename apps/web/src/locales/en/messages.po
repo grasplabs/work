@@ -13841,7 +13841,7 @@ msgstr "I’ll delete what was said and everything I learned from it, including 
 msgid "I’ll send it"
 msgstr "I’ll send it"
 
-#: src/home/home-done-shutter.tsx
+#: src/home/home-done.tsx
 msgid "I'll wait here for the next task."
 msgstr "I'll wait here for the next task."
 
@@ -25760,9 +25760,13 @@ msgstr "Stop the run"
 msgid "Stop this run?"
 msgstr "Stop this run?"
 
-#: src/home/home-done-shutter.tsx
+#: src/home/home-done.tsx
 msgid "Stop tickling me!"
 msgstr "Stop tickling me!"
+
+#: src/home/home-done.tsx
+msgid "Stop tickling us!"
+msgstr "Stop tickling us!"
 
 #: src/workflows/canvas/action-picker.tsx
 msgid "Stop with an error"
@@ -31758,6 +31762,10 @@ msgstr "We’ll remind you tomorrow morning at {time}. Nothing was recorded."
 #: src/interview/start.tsx
 msgid "We’ll send a reminder with this same link. It stays open until {closes}."
 msgstr "We’ll send a reminder with this same link. It stays open until {closes}."
+
+#: src/home/home-done.tsx
+msgid "We'll wait here for the next task."
+msgstr "We'll wait here for the next task."
 
 #: src/onboarding/team-step.tsx
 msgid "We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and Grasp’s team will plan the day I start together with you."

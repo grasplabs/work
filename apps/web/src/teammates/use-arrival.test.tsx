@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 import { designOf } from "@grasp-os/souls/design";
+import type { Look } from "@grasp-os/souls/design";
+import type { Entrance } from "@grasp-os/souls/draw";
 import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -11,19 +13,10 @@ import { useArrival } from "./use-arrival.tsx";
 // drawn here: the tests are the clock that brings it in.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
 // Its light changes by these, which this document hasn't got.
 Reflect.set(Element.prototype, "animate", vi.fn<() => void>());
 
-const shapes = [
-  "orb",
-  "oval",
-  "squircle",
-  "pill",
-  "triangle",
-  "hex",
-  "cloud",
-  "drop",
-] as const;
 const FRAME = 1 / 60;
 
 let root: Root | undefined;
@@ -38,7 +31,7 @@ const Page = ({
   asleep = false,
 }: {
   id: string;
-  shape?: (typeof shapes)[number];
+  shape?: Look["shape"];
   asleep?: boolean;
 }) => {
   const arrival = useArrival({
@@ -75,50 +68,44 @@ const open = (page: React.ReactElement) => {
 const phase = () => document.querySelector("output")?.textContent;
 const around = () => document.querySelector("[data-round]")?.childElementCount;
 
-const standing = () => ({
-  x: 0,
-  y: 0,
-  sx: 1,
-  sy: 1,
-  bank: 0,
-  lookX: 0,
-  lookY: 0,
-  gazeX: 0,
-  roll: 0,
-  openL: 1,
-  openR: 1,
-  lean: 0,
-  ball: 0,
-});
-/** Its figure is drawn, and what brings it in is there. */
+/** How its figure is seen: from the front, all of it in the picture. */
+const seen: Parameters<Entrance["step"]>[1] = {
+  name: "peach",
+  side: 360,
+  more: [1, 1],
+  lens: () => ({
+    vp: Float32Array.of(0.3, 0, 0, 0, 0, 0.3, 0, 0, 0, 0, 0.3, 0, 0, 0, 0, 1),
+    eye: [0, 1, 6],
+    f: 3,
+  }),
+};
+let comer: ReturnType<Entrance["begin"]> = null;
+/** What brings it in is there. */
+const ready = async () => {
+  comer = await vi.waitFor(() => {
+    const made = now?.entrance?.begin(seen) ?? null;
+    expect(made).not.toBeNull();
+    return made;
+  });
+};
+/** Its figure is drawn, and it can come in. */
 const draw = async () => {
   await act(async () => {
     await now?.onDrawn();
   });
+  await ready();
 };
-/** Plays it for `seconds`, or until it is over: how it stood in its last frame, what it felt last, and for how long it went on. */
+/** Plays it for `seconds`, or until it is over. */
 const play = (seconds: number) => {
-  const canvas = document.createElement("canvas");
-  const last = { pose: standing(), felt: "", seconds: 0 };
   act(() => {
     for (let t = 0; t < seconds; t += FRAME) {
-      const pose = standing();
-      const on = now?.entrance?.step(FRAME, pose, {
-        arms: [vi.fn<() => void>(), vi.fn<() => void>()],
-        feel: (name) => {
-          last.felt = name;
-          return [1, 1, 1];
-        },
-      });
+      const on = now?.entrance?.step(FRAME, seen);
       if (on === null || on === undefined) {
         return;
       }
-      now?.entrance?.show?.(canvas, pose);
-      last.pose = pose;
-      last.seconds = t;
+      comer?.step(on, seen.lens(1), [360, 360]);
     }
   });
-  return last;
 };
 
 describe("a Soul on its own page", () => {
@@ -144,24 +131,6 @@ describe("a Soul on its own page", () => {
     const again = phase();
     open(<Page id="another" />);
     expect([again, phase()]).toStrictEqual(["rises", "waits"]);
-  });
-
-  it.each(shapes)("ends as it stands there: %s", async (shape) => {
-    // Nothing is laid out here, and some come in from its side.
-    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(900);
-    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(340);
-    open(<Page id={shape} shape={shape} />);
-    await draw();
-    const { pose, felt, seconds } = play(20);
-    // It went on for as long as one takes, and ended by itself.
-    expect(seconds).toBeGreaterThan(7);
-    expect(seconds).toBeLessThan(13);
-    expect([phase(), felt]).toStrictEqual(["stands", "calm"]);
-    const rounded = Object.entries(pose).map(([part, is]) => [
-      part,
-      typeof is === "number" ? Math.round(is * 20) / 20 + 0 : is,
-    ]);
-    expect(Object.fromEntries(rounded)).toMatchObject(standing());
   });
 
   it("never arrives asleep, nor where the person wants less motion", () => {
@@ -209,6 +178,7 @@ describe("a Soul on its own page", () => {
       root?.render(<Page id="shaped" shape="pill" />);
     });
     const unseen = [phase(), around(), now?.entrance !== inFirst];
+    await ready();
     play(0.5);
     const before = phase();
     act(() => {

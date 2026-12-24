@@ -74,23 +74,12 @@ const styles = stylex.create({
     textAlign: { default: "start", [PHONE]: "center" },
     backgroundImage: { default: sky, [media.forcedColors]: "none" },
   }),
-  shadow: {
-    position: "absolute",
-    insetInlineStart: "var(--home)",
-    insetBlockEnd: "calc(var(--room) * 0.006)",
-    width: "calc(var(--room) * 0.46)",
-    height: "calc(var(--room) * 0.063)",
-    transform: "translateX(-50%)",
-    opacity: 0.6,
-    backgroundImage:
-      "radial-gradient(closest-side, rgb(10 6 24 / 80%), transparent)",
-  },
   figure: {
     // Not a line of text, which would lift it off its place.
     display: "grid",
     position: "absolute",
     insetInlineStart: "var(--home)",
-    insetBlockEnd: "calc(var(--room) * -0.05)",
+    insetBlockEnd: 0,
     width: "calc(var(--room) * 1.06)",
     aspectRatio: "1",
     transform: "translate(-50%, 0)",
@@ -100,7 +89,7 @@ const styles = stylex.create({
     animationDuration: duration.open,
     animationTimingFunction: duration.ease,
   },
-  // Until it arrives; what is on the stage with it then has a shadow of its own.
+  // Until it arrives.
   unseen: { opacity: 0 },
   arrives: {
     transitionProperty: "opacity",
@@ -299,12 +288,6 @@ const Stage = ({
       data-night={gone || shown ? undefined : ""}
       {...stylex.props(styles.stage(skyOf(design.colours)))}
     >
-      <span
-        {...stylex.props(
-          styles.shadow,
-          (phase === "waits" || phase === "comes") && styles.unseen
-        )}
-      />
       {round}
       <span
         {...stylex.props(
@@ -318,9 +301,9 @@ const Stage = ({
           asleep={asleep}
           design={design}
           entrance={entrance}
+          ground="stage"
           onDrawn={onDrawn}
           size="fill"
-          still
         />
       </span>
       <h1

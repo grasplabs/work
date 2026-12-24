@@ -45,7 +45,7 @@ import { useCoreRead } from "../apps/use-core-read.ts";
 import { useChatRemovalRevision } from "../chat/chat-list.ts";
 import { formatDay } from "../format.ts";
 import { PillTabs } from "../frame/pill-tabs.tsx";
-import { StephenEmpty } from "../souls/stephen-empty.tsx";
+import { EmptySoul } from "../souls/empty-soul.tsx";
 import type { Atlas } from "./brain-atlas.ts";
 import { kindLabel } from "./brain.ts";
 import type { Brain } from "./brain.ts";
@@ -456,7 +456,7 @@ const NoMatch = ({
   return (
     <Empty>
       <EmptyHeader>
-        <StephenEmpty />
+        <EmptySoul mood="search" />
         <EmptyTitle>
           <Trans comment="Use the quotation marks of your language.">
             No pages match “{query}”
@@ -556,7 +556,7 @@ export const BrainOverview = ({
       {empty ? (
         <Empty>
           <EmptyHeader>
-            <StephenEmpty />
+            <EmptySoul mood="nothing" size="lg" />
             <EmptyTitle>
               <Trans>Nothing in the Brain yet</Trans>
             </EmptyTitle>

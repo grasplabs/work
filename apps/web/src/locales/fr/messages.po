@@ -13841,7 +13841,7 @@ msgstr "Je vais supprimer cet échange et tout ce que j’en ai retenu, y compri
 msgid "I’ll send it"
 msgstr "Je l’envoie"
 
-#: src/home/home-done-shutter.tsx
+#: src/home/home-done.tsx
 msgid "I'll wait here for the next task."
 msgstr "J'attends ici la prochaine tâche."
 
@@ -25760,9 +25760,13 @@ msgstr "Arrêter l’exécution"
 msgid "Stop this run?"
 msgstr "Arrêter cette exécution ?"
 
-#: src/home/home-done-shutter.tsx
+#: src/home/home-done.tsx
 msgid "Stop tickling me!"
 msgstr "Arrête de me chatouiller !"
+
+#: src/home/home-done.tsx
+msgid "Stop tickling us!"
+msgstr "Arrête de nous chatouiller !"
 
 #: src/workflows/canvas/action-picker.tsx
 msgid "Stop with an error"
@@ -31758,6 +31762,10 @@ msgstr "Nous vous le rappellerons demain matin à {time}. Rien n’a été enreg
 #: src/interview/start.tsx
 msgid "We’ll send a reminder with this same link. It stays open until {closes}."
 msgstr "Nous vous enverrons un rappel avec ce même lien. Il reste ouvert jusqu’au {closes}."
+
+#: src/home/home-done.tsx
+msgid "We'll wait here for the next task."
+msgstr "Nous attendons ici la prochaine tâche."
 
 #: src/onboarding/team-step.tsx
 msgid "We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and Grasp’s team will plan the day I start together with you."

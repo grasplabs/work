@@ -1,15 +1,27 @@
 {
   "name": "@grasp-os/souls",
   "private": true,
-  "description": "How a Soul is drawn: its head and its whole figure, live on one WebGL2 sheet",
-  "license": "AGPL-3.0-only AND MIT",
+  "description": "How a Soul is drawn: its head and its whole figure, live on one WebGL2 context",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "sideEffects": false,
+  "imports": {
+    "#engine/film/arrivals/*.js": {
+      "types": "./src/engine-types/film/arrival.d.ts",
+      "default": "./src/engine/film/arrivals/*.js"
+    },
+    "#engine/*.js": {
+      "types": "./src/engine-types/*.d.ts",
+      "default": "./src/engine/*.js"
+    }
+  },
   "exports": {
-    "./arrival": "./src/arrival/arrival.ts",
+    "./arrival": "./src/arrival.ts",
     "./design": "./src/design.ts",
-    "./draw": "./src/drawing/draw.ts",
-    "./hug": "./src/hug/hug.ts",
+    "./draw": "./src/draw.ts",
+    "./empty": "./src/empty.ts",
+    "./home": "./src/home.ts",
+    "./hug": "./src/hug.ts",
     "./loop": "./src/loop.ts"
   },
   "dependencies": {

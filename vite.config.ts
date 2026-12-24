@@ -65,6 +65,9 @@ const generated = [
   // The Snowball project's own stemmers, as its release ships them
   // (scripts/brain-snowball.ts).
   "packages/brain/src/snowball/**",
+  // The Souls' engine, byte for byte as its own repository has it, so that
+  // the next of it can be copied over this one.
+  "packages/souls/src/engine/**",
   // What Damsko's token generator writes, which Damsko keeps from its own
   // formatter too: packages/ui holds them byte for byte (scripts/ui-sync.ts).
   "packages/ui/src/styles/**",

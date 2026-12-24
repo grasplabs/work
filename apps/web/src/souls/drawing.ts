@@ -51,6 +51,7 @@ const load = async () => {
   stand(true);
   return null;
 };
+export type Drawing = NonNullable<Awaited<ReturnType<typeof load>>>;
 let loading: ReturnType<typeof load> | undefined;
 
 /** What draws them; nothing where it can't. */
