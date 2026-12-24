@@ -263,6 +263,19 @@ describe("adding a client", () => {
     });
   });
 
+  it("records no links cleared for an id whose links staff took away before", async () => {
+    const input = inputOf();
+    await adminDb.insert(orgLinks).values({ clientId: input.clientId });
+
+    await withoutStage(
+      async () => await callServerFn(startClient, input, { email: staff.email })
+    );
+
+    await expect(actions(input.clientId)).resolves.toStrictEqual([
+      "client.create",
+    ]);
+  });
+
   it("says it's added and being set up, and what to check, when the links left for its id can't be cleared", async () => {
     const input = inputOf();
     await adminDb

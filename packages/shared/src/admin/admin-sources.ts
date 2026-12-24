@@ -79,9 +79,9 @@ export const ADMIN_SOURCES: readonly AdminSource[] = [
   },
   {
     // The CRM: every call with a company is there, with who was in it, and
-    // the deals Grasp won, to start an organization from. Read through
-    // Attio's REST API with one read-only key, as Stripe is, not its MCP
-    // server, whose OAuth grant would be a person's to renew.
+    // its deals. Read through Attio's REST API with one read-only key, as
+    // Stripe is, not its MCP server, whose OAuth grant would be a person's
+    // to renew.
     id: "attio",
     ours: false,
     state: "planned",

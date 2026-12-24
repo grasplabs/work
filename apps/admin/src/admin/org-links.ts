@@ -78,7 +78,17 @@ export const clearOrgLinks = async (
   await actIfChanged(
     db,
     staff,
-    db.delete(orgLinks).where(eq(orgLinks.clientId, clientId)),
+    db
+      .delete(orgLinks)
+      .where(
+        and(
+          eq(orgLinks.clientId, clientId),
+          or(
+            isNotNull(orgLinks.stripeCustomerId),
+            isNotNull(orgLinks.attioCompanyId)
+          )
+        )
+      ),
     { action: "client.links_cleared", clientId }
   );
 };
