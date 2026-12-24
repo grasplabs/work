@@ -261,9 +261,14 @@ jobs:
     # The test step's timeout, and room for the steps around it.
     timeout-minutes: 15
     strategy:
-      # A failing shard doesn't cancel the other: each says what failed in
-      # it.
-      fail-fast: false
+      # In the merge queue one failed shard, its tests tried twice, decides
+      # the run: the entry can't merge, and the entry behind it is tested
+      # again without it. So it ends the others, which else held the
+      # account's runners and the queue for up to 12 more minutes. Four such
+      # runs on 24 December 2026 spent 294 runner-minutes after their
+      # first failure, and three of them had no other. A nightly run or
+      # one by hand runs on, so each shard says what failed in it.
+      fail-fast: ${{ github.event_name == 'merge_group' }}
       matrix:
         # Core's page tests first (vite.pages.config.ts, shards 28 to 33 of
         # today's split): the slowest shards, and GitHub hands out runners
